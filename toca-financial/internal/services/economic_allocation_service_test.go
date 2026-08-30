@@ -184,6 +184,35 @@ func TestEconomicAllocationServiceUsesLargestRemainderAndDoesNotDoubleChargeExpl
 	}
 }
 
+func TestEconomicAllocationServiceHonorsExplicitSaleDestinations(t *testing.T) {
+	sale, err := charge.NewWithLineItems(
+		"sale-contract", "buyer-1", "owner-1", "property-1", "tenant-1", charge.TypeSale,
+		"Venda", "2026-08", 980000, time.Now(),
+		[]charge.LineItem{
+			{Description: "Saldo do proprietário", AmountCents: 92120000, SourceType: "sale_owner_proceeds", EconomicOwnerID: "owner-1", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeOwnerPayable},
+			{Description: "Comissões", AmountCents: 3528000, SourceType: "sale_commission_payable", EconomicOwnerID: "tenant-1", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeCommissionPayable},
+			{Description: "Retenção", AmountCents: 2352000, SourceType: "sale_agency_retained", EconomicOwnerID: "tenant-1", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeRevenue},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, allocations, err := NewEconomicAllocationService(nil).BuildPaymentAllocations(context.Background(), sale, "sale-payment", 98000000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[charge.AllocationType]int64{}
+	for _, allocation := range allocations {
+		got[allocation.AllocationType] += allocation.AmountCents
+	}
+	if got[charge.AllocationTypeOwnerPayable] != 92120000 ||
+		got[charge.AllocationTypeCommissionPayable] != 3528000 ||
+		got[charge.AllocationTypeRevenue] != 2352000 {
+		t.Fatalf("sale destinations were reclassified: %+v", got)
+	}
+}
+
 func TestEconomicAllocationServiceRejectsUndefinedPositiveAdjustment(t *testing.T) {
 	c := canonicalAllocatedRentCharge(t)
 	c.TotalAmount = c.TotalAmount.Add(valueobjects.NewMoney(100))

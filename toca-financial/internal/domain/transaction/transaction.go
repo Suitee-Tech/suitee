@@ -115,6 +115,20 @@ func ValidateStatusTransition(from, to Status) error {
 	return nil
 }
 
+// EconomicBreakdown freezes the ownership of a manually posted receipt. It
+// lets settlement create the owner obligation without reinterpreting a batch
+// from its display labels or from mutable UI state.
+type EconomicBreakdown struct {
+	Flow                   string `json:"flow" bson:"flow"`
+	GrossCents             int64  `json:"gross_cents" bson:"gross_cents"`
+	CommissionPoolCents    int64  `json:"commission_pool_cents" bson:"commission_pool_cents"`
+	CommissionPayableCents int64  `json:"commission_payable_cents" bson:"commission_payable_cents"`
+	PartnerPayableCents    int64  `json:"partner_payable_cents" bson:"partner_payable_cents"`
+	AgencyRetainedCents    int64  `json:"agency_retained_cents" bson:"agency_retained_cents"`
+	OwnerPayableCents      int64  `json:"owner_payable_cents" bson:"owner_payable_cents"`
+	DiscountCents          int64  `json:"discount_cents" bson:"discount_cents"`
+}
+
 type Transaction struct {
 	ID                    string     `json:"id" bson:"_id"`
 	ContractID            string     `json:"contract_id" bson:"contract_id"`
@@ -143,10 +157,12 @@ type Transaction struct {
 	// BatchFingerprint binds an idempotency key to the complete manual command,
 	// including its transaction and Commission cardinalities. The counters make
 	// that invariant inspectable without inferring it from row presence.
-	BatchFingerprint string `json:"batch_fingerprint,omitempty" bson:"batch_fingerprint,omitempty"`
-	BatchLineCount   int    `json:"batch_line_count,omitempty" bson:"batch_line_count,omitempty"`
-	CommissionCount  int    `json:"commission_count,omitempty" bson:"commission_count,omitempty"`
-	PlanHash         string `json:"plan_hash,omitempty" bson:"plan_hash,omitempty"` // FIN-COM-04: links transaction to its resolved commission plan
+	BatchFingerprint  string             `json:"batch_fingerprint,omitempty" bson:"batch_fingerprint,omitempty"`
+	BatchLineCount    int                `json:"batch_line_count,omitempty" bson:"batch_line_count,omitempty"`
+	CommissionCount   int                `json:"commission_count,omitempty" bson:"commission_count,omitempty"`
+	DealID            string             `json:"deal_id,omitempty" bson:"deal_id,omitempty"`
+	EconomicBreakdown *EconomicBreakdown `json:"economic_breakdown,omitempty" bson:"economic_breakdown,omitempty"`
+	PlanHash          string             `json:"plan_hash,omitempty" bson:"plan_hash,omitempty"` // FIN-COM-04: links transaction to its resolved commission plan
 	// BrokerID and Role make each commission ledger line correlate exactly with
 	// its Commission aggregate. PlanHash alone identifies the whole plan and is
 	// therefore insufficient when a contract has more than one beneficiary.

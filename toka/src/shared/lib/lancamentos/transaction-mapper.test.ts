@@ -45,6 +45,18 @@ describe("transactionToLancamento", () => {
     expect(l.settled_at).toBe("2026-06-05T00:00:00Z");
   });
 
+  it("keeps a canonical PAID transaction paid instead of reopening it", () => {
+    const l = transactionToLancamento({
+      ...baseTx,
+      id: "tx-paid-canonical",
+      status: "PAID",
+      payment_date: "2026-06-05T00:00:00Z",
+    });
+
+    expect(l.status).toBe("pago");
+    expect(l.settled_at).toBe("2026-06-05T00:00:00Z");
+  });
+
   it("treats a contract-linked tx as non-manual with contract origin", () => {
     const l = transactionToLancamento({ ...baseTx, id: "tx-3", contract_id: "c1" });
     expect(l.kind_data.manual).toBe(false);

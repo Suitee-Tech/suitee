@@ -125,7 +125,11 @@ func main() {
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
 	txService := service.NewTransactionService(txRepo).
 		WithDB(pgDB).
-		WithManualCommissionService(commService)
+		WithManualCommissionService(commService).
+		WithJournalService(journalService).
+		WithManualReceiptSettlement(
+			service.NewManualReceiptSettlementService(transferService, clients.NewDealClient()).WithJournalService(journalService),
+		)
 	commService.WithManualTransactionService(txService)
 
 	// Cross-company partnership financials — crossRepo reads core.properties

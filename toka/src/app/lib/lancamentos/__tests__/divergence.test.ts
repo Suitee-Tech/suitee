@@ -298,6 +298,70 @@ describe("hasDivergence — transfer", () => {
     expect(hasDivergence(l)).toBe(false);
   });
 
+  it("uses the allocation-aware owner balance for a sale transfer", () => {
+    const l = trLanc({
+      status: "pendente",
+      amount: 980_000,
+      net_amount: 921_200,
+      kind_data: {
+        admin_fee_amount: 0,
+        admin_fee_percent: 0,
+        maintenance_deductions: 0,
+        other_deductions: 0,
+        gross_rent: 980_000,
+        history_count: 1,
+        settlement_type: "sale",
+        economic_breakdown: {
+          flow: "sale",
+          gross_cents: 98_000_000,
+          owner_payable_cents: 92_120_000,
+          reserved_cents: 0,
+          available_cents: 92_120_000,
+          agency_revenue_cents: 2_352_000,
+          commission_payable_cents: 3_528_000,
+          partner_payable_cents: 0,
+          agency_retained_cents: 2_352_000,
+          discount_cents: 0,
+          deductions_cents: 0,
+        },
+      },
+    });
+
+    expect(computeDivergence(l)).toBeNull();
+  });
+
+  it("compares an allocation-aware rental transfer with the available owner balance", () => {
+    const l = trLanc({
+      status: "aprovado",
+      amount: 6_000,
+      net_amount: 4_600,
+      kind_data: {
+        admin_fee_amount: 400,
+        admin_fee_percent: 8,
+        maintenance_deductions: 0,
+        other_deductions: 0,
+        gross_rent: 6_000,
+        history_count: 2,
+        settlement_type: "rent",
+        economic_breakdown: {
+          flow: "rent",
+          gross_cents: 600_000,
+          owner_payable_cents: 560_000,
+          reserved_cents: 100_000,
+          available_cents: 460_000,
+          agency_revenue_cents: 40_000,
+          commission_payable_cents: 0,
+          partner_payable_cents: 0,
+          agency_retained_cents: 40_000,
+          discount_cents: 0,
+          deductions_cents: 100_000,
+        },
+      },
+    });
+
+    expect(computeDivergence(l)).toBeNull();
+  });
+
   it("flags PROCESSED without processed_at timestamp", () => {
     const l = trLanc({
       status: "processado",

@@ -34,6 +34,11 @@ const ROYALTY_STATUS: Record<string, LancamentoStatus> = {
 };
 
 const TRANSACTION_STATUS: Record<string, LancamentoStatus> = {
+  PENDING: "pendente",
+  PAID: "pago",
+  OVERDUE: "vencido",
+  CANCELLED: "cancelado",
+  REVERSED: "revertido",
   PENDENTE: "pendente",
   PAGO: "pago",
   "EM ATRASO": "vencido",
@@ -216,4 +221,3 @@ export function availableActions(lancamento: Lancamento, permissions: Set<string
 
   return actions;
 }
-

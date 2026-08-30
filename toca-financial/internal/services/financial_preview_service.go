@@ -92,20 +92,40 @@ type TransferPreview struct {
 	NetCents       int64   `json:"net_cents"`
 }
 
+// EconomicCompositionPreview is the waterfall that answers the operator's
+// central question: after receiving the money, what belongs to third parties,
+// what is revenue retained by the agency, and what remains payable to the
+// property owner. Values are cents to keep the preview aligned with payment
+// allocations and settlement records.
+type EconomicCompositionPreview struct {
+	Flow                   string `json:"flow"`
+	GrossCents             int64  `json:"gross_cents"`
+	CommissionPoolCents    int64  `json:"commission_pool_cents"`
+	CommissionPayableCents int64  `json:"commission_payable_cents"`
+	PartnerPayableCents    int64  `json:"partner_payable_cents"`
+	AgencyRevenueCents     int64  `json:"agency_revenue_cents"`
+	AgencyRetainedCents    int64  `json:"agency_retained_cents"`
+	OwnerPayableCents      int64  `json:"owner_payable_cents"`
+	ReservedCents          int64  `json:"reserved_cents"`
+	AvailableCents         int64  `json:"available_cents"`
+	DeductionsCents        int64  `json:"deductions_cents"`
+}
+
 // FinancialPreviewDTO é o snapshot devolvido pelo handler GET
 // /financial-preview/deals/:id. Totais agregam por categoria.
 type FinancialPreviewDTO struct {
-	DealID               string              `json:"deal_id"`
-	ContractID           string              `json:"contract_id,omitempty"`
-	DealType             string              `json:"deal_type"`
-	Charges              []ChargePreview     `json:"charges"`
-	Commissions          []CommissionPreview `json:"commissions"`
-	Transfers            []TransferPreview   `json:"transfers,omitempty"`
-	TotalChargesCents    int64               `json:"total_charges_cents"`
-	TotalCommissionCents int64               `json:"total_commission_cents"`
-	TotalTransfersCents  int64               `json:"total_transfers_cents"`
-	GatewayDisabled      bool                `json:"gateway_disabled"`
-	Notes                []string            `json:"notes,omitempty"`
+	DealID               string                      `json:"deal_id"`
+	ContractID           string                      `json:"contract_id,omitempty"`
+	DealType             string                      `json:"deal_type"`
+	Charges              []ChargePreview             `json:"charges"`
+	Commissions          []CommissionPreview         `json:"commissions"`
+	Transfers            []TransferPreview           `json:"transfers,omitempty"`
+	Composition          *EconomicCompositionPreview `json:"composition,omitempty"`
+	TotalChargesCents    int64                       `json:"total_charges_cents"`
+	TotalCommissionCents int64                       `json:"total_commission_cents"`
+	TotalTransfersCents  int64                       `json:"total_transfers_cents"`
+	GatewayDisabled      bool                        `json:"gateway_disabled"`
+	Notes                []string                    `json:"notes,omitempty"`
 }
 
 const previewDefaultDueDay = 7
@@ -301,6 +321,7 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 	}
 	s.appendCommissionPreview(out, d.Value, plan)
 	s.computeTotals(out)
+	s.buildEconomicComposition(out, d.Value)
 	out.Notes = append(out.Notes, "Sem gateway de pagamento — cobranças são criadas em PENDING e quitadas manualmente.")
 	return out, nil
 }
@@ -494,6 +515,79 @@ func (s *FinancialPreviewService) computeTotals(out *FinancialPreviewDTO) {
 	}
 	for _, t := range out.Transfers {
 		out.TotalTransfersCents += t.NetCents
+	}
+}
+
+func (s *FinancialPreviewService) buildEconomicComposition(out *FinancialPreviewDTO, dealValue float64) {
+	if out == nil {
+		return
+	}
+	if isSaleDealType(out.DealType) {
+		grossCents := int64(math.Round(dealValue * 100))
+		var commissionPool, brokerCents, partnerCents int64
+		for _, commission := range out.Commissions {
+			// Royalty is a downstream obligation of the agency's commission,
+			// not another deduction from the seller's sale proceeds.
+			if commission.Role == "royalty_franquia" {
+				partnerCents += commission.AmountCents
+				continue
+			}
+			commissionPool += commission.AmountCents
+			if commission.Role == "empresa_captadora" {
+				partnerCents += commission.AmountCents
+				continue
+			}
+			if commission.Retained || commission.BrokerID == "" {
+				continue
+			}
+			brokerCents += commission.AmountCents
+		}
+		thirdParty := brokerCents + partnerCents
+		agencyRetained := commissionPool - thirdParty
+		if agencyRetained < 0 {
+			agencyRetained = 0
+		}
+		ownerCents := grossCents - commissionPool
+		if ownerCents < 0 {
+			ownerCents = 0
+		}
+		out.Composition = &EconomicCompositionPreview{
+			Flow:                   "sale",
+			GrossCents:             grossCents,
+			CommissionPoolCents:    commissionPool,
+			CommissionPayableCents: brokerCents,
+			PartnerPayableCents:    partnerCents,
+			AgencyRevenueCents:     agencyRetained,
+			AgencyRetainedCents:    agencyRetained,
+			OwnerPayableCents:      ownerCents,
+			AvailableCents:         ownerCents,
+		}
+		return
+	}
+	if !isRentalDealType(out.DealType) {
+		return
+	}
+	var grossCents, adminFeeCents, ownerCents int64
+	for _, transfer := range out.Transfers {
+		grossCents += transfer.GrossCents
+		adminFeeCents += transfer.AdminFeeCents
+		ownerCents += transfer.NetCents
+	}
+	if grossCents == 0 && ownerCents == 0 {
+		return
+	}
+	otherDeductions := grossCents - adminFeeCents - ownerCents
+	if otherDeductions < 0 {
+		otherDeductions = 0
+	}
+	out.Composition = &EconomicCompositionPreview{
+		Flow:                "rent",
+		GrossCents:          grossCents,
+		AgencyRevenueCents:  adminFeeCents,
+		AgencyRetainedCents: adminFeeCents,
+		OwnerPayableCents:   ownerCents,
+		AvailableCents:      ownerCents,
+		DeductionsCents:     otherDeductions,
 	}
 }
 

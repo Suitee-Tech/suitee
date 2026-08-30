@@ -15,6 +15,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
 
@@ -42,6 +43,10 @@ type transferChargeIdentityRepository interface {
 	GetBySourceChargeID(ctx context.Context, tenantID, sourceChargeID string) (*transfer.OwnerTransfer, error)
 	GetLegacyByContractMonth(ctx context.Context, tenantID, contractID, referenceMonth string) (*transfer.OwnerTransfer, error)
 	ClaimLegacyForCharge(ctx context.Context, item *transfer.OwnerTransfer) (bool, error)
+}
+
+type transferTransactionIdentityRepository interface {
+	GetBySourceTransactionID(ctx context.Context, tenantID, sourceTransactionID string) (*transfer.OwnerTransfer, error)
 }
 
 type transferDeductionRepository interface {
@@ -130,12 +135,17 @@ func (e TransferProcessedEvent) Payload() interface{} { return e }
 var _ events.Event = TransferProcessedEvent{}
 
 type paidChargeTransferComposition struct {
-	grossRentCents     int64
-	adminFeePercent    float64
-	adminFeeCents      int64
-	ownerPayableCents  int64
-	ownerReservedCents int64
-	allocationAware    bool
+	grossRentCents         int64
+	adminFeePercent        float64
+	adminFeeCents          int64
+	ownerPayableCents      int64
+	ownerReservedCents     int64
+	flow                   string
+	agencyRevenueCents     int64
+	commissionPayableCents int64
+	partnerPayableCents    int64
+	discountCents          int64
+	allocationAware        bool
 }
 
 func (c paidChargeTransferComposition) applyTo(item *transfer.OwnerTransfer) error {
@@ -148,6 +158,8 @@ func (c paidChargeTransferComposition) applyTo(item *transfer.OwnerTransfer) err
 		item.OwnerBalance = nil
 		item.OwnerBalanceBaseTotalCents = 0
 		item.OwnerBalanceBaseReservedCents = 0
+		item.SettlementType = c.flow
+		item.EconomicBreakdown = nil
 		item.Calculate()
 		return nil
 	}
@@ -161,6 +173,19 @@ func (c paidChargeTransferComposition) applyTo(item *transfer.OwnerTransfer) err
 	}
 	item.GrossRent = float64(c.grossRentCents) / 100
 	item.AdminFeePercent = c.adminFeePercent
+	item.SettlementType = c.flow
+	item.EconomicBreakdown = &transfer.EconomicBreakdown{
+		Flow:                   c.flow,
+		GrossCents:             c.grossRentCents,
+		OwnerPayableCents:      c.ownerPayableCents,
+		ReservedCents:          c.ownerReservedCents,
+		AvailableCents:         c.ownerPayableCents - c.ownerReservedCents,
+		AgencyRevenueCents:     c.agencyRevenueCents,
+		CommissionPayableCents: c.commissionPayableCents,
+		PartnerPayableCents:    c.partnerPayableCents,
+		AgencyRetainedCents:    c.agencyRevenueCents,
+		DiscountCents:          c.discountCents,
+	}
 	item.Calculate()
 	return nil
 }
@@ -194,7 +219,22 @@ func (c paidChargeTransferComposition) matches(item *transfer.OwnerTransfer) (bo
 	if item.OwnerBalance.TotalCents != expected.TotalCents || item.OwnerBalance.ReservedCents != expected.ReservedCents {
 		return false, nil
 	}
-	return item.OwnerBalance.BlockedCents == expected.BlockedCents && transferAmountCents(item.NetAmount) == expected.AvailableCents(), nil
+	if item.OwnerBalance.BlockedCents != expected.BlockedCents || transferAmountCents(item.NetAmount) != expected.AvailableCents() {
+		return false, nil
+	}
+	breakdown := item.EconomicBreakdown
+	if item.SettlementType != c.flow || breakdown == nil {
+		return false, nil
+	}
+	return breakdown.Flow == c.flow &&
+		breakdown.GrossCents == c.grossRentCents &&
+		breakdown.OwnerPayableCents == c.ownerPayableCents &&
+		breakdown.ReservedCents == c.ownerReservedCents &&
+		breakdown.AgencyRevenueCents == c.agencyRevenueCents &&
+		breakdown.CommissionPayableCents == c.commissionPayableCents &&
+		breakdown.PartnerPayableCents == c.partnerPayableCents &&
+		breakdown.AgencyRetainedCents == c.agencyRevenueCents &&
+		breakdown.DiscountCents == c.discountCents, nil
 }
 
 func transferAmountCents(amount float64) int64 {
@@ -207,13 +247,15 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 		grossRentCents:  paidCents,
 		adminFeePercent: legacyAdminFeePct,
 		adminFeeCents:   int64(math.Round(float64(paidCents) * legacyAdminFeePct / 100)),
+		flow:            "rent",
 	}
 
-	// A tenant's rental administration rate is not a sales commission. SALE
-	// keeps the historical full-payment transfer base but never retains this fee.
-	if c.Type == charge.TypeSale {
+	// A legacy SALE without line items has no frozen commission waterfall. Keep
+	// the old owner transfer shape, but do not invent a seller balance split.
+	if c.Type == charge.TypeSale && len(c.LineItems) == 0 {
 		legacy.adminFeePercent = 0
 		legacy.adminFeeCents = 0
+		legacy.flow = "sale"
 		return legacy, nil
 	}
 
@@ -237,6 +279,11 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 		allocatedCents += paymentAllocatedCents
 	}
 	if allocationCount == 0 {
+		if c.Type == charge.TypeSale {
+			legacy.adminFeePercent = 0
+			legacy.adminFeeCents = 0
+			legacy.flow = "sale"
+		}
 		return legacy, nil
 	}
 	if allocatedCents != paidCents {
@@ -264,6 +311,9 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 	var baseRevenueCents int64
 	var availableOwnerPayableCents int64
 	var reservedOwnerPayableCents int64
+	var agencyRevenueCents int64
+	var commissionPayableCents int64
+	var partnerPayableCents int64
 	for _, payment := range c.Payments {
 		for _, allocation := range payment.Allocations {
 			item, ok := lineItems[strings.TrimSpace(allocation.ChargeItemID)]
@@ -277,6 +327,14 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 				if allocation.AllocationType == charge.AllocationTypeRevenue {
 					baseRevenueCents += allocation.AmountCents
 				}
+			}
+			switch allocation.AllocationType {
+			case charge.AllocationTypeRevenue:
+				agencyRevenueCents += allocation.AmountCents
+			case charge.AllocationTypeCommissionPayable:
+				commissionPayableCents += allocation.AmountCents
+			case charge.AllocationTypePartnerPayable, charge.AllocationTypeRoyaltyPayable, charge.AllocationTypeTaxWithheld:
+				partnerPayableCents += allocation.AmountCents
 			}
 
 			if allocation.AllocationType != charge.AllocationTypeOwnerPayable ||
@@ -294,7 +352,7 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 		}
 	}
 
-	if baseRentCents <= 0 {
+	if c.Type != charge.TypeSale && baseRentCents <= 0 {
 		return paidChargeTransferComposition{}, fmt.Errorf("allocation-aware RENT charge has no rental_base allocation")
 	}
 	if hasExplicitTenantAdminFee && baseRevenueCents > 0 {
@@ -306,16 +364,33 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 	}
 
 	adminFeePercent := float64(0)
-	if baseRevenueCents > 0 {
+	flow := "sale"
+	grossCents := paidCents
+	discountCents := int64(0)
+	adminFeeCents := int64(0)
+	if c.Type != charge.TypeSale {
+		flow = "rent"
+		grossCents = baseRentCents
+		adminFeeCents = baseRevenueCents
+	} else {
+		grossCents = c.Amount.Cents()
+		discountCents = c.Discount.Cents()
+	}
+	if c.Type != charge.TypeSale && baseRevenueCents > 0 {
 		adminFeePercent = float64(baseRevenueCents) * 100 / float64(baseRentCents)
 	}
 	return paidChargeTransferComposition{
-		grossRentCents:     baseRentCents,
-		adminFeePercent:    adminFeePercent,
-		adminFeeCents:      baseRevenueCents,
-		ownerPayableCents:  ownerPayableCents,
-		ownerReservedCents: reservedOwnerPayableCents,
-		allocationAware:    true,
+		grossRentCents:         grossCents,
+		adminFeePercent:        adminFeePercent,
+		adminFeeCents:          adminFeeCents,
+		ownerPayableCents:      ownerPayableCents,
+		ownerReservedCents:     reservedOwnerPayableCents,
+		flow:                   flow,
+		agencyRevenueCents:     agencyRevenueCents,
+		commissionPayableCents: commissionPayableCents,
+		partnerPayableCents:    partnerPayableCents,
+		discountCents:          discountCents,
+		allocationAware:        true,
 	}, nil
 }
 
@@ -494,6 +569,96 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 	return t, true, nil
 }
 
+// EnsureForManualSaleReceipt materializes the seller obligation released by
+// an operator-posted receipt. Identity is the receipt transaction, so retries
+// cannot create a second repasse even when the HTTP response is lost.
+func (s *TransferService) EnsureForManualSaleReceipt(ctx context.Context, receipt *transaction.Transaction, ownerID, propertyID string) (*transfer.OwnerTransfer, bool, error) {
+	if receipt == nil || receipt.EconomicBreakdown == nil || receipt.EconomicBreakdown.Flow != "sale" {
+		return nil, false, errors.New("manual sale receipt breakdown is required")
+	}
+	if transaction.CanonicalStatus(receipt.Status) != transaction.StatusPaid {
+		return nil, false, errors.New("manual sale receipt must be paid before owner transfer")
+	}
+	if strings.TrimSpace(ownerID) == "" || strings.TrimSpace(propertyID) == "" || strings.TrimSpace(receipt.ContractID) == "" {
+		return nil, false, errors.New("manual sale receipt is missing owner, property or contract")
+	}
+	b := receipt.EconomicBreakdown
+	if b.OwnerPayableCents < 0 || b.GrossCents <= 0 || b.CommissionPoolCents != b.CommissionPayableCents+b.PartnerPayableCents+b.AgencyRetainedCents ||
+		b.GrossCents-b.DiscountCents != b.OwnerPayableCents+b.CommissionPoolCents {
+		return nil, false, errors.New("manual sale receipt economic breakdown does not close")
+	}
+	identityRepo, ok := s.repo.(transferTransactionIdentityRepository)
+	if !ok {
+		return nil, false, errors.New("transfer repository cannot identify manual receipt transfers")
+	}
+	existing, err := identityRepo.GetBySourceTransactionID(ctx, receipt.TenantID, receipt.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	if existing != nil {
+		if !sameManualSaleTransfer(existing, receipt, ownerID, propertyID) {
+			return nil, false, errors.New("manual receipt transfer exists with another economic composition")
+		}
+		return existing, false, nil
+	}
+	referenceDate := receipt.Date
+	if receipt.PaymentDate != nil {
+		referenceDate = *receipt.PaymentDate
+	}
+	item := transfer.New(receipt.ContractID, ownerID, propertyID, receipt.TenantID, referenceDate.Format("2006-01"), float64(b.GrossCents)/100, 0, 0, 0, nil,
+		fmt.Sprintf("Repasse da venda liberado pelo recebimento manual %s", receipt.ID))
+	item.ID = events.DeriveNotificationID("manual-sale-receipt-transfer", receipt.TenantID, receipt.ID)
+	item.SourceTransactionID = receipt.ID
+	item.SettlementType = "sale"
+	balance, err := transfer.NewOwnerBalance(b.OwnerPayableCents, 0, 0)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := item.SetAllocatedOwnerBalance(balance, 0); err != nil {
+		return nil, false, err
+	}
+	item.GrossRent = float64(b.GrossCents) / 100
+	item.EconomicBreakdown = &transfer.EconomicBreakdown{
+		Flow:                   "sale",
+		GrossCents:             b.GrossCents,
+		OwnerPayableCents:      b.OwnerPayableCents,
+		AvailableCents:         b.OwnerPayableCents,
+		AgencyRevenueCents:     b.AgencyRetainedCents,
+		CommissionPayableCents: b.CommissionPayableCents,
+		PartnerPayableCents:    b.PartnerPayableCents,
+		AgencyRetainedCents:    b.AgencyRetainedCents,
+		DiscountCents:          b.DiscountCents,
+	}
+	item.Calculate()
+	if err := s.repo.Create(ctx, item); err != nil {
+		if errors.Is(err, transfer.ErrTransferAlreadyExists) {
+			existing, lookupErr := identityRepo.GetBySourceTransactionID(ctx, receipt.TenantID, receipt.ID)
+			if lookupErr != nil {
+				return nil, false, lookupErr
+			}
+			if existing != nil && sameManualSaleTransfer(existing, receipt, ownerID, propertyID) {
+				return existing, false, nil
+			}
+		}
+		return nil, false, err
+	}
+	return item, true, nil
+}
+
+func sameManualSaleTransfer(item *transfer.OwnerTransfer, receipt *transaction.Transaction, ownerID, propertyID string) bool {
+	if item == nil || receipt == nil || receipt.EconomicBreakdown == nil || item.EconomicBreakdown == nil || item.OwnerBalance == nil {
+		return false
+	}
+	b := receipt.EconomicBreakdown
+	return item.SourceTransactionID == receipt.ID && item.SourceChargeID == "" && item.TenantID == receipt.TenantID &&
+		item.ContractID == receipt.ContractID && item.OwnerID == ownerID && item.PropertyID == propertyID &&
+		item.SettlementType == "sale" && item.OwnerBalance.TotalCents == b.OwnerPayableCents &&
+		item.EconomicBreakdown.GrossCents == b.GrossCents && item.EconomicBreakdown.OwnerPayableCents == b.OwnerPayableCents &&
+		item.EconomicBreakdown.CommissionPayableCents == b.CommissionPayableCents &&
+		item.EconomicBreakdown.PartnerPayableCents == b.PartnerPayableCents &&
+		item.EconomicBreakdown.AgencyRetainedCents == b.AgencyRetainedCents && item.EconomicBreakdown.DiscountCents == b.DiscountCents
+}
+
 func reconcileTransferForPaidCharge(existing *transfer.OwnerTransfer, c *charge.Charge, composition paidChargeTransferComposition, claimLegacy bool) (bool, error) {
 	if existing == nil || c == nil {
 		return false, fmt.Errorf("transfer and charge are required")
@@ -670,6 +835,13 @@ func (s *TransferService) Approve(ctx context.Context, tenantID, id, actor, acto
 	}
 	if t == nil {
 		return fmt.Errorf("transfer not found")
+	}
+	// A repeated approval after a committed response is an idempotent success.
+	// This is especially important for operators behind unstable connections:
+	// the retry must not surface a conflict after the obligation was already
+	// approved, and must not append a second audit/history entry.
+	if t.Status == transfer.StatusApproved || t.Status == transfer.StatusProcessed {
+		return nil
 	}
 	expectedVersion := t.UpdatedAt
 	if err := t.Approve(actor, actorLabel); err != nil {

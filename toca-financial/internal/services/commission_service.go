@@ -275,6 +275,12 @@ func (s *CommissionService) approve(ctx context.Context, tenantID, id, payoutOrd
 	if err != nil {
 		return nil, err
 	}
+	// APPROVED and PAID both prove that this obligation already crossed the
+	// approval boundary. Treat a delayed/retried command as success without
+	// rewriting the aggregate or duplicating audit history.
+	if c.Status == commission.StatusApproved || c.Status == commission.StatusPaid {
+		return c, nil
+	}
 	prev := c.Status
 	expectedUpdatedAt := c.UpdatedAt
 	if err := c.Approve(); err != nil {

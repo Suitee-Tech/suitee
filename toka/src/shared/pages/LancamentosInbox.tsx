@@ -144,6 +144,8 @@ export function LancamentosInbox() {
   const [novaTransacaoDir, setNovaTransacaoDir] = useState<NovaTransacaoDirection | null>(null);
   const [settlingTransactionId, setSettlingTransactionId] = useState<string | null>(null);
   const settlingTransactionRef = useRef<string | null>(null);
+  const [transferActionKey, setTransferActionKey] = useState<string | null>(null);
+  const transferActionRef = useRef<string | null>(null);
 
   useEffect(() => {
     const next = parseKindTab(searchParams.get("kind"));
@@ -243,6 +245,7 @@ export function LancamentosInbox() {
   };
 
   const handleSettleTransaction = async (l: Lancamento) => {
+    if (l.kind !== "transaction") return;
     if (settlingTransactionRef.current === l.id) return;
 
     settlingTransactionRef.current = l.id;
@@ -259,11 +262,13 @@ export function LancamentosInbox() {
       };
       const status = error.response?.status;
 
-      if (status === 409) {
+      if (status === 404 || status === 409) {
         closeDrawer();
         refetchAll();
         toast.warning(
-          "Este lançamento já foi pago, revertido ou alterado por outra operação. A lista foi atualizada; confira o status antes de tentar novamente.",
+          status === 404
+            ? "Este lançamento não está mais disponível como transação. A lista foi atualizada."
+            : "Este lançamento já foi pago, revertido ou alterado por outra operação. A lista foi atualizada; confira o status antes de tentar novamente.",
         );
       } else {
         console.error(err);
@@ -278,26 +283,60 @@ export function LancamentosInbox() {
   };
 
   const handleApproveTransfer = async (l: Lancamento) => {
+    if (l.kind !== "transfer") return;
+    const actionKey = `approve:${l.id}`;
+    if (transferActionRef.current === actionKey) return;
+    transferActionRef.current = actionKey;
+    setTransferActionKey(actionKey);
     try {
       await transferService.approve(l.id);
       toast.success("Repasse aprovado.");
       closeDrawer();
       refetchAll();
     } catch (err) {
-      console.error(err);
-      toast.error("Não foi possível aprovar o repasse.");
+      const error = err as { response?: { status?: number; data?: { message?: string } } };
+      if (error.response?.status === 404 || error.response?.status === 409) {
+        closeDrawer();
+        refetchAll();
+        toast.warning("O repasse foi alterado por outra operação. A lista foi atualizada; confira o status atual.");
+      } else {
+        console.error(err);
+        toast.error(error.response?.data?.message || "Não foi possível aprovar o repasse.");
+      }
+    } finally {
+      if (transferActionRef.current === actionKey) {
+        transferActionRef.current = null;
+        setTransferActionKey(null);
+      }
     }
   };
 
   const handleProcessTransfer = async (l: Lancamento) => {
+    if (l.kind !== "transfer") return;
+    const actionKey = `process:${l.id}`;
+    if (transferActionRef.current === actionKey) return;
+    transferActionRef.current = actionKey;
+    setTransferActionKey(actionKey);
     try {
       await transferService.process(l.id);
       toast.success("Repasse processado.");
       closeDrawer();
       refetchAll();
     } catch (err) {
-      console.error(err);
-      toast.error("Não foi possível processar o repasse.");
+      const error = err as { response?: { status?: number; data?: { message?: string } } };
+      if (error.response?.status === 404 || error.response?.status === 409) {
+        closeDrawer();
+        refetchAll();
+        toast.warning("O repasse foi alterado por outra operação. A lista foi atualizada; confira o status atual.");
+      } else {
+        console.error(err);
+        toast.error(error.response?.data?.message || "Não foi possível processar o repasse.");
+      }
+    } finally {
+      if (transferActionRef.current === actionKey) {
+        transferActionRef.current = null;
+        setTransferActionKey(null);
+      }
     }
   };
 
@@ -600,6 +639,8 @@ export function LancamentosInbox() {
             canApprove: drawerOpen === "transfer" && selectedLancamento.status === "pendente" && canApproveTransfer,
             canProcess: drawerOpen === "transfer" && selectedLancamento.status === "aprovado" && canApproveTransfer,
             canSettle: drawerOpen === "transaction" && (selectedLancamento.status === "pendente" || selectedLancamento.status === "vencido") && canWrite,
+            approving: transferActionKey === `approve:${selectedLancamento.id}`,
+            processing: transferActionKey === `process:${selectedLancamento.id}`,
             settling: settlingTransactionId === selectedLancamento.id,
             onApprove: () => handleApproveTransfer(selectedLancamento),
             onProcess: () => handleProcessTransfer(selectedLancamento),
