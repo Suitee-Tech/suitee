@@ -212,6 +212,9 @@ func percentageCents(baseCents int64, percentage float64) int64 {
 }
 
 func allocationTypeForItem(c *charge.Charge, item charge.LineItem) charge.AllocationType {
+	if item.AllocationType != "" {
+		return item.AllocationType
+	}
 	switch item.EconomicOwnerID {
 	case c.TenantID:
 		return charge.AllocationTypeRevenue

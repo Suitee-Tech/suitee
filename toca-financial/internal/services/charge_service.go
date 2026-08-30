@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -499,6 +500,168 @@ func (s *ChargeService) Update(ctx context.Context, c *charge.Charge) error {
 		After:      map[string]any{"status": string(c.Status), "amount": c.TotalAmount.Float()},
 		Metadata:   map[string]any{"path": "Update"},
 	})
+	return nil
+}
+
+// ApplySaleEconomicComposition freezes the economic waterfall on the SALE
+// receivables after the commission plan has been resolved. The face value is
+// split into owner proceeds, broker/partner obligations and the agency's
+// retained share. The charge amount itself never changes; only its
+// line-item ownership metadata is enriched before any payment is applied.
+//
+// partnerPayableCents is the owner-company share in a cross-company deal. It
+// is kept separate from broker commissions so the later transfer breakdown
+// can explain both obligations without pretending the partner is an agency
+// expense.
+func (s *ChargeService) ApplySaleEconomicComposition(
+	ctx context.Context,
+	tenantID, contractID string,
+	plan ResolvedCommissionPlan,
+	partnerPayableCents int64,
+	partnerID string,
+	royaltyPayableCents int64,
+	royaltyPayeeID string,
+) error {
+	if s == nil || s.repo == nil {
+		return errors.New("charge service is not configured")
+	}
+	if plan.TotalAmountCents < 0 || partnerPayableCents < 0 || royaltyPayableCents < 0 {
+		return errors.New("sale economic composition cannot contain negative amounts")
+	}
+	charges, _, err := s.repo.List(ctx, tenantID, contractID, "", "", 1000, 0)
+	if err != nil {
+		return fmt.Errorf("list sale charges for composition: %w", err)
+	}
+	saleCharges := make([]*charge.Charge, 0, len(charges))
+	var totalSaleCents int64
+	for _, c := range charges {
+		if c == nil || c.Type != charge.TypeSale {
+			continue
+		}
+		saleCharges = append(saleCharges, c)
+		totalSaleCents += c.Amount.Cents()
+	}
+	if len(saleCharges) == 0 {
+		return nil
+	}
+	if totalSaleCents <= 0 {
+		return errors.New("sale charges have no positive economic base")
+	}
+
+	var brokerCommissionCents int64
+	for _, share := range plan.Shares {
+		if share.AmountCents > 0 {
+			brokerCommissionCents += share.AmountCents
+		}
+	}
+	// The residual of the resolved closing-company pool belongs to the agency.
+	// When no broker is configured, the full commission pool remains an agency
+	// amount pending later distribution rather than disappearing from the
+	// owner's settlement.
+	// Franchise royalty is paid out of the closing agency's commission share;
+	// it is not an extra seller deduction. Keep it as a third-party obligation
+	// and expose only the residual as effective agency revenue.
+	agencyRetainedCents := plan.TotalAmountCents - brokerCommissionCents - royaltyPayableCents
+	if agencyRetainedCents < 0 {
+		return fmt.Errorf("broker and royalty obligations exceed resolved closing commission pool: brokers=%d royalty=%d pool=%d", brokerCommissionCents, royaltyPayableCents, plan.TotalAmountCents)
+	}
+	commissionPoolCents := plan.TotalAmountCents + partnerPayableCents
+	if partnerPayableCents > 0 && strings.TrimSpace(partnerID) == "" {
+		return errors.New("partner identity is required for a cross-company sale obligation")
+	}
+	if royaltyPayableCents > 0 && strings.TrimSpace(royaltyPayeeID) == "" {
+		return errors.New("royalty payee identity is required for a franchise sale obligation")
+	}
+	if commissionPoolCents > totalSaleCents {
+		return fmt.Errorf("sale obligations exceed sale value: obligations=%d sale=%d", commissionPoolCents, totalSaleCents)
+	}
+
+	ownerByCharge := allocateCentsProportionally(totalSaleCents-commissionPoolCents, saleCharges)
+	brokerByCharge := allocateCentsProportionally(brokerCommissionCents, saleCharges)
+	partnerByCharge := allocateCentsProportionally(partnerPayableCents, saleCharges)
+	royaltyByCharge := allocateCentsProportionally(royaltyPayableCents, saleCharges)
+	retainedByCharge := allocateCentsProportionally(agencyRetainedCents, saleCharges)
+	for i, c := range saleCharges {
+		items := make([]charge.LineItem, 0, 4)
+		appendItem := func(description, sourceType, sourceID string, amount int64, economicOwnerID string, allocationType charge.AllocationType) {
+			if amount <= 0 {
+				return
+			}
+			items = append(items, charge.LineItem{
+				Description: description, SourceType: sourceType, SourceID: sourceID,
+				AmountCents: amount, EconomicOwnerID: economicOwnerID,
+				SettlementMode: charge.SettlementModeCollection, AllocationType: allocationType,
+			})
+		}
+		appendItem("Saldo do proprietário", "sale_owner_proceeds", "owner_proceeds", ownerByCharge[i], c.OwnerID, charge.AllocationTypeOwnerPayable)
+		appendItem("Comissões a corretores", "sale_commission_payable", "broker_commissions", brokerByCharge[i], c.TenantID, charge.AllocationTypeCommissionPayable)
+		appendItem("Comissão da empresa captadora", "sale_partner_payable", "owner_company_commission", partnerByCharge[i], partnerID, charge.AllocationTypePartnerPayable)
+		appendItem("Royalty de franquia", "sale_royalty_payable", "franchise_royalty", royaltyByCharge[i], royaltyPayeeID, charge.AllocationTypeRoyaltyPayable)
+		appendItem("Retenção da imobiliária", "sale_agency_retained", "agency_retained", retainedByCharge[i], c.TenantID, charge.AllocationTypeRevenue)
+		if len(items) == 0 {
+			return fmt.Errorf("sale charge %s produced an empty economic composition", c.ID)
+		}
+		if len(c.Payments) > 0 || c.Status == charge.StatusPaid || c.Status == charge.StatusPartiallyPaid {
+			if err := ensureSaleCompositionMatches(c, items); err != nil {
+				return fmt.Errorf("sale charge %s was already paid with another composition: %w", c.ID, err)
+			}
+			continue
+		}
+		if err := c.SetLineItems(items); err != nil {
+			return fmt.Errorf("build economic composition for sale charge %s: %w", c.ID, err)
+		}
+		if err := s.Update(ctx, c); err != nil {
+			return fmt.Errorf("persist economic composition for sale charge %s: %w", c.ID, err)
+		}
+	}
+	return nil
+}
+
+type proportionalChargeRemainder struct {
+	index     int
+	amount    int64
+	remainder int64
+}
+
+func allocateCentsProportionally(totalCents int64, charges []*charge.Charge) []int64 {
+	allocated := make([]int64, len(charges))
+	if totalCents <= 0 || len(charges) == 0 {
+		return allocated
+	}
+	var baseCents int64
+	shares := make([]proportionalChargeRemainder, len(charges))
+	for _, c := range charges {
+		baseCents += c.Amount.Cents()
+	}
+	if baseCents <= 0 {
+		return allocated
+	}
+	allocatedBase := int64(0)
+	for i, c := range charges {
+		numerator := totalCents * c.Amount.Cents()
+		allocated[i] = numerator / baseCents
+		shares[i] = proportionalChargeRemainder{index: i, amount: allocated[i], remainder: numerator % baseCents}
+		allocatedBase += allocated[i]
+	}
+	sort.SliceStable(shares, func(i, j int) bool { return shares[i].remainder > shares[j].remainder })
+	for residual := totalCents - allocatedBase; residual > 0; residual-- {
+		allocated[shares[(totalCents-allocatedBase-residual)%int64(len(shares))].index]++
+	}
+	return allocated
+}
+
+func ensureSaleCompositionMatches(c *charge.Charge, expected []charge.LineItem) error {
+	if len(c.LineItems) != len(expected) {
+		return fmt.Errorf("line-item count is %d, expected %d", len(c.LineItems), len(expected))
+	}
+	for i, item := range expected {
+		actual := c.LineItems[i]
+		if actual.Description != item.Description || actual.AmountCents != item.AmountCents ||
+			actual.SourceType != item.SourceType || actual.SourceID != item.SourceID ||
+			actual.EconomicOwnerID != item.EconomicOwnerID || actual.AllocationType != item.AllocationType {
+			return fmt.Errorf("line item %d does not match the resolved sale plan", i)
+		}
+	}
 	return nil
 }
 

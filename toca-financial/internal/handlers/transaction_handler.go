@@ -3,7 +3,6 @@ package handlers
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +23,17 @@ type TransactionHandler struct {
 
 func NewTransactionHandler(svc *service.TransactionService) *TransactionHandler {
 	return &TransactionHandler{service: svc}
+}
+
+func respondTransactionLifecycleError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, transaction.ErrTransactionNotFound):
+		response.NotFound(c, "transaction not found")
+	case errors.Is(err, transaction.ErrInvalidStatusTransition), errors.Is(err, transaction.ErrConcurrentModification):
+		response.Conflict(c, err.Error())
+	default:
+		respondInternalError(c, err)
+	}
 }
 
 func getTransactionIdempotencyKey(c *gin.Context) string {
@@ -177,7 +187,7 @@ func (h *TransactionHandler) GetByID(c *gin.Context) {
 	}
 	t, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		respondTransactionLifecycleError(c, err)
 		return
 	}
 	response.Success(c, "Transaction retrieved successfully", t)
@@ -198,7 +208,7 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 
 	existing, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		respondTransactionLifecycleError(c, err)
 		return
 	}
 
@@ -257,11 +267,7 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		if errors.Is(err, transaction.ErrInvalidStatusTransition) || errors.Is(err, transaction.ErrConcurrentModification) {
-			response.Conflict(c, err.Error())
-			return
-		}
-		respondInternalError(c, err)
+		respondTransactionLifecycleError(c, err)
 		return
 	}
 
@@ -290,11 +296,7 @@ func (h *TransactionHandler) Settle(c *gin.Context) {
 
 	t, err := h.service.Settle(c.Request.Context(), id, tenantID, req.PaymentDate, req.PaymentMethod)
 	if err != nil {
-		if errors.Is(err, transaction.ErrInvalidStatusTransition) || errors.Is(err, transaction.ErrConcurrentModification) {
-			response.Conflict(c, err.Error())
-			return
-		}
-		respondInternalError(c, err)
+		respondTransactionLifecycleError(c, err)
 		return
 	}
 
@@ -310,11 +312,7 @@ func (h *TransactionHandler) Delete(c *gin.Context) {
 	}
 
 	if err := h.service.Delete(c.Request.Context(), id, tenantID); err != nil {
-		if errors.Is(err, transaction.ErrInvalidStatusTransition) {
-			response.Conflict(c, err.Error())
-			return
-		}
-		respondInternalError(c, err)
+		respondTransactionLifecycleError(c, err)
 		return
 	}
 
@@ -342,11 +340,7 @@ func (h *TransactionHandler) Reverse(c *gin.Context) {
 
 	reversed, err := h.service.Reverse(c.Request.Context(), id, tenantID, req.Reason, operatorID)
 	if err != nil {
-		if errors.Is(err, transaction.ErrInvalidStatusTransition) || errors.Is(err, transaction.ErrConcurrentModification) {
-			response.Conflict(c, err.Error())
-			return
-		}
-		respondInternalError(c, err)
+		respondTransactionLifecycleError(c, err)
 		return
 	}
 

@@ -26,6 +26,20 @@ export interface TransferPreview {
   net_cents: number;
 }
 
+export interface EconomicCompositionPreview {
+  flow: string;
+  gross_cents: number;
+  commission_pool_cents: number;
+  commission_payable_cents: number;
+  partner_payable_cents: number;
+  agency_revenue_cents: number;
+  agency_retained_cents: number;
+  owner_payable_cents: number;
+  reserved_cents: number;
+  available_cents: number;
+  deductions_cents: number;
+}
+
 export interface FinancialPreview {
   deal_id: string;
   contract_id?: string;
@@ -33,6 +47,7 @@ export interface FinancialPreview {
   charges: ChargePreview[];
   commissions: CommissionPreview[];
   transfers?: TransferPreview[];
+  composition?: EconomicCompositionPreview;
   total_charges_cents: number;
   total_commission_cents: number;
   total_transfers_cents: number;

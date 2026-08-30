@@ -17,6 +17,17 @@ export type TransactionStatus =
   | 'Cancelado';
 export type PayerKind = 'tenant' | 'owner' | 'broker' | 'partner' | 'external';
 
+export interface TransactionEconomicBreakdown {
+  flow: 'sale' | 'rent' | string;
+  gross_cents: number;
+  commission_pool_cents: number;
+  commission_payable_cents: number;
+  partner_payable_cents: number;
+  agency_retained_cents: number;
+  owner_payable_cents: number;
+  discount_cents: number;
+}
+
 export interface TransactionDTO {
  id: string;
  contract_id: string;
@@ -45,6 +56,8 @@ export interface TransactionDTO {
  operation_id?: string;
  /** Stable unique identifier of this posting inside the batch. */
  posting_id?: string;
+ deal_id?: string;
+ economic_breakdown?: TransactionEconomicBreakdown;
 }
 
 export interface CreateTransactionDTO {
@@ -90,6 +103,7 @@ export interface UpdateTransactionDTO {
 
 export interface CreateTransactionBatchItem {
   contract_id: string;
+  deal_id?: string;
   type: TransactionType;
   description: string;
   value: number;
@@ -98,6 +112,7 @@ export interface CreateTransactionBatchItem {
   payment_method?: string;
   broker_id?: string;
   role?: string;
+  flow?: 'sale' | 'rent';
 }
 
 export interface CreateTransactionBatchResult {

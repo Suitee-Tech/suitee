@@ -120,6 +120,14 @@ describe("manual posting durability", () => {
     });
   });
 
+  it("mantém toda a comissão na imobiliária quando não há corretor pagável", () => {
+    expect(allocateManualCommissionCents(5_880_000, [])).toEqual({
+      brokerPoolCents: 0,
+      brokerCents: [],
+      agencyCents: 5_880_000,
+    });
+  });
+
   it("mantém fingerprint econômico e payload/data exatos através de reload", () => {
     const intentFingerprint = manualPostingIntentFingerprint(items("2026-08-13"), []);
     expect(manualPostingIntentFingerprint(items("2026-08-14"), [])).toBe(intentFingerprint);
@@ -165,6 +173,23 @@ describe("manual posting durability", () => {
     };
     persistManualPostingAttempt("tenant-a", attempt);
     expect(findManualPostingAttempt("tenant-a", intentFingerprint)).toEqual(attempt);
+  });
+
+  it("vincula o fingerprint econômico ao negócio que origina o repasse", () => {
+    const saleItems: CreateTransactionBatchItem[] = [{
+      ...items("2026-08-13")[0],
+      description: "Recebimento - Venda",
+      flow: "sale",
+      deal_id: "deal-1",
+    }];
+    const retention = { percentage: 100, amount: 58_800 };
+    const first = manualPostingIntentFingerprint(saleItems, [], retention);
+
+    expect(manualPostingIntentFingerprint(
+      [{ ...saleItems[0], deal_id: "deal-2" }],
+      [],
+      retention,
+    )).not.toBe(first);
   });
 
   it("limpa somente a tentativa confirmada e preserva outras pendentes", () => {

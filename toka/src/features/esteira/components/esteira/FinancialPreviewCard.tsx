@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, Calendar, Coins, Receipt, TrendingUp, Users } from "lucide-react";
+import { AlertCircle, Calendar, Coins, Receipt, TrendingUp, Users, Wallet } from "lucide-react";
 import { financialPreviewService, FinancialPreview } from "../../../../shared/services/financialPreview.service";
 import { formatMoneyBR } from "../../../../shared/utils/format";
 
@@ -68,6 +68,7 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  const commissions = data.commissions ?? [];
  const transfers = data.transfers ?? [];
  const notes = data.notes ?? [];
+ const composition = data.composition;
 
  return (
  <div className="space-y-4">
@@ -97,6 +98,40 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  </div>
  )}
  </div>
+
+ {composition && (
+ <Section icon={Wallet} title={composition.flow === "sale" ? "Destino do valor da venda" : "Destino do recebimento mensal"}>
+ <div className="p-4 space-y-3">
+ {composition.flow === "sale" ? (
+ <>
+ <CompositionRow label="Recebimento previsto do comprador" value={fmt(composition.gross_cents)} />
+ <CompositionRow label="Obrigação líquida ao proprietário" value={fmt(composition.owner_payable_cents)} tone="strong" />
+ <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-2">
+ <CompositionRow label="Comissão total da venda" value={fmt(composition.commission_pool_cents)} />
+ <div className="border-t border-border pt-2 space-y-2">
+ <CompositionRow label="Comissões a corretores" value={fmt(composition.commission_payable_cents)} tone="negative" />
+ {composition.partner_payable_cents > 0 && <CompositionRow label="Parceiros, entidades e royalties" value={fmt(composition.partner_payable_cents)} tone="negative" />}
+ <CompositionRow label="Receita efetiva da imobiliária" value={fmt(composition.agency_retained_cents)} tone="positive" />
+ </div>
+ </div>
+ <p className="pt-2 text-xs text-muted-foreground border-t border-border">
+ O valor do proprietário e a comissão total fecham o recebimento da venda; dentro da comissão, cada obrigação permanece separada da receita da imobiliária.
+ </p>
+ </>
+ ) : (
+ <>
+ <CompositionRow label="Aluguel recebido" value={fmt(composition.gross_cents)} />
+ <CompositionRow label="Receita da imobiliária · taxa de administração" value={fmt(composition.agency_revenue_cents)} tone="positive" />
+ {composition.deductions_cents > 0 && <CompositionRow label="Encargos e descontos previstos" value={`− ${fmt(composition.deductions_cents)}`} tone="negative" />}
+ <CompositionRow label="Saldo disponível ao proprietário" value={fmt(composition.available_cents)} tone="strong" />
+ <p className="pt-2 text-xs text-muted-foreground border-t border-border">
+ Contas administradas e valores de liquidação direta devem consumir o reservado antes do repasse.
+ </p>
+ </>
+ )}
+ </div>
+ </Section>
+ )}
 
  {/* Charges */}
  {charges.length > 0 && (
@@ -185,6 +220,16 @@ function SummaryStat({ icon: Icon, label, value, count }: SummaryStatProps) {
  <p className="text-sm font-bold text-foreground">{value}</p>
  <p className="text-xs text-muted-foreground">{count} {count === 1 ? "item" : "itens"}</p>
  </div>
+ </div>
+ );
+}
+
+function CompositionRow({ label, value, tone }: { label: string; value: string; tone?: "positive" | "negative" | "strong" }) {
+ const color = tone === "positive" ? "text-status-ok" : tone === "negative" ? "text-status-critical" : tone === "strong" ? "text-primary-700" : "text-foreground";
+ return (
+ <div className="flex items-center justify-between gap-4 text-sm">
+ <span className={tone === "strong" ? "font-bold text-foreground" : "text-muted-foreground"}>{label}</span>
+ <span className={`shrink-0 font-bold tabular-nums ${color}`}>{value}</span>
  </div>
  );
 }

@@ -51,6 +51,9 @@ func (r *transactionPostgresRepository) GetByID(ctx context.Context, tenantID, i
 	var metadata []byte
 	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.transactions WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, transaction.ErrTransactionNotFound
+		}
 		return nil, fmt.Errorf("transaction not found: %w", err)
 	}
 	var t transaction.Transaction
@@ -84,6 +87,42 @@ func (r *transactionPostgresRepository) GetBySourceEventID(ctx context.Context, 
 	return &t, nil
 }
 
+// ListByOperationID returns every immutable posting line created by one manual
+// command. It is used to hydrate pre-waterfall receipt rows during settlement.
+func (r *transactionPostgresRepository) ListByOperationID(ctx context.Context, tenantID, operationID string) ([]*transaction.Transaction, error) {
+	if strings.TrimSpace(tenantID) == "" || strings.TrimSpace(operationID) == "" {
+		return nil, nil
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT metadata
+		FROM financial.transactions
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'operation_id') = $2
+		ORDER BY created_at ASC, id ASC
+	`, tenantID, operationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]*transaction.Transaction, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var item transaction.Transaction
+		if err := json.Unmarshal(metadata, &item); err != nil {
+			return nil, err
+		}
+		items = append(items, &item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 func (r *transactionPostgresRepository) Update(ctx context.Context, t *transaction.Transaction) error {
 	t.UpdatedAt = time.Now()
 	metadata, err := json.Marshal(t)
@@ -99,7 +138,7 @@ func (r *transactionPostgresRepository) Update(ctx context.Context, t *transacti
 		return err
 	}
 	if rows != 1 {
-		return fmt.Errorf("transaction not found")
+		return transaction.ErrTransactionNotFound
 	}
 	return nil
 }
@@ -108,7 +147,6 @@ func (r *transactionPostgresRepository) Update(ctx context.Context, t *transacti
 // lost update on the JSON aggregate. Legacy rows without updated_at may be
 // claimed once with an expected zero revision.
 func (r *transactionPostgresRepository) UpdateIfVersion(ctx context.Context, t *transaction.Transaction, expected time.Time) (bool, error) {
-	expectedVersion := expected.Format(time.RFC3339Nano)
 	t.UpdatedAt = time.Now()
 	metadata, err := json.Marshal(t)
 	if err != nil {
@@ -121,10 +159,10 @@ func (r *transactionPostgresRepository) UpdateIfVersion(ctx context.Context, t *
 		  AND tenant_id = $3
 		  AND deleted_at IS NULL
 		  AND (
-			metadata->>'updated_at' = $4
+			NULLIF(metadata->>'updated_at', '')::timestamptz = $4
 			OR ($5 AND NOT (metadata ? 'updated_at'))
 		  )
-	`, string(metadata), t.ID, t.TenantID, expectedVersion, expected.IsZero())
+	`, string(metadata), t.ID, t.TenantID, expected, expected.IsZero())
 	if err != nil {
 		return false, err
 	}
@@ -145,7 +183,7 @@ func (r *transactionPostgresRepository) Delete(ctx context.Context, id, tenantID
 		return err
 	}
 	if rows != 1 {
-		return fmt.Errorf("transaction not found")
+		return transaction.ErrTransactionNotFound
 	}
 	return nil
 }
