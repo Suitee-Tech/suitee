@@ -145,7 +145,7 @@ func TestFinancialReportingPostgres_EndToEndConsistency(t *testing.T) {
 	insertFinancialFixture(t, ctx, db, "charges", paidChargeID, tenantID, map[string]any{
 		"id": paidChargeID, "tenant_id": tenantID, "contract_id": uuid.NewString(),
 		"type": "RENT", "description": "Aluguel legado", "status": "Pago",
-		"total_amount": 50.00, "due_date": now.Add(-24 * time.Hour),
+		"total_amount": 50.00, "paid_amount": 50.00, "due_date": now.Add(-24 * time.Hour),
 		"paid_at": now.Add(-2 * time.Hour), "updated_at": now.Add(-2 * time.Hour),
 		"payments": []map[string]any{
 			{"id": uuid.NewString(), "amount_cents": 5000, "method": "PIX", "paid_at": now.Add(-2 * time.Hour)},

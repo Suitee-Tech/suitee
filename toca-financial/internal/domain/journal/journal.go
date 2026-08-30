@@ -124,11 +124,15 @@ func New(tenantID, contractID, description string, date time.Time, legs []Leg) (
 	if strings.TrimSpace(tenantID) == "" {
 		return nil, fmt.Errorf("%w: tenant_id is required", ErrInvalidEntry)
 	}
+	// PostgreSQL timestamptz persists microseconds. Canonicalizing before
+	// serializing the JSON witness keeps journal dates identical to the typed
+	// lifecycle timestamps used by payment/reversal guards.
+	date = date.UTC().Truncate(time.Microsecond)
 	entry := &Entry{
 		ID:          uuid.New().String(),
 		TenantID:    tenantID,
 		ContractID:  strings.TrimSpace(contractID),
-		Date:        date.UTC(),
+		Date:        date,
 		Description: description,
 		Legs:        append([]Leg(nil), legs...),
 		Status:      StatusPosted,
@@ -252,7 +256,7 @@ func (e *Entry) MarkReconciled(reconciledAt time.Time) error {
 	if reconciledAt.IsZero() {
 		reconciledAt = time.Now().UTC()
 	}
-	reconciledAt = reconciledAt.UTC()
+	reconciledAt = reconciledAt.UTC().Truncate(time.Microsecond)
 	e.ReconciliationDate = &reconciledAt
 	e.UpdatedAt = time.Now().UTC()
 	return nil
