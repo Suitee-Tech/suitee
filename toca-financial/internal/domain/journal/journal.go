@@ -37,6 +37,7 @@ const (
 	AccountPartnerPayable    Account = "partner_payable"    // valor devido a empresa parceira
 	AccountRoyaltyPayable    Account = "royalty_payable"    // royalty devido a franqueadora
 	AccountTaxWithheld       Account = "tax_withheld"       // tributo retido a recolher
+	AccountOtherPayable      Account = "other_payable"      // outras retenções a destinar
 	AccountWithdrawalPayable Account = "withdrawal_payable" // saque a pagar
 	// Patrimônio líquido.
 	AccountEquity Account = "equity" // patrimônio líquido da imobiliária (disponível para saque)
@@ -55,6 +56,7 @@ var ValidAccounts = map[Account]bool{
 	AccountPartnerPayable:     true,
 	AccountRoyaltyPayable:     true,
 	AccountTaxWithheld:        true,
+	AccountOtherPayable:       true,
 	AccountWithdrawalPayable:  true,
 	AccountEquity:             true,
 	AccountRevenue:            true,

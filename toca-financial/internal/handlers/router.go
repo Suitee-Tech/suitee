@@ -73,6 +73,7 @@ func SetupRouter(
 
 	journalRepo := repository.NewJournalPostgresRepository(pgDB)
 	journalService := service.NewJournalService(journalRepo).WithDB(pgDB)
+	txService.WithJournalService(journalService)
 	withdrawalRepo := repository.NewWithdrawalPostgresRepository(pgDB)
 	withdrawalService := service.NewWithdrawalService(withdrawalRepo).
 		WithDB(pgDB).
@@ -143,6 +144,9 @@ func SetupRouter(
 		WithDB(pgDB).
 		WithJournalService(journalService).
 		WithEventBus(eventBus)
+	txService.WithManualReceiptSettlement(
+		service.NewManualReceiptSettlementService(transferService, clients.NewDealClient()).WithJournalService(journalService),
+	)
 	transferHandler := NewTransferHandler(transferService)
 	// Reuses the same deal-client used by the delinquency engine to enrich
 	// the receipt PDF with contract metadata. CRM client adds the owner

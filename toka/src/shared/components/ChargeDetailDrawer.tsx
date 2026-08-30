@@ -274,6 +274,11 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                           <span className="rounded-full border border-primary-200 bg-primary-50 px-2 py-0.5 font-bold text-primary-700">
                             {SETTLEMENT_MODE_LABEL[li.settlement_mode || ""] || li.settlement_mode || "Modo não informado"}
                           </span>
+                          {li.allocation_type && (
+                            <span className="rounded-full border border-status-ok/30 bg-status-ok-soft px-2 py-0.5 font-bold text-status-ok">
+                              {ALLOCATION_TYPE_LABEL[li.allocation_type] || li.allocation_type}
+                            </span>
+                          )}
                           <span className="text-muted-foreground" title={li.economic_owner_id}>
                             Titular econômico: <strong className="text-foreground">{partyLabel(li.economic_owner_id, charge, ownerLabel)}</strong>
                           </span>

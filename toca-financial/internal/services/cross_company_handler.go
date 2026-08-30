@@ -97,8 +97,11 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 	// Write the royalty first. A failure stops the owner and broker legs. If the
 	// owner write then fails, retrying is safe because both writes use stable
 	// source-event identifiers.
+	royaltyAmountCents := int64(0)
+	royaltyPayeeTenant := ""
 	if pf.IsFranchise() {
-		if err := h.writeFranchiseRoyalty(ctx, in, pf, float64(commissionCents)/100.0); err != nil {
+		royaltyAmountCents, royaltyPayeeTenant, err = h.writeFranchiseRoyalty(ctx, in, pf, float64(commissionCents)/100.0)
+		if err != nil {
 			return fmt.Errorf("cross-company franchise royalty for partnership %s: %w", pf.ID, err)
 		}
 	}
@@ -119,6 +122,8 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 		in.CrossCompany.OwnerAmountCents = ownerShareCents
 		in.CrossCompany.RoyaltyPercentage = pf.RoyaltyPercentage
 		in.CrossCompany.RoyaltyBaseMode = pf.EffectiveRoyaltyBase()
+		in.CrossCompany.RoyaltyAmountCents = royaltyAmountCents
+		in.CrossCompany.RoyaltyPayeeTenant = royaltyPayeeTenant
 	}
 
 	// The broker step runs next and distributes only the closing company's
@@ -147,21 +152,21 @@ func (h *CrossCompanyHandler) writeOwnerShare(ctx context.Context, eventID, cont
 	return nil
 }
 
-func (h *CrossCompanyHandler) writeFranchiseRoyalty(ctx context.Context, in ContractFinancialsInput, pf *repository.PartnershipFinancials, commissionAmount float64) error {
+func (h *CrossCompanyHandler) writeFranchiseRoyalty(ctx context.Context, in ContractFinancialsInput, pf *repository.PartnershipFinancials, commissionAmount float64) (int64, string, error) {
 	p := in.Payload
 	if pf.RoyaltyPercentage <= 0 {
-		return nil
+		return 0, "", nil
 	}
 
 	var totalDeductions float64
 	if pf.EffectiveRoyaltyBase() == "net_commission" {
 		if h.commissionService == nil {
-			return fmt.Errorf("commission service is required for net-commission royalty")
+			return 0, "", fmt.Errorf("commission service is required for net-commission royalty")
 		}
 		commissions, err := h.commissionService.ListByDeal(ctx, p.TenantID, p.DealID)
 		if err != nil {
 			log.Printf("[WARN] cross-company: failed to load commissions for deal %s to compute net deductions: %v", p.DealID, err)
-			return fmt.Errorf("load commissions for net-commission royalty: %w", err)
+			return 0, "", fmt.Errorf("load commissions for net-commission royalty: %w", err)
 		}
 		for _, c := range commissions {
 			totalDeductions += c.SumDeductions()
@@ -169,20 +174,24 @@ func (h *CrossCompanyHandler) writeFranchiseRoyalty(ctx context.Context, in Cont
 	}
 	base := royaltyBaseAmount(pf.EffectiveRoyaltyBase(), p.Value, commissionAmount, totalDeductions)
 	if base <= 0 {
-		return nil
+		return 0, "", nil
 	}
 	if h.partnerRoyaltyService == nil {
-		return fmt.Errorf("partner royalty service is required")
+		return 0, "", fmt.Errorf("partner royalty service is required")
 	}
 	payerTenant := pf.TargetTenant
 	payeeTenant := pf.RequesterTenant
 	if payerTenant == "" || payeeTenant == "" || payerTenant == payeeTenant {
-		return fmt.Errorf("invalid franchise direction for partnership %s", pf.ID)
+		return 0, "", fmt.Errorf("invalid franchise direction for partnership %s", pf.ID)
 	}
 	sourceEventID := events.DeriveNotificationID(in.EventID, "partner_royalty", pf.ID, p.DealID, p.ContractID, payerTenant, payeeTenant)
-	if _, err := h.partnerRoyaltyService.CreateFromEvent(ctx, sourceEventID, pf.ID, p.DealID, p.ContractID, payerTenant, payeeTenant, base, pf.RoyaltyPercentage); err != nil {
+	royalty, err := h.partnerRoyaltyService.CreateFromEvent(ctx, sourceEventID, pf.ID, p.DealID, p.ContractID, payerTenant, payeeTenant, base, pf.RoyaltyPercentage)
+	if err != nil {
 		log.Printf("[WARN] cross-company: failed to record franchise royalty for deal %s partnership %s: %v", p.DealID, pf.ID, err)
-		return err
+		return 0, "", err
 	}
-	return nil
+	if royalty == nil {
+		return 0, "", fmt.Errorf("franchise royalty persistence returned no obligation")
+	}
+	return valueobjects.NewMoneyFromFloat(royalty.Amount).Cents(), royalty.PayeeTenant, nil
 }

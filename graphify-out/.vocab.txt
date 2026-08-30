@@ -220,6 +220,7 @@ area
 areas
 arg
 args
+arqu
 arquitetura
 arquiteturais
 arquivo
@@ -526,6 +527,7 @@ card
 cardinality
 cards
 carousel
+carrega
 carrego
 carries
 cas
@@ -1016,6 +1018,7 @@ demais
 demonstrativo
 demonstrativos
 denied
+densidade
 dentro
 deos
 depend
@@ -1046,6 +1049,7 @@ despesas
 desqualificado
 desqualificar
 desta
+destinations
 destravar
 destructive
 detail
@@ -1067,6 +1071,7 @@ determin
 deterministic
 dev
 deve
+devem
 devolu
 devtools
 dia
@@ -1132,6 +1137,7 @@ distinguir
 distrato
 distribui
 distribuir
+distributed
 distribution
 dito
 diverg
@@ -1393,6 +1399,7 @@ expira
 expire
 expired
 expl
+explains
 explicit
 explicitamente
 explicitly
@@ -1591,6 +1598,7 @@ func
 funciona
 funcionais
 funcional
+funcionalidade
 funcionalidades
 funcionou
 function
@@ -1709,6 +1717,7 @@ herdado
 herdados
 hex
 hidden
+hides
 hier
 hierarquia
 high
@@ -1837,6 +1846,7 @@ infer
 inferior
 infers
 info
+informa
 informe
 informes
 infra
@@ -2126,6 +2136,7 @@ maior
 mais
 major
 make
+makes
 mal
 malformed
 managed
@@ -2182,6 +2193,7 @@ mcp
 mean
 media
 mega
+mel
 melhor
 melhorar
 melhore
@@ -2259,6 +2271,7 @@ mock
 mocked
 mocks
 mod
+modais
 modal
 modalidades
 modals
@@ -2421,6 +2434,7 @@ oauth
 object
 objects
 objetivos
+obligation
 obriga
 obrigat
 observabilidade
@@ -2656,6 +2670,7 @@ peri
 period
 periods
 perl
+permanecer
 permiss
 permission
 permissions
@@ -2776,6 +2791,7 @@ pre
 precedence
 precisa
 precision
+preciso
 predicate
 pref
 preference
@@ -2870,6 +2886,7 @@ promover
 prompt
 pronta
 proof
+proofs
 prop
 propaga
 propagate
@@ -2878,6 +2895,7 @@ properties
 property
 propor
 proportional
+proportionally
 proposal
 proposals
 proposed
@@ -3158,6 +3176,7 @@ rental
 rentals
 reopen
 reopens
+reorganizar
 repair
 repairing
 repairs
@@ -3280,6 +3299,7 @@ reverse
 reversed
 review
 revis
+revisar
 revise
 revision
 revocation
@@ -3387,6 +3407,7 @@ scripts
 scroll
 sdk
 search
+searchable
 second
 seconds
 secret
@@ -3549,6 +3570,7 @@ sonner
 sort
 sorted
 source
+sources
 space
 spacing
 spec
@@ -3607,6 +3629,7 @@ storing
 str
 stream
 streaming
+streams
 strict
 string
 strings

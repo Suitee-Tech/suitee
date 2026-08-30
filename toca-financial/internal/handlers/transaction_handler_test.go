@@ -198,3 +198,17 @@ func TestTransactionHandler_SettleReversedReturnsConflict(t *testing.T) {
 		t.Fatalf("reversed transaction was reopened: %s", entry.Status)
 	}
 }
+
+func TestTransactionHandler_SettleUnknownIDReturnsNotFound(t *testing.T) {
+	repo := newTransactionHandlerRepo()
+	router := transactionHandlerRouter(repo)
+
+	request := httptest.NewRequest(http.MethodPost, "/transactions/not-a-transaction/settle", bytes.NewBufferString(`{}`))
+	request.Header.Set("Content-Type", "application/json")
+	responseRecorder := httptest.NewRecorder()
+	router.ServeHTTP(responseRecorder, request)
+
+	if responseRecorder.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", responseRecorder.Code, responseRecorder.Body.String())
+	}
+}

@@ -4,12 +4,14 @@ import type { Charge } from "../../../services/charge.service";
 import type { Commission } from "../../../services/commission.service";
 import type { OwnerTransfer } from "../../../services/transfer.service";
 import type { PayoutOrder } from "../../../services/payoutOrder.service";
+import type { TransactionDTO } from "../../../services/transaction.service";
 
 import {
   chargeToLancamento,
   commissionToLancamento,
   mapLancamentos,
   payoutOrderToRoyaltyLancamento,
+  transactionToLancamento,
   transferToLancamento,
 } from "../mappers";
 
@@ -178,7 +180,7 @@ describe("transferToLancamento", () => {
   it("maps APPROVED and preserves deductions in kind_data", () => {
     const l = transferToLancamento(baseTransfer);
     expect(l.status).toBe("aprovado");
-    expect(l.amount).toBe(3000);
+    expect(l.amount).toBe(2500);
     expect(l.net_amount).toBe(2500);
     expect(l.kind_data.admin_fee_amount).toBe(300);
     expect(l.kind_data.maintenance_deductions).toBe(150);
@@ -191,6 +193,36 @@ describe("transferToLancamento", () => {
     expect(transferToLancamento(baseTransfer).timeline_summary.last_event_label).toBe(
       "Aprovado",
     );
+  });
+
+  it("identifies a sale settlement and preserves its economic waterfall", () => {
+    const sale = transferToLancamento({
+      ...baseTransfer,
+      id: "sale-transfer",
+      settlement_type: "sale",
+      gross_rent: 980000,
+      net_amount: 921200,
+      economic_breakdown: {
+        flow: "sale",
+        gross_cents: 98000000,
+        owner_payable_cents: 92120000,
+        reserved_cents: 0,
+        available_cents: 92120000,
+        agency_revenue_cents: 2352000,
+        commission_payable_cents: 3528000,
+        partner_payable_cents: 0,
+        agency_retained_cents: 2352000,
+        discount_cents: 0,
+        deductions_cents: 0,
+      },
+    });
+
+    expect(sale.origin.label).toBe("Venda · 2026-05");
+    expect(sale.amount).toBe(921200);
+    expect(sale.net_amount).toBe(921200);
+    expect(sale.kind_data.settlement_type).toBe("sale");
+    expect(sale.kind_data.economic_breakdown?.owner_payable_cents).toBe(92120000);
+    expect(sale.kind_data.economic_breakdown?.agency_retained_cents).toBe(2352000);
   });
 });
 
@@ -224,6 +256,41 @@ describe("payoutOrderToRoyaltyLancamento", () => {
   it("returns null for non-royalty payouts (broker/manual)", () => {
     const broker: PayoutOrder = { ...basePayoutOrder, source_type: "manual" };
     expect(payoutOrderToRoyaltyLancamento(broker)).toBeNull();
+  });
+});
+
+describe("transactionToLancamento", () => {
+  it("preserves the sale waterfall that explains the receipt destination", () => {
+    const transaction: TransactionDTO = {
+      id: "receipt-sale",
+      tenant_id: "tenant-sale",
+      contract_id: "contract-sale",
+      deal_id: "deal-sale",
+      type: "receita",
+      description: "Recebimento - Venda",
+      value: 980000,
+      date: "2026-08-29T00:00:00Z",
+      status: "PENDING",
+      created_at: "2026-08-29T00:00:00Z",
+      updated_at: "2026-08-29T00:00:00Z",
+      economic_breakdown: {
+        flow: "sale",
+        gross_cents: 98000000,
+        commission_pool_cents: 5880000,
+        commission_payable_cents: 3528000,
+        partner_payable_cents: 0,
+        agency_retained_cents: 2352000,
+        owner_payable_cents: 92120000,
+        discount_cents: 0,
+      },
+    };
+
+    const lancamento = transactionToLancamento(transaction);
+    expect(lancamento.kind_data.deal_id).toBe("deal-sale");
+    expect(lancamento.kind_data.economic_breakdown?.gross_cents).toBe(98000000);
+    expect(lancamento.kind_data.economic_breakdown?.commission_payable_cents).toBe(3528000);
+    expect(lancamento.kind_data.economic_breakdown?.agency_retained_cents).toBe(2352000);
+    expect(lancamento.kind_data.economic_breakdown?.owner_payable_cents).toBe(92120000);
   });
 });
 

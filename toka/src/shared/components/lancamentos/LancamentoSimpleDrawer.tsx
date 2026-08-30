@@ -24,7 +24,7 @@ import { toast } from "sonner";
 import { Button } from "../../ui/button";
 import { formatCurrencyBRL0 } from "../../utils/format";
 import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
-import type { Lancamento, RoyaltyLancamento, TransferLancamento } from "../../lib/lancamentos/types";
+import type { Lancamento, RoyaltyLancamento, TransactionLancamento, TransferLancamento } from "../../lib/lancamentos/types";
 import { DivergenceResolutionCard } from "./DivergenceResolutionCard";
 import { FinancialProofCard } from "./FinancialProofCard";
 
@@ -33,6 +33,8 @@ export interface LancamentoSimpleDrawerActions {
   canProcess?: boolean;
   canDownloadReceipt?: boolean;
   canSettle?: boolean;
+  approving?: boolean;
+  processing?: boolean;
   settling?: boolean;
   onApprove?: () => void;
   onProcess?: () => void;
@@ -121,6 +123,7 @@ export function LancamentoSimpleDrawer({ lancamento, onClose, onNavigate, diverg
               <FactsBlock lancamento={lancamento} />
               {lancamento.kind === "transfer" && <TransferSection l={lancamento} />}
               {lancamento.kind === "royalty" && <RoyaltySection l={lancamento} />}
+              {lancamento.kind === "transaction" && <TransactionSection l={lancamento} />}
               <MetadataBlock lancamento={lancamento} />
             </div>
 
@@ -192,10 +195,14 @@ function StatusBlock({ lancamento }: { lancamento: Lancamento }) {
 }
 
 function FactsBlock({ lancamento }: { lancamento: Lancamento }) {
+  const hasDistinctNetAmount =
+    lancamento.net_amount !== undefined &&
+    Math.abs(lancamento.net_amount - lancamento.amount) > 0.005;
+
   return (
     <div className="grid grid-cols-2 gap-4">
       <Fact icon={DollarSign} label="Valor" value={formatCurrencyBRL0(lancamento.amount)} />
-      {lancamento.net_amount !== undefined && <Fact icon={DollarSign} label="Líquido" value={formatCurrencyBRL0(lancamento.net_amount)} />}
+      {hasDistinctNetAmount && <Fact icon={DollarSign} label="Líquido" value={formatCurrencyBRL0(lancamento.net_amount!)} />}
       {lancamento.due_at && <Fact icon={Calendar} label="Vencimento" value={formatDateTime(lancamento.due_at)} />}
       {lancamento.settled_at && <Fact icon={Calendar} label="Liquidado em" value={formatDateTime(lancamento.settled_at)} accent="ok" />}
       <Fact icon={FileText} label="Origem" value={lancamento.origin.label ?? lancamento.origin.entity_kind} />
@@ -204,12 +211,30 @@ function FactsBlock({ lancamento }: { lancamento: Lancamento }) {
 }
 
 function TransferSection({ l }: { l: TransferLancamento }) {
+  const breakdown = l.kind_data.economic_breakdown;
+  const isSale = l.kind_data.settlement_type === "sale" || breakdown?.flow === "sale";
   return (
-    <Section title="Detalhes do Repasse">
-      <Fact icon={DollarSign} label="Aluguel Bruto" value={formatCurrencyBRL0(l.kind_data.gross_rent)} />
-      <Fact icon={DollarSign} label={`Taxa Admin (${l.kind_data.admin_fee_percent}%)`} value={formatCurrencyBRL0(l.kind_data.admin_fee_amount)} />
-      <Fact icon={DollarSign} label="Manutenção" value={formatCurrencyBRL0(l.kind_data.maintenance_deductions)} />
-      <Fact icon={DollarSign} label="Outras Deduções" value={formatCurrencyBRL0(l.kind_data.other_deductions)} />
+    <Section title={isSale ? "Liquidação da venda" : "Detalhes do Repasse"}>
+      {isSale && breakdown ? (
+        <>
+          <Fact icon={DollarSign} label="Valor recebido" value={formatCurrencyBRL0(breakdown.gross_cents / 100)} />
+          <Fact icon={DollarSign} label="Obrigação ao proprietário" value={formatCurrencyBRL0(breakdown.owner_payable_cents / 100)} accent="ok" />
+          <Fact icon={DollarSign} label="Comissões a terceiros" value={formatCurrencyBRL0(breakdown.commission_payable_cents / 100)} accent="critical" />
+          <Fact icon={DollarSign} label="Obrigações a parceiros" value={formatCurrencyBRL0(breakdown.partner_payable_cents / 100)} accent="critical" />
+          {breakdown.discount_cents > 0 && <Fact icon={DollarSign} label="Descontos aplicados" value={formatCurrencyBRL0(breakdown.discount_cents / 100)} accent="critical" />}
+          <Fact icon={DollarSign} label="Receita retida pela imobiliária" value={formatCurrencyBRL0(breakdown.agency_retained_cents / 100)} accent="ok" />
+          <Fact icon={DollarSign} label="Disponível para repasse" value={formatCurrencyBRL0(breakdown.available_cents / 100)} accent="ok" />
+        </>
+      ) : (
+        <>
+          <Fact icon={DollarSign} label="Aluguel Bruto" value={formatCurrencyBRL0(l.kind_data.gross_rent)} />
+          <Fact icon={DollarSign} label={`Taxa Admin (${l.kind_data.admin_fee_percent}%)`} value={formatCurrencyBRL0(l.kind_data.admin_fee_amount)} />
+          <Fact icon={DollarSign} label="Manutenção" value={formatCurrencyBRL0(l.kind_data.maintenance_deductions)} />
+          <Fact icon={DollarSign} label="Outras Deduções" value={formatCurrencyBRL0(l.kind_data.other_deductions)} />
+          {breakdown && <Fact icon={DollarSign} label="Reservado para encargos" value={formatCurrencyBRL0(breakdown.reserved_cents / 100)} />}
+          {breakdown && <Fact icon={DollarSign} label="Disponível ao proprietário" value={formatCurrencyBRL0(breakdown.available_cents / 100)} accent="ok" />}
+        </>
+      )}
       {l.kind_data.approved_at && <Fact icon={Calendar} label="Aprovado em" value={formatDateTime(l.kind_data.approved_at)} accent="ok" />}
       {l.kind_data.processed_at && <Fact icon={Calendar} label="Processado em" value={formatDateTime(l.kind_data.processed_at)} accent="ok" />}
     </Section>
@@ -227,6 +252,25 @@ function RoyaltySection({ l }: { l: RoyaltyLancamento }) {
           <FinancialProofCard url={l.kind_data.proof_url} />
         </div>
       )}
+    </Section>
+  );
+}
+
+function TransactionSection({ l }: { l: TransactionLancamento }) {
+  const breakdown = l.kind_data.economic_breakdown;
+  if (!breakdown || breakdown.flow !== "sale") return null;
+  return (
+    <Section title="Destino do recebimento da venda">
+      <Fact icon={DollarSign} label="Valor recebido" value={formatCurrencyBRL0(breakdown.gross_cents / 100)} />
+      <Fact icon={DollarSign} label="Comissão total" value={formatCurrencyBRL0(breakdown.commission_pool_cents / 100)} />
+      <Fact icon={DollarSign} label="Comissões a corretores" value={formatCurrencyBRL0(breakdown.commission_payable_cents / 100)} accent="critical" />
+      {breakdown.partner_payable_cents > 0 && <Fact icon={DollarSign} label="Parceiros e entidades" value={formatCurrencyBRL0(breakdown.partner_payable_cents / 100)} accent="critical" />}
+      {breakdown.discount_cents > 0 && <Fact icon={DollarSign} label="Descontos aplicados" value={formatCurrencyBRL0(breakdown.discount_cents / 100)} accent="critical" />}
+      <Fact icon={DollarSign} label="Receita efetiva da imobiliária" value={formatCurrencyBRL0(breakdown.agency_retained_cents / 100)} accent="ok" />
+      <Fact icon={Home} label="Obrigação ao proprietário" value={formatCurrencyBRL0(breakdown.owner_payable_cents / 100)} accent="ok" />
+      <p className="col-span-2 text-xs text-muted-foreground rounded-lg bg-muted/50 border border-border p-3">
+        Ao dar baixa, o repasse do proprietário será criado automaticamente com estes valores. A baixa e a obrigação são atômicas.
+      </p>
     </Section>
   );
 }
@@ -264,12 +308,24 @@ function Footer({
           </Button>
         )}
         {actions?.canApprove && (
-          <Button variant="outline" size="sm" onClick={actions.onApprove}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={actions.onApprove}
+            loading={actions.approving}
+            loadingText="Aprovando..."
+          >
             <CheckCircle2 className="w-4 h-4" /> Aprovar
           </Button>
         )}
         {actions?.canProcess && (
-          <Button variant="default" size="sm" onClick={actions.onProcess}>
+          <Button
+            variant="default"
+            size="sm"
+            onClick={actions.onProcess}
+            loading={actions.processing}
+            loadingText="Processando..."
+          >
             <PlayCircle className="w-4 h-4" /> Processar
           </Button>
         )}

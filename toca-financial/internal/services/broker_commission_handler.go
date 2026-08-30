@@ -34,10 +34,19 @@ import (
 //     leaving a repairable-but-orphaned partial graph.
 type BrokerCommissionHandler struct {
 	txService              *TransactionService
+	chargeService          *ChargeService
 	journalService         *JournalService
 	commissionService      *CommissionService
 	commissionRulesService *CommissionRulesService
 	tenantSettings         *TenantFinancialSettingsService
+}
+
+// WithChargeService lets the commission step freeze the SALE waterfall on
+// the receivables created immediately before it. The dependency is optional
+// for focused tests and legacy deployments without charge persistence.
+func (h *BrokerCommissionHandler) WithChargeService(s *ChargeService) *BrokerCommissionHandler {
+	h.chargeService = s
+	return h
 }
 
 // NewBrokerCommissionHandler builds the per-broker step. txService is
@@ -114,6 +123,9 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 			return fmt.Errorf("resolve consolidated commission plan: %w", err)
 		}
 		h.storePlan(in, plan)
+		if err := h.freezeSaleComposition(ctx, in, plan); err != nil {
+			return err
+		}
 		audit.Record(ctx, audit.Entry{
 			Action:     "commission.no_participants",
 			EntityType: "Deal",
@@ -135,6 +147,9 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		return fmt.Errorf("resolve commission plan: %w", err)
 	}
 	h.storePlan(in, plan)
+	if err := h.freezeSaleComposition(ctx, in, plan); err != nil {
+		return err
+	}
 	shares := plan.Shares
 	commissionAmount := float64(plan.TotalAmountCents) / 100.0
 
@@ -214,6 +229,26 @@ func (h *BrokerCommissionHandler) storePlan(in ContractFinancialsInput, plan Res
 	if in.CommissionPlan != nil {
 		*in.CommissionPlan = plan
 	}
+}
+
+func (h *BrokerCommissionHandler) freezeSaleComposition(ctx context.Context, in ContractFinancialsInput, plan ResolvedCommissionPlan) error {
+	if h.chargeService == nil || !isSaleDealType(in.Payload.Type) {
+		return nil
+	}
+	partnerCents := int64(0)
+	partnerID := ""
+	royaltyCents := int64(0)
+	royaltyPayeeID := ""
+	if in.CrossCompany != nil {
+		partnerCents = in.CrossCompany.OwnerAmountCents
+		partnerID = in.CrossCompany.RecipientTenant
+		royaltyCents = in.CrossCompany.RoyaltyAmountCents
+		royaltyPayeeID = in.CrossCompany.RoyaltyPayeeTenant
+	}
+	if err := h.chargeService.ApplySaleEconomicComposition(ctx, in.Payload.TenantID, in.Payload.ContractID, plan, partnerCents, partnerID, royaltyCents, royaltyPayeeID); err != nil {
+		return fmt.Errorf("freeze SALE economic composition: %w", err)
+	}
+	return nil
 }
 
 // commissionPlanInput builds the resolver input from the (already cross-company
@@ -400,4 +435,3 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 	}
 	return nil
 }
-

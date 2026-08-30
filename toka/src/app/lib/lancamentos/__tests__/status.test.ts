@@ -56,6 +56,16 @@ describe("normalizeStatus — transfer", () => {
   });
 });
 
+describe("normalizeStatus — transaction", () => {
+  it("maps the canonical backend lifecycle without falling back to pendente", () => {
+    expect(normalizeStatus("transaction", "PENDING")).toBe("pendente");
+    expect(normalizeStatus("transaction", "PAID")).toBe("pago");
+    expect(normalizeStatus("transaction", "OVERDUE")).toBe("vencido");
+    expect(normalizeStatus("transaction", "CANCELLED")).toBe("cancelado");
+    expect(normalizeStatus("transaction", "REVERSED")).toBe("revertido");
+  });
+});
+
 describe("normalizeStatus — royalty (PayoutOrder)", () => {
   it("collapses DRAFT and PENDING_REVIEW into pendente", () => {
     expect(normalizeStatus("royalty", "DRAFT")).toBe("pendente");

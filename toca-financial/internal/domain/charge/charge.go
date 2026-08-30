@@ -218,6 +218,11 @@ type LineItem struct {
 	// RuleVersionID freezes the configuration/rule revision that produced
 	// this item. Legacy/manual rows may use the charge-item policy version.
 	RuleVersionID string `json:"rule_version_id"`
+	// AllocationType lets a persisted item override the default destination
+	// inferred from EconomicOwnerID. This is needed when one SALE receipt
+	// contains both a third-party commission payable and the agency's retained
+	// share, even though both are economically owned by the tenant.
+	AllocationType AllocationType `json:"allocation_type,omitempty"`
 }
 
 // Allocation records how one slice of a payment settles to a charge item and
@@ -334,6 +339,9 @@ func (c *Charge) SetLineItems(items []LineItem) error {
 		if strings.TrimSpace(item.RuleVersionID) == "" {
 			item.RuleVersionID = deterministicRuleVersionID(c, item)
 		}
+		if item.AllocationType != "" && !IsValidAllocationType(item.AllocationType) {
+			return fmt.Errorf("line_items[%d]: invalid allocation_type %q", i, item.AllocationType)
+		}
 		normalized[i] = item
 	}
 	if err := ValidateLineItems(normalized, c.Amount.Cents()); err != nil {
@@ -385,6 +393,9 @@ func ValidateLineItems(items []LineItem, totalCents int64) error {
 		}
 		if strings.TrimSpace(it.RuleVersionID) == "" {
 			return fmt.Errorf("line_items[%d]: rule_version_id is required", i)
+		}
+		if it.AllocationType != "" && !IsValidAllocationType(it.AllocationType) {
+			return fmt.Errorf("line_items[%d]: invalid allocation_type %q", i, it.AllocationType)
 		}
 		sum += it.AmountCents
 	}

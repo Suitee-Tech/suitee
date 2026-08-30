@@ -49,7 +49,7 @@ export interface ChargeKindData {
   interest?: number;
   discount?: number;
   paid_amount?: number;
-  line_items?: Array<{ description: string; amount_cents: number }>;
+  line_items?: Array<{ description: string; amount_cents: number; allocation_type?: string }>;
   reminders_count: number;
 }
 
@@ -72,6 +72,20 @@ export interface TransferKindData {
   approved_at?: string;
   processed_at?: string;
   history_count: number;
+  settlement_type?: string;
+  economic_breakdown?: {
+    flow: string;
+    gross_cents: number;
+    owner_payable_cents: number;
+    reserved_cents: number;
+    available_cents: number;
+    agency_revenue_cents: number;
+    commission_payable_cents: number;
+    partner_payable_cents: number;
+    agency_retained_cents: number;
+    discount_cents: number;
+    deductions_cents: number;
+  };
 }
 
 export interface RoyaltyKindData {
@@ -89,6 +103,17 @@ export interface TransactionKindData {
   payment_method?: string;
   payment_date?: string;
   contract_id?: string;
+  deal_id?: string;
+  economic_breakdown?: {
+    flow: string;
+    gross_cents: number;
+    commission_pool_cents: number;
+    commission_payable_cents: number;
+    partner_payable_cents: number;
+    agency_retained_cents: number;
+    owner_payable_cents: number;
+    discount_cents: number;
+  };
   /** True when this is an ad-hoc entry not tied to a contract. */
   manual: boolean;
 }
@@ -107,4 +132,3 @@ export type Lancamento =
   | TransactionLancamento;
 
 export type LancamentoAction = "markPaid" | "approve" | "cancel" | "processTransfer" | "editDeductions" | "notify" | "viewReceipt" | "settle";
-
