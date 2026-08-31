@@ -121,4 +121,15 @@ describe("NovaComissaoModal — retry idempotente", () => {
 
     expect(mocks.createBatch.mock.calls[1][1]).not.toBe(mocks.createBatch.mock.calls[0][1]);
   });
+
+  it("impede percentual acima de 100% antes de criar o lote", async () => {
+    render(<NovaComissaoModal onCreated={vi.fn()} onClose={vi.fn()} />);
+    fillValidForm();
+    fireEvent.change(screen.getByPlaceholderText("0"), { target: { value: "120" } });
+
+    await submit();
+
+    expect(mocks.createBatch).not.toHaveBeenCalled();
+    expect(mocks.toastError).toHaveBeenCalledWith(expect.stringMatching(/menor ou igual a 100%/i));
+  });
 });

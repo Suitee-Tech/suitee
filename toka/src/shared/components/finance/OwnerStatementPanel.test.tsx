@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   ownerStatementService,
@@ -63,6 +63,19 @@ const emptyBalance: OwnerBalanceSummary = {
   updated_at: "",
 };
 
+beforeAll(() => {
+  const proto = Element.prototype as unknown as Record<string, unknown>;
+  proto.scrollIntoView ??= vi.fn();
+  proto.hasPointerCapture ??= vi.fn(() => false);
+  proto.setPointerCapture ??= vi.fn();
+  proto.releasePointerCapture ??= vi.fn();
+  (globalThis as Record<string, unknown>).ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -72,6 +85,32 @@ beforeEach(() => {
 });
 
 describe("OwnerStatementPanel", () => {
+  it("seleciona o proprietário pelo cadastro sem exigir UUID manual", async () => {
+    vi.spyOn(ownerStatementService, "getAdmin").mockResolvedValue(statement);
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    render(<OwnerStatementPanel owners={[{
+      id: "lead-marisa",
+      name: "Marisa Silva",
+      email: "marisa@example.com",
+      phone: "11999999999",
+      property: "",
+      budget: 0,
+      status: "Convertido",
+      date: "2026-01-01",
+    }]} />);
+
+    await user.click(screen.getByRole("combobox", { name: "Proprietário" }));
+    await user.click(screen.getByRole("option", { name: "Marisa Silva" }));
+    await user.click(screen.getByRole("button", { name: /gerar extrato/i }));
+
+    await waitFor(() => expect(ownerStatementService.getAdmin).toHaveBeenCalledWith(
+      "lead-marisa",
+      expect.any(Number),
+      expect.any(Number),
+    ));
+    expect(screen.queryByLabelText(/ID do proprietário/i)).not.toBeInTheDocument();
+  });
+
   it("mostra somente os bolsões autoritativos e sinaliza repasses legados fora da cobertura", async () => {
     vi.spyOn(ownerStatementService, "getAdmin").mockResolvedValue(statement);
     const user = userEvent.setup();

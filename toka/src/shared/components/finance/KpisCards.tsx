@@ -6,6 +6,12 @@ import type { KPIs } from '../../services/financialReport.service';
 
 const centsToReais = (v: number) => (typeof v === 'number' ? v / 100 : 0);
 
+const localDateISO = (date: Date) => [
+  date.getFullYear(),
+  String(date.getMonth() + 1).padStart(2, '0'),
+  String(date.getDate()).padStart(2, '0'),
+].join('-');
+
 interface KpisCardsProps {
   data: KPIs | null;
   loading?: boolean;
@@ -26,6 +32,9 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
     );
   }
 
+  const now = new Date();
+  const monthStart = localDateISO(new Date(now.getFullYear(), now.getMonth(), 1));
+  const today = localDateISO(now);
   const cards = [
     {
       label: 'Receita do mês',
@@ -44,7 +53,7 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       value: formatMoneyBR(centsToReais(data.receivable_cents)),
       icon: FileText,
       tone: 'text-status-info',
-      to: '/financeiro/lancamentos?kind=charge',
+      to: '/financeiro/lancamentos?kind=charge&status=pendente,aprovado,parcial,vencido&flow=receber',
     },
     {
       label: 'Em atraso',
@@ -52,7 +61,7 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       subtitle: `${data.overdue_count} cobrança${data.overdue_count === 1 ? '' : 's'}`,
       icon: AlertTriangle,
       tone: 'text-status-critical',
-      to: '/financeiro/lancamentos?kind=charge',
+      to: '/financeiro/lancamentos?kind=charge&status=vencido',
     },
     {
       label: 'Inadimplência',
@@ -77,7 +86,7 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       value: formatMoneyBR(centsToReais(data.commission_paid_month_cents)),
       icon: DollarSign,
       tone: 'text-primary-600',
-      to: '/financeiro/lancamentos?kind=commission',
+      to: `/financeiro/lancamentos?kind=commission&status=pago&from=${monthStart}&to=${today}&date_basis=settled`,
     },
   ];
 
@@ -108,4 +117,3 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
     </div>
   );
 }
-

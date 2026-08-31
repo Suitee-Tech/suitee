@@ -22,7 +22,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 
 import { Button } from "../../ui/button";
-import { formatCurrencyBRL0 } from "../../utils/format";
+import { formatMoneyBR } from "../../utils/format";
 import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
 import type { Lancamento, RoyaltyLancamento, TransactionLancamento, TransferLancamento } from "../../lib/lancamentos/types";
 import { DivergenceResolutionCard } from "./DivergenceResolutionCard";
@@ -200,9 +200,9 @@ function FactsBlock({ lancamento }: { lancamento: Lancamento }) {
     Math.abs(lancamento.net_amount - lancamento.amount) > 0.005;
 
   return (
-    <div className="grid grid-cols-2 gap-4">
-      <Fact icon={DollarSign} label="Valor" value={formatCurrencyBRL0(lancamento.amount)} />
-      {hasDistinctNetAmount && <Fact icon={DollarSign} label="Líquido" value={formatCurrencyBRL0(lancamento.net_amount!)} />}
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <Fact icon={DollarSign} label="Valor" value={formatMoneyBR(lancamento.amount, { withSymbol: true })} />
+      {hasDistinctNetAmount && <Fact icon={DollarSign} label="Líquido" value={formatMoneyBR(lancamento.net_amount!, { withSymbol: true })} />}
       {lancamento.due_at && <Fact icon={Calendar} label="Vencimento" value={formatDateTime(lancamento.due_at)} />}
       {lancamento.settled_at && <Fact icon={Calendar} label="Liquidado em" value={formatDateTime(lancamento.settled_at)} accent="ok" />}
       <Fact icon={FileText} label="Origem" value={lancamento.origin.label ?? lancamento.origin.entity_kind} />
@@ -217,22 +217,22 @@ function TransferSection({ l }: { l: TransferLancamento }) {
     <Section title={isSale ? "Liquidação da venda" : "Detalhes do Repasse"}>
       {isSale && breakdown ? (
         <>
-          <Fact icon={DollarSign} label="Valor recebido" value={formatCurrencyBRL0(breakdown.gross_cents / 100)} />
-          <Fact icon={DollarSign} label="Obrigação ao proprietário" value={formatCurrencyBRL0(breakdown.owner_payable_cents / 100)} accent="ok" />
-          <Fact icon={DollarSign} label="Comissões a terceiros" value={formatCurrencyBRL0(breakdown.commission_payable_cents / 100)} accent="critical" />
-          <Fact icon={DollarSign} label="Obrigações a parceiros" value={formatCurrencyBRL0(breakdown.partner_payable_cents / 100)} accent="critical" />
-          {breakdown.discount_cents > 0 && <Fact icon={DollarSign} label="Descontos aplicados" value={formatCurrencyBRL0(breakdown.discount_cents / 100)} accent="critical" />}
-          <Fact icon={DollarSign} label="Receita retida pela imobiliária" value={formatCurrencyBRL0(breakdown.agency_retained_cents / 100)} accent="ok" />
-          <Fact icon={DollarSign} label="Disponível para repasse" value={formatCurrencyBRL0(breakdown.available_cents / 100)} accent="ok" />
+          <Fact icon={DollarSign} label="Valor recebido" value={formatMoneyBR(breakdown.gross_cents / 100, { withSymbol: true })} />
+          <Fact icon={DollarSign} label="Obrigação ao proprietário" value={formatMoneyBR(breakdown.owner_payable_cents / 100, { withSymbol: true })} accent="ok" />
+          <Fact icon={DollarSign} label="Comissões a terceiros" value={formatMoneyBR(breakdown.commission_payable_cents / 100, { withSymbol: true })} />
+          <Fact icon={DollarSign} label="Obrigações a parceiros" value={formatMoneyBR(breakdown.partner_payable_cents / 100, { withSymbol: true })} />
+          {breakdown.discount_cents > 0 && <Fact icon={DollarSign} label="Descontos aplicados" value={formatMoneyBR(breakdown.discount_cents / 100, { withSymbol: true })} accent="critical" />}
+          <Fact icon={DollarSign} label="Receita da imobiliária" value={formatMoneyBR((breakdown.agency_revenue_cents || breakdown.agency_retained_cents) / 100, { withSymbol: true })} accent="ok" />
+          <Fact icon={DollarSign} label="Disponível para repasse" value={formatMoneyBR(breakdown.available_cents / 100, { withSymbol: true })} accent="ok" />
         </>
       ) : (
         <>
-          <Fact icon={DollarSign} label="Aluguel Bruto" value={formatCurrencyBRL0(l.kind_data.gross_rent)} />
-          <Fact icon={DollarSign} label={`Taxa Admin (${l.kind_data.admin_fee_percent}%)`} value={formatCurrencyBRL0(l.kind_data.admin_fee_amount)} />
-          <Fact icon={DollarSign} label="Manutenção" value={formatCurrencyBRL0(l.kind_data.maintenance_deductions)} />
-          <Fact icon={DollarSign} label="Outras Deduções" value={formatCurrencyBRL0(l.kind_data.other_deductions)} />
-          {breakdown && <Fact icon={DollarSign} label="Reservado para encargos" value={formatCurrencyBRL0(breakdown.reserved_cents / 100)} />}
-          {breakdown && <Fact icon={DollarSign} label="Disponível ao proprietário" value={formatCurrencyBRL0(breakdown.available_cents / 100)} accent="ok" />}
+          <Fact icon={DollarSign} label="Aluguel Bruto" value={formatMoneyBR(l.kind_data.gross_rent, { withSymbol: true })} />
+          <Fact icon={DollarSign} label={`Taxa Admin (${l.kind_data.admin_fee_percent}%)`} value={formatMoneyBR(l.kind_data.admin_fee_amount, { withSymbol: true })} />
+          <Fact icon={DollarSign} label="Manutenção" value={formatMoneyBR(l.kind_data.maintenance_deductions, { withSymbol: true })} />
+          <Fact icon={DollarSign} label="Outras Deduções" value={formatMoneyBR(l.kind_data.other_deductions, { withSymbol: true })} />
+          {breakdown && <Fact icon={DollarSign} label="Reservado para encargos" value={formatMoneyBR(breakdown.reserved_cents / 100, { withSymbol: true })} />}
+          {breakdown && <Fact icon={DollarSign} label="Disponível ao proprietário" value={formatMoneyBR(breakdown.available_cents / 100, { withSymbol: true })} accent="ok" />}
         </>
       )}
       {l.kind_data.approved_at && <Fact icon={Calendar} label="Aprovado em" value={formatDateTime(l.kind_data.approved_at)} accent="ok" />}
@@ -261,15 +261,17 @@ function TransactionSection({ l }: { l: TransactionLancamento }) {
   if (!breakdown || breakdown.flow !== "sale") return null;
   return (
     <Section title="Destino do recebimento da venda">
-      <Fact icon={DollarSign} label="Valor recebido" value={formatCurrencyBRL0(breakdown.gross_cents / 100)} />
-      <Fact icon={DollarSign} label="Comissão total" value={formatCurrencyBRL0(breakdown.commission_pool_cents / 100)} />
-      <Fact icon={DollarSign} label="Comissões a corretores" value={formatCurrencyBRL0(breakdown.commission_payable_cents / 100)} accent="critical" />
-      {breakdown.partner_payable_cents > 0 && <Fact icon={DollarSign} label="Parceiros e entidades" value={formatCurrencyBRL0(breakdown.partner_payable_cents / 100)} accent="critical" />}
-      {breakdown.discount_cents > 0 && <Fact icon={DollarSign} label="Descontos aplicados" value={formatCurrencyBRL0(breakdown.discount_cents / 100)} accent="critical" />}
-      <Fact icon={DollarSign} label="Receita efetiva da imobiliária" value={formatCurrencyBRL0(breakdown.agency_retained_cents / 100)} accent="ok" />
-      <Fact icon={Home} label="Obrigação ao proprietário" value={formatCurrencyBRL0(breakdown.owner_payable_cents / 100)} accent="ok" />
-      <p className="col-span-2 text-xs text-muted-foreground rounded-lg bg-muted/50 border border-border p-3">
-        Ao dar baixa, o repasse do proprietário será criado automaticamente com estes valores. A baixa e a obrigação são atômicas.
+      <Fact icon={DollarSign} label="Valor recebido" value={formatMoneyBR(breakdown.gross_cents / 100, { withSymbol: true })} />
+      <Fact icon={DollarSign} label="Comissão total" value={formatMoneyBR(breakdown.commission_pool_cents / 100, { withSymbol: true })} />
+      <Fact icon={DollarSign} label="Comissões a corretores" value={formatMoneyBR(breakdown.commission_payable_cents / 100, { withSymbol: true })} />
+      {breakdown.partner_payable_cents > 0 && <Fact icon={DollarSign} label="Parceiros e entidades" value={formatMoneyBR(breakdown.partner_payable_cents / 100, { withSymbol: true })} />}
+      {breakdown.discount_cents > 0 && <Fact icon={DollarSign} label="Descontos aplicados" value={formatMoneyBR(breakdown.discount_cents / 100, { withSymbol: true })} accent="critical" />}
+      <Fact icon={DollarSign} label="Receita efetiva da imobiliária" value={formatMoneyBR(breakdown.agency_retained_cents / 100, { withSymbol: true })} accent="ok" />
+      <Fact icon={Home} label="Obrigação ao proprietário" value={formatMoneyBR(breakdown.owner_payable_cents / 100, { withSymbol: true })} />
+      <p className="col-span-full text-xs text-muted-foreground rounded-lg bg-muted/50 border border-border p-3">
+        {l.status === "pago" || l.status === "processado"
+          ? "Recebimento liquidado. A obrigação do proprietário foi registrada no mesmo evento e deve ser acompanhada no repasse vinculado."
+          : "Ao dar baixa, a obrigação do proprietário será criada no mesmo evento econômico. A baixa e o repasse são registrados de forma atômica."}
       </p>
     </Section>
   );
@@ -277,7 +279,7 @@ function TransactionSection({ l }: { l: TransactionLancamento }) {
 
 function MetadataBlock({ lancamento }: { lancamento: Lancamento }) {
   return (
-    <Section title="Metadados">
+    <Section title="Histórico do registro">
       <Fact icon={Calendar} label="Criado em" value={formatDateTime(lancamento.created_at)} />
       <Fact icon={Calendar} label="Atualizado em" value={formatDateTime(lancamento.updated_at)} />
     </Section>
@@ -342,7 +344,7 @@ function Footer({
         )}
         {!hasInlineActions && onNavigate && (
           <Button variant="default" size="sm" onClick={() => onNavigate(lancamento)}>
-            <ExternalLink className="w-4 h-4" /> Ir para tela específica
+            <ExternalLink className="w-4 h-4" /> Abrir módulo de origem
           </Button>
         )}
       </div>
@@ -377,7 +379,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   return (
     <div>
       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">{title}</h3>
-      <div className="grid grid-cols-2 gap-4">{children}</div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">{children}</div>
     </div>
   );
 }

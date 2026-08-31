@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { Card } from "../../ui/card";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
+import { SearchableSelect } from "../../ui/searchable-select";
+import type { Lead } from "../../data";
 import { formatMoneyBR } from "../../utils/format";
 import {
   ownerStatementService,
@@ -22,9 +24,13 @@ const MANAGED_BILL_STATUS_LABELS: Record<string, string> = {
   CANCELLED: "Cancelada",
 };
 
-export function OwnerStatementPanel() {
+const MANUAL_OWNER = "__manual_owner__";
+const NO_OWNER = "__no_owner__";
+
+export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
   const now = new Date();
   const [ownerLeadId, setOwnerLeadId] = useState("");
+  const [ownerSelection, setOwnerSelection] = useState("");
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [loading, setLoading] = useState(false);
@@ -71,6 +77,16 @@ export function OwnerStatementPanel() {
   }, [statement]);
 
   const managedBills = useMemo(() => statement?.managed_bills ?? [], [statement]);
+  const ownerOptions = useMemo(
+    () => [...owners]
+      .sort((left, right) => left.name.localeCompare(right.name, "pt-BR"))
+      .map((owner) => ({
+        value: owner.id,
+        label: owner.name,
+        searchText: `${owner.name} ${owner.email || ""} ${owner.phone || ""} ${owner.displayId || ""} ${owner.id}`,
+      })),
+    [owners],
+  );
 
   const loadBalance = async (leadId: string) => {
     setBalanceLoading(true);
@@ -88,7 +104,7 @@ export function OwnerStatementPanel() {
   const generate = async () => {
     const leadId = ownerLeadId.trim();
     if (!leadId) {
-      toast.error("Informe o ID do proprietário (lead).");
+      toast.error("Selecione ou informe o proprietário.");
       return;
     }
     setLoading(true);
@@ -132,9 +148,40 @@ export function OwnerStatementPanel() {
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-        <div className="sm:col-span-2">
-          <label htmlFor="owner-statement-owner-id" className="mb-1 block text-xs font-bold text-foreground">ID do proprietário (lead)</label>
-          <Input id="owner-statement-owner-id" value={ownerLeadId} onChange={(e) => setOwnerLeadId(e.target.value)} placeholder="lead_…" />
+        <div className="sm:col-span-2 space-y-2">
+          {ownerOptions.length > 0 && (
+            <div>
+              <label className="mb-1 block text-xs font-bold text-foreground">Proprietário</label>
+              <SearchableSelect
+                value={ownerSelection || NO_OWNER}
+                onValueChange={(next) => {
+                  if (next === NO_OWNER) {
+                    setOwnerSelection("");
+                    setOwnerLeadId("");
+                    return;
+                  }
+                  setOwnerSelection(next);
+                  if (next !== MANUAL_OWNER) setOwnerLeadId(next);
+                  else setOwnerLeadId("");
+                }}
+                options={[
+                  { value: NO_OWNER, label: "Selecione um proprietário…" },
+                  ...ownerOptions,
+                  { value: MANUAL_OWNER, label: "Informar ID manualmente (exceção)" },
+                ]}
+                searchPlaceholder="Buscar por nome, e-mail, telefone ou ID…"
+                emptyMessage="Nenhum proprietário encontrado."
+                aria-label="Proprietário"
+              />
+            </div>
+          )}
+          {(ownerOptions.length === 0 || ownerSelection === MANUAL_OWNER) && (
+            <div>
+              <label htmlFor="owner-statement-owner-id" className="mb-1 block text-xs font-bold text-foreground">ID do proprietário (lead)</label>
+              <Input id="owner-statement-owner-id" value={ownerLeadId} onChange={(e) => setOwnerLeadId(e.target.value)} placeholder="Cole o ID do lead" />
+              {ownerOptions.length > 0 && <p className="mt-1 text-[11px] text-muted-foreground">Use apenas quando o proprietário ainda não estiver disponível no cadastro.</p>}
+            </div>
+          )}
         </div>
         <div>
           <label htmlFor="owner-statement-month" className="mb-1 block text-xs font-bold text-foreground">Mês</label>
