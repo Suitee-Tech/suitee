@@ -2,7 +2,9 @@ package repositories
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -283,6 +285,128 @@ func ownRevenueEventsSQL() string {
 		  AND ` + canonicalTransactionTypeSQL("original_tx") + ` = 'receita'
 		  AND ` + unlinkedManualRevenuePredicate("original_tx") + `
 		  AND ` + transactionOwnRevenueCentsSQL("original_tx") + ` > 0`
+}
+
+func journalPositionSQL() string {
+	return `
+		SELECT
+		  COALESCE(SUM(balance_cents) FILTER (WHERE account = 'cash'), 0)::bigint,
+		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'owner_payable'), 0), 0)::bigint,
+		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'commission_payable'), 0), 0)::bigint,
+		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'partner_payable'), 0), 0)::bigint,
+		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'royalty_payable'), 0), 0)::bigint,
+		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'tax_withheld'), 0), 0)::bigint,
+		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'other_payable'), 0), 0)::bigint,
+		  GREATEST(-COALESCE(SUM(balance_cents) FILTER (WHERE account = 'withdrawal_payable'), 0), 0)::bigint,
+		  COALESCE(SUM(GREATEST(balance_cents, 0)) FILTER (
+		    WHERE account IN (
+		      'owner_payable', 'commission_payable', 'partner_payable', 'royalty_payable',
+		      'tax_withheld', 'other_payable', 'withdrawal_payable'
+		    )
+		  ), 0)::bigint
+		FROM (
+		  SELECT
+		    leg->>'account' AS account,
+		    SUM(CASE
+		      WHEN leg->>'direction' = 'debit'
+		        THEN COALESCE(NULLIF(leg->>'amount_cents', '')::bigint, 0)
+		      WHEN leg->>'direction' = 'credit'
+		        THEN -COALESCE(NULLIF(leg->>'amount_cents', '')::bigint, 0)
+		      ELSE 0
+		    END)::bigint AS balance_cents
+		  FROM financial.journal_entries journal_entry
+		  CROSS JOIN LATERAL jsonb_array_elements(
+		    CASE WHEN jsonb_typeof(journal_entry.metadata->'legs') = 'array'
+		      THEN journal_entry.metadata->'legs' ELSE '[]'::jsonb END
+		  ) AS leg
+		  WHERE journal_entry.tenant_id = $1
+		    AND journal_entry.deleted_at IS NULL
+		  GROUP BY leg->>'account'
+		) account_balances`
+}
+
+type financialPositionBalances struct {
+	cash                    int64
+	ownerPayable            int64
+	commissionPayable       int64
+	partnerPayable          int64
+	royaltyPayable          int64
+	taxWithheld             int64
+	otherPayable            int64
+	withdrawalPayable       int64
+	unexpectedPayableDebits int64
+}
+
+func checkedNonNegativeCentsSum(values ...int64) (int64, error) {
+	var total int64
+	for _, value := range values {
+		if value < 0 {
+			return 0, errors.New("financial position contains a negative obligation")
+		}
+		if total > math.MaxInt64-value {
+			return 0, errors.New("financial position total overflows int64")
+		}
+		total += value
+	}
+	return total, nil
+}
+
+func applyFinancialPosition(out *report.KPIs, balances financialPositionBalances) error {
+	if out == nil {
+		return errors.New("financial position output is required")
+	}
+	thirdParty, err := checkedNonNegativeCentsSum(
+		balances.ownerPayable,
+		balances.commissionPayable,
+		balances.partnerPayable,
+		balances.royaltyPayable,
+	)
+	if err != nil {
+		return err
+	}
+	otherCommitments, err := checkedNonNegativeCentsSum(
+		balances.taxWithheld,
+		balances.otherPayable,
+		balances.withdrawalPayable,
+	)
+	if err != nil {
+		return err
+	}
+	committed, err := checkedNonNegativeCentsSum(thirdParty, otherCommitments)
+	if err != nil {
+		return err
+	}
+
+	out.CashBalanceCents = balances.cash
+	out.OwnerPayableCents = balances.ownerPayable
+	out.CommissionPayableCents = balances.commissionPayable
+	out.PartnerPayableCents = balances.partnerPayable
+	out.RoyaltyPayableCents = balances.royaltyPayable
+	out.TaxWithheldCents = balances.taxWithheld
+	out.OtherPayableCents = balances.otherPayable
+	out.WithdrawalPayableCents = balances.withdrawalPayable
+	out.ThirdPartyObligationsCents = thirdParty
+	out.OtherCommitmentsCents = otherCommitments
+	out.CommittedFundsCents = committed
+	out.UnexpectedPayableDebitCents = balances.unexpectedPayableDebits
+
+	if balances.cash >= committed {
+		out.AgencyAvailableCashCents = balances.cash - committed
+		return nil
+	}
+	if balances.cash >= 0 {
+		out.CoverageGapCents = committed - balances.cash
+		return nil
+	}
+	if balances.cash == math.MinInt64 {
+		return errors.New("financial position cash balance overflows coverage calculation")
+	}
+	gap, err := checkedNonNegativeCentsSum(committed, -balances.cash)
+	if err != nil {
+		return err
+	}
+	out.CoverageGapCents = gap
+	return nil
 }
 
 // Transaction.Reverse stores the original posting id in the stable suffix
@@ -674,6 +798,28 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 		) commission_events
 	`, tenantID, monthStart).Scan(&out.CommissionPaidMonth); err != nil {
 		return out, fmt.Errorf("commission paid KPI: %w", err)
+	}
+
+	// 7) Posição contábil corrente. O journal é a fonte única para caixa e
+	// passivos: obrigações de terceiros não são reconstruídas a partir das
+	// linhas espelhadas da inbox. Reversões entram como contralançamentos e
+	// portanto neutralizam naturalmente o saldo original.
+	var position financialPositionBalances
+	if err := r.db.QueryRowContext(ctx, journalPositionSQL(), tenantID).Scan(
+		&position.cash,
+		&position.ownerPayable,
+		&position.commissionPayable,
+		&position.partnerPayable,
+		&position.royaltyPayable,
+		&position.taxWithheld,
+		&position.otherPayable,
+		&position.withdrawalPayable,
+		&position.unexpectedPayableDebits,
+	); err != nil {
+		return out, fmt.Errorf("financial position KPI: %w", err)
+	}
+	if err := applyFinancialPosition(&out, position); err != nil {
+		return out, fmt.Errorf("financial position KPI: %w", err)
 	}
 
 	return out, nil

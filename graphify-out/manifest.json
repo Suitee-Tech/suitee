@@ -2885,8 +2885,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/report/report.go": {
-    "mtime": 1786405367.3227036,
-    "ast_hash": "e8d02acd276b5d527004b768813a4cf4",
+    "mtime": 1788177301.494954,
+    "ast_hash": "f124e55ff34c2f5973e94c74db38c04b",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/sale_billing_plan/repository.go": {
@@ -3165,8 +3165,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/financial_report_postgres.go": {
-    "mtime": 1788174837.0931182,
-    "ast_hash": "62d40304960ee84073556dc4962d9d62",
+    "mtime": 1788177290.8366623,
+    "ast_hash": "a18eb779c71d206ed7a03731a6fee186",
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/fiscal_postgres.go": {
@@ -7990,8 +7990,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FinanceDashboard.tsx": {
-    "mtime": 1788175076.8038177,
-    "ast_hash": "7a6afe62ab07c73b3cfdc0c904378059",
+    "mtime": 1788177577.4269848,
+    "ast_hash": "18617fd061f93c239bfb9d214851e44b",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FinancialSettings.tsx": {
@@ -8295,9 +8295,9 @@
     "semantic_hash": ""
   },
   "toka/src/shared/services/financialReport.service.ts": {
-    "mtime": 1780326880.8865118,
-    "ast_hash": "2f3cbd9c9bcf34c365d1a631eb59928e",
-    "semantic_hash": "2f3cbd9c9bcf34c365d1a631eb59928e"
+    "mtime": 1788177559.74667,
+    "ast_hash": "01a124ead01372466d764ccf04f5061e",
+    "semantic_hash": ""
   },
   "toka/src/shared/services/fiscal.service.ts": {
     "mtime": 1780330722.2783132,
@@ -11105,8 +11105,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/financial_report_postgres_test.go": {
-    "mtime": 1788174885.4206004,
-    "ast_hash": "cc1b3c79c474c5f66313f74c367febb1",
+    "mtime": 1788177354.479156,
+    "ast_hash": "7799a413010159022223d6d212e12463",
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/financial_reporting_postgres_integration_test.go": {
@@ -11630,8 +11630,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/manual_sale_financial_journey_postgres_integration_test.go": {
-    "mtime": 1788107862.8736117,
-    "ast_hash": "e8db8beedb2c4e330fc0ea7daadf8a14",
+    "mtime": 1788177388.0982695,
+    "ast_hash": "4c0d32dd932633c2e6e256fcad343c9f",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/manual_sale_journal_test.go": {
@@ -11657,6 +11657,16 @@
   "toka/src/shared/components/finance/EconomicResults.test.tsx": {
     "mtime": 1788175735.5474622,
     "ast_hash": "91b82c0faecaf34b9e53f0a5adc05812",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/finance/FinancialPositionCard.test.tsx": {
+    "mtime": 1788178048.4845374,
+    "ast_hash": "5ee0e3de3d20b7d5f0da58fdd9d3136e",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/finance/FinancialPositionCard.tsx": {
+    "mtime": 1788177559.934555,
+    "ast_hash": "a23728c6134d065b566183a628b3cb45",
     "semantic_hash": ""
   }
 }
