@@ -69,6 +69,12 @@ export function NovaTransacaoModal({
   agents = [],
 }: NovaTransacaoModalProps) {
   const isEntrada = direction === "entrada";
+  const descriptionId = `nova-transacao-${direction}-descricao`;
+  const valueId = `nova-transacao-${direction}-valor`;
+  const dateId = `nova-transacao-${direction}-competencia`;
+  const dueDateId = `nova-transacao-${direction}-vencimento`;
+  const payerKindId = `nova-transacao-${direction}-papel`;
+  const payerNameId = `nova-transacao-${direction}-contraparte`;
   const [description, setDescription] = useState("");
   const [value, setValue] = useState<number | undefined>(undefined);
   const [date, setDate] = useState<string>(todayISO());
@@ -161,7 +167,7 @@ export function NovaTransacaoModal({
     setPayerKind(selected.kind);
   };
 
-  const canSubmit = description.trim().length > 0 && (value ?? 0) > 0 && !submitting;
+  const canSubmit = description.trim().length > 0 && (value ?? 0) > 0 && category.trim().length > 0 && !submitting;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -215,18 +221,24 @@ export function NovaTransacaoModal({
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
           <div>
-            <label className="mb-1 block text-xs font-bold text-foreground">Descrição *</label>
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ex.: Conta de luz do escritório" />
+            <label htmlFor={descriptionId} className="mb-1 block text-xs font-bold text-foreground">Descrição *</label>
+            <Input
+              id={descriptionId}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder={isEntrada ? "Ex.: Recebimento do aluguel de agosto" : "Ex.: Pagamento do IPTU do imóvel"}
+            />
           </div>
 
           <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
             <div className="min-h-[76px]">
-              <label className="mb-1 block text-xs font-bold text-foreground">Valor *</label>
-              <MoneyInput value={value} onChange={setValue} withSymbol />
+              <label htmlFor={valueId} className="mb-1 block text-xs font-bold text-foreground">Valor *</label>
+              <MoneyInput id={valueId} value={value} onChange={setValue} withSymbol className={selectClassName} />
             </div>
             <div className="min-h-[76px]">
-              <label className="mb-1 block text-xs font-bold text-foreground">Data</label>
-              <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <label htmlFor={dateId} className="mb-1 block text-xs font-bold text-foreground">Data do fato gerador *</label>
+              <Input id={dateId} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+              <p className="mt-1 text-[11px] text-muted-foreground">Quando a receita ou despesa passou a existir.</p>
             </div>
           </div>
 
@@ -276,8 +288,9 @@ export function NovaTransacaoModal({
                 />
               </div>
               <div className="min-h-[76px]">
-                <label className="mb-1 block text-xs font-bold text-foreground">Tipo</label>
+                <label htmlFor={payerKindId} className="mb-1 block text-xs font-bold text-foreground">Papel da contraparte</label>
                 <select
+                  id={payerKindId}
                   value={payerKind}
                   onChange={(event) => setPayerKind(event.target.value as PayerKind | "")}
                   disabled={!!contractId && entityRef !== MANUAL_OPTION}
@@ -293,19 +306,20 @@ export function NovaTransacaoModal({
 
             {(!contractId || entityRef === MANUAL_OPTION) && (
               <div>
-                <label className="mb-1 block text-xs font-bold text-foreground">Pagador / recebedor</label>
-                <Input value={payerName} onChange={(event) => setPayerName(event.target.value)} placeholder="Nome da entidade externa" />
+                <label htmlFor={payerNameId} className="mb-1 block text-xs font-bold text-foreground">{isEntrada ? "Pagador" : "Recebedor / fornecedor"}</label>
+                <Input id={payerNameId} value={payerName} onChange={(event) => setPayerName(event.target.value)} placeholder="Nome da entidade externa" />
               </div>
             )}
           </div>
 
           <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
             <div className="min-h-[76px]">
-              <label className="mb-1 block text-xs font-bold text-foreground">Vencimento</label>
-              <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              <label htmlFor={dueDateId} className="mb-1 block text-xs font-bold text-foreground">Vencimento</label>
+              <Input id={dueDateId} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              <p className="mt-1 text-[11px] text-muted-foreground">Prazo esperado para receber ou pagar.</p>
             </div>
             <div className="min-h-[76px]">
-              <label className="mb-1 block text-xs font-bold text-foreground">Tipo de conta / categoria</label>
+              <label className="mb-1 block text-xs font-bold text-foreground">Tipo de conta / categoria *</label>
               <SearchableSelect
                 value={categorySelectValue}
                 onValueChange={(next) => {
@@ -324,6 +338,7 @@ export function NovaTransacaoModal({
                 aria-label="Tipo de conta / categoria"
                 className={selectClassName}
               />
+              {!category && <p className="mt-1 text-[11px] text-muted-foreground">Obrigatória para classificação financeira e relatórios.</p>}
             </div>
           </div>
 

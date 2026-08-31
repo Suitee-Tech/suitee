@@ -9,6 +9,7 @@ import { Button } from "../ui/button";
 import { LancamentosKpis, type LancamentosKpiView } from "../components/lancamentos/LancamentosKpis";
 import { LancamentosFilters } from "../components/lancamentos/LancamentosFilters";
 import { LancamentosTable } from "../components/lancamentos/LancamentosTable";
+import { EconomicOperationsTable } from "../components/lancamentos/EconomicOperationsTable";
 import { LancamentoSimpleDrawer } from "../components/lancamentos/LancamentoSimpleDrawer";
 import { NovoLancamentoModal, type NovoLancamentoKind } from "../components/lancamentos/NovoLancamentoModal";
 import { NovaComissaoModal } from "../components/lancamentos/NovaComissaoModal";
@@ -25,6 +26,7 @@ import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
 
 import { applyFilters, groupByKind, useLancamentosList, type LancamentosFilters as FiltersState } from "../queries/lancamentos";
 import type { Lancamento, LancamentoKind, LancamentoStatus } from "../lib/lancamentos/types";
+import { enrichLancamentos, groupEconomicOperations } from "../lib/lancamentos/presentation";
 
 import { chargeService, type Charge } from "../services/charge.service";
 import { commissionService, type Commission } from "../services/commission.service";
@@ -40,7 +42,7 @@ import { usePermissionsContext } from "../context/PermissionsContext";
 import { formatCurrencyBRL0 } from "../utils/format";
 import { mapChargeStatus } from "../utils/charge";
 
-type ActiveTab = LancamentoKind | "all" | "pagadores";
+type ActiveTab = LancamentoKind | "all" | "ledger" | "pagadores";
 const OPEN_STATUSES = ["pendente", "aprovado", "parcial", "vencido"] as const;
 const FILTER_STATUSES = new Set<LancamentoStatus>([
   "pendente",
@@ -63,6 +65,7 @@ function parseStatuses(value: string | null): LancamentoStatus[] {
 function parseKindTab(v: string | null): ActiveTab {
   if (!v) return "all";
   if (v === "all") return "all";
+  if (v === "ledger") return "ledger";
   if (v === "pagadores") return "pagadores";
   if (v === "charge" || v === "commission" || v === "transfer" || v === "royalty" || v === "transaction") return v;
   return "all";
@@ -81,9 +84,11 @@ function kindLabel(kind: ActiveTab) {
     case "transaction":
       return "Caixa";
     case "pagadores":
-      return "Pagadores";
+      return "Partes";
+    case "ledger":
+      return "Livro";
     default:
-      return "Todos";
+      return "Operações";
   }
 }
 
@@ -100,6 +105,7 @@ export function LancamentosInbox() {
     const q = searchParams.get("q") || "";
     const divergentOnly = searchParams.get("divergent") === "1";
     const flow = searchParams.get("flow");
+    const dateBasis = searchParams.get("date_basis");
     return {
       search: q,
       statuses: parseStatuses(searchParams.get("status")),
@@ -107,6 +113,7 @@ export function LancamentosInbox() {
       to: searchParams.get("to") || undefined,
       divergentOnly: divergentOnly || undefined,
       flow: flow === "receber" || flow === "pagar" ? flow : undefined,
+      dateBasis: dateBasis === "settled" || dateBasis === "created" ? dateBasis : "operational",
       counterparty: counterparty_id ? { id: counterparty_id, kind: (counterparty_kind as any) || undefined } : undefined,
     };
   });
@@ -120,9 +127,14 @@ export function LancamentosInbox() {
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
 
-  const { data: allLancamentos, isLoading, partialFailures, refetchAll } = useLancamentosList();
+  const { data: rawLancamentos, isLoading, partialFailures, refetchAll } = useLancamentosList();
+  const allLancamentos = useMemo(
+    () => enrichLancamentos(rawLancamentos, { contracts, properties, leads, agents }),
+    [rawLancamentos, contracts, properties, leads, agents],
+  );
   const lancamentos = useMemo(() => applyFilters(allLancamentos, filters), [allLancamentos, filters]);
   const grouped = useMemo(() => groupByKind(lancamentos), [lancamentos]);
+  const operations = useMemo(() => groupEconomicOperations(lancamentos), [lancamentos]);
   const allCount = lancamentos.length;
 
   const [drawerOpen, setDrawerOpen] = useState<DrawerKind>(null);
@@ -175,6 +187,9 @@ export function LancamentosInbox() {
       statuses: view === "receber" || view === "pagar" ? [...OPEN_STATUSES] : view === "vencidos" ? ["vencido"] : [],
       flow: view === "receber" || view === "pagar" ? view : undefined,
       divergentOnly: view === "divergencias" ? true : undefined,
+      from: undefined,
+      to: undefined,
+      dateBasis: "operational",
     };
     setFilters(next);
     setActiveTab("all");
@@ -183,6 +198,9 @@ export function LancamentosInbox() {
       flow: next.flow,
       divergent: next.divergentOnly ? "1" : null,
       status: next.statuses?.join(",") || null,
+      from: null,
+      to: null,
+      date_basis: null,
     });
   };
 
@@ -203,12 +221,14 @@ export function LancamentosInbox() {
 
   const openChargeDetail = async (l: Lancamento) => {
     if (l.kind !== "charge") return;
+    setSelectedLancamento(l);
     const charge = l.source as Charge;
     setEditingCharge(charge);
   };
 
   const openCommissionDetail = async (l: Lancamento) => {
     if (l.kind !== "commission") return;
+    setSelectedLancamento(l);
     const commission = l.source as Commission;
     setEditingCommission(commission);
   };
@@ -372,7 +392,19 @@ export function LancamentosInbox() {
     return {
       tenantLabel: contract?.client,
       propertyLabel: property?.title,
-      ownerLabel: charge.owner_id,
+      ownerLabel: leads.find((lead) => lead.id === charge.owner_id)?.name || charge.owner_id,
+    };
+  }, [selectedLancamento, contracts, properties, leads]);
+
+  const selectedCommissionLabels = useMemo(() => {
+    if (!selectedLancamento || selectedLancamento.kind !== "commission") return {};
+    const commission = selectedLancamento.source as Commission;
+    const contract = contracts.find((item) => item.id === commission.contract_id || item.deal_id === commission.deal_id);
+    const property = properties.find((item) => item.id === contract?.property_id);
+    const contractReference = contract?.display_id || (contract?.id ? `#${contract.id.slice(0, 8)}` : undefined);
+    return {
+      brokerLabel: selectedLancamento.counterparty.label,
+      contractLabel: [property?.title || contract?.property_title, contractReference ? `Contrato ${contractReference}` : undefined].filter(Boolean).join(" · "),
     };
   }, [selectedLancamento, contracts, properties]);
 
@@ -552,7 +584,7 @@ export function LancamentosInbox() {
   );
 
   const visible = useMemo(() => {
-    if (activeTab === "all" || activeTab === "pagadores") return lancamentos;
+    if (activeTab === "all" || activeTab === "ledger" || activeTab === "pagadores") return lancamentos;
     return grouped[activeTab as LancamentoKind];
   }, [activeTab, grouped, lancamentos]);
 
@@ -585,7 +617,7 @@ export function LancamentosInbox() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Lançamentos</h1>
           <p className="text-sm text-muted-foreground">
-            Operação unificada de cobranças, pagamentos, repasses, royalties e caixa · {visible.length} {visible.length === 1 ? "registro" : "registros"}
+            Eventos econômicos, obrigações e caixa em uma trilha auditável · {operations.length} {operations.length === 1 ? "operação" : "operações"}
           </p>
         </div>
         {headerRight}
@@ -595,23 +627,28 @@ export function LancamentosInbox() {
 
       <Tabs value={activeTab} onValueChange={(v) => onTabChange(parseKindTab(v))} className="space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <TabsList>
-            <TabsTrigger value="all">Todos ({allCount})</TabsTrigger>
-            <TabsTrigger value="charge">Cobranças ({grouped.charge.length})</TabsTrigger>
-            <TabsTrigger value="commission">Comissões ({grouped.commission.length})</TabsTrigger>
-            <TabsTrigger value="transfer">Repasses ({grouped.transfer.length})</TabsTrigger>
-            <TabsTrigger value="royalty">Royalties ({grouped.royalty.length})</TabsTrigger>
-            <TabsTrigger value="transaction">Caixa ({grouped.transaction.length})</TabsTrigger>
-            <TabsTrigger value="pagadores">Pagadores</TabsTrigger>
-          </TabsList>
-          <div className="text-xs text-muted-foreground font-bold">{kindLabel(activeTab)}</div>
+          <div className="max-w-full overflow-x-auto pb-1">
+            <TabsList>
+              <TabsTrigger value="all">Operações ({operations.length})</TabsTrigger>
+              <TabsTrigger value="ledger">Livro ({allCount})</TabsTrigger>
+              <TabsTrigger value="charge">Cobranças ({grouped.charge.length})</TabsTrigger>
+              <TabsTrigger value="commission">Comissões ({grouped.commission.length})</TabsTrigger>
+              <TabsTrigger value="transfer">Repasses ({grouped.transfer.length})</TabsTrigger>
+              <TabsTrigger value="royalty">Royalties ({grouped.royalty.length})</TabsTrigger>
+              <TabsTrigger value="transaction">Caixa ({grouped.transaction.length})</TabsTrigger>
+              <TabsTrigger value="pagadores">Partes</TabsTrigger>
+            </TabsList>
+          </div>
+          <div className="text-xs text-muted-foreground font-bold">{activeTab === "all" ? "Visão por evento" : kindLabel(activeTab)}</div>
         </div>
 
-        <LancamentosFilters value={filters} onChange={(next) => { setFilters(next); updateUrl({ q: next.search || null, divergent: next.divergentOnly ? "1" : null, flow: next.flow, status: next.statuses?.join(",") || null, from: next.from, to: next.to }); }} />
+        <LancamentosFilters value={filters} onChange={(next) => { setFilters(next); updateUrl({ q: next.search || null, divergent: next.divergentOnly ? "1" : null, flow: next.flow, status: next.statuses?.join(",") || null, from: next.from, to: next.to, date_basis: next.dateBasis && next.dateBasis !== "operational" ? next.dateBasis : null }); }} />
 
         <TabsContent value={activeTab}>
           {activeTab === "pagadores" ? (
             <PagadoresView lancamentos={lancamentos} onSelect={onSelectPagador} />
+          ) : activeTab === "all" ? (
+            <EconomicOperationsTable operations={operations} isLoading={isLoading} onSelect={tableSelect} />
           ) : (
             <LancamentosTable
               lancamentos={visible}
@@ -668,8 +705,8 @@ export function LancamentosInbox() {
       {editingCommission && (
         <CommissionDetailDrawer
           commission={editingCommission}
-          brokerLabel={editingCommission.broker_id}
-          contractLabel={editingCommission.contract_id}
+          brokerLabel={selectedCommissionLabels.brokerLabel || editingCommission.broker_id}
+          contractLabel={selectedCommissionLabels.contractLabel || editingCommission.contract_id}
           onClose={() => setEditingCommission(null)}
           onAction={onCommissionAction}
           onCommissionChange={(updated) => setEditingCommission(updated)}
@@ -707,6 +744,7 @@ export function LancamentosInbox() {
           onSave={handleCreateRepasse}
           contracts={contracts}
           properties={properties}
+          leads={leads}
         />
       )}
 
@@ -723,7 +761,7 @@ export function LancamentosInbox() {
         <MarkPaidCommissionModal
           mode={markPaidCommissionMode}
           commissionId={markPaidCommission.id}
-          brokerLabel={markPaidCommission.broker_id}
+          brokerLabel={agents.find((agent) => agent.id === markPaidCommission.broker_id)?.name || markPaidCommission.broker_id}
           netAmount={markPaidCommission.net_amount}
           onClose={() => setMarkPaidCommission(null)}
           onSave={handleMarkPaidCommission}

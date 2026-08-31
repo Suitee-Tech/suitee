@@ -36,6 +36,19 @@ interface LancamentoBase<K extends LancamentoKind, D> {
   counterparty: Counterparty;
   origin: Origin;
   timeline_summary: TimelineSummary;
+  /**
+   * Contexto exclusivamente de apresentação. Mantém a linha contábil intacta,
+   * mas permite reuni-la com as demais obrigações do mesmo evento econômico.
+   */
+  presentation?: {
+    operation_key: string;
+    operation_title: string;
+    operation_subtitle?: string;
+    contract_id?: string;
+    property_title?: string;
+    reference_month?: string;
+    flow?: "sale" | "rent" | string;
+  };
   permissions_required: string[];
   created_at: string;
   updated_at: string;

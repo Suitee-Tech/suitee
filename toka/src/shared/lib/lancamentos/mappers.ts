@@ -215,7 +215,10 @@ export function transactionToLancamento(tx: TransactionDTO): TransactionLancamen
     settled_at: tx.payment_date ?? undefined,
     counterparty: {
       kind: payerKind,
-      id: tx.payer_name || undefined,
+      // payer_name is a display value, not an entity identifier. A canonical
+      // ID is attached later only when the presentation layer resolves the
+      // party against leads/corretores already carregados.
+      id: undefined,
       label: counterpartyLabel,
     },
     origin: manual
