@@ -37,13 +37,14 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
   const today = localDateISO(now);
   const cards = [
     {
-      label: 'Receita do mês',
+      label: 'Receita própria do mês',
       value: formatMoneyBR(centsToReais(data.revenue_month_cents)),
+      subtitle: 'Exclui valores de terceiros',
       icon: TrendingUp,
       tone: 'text-status-success',
     },
     {
-      label: 'Receita últimos 30d',
+      label: 'Receita própria em 30d',
       value: formatMoneyBR(centsToReais(data.revenue_last_30_cents)),
       icon: DollarSign,
       tone: 'text-primary-600',
@@ -70,7 +71,7 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       tone: 'text-status-warning',
     },
     {
-      label: 'Ticket médio',
+      label: 'Receita média realizada',
       value: formatMoneyBR(centsToReais(data.average_ticket_cents)),
       icon: DollarSign,
       tone: 'text-foreground',
@@ -82,8 +83,9 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       tone: 'text-foreground',
     },
     {
-      label: 'Comissão paga (mês)',
+      label: 'Comissões distribuídas (mês)',
       value: formatMoneyBR(centsToReais(data.commission_paid_month_cents)),
+      subtitle: 'Movimentação destinada aos corretores',
       icon: DollarSign,
       tone: 'text-primary-600',
       to: `/financeiro/lancamentos?kind=commission&status=pago&from=${monthStart}&to=${today}&date_basis=settled`,

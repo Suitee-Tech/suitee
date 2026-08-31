@@ -200,6 +200,91 @@ func transactionCashDateSQL(alias string) string {
 	return `COALESCE(NULLIF(` + alias + `.metadata->>'payment_date', '')::timestamptz, ` + alias + `.created_at)`
 }
 
+func transactionEconomicBreakdownSQL(alias string) string {
+	return `CASE WHEN jsonb_typeof(` + alias + `.metadata->'economic_breakdown') = 'object'
+		THEN ` + alias + `.metadata->'economic_breakdown' ELSE '{}'::jsonb END`
+}
+
+// transactionOwnRevenueCentsSQL keeps manual distributed receipts aligned
+// with the same ownership boundary used by charge allocations. A sale receipt
+// contributes only the agency-retained slice to DRE; its gross value remains
+// available to the cash-flow report. Rows without a frozen economic breakdown
+// preserve the legacy gross fallback.
+func transactionOwnRevenueCentsSQL(alias string) string {
+	breakdown := transactionEconomicBreakdownSQL(alias)
+	return `CASE WHEN LOWER(BTRIM(COALESCE(` + breakdown + `->>'flow', ''))) IN ('sale', 'rent')
+		AND NULLIF(` + breakdown + `->>'agency_retained_cents', '') IS NOT NULL
+		THEN GREATEST(COALESCE(NULLIF(` + breakdown + `->>'agency_retained_cents', '')::bigint, 0), 0)
+		ELSE ABS(ROUND(COALESCE(NULLIF(` + alias + `.metadata->>'value', '')::numeric, 0) * 100))::bigint END`
+}
+
+func transactionOwnRevenueCategorySQL(alias string) string {
+	breakdown := transactionEconomicBreakdownSQL(alias)
+	return `CASE LOWER(BTRIM(COALESCE(` + breakdown + `->>'flow', '')))
+		WHEN 'sale' THEN 'SALE_AGENCY_RETAINED'
+		WHEN 'rent' THEN 'RENT_AGENCY_RETAINED'
+		ELSE COALESCE(NULLIF(` + alias + `.metadata->>'category', ''), 'RECEITA MANUAL') END`
+}
+
+// transactionThirdPartyDistributionPredicate identifies settlement lines that
+// belong to the frozen waterfall of a distributed receipt. Broker commissions
+// and owner transfers remain cash outflows, but they are not expenses again
+// when the DRE already recognizes only the agency-retained residual.
+func transactionThirdPartyDistributionPredicate(alias string) string {
+	return `EXISTS (
+		SELECT 1
+		FROM financial.transactions economic_receipt
+		WHERE economic_receipt.tenant_id = ` + alias + `.tenant_id
+		  AND economic_receipt.deleted_at IS NULL
+		  AND ` + canonicalTransactionTypeSQL("economic_receipt") + ` = 'receita'
+		  AND NULLIF(` + alias + `.metadata->>'operation_id', '') IS NOT NULL
+		  AND economic_receipt.metadata->>'operation_id' = ` + alias + `.metadata->>'operation_id'
+		  AND LOWER(BTRIM(COALESCE(` + transactionEconomicBreakdownSQL("economic_receipt") + `->>'flow', ''))) IN ('sale', 'rent')
+	)`
+}
+
+// ownRevenueEventsSQL is the common realized-revenue stream used by DRE and
+// KPI snapshots. Charge payments use allocations; manual distributed receipts
+// use EconomicBreakdown; legacy postings retain their historical gross value.
+func ownRevenueEventsSQL() string {
+	return `
+		SELECT COALESCE(c.metadata->>'type', 'OTHER') AS type,
+		       revenue_receipt.cents,
+		       revenue_receipt.paid_at
+		FROM financial.charges c
+		` + chargeRevenueLateralSQL("c") + `
+		WHERE c.tenant_id = $1
+		  AND c.deleted_at IS NULL
+		  AND ` + canonicalFinancialStatusSQL("c") + ` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
+		UNION ALL
+		SELECT ` + transactionOwnRevenueCategorySQL("manual_tx") + ` AS type,
+		       ` + transactionOwnRevenueCentsSQL("manual_tx") + ` AS cents,
+		       ` + transactionCashDateSQL("manual_tx") + ` AS paid_at
+		FROM financial.transactions manual_tx
+		WHERE manual_tx.tenant_id = $1
+		  AND manual_tx.deleted_at IS NULL
+		  AND ` + canonicalTransactionTypeSQL("manual_tx") + ` = 'receita'
+		  AND ` + canonicalFinancialStatusSQL("manual_tx") + ` IN ('PAID', 'REVERSED')
+		  AND ` + unlinkedManualRevenuePredicate("manual_tx") + `
+		  AND ` + transactionOwnRevenueCentsSQL("manual_tx") + ` > 0
+		UNION ALL
+		SELECT ` + transactionOwnRevenueCategorySQL("original_tx") + ` AS type,
+		       -` + transactionOwnRevenueCentsSQL("original_tx") + ` AS cents,
+		       ` + transactionCashDateSQL("reversal_tx") + ` AS paid_at
+		FROM financial.transactions reversal_tx
+		JOIN financial.transactions original_tx
+		  ON original_tx.tenant_id = reversal_tx.tenant_id
+		 AND original_tx.deleted_at IS NULL
+		 AND original_tx.id::text = ` + transactionReversalOriginalIDSQL("reversal_tx") + `
+		WHERE reversal_tx.tenant_id = $1
+		  AND reversal_tx.deleted_at IS NULL
+		  AND ` + canonicalTransactionTypeSQL("reversal_tx") + ` = 'estorno'
+		  AND ` + canonicalFinancialStatusSQL("reversal_tx") + ` = 'PAID'
+		  AND ` + canonicalTransactionTypeSQL("original_tx") + ` = 'receita'
+		  AND ` + unlinkedManualRevenuePredicate("original_tx") + `
+		  AND ` + transactionOwnRevenueCentsSQL("original_tx") + ` > 0`
+}
+
 // Transaction.Reverse stores the original posting id in the stable suffix
 // "(ref: <id>)". Until a dedicated reversal_of_id is persisted, this is the
 // backwards-compatible relationship used by reports and reconciliation.
@@ -300,47 +385,10 @@ func scanStatusBuckets(ctx context.Context, db *database.PostgresDB, query strin
 // allocation_type=revenue; registros sem allocations preservam o recebimento
 // bruto como fallback legado. Cada evento usa sua própria data de pagamento.
 func (r *financialReportPostgresRepository) RevenueByType(ctx context.Context, tenantID string, from, to time.Time) ([]report.CategoryBucket, error) {
-	// Realized own-revenue slices (including partials and allocation-aware
-	// reversal adjustments) UNION manual revenue postings. A reversed manual
-	// posting contributes its original positive event on the original payment
-	// date and a negative event on the reversal date.
 	query := `
 		SELECT type, COUNT(*)::bigint, COALESCE(SUM(cents), 0)::bigint
-		FROM (
-			SELECT COALESCE(c.metadata->>'type', 'OTHER') AS type,
-			       revenue_receipt.cents
-			FROM financial.charges c
-			` + chargeRevenueLateralSQL("c") + `
-			WHERE c.tenant_id = $1
-			  AND c.deleted_at IS NULL
-			  AND ` + canonicalFinancialStatusSQL("c") + ` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
-			  AND revenue_receipt.paid_at BETWEEN $2 AND $3
-			UNION ALL
-			SELECT COALESCE(NULLIF(manual_tx.metadata->>'category', ''), 'RECEITA MANUAL') AS type,
-			       ABS(ROUND(COALESCE(NULLIF(manual_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
-			FROM financial.transactions manual_tx
-			WHERE manual_tx.tenant_id = $1
-			  AND manual_tx.deleted_at IS NULL
-			  AND ` + canonicalTransactionTypeSQL("manual_tx") + ` = 'receita'
-			  AND ` + canonicalFinancialStatusSQL("manual_tx") + ` IN ('PAID', 'REVERSED')
-			  AND ` + transactionCashDateSQL("manual_tx") + ` BETWEEN $2 AND $3
-			  AND ` + unlinkedManualRevenuePredicate("manual_tx") + `
-			UNION ALL
-			SELECT COALESCE(NULLIF(original_tx.metadata->>'category', ''), 'RECEITA MANUAL') AS type,
-			       -ABS(ROUND(COALESCE(NULLIF(reversal_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
-			FROM financial.transactions reversal_tx
-			JOIN financial.transactions original_tx
-			  ON original_tx.tenant_id = reversal_tx.tenant_id
-			 AND original_tx.deleted_at IS NULL
-			 AND original_tx.id::text = ` + transactionReversalOriginalIDSQL("reversal_tx") + `
-			WHERE reversal_tx.tenant_id = $1
-			  AND reversal_tx.deleted_at IS NULL
-			  AND ` + canonicalTransactionTypeSQL("reversal_tx") + ` = 'estorno'
-			  AND ` + canonicalFinancialStatusSQL("reversal_tx") + ` = 'PAID'
-			  AND ` + canonicalTransactionTypeSQL("original_tx") + ` = 'receita'
-			  AND ` + transactionCashDateSQL("reversal_tx") + ` BETWEEN $2 AND $3
-			  AND ` + unlinkedManualRevenuePredicate("original_tx") + `
-		) u
+		FROM (` + ownRevenueEventsSQL() + `) u
+		WHERE paid_at BETWEEN $2 AND $3
 		GROUP BY type
 		ORDER BY type
 	`
@@ -362,6 +410,8 @@ func (r *financialReportPostgresRepository) ExpenseByCategory(ctx context.Contex
 			  AND ` + canonicalTransactionTypeSQL("expense_tx") + ` IN ('despesa', 'comissao', 'repasse')
 			  AND ` + canonicalFinancialStatusSQL("expense_tx") + ` IN ('PAID', 'REVERSED')
 			  AND ` + transactionCashDateSQL("expense_tx") + ` BETWEEN $2 AND $3
+			  AND NOT (` + canonicalTransactionTypeSQL("expense_tx") + ` IN ('comissao', 'repasse')
+			    AND ` + transactionThirdPartyDistributionPredicate("expense_tx") + `)
 			UNION ALL
 			SELECT COALESCE(NULLIF(original_tx.metadata->>'category', ''), 'OUTROS') AS category,
 			       -ABS(ROUND(COALESCE(NULLIF(reversal_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
@@ -376,6 +426,8 @@ func (r *financialReportPostgresRepository) ExpenseByCategory(ctx context.Contex
 			  AND ` + canonicalFinancialStatusSQL("reversal_tx") + ` = 'PAID'
 			  AND ` + canonicalTransactionTypeSQL("original_tx") + ` IN ('despesa', 'comissao', 'repasse')
 			  AND ` + transactionCashDateSQL("reversal_tx") + ` BETWEEN $2 AND $3
+			  AND NOT (` + canonicalTransactionTypeSQL("original_tx") + ` IN ('comissao', 'repasse')
+			    AND ` + transactionThirdPartyDistributionPredicate("original_tx") + `)
 		) expense_events
 		GROUP BY category
 		ORDER BY category
@@ -518,9 +570,9 @@ func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, t
 	return out, rows.Err()
 }
 
-// KpisSnapshot é uma query consolidada que devolve os 9 campos do
-// report.KPIs em UMA round-trip. Vale a complexidade em vez de fazer N
-// queries — KPIs é rota quente do dashboard.
+// KpisSnapshot consolida a posição operacional e os indicadores realizados.
+// Receita usa a mesma fronteira de titularidade econômica da DRE; cobrança e
+// inadimplência continuam baseadas nos recebimentos brutos das charges.
 func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, tenantID string) (report.KPIs, error) {
 	now := time.Now().UTC()
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
@@ -528,33 +580,25 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 
 	out := report.KPIs{TenantID: tenantID, GeneratedAt: now}
 
-	// 1) Receita do mês: cada recebimento parcial na sua própria data.
+	var ownRevenueEventCount int
+	// 1) Receita própria realizada: allocations para charges e breakdown para
+	// recebimentos manuais distribuídos. A contagem positiva alimenta a receita
+	// média por evento sem contar o contralançamento de um estorno duas vezes.
 	if err := r.db.QueryRowContext(ctx, `
-			SELECT COALESCE(SUM(receipt.cents), 0)::bigint
-			FROM financial.charges c
-			`+chargeReceiptLateralSQL("c")+`
-			WHERE c.tenant_id = $1
-			  AND c.deleted_at IS NULL
-			  AND `+canonicalFinancialStatusSQL("c")+` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
-			  AND receipt.paid_at >= $2
-		`, tenantID, monthStart).Scan(&out.RevenueMonthCents); err != nil {
+		SELECT
+		  COALESCE(SUM(cents) FILTER (WHERE paid_at >= $2), 0)::bigint,
+		  COALESCE(SUM(cents) FILTER (WHERE paid_at >= $3), 0)::bigint,
+		  COUNT(*) FILTER (WHERE paid_at >= $2 AND cents > 0)
+		FROM (`+ownRevenueEventsSQL()+`) own_revenue_events
+	`, tenantID, monthStart, last30).Scan(
+		&out.RevenueMonthCents,
+		&out.RevenueLast30Cents,
+		&ownRevenueEventCount,
+	); err != nil {
 		return out, err
 	}
 
-	// 2) Receita últimos 30d
-	if err := r.db.QueryRowContext(ctx, `
-			SELECT COALESCE(SUM(receipt.cents), 0)::bigint
-			FROM financial.charges c
-			`+chargeReceiptLateralSQL("c")+`
-			WHERE c.tenant_id = $1
-			  AND c.deleted_at IS NULL
-			  AND `+canonicalFinancialStatusSQL("c")+` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
-			  AND receipt.paid_at >= $2
-		`, tenantID, last30).Scan(&out.RevenueLast30Cents); err != nil {
-		return out, err
-	}
-
-	// 3) Receivable + Overdue. PARTIALLY_PAID contributes only the balance
+	// 2) Receivable + Overdue. PARTIALLY_PAID contributes only the balance
 	// still open (total_amount - paid_amount), never the original full amount.
 	if err := r.db.QueryRowContext(ctx, `
 			SELECT
@@ -567,30 +611,31 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 		return out, err
 	}
 
-	// 4) DelinquencyPct: overdue / (overdue + paid_month). Evita div/0.
-	denom := out.OverdueCents + out.RevenueMonthCents
+	// 3) Inadimplência compara a carteira vencida à cobrança bruta realizada,
+	// nunca à receita própria (que excluiria o dinheiro dos proprietários).
+	var collectedMonthCents int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(receipt.cents), 0)::bigint
+		FROM financial.charges c
+		`+chargeReceiptLateralSQL("c")+`
+		WHERE c.tenant_id = $1
+		  AND c.deleted_at IS NULL
+		  AND `+canonicalFinancialStatusSQL("c")+` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
+		  AND receipt.paid_at >= $2
+	`, tenantID, monthStart).Scan(&collectedMonthCents); err != nil {
+		return out, err
+	}
+	denom := out.OverdueCents + collectedMonthCents
 	if denom > 0 {
 		out.DelinquencyPct = float64(out.OverdueCents) / float64(denom) * 100
 	}
 
-	// 5) Average ticket: receita_mes / quantidade de recebimentos no mês.
-	var paidCount int
-	if err := r.db.QueryRowContext(ctx, `
-			SELECT COUNT(1) FILTER (WHERE receipt.cents > 0)
-			FROM financial.charges c
-			`+chargeReceiptLateralSQL("c")+`
-			WHERE c.tenant_id = $1
-			  AND c.deleted_at IS NULL
-			  AND `+canonicalFinancialStatusSQL("c")+` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
-			  AND receipt.paid_at >= $2
-	`, tenantID, monthStart).Scan(&paidCount); err != nil {
-		return out, err
-	}
-	if paidCount > 0 {
-		out.AverageTicketCents = out.RevenueMonthCents / int64(paidCount)
+	// 4) Receita própria média por evento realizado.
+	if ownRevenueEventCount > 0 {
+		out.AverageTicketCents = out.RevenueMonthCents / int64(ownRevenueEventCount)
 	}
 
-	// 6) Contratos ativos = rentals com status ACTIVE
+	// 5) Contratos ativos = rentals com status ACTIVE
 	if err := r.db.QueryRowContext(ctx, `
 		SELECT COUNT(1)
 		FROM financial.rentals rental
@@ -600,7 +645,7 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 		return out, fmt.Errorf("active contract KPI: %w", err)
 	}
 
-	// 7) Comissões liquidadas no mês, líquidas de estornos. The original
+	// 6) Comissões liquidadas no mês, líquidas de estornos. The original
 	// posting remains on its payment date and the counter-posting is applied on
 	// the reversal date, matching DRE/cash-flow period semantics.
 	if err := r.db.QueryRowContext(ctx, `

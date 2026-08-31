@@ -86,6 +86,64 @@ func TestChargeReceiptSQLRemainsGrossCashReceipt(t *testing.T) {
 	}
 }
 
+func TestManualDistributedReceiptUsesAgencyRetentionForOwnRevenue(t *testing.T) {
+	t.Parallel()
+	expr := transactionOwnRevenueCentsSQL("sale_tx")
+	for _, want := range []string{
+		"sale_tx.metadata->'economic_breakdown'",
+		"agency_retained_cents",
+		"IN ('sale', 'rent')",
+		"sale_tx.metadata->>'value'",
+	} {
+		if !strings.Contains(expr, want) {
+			t.Fatalf("manual own-revenue SQL missing %q:\n%s", want, expr)
+		}
+	}
+}
+
+func TestManualDistributedReceiptGetsEconomicRevenueCategory(t *testing.T) {
+	t.Parallel()
+	expr := transactionOwnRevenueCategorySQL("sale_tx")
+	for _, want := range []string{"SALE_AGENCY_RETAINED", "RENT_AGENCY_RETAINED", "RECEITA MANUAL"} {
+		if !strings.Contains(expr, want) {
+			t.Fatalf("manual own-revenue category SQL missing %q:\n%s", want, expr)
+		}
+	}
+}
+
+func TestThirdPartyDistributionRequiresSameFrozenOperation(t *testing.T) {
+	t.Parallel()
+	expr := transactionThirdPartyDistributionPredicate("commission_tx")
+	for _, want := range []string{
+		"economic_receipt.tenant_id = commission_tx.tenant_id",
+		"economic_receipt.metadata->>'operation_id' = commission_tx.metadata->>'operation_id'",
+		"economic_breakdown",
+		"IN ('sale', 'rent')",
+	} {
+		if !strings.Contains(expr, want) {
+			t.Fatalf("third-party distribution SQL missing %q:\n%s", want, expr)
+		}
+	}
+}
+
+func TestOwnRevenueEventsKeepCashAndResultBoundariesSeparate(t *testing.T) {
+	t.Parallel()
+	sql := ownRevenueEventsSQL()
+	for _, want := range []string{
+		"revenue_receipt.cents",
+		"agency_retained_cents",
+		"manual_tx",
+		"reversal_tx",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Fatalf("own-revenue event SQL missing %q:\n%s", want, sql)
+		}
+	}
+	if strings.Contains(sql, "chargeReceiptLateralSQL") {
+		t.Fatalf("own-revenue stream must embed revenue events, not gross receipt helper names:\n%s", sql)
+	}
+}
+
 func TestTransactionReversalOriginalIDSQLUsesStableReferenceSuffix(t *testing.T) {
 	t.Parallel()
 	expr := transactionReversalOriginalIDSQL("tx")
