@@ -222,6 +222,17 @@ func TestManualSaleFinancialJourneyPostgresClosesCashAndLiabilities(t *testing.T
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountTaxWithheld, -10_000)
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountOtherPayable, -5_000)
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountRevenue, -2_352_000)
+
+	position, err := repositories.NewFinancialReportPostgresRepository(db).KpisSnapshot(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("financial position after manual sale journey: %v", err)
+	}
+	if position.CashBalanceCents != 2_367_000 || position.ThirdPartyObligationsCents != 0 ||
+		position.OtherCommitmentsCents != 15_000 || position.CommittedFundsCents != 15_000 ||
+		position.AgencyAvailableCashCents != 2_352_000 || position.CoverageGapCents != 0 ||
+		position.UnexpectedPayableDebitCents != 0 {
+		t.Fatalf("financial position after manual sale journey = %#v", position)
+	}
 }
 
 type fixedManualReceiptDealLookup struct {

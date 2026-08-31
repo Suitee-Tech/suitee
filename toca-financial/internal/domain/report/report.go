@@ -45,10 +45,10 @@ type CategoryBucket struct {
 	TotalCents int64  `json:"total_cents"`
 }
 
-// DREReport é o demonstrativo de resultado simplificado do período:
-// Receita Bruta realizada (cada pagamento de charge, inclusive parcial, por
-// type), Despesas liquidadas (transactions debit por category), e Resultado
-// Líquido. As linhas seguem o agrupamento usado pelo frontend.
+// DREReport é o demonstrativo de resultado simplificado do período. Receita
+// reconhece somente a parcela economicamente pertencente à imobiliária;
+// dinheiro administrado de proprietários, corretores e parceiros permanece no
+// fluxo de caixa e nos passivos. As linhas seguem o agrupamento do frontend.
 type DREReport struct {
 	TenantID    string           `json:"tenant_id"`
 	From        time.Time        `json:"from"`
@@ -96,15 +96,33 @@ type CashFlowReport struct {
 type KPIs struct {
 	TenantID            string    `json:"tenant_id"`
 	GeneratedAt         time.Time `json:"generated_at"`
-	RevenueMonthCents   int64     `json:"revenue_month_cents"`   // pagamentos de charges no mês corrente
-	RevenueLast30Cents  int64     `json:"revenue_last_30_cents"` // janela móvel 30d (proxy MRR)
+	RevenueMonthCents   int64     `json:"revenue_month_cents"`   // receita própria realizada no mês
+	RevenueLast30Cents  int64     `json:"revenue_last_30_cents"` // receita própria na janela móvel de 30 dias
 	ReceivableCents     int64     `json:"receivable_cents"`      // PENDING + OVERDUE + saldo de PARTIALLY_PAID
 	OverdueCents        int64     `json:"overdue_cents"`         // só OVERDUE
 	OverdueCount        int       `json:"overdue_count"`
-	DelinquencyPct      float64   `json:"delinquency_pct"` // overdue / (receivable+paid_month) × 100
+	DelinquencyPct      float64   `json:"delinquency_pct"` // overdue / (overdue + recebimento bruto do mês) × 100
 	AverageTicketCents  int64     `json:"average_ticket_cents"`
 	ActiveContractCount int       `json:"active_contract_count"`
 	CommissionPaidMonth int64     `json:"commission_paid_month_cents"`
+
+	// Posição contábil corrente derivada exclusivamente do journal. Saldos de
+	// passivo são apresentados como obrigações positivas, embora o ledger os
+	// armazene naturalmente como crédito (valor assinado negativo).
+	CashBalanceCents            int64 `json:"cash_balance_cents"`
+	OwnerPayableCents           int64 `json:"owner_payable_cents"`
+	CommissionPayableCents      int64 `json:"commission_payable_cents"`
+	PartnerPayableCents         int64 `json:"partner_payable_cents"`
+	RoyaltyPayableCents         int64 `json:"royalty_payable_cents"`
+	TaxWithheldCents            int64 `json:"tax_withheld_cents"`
+	OtherPayableCents           int64 `json:"other_payable_cents"`
+	WithdrawalPayableCents      int64 `json:"withdrawal_payable_cents"`
+	ThirdPartyObligationsCents  int64 `json:"third_party_obligations_cents"`
+	OtherCommitmentsCents       int64 `json:"other_commitments_cents"`
+	CommittedFundsCents         int64 `json:"committed_funds_cents"`
+	AgencyAvailableCashCents    int64 `json:"agency_available_cash_cents"`
+	CoverageGapCents            int64 `json:"coverage_gap_cents"`
+	UnexpectedPayableDebitCents int64 `json:"unexpected_payable_debit_cents"`
 }
 
 // ── Reconciliation Report (FIN-COM-14) ────────────────────────────

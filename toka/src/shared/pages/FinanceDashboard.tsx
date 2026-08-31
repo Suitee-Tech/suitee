@@ -3,6 +3,7 @@ import { Loader2, BarChart3 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card } from '../ui/card';
 import { KpisCards } from '../components/finance/KpisCards';
+import { FinancialPositionCard } from '../components/finance/FinancialPositionCard';
 import { DRETable } from '../components/finance/DRETable';
 import { CashflowChart } from '../components/finance/CashflowChart';
 import { OwnerStatementPanel } from '../components/finance/OwnerStatementPanel';
@@ -116,7 +117,7 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
             </h1>
           )}
           <p className="text-sm text-muted-foreground mt-1">
-            KPIs em tempo real, DRE simplificado e curva de fluxo de caixa por período.
+            Posição de caixa, obrigações, resultado econômico e movimentação financeira por período.
           </p>
         </div>
       </div>
@@ -127,6 +128,7 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
           <p className="text-xs text-muted-foreground">Saldos e pendências no momento da consulta; estes indicadores não mudam com o período abaixo.</p>
         </div>
         <KpisCards data={kpis} loading={kpisLoading} />
+        <FinancialPositionCard data={kpis} loading={kpisLoading} />
       </section>
 
       <section className="space-y-3" aria-labelledby="period-performance-title">
