@@ -21,11 +21,13 @@ export function LancamentosFilters({ value, onChange, availableStatuses = DEFAUL
   const fromId = useId();
   const toId = useId();
   const statusId = useId();
+  const dateBasisId = useId();
 
   const advancedCount =
     (value.statuses?.length ?? 0) +
     Number(Boolean(value.from)) +
     Number(Boolean(value.to)) +
+    Number(Boolean(value.dateBasis && value.dateBasis !== "operational")) +
     Number(Boolean(value.divergentOnly)) +
     Number(Boolean(value.flow));
   const hasAny = Boolean(value.search) || advancedCount > 0;
@@ -45,6 +47,7 @@ export function LancamentosFilters({ value, onChange, availableStatuses = DEFAUL
       search: "",
       from: undefined,
       to: undefined,
+      dateBasis: "operational",
       statuses: [],
       flow: undefined,
       divergentOnly: undefined,
@@ -101,7 +104,7 @@ export function LancamentosFilters({ value, onChange, availableStatuses = DEFAUL
           {value.flow && (value.statuses?.length || value.from || value.to || value.divergentOnly) ? " · " : ""}
           {value.statuses?.length ? `${value.statuses.length} status` : ""}
           {value.statuses?.length && (value.from || value.to || value.divergentOnly) ? " · " : ""}
-          {value.from || value.to ? "Período definido" : ""}
+          {value.from || value.to ? `Período por ${value.dateBasis === "settled" ? "liquidação" : value.dateBasis === "created" ? "criação" : "vencimento/criação"}` : ""}
           {(value.from || value.to) && value.divergentOnly ? " · " : ""}
           {value.divergentOnly ? "Somente divergências" : ""}
         </p>
@@ -109,7 +112,7 @@ export function LancamentosFilters({ value, onChange, availableStatuses = DEFAUL
 
       {showAdvanced && (
         <div className="mt-3 space-y-3 border-t border-border pt-3">
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[auto_auto_1fr] lg:items-end">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[auto_auto_minmax(180px,240px)_1fr] lg:items-end">
             <div>
               <label htmlFor={fromId} className="text-xs font-bold uppercase tracking-wide text-muted-foreground">De</label>
               <input
@@ -129,6 +132,19 @@ export function LancamentosFilters({ value, onChange, availableStatuses = DEFAUL
                 onChange={(event) => update({ to: event.target.value || undefined })}
                 className="mt-1 block h-9 rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
               />
+            </div>
+            <div>
+              <label htmlFor={dateBasisId} className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Data considerada</label>
+              <select
+                id={dateBasisId}
+                value={value.dateBasis ?? "operational"}
+                onChange={(event) => update({ dateBasis: event.target.value as FiltersState["dateBasis"] })}
+                className="mt-1 block h-9 w-full rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+              >
+                <option value="operational">Vencimento (ou criação)</option>
+                <option value="settled">Liquidação / pagamento</option>
+                <option value="created">Criação do registro</option>
+              </select>
             </div>
             <div>
               <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Fluxo</span>

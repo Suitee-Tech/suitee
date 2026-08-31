@@ -183,7 +183,7 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                 />
               )}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <Fact icon={FileText} label="Contrato" value={contractLabel || commission.contract_id || commission.deal_id} />
                 <Fact icon={DollarSign} label="% Comissão" value={commission.percentage !== undefined ? `${commission.percentage}%` : "—"} />
                 <Fact icon={Calendar} label="Criada em" value={formatDateTime(commission.created_at)} />
@@ -233,7 +233,7 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                 </div>
               )}
 
-              <Fact icon={User} label="Payout Order" value={commission.payout_order_id || "—"} />
+              {commission.payout_order_id && <Fact icon={User} label="Ordem de pagamento" value={commission.payout_order_id} />}
             </div>
 
             <div className="px-6 py-4 border-t border-border bg-muted/30 flex items-center justify-between flex-wrap gap-2">

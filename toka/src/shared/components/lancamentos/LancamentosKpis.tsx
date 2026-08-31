@@ -78,21 +78,17 @@ export function LancamentosKpis({ lancamentos, onSelect }: LancamentosKpisProps)
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-      <KpiCard icon={ArrowDownCircle} label="A receber" bucket={aReceber} tone="ok" onClick={() => onSelect?.("receber")} />
-      <KpiCard icon={ArrowUpCircle} label="A pagar" bucket={aPagar} tone="info" onClick={() => onSelect?.("pagar")} />
+      <KpiCard icon={ArrowDownCircle} label="A receber em aberto" bucket={aReceber} tone="ok" onClick={() => onSelect?.("receber")} />
+      <KpiCard icon={ArrowUpCircle} label="A pagar em aberto" bucket={aPagar} tone="info" onClick={() => onSelect?.("pagar")} />
       <KpiCard icon={Clock} label="Vencidos" bucket={vencidos} tone="critical" onClick={() => onSelect?.("vencidos")} />
       <KpiCard
         icon={AlertOctagon}
-        label="Valor sob revisão"
-        bucket={divergencias}
+        label="Diferenças calculadas"
+        bucket={{ count: divergencias.count, amount: divergencias.differenceAmount }}
         tone="warning"
-        hint="Soma nominal dos lançamentos que precisam de conferência; não é necessariamente o valor da diferença."
-        amountCaption="Soma dos lançamentos sinalizados"
-        detail={
-          divergencias.differenceAmount > 0
-            ? `Diferença calculada: ${formatCurrencyBRL0(divergencias.differenceAmount)}`
-            : "Comprovante ou informação pendente"
-        }
+        hint="Soma somente das diferenças de valor que puderam ser calculadas. Outras sinalizações aparecem na contagem."
+        amountCaption="Não soma o valor nominal dos lançamentos"
+        detail={`${formatCurrencyBRL0(divergencias.amount)} em lançamentos sinalizados`}
         onClick={() => onSelect?.("divergencias")}
       />
     </div>
