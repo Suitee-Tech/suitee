@@ -132,7 +132,7 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
       <section className="space-y-3" aria-labelledby="period-performance-title">
         <div>
           <h3 id="period-performance-title" className="text-sm font-bold text-foreground">Desempenho no período</h3>
-          <p className="text-xs text-muted-foreground">O período afeta a DRE e o fluxo de caixa. A granularidade afeta somente o gráfico.</p>
+          <p className="text-xs text-muted-foreground">A DRE considera somente resultado próprio; o fluxo mostra toda movimentação de caixa, inclusive recursos de terceiros. A granularidade afeta somente o gráfico.</p>
         </div>
       <Card className="p-4">
         <div className="flex items-center flex-wrap gap-2">
