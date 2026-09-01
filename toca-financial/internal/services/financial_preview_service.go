@@ -85,11 +85,15 @@ type CommissionPreview struct {
 // proprietário (RENT). Para SALE, o repasse depende do pagamento de
 // cada parcela e é projetado quando aplicável.
 type TransferPreview struct {
-	ReferenceMonth string  `json:"reference_month"`
-	GrossCents     int64   `json:"gross_cents"`
-	AdminFeePct    float64 `json:"admin_fee_pct"`
-	AdminFeeCents  int64   `json:"admin_fee_cents"`
-	NetCents       int64   `json:"net_cents"`
+	ReferenceMonth            string  `json:"reference_month"`
+	GrossCents                int64   `json:"gross_cents"`
+	AdminFeePct               float64 `json:"admin_fee_pct"`
+	AdminFeeCents             int64   `json:"admin_fee_cents"`
+	IntermediationCents       int64   `json:"intermediation_cents"`
+	CommissionFundedCents     int64   `json:"commission_funded_cents"`
+	AgencyIntermediationCents int64   `json:"agency_intermediation_cents"`
+	IntermediationCarryCents  int64   `json:"intermediation_carry_cents"`
+	NetCents                  int64   `json:"net_cents"`
 }
 
 // EconomicCompositionPreview is the waterfall that answers the operator's
@@ -104,6 +108,9 @@ type EconomicCompositionPreview struct {
 	CommissionPayableCents int64  `json:"commission_payable_cents"`
 	PartnerPayableCents    int64  `json:"partner_payable_cents"`
 	AgencyRevenueCents     int64  `json:"agency_revenue_cents"`
+	AdminFeeCents          int64  `json:"admin_fee_cents"`
+	IntermediationCents    int64  `json:"intermediation_cents"`
+	CommissionFundedCents  int64  `json:"commission_funded_cents"`
 	AgencyRetainedCents    int64  `json:"agency_retained_cents"`
 	OwnerPayableCents      int64  `json:"owner_payable_cents"`
 	ReservedCents          int64  `json:"reserved_cents"`
@@ -244,7 +251,6 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 		if err := s.appendRentPreview(out, d, startDate, endDate, defaultDueDay); err != nil {
 			return nil, err
 		}
-		s.appendRentTransferPreview(out, d, startDate, endDate, adminFeePct)
 	} else if isSaleDealType(d.Type) {
 		if err := s.appendSalePreview(ctx, out, d); err != nil {
 			return nil, err
@@ -319,6 +325,9 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 			}
 		}
 	}
+	if isRentalDealType(d.Type) {
+		s.appendRentTransferPreview(out, d, startDate, endDate, adminFeePct, plan)
+	}
 	s.appendCommissionPreview(out, d.Value, plan)
 	s.computeTotals(out)
 	s.buildEconomicComposition(out, d.Value)
@@ -375,7 +384,7 @@ func (s *FinancialPreviewService) appendRentPreview(out *FinancialPreviewDTO, d 
 	return nil
 }
 
-func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPreviewDTO, d *clients.DealDTO, startDate, endDate time.Time, adminFeePct float64) {
+func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPreviewDTO, d *clients.DealDTO, startDate, endDate time.Time, adminFeePct float64, plan ResolvedCommissionPlan) {
 	monthlyCents := int64(math.Round(d.Value * 100))
 	if monthlyCents <= 0 {
 		return
@@ -385,6 +394,19 @@ func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPrevie
 	policy := rental_charge_config.DefaultProRataPolicy
 	startMonth := time.Date(startDate.Year(), startDate.Month(), 1, 0, 0, 0, 0, startDate.Location())
 	endMonth := time.Date(endDate.Year(), endDate.Month(), 1, 0, 0, 0, 0, endDate.Location())
+	brokerOutstandingCents := int64(0)
+	for _, share := range plan.Shares {
+		brokerOutstandingCents += share.AmountCents
+	}
+	intermediationOutstandingCents := int64(0)
+	if len(plan.Shares) > 0 || plan.RetainedAmountCents > 0 {
+		intermediationOutstandingCents = plan.TotalAmountCents
+	}
+	agencyOutstandingCents := intermediationOutstandingCents - brokerOutstandingCents
+	if agencyOutstandingCents < 0 {
+		agencyOutstandingCents = 0
+	}
+	carryWasExplained := false
 	for m := startMonth; !m.After(endMonth); m = m.AddDate(0, 1, 0) {
 		gross := monthlyCents
 		// Primeiro e último mês são pro-rata — preserva o ajuste mesmo na
@@ -399,18 +421,41 @@ func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPrevie
 			continue
 		}
 		feeCents := int64(math.Round(float64(gross) * adminFeePct / 100))
-		net := gross - feeCents
+		availableAfterAdminCents := gross - feeCents
+		brokerFundedCents := minInt64(availableAfterAdminCents, brokerOutstandingCents)
+		brokerOutstandingCents -= brokerFundedCents
+		remainingCents := availableAfterAdminCents - brokerFundedCents
+		agencyIntermediationCents := minInt64(remainingCents, agencyOutstandingCents)
+		agencyOutstandingCents -= agencyIntermediationCents
+		intermediationCents := brokerFundedCents + agencyIntermediationCents
+		net := availableAfterAdminCents - intermediationCents
 		if net < 0 {
 			net = 0
 		}
+		carryCents := brokerOutstandingCents + agencyOutstandingCents
 		out.Transfers = append(out.Transfers, TransferPreview{
-			ReferenceMonth: m.Format("2006-01"),
-			GrossCents:     gross,
-			AdminFeePct:    adminFeePct,
-			AdminFeeCents:  feeCents,
-			NetCents:       net,
+			ReferenceMonth:            m.Format("2006-01"),
+			GrossCents:                gross,
+			AdminFeePct:               adminFeePct,
+			AdminFeeCents:             feeCents,
+			IntermediationCents:       intermediationCents,
+			CommissionFundedCents:     brokerFundedCents,
+			AgencyIntermediationCents: agencyIntermediationCents,
+			IntermediationCarryCents:  carryCents,
+			NetCents:                  net,
 		})
+		if carryCents > 0 && !carryWasExplained {
+			out.Notes = append(out.Notes, "O primeiro aluguel proporcional não cobre toda a intermediação; o saldo será apropriado automaticamente nas competências seguintes, após a taxa de administração.")
+			carryWasExplained = true
+		}
 	}
+}
+
+func minInt64(left, right int64) int64 {
+	if left < right {
+		return left
+	}
+	return right
 }
 
 func (s *FinancialPreviewService) appendSalePreview(ctx context.Context, out *FinancialPreviewDTO, d *clients.DealDTO) error {
@@ -567,27 +612,34 @@ func (s *FinancialPreviewService) buildEconomicComposition(out *FinancialPreview
 	if !isRentalDealType(out.DealType) {
 		return
 	}
-	var grossCents, adminFeeCents, ownerCents int64
+	var grossCents, adminFeeCents, intermediationCents, commissionFundedCents, agencyIntermediationCents, ownerCents int64
 	for _, transfer := range out.Transfers {
 		grossCents += transfer.GrossCents
 		adminFeeCents += transfer.AdminFeeCents
+		intermediationCents += transfer.IntermediationCents
+		commissionFundedCents += transfer.CommissionFundedCents
+		agencyIntermediationCents += transfer.AgencyIntermediationCents
 		ownerCents += transfer.NetCents
 	}
 	if grossCents == 0 && ownerCents == 0 {
 		return
 	}
-	otherDeductions := grossCents - adminFeeCents - ownerCents
+	otherDeductions := grossCents - adminFeeCents - intermediationCents - ownerCents
 	if otherDeductions < 0 {
 		otherDeductions = 0
 	}
 	out.Composition = &EconomicCompositionPreview{
-		Flow:                "rent",
-		GrossCents:          grossCents,
-		AgencyRevenueCents:  adminFeeCents,
-		AgencyRetainedCents: adminFeeCents,
-		OwnerPayableCents:   ownerCents,
-		AvailableCents:      ownerCents,
-		DeductionsCents:     otherDeductions,
+		Flow:                   "rent",
+		GrossCents:             grossCents,
+		CommissionPayableCents: commissionFundedCents,
+		AgencyRevenueCents:     adminFeeCents + intermediationCents,
+		AdminFeeCents:          adminFeeCents,
+		IntermediationCents:    intermediationCents,
+		CommissionFundedCents:  commissionFundedCents,
+		AgencyRetainedCents:    adminFeeCents + agencyIntermediationCents,
+		OwnerPayableCents:      ownerCents,
+		AvailableCents:         ownerCents,
+		DeductionsCents:        adminFeeCents + intermediationCents + otherDeductions,
 	}
 }
 

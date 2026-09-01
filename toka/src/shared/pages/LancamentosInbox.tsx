@@ -55,6 +55,11 @@ const FILTER_STATUSES = new Set<LancamentoStatus>([
   "revertido",
 ]);
 
+const isRentalContractType = (value?: string) => {
+  const normalized = (value || "").trim().toLowerCase();
+  return normalized === "rent" || normalized === "rental" || normalized === "locacao" || normalized === "locação";
+};
+
 function parseStatuses(value: string | null): LancamentoStatus[] {
   if (!value) return [];
   return value
@@ -405,6 +410,7 @@ export function LancamentosInbox() {
     return {
       brokerLabel: selectedLancamento.counterparty.label,
       contractLabel: [property?.title || contract?.property_title, contractReference ? `Contrato ${contractReference}` : undefined].filter(Boolean).join(" · "),
+      rentalOrigin: isRentalContractType(contract?.type),
     };
   }, [selectedLancamento, contracts, properties]);
 
@@ -648,7 +654,12 @@ export function LancamentosInbox() {
           {activeTab === "pagadores" ? (
             <PagadoresView lancamentos={lancamentos} onSelect={onSelectPagador} />
           ) : activeTab === "all" ? (
-            <EconomicOperationsTable operations={operations} isLoading={isLoading} onSelect={tableSelect} />
+            <EconomicOperationsTable
+              operations={operations}
+              isLoading={isLoading}
+              onSelect={tableSelect}
+              onOpenRentalPlan={(contractId) => navigate(`/locacao/${contractId}`)}
+            />
           ) : (
             <LancamentosTable
               lancamentos={visible}
@@ -707,6 +718,7 @@ export function LancamentosInbox() {
           commission={editingCommission}
           brokerLabel={selectedCommissionLabels.brokerLabel || editingCommission.broker_id}
           contractLabel={selectedCommissionLabels.contractLabel || editingCommission.contract_id}
+          rentalOrigin={selectedCommissionLabels.rentalOrigin}
           onClose={() => setEditingCommission(null)}
           onAction={onCommissionAction}
           onCommissionChange={(updated) => setEditingCommission(updated)}

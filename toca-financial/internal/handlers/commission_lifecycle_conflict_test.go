@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/clients"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
@@ -18,6 +19,14 @@ type commissionLifecycleConflictRepo struct {
 	service.CommissionRepository
 	item     *commission.Commission
 	forceCAS bool
+}
+
+type commissionContractLookupHandlerStub struct {
+	contract *clients.ContractDTO
+}
+
+func (s *commissionContractLookupHandlerStub) GetContract(_ context.Context, _, _ string) (*clients.ContractDTO, error) {
+	return s.contract, nil
 }
 
 func (r *commissionLifecycleConflictRepo) GetByID(_ context.Context, tenantID, id string) (*commission.Commission, error) {
@@ -46,11 +55,13 @@ func (r *commissionLifecycleConflictRepo) UpdateIfStatus(_ context.Context, upda
 func TestCommissionLifecycleConflictsMapToHTTP409(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	tests := []struct {
-		name     string
-		path     string
-		wire     func(*gin.Engine, *CommissionHandler)
-		linked   bool
-		forceCAS bool
+		name         string
+		path         string
+		wire         func(*gin.Engine, *CommissionHandler)
+		linked       bool
+		funding      bool
+		legacyRental bool
+		forceCAS     bool
 	}{
 		{name: "linked approve", path: "/commissions/commission-conflict/approve", linked: true, wire: func(router *gin.Engine, handler *CommissionHandler) {
 			router.POST("/commissions/:id/approve", handler.ApproveCommission)
@@ -64,6 +75,12 @@ func TestCommissionLifecycleConflictsMapToHTTP409(t *testing.T) {
 		{name: "standalone CAS", path: "/commissions/commission-conflict/approve", forceCAS: true, wire: func(router *gin.Engine, handler *CommissionHandler) {
 			router.POST("/commissions/:id/approve", handler.ApproveCommission)
 		}},
+		{name: "rental funding incomplete", path: "/commissions/commission-conflict/approve", funding: true, wire: func(router *gin.Engine, handler *CommissionHandler) {
+			router.POST("/commissions/:id/approve", handler.ApproveCommission)
+		}},
+		{name: "legacy rental reconciliation", path: "/commissions/commission-conflict/approve", legacyRental: true, wire: func(router *gin.Engine, handler *CommissionHandler) {
+			router.POST("/commissions/:id/approve", handler.ApproveCommission)
+		}},
 	}
 
 	for _, tt := range tests {
@@ -73,8 +90,20 @@ func TestCommissionLifecycleConflictsMapToHTTP409(t *testing.T) {
 			if tt.linked {
 				item.PayoutOrderID = "payout-owner"
 			}
+			if tt.funding {
+				item.FundingRequiredCents = 10000
+			}
+			if tt.legacyRental {
+				item.ContractID = "contract-legacy-rent"
+			}
 			repo := &commissionLifecycleConflictRepo{item: item, forceCAS: tt.forceCAS}
-			handler := NewCommissionHandler(service.NewCommissionService(repo))
+			commissionService := service.NewCommissionService(repo)
+			if tt.legacyRental {
+				commissionService.WithContractLookup(&commissionContractLookupHandlerStub{contract: &clients.ContractDTO{
+					ID: item.ContractID, TenantID: item.TenantID, Type: "RENT",
+				}})
+			}
+			handler := NewCommissionHandler(commissionService)
 			router := gin.New()
 			router.Use(func(c *gin.Context) {
 				ctx := pkgcontext.WithTenantID(c.Request.Context(), item.TenantID)

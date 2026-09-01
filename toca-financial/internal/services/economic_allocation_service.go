@@ -8,9 +8,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
 )
 
@@ -23,11 +25,26 @@ type paymentAllocationSettings interface {
 // its own: allocations stay append-only inside Charge.Payments and therefore
 // commit in the same JSONB update as the payment command.
 type EconomicAllocationService struct {
-	settings paymentAllocationSettings
+	settings       paymentAllocationSettings
+	intermediation rentalIntermediationAllocator
+}
+
+type rentalIntermediationAllocator interface {
+	FundPayment(
+		ctx context.Context,
+		tenantID, contractID, paymentID, chargeID, referenceMonth string,
+		availableCents int64,
+		fundedAt time.Time,
+	) (rental_charge_config.IntermediationFundingEntry, error)
 }
 
 func NewEconomicAllocationService(settings paymentAllocationSettings) *EconomicAllocationService {
 	return &EconomicAllocationService{settings: settings}
+}
+
+func (s *EconomicAllocationService) WithRentalIntermediation(intermediation rentalIntermediationAllocator) *EconomicAllocationService {
+	s.intermediation = intermediation
+	return s
 }
 
 type itemPaymentShare struct {
@@ -71,7 +88,7 @@ func (s *EconomicAllocationService) BuildPaymentAllocations(
 		knownItems[item.ID] = struct{}{}
 	}
 	usedByItem := make(map[string]int64, len(c.LineItems))
-	revenueByItem := make(map[string]int64, len(c.LineItems))
+	adminRevenueByItem := make(map[string]int64, len(c.LineItems))
 	for paymentIndex, payment := range c.Payments {
 		if payment.AmountCents > 0 && len(payment.Allocations) == 0 {
 			// Do not mix historical unclassified cash with a new allocation
@@ -92,8 +109,9 @@ func (s *EconomicAllocationService) BuildPaymentAllocations(
 				return "", nil, fmt.Errorf("allocation %s references unknown charge item %s", allocation.ID, allocation.ChargeItemID)
 			}
 			usedByItem[allocation.ChargeItemID] += allocation.AmountCents
-			if allocation.AllocationType == charge.AllocationTypeRevenue {
-				revenueByItem[allocation.ChargeItemID] += allocation.AmountCents
+			if allocation.AllocationType == charge.AllocationTypeRevenue &&
+				(allocation.Purpose == "" || allocation.Purpose == charge.AllocationPurposeAdminFee) {
+				adminRevenueByItem[allocation.ChargeItemID] += allocation.AmountCents
 			}
 		}
 	}
@@ -126,23 +144,65 @@ func (s *EconomicAllocationService) BuildPaymentAllocations(
 		}
 		item := c.LineItems[share.index]
 		ruleVersionID := allocationRuleVersionID(item.RuleVersionID, adminFeePct, explicitAdminRevenue)
-		if c.Type == charge.TypeRent && item.SourceType == "rental_base" && adminFeePct > 0 {
+		if c.Type == charge.TypeRent && item.SourceType == "rental_base" {
 			cumulativeItemCents := usedByItem[item.ID] + share.cents
-			targetRevenueCents := percentageCents(cumulativeItemCents, adminFeePct)
-			revenueCents := targetRevenueCents - revenueByItem[item.ID]
-			if revenueCents < 0 || revenueCents > share.cents {
+			targetAdminRevenueCents := percentageCents(cumulativeItemCents, adminFeePct)
+			adminRevenueCents := targetAdminRevenueCents - adminRevenueByItem[item.ID]
+			if adminRevenueCents < 0 || adminRevenueCents > share.cents {
 				return "", nil, fmt.Errorf("administration allocation does not close for item %s", item.ID)
 			}
-			ownerCents := share.cents - revenueCents
+			availableAfterAdminCents := share.cents - adminRevenueCents
+			funding := rental_charge_config.IntermediationFundingEntry{}
+			if s.intermediation != nil && availableAfterAdminCents > 0 {
+				funding, err = s.intermediation.FundPayment(
+					ctx, c.TenantID, c.ContractID, paymentID, c.ID, c.ReferenceMonth,
+					availableAfterAdminCents, time.Now().UTC(),
+				)
+				if err != nil {
+					return "", nil, fmt.Errorf("fund rental intermediation: %w", err)
+				}
+			}
+			if funding.AppliedCents < 0 || funding.AppliedCents > availableAfterAdminCents {
+				return "", nil, fmt.Errorf("intermediation allocation does not close for item %s", item.ID)
+			}
+			ownerCents := availableAfterAdminCents - funding.AppliedCents
 			if ownerCents > 0 {
-				allocation, allocationErr := charge.NewAllocation(paymentID, item.ID, item.EconomicOwnerID, charge.AllocationTypeOwnerPayable, ownerCents, ruleVersionID)
+				allocation, allocationErr := charge.NewAllocationWithPurpose(
+					paymentID, item.ID, item.EconomicOwnerID, charge.AllocationTypeOwnerPayable,
+					ownerCents, ruleVersionID, charge.AllocationPurposeOwnerRent, "",
+				)
 				if allocationErr != nil {
 					return "", nil, allocationErr
 				}
 				allocations = append(allocations, *allocation)
 			}
-			if revenueCents > 0 {
-				allocation, allocationErr := charge.NewAllocation(paymentID, item.ID, c.TenantID, charge.AllocationTypeRevenue, revenueCents, ruleVersionID)
+			if adminRevenueCents > 0 {
+				allocation, allocationErr := charge.NewAllocationWithPurpose(
+					paymentID, item.ID, c.TenantID, charge.AllocationTypeRevenue,
+					adminRevenueCents, ruleVersionID, charge.AllocationPurposeAdminFee, "",
+				)
+				if allocationErr != nil {
+					return "", nil, allocationErr
+				}
+				allocations = append(allocations, *allocation)
+			}
+			for _, brokerFunding := range funding.BrokerFunding {
+				allocation, allocationErr := charge.NewAllocationWithPurpose(
+					paymentID, item.ID, c.TenantID, charge.AllocationTypeRevenue,
+					brokerFunding.AmountCents, ruleVersionID,
+					charge.AllocationPurposeRentalIntermediationBroker, brokerFunding.CommissionID,
+				)
+				if allocationErr != nil {
+					return "", nil, allocationErr
+				}
+				allocations = append(allocations, *allocation)
+			}
+			if funding.AgencyRetainedCents > 0 {
+				allocation, allocationErr := charge.NewAllocationWithPurpose(
+					paymentID, item.ID, c.TenantID, charge.AllocationTypeRevenue,
+					funding.AgencyRetainedCents, ruleVersionID,
+					charge.AllocationPurposeRentalIntermediationAgency, "",
+				)
 				if allocationErr != nil {
 					return "", nil, allocationErr
 				}
@@ -152,7 +212,11 @@ func (s *EconomicAllocationService) BuildPaymentAllocations(
 		}
 
 		allocationType := allocationTypeForItem(c, item)
-		allocation, allocationErr := charge.NewAllocation(paymentID, item.ID, item.EconomicOwnerID, allocationType, share.cents, ruleVersionID)
+		purpose := charge.AllocationPurpose("")
+		if allocationType == charge.AllocationTypeRevenue && strings.EqualFold(strings.TrimSpace(item.SourceID), "admin_fee") {
+			purpose = charge.AllocationPurposeAdminFee
+		}
+		allocation, allocationErr := charge.NewAllocationWithPurpose(paymentID, item.ID, item.EconomicOwnerID, allocationType, share.cents, ruleVersionID, purpose, "")
 		if allocationErr != nil {
 			return "", nil, allocationErr
 		}
@@ -245,7 +309,7 @@ func hasExplicitAdminRevenueItem(c *charge.Charge) bool {
 
 func allocationRuleVersionID(itemRuleVersionID string, adminFeePct float64, explicitAdminRevenue bool) string {
 	key := strings.Join([]string{
-		"toca/payment-allocation-rule/v1",
+		"toca/payment-allocation-rule/v2-rental-intermediation-carry-forward",
 		strings.TrimSpace(itemRuleVersionID),
 		string(charge.AllocationMethodProportionalV1),
 		strconv.FormatFloat(adminFeePct, 'f', 6, 64),

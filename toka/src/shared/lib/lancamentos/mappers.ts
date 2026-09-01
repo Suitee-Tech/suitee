@@ -52,8 +52,14 @@ export function chargeToLancamento(charge: Charge): ChargeLancamento {
       discount: charge.discount,
       paid_amount: charge.paid_amount,
       line_items: charge.line_items?.map((li) => ({
+        id: li.id,
         description: li.description,
         amount_cents: li.amount_cents,
+        source_type: li.source_type,
+        source_id: li.source_id,
+        economic_owner_id: li.economic_owner_id,
+        settlement_mode: li.settlement_mode,
+        rule_version_id: li.rule_version_id,
         allocation_type: li.allocation_type,
       })),
       reminders_count: charge.reminders_sent?.length ?? 0,
@@ -64,7 +70,10 @@ export function chargeToLancamento(charge: Charge): ChargeLancamento {
   return lancamento;
 }
 
-export function commissionToLancamento(commission: Commission): CommissionLancamento {
+export function commissionToLancamento(
+  commission: Commission,
+  options: { linkedOperationId?: string } = {},
+): CommissionLancamento {
   const status = normalizeStatusOrDefault("commission", commission.status);
   const deductionsTotal = commission.deductions?.reduce((sum, d) => sum + (d.amount || 0), 0) ?? 0;
   const lancamento: CommissionLancamento = {
@@ -101,6 +110,15 @@ export function commissionToLancamento(commission: Commission): CommissionLancam
       split_origin: "desconhecido",
       cancelled_at: commission.cancelled_at,
       proof_url: commission.proof_url,
+      funding_required_cents: commission.funding_required_cents,
+      funded_amount_cents: commission.funded_amount_cents,
+      funding_outstanding_cents: Math.max(
+        0,
+        (commission.funding_required_cents ?? 0) - (commission.funded_amount_cents ?? 0),
+      ),
+      funding_entries: commission.funding_entries,
+      ledger_transaction_id: commission.ledger_transaction_id,
+      linked_operation_id: options.linkedOperationId,
     },
     source: commission,
   };
@@ -274,10 +292,13 @@ export function mapLancamentos(input: {
 }): Lancamento[] {
   const out: Lancamento[] = [];
   const commissions = input.commissions ?? [];
-  const transactions = reconcileCommissionLedgerTransactions(commissions, input.transactions);
+  const sourceTransactions = input.transactions ?? [];
+  const transactions = reconcileCommissionLedgerTransactions(commissions, sourceTransactions);
 
   input.charges?.forEach((c) => out.push(chargeToLancamento(c)));
-  commissions.forEach((c) => out.push(commissionToLancamento(c)));
+  commissions.forEach((c) => out.push(commissionToLancamento(c, {
+    linkedOperationId: linkedCommissionOperationID(c, sourceTransactions),
+  })));
   input.transfers?.forEach((t) => out.push(transferToLancamento(t)));
   input.payouts?.forEach((p) => {
     const r = payoutOrderToRoyaltyLancamento(p);
@@ -285,4 +306,23 @@ export function mapLancamentos(input: {
   });
   transactions.forEach((t) => out.push(transactionToLancamento(t)));
   return out;
+}
+
+function linkedCommissionOperationID(commission: Commission, transactions: TransactionDTO[]): string | undefined {
+  const explicitLedgerID = commission.ledger_transaction_id?.trim();
+  if (explicitLedgerID) {
+    const explicit = transactions.find((transaction) => transaction.id === explicitLedgerID);
+    if (explicit?.operation_id?.trim()) return explicit.operation_id.trim();
+  }
+
+  const role = commission.role?.trim().toLocaleLowerCase("pt-BR");
+  const candidates = transactions.filter((transaction) => (
+    transaction.type === "comissao" &&
+    !!transaction.operation_id?.trim() &&
+    transaction.contract_id === commission.contract_id &&
+    transaction.broker_id === commission.broker_id &&
+    transaction.role?.trim().toLocaleLowerCase("pt-BR") === role &&
+    Math.round(transaction.value * 100) === Math.round(commission.amount * 100)
+  ));
+  return candidates.length === 1 ? candidates[0].operation_id?.trim() : undefined;
 }

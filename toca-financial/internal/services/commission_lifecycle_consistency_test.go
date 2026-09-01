@@ -2,9 +2,11 @@ package services
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +17,20 @@ type commissionLifecycleRepo struct {
 	commission *commission.Commission
 	forceErr   error
 	casWrites  int
+}
+
+type commissionContractLookupStub struct {
+	contract *clients.ContractDTO
+	err      error
+	calls    int
+}
+
+func (s *commissionContractLookupStub) GetContract(_ context.Context, _, _ string) (*clients.ContractDTO, error) {
+	s.calls++
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.contract, nil
 }
 
 func (r *commissionLifecycleRepo) GetByID(_ context.Context, tenantID, id string) (*commission.Commission, error) {
@@ -117,5 +133,87 @@ func TestPaidCommissionEvidenceRetryIsNoOp(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, paid.ProofURL, updated.ProofURL)
+	assert.Zero(t, repo.casWrites)
+}
+
+func TestLegacyRentalCommissionRequiresFundingReconciliationBeforeApprovalOrPayment(t *testing.T) {
+	legacy := commission.NewWithRole(
+		"deal-legacy-rent",
+		"broker-legacy-rent",
+		"contract-legacy-rent",
+		"broker",
+		100,
+		3200,
+		"tenant-legacy-rent",
+	)
+	repo := &commissionLifecycleRepo{commission: legacy}
+	lookup := &commissionContractLookupStub{contract: &clients.ContractDTO{
+		ID:       legacy.ContractID,
+		TenantID: legacy.TenantID,
+		Type:     "RENT",
+	}}
+	service := NewCommissionService(repo).WithContractLookup(lookup)
+
+	_, err := service.Approve(context.Background(), legacy.TenantID, legacy.ID)
+	require.ErrorIs(t, err, commission.ErrFundingGateConflict)
+	assert.Equal(t, commission.StatusPending, repo.commission.Status)
+	assert.Zero(t, repo.casWrites)
+
+	_, err = service.MarkPaidWithProof(
+		context.Background(),
+		legacy.TenantID,
+		legacy.ID,
+		"https://files.example/legacy-rent-proof.pdf",
+		"tentativa sem conciliação",
+	)
+	require.ErrorIs(t, err, commission.ErrFundingGateConflict)
+	assert.Equal(t, commission.StatusPending, repo.commission.Status)
+	assert.Zero(t, repo.casWrites)
+	assert.Equal(t, 2, lookup.calls)
+}
+
+func TestLegacySaleCommissionKeepsExistingLifecycle(t *testing.T) {
+	legacy := commission.NewWithRole(
+		"deal-legacy-sale",
+		"broker-legacy-sale",
+		"contract-legacy-sale",
+		"broker",
+		100,
+		3200,
+		"tenant-legacy-sale",
+	)
+	repo := &commissionLifecycleRepo{commission: legacy}
+	lookup := &commissionContractLookupStub{contract: &clients.ContractDTO{
+		ID:       legacy.ContractID,
+		TenantID: legacy.TenantID,
+		Type:     "SALE",
+	}}
+	service := NewCommissionService(repo).WithContractLookup(lookup)
+
+	approved, err := service.Approve(context.Background(), legacy.TenantID, legacy.ID)
+	require.NoError(t, err)
+	assert.Equal(t, commission.StatusApproved, approved.Status)
+	assert.Equal(t, 1, repo.casWrites)
+	assert.Equal(t, 1, lookup.calls)
+}
+
+func TestContractLookupFailureCannotPartiallyApproveLegacyCommission(t *testing.T) {
+	legacy := commission.NewWithRole(
+		"deal-lookup-failure",
+		"broker-lookup-failure",
+		"contract-lookup-failure",
+		"broker",
+		100,
+		3200,
+		"tenant-lookup-failure",
+	)
+	repo := &commissionLifecycleRepo{commission: legacy}
+	lookupErr := errors.New("deal service unavailable")
+	lookup := &commissionContractLookupStub{err: lookupErr}
+	service := NewCommissionService(repo).WithContractLookup(lookup)
+
+	_, err := service.Approve(context.Background(), legacy.TenantID, legacy.ID)
+	require.ErrorIs(t, err, lookupErr)
+	assert.Equal(t, commission.StatusPending, repo.commission.Status)
 	assert.Zero(t, repo.casWrites)
 }

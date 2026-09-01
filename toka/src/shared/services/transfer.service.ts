@@ -21,6 +21,9 @@ export interface EconomicBreakdown {
   reserved_cents: number;
   available_cents: number;
   agency_revenue_cents: number;
+  admin_fee_cents?: number;
+  intermediation_revenue_cents?: number;
+  commission_funded_cents?: number;
   commission_payable_cents: number;
   partner_payable_cents: number;
   agency_retained_cents: number;

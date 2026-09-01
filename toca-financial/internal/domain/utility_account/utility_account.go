@@ -132,6 +132,7 @@ func New(tenantID, contractID, propertyID string, t Type, provider, accountNumbe
 		ResponsibleParty: responsible,
 		EstimatedAmount:  estimatedAmount,
 		Status:           StatusActive,
+		BillingMode:      BillingModeInformational,
 		CreatedAt:        now,
 		UpdatedAt:        now,
 	}, nil

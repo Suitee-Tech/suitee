@@ -23,6 +23,10 @@ export interface TransferPreview {
   gross_cents: number;
   admin_fee_pct: number;
   admin_fee_cents: number;
+  intermediation_cents: number;
+  commission_funded_cents: number;
+  agency_intermediation_cents: number;
+  intermediation_carry_cents: number;
   net_cents: number;
 }
 
@@ -33,6 +37,9 @@ export interface EconomicCompositionPreview {
   commission_payable_cents: number;
   partner_payable_cents: number;
   agency_revenue_cents: number;
+  admin_fee_cents?: number;
+  intermediation_cents?: number;
+  commission_funded_cents?: number;
   agency_retained_cents: number;
   owner_payable_cents: number;
   reserved_cents: number;

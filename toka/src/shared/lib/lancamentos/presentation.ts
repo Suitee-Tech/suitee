@@ -16,6 +16,7 @@ export interface LancamentoPresentationContext {
 }
 
 export interface EconomicOperationBreakdown {
+  flow: "sale" | "rent" | string;
   gross: number;
   ownerPayable: number;
   commissionPayable: number;
@@ -23,6 +24,43 @@ export interface EconomicOperationBreakdown {
   agencyRevenue: number;
   discounts: number;
   availableToOwner?: number;
+  rental?: RentalEconomicSummary;
+}
+
+export type RentalAllocationState = "reconciled" | "allocated" | "projected" | "unlinked";
+
+export interface RentalChargeComponent {
+  id: string;
+  description: string;
+  amount: number;
+  billing: "included" | "separate" | "withheld" | "agency_expense";
+  economicOwner: "owner" | "agency" | "tenant" | "broker" | "unknown";
+  settlementMode?: string;
+  sourceType?: string;
+  sourceId?: string;
+  isBaseRent: boolean;
+}
+
+export interface RentalEconomicSummary {
+  allocationState: RentalAllocationState;
+  chargedTotal: number;
+  receivedTotal: number;
+  openTotal: number;
+  baseRent: number;
+  includedCharges: number;
+  separateCharges: number;
+  ownerPayable?: number;
+  availableToOwner?: number;
+  reservedForExpenses?: number;
+  agencyRevenue?: number;
+  agencyExpenses?: number;
+  agencyNet?: number;
+  adminFee?: number;
+  ownerExpenses: number;
+  intermediationRequired: number;
+  intermediationFunded: number;
+  intermediationOutstanding: number;
+  components: RentalChargeComponent[];
 }
 
 export interface EconomicOperation {
@@ -131,6 +169,10 @@ function operationKey(
   // em outro cartão separado das obrigações geradas no mesmo evento.
   if (contractId && flow === "sale") return `contract:${contractId}:sale`;
   if (contractId && flow === "rent" && referenceMonth) return `contract:${contractId}:rent:${referenceMonth}`;
+  if (contractId && flow === "rent" && lancamento.kind === "commission") {
+    const linkedOperationID = lancamento.kind_data.linked_operation_id?.trim();
+    if (linkedOperationID) return `batch:${linkedOperationID}`;
+  }
   if (lancamento.kind === "transaction") {
     const transaction = lancamento.source as TransactionDTO;
     if (transaction.operation_id) return `batch:${transaction.operation_id}`;
@@ -264,13 +306,251 @@ export function sortLancamentosForOperations(lancamentos: Lancamento[]): Lancame
   });
 }
 
+function rentalComponentOwner(
+  charge: Charge,
+  item: NonNullable<Charge["line_items"]>[number],
+): RentalChargeComponent["economicOwner"] {
+  if (item.allocation_type === "revenue") return "agency";
+  if (item.allocation_type === "commission_payable") return "broker";
+  if (item.allocation_type === "owner_payable") return "owner";
+  if (item.economic_owner_id && item.economic_owner_id === charge.owner_id) return "owner";
+  if (item.economic_owner_id && item.economic_owner_id === charge.tenant_id) return "agency";
+  if (item.economic_owner_id && item.economic_owner_id === charge.tenant_party_id) return "tenant";
+  return "unknown";
+}
+
+function isBaseRentItem(item: NonNullable<Charge["line_items"]>[number]): boolean {
+  return item.source_type === "rental_base" || item.description.trim().toLocaleLowerCase("pt-BR") === "aluguel";
+}
+
+function chargeComponents(charges: Charge[]): RentalChargeComponent[] {
+  return charges.flatMap<RentalChargeComponent>((charge): RentalChargeComponent[] => {
+    const included = charge.type?.toUpperCase() === "RENT";
+    if (!charge.line_items?.length) {
+      return [{
+        id: `${charge.id}:principal`,
+        description: included ? "Aluguel" : charge.description || "Encargo",
+        amount: charge.amount,
+        billing: included ? "included" as const : "separate" as const,
+        economicOwner: included ? "owner" as const : "unknown" as const,
+        isBaseRent: included,
+      }];
+    }
+    return charge.line_items.map((item, index) => ({
+      id: `${charge.id}:${item.id || item.source_id || index}`,
+      description: item.description,
+      amount: item.amount_cents / 100,
+      billing: included ? "included" as const : "separate" as const,
+      economicOwner: rentalComponentOwner(charge, item),
+      settlementMode: item.settlement_mode,
+      sourceType: item.source_type,
+      sourceId: item.source_id,
+      isBaseRent: included && isBaseRentItem(item),
+    }));
+  });
+}
+
+function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
+  const charges = items.filter((item) => item.kind === "charge").map((item) => item.source as Charge);
+  const transfers = items.filter((item) => item.kind === "transfer").map((item) => item.source as OwnerTransfer);
+  const transactions = items.filter((item) => item.kind === "transaction");
+  const commissions = items.filter((item) => item.kind === "commission");
+  const components: RentalChargeComponent[] = [
+    ...chargeComponents(charges),
+    ...transfers.flatMap((transfer) => (transfer.deduction_details ?? []).map((deduction, index) => ({
+      id: `${transfer.id}:deduction:${deduction.reference_id || index}`,
+      description: deduction.description,
+      amount: deduction.amount,
+      billing: "withheld" as const,
+      economicOwner: "owner" as const,
+      settlementMode: "liquidacao_direta",
+      sourceType: deduction.type,
+      sourceId: deduction.reference_id,
+      isBaseRent: false,
+    }))),
+    ...transactions
+      .filter((item) => item.kind === "transaction" && item.kind_data.transaction_type === "despesa" && item.kind_data.category === "Conta de consumo")
+      .map((item) => ({
+        id: `${item.id}:agency-expense`,
+        description: (item.source as TransactionDTO).description || item.counterparty.label,
+        amount: item.amount,
+        billing: "agency_expense" as const,
+        economicOwner: "agency" as const,
+        sourceType: "utility_account",
+        isBaseRent: false,
+      })),
+  ];
+  const transferBreakdown = transfers.find((transfer) => transfer.economic_breakdown)?.economic_breakdown;
+
+  const listedChargeCents = charges.length > 0
+    ? charges.reduce((sum, charge) => sum + Math.round((charge.total_amount ?? charge.amount) * 100), 0)
+    : transactions
+      .filter((item) => item.kind === "transaction" && item.kind_data.direction === "entrada")
+      .reduce((sum, item) => sum + Math.round(item.amount * 100), 0);
+  const anyTransactionCents = transactions.reduce((sum, item) => sum + Math.round(item.amount * 100), 0);
+  const chargedCents = listedChargeCents || transferBreakdown?.gross_cents || anyTransactionCents;
+
+  const chargeReceivedCents = charges.reduce((sum, charge) => {
+    const payments = charge.payments ?? [];
+    if (payments.length > 0) return sum + payments.reduce((paymentSum, payment) => paymentSum + payment.amount_cents, 0);
+    return sum + Math.round((charge.paid_amount ?? 0) * 100);
+  }, 0);
+  const transactionReceivedCents = transactions
+    .filter((item) => item.kind === "transaction" && item.kind_data.direction === "entrada" && (item.status === "pago" || item.status === "processado"))
+    .reduce((sum, item) => sum + Math.round(item.amount * 100), 0);
+  const receivedCents = Math.max(chargeReceivedCents, transactionReceivedCents);
+
+  let allocatedOwnerCents = 0;
+  let allocatedAgencyCents = 0;
+  let allocatedCommissionCents = 0;
+  let allocatedPartnerCents = 0;
+  let allocatedReservedCents = 0;
+  let allocationCount = 0;
+  for (const charge of charges) {
+    for (const payment of charge.payments ?? []) {
+      for (const allocation of payment.allocations ?? []) {
+        allocationCount++;
+        const lineItem = charge.line_items?.find((item) => item.id === allocation.charge_item_id);
+        if (allocation.allocation_type === "owner_payable") {
+          allocatedOwnerCents += allocation.amount_cents;
+          if (lineItem?.settlement_mode === "liquidacao_direta") allocatedReservedCents += allocation.amount_cents;
+        } else if (allocation.allocation_type === "revenue") {
+          allocatedAgencyCents += allocation.amount_cents;
+        } else if (allocation.allocation_type === "commission_payable") {
+          allocatedCommissionCents += allocation.amount_cents;
+        } else if (allocation.allocation_type === "partner_payable" || allocation.allocation_type === "royalty_payable") {
+          allocatedPartnerCents += allocation.amount_cents;
+        }
+      }
+    }
+  }
+
+  const projectedOwnerCents = Math.round(components
+    .filter((component) => component.economicOwner === "owner" && component.billing !== "withheld")
+    .reduce((sum, component) => sum + component.amount, 0) * 100);
+  const projectedAgencyCents = Math.round(components
+    .filter((component) => component.economicOwner === "agency" && component.billing !== "agency_expense")
+    .reduce((sum, component) => sum + component.amount, 0) * 100);
+  const projectedReservedCents = Math.round(components
+    .filter((component) => component.economicOwner === "owner" && (component.settlementMode === "liquidacao_direta" || component.billing === "withheld"))
+    .reduce((sum, component) => sum + component.amount, 0) * 100);
+
+  const legacyReceipt = transactions.find((item) => item.kind === "transaction" && item.kind_data.direction === "entrada");
+  const legacySource = legacyReceipt?.source as TransactionDTO | undefined;
+  const legacyHasComposition = !!legacySource && [legacySource.gross_value, legacySource.admin_fee, legacySource.maintenance_deductions, legacySource.utility_deductions]
+    .some((value) => typeof value === "number");
+  const legacyGrossCents = Math.round((legacySource?.gross_value ?? legacyReceipt?.amount ?? 0) * 100);
+  const legacyAdminCents = Math.round((legacySource?.admin_fee ?? 0) * 100);
+  const legacyExpenseCents = Math.round(((legacySource?.maintenance_deductions ?? 0) + (legacySource?.utility_deductions ?? 0)) * 100);
+
+  let allocationState: RentalAllocationState = "unlinked";
+  let ownerPayableCents: number | undefined;
+  let availableToOwnerCents: number | undefined;
+  let reservedCents: number | undefined;
+  let agencyRevenueCents: number | undefined;
+
+  if (transferBreakdown) {
+    allocationState = "reconciled";
+    ownerPayableCents = transferBreakdown.owner_payable_cents;
+    availableToOwnerCents = transferBreakdown.available_cents;
+    reservedCents = transferBreakdown.reserved_cents;
+    agencyRevenueCents = transferBreakdown.agency_revenue_cents || transferBreakdown.agency_retained_cents;
+  } else if (allocationCount > 0) {
+    allocationState = "allocated";
+    ownerPayableCents = allocatedOwnerCents;
+    reservedCents = allocatedReservedCents;
+    availableToOwnerCents = Math.max(0, allocatedOwnerCents - allocatedReservedCents);
+    agencyRevenueCents = allocatedAgencyCents;
+  } else if (charges.length > 0) {
+    allocationState = "projected";
+    ownerPayableCents = projectedOwnerCents;
+    reservedCents = projectedReservedCents;
+    availableToOwnerCents = Math.max(0, projectedOwnerCents - projectedReservedCents);
+    agencyRevenueCents = projectedAgencyCents;
+  } else if (legacyHasComposition) {
+    allocationState = "projected";
+    ownerPayableCents = Math.max(0, legacyGrossCents - legacyAdminCents - legacyExpenseCents);
+    availableToOwnerCents = ownerPayableCents;
+    reservedCents = legacyExpenseCents;
+    agencyRevenueCents = legacyAdminCents;
+  }
+
+  const intermediationRequiredCents = commissions.reduce((sum, item) => {
+    if (item.kind !== "commission") return sum;
+    return sum + (item.kind_data.funding_required_cents ?? Math.round(item.amount * 100));
+  }, 0);
+  const fundedByCommissionCents = commissions.reduce((sum, item) => {
+    if (item.kind !== "commission") return sum;
+    return sum + (item.kind_data.funded_amount_cents ?? 0);
+  }, 0);
+  const intermediationFundedCents = Math.max(
+    transferBreakdown?.commission_funded_cents ?? 0,
+    allocatedCommissionCents,
+    fundedByCommissionCents,
+  );
+  const intermediationOutstandingCents = Math.max(0, intermediationRequiredCents - intermediationFundedCents);
+
+  const componentAdminFeeCents = Math.round(components
+    .filter((component) => component.sourceId === "admin_fee")
+    .reduce((sum, component) => sum + component.amount, 0) * 100);
+  const hasAdminFeeEvidence = transferBreakdown?.admin_fee_cents !== undefined || componentAdminFeeCents > 0 || legacySource?.admin_fee !== undefined;
+  const adminFeeCents = transferBreakdown?.admin_fee_cents
+    ?? (componentAdminFeeCents > 0 ? componentAdminFeeCents : legacyAdminCents);
+  const ownerExpenseCents = Math.max(projectedReservedCents, legacyExpenseCents, reservedCents ?? 0);
+  const agencyExpenseCents = Math.round(components
+    .filter((component) => component.billing === "agency_expense")
+    .reduce((sum, component) => sum + component.amount, 0) * 100);
+  const baseRentCents = Math.round(components.filter((component) => component.isBaseRent).reduce((sum, component) => sum + component.amount, 0) * 100);
+  const includedChargesCents = Math.round(components.filter((component) => component.billing === "included" && !component.isBaseRent).reduce((sum, component) => sum + component.amount, 0) * 100);
+  const separateChargesCents = Math.round(components.filter((component) => component.billing === "separate").reduce((sum, component) => sum + component.amount, 0) * 100);
+
+  const rental: RentalEconomicSummary = {
+    allocationState,
+    chargedTotal: chargedCents / 100,
+    receivedTotal: receivedCents / 100,
+    openTotal: Math.max(0, chargedCents - receivedCents) / 100,
+    baseRent: baseRentCents / 100,
+    includedCharges: includedChargesCents / 100,
+    separateCharges: separateChargesCents / 100,
+    ownerPayable: ownerPayableCents === undefined ? undefined : ownerPayableCents / 100,
+    availableToOwner: availableToOwnerCents === undefined ? undefined : availableToOwnerCents / 100,
+    reservedForExpenses: reservedCents === undefined ? undefined : reservedCents / 100,
+    agencyRevenue: agencyRevenueCents === undefined ? undefined : agencyRevenueCents / 100,
+    agencyExpenses: allocationState === "unlinked" && agencyExpenseCents === 0 ? undefined : agencyExpenseCents / 100,
+    agencyNet: agencyRevenueCents === undefined ? undefined : (agencyRevenueCents - agencyExpenseCents) / 100,
+    adminFee: hasAdminFeeEvidence ? adminFeeCents / 100 : undefined,
+    ownerExpenses: ownerExpenseCents / 100,
+    intermediationRequired: intermediationRequiredCents / 100,
+    intermediationFunded: intermediationFundedCents / 100,
+    intermediationOutstanding: intermediationOutstandingCents / 100,
+    components,
+  };
+
+  return {
+    flow: "rent",
+    gross: rental.chargedTotal,
+    ownerPayable: rental.ownerPayable ?? 0,
+    commissionPayable: (transferBreakdown?.commission_payable_cents ?? Math.max(allocatedCommissionCents, intermediationRequiredCents)) / 100,
+    partnerPayable: (transferBreakdown?.partner_payable_cents ?? allocatedPartnerCents) / 100,
+    agencyRevenue: rental.agencyRevenue ?? 0,
+    discounts: charges.reduce((sum, charge) => sum + (charge.discount || 0), 0),
+    availableToOwner: rental.availableToOwner,
+    rental,
+  };
+}
+
 function breakdownOf(items: Lancamento[]): EconomicOperationBreakdown | undefined {
+  if (items.some((item) => item.presentation?.flow === "rent")) {
+    return rentalBreakdownOf(items);
+  }
+
   const transaction = items.find(
     (item) => item.kind === "transaction" && item.kind_data.economic_breakdown,
   );
   if (transaction?.kind === "transaction" && transaction.kind_data.economic_breakdown) {
     const value = transaction.kind_data.economic_breakdown;
     return {
+      flow: value.flow,
       gross: value.gross_cents / 100,
       ownerPayable: value.owner_payable_cents / 100,
       commissionPayable: value.commission_payable_cents / 100,
@@ -284,6 +564,7 @@ function breakdownOf(items: Lancamento[]): EconomicOperationBreakdown | undefine
   if (transfer?.kind === "transfer" && transfer.kind_data.economic_breakdown) {
     const value = transfer.kind_data.economic_breakdown;
     return {
+      flow: value.flow,
       gross: value.gross_cents / 100,
       ownerPayable: value.owner_payable_cents / 100,
       commissionPayable: value.commission_payable_cents / 100,

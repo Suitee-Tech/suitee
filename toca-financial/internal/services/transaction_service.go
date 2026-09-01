@@ -372,7 +372,7 @@ func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, o
 			sourceID := events.DeriveNotificationID(operationKey, "manual_commission", tenantID, strconv.Itoa(i))
 			created, err := s.manualCommissionService.createWithRoleFromEventAndLedger(
 				execCtx, sourceID, item.DealID, item.BrokerID, item.ContractID,
-				item.Role, item.Percentage, item.Amount, tenantID, "", "", "", "", ledgerTransactionIDs[i],
+				item.Role, item.Percentage, item.Amount, tenantID, "", "", "", "", ledgerTransactionIDs[i], 0,
 			)
 			if err != nil {
 				return nil, fmt.Errorf("create manual commission %d: %w", i, err)

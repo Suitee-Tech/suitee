@@ -1,7 +1,7 @@
-import React, { useState, useMemo, useEffect, useDeferredValue } from "react";
-import { useNavigate } from "react-router";
+import React, { useState, useMemo, useEffect, useDeferredValue, useRef } from "react";
+import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { contractService } from "../services/contract.service";
 import { transferService } from "../services/transfer.service";
 import { propertyService, type PropertyDTO } from "../services/property.service";
@@ -47,6 +47,8 @@ import {
   useRunReminderRulesNowMutation,
 } from "../hooks/useContracts";
 import { UtilityAccountModal } from "../components/UtilityAccountModal";
+import { UtilityChargeModal } from "../components/UtilityChargeModal";
+import { BillingPlanWizard } from "../components/BillingPlanWizard";
 import { ReminderRuleModal } from "../components/ReminderRuleModal";
 import type { UtilityAccount, UtilityAccountType } from "../services/utilityAccount.service";
 import type { ReminderRule } from "../services/reminderRule.service";
@@ -58,6 +60,11 @@ import type { DetailTab, ModalState, ViewState } from "./Rentals/presentation";
 import { RentalSettingsPanel } from "./Rentals/RentalSettingsPanel";
 import { RentalDetailView } from "./Rentals/RentalDetailView";
 import { RentalListView } from "./Rentals/RentalListView";
+import {
+  RentalContractActionLauncher,
+  type RentalHeaderAction,
+} from "./Rentals/RentalContractActionLauncher";
+import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
 
 export function Rentals() {
  const { leads } = useLeadsContext();
@@ -67,6 +74,7 @@ export function Rentals() {
  const { focusMode } = useFocusMode();
  const isMobile = useIsMobile();
  const navigate = useNavigate();
+ const [searchParams] = useSearchParams();
  const queryClient = useQueryClient();
  const { can } = usePermissionsContext();
  const { getAuditLog } = useAuditLogContext();
@@ -89,6 +97,16 @@ export function Rentals() {
  // first-class. CRMContext is kept around only for cross-entity enrichment
  // (leads/properties) and legacy transactions, not as the source of truth.
  const { data: contractsRaw = [], isLoading: contractsLoading } = useContractsListQuery();
+ const { data: tenantFinancialSettings } = useQuery({
+   queryKey: ["financial-settings"],
+   queryFn: () => tenantFinancialSettingsService.get(),
+   staleTime: 5 * 60_000,
+   retry: false,
+ });
+ const defaultAdminFeePct = tenantFinancialSettings?.admin_fee_pct ?? 10;
+ const defaultLateFeePct = tenantFinancialSettings?.default_late_fee_pct ?? 2;
+ const defaultMonthlyInterestPct = tenantFinancialSettings?.default_monthly_interest_pct ?? 1;
+ const defaultDueDay = tenantFinancialSettings?.default_due_day ?? 10;
 
  // Enrich each contract with client/property fallbacks derived from the
  // already-loaded CRM data, so rows render properly even for legacy records
@@ -146,9 +164,17 @@ export function Rentals() {
    [contracts]
  );
 
- const monthlyRevenue = useMemo(
+ const managedRentTotal = useMemo(
    () => activeContracts.reduce((acc, c) => acc + (c.value || 0), 0),
    [activeContracts]
+ );
+
+ const agencyAdminRevenue = useMemo(
+   () => activeContracts.reduce(
+     (acc, contract) => acc + (contract.value || 0) * ((contract.commission_pct ?? defaultAdminFeePct) / 100),
+     0,
+   ),
+   [activeContracts, defaultAdminFeePct],
  );
 
  const upcomingAdjustments = useMemo(() => {
@@ -182,7 +208,33 @@ export function Rentals() {
  const [chargePeriod, setChargePeriod] = useState<'all' | 'this_month' | 'last_3' | 'last_6'>('all');
 
  // Settings Panel Tabs
- const [settingsTab, setSettingsTab] = useState<'taxas' | 'pagamento' | 'regua'>('taxas');
+ const [settingsTab, setSettingsTab] = useState<'plano' | 'contas' | 'regua'>('plano');
+ const [headerAction, setHeaderAction] = useState<RentalHeaderAction | null>(null);
+ const [showRentalComposition, setShowRentalComposition] = useState(false);
+ const [utilityChargeAccountId, setUtilityChargeAccountId] = useState<string | null>(null);
+ const handledDeepLinkRef = useRef<string | null>(null);
+
+ useEffect(() => {
+   const contractId = searchParams.get('contract');
+   if (!contractId || contracts.length === 0) return;
+   const deepLinkKey = `${contractId}:${searchParams.get('tab') ?? ''}:${searchParams.get('setup') ?? ''}`;
+   if (handledDeepLinkRef.current === deepLinkKey) return;
+   const contract = contracts.find((item) => item.id === contractId);
+   if (!contract) return;
+   handledDeepLinkRef.current = deepLinkKey;
+   setSelectedContract(contract);
+   setView('detail');
+   const requestedTab = searchParams.get('tab');
+   if (requestedTab && ['geral', 'financeiro', 'contas', 'cobrancas', 'repasses', 'documentos'].includes(requestedTab)) {
+     setDetailTab(requestedTab as DetailTab);
+   } else {
+     setDetailTab('financeiro');
+   }
+   if (searchParams.get('setup') === '1') {
+     setSettingsTab('plano');
+     setActiveModal('cobrancas');
+   }
+ }, [contracts, searchParams]);
 
  const formatCurrency = (val: number) => formatCurrencyBRL(val);
 
@@ -346,6 +398,7 @@ export function Rentals() {
 
  const openModal = (type: ModalState, contract: any) => {
  setSelectedContract(contract);
+ if (type === 'cobrancas') setSettingsTab('plano');
  setActiveModal(type);
  };
 
@@ -368,6 +421,11 @@ export function Rentals() {
  } = useUtilityAccountsQuery(selectedContract?.id);
  const updateUtilityAccountMutation = useUpdateUtilityAccountMutation(selectedContract?.id);
  const deleteUtilityAccountMutation = useDeleteUtilityAccountMutation(selectedContract?.id);
+ const selectedUtilityChargeAccount = useMemo(
+   () => utilityAccounts.find((account) => account.id === utilityChargeAccountId) ?? null,
+   [utilityAccounts, utilityChargeAccountId],
+ );
+ const selectedAdminFeePct = selectedContract?.commission_pct ?? defaultAdminFeePct;
  // Régua de Comunicação — rules are tenant-wide so the query has no
  // dependency on the selected contract.
  const {
@@ -571,8 +629,8 @@ export function Rentals() {
    ids.forEach((id) => handleProcessRepasse(id));
    clearTransferSelection();
  };
- // Local draft for the "configure payment method" inline editor in the
- // Pagamento Automático tab. Keyed by account id so each card has its own
+ // Local draft for the recurring payment-method inline editor in the
+ // Contas tab. Keyed by account id so each card has its own
  // open/closed state without lifting the whole tab into form state.
  const [editingPaymentForAccount, setEditingPaymentForAccount] = useState<string | null>(null);
  const [paymentMethodDraft, setPaymentMethodDraft] = useState("");
@@ -637,7 +695,7 @@ export function Rentals() {
  // charge config.
  const [chargeConfigForm, setChargeConfigForm] = useState({
    monthlyAmount: "",
-   defaultDueDay: "10",
+   defaultDueDay: String(defaultDueDay),
    firstChargeDate: "",
    firstChargeType: "same_month_pro_rata" as "same_month_pro_rata" | "next_month_accumulated",
    adminFeePct: "",
@@ -662,10 +720,10 @@ export function Rentals() {
      });
    } else {
      const today = new Date();
-     const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, 10);
+     const nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, Math.min(defaultDueDay, 28));
      setChargeConfigForm({
        monthlyAmount: String(selectedContract.value ?? 0),
-       defaultDueDay: "10",
+       defaultDueDay: String(defaultDueDay),
        firstChargeDate: nextMonth.toISOString().split('T')[0],
        firstChargeType: "same_month_pro_rata",
        adminFeePct: adminFee === "" ? "" : String(adminFee),
@@ -673,7 +731,7 @@ export function Rentals() {
        monthlyInterestPct: interest === "" ? "" : String(interest),
      });
    }
- }, [activeModal, selectedContract, rentalChargeConfig]);
+ }, [activeModal, selectedContract, rentalChargeConfig, defaultDueDay]);
 
  // The financial rates form is independent of the rental charge config — it
  // edits the underlying Contract. We persist via PUT /contracts/:id reusing
@@ -799,10 +857,33 @@ export function Rentals() {
 
  const handleGenerateCharges = () => {
    if (!rentalChargeConfig) {
-     toast.error("Salve a configuração antes de gerar cobranças.");
+     toast.error("Salve o plano-base antes de emitir cobranças.");
      return;
    }
+   const confirmed = typeof window === 'undefined'
+     ? true
+     : window.confirm("Emitir agora as cobranças previstas pelo plano? O sistema não duplicará competências já emitidas.");
+   if (!confirmed) return;
    generateRentalChargesMutation.mutate(rentalChargeConfig.id);
+ };
+
+ const handleOpenRentalComposition = () => {
+   if (!rentalChargeConfig) {
+     setSettingsTab('plano');
+     setActiveModal('cobrancas');
+     toast.message("Crie primeiro o plano-base da locação.");
+     return;
+   }
+   setActiveModal('none');
+   setShowRentalComposition(true);
+ };
+
+ const handleLaunchUtilityCharge = (account: UtilityAccount) => {
+   if (account.billing_mode !== 'VARIABLE_SEPARATE') {
+     toast.error("Esta conta não está configurada como valor variável por mês.");
+     return;
+   }
+   setUtilityChargeAccountId(account.id);
  };
 
  const chargeConfigLocked = Boolean(rentalChargeConfig?.first_charge_paid);
@@ -849,30 +930,41 @@ export function Rentals() {
  }
  };
 
- // Header action helpers: the three buttons on the top right of the list view.
- // They all need a contract to operate on, so when no contract is already
- // selected we promote the first active locação to act on. A future
- // improvement would be a "pick contract" inline picker.
- const pickContractForHeaderAction = (): Contract | null => {
+ const handleHeaderRegistrarConta = () => {
    if (activeContracts.length === 0) {
      toast.error("Nenhum contrato ativo de locação disponível.");
-     return null;
+     return;
    }
-   return activeContracts[0];
- };
-
- const handleHeaderRegistrarConta = () => {
-   const target = selectedContract ?? pickContractForHeaderAction();
-   if (!target) return;
-   setSelectedContract(target);
-   setActiveModal('novaCobranca');
+   setHeaderAction('account');
  };
 
  const handleHeaderGerarRepasse = () => {
-   const target = selectedContract ?? pickContractForHeaderAction();
-   if (!target) return;
-   setSelectedContract(target);
-   setActiveModal('novoRepasse');
+   if (activeContracts.length === 0) {
+     toast.error("Nenhum contrato ativo de locação disponível.");
+     return;
+   }
+   setHeaderAction('transfer');
+ };
+
+ const handleHeaderConfigurarPlano = () => {
+   if (activeContracts.length === 0) {
+     toast.error("Nenhum contrato ativo de locação disponível.");
+     return;
+   }
+   setHeaderAction('plan');
+ };
+
+ const handleHeaderContractSelected = (contract: Contract, action: RentalHeaderAction) => {
+   setSelectedContract(contract);
+   setHeaderAction(null);
+   if (action === 'plan') {
+     setSettingsTab('plano');
+     setActiveModal('cobrancas');
+   } else if (action === 'account') {
+     setActiveModal('vincularConta');
+   } else {
+     setActiveModal('novoRepasse');
+   }
  };
 
  const handleHeaderNovoContrato = () => {
@@ -1186,6 +1278,12 @@ export function Rentals() {
  // ====== MAIN RETURN ======
  return (
  <div className="flex flex-col h-full bg-muted/50 font-sans relative overflow-hidden">
+ <RentalContractActionLauncher
+ action={headerAction}
+ contracts={activeContracts}
+ onClose={() => setHeaderAction(null)}
+ onSelect={handleHeaderContractSelected}
+ />
  <RentalSettingsPanel
  selectedContract={selectedContract}
  activeModal={activeModal}
@@ -1212,6 +1310,12 @@ export function Rentals() {
  utilityTypeIcon={utilityTypeIcon}
  rentalChargeConfig={rentalChargeConfig}
  rentalChargeConfigLoading={rentalChargeConfigLoading}
+ chargesCount={realCharges.length}
+ defaultAdminFeePct={defaultAdminFeePct}
+ defaultLateFeePct={defaultLateFeePct}
+ defaultMonthlyInterestPct={defaultMonthlyInterestPct}
+ onOpenComposition={handleOpenRentalComposition}
+ onLaunchUtilityCharge={handleLaunchUtilityCharge}
  createRentalChargeConfigMutation={createRentalChargeConfigMutation}
  updateRentalChargeConfigMutation={updateRentalChargeConfigMutation}
  generateRentalChargesMutation={generateRentalChargesMutation}
@@ -1244,7 +1348,29 @@ export function Rentals() {
  {activeModal === 'vincularConta' && selectedContract && (
  <UtilityAccountModal
  contract={selectedContract}
+ rentalConfig={rentalChargeConfig}
+ onConfigurePlan={handleOpenRentalComposition}
  onClose={() => setActiveModal('none')}
+ />
+ )}
+ {showRentalComposition && selectedContract && (
+ <BillingPlanWizard
+ contractId={selectedContract.id}
+ contractType="RENT"
+ defaultMonthlyAmount={rentalChargeConfig ? rentalChargeConfig.monthly_amount / 100 : (selectedContract.value ?? 0)}
+ onClose={() => setShowRentalComposition(false)}
+ onSaved={() => {
+ queryClient.invalidateQueries({ queryKey: ["contracts", selectedContract.id, "rental-charge-config"] });
+ queryClient.invalidateQueries({ queryKey: contractsKeys.charges(selectedContract.id) });
+ }}
+ />
+ )}
+ {selectedContract && selectedUtilityChargeAccount && (
+ <UtilityChargeModal
+ contract={selectedContract}
+ account={selectedUtilityChargeAccount}
+ accountLabel={utilityTypeLabel(selectedUtilityChargeAccount.type)}
+ onClose={() => setUtilityChargeAccountId(null)}
  />
  )}
  {reminderRuleModalOpen && (
@@ -1529,7 +1655,9 @@ export function Rentals() {
  utilityTypeLabel={utilityTypeLabel}
  utilityTypeIcon={utilityTypeIcon}
  handleRemoveUtilityAccount={handleRemoveUtilityAccount}
+ onLaunchUtilityCharge={handleLaunchUtilityCharge}
  deleteUtilityAccountMutation={deleteUtilityAccountMutation}
+ adminFeePct={selectedAdminFeePct}
  filteredCharges={filteredCharges}
  hasActiveChargeFilter={hasActiveChargeFilter}
  clearChargeFilters={clearChargeFilters}
@@ -1582,12 +1710,14 @@ export function Rentals() {
  ) : (
  <RentalListView
  perms={perms}
+ handleHeaderConfigurarPlano={handleHeaderConfigurarPlano}
  handleHeaderRegistrarConta={handleHeaderRegistrarConta}
  handleHeaderGerarRepasse={handleHeaderGerarRepasse}
  handleHeaderNovoContrato={handleHeaderNovoContrato}
  focusMode={focusMode}
  activeContracts={activeContracts}
- monthlyRevenue={monthlyRevenue}
+ managedRentTotal={managedRentTotal}
+ agencyAdminRevenue={agencyAdminRevenue}
  upcomingAdjustments={upcomingAdjustments}
  formatCurrency={formatCurrency}
  searchInput={searchInput}

@@ -56,6 +56,16 @@ export interface TransactionDTO {
  operation_id?: string;
  /** Stable unique identifier of this posting inside the batch. */
  posting_id?: string;
+ /** Broker dimension carried by generated/manual commission ledger mirrors. */
+ broker_id?: string;
+ /** Financial role carried by generated/manual commission ledger mirrors. */
+ role?: string;
+ /** Hash of the commission plan that originated this posting. */
+ plan_hash?: string;
+ /** Manifest fields make an atomic manual posting inspectable. */
+ batch_fingerprint?: string;
+ batch_line_count?: number;
+ commission_count?: number;
  deal_id?: string;
  economic_breakdown?: TransactionEconomicBreakdown;
 }
