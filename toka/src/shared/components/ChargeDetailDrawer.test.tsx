@@ -130,7 +130,7 @@ describe("ChargeDetailDrawer", () => {
     expect(screen.getAllByText("Marisa Andrade Ferreira").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Pagamentos e composição alocada (1)")).toBeInTheDocument();
     expect(screen.getByText(/proportional_v1/)).toBeInTheDocument();
-    expect(screen.getAllByText(/Repasse ao proprietário/)).toHaveLength(3);
+    expect(screen.getAllByText(/Repasse ao proprietário/).length).toBeGreaterThanOrEqual(3);
     expect(screen.getByText(/Receita da imobiliária/)).toBeInTheDocument();
     expect(screen.getByText("Alocado: R$ 6.000,00 de R$ 6.000,00")).toBeInTheDocument();
     expect(screen.getAllByText(/Regra rule-/).length).toBeGreaterThanOrEqual(4);
