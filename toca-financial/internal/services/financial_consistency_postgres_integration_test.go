@@ -190,6 +190,150 @@ func TestRentalChargeConfigPostgresConcurrentCreateHasOneCanonicalRow(t *testing
 	}
 }
 
+func TestRentalIntermediationFundingPostgresIsAtomicRollbackSafeAndIdempotent(t *testing.T) {
+	db := openFinancialConsistencyPostgres(t)
+	tenantID := uuid.NewString()
+	contractID := uuid.NewString()
+	ctx, cancel := context.WithTimeout(pkgcontext.WithTenantID(context.Background(), tenantID), 30*time.Second)
+	defer cancel()
+
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(pkgcontext.WithTenantID(context.Background(), tenantID), 10*time.Second)
+		defer cleanupCancel()
+		result, err := db.Exec(cleanupCtx, `DELETE FROM financial.rental_charge_configs
+			WHERE tenant_id = $1
+			  AND COALESCE(metadata->>'contract_id', metadata->>'ContractID') = $2`, tenantID, contractID)
+		if err != nil {
+			t.Errorf("cleanup rental intermediation config: %v", err)
+			return
+		}
+		if rows, _ := result.RowsAffected(); rows != 1 {
+			t.Errorf("cleanup rental intermediation config removed %d rows, want 1", rows)
+		}
+	})
+
+	startDate := time.Now().UTC().AddDate(0, 0, 1)
+	cfg, err := rental_charge_config.New(
+		tenantID, uuid.NewString(), contractID, uuid.NewString(), uuid.NewString(),
+		startDate, startDate.AddDate(1, 0, 0), startDate,
+		rental_charge_config.SameMonthProRata, 10, 500_000,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brokerID := uuid.NewString()
+	commissionID := uuid.NewString()
+	payoutID := uuid.NewString()
+	if _, err := cfg.FreezeIntermediationPlan(rental_charge_config.IntermediationPlan{
+		DealID: uuid.NewString(), PlanHash: "postgres-rental-plan", TotalAmountCents: 500_000,
+		Shares: []rental_charge_config.IntermediationShare{{
+			BrokerID: brokerID, Role: "fechamento", TargetAmountCents: 500_000,
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.LinkIntermediationCommission(brokerID, "fechamento", commissionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.LinkIntermediationPayout(brokerID, "fechamento", payoutID); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := repositories.NewRentalChargeConfigPostgresRepository(db)
+	if err := repo.Create(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	atomicRepo, ok := repo.(rentalIntermediationAtomicRepository)
+	if !ok {
+		t.Fatal("postgres rental config repository does not implement atomic funding")
+	}
+	fundedAt := time.Date(2026, time.August, 20, 12, 0, 0, 0, time.UTC)
+
+	rollbackSentinel := errors.New("rollback rental funding fixture")
+	err = db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		txCtx := database.WithTx(ctx, tx)
+		_, entry, changed, err := atomicRepo.AllocateIntermediationFunding(
+			txCtx, tenantID, contractID, "payment-rollback", "charge-rollback", "2026-08", 270_000, fundedAt,
+		)
+		if err != nil {
+			return err
+		}
+		if !changed || entry.AppliedCents != 270_000 {
+			return fmt.Errorf("rollback allocation changed=%v entry=%+v", changed, entry)
+		}
+		return rollbackSentinel
+	})
+	if !errors.Is(err, rollbackSentinel) {
+		t.Fatalf("rollback transaction = %v", err)
+	}
+	afterRollback, err := repo.GetByContractID(ctx, tenantID, contractID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterRollback.IntermediationOutstandingCents() != 500_000 || len(afterRollback.IntermediationPlan.FundingEntries) != 0 {
+		t.Fatalf("rolled-back funding leaked into persisted plan: %+v", afterRollback.IntermediationPlan)
+	}
+
+	_, firstEntry, changed, err := atomicRepo.AllocateIntermediationFunding(
+		ctx, tenantID, contractID, "payment-aug", "charge-aug", "2026-08", 270_000, fundedAt,
+	)
+	if err != nil || !changed || firstEntry.AppliedCents != 270_000 {
+		t.Fatalf("first committed allocation = (%v, %v), entry=%+v", changed, err, firstEntry)
+	}
+	_, retryEntry, changed, err := atomicRepo.AllocateIntermediationFunding(
+		ctx, tenantID, contractID, "payment-aug", "charge-aug", "2026-08", 270_000, fundedAt,
+	)
+	if err != nil || changed || retryEntry.AppliedCents != 270_000 {
+		t.Fatalf("idempotent allocation retry = (%v, %v), entry=%+v", changed, err, retryEntry)
+	}
+
+	type allocationResult struct {
+		entry   rental_charge_config.IntermediationFundingEntry
+		changed bool
+		err     error
+	}
+	start := make(chan struct{})
+	results := make(chan allocationResult, 2)
+	for i := 0; i < 2; i++ {
+		paymentID := fmt.Sprintf("payment-concurrent-%d", i)
+		chargeID := fmt.Sprintf("charge-concurrent-%d", i)
+		go func() {
+			<-start
+			_, entry, changed, err := atomicRepo.AllocateIntermediationFunding(
+				ctx, tenantID, contractID, paymentID, chargeID, "2026-09", 300_000, fundedAt.AddDate(0, 1, 0),
+			)
+			results <- allocationResult{entry: entry, changed: changed, err: err}
+		}()
+	}
+	close(start)
+	var concurrentApplied int64
+	var concurrentChanges int
+	for i := 0; i < 2; i++ {
+		result := <-results
+		if result.err != nil {
+			t.Fatalf("concurrent funding %d: %v", i+1, result.err)
+		}
+		concurrentApplied += result.entry.AppliedCents
+		if result.changed {
+			concurrentChanges++
+		}
+	}
+	if concurrentApplied != 230_000 || concurrentChanges != 1 {
+		t.Fatalf("concurrent remainder applied=%d changes=%d, want 230000/1", concurrentApplied, concurrentChanges)
+	}
+
+	persisted, err := repo.GetByContractID(ctx, tenantID, contractID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted.IntermediationOutstandingCents() != 0 || len(persisted.IntermediationPlan.FundingEntries) != 2 {
+		t.Fatalf("persisted funding plan = %+v", persisted.IntermediationPlan)
+	}
+	if persisted.IntermediationPlan.Shares[0].FundedAmountCents != 500_000 {
+		t.Fatalf("broker funding = %d, want 500000", persisted.IntermediationPlan.Shares[0].FundedAmountCents)
+	}
+}
+
 func TestInvoicePostgresConcurrentCreateHasOneCanonicalCommand(t *testing.T) {
 	db := openFinancialConsistencyPostgres(t)
 	tenantID := uuid.NewString()

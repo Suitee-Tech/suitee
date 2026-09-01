@@ -170,7 +170,7 @@ export function useCreateRentalChargeConfigMutation() {
       qc.setQueryData(rentalChargeConfigKey(vars.contract_id), res.config);
       qc.invalidateQueries({ queryKey: rentalChargeConfigKey(vars.contract_id) });
       qc.invalidateQueries({ queryKey: contractsKeys.charges(vars.contract_id) });
-      toast.success("Configuração salva. As cobranças serão geradas após a assinatura.");
+      toast.success("Plano-base salvo. Revise a composição e emita as cobranças quando estiver pronto.");
     },
     onError: (error: any) => {
       toast.error(error?.response?.data?.message ?? "Não foi possível salvar a configuração");
@@ -207,7 +207,13 @@ export function useGenerateRentalChargesMutation(contractId: string | null | und
     mutationFn: (configId: string) => rentalChargeConfigService.generateCharges(configId),
     onSuccess: (res) => {
       if (contractId) qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId) });
-      toast.success(`${res.charges_created} cobranças geradas`);
+      if (res.charges_created > 0) {
+        toast.success(`${res.charges_created} cobranças emitidas`);
+      } else {
+        toast.message("Calendário já estava atualizado", {
+          description: "Nenhuma cobrança nova precisou ser criada.",
+        });
+      }
     },
     onError: (error: any) => {
       toast.error(error?.response?.data?.message ?? "Não foi possível gerar cobranças");

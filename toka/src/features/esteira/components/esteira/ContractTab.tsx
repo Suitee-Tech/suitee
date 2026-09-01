@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, CreditCard, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, Send, User, UserPlus, X } from "lucide-react";
@@ -20,6 +21,7 @@ import { SignedDocumentsSection } from "../../../../shared/components/signature/
 import { SendForSignatureModal, type SignerPatch } from "../../../../shared/components/signature/SendForSignatureModal";
 import { rentalChargeConfigService } from "../../../../shared/services/rentalChargeConfig.service";
 import { saleBillingPlanService, SaleBillingPlanDraft } from "../../../../shared/services/saleBillingPlan.service";
+import { tenantFinancialSettingsService } from "../../../../shared/services/tenantFinancialSettings.service";
 import { BillingPlanWizard } from "../../../../shared/components/BillingPlanWizard";
 import { propertyService, PropertyDTO } from "../../../../shared/services/property.service";
 import { brokerService, BrokerDTO } from "../../../../shared/services/broker.service";
@@ -32,7 +34,6 @@ import {
   extractDocxTemplateVariables,
   fillDocxTemplate,
 } from "../../../../shared/utils/docx";
-import { formatISODateBR } from "../../../../shared/utils/format";
 import { formatPhoneBR } from "../../../../shared/utils/masks";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
@@ -42,8 +43,29 @@ import { RequirementCard } from "./RequirementCard";
 import { ContractSignatureSection } from "./ContractSignatureSection";
 import { buildContractVariableData } from "./contractVariableData";
 import { useContractSignatureEnvelope } from "./useContractSignatureEnvelope";
+import { isRentalPreContractPlanReady, PreContractFinancialSetup } from "./PreContractFinancialSetup";
 
-type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato";
+type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato" | "financeiro";
+
+interface CachedRentalPreContractPlan {
+  startDate: string;
+  endDate: string;
+  firstChargeType: FirstChargeType;
+  firstChargeDate: string;
+  defaultDueDay: number;
+}
+
+const isValidISODate = (value: string): boolean =>
+  Boolean(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+
+const defaultFirstChargeDateFor = (startDate: string, dueDay: number): string => {
+  if (!isValidISODate(startDate)) return "";
+  const start = new Date(`${startDate}T00:00:00Z`);
+  const safeDueDay = Math.min(28, Math.max(1, dueDay));
+  const target = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), safeDueDay));
+  if (start.getUTCDate() > safeDueDay) target.setUTCMonth(target.getUTCMonth() + 1);
+  return target.toISOString().slice(0, 10);
+};
 
 const ROLE_LABEL: Record<string, string> = {
   tenant: "Inquilino",
@@ -75,6 +97,7 @@ export function ContractTab({
   const { inviteSigner } = useDealsContext();
   const { dealChecklists } = useDealChecklistsContext();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [isAdding, setIsAdding] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -94,8 +117,8 @@ export function ContractTab({
   // FASE C — billing plan draft (SALE pré-assinatura). O draft é
   // gravado pelo BillingPlanWizard em mode='draft' e consumido pelo
   // handler contract.signed para materializar o SaleBillingPlan real.
-  // Quando ausente, o handler cai no fallback SINGLE (à vista) com
-  // warning no log + aviso visual aqui.
+  // A escolha é explícita: sem draft ativo o financeiro não fabrica uma
+  // cobrança à vista e a UX não permite enviar a minuta para assinatura.
   const [showBillingDraftWizard, setShowBillingDraftWizard] = useState(false);
   const [billingDraft, setBillingDraft] = useState<SaleBillingPlanDraft | null>(null);
 
@@ -118,6 +141,13 @@ export function ContractTab({
     refreshBillingDraft();
   }, [refreshBillingDraft]);
   const todayDate = new Date().toISOString().split("T")[0];
+  const rentalPlanCacheKey = useMemo(
+    () => ["pre-contract-rental-plan", dealDetails?.id || "unknown"] as const,
+    [dealDetails?.id],
+  );
+  const cachedRentalPlan = dealDetails?.id
+    ? queryClient.getQueryData<CachedRentalPreContractPlan>(rentalPlanCacheKey)
+    : undefined;
   const addMonthsToDate = (dateStr: string, months: number): string => {
     const d = new Date(`${dateStr}T00:00:00Z`);
     if (Number.isNaN(d.getTime())) return "";
@@ -125,15 +155,30 @@ export function ContractTab({
     return d.toISOString().split("T")[0];
   };
 
-  const [rentalStartDate, setRentalStartDate] = useState<string>(todayDate);
-  const [rentalEndDate, setRentalEndDate] = useState<string>(() => addMonthsToDate(todayDate, 30));
+  const [rentalStartDate, setRentalStartDate] = useState<string>(cachedRentalPlan?.startDate ?? todayDate);
+  const [rentalEndDate, setRentalEndDate] = useState<string>(
+    () => cachedRentalPlan?.endDate ?? addMonthsToDate(todayDate, 30),
+  );
   // Track whether the user has manually edited the end date so we can keep
   // the field synced to the 30-month default while the start date is the
   // only thing changing, but stop auto-updating once they take ownership.
-  const rentalEndUserEdited = useRef(false);
-  const [defaultDueDay, setDefaultDueDay] = useState<number>(7);
-  const [firstChargeType, setFirstChargeType] = useState<FirstChargeType>("same_month_pro_rata");
-  const [firstChargeDate, setFirstChargeDate] = useState<string>(todayDate);
+  const rentalEndUserEdited = useRef(Boolean(cachedRentalPlan?.endDate));
+  const dueDayUserEdited = useRef(Boolean(cachedRentalPlan?.defaultDueDay));
+  const firstChargeDateUserEdited = useRef(Boolean(cachedRentalPlan?.firstChargeDate));
+  const [defaultDueDay, setDefaultDueDay] = useState<number>(cachedRentalPlan?.defaultDueDay ?? 7);
+  const [firstChargeType, setFirstChargeType] = useState<FirstChargeType>(
+    cachedRentalPlan?.firstChargeType ?? "same_month_pro_rata",
+  );
+  const [firstChargeDate, setFirstChargeDate] = useState<string>(
+    () => cachedRentalPlan?.firstChargeDate ?? defaultFirstChargeDateFor(todayDate, 7),
+  );
+
+  const financialSettingsQuery = useQuery({
+    queryKey: ["financial-settings"],
+    queryFn: () => tenantFinancialSettingsService.get(),
+    enabled: dealDetails?.type === "RENT",
+    staleTime: 5 * 60_000,
+  });
 
   const computedEndDate = addMonthsToDate(rentalStartDate, 30);
 
@@ -142,6 +187,38 @@ export function ContractTab({
     if (!computedEndDate) return;
     setRentalEndDate(computedEndDate);
   }, [computedEndDate]);
+
+  useEffect(() => {
+    const configuredDay = financialSettingsQuery.data?.default_due_day;
+    if (!configuredDay || dueDayUserEdited.current) return;
+    setDefaultDueDay(Math.min(28, Math.max(1, configuredDay)));
+  }, [financialSettingsQuery.data?.default_due_day]);
+
+  useEffect(() => {
+    if (firstChargeDateUserEdited.current) return;
+    setFirstChargeDate(defaultFirstChargeDateFor(rentalStartDate, defaultDueDay));
+  }, [rentalStartDate, defaultDueDay]);
+
+  useEffect(() => {
+    if (!dealDetails?.id || dealDetails.type !== "RENT") return;
+    queryClient.setQueryData<CachedRentalPreContractPlan>(rentalPlanCacheKey, {
+      startDate: rentalStartDate,
+      endDate: rentalEndDate,
+      firstChargeType,
+      firstChargeDate,
+      defaultDueDay,
+    });
+  }, [
+    dealDetails?.id,
+    dealDetails?.type,
+    defaultDueDay,
+    firstChargeDate,
+    firstChargeType,
+    queryClient,
+    rentalEndDate,
+    rentalPlanCacheKey,
+    rentalStartDate,
+  ]);
 
   useEffect(() => {
     if (!dealDetails) return;
@@ -235,6 +312,33 @@ export function ContractTab({
     .map((p) => p.id);
   const requiredAccepted = requiredPartyIDs.length > 0 && requiredPartyIDs.every((id) => isAcceptedBy(id));
   const canProceedContract = !flags.multiPartyUI || !latestProposal || latestProposal.status === "ACCEPTED" || requiredAccepted;
+  const saleDraftCurrent =
+    Boolean(billingDraft) && billingDraft!.total_amount_cents === Math.round((dealDetails?.value || 0) * 100);
+  const rentalPreContractPlan = {
+    startDate: rentalStartDate,
+    endDate: rentalEndDate,
+    suggestedEndDate: computedEndDate,
+    firstChargeType,
+    firstChargeDate,
+    defaultDueDay,
+    adminFeePct: financialSettingsQuery.data?.admin_fee_pct,
+    onStartDateChange: setRentalStartDate,
+    onEndDateChange: (value: string) => {
+      rentalEndUserEdited.current = true;
+      setRentalEndDate(value);
+    },
+    onFirstChargeTypeChange: setFirstChargeType,
+    onFirstChargeDateChange: (value: string) => {
+      firstChargeDateUserEdited.current = true;
+      setFirstChargeDate(value);
+    },
+    onDefaultDueDayChange: (value: number) => {
+      dueDayUserEdited.current = true;
+      setDefaultDueDay(Number.isFinite(value) ? value : 0);
+    },
+  };
+  const rentalFinancialReady = isRentalPreContractPlanReady(rentalPreContractPlan);
+  const financialReady = dealDetails?.type === "SALE" ? saleDraftCurrent : rentalFinancialReady;
 
   const isMultiParty = !!(flags.multiPartyUI && parties.length > 0);
   const checklist = dealDetails?.id ? (dealChecklists[dealDetails.id] ?? []) : [];
@@ -370,6 +474,14 @@ export function ContractTab({
 
   const handleGenerateContract = async () => {
     if (!dealDetails) return;
+    if (!financialReady) {
+      toast.error(
+        dealDetails.type === "SALE"
+          ? "Defina uma forma de recebimento compatível com o valor da venda antes de gerar a minuta."
+          : "Revise a vigência e o primeiro vencimento do plano-base antes de gerar a minuta.",
+      );
+      return;
+    }
     const currentSourceFingerprint = fingerprintVariableData(buildVariableData());
     if (
       previewTemplateId !== selectedTemplateId ||
@@ -461,8 +573,12 @@ export function ContractTab({
               default_due_day: defaultDueDay,
               monthly_amount: dealDetails.value || 0,
             });
+            queryClient.removeQueries({ queryKey: rentalPlanCacheKey });
           } catch (e: any) {
-            toast.error(e?.response?.data?.error || "Erro ao configurar cobrança da locação.");
+            toast.warning(
+              e?.response?.data?.error ||
+                "A minuta foi gerada, mas o plano-base da locação ainda precisa ser sincronizado no financeiro.",
+            );
           }
         }
         setContract(created);
@@ -730,6 +846,19 @@ export function ContractTab({
             )}
           </div>
 
+          {dealDetails && (
+            <PreContractFinancialSetup
+              deal={dealDetails}
+              latestProposal={latestProposal}
+              saleDraft={billingDraft}
+              saleDraftCurrent={saleDraftCurrent}
+              rentalPlan={dealDetails.type === "RENT" ? rentalPreContractPlan : undefined}
+              ready={financialReady}
+              onConfigureSale={() => setShowBillingDraftWizard(true)}
+              onOpenFinancialPreview={() => onGoToTab("financeiro")}
+            />
+          )}
+
           {showVariableForm && (
             <div className="mb-5 border border-border rounded-xl bg-card overflow-hidden shadow-sm">
               <PreviewVariableForm
@@ -773,71 +902,6 @@ export function ContractTab({
             </div>
           )}
 
-          {dealDetails?.type !== "SALE" && (
-            <div className="bg-card p-5 rounded-2xl border border-border shadow-sm mb-5">
-              <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-4">Configuração de Cobrança (Locação)</h4>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1.5">Início do contrato</label>
-                  <input
-                    type="date"
-                    value={rentalStartDate}
-                    onChange={(e) => setRentalStartDate(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary transition-all"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1.5">Término do contrato</label>
-                  <input
-                    type="date"
-                    value={rentalEndDate}
-                    onChange={(e) => {
-                      rentalEndUserEdited.current = true;
-                      setRentalEndDate(e.target.value);
-                    }}
-                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary transition-all"
-                  />
-                  {computedEndDate && (
-                    <p className="text-micro text-muted-foreground mt-1">
-                      Padrão: 30 meses a partir do início ({formatISODateBR(computedEndDate)})
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1.5">Tipo do 1º vencimento</label>
-                  <select
-                    value={firstChargeType}
-                    onChange={(e) => setFirstChargeType(e.target.value as FirstChargeType)}
-                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary transition-all"
-                  >
-                    <option value="same_month_pro_rata">Pró-rata no mês</option>
-                    <option value="next_month_accumulated">Acumulado no próximo mês</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1.5">Dia padrão de vencimento</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={31}
-                    value={defaultDueDay}
-                    onChange={(e) => setDefaultDueDay(parseInt(e.target.value || "0", 10) || 1)}
-                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary transition-all"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-foreground mb-1.5">Data do 1º vencimento</label>
-                  <input
-                    type="date"
-                    value={firstChargeDate}
-                    onChange={(e) => setFirstChargeDate(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary transition-all"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
           {flags.multiPartyUI && latestProposal && !canProceedContract && (
             <div className="p-4 bg-status-warning-soft border border-status-warning/30 rounded-xl text-sm text-status-warning">É necessário o aceite das partes primárias para gerar o contrato.</div>
           )}
@@ -858,7 +922,9 @@ export function ContractTab({
                 onClick={handleGenerateContract}
                 loading={generating}
                 loadingText="Gerando contrato..."
+                disabled={!financialReady}
                 className="flex-1 font-bold"
+                title={!financialReady ? "Conclua o plano financeiro antes de gerar a minuta" : undefined}
               >
                 <FileText className="w-4 h-4" /> Finalizar e Gerar Contrato
               </Button>
@@ -932,10 +998,10 @@ export function ContractTab({
                     className="gap-1.5 text-xs font-bold"
                     title={billingDraft
                       ? `Configurada: ${billingDraft.mode === "INSTALLMENTS" ? `${billingDraft.installment_count}x` : "à vista"}`
-                      : "Sem forma de pagamento configurada — será gerada 1 cobrança à vista ao assinar"}
+                      : "Sem forma de recebimento configurada — nenhuma cobrança será fabricada automaticamente"}
                   >
                     <CreditCard className="w-3.5 h-3.5" />
-                    {billingDraft ? "Editar forma de pagamento" : "Configurar forma de pagamento"}
+                    {billingDraft ? "Revisar recebimento" : "Configurar recebimento"}
                   </Button>
                 )}
                 {contract.status === "DRAFT" && (
@@ -945,7 +1011,9 @@ export function ContractTab({
                     loading={sendingForSignature}
                     loadingText="Enviando..."
                     onClick={() => setSendForSignatureOpen(true)}
+                    disabled={dealDetails?.type === "SALE" && !saleDraftCurrent}
                     className="gap-1.5 text-xs font-bold"
+                    title={dealDetails?.type === "SALE" && !saleDraftCurrent ? "Revise a forma de recebimento antes de enviar" : undefined}
                   >
                     <Send className="w-3.5 h-3.5" />
                     Enviar para Assinatura
@@ -957,8 +1025,16 @@ export function ContractTab({
                 <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-xs text-status-warning">
                   <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
                   <p>
-                    Sem forma de pagamento configurada — ao assinar, será gerada <strong>1 cobrança à vista</strong>{" "}
-                    no valor total do contrato. Configure parcelamento, entrada, saldo ou dação antes de assinar.
+                    Sem forma de recebimento configurada. O financeiro <strong>não cria uma cobrança automática</strong>{" "}
+                    sem uma escolha explícita. Configure entrada, parcelas, saldo ou dação antes de enviar para assinatura.
+                  </p>
+                </div>
+              )}
+              {contract.status === "DRAFT" && dealDetails?.type === "SALE" && billingDraft && !saleDraftCurrent && (
+                <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-critical/30 bg-status-critical-soft px-3 py-2 text-xs text-status-critical">
+                  <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                  <p>
+                    A forma de recebimento foi calculada para outro valor. Revise o plano antes de enviar a minuta para assinatura.
                   </p>
                 </div>
               )}
@@ -1050,12 +1126,18 @@ export function ContractTab({
           </div>
         </div>
         <div className="bg-card rounded-2xl p-5 border border-border flex items-center gap-4 shadow-sm">
-          <div className="w-12 h-12 bg-status-ok-soft rounded-full flex items-center justify-center">
-            <CheckCircle2 className="w-6 h-6 text-status-ok" />
+          <div className={clsx("w-12 h-12 rounded-full flex items-center justify-center", financialReady ? "bg-status-ok-soft" : "bg-status-warning-soft")}>
+            {financialReady ? (
+              <CheckCircle2 className="w-6 h-6 text-status-ok" />
+            ) : (
+              <AlertCircle className="w-6 h-6 text-status-warning" />
+            )}
           </div>
           <div>
-            <h4 className="font-bold text-foreground">Gatilhos Pós-Assinatura</h4>
-            <p className="text-xs text-muted-foreground mt-0.5">Financeiro e chaves configurados.</p>
+            <h4 className="font-bold text-foreground">Materialização após assinatura</h4>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {financialReady ? "Recebíveis e obrigações têm base configurada." : "Plano financeiro ainda pendente."}
+            </p>
           </div>
         </div>
       </div>
@@ -1078,6 +1160,7 @@ export function ContractTab({
           onClose={() => setShowBillingDraftWizard(false)}
           onSaved={() => {
             refreshBillingDraft();
+            queryClient.invalidateQueries({ queryKey: ["financial-preview"] });
             setShowBillingDraftWizard(false);
           }}
         />

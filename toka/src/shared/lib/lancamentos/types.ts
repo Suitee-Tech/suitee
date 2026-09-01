@@ -62,7 +62,17 @@ export interface ChargeKindData {
   interest?: number;
   discount?: number;
   paid_amount?: number;
-  line_items?: Array<{ description: string; amount_cents: number; allocation_type?: string }>;
+  line_items?: Array<{
+    id?: string;
+    description: string;
+    amount_cents: number;
+    source_type?: string;
+    source_id?: string;
+    economic_owner_id?: string;
+    settlement_mode?: string;
+    rule_version_id?: string;
+    allocation_type?: string;
+  }>;
   reminders_count: number;
 }
 
@@ -74,6 +84,18 @@ export interface CommissionKindData {
   split_origin: "modelo" | "legado" | "desconhecido";
   cancelled_at?: string;
   proof_url?: string;
+  funding_required_cents?: number;
+  funded_amount_cents?: number;
+  funding_outstanding_cents?: number;
+  funding_entries?: Array<{
+    payment_id: string;
+    charge_id: string;
+    reference_month: string;
+    amount_cents: number;
+    funded_at: string;
+  }>;
+  ledger_transaction_id?: string;
+  linked_operation_id?: string;
 }
 
 export interface TransferKindData {
@@ -93,6 +115,9 @@ export interface TransferKindData {
     reserved_cents: number;
     available_cents: number;
     agency_revenue_cents: number;
+    admin_fee_cents?: number;
+    intermediation_revenue_cents?: number;
+    commission_funded_cents?: number;
     commission_payable_cents: number;
     partner_payable_cents: number;
     agency_retained_cents: number;

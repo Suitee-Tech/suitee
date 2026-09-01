@@ -15,6 +15,7 @@ import {
  Settings,
  TrendingUp,
  User,
+ Wallet,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { AnimatePresence, motion } from "motion/react";
@@ -36,12 +37,14 @@ type RentalListPermissions = {
 
 export interface RentalListViewProps {
  perms: RentalListPermissions;
+ handleHeaderConfigurarPlano: () => void;
  handleHeaderRegistrarConta: () => void;
  handleHeaderGerarRepasse: () => void;
  handleHeaderNovoContrato: () => void;
  focusMode: boolean;
  activeContracts: Contract[];
- monthlyRevenue: number;
+ managedRentTotal: number;
+ agencyAdminRevenue: number;
  upcomingAdjustments: number;
  formatCurrency: (value: number) => string;
  searchInput: string;
@@ -60,13 +63,15 @@ export interface RentalListViewProps {
 }
 
 export function RentalListView({
- perms,
- handleHeaderRegistrarConta,
+  perms,
+  handleHeaderConfigurarPlano,
+  handleHeaderRegistrarConta,
  handleHeaderGerarRepasse,
  handleHeaderNovoContrato,
  focusMode,
  activeContracts,
- monthlyRevenue,
+ managedRentTotal,
+ agencyAdminRevenue,
  upcomingAdjustments,
  formatCurrency,
  searchInput,
@@ -94,10 +99,13 @@ export function RentalListView({
  </div>
  <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
  {perms.chargesWrite && (
- <Button variant="outline" onClick={handleHeaderRegistrarConta} className="flex-1 sm:flex-none"><Droplet className="w-4 h-4" /> <span className="hidden sm:inline">Registrar Conta</span></Button>
+ <Button variant="outline" onClick={handleHeaderConfigurarPlano} className="flex-1 sm:flex-none"><Settings className="w-4 h-4" /> <span className="hidden sm:inline">Plano financeiro</span></Button>
+ )}
+ {perms.chargesWrite && (
+ <Button variant="outline" onClick={handleHeaderRegistrarConta} className="flex-1 sm:flex-none"><Droplet className="w-4 h-4" /> <span className="hidden sm:inline">Vincular conta</span></Button>
  )}
  {perms.financeWrite && (
- <Button variant="outline" onClick={handleHeaderGerarRepasse} className="flex-1 sm:flex-none"><FileText className="w-4 h-4" /> <span className="hidden sm:inline">Gerar Repasse</span></Button>
+ <Button variant="outline" onClick={handleHeaderGerarRepasse} className="flex-1 sm:flex-none"><FileText className="w-4 h-4" /> <span className="hidden sm:inline">Repasse manual</span></Button>
  )}
  <Button onClick={handleHeaderNovoContrato} className="flex-1 sm:flex-none"><Plus className="w-4 h-4" /> <span className="hidden sm:inline">Novo Contrato</span></Button>
  </div>
@@ -114,14 +122,18 @@ export function RentalListView({
  exit={{ opacity: 0, height: 0 }}
  transition={{ duration: 0.3, ease: "easeInOut" }}
  >
- <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+ <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><Calendar className="w-6 h-6 text-muted-foreground" /></div>
  <div><p className="text-sm font-medium text-muted-foreground mb-1">Contratos Ativos</p><h2 className="text-3xl font-bold text-foreground">{activeContracts.length}</h2></div>
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><DollarSign className="w-6 h-6 text-muted-foreground" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Receita Mensal</p><div className="flex items-baseline gap-2"><h2 className="text-3xl font-bold text-foreground">{formatCurrency(monthlyRevenue)}</h2></div></div>
+ <div><p className="text-sm font-medium text-muted-foreground mb-1">Aluguel administrado</p><div className="flex items-baseline gap-2"><h2 className="text-2xl font-bold text-foreground">{formatCurrency(managedRentTotal)}</h2></div><p className="mt-1 text-[10px] text-muted-foreground">Valor bruto sob gestão</p></div>
+ </div>
+ <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
+ <div className="w-12 h-12 rounded-xl bg-primary-50 flex items-center justify-center border border-primary-100"><Wallet className="w-6 h-6 text-primary-700" /></div>
+ <div><p className="text-sm font-medium text-muted-foreground mb-1">Receita de administração</p><h2 className="text-2xl font-bold text-foreground">{formatCurrency(agencyAdminRevenue)}</h2><p className="mt-1 text-[10px] text-muted-foreground">Estimativa mensal da imobiliária</p></div>
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><Clock className="w-6 h-6 text-muted-foreground" /></div>
@@ -247,7 +259,7 @@ export function RentalListView({
  <div className="mt-3 flex flex-wrap gap-2">
  {perms.chargesWrite && (
  <Button variant="ghost" size="sm" onClick={() => openModal('cobrancas', contract)} className="flex-1 min-w-[140px] text-muted-foreground hover:text-primary-700 hover:bg-primary-50">
- <Settings className="w-3.5 h-3.5" /> Cobranças
+ <Settings className="w-3.5 h-3.5" /> Plano financeiro
  </Button>
  )}
  {contract.type === 'locacao' && perms.contractsWrite && (
@@ -315,7 +327,7 @@ export function RentalListView({
  <td className="px-6 py-4">
  <div className="flex items-center justify-end gap-2">
  {perms.chargesWrite && (
- <Button variant="ghost" size="sm" onClick={() => openModal('cobrancas', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Settings className="w-3.5 h-3.5" /> Cobranças</Button>
+ <Button variant="ghost" size="sm" onClick={() => openModal('cobrancas', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Settings className="w-3.5 h-3.5" /> Plano financeiro</Button>
  )}
  {contract.type === 'locacao' && perms.contractsWrite && (
  <Button variant="ghost" size="sm" onClick={() => openModal('reajuste', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</Button>
@@ -342,4 +354,3 @@ export function RentalListView({
  </>
  );
 }
-

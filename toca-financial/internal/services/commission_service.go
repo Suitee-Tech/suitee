@@ -10,6 +10,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
@@ -32,6 +33,11 @@ type CommissionService struct {
 	repo                     CommissionRepository
 	db                       *database.PostgresDB
 	manualTransactionService *TransactionService
+	contractLookup           commissionContractLookup
+}
+
+type commissionContractLookup interface {
+	GetContract(ctx context.Context, tenantID, contractID string) (*clients.ContractDTO, error)
 }
 
 // commissionPayoutNetUpdater keeps compatibility with lightweight/legacy
@@ -76,6 +82,31 @@ func (s *CommissionService) WithDB(db *database.PostgresDB) *CommissionService {
 func (s *CommissionService) WithManualTransactionService(transactions *TransactionService) *CommissionService {
 	s.manualTransactionService = transactions
 	return s
+}
+
+// WithContractLookup makes legacy rental commissions fail closed. Current
+// rental rows carry FundingRequiredCents; older rows need the contract type to
+// distinguish them from sale/manual commissions before lifecycle transitions.
+func (s *CommissionService) WithContractLookup(lookup commissionContractLookup) *CommissionService {
+	s.contractLookup = lookup
+	return s
+}
+
+func (s *CommissionService) requireRentalFundingConfiguration(ctx context.Context, c *commission.Commission) error {
+	if c == nil || c.FundingRequiredCents > 0 || strings.TrimSpace(c.ContractID) == "" || s.contractLookup == nil {
+		return nil
+	}
+	contract, err := s.contractLookup.GetContract(ctx, c.TenantID, c.ContractID)
+	if err != nil {
+		return fmt.Errorf("verify commission contract type before settlement: %w", err)
+	}
+	if contract == nil {
+		return errors.New("verify commission contract type before settlement: contract not found")
+	}
+	if isRentalDealType(contract.Type) {
+		return fmt.Errorf("%w: legacy rental commission must be reconciled with collected rent before approval or payment", commission.ErrFundingGateConflict)
+	}
+	return nil
 }
 
 func (s *CommissionService) runLifecycleTx(ctx context.Context, work func(context.Context) (*commission.Commission, error)) (*commission.Commission, error) {
@@ -181,10 +212,19 @@ func (s *CommissionService) CreateWithRole(ctx context.Context, dealID, brokerID
 }
 
 func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID string, planHash string) (*commission.Commission, error) {
-	return s.createWithRoleFromEventAndLedger(ctx, sourceEventID, dealID, brokerID, contractID, role, percentage, amount, tenantID, ownerID, customerID, propertyID, planHash, "")
+	return s.createWithRoleFromEventAndLedger(ctx, sourceEventID, dealID, brokerID, contractID, role, percentage, amount, tenantID, ownerID, customerID, propertyID, planHash, "", 0)
 }
 
-func (s *CommissionService) createWithRoleFromEventAndLedger(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID, planHash, ledgerTransactionID string) (*commission.Commission, error) {
+// CreateRentalWithRoleFromEvent creates the contractual commission while
+// gating settlement on future collected-rent funding.
+func (s *CommissionService) CreateRentalWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID string, planHash string, fundingRequiredCents int64) (*commission.Commission, error) {
+	if fundingRequiredCents <= 0 {
+		return nil, errors.New("rental commission funding requirement must be positive")
+	}
+	return s.createWithRoleFromEventAndLedger(ctx, sourceEventID, dealID, brokerID, contractID, role, percentage, amount, tenantID, ownerID, customerID, propertyID, planHash, "", fundingRequiredCents)
+}
+
+func (s *CommissionService) createWithRoleFromEventAndLedger(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID, planHash, ledgerTransactionID string, fundingRequiredCents int64) (*commission.Commission, error) {
 	c := commission.NewWithRole(dealID, brokerID, contractID, role, percentage, amount, tenantID)
 	c.OwnerID = ownerID
 	c.CustomerID = customerID
@@ -192,6 +232,11 @@ func (s *CommissionService) createWithRoleFromEventAndLedger(ctx context.Context
 	c.SourceEventID = strings.TrimSpace(sourceEventID)
 	c.PlanHash = strings.TrimSpace(planHash)
 	c.LedgerTransactionID = strings.TrimSpace(ledgerTransactionID)
+	if fundingRequiredCents > 0 {
+		if _, err := c.EnableRentalFundingGate(fundingRequiredCents); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.repo.Create(ctx, c); err != nil {
 		if errors.Is(err, commission.ErrCommissionAlreadyExists) && c.SourceEventID != "" {
 			existing, gerr := s.repo.GetBySourceEventID(ctx, tenantID, c.SourceEventID)
@@ -199,6 +244,9 @@ func (s *CommissionService) createWithRoleFromEventAndLedger(ctx context.Context
 				return nil, gerr
 			}
 			if existing != nil {
+				if fundingRequiredCents > 0 {
+					return s.ensureRentalFundingGate(ctx, existing, fundingRequiredCents)
+				}
 				return existing, nil
 			}
 		}
@@ -209,20 +257,46 @@ func (s *CommissionService) createWithRoleFromEventAndLedger(ctx context.Context
 		EntityType: "Commission",
 		EntityID:   c.ID,
 		After: map[string]any{
-			"deal_id":               dealID,
-			"broker_id":             brokerID,
-			"contract_id":           contractID,
-			"role":                  role,
-			"percentage":            percentage,
-			"amount":                amount,
-			"owner_id":              ownerID,
-			"customer_id":           customerID,
-			"property_id":           propertyID,
-			"source_event_id":       c.SourceEventID,
-			"ledger_transaction_id": c.LedgerTransactionID,
+			"deal_id":                dealID,
+			"broker_id":              brokerID,
+			"contract_id":            contractID,
+			"role":                   role,
+			"percentage":             percentage,
+			"amount":                 amount,
+			"owner_id":               ownerID,
+			"customer_id":            customerID,
+			"property_id":            propertyID,
+			"source_event_id":        c.SourceEventID,
+			"ledger_transaction_id":  c.LedgerTransactionID,
+			"funding_required_cents": c.FundingRequiredCents,
 		},
 	})
 	return c, nil
+}
+
+func (s *CommissionService) ensureRentalFundingGate(ctx context.Context, existing *commission.Commission, requiredCents int64) (*commission.Commission, error) {
+	expectedStatus := existing.Status
+	expectedUpdatedAt := existing.UpdatedAt
+	changed, err := existing.EnableRentalFundingGate(requiredCents)
+	if err != nil {
+		return nil, err
+	}
+	if !changed {
+		return existing, nil
+	}
+	if err := s.persistLifecycleTransition(ctx, existing, expectedStatus, expectedUpdatedAt); err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "commission.funding_gate_enabled",
+		EntityType: "Commission",
+		EntityID:   existing.ID,
+		After: map[string]any{
+			"funding_required_cents": existing.FundingRequiredCents,
+			"status":                 existing.Status,
+		},
+	})
+	return existing, nil
 }
 
 func (s *CommissionService) GetByID(ctx context.Context, tenantID, id string) (*commission.Commission, error) {
@@ -239,6 +313,44 @@ func (s *CommissionService) ListByDeal(ctx context.Context, tenantID, dealID str
 
 func (s *CommissionService) ListByBroker(ctx context.Context, tenantID, brokerID string, limit, offset int64) ([]*commission.Commission, int64, error) {
 	return s.repo.ListByBrokerID(ctx, tenantID, brokerID, limit, offset)
+}
+
+// RecordRentalFunding appends one collected-rent slice to a funding-gated
+// commission. The status is intentionally unchanged; the same revision CAS
+// used by lifecycle transitions prevents a concurrent deduction/status update
+// from being overwritten.
+func (s *CommissionService) RecordRentalFunding(ctx context.Context, tenantID, id string, entry commission.FundingEntry) (*commission.Commission, error) {
+	c, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, errors.New("commission not found")
+	}
+	expectedStatus := c.Status
+	expectedUpdatedAt := c.UpdatedAt
+	changed, err := c.RecordFunding(entry)
+	if err != nil {
+		return nil, err
+	}
+	if !changed {
+		return c, nil
+	}
+	if err := s.persistLifecycleTransition(ctx, c, expectedStatus, expectedUpdatedAt); err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "commission.funded",
+		EntityType: "Commission",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"funded_amount_cents":    c.FundedAmountCents,
+			"funding_required_cents": c.FundingRequiredCents,
+			"payment_id":             entry.PaymentID,
+			"charge_id":              entry.ChargeID,
+		},
+	})
+	return c, nil
 }
 
 func (s *CommissionService) lifecycleCommission(ctx context.Context, tenantID, id, payoutOrderID string) (*commission.Commission, error) {
@@ -281,6 +393,9 @@ func (s *CommissionService) approve(ctx context.Context, tenantID, id, payoutOrd
 	if c.Status == commission.StatusApproved || c.Status == commission.StatusPaid {
 		return c, nil
 	}
+	if err := s.requireRentalFundingConfiguration(ctx, c); err != nil {
+		return nil, err
+	}
 	prev := c.Status
 	expectedUpdatedAt := c.UpdatedAt
 	if err := c.Approve(); err != nil {
@@ -322,6 +437,11 @@ func (s *CommissionService) markPaidWithProof(ctx context.Context, tenantID, id,
 	}
 	if err := s.requireLinkedLedgerLifecycle(ctx, c); err != nil {
 		return nil, err
+	}
+	if c.Status != commission.StatusPaid {
+		if err := s.requireRentalFundingConfiguration(ctx, c); err != nil {
+			return nil, err
+		}
 	}
 	prev := c.Status
 	previousProofURL := c.ProofURL

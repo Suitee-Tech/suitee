@@ -135,17 +135,20 @@ func (e TransferProcessedEvent) Payload() interface{} { return e }
 var _ events.Event = TransferProcessedEvent{}
 
 type paidChargeTransferComposition struct {
-	grossRentCents         int64
-	adminFeePercent        float64
-	adminFeeCents          int64
-	ownerPayableCents      int64
-	ownerReservedCents     int64
-	flow                   string
-	agencyRevenueCents     int64
-	commissionPayableCents int64
-	partnerPayableCents    int64
-	discountCents          int64
-	allocationAware        bool
+	grossRentCents             int64
+	adminFeePercent            float64
+	adminFeeCents              int64
+	ownerPayableCents          int64
+	ownerReservedCents         int64
+	flow                       string
+	agencyRevenueCents         int64
+	agencyRetainedCents        int64
+	intermediationRevenueCents int64
+	commissionFundedCents      int64
+	commissionPayableCents     int64
+	partnerPayableCents        int64
+	discountCents              int64
+	allocationAware            bool
 }
 
 func (c paidChargeTransferComposition) applyTo(item *transfer.OwnerTransfer) error {
@@ -175,16 +178,19 @@ func (c paidChargeTransferComposition) applyTo(item *transfer.OwnerTransfer) err
 	item.AdminFeePercent = c.adminFeePercent
 	item.SettlementType = c.flow
 	item.EconomicBreakdown = &transfer.EconomicBreakdown{
-		Flow:                   c.flow,
-		GrossCents:             c.grossRentCents,
-		OwnerPayableCents:      c.ownerPayableCents,
-		ReservedCents:          c.ownerReservedCents,
-		AvailableCents:         c.ownerPayableCents - c.ownerReservedCents,
-		AgencyRevenueCents:     c.agencyRevenueCents,
-		CommissionPayableCents: c.commissionPayableCents,
-		PartnerPayableCents:    c.partnerPayableCents,
-		AgencyRetainedCents:    c.agencyRevenueCents,
-		DiscountCents:          c.discountCents,
+		Flow:                       c.flow,
+		GrossCents:                 c.grossRentCents,
+		OwnerPayableCents:          c.ownerPayableCents,
+		ReservedCents:              c.ownerReservedCents,
+		AvailableCents:             c.ownerPayableCents - c.ownerReservedCents,
+		AgencyRevenueCents:         c.agencyRevenueCents,
+		AdminFeeCents:              c.adminFeeCents,
+		IntermediationRevenueCents: c.intermediationRevenueCents,
+		CommissionFundedCents:      c.commissionFundedCents,
+		CommissionPayableCents:     c.commissionPayableCents,
+		PartnerPayableCents:        c.partnerPayableCents,
+		AgencyRetainedCents:        c.agencyRetainedCents,
+		DiscountCents:              c.discountCents,
 	}
 	item.Calculate()
 	return nil
@@ -231,9 +237,12 @@ func (c paidChargeTransferComposition) matches(item *transfer.OwnerTransfer) (bo
 		breakdown.OwnerPayableCents == c.ownerPayableCents &&
 		breakdown.ReservedCents == c.ownerReservedCents &&
 		breakdown.AgencyRevenueCents == c.agencyRevenueCents &&
+		breakdown.AdminFeeCents == c.adminFeeCents &&
+		breakdown.IntermediationRevenueCents == c.intermediationRevenueCents &&
+		breakdown.CommissionFundedCents == c.commissionFundedCents &&
 		breakdown.CommissionPayableCents == c.commissionPayableCents &&
 		breakdown.PartnerPayableCents == c.partnerPayableCents &&
-		breakdown.AgencyRetainedCents == c.agencyRevenueCents &&
+		breakdown.AgencyRetainedCents == c.agencyRetainedCents &&
 		breakdown.DiscountCents == c.discountCents, nil
 }
 
@@ -309,6 +318,9 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 
 	var baseRentCents int64
 	var baseRevenueCents int64
+	var intermediationRevenueCents int64
+	var intermediationAgencyCents int64
+	var commissionFundedCents int64
 	var availableOwnerPayableCents int64
 	var reservedOwnerPayableCents int64
 	var agencyRevenueCents int64
@@ -325,7 +337,18 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 			if isRentalBase {
 				baseRentCents += allocation.AmountCents
 				if allocation.AllocationType == charge.AllocationTypeRevenue {
-					baseRevenueCents += allocation.AmountCents
+					switch allocation.Purpose {
+					case charge.AllocationPurposeRentalIntermediationBroker:
+						intermediationRevenueCents += allocation.AmountCents
+						commissionFundedCents += allocation.AmountCents
+					case charge.AllocationPurposeRentalIntermediationAgency:
+						intermediationRevenueCents += allocation.AmountCents
+						intermediationAgencyCents += allocation.AmountCents
+					case "", charge.AllocationPurposeAdminFee:
+						baseRevenueCents += allocation.AmountCents
+					default:
+						return paidChargeTransferComposition{}, fmt.Errorf("allocation %s has unsupported rental revenue purpose %q", allocation.ID, allocation.Purpose)
+					}
 				}
 			}
 			switch allocation.AllocationType {
@@ -359,7 +382,7 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 		return paidChargeTransferComposition{}, fmt.Errorf("explicit tenant admin-fee item conflicts with a second revenue retention on rental_base")
 	}
 	ownerPayableCents := availableOwnerPayableCents + reservedOwnerPayableCents
-	if ownerPayableCents <= 0 {
+	if ownerPayableCents < 0 || (ownerPayableCents == 0 && c.Type == charge.TypeSale) {
 		return paidChargeTransferComposition{}, fmt.Errorf("allocation-aware RENT charge has no owner payable for owner %s", c.OwnerID)
 	}
 
@@ -379,18 +402,25 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 	if c.Type != charge.TypeSale && baseRevenueCents > 0 {
 		adminFeePercent = float64(baseRevenueCents) * 100 / float64(baseRentCents)
 	}
+	agencyRetainedCents := baseRevenueCents + intermediationAgencyCents
+	if c.Type == charge.TypeSale {
+		agencyRetainedCents = agencyRevenueCents
+	}
 	return paidChargeTransferComposition{
-		grossRentCents:         grossCents,
-		adminFeePercent:        adminFeePercent,
-		adminFeeCents:          adminFeeCents,
-		ownerPayableCents:      ownerPayableCents,
-		ownerReservedCents:     reservedOwnerPayableCents,
-		flow:                   flow,
-		agencyRevenueCents:     agencyRevenueCents,
-		commissionPayableCents: commissionPayableCents,
-		partnerPayableCents:    partnerPayableCents,
-		discountCents:          discountCents,
-		allocationAware:        true,
+		grossRentCents:             grossCents,
+		adminFeePercent:            adminFeePercent,
+		adminFeeCents:              adminFeeCents,
+		ownerPayableCents:          ownerPayableCents,
+		ownerReservedCents:         reservedOwnerPayableCents,
+		flow:                       flow,
+		agencyRevenueCents:         agencyRevenueCents,
+		agencyRetainedCents:        agencyRetainedCents,
+		intermediationRevenueCents: intermediationRevenueCents,
+		commissionFundedCents:      commissionFundedCents,
+		commissionPayableCents:     commissionPayableCents + commissionFundedCents,
+		partnerPayableCents:        partnerPayableCents,
+		discountCents:              discountCents,
+		allocationAware:            true,
 	}, nil
 }
 

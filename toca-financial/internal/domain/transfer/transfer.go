@@ -35,17 +35,20 @@ type Deduction struct {
 // rent-shaped fields. Existing consumers can keep reading gross_rent and
 // net_amount while newer screens use this breakdown for both RENT and SALE.
 type EconomicBreakdown struct {
-	Flow                   string `json:"flow" bson:"flow"` // rent | sale
-	GrossCents             int64  `json:"gross_cents" bson:"gross_cents"`
-	OwnerPayableCents      int64  `json:"owner_payable_cents" bson:"owner_payable_cents"`
-	ReservedCents          int64  `json:"reserved_cents" bson:"reserved_cents"`
-	AvailableCents         int64  `json:"available_cents" bson:"available_cents"`
-	AgencyRevenueCents     int64  `json:"agency_revenue_cents" bson:"agency_revenue_cents"`
-	CommissionPayableCents int64  `json:"commission_payable_cents" bson:"commission_payable_cents"`
-	PartnerPayableCents    int64  `json:"partner_payable_cents" bson:"partner_payable_cents"`
-	AgencyRetainedCents    int64  `json:"agency_retained_cents" bson:"agency_retained_cents"`
-	DiscountCents          int64  `json:"discount_cents" bson:"discount_cents"`
-	DeductionsCents        int64  `json:"deductions_cents" bson:"deductions_cents"`
+	Flow                       string `json:"flow" bson:"flow"` // rent | sale
+	GrossCents                 int64  `json:"gross_cents" bson:"gross_cents"`
+	OwnerPayableCents          int64  `json:"owner_payable_cents" bson:"owner_payable_cents"`
+	ReservedCents              int64  `json:"reserved_cents" bson:"reserved_cents"`
+	AvailableCents             int64  `json:"available_cents" bson:"available_cents"`
+	AgencyRevenueCents         int64  `json:"agency_revenue_cents" bson:"agency_revenue_cents"`
+	AdminFeeCents              int64  `json:"admin_fee_cents" bson:"admin_fee_cents"`
+	IntermediationRevenueCents int64  `json:"intermediation_revenue_cents" bson:"intermediation_revenue_cents"`
+	CommissionFundedCents      int64  `json:"commission_funded_cents" bson:"commission_funded_cents"`
+	CommissionPayableCents     int64  `json:"commission_payable_cents" bson:"commission_payable_cents"`
+	PartnerPayableCents        int64  `json:"partner_payable_cents" bson:"partner_payable_cents"`
+	AgencyRetainedCents        int64  `json:"agency_retained_cents" bson:"agency_retained_cents"`
+	DiscountCents              int64  `json:"discount_cents" bson:"discount_cents"`
+	DeductionsCents            int64  `json:"deductions_cents" bson:"deductions_cents"`
 }
 
 type OwnerTransfer struct {
@@ -241,7 +244,9 @@ func (t *OwnerTransfer) refreshEconomicBreakdown() {
 	if t.EconomicBreakdown == nil {
 		return
 	}
-	t.EconomicBreakdown.DeductionsCents = t.EconomicBreakdown.DiscountCents + amountToCents(t.AdminFeeAmount+t.MaintenanceDeductions+t.OtherDeductions)
+	t.EconomicBreakdown.DeductionsCents = t.EconomicBreakdown.DiscountCents +
+		t.EconomicBreakdown.IntermediationRevenueCents +
+		amountToCents(t.AdminFeeAmount+t.MaintenanceDeductions+t.OtherDeductions)
 	if t.OwnerBalance != nil {
 		t.EconomicBreakdown.AvailableCents = t.OwnerBalance.AvailableCents()
 		t.EconomicBreakdown.OwnerPayableCents = t.OwnerBalance.TotalCents

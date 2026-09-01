@@ -1,0 +1,472 @@
+import {
+  AlertCircle,
+  CalendarDays,
+  CheckCircle2,
+  CreditCard,
+  Landmark,
+  ListTree,
+  ReceiptText,
+  WalletCards,
+} from "lucide-react";
+import { clsx } from "clsx";
+import type { DealDTO, Proposal } from "../../../../shared/services/deal.service";
+import type { SaleBillingPlanDraft } from "../../../../shared/services/saleBillingPlan.service";
+import type { FirstChargeType } from "../../../../shared/rentals/types";
+import { Button } from "../../../../shared/ui/button";
+import { formatISODateBR, formatMoneyBR } from "../../../../shared/utils/format";
+
+export interface RentalPreContractPlan {
+  startDate: string;
+  endDate: string;
+  suggestedEndDate: string;
+  firstChargeType: FirstChargeType;
+  firstChargeDate: string;
+  defaultDueDay: number;
+  adminFeePct?: number;
+  onStartDateChange: (value: string) => void;
+  onEndDateChange: (value: string) => void;
+  onFirstChargeTypeChange: (value: FirstChargeType) => void;
+  onFirstChargeDateChange: (value: string) => void;
+  onDefaultDueDayChange: (value: number) => void;
+}
+
+interface PreContractFinancialSetupProps {
+  deal: DealDTO;
+  latestProposal?: Proposal | null;
+  saleDraft?: SaleBillingPlanDraft | null;
+  saleDraftCurrent: boolean;
+  rentalPlan?: RentalPreContractPlan;
+  ready: boolean;
+  onConfigureSale: () => void;
+  onOpenFinancialPreview: () => void;
+}
+
+type AccountPreview = {
+  code: string;
+  label: string;
+  group: string;
+  description: string;
+};
+
+const SALE_ACCOUNTS: AccountPreview[] = [
+  {
+    code: "accounts_receivable",
+    label: "Recebível do comprador",
+    group: "Ativo",
+    description: "Entrada, parcelas e saldo em dinheiro conforme o plano aprovado.",
+  },
+  {
+    code: "owner_payable",
+    label: "Proprietário a repassar",
+    group: "Passivo de terceiros",
+    description: "Valor econômico do vendedor, separado da receita da imobiliária.",
+  },
+  {
+    code: "commission_payable",
+    label: "Corretores a pagar",
+    group: "Passivo de terceiros",
+    description: "Obrigações calculadas pela divisão de comissão validada na operação.",
+  },
+  {
+    code: "revenue",
+    label: "Receita da imobiliária",
+    group: "Resultado",
+    description: "Parcela efetivamente retida após corretores, parceiros e royalties.",
+  },
+];
+
+const RENT_ACCOUNTS: AccountPreview[] = [
+  {
+    code: "accounts_receivable",
+    label: "Aluguel a receber",
+    group: "Ativo",
+    description: "Aluguel-base e itens cobrados do locatário em cada competência.",
+  },
+  {
+    code: "owner_payable",
+    label: "Proprietário a repassar",
+    group: "Passivo de terceiros",
+    description: "Saldo líquido após administração, intermediação e deduções válidas.",
+  },
+  {
+    code: "commission_payable",
+    label: "Corretagem a pagar",
+    group: "Passivo de terceiros",
+    description: "Intermediação financiada pelo primeiro aluguel e, se preciso, pelos seguintes.",
+  },
+  {
+    code: "revenue",
+    label: "Receita de administração",
+    group: "Resultado",
+    description: "Taxa da imobiliária apropriada mensalmente, sem inflar o aluguel do proprietário.",
+  },
+];
+
+const isValidDate = (value: string) => Boolean(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+
+export function isRentalPreContractPlanReady(plan: RentalPreContractPlan): boolean {
+  if (!isValidDate(plan.startDate) || !isValidDate(plan.endDate) || !isValidDate(plan.firstChargeDate)) {
+    return false;
+  }
+  if (plan.defaultDueDay < 1 || plan.defaultDueDay > 28) return false;
+  const start = Date.parse(`${plan.startDate}T00:00:00Z`);
+  const end = Date.parse(`${plan.endDate}T00:00:00Z`);
+  const firstCharge = Date.parse(`${plan.firstChargeDate}T00:00:00Z`);
+  return end >= start && firstCharge >= start;
+}
+
+export function PreContractFinancialSetup({
+  deal,
+  latestProposal,
+  saleDraft,
+  saleDraftCurrent,
+  rentalPlan,
+  ready,
+  onConfigureSale,
+  onOpenFinancialPreview,
+}: PreContractFinancialSetupProps) {
+  const isSale = deal.type === "SALE";
+  const accounts = isSale ? SALE_ACCOUNTS : RENT_ACCOUNTS;
+  const amount = formatMoneyBR(deal.value || 0);
+  const adminFee = rentalPlan?.adminFeePct ?? 0;
+  const estimatedAdminRevenue = (deal.value || 0) * (adminFee / 100);
+  const estimatedOwnerBase = Math.max(0, (deal.value || 0) - estimatedAdminRevenue);
+
+  return (
+    <section className="mb-5 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+      <div className="flex flex-col gap-3 border-b border-border bg-muted/30 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-3">
+          <div className="rounded-xl bg-primary/10 p-2.5 text-primary">
+            <WalletCards className="size-5" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="font-bold text-foreground">Plano financeiro antes do contrato</h4>
+              <span
+                className={clsx(
+                  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+                  ready
+                    ? "border-status-ok/30 bg-status-ok-soft text-status-ok"
+                    : "border-status-warning/30 bg-status-warning-soft text-status-warning",
+                )}
+              >
+                {ready ? <CheckCircle2 className="size-3" /> : <AlertCircle className="size-3" />}
+                {ready ? "Pronto para a minuta" : "Configuração pendente"}
+              </span>
+            </div>
+            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
+              Defina o recebimento que constará da operação e confira como o sistema separará ativos, receita própria
+              e dinheiro de terceiros. Nenhum lançamento contábil é criado nesta etapa.
+            </p>
+          </div>
+        </div>
+        {isSale && (
+          <Button variant="outline" size="sm" onClick={onOpenFinancialPreview} className="shrink-0 gap-1.5">
+            <ReceiptText className="size-4" /> Ver projeção estimada
+          </Button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
+        <div className="space-y-5 p-5 xl:border-r xl:border-border">
+          {isSale ? (
+            <SalePlanSummary
+              amount={amount}
+              latestProposal={latestProposal}
+              draft={saleDraft}
+              draftCurrent={saleDraftCurrent}
+              onConfigure={onConfigureSale}
+            />
+          ) : rentalPlan ? (
+            <RentalPlanForm deal={deal} plan={rentalPlan} estimatedAdminRevenue={estimatedAdminRevenue} estimatedOwnerBase={estimatedOwnerBase} />
+          ) : null}
+        </div>
+
+        <div className="bg-muted/15 p-5">
+          <div className="mb-4 flex items-start gap-3">
+            <div className="rounded-lg border border-border bg-card p-2 text-muted-foreground">
+              <ListTree className="size-4" />
+            </div>
+            <div>
+              <h5 className="text-sm font-bold text-foreground">Mapa de lançamentos e contas</h5>
+              <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                Classificação gerencial automática aplicada quando o fato financeiro for materializado.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            {accounts.map((account) => (
+              <div key={account.code} className="rounded-xl border border-border bg-card p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-foreground">{account.label}</p>
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                    {account.group}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{account.description}</p>
+                <code className="mt-2 block text-[10px] font-semibold text-primary-700">{account.code}</code>
+              </div>
+            ))}
+          </div>
+
+          <p className="mt-4 text-[11px] leading-relaxed text-muted-foreground">
+            O código da conta não altera o valor contratual. Ele preserva a origem econômica para conciliação,
+            auditoria e eventual reclassificação contábil posterior.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function SalePlanSummary({
+  amount,
+  latestProposal,
+  draft,
+  draftCurrent,
+  onConfigure,
+}: {
+  amount: string;
+  latestProposal?: Proposal | null;
+  draft?: SaleBillingPlanDraft | null;
+  draftCurrent: boolean;
+  onConfigure: () => void;
+}) {
+  const draftLabel = draft?.mode === "INSTALLMENTS" ? `${draft.installment_count} parcelas` : "Pagamento à vista";
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Forma de recebimento da venda</p>
+          <h5 className="mt-1 text-lg font-bold text-foreground">{draft ? draftLabel : "Ainda não definida"}</h5>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Valor negociado: <strong className="text-foreground">{amount}</strong>
+            {latestProposal?.payment_method ? ` · Proposta: ${latestProposal.payment_method}` : ""}
+          </p>
+        </div>
+        <Button onClick={onConfigure} size="sm" className="gap-1.5">
+          <CreditCard className="size-4" /> {draft ? "Revisar recebimento" : "Definir recebimento"}
+        </Button>
+      </div>
+
+      {!draft ? (
+        <InlineNotice tone="warning" title="A proposta não substitui o plano operacional">
+          Registre entrada, parcelas, saldo e eventuais bens em dação antes de gerar a minuta. Sem essa escolha, o
+          financeiro não consegue materializar os recebíveis da venda na assinatura.
+        </InlineNotice>
+      ) : !draftCurrent ? (
+        <InlineNotice tone="critical" title="Plano desatualizado">
+          O valor do negócio mudou depois do último rascunho. Revise a composição para que ela volte a fechar com o
+          total contratado.
+        </InlineNotice>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Metric label="Total do plano" value={formatMoneyBR(draft.total_amount_cents / 100)} />
+          <Metric label="Primeiro vencimento" value={formatISODateBR(draft.first_due_date.slice(0, 10))} />
+          <Metric
+            label="Entrada"
+            value={draft.down_payment_cents > 0 ? formatMoneyBR(draft.down_payment_cents / 100) : "Sem entrada"}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RentalPlanForm({
+  deal,
+  plan,
+  estimatedAdminRevenue,
+  estimatedOwnerBase,
+}: {
+  deal: DealDTO;
+  plan: RentalPreContractPlan;
+  estimatedAdminRevenue: number;
+  estimatedOwnerBase: number;
+}) {
+  const ready = isRentalPreContractPlanReady(plan);
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Plano-base da locação</p>
+        <h5 className="mt-1 text-lg font-bold text-foreground">Calendário e primeiro aluguel</h5>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          O aluguel de {formatMoneyBR(deal.value || 0)} será a base recorrente. Itens fixos e contas variáveis poderão
+          ser vinculados depois, sem misturar receita da imobiliária com o saldo do proprietário.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+        <Field label="Início do contrato" hint="Define a primeira competência e o cálculo proporcional.">
+          <input
+            type="date"
+            value={plan.startDate}
+            onChange={(event) => plan.onStartDateChange(event.target.value)}
+            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </Field>
+        <Field
+          label="Término do contrato"
+          hint={plan.suggestedEndDate ? `Sugestão de 30 meses: ${formatISODateBR(plan.suggestedEndDate)}` : "Informe a vigência final."}
+        >
+          <input
+            type="date"
+            value={plan.endDate}
+            onChange={(event) => plan.onEndDateChange(event.target.value)}
+            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </Field>
+      </div>
+
+      <div>
+        <p className="mb-2 text-xs font-bold text-foreground">Tratamento do primeiro aluguel</p>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <ChoiceCard
+            selected={plan.firstChargeType === "same_month_pro_rata"}
+            title="Pró-rata no primeiro mês"
+            description="Cobra somente os dias ocupados; intermediação insuficiente continua no mês seguinte."
+            onClick={() => plan.onFirstChargeTypeChange("same_month_pro_rata")}
+          />
+          <ChoiceCard
+            selected={plan.firstChargeType === "next_month_accumulated"}
+            title="Acumular no próximo mês"
+            description="Leva o proporcional para a cobrança seguinte, junto do primeiro mês integral."
+            onClick={() => plan.onFirstChargeTypeChange("next_month_accumulated")}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+        <Field label="Primeiro vencimento" hint="Nunca pode ser anterior ao início da locação.">
+          <input
+            type="date"
+            value={plan.firstChargeDate}
+            onChange={(event) => plan.onFirstChargeDateChange(event.target.value)}
+            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </Field>
+        <Field label="Dia padrão dos próximos vencimentos" hint="Use de 1 a 28 para existir em todos os meses.">
+          <input
+            type="number"
+            min={1}
+            max={28}
+            value={plan.defaultDueDay}
+            onChange={(event) => plan.onDefaultDueDayChange(Number(event.target.value))}
+            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </Field>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Metric label="Aluguel-base mensal" value={formatMoneyBR(deal.value || 0)} icon={CalendarDays} />
+        <Metric
+          label={`Receita adm. estimada${plan.adminFeePct ? ` (${plan.adminFeePct.toLocaleString("pt-BR")}%)` : ""}`}
+          value={plan.adminFeePct ? formatMoneyBR(estimatedAdminRevenue) : "Conforme parâmetros"}
+          icon={Landmark}
+        />
+        <Metric
+          label="Base mensal do proprietário"
+          value={plan.adminFeePct ? formatMoneyBR(estimatedOwnerBase) : "Apurada na liquidação"}
+          icon={WalletCards}
+        />
+      </div>
+
+      {!ready && (
+        <InlineNotice tone="critical" title="Revise as datas do plano-base">
+          A vigência deve ser válida, o primeiro vencimento não pode anteceder o início e o dia padrão deve ficar entre
+          1 e 28.
+        </InlineNotice>
+      )}
+    </div>
+  );
+}
+
+function Field({ label, hint, children }: { label: string; hint: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-xs font-bold text-foreground">{label}</span>
+      {children}
+      <span className="mt-1 block min-h-8 text-[10px] leading-4 text-muted-foreground">{hint}</span>
+    </label>
+  );
+}
+
+function ChoiceCard({
+  selected,
+  title,
+  description,
+  onClick,
+}: {
+  selected: boolean;
+  title: string;
+  description: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={clsx(
+        "rounded-xl border p-3 text-left transition-colors",
+        selected ? "border-primary bg-primary/10" : "border-border bg-card hover:bg-muted/40",
+      )}
+    >
+      <span className="flex items-center gap-2 text-xs font-bold text-foreground">
+        <span className={clsx("size-3 rounded-full border-2", selected ? "border-primary bg-primary" : "border-muted-foreground/50")} />
+        {title}
+      </span>
+      <span className="mt-1.5 block text-[10px] leading-4 text-muted-foreground">{description}</span>
+    </button>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  icon: Icon,
+}: {
+  label: string;
+  value: string;
+  icon?: typeof CalendarDays;
+}) {
+  return (
+    <div className="rounded-xl border border-border bg-muted/25 p-3">
+      <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+        {Icon && <Icon className="size-3" />}
+        {label}
+      </p>
+      <p className="mt-1 text-sm font-bold tabular-nums text-foreground">{value}</p>
+    </div>
+  );
+}
+
+function InlineNotice({
+  tone,
+  title,
+  children,
+}: {
+  tone: "warning" | "critical";
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={clsx(
+        "flex items-start gap-3 rounded-xl border p-3",
+        tone === "warning"
+          ? "border-status-warning/30 bg-status-warning-soft text-status-warning"
+          : "border-status-critical/30 bg-status-critical-soft text-status-critical",
+      )}
+    >
+      <AlertCircle className="mt-0.5 size-4 shrink-0" />
+      <div>
+        <p className="text-xs font-bold">{title}</p>
+        <p className="mt-1 text-[11px] leading-relaxed">{children}</p>
+      </div>
+    </div>
+  );
+}

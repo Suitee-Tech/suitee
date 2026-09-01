@@ -1,6 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, Calendar, Coins, Receipt, TrendingUp, Users, Wallet } from "lucide-react";
+import { AlertCircle, BookOpenCheck, Calendar, ChevronDown, ChevronUp, Coins, Receipt, TrendingUp, Users, Wallet } from "lucide-react";
 import { financialPreviewService, FinancialPreview } from "../../../../shared/services/financialPreview.service";
 import { formatMoneyBR } from "../../../../shared/utils/format";
 
@@ -22,6 +22,7 @@ interface FinancialPreviewCardProps {
  * literalmente o que será materializado no contract.signed.
  */
 export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCardProps) {
+ const [showAllCharges, setShowAllCharges] = useState(false);
  const { data, isLoading, isError, error } = useQuery<FinancialPreview>({
  queryKey: ["financial-preview", contractId ? { contractId } : { dealId }],
  queryFn: () => (contractId
@@ -69,6 +70,31 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  const transfers = data.transfers ?? [];
  const notes = data.notes ?? [];
  const composition = data.composition;
+ const visibleCharges = showAllCharges ? charges : charges.slice(0, 6);
+ const accountRows = composition ? buildAccountRows(data, composition) : [];
+ const saleComposition = data.deal_type === "SALE" && composition?.flow === "sale" ? composition : undefined;
+ const receivableSummary = saleComposition
+ ? {
+ label: "Valor da venda",
+ amountCents: saleComposition.gross_cents,
+ detail: charges.length > 0 ? formatItemCount(charges.length, "cobrança prevista", "cobranças previstas") : "Cronograma pendente",
+ }
+ : {
+ label: "A receber",
+ amountCents: data.total_charges_cents,
+ detail: formatItemCount(charges.length),
+ };
+ const ownerSummary = saleComposition
+ ? {
+ label: "Ao vendedor",
+ amountCents: saleComposition.owner_payable_cents,
+ detail: "Obrigação prevista",
+ }
+ : {
+ label: "Ao proprietário",
+ amountCents: data.total_transfers_cents,
+ detail: formatItemCount(transfers.length),
+ };
 
  return (
  <div className="space-y-4">
@@ -78,15 +104,20 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  <div>
  <h3 className="text-base font-bold text-foreground">Projeção financeira</h3>
  <p className="text-xs text-muted-foreground mt-1">
- Pré-visualização do ciclo que será emitido ao assinar — {data.deal_type === "RENT" ? "aluguel recorrente" : "venda"}.
+ Totais estimados para {data.deal_type === "RENT" ? "toda a vigência da locação" : "a operação de venda"}. Nada é contabilizado nesta tela.
  </p>
  </div>
  </div>
  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
- <SummaryStat icon={Receipt} label="Cobranças" value={fmt(data.total_charges_cents)} count={charges.length} />
- <SummaryStat icon={Users} label="Comissões" value={fmt(data.total_commission_cents)} count={commissions.length} />
- <SummaryStat icon={TrendingUp} label="Repasses" value={fmt(data.total_transfers_cents)} count={transfers?.length ?? 0} />
+ <SummaryStat icon={Receipt} label={receivableSummary.label} value={fmt(receivableSummary.amountCents)} detail={receivableSummary.detail} />
+ <SummaryStat icon={Users} label="Pool de comissão" value={fmt(data.total_commission_cents)} detail={formatItemCount(commissions.length)} />
+ <SummaryStat icon={TrendingUp} label={ownerSummary.label} value={fmt(ownerSummary.amountCents)} detail={ownerSummary.detail} />
  </div>
+ {saleComposition && charges.length === 0 && (
+ <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
+ O valor da venda e a obrigação ao vendedor são projeções econômicas. Os recebíveis contábeis serão distribuídos somente após a definição do plano de pagamento.
+ </p>
+ )}
  {notes && notes.length > 0 && (
  <div className="mt-4 space-y-2">
  {notes.map((note, i) => (
@@ -100,7 +131,7 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  </div>
 
  {composition && (
- <Section icon={Wallet} title={composition.flow === "sale" ? "Destino do valor da venda" : "Destino do recebimento mensal"}>
+ <Section icon={Wallet} title={composition.flow === "sale" ? "Destino do valor da venda" : "Destino dos recebimentos na vigência"}>
  <div className="p-4 space-y-3">
  {composition.flow === "sale" ? (
  <>
@@ -121,11 +152,13 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  ) : (
  <>
  <CompositionRow label="Aluguel recebido" value={fmt(composition.gross_cents)} />
- <CompositionRow label="Receita da imobiliária · taxa de administração" value={fmt(composition.agency_revenue_cents)} tone="positive" />
- {composition.deductions_cents > 0 && <CompositionRow label="Encargos e descontos previstos" value={`− ${fmt(composition.deductions_cents)}`} tone="negative" />}
- <CompositionRow label="Saldo disponível ao proprietário" value={fmt(composition.available_cents)} tone="strong" />
+ <CompositionRow label="Receita recorrente · taxa de administração" value={fmt(composition.admin_fee_cents ?? composition.agency_revenue_cents)} tone="positive" />
+ {(composition.intermediation_cents ?? 0) > 0 && <CompositionRow label="Intermediação apropriada" value={fmt(composition.intermediation_cents ?? 0)} />}
+ {(composition.commission_funded_cents ?? 0) > 0 && <CompositionRow label="Comissão a corretores coberta" value={fmt(composition.commission_funded_cents ?? 0)} tone="negative" />}
+ <CompositionRow label="Receita própria líquida da imobiliária" value={fmt(composition.agency_retained_cents)} tone="positive" />
+ <CompositionRow label="Repasse líquido ao proprietário" value={fmt(composition.available_cents)} tone="strong" />
  <p className="pt-2 text-xs text-muted-foreground border-t border-border">
- Contas administradas e valores de liquidação direta devem consumir o reservado antes do repasse.
+ A cada competência, a taxa de administração é apropriada primeiro; depois o sistema cobre a intermediação pendente e libera o saldo do proprietário.
  </p>
  </>
  )}
@@ -133,11 +166,36 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  </Section>
  )}
 
+ {accountRows.length > 0 && (
+ <Section icon={BookOpenCheck} title="Classificação gerencial prevista">
+ <div className="divide-y divide-border">
+ {accountRows.map((row) => (
+ <div key={row.code} className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 py-3 text-sm">
+ <div className="min-w-0">
+ <div className="flex flex-wrap items-center gap-2">
+ <p className="font-medium text-foreground">{row.label}</p>
+ <code className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-primary-700">{row.code}</code>
+ </div>
+ <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{row.description}</p>
+ </div>
+ <div className="text-right">
+ <span className="block whitespace-nowrap font-bold tabular-nums text-foreground">{fmt(row.amountCents)}</span>
+ <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{row.group}</span>
+ </div>
+ </div>
+ ))}
+ </div>
+ <p className="border-t border-border bg-muted/20 px-4 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+ As contas preservam a natureza econômica do valor. A classificação não altera contrato, cobrança ou beneficiário.
+ </p>
+ </Section>
+ )}
+
  {/* Charges */}
  {charges.length > 0 && (
- <Section icon={Receipt} title={`Cobranças (${charges.length})`}>
+ <Section icon={Receipt} title={`Recebíveis previstos (${charges.length})`}>
  <div className="divide-y divide-border">
- {charges.map((c) => (
+ {visibleCharges.map((c) => (
  <div key={c.source_event_id} className="flex items-center justify-between gap-3 py-2 px-3 text-sm">
  <div className="min-w-0 flex-1">
  <p className="font-medium text-foreground truncate">{c.description}</p>
@@ -149,6 +207,18 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  <span className="font-bold text-foreground whitespace-nowrap">{fmt(c.amount_cents)}</span>
  </div>
  ))}
+ {charges.length > 6 && (
+ <div className="flex justify-center px-3 py-2.5">
+ <button
+ type="button"
+ onClick={() => setShowAllCharges((current) => !current)}
+ className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-primary-700 hover:bg-primary/10"
+ >
+ {showAllCharges ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+ {showAllCharges ? "Mostrar resumo" : `Ver todos os ${charges.length} recebíveis`}
+ </button>
+ </div>
+ )}
  </div>
  </Section>
  )}
@@ -160,10 +230,14 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  {commissions.map((c, i) => (
  <div key={`${c.broker_id || "broker"}-${i}`} className="flex items-center justify-between gap-3 py-2 px-3 text-sm">
  <div className="min-w-0 flex-1">
- <p className="font-medium text-foreground">{c.role || c.broker_id || "Broker"}</p>
- <p className="text-xs text-muted-foreground">{c.percentage.toFixed(1)}%</p>
+ <p className="font-medium text-foreground">
+ {c.retained ? "Receita retida pela imobiliária" : c.role || c.broker_id || "Corretor"}
+ </p>
+ <p className="text-xs text-muted-foreground">
+ {c.percentage.toFixed(1)}% · {c.retained ? "resultado próprio" : "obrigação a pagar"}
+ </p>
  </div>
- <span className="font-bold text-foreground whitespace-nowrap">{fmt(c.amount_cents)}</span>
+ <span className={`font-bold whitespace-nowrap ${c.retained ? "text-status-ok" : "text-foreground"}`}>{fmt(c.amount_cents)}</span>
  </div>
  ))}
  </div>
@@ -179,10 +253,17 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  <div className="min-w-0 flex-1">
  <p className="font-medium text-foreground">Mês {t.reference_month}</p>
  <p className="text-xs text-muted-foreground">
- Bruto {fmt(t.gross_cents)} − taxa adm {t.admin_fee_pct.toFixed(1)}% ({fmt(t.admin_fee_cents)})
+ Recebido {fmt(t.gross_cents)} · adm. {fmt(t.admin_fee_cents)}
+ {t.intermediation_cents > 0 && ` · intermediação ${fmt(t.intermediation_cents)}`}
  </p>
+ {t.intermediation_carry_cents > 0 && (
+ <p className="mt-1 text-xs font-medium text-status-warning">Saldo de intermediação para o próximo mês: {fmt(t.intermediation_carry_cents)}</p>
+ )}
  </div>
- <span className="font-bold text-status-ok whitespace-nowrap">{fmt(t.net_cents)}</span>
+ <div className="text-right">
+ <span className="block font-bold text-status-ok whitespace-nowrap">{fmt(t.net_cents)}</span>
+ {t.net_cents === 0 && <span className="text-[11px] text-muted-foreground">Sem repasse nesta competência</span>}
+ </div>
  </div>
  ))}
  {transfers.length > 6 && (
@@ -203,13 +284,74 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  );
 }
 
+interface AccountPreviewRow {
+ code: string;
+ label: string;
+ group: string;
+ description: string;
+ amountCents: number;
+}
+
+function buildAccountRows(data: FinancialPreview, composition: NonNullable<FinancialPreview["composition"]>): AccountPreviewRow[] {
+ const isSale = composition.flow === "sale";
+ const rows: AccountPreviewRow[] = [
+ {
+ code: "accounts_receivable",
+ label: isSale ? "Recebível do comprador" : "Recebíveis do locatário",
+ group: "Ativo",
+ description: isSale
+ ? "Somente as parcelas em dinheiro do plano; dação e troca permanecem registros não financeiros."
+ : "Soma das competências projetadas para toda a vigência.",
+ amountCents: data.total_charges_cents,
+ },
+ {
+ code: "owner_payable",
+ label: isSale ? "Vendedor a repassar" : "Proprietário a repassar",
+ group: "Passivo de terceiros",
+ description: "Valor de terceiro separado da receita e da disponibilidade da imobiliária.",
+ amountCents: composition.owner_payable_cents,
+ },
+ ];
+
+ if (composition.commission_payable_cents > 0) {
+ rows.push({
+ code: "commission_payable",
+ label: "Corretores a pagar",
+ group: "Passivo de terceiros",
+ description: isSale
+ ? "Fatia de comissão devida aos corretores da operação."
+ : "Intermediação coberta pelos recebimentos sem consumir caixa livre da imobiliária.",
+ amountCents: composition.commission_payable_cents,
+ });
+ }
+ if (composition.partner_payable_cents > 0) {
+ rows.push({
+ code: "partner_payable",
+ label: "Parceiros e entidades a pagar",
+ group: "Passivo de terceiros",
+ description: "Obrigações de parceria e royalties mantidas fora da receita própria.",
+ amountCents: composition.partner_payable_cents,
+ });
+ }
+ rows.push({
+ code: "revenue",
+ label: isSale ? "Receita líquida da imobiliária" : "Receita de administração e intermediação",
+ group: "Resultado",
+ description: isSale
+ ? "Saldo econômico da comissão após obrigações com corretores, parceiros e royalties."
+ : "Taxa de administração e parcela própria da intermediação apropriadas pela imobiliária.",
+ amountCents: composition.agency_retained_cents,
+ });
+ return rows;
+}
+
 interface SummaryStatProps {
  icon: typeof Receipt;
  label: string;
  value: string;
- count: number;
+ detail: string;
 }
-function SummaryStat({ icon: Icon, label, value, count }: SummaryStatProps) {
+function SummaryStat({ icon: Icon, label, value, detail }: SummaryStatProps) {
  return (
  <div className="bg-muted/40 rounded-xl border border-border p-3 flex items-center gap-3">
  <div className="w-9 h-9 rounded-lg bg-card border border-border flex items-center justify-center">
@@ -218,10 +360,14 @@ function SummaryStat({ icon: Icon, label, value, count }: SummaryStatProps) {
  <div className="min-w-0">
  <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
  <p className="text-sm font-bold text-foreground">{value}</p>
- <p className="text-xs text-muted-foreground">{count} {count === 1 ? "item" : "itens"}</p>
+ <p className="text-xs text-muted-foreground">{detail}</p>
  </div>
  </div>
  );
+}
+
+function formatItemCount(count: number, singular = "item", plural = "itens") {
+ return `${count} ${count === 1 ? singular : plural}`;
 }
 
 function CompositionRow({ label, value, tone }: { label: string; value: string; tone?: "positive" | "negative" | "strong" }) {

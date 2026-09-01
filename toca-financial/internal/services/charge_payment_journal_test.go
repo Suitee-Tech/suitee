@@ -70,3 +70,37 @@ func TestJournalAccountForAllocationCoversEveryAllocationType(t *testing.T) {
 		}
 	}
 }
+
+func TestAllocatedPaymentJournalPreservesRentalFundingPurposeAndCommissionLink(t *testing.T) {
+	c, err := charge.NewWithLineItems(
+		"contract-rent", "payer-rent", "owner-rent", "property-rent", "tenant-rent",
+		charge.TypeRent, "Aluguel", "2026-08", 1000, time.Now(),
+		[]charge.LineItem{{
+			Description: "Aluguel", AmountCents: 100000, SourceType: "rental_base",
+			EconomicOwnerID: "owner-rent", SettlementMode: charge.SettlementModeCollection,
+		}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemID := c.LineItems[0].ID
+	allocation, err := charge.NewAllocationWithPurpose(
+		"payment-rent", itemID, c.TenantID, charge.AllocationTypeRevenue, 100000,
+		"rule-rent", charge.AllocationPurposeRentalIntermediationBroker, "commission-rent",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payment := &charge.PaymentEntry{
+		ID: "payment-rent", AmountCents: 100000, Method: "PIX", PaidAt: time.Now(),
+		AllocationMethod: charge.AllocationMethodProportionalV1,
+		Allocations:      []charge.Allocation{*allocation},
+	}
+	entry, err := newAllocatedPaymentJournalEntry(c, payment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entry.Legs) != 2 || entry.Legs[1].AllocationPurpose != string(charge.AllocationPurposeRentalIntermediationBroker) || entry.Legs[1].RelatedEntityID != "commission-rent" {
+		t.Fatalf("journal lost rental commission traceability: %+v", entry.Legs)
+	}
+}

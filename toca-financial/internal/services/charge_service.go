@@ -1054,6 +1054,8 @@ func newAllocatedPaymentJournalEntry(c *charge.Charge, payment *charge.PaymentEn
 			ChargeItemID:       allocation.ChargeItemID,
 			BeneficiaryPartyID: allocation.BeneficiaryPartyID,
 			RuleVersionID:      allocation.RuleVersionID,
+			AllocationPurpose:  string(allocation.Purpose),
+			RelatedEntityID:    allocation.RelatedEntityID,
 		})
 	}
 	entry, err := journal.New(c.TenantID, c.ContractID, "Recebimento alocado da cobrança "+c.ID, payment.PaidAt, legs)

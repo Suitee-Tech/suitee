@@ -500,6 +500,43 @@ func TestTransferServiceBuildsSaleSettlementFromEconomicAllocations(t *testing.T
 	assert.Equal(t, int64(0), created.EconomicBreakdown.DiscountCents)
 }
 
+func TestTransferServiceExplainsRentalAdministrationIntermediationAndOwnerBalance(t *testing.T) {
+	items := []charge.LineItem{{
+		ID: "rent", Description: "Primeiro aluguel proporcional", AmountCents: 300000,
+		SourceType: "rental_base", EconomicOwnerID: "owner-transfer",
+		SettlementMode: charge.SettlementModeCollection, RuleVersionID: "rule-v2",
+	}}
+	owner := allocatedSlice("a-owner", "rent", 150000, charge.AllocationTypeOwnerPayable, "owner-transfer")
+	owner.Purpose = charge.AllocationPurposeOwnerRent
+	admin := allocatedSlice("a-admin", "rent", 30000, charge.AllocationTypeRevenue, "tenant-transfer")
+	admin.Purpose = charge.AllocationPurposeAdminFee
+	brokerFunding := allocatedSlice("a-broker", "rent", 100000, charge.AllocationTypeRevenue, "tenant-transfer")
+	brokerFunding.Purpose = charge.AllocationPurposeRentalIntermediationBroker
+	brokerFunding.RelatedEntityID = "commission-1"
+	agencyIntermediation := allocatedSlice("a-agency", "rent", 20000, charge.AllocationTypeRevenue, "tenant-transfer")
+	agencyIntermediation.Purpose = charge.AllocationPurposeRentalIntermediationAgency
+	c := newAllocatedPaidRentCharge(t, "charge-rent-waterfall", 300000, items, []charge.Allocation{
+		owner, admin, brokerFunding, agencyIntermediation,
+	})
+
+	created, wasCreated, err := NewTransferService(&paymentGateTransferRepo{}).EnsureMonthlyForChargePaid(context.Background(), c, 10)
+	require.NoError(t, err)
+	require.True(t, wasCreated)
+	require.NotNil(t, created.OwnerBalance)
+	require.NotNil(t, created.EconomicBreakdown)
+	assert.Equal(t, float64(3000), created.GrossRent)
+	assert.Equal(t, float64(300), created.AdminFeeAmount)
+	assert.Equal(t, float64(1500), created.NetAmount)
+	assert.Equal(t, int64(150000), created.OwnerBalance.AvailableCents())
+	assert.Equal(t, int64(30000), created.EconomicBreakdown.AdminFeeCents)
+	assert.Equal(t, int64(120000), created.EconomicBreakdown.IntermediationRevenueCents)
+	assert.Equal(t, int64(100000), created.EconomicBreakdown.CommissionFundedCents)
+	assert.Equal(t, int64(150000), created.EconomicBreakdown.OwnerPayableCents)
+	assert.Equal(t, int64(50000), created.EconomicBreakdown.AgencyRetainedCents)
+	assert.Equal(t, int64(150000), created.EconomicBreakdown.AgencyRevenueCents)
+	assert.Equal(t, int64(150000), created.EconomicBreakdown.DeductionsCents)
+}
+
 func TestTransferServiceCreatesOneOwnerTransferForManualSaleReceipt(t *testing.T) {
 	repo := &chargeIdentityTransferRepo{}
 	svc := NewTransferService(repo)
