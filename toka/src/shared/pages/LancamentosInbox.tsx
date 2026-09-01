@@ -11,6 +11,7 @@ import { LancamentosFilters } from "../components/lancamentos/LancamentosFilters
 import { LancamentosTable } from "../components/lancamentos/LancamentosTable";
 import { EconomicOperationsTable } from "../components/lancamentos/EconomicOperationsTable";
 import { LancamentoSimpleDrawer } from "../components/lancamentos/LancamentoSimpleDrawer";
+import { MonthlySummaryView } from "../components/lancamentos/MonthlySummaryView";
 import { NovoLancamentoModal, type NovoLancamentoKind } from "../components/lancamentos/NovoLancamentoModal";
 import { NovaComissaoModal } from "../components/lancamentos/NovaComissaoModal";
 import { NovaTransacaoModal, type NovaTransacaoDirection } from "../components/lancamentos/NovaTransacaoModal";
@@ -26,7 +27,7 @@ import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
 
 import { applyFilters, groupByKind, useLancamentosList, type LancamentosFilters as FiltersState } from "../queries/lancamentos";
 import type { Lancamento, LancamentoKind, LancamentoStatus } from "../lib/lancamentos/types";
-import { enrichLancamentos, groupEconomicOperations } from "../lib/lancamentos/presentation";
+import { enrichLancamentos, groupEconomicOperations, groupByMonth, lancamentoMonth } from "../lib/lancamentos/presentation";
 
 import { chargeService, type Charge } from "../services/charge.service";
 import { commissionService, type Commission } from "../services/commission.service";
@@ -42,7 +43,7 @@ import { usePermissionsContext } from "../context/PermissionsContext";
 import { formatCurrencyBRL0 } from "../utils/format";
 import { mapChargeStatus } from "../utils/charge";
 
-type ActiveTab = LancamentoKind | "all" | "ledger" | "pagadores";
+type ActiveTab = LancamentoKind | "all" | "ledger" | "pagadores" | "mensal";
 const OPEN_STATUSES = ["pendente", "aprovado", "parcial", "vencido"] as const;
 const FILTER_STATUSES = new Set<LancamentoStatus>([
   "pendente",
@@ -72,6 +73,7 @@ function parseKindTab(v: string | null): ActiveTab {
   if (v === "all") return "all";
   if (v === "ledger") return "ledger";
   if (v === "pagadores") return "pagadores";
+  if (v === "mensal") return "mensal";
   if (v === "charge" || v === "commission" || v === "transfer" || v === "royalty" || v === "transaction") return v;
   return "all";
 }
@@ -92,6 +94,8 @@ function kindLabel(kind: ActiveTab) {
       return "Partes";
     case "ledger":
       return "Livro";
+    case "mensal":
+      return "Visão mensal";
     default:
       return "Operações";
   }
@@ -140,6 +144,12 @@ export function LancamentosInbox() {
   const lancamentos = useMemo(() => applyFilters(allLancamentos, filters), [allLancamentos, filters]);
   const grouped = useMemo(() => groupByKind(lancamentos), [lancamentos]);
   const operations = useMemo(() => groupEconomicOperations(lancamentos), [lancamentos]);
+  const monthly = useMemo(() => groupByMonth(lancamentos), [lancamentos]);
+  const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+  const monthlyItems = useMemo(
+    () => (selectedMonth ? lancamentos.filter((l) => lancamentoMonth(l) === selectedMonth) : []),
+    [selectedMonth, lancamentos],
+  );
   const allCount = lancamentos.length;
 
   const [drawerOpen, setDrawerOpen] = useState<DrawerKind>(null);
@@ -636,6 +646,7 @@ export function LancamentosInbox() {
           <div className="max-w-full overflow-x-auto pb-1">
             <TabsList>
               <TabsTrigger value="all">Operações ({operations.length})</TabsTrigger>
+              <TabsTrigger value="mensal">Mensal</TabsTrigger>
               <TabsTrigger value="ledger">Livro ({allCount})</TabsTrigger>
               <TabsTrigger value="charge">Cobranças ({grouped.charge.length})</TabsTrigger>
               <TabsTrigger value="commission">Comissões ({grouped.commission.length})</TabsTrigger>
@@ -653,6 +664,18 @@ export function LancamentosInbox() {
         <TabsContent value={activeTab}>
           {activeTab === "pagadores" ? (
             <PagadoresView lancamentos={lancamentos} onSelect={onSelectPagador} />
+          ) : activeTab === "mensal" ? (
+            <div className="space-y-3">
+              <MonthlySummaryView buckets={monthly} selectedMonth={selectedMonth} onSelectMonth={setSelectedMonth} />
+              {selectedMonth && (
+                <LancamentosTable
+                  lancamentos={monthlyItems}
+                  isLoading={isLoading}
+                  onSelect={tableSelect}
+                  extensionColumn={extensionColumn}
+                />
+              )}
+            </div>
           ) : activeTab === "all" ? (
             <EconomicOperationsTable
               operations={operations}

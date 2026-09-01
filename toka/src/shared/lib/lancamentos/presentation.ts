@@ -6,7 +6,7 @@ import type { Commission } from "../../services/commission.service";
 import type { OwnerTransfer } from "../../services/transfer.service";
 import type { TransactionDTO } from "../../services/transaction.service";
 
-import type { Lancamento, LancamentoStatus } from "./types";
+import type { Lancamento, LancamentoKind, LancamentoStatus } from "./types";
 
 export interface LancamentoPresentationContext {
   contracts?: Contract[];
@@ -611,3 +611,108 @@ export function groupEconomicOperations(lancamentos: Lancamento[]): EconomicOper
     return leftUrgent - rightUrgent || safeTime(right.latestAt) - safeTime(left.latestAt) || left.key.localeCompare(right.key);
   });
 }
+
+export interface MonthlyBucket {
+  month: string;
+  label: string;
+  entrada: number;
+  saida: number;
+  saldo: number;
+  receber: number;
+  pagar: number;
+  vencidos: number;
+  count: number;
+  /** Soma por tipo de evento econômico no mês. */
+  byKind: Record<LancamentoKind, number>;
+  /** Valores ainda em aberto por tipo (obrigações não quitadas). */
+  open: Record<LancamentoKind, number>;
+}
+
+const MONTH_LABELS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+
+const monthOf = (l: Lancamento): string => {
+  const ref = l.presentation?.reference_month;
+  if (ref && ref.length >= 7) return ref.slice(0, 7);
+  const date = l.settled_at || l.due_at || l.created_at;
+  if (!date) return "sem-data";
+  try {
+    const d = new Date(date);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  } catch {
+    return "sem-data";
+  }
+};
+
+const monthLabel = (month: string): string => {
+  if (month === "sem-data") return "Sem competência";
+  const [year, m] = month.split("-");
+  return `${MONTH_LABELS[Number(m) - 1] ?? m}/${year}`;
+};
+
+const isSaida = (l: Lancamento): boolean => {
+  if (l.kind === "commission" || l.kind === "transfer" || l.kind === "royalty") return true;
+  if (l.kind === "transaction") return l.kind_data.direction === "saida";
+  return false;
+};
+
+// groupByMonth agrega os lançamentos por competência (mês) — visão mensal
+// resumida: entradas (aluguel/caixa recebido) × saídas (comissão/repasse/etc.)
+// e o saldo do mês, com o que ainda está em aberto.
+export function groupByMonth(lancamentos: Lancamento[]): MonthlyBucket[] {
+  const groups = new Map<string, Lancamento[]>();
+  for (const l of lancamentos) {
+    const key = monthOf(l);
+    const list = groups.get(key) ?? [];
+    list.push(l);
+    groups.set(key, list);
+  }
+
+  const emptyKind = (): Record<LancamentoKind, number> => ({
+    charge: 0,
+    commission: 0,
+    transfer: 0,
+    royalty: 0,
+    transaction: 0,
+  });
+
+  return Array.from(groups, ([month, items]) => {
+    const byKind = emptyKind();
+    const open = emptyKind();
+    let entrada = 0;
+    let saida = 0;
+    let receber = 0;
+    let pagar = 0;
+    let vencidos = 0;
+    for (const l of items) {
+      const value = l.net_amount ?? l.amount ?? 0;
+      const openish = OPEN_STATUSES.has(l.status);
+      byKind[l.kind] += value;
+      if (openish) open[l.kind] += value;
+      if (isSaida(l)) {
+        saida += value;
+        if (openish) pagar += value;
+      } else {
+        entrada += value;
+        if (openish) receber += value;
+      }
+      if (l.status === "vencido") vencidos += value;
+    }
+    return {
+      month,
+      label: monthLabel(month),
+      entrada,
+      saida,
+      saldo: entrada - saida,
+      receber,
+      pagar,
+      vencidos,
+      count: items.length,
+      byKind,
+      open,
+    };
+  }).sort((a, b) => (a.month === "sem-data" ? 1 : b.month === "sem-data" ? -1 : b.month.localeCompare(a.month)));
+}
+
+// lancamentoMonth expõe o mês de competência de um lançamento (para os
+// filtros da visão mensal).
+export const lancamentoMonth = monthOf;

@@ -106,6 +106,96 @@ const partyLabel = (partyId: string | undefined, charge: Charge, ownerLabel?: st
   return partyId;
 };
 
+// Raio econômico da cobrança de locação: quanto do valor colecionado vai para
+// cada dono econômico. Prefere os ALLOCATIONS realizados (por pagamento, já
+// com allocation_type); sem pagamentos, usa os LineItems como projeção.
+type EconomicBreakdown = {
+  valor: number;
+  desconto: number;
+  total: number;
+  pago: number;
+  aReceber: number;
+  imobiliaria: number;
+  corretor: number;
+  proprietario: number;
+  parceiro: number;
+  tributario: number;
+  outros: number;
+};
+
+const isImobiliariaItem = (item: { allocation_type?: string; economic_owner_id?: string; settlement_mode?: string }) =>
+  item.allocation_type === "revenue" || item.settlement_mode === "arrecadacao";
+
+const classifyByAllocationType = (t: string | undefined): keyof EconomicBreakdown => {
+  switch (t) {
+    case "revenue":
+      return "imobiliaria";
+    case "owner_payable":
+      return "proprietario";
+    case "commission_payable":
+      return "corretor";
+    case "partner_payable":
+      return "parceiro";
+    case "tax_withheld":
+      return "tributario";
+    default:
+      return "outros";
+  }
+};
+
+function computeEconomicBreakdown(charge: Charge): EconomicBreakdown {
+  const valor = charge.amount ?? 0;
+  const desconto = charge.discount ?? 0;
+  const total = charge.total_amount ?? valor;
+  const paid = charge.payments?.length
+    ? charge.payments.reduce((sum, p) => sum + (p.amount_cents ?? 0), 0) / 100
+    : (charge.paid_amount ?? 0);
+
+  const buckets: EconomicBreakdown = {
+    valor,
+    desconto,
+    total,
+    pago: paid,
+    aReceber: Math.max(total - paid, 0),
+    imobiliaria: 0,
+    corretor: 0,
+    proprietario: 0,
+    parceiro: 0,
+    tributario: 0,
+    outros: 0,
+  };
+
+  // Allocations realizados (fonte da verdade após a baixa).
+  const allocs = (charge.payments ?? []).flatMap((p) => p.allocations ?? []);
+  if (allocs.length > 0) {
+    for (const a of allocs) {
+      const key = classifyByAllocationType(a.allocation_type);
+      buckets[key] = (buckets[key] ?? 0) + (a.amount_cents ?? 0) / 100;
+    }
+    return buckets;
+  }
+
+  // Sem pagamento ainda: projeção pelos LineItems (composição econômica).
+  const items = charge.line_items ?? [];
+  if (items.length === 0) return buckets;
+  for (const li of items) {
+    const cents = (li.amount_cents ?? 0) / 100;
+    if (li.allocation_type) {
+      const key = classifyByAllocationType(li.allocation_type);
+      buckets[key] = (buckets[key] ?? 0) + cents;
+    } else if (isImobiliariaItem(li)) {
+      buckets.imobiliaria += cents;
+    } else if (li.economic_owner_id && li.economic_owner_id === charge.tenant_id) {
+      buckets.imobiliaria += cents;
+    } else if (li.economic_owner_id && li.economic_owner_id === charge.owner_id) {
+      buckets.proprietario += cents;
+    } else {
+      buckets.outros += cents;
+    }
+  }
+  return buckets;
+}
+
 const StatusPill = ({ status }: { status: string }) => {
   const label = mapChargeStatus(status);
   const style = useMemo(() => {
@@ -147,6 +237,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
 
   const actions = charge ? availableChargeActions(charge.status) : [];
   const lancamento = charge ? chargeToLancamento(charge) : null;
+  const breakdown = useMemo(() => (charge ? computeEconomicBreakdown(charge) : null), [charge]);
 
   return (
     <AnimatePresence>
@@ -257,6 +348,31 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                 <FactCell icon={Home} label="Imóvel" value={propertyLabel || contract?.property_title || charge.property_id} />
                 <FactCell icon={Building2} label="Proprietário" value={ownerLabel || charge.owner_id} />
               </Section>
+
+              {breakdown && (
+                <Section title="Raio econômico">
+                  <div className="col-span-2 rounded-xl border border-border overflow-hidden">
+                    <BreakdownRow label="Valor da cobrança" value={breakdown.valor} />
+                    {breakdown.desconto > 0 && <BreakdownRow label="Descontos incidentes" value={-breakdown.desconto} negative />}
+                    <BreakdownRow label="Total" value={breakdown.total} bold />
+                    <BreakdownRow label="Baixa (pago)" value={breakdown.pago} tone={breakdown.pago > 0 ? "ok" : "muted"} />
+                    <BreakdownRow label="Para a imobiliária (taxa adm.)" value={breakdown.imobiliaria} prefix="→" tone="primary" />
+                    <BreakdownRow label="Para o corretor (intermediação)" value={breakdown.corretor} prefix="→" tone="primary" />
+                    <BreakdownRow label="Repasse ao proprietário" value={breakdown.proprietario} prefix="→" tone="ok" />
+                    {breakdown.parceiro > 0 && <BreakdownRow label="Repasse ao parceiro" value={breakdown.parceiro} prefix="→" />}
+                    {breakdown.tributario > 0 && <BreakdownRow label="Tributo retido" value={breakdown.tributario} prefix="→" />}
+                    {breakdown.outros > 0 && <BreakdownRow label="Outros destinos" value={breakdown.outros} prefix="→" tone="muted" />}
+                    {breakdown.aReceber > 0 && (
+                      <BreakdownRow label="A receber (saldo)" value={breakdown.aReceber} tone="warning" />
+                    )}
+                  </div>
+                  {breakdown.total - breakdown.pago <= 0 && (breakdown.imobiliaria + breakdown.corretor + breakdown.proprietario) < breakdown.pago - 0.01 && (
+                    <p className="col-span-2 text-xs text-status-warning">
+                      Parte do valor pago ainda não foi alocada a um destino econômico — verifique a composição abaixo.
+                    </p>
+                  )}
+                </Section>
+              )}
 
               {charge.line_items && charge.line_items.length > 0 && (
                 <Section title="Composição econômica">
@@ -473,6 +589,44 @@ function Section({ title, children }: { title: string; children: React.ReactNode
     <div>
       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">{title}</h3>
       <div className="grid grid-cols-2 gap-4">{children}</div>
+    </div>
+  );
+}
+
+function BreakdownRow({
+  label,
+  value,
+  negative,
+  prefix,
+  tone,
+  bold,
+}: {
+  label: string;
+  value: number;
+  negative?: boolean;
+  prefix?: string;
+  tone?: "ok" | "primary" | "warning" | "muted";
+  bold?: boolean;
+}) {
+  const color =
+    tone === "ok"
+      ? "text-status-ok"
+      : tone === "primary"
+        ? "text-primary-700"
+        : tone === "warning"
+          ? "text-status-warning"
+          : tone === "muted"
+            ? "text-muted-foreground"
+            : "text-foreground";
+  const abs = Math.abs(value);
+  const sign = negative ? "− " : prefix ? `${prefix} ` : "";
+  return (
+    <div className={clsx("flex items-start justify-between gap-3 px-3 py-2 text-sm border-t border-border first:border-t-0")}>
+      <span className="min-w-0 text-muted-foreground">{label}</span>
+      <span className={clsx("shrink-0 font-mono font-bold tabular-nums", color, bold && "text-base")}>
+        {sign}
+        {abs.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+      </span>
     </div>
   );
 }
