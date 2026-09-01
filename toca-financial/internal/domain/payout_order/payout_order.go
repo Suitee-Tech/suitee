@@ -13,6 +13,7 @@ package payout_order
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -67,38 +68,52 @@ type HistoryEntry struct {
 	Note   string    `json:"note,omitempty"`
 }
 
+// FundingEntry links a rental receipt to the payout liquidity it unlocked.
+// It does not change the contractual payout amount; it only controls when the
+// order can leave DRAFT and enter operator review.
+type FundingEntry struct {
+	PaymentID      string    `json:"payment_id"`
+	ChargeID       string    `json:"charge_id"`
+	ReferenceMonth string    `json:"reference_month"`
+	AmountCents    int64     `json:"amount_cents"`
+	FundedAt       time.Time `json:"funded_at"`
+}
+
 // PayoutOrder is the persisted aggregate. Money in cents to avoid float
 // drift; SourceRef holds a snapshot of the origin (charge metadata,
 // royalty ledger row) so the UI can render context even if the source row
 // is later edited.
 type PayoutOrder struct {
-	ID               string           `json:"id"`
-	TenantID         string           `json:"tenant_id"`
-	SourceType       SourceType       `json:"source_type"`
-	SourceID         string           `json:"source_id,omitempty"`
-	SourceRef        map[string]any   `json:"source_ref,omitempty"`
-	ContractID       string           `json:"contract_id,omitempty"`
-	RecipientType    RecipientType    `json:"recipient_type"`
-	RecipientID      string           `json:"recipient_id,omitempty"`
-	RecipientLabel   string           `json:"recipient_label,omitempty"`
-	RecipientPixKey  string           `json:"recipient_pix_key,omitempty"`
-	AmountCents      int64            `json:"amount_cents"`
-	Currency         string           `json:"currency"`
-	Status           Status           `json:"status"`
-	SettlementMethod SettlementMethod `json:"settlement_method,omitempty"`
-	ExternalID       string           `json:"external_id,omitempty"`
-	SourceEventID    string           `json:"source_event_id,omitempty"`
-	ProofURL         string           `json:"proof_url,omitempty"`
-	ProofFilename    string           `json:"proof_filename,omitempty"`
-	GroupID          string           `json:"group_id,omitempty"`
-	RequestedBy      string           `json:"requested_by,omitempty"`
-	ApprovedBy       string           `json:"approved_by,omitempty"`
-	ApprovedAt       *time.Time       `json:"approved_at,omitempty"`
-	SettledAt        *time.Time       `json:"settled_at,omitempty"`
-	History          []HistoryEntry   `json:"history,omitempty"`
-	Metadata         map[string]any   `json:"metadata,omitempty"`
-	CreatedAt        time.Time        `json:"created_at"`
-	UpdatedAt        time.Time        `json:"updated_at"`
+	ID                   string           `json:"id"`
+	TenantID             string           `json:"tenant_id"`
+	SourceType           SourceType       `json:"source_type"`
+	SourceID             string           `json:"source_id,omitempty"`
+	SourceRef            map[string]any   `json:"source_ref,omitempty"`
+	ContractID           string           `json:"contract_id,omitempty"`
+	RecipientType        RecipientType    `json:"recipient_type"`
+	RecipientID          string           `json:"recipient_id,omitempty"`
+	RecipientLabel       string           `json:"recipient_label,omitempty"`
+	RecipientPixKey      string           `json:"recipient_pix_key,omitempty"`
+	AmountCents          int64            `json:"amount_cents"`
+	FundingRequiredCents int64            `json:"funding_required_cents,omitempty"`
+	FundedAmountCents    int64            `json:"funded_amount_cents,omitempty"`
+	FundingEntries       []FundingEntry   `json:"funding_entries,omitempty"`
+	Currency             string           `json:"currency"`
+	Status               Status           `json:"status"`
+	SettlementMethod     SettlementMethod `json:"settlement_method,omitempty"`
+	ExternalID           string           `json:"external_id,omitempty"`
+	SourceEventID        string           `json:"source_event_id,omitempty"`
+	ProofURL             string           `json:"proof_url,omitempty"`
+	ProofFilename        string           `json:"proof_filename,omitempty"`
+	GroupID              string           `json:"group_id,omitempty"`
+	RequestedBy          string           `json:"requested_by,omitempty"`
+	ApprovedBy           string           `json:"approved_by,omitempty"`
+	ApprovedAt           *time.Time       `json:"approved_at,omitempty"`
+	SettledAt            *time.Time       `json:"settled_at,omitempty"`
+	History              []HistoryEntry   `json:"history,omitempty"`
+	Metadata             map[string]any   `json:"metadata,omitempty"`
+	CreatedAt            time.Time        `json:"created_at"`
+	UpdatedAt            time.Time        `json:"updated_at"`
 }
 
 // PayoutOrderTotals agrega totais server-side para KPIs da inbox
@@ -119,12 +134,14 @@ type PayoutOrderTotals struct {
 // Sentinel errors — service layer branches on these instead of string
 // matching.
 var (
-	ErrAmountTooLow      = errors.New("payout amount must be > 0")
-	ErrInvalidStatus     = errors.New("payout is not in a status that allows this transition")
-	ErrInvalidRecipient  = errors.New("invalid recipient_type")
-	ErrInvalidSource     = errors.New("invalid source_type")
-	ErrInvalidSettlement = errors.New("invalid settlement_method")
-	ErrProofRequired     = errors.New("proof is required when marking the order paid")
+	ErrAmountTooLow        = errors.New("payout amount must be > 0")
+	ErrInvalidStatus       = errors.New("payout is not in a status that allows this transition")
+	ErrInvalidRecipient    = errors.New("invalid recipient_type")
+	ErrInvalidSource       = errors.New("invalid source_type")
+	ErrInvalidSettlement   = errors.New("invalid settlement_method")
+	ErrProofRequired       = errors.New("proof is required when marking the order paid")
+	ErrFundingIncomplete   = errors.New("payout is waiting for collected rental funds")
+	ErrFundingGateConflict = errors.New("rental payout funding gate conflicts with existing payout state")
 )
 
 // New builds a payout order in PENDING_REVIEW state — the default starting
@@ -195,12 +212,134 @@ func (p *PayoutOrder) addHistory(action, actor, note string) {
 	p.UpdatedAt = now
 }
 
+// FundingOutstandingCents returns the rental cash still required before this
+// payout can be reviewed. Zero requirement preserves legacy and sale behavior.
+func (p *PayoutOrder) FundingOutstandingCents() int64 {
+	if p == nil || p.FundingRequiredCents <= 0 {
+		return 0
+	}
+	outstanding := p.FundingRequiredCents - p.FundedAmountCents
+	if outstanding < 0 {
+		return 0
+	}
+	return outstanding
+}
+
+// EnableRentalFundingGate puts a broker payout behind the collected-rent
+// boundary. Besides configuring new orders, it safely upgrades legacy orders
+// that are still awaiting review. Advanced historical states require explicit
+// reconciliation because their funding source cannot be inferred.
+func (p *PayoutOrder) EnableRentalFundingGate(requiredCents int64) (bool, error) {
+	if p == nil || requiredCents <= 0 {
+		return false, ErrFundingGateConflict
+	}
+	if p.AmountCents != requiredCents {
+		return false, ErrFundingGateConflict
+	}
+	if p.FundingRequiredCents != 0 && p.FundingRequiredCents != requiredCents {
+		return false, ErrFundingGateConflict
+	}
+	if p.FundedAmountCents < 0 || p.FundedAmountCents > requiredCents {
+		return false, ErrFundingGateConflict
+	}
+
+	changed := false
+	if p.FundingRequiredCents == 0 {
+		if p.Status != StatusDraft && p.Status != StatusPendingReview {
+			return false, ErrFundingGateConflict
+		}
+		if p.FundedAmountCents != 0 || len(p.FundingEntries) != 0 {
+			return false, ErrFundingGateConflict
+		}
+		p.FundingRequiredCents = requiredCents
+		changed = true
+	}
+
+	outstanding := p.FundingOutstandingCents()
+	if outstanding > 0 {
+		if p.Status != StatusDraft && p.Status != StatusPendingReview {
+			return false, ErrFundingGateConflict
+		}
+		if p.Status == StatusPendingReview {
+			p.Status = StatusDraft
+			changed = true
+		}
+	} else if p.Status == StatusDraft {
+		p.Status = StatusPendingReview
+		changed = true
+	}
+	if changed {
+		p.addHistory("funding_gate_enabled", "system", "Pagamento condicionado à cobertura por aluguéis recebidos")
+	}
+	return changed, nil
+}
+
+func (p *PayoutOrder) requiresRentalFundingReconciliation() bool {
+	if p == nil || p.RecipientType != RecipientBroker || p.FundingRequiredCents > 0 {
+		return false
+	}
+	for _, key := range []string{"charge_type", "deal_type"} {
+		value, _ := p.SourceRef[key].(string)
+		normalized := strings.ToLower(strings.TrimSpace(value))
+		if normalized == "rent" || normalized == "rental" || normalized == "locacao" || normalized == "locação" {
+			return true
+		}
+	}
+	return false
+}
+
+// RecordFunding appends an idempotent rental-receipt slice. A fully funded
+// DRAFT order is promoted to PENDING_REVIEW automatically; until then it is
+// visible as an anticipated obligation but cannot be approved or paid.
+func (p *PayoutOrder) RecordFunding(entry FundingEntry) (bool, error) {
+	entry.PaymentID = strings.TrimSpace(entry.PaymentID)
+	entry.ChargeID = strings.TrimSpace(entry.ChargeID)
+	entry.ReferenceMonth = strings.TrimSpace(entry.ReferenceMonth)
+	if p.FundingRequiredCents <= 0 {
+		return false, errors.New("payout is not funding-gated")
+	}
+	if p.Status != StatusDraft && p.Status != StatusPendingReview {
+		return false, ErrInvalidStatus
+	}
+	if entry.PaymentID == "" || entry.ChargeID == "" || entry.AmountCents <= 0 || entry.FundedAt.IsZero() {
+		return false, errors.New("payout funding entry is invalid")
+	}
+	for _, existing := range p.FundingEntries {
+		if existing.PaymentID != entry.PaymentID {
+			continue
+		}
+		if existing.ChargeID != entry.ChargeID || existing.ReferenceMonth != entry.ReferenceMonth || existing.AmountCents != entry.AmountCents {
+			return false, errors.New("payout funding payment_id was reused with different data")
+		}
+		return false, nil
+	}
+	if entry.AmountCents > p.FundingOutstandingCents() {
+		return false, errors.New("payout funding exceeds required amount")
+	}
+	p.FundingEntries = append(p.FundingEntries, entry)
+	p.FundedAmountCents += entry.AmountCents
+	p.UpdatedAt = time.Now()
+	if p.FundingOutstandingCents() == 0 && p.Status == StatusDraft {
+		p.Status = StatusPendingReview
+		p.addHistory("funded", "system", "Comissão integralmente coberta por aluguéis recebidos")
+	} else {
+		p.addHistory("funding_received", "system", "Financiamento parcial por aluguel recebido")
+	}
+	return true, nil
+}
+
 // Approve moves PENDING_REVIEW → APPROVED. Approval signals the operator
 // is ready to settle but does NOT call any external API — the actual
 // settlement happens off-platform.
 func (p *PayoutOrder) Approve(actor string) error {
 	if p.Status != StatusPendingReview && p.Status != StatusDraft {
 		return ErrInvalidStatus
+	}
+	if p.requiresRentalFundingReconciliation() {
+		return ErrFundingGateConflict
+	}
+	if p.FundingOutstandingCents() > 0 {
+		return ErrFundingIncomplete
 	}
 	now := time.Now()
 	p.Status = StatusApproved
@@ -216,6 +355,9 @@ func (p *PayoutOrder) Approve(actor string) error {
 func (p *PayoutOrder) MarkPaid(actor, method, proofURL, proofFilename, note string) error {
 	if p.Status != StatusApproved {
 		return ErrInvalidStatus
+	}
+	if p.requiresRentalFundingReconciliation() {
+		return ErrFundingGateConflict
 	}
 	if err := ValidateSettlementMethod(SettlementMethod(method)); err != nil {
 		return err

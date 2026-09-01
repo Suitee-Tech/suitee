@@ -93,6 +93,8 @@ type Leg struct {
 	TransferID         string    `json:"transfer_id,omitempty"`
 	BeneficiaryPartyID string    `json:"beneficiary_party_id,omitempty"`
 	RuleVersionID      string    `json:"rule_version_id,omitempty"`
+	AllocationPurpose  string    `json:"allocation_purpose,omitempty"`
+	RelatedEntityID    string    `json:"related_entity_id,omitempty"`
 }
 
 // Entry é um lançamento contábil imutável de dupla entrada.

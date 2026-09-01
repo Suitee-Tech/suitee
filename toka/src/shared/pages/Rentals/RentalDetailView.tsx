@@ -102,7 +102,9 @@ export interface RentalDetailViewProps {
  utilityTypeLabel: (type: UtilityAccountType) => string;
  utilityTypeIcon: (type: UtilityAccountType) => ReactNode;
  handleRemoveUtilityAccount: (account: UtilityAccount) => void;
+ onLaunchUtilityCharge: (account: UtilityAccount) => void;
  deleteUtilityAccountMutation: MutationState;
+ adminFeePct: number;
  filteredCharges: any[];
  hasActiveChargeFilter: boolean;
  clearChargeFilters: () => void;
@@ -177,7 +179,9 @@ export function RentalDetailView({
  utilityTypeLabel,
  utilityTypeIcon,
  handleRemoveUtilityAccount,
+ onLaunchUtilityCharge,
  deleteUtilityAccountMutation,
+ adminFeePct,
  filteredCharges,
  hasActiveChargeFilter,
  clearChargeFilters,
@@ -327,7 +331,7 @@ export function RentalDetailView({
  <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
  <div className="flex items-center gap-3 mb-2">
  <div className="p-2 rounded-lg bg-status-ok-soft text-status-ok"><CheckCircle2 className="w-5 h-5" /></div>
- <h3 className="text-sm font-medium text-muted-foreground">Recebido (6m)</h3>
+ <h3 className="text-sm font-medium text-muted-foreground">Cobranças recebidas</h3>
  </div>
  <p className="text-2xl font-bold text-foreground">{formatCurrency(chargeStats.paid)}</p>
  </div>
@@ -341,9 +345,10 @@ export function RentalDetailView({
  <div className="bg-card rounded-2xl border border-border p-5 shadow-sm">
  <div className="flex items-center gap-3 mb-2">
  <div className="p-2 rounded-lg bg-stage-contract/10 text-stage-contract"><Percent className="w-5 h-5" /></div>
- <h3 className="text-sm font-medium text-muted-foreground">Taxa Admin. ({(selectedContract.commission_pct ?? 8).toFixed(0)}%)</h3>
+ <h3 className="text-sm font-medium text-muted-foreground">Receita de administração ({adminFeePct.toLocaleString('pt-BR')}%)</h3>
  </div>
- <p className="text-2xl font-bold text-foreground">{formatCurrency((selectedContract.value || 0) * ((selectedContract.commission_pct ?? 8) / 100))}</p>
+ <p className="text-2xl font-bold text-foreground">{formatCurrency((selectedContract.value || 0) * (adminFeePct / 100))}</p>
+ <p className="mt-1 text-[10px] text-muted-foreground">Receita da imobiliária, não aluguel bruto.</p>
  </div>
  </div>
 
@@ -360,8 +365,8 @@ export function RentalDetailView({
  <YAxis tick={{ fontSize: 12, fill: '#94a3b8' }} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
  <Tooltip formatter={(value) => formatCurrency(Number(value))} contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 13 }} />
  <Legend wrapperStyle={{ fontSize: 12 }} />
- <Bar dataKey="receita" name="Receita" fill="#6366f1" radius={[4, 4, 0, 0]} />
- <Bar dataKey="despesa" name="Despesa" fill="#f43f5e" radius={[4, 4, 0, 0]} />
+ <Bar dataKey="receita" name="Recebimentos brutos" fill="#6366f1" radius={[4, 4, 0, 0]} />
+ <Bar dataKey="despesa" name="Taxas e deduções" fill="#f43f5e" radius={[4, 4, 0, 0]} />
  <Bar dataKey="repasse" name="Repasse" fill="#10b981" radius={[4, 4, 0, 0]} />
  </BarChart>
  </RC>
@@ -450,12 +455,20 @@ export function RentalDetailView({
  account.status === 'ACTIVE' ? "bg-status-ok-soft text-status-ok border-status-ok/20" : "bg-muted text-muted-foreground border-border"
  )}>{account.status === 'ACTIVE' ? 'Ativa' : 'Inativa'}</span>
  {account.auto_pay_enabled && (
- <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-status-info-soft text-status-info border-status-info/20">Auto</span>
+ <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-status-info-soft text-status-info border-status-info/20">Forma recorrente conferida</span>
  )}
+ <span className={clsx(
+ "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border",
+ account.billing_mode === 'VARIABLE_SEPARATE' ? "bg-status-warning-soft text-status-warning border-status-warning/20" :
+ account.billing_mode === 'BUNDLED' ? "bg-primary-50 text-primary-700 border-primary-100" :
+ "bg-muted text-muted-foreground border-border",
+ )}>
+ {account.billing_mode === 'VARIABLE_SEPARATE' ? 'Variável por mês' : account.billing_mode === 'BUNDLED' ? 'Inclusa no aluguel' : 'Somente acompanhamento'}
+ </span>
  </div>
  <p className="text-xs text-muted-foreground">{account.provider}{account.account_number ? ` — Conta: ${account.account_number}` : ''}</p>
  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-muted-foreground">
- <span>Responsável: <span className="font-medium text-foreground">{account.responsible_party === 'TENANT' ? 'Inquilino' : 'Proprietário'}</span></span>
+ <span>Responsável: <span className="font-medium text-foreground">{account.responsible_party === 'TENANT' ? 'Inquilino' : account.responsible_party === 'OWNER' ? 'Proprietário' : 'Imobiliária'}</span></span>
  {account.payment_method && (
  <span>Pagamento: <span className="font-medium text-foreground">{account.payment_method}</span></span>
  )}
@@ -474,6 +487,13 @@ export function RentalDetailView({
  <p className="text-[10px] text-muted-foreground mt-1">Dia {account.due_day} de cada mês</p>
  ) : null}
  <div className="flex items-center gap-1.5 mt-2 justify-end">
+ {account.billing_mode === 'VARIABLE_SEPARATE' && (
+ <Button
+ variant="outline"
+ size="sm"
+ onClick={() => onLaunchUtilityCharge(account)}
+ ><Receipt className="size-3.5" /> Lançar mês</Button>
+ )}
  <Button
  variant="ghost"
  size="icon"
@@ -762,11 +782,11 @@ export function RentalDetailView({
  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
  <div>
  <h3 className="text-base font-bold text-foreground">Repasses ao Proprietário</h3>
- <p className="text-sm text-muted-foreground mt-1">Controle de repasses mensais com deduções e taxas aplicadas</p>
+ <p className="text-sm text-muted-foreground mt-1">O repasse normal nasce após o recebimento e considera administração, contas e demais deduções.</p>
  </div>
  <div className="flex items-center gap-3">
  <Button variant="outline"><Download className="w-4 h-4" /> Exportar Extrato</Button>
- <Button onClick={() => setActiveModal('novoRepasse')}><Plus className="w-4 h-4" /> Novo Repasse</Button>
+ <Button onClick={() => setActiveModal('novoRepasse')}><Plus className="w-4 h-4" /> Repasse manual</Button>
  </div>
  </div>
 
@@ -802,12 +822,12 @@ export function RentalDetailView({
  <h4 className="text-sm font-bold text-foreground mb-4 flex items-center gap-2"><Receipt className="w-4 h-4 text-primary-600" /> Demonstrativo de Repasse - {nextRepasse?.month || 'Mensal'}</h4>
  <div className="space-y-3">
  <div className="flex justify-between items-center py-2"><span className="text-sm text-muted-foreground">Aluguel Bruto</span><span className="text-sm font-bold text-foreground">{formatCurrency(nextRepasse?.grossRent || selectedContract?.value || 0)}</span></div>
- <div className="flex justify-between items-center py-2 text-status-critical"><span className="text-sm">(-) Taxa de Administração (8%)</span><span className="text-sm font-bold">-{formatCurrency(nextRepasse?.adminFee || 0)}</span></div>
+ <div className="flex justify-between items-center py-2 text-status-critical"><span className="text-sm">(-) Receita de administração ({adminFeePct.toLocaleString('pt-BR')}%)</span><span className="text-sm font-bold">-{formatCurrency(nextRepasse?.adminFee || ((selectedContract?.value || 0) * adminFeePct / 100))}</span></div>
  <div className="flex justify-between items-center py-2 text-status-critical"><span className="text-sm">(-) Deduções de contas</span><span className="text-sm font-bold">-{formatCurrency(nextRepasse?.utilityDeductions || 0)}</span></div>
  <div className="flex justify-between items-center py-2 text-status-critical"><span className="text-sm">(-) Manutenções pendentes</span><span className="text-sm font-bold">-{formatCurrency(nextRepasse?.maintenanceDeductions || 0)}</span></div>
  <div className="border-t-2 border-border pt-3 flex justify-between items-center">
  <span className="text-base font-bold text-foreground">Valor Líquido do Repasse</span>
- <span className="text-xl font-bold text-status-ok">{formatCurrency(nextRepasse?.netRepasse || 0)}</span>
+ <span className="text-xl font-bold text-status-ok">{formatCurrency(nextRepasse?.netRepasse || Math.max((selectedContract?.value || 0) * (1 - adminFeePct / 100), 0))}</span>
  </div>
  </div>
  </div>

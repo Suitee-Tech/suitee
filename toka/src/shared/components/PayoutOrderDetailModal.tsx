@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from 'react';
+import { AlertTriangle, FileText, UserRound, WalletCards } from 'lucide-react';
 import { toast } from 'sonner';
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogTitle,
-} from '../ui/dialog';
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetTitle,
+} from '../ui/sheet';
 import { Button } from '../ui/button';
 import { FinancialProofCard } from './lancamentos/FinancialProofCard';
+import { RentalFundingProgressCard } from './lancamentos/RentalFundingProgressCard';
 import {
   PayoutOrder,
   PayoutSettlementMethod,
@@ -21,6 +23,15 @@ interface PayoutOrderDetailModalProps {
   onClose: () => void;
   onUpdated: () => void;
 }
+
+const STATUS_LABEL: Record<PayoutOrder['status'], string> = {
+  DRAFT: 'Aguardando aluguéis',
+  PENDING_REVIEW: 'Aguardando revisão',
+  APPROVED: 'Aprovado',
+  PAID: 'Pago',
+  FAILED: 'Falhou',
+  CANCELLED: 'Cancelado',
+};
 
 // Detail slide-over showing source/recipient/amount/history and exposing
 // the operator actions for the order's current status: Approve, MarkPaid
@@ -36,6 +47,10 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
   const [proofURL, setProofURL] = useState('');
   const [proofFilename, setProofFilename] = useState('');
   const [note, setNote] = useState('');
+  const fundingRequiredCents = order.funding_required_cents ?? 0;
+  const fundedAmountCents = order.funded_amount_cents ?? 0;
+  const fundingOutstandingCents = Math.max(0, fundingRequiredCents - fundedAmountCents);
+  const fundingBlocked = fundingRequiredCents > 0 && fundingOutstandingCents > 0;
 
   const handleApprove = async () => {
     setSaving(true);
@@ -87,47 +102,81 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
     }
   };
 
-  const canApprove = order.status === 'PENDING_REVIEW';
+  const canApprove = order.status === 'PENDING_REVIEW' && !fundingBlocked;
   const canMarkPaid = order.status === 'APPROVED';
-  const canCancel = order.status === 'PENDING_REVIEW' || order.status === 'APPROVED';
+  const canCancel = order.status === 'DRAFT' || order.status === 'PENDING_REVIEW' || order.status === 'APPROVED';
 
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+    <Sheet open onOpenChange={(next) => { if (!next) onClose(); }}>
+      <SheetContent side="right" expandable className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <div className="border-b border-border bg-muted/50 px-6 py-4 pr-12">
-          <DialogTitle className="text-lg font-bold">Repasse</DialogTitle>
-          <DialogDescription className="text-xs">{order.id}</DialogDescription>
+          <SheetTitle className="text-lg font-bold">Ordem de pagamento</SheetTitle>
+          <SheetDescription className="text-xs">{order.id}</SheetDescription>
         </div>
-        <div className="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <div className="text-xs text-muted-foreground">Destinatário</div>
-              <div className="font-medium">{order.recipient_label || order.recipient_id || '—'}</div>
-              <div className="text-xs">{order.recipient_type}</div>
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground">Valor</div>
-              <div className="font-mono text-lg font-bold">
-                {formatMoneyBR(order.amount_cents / 100)}
+        <div className="flex-1 space-y-5 overflow-y-auto p-6 text-sm">
+          <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-card p-4">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="rounded-lg bg-primary/10 p-2 text-primary">
+                <UserRound className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-muted-foreground">Destinatário</p>
+                <p className="truncate font-bold text-foreground">{order.recipient_label || order.recipient_id || '—'}</p>
+                <p className="text-xs text-muted-foreground">{order.recipient_type === 'broker' ? 'Corretor' : order.recipient_type}</p>
               </div>
             </div>
+            <div className="shrink-0 text-right">
+              <p className="text-xs font-semibold text-muted-foreground">Valor contratual</p>
+              <p className="font-mono text-lg font-bold text-foreground">{formatMoneyBR(order.amount_cents / 100)}</p>
+              <span className="mt-1 inline-flex rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-bold text-foreground">
+                {STATUS_LABEL[order.status]}
+              </span>
+            </div>
+          </div>
+
+          <RentalFundingProgressCard
+            requiredCents={fundingRequiredCents}
+            fundedCents={fundedAmountCents}
+            entries={order.funding_entries}
+          />
+
+          {fundingBlocked && (
+            <div className="flex gap-3 rounded-xl border border-status-warning/30 bg-status-warning-soft p-4">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-status-warning" />
+              <div>
+                <p className="text-sm font-bold text-foreground">Aprovação ainda bloqueada</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Faltam {formatMoneyBR(fundingOutstandingCents / 100)} de caixa recebido. O sistema liberará esta ordem automaticamente para revisão quando os próximos aluguéis completarem a cobertura.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <div className="text-xs text-muted-foreground">Origem</div>
-              <div>{order.source_type}</div>
+              <div className="font-medium">{order.source_type === 'manual' ? 'Contrato assinado' : order.source_type === 'charge' ? 'Cobrança recebida' : 'Liquidação de royalty'}</div>
               {order.source_id && (
                 <div className="text-xs font-mono break-all">{order.source_id}</div>
               )}
             </div>
             <div>
               <div className="text-xs text-muted-foreground">Status</div>
-              <div className="font-bold">{order.status}</div>
+              <div className="font-bold">{STATUS_LABEL[order.status]}</div>
             </div>
           </div>
 
           {order.source_ref && (
-            <div className="rounded-md bg-muted/30 p-3 text-xs">
-              <div className="mb-1 font-bold uppercase text-muted-foreground">Detalhe da origem</div>
-              <pre className="whitespace-pre-wrap break-all">{JSON.stringify(order.source_ref, null, 2)}</pre>
+            <div className="rounded-xl border border-border bg-muted/30 p-4 text-xs">
+              <div className="mb-3 flex items-center gap-2 font-bold uppercase text-muted-foreground">
+                <FileText className="size-3.5" /> Contexto da obrigação
+              </div>
+              <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {order.contract_id && <SourceFact label="Contrato" value={order.contract_id} />}
+                {typeof order.source_ref.deal_id === 'string' && <SourceFact label="Negócio" value={order.source_ref.deal_id} />}
+                {typeof order.source_ref.reference_month === 'string' && <SourceFact label="Competência" value={order.source_ref.reference_month} />}
+                {typeof order.source_ref.split_pct === 'number' && <SourceFact label="Participação" value={`${order.source_ref.split_pct}%`} />}
+              </dl>
             </div>
           )}
 
@@ -202,22 +251,38 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
           )}
         </div>
 
-        <DialogFooter className="border-t border-border bg-muted/30 px-6 py-3 gap-2">
+        <SheetFooter className="flex-row items-center justify-between gap-2 border-t border-border bg-muted/30 px-6 py-3">
           <Button variant="ghost" onClick={onClose} disabled={saving}>
             Fechar
           </Button>
-          {canCancel && (
-            <Button variant="outline" onClick={handleCancel} disabled={saving}>
-              Cancelar repasse
-            </Button>
-          )}
-          {canApprove && (
-            <Button onClick={handleApprove} disabled={saving}>
-              Aprovar
-            </Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <div className="flex items-center gap-2">
+            {canCancel && (
+              <Button variant="outline" onClick={handleCancel} disabled={saving}>
+                Cancelar ordem
+              </Button>
+            )}
+            {canApprove && (
+              <Button onClick={handleApprove} disabled={saving}>
+                Aprovar pagamento
+              </Button>
+            )}
+            {fundingBlocked && (
+              <span className="hidden items-center gap-1.5 text-xs font-medium text-muted-foreground sm:flex">
+                <WalletCards className="size-3.5" /> Aguardando recebimentos
+              </span>
+            )}
+          </div>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function SourceFact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[11px] font-semibold text-muted-foreground">{label}</dt>
+      <dd className="truncate font-mono text-xs font-medium text-foreground" title={value}>{value}</dd>
+    </div>
   );
 }

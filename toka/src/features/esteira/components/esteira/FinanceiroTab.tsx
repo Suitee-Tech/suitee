@@ -1,26 +1,26 @@
 import { useMemo } from "react";
-import { CheckCircle2, Info } from "lucide-react";
+import { ArrowRight, CheckCircle2, Info } from "lucide-react";
 import { DealDTO } from "../../../../shared/services/deal.service";
 import { FinancialPreviewCard } from "./FinancialPreviewCard";
 import { useContractsContext } from "../../../../shared/context/ContractsContext";
+import { Button } from "../../../../shared/ui/button";
 
 interface FinanceiroTabProps {
   dealDetails: DealDTO | null;
   onRefresh: () => void;
+  onGoToContract?: () => void;
 }
 
 /**
  * FinanceiroTab — visão financeira do deal no modelo manual de
- * provisionamento (sem emissão de cobrança e sem gateway de pagamento).
+ * liquidação (os recebíveis nascem PENDING e não possuem gateway).
  *
  * Mostra a projeção financeira do deal — comissões de corretor, repasse
  * ao proprietário e payouts — via FinancialPreviewCard. Ao assinar o
- * contrato, esses provisionamentos são CRIADOS (status PENDENTE) a partir
- * do valor do contrato; a liquidação é feita manualmente nos módulos
- * Financeiro (comissões) e Repasses (proprietário / payouts), fora da
- * plataforma. Nenhuma cobrança é emitida ao cliente aqui.
+ * contrato, recebíveis e obrigações são CRIADOS (status PENDENTE) a partir
+ * do plano aprovado; a liquidação é registrada manualmente na plataforma.
  */
-export function FinanceiroTab({ dealDetails }: FinanceiroTabProps) {
+export function FinanceiroTab({ dealDetails, onGoToContract }: FinanceiroTabProps) {
   const isConverted = dealDetails?.status === "CONVERTED";
   const { contracts: crmContracts } = useContractsContext();
 
@@ -45,11 +45,8 @@ export function FinanceiroTab({ dealDetails }: FinanceiroTabProps) {
           <div>
             <p className="font-medium text-foreground">Provisionamentos criados na assinatura</p>
             <p className="text-xs text-muted-foreground mt-1">
-              Comissões, repasse ao proprietário e payouts foram registrados como{" "}
-              <span className="font-medium">pendentes</span>. A liquidação é manual (sem cobrança
-              ao cliente e sem gateway) e é concluída nos módulos{" "}
-              <span className="font-medium">Financeiro</span> e{" "}
-              <span className="font-medium">Repasses</span>.
+              Recebíveis, comissões e repasses foram registrados como <span className="font-medium">pendentes</span>.
+              O pagamento e a conciliação são registrados manualmente na plataforma, sem checkout de gateway.
             </p>
           </div>
         </div>
@@ -57,11 +54,16 @@ export function FinanceiroTab({ dealDetails }: FinanceiroTabProps) {
         <div className="flex items-start gap-2 rounded-2xl border border-border bg-card p-4 text-sm">
           <Info className="w-4 h-4 text-primary-500 mt-0.5 flex-shrink-0" />
           <div>
-            <p className="font-medium text-foreground">Projeção financeira</p>
+            <p className="font-medium text-foreground">Prévia financeira e classificação contábil</p>
             <p className="text-xs text-muted-foreground mt-1">
-              Ao assinar, estes provisionamentos serão criados para liquidação manual — sem
-              emissão de cobrança e sem gateway de pagamento.
+              A prévia separa o que o cliente deve, a receita própria e cada obrigação com terceiros. Os registros só
+              serão materializados na assinatura e começarão pendentes para liquidação manual.
             </p>
+            {onGoToContract && (
+              <Button variant="link" size="sm" onClick={onGoToContract} className="mt-2 h-auto gap-1 p-0 text-xs font-bold">
+                Revisar plano antes da minuta <ArrowRight className="size-3.5" />
+              </Button>
+            )}
           </div>
         </div>
       )}

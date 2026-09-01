@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { ClipboardList, Plus, Trash2 } from "lucide-react";
+import { AlertCircle, ClipboardList, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   Sheet,
@@ -50,7 +50,6 @@ interface BillingPlanWizardProps {
 const BUNDLED_SLOTS: Array<{ key: string; label: string }> = [
   { key: "condominio", label: "Condomínio" },
   { key: "iptu", label: "IPTU" },
-  { key: "admin_fee", label: "Taxa de Administração" },
   { key: "seguro_fianca", label: "Seguro Fiança" },
 ];
 
@@ -72,6 +71,7 @@ export function BillingPlanWizard({
   // created at signing; this wizard surfaces only the extras).
   const [bundledItems, setBundledItems] = useState<BundledItem[]>([]);
   const [rentalConfigId, setRentalConfigId] = useState<string | null>(null);
+  const [rentalConfigLoading, setRentalConfigLoading] = useState(contractType === "RENT" && !isDraftMode);
 
   // SALE state — mode + parcelas + datas.
   const [saleMode, setSaleMode] = useState<SaleBillingPlanMode>("SINGLE");
@@ -108,7 +108,8 @@ export function BillingPlanWizard({
       .catch(() => {
         // Not configured yet: leave empty. The wizard then acts as
         // first-time setup once the user enables an item.
-      });
+      })
+      .finally(() => setRentalConfigLoading(false));
   }, [contractType, contractId, isDraftMode]);
 
   // Bootstrap draft mode (SALE only): pré-carrega o draft ativo
@@ -177,7 +178,11 @@ export function BillingPlanWizard({
     setSaving(true);
     try {
       const result = await rentalChargeConfigService.updateBundledItems(rentalConfigId, bundledItems);
-      toast.success(`Pacote atualizado. ${result.charges_created} cobranças futuras re-emitidas.`);
+      toast.success(
+        result.charges_created > 0
+          ? `Composição atualizada. ${result.charges_created} cobranças futuras foram reemitidas.`
+          : "Composição mensal atualizada.",
+      );
       onSaved();
       onClose();
     } catch (err) {
@@ -189,9 +194,9 @@ export function BillingPlanWizard({
   };
 
   // Sum of every composite leg (in BRL) so the operator sees in real
-  // time whether the composition matches the total. Cents conversion
-  // happens at submit time; the helper returns BRL float so we can use
-  // formatMoneyBR uniformly.
+  // time whether the composition matches the total. In SINGLE mode the
+  // one cash installment is the remainder after entrada/non-cash/saldo;
+  // leaving it at zero made ordinary cash sales impossible to save.
   const compositeBreakdown = useMemo(() => {
     const total = parseMoneyBR(totalAmount) || 0;
     const down = parseMoneyBR(downPayment) || 0;
@@ -200,7 +205,10 @@ export function BillingPlanWizard({
     const saldo = parseMoneyBR(saldoAmount) || 0;
     let installmentValue = parseMoneyBR(installmentAmount) || 0;
     const count = saleMode === "SINGLE" ? 1 : installmentCount;
-    if (saleMode === "INSTALLMENTS" && installmentValue === 0) {
+    if (saleMode === "SINGLE") {
+      const remainder = total - down - dacao - troca - saldo;
+      installmentValue = remainder > 0 ? remainder : 0;
+    } else if (installmentValue === 0) {
       const remainder = total - down - dacao - troca - saldo;
       installmentValue = remainder > 0 ? remainder / count : 0;
     }
@@ -216,8 +224,17 @@ export function BillingPlanWizard({
       toast.error("Informe o valor total da venda.");
       return;
     }
+    if (!firstDueDate || Number.isNaN(Date.parse(`${firstDueDate}T00:00:00Z`))) {
+      toast.error("Informe a data da primeira cobrança.");
+      return;
+    }
     if (saldo > 0 && !saldoDueDate) {
       toast.error("Informe a data de vencimento do saldo.");
+      return;
+    }
+    const allowedRoundingDelta = Math.max(0.01, (saleMode === "SINGLE" ? 1 : installmentCount) / 100);
+    if (Math.abs(compositeBreakdown.composedTotal - total) > allowedRoundingDelta) {
+      toast.error("A composição precisa fechar com o valor total da venda antes de salvar.");
       return;
     }
     const input: CreateSaleBillingPlanInput = {
@@ -245,7 +262,7 @@ export function BillingPlanWizard({
         }
         const draftInput: UpsertDraftInput = { ...input };
         await saleBillingPlanService.upsertDraft(dealId, draftInput);
-        toast.success("Forma de pagamento configurada. Será aplicada quando o contrato for assinado.");
+        toast.success("Plano financeiro salvo. Nenhum lançamento foi criado nesta etapa.");
       } else {
         const result = await saleBillingPlanService.create(contractId, input);
         toast.success(`Plano criado. ${result.charges_created} cobranças geradas.`);
@@ -254,7 +271,7 @@ export function BillingPlanWizard({
       onClose();
     } catch (err: any) {
       const msg =
-        err?.response?.data?.message ??
+        err?.response?.data?.message ?? err?.response?.data?.error ??
         (isDraftMode ? "Falha ao salvar forma de pagamento." : "Falha ao criar plano de venda.");
       toast.error(msg);
       console.error(err);
@@ -270,30 +287,44 @@ export function BillingPlanWizard({
         if (!next) onClose();
       }}
     >
-      <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+      <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
         <SheetHeader className="flex flex-row items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-12 space-y-0">
           <div className="p-2 bg-primary-100 rounded-xl">
             <ClipboardList className="w-5 h-5 text-primary-600" />
           </div>
           <div className="text-left">
             <SheetTitle className="text-lg font-bold text-foreground">
-              {contractType === "RENT" ? "Pacote de Locação" : "Plano de Cobrança da Venda"}
+              {contractType === "RENT" ? "Composição mensal da locação" : "Forma de recebimento da venda"}
             </SheetTitle>
             <SheetDescription className="text-xs">
               {contractType === "RENT"
-                ? "Configure os itens inclusos no aluguel mensal antes de emitir as cobranças."
-                : "Defina como o comprador irá pagar antes de gerar as cobranças."}
+                ? "Defina quais valores fixos acompanham o aluguel na mesma cobrança."
+                : isDraftMode
+                  ? "Salve o cronograma que acompanhará a minuta. Nenhum lançamento será criado agora."
+                  : "Defina como o comprador pagará e materialize os recebíveis do contrato."}
             </SheetDescription>
           </div>
         </SheetHeader>
 
         {contractType === "RENT" ? (
           <div className="flex-1 overflow-y-auto p-6 space-y-6">
-            <p className="text-sm text-muted-foreground">
-              Valores adicionados aqui são <strong>somados ao aluguel</strong> e cobrados em um único boleto/PIX com a
-              discriminação dos itens. Itens variáveis por consumo (água, luz por medidor) devem ser cadastrados como
-              Contas de Consumo separadas.
-            </p>
+            <div className="rounded-xl border border-primary-100 bg-primary-50 p-4 text-sm text-primary-800">
+              Valores adicionados aqui são <strong>somados ao aluguel</strong> e discriminados na mesma cobrança.
+              Consumos variáveis devem ser vinculados em Contas e lançados por competência. A taxa de administração
+              não é um item adicional: ela é receita da imobiliária deduzida do aluguel recebido.
+            </div>
+
+            {!rentalConfigLoading && !rentalConfigId && (
+              <div className="flex items-start gap-3 rounded-xl border border-status-warning/30 bg-status-warning-soft p-4 text-status-warning">
+                <AlertCircle className="mt-0.5 size-5 shrink-0" />
+                <div>
+                  <p className="text-sm font-bold">Configure primeiro o plano-base da locação</p>
+                  <p className="mt-1 text-xs leading-relaxed">
+                    O calendário, o primeiro aluguel e o dia de vencimento precisam existir antes da composição mensal.
+                  </p>
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-2">
               {BUNDLED_SLOTS.map((slot) => {
@@ -317,7 +348,9 @@ export function BillingPlanWizard({
             </div>
 
             <div className="space-y-3">
-              {bundledItems.length === 0 ? (
+              {rentalConfigLoading ? (
+                <div className="h-24 animate-pulse rounded-xl bg-muted" />
+              ) : bundledItems.length === 0 ? (
                 <div className="text-sm text-muted-foreground italic">
                   Nenhum item incluso. Adicione itens acima para que o sistema some ao aluguel mensal.
                 </div>
@@ -355,7 +388,8 @@ export function BillingPlanWizard({
               )}
             </div>
 
-            <div className="rounded-md bg-muted/30 p-3 text-sm">
+            <div className="rounded-xl border border-border bg-card p-4 text-sm">
+              <div className="mb-3 text-xs font-bold uppercase tracking-wide text-muted-foreground">Prévia da cobrança mensal</div>
               <div className="flex justify-between">
                 <span>Aluguel base</span>
                 <span className="font-mono">{formatMoneyBR(defaultMonthlyAmount ?? 0)}</span>
@@ -373,7 +407,7 @@ export function BillingPlanWizard({
         ) : (
           <form onSubmit={handleSaleSave} className="flex-1 overflow-y-auto p-6 space-y-5">
             <div>
-              <label className="block text-sm font-bold mb-1">Modo</label>
+              <label className="block text-sm font-bold mb-1">Estrutura do recebimento</label>
               <div className="flex gap-2">
                 <Button
                   type="button"
@@ -534,14 +568,14 @@ export function BillingPlanWizard({
 
             {/* Live composition summary. Helps the operator see if entrada
                 + parcelas + dação + troca + saldo == total before sending. */}
-            <div className="rounded-md bg-muted/30 p-3 text-sm">
-              <div className="mb-1 text-xs font-bold uppercase text-muted-foreground">Composição</div>
+            <div className="rounded-xl border border-border bg-muted/30 p-4 text-sm">
+              <div className="mb-1 text-xs font-bold uppercase text-muted-foreground">Conferência do plano</div>
               <div className="flex justify-between">
                 <span>Entrada</span>
                 <span className="font-mono">{formatMoneyBR(compositeBreakdown.down)}</span>
               </div>
               <div className="flex justify-between">
-                <span>Parcelas{saleMode === "INSTALLMENTS" ? ` (${installmentCount}×)` : ""}</span>
+                <span>{saleMode === "INSTALLMENTS" ? `Parcelas (${installmentCount}×)` : "Pagamento à vista"}</span>
                 <span className="font-mono">{formatMoneyBR(compositeBreakdown.installmentsTotal)}</span>
               </div>
               {compositeBreakdown.dacao > 0 && (
@@ -570,10 +604,12 @@ export function BillingPlanWizard({
                 <span>Total da venda</span>
                 <span className="font-mono">{formatMoneyBR(compositeBreakdown.total)}</span>
               </div>
-              {Math.abs(compositeBreakdown.composedTotal - compositeBreakdown.total) > 0.01 &&
+              {Math.abs(compositeBreakdown.composedTotal - compositeBreakdown.total) >
+                  Math.max(0.01, (saleMode === "SINGLE" ? 1 : installmentCount) / 100) &&
                 compositeBreakdown.total > 0 && (
-                  <div className="mt-1 text-xs text-amber-600">
-                    ⚠️ A composição não bate com o total da venda. Ajuste os valores antes de salvar.
+                  <div className="mt-2 flex items-start gap-1.5 rounded-lg bg-status-warning-soft px-2.5 py-2 text-xs text-status-warning">
+                    <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+                    <span>A composição não bate com o total da venda. Ajuste os valores antes de salvar.</span>
                   </div>
                 )}
             </div>
@@ -586,13 +622,18 @@ export function BillingPlanWizard({
           </Button>
           <Button
             onClick={(e) => (contractType === "SALE" ? handleSaleSave(e as any) : handleRentSave())}
-            disabled={saving}
+            disabled={saving || (contractType === "RENT" && (rentalConfigLoading || !rentalConfigId))}
           >
-            {saving ? "Salvando..." : contractType === "SALE" ? "Gerar cobranças" : "Salvar pacote"}
+            {saving
+              ? "Salvando..."
+              : contractType === "SALE"
+                ? isDraftMode
+                  ? "Salvar plano financeiro"
+                  : "Materializar recebíveis"
+                : "Salvar composição"}
           </Button>
         </SheetFooter>
       </SheetContent>
     </Sheet>
   );
 }
-

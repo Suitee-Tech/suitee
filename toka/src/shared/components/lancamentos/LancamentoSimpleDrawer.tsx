@@ -227,12 +227,31 @@ function TransferSection({ l }: { l: TransferLancamento }) {
         </>
       ) : (
         <>
-          <Fact icon={DollarSign} label="Aluguel Bruto" value={formatMoneyBR(l.kind_data.gross_rent, { withSymbol: true })} />
-          <Fact icon={DollarSign} label={`Taxa Admin (${l.kind_data.admin_fee_percent}%)`} value={formatMoneyBR(l.kind_data.admin_fee_amount, { withSymbol: true })} />
-          <Fact icon={DollarSign} label="Manutenção" value={formatMoneyBR(l.kind_data.maintenance_deductions, { withSymbol: true })} />
-          <Fact icon={DollarSign} label="Outras Deduções" value={formatMoneyBR(l.kind_data.other_deductions, { withSymbol: true })} />
+          <Fact icon={DollarSign} label="Aluguel recebido" value={formatMoneyBR(l.kind_data.gross_rent, { withSymbol: true })} />
+          <Fact
+            icon={DollarSign}
+            label={`Receita de administração (${l.kind_data.admin_fee_percent}%)`}
+            value={formatMoneyBR((breakdown?.admin_fee_cents ?? Math.round(l.kind_data.admin_fee_amount * 100)) / 100, { withSymbol: true })}
+            accent="ok"
+          />
+          {(breakdown?.intermediation_revenue_cents ?? 0) > 0 && (
+            <Fact icon={DollarSign} label="Intermediação apropriada" value={formatMoneyBR((breakdown?.intermediation_revenue_cents ?? 0) / 100, { withSymbol: true })} />
+          )}
+          {(breakdown?.commission_funded_cents ?? 0) > 0 && (
+            <Fact icon={DollarSign} label="Comissão coberta neste aluguel" value={formatMoneyBR((breakdown?.commission_funded_cents ?? 0) / 100, { withSymbol: true })} />
+          )}
+          {(breakdown?.agency_retained_cents ?? 0) > 0 && (
+            <Fact icon={DollarSign} label="Receita própria líquida" value={formatMoneyBR((breakdown?.agency_retained_cents ?? 0) / 100, { withSymbol: true })} accent="ok" />
+          )}
+          {l.kind_data.maintenance_deductions > 0 && <Fact icon={DollarSign} label="Manutenção" value={formatMoneyBR(l.kind_data.maintenance_deductions, { withSymbol: true })} />}
+          {l.kind_data.other_deductions > 0 && <Fact icon={DollarSign} label="Outras deduções" value={formatMoneyBR(l.kind_data.other_deductions, { withSymbol: true })} />}
           {breakdown && <Fact icon={DollarSign} label="Reservado para encargos" value={formatMoneyBR(breakdown.reserved_cents / 100, { withSymbol: true })} />}
-          {breakdown && <Fact icon={DollarSign} label="Disponível ao proprietário" value={formatMoneyBR(breakdown.available_cents / 100, { withSymbol: true })} accent="ok" />}
+          {breakdown && <Fact icon={DollarSign} label="Repasse líquido ao proprietário" value={formatMoneyBR(breakdown.available_cents / 100, { withSymbol: true })} accent="ok" />}
+          {(breakdown?.intermediation_revenue_cents ?? 0) > 0 && (
+            <p className="col-span-full rounded-lg border border-border bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">
+              Ordem desta competência: taxa de administração, cobertura da intermediação pendente e, por último, saldo do proprietário. Se o aluguel proporcional não cobrir toda a comissão, o restante segue automaticamente para as próximas competências.
+            </p>
+          )}
         </>
       )}
       {l.kind_data.approved_at && <Fact icon={Calendar} label="Aprovado em" value={formatDateTime(l.kind_data.approved_at)} accent="ok" />}

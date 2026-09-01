@@ -24,6 +24,7 @@ import { Button } from "../ui/button";
 import { CommissionDeductionsEditor } from "./CommissionDeductionsEditor";
 import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
 import { FinancialProofCard } from "./lancamentos/FinancialProofCard";
+import { RentalFundingProgressCard } from "./lancamentos/RentalFundingProgressCard";
 import { commissionToLancamento } from "../lib/lancamentos/mappers";
 import { computeDivergence } from "../lib/lancamentos/divergence";
 import type { Commission, CommissionStatus } from "../services/commission.service";
@@ -34,6 +35,7 @@ interface CommissionDetailDrawerProps {
   commission: Commission | null;
   brokerLabel?: string;
   contractLabel?: string;
+  rentalOrigin?: boolean;
   onClose: () => void;
   onAction: (action: CommissionDrawerAction, commission: Commission) => void;
   onCommissionChange?: (updated: Commission) => void;
@@ -79,13 +81,20 @@ const availableCommissionActions = (status: CommissionStatus): CommissionDrawerA
   }
 };
 
-export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel, onClose, onAction, onCommissionChange }: CommissionDetailDrawerProps) {
+export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel, rentalOrigin = false, onClose, onAction, onCommissionChange }: CommissionDetailDrawerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const navigate = useNavigate();
   const status: CommissionStatus | undefined = commission?.status;
   const statusMeta = status ? STATUS_META[status] : null;
   const managedByPayout = Boolean(commission?.payout_order_id);
-  const actions = status && !managedByPayout ? availableCommissionActions(status) : [];
+  const fundingRequiredCents = commission?.funding_required_cents ?? 0;
+  const fundedAmountCents = commission?.funded_amount_cents ?? 0;
+  const fundingOutstandingCents = Math.max(0, fundingRequiredCents - fundedAmountCents);
+  const fundingReconciliationRequired = rentalOrigin && fundingRequiredCents <= 0 && (status === "PENDING" || status === "APPROVED");
+  const fundingBlocked = fundingReconciliationRequired || (fundingRequiredCents > 0 && fundingOutstandingCents > 0);
+  const actions = status && !managedByPayout
+    ? availableCommissionActions(status).filter((action) => !fundingBlocked || (action !== "approve" && action !== "pay"))
+    : [];
   const lancamento = commission ? commissionToLancamento(commission) : null;
   const divergence = lancamento ? computeDivergence(lancamento) : null;
   const divergenceActionLabel = divergence
@@ -183,6 +192,21 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                 />
               )}
 
+              {fundingReconciliationRequired && (
+                <div className="rounded-xl border border-status-warning/30 bg-status-warning-soft p-4 space-y-1.5">
+                  <p className="text-sm font-bold text-status-warning">Cobertura do aluguel ainda não reconciliada</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Esta comissão de locação foi criada antes do controle de origem de caixa. Aprovação e pagamento permanecem bloqueados até o plano ser reprocessado e vinculado aos aluguéis recebidos.
+                  </p>
+                </div>
+              )}
+
+              <RentalFundingProgressCard
+                requiredCents={fundingRequiredCents}
+                fundedCents={fundedAmountCents}
+                entries={commission.funding_entries}
+              />
+
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <Fact icon={FileText} label="Contrato" value={contractLabel || commission.contract_id || commission.deal_id} />
                 <Fact icon={DollarSign} label="% Comissão" value={commission.percentage !== undefined ? `${commission.percentage}%` : "—"} />
@@ -214,10 +238,19 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
               />
 
               {managedByPayout && (
-                <div className="rounded-xl border border-status-info/30 bg-status-info-soft p-4 space-y-3">
-                  <p className="text-sm font-bold text-status-info">Lifecycle gerenciado pelo payout</p>
+                <div className={clsx(
+                  "rounded-xl border p-4 space-y-3",
+                  fundingBlocked
+                    ? "border-status-warning/30 bg-status-warning-soft"
+                    : "border-status-info/30 bg-status-info-soft",
+                )}>
+                  <p className={clsx("text-sm font-bold", fundingBlocked ? "text-status-warning" : "text-status-info")}>
+                    {fundingBlocked ? "Pagamento aguardando cobertura" : "Lifecycle gerenciado pelo payout"}
+                  </p>
                   <p className="text-xs text-muted-foreground">
-                    Aprovação, pagamento e cancelamento devem ser feitos na ordem de payout vinculada para manter os dois registros sincronizados.
+                    {fundingBlocked
+                      ? `A ordem já foi provisionada, mas só será liberada para revisão após os aluguéis cobrirem os ${formatCurrencyFromCents(fundingOutstandingCents)} restantes.`
+                      : "Aprovação, pagamento e cancelamento devem ser feitos na ordem de payout vinculada para manter os dois registros sincronizados."}
                   </p>
                   <Button variant="outline" size="sm" onClick={() => { onClose(); navigate("/financeiro/payouts"); }}>
                     <DollarSign className="w-4 h-4" /> Abrir payouts
@@ -243,7 +276,13 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
               <div className="flex items-center gap-2 flex-wrap justify-end">
                 {actions.length === 0 ? (
                   <span className="text-xs text-muted-foreground italic">
-                    {managedByPayout ? "Use a ordem de payout vinculada" : "Nenhuma ação disponível para este status"}
+                    {fundingBlocked
+                      ? fundingReconciliationRequired
+                        ? "Reprocesse o plano de locação para liberar a aprovação"
+                        : "Aprovação liberada após a cobertura pelos recebimentos"
+                      : managedByPayout
+                        ? "Use a ordem de payout vinculada"
+                        : "Nenhuma ação disponível para este status"}
                   </span>
                 ) : (
                   actions.map((a) => {
@@ -282,6 +321,10 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
       )}
     </AnimatePresence>
   );
+}
+
+function formatCurrencyFromCents(cents: number) {
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
 }
 
 function Fact({ icon: Icon, label, value, accent }: { icon: typeof DollarSign; label: string; value: React.ReactNode; accent?: "ok" | "critical" }) {

@@ -151,6 +151,20 @@ describe("commissionToLancamento", () => {
     const c = { ...baseCommission, deductions: undefined };
     expect(commissionToLancamento(c).kind_data.deductions_total).toBe(0);
   });
+
+  it("exposes rental funding progress without changing the contractual amount", () => {
+    const l = commissionToLancamento({
+      ...baseCommission,
+      status: "PENDING",
+      amount: 5000,
+      funding_required_cents: 500000,
+      funded_amount_cents: 225000,
+    });
+    expect(l.amount).toBe(5000);
+    expect(l.kind_data.funding_required_cents).toBe(500000);
+    expect(l.kind_data.funded_amount_cents).toBe(225000);
+    expect(l.kind_data.funding_outstanding_cents).toBe(275000);
+  });
 });
 
 const baseTransfer: OwnerTransfer = {

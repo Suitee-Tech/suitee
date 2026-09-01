@@ -322,7 +322,13 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
               {activeTab === 'documentacao' && <DocumentationTab dealDetails={dealDetails} latestContract={latestContract} />}
               {activeTab === 'analise' && <AnalysisTab dealDetails={dealDetails} />}
               {activeTab === 'contrato' && <ContractTab dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
-              {activeTab === 'financeiro' && <FinanceiroTab dealDetails={dealDetails} onRefresh={refreshDetails} />}
+              {activeTab === 'financeiro' && (
+                <FinanceiroTab
+                  dealDetails={dealDetails}
+                  onRefresh={refreshDetails}
+                  onGoToContract={() => setActiveTab('contrato')}
+                />
+              )}
             </motion.div>
           </AnimatePresence>
         )}

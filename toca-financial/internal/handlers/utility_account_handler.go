@@ -33,6 +33,8 @@ type CreateUtilityAccountRequest struct {
 	DueDay           int        `json:"due_day"`
 	NextDueDate      *time.Time `json:"next_due_date"`
 	Notes            string     `json:"notes"`
+	BillingMode      string     `json:"billing_mode"`
+	BundledItemKey   string     `json:"bundled_item_key"`
 }
 
 type UpdateUtilityAccountRequest struct {
@@ -47,6 +49,8 @@ type UpdateUtilityAccountRequest struct {
 	LastPaymentDate  *time.Time `json:"last_payment_date"`
 	Status           *string    `json:"status"`
 	Notes            *string    `json:"notes"`
+	BillingMode      *string    `json:"billing_mode"`
+	BundledItemKey   *string    `json:"bundled_item_key"`
 }
 
 func (h *UtilityAccountHandler) Create(c *gin.Context) {
@@ -74,6 +78,8 @@ func (h *UtilityAccountHandler) Create(c *gin.Context) {
 		DueDay:           req.DueDay,
 		NextDueDate:      req.NextDueDate,
 		Notes:            req.Notes,
+		BillingMode:      utility_account.BillingMode(req.BillingMode),
+		BundledItemKey:   req.BundledItemKey,
 	}
 	a, err := h.service.Create(ctx, tenantID, in)
 	if err != nil {
@@ -138,6 +144,7 @@ func (h *UtilityAccountHandler) Update(c *gin.Context) {
 		NextDueDate:     req.NextDueDate,
 		LastPaymentDate: req.LastPaymentDate,
 		Notes:           req.Notes,
+		BundledItemKey:  req.BundledItemKey,
 	}
 	if req.ResponsibleParty != nil {
 		rp := utility_account.ResponsibleParty(*req.ResponsibleParty)
@@ -150,6 +157,10 @@ func (h *UtilityAccountHandler) Update(c *gin.Context) {
 	if req.Status != nil {
 		st := utility_account.Status(*req.Status)
 		in.Status = &st
+	}
+	if req.BillingMode != nil {
+		mode := utility_account.BillingMode(*req.BillingMode)
+		in.BillingMode = &mode
 	}
 	a, err := h.service.Update(ctx, tenantID, c.Param("id"), in)
 	if err != nil {

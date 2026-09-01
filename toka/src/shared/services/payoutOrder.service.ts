@@ -20,6 +20,14 @@ export type PayoutSettlementMethod =
   | 'MANUAL_TED'
   | 'OTHER';
 
+export interface PayoutFundingEntry {
+  payment_id: string;
+  charge_id: string;
+  reference_month: string;
+  amount_cents: number;
+  funded_at: string;
+}
+
 export interface PayoutOrder {
   id: string;
   tenant_id: string;
@@ -32,6 +40,9 @@ export interface PayoutOrder {
   recipient_label?: string;
   recipient_pix_key?: string;
   amount_cents: number;
+  funding_required_cents?: number;
+  funded_amount_cents?: number;
+  funding_entries?: PayoutFundingEntry[];
   currency: string;
   status: PayoutStatus;
   settlement_method?: PayoutSettlementMethod;
@@ -126,4 +137,3 @@ export const payoutOrderService = {
     return { cancelled: body?.cancelled ?? 0 };
   },
 };
-

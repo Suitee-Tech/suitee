@@ -106,6 +106,58 @@ func TestFinancialPreviewUsesTenantDefaultCommissionPercentage(t *testing.T) {
 	}
 }
 
+func TestFinancialPreviewCarriesFirstRentIntermediationIntoFollowingMonth(t *testing.T) {
+	settings := tenant_financial_settings.New("tenant-rent")
+	settings.AdminFeePct = 10
+	settings.DefaultCommissionPctRent = 100
+	previewService := NewFinancialPreviewService(
+		nil,
+		NewRentalChargeConfigService(nil, nil, nil),
+		NewSaleBillingPlanService(nil, nil),
+		nil,
+		NewTenantFinancialSettingsService(&staticPreviewSettingsRepo{settings: settings}),
+	)
+	start := time.Date(2026, time.August, 20, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, time.October, 31, 0, 0, 0, 0, time.UTC)
+	deal := &clients.DealDTO{
+		ID: "deal-rent", TenantID: "tenant-rent", Type: "RENT", Value: 5000,
+		CustomerID: "tenant-party", OwnerID: "owner-rent", PropertyID: "property-rent",
+		StartDate: &start, EndDate: &end,
+		BrokerParticipations: []clients.DealBrokerParticipationDTO{
+			{BrokerID: "broker-rent", Role: "fechamento", Percentage: 60},
+			{Role: "imobiliaria", Percentage: 40},
+		},
+	}
+
+	preview, err := previewService.previewFromDeal(context.Background(), "tenant-rent", deal, "")
+	require.NoError(t, err)
+	require.Len(t, preview.Transfers, 3)
+	first := preview.Transfers[0]
+	assert.Equal(t, "2026-08", first.ReferenceMonth)
+	assert.Equal(t, int64(193548), first.GrossCents)
+	assert.Equal(t, int64(19355), first.AdminFeeCents)
+	assert.Equal(t, int64(174193), first.CommissionFundedCents)
+	assert.Equal(t, int64(0), first.NetCents)
+	assert.Equal(t, int64(325807), first.IntermediationCarryCents)
+
+	second := preview.Transfers[1]
+	assert.Equal(t, "2026-09", second.ReferenceMonth)
+	assert.Equal(t, int64(125807), second.CommissionFundedCents)
+	assert.Equal(t, int64(200000), second.AgencyIntermediationCents)
+	assert.Equal(t, int64(124193), second.NetCents)
+	assert.Equal(t, int64(0), second.IntermediationCarryCents)
+
+	require.NotNil(t, preview.Composition)
+	assert.Equal(t, int64(1193548), preview.Composition.GrossCents)
+	assert.Equal(t, int64(119355), preview.Composition.AdminFeeCents)
+	assert.Equal(t, int64(500000), preview.Composition.IntermediationCents)
+	assert.Equal(t, int64(300000), preview.Composition.CommissionFundedCents)
+	assert.Equal(t, int64(319355), preview.Composition.AgencyRetainedCents)
+	assert.Equal(t, int64(574193), preview.Composition.OwnerPayableCents)
+	assert.Equal(t, int64(574193), preview.TotalTransfersCents)
+	assert.Contains(t, preview.Notes, "O primeiro aluguel proporcional não cobre toda a intermediação; o saldo será apropriado automaticamente nas competências seguintes, após a taxa de administração.")
+}
+
 func TestFinancialPreviewUsesActiveSaleDraft(t *testing.T) {
 	firstDue := time.Date(2026, time.September, 10, 0, 0, 0, 0, time.UTC)
 	draft, err := sale_billing_plan_draft.New(
