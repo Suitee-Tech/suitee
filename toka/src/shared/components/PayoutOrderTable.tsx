@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Group, Trash2, Upload } from 'lucide-react';
+import { Check, Group } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   PayoutOrder,
@@ -12,11 +12,21 @@ import { PayoutOrderDetailModal } from './PayoutOrderDetailModal';
 
 const STATUS_FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
   { value: '', label: 'Todos' },
+  { value: 'DRAFT', label: 'Aguardando aluguéis' },
   { value: 'PENDING_REVIEW', label: 'Aguardando revisão' },
   { value: 'APPROVED', label: 'Aprovados' },
   { value: 'PAID', label: 'Pagos' },
   { value: 'CANCELLED', label: 'Cancelados' },
 ];
+
+const STATUS_LABEL: Record<PayoutStatus, string> = {
+  DRAFT: 'Aguardando aluguéis',
+  PENDING_REVIEW: 'Aguardando revisão',
+  APPROVED: 'Aprovado',
+  PAID: 'Pago',
+  FAILED: 'Falhou',
+  CANCELLED: 'Cancelado',
+};
 
 // Surfaces the split_payouts module that the operator works with daily.
 // Two affordances drive the table: status filters (default
@@ -80,7 +90,8 @@ export function PayoutOrderTable() {
     let ok = 0;
     let fail = 0;
     for (const order of selectedItems) {
-      if (order.status !== 'PENDING_REVIEW') {
+      const outstanding = Math.max(0, (order.funding_required_cents ?? 0) - (order.funded_amount_cents ?? 0));
+      if (order.status !== 'PENDING_REVIEW' || outstanding > 0) {
         continue;
       }
       try {
@@ -149,13 +160,20 @@ export function PayoutOrderTable() {
                 </td>
               </tr>
             ) : (
-              items.map((order) => (
+              items.map((order) => {
+                const fundingRequired = order.funding_required_cents ?? 0;
+                const fundingAmount = order.funded_amount_cents ?? 0;
+                const fundingOutstanding = Math.max(0, fundingRequired - fundingAmount);
+                const selectable = order.status !== 'DRAFT' && fundingOutstanding === 0;
+                return (
                 <tr key={order.id} className="border-t border-border hover:bg-muted/20">
                   <td className="px-3 py-2">
                     <input
                       type="checkbox"
                       checked={selected.has(order.id)}
                       onChange={() => toggleSelect(order.id)}
+                      disabled={!selectable}
+                      aria-label={selectable ? `Selecionar ordem de ${order.recipient_label || order.recipient_id || 'pagamento'}` : 'Ordem aguardando cobertura por aluguéis'}
                     />
                   </td>
                   <td className="px-3 py-2 font-medium">
@@ -170,6 +188,13 @@ export function PayoutOrderTable() {
                   </td>
                   <td className="px-3 py-2 text-right font-mono">
                     {formatMoneyBR(order.amount_cents / 100)}
+                    {fundingRequired > 0 && (
+                      <div className="mt-0.5 text-[11px] font-sans text-muted-foreground">
+                        {fundingOutstanding > 0
+                          ? `${formatMoneyBR(fundingAmount / 100)} coberto`
+                          : 'Cobertura concluída'}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2">
                     <span
@@ -178,12 +203,14 @@ export function PayoutOrderTable() {
                           ? 'bg-emerald-100 text-emerald-700'
                           : order.status === 'APPROVED'
                             ? 'bg-blue-100 text-blue-700'
+                            : order.status === 'DRAFT'
+                              ? 'bg-amber-100 text-amber-800'
                             : order.status === 'CANCELLED'
                               ? 'bg-red-100 text-red-700'
                               : 'bg-amber-100 text-amber-700'
                       }`}
                     >
-                      {order.status}
+                      {STATUS_LABEL[order.status]}
                     </span>
                   </td>
                   <td className="px-3 py-2 font-mono text-xs">
@@ -195,7 +222,8 @@ export function PayoutOrderTable() {
                     </Button>
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>

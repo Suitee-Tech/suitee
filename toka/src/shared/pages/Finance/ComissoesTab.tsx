@@ -67,6 +67,11 @@ const formatDate = (iso?: string) => {
   }
 };
 
+const isRentalDealType = (value?: string) => {
+  const normalized = (value || "").trim().toLowerCase();
+  return normalized === "rent" || normalized === "rental" || normalized === "locacao" || normalized === "locação";
+};
+
 export function ComissoesTab() {
   const { dealDTOs } = useDealsContext();
   const [items, setItems] = useState<Commission[]>([]);
@@ -122,6 +127,15 @@ export function ComissoesTab() {
       return d?.title || d?.property_title || dealId.slice(0, 8);
     },
     [dealDTOs]
+  );
+
+  const isRentalCommission = useCallback(
+    (commission?: Commission | null) => {
+      if (!commission?.deal_id) return false;
+      const deal = (dealDTOs as any[]).find((item) => item.id === commission.deal_id);
+      return isRentalDealType(deal?.type);
+    },
+    [dealDTOs],
   );
 
   const filtered = useMemo(() => {
@@ -325,6 +339,7 @@ export function ComissoesTab() {
                   const meta = STATUS_PILL[c.status];
                   const net = c.net_amount ?? c.gross_amount ?? c.amount;
                   const gross = c.gross_amount ?? c.amount;
+                  const requiresRentalReconciliation = isRentalCommission(c) && (c.funding_required_cents ?? 0) <= 0;
                   return (
                     <tr key={c.id} className="hover:bg-muted/30 transition-colors">
                       <td className="px-4 py-3 font-medium text-foreground">{dealLabel(c.deal_id)}</td>
@@ -355,15 +370,17 @@ export function ComissoesTab() {
                                 <MoreHorizontal className="w-4 h-4" />
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end" className="w-48">
-                                {c.status === "PENDING" && (
+                                {c.status === "PENDING" && !requiresRentalReconciliation && (
                                   <DropdownMenuItem onSelect={() => handleAction("approve", c)}>
                                     <CheckCircle2 className="w-4 h-4 mr-2" /> Aprovar
                                   </DropdownMenuItem>
                                 )}
-                                <DropdownMenuItem onSelect={() => handleAction("pay", c)}>
-                                  <DollarSign className="w-4 h-4 mr-2" /> Marcar Paga
-                                </DropdownMenuItem>
-                                <DropdownMenuSeparator />
+                                {!requiresRentalReconciliation && (
+                                  <DropdownMenuItem onSelect={() => handleAction("pay", c)}>
+                                    <DollarSign className="w-4 h-4 mr-2" /> Marcar Paga
+                                  </DropdownMenuItem>
+                                )}
+                                {!requiresRentalReconciliation && <DropdownMenuSeparator />}
                                 <DropdownMenuItem
                                   onSelect={() => handleAction("cancel", c)}
                                   className="text-status-critical focus:bg-status-critical-soft focus:text-status-critical"
@@ -389,6 +406,7 @@ export function ComissoesTab() {
         commission={selectedCommission}
         brokerLabel={selectedCommission?.broker_id}
         contractLabel={selectedCommission ? dealLabel(selectedCommission.deal_id) : undefined}
+        rentalOrigin={isRentalCommission(selectedCommission)}
         onClose={() => setSelectedId(null)}
         onCommissionChange={(updated) => applyUpdate(updated)}
         onAction={(action, commission) => {

@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Briefcase, ChevronLeft, ChevronRight, Crown, FileText, Home, Wallet } from "lucide-react";
 import { clsx } from "clsx";
 
-import { formatCurrencyBRL0 } from "../../utils/format";
-import { computeDivergence, describeDivergence } from "../../lib/lancamentos/divergence";
+import { formatMoneyBR } from "../../utils/format";
+import { computeDivergence, describeDivergence, divergenceReasonLabel } from "../../lib/lancamentos/divergence";
 import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
 import type { Lancamento, LancamentoKind } from "../../lib/lancamentos/types";
 
@@ -70,8 +70,8 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
               <Th>Contraparte</Th>
               <Th>Origem</Th>
               <Th className="text-right">Valor</Th>
-              <Th>Vencimento</Th>
-              <Th>Status</Th>
+              <Th>Data-chave</Th>
+              <Th>Situação</Th>
               {extensionColumn && <Th>{extensionColumn.header}</Th>}
               <Th className="w-8" srOnly>
                 Ações
@@ -100,8 +100,8 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
                     <p className="text-xs text-muted-foreground truncate">{l.origin.label ?? kind.label}</p>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-sm font-bold tabular-nums text-foreground">{formatCurrencyBRL0(l.amount)}</p>
-                    <p className="text-xs text-muted-foreground">{formatDate(l.due_at)}</p>
+                    <p className="text-sm font-bold tabular-nums text-foreground">{formatMoneyBR(l.amount, { withSymbol: true })}</p>
+                    <p className="text-xs text-muted-foreground">{formatDate(relevantDate(l).date)}</p>
                   </div>
                 </div>
                 <div className="mt-2 flex items-center gap-1.5 flex-wrap">
@@ -187,8 +187,11 @@ function Row({ l, onSelect, extension }: { l: Lancamento; onSelect: (l: Lancamen
           {l.origin.label ?? "—"}
         </div>
       </td>
-      <td className="px-4 py-3 text-right font-bold tabular-nums text-foreground">{formatCurrencyBRL0(l.amount)}</td>
-      <td className="px-4 py-3 text-muted-foreground tabular-nums">{formatDate(l.due_at)}</td>
+      <td className="px-4 py-3 text-right font-bold tabular-nums text-foreground">{formatMoneyBR(l.amount, { withSymbol: true })}</td>
+      <td className="px-4 py-3 text-muted-foreground tabular-nums">
+        <span className="block text-foreground">{formatDate(relevantDate(l).date)}</span>
+        <span className="block text-[11px]">{relevantDate(l).label}</span>
+      </td>
       <td className="px-4 py-3">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className={clsx("inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border", variant.bg, variant.text, variant.border)}>
@@ -203,6 +206,14 @@ function Row({ l, onSelect, extension }: { l: Lancamento; onSelect: (l: Lancamen
       </td>
     </tr>
   );
+}
+
+function relevantDate(lancamento: Lancamento): { date?: string; label: string } {
+  if (lancamento.due_at && lancamento.status !== "pago" && lancamento.status !== "processado") {
+    return { date: lancamento.due_at, label: "Vencimento" };
+  }
+  if (lancamento.settled_at) return { date: lancamento.settled_at, label: "Liquidação" };
+  return { date: lancamento.created_at, label: "Criação" };
 }
 
 function KindBadge({ kind }: { kind: LancamentoKind }) {
@@ -222,12 +233,11 @@ function DivergenceBadge({ lancamento }: { lancamento: Lancamento }) {
   const description = describeDivergence(info);
   return (
     <span
-      title={description}
-      onClick={(e) => e.stopPropagation()}
-      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-status-critical-soft text-status-critical border border-status-critical/30"
+      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-xs font-bold text-status-warning"
+      title={`${description}. Abra o lançamento para resolver.`}
     >
       <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-      Divergente
+      {divergenceReasonLabel(info)}
     </span>
   );
 }

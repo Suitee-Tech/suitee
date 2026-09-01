@@ -3,6 +3,7 @@ import {
  AlertCircle,
  Bell,
  Calendar,
+ CheckCircle2,
  ChevronDown,
  Clock,
  DollarSign,
@@ -11,6 +12,7 @@ import {
  Plus,
  Receipt,
  Settings,
+ Layers3,
  Trash2,
  TrendingUp,
  Zap,
@@ -23,8 +25,10 @@ import { ExpandableSidePanel } from "../../components/ExpandableSidePanel";
 import type { UtilityAccount, UtilityAccountType } from "../../services/utilityAccount.service";
 import type { ReminderRule } from "../../services/reminderRule.service";
 import type { ModalState } from "./presentation";
+import type { RentalChargeConfig } from "../../rentals/types";
+import { parseMoneyBR } from "../../utils/format";
 
-type SettingsTab = "taxas" | "pagamento" | "regua";
+type SettingsTab = "plano" | "contas" | "regua";
 
 type MutationState = {
  isPending: boolean;
@@ -51,6 +55,7 @@ type SelectedRentalContract = {
  id: string;
  client?: string;
  property_title?: string;
+ display_id?: string;
  value?: number;
  adjust_index?: string;
  index?: string;
@@ -80,8 +85,14 @@ export interface RentalSettingsPanelProps {
  setPaymentMethodDraft: Dispatch<SetStateAction<string>>;
  utilityTypeLabel: (type: UtilityAccountType) => string;
  utilityTypeIcon: (type: UtilityAccountType) => ReactNode;
- rentalChargeConfig?: { id: string; first_charge_paid?: boolean } | null;
+ rentalChargeConfig?: RentalChargeConfig | null;
  rentalChargeConfigLoading: boolean;
+ chargesCount: number;
+ defaultAdminFeePct: number;
+ defaultLateFeePct: number;
+ defaultMonthlyInterestPct: number;
+ onOpenComposition: () => void;
+ onLaunchUtilityCharge: (account: UtilityAccount) => void;
  createRentalChargeConfigMutation: MutationState;
  updateRentalChargeConfigMutation: MutationState;
  generateRentalChargesMutation: MutationState;
@@ -138,6 +149,12 @@ export function RentalSettingsPanel({
  utilityTypeIcon,
  rentalChargeConfig,
  rentalChargeConfigLoading,
+ chargesCount,
+ defaultAdminFeePct,
+ defaultLateFeePct,
+ defaultMonthlyInterestPct,
+ onOpenComposition,
+ onLaunchUtilityCharge,
  createRentalChargeConfigMutation,
  updateRentalChargeConfigMutation,
  generateRentalChargesMutation,
@@ -154,6 +171,23 @@ export function RentalSettingsPanel({
  handleApplyReajuste,
 }: RentalSettingsPanelProps) {
  if (!selectedContract || (activeModal !== 'cobrancas' && activeModal !== 'reajuste')) return null;
+ const monthlyBase = rentalChargeConfig
+   ? rentalChargeConfig.monthly_amount / 100
+   : (parseMoneyBR(chargeConfigForm.monthlyAmount) ?? selectedContract.value ?? 0);
+ const configuredAdminFee = parseMoneyBR(chargeConfigForm.adminFeePct);
+ const effectiveAdminFeePct = configuredAdminFee && configuredAdminFee > 0
+   ? configuredAdminFee
+   : defaultAdminFeePct;
+ const bundledTotal = (rentalChargeConfig?.bundled_items ?? [])
+   .filter((item) => item.enabled)
+   .reduce((total, item) => total + item.amount_cents / 100, 0);
+ const agencyRevenue = monthlyBase * (effectiveAdminFeePct / 100);
+ const ownerBaseEstimate = Math.max(monthlyBase - agencyRevenue, 0);
+ const modeLabel = (account: UtilityAccount) => {
+   if (account.billing_mode === 'VARIABLE_SEPARATE') return 'Variável por mês';
+   if (account.billing_mode === 'BUNDLED') return 'Inclusa no aluguel';
+   return 'Somente acompanhamento';
+ };
  return (
  <ExpandableSidePanel
  open={true}
@@ -169,10 +203,12 @@ export function RentalSettingsPanel({
  </div>
  <div>
  <h2 className="text-lg font-bold text-foreground">
- {activeModal === 'cobrancas' ? `Configuração de Cobranças - ${selectedContract.id}` : 'Aplicar Reajuste Contratual'}
+ {activeModal === 'cobrancas' ? 'Plano financeiro da locação' : 'Aplicar Reajuste Contratual'}
  </h2>
  <p className="text-sm text-muted-foreground">
- {activeModal === 'cobrancas' ? 'Configure taxas, parâmetros e régua de comunicação' : `${selectedContract.client} - ${selectedContract.property_title}`}
+ {activeModal === 'cobrancas'
+   ? `${selectedContract.client || 'Inquilino não informado'} · ${selectedContract.property_title || 'Imóvel não informado'} · ${selectedContract.display_id ?? selectedContract.id.slice(0, 8)}`
+   : `${selectedContract.client} - ${selectedContract.property_title}`}
  </p>
  </div>
  </div>
@@ -187,23 +223,70 @@ export function RentalSettingsPanel({
  {activeModal === 'cobrancas' ? (
  <div className="p-6">
  <div className="flex p-1 bg-muted rounded-xl mb-6">
- <button onClick={() => setSettingsTab('taxas')} className={clsx("flex-1 py-2 text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-2", settingsTab === 'taxas' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
- <DollarSign className="w-4 h-4" /> Taxas e Parâmetros
+ <button onClick={() => setSettingsTab('plano')} className={clsx("flex-1 py-2 text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-2", settingsTab === 'plano' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+ <DollarSign className="w-4 h-4" /> Plano e composição
  </button>
- <button onClick={() => setSettingsTab('pagamento')} className={clsx("flex-1 py-2 text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-2", settingsTab === 'pagamento' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
- <Settings className="w-4 h-4" /> Pagamento Automático
+ <button onClick={() => setSettingsTab('contas')} className={clsx("flex-1 py-2 text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-2", settingsTab === 'contas' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+ <Settings className="w-4 h-4" /> Contas e pagamentos
  </button>
  <button onClick={() => setSettingsTab('regua')} className={clsx("flex-1 py-2 text-sm font-medium rounded-lg transition-all flex items-center justify-center gap-2", settingsTab === 'regua' ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
  <Bell className="w-4 h-4" /> Régua de Comunicação
  </button>
  </div>
- {settingsTab === 'taxas' && (rentalChargeConfigLoading ? (
+ {settingsTab === 'plano' && (rentalChargeConfigLoading ? (
  <RentalSettingsSkeleton label="Carregando configuração de cobranças" />
  ) : (
  <div className="space-y-8">
  <div className="grid grid-cols-2 gap-6 bg-card p-5 rounded-xl border border-border">
  <div><p className="text-xs text-muted-foreground mb-1">Inquilino:</p><p className="text-sm font-semibold text-foreground">{selectedContract.client}</p></div>
  <div><p className="text-xs text-muted-foreground mb-1">Imóvel:</p><p className="text-sm font-semibold text-foreground">{selectedContract.property_title}</p></div>
+ </div>
+ <div className="rounded-xl border border-border bg-card p-5">
+ <div className="mb-4 flex items-center justify-between gap-3">
+ <div>
+ <h3 className="text-sm font-bold text-foreground">Jornada da cobrança mensal</h3>
+ <p className="mt-1 text-xs text-muted-foreground">Configure na ordem e emita somente depois de revisar a prévia.</p>
+ </div>
+ <span className={clsx(
+ "rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide",
+ chargesCount > 0 ? "border-status-ok/20 bg-status-ok-soft text-status-ok" : "border-status-warning/20 bg-status-warning-soft text-status-warning",
+ )}>{chargesCount > 0 ? `${chargesCount} emitida${chargesCount === 1 ? '' : 's'}` : 'Ainda não emitido'}</span>
+ </div>
+ <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+ {[
+ { label: '1. Plano-base', done: Boolean(rentalChargeConfig), helper: rentalChargeConfig ? 'Calendário definido' : 'Pendente' },
+ { label: '2. Composição', done: Boolean(rentalChargeConfig), helper: bundledTotal > 0 ? formatCurrency(bundledTotal) : 'Sem itens extras' },
+ { label: '3. Contas', done: utilityAccounts.length > 0, helper: utilityAccounts.length > 0 ? `${utilityAccounts.length} vinculada${utilityAccounts.length === 1 ? '' : 's'}` : 'Opcional' },
+ { label: '4. Emissão', done: chargesCount > 0, helper: chargesCount > 0 ? 'Calendário materializado' : 'Aguardando revisão' },
+ ].map((step) => (
+ <div key={step.label} className={clsx("rounded-xl border p-3", step.done ? "border-status-ok/20 bg-status-ok-soft/60" : "border-border bg-muted/50")}>
+ <div className="flex items-center gap-2">
+ {step.done ? <CheckCircle2 className="size-4 text-status-ok" /> : <span className="size-4 rounded-full border-2 border-muted-foreground/40" />}
+ <p className="text-xs font-bold text-foreground">{step.label}</p>
+ </div>
+ <p className="mt-1 pl-6 text-[10px] text-muted-foreground">{step.helper}</p>
+ </div>
+ ))}
+ </div>
+ </div>
+ <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+ <div className="rounded-xl border border-border bg-card p-4">
+ <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Aluguel base</p>
+ <p className="mt-1 text-xl font-bold text-foreground">{formatCurrency(monthlyBase)}</p>
+ </div>
+ <div className="rounded-xl border border-border bg-card p-4">
+ <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">Itens fixos inclusos</p>
+ <p className="mt-1 text-xl font-bold text-foreground">{formatCurrency(bundledTotal)}</p>
+ </div>
+ <div className="rounded-xl border border-primary-100 bg-primary-50 p-4">
+ <p className="text-[10px] font-bold uppercase tracking-wide text-primary-700">Receita da imobiliária · {effectiveAdminFeePct.toLocaleString('pt-BR')}%</p>
+ <p className="mt-1 text-xl font-bold text-primary-800">{formatCurrency(agencyRevenue)}</p>
+ </div>
+ <div className="rounded-xl border border-status-ok/20 bg-status-ok-soft p-4">
+ <p className="text-[10px] font-bold uppercase tracking-wide text-status-ok">Repasse-base ao proprietário</p>
+ <p className="mt-1 text-xl font-bold text-status-ok">{formatCurrency(ownerBaseEstimate)}</p>
+ <p className="mt-1 text-[10px] text-muted-foreground">Antes de contas e outras deduções.</p>
+ </div>
  </div>
  {chargeConfigLocked && (
  <div className="bg-status-warning-soft border border-status-warning/30 text-status-warning text-xs font-medium px-4 py-3 rounded-lg flex items-start gap-2">
@@ -212,8 +295,9 @@ export function RentalSettingsPanel({
  </div>
  )}
  <section>
- <h3 className="text-sm font-bold text-foreground mb-4">Valores e Vencimento</h3>
- <div className="grid grid-cols-2 gap-4">
+ <h3 className="text-sm font-bold text-foreground mb-1">Plano-base e primeiro aluguel</h3>
+ <p className="mb-4 text-xs text-muted-foreground">Define o calendário recorrente e como tratar o período entre o início do contrato e a primeira competência.</p>
+ <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
  <div>
  <label className="block text-xs font-medium text-foreground mb-1">Valor do Aluguel (R$)</label>
  <input
@@ -238,7 +322,7 @@ export function RentalSettingsPanel({
  />
  </div>
  <div>
- <label className="block text-xs font-medium text-foreground mb-1">Primeira Cobrança - Data</label>
+ <label className="block text-xs font-medium text-foreground mb-1">Data da primeira cobrança</label>
  <input
  type="date"
  value={chargeConfigForm.firstChargeDate}
@@ -247,24 +331,41 @@ export function RentalSettingsPanel({
  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all disabled:opacity-60 disabled:cursor-not-allowed"
  />
  </div>
- <div>
- <label className="block text-xs font-medium text-foreground mb-1">Primeira Cobrança - Modo</label>
- <select
- value={chargeConfigForm.firstChargeType}
- onChange={(e) => setChargeConfigForm((f) => ({ ...f, firstChargeType: e.target.value as any }))}
+ <div className="sm:col-span-2">
+ <label className="block text-xs font-medium text-foreground mb-2">Tratamento do primeiro aluguel</label>
+ <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+ <button
+ type="button"
+ onClick={() => setChargeConfigForm((form) => ({ ...form, firstChargeType: 'same_month_pro_rata' }))}
  disabled={Boolean(rentalChargeConfig) || chargeConfigLocked}
- className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+ className={clsx(
+ "rounded-xl border p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-60",
+ chargeConfigForm.firstChargeType === 'same_month_pro_rata' ? "border-primary-300 bg-primary-50 ring-2 ring-primary-600/20" : "border-border bg-card hover:bg-muted",
+ )}
  >
- <option value="same_month_pro_rata">Pro-rata no mês de início</option>
- <option value="next_month_accumulated">Acumulada no próximo mês</option>
- </select>
+ <span className="block text-sm font-bold text-foreground">Cobrar pro-rata no início</span>
+ <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">Emite apenas os dias ocupados na primeira competência. Comissão de intermediação usa o valor efetivamente recebido.</span>
+ </button>
+ <button
+ type="button"
+ onClick={() => setChargeConfigForm((form) => ({ ...form, firstChargeType: 'next_month_accumulated' }))}
+ disabled={Boolean(rentalChargeConfig) || chargeConfigLocked}
+ className={clsx(
+ "rounded-xl border p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-60",
+ chargeConfigForm.firstChargeType === 'next_month_accumulated' ? "border-primary-300 bg-primary-50 ring-2 ring-primary-600/20" : "border-border bg-card hover:bg-muted",
+ )}
+ >
+ <span className="block text-sm font-bold text-foreground">Acumular no próximo mês</span>
+ <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">Soma o pro-rata ao próximo aluguel. Se a corretagem não couber, o saldo continua nas competências seguintes.</span>
+ </button>
+ </div>
  </div>
  </div>
  </section>
  <section>
- <h3 className="text-sm font-bold text-foreground mb-4">Taxas e Encargos</h3>
- <p className="text-xs text-muted-foreground mb-3">Valores persistidos no contrato. Vazio = usa o padrão global (8% admin / 2% multa / 1% juros).</p>
- <div className="grid grid-cols-2 gap-4">
+ <h3 className="text-sm font-bold text-foreground mb-1">Receita e encargos do contrato</h3>
+ <p className="text-xs text-muted-foreground mb-3">Se o campo ficar vazio, a locação herda o padrão da imobiliária: {defaultAdminFeePct.toLocaleString('pt-BR')}% administração, {defaultLateFeePct.toLocaleString('pt-BR')}% multa e {defaultMonthlyInterestPct.toLocaleString('pt-BR')}% juros ao mês.</p>
+ <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
  <div>
  <label className="block text-xs font-medium text-foreground mb-1">Taxa de Administração (%)</label>
  <input
@@ -272,7 +373,7 @@ export function RentalSettingsPanel({
  inputMode="decimal"
  value={chargeConfigForm.adminFeePct}
  onChange={(e) => setChargeConfigForm((f) => ({ ...f, adminFeePct: e.target.value }))}
- placeholder="8"
+ placeholder={String(defaultAdminFeePct)}
  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />
  <p className="text-[10px] text-muted-foreground mt-1">Aplicada na hora de gerar repasses</p>
@@ -284,7 +385,7 @@ export function RentalSettingsPanel({
  inputMode="decimal"
  value={chargeConfigForm.lateFeePct}
  onChange={(e) => setChargeConfigForm((f) => ({ ...f, lateFeePct: e.target.value }))}
- placeholder="2"
+ placeholder={String(defaultLateFeePct)}
  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />
  <p className="text-[10px] text-muted-foreground mt-1">Percentual flat aplicado quando a cobrança vence</p>
@@ -296,7 +397,7 @@ export function RentalSettingsPanel({
  inputMode="decimal"
  value={chargeConfigForm.monthlyInterestPct}
  onChange={(e) => setChargeConfigForm((f) => ({ ...f, monthlyInterestPct: e.target.value }))}
- placeholder="1"
+ placeholder={String(defaultMonthlyInterestPct)}
  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />
  <p className="text-[10px] text-muted-foreground mt-1">Convertido em juros pro-rata diários sobre o valor em aberto</p>
@@ -313,15 +414,31 @@ export function RentalSettingsPanel({
  </Button>
  </div>
  </section>
+ <section className="rounded-xl border border-border bg-card p-5">
+ <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+ <div className="flex items-start gap-3">
+ <div className="rounded-lg bg-primary-50 p-2 text-primary-700"><Layers3 className="size-4" /></div>
+ <div>
+ <h3 className="text-sm font-bold text-foreground">Composição mensal</h3>
+ <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Condomínio, IPTU, seguro e outros valores fixos cobrados junto do aluguel. Contas variáveis ficam na aba Contas.</p>
+ <p className="mt-2 text-xs font-bold text-foreground">Total previsto ao inquilino: {formatCurrency(monthlyBase + bundledTotal)}</p>
+ </div>
+ </div>
+ <Button variant="outline" onClick={onOpenComposition} disabled={!rentalChargeConfig} className="shrink-0">
+ <Layers3 className="size-4" /> {bundledTotal > 0 ? 'Editar composição' : 'Configurar composição'}
+ </Button>
+ </div>
+ {!rentalChargeConfig && <p className="mt-3 text-[11px] text-status-warning">Salve o plano-base para liberar a composição mensal.</p>}
+ </section>
  <div className="flex justify-between items-center pt-4 gap-3">
  <Button
  variant="outline"
  onClick={handleGenerateCharges}
  loading={generateRentalChargesMutation.isPending}
- loadingText="Gerando…"
+ loadingText="Emitindo…"
  disabled={!rentalChargeConfig}
  >
- <Receipt className="w-4 h-4" /> Gerar Cobranças
+ <Receipt className="w-4 h-4" /> Emitir cobranças previstas
  </Button>
  <Button
  onClick={handleSaveChargeConfig}
@@ -329,19 +446,19 @@ export function RentalSettingsPanel({
  loadingText="Salvando…"
  disabled={chargeConfigLocked}
  >
- {rentalChargeConfig ? 'Atualizar Configuração' : 'Criar Configuração'}
+ {rentalChargeConfig ? 'Salvar alterações do plano' : 'Criar plano-base'}
  </Button>
  </div>
  </div>
  ))}
- {settingsTab === 'pagamento' && (utilityAccountsLoading ? (
+ {settingsTab === 'contas' && (utilityAccountsLoading ? (
  <RentalSettingsSkeleton label="Carregando contas vinculadas" />
  ) : (
  <div className="space-y-4">
  <div className="flex items-start justify-between mb-2 gap-3">
  <div>
- <h3 className="text-base font-bold text-foreground">Pagamento Automático</h3>
- <p className="text-sm text-muted-foreground">Ative o débito automático para cada conta vinculada e registre a forma de pagamento (débito em conta, cartão recorrente, etc.).</p>
+ <h3 className="text-base font-bold text-foreground">Contas, responsabilidades e lançamentos</h3>
+ <p className="text-sm text-muted-foreground">Veja quem absorve cada valor e se ele acompanha o aluguel, gera lançamento mensal ou é apenas informativo.</p>
  </div>
  <Button
  variant="outline"
@@ -354,7 +471,7 @@ export function RentalSettingsPanel({
  <EmptyState
  icon={Zap}
  title="Nenhuma conta vinculada ainda"
- message="Vincule uma conta de consumo (na aba Contas) para então configurar o pagamento automático."
+ message="Vincule condomínio, IPTU, consumo ou outra obrigação e defina seu efeito financeiro."
  />
  ) : (
  <>
@@ -371,18 +488,22 @@ export function RentalSettingsPanel({
  {utilityTypeIcon(account.type)}
  </div>
  <div className="min-w-0">
- <div className="flex items-center gap-2">
+ <div className="flex flex-wrap items-center gap-2">
  <h4 className="text-sm font-bold text-foreground">{utilityTypeLabel(account.type)}</h4>
  <span className={clsx(
  "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border",
- account.auto_pay_enabled
- ? "bg-status-ok-soft text-status-ok border-status-ok/20"
+ account.billing_mode === 'VARIABLE_SEPARATE'
+ ? "bg-status-warning-soft text-status-warning border-status-warning/20"
+ : account.billing_mode === 'BUNDLED'
+ ? "bg-primary-50 text-primary-700 border-primary-100"
  : "bg-muted text-muted-foreground border-border"
- )}>{account.auto_pay_enabled ? 'Auto ativado' : 'Manual'}</span>
+ )}>{modeLabel(account)}</span>
+ {account.auto_pay_enabled && <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-status-ok-soft text-status-ok border-status-ok/20">Forma recorrente conferida</span>}
  </div>
  <p className="text-xs text-muted-foreground mt-0.5">
- {account.provider} — {formatCurrency((account.estimated_amount_cents || 0) / 100)} · Pago por: {account.responsible_party === 'TENANT' ? 'Inquilino' : 'Proprietário'}
+ {account.provider} — {formatCurrency((account.estimated_amount_cents || 0) / 100)} · Responsável: {account.responsible_party === 'TENANT' ? 'Inquilino' : account.responsible_party === 'OWNER' ? 'Proprietário' : 'Imobiliária'}
  </p>
+ {account.billing_mode === 'BUNDLED' && account.bundled_item_key && <p className="mt-1 text-[11px] text-muted-foreground">Item da composição: <span className="font-medium text-foreground">{account.bundled_item_key}</span></p>}
  {account.payment_method && !isEditing && (
  <p className="text-[11px] text-muted-foreground mt-1">Forma de pagamento: <span className="font-medium text-foreground">{account.payment_method}</span></p>
  )}
@@ -390,6 +511,11 @@ export function RentalSettingsPanel({
  </div>
 
  <div className="flex items-center gap-2 shrink-0">
+ {account.billing_mode === 'VARIABLE_SEPARATE' && (
+ <Button variant="outline" size="sm" onClick={() => onLaunchUtilityCharge(account)}>
+ <Receipt className="size-3.5" /> Lançar mês
+ </Button>
+ )}
  <button
  onClick={() => {
  updateUtilityAccountMutation.mutate({
@@ -404,7 +530,7 @@ export function RentalSettingsPanel({
  updateUtilityAccountMutation.isPending && "opacity-60 cursor-not-allowed"
  )}
  aria-pressed={account.auto_pay_enabled}
- aria-label="Alternar pagamento automático"
+ aria-label="Alternar conferência da forma recorrente"
  >
  <span className={clsx(
  "inline-block h-4 w-4 transform rounded-full bg-card shadow transition-transform",
@@ -418,13 +544,13 @@ export function RentalSettingsPanel({
  setEditingPaymentForAccount(account.id);
  setPaymentMethodDraft(account.payment_method ?? "");
  }}
- ><Settings className="w-3.5 h-3.5" /> Configurar</Button>
+ ><Settings className="w-3.5 h-3.5" /> Forma de pagamento</Button>
  </div>
  </div>
 
  {isEditing && (
  <div className="mt-4 pt-4 border-t border-border space-y-3">
- <label className="block text-xs font-medium text-foreground">Forma de Pagamento</label>
+ <label className="block text-xs font-medium text-foreground">Forma recorrente cadastrada</label>
  <input
  type="text"
  value={paymentMethodDraft}
@@ -470,9 +596,9 @@ export function RentalSettingsPanel({
  )}
 
  <div className="bg-primary-50 border border-primary-100 p-4 rounded-xl mt-6">
- <h4 className="text-sm font-bold text-primary-600 flex items-center gap-2 mb-1"><Zap className="w-4 h-4" /> Como funciona o pagamento automático?</h4>
+ <h4 className="text-sm font-bold text-primary-600 flex items-center gap-2 mb-1"><Zap className="w-4 h-4" /> O que esta configuração faz?</h4>
  <p className="text-xs text-primary-700 leading-relaxed">
- Contas com a flag ativada são marcadas como pagas automaticamente quando a respectiva cobrança é processada. A forma de pagamento aqui registrada é informativa: a execução real depende da integração da concessionária ou do meio de pagamento (débito em conta, cartão recorrente).
+ A forma de pagamento e a conferência são registros operacionais. Elas não debitam uma conta bancária nem confirmam pagamento sem integração. O efeito contábil vem do modo de cobrança e do responsável definidos em cada conta.
  </p>
  </div>
  </div>

@@ -78,7 +78,6 @@ func (r *journalPostgresRepository) GetBySourceEventID(ctx context.Context, tena
 }
 
 func (r *journalPostgresRepository) UpdateStatus(ctx context.Context, entry *journal.Entry, expected time.Time) (bool, error) {
-	expectedVersion := expected.Format(time.RFC3339Nano)
 	entry.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
 	metadata, err := json.Marshal(entry)
 	if err != nil {
@@ -91,10 +90,10 @@ func (r *journalPostgresRepository) UpdateStatus(ctx context.Context, entry *jou
 		  AND tenant_id = $4
 		  AND deleted_at IS NULL
 		  AND (
-			metadata->>'updated_at' = $5
+			NULLIF(metadata->>'updated_at', '')::timestamptz = $5
 			OR ($6 AND NOT (metadata ? 'updated_at'))
 		  )
-	`, string(metadata), entry.UpdatedAt, entry.ID, entry.TenantID, expectedVersion, expected.IsZero())
+	`, string(metadata), entry.UpdatedAt, entry.ID, entry.TenantID, expected, expected.IsZero())
 	if err != nil {
 		return false, err
 	}

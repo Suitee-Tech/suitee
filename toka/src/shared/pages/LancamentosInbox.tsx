@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback, useEffect } from "react";
+import { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AlertOctagon, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import { Button } from "../ui/button";
 import { LancamentosKpis, type LancamentosKpiView } from "../components/lancamentos/LancamentosKpis";
 import { LancamentosFilters } from "../components/lancamentos/LancamentosFilters";
 import { LancamentosTable } from "../components/lancamentos/LancamentosTable";
+import { EconomicOperationsTable } from "../components/lancamentos/EconomicOperationsTable";
 import { LancamentoSimpleDrawer } from "../components/lancamentos/LancamentoSimpleDrawer";
 import { NovoLancamentoModal, type NovoLancamentoKind } from "../components/lancamentos/NovoLancamentoModal";
 import { NovaComissaoModal } from "../components/lancamentos/NovaComissaoModal";
@@ -20,11 +21,12 @@ import { CommissionDetailDrawer, type CommissionDrawerAction } from "../componen
 import { NovoRepasseModal } from "../components/NovoRepasseModal";
 import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
-import { MarkPaidCommissionModal } from "../components/MarkPaidCommissionModal";
+import { MarkPaidCommissionModal, type MarkPaidCommissionMode } from "../components/MarkPaidCommissionModal";
 import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
 
 import { applyFilters, groupByKind, useLancamentosList, type LancamentosFilters as FiltersState } from "../queries/lancamentos";
 import type { Lancamento, LancamentoKind, LancamentoStatus } from "../lib/lancamentos/types";
+import { enrichLancamentos, groupEconomicOperations } from "../lib/lancamentos/presentation";
 
 import { chargeService, type Charge } from "../services/charge.service";
 import { commissionService, type Commission } from "../services/commission.service";
@@ -40,7 +42,7 @@ import { usePermissionsContext } from "../context/PermissionsContext";
 import { formatCurrencyBRL0 } from "../utils/format";
 import { mapChargeStatus } from "../utils/charge";
 
-type ActiveTab = LancamentoKind | "all" | "pagadores";
+type ActiveTab = LancamentoKind | "all" | "ledger" | "pagadores";
 const OPEN_STATUSES = ["pendente", "aprovado", "parcial", "vencido"] as const;
 const FILTER_STATUSES = new Set<LancamentoStatus>([
   "pendente",
@@ -53,6 +55,11 @@ const FILTER_STATUSES = new Set<LancamentoStatus>([
   "revertido",
 ]);
 
+const isRentalContractType = (value?: string) => {
+  const normalized = (value || "").trim().toLowerCase();
+  return normalized === "rent" || normalized === "rental" || normalized === "locacao" || normalized === "locação";
+};
+
 function parseStatuses(value: string | null): LancamentoStatus[] {
   if (!value) return [];
   return value
@@ -63,6 +70,7 @@ function parseStatuses(value: string | null): LancamentoStatus[] {
 function parseKindTab(v: string | null): ActiveTab {
   if (!v) return "all";
   if (v === "all") return "all";
+  if (v === "ledger") return "ledger";
   if (v === "pagadores") return "pagadores";
   if (v === "charge" || v === "commission" || v === "transfer" || v === "royalty" || v === "transaction") return v;
   return "all";
@@ -81,9 +89,11 @@ function kindLabel(kind: ActiveTab) {
     case "transaction":
       return "Caixa";
     case "pagadores":
-      return "Pagadores";
+      return "Partes";
+    case "ledger":
+      return "Livro";
     default:
-      return "Todos";
+      return "Operações";
   }
 }
 
@@ -100,6 +110,7 @@ export function LancamentosInbox() {
     const q = searchParams.get("q") || "";
     const divergentOnly = searchParams.get("divergent") === "1";
     const flow = searchParams.get("flow");
+    const dateBasis = searchParams.get("date_basis");
     return {
       search: q,
       statuses: parseStatuses(searchParams.get("status")),
@@ -107,6 +118,7 @@ export function LancamentosInbox() {
       to: searchParams.get("to") || undefined,
       divergentOnly: divergentOnly || undefined,
       flow: flow === "receber" || flow === "pagar" ? flow : undefined,
+      dateBasis: dateBasis === "settled" || dateBasis === "created" ? dateBasis : "operational",
       counterparty: counterparty_id ? { id: counterparty_id, kind: (counterparty_kind as any) || undefined } : undefined,
     };
   });
@@ -120,9 +132,14 @@ export function LancamentosInbox() {
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
 
-  const { data: allLancamentos, isLoading, partialFailures, refetchAll } = useLancamentosList();
+  const { data: rawLancamentos, isLoading, partialFailures, refetchAll } = useLancamentosList();
+  const allLancamentos = useMemo(
+    () => enrichLancamentos(rawLancamentos, { contracts, properties, leads, agents }),
+    [rawLancamentos, contracts, properties, leads, agents],
+  );
   const lancamentos = useMemo(() => applyFilters(allLancamentos, filters), [allLancamentos, filters]);
   const grouped = useMemo(() => groupByKind(lancamentos), [lancamentos]);
+  const operations = useMemo(() => groupEconomicOperations(lancamentos), [lancamentos]);
   const allCount = lancamentos.length;
 
   const [drawerOpen, setDrawerOpen] = useState<DrawerKind>(null);
@@ -137,9 +154,15 @@ export function LancamentosInbox() {
 
   const [editingCommission, setEditingCommission] = useState<Commission | null>(null);
   const [markPaidCommission, setMarkPaidCommission] = useState<Commission | null>(null);
+  const [markPaidCommissionMode, setMarkPaidCommissionMode] = useState<MarkPaidCommissionMode>("mark-paid");
+  const [reverseCommission, setReverseCommission] = useState<Commission | null>(null);
 
   const [novoRepasseOpen, setNovoRepasseOpen] = useState(false);
   const [novaTransacaoDir, setNovaTransacaoDir] = useState<NovaTransacaoDirection | null>(null);
+  const [settlingTransactionId, setSettlingTransactionId] = useState<string | null>(null);
+  const settlingTransactionRef = useRef<string | null>(null);
+  const [transferActionKey, setTransferActionKey] = useState<string | null>(null);
+  const transferActionRef = useRef<string | null>(null);
 
   useEffect(() => {
     const next = parseKindTab(searchParams.get("kind"));
@@ -169,6 +192,9 @@ export function LancamentosInbox() {
       statuses: view === "receber" || view === "pagar" ? [...OPEN_STATUSES] : view === "vencidos" ? ["vencido"] : [],
       flow: view === "receber" || view === "pagar" ? view : undefined,
       divergentOnly: view === "divergencias" ? true : undefined,
+      from: undefined,
+      to: undefined,
+      dateBasis: "operational",
     };
     setFilters(next);
     setActiveTab("all");
@@ -177,6 +203,9 @@ export function LancamentosInbox() {
       flow: next.flow,
       divergent: next.divergentOnly ? "1" : null,
       status: next.statuses?.join(",") || null,
+      from: null,
+      to: null,
+      date_basis: null,
     });
   };
 
@@ -197,12 +226,14 @@ export function LancamentosInbox() {
 
   const openChargeDetail = async (l: Lancamento) => {
     if (l.kind !== "charge") return;
+    setSelectedLancamento(l);
     const charge = l.source as Charge;
     setEditingCharge(charge);
   };
 
   const openCommissionDetail = async (l: Lancamento) => {
     if (l.kind !== "commission") return;
+    setSelectedLancamento(l);
     const commission = l.source as Commission;
     setEditingCommission(commission);
   };
@@ -217,19 +248,19 @@ export function LancamentosInbox() {
 
   const navigateToSpecific = (l: Lancamento) => {
     if (l.kind === "charge") {
-      navigate("/finance?tab=cobrancas");
+      navigate("/financeiro?module=cobrancas");
       return;
     }
     if (l.kind === "commission") {
-      navigate("/finance?tab=comissoes");
+      navigate("/financeiro?module=comissoes");
       return;
     }
     if (l.kind === "transfer") {
-      navigate("/finance?tab=repasses");
+      navigate("/financeiro?module=repasses");
       return;
     }
     if (l.kind === "royalty") {
-      navigate("/finance?tab=royalties");
+      navigate("/financeiro/payouts");
       return;
     }
     if (l.kind === "transaction") {
@@ -239,38 +270,98 @@ export function LancamentosInbox() {
   };
 
   const handleSettleTransaction = async (l: Lancamento) => {
+    if (l.kind !== "transaction") return;
+    if (settlingTransactionRef.current === l.id) return;
+
+    settlingTransactionRef.current = l.id;
+    setSettlingTransactionId(l.id);
+
     try {
       await transactionService.settle(l.id);
       toast.success("Lançamento baixado.");
       closeDrawer();
       refetchAll();
     } catch (err) {
-      console.error(err);
-      toast.error("Não foi possível dar baixa no lançamento.");
+      const error = err as {
+        response?: { status?: number; data?: { message?: string } };
+      };
+      const status = error.response?.status;
+
+      if (status === 404 || status === 409) {
+        closeDrawer();
+        refetchAll();
+        toast.warning(
+          status === 404
+            ? "Este lançamento não está mais disponível como transação. A lista foi atualizada."
+            : "Este lançamento já foi pago, revertido ou alterado por outra operação. A lista foi atualizada; confira o status antes de tentar novamente.",
+        );
+      } else {
+        console.error(err);
+        toast.error(error.response?.data?.message || "Não foi possível dar baixa no lançamento.");
+      }
+    } finally {
+      if (settlingTransactionRef.current === l.id) {
+        settlingTransactionRef.current = null;
+        setSettlingTransactionId(null);
+      }
     }
   };
 
   const handleApproveTransfer = async (l: Lancamento) => {
+    if (l.kind !== "transfer") return;
+    const actionKey = `approve:${l.id}`;
+    if (transferActionRef.current === actionKey) return;
+    transferActionRef.current = actionKey;
+    setTransferActionKey(actionKey);
     try {
       await transferService.approve(l.id);
       toast.success("Repasse aprovado.");
       closeDrawer();
       refetchAll();
     } catch (err) {
-      console.error(err);
-      toast.error("Não foi possível aprovar o repasse.");
+      const error = err as { response?: { status?: number; data?: { message?: string } } };
+      if (error.response?.status === 404 || error.response?.status === 409) {
+        closeDrawer();
+        refetchAll();
+        toast.warning("O repasse foi alterado por outra operação. A lista foi atualizada; confira o status atual.");
+      } else {
+        console.error(err);
+        toast.error(error.response?.data?.message || "Não foi possível aprovar o repasse.");
+      }
+    } finally {
+      if (transferActionRef.current === actionKey) {
+        transferActionRef.current = null;
+        setTransferActionKey(null);
+      }
     }
   };
 
   const handleProcessTransfer = async (l: Lancamento) => {
+    if (l.kind !== "transfer") return;
+    const actionKey = `process:${l.id}`;
+    if (transferActionRef.current === actionKey) return;
+    transferActionRef.current = actionKey;
+    setTransferActionKey(actionKey);
     try {
       await transferService.process(l.id);
       toast.success("Repasse processado.");
       closeDrawer();
       refetchAll();
     } catch (err) {
-      console.error(err);
-      toast.error("Não foi possível processar o repasse.");
+      const error = err as { response?: { status?: number; data?: { message?: string } } };
+      if (error.response?.status === 404 || error.response?.status === 409) {
+        closeDrawer();
+        refetchAll();
+        toast.warning("O repasse foi alterado por outra operação. A lista foi atualizada; confira o status atual.");
+      } else {
+        console.error(err);
+        toast.error(error.response?.data?.message || "Não foi possível processar o repasse.");
+      }
+    } finally {
+      if (transferActionRef.current === actionKey) {
+        transferActionRef.current = null;
+        setTransferActionKey(null);
+      }
     }
   };
 
@@ -306,7 +397,20 @@ export function LancamentosInbox() {
     return {
       tenantLabel: contract?.client,
       propertyLabel: property?.title,
-      ownerLabel: charge.owner_id,
+      ownerLabel: leads.find((lead) => lead.id === charge.owner_id)?.name || charge.owner_id,
+    };
+  }, [selectedLancamento, contracts, properties, leads]);
+
+  const selectedCommissionLabels = useMemo(() => {
+    if (!selectedLancamento || selectedLancamento.kind !== "commission") return {};
+    const commission = selectedLancamento.source as Commission;
+    const contract = contracts.find((item) => item.id === commission.contract_id || item.deal_id === commission.deal_id);
+    const property = properties.find((item) => item.id === contract?.property_id);
+    const contractReference = contract?.display_id || (contract?.id ? `#${contract.id.slice(0, 8)}` : undefined);
+    return {
+      brokerLabel: selectedLancamento.counterparty.label,
+      contractLabel: [property?.title || contract?.property_title, contractReference ? `Contrato ${contractReference}` : undefined].filter(Boolean).join(" · "),
+      rentalOrigin: isRentalContractType(contract?.type),
     };
   }, [selectedLancamento, contracts, properties]);
 
@@ -336,11 +440,20 @@ export function LancamentosInbox() {
   const onCommissionAction = async (action: CommissionDrawerAction, commission: Commission) => {
     if (commission.payout_order_id) {
       toast.info("Esta comissão é gerenciada pela ordem de payout vinculada.");
+      setEditingCommission(null);
       closeDrawer();
       navigate("/financeiro/payouts");
       return;
     }
     if (action === "pay") {
+      setEditingCommission(null);
+      setMarkPaidCommissionMode("mark-paid");
+      setMarkPaidCommission(commission);
+      return;
+    }
+    if (action === "attach-proof") {
+      setEditingCommission(null);
+      setMarkPaidCommissionMode("attach-proof");
       setMarkPaidCommission(commission);
       return;
     }
@@ -369,18 +482,22 @@ export function LancamentosInbox() {
       return;
     }
     if (action === "reverse") {
-      const reason = window.prompt("Motivo do estorno da comissão:");
-      if (reason === null) return;
-      try {
-        await commissionService.reverse(commission.id, reason);
-        toast.success("Comissão estornada.");
-        refetchAll();
-        closeDrawer();
-      } catch (err) {
-        console.error(err);
-        toast.error("Não foi possível estornar a comissão.");
-      }
+      setReverseCommission(commission);
       return;
+    }
+  };
+
+  const handleReverseCommission = async (reason: string) => {
+    if (!reverseCommission) return;
+    try {
+      await commissionService.reverse(reverseCommission.id, reason);
+      toast.success("Comissão estornada. Recrie a composição com os valores corrigidos.");
+      setReverseCommission(null);
+      setEditingCommission(null);
+      refetchAll();
+    } catch (err) {
+      console.error(err);
+      toast.error("Não foi possível estornar a comissão.");
     }
   };
 
@@ -447,12 +564,12 @@ export function LancamentosInbox() {
   const handleMarkPaidCommission = async (commissionId: string, payload: any) => {
     try {
       await commissionService.pay(commissionId, payload);
-      toast.success("Comissão marcada como paga.");
+      toast.success(markPaidCommissionMode === "attach-proof" ? "Comprovante anexado à comissão." : "Comissão marcada como paga.");
       setMarkPaidCommission(null);
       refetchAll();
     } catch (err) {
       console.error(err);
-      toast.error("Não foi possível marcar a comissão como paga.");
+      throw err;
     }
   };
 
@@ -473,7 +590,7 @@ export function LancamentosInbox() {
   );
 
   const visible = useMemo(() => {
-    if (activeTab === "all" || activeTab === "pagadores") return lancamentos;
+    if (activeTab === "all" || activeTab === "ledger" || activeTab === "pagadores") return lancamentos;
     return grouped[activeTab as LancamentoKind];
   }, [activeTab, grouped, lancamentos]);
 
@@ -506,7 +623,7 @@ export function LancamentosInbox() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Lançamentos</h1>
           <p className="text-sm text-muted-foreground">
-            Operação unificada de cobranças, pagamentos, repasses, royalties e caixa · {visible.length} {visible.length === 1 ? "registro" : "registros"}
+            Eventos econômicos, obrigações e caixa em uma trilha auditável · {operations.length} {operations.length === 1 ? "operação" : "operações"}
           </p>
         </div>
         {headerRight}
@@ -516,23 +633,33 @@ export function LancamentosInbox() {
 
       <Tabs value={activeTab} onValueChange={(v) => onTabChange(parseKindTab(v))} className="space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
-          <TabsList>
-            <TabsTrigger value="all">Todos ({allCount})</TabsTrigger>
-            <TabsTrigger value="charge">Cobranças ({grouped.charge.length})</TabsTrigger>
-            <TabsTrigger value="commission">Comissões ({grouped.commission.length})</TabsTrigger>
-            <TabsTrigger value="transfer">Repasses ({grouped.transfer.length})</TabsTrigger>
-            <TabsTrigger value="royalty">Royalties ({grouped.royalty.length})</TabsTrigger>
-            <TabsTrigger value="transaction">Caixa ({grouped.transaction.length})</TabsTrigger>
-            <TabsTrigger value="pagadores">Pagadores</TabsTrigger>
-          </TabsList>
-          <div className="text-xs text-muted-foreground font-bold">{kindLabel(activeTab)}</div>
+          <div className="max-w-full overflow-x-auto pb-1">
+            <TabsList>
+              <TabsTrigger value="all">Operações ({operations.length})</TabsTrigger>
+              <TabsTrigger value="ledger">Livro ({allCount})</TabsTrigger>
+              <TabsTrigger value="charge">Cobranças ({grouped.charge.length})</TabsTrigger>
+              <TabsTrigger value="commission">Comissões ({grouped.commission.length})</TabsTrigger>
+              <TabsTrigger value="transfer">Repasses ({grouped.transfer.length})</TabsTrigger>
+              <TabsTrigger value="royalty">Royalties ({grouped.royalty.length})</TabsTrigger>
+              <TabsTrigger value="transaction">Caixa ({grouped.transaction.length})</TabsTrigger>
+              <TabsTrigger value="pagadores">Partes</TabsTrigger>
+            </TabsList>
+          </div>
+          <div className="text-xs text-muted-foreground font-bold">{activeTab === "all" ? "Visão por evento" : kindLabel(activeTab)}</div>
         </div>
 
-        <LancamentosFilters value={filters} onChange={(next) => { setFilters(next); updateUrl({ q: next.search || null, divergent: next.divergentOnly ? "1" : null, flow: next.flow, status: next.statuses?.join(",") || null, from: next.from, to: next.to }); }} />
+        <LancamentosFilters value={filters} onChange={(next) => { setFilters(next); updateUrl({ q: next.search || null, divergent: next.divergentOnly ? "1" : null, flow: next.flow, status: next.statuses?.join(",") || null, from: next.from, to: next.to, date_basis: next.dateBasis && next.dateBasis !== "operational" ? next.dateBasis : null }); }} />
 
         <TabsContent value={activeTab}>
           {activeTab === "pagadores" ? (
             <PagadoresView lancamentos={lancamentos} onSelect={onSelectPagador} />
+          ) : activeTab === "all" ? (
+            <EconomicOperationsTable
+              operations={operations}
+              isLoading={isLoading}
+              onSelect={tableSelect}
+              onOpenRentalPlan={(contractId) => navigate(`/locacao/${contractId}`)}
+            />
           ) : (
             <LancamentosTable
               lancamentos={visible}
@@ -549,10 +676,20 @@ export function LancamentosInbox() {
           lancamento={selectedLancamento}
           onClose={closeDrawer}
           onNavigate={navigateToSpecific}
+          divergenceActionLabel={
+            drawerOpen === "royalty" ? "Abrir payout" : drawerOpen === "transfer" ? "Abrir repasses" : undefined
+          }
+          onResolveDivergence={(lancamento) => {
+            closeDrawer();
+            navigate(lancamento.kind === "royalty" ? "/financeiro/payouts" : "/financeiro?module=repasses");
+          }}
           actions={{
             canApprove: drawerOpen === "transfer" && selectedLancamento.status === "pendente" && canApproveTransfer,
             canProcess: drawerOpen === "transfer" && selectedLancamento.status === "aprovado" && canApproveTransfer,
             canSettle: drawerOpen === "transaction" && (selectedLancamento.status === "pendente" || selectedLancamento.status === "vencido") && canWrite,
+            approving: transferActionKey === `approve:${selectedLancamento.id}`,
+            processing: transferActionKey === `process:${selectedLancamento.id}`,
+            settling: settlingTransactionId === selectedLancamento.id,
             onApprove: () => handleApproveTransfer(selectedLancamento),
             onProcess: () => handleProcessTransfer(selectedLancamento),
             onSettle: () => handleSettleTransaction(selectedLancamento),
@@ -569,14 +706,19 @@ export function LancamentosInbox() {
           propertyLabel={selectedChargeLabels.propertyLabel}
           onClose={() => setEditingCharge(null)}
           onAction={onChargeAction}
+          onResolveDivergence={() => {
+            setEditingCharge(null);
+            navigate("/financeiro?module=conciliacao");
+          }}
         />
       )}
 
       {editingCommission && (
         <CommissionDetailDrawer
           commission={editingCommission}
-          brokerLabel={editingCommission.broker_id}
-          contractLabel={editingCommission.contract_id}
+          brokerLabel={selectedCommissionLabels.brokerLabel || editingCommission.broker_id}
+          contractLabel={selectedCommissionLabels.contractLabel || editingCommission.contract_id}
+          rentalOrigin={selectedCommissionLabels.rentalOrigin}
           onClose={() => setEditingCommission(null)}
           onAction={onCommissionAction}
           onCommissionChange={(updated) => setEditingCommission(updated)}
@@ -614,6 +756,7 @@ export function LancamentosInbox() {
           onSave={handleCreateRepasse}
           contracts={contracts}
           properties={properties}
+          leads={leads}
         />
       )}
 
@@ -628,8 +771,9 @@ export function LancamentosInbox() {
 
       {markPaidCommission && (
         <MarkPaidCommissionModal
+          mode={markPaidCommissionMode}
           commissionId={markPaidCommission.id}
-          brokerLabel={markPaidCommission.broker_id}
+          brokerLabel={agents.find((agent) => agent.id === markPaidCommission.broker_id)?.name || markPaidCommission.broker_id}
           netAmount={markPaidCommission.net_amount}
           onClose={() => setMarkPaidCommission(null)}
           onSave={handleMarkPaidCommission}
@@ -641,6 +785,21 @@ export function LancamentosInbox() {
         contextLine={cancelCharge ? `${cancelCharge.description || "Cobrança"} · ${formatCurrencyBRL0(cancelCharge.total_amount || cancelCharge.amount)} · ${mapChargeStatus(cancelCharge.status)}` : undefined}
         onCancel={() => setCancelCharge(null)}
         onConfirm={handleCancelCharge}
+      />
+
+      <CancelarCobrancaDialog
+        open={!!reverseCommission}
+        title="Estornar comissão"
+        description="O estorno preserva a comissão original no histórico e reverte o lançamento de caixa vinculado. Depois, recrie a comissão com a composição correta."
+        contextLine={
+          reverseCommission
+            ? `${reverseCommission.role || "Comissão"} · ${formatCurrencyBRL0(reverseCommission.net_amount ?? reverseCommission.amount)}`
+            : undefined
+        }
+        confirmLabel="Confirmar estorno"
+        loadingText="Estornando..."
+        onCancel={() => setReverseCommission(null)}
+        onConfirm={handleReverseCommission}
       />
     </div>
   );

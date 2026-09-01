@@ -1,9 +1,10 @@
 package handlers
 
 import (
+	"encoding/base64"
 	"fmt"
+	"io"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -11,25 +12,26 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 )
 
-// ProofUploadHandler é um endpoint genérico que aceita upload de
-// comprovantes financeiros (payout, charge reconciliation, commission)
-// e devolve uma URL assinada (TTL curto). O caller (UI) anexa o URL ao
-// markPaid do payout / commission / charge reconcile-manual.
+// ProofUploadHandler é um endpoint genérico que aceita upload e visualização
+// autenticada de comprovantes financeiros (payout, charge reconciliation,
+// commission). O caller (UI) anexa o link interno ao markPaid do payout /
+// commission / charge reconcile-manual.
 //
 // Storage: bucket "financial-proofs" via pkg/storage.SupabaseStorage.
-// LGPD: bucket é privado; URLs assinadas duram ProofURLTTL.
+// LGPD: bucket é privado; o conteúdo só sai pelo endpoint autenticado.
 type ProofUploadHandler struct {
 	storage storage.Service
 	bucket  string
 }
 
 const (
-	ProofBucket = "financial-proofs"
-	ProofURLTTL = 24 * time.Hour
+	ProofBucket       = storage.FinancialProofsBucket
+	ProofContentRoute = "/api/v1/proofs/content/"
 )
 
 // validProofKinds restringe os valores aceitos em ?kind= — espelha as
@@ -42,20 +44,27 @@ var validProofKinds = map[string]bool{
 	"commission": true,
 }
 
+var proofExtensionByContentType = map[string]string{
+	"application/pdf": ".pdf",
+	"image/jpeg":      ".jpg",
+	"image/png":       ".png",
+}
+
 func NewProofUploadHandler(s storage.Service) *ProofUploadHandler {
 	return &ProofUploadHandler{storage: s, bucket: ProofBucket}
 }
 
 type ProofUploadResponse struct {
 	URL       string `json:"url"`
+	ObjectKey string `json:"object_key"`
 	Filename  string `json:"filename"`
 	SizeBytes int64  `json:"size_bytes"`
-	ExpiresAt string `json:"expires_at"`
+	ExpiresAt string `json:"expires_at,omitempty"`
 }
 
 // Upload godoc
 // @Summary      Upload financial proof
-// @Description  Multipart upload de um comprovante (PDF/imagem). Devolve URL assinada com TTL.
+// @Description  Multipart upload de um comprovante (PDF/imagem). Devolve um link interno que exige autenticação para leitura.
 // @Tags         proofs
 // @Accept       multipart/form-data
 // @Produce      json
@@ -69,7 +78,7 @@ type ProofUploadResponse struct {
 // @Router       /proofs [post]
 func (h *ProofUploadHandler) Upload(c *gin.Context) {
 	if h.storage == nil {
-		response.Error(c, http.StatusServiceUnavailable, "proof upload disabled: storage is not configured")
+		response.Error(c, http.StatusServiceUnavailable, "proof storage is not configured")
 		return
 	}
 
@@ -100,13 +109,23 @@ func (h *ProofUploadHandler) Upload(c *gin.Context) {
 	}
 	defer f.Close()
 
-	contentType := file.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/octet-stream"
+	// Nao confia no Content-Type informado pelo navegador. Detectar os bytes
+	// impede que um executavel renomeado para .pdf seja persistido no bucket.
+	header := make([]byte, 512)
+	n, readErr := f.Read(header)
+	if readErr != nil && readErr != io.EOF {
+		respondInternalError(c, readErr)
+		return
 	}
-	ext := strings.ToLower(filepath.Ext(file.Filename))
-	if ext == "" {
-		ext = ".bin"
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	contentType := http.DetectContentType(header[:n])
+	ext, allowed := proofExtensionByContentType[contentType]
+	if !allowed {
+		response.ValidationError(c, "file must be PDF, JPG or PNG")
+		return
 	}
 	// Object path layout: <tenant>/<kind>/<yyyy-mm>/<uuid><ext>
 	// Mantém arquivos isolados por tenant + facilita TTL/cleanup por mês.
@@ -115,17 +134,12 @@ func (h *ProofUploadHandler) Upload(c *gin.Context) {
 		tenantID, kind, now.Format("2006-01"), uuid.NewString(), ext)
 
 	if _, err := h.storage.Upload(ctx, h.bucket, objName, contentType, f); err != nil {
-		response.InternalServerError(c, fmt.Sprintf("storage upload failed: %v", err))
-		return
-	}
-
-	// Devolve URL assinada (curto TTL). UI guarda só o path estável e
-	// reemite quando precisar do download — a tabela de proofs por
-	// entidade (payout_order.metadata.proof_url etc.) guarda o object
-	// path; a UI chama /proofs/sign novamente quando o usuário clica.
-	signed, err := h.storage.GetPresignedURL(ctx, h.bucket, objName, ProofURLTTL)
-	if err != nil {
-		response.InternalServerError(c, fmt.Sprintf("sign url failed: %v", err))
+		logger.ErrorContext(ctx, "financial proof upload failed",
+			"bucket", h.bucket,
+			"kind", kind,
+			"error", err.Error(),
+		)
+		response.Error(c, http.StatusServiceUnavailable, "proof storage temporarily unavailable")
 		return
 	}
 
@@ -142,9 +156,133 @@ func (h *ProofUploadHandler) Upload(c *gin.Context) {
 	})
 
 	response.Created(c, "Proof uploaded successfully", ProofUploadResponse{
-		URL:       signed,
-		Filename:  objName,
+		URL:       proofContentURL(objName),
+		ObjectKey: objName,
+		Filename:  file.Filename,
 		SizeBytes: file.Size,
-		ExpiresAt: now.Add(ProofURLTTL).Format(time.RFC3339),
 	})
+}
+
+// View godoc
+// @Summary      View financial proof
+// @Description  Streams a private proof after authenticating and authorizing the current tenant.
+// @Tags         proofs
+// @Produce      application/pdf
+// @Produce      image/jpeg
+// @Produce      image/png
+// @Security     BearerAuth
+// @Param        token path string true "Opaque proof content token"
+// @Success      200 {file} binary
+// @Failure      401 {object} response.Response
+// @Failure      403 {object} response.Response
+// @Failure      404 {object} response.Response
+// @Router       /proofs/content/{token} [get]
+// View streams a private proof only after the API authentication and
+// finance:read middleware have accepted the caller. The browser receives no
+// storage URL or storage credential, so every read is re-authorized by the
+// application.
+func (h *ProofUploadHandler) View(c *gin.Context) {
+	if h.storage == nil {
+		response.Error(c, http.StatusServiceUnavailable, "proof storage is not configured")
+		return
+	}
+
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	objectKey, contentType, ok := decodeProofObjectToken(c.Param("token"), tenantID)
+	if !ok {
+		// Do not disclose whether another tenant's object exists.
+		response.NotFound(c, "proof not found")
+		return
+	}
+
+	downloader, ok := h.storage.(storage.DownloadService)
+	if !ok {
+		response.Error(c, http.StatusServiceUnavailable, "proof download is not supported")
+		return
+	}
+	body, _, size, err := downloader.Download(ctx, h.bucket, objectKey)
+	if err != nil {
+		logger.ErrorContext(ctx, "financial proof download failed",
+			"bucket", h.bucket,
+			"tenant_id", tenantID,
+			"error", err.Error(),
+		)
+		response.NotFound(c, "proof not found")
+		return
+	}
+	defer body.Close()
+
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("Content-Disposition", `inline; filename="comprovante`+proofExtension(objectKey)+`"`)
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Referrer-Policy", "no-referrer")
+	c.DataFromReader(http.StatusOK, size, contentType, body, nil)
+}
+
+func proofContentURL(objectKey string) string {
+	return ProofContentRoute + base64.RawURLEncoding.EncodeToString([]byte(objectKey))
+}
+
+func decodeProofObjectToken(token, tenantID string) (string, string, bool) {
+	decodedKey, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(token, "/"))
+	if err != nil {
+		return "", "", false
+	}
+	objectKey := string(decodedKey)
+	if strings.ContainsAny(objectKey, "\\\x00") {
+		return "", "", false
+	}
+	parts := strings.Split(objectKey, "/")
+	if len(parts) != 4 || parts[0] != tenantID || !validProofKinds[parts[1]] {
+		return "", "", false
+	}
+	if _, err := time.Parse("2006-01", parts[2]); err != nil {
+		return "", "", false
+	}
+
+	name := parts[3]
+	dot := strings.LastIndexByte(name, '.')
+	if dot <= 0 {
+		return "", "", false
+	}
+	if _, err := uuid.Parse(name[:dot]); err != nil {
+		return "", "", false
+	}
+	contentType, ok := proofContentTypeByExtension(name[dot:])
+	if !ok {
+		return "", "", false
+	}
+	return objectKey, contentType, true
+}
+
+func proofContentTypeByExtension(ext string) (string, bool) {
+	switch strings.ToLower(ext) {
+	case ".pdf":
+		return "application/pdf", true
+	case ".jpg", ".jpeg":
+		return "image/jpeg", true
+	case ".png":
+		return "image/png", true
+	default:
+		return "", false
+	}
+}
+
+func proofExtension(objectKey string) string {
+	name := objectKey[strings.LastIndexByte(objectKey, '/')+1:]
+	dot := strings.LastIndexByte(name, '.')
+	if dot < 0 {
+		return ".bin"
+	}
+	ext := strings.ToLower(name[dot:])
+	if _, ok := proofContentTypeByExtension(ext); ok {
+		return ext
+	}
+	return ".bin"
 }

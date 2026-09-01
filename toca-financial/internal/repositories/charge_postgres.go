@@ -133,7 +133,6 @@ func (r *chargePostgresRepository) Update(ctx context.Context, c *charge.Charge)
 // re-reading the newly committed payments first, so concurrent receipts are
 // accumulated instead of one JSON document silently replacing the other.
 func (r *chargePostgresRepository) UpdateIfVersion(ctx context.Context, c *charge.Charge, expected time.Time) (bool, error) {
-	expectedVersion := expected.Format(time.RFC3339Nano)
 	c.UpdatedAt = time.Now()
 	metadata, err := json.Marshal(c)
 	if err != nil {
@@ -145,9 +144,9 @@ func (r *chargePostgresRepository) UpdateIfVersion(ctx context.Context, c *charg
 		  AND tenant_id = $3
 		  AND deleted_at IS NULL
 		  AND (
-			metadata->>'updated_at' = $4
+			NULLIF(metadata->>'updated_at', '')::timestamptz = $4
 			OR ($5 AND NOT (metadata ? 'updated_at'))
-		  )`, string(metadata), c.ID, c.TenantID, expectedVersion, expected.IsZero())
+		  )`, string(metadata), c.ID, c.TenantID, expected, expected.IsZero())
 	if err != nil {
 		return false, err
 	}

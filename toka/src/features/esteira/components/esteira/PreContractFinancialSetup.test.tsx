@@ -1,0 +1,105 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { DealDTO } from "../../../../shared/services/deal.service";
+import {
+  isRentalPreContractPlanReady,
+  PreContractFinancialSetup,
+  type RentalPreContractPlan,
+} from "./PreContractFinancialSetup";
+
+const saleDeal: DealDTO = {
+  id: "deal-sale",
+  type: "SALE",
+  status: "CONTRACT",
+  property_id: "property-1",
+  owner_id: "owner-1",
+  customer_id: "buyer-1",
+  broker_id: "broker-1",
+  value: 980_000,
+  commission: 6,
+  created_at: "2026-08-29T00:00:00Z",
+  updated_at: "2026-08-29T00:00:00Z",
+  tenant_id: "tenant-1",
+};
+
+const rentalDeal: DealDTO = {
+  ...saleDeal,
+  id: "deal-rent",
+  type: "RENT",
+  customer_id: "tenant-party-1",
+  value: 3_200,
+  commission: 0,
+};
+
+const rentalPlan = (patch: Partial<RentalPreContractPlan> = {}): RentalPreContractPlan => ({
+  startDate: "2026-09-15",
+  endDate: "2029-03-15",
+  suggestedEndDate: "2029-03-15",
+  firstChargeType: "same_month_pro_rata",
+  firstChargeDate: "2026-10-10",
+  defaultDueDay: 10,
+  adminFeePct: 10,
+  onStartDateChange: vi.fn(),
+  onEndDateChange: vi.fn(),
+  onFirstChargeTypeChange: vi.fn(),
+  onFirstChargeDateChange: vi.fn(),
+  onDefaultDueDayChange: vi.fn(),
+  ...patch,
+});
+
+describe("PreContractFinancialSetup", () => {
+  it("exige uma escolha explícita para a venda e explica o plano de contas", () => {
+    const onConfigureSale = vi.fn();
+
+    render(
+      <PreContractFinancialSetup
+        deal={saleDeal}
+        saleDraft={null}
+        saleDraftCurrent={false}
+        ready={false}
+        onConfigureSale={onConfigureSale}
+        onOpenFinancialPreview={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Plano financeiro antes do contrato")).toBeInTheDocument();
+    expect(screen.getByText("A proposta não substitui o plano operacional")).toBeInTheDocument();
+    expect(screen.getByText("accounts_receivable")).toBeInTheDocument();
+    expect(screen.getByText("owner_payable")).toBeInTheDocument();
+    expect(screen.queryByText(/será gerada 1 cobrança à vista/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /definir recebimento/i }));
+    expect(onConfigureSale).toHaveBeenCalledTimes(1);
+  });
+
+  it("organiza vigência, primeiro aluguel e separação econômica da locação", () => {
+    const plan = rentalPlan();
+
+    render(
+      <PreContractFinancialSetup
+        deal={rentalDeal}
+        rentalPlan={plan}
+        saleDraftCurrent={false}
+        ready
+        onConfigureSale={vi.fn()}
+        onOpenFinancialPreview={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Calendário e primeiro aluguel")).toBeInTheDocument();
+    expect(screen.getByText("Receita de administração")).toBeInTheDocument();
+    expect(screen.getAllByText("Passivo de terceiros", { selector: "span" }).length).toBeGreaterThan(0);
+    expect(screen.getByText(/320,00/)).toBeInTheDocument();
+    expect(screen.getByText(/2\.880,00/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /acumular no próximo mês/i }));
+    expect(plan.onFirstChargeTypeChange).toHaveBeenCalledWith("next_month_accumulated");
+  });
+
+  it("bloqueia datas incoerentes e dias de vencimento que não existem em todos os meses", () => {
+    expect(isRentalPreContractPlanReady(rentalPlan())).toBe(true);
+    expect(isRentalPreContractPlanReady(rentalPlan({ defaultDueDay: 31 }))).toBe(false);
+    expect(isRentalPreContractPlanReady(rentalPlan({ firstChargeDate: "2026-09-01" }))).toBe(false);
+    expect(isRentalPreContractPlanReady(rentalPlan({ endDate: "2026-09-01" }))).toBe(false);
+  });
+});

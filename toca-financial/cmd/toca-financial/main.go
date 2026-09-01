@@ -77,7 +77,7 @@ func main() {
 
 	// Setup Services (needed for event handler)
 	commRepo := repository.NewCommissionPostgresRepository(pgDB)
-	commService := service.NewCommissionService(commRepo).WithDB(pgDB)
+	commService := service.NewCommissionService(commRepo).WithDB(pgDB).WithContractLookup(clients.NewDealClient())
 
 	chargeRepo := repository.NewChargePostgresRepository(pgDB)
 	rentalConfigRepo := repository.NewRentalChargeConfigPostgresRepository(pgDB)
@@ -112,6 +112,9 @@ func main() {
 	// handlers use to materialize payout_orders.
 	payoutOrchestration := service.NewPayoutOrchestrationService(payoutOrderRepo, chargeRepo, clients.NewDealClient())
 	payoutOrchestration.SetCommissionService(commService)
+	rentalIntermediationService := service.NewRentalIntermediationService(rentalConfigRepo, commService, payoutOrderRepo).
+		RequirePaymentTransaction()
+	payoutOrchestration.SetRentalIntermediation(rentalIntermediationService)
 
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
 	transferService := service.NewTransferService(transferRepo).
@@ -125,7 +128,11 @@ func main() {
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
 	txService := service.NewTransactionService(txRepo).
 		WithDB(pgDB).
-		WithManualCommissionService(commService)
+		WithManualCommissionService(commService).
+		WithJournalService(journalService).
+		WithManualReceiptSettlement(
+			service.NewManualReceiptSettlementService(transferService, clients.NewDealClient()).WithJournalService(journalService),
+		)
 	commService.WithManualTransactionService(txService)
 
 	// Cross-company partnership financials — crossRepo reads core.properties
@@ -146,7 +153,10 @@ func main() {
 	// para fallback chain contract → tenant → global.
 	tenantSettingsRepo := repository.NewTenantFinancialSettingsPostgresRepository(pgDB)
 	tenantSettingsService := service.NewTenantFinancialSettingsService(tenantSettingsRepo)
-	chargeService.SetPaymentAllocationResolver(service.NewEconomicAllocationService(tenantSettingsService))
+	chargeService.SetPaymentAllocationResolver(
+		service.NewEconomicAllocationService(tenantSettingsService).
+			WithRentalIntermediation(rentalIntermediationService),
+	)
 	commissionRulesRepo := repository.NewTenantCommissionRulesPostgresRepository(pgDB)
 	commissionRulesService := service.NewCommissionRulesService(commissionRulesRepo)
 	// owner_statement_service é instanciado pelo router (consome transferRepo
@@ -192,9 +202,9 @@ func main() {
 			// outbox row land or roll back together. See audit P0.1
 			// follow-up.
 			rentalService := service.NewRentalService(rentalRepo, rb).WithDB(pgDB)
-			// Issue #414 — pass commService so SALE contracts persist
+			// Issue #414 — pass commService so SALE and RENT contracts persist
 			// Commission domain entities per broker (PENDING → APPROVED →
-			// PAID lifecycle). RENT keeps the existing ledger-only flow.
+			// PAID lifecycle). RENT also gates settlement on collected cash.
 			//
 			// crossRepo + partnerRoyaltyService enable the cross-company
 			// step: when a deal closes on a property captured by a partner

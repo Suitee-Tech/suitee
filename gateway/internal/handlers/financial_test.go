@@ -60,6 +60,20 @@ func TestRegisterFinancialProxiesManagedBills(t *testing.T) {
 	}
 }
 
+func TestRegisterFinancialProxiesAuthenticatedProofContent(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	RegisterFinancial(r, gwconfig.Config{FinancialServiceURL: "http://financial.test"}, proxy.New())
+
+	registered := make(map[string]bool)
+	for _, route := range r.Routes() {
+		registered[route.Path] = true
+	}
+	if !registered["/api/v1/proofs/*path"] {
+		t.Fatal("gateway does not proxy authenticated proof content to the financial service")
+	}
+}
+
 func TestRegisterDealDispatchesSecurityDepositBalanceToFinancial(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

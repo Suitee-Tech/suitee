@@ -10,6 +10,8 @@ import (
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type mockChargeRepo struct {
@@ -163,6 +165,77 @@ func TestChargeService_CreateWithComposition(t *testing.T) {
 			t.Errorf("expected no line items, got %d", len(ch.LineItems))
 		}
 	})
+}
+
+func TestChargeServiceFreezesSaleEconomicComposition(t *testing.T) {
+	first, err := charge.New("contract-sale", "buyer-1", "owner-1", "property-1", "tenant-1", charge.TypeSale, "Entrada", "2026-09", 500000, time.Now())
+	require.NoError(t, err)
+	second, err := charge.New("contract-sale", "buyer-1", "owner-1", "property-1", "tenant-1", charge.TypeSale, "Saldo", "2026-10", 480000, time.Now())
+	require.NoError(t, err)
+	repo := &mockChargeRepo{charges: []*charge.Charge{first, second}, total: 2}
+	svc := NewChargeService(repo, nil)
+	plan := ResolvedCommissionPlan{
+		TotalAmountCents:    5880000,
+		RetainedAmountCents: 2352000,
+		Shares: []ResolvedCommissionShare{
+			{BrokerID: "broker-captador", Role: "captador", Percentage: 20, AmountCents: 1176000},
+			{BrokerID: "broker-fechamento", Role: "fechamento", Percentage: 40, AmountCents: 2352000},
+		},
+	}
+
+	err = svc.ApplySaleEconomicComposition(context.Background(), "tenant-1", "contract-sale", plan, 0, "", 0, "")
+	require.NoError(t, err)
+
+	assert.Equal(t, int64(92120000), sumSaleLineItemsByType([]*charge.Charge{first, second}, charge.AllocationTypeOwnerPayable))
+	assert.Equal(t, int64(3528000), sumSaleLineItemsByType([]*charge.Charge{first, second}, charge.AllocationTypeCommissionPayable))
+	assert.Equal(t, int64(2352000), sumSaleLineItemsByType([]*charge.Charge{first, second}, charge.AllocationTypeRevenue))
+	for _, saleCharge := range []*charge.Charge{first, second} {
+		assert.NoError(t, charge.ValidateLineItems(saleCharge.LineItems, saleCharge.Amount.Cents()))
+	}
+}
+
+func TestChargeServiceKeepsFranchiseRoyaltyInsideCommissionPool(t *testing.T) {
+	sale, err := charge.New("contract-franchise", "buyer-1", "owner-1", "property-1", "tenant-closer", charge.TypeSale, "Venda", "2026-09", 980000, time.Now())
+	require.NoError(t, err)
+	repo := &mockChargeRepo{charges: []*charge.Charge{sale}, total: 1}
+	plan := ResolvedCommissionPlan{
+		// Closing-company share after the 30% owner-company split.
+		TotalAmountCents: 4116000,
+		Shares: []ResolvedCommissionShare{
+			{BrokerID: "broker-close", Role: "fechamento", Percentage: 42.8571, AmountCents: 1764000},
+		},
+	}
+
+	err = NewChargeService(repo, nil).ApplySaleEconomicComposition(
+		context.Background(),
+		"tenant-closer",
+		"contract-franchise",
+		plan,
+		1764000,
+		"tenant-owner-company",
+		588000,
+		"tenant-franchisor",
+	)
+	require.NoError(t, err)
+
+	assert.Equal(t, int64(92120000), sumSaleLineItemsByType([]*charge.Charge{sale}, charge.AllocationTypeOwnerPayable))
+	assert.Equal(t, int64(1764000), sumSaleLineItemsByType([]*charge.Charge{sale}, charge.AllocationTypeCommissionPayable))
+	assert.Equal(t, int64(1764000), sumSaleLineItemsByType([]*charge.Charge{sale}, charge.AllocationTypePartnerPayable))
+	assert.Equal(t, int64(588000), sumSaleLineItemsByType([]*charge.Charge{sale}, charge.AllocationTypeRoyaltyPayable))
+	assert.Equal(t, int64(1764000), sumSaleLineItemsByType([]*charge.Charge{sale}, charge.AllocationTypeRevenue))
+	assert.NoError(t, charge.ValidateLineItems(sale.LineItems, sale.Amount.Cents()))
+}
+
+func sumSaleLineItemsByType(charges []*charge.Charge, allocationType charge.AllocationType) int64 {
+	var total int64
+	for _, saleCharge := range charges {
+		for _, item := range saleCharge.LineItems {
+			if item.AllocationType == allocationType {
+				total += item.AmountCents
+			}
+		}
+	}
+	return total
 }
 
 func TestChargeService_GetByID(t *testing.T) {

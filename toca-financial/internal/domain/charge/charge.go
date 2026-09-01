@@ -123,6 +123,29 @@ func IsValidAllocationType(t AllocationType) bool {
 	}
 }
 
+// AllocationPurpose refines allocations that share the same accounting
+// destination. Rental administration and intermediation are both agency
+// revenue, but only the former is recurring and only the latter finances the
+// first-rent commission/carry-forward waterfall.
+type AllocationPurpose string
+
+const (
+	AllocationPurposeAdminFee                   AllocationPurpose = "rental_admin_fee"
+	AllocationPurposeRentalIntermediationBroker AllocationPurpose = "rental_intermediation_broker"
+	AllocationPurposeRentalIntermediationAgency AllocationPurpose = "rental_intermediation_agency"
+	AllocationPurposeOwnerRent                  AllocationPurpose = "owner_rent"
+)
+
+func IsValidAllocationPurpose(p AllocationPurpose) bool {
+	switch p {
+	case "", AllocationPurposeAdminFee, AllocationPurposeRentalIntermediationBroker,
+		AllocationPurposeRentalIntermediationAgency, AllocationPurposeOwnerRent:
+		return true
+	default:
+		return false
+	}
+}
+
 // AllocationMethod identifies the explicit rule used to distribute a
 // payment across charge items. Versioning the method makes partial-payment
 // allocation reproducible instead of leaving the appropriation order
@@ -218,6 +241,11 @@ type LineItem struct {
 	// RuleVersionID freezes the configuration/rule revision that produced
 	// this item. Legacy/manual rows may use the charge-item policy version.
 	RuleVersionID string `json:"rule_version_id"`
+	// AllocationType lets a persisted item override the default destination
+	// inferred from EconomicOwnerID. This is needed when one SALE receipt
+	// contains both a third-party commission payable and the agency's retained
+	// share, even though both are economically owned by the tenant.
+	AllocationType AllocationType `json:"allocation_type,omitempty"`
 }
 
 // Allocation records how one slice of a payment settles to a charge item and
@@ -226,13 +254,17 @@ type LineItem struct {
 // ao valor e a versão da regra que a produziu. Alimentada pelo waterfall de
 // comissão/repasse (F2 do plano de gaps).
 type Allocation struct {
-	ID                 string         `json:"id"`
-	PaymentID          string         `json:"payment_id"`
-	ChargeItemID       string         `json:"charge_item_id"`
-	AmountCents        int64          `json:"amount_cents"`
-	AllocationType     AllocationType `json:"allocation_type"`
-	BeneficiaryPartyID string         `json:"beneficiary_party_id"`
-	RuleVersionID      string         `json:"rule_version_id"`
+	ID                 string            `json:"id"`
+	PaymentID          string            `json:"payment_id"`
+	ChargeItemID       string            `json:"charge_item_id"`
+	AmountCents        int64             `json:"amount_cents"`
+	AllocationType     AllocationType    `json:"allocation_type"`
+	BeneficiaryPartyID string            `json:"beneficiary_party_id"`
+	RuleVersionID      string            `json:"rule_version_id"`
+	Purpose            AllocationPurpose `json:"purpose,omitempty"`
+	// RelatedEntityID points to the Commission financed by an
+	// rental_intermediation_broker slice. Other purposes leave it empty.
+	RelatedEntityID string `json:"related_entity_id,omitempty"`
 }
 
 // ReminderEntry records one notification dispatch attempt. Channels stores
@@ -334,6 +366,9 @@ func (c *Charge) SetLineItems(items []LineItem) error {
 		if strings.TrimSpace(item.RuleVersionID) == "" {
 			item.RuleVersionID = deterministicRuleVersionID(c, item)
 		}
+		if item.AllocationType != "" && !IsValidAllocationType(item.AllocationType) {
+			return fmt.Errorf("line_items[%d]: invalid allocation_type %q", i, item.AllocationType)
+		}
 		normalized[i] = item
 	}
 	if err := ValidateLineItems(normalized, c.Amount.Cents()); err != nil {
@@ -386,6 +421,9 @@ func ValidateLineItems(items []LineItem, totalCents int64) error {
 		if strings.TrimSpace(it.RuleVersionID) == "" {
 			return fmt.Errorf("line_items[%d]: rule_version_id is required", i)
 		}
+		if it.AllocationType != "" && !IsValidAllocationType(it.AllocationType) {
+			return fmt.Errorf("line_items[%d]: invalid allocation_type %q", i, it.AllocationType)
+		}
 		sum += it.AmountCents
 	}
 	delta := sum - totalCents
@@ -402,6 +440,13 @@ func ValidateLineItems(items []LineItem, totalCents int64) error {
 // here; the caller supplies the linkage (payment, charge item, beneficiary)
 // and the amount. A non-positive amount is rejected.
 func NewAllocation(paymentID, chargeItemID, beneficiaryPartyID string, allocationType AllocationType, amountCents int64, ruleVersionID string) (*Allocation, error) {
+	return NewAllocationWithPurpose(paymentID, chargeItemID, beneficiaryPartyID, allocationType, amountCents, ruleVersionID, "", "")
+}
+
+// NewAllocationWithPurpose creates a destination slice with an explicit
+// business purpose. Purpose and related entity participate in the stable ID so
+// several revenue slices on the same rent item never collide.
+func NewAllocationWithPurpose(paymentID, chargeItemID, beneficiaryPartyID string, allocationType AllocationType, amountCents int64, ruleVersionID string, purpose AllocationPurpose, relatedEntityID string) (*Allocation, error) {
 	if strings.TrimSpace(paymentID) == "" {
 		return nil, errors.New("allocation payment_id is required")
 	}
@@ -420,9 +465,20 @@ func NewAllocation(paymentID, chargeItemID, beneficiaryPartyID string, allocatio
 	if strings.TrimSpace(ruleVersionID) == "" {
 		return nil, errors.New("allocation rule_version_id is required")
 	}
+	if !IsValidAllocationPurpose(purpose) {
+		return nil, fmt.Errorf("invalid allocation purpose %q", purpose)
+	}
+	relatedEntityID = strings.TrimSpace(relatedEntityID)
+	if purpose == AllocationPurposeRentalIntermediationBroker && relatedEntityID == "" {
+		return nil, errors.New("broker intermediation allocation requires related_entity_id")
+	}
+	if purpose != AllocationPurposeRentalIntermediationBroker && relatedEntityID != "" {
+		return nil, errors.New("related_entity_id is only valid for broker intermediation")
+	}
 	allocationID := uuid.NewSHA1(uuid.NameSpaceURL, []byte(strings.Join([]string{
-		"toca/payment-allocation/v1", strings.TrimSpace(paymentID), strings.TrimSpace(chargeItemID),
+		"toca/payment-allocation/v2", strings.TrimSpace(paymentID), strings.TrimSpace(chargeItemID),
 		string(allocationType), strings.TrimSpace(beneficiaryPartyID), strings.TrimSpace(ruleVersionID),
+		string(purpose), relatedEntityID,
 	}, "|"))).String()
 	return &Allocation{
 		ID:                 allocationID,
@@ -432,6 +488,8 @@ func NewAllocation(paymentID, chargeItemID, beneficiaryPartyID string, allocatio
 		AllocationType:     allocationType,
 		BeneficiaryPartyID: beneficiaryPartyID,
 		RuleVersionID:      strings.TrimSpace(ruleVersionID),
+		Purpose:            purpose,
+		RelatedEntityID:    relatedEntityID,
 	}, nil
 }
 
@@ -464,6 +522,15 @@ func ValidateAllocations(allocations []Allocation, paymentCents int64) error {
 		}
 		if strings.TrimSpace(a.RuleVersionID) == "" {
 			return fmt.Errorf("allocations[%d]: rule_version_id is required", i)
+		}
+		if !IsValidAllocationPurpose(a.Purpose) {
+			return fmt.Errorf("allocations[%d]: invalid purpose %q", i, a.Purpose)
+		}
+		if a.Purpose == AllocationPurposeRentalIntermediationBroker && strings.TrimSpace(a.RelatedEntityID) == "" {
+			return fmt.Errorf("allocations[%d]: broker intermediation requires related_entity_id", i)
+		}
+		if a.Purpose != AllocationPurposeRentalIntermediationBroker && strings.TrimSpace(a.RelatedEntityID) != "" {
+			return fmt.Errorf("allocations[%d]: related_entity_id is not valid for purpose %q", i, a.Purpose)
 		}
 		sum += a.AmountCents
 	}

@@ -145,7 +145,7 @@ func TestFinancialReportingPostgres_EndToEndConsistency(t *testing.T) {
 	insertFinancialFixture(t, ctx, db, "charges", paidChargeID, tenantID, map[string]any{
 		"id": paidChargeID, "tenant_id": tenantID, "contract_id": uuid.NewString(),
 		"type": "RENT", "description": "Aluguel legado", "status": "Pago",
-		"total_amount": 50.00, "due_date": now.Add(-24 * time.Hour),
+		"total_amount": 50.00, "paid_amount": 50.00, "due_date": now.Add(-24 * time.Hour),
 		"paid_at": now.Add(-2 * time.Hour), "updated_at": now.Add(-2 * time.Hour),
 		"payments": []map[string]any{
 			{"id": uuid.NewString(), "amount_cents": 5000, "method": "PIX", "paid_at": now.Add(-2 * time.Hour)},
@@ -275,7 +275,9 @@ func TestFinancialReportingPostgres_EndToEndConsistency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("KPIs: %v", err)
 	}
-	if kpis.RevenueMonthCents != 9000 || kpis.ReceivableCents != 8000 || kpis.OverdueCents != 6000 || kpis.OverdueCount != 1 || kpis.CommissionPaidMonth != 400 {
+	if kpis.RevenueMonthCents != 5800 || kpis.RevenueLast30Cents != 5800 || kpis.AverageTicketCents != 1160 ||
+		kpis.DelinquencyPct != 40 || kpis.ReceivableCents != 8000 || kpis.OverdueCents != 6000 ||
+		kpis.OverdueCount != 1 || kpis.CommissionPaidMonth != 400 {
 		t.Fatalf("KPIs = %#v", kpis)
 	}
 
@@ -303,6 +305,114 @@ func TestFinancialReportingPostgres_EndToEndConsistency(t *testing.T) {
 	}
 	if reconciliation.Summary.TotalFindings != 1 || reconciliation.Summary.Errors != 1 || reconciliation.Summary.Orphans != 1 {
 		t.Fatalf("payout orphan summary does not reflect its finding: %#v", reconciliation.Summary)
+	}
+
+	if err := cleanup(); err != nil {
+		t.Fatalf("fixture cleanup: %v", err)
+	}
+	assertFixtureCleanup(t, ctx, db, tenantID)
+}
+
+func TestFinancialReportingPostgres_ManualSaleUsesEconomicOwnership(t *testing.T) {
+	databaseURI := os.Getenv("TOCA_TEST_DATABASE_URI")
+	if databaseURI == "" {
+		t.Skip("TOCA_TEST_DATABASE_URI is not configured")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	db, err := database.ConnectPostgres(ctx, config.DatabaseConfig{
+		URI: databaseURI, MaxPoolSize: 2, MinPoolSize: 0,
+	})
+	if err != nil {
+		t.Fatalf("connect test postgres: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	tenantID := uuid.NewString()
+	contractID := uuid.NewString()
+	operationID := uuid.NewString()
+	receiptID := uuid.NewString()
+	commissionOneID := uuid.NewString()
+	commissionTwoID := uuid.NewString()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	from := now.Add(-time.Hour)
+	to := now.Add(time.Hour)
+
+	cleanupDone := false
+	cleanup := func() error {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+		_, cleanupErr := db.Exec(cleanupCtx, `
+			DELETE FROM financial.transactions
+			WHERE tenant_id::text = $1::text AND id IN ($2, $3, $4)
+		`, tenantID, receiptID, commissionOneID, commissionTwoID)
+		if cleanupErr == nil {
+			cleanupDone = true
+		}
+		return cleanupErr
+	}
+	t.Cleanup(func() {
+		if !cleanupDone {
+			if cleanupErr := cleanup(); cleanupErr != nil {
+				t.Errorf("fixture cleanup: %v", cleanupErr)
+			}
+		}
+	})
+
+	insertFinancialFixture(t, ctx, db, "transactions", receiptID, tenantID, map[string]any{
+		"id": receiptID, "tenant_id": tenantID, "contract_id": contractID,
+		"operation_id": operationID, "type": "receita", "description": "Recebimento - Venda",
+		"category": "RECEITA_MANUAL", "value": 980_000.00, "status": "Pago",
+		"payment_date": now,
+		"economic_breakdown": map[string]any{
+			"flow": "sale", "gross_cents": 98_000_000,
+			"commission_pool_cents": 5_880_000, "commission_payable_cents": 3_528_000,
+			"agency_retained_cents": 2_352_000, "owner_payable_cents": 92_120_000,
+		},
+	}, now, now)
+	insertFinancialFixture(t, ctx, db, "transactions", commissionOneID, tenantID, map[string]any{
+		"id": commissionOneID, "tenant_id": tenantID, "contract_id": contractID,
+		"operation_id": operationID, "type": "comissao", "description": "Comissão - captador",
+		"category": "COMISSAO", "value": 11_760.00, "status": "Pago", "payment_date": now,
+	}, now, now)
+	insertFinancialFixture(t, ctx, db, "transactions", commissionTwoID, tenantID, map[string]any{
+		"id": commissionTwoID, "tenant_id": tenantID, "contract_id": contractID,
+		"operation_id": operationID, "type": "comissao", "description": "Comissão - fechamento",
+		"category": "COMISSAO", "value": 23_520.00, "status": "Pago", "payment_date": now,
+	}, now, now)
+
+	repo := NewFinancialReportPostgresRepository(db)
+	revenue, err := repo.RevenueByType(ctx, tenantID, from, to)
+	if err != nil {
+		t.Fatalf("sale revenue: %v", err)
+	}
+	if got := sumCategoryCents(revenue); got != 2_352_000 {
+		t.Fatalf("sale own revenue cents = %d, want 2352000", got)
+	}
+	if len(revenue) != 1 || revenue[0].Category != "SALE_AGENCY_RETAINED" {
+		t.Fatalf("sale revenue category = %#v", revenue)
+	}
+
+	expense, err := repo.ExpenseByCategory(ctx, tenantID, from, to)
+	if err != nil {
+		t.Fatalf("sale expenses: %v", err)
+	}
+	if got := sumCategoryCents(expense); got != 0 {
+		t.Fatalf("distributed broker commissions were counted twice: %d", got)
+	}
+
+	cashflow, err := repo.CashFlowByDay(ctx, tenantID, from, to)
+	if err != nil {
+		t.Fatalf("sale cash flow: %v", err)
+	}
+	var inflow, outflow int64
+	for _, entry := range cashflow {
+		inflow += entry.InflowCents
+		outflow += entry.OutflowCents
+	}
+	if inflow != 98_000_000 || outflow != 3_528_000 {
+		t.Fatalf("sale gross cash inflow/outflow = %d/%d, want 98000000/3528000", inflow, outflow)
 	}
 
 	if err := cleanup(); err != nil {

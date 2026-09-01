@@ -26,6 +26,31 @@ type Deduction struct {
 	ReferenceID string  `json:"reference_id,omitempty" bson:"reference_id,omitempty"`
 }
 
+// EconomicBreakdown is the immutable, cent-precision explanation of where a
+// received amount is economically destined. It is embedded in the owner
+// transfer so the operator can distinguish money held for the owner from the
+// agency's revenue and from obligations to brokers/partners.
+//
+// The fields are deliberately additive to OwnerTransfer's historical
+// rent-shaped fields. Existing consumers can keep reading gross_rent and
+// net_amount while newer screens use this breakdown for both RENT and SALE.
+type EconomicBreakdown struct {
+	Flow                       string `json:"flow" bson:"flow"` // rent | sale
+	GrossCents                 int64  `json:"gross_cents" bson:"gross_cents"`
+	OwnerPayableCents          int64  `json:"owner_payable_cents" bson:"owner_payable_cents"`
+	ReservedCents              int64  `json:"reserved_cents" bson:"reserved_cents"`
+	AvailableCents             int64  `json:"available_cents" bson:"available_cents"`
+	AgencyRevenueCents         int64  `json:"agency_revenue_cents" bson:"agency_revenue_cents"`
+	AdminFeeCents              int64  `json:"admin_fee_cents" bson:"admin_fee_cents"`
+	IntermediationRevenueCents int64  `json:"intermediation_revenue_cents" bson:"intermediation_revenue_cents"`
+	CommissionFundedCents      int64  `json:"commission_funded_cents" bson:"commission_funded_cents"`
+	CommissionPayableCents     int64  `json:"commission_payable_cents" bson:"commission_payable_cents"`
+	PartnerPayableCents        int64  `json:"partner_payable_cents" bson:"partner_payable_cents"`
+	AgencyRetainedCents        int64  `json:"agency_retained_cents" bson:"agency_retained_cents"`
+	DiscountCents              int64  `json:"discount_cents" bson:"discount_cents"`
+	DeductionsCents            int64  `json:"deductions_cents" bson:"deductions_cents"`
+}
+
 type OwnerTransfer struct {
 	ID       string `json:"id" bson:"_id"`
 	TenantID string `json:"tenant_id" bson:"tenant_id"`
@@ -33,11 +58,17 @@ type OwnerTransfer struct {
 	// released this transfer. SALE plans may have multiple installments in the
 	// same reference month, so contract+month is not a safe idempotency key.
 	// Legacy/manual transfers leave it empty and retain monthly uniqueness.
-	SourceChargeID        string      `json:"source_charge_id,omitempty" bson:"source_charge_id,omitempty"`
-	ContractID            string      `json:"contract_id" bson:"contract_id"`
-	OwnerID               string      `json:"owner_id" bson:"owner_id"`
-	PropertyID            string      `json:"property_id" bson:"property_id"`
-	ReferenceMonth        string      `json:"reference_month" bson:"reference_month"`
+	SourceChargeID string `json:"source_charge_id,omitempty" bson:"source_charge_id,omitempty"`
+	// SourceTransactionID identifies a manual receipt whose settlement released
+	// this owner obligation. It is mutually exclusive with SourceChargeID.
+	SourceTransactionID string `json:"source_transaction_id,omitempty" bson:"source_transaction_id,omitempty"`
+	ContractID          string `json:"contract_id" bson:"contract_id"`
+	OwnerID             string `json:"owner_id" bson:"owner_id"`
+	PropertyID          string `json:"property_id" bson:"property_id"`
+	ReferenceMonth      string `json:"reference_month" bson:"reference_month"`
+	// SettlementType distinguishes a monthly rental repasse from a sale
+	// settlement. Empty means a legacy row whose semantics predate this field.
+	SettlementType        string      `json:"settlement_type,omitempty" bson:"settlement_type,omitempty"`
 	GrossRent             float64     `json:"gross_rent" bson:"gross_rent"`
 	AdminFeePercent       float64     `json:"admin_fee_percent" bson:"admin_fee_percent"`
 	AdminFeeAmount        float64     `json:"admin_fee_amount" bson:"admin_fee_amount"`
@@ -50,6 +81,9 @@ type OwnerTransfer struct {
 	// direct liquidation/offset, and BlockedCents mirrors transfer deductions.
 	// Nil identifies legacy transfers, whose net remains derived from GrossRent.
 	OwnerBalance *OwnerBalance `json:"owner_balance,omitempty" bson:"owner_balance,omitempty"`
+	// EconomicBreakdown is populated for charge-backed transfers after the
+	// payment allocation closes. It is optional for legacy/manual transfers.
+	EconomicBreakdown *EconomicBreakdown `json:"economic_breakdown,omitempty" bson:"economic_breakdown,omitempty"`
 	// OwnerBalanceBase* freezes the allocation-derived economic basis. Lifecycle
 	// movements never edit that basis: the current buckets are rebuilt by
 	// replaying the append-only OwnerBalanceMovements over it. This makes a
@@ -120,6 +154,7 @@ func New(contractID, ownerID, propertyID, tenantID, referenceMonth string, gross
 		OwnerID:               ownerID,
 		PropertyID:            propertyID,
 		ReferenceMonth:        referenceMonth,
+		SettlementType:        "rent",
 		GrossRent:             grossRent,
 		AdminFeePercent:       adminFeePercent,
 		MaintenanceDeductions: maintenanceDeductions,
@@ -192,6 +227,7 @@ func (t *OwnerTransfer) Calculate() {
 		}
 		t.OwnerBalance.BlockedCents = blockedCents
 		t.NetAmount = centsToAmount(t.OwnerBalance.AvailableCents())
+		t.refreshEconomicBreakdown()
 		return
 	}
 
@@ -200,6 +236,23 @@ func (t *OwnerTransfer) Calculate() {
 	t.NetAmount = t.GrossRent - totalDeductions
 	if t.NetAmount < 0 {
 		t.NetAmount = 0
+	}
+	t.refreshEconomicBreakdown()
+}
+
+func (t *OwnerTransfer) refreshEconomicBreakdown() {
+	if t.EconomicBreakdown == nil {
+		return
+	}
+	t.EconomicBreakdown.DeductionsCents = t.EconomicBreakdown.DiscountCents +
+		t.EconomicBreakdown.IntermediationRevenueCents +
+		amountToCents(t.AdminFeeAmount+t.MaintenanceDeductions+t.OtherDeductions)
+	if t.OwnerBalance != nil {
+		t.EconomicBreakdown.AvailableCents = t.OwnerBalance.AvailableCents()
+		t.EconomicBreakdown.OwnerPayableCents = t.OwnerBalance.TotalCents
+		t.EconomicBreakdown.ReservedCents = t.OwnerBalance.ReservedCents
+	} else {
+		t.EconomicBreakdown.AvailableCents = amountToCents(t.NetAmount)
 	}
 }
 

@@ -22,14 +22,20 @@ import { useNavigate } from "react-router";
 
 import { Button } from "../ui/button";
 import { CommissionDeductionsEditor } from "./CommissionDeductionsEditor";
+import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
+import { FinancialProofCard } from "./lancamentos/FinancialProofCard";
+import { RentalFundingProgressCard } from "./lancamentos/RentalFundingProgressCard";
+import { commissionToLancamento } from "../lib/lancamentos/mappers";
+import { computeDivergence } from "../lib/lancamentos/divergence";
 import type { Commission, CommissionStatus } from "../services/commission.service";
 
-export type CommissionDrawerAction = "approve" | "pay" | "cancel" | "reverse";
+export type CommissionDrawerAction = "approve" | "pay" | "attach-proof" | "cancel" | "reverse";
 
 interface CommissionDetailDrawerProps {
   commission: Commission | null;
   brokerLabel?: string;
   contractLabel?: string;
+  rentalOrigin?: boolean;
   onClose: () => void;
   onAction: (action: CommissionDrawerAction, commission: Commission) => void;
   onCommissionChange?: (updated: Commission) => void;
@@ -75,13 +81,31 @@ const availableCommissionActions = (status: CommissionStatus): CommissionDrawerA
   }
 };
 
-export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel, onClose, onAction, onCommissionChange }: CommissionDetailDrawerProps) {
+export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel, rentalOrigin = false, onClose, onAction, onCommissionChange }: CommissionDetailDrawerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const navigate = useNavigate();
   const status: CommissionStatus | undefined = commission?.status;
   const statusMeta = status ? STATUS_META[status] : null;
   const managedByPayout = Boolean(commission?.payout_order_id);
-  const actions = status && !managedByPayout ? availableCommissionActions(status) : [];
+  const fundingRequiredCents = commission?.funding_required_cents ?? 0;
+  const fundedAmountCents = commission?.funded_amount_cents ?? 0;
+  const fundingOutstandingCents = Math.max(0, fundingRequiredCents - fundedAmountCents);
+  const fundingReconciliationRequired = rentalOrigin && fundingRequiredCents <= 0 && (status === "PENDING" || status === "APPROVED");
+  const fundingBlocked = fundingReconciliationRequired || (fundingRequiredCents > 0 && fundingOutstandingCents > 0);
+  const actions = status && !managedByPayout
+    ? availableCommissionActions(status).filter((action) => !fundingBlocked || (action !== "approve" && action !== "pay"))
+    : [];
+  const lancamento = commission ? commissionToLancamento(commission) : null;
+  const divergence = lancamento ? computeDivergence(lancamento) : null;
+  const divergenceActionLabel = divergence
+    ? divergence.reason === "missing_proof"
+      ? managedByPayout
+        ? "Abrir payout vinculado"
+        : "Anexar comprovante"
+      : divergence.reason === "amount_mismatch" && (status === "PAID" || status === "APPROVED")
+        ? "Estornar para corrigir"
+        : undefined
+    : undefined;
 
   const copyId = () => {
     if (!commission?.id) return;
@@ -152,7 +176,38 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              {lancamento && (
+                <DivergenceResolutionCard
+                  lancamento={lancamento}
+                  actionLabel={divergenceActionLabel}
+                  onAction={
+                    divergenceActionLabel
+                      ? () =>
+                          onAction(
+                            divergence?.reason === "missing_proof" ? "attach-proof" : "reverse",
+                            commission,
+                          )
+                      : undefined
+                  }
+                />
+              )}
+
+              {fundingReconciliationRequired && (
+                <div className="rounded-xl border border-status-warning/30 bg-status-warning-soft p-4 space-y-1.5">
+                  <p className="text-sm font-bold text-status-warning">Cobertura do aluguel ainda não reconciliada</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Esta comissão de locação foi criada antes do controle de origem de caixa. Aprovação e pagamento permanecem bloqueados até o plano ser reprocessado e vinculado aos aluguéis recebidos.
+                  </p>
+                </div>
+              )}
+
+              <RentalFundingProgressCard
+                requiredCents={fundingRequiredCents}
+                fundedCents={fundedAmountCents}
+                entries={commission.funding_entries}
+              />
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <Fact icon={FileText} label="Contrato" value={contractLabel || commission.contract_id || commission.deal_id} />
                 <Fact icon={DollarSign} label="% Comissão" value={commission.percentage !== undefined ? `${commission.percentage}%` : "—"} />
                 <Fact icon={Calendar} label="Criada em" value={formatDateTime(commission.created_at)} />
@@ -179,14 +234,23 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
               <CommissionDeductionsEditor
                 commission={commission}
                 onChange={(updated) => onCommissionChange?.(updated)}
-                readOnly={status === "PAID" || status === "CANCELLED"}
+                readOnly={status !== "PENDING"}
               />
 
               {managedByPayout && (
-                <div className="rounded-xl border border-status-info/30 bg-status-info-soft p-4 space-y-3">
-                  <p className="text-sm font-bold text-status-info">Lifecycle gerenciado pelo payout</p>
+                <div className={clsx(
+                  "rounded-xl border p-4 space-y-3",
+                  fundingBlocked
+                    ? "border-status-warning/30 bg-status-warning-soft"
+                    : "border-status-info/30 bg-status-info-soft",
+                )}>
+                  <p className={clsx("text-sm font-bold", fundingBlocked ? "text-status-warning" : "text-status-info")}>
+                    {fundingBlocked ? "Pagamento aguardando cobertura" : "Lifecycle gerenciado pelo payout"}
+                  </p>
                   <p className="text-xs text-muted-foreground">
-                    Aprovação, pagamento e cancelamento devem ser feitos na ordem de payout vinculada para manter os dois registros sincronizados.
+                    {fundingBlocked
+                      ? `A ordem já foi provisionada, mas só será liberada para revisão após os aluguéis cobrirem os ${formatCurrencyFromCents(fundingOutstandingCents)} restantes.`
+                      : "Aprovação, pagamento e cancelamento devem ser feitos na ordem de payout vinculada para manter os dois registros sincronizados."}
                   </p>
                   <Button variant="outline" size="sm" onClick={() => { onClose(); navigate("/financeiro/payouts"); }}>
                     <DollarSign className="w-4 h-4" /> Abrir payouts
@@ -197,22 +261,12 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
               {(commission.proof_url || commission.note) && (
                 <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-2">
                   <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Pagamento</p>
-                  {commission.proof_url && (
-                    <a
-                      href={commission.proof_url}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      className="block text-sm text-primary-600 hover:underline truncate"
-                      title={commission.proof_url}
-                    >
-                      Comprovante: {commission.proof_url}
-                    </a>
-                  )}
+                  {commission.proof_url && <FinancialProofCard url={commission.proof_url} />}
                   {commission.note && <p className="text-sm text-foreground/80 whitespace-pre-wrap">{commission.note}</p>}
                 </div>
               )}
 
-              <Fact icon={User} label="Payout Order" value={commission.payout_order_id || "—"} />
+              {commission.payout_order_id && <Fact icon={User} label="Ordem de pagamento" value={commission.payout_order_id} />}
             </div>
 
             <div className="px-6 py-4 border-t border-border bg-muted/30 flex items-center justify-between flex-wrap gap-2">
@@ -222,7 +276,13 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
               <div className="flex items-center gap-2 flex-wrap justify-end">
                 {actions.length === 0 ? (
                   <span className="text-xs text-muted-foreground italic">
-                    {managedByPayout ? "Use a ordem de payout vinculada" : "Nenhuma ação disponível para este status"}
+                    {fundingBlocked
+                      ? fundingReconciliationRequired
+                        ? "Reprocesse o plano de locação para liberar a aprovação"
+                        : "Aprovação liberada após a cobertura pelos recebimentos"
+                      : managedByPayout
+                        ? "Use a ordem de payout vinculada"
+                        : "Nenhuma ação disponível para este status"}
                   </span>
                 ) : (
                   actions.map((a) => {
@@ -261,6 +321,10 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
       )}
     </AnimatePresence>
   );
+}
+
+function formatCurrencyFromCents(cents: number) {
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
 }
 
 function Fact({ icon: Icon, label, value, accent }: { icon: typeof DollarSign; label: string; value: React.ReactNode; accent?: "ok" | "critical" }) {

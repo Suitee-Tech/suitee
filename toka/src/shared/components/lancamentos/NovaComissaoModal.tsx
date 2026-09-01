@@ -11,6 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetTitle } from "
 import { Button } from "../../ui/button";
 import { MoneyInput } from "../../ui/money-input";
 import { SearchableSelect } from "../../ui/searchable-select";
+import { formatMoneyBR } from "../../utils/format";
 
 interface NovaComissaoModalProps {
   onClose: () => void;
@@ -94,6 +95,13 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
   const effectiveContractId = contractSelection === MANUAL_OPTION
     ? undefined
     : contractSelection || resolvedContractId;
+  const effectiveContract = useMemo(
+    () => contracts.find((contract) => contract.id === effectiveContractId),
+    [contracts, effectiveContractId],
+  );
+  const commissionPool = effectiveContract?.value && effectiveContract.commission_pct
+    ? (effectiveContract.value * effectiveContract.commission_pct) / 100
+    : undefined;
 
   useEffect(() => {
     setContractSelection("");
@@ -117,6 +125,8 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
   // sintético) — mesmo contrato do split editor (§13 do compêndio).
   const brokerSum = splits.reduce((acc, s) => acc + (typeof s.percentage === "number" ? s.percentage : 0), 0);
   const imobiliariaResidual = brokerSum > 0 && brokerSum < 100 ? 100 - brokerSum : 0;
+  const splitsTotal = splits.reduce((total, split) => total + (split.amount ?? 0), 0);
+  const imobiliariaAmountResidual = commissionPool === undefined ? undefined : Math.max(commissionPool - splitsTotal, 0);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -127,7 +137,26 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
     }
     const validSplits = splits.filter((s) => s.broker_id.trim() && s.amount && s.amount > 0);
     if (validSplits.length === 0) {
-      toast.error("Adicione ao menos um split com corretor e valor maior que zero.");
+      toast.error("Adicione ao menos um participante com corretor e valor maior que zero.");
+      return;
+    }
+    if (splits.some((split) => split.percentage !== undefined && (split.percentage <= 0 || split.percentage > 100))) {
+      toast.error("Cada percentual deve ser maior que zero e menor ou igual a 100%.");
+      return;
+    }
+    if (brokerSum > 100.0001) {
+      toast.error("A soma dos percentuais não pode ultrapassar 100% da comissão contratual.");
+      return;
+    }
+    const duplicateSplit = validSplits.some((split, index) =>
+      validSplits.findIndex((candidate) => candidate.broker_id.trim() === split.broker_id.trim() && candidate.role === split.role) !== index,
+    );
+    if (duplicateSplit) {
+      toast.error("O mesmo corretor e papel aparece mais de uma vez. Consolide os valores em uma única participação.");
+      return;
+    }
+    if (commissionPool !== undefined && splitsTotal > commissionPool + 0.01) {
+      toast.error("A distribuição ultrapassa a comissão total prevista no contrato.");
       return;
     }
     const payloadSplits: CommissionSplitInput[] = validSplits.map((s) => ({
@@ -179,14 +208,14 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
           </div>
           <div>
             <SheetTitle className="text-lg font-bold text-foreground">Nova Comissão</SheetTitle>
-            <SheetDescription className="text-xs">Crie um ou mais splits de comissão para um negócio.</SheetDescription>
+            <SheetDescription className="text-xs">Defina a distribuição da comissão entre os participantes do negócio.</SheetDescription>
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
           <div className="space-y-1.5">
-            <label className="block text-sm font-bold text-foreground">Negócio (Deal) *</label>
+            <label className="block text-sm font-bold text-foreground">Negócio *</label>
             {hasDeals ? (
               <SearchableSelect
                 value={dealId || NO_SELECTION_OPTION}
@@ -202,7 +231,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                 placeholder="Selecione um negócio..."
                 searchPlaceholder="Buscar cliente, imóvel ou negócio..."
                 emptyMessage="Nenhum negócio encontrado."
-                aria-label="Negócio (Deal)"
+                aria-label="Negócio"
                 aria-required="true"
               />
             ) : (
@@ -259,18 +288,43 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
             </div>
           )}
 
+          {effectiveContract && (
+            <div className="rounded-xl border border-primary-200 bg-primary-50/40 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold text-foreground">Composição da comissão contratual</p>
+                  <p className="text-xs text-muted-foreground">
+                    {commissionPool !== undefined
+                      ? `${effectiveContract.commission_pct}% sobre ${formatMoneyBR(effectiveContract.value, { withSymbol: true })}`
+                      : "O contrato não informa valor e percentual suficientes para conferir automaticamente."}
+                  </p>
+                </div>
+                {commissionPool !== undefined && (
+                  <p className="text-base font-bold text-foreground">{formatMoneyBR(commissionPool, { withSymbol: true })}</p>
+                )}
+              </div>
+              {commissionPool !== undefined && (
+                <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-3">
+                  <span>Distribuído: <strong className="block text-sm text-foreground">{formatMoneyBR(splitsTotal, { withSymbol: true })}</strong></span>
+                  <span>Receita da imobiliária: <strong className="block text-sm text-status-ok">{formatMoneyBR(imobiliariaAmountResidual, { withSymbol: true })}</strong></span>
+                  <span>Percentual distribuído: <strong className={brokerSum > 100 ? "block text-sm text-status-critical" : "block text-sm text-foreground"}>{brokerSum.toFixed(1)}%</strong></span>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <p className="text-sm font-bold text-foreground">Splits</p>
+              <p className="text-sm font-bold text-foreground">Distribuição</p>
               <Button type="button" variant="outline" size="sm" onClick={addRow}>
-                <Plus className="w-3.5 h-3.5" /> Split
+                <Plus className="w-3.5 h-3.5" /> Participante
               </Button>
             </div>
 
             {splits.map((row, idx) => (
               <div key={idx} className="rounded-xl border border-border bg-muted/30 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Split {idx + 1}</span>
+                  <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Participante {idx + 1}</span>
                   {splits.length > 1 && (
                     <Button
                       type="button"
@@ -278,7 +332,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                       size="icon"
                       className="h-7 w-7 text-status-critical"
                       onClick={() => removeRow(idx)}
-                      title="Remover split"
+                      title="Remover participante"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </Button>
@@ -305,7 +359,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                       placeholder="Selecione um corretor..."
                       searchPlaceholder="Buscar corretor..."
                       emptyMessage="Nenhum corretor encontrado."
-                      aria-label={`Corretor do split ${idx + 1}`}
+                      aria-label={`Corretor do participante ${idx + 1}`}
                     />
                   ) : (
                     <div className="space-y-1">
@@ -339,7 +393,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-foreground mb-1">% (opc.)</label>
+                    <label className="block text-xs font-bold text-foreground mb-1">% do total (opc.)</label>
                     <input
                       type="text"
                       inputMode="decimal"
@@ -347,11 +401,18 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                       onChange={(e) => {
                         const raw = e.target.value.replace(",", ".").trim();
                         const num = raw === "" ? undefined : Number(raw);
-                        updateRow(idx, { percentage: num !== undefined && Number.isFinite(num) ? num : undefined });
+                        const percentage = num !== undefined && Number.isFinite(num) ? num : undefined;
+                        const calculatedAmount = commissionPool !== undefined && percentage !== undefined && row.amount === undefined
+                          ? (commissionPool * percentage) / 100
+                          : row.amount;
+                        updateRow(idx, { percentage, amount: calculatedAmount });
                       }}
                       placeholder="0"
                       className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm text-right"
                     />
+                    {commissionPool !== undefined && row.percentage !== undefined && row.amount !== undefined && Math.abs(row.amount - (commissionPool * row.percentage) / 100) > 0.01 && (
+                      <p className="mt-1 text-[11px] text-status-warning">Esperado pelo percentual: {formatMoneyBR((commissionPool * row.percentage) / 100, { withSymbol: true })}</p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-foreground mb-1">Valor (R$) *</label>

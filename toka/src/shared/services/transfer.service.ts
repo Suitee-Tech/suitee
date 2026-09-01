@@ -14,6 +14,23 @@ export interface OwnerBalance {
   available_cents: number;
 }
 
+export interface EconomicBreakdown {
+  flow: 'rent' | 'sale' | string;
+  gross_cents: number;
+  owner_payable_cents: number;
+  reserved_cents: number;
+  available_cents: number;
+  agency_revenue_cents: number;
+  admin_fee_cents?: number;
+  intermediation_revenue_cents?: number;
+  commission_funded_cents?: number;
+  commission_payable_cents: number;
+  partner_payable_cents: number;
+  agency_retained_cents: number;
+  discount_cents: number;
+  deductions_cents: number;
+}
+
 export interface OwnerTransfer {
 id: string;
 tenant_id: string;
@@ -21,6 +38,7 @@ contract_id: string;
 owner_id: string;
 property_id: string;
 reference_month: string;
+settlement_type?: 'rent' | 'sale' | string;
 gross_rent: number;
 admin_fee_percent: number;
 admin_fee_amount: number;
@@ -42,6 +60,7 @@ updated_at: string;
 // disponível do OwnerBalance no momento do repasse (backend populate quando
 // allocation-aware).
 owner_balance?: OwnerBalance;
+economic_breakdown?: EconomicBreakdown;
 owner_balance_base_total_cents?: number;
 owner_balance_base_reserved_cents?: number;
 }

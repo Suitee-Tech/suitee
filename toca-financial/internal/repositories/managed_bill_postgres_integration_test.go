@@ -343,11 +343,11 @@ func TestManagedBillPostgresTenantScopeCASAndTransactionReuse(t *testing.T) {
 		VALUES ($1::uuid, $2::uuid, jsonb_build_object(
 			'id', ($1::uuid)::text,
 			'tenant_id', ($2::uuid)::text,
-			'contract_id', $3,
-			'operation_id', $4,
-			'source_event_id', $5,
+			'contract_id', $3::text,
+			'operation_id', $4::text,
+			'source_event_id', $5::text,
 			'date', $6::timestamptz,
-			'description', $7,
+			'description', $7::text,
 			'status', 'POSTED',
 			'reversal_of', ($8::uuid)::text,
 			'reversed_by', 'reverser-a'

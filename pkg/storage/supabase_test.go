@@ -33,6 +33,9 @@ func TestSupabaseStorageUsesPublicURLForBrowserFacingObjects(t *testing.T) {
 	if privateURL != wantPrivate {
 		t.Errorf("GetURL(private) = %q, want %q", privateURL, wantPrivate)
 	}
+	if !svc.IsPrivate(FinancialProofsBucket) {
+		t.Errorf("%s must be private", FinancialProofsBucket)
+	}
 }
 
 func TestSupabaseStorageInfersLocalhostForDockerInternalURL(t *testing.T) {

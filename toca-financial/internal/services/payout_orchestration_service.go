@@ -25,11 +25,12 @@ var ErrPayoutRecomputeDisabled = errors.New("payout recompute by charge is disab
 // idempotent on (charge_id, recipient_id): re-running the orchestration
 // for the same charge does not create duplicate orders.
 type PayoutOrchestrationService struct {
-	repo               payout_order.Repository
-	chargeRepo         charge.RepositoryInterface
-	dealClient         *clients.DealClient
-	partnerRoyaltyRepo payoutOrchestrationRoyaltyLookup
-	commissionService  *CommissionService
+	repo                 payout_order.Repository
+	chargeRepo           charge.RepositoryInterface
+	dealClient           *clients.DealClient
+	partnerRoyaltyRepo   payoutOrchestrationRoyaltyLookup
+	commissionService    *CommissionService
+	rentalIntermediation *RentalIntermediationService
 }
 
 // payoutOrchestrationRoyaltyLookup is the narrow surface this service
@@ -49,6 +50,10 @@ func (s *PayoutOrchestrationService) SetRoyaltyLookup(l payoutOrchestrationRoyal
 
 func (s *PayoutOrchestrationService) SetCommissionService(service *CommissionService) {
 	s.commissionService = service
+}
+
+func (s *PayoutOrchestrationService) SetRentalIntermediation(service *RentalIntermediationService) {
+	s.rentalIntermediation = service
 }
 
 // OnChargePaid is the main entry point. Wired from the InvoicePaidEvent
@@ -212,6 +217,11 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 		return err
 	}
 	order.ContractID = contractID
+	if recipientType == payout_order.RecipientBroker && isRentalDealType(dealType) {
+		if _, err := order.EnableRentalFundingGate(amountCents); err != nil {
+			return fmt.Errorf("configure rental payout funding gate: %w", err)
+		}
+	}
 	order.SourceRef = map[string]any{
 		"deal_id": dealID, "charge_type": dealType, "split_pct": splitPct, "trigger": "contract.signed",
 	}
@@ -250,12 +260,46 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 			}
 		}
 	}
+	if recipientType == payout_order.RecipientBroker && isRentalDealType(dealType) {
+		persistedOrder, err = s.ensureRentalPayoutFundingGate(ctx, persistedOrder, amountCents)
+		if err != nil {
+			return err
+		}
+	}
 	if linkedCommissionID != "" {
 		if _, err := s.commissionService.LinkPayoutOrder(ctx, tenantID, linkedCommissionID, persistedOrder.ID); err != nil {
 			return fmt.Errorf("commission payout link failed: %w", err)
 		}
+		if isRentalDealType(dealType) {
+			if s.rentalIntermediation == nil {
+				return fmt.Errorf("rental intermediation service is required for broker payout")
+			}
+			if err := s.rentalIntermediation.LinkPayout(ctx, tenantID, contractID, recipientID, linkRole, persistedOrder.ID); err != nil {
+				return fmt.Errorf("rental payout funding link failed: %w", err)
+			}
+		}
 	}
 	return nil
+}
+
+func (s *PayoutOrchestrationService) ensureRentalPayoutFundingGate(ctx context.Context, order *payout_order.PayoutOrder, requiredCents int64) (*payout_order.PayoutOrder, error) {
+	expectedStatus := order.Status
+	expectedUpdatedAt := order.UpdatedAt
+	changed, err := order.EnableRentalFundingGate(requiredCents)
+	if err != nil {
+		return nil, fmt.Errorf("rental payout %s requires historical reconciliation: %w", order.ID, err)
+	}
+	if !changed {
+		return order, nil
+	}
+	repo, ok := s.repo.(payout_order.TransitionRepository)
+	if !ok {
+		return nil, payout_order.ErrTransitionCompareAndSetMissing
+	}
+	if err := repo.UpdateIfStatus(ctx, order, expectedStatus, expectedUpdatedAt); err != nil {
+		return nil, err
+	}
+	return order, nil
 }
 
 // provisionRoyaltiesAtSigning emits one royalty_settlement payout per

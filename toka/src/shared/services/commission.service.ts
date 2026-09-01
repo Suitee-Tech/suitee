@@ -11,6 +11,14 @@ export interface Deduction {
   amount: number;
 }
 
+export interface CommissionFundingEntry {
+  payment_id: string;
+  charge_id: string;
+  reference_month: string;
+  amount_cents: number;
+  funded_at: string;
+}
+
 export interface Commission {
   id: string;
   deal_id: string;
@@ -25,7 +33,12 @@ export interface Commission {
   status: CommissionStatus;
   contract_id?: string;
   payout_order_id?: string;
+  /** Exact accounting mirror created with a manual posting. */
+  ledger_transaction_id?: string;
   source_event_id?: string;
+  funding_required_cents?: number;
+  funded_amount_cents?: number;
+  funding_entries?: CommissionFundingEntry[];
   proof_url?: string;
   note?: string;
   created_at: string;

@@ -30,6 +30,8 @@ type CreateUtilityAccountInput struct {
 	DueDay           int
 	NextDueDate      *time.Time
 	Notes            string
+	BillingMode      utility_account.BillingMode
+	BundledItemKey   string
 }
 
 func (s *UtilityAccountService) Create(ctx context.Context, tenantID string, in CreateUtilityAccountInput) (*utility_account.UtilityAccount, error) {
@@ -47,6 +49,22 @@ func (s *UtilityAccountService) Create(ctx context.Context, tenantID string, in 
 	}
 	a.NextDueDate = in.NextDueDate
 	a.Notes = strings.TrimSpace(in.Notes)
+	billingMode := in.BillingMode
+	if billingMode == "" {
+		billingMode = utility_account.BillingModeInformational
+	}
+	if err := utility_account.ValidateBillingMode(billingMode); err != nil {
+		return nil, err
+	}
+	bundledItemKey := strings.TrimSpace(in.BundledItemKey)
+	if billingMode == utility_account.BillingModeBundled && bundledItemKey == "" {
+		return nil, errors.New("bundled_item_key is required for BUNDLED billing mode")
+	}
+	if billingMode != utility_account.BillingModeBundled {
+		bundledItemKey = ""
+	}
+	a.BillingMode = billingMode
+	a.BundledItemKey = bundledItemKey
 	if err := s.repo.Create(ctx, a); err != nil {
 		return nil, err
 	}
@@ -65,6 +83,8 @@ type UpdateUtilityAccountInput struct {
 	LastPaymentDate  *time.Time
 	Status           *utility_account.Status
 	Notes            *string
+	BillingMode      *utility_account.BillingMode
+	BundledItemKey   *string
 }
 
 func (s *UtilityAccountService) Update(ctx context.Context, tenantID, id string, in UpdateUtilityAccountInput) (*utility_account.UtilityAccount, error) {
@@ -110,6 +130,27 @@ func (s *UtilityAccountService) Update(ctx context.Context, tenantID, id string,
 	}
 	if in.Notes != nil {
 		a.Notes = strings.TrimSpace(*in.Notes)
+	}
+	if a.BillingMode == "" {
+		a.BillingMode = utility_account.BillingModeInformational
+	}
+	if in.BillingMode != nil {
+		if err := utility_account.ValidateBillingMode(*in.BillingMode); err != nil {
+			return nil, err
+		}
+		a.BillingMode = *in.BillingMode
+		if a.BillingMode == "" {
+			a.BillingMode = utility_account.BillingModeInformational
+		}
+	}
+	if in.BundledItemKey != nil {
+		a.BundledItemKey = strings.TrimSpace(*in.BundledItemKey)
+	}
+	if a.BillingMode == utility_account.BillingModeBundled && a.BundledItemKey == "" {
+		return nil, errors.New("bundled_item_key is required for BUNDLED billing mode")
+	}
+	if a.BillingMode != utility_account.BillingModeBundled {
+		a.BundledItemKey = ""
 	}
 	if err := s.repo.Update(ctx, a); err != nil {
 		return nil, err

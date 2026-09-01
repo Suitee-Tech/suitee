@@ -11,10 +11,10 @@ interface NovoLancamentoModalProps {
 
 const CHOICES: { kind: NovoLancamentoKind; label: string; description: string; icon: typeof DollarSign }[] = [
   { kind: "charge", label: "Cobrança", description: "Cobrança manual vinculada a um contrato.", icon: DollarSign },
-  { kind: "commission", label: "Comissão", description: "Splits de comissão para um negócio.", icon: Briefcase },
-  { kind: "transfer", label: "Repasse", description: "Repasse ao proprietário (aluguel − deduções).", icon: Home },
-  { kind: "entrada", label: "Entrada (caixa)", description: "Recebimento avulso fora de contrato.", icon: ArrowDownCircle },
-  { kind: "saida", label: "Saída (caixa)", description: "Despesa avulsa (ex.: conta do escritório).", icon: ArrowUpCircle },
+  { kind: "commission", label: "Comissão", description: "Distribuição da comissão entre os participantes de um negócio.", icon: Briefcase },
+  { kind: "transfer", label: "Repasse mensal", description: "Obrigação de aluguel ao proprietário, já descontadas as deduções.", icon: Home },
+  { kind: "entrada", label: "Entrada (caixa)", description: "Recebimento manual, com vínculo ao contrato quando aplicável.", icon: ArrowDownCircle },
+  { kind: "saida", label: "Saída (caixa)", description: "Pagamento manual, operacional ou administrativo.", icon: ArrowUpCircle },
 ];
 
 export function NovoLancamentoModal({ onClose, onSelect }: NovoLancamentoModalProps) {

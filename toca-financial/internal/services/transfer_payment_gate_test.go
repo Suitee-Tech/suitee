@@ -10,7 +10,10 @@ import (
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type paymentGateTransferRepo struct {
@@ -34,6 +37,10 @@ func cloneOwnerTransfer(item *transfer.OwnerTransfer) *transfer.OwnerTransfer {
 		balance := *item.OwnerBalance
 		clone.OwnerBalance = &balance
 	}
+	if item.EconomicBreakdown != nil {
+		breakdown := *item.EconomicBreakdown
+		clone.EconomicBreakdown = &breakdown
+	}
 	clone.DeductionDetails = append([]transfer.Deduction(nil), item.DeductionDetails...)
 	clone.OwnerBalanceMovements = append([]transfer.OwnerBalanceMovement(nil), item.OwnerBalanceMovements...)
 	clone.History = append([]transfer.HistoryEntry(nil), item.History...)
@@ -45,7 +52,7 @@ func (r *chargeIdentityTransferRepo) Create(_ context.Context, item *transfer.Ow
 		if item.SourceChargeID != "" && existing.TenantID == item.TenantID && existing.SourceChargeID == item.SourceChargeID {
 			return transfer.ErrTransferAlreadyExists
 		}
-		if item.SourceChargeID == "" && existing.SourceChargeID == "" && existing.TenantID == item.TenantID && existing.ContractID == item.ContractID && existing.ReferenceMonth == item.ReferenceMonth {
+		if item.SourceChargeID == "" && item.SourceTransactionID == "" && existing.SourceChargeID == "" && existing.SourceTransactionID == "" && existing.TenantID == item.TenantID && existing.ContractID == item.ContractID && existing.ReferenceMonth == item.ReferenceMonth {
 			return transfer.ErrTransferAlreadyExists
 		}
 	}
@@ -80,9 +87,18 @@ func (r *chargeIdentityTransferRepo) GetBySourceChargeID(_ context.Context, tena
 	return nil, nil
 }
 
+func (r *chargeIdentityTransferRepo) GetBySourceTransactionID(_ context.Context, tenantID, sourceTransactionID string) (*transfer.OwnerTransfer, error) {
+	for _, item := range r.items {
+		if item.TenantID == tenantID && item.SourceTransactionID == sourceTransactionID {
+			return cloneOwnerTransfer(item), nil
+		}
+	}
+	return nil, nil
+}
+
 func (r *chargeIdentityTransferRepo) GetLegacyByContractMonth(_ context.Context, tenantID, contractID, referenceMonth string) (*transfer.OwnerTransfer, error) {
 	for _, item := range r.items {
-		if item.SourceChargeID == "" && item.TenantID == tenantID && item.ContractID == contractID && item.ReferenceMonth == referenceMonth {
+		if item.SourceChargeID == "" && item.SourceTransactionID == "" && item.TenantID == tenantID && item.ContractID == contractID && item.ReferenceMonth == referenceMonth {
 			return cloneOwnerTransfer(item), nil
 		}
 	}
@@ -91,7 +107,7 @@ func (r *chargeIdentityTransferRepo) GetLegacyByContractMonth(_ context.Context,
 
 func (r *chargeIdentityTransferRepo) ClaimLegacyForCharge(_ context.Context, claimed *transfer.OwnerTransfer) (bool, error) {
 	for index, item := range r.items {
-		if item.ID == claimed.ID && item.TenantID == claimed.TenantID && item.SourceChargeID == "" {
+		if item.ID == claimed.ID && item.TenantID == claimed.TenantID && item.SourceChargeID == "" && item.SourceTransactionID == "" {
 			r.items[index] = cloneOwnerTransfer(claimed)
 			return true, nil
 		}
@@ -453,6 +469,165 @@ func TestTransferServiceBuildsOwnerBalanceFromAccumulatedAllocations(t *testing.
 	if err != nil || wasCreated || retry.ID != created.ID || repo.createCalls != 1 {
 		t.Fatalf("allocation-aware retry was not idempotent: retry=%+v created=%v calls=%d err=%v", retry, wasCreated, repo.createCalls, err)
 	}
+}
+
+func TestTransferServiceBuildsSaleSettlementFromEconomicAllocations(t *testing.T) {
+	items := []charge.LineItem{
+		{ID: "owner", Description: "Saldo do proprietário", AmountCents: 92120000, SourceType: "sale_owner_proceeds", EconomicOwnerID: "owner-transfer", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeOwnerPayable, RuleVersionID: "rule-v1"},
+		{ID: "brokers", Description: "Comissões a corretores", AmountCents: 3528000, SourceType: "sale_commission_payable", EconomicOwnerID: "tenant-transfer", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeCommissionPayable, RuleVersionID: "rule-v1"},
+		{ID: "agency", Description: "Retenção da imobiliária", AmountCents: 2352000, SourceType: "sale_agency_retained", EconomicOwnerID: "tenant-transfer", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeRevenue, RuleVersionID: "rule-v1"},
+	}
+	allocations := []charge.Allocation{
+		allocatedSlice("a-owner", "owner", 92120000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+		allocatedSlice("a-brokers", "brokers", 3528000, charge.AllocationTypeCommissionPayable, "tenant-transfer"),
+		allocatedSlice("a-agency", "agency", 2352000, charge.AllocationTypeRevenue, "tenant-transfer"),
+	}
+	c := newAllocatedPaidRentCharge(t, "charge-sale-waterfall", 98000000, items, allocations)
+	c.Type = charge.TypeSale
+
+	created, wasCreated, err := NewTransferService(&paymentGateTransferRepo{}).EnsureMonthlyForChargePaid(context.Background(), c, 0)
+	require.NoError(t, err)
+	require.True(t, wasCreated)
+	require.NotNil(t, created.OwnerBalance)
+	require.NotNil(t, created.EconomicBreakdown)
+	assert.Equal(t, "sale", created.SettlementType)
+	assert.Equal(t, int64(92120000), created.OwnerBalance.TotalCents)
+	assert.Equal(t, int64(92120000), created.OwnerBalance.AvailableCents())
+	assert.Equal(t, float64(921200), created.NetAmount)
+	assert.Equal(t, int64(98000000), created.EconomicBreakdown.GrossCents)
+	assert.Equal(t, int64(3528000), created.EconomicBreakdown.CommissionPayableCents)
+	assert.Equal(t, int64(2352000), created.EconomicBreakdown.AgencyRetainedCents)
+	assert.Equal(t, int64(0), created.EconomicBreakdown.DiscountCents)
+}
+
+func TestTransferServiceExplainsRentalAdministrationIntermediationAndOwnerBalance(t *testing.T) {
+	items := []charge.LineItem{{
+		ID: "rent", Description: "Primeiro aluguel proporcional", AmountCents: 300000,
+		SourceType: "rental_base", EconomicOwnerID: "owner-transfer",
+		SettlementMode: charge.SettlementModeCollection, RuleVersionID: "rule-v2",
+	}}
+	owner := allocatedSlice("a-owner", "rent", 150000, charge.AllocationTypeOwnerPayable, "owner-transfer")
+	owner.Purpose = charge.AllocationPurposeOwnerRent
+	admin := allocatedSlice("a-admin", "rent", 30000, charge.AllocationTypeRevenue, "tenant-transfer")
+	admin.Purpose = charge.AllocationPurposeAdminFee
+	brokerFunding := allocatedSlice("a-broker", "rent", 100000, charge.AllocationTypeRevenue, "tenant-transfer")
+	brokerFunding.Purpose = charge.AllocationPurposeRentalIntermediationBroker
+	brokerFunding.RelatedEntityID = "commission-1"
+	agencyIntermediation := allocatedSlice("a-agency", "rent", 20000, charge.AllocationTypeRevenue, "tenant-transfer")
+	agencyIntermediation.Purpose = charge.AllocationPurposeRentalIntermediationAgency
+	c := newAllocatedPaidRentCharge(t, "charge-rent-waterfall", 300000, items, []charge.Allocation{
+		owner, admin, brokerFunding, agencyIntermediation,
+	})
+
+	created, wasCreated, err := NewTransferService(&paymentGateTransferRepo{}).EnsureMonthlyForChargePaid(context.Background(), c, 10)
+	require.NoError(t, err)
+	require.True(t, wasCreated)
+	require.NotNil(t, created.OwnerBalance)
+	require.NotNil(t, created.EconomicBreakdown)
+	assert.Equal(t, float64(3000), created.GrossRent)
+	assert.Equal(t, float64(300), created.AdminFeeAmount)
+	assert.Equal(t, float64(1500), created.NetAmount)
+	assert.Equal(t, int64(150000), created.OwnerBalance.AvailableCents())
+	assert.Equal(t, int64(30000), created.EconomicBreakdown.AdminFeeCents)
+	assert.Equal(t, int64(120000), created.EconomicBreakdown.IntermediationRevenueCents)
+	assert.Equal(t, int64(100000), created.EconomicBreakdown.CommissionFundedCents)
+	assert.Equal(t, int64(150000), created.EconomicBreakdown.OwnerPayableCents)
+	assert.Equal(t, int64(50000), created.EconomicBreakdown.AgencyRetainedCents)
+	assert.Equal(t, int64(150000), created.EconomicBreakdown.AgencyRevenueCents)
+	assert.Equal(t, int64(150000), created.EconomicBreakdown.DeductionsCents)
+}
+
+func TestTransferServiceCreatesOneOwnerTransferForManualSaleReceipt(t *testing.T) {
+	repo := &chargeIdentityTransferRepo{}
+	svc := NewTransferService(repo)
+	receipt := transaction.New("contract-sale", transaction.TypeReceita, "Recebimento - Venda", 980_000, time.Date(2026, time.August, 29, 0, 0, 0, 0, time.UTC), "tenant-sale")
+	receipt.ID = "receipt-sale"
+	receipt.DealID = "deal-sale"
+	receipt.EconomicBreakdown = &transaction.EconomicBreakdown{
+		Flow:                   "sale",
+		GrossCents:             98_000_000,
+		CommissionPoolCents:    5_880_000,
+		CommissionPayableCents: 3_528_000,
+		AgencyRetainedCents:    2_352_000,
+		OwnerPayableCents:      92_120_000,
+	}
+	paymentDate := time.Date(2026, time.August, 29, 17, 30, 0, 0, time.UTC)
+	require.NoError(t, receipt.MarkPaid(paymentDate, "PIX"))
+
+	created, wasCreated, err := svc.EnsureForManualSaleReceipt(context.Background(), receipt, "owner-sale", "property-sale")
+	require.NoError(t, err)
+	require.True(t, wasCreated)
+	require.NotNil(t, created.OwnerBalance)
+	require.NotNil(t, created.EconomicBreakdown)
+	assert.Equal(t, receipt.ID, created.SourceTransactionID)
+	assert.Equal(t, "sale", created.SettlementType)
+	assert.Equal(t, int64(92_120_000), created.OwnerBalance.TotalCents)
+	assert.Equal(t, int64(92_120_000), created.OwnerBalance.AvailableCents())
+	assert.Equal(t, float64(921_200), created.NetAmount)
+	assert.Equal(t, int64(3_528_000), created.EconomicBreakdown.CommissionPayableCents)
+	assert.Equal(t, int64(2_352_000), created.EconomicBreakdown.AgencyRetainedCents)
+
+	retry, wasCreated, err := svc.EnsureForManualSaleReceipt(context.Background(), receipt, "owner-sale", "property-sale")
+	require.NoError(t, err)
+	require.False(t, wasCreated)
+	assert.Equal(t, created.ID, retry.ID)
+	assert.Len(t, repo.items, 1)
+}
+
+func TestTransferServiceNeverClaimsManualReceiptTransferAsChargeLegacy(t *testing.T) {
+	repo := &chargeIdentityTransferRepo{}
+	manual := transfer.New(
+		"contract-transfer",
+		"owner-transfer",
+		"property-transfer",
+		"tenant-transfer",
+		"2026-08",
+		100,
+		0,
+		0,
+		0,
+		nil,
+		"manual sale receipt",
+	)
+	manual.SourceTransactionID = "receipt-existing"
+	require.NoError(t, repo.Create(context.Background(), manual))
+
+	paid := newTransferGateCharge(t, charge.StatusPaid, centsPtr(10000))
+	created, wasCreated, err := NewTransferService(repo).EnsureMonthlyForChargePaid(context.Background(), paid, 10)
+	require.NoError(t, err)
+	require.True(t, wasCreated)
+	assert.Equal(t, paid.ID, created.SourceChargeID)
+	assert.Empty(t, created.SourceTransactionID)
+	assert.Len(t, repo.items, 2)
+	assert.Equal(t, "receipt-existing", repo.items[0].SourceTransactionID)
+	assert.Empty(t, repo.items[0].SourceChargeID)
+}
+
+func TestTransferServiceMakesSaleDiscountExplicit(t *testing.T) {
+	items := []charge.LineItem{
+		{ID: "owner", Description: "Saldo do proprietário", AmountCents: 9000, SourceType: "sale_owner_proceeds", EconomicOwnerID: "owner-transfer", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeOwnerPayable, RuleVersionID: "rule-v1"},
+		{ID: "agency", Description: "Retenção da imobiliária", AmountCents: 1000, SourceType: "sale_agency_retained", EconomicOwnerID: "tenant-transfer", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeRevenue, RuleVersionID: "rule-v1"},
+	}
+	allocations := []charge.Allocation{
+		allocatedSlice("a-owner-discount", "owner", 8100, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+		allocatedSlice("a-agency-discount", "agency", 900, charge.AllocationTypeRevenue, "tenant-transfer"),
+	}
+	c := newAllocatedPaidRentCharge(t, "charge-sale-discount", 10000, items, allocations)
+	c.Type = charge.TypeSale
+	c.Discount = valueobjects.NewMoney(1000)
+	c.CalculateTotal()
+	c.Payments[0].AmountCents = 9000
+	paid := valueobjects.NewMoney(9000)
+	c.PaidAmount = &paid
+
+	created, _, err := NewTransferService(&paymentGateTransferRepo{}).EnsureMonthlyForChargePaid(context.Background(), c, 0)
+	require.NoError(t, err)
+	require.NotNil(t, created.EconomicBreakdown)
+	assert.Equal(t, int64(10000), created.EconomicBreakdown.GrossCents)
+	assert.Equal(t, int64(1000), created.EconomicBreakdown.DiscountCents)
+	assert.Equal(t, int64(1000), created.EconomicBreakdown.DeductionsCents)
+	assert.Equal(t, int64(8100), created.EconomicBreakdown.OwnerPayableCents)
+	assert.Equal(t, int64(900), created.EconomicBreakdown.AgencyRetainedCents)
 }
 
 func TestTransferChargeHookEnsuresManagedBillsAndRetryPreservesConsumedReserve(t *testing.T) {
