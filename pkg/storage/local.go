@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"mime"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -62,6 +64,29 @@ func (s *LocalStorage) GetPresignedURL(ctx context.Context, bucket, filename str
 
 func (s *LocalStorage) GetPresignedPutURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
 	return "", fmt.Errorf("presigned PUT not supported for local storage")
+}
+
+func (s *LocalStorage) Download(_ context.Context, bucket, filename string) (io.ReadCloser, string, int64, error) {
+	path := filepath.Join(s.baseDir, bucket, filename)
+	rel, err := filepath.Rel(s.baseDir, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil, "", 0, fmt.Errorf("invalid storage object path")
+	}
+
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, "", 0, err
+	}
+	contentType := mime.TypeByExtension(filepath.Ext(filename))
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	return file, contentType, info.Size(), nil
 }
 
 func (s *LocalStorage) IsPrivate(bucket string) bool {

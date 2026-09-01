@@ -16,6 +16,7 @@ export interface ChargeLineItem {
   economic_owner_id?: string;
   settlement_mode?: ChargeSettlementMode;
   rule_version_id?: string;
+  allocation_type?: ChargeAllocationType;
 }
 
 export type ChargeSettlementMode =

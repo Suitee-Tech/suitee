@@ -3,6 +3,7 @@ package transaction
 import "errors"
 
 var (
+	ErrTransactionNotFound       = errors.New("transaction not found")
 	ErrTransactionAlreadyExists  = errors.New("transaction already exists")
 	ErrInvalidStatusTransition   = errors.New("invalid transaction status transition")
 	ErrBatchOperationKeyRequired = errors.New("batch operation/idempotency key is required")

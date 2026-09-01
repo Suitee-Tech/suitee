@@ -36,6 +36,19 @@ interface LancamentoBase<K extends LancamentoKind, D> {
   counterparty: Counterparty;
   origin: Origin;
   timeline_summary: TimelineSummary;
+  /**
+   * Contexto exclusivamente de apresentação. Mantém a linha contábil intacta,
+   * mas permite reuni-la com as demais obrigações do mesmo evento econômico.
+   */
+  presentation?: {
+    operation_key: string;
+    operation_title: string;
+    operation_subtitle?: string;
+    contract_id?: string;
+    property_title?: string;
+    reference_month?: string;
+    flow?: "sale" | "rent" | string;
+  };
   permissions_required: string[];
   created_at: string;
   updated_at: string;
@@ -49,7 +62,17 @@ export interface ChargeKindData {
   interest?: number;
   discount?: number;
   paid_amount?: number;
-  line_items?: Array<{ description: string; amount_cents: number }>;
+  line_items?: Array<{
+    id?: string;
+    description: string;
+    amount_cents: number;
+    source_type?: string;
+    source_id?: string;
+    economic_owner_id?: string;
+    settlement_mode?: string;
+    rule_version_id?: string;
+    allocation_type?: string;
+  }>;
   reminders_count: number;
 }
 
@@ -61,6 +84,18 @@ export interface CommissionKindData {
   split_origin: "modelo" | "legado" | "desconhecido";
   cancelled_at?: string;
   proof_url?: string;
+  funding_required_cents?: number;
+  funded_amount_cents?: number;
+  funding_outstanding_cents?: number;
+  funding_entries?: Array<{
+    payment_id: string;
+    charge_id: string;
+    reference_month: string;
+    amount_cents: number;
+    funded_at: string;
+  }>;
+  ledger_transaction_id?: string;
+  linked_operation_id?: string;
 }
 
 export interface TransferKindData {
@@ -72,6 +107,23 @@ export interface TransferKindData {
   approved_at?: string;
   processed_at?: string;
   history_count: number;
+  settlement_type?: string;
+  economic_breakdown?: {
+    flow: string;
+    gross_cents: number;
+    owner_payable_cents: number;
+    reserved_cents: number;
+    available_cents: number;
+    agency_revenue_cents: number;
+    admin_fee_cents?: number;
+    intermediation_revenue_cents?: number;
+    commission_funded_cents?: number;
+    commission_payable_cents: number;
+    partner_payable_cents: number;
+    agency_retained_cents: number;
+    discount_cents: number;
+    deductions_cents: number;
+  };
 }
 
 export interface RoyaltyKindData {
@@ -89,6 +141,17 @@ export interface TransactionKindData {
   payment_method?: string;
   payment_date?: string;
   contract_id?: string;
+  deal_id?: string;
+  economic_breakdown?: {
+    flow: string;
+    gross_cents: number;
+    commission_pool_cents: number;
+    commission_payable_cents: number;
+    partner_payable_cents: number;
+    agency_retained_cents: number;
+    owner_payable_cents: number;
+    discount_cents: number;
+  };
   /** True when this is an ad-hoc entry not tied to a contract. */
   manual: boolean;
 }
@@ -107,4 +170,3 @@ export type Lancamento =
   | TransactionLancamento;
 
 export type LancamentoAction = "markPaid" | "approve" | "cancel" | "processTransfer" | "editDeductions" | "notify" | "viewReceipt" | "settle";
-

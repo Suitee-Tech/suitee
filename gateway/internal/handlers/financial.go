@@ -49,6 +49,7 @@ func RegisterFinancial(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/commission-rules", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/commission-rules/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/proofs", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/proofs/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/owner-statements", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/owner-statements/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/financial-preview", pxy.ReverseProxy(cfg.FinancialServiceURL))

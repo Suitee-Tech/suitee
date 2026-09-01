@@ -1,8 +1,11 @@
 package repositories
 
 import (
+	"math"
 	"strings"
 	"testing"
+
+	"github.com/oginoino/toca/toca-financial/internal/domain/report"
 )
 
 func TestCanonicalFinancialStatusSQLContainsCurrentAndLegacyMappings(t *testing.T) {
@@ -83,6 +86,144 @@ func TestChargeReceiptSQLRemainsGrossCashReceipt(t *testing.T) {
 	}
 	if !strings.Contains(sql, "payment->>'amount_cents'") {
 		t.Fatalf("cash receipt SQL no longer uses the gross payment amount:\n%s", sql)
+	}
+}
+
+func TestManualDistributedReceiptUsesAgencyRetentionForOwnRevenue(t *testing.T) {
+	t.Parallel()
+	expr := transactionOwnRevenueCentsSQL("sale_tx")
+	for _, want := range []string{
+		"sale_tx.metadata->'economic_breakdown'",
+		"agency_retained_cents",
+		"IN ('sale', 'rent')",
+		"sale_tx.metadata->>'value'",
+	} {
+		if !strings.Contains(expr, want) {
+			t.Fatalf("manual own-revenue SQL missing %q:\n%s", want, expr)
+		}
+	}
+}
+
+func TestManualDistributedReceiptGetsEconomicRevenueCategory(t *testing.T) {
+	t.Parallel()
+	expr := transactionOwnRevenueCategorySQL("sale_tx")
+	for _, want := range []string{"SALE_AGENCY_RETAINED", "RENT_AGENCY_RETAINED", "RECEITA MANUAL"} {
+		if !strings.Contains(expr, want) {
+			t.Fatalf("manual own-revenue category SQL missing %q:\n%s", want, expr)
+		}
+	}
+}
+
+func TestThirdPartyDistributionRequiresSameFrozenOperation(t *testing.T) {
+	t.Parallel()
+	expr := transactionThirdPartyDistributionPredicate("commission_tx")
+	for _, want := range []string{
+		"economic_receipt.tenant_id = commission_tx.tenant_id",
+		"economic_receipt.metadata->>'operation_id' = commission_tx.metadata->>'operation_id'",
+		"economic_breakdown",
+		"IN ('sale', 'rent')",
+	} {
+		if !strings.Contains(expr, want) {
+			t.Fatalf("third-party distribution SQL missing %q:\n%s", want, expr)
+		}
+	}
+}
+
+func TestOwnRevenueEventsKeepCashAndResultBoundariesSeparate(t *testing.T) {
+	t.Parallel()
+	sql := ownRevenueEventsSQL()
+	for _, want := range []string{
+		"revenue_receipt.cents",
+		"agency_retained_cents",
+		"manual_tx",
+		"reversal_tx",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Fatalf("own-revenue event SQL missing %q:\n%s", want, sql)
+		}
+	}
+	if strings.Contains(sql, "chargeReceiptLateralSQL") {
+		t.Fatalf("own-revenue stream must embed revenue events, not gross receipt helper names:\n%s", sql)
+	}
+}
+
+func TestJournalPositionSQLUsesAppendOnlyAccountBalances(t *testing.T) {
+	t.Parallel()
+	sql := journalPositionSQL()
+	for _, want := range []string{
+		"financial.journal_entries",
+		"jsonb_array_elements",
+		"owner_payable",
+		"commission_payable",
+		"partner_payable",
+		"royalty_payable",
+		"tax_withheld",
+		"withdrawal_payable",
+		"journal_entry.tenant_id = $1",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Fatalf("journal position SQL missing %q:\n%s", want, sql)
+		}
+	}
+}
+
+func TestApplyFinancialPositionSeparatesCommittedAndAgencyCash(t *testing.T) {
+	t.Parallel()
+	var out report.KPIs
+	err := applyFinancialPosition(&out, financialPositionBalances{
+		cash:                    2_367_000,
+		taxWithheld:             10_000,
+		otherPayable:            5_000,
+		unexpectedPayableDebits: 300,
+	})
+	if err != nil {
+		t.Fatalf("apply financial position: %v", err)
+	}
+	if out.ThirdPartyObligationsCents != 0 || out.OtherCommitmentsCents != 15_000 ||
+		out.CommittedFundsCents != 15_000 || out.AgencyAvailableCashCents != 2_352_000 ||
+		out.CoverageGapCents != 0 || out.UnexpectedPayableDebitCents != 300 {
+		t.Fatalf("financial position = %#v", out)
+	}
+}
+
+func TestApplyFinancialPositionSurfacesCoverageGap(t *testing.T) {
+	t.Parallel()
+	var out report.KPIs
+	err := applyFinancialPosition(&out, financialPositionBalances{
+		cash:              10_000,
+		ownerPayable:      12_000,
+		commissionPayable: 3_000,
+		taxWithheld:       2_500,
+	})
+	if err != nil {
+		t.Fatalf("apply financial position: %v", err)
+	}
+	if out.ThirdPartyObligationsCents != 15_000 || out.CommittedFundsCents != 17_500 ||
+		out.AgencyAvailableCashCents != 0 || out.CoverageGapCents != 7_500 {
+		t.Fatalf("financial position = %#v", out)
+	}
+}
+
+func TestApplyFinancialPositionIncludesNegativeCashInCoverageGap(t *testing.T) {
+	t.Parallel()
+	var out report.KPIs
+	if err := applyFinancialPosition(&out, financialPositionBalances{cash: -10_000, ownerPayable: 12_000}); err != nil {
+		t.Fatalf("apply financial position: %v", err)
+	}
+	if out.AgencyAvailableCashCents != 0 || out.CoverageGapCents != 22_000 {
+		t.Fatalf("financial position = %#v", out)
+	}
+}
+
+func TestApplyFinancialPositionRejectsOverflow(t *testing.T) {
+	t.Parallel()
+	var out report.KPIs
+	err := applyFinancialPosition(&out, financialPositionBalances{
+		ownerPayable:      math.MaxInt64,
+		commissionPayable: 1,
+	})
+	if err == nil || !strings.Contains(err.Error(), "overflows") {
+		t.Fatalf("overflow error = %v", err)
 	}
 }
 

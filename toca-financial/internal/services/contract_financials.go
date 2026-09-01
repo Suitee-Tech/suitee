@@ -34,13 +34,15 @@ type ContractFinancialsInput struct {
 // the partnership context so the broker step can fold it into the PlanHash
 // and keep preview and materialisation fingerprints identical.
 type CrossCompanySettlement struct {
-	PartnershipID     string
-	RecipientTenant   string
-	OwnerPercentage   float64
-	ClosingPercentage float64
-	OwnerAmountCents  int64
-	RoyaltyPercentage float64
-	RoyaltyBaseMode   string
+	PartnershipID      string
+	RecipientTenant    string
+	OwnerPercentage    float64
+	ClosingPercentage  float64
+	OwnerAmountCents   int64
+	RoyaltyPercentage  float64
+	RoyaltyBaseMode    string
+	RoyaltyAmountCents int64
+	RoyaltyPayeeTenant string
 }
 
 // ContractFinancialsHandler is the per-step interface the chained

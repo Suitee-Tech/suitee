@@ -57,12 +57,17 @@ func newJournalServiceForHandler(pgDB *database.PostgresDB) *JournalService {
 // `commissionRulesService` is optional — when nil the commission share
 // resolution falls back to commission.DefaultPercentages.
 func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService, commissionRulesService *CommissionRulesService, tenantSettings *TenantFinancialSettingsService, payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
+	brokerHandler := NewBrokerCommissionHandler(txService, commissionService, commissionRulesService).
+		WithTenantSettings(tenantSettings).
+		WithChargeService(chargeService).
+		WithJournalService(newJournalServiceForHandler(pgDB))
+	if payoutOrchestration != nil && payoutOrchestration.rentalIntermediation != nil {
+		brokerHandler.WithRentalIntermediation(payoutOrchestration.rentalIntermediation)
+	}
 	chain := NewChainedContractHandler(
 		NewChargeIssuanceHandler(chargeService, rentalConfigService, rentalService, saleBillingPlanService).WithTenantSettings(tenantSettings),
 		NewOwnerTransferHandler(transferService, tenantSettings),
-		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService).
-			WithTenantSettings(tenantSettings).
-			WithJournalService(newJournalServiceForHandler(pgDB)),
+		brokerHandler,
 		NewCrossCompanyHandler(crossRepo, txService, commissionService, partnerRoyaltyService),
 	).WithDB(pgDB)
 	if payoutOrchestration != nil {
@@ -135,8 +140,8 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 			// preview-vs-execution hashes per contract.
 			if in.CommissionPlan != nil && in.CommissionPlan.PlanHash != "" {
 				log.Printf("[INFO] commission plan resolved for contract %s: plan_hash=%s total_amount=%.2f shares=%d retained_pct=%.1f%%",
-				p.ContractID, in.CommissionPlan.PlanHash, float64(in.CommissionPlan.TotalAmountCents)/100.0,
-				len(in.CommissionPlan.Shares), in.CommissionPlan.RetainedPercentage)
+					p.ContractID, in.CommissionPlan.PlanHash, float64(in.CommissionPlan.TotalAmountCents)/100.0,
+					len(in.CommissionPlan.Shares), in.CommissionPlan.RetainedPercentage)
 			}
 			return nil
 		}

@@ -106,6 +106,58 @@ func TestFinancialPreviewUsesTenantDefaultCommissionPercentage(t *testing.T) {
 	}
 }
 
+func TestFinancialPreviewCarriesFirstRentIntermediationIntoFollowingMonth(t *testing.T) {
+	settings := tenant_financial_settings.New("tenant-rent")
+	settings.AdminFeePct = 10
+	settings.DefaultCommissionPctRent = 100
+	previewService := NewFinancialPreviewService(
+		nil,
+		NewRentalChargeConfigService(nil, nil, nil),
+		NewSaleBillingPlanService(nil, nil),
+		nil,
+		NewTenantFinancialSettingsService(&staticPreviewSettingsRepo{settings: settings}),
+	)
+	start := time.Date(2026, time.August, 20, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, time.October, 31, 0, 0, 0, 0, time.UTC)
+	deal := &clients.DealDTO{
+		ID: "deal-rent", TenantID: "tenant-rent", Type: "RENT", Value: 5000,
+		CustomerID: "tenant-party", OwnerID: "owner-rent", PropertyID: "property-rent",
+		StartDate: &start, EndDate: &end,
+		BrokerParticipations: []clients.DealBrokerParticipationDTO{
+			{BrokerID: "broker-rent", Role: "fechamento", Percentage: 60},
+			{Role: "imobiliaria", Percentage: 40},
+		},
+	}
+
+	preview, err := previewService.previewFromDeal(context.Background(), "tenant-rent", deal, "")
+	require.NoError(t, err)
+	require.Len(t, preview.Transfers, 3)
+	first := preview.Transfers[0]
+	assert.Equal(t, "2026-08", first.ReferenceMonth)
+	assert.Equal(t, int64(193548), first.GrossCents)
+	assert.Equal(t, int64(19355), first.AdminFeeCents)
+	assert.Equal(t, int64(174193), first.CommissionFundedCents)
+	assert.Equal(t, int64(0), first.NetCents)
+	assert.Equal(t, int64(325807), first.IntermediationCarryCents)
+
+	second := preview.Transfers[1]
+	assert.Equal(t, "2026-09", second.ReferenceMonth)
+	assert.Equal(t, int64(125807), second.CommissionFundedCents)
+	assert.Equal(t, int64(200000), second.AgencyIntermediationCents)
+	assert.Equal(t, int64(124193), second.NetCents)
+	assert.Equal(t, int64(0), second.IntermediationCarryCents)
+
+	require.NotNil(t, preview.Composition)
+	assert.Equal(t, int64(1193548), preview.Composition.GrossCents)
+	assert.Equal(t, int64(119355), preview.Composition.AdminFeeCents)
+	assert.Equal(t, int64(500000), preview.Composition.IntermediationCents)
+	assert.Equal(t, int64(300000), preview.Composition.CommissionFundedCents)
+	assert.Equal(t, int64(319355), preview.Composition.AgencyRetainedCents)
+	assert.Equal(t, int64(574193), preview.Composition.OwnerPayableCents)
+	assert.Equal(t, int64(574193), preview.TotalTransfersCents)
+	assert.Contains(t, preview.Notes, "O primeiro aluguel proporcional não cobre toda a intermediação; o saldo será apropriado automaticamente nas competências seguintes, após a taxa de administração.")
+}
+
 func TestFinancialPreviewUsesActiveSaleDraft(t *testing.T) {
 	firstDue := time.Date(2026, time.September, 10, 0, 0, 0, 0, time.UTC)
 	draft, err := sale_billing_plan_draft.New(
@@ -142,6 +194,57 @@ func TestFinancialPreviewRejectsSaleDraftWithStaleTotal(t *testing.T) {
 
 	_, err = previewService.previewFromDeal(context.Background(), "tenant-1", deal, "")
 	require.ErrorContains(t, err, "does not match frozen deal total")
+}
+
+func TestFinancialPreviewExplainsSaleOwnerAndAgencyWaterfall(t *testing.T) {
+	firstDue := time.Date(2026, time.September, 10, 0, 0, 0, 0, time.UTC)
+	draft, err := sale_billing_plan_draft.New(
+		"tenant-1", "deal-sale-waterfall", sale_billing_plan.ModeSingle,
+		98000000, 0, 98000000, 1, firstDue, 30,
+		sale_billing_plan.CompositeInput{}, "operator-1",
+	)
+	require.NoError(t, err)
+	saleService := NewSaleBillingPlanService(nil, nil).WithDraftRepo(&staticSaleDraftRepo{draft: draft})
+	previewService := NewFinancialPreviewService(nil, nil, saleService, nil, nil)
+	deal := &clients.DealDTO{
+		ID: "deal-sale-waterfall", TenantID: "tenant-1", Type: "SALE", Value: 980000, CommissionPct: 6,
+		CustomerID: "buyer-1", OwnerID: "seller-1", PropertyID: "property-1",
+		BrokerParticipations: []clients.DealBrokerParticipationDTO{
+			{BrokerID: "broker-captador", Role: "captador", Percentage: 20},
+			{BrokerID: "broker-fechamento", Role: "fechamento", Percentage: 40},
+			{BrokerID: "", Role: "imobiliaria", Percentage: 40},
+		},
+	}
+
+	preview, err := previewService.previewFromDeal(context.Background(), "tenant-1", deal, "")
+	require.NoError(t, err)
+	require.NotNil(t, preview.Composition)
+	assert.Equal(t, int64(98000000), preview.Composition.GrossCents)
+	assert.Equal(t, int64(5880000), preview.Composition.CommissionPoolCents)
+	assert.Equal(t, int64(3528000), preview.Composition.CommissionPayableCents)
+	assert.Equal(t, int64(2352000), preview.Composition.AgencyRetainedCents)
+	assert.Equal(t, int64(92120000), preview.Composition.OwnerPayableCents)
+}
+
+func TestSaleEconomicCompositionTreatsRoyaltyAsAgencyObligation(t *testing.T) {
+	service := NewFinancialPreviewService(nil, nil, nil, nil, nil)
+	preview := &FinancialPreviewDTO{
+		DealType: "SALE",
+		Commissions: []CommissionPreview{
+			{Role: "empresa_captadora", AmountCents: 2352000},
+			{BrokerID: "broker-1", Role: "fechamento", AmountCents: 1764000},
+			{Role: "imobiliaria", AmountCents: 1764000, Retained: true},
+			{Role: "royalty_franquia", AmountCents: 176400},
+		},
+	}
+	service.computeTotals(preview)
+	service.buildEconomicComposition(preview, 980000)
+
+	require.NotNil(t, preview.Composition)
+	assert.Equal(t, int64(5880000), preview.Composition.CommissionPoolCents)
+	assert.Equal(t, int64(92120000), preview.Composition.OwnerPayableCents, "royalty must not reduce seller proceeds twice")
+	assert.Equal(t, int64(2528400), preview.Composition.PartnerPayableCents)
+	assert.Equal(t, int64(1587600), preview.Composition.AgencyRetainedCents)
 }
 
 func TestFinancialPreviewMirrorsCrossCompanyCommissionSplit(t *testing.T) {

@@ -1,26 +1,27 @@
 package storage
 
 import (
+	"fmt"
 	"os"
 	"strings"
 )
 
 // NewFromEnv initializes a storage Service based on environment variables.
 func NewFromEnv() (Service, error) {
-	provider := os.Getenv("STORAGE_PROVIDER")
+	provider := strings.ToLower(strings.TrimSpace(os.Getenv("STORAGE_PROVIDER")))
 
 	if provider == "supabase" {
 		supabaseURL := os.Getenv("SUPABASE_URL")
 		serviceKey := os.Getenv("SUPABASE_SERVICE_ROLE_KEY")
-
-		if supabaseURL != "" && serviceKey != "" {
-			cfg := SupabaseConfig{
-				URL:            supabaseURL,
-				PublicURL:      os.Getenv("SUPABASE_PUBLIC_URL"),
-				ServiceRoleKey: serviceKey,
-			}
-			return NewSupabaseStorage(cfg)
+		if strings.TrimSpace(supabaseURL) == "" || strings.TrimSpace(serviceKey) == "" {
+			return nil, fmt.Errorf("supabase storage requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY")
 		}
+		cfg := SupabaseConfig{
+			URL:            supabaseURL,
+			PublicURL:      os.Getenv("SUPABASE_PUBLIC_URL"),
+			ServiceRoleKey: serviceKey,
+		}
+		return NewSupabaseStorage(cfg)
 	}
 
 	if provider == "s3" {
@@ -54,7 +55,11 @@ func NewFromEnv() (Service, error) {
 		return NewS3Storage(cfg)
 	}
 
-	// Fallback to local storage
+	if provider != "" && provider != "local" {
+		return nil, fmt.Errorf("unsupported storage provider %q", provider)
+	}
+
+	// Explicit local storage, or the development fallback when no provider is set.
 	publicUploadsURL := localUploadsURL()
 
 	storageDir := os.Getenv("STORAGE_DIR")

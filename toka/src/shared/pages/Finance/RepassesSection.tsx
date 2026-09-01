@@ -46,10 +46,11 @@ type RepassesSectionProps = {
  closeConfirm: () => void;
 };
 
- const mapTransferStatus = (status: string): 'Pendente' | 'Concluído' | 'Aprovado' => {
+ const mapTransferStatus = (status: string, netAmount = 0): 'Pendente' | 'Concluído' | 'Aprovado' | 'Sem saldo' => {
  const s = String(status).toUpperCase();
  if (s === 'PROCESSED' || s === 'COMPLETED') return 'Concluído';
  if (s === 'APPROVED') return 'Aprovado';
+ if (netAmount <= 0) return 'Sem saldo';
  return 'Pendente';
  };
 
@@ -78,14 +79,16 @@ export function RepassesSection({
  // Map real transfers from backend
  const transfersList = transfers.map((tr: OwnerTransfer) => {
  const contract = contracts.find(c => c.id === tr.contract_id);
- const mappedStatus = mapTransferStatus(tr.status);
+ const mappedStatus = mapTransferStatus(tr.status, tr.net_amount);
  return {
  id: tr.id,
  prop: contract?.client || tr.owner_id || 'Proprietário',
  imovel: contract?.property_title || tr.property_id || 'Imóvel',
  periodo: tr.reference_month,
  aluguel: tr.gross_rent,
- taxa: tr.admin_fee_amount + tr.maintenance_deductions + tr.other_deductions,
+ taxa: tr.economic_breakdown
+   ? tr.economic_breakdown.deductions_cents / 100
+   : tr.admin_fee_amount + tr.maintenance_deductions + tr.other_deductions,
  liquido: tr.net_amount,
  data: tr.processed_at ? tr.processed_at.split('T')[0] : (mappedStatus === 'Concluído' ? tr.updated_at.split('T')[0] : '-'),
  sortDate: tr.created_at.split('T')[0],
@@ -94,6 +97,7 @@ export function RepassesSection({
  _rawStatus: tr.status,
  // Allocation-aware (doc §8/§11): reservado vs disponível no momento do repasse.
  _ownerBalance: tr.owner_balance,
+ _economicBreakdown: tr.economic_breakdown,
  };
  });
 
@@ -116,9 +120,10 @@ export function RepassesSection({
  liquido: valorLiquido,
  data: tx.status === 'Pago' ? ((tx as any).paymentDate || tx.date) : '-',
  sortDate: tx.date,
- status: tx.status === 'Pago' ? 'Concluído' : 'Pendente' as 'Pendente' | 'Concluído' | 'Aprovado',
+ status: tx.status === 'Pago' ? 'Concluído' : 'Pendente' as 'Pendente' | 'Concluído' | 'Aprovado' | 'Sem saldo',
  _transferId: null as string | null,
  _ownerBalance: undefined,
+ _economicBreakdown: undefined,
  _rawStatus: tx.status,
  };
  });
@@ -193,7 +198,7 @@ export function RepassesSection({
  { key: 'imovel', label: 'Origem' },
  { key: 'periodo', label: 'Referencia' },
  { key: 'aluguel', label: 'Valor Base', align: 'right', format: (v: number) => formatCurrency(v) },
- { key: 'taxa', label: 'Deducoes', align: 'right', format: (v: number) => `-${formatCurrency(v)}` },
+ { key: 'taxa', label: 'Retencoes e deducoes', align: 'right', format: (v: number) => `-${formatCurrency(v)}` },
  { key: 'liquido', label: 'Valor Liquido', align: 'right', format: (v: number) => formatCurrency(v) },
  { key: 'data', label: 'Data Repasse' },
  { key: 'status', label: 'Status' },
@@ -219,7 +224,7 @@ export function RepassesSection({
  <Button
  variant="outline"
  onClick={() => {
- const pendingTransfers = transfers.filter((t: OwnerTransfer) => String(t.status).toUpperCase() === 'PENDING');
+ const pendingTransfers = transfers.filter((t: OwnerTransfer) => String(t.status).toUpperCase() === 'PENDING' && t.net_amount > 0);
  if (pendingTransfers.length === 0) {
  toast.info('Nenhum repasse pendente para processar automaticamente.');
  return;
@@ -285,7 +290,7 @@ export function RepassesSection({
  </Button>
  {repasseStatusOpen && (
  <div className="absolute top-full right-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
- {['Todos', 'Pendente', 'Aprovado', 'Concluído'].map(s => (
+ {['Todos', 'Pendente', 'Aprovado', 'Concluído', 'Sem saldo'].map(s => (
  <Button
  key={s}
  variant="ghost"
@@ -310,7 +315,7 @@ export function RepassesSection({
  <th className="px-6 py-4">Origem</th>
  <th className="px-6 py-4">Referência</th>
  <th className="px-6 py-4">Valor Base</th>
- <th className="px-6 py-4">Deduções</th>
+ <th className="px-6 py-4">Retenções e deduções</th>
  <th className="px-6 py-4">Valor Líquido</th>
  <th className="px-6 py-4">Reservado / Disponível</th>
  <th className="px-6 py-4">Data Repasse</th>
@@ -328,8 +333,19 @@ export function RepassesSection({
  <td className="px-6 py-4 text-sm text-muted-foreground">{item.imovel}</td>
  <td className="px-6 py-4 text-sm text-muted-foreground">{item.periodo}</td>
  <td className="px-6 py-4 text-sm font-medium text-foreground">{formatCurrency(item.aluguel)}</td>
- <td className="px-6 py-4 text-sm font-medium text-status-critical">-{formatCurrency(item.taxa)}</td>
- <td className="px-6 py-4 text-sm font-bold text-foreground">{formatCurrency(item.liquido)}</td>
+ <td className="px-6 py-4 text-sm font-medium text-status-critical">
+  -{formatCurrency(item.taxa)}
+  {item._economicBreakdown && (
+   <span className="mt-1 block text-[11px] font-normal leading-relaxed text-muted-foreground">
+    Adm. {formatCurrency((item._economicBreakdown.admin_fee_cents ?? 0) / 100)}
+    {(item._economicBreakdown.intermediation_revenue_cents ?? 0) > 0 && ` • Intermediação ${formatCurrency((item._economicBreakdown.intermediation_revenue_cents ?? 0) / 100)}`}
+   </span>
+  )}
+ </td>
+ <td className="px-6 py-4 text-sm font-bold text-foreground">
+  {formatCurrency(item.liquido)}
+  {item.status === 'Sem saldo' && <span className="mt-1 block text-[11px] font-normal text-muted-foreground">Nada a transferir nesta competência</span>}
+ </td>
  <td className="px-6 py-4 text-sm text-muted-foreground">
  {item._ownerBalance ? (
   <span className="tabular-nums">
@@ -347,6 +363,7 @@ export function RepassesSection({
  "px-2.5 py-1 text-caption font-bold rounded-full",
  item.status === 'Concluído' ? "bg-primary-900 text-white" :
  item.status === 'Aprovado' ? "bg-status-ok-soft text-status-ok" :
+ item.status === 'Sem saldo' ? "bg-muted text-muted-foreground" :
  "bg-status-warning-soft text-status-warning"
  )}>
  {item.status}

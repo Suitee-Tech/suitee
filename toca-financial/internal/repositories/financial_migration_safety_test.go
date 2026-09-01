@@ -82,3 +82,51 @@ func TestSaleBillingPlanMigrationAbortsBeforeUnsafeChargeReconciliation(t *testi
 		t.Fatalf("unsafe duplicate detection must run before any SALE plan is soft-deleted")
 	}
 }
+
+func TestManualReceiptTransferIdentityMigrationSeparatesCanonicalAndLegacySources(t *testing.T) {
+	t.Parallel()
+	migration := readFinancialMigration(t, "20260829221908_transfer_source_transaction_identity.sql")
+
+	for _, fragment := range []string{
+		"CREATE UNIQUE INDEX IF NOT EXISTS uq_finance_transfers_source_transaction",
+		"ON financial.transfers (",
+		"tenant_id,",
+		"((metadata->>'source_transaction_id'))",
+		"NULLIF(metadata->>'source_transaction_id', '') IS NOT NULL",
+		"DROP INDEX IF EXISTS financial.uq_finance_transfers_monthly_legacy",
+		"NULLIF(metadata->>'source_charge_id', '') IS NULL",
+		"NULLIF(metadata->>'source_transaction_id', '') IS NULL",
+		"receipt.tenant_id",
+		"aggregate.tenant_id = receipt.tenant_id",
+		"receipt.metadata->'economic_breakdown' IS NULL",
+		"MIN(aggregate.metadata->>'deal_id') = MAX(aggregate.metadata->>'deal_id')",
+		"valid.gross_cents - valid.commission_pool_cents",
+	} {
+		requireMigrationFragment(t, migration, fragment)
+	}
+}
+
+func TestPaidManualSaleTransferBackfillFailsClosedAndPreservesTenantScope(t *testing.T) {
+	t.Parallel()
+	migration := readFinancialMigration(t, "20260830041920_backfill_paid_manual_sale_owner_transfers.sql")
+
+	for _, fragment := range []string{
+		"JOIN deal.deals AS deal",
+		"deal.tenant_id = receipt.tenant_id",
+		"UPPER(COALESCE(receipt.metadata->>'status', '')) = 'PAID'",
+		"(receipt.metadata#>>'{economic_breakdown,flow}') = 'sale'",
+		"UPPER(COALESCE(deal.metadata->>'type', '')) = 'SALE'",
+		"commission_pool_cents = commission_payable_cents + partner_payable_cents + agency_retained_cents",
+		"gross_cents - discount_cents = owner_payable_cents + commission_pool_cents",
+		"existing.metadata->>'source_transaction_id' = normalized.receipt_id::text",
+		"COALESCE(legacy.metadata->>'source_charge_id', '') = ''",
+		"COALESCE(legacy.metadata->>'source_transaction_id', '') = ''",
+		"'owner_id', candidate.owner_id",
+		"'property_id', candidate.property_id",
+		"'owner_balance_base_total_cents', candidate.owner_payable_cents",
+		"'status', 'PENDING'",
+		"ON CONFLICT DO NOTHING",
+	} {
+		requireMigrationFragment(t, migration, fragment)
+	}
+}

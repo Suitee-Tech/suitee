@@ -69,9 +69,35 @@ func (r *transferPostgresRepository) GetBySourceChargeID(ctx context.Context, te
 	return &item, nil
 }
 
-// GetLegacyByContractMonth finds only rows created before charge identity was
-// persisted (or manual rows that intentionally have no source charge). It is
-// used once to claim/backfill an existing monthly transfer during rollout.
+func (r *transferPostgresRepository) GetBySourceTransactionID(ctx context.Context, tenantID, sourceTransactionID string) (*transfer.OwnerTransfer, error) {
+	if strings.TrimSpace(sourceTransactionID) == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRow(ctx, `
+		SELECT metadata
+		FROM financial.transfers
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'source_transaction_id') = $2
+		LIMIT 1
+	`, tenantID, sourceTransactionID).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var item transfer.OwnerTransfer
+	if err := json.Unmarshal(metadata, &item); err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// GetLegacyByContractMonth finds only rows created before either canonical
+// charge or manual-receipt identity was persisted. It is used once to
+// claim/backfill an existing monthly transfer during rollout.
 func (r *transferPostgresRepository) GetLegacyByContractMonth(ctx context.Context, tenantID, contractID, referenceMonth string) (*transfer.OwnerTransfer, error) {
 	var metadata []byte
 	err := r.db.QueryRow(ctx, `
@@ -82,6 +108,7 @@ func (r *transferPostgresRepository) GetLegacyByContractMonth(ctx context.Contex
 		  AND (metadata->>'contract_id') = $2
 		  AND (metadata->>'reference_month') = $3
 		  AND COALESCE(metadata->>'source_charge_id', '') = ''
+		  AND COALESCE(metadata->>'source_transaction_id', '') = ''
 		LIMIT 1
 		FOR UPDATE
 	`, tenantID, contractID, referenceMonth).Scan(&metadata)
@@ -118,11 +145,12 @@ func (r *transferPostgresRepository) ClaimLegacyForCharge(ctx context.Context, i
 		  AND tenant_id = $3
 		  AND deleted_at IS NULL
 		  AND COALESCE(metadata->>'source_charge_id', '') = ''
+		  AND COALESCE(metadata->>'source_transaction_id', '') = ''
 		  AND (
-			metadata->>'updated_at' = $4
+			NULLIF(metadata->>'updated_at', '')::timestamptz = $4
 			OR ($5 AND NOT (metadata ? 'updated_at'))
 		  )
-	`, string(metadata), item.ID, item.TenantID, expectedVersion.Format(time.RFC3339Nano), expectedVersion.IsZero())
+	`, string(metadata), item.ID, item.TenantID, expectedVersion, expectedVersion.IsZero())
 	if err != nil {
 		return false, err
 	}
@@ -474,7 +502,6 @@ func (r *transferPostgresRepository) Update(ctx context.Context, t *transfer.Own
 // whenever ApplyDeduction commits. A stale Approve/Process therefore fails
 // instead of replacing the entire JSON document and losing the deduction.
 func (r *transferPostgresRepository) UpdateIfVersion(ctx context.Context, item *transfer.OwnerTransfer, expected time.Time) (bool, error) {
-	expectedVersion := expected.Format(time.RFC3339Nano)
 	item.UpdatedAt = time.Now()
 	metadata, err := json.Marshal(item)
 	if err != nil {
@@ -487,10 +514,10 @@ func (r *transferPostgresRepository) UpdateIfVersion(ctx context.Context, item *
 		  AND tenant_id = $3
 		  AND deleted_at IS NULL
 		  AND (
-			metadata->>'updated_at' = $4
+			NULLIF(metadata->>'updated_at', '')::timestamptz = $4
 			OR ($5 AND NOT (metadata ? 'updated_at'))
 		  )
-	`, string(metadata), item.ID, item.TenantID, expectedVersion, expected.IsZero())
+	`, string(metadata), item.ID, item.TenantID, expected, expected.IsZero())
 	if err != nil {
 		return false, err
 	}

@@ -27,7 +27,10 @@ func NewCommissionHandler(service *service.CommissionService) *CommissionHandler
 }
 
 func respondCommissionLifecycleError(c *gin.Context, err error) {
-	if errors.Is(err, commission.ErrLinkedPayoutLifecycleManaged) || errors.Is(err, commission.ErrConcurrentTransition) {
+	if errors.Is(err, commission.ErrLinkedPayoutLifecycleManaged) ||
+		errors.Is(err, commission.ErrConcurrentTransition) ||
+		errors.Is(err, commission.ErrFundingIncomplete) ||
+		errors.Is(err, commission.ErrFundingGateConflict) {
 		response.Conflict(c, err.Error())
 		return
 	}

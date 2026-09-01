@@ -639,17 +639,30 @@ export function ContractDetails() {
                 <div className="p-6 border-b border-border bg-muted flex items-center justify-between gap-3">
                   <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
                     <DollarSign className="w-5 h-5 text-primary-600" />
-                    Condições de Pagamento
+                    {isRentalContract ? "Plano financeiro da locação" : "Condições de Pagamento"}
                   </h3>
-                  <Button variant="outline" size="sm" onClick={() => setShowBillingPlanWizard(true)}>
-                    Configurar plano
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isRentalContract && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => navigate(`/locacao?contract=${contract.id}&tab=financeiro&setup=1`)}
+                      >
+                        Configurar plano-base
+                      </Button>
+                    )}
+                    <Button variant="outline" size="sm" onClick={() => setShowBillingPlanWizard(true)}>
+                      {isRentalContract ? "Composição mensal" : "Configurar plano"}
+                    </Button>
+                  </div>
                 </div>
                 {invoices.length === 0 ? (
                   <EmptyState
                     icon={DollarSign}
-                    title="Nenhuma parcela gerada"
-                    message="Ainda não foram geradas parcelas para este contrato."
+                    title={isRentalContract ? "Nenhuma cobrança emitida" : "Nenhuma parcela gerada"}
+                    message={isRentalContract
+                      ? "Configure calendário, primeiro aluguel e composição antes de emitir as cobranças da locação."
+                      : "Ainda não foram geradas parcelas para este contrato."}
                     className="border-none bg-transparent my-6"
                   />
                 ) : (

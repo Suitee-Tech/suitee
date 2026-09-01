@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"sort"
 	"strconv"
@@ -14,6 +15,14 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
+
+func respondPayoutOrderLifecycleError(c *gin.Context, err error) {
+	if errors.Is(err, payout_order.ErrFundingIncomplete) || errors.Is(err, payout_order.ErrFundingGateConflict) || errors.Is(err, payout_order.ErrConcurrentTransition) {
+		response.Conflict(c, err.Error())
+		return
+	}
+	response.ValidationError(c, err.Error())
+}
 
 type PayoutOrderHandler struct {
 	service       *service.PayoutOrderService
@@ -132,7 +141,7 @@ func (h *PayoutOrderHandler) Approve(c *gin.Context) {
 		order, err = h.service.Approve(ctx, tenantID, c.Param("id"), actor)
 	}
 	if err != nil {
-		response.ValidationError(c, err.Error())
+		respondPayoutOrderLifecycleError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": order})
@@ -174,7 +183,7 @@ func (h *PayoutOrderHandler) MarkPaid(c *gin.Context) {
 		order, err = h.service.MarkPaid(ctx, tenantID, c.Param("id"), actor, in)
 	}
 	if err != nil {
-		response.ValidationError(c, err.Error())
+		respondPayoutOrderLifecycleError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": order})

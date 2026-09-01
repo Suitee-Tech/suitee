@@ -272,6 +272,26 @@ func (s *SupabaseStorage) GetPresignedURL(ctx context.Context, bucket, filename 
 	return s.signedURLForBase(result.SignedURL, s.publicBaseURL)
 }
 
+func (s *SupabaseStorage) Download(ctx context.Context, bucket, filename string) (io.ReadCloser, string, int64, error) {
+	endpoint := fmt.Sprintf("/object/%s/%s", bucket, escapeObjectName(filename))
+	req, err := s.buildReq(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, "", 0, err
+	}
+
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return nil, "", 0, fmt.Errorf("failed to download from supabase: %w", err)
+	}
+	if resp.StatusCode >= 400 {
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return nil, "", 0, fmt.Errorf("supabase download error: status %d body %s", resp.StatusCode, string(bodyBytes))
+	}
+
+	return resp.Body, resp.Header.Get("Content-Type"), resp.ContentLength, nil
+}
+
 func (s *SupabaseStorage) GetPresignedPutURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
 	// Note: Supabase supports presigned uploads (uploadUrl) using a slightly different endpoint
 	endpoint := fmt.Sprintf("/object/upload/sign/%s/%s", bucket, escapeObjectName(filename))
@@ -311,7 +331,7 @@ func (s *SupabaseStorage) GetPresignedPutURL(ctx context.Context, bucket, filena
 func (s *SupabaseStorage) IsPrivate(bucket string) bool {
 	// According to the specification in docs/supabase/migration.md
 	switch bucket {
-	case "toca-message-attachments", "toca-documents":
+	case "toca-message-attachments", "toca-documents", FinancialProofsBucket:
 		return true
 	default:
 		// toca-avatars, toca-logos, toca-property-images

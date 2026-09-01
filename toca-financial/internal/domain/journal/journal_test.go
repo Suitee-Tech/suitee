@@ -27,6 +27,22 @@ func TestNew_BalancedEntry(t *testing.T) {
 	}
 }
 
+func TestNew_NormalizesDateToPostgresPrecision(t *testing.T) {
+	local := time.FixedZone("BRT", -3*60*60)
+	input := time.Date(2026, 8, 30, 15, 42, 10, 123456789, local)
+	entry, err := New("tenant-1", "contract-1", "precisão canônica", input, []Leg{
+		{Account: AccountCash, Direction: Debit, AmountCents: 100},
+		{Account: AccountRevenue, Direction: Credit, AmountCents: 100},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := input.UTC().Truncate(time.Microsecond)
+	if !entry.Date.Equal(want) || entry.Date.Location() != time.UTC {
+		t.Fatalf("journal date = %v, want UTC microsecond %v", entry.Date, want)
+	}
+}
+
 func TestNew_RejectsUnbalanced(t *testing.T) {
 	now := time.Now().UTC()
 	_, err := New("tenant-1", "contract-1", "desequilibrado", now, []Leg{
@@ -207,12 +223,13 @@ func TestMarkReconciled_RecordsDateAndBlocksReversed(t *testing.T) {
 		t.Fatalf("new entry should start unreconciled, got %v", entry.ReconciliationDate)
 	}
 
-	reconciledAt := time.Date(2026, 8, 12, 10, 0, 0, 0, time.UTC)
+	reconciledAt := time.Date(2026, 8, 12, 10, 0, 0, 987654321, time.FixedZone("BRT", -3*60*60))
 	if err := entry.MarkReconciled(reconciledAt); err != nil {
 		t.Fatalf("mark reconciled: %v", err)
 	}
-	if entry.ReconciliationDate == nil || !entry.ReconciliationDate.Equal(reconciledAt) {
-		t.Fatalf("reconciliation date = %v, want %v", entry.ReconciliationDate, reconciledAt)
+	wantReconciledAt := reconciledAt.UTC().Truncate(time.Microsecond)
+	if entry.ReconciliationDate == nil || !entry.ReconciliationDate.Equal(wantReconciledAt) || entry.ReconciliationDate.Location() != time.UTC {
+		t.Fatalf("reconciliation date = %v, want UTC microsecond %v", entry.ReconciliationDate, wantReconciledAt)
 	}
 
 	if err := entry.MarkReversed(); err != nil {

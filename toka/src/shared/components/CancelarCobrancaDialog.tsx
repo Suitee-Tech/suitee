@@ -9,6 +9,8 @@ interface CancelarCobrancaDialogProps {
   title?: string;
   description?: string;
   contextLine?: string;
+  confirmLabel?: string;
+  loadingText?: string;
   onConfirm: (reason: string) => Promise<void>;
   onCancel: () => void;
 }
@@ -20,6 +22,8 @@ export function CancelarCobrancaDialog({
   title = "Cancelar Cobrança",
   description = "Esta ação não pode ser desfeita. O link de pagamento será desativado e o lançamento ficará registrado como CANCELADO no histórico.",
   contextLine,
+  confirmLabel = "Cancelar Cobrança",
+  loadingText = "Cancelando...",
   onConfirm,
   onCancel,
 }: CancelarCobrancaDialogProps) {
@@ -97,8 +101,8 @@ export function CancelarCobrancaDialog({
             <Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>
               Voltar
             </Button>
-            <Button type="submit" variant="destructive" loading={submitting} loadingText="Cancelando..." disabled={tooShort && touched}>
-              <ShieldAlert className="w-4 h-4" /> Cancelar Cobrança
+            <Button type="submit" variant="destructive" loading={submitting} loadingText={loadingText} disabled={tooShort && touched}>
+              <ShieldAlert className="w-4 h-4" /> {confirmLabel}
             </Button>
           </AlertDialogFooter>
         </form>
@@ -106,4 +110,3 @@ export function CancelarCobrancaDialog({
     </AlertDialog>
   );
 }
-

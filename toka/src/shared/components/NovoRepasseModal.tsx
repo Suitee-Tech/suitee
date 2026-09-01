@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 import type { CreateTransferDTO, Deduction } from "../services/transfer.service";
 import type { Contract } from "../contracts/types";
-import type { Property } from "../data";
+import type { Lead, Property } from "../data";
 import { formatMoneyBR } from "../utils/format";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetTitle } from "../ui/sheet";
 import { Button } from "../ui/button";
@@ -19,6 +19,7 @@ interface NovoRepasseModalProps {
   onSave: (data: Partial<CreateTransferDTO>) => Promise<void>;
   contracts: Contract[];
   properties?: Property[];
+  leads?: Lead[];
 }
 
 const schema = z.object({
@@ -33,7 +34,7 @@ const schema = z.object({
 });
 type FormValues = z.infer<typeof schema>;
 
-export function NovoRepasseModal({ onClose, onSave, contracts, properties = [] }: NovoRepasseModalProps) {
+export function NovoRepasseModal({ onClose, onSave, contracts, properties = [], leads = [] }: NovoRepasseModalProps) {
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
@@ -67,6 +68,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts, properties = [] }
     [properties, selectedContract?.property_id],
   );
   const resolvedOwnerId = selectedProperty?.ownerId || selectedProperty?.owners?.[0]?.id || "";
+  const resolvedOwnerLabel = leads.find((lead) => lead.id === resolvedOwnerId)?.name || resolvedOwnerId;
   const resolvedPropertyId = selectedContract?.property_id || "";
   const otherDiscountTypeLabel = {
     maintenance: "Manutenção / reparo",
@@ -127,8 +129,8 @@ export function NovoRepasseModal({ onClose, onSave, contracts, properties = [] }
             <Hand className="w-5 h-5 text-primary" />
           </div>
           <div>
-            <SheetTitle className="text-lg font-bold text-foreground">Novo Repasse</SheetTitle>
-            <SheetDescription className="text-xs">Agendar um repasse ao proprietário</SheetDescription>
+            <SheetTitle className="text-lg font-bold text-foreground">Novo repasse mensal</SheetTitle>
+            <SheetDescription className="text-xs">Agende a obrigação do aluguel ao proprietário. Repasses de venda são gerados na liquidação da venda.</SheetDescription>
           </div>
         </div>
 
@@ -157,7 +159,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts, properties = [] }
                   <div className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-3">
                     <span>Cliente: <strong className="text-foreground">{selectedContract.client || "—"}</strong></span>
                     <span>Imóvel: <strong className="text-foreground">{selectedContract.property_title || "—"}</strong></span>
-                    <span>Proprietário: <strong className="text-foreground">{resolvedOwnerId || "não identificado"}</strong></span>
+                    <span>Proprietário: <strong className="text-foreground">{resolvedOwnerLabel || "não identificado"}</strong></span>
                   </div>
                   {!resolvedOwnerId && <p className="mt-2 text-status-critical">O proprietário precisa estar cadastrado no imóvel para gerar o repasse.</p>}
                 </div>
@@ -173,10 +175,10 @@ export function NovoRepasseModal({ onClose, onSave, contracts, properties = [] }
               />
 
               <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
-                <MoneyField control={form.control} name="gross_rent" label="Valor Bruto (R$)" className="min-h-[76px] items-start" />
-                <MoneyField control={form.control} name="admin_fee" label="Taxa Admin (R$)" className="min-h-[76px] items-start" />
+                <MoneyField control={form.control} name="gross_rent" label="Aluguel bruto (R$)" className="min-h-[76px] items-start" />
+                <MoneyField control={form.control} name="admin_fee" label="Taxa de administração (R$)" className="min-h-[76px] items-start" />
                 <MoneyField control={form.control} name="irrf" label="IRRF (R$)" className="min-h-[76px] items-start" />
-                <MoneyField control={form.control} name="other_discounts" label="Outros Desc. (R$)" className="min-h-[76px] items-start" />
+                <MoneyField control={form.control} name="other_discounts" label="Outra dedução (R$)" className="min-h-[76px] items-start" />
               </div>
 
               <SelectField
@@ -193,7 +195,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts, properties = [] }
               />
 
               <div className="p-4 bg-muted rounded-xl border border-border flex justify-between items-center">
-                <span className="font-bold text-foreground">Repasse Líquido</span>
+                <span className="font-bold text-foreground">Obrigação líquida ao proprietário</span>
                 <span className="text-lg font-bold text-primary">
                   {formatMoneyBR(netAmount, { withSymbol: true, fractionDigits: 2 })}
                 </span>
@@ -218,7 +220,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts, properties = [] }
                 loading={form.formState.isSubmitting}
                 loadingText="Salvando..."
               >
-                Agendar Repasse
+                  Agendar repasse
               </Button>
             </SheetFooter>
           </form>

@@ -46,6 +46,20 @@ export interface KPIs {
   average_ticket_cents: number;
   active_contract_count: number;
   commission_paid_month_cents: number;
+  cash_balance_cents: number;
+  owner_payable_cents: number;
+  commission_payable_cents: number;
+  partner_payable_cents: number;
+  royalty_payable_cents: number;
+  tax_withheld_cents: number;
+  other_payable_cents: number;
+  withdrawal_payable_cents: number;
+  third_party_obligations_cents: number;
+  other_commitments_cents: number;
+  committed_funds_cents: number;
+  agency_available_cash_cents: number;
+  coverage_gap_cents: number;
+  unexpected_payable_debit_cents: number;
 }
 
 interface DateRange {
@@ -83,4 +97,3 @@ class FinancialReportService {
 }
 
 export const financialReportService = new FinancialReportService();
-

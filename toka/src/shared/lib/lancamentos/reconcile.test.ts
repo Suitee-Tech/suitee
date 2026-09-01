@@ -73,4 +73,36 @@ describe("reconcileCommissionLedgerTransactions", () => {
   it("preserves a generated ledger transaction when no Commission entity exists", () => {
     expect(reconcileCommissionLedgerTransactions([], [ledgerTransaction])).toEqual([ledgerTransaction]);
   });
+
+  it("reconciles the explicit ledger mirror created by an atomic manual posting", () => {
+    const manualMirror: TransactionDTO = {
+      ...ledgerTransaction,
+      id: "742d87cf-85db-5d5f-a165-9e77afbda88a",
+      description: "Comissão - atendente (Tiago Santini)",
+      category: undefined,
+      broker_id: "broker-1",
+      role: "fechamento",
+      operation_id: "operation-1",
+    };
+    const linkedCommission: Commission = {
+      ...commission,
+      ledger_transaction_id: manualMirror.id,
+    };
+
+    expect(reconcileCommissionLedgerTransactions([linkedCommission], [manualMirror])).toEqual([]);
+  });
+
+  it("reconciles a legacy manual mirror by immutable broker dimensions", () => {
+    const manualMirror: TransactionDTO = {
+      ...ledgerTransaction,
+      id: "742d87cf-85db-5d5f-a165-9e77afbda88a",
+      description: "Comissão - fechamento (Tiago Santini)",
+      category: undefined,
+      broker_id: commission.broker_id,
+      role: commission.role,
+      operation_id: "operation-1",
+    };
+
+    expect(reconcileCommissionLedgerTransactions([commission], [manualMirror])).toEqual([]);
+  });
 });

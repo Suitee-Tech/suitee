@@ -94,7 +94,9 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly }: C
         </div>
         <div>
           <p className="text-xs text-muted-foreground">Deduções</p>
-          <p className="font-bold text-status-critical">-{formatMoneyBR(deductionsTotal)}</p>
+          <p className={deductionsTotal > 0 ? "font-bold text-status-critical" : "font-bold text-muted-foreground"}>
+            {deductionsTotal > 0 ? `−${formatMoneyBR(deductionsTotal)}` : formatMoneyBR(0)}
+          </p>
         </div>
         <div>
           <p className="text-xs text-muted-foreground">Líquido</p>

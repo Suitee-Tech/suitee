@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Info } from 'lucide-react';
 import { useState } from 'react';
 import { Card } from '../../ui/card';
 import { formatMoneyBR } from '../../utils/format';
@@ -14,6 +14,10 @@ interface DRETableProps {
 const REVENUE_LABELS: Record<string, string> = {
   RENT: 'Aluguel',
   SALE: 'Venda',
+  SALE_AGENCY_RETAINED: 'Corretagem retida na venda',
+  RENT_AGENCY_RETAINED: 'Taxa retida na locação',
+  RECEITA_MANUAL: 'Receita manual',
+  'RECEITA MANUAL': 'Receita manual',
   CONDOMINIO: 'Condomínio',
   IPTU: 'IPTU',
   UTILITY: 'Utilidades (água, luz, gás)',
@@ -55,11 +59,19 @@ export function DRETable({ data, loading }: DRETableProps) {
 
   return (
     <Card className="p-6">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-base font-bold text-foreground">DRE simplificado</h3>
-        <span className="text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
+        <div>
+          <h3 className="text-base font-bold text-foreground">Resultado econômico da imobiliária</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">Reconhece somente valores que pertencem economicamente à empresa.</p>
+        </div>
+        <span className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
           {data.from?.slice(0, 10)} → {data.to?.slice(0, 10)}
         </span>
+      </div>
+
+      <div className="mb-4 flex gap-2 rounded-xl border border-status-info/20 bg-status-info-soft p-3 text-xs text-muted-foreground">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-status-info" aria-hidden="true" />
+        <p>Valores de proprietários, corretores e parceiros aparecem no fluxo de caixa e nas obrigações, mas não são receita nem despesa própria novamente.</p>
       </div>
 
       <div className="space-y-1">
@@ -72,7 +84,7 @@ export function DRETable({ data, loading }: DRETableProps) {
             <ChevronRight
               className={`w-4 h-4 transition-transform ${openSections.revenue ? 'rotate-90' : ''}`}
             />
-            <span className="font-semibold text-sm">Receitas</span>
+            <span className="font-semibold text-sm">Receita própria</span>
           </div>
           <span className="font-bold text-status-success">
             {formatMoneyBR(centsToReais(revenueTotal))}
@@ -105,10 +117,10 @@ export function DRETable({ data, loading }: DRETableProps) {
             <ChevronRight
               className={`w-4 h-4 transition-transform ${openSections.expense ? 'rotate-90' : ''}`}
             />
-            <span className="font-semibold text-sm">Despesas</span>
+            <span className="font-semibold text-sm">Despesas próprias</span>
           </div>
-          <span className="font-bold text-status-critical">
-            -{formatMoneyBR(centsToReais(expenseTotal))}
+          <span className={`font-bold ${expenseTotal > 0 ? 'text-status-critical' : 'text-muted-foreground'}`}>
+            {expenseTotal > 0 ? '-' : ''}{formatMoneyBR(centsToReais(expenseTotal))}
           </span>
         </button>
         {openSections.expense && (
@@ -132,7 +144,7 @@ export function DRETable({ data, loading }: DRETableProps) {
         )}
 
         <div className="border-t border-border mt-3 pt-3 flex items-center justify-between px-2">
-          <span className="font-bold text-base">Resultado</span>
+          <span className="font-bold text-base">Resultado da imobiliária</span>
           <span
             className={`font-bold text-base ${
               data.net_cents >= 0 ? 'text-status-success' : 'text-status-critical'

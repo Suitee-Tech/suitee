@@ -63,6 +63,60 @@ type RentAdjustment struct {
 	OccurredAt    time.Time `json:"occurred_at"`
 }
 
+// IntermediationShare freezes one broker slice of the first-rent
+// intermediation fee. TargetAmountCents is contractual; FundedAmountCents is
+// the portion already backed by collected rent. Keeping both values separate
+// lets a pro-rata first charge carry the uncovered balance into later months
+// without changing what the broker earned.
+type IntermediationShare struct {
+	BrokerID          string `json:"broker_id"`
+	Role              string `json:"role"`
+	CommissionID      string `json:"commission_id,omitempty"`
+	PayoutOrderID     string `json:"payout_order_id,omitempty"`
+	TargetAmountCents int64  `json:"target_amount_cents"`
+	FundedAmountCents int64  `json:"funded_amount_cents"`
+}
+
+// IntermediationFundingShare records the exact commission slice financed by
+// one rent payment. CommissionID/PayoutOrderID are frozen links to the
+// aggregates that become payable once fully funded.
+type IntermediationFundingShare struct {
+	BrokerID      string `json:"broker_id"`
+	Role          string `json:"role"`
+	CommissionID  string `json:"commission_id,omitempty"`
+	PayoutOrderID string `json:"payout_order_id,omitempty"`
+	AmountCents   int64  `json:"amount_cents"`
+}
+
+// IntermediationFundingEntry is append-only payment provenance. AvailableCents
+// is the rent left after the recurring administration fee; AppliedCents is the
+// portion retained as intermediation revenue in this competence.
+type IntermediationFundingEntry struct {
+	PaymentID             string                       `json:"payment_id"`
+	ChargeID              string                       `json:"charge_id"`
+	ReferenceMonth        string                       `json:"reference_month"`
+	AvailableCents        int64                        `json:"available_cents"`
+	AppliedCents          int64                        `json:"applied_cents"`
+	AgencyRetainedCents   int64                        `json:"agency_retained_cents"`
+	BrokerFunding         []IntermediationFundingShare `json:"broker_funding,omitempty"`
+	OutstandingAfterCents int64                        `json:"outstanding_after_cents"`
+	FundedAt              time.Time                    `json:"funded_at"`
+}
+
+// IntermediationPlan is the immutable first-rent fee target plus its mutable,
+// append-only funding progress. Broker shares are funded before the agency's
+// retained margin so third-party obligations are covered prudently. The
+// recurring administration fee is not part of this plan.
+type IntermediationPlan struct {
+	DealID                          string                       `json:"deal_id,omitempty"`
+	PlanHash                        string                       `json:"plan_hash"`
+	TotalAmountCents                int64                        `json:"total_amount_cents"`
+	AgencyRetainedTargetCents       int64                        `json:"agency_retained_target_cents"`
+	AgencyRetainedFundedAmountCents int64                        `json:"agency_retained_funded_amount_cents"`
+	Shares                          []IntermediationShare        `json:"shares,omitempty"`
+	FundingEntries                  []IntermediationFundingEntry `json:"funding_entries,omitempty"`
+}
+
 type RentalChargeConfig struct {
 	ID              string          `json:"id"`
 	TenantID        string          `json:"tenant_id"`
@@ -96,8 +150,12 @@ type RentalChargeConfig struct {
 	//   1. computes the monthly total as MonthlyAmount + Σ enabled items,
 	//   2. emits each charge with LineItems = [base, ...enabled items].
 	BundledItems []BundledItem `json:"bundled_items,omitempty"`
-	CreatedAt    time.Time     `json:"created_at"`
-	UpdatedAt    time.Time     `json:"updated_at"`
+	// IntermediationPlan freezes the one-time first-rent fee and tracks how
+	// monthly receipts fund it. Nil means the contract predates this policy or
+	// has no intermediation commission.
+	IntermediationPlan *IntermediationPlan `json:"intermediation_plan,omitempty"`
+	CreatedAt          time.Time           `json:"created_at"`
+	UpdatedAt          time.Time           `json:"updated_at"`
 }
 
 // UnmarshalJSON keeps rows written before RentalChargeConfig gained explicit
@@ -140,6 +198,7 @@ func (c *RentalChargeConfig) UnmarshalJSON(data []byte) error {
 		{snakeKey: "first_charge_paid", legacyKey: "FirstChargePaid", target: &decoded.FirstChargePaid},
 		{snakeKey: "monthly_product_revision", legacyKey: "MonthlyProductRevision", target: &decoded.MonthlyProductRevision},
 		{snakeKey: "bundled_items", legacyKey: "BundledItems", target: &decoded.BundledItems},
+		{snakeKey: "intermediation_plan", legacyKey: "IntermediationPlan", target: &decoded.IntermediationPlan},
 		{snakeKey: "created_at", legacyKey: "CreatedAt", target: &decoded.CreatedAt},
 		{snakeKey: "updated_at", legacyKey: "UpdatedAt", target: &decoded.UpdatedAt},
 	}
@@ -158,6 +217,231 @@ func (c *RentalChargeConfig) UnmarshalJSON(data []byte) error {
 
 	*c = RentalChargeConfig(decoded)
 	return nil
+}
+
+// FreezeIntermediationPlan stores the canonical contract-time target exactly
+// once. A redelivery with the same plan is a no-op; changing an already frozen
+// plan is a financial conflict and must fail the surrounding transaction.
+func (c *RentalChargeConfig) FreezeIntermediationPlan(plan IntermediationPlan) (bool, error) {
+	plan.DealID = strings.TrimSpace(plan.DealID)
+	plan.PlanHash = strings.TrimSpace(plan.PlanHash)
+	if plan.TotalAmountCents <= 0 {
+		return false, nil
+	}
+	if plan.PlanHash == "" {
+		return false, errors.New("intermediation plan_hash is required")
+	}
+
+	shares := append([]IntermediationShare(nil), plan.Shares...)
+	sort.SliceStable(shares, func(i, j int) bool {
+		leftRole := strings.ToLower(strings.TrimSpace(shares[i].Role))
+		rightRole := strings.ToLower(strings.TrimSpace(shares[j].Role))
+		if leftRole != rightRole {
+			return leftRole < rightRole
+		}
+		return strings.TrimSpace(shares[i].BrokerID) < strings.TrimSpace(shares[j].BrokerID)
+	})
+	seen := make(map[string]struct{}, len(shares))
+	var brokerTarget int64
+	for i := range shares {
+		shares[i].BrokerID = strings.TrimSpace(shares[i].BrokerID)
+		shares[i].Role = strings.ToLower(strings.TrimSpace(shares[i].Role))
+		if shares[i].BrokerID == "" || shares[i].Role == "" {
+			return false, errors.New("intermediation broker_id and role are required")
+		}
+		if shares[i].TargetAmountCents <= 0 {
+			return false, errors.New("intermediation share target must be positive")
+		}
+		if shares[i].FundedAmountCents != 0 || shares[i].CommissionID != "" || shares[i].PayoutOrderID != "" {
+			return false, errors.New("new intermediation plan cannot contain funding or aggregate links")
+		}
+		key := shares[i].BrokerID + "\x1f" + shares[i].Role
+		if _, duplicated := seen[key]; duplicated {
+			return false, errors.New("duplicated intermediation broker share")
+		}
+		seen[key] = struct{}{}
+		brokerTarget += shares[i].TargetAmountCents
+	}
+	if brokerTarget > plan.TotalAmountCents {
+		return false, errors.New("intermediation broker targets exceed total amount")
+	}
+	// The residual is canonical. Computing it from integer broker targets
+	// conserves cents even when percentage rounding differs by one cent.
+	plan.AgencyRetainedTargetCents = plan.TotalAmountCents - brokerTarget
+	plan.AgencyRetainedFundedAmountCents = 0
+	plan.Shares = shares
+	plan.FundingEntries = nil
+
+	if c.IntermediationPlan != nil {
+		existing := c.IntermediationPlan
+		if existing.PlanHash != plan.PlanHash || existing.DealID != plan.DealID ||
+			existing.TotalAmountCents != plan.TotalAmountCents ||
+			existing.AgencyRetainedTargetCents != plan.AgencyRetainedTargetCents ||
+			!sameIntermediationTargets(existing.Shares, plan.Shares) {
+			return false, errors.New("intermediation plan is already frozen with different data")
+		}
+		return false, nil
+	}
+
+	c.IntermediationPlan = &plan
+	c.UpdatedAt = time.Now()
+	return true, nil
+}
+
+func sameIntermediationTargets(left, right []IntermediationShare) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if strings.TrimSpace(left[i].BrokerID) != strings.TrimSpace(right[i].BrokerID) ||
+			strings.ToLower(strings.TrimSpace(left[i].Role)) != strings.ToLower(strings.TrimSpace(right[i].Role)) ||
+			left[i].TargetAmountCents != right[i].TargetAmountCents {
+			return false
+		}
+	}
+	return true
+}
+
+// LinkIntermediationCommission freezes the Commission identity created by the
+// contract pipeline. Reusing the link is idempotent; pointing the same share to
+// another aggregate is rejected.
+func (c *RentalChargeConfig) LinkIntermediationCommission(brokerID, role, commissionID string) (bool, error) {
+	return c.linkIntermediationAggregate(brokerID, role, commissionID, true)
+}
+
+// LinkIntermediationPayout freezes the payout identity that will be released
+// when this broker share is fully funded.
+func (c *RentalChargeConfig) LinkIntermediationPayout(brokerID, role, payoutOrderID string) (bool, error) {
+	return c.linkIntermediationAggregate(brokerID, role, payoutOrderID, false)
+}
+
+func (c *RentalChargeConfig) linkIntermediationAggregate(brokerID, role, aggregateID string, commissionLink bool) (bool, error) {
+	brokerID = strings.TrimSpace(brokerID)
+	role = strings.ToLower(strings.TrimSpace(role))
+	aggregateID = strings.TrimSpace(aggregateID)
+	if c.IntermediationPlan == nil {
+		return false, errors.New("intermediation plan is not frozen")
+	}
+	if brokerID == "" || role == "" || aggregateID == "" {
+		return false, errors.New("intermediation aggregate link requires broker, role and id")
+	}
+	for i := range c.IntermediationPlan.Shares {
+		share := &c.IntermediationPlan.Shares[i]
+		if share.BrokerID != brokerID || share.Role != role {
+			continue
+		}
+		current := share.PayoutOrderID
+		if commissionLink {
+			current = share.CommissionID
+		}
+		if current == aggregateID {
+			return false, nil
+		}
+		if current != "" {
+			return false, errors.New("intermediation aggregate is already linked")
+		}
+		if commissionLink {
+			share.CommissionID = aggregateID
+		} else {
+			share.PayoutOrderID = aggregateID
+		}
+		c.UpdatedAt = time.Now()
+		return true, nil
+	}
+	return false, errors.New("intermediation share not found")
+}
+
+// IntermediationOutstandingCents returns the contractual target still not
+// backed by collected rent.
+func (c *RentalChargeConfig) IntermediationOutstandingCents() int64 {
+	if c == nil || c.IntermediationPlan == nil {
+		return 0
+	}
+	plan := c.IntermediationPlan
+	funded := plan.AgencyRetainedFundedAmountCents
+	for _, share := range plan.Shares {
+		funded += share.FundedAmountCents
+	}
+	outstanding := plan.TotalAmountCents - funded
+	if outstanding < 0 {
+		return 0
+	}
+	return outstanding
+}
+
+// AllocateIntermediationFunding applies one rent payment to the frozen plan.
+// Broker shares are funded first and in deterministic order; the agency's
+// retained margin receives the residual. The payment ID makes retries a no-op.
+func (c *RentalChargeConfig) AllocateIntermediationFunding(paymentID, chargeID, referenceMonth string, availableCents int64, fundedAt time.Time) (IntermediationFundingEntry, bool, error) {
+	paymentID = strings.TrimSpace(paymentID)
+	chargeID = strings.TrimSpace(chargeID)
+	referenceMonth = strings.TrimSpace(referenceMonth)
+	if paymentID == "" || chargeID == "" {
+		return IntermediationFundingEntry{}, false, errors.New("intermediation funding requires payment_id and charge_id")
+	}
+	if availableCents < 0 {
+		return IntermediationFundingEntry{}, false, errors.New("intermediation available amount cannot be negative")
+	}
+	if fundedAt.IsZero() {
+		return IntermediationFundingEntry{}, false, errors.New("intermediation funded_at is required")
+	}
+	if c.IntermediationPlan == nil || c.IntermediationPlan.TotalAmountCents <= 0 {
+		return IntermediationFundingEntry{}, false, nil
+	}
+	for _, existing := range c.IntermediationPlan.FundingEntries {
+		if existing.PaymentID != paymentID {
+			continue
+		}
+		if existing.ChargeID != chargeID || existing.ReferenceMonth != referenceMonth || existing.AvailableCents != availableCents {
+			return IntermediationFundingEntry{}, false, errors.New("intermediation payment_id was reused with different data")
+		}
+		return existing, false, nil
+	}
+
+	outstanding := c.IntermediationOutstandingCents()
+	applied := availableCents
+	if applied > outstanding {
+		applied = outstanding
+	}
+	if applied <= 0 {
+		return IntermediationFundingEntry{}, false, nil
+	}
+
+	entry := IntermediationFundingEntry{
+		PaymentID: paymentID, ChargeID: chargeID, ReferenceMonth: referenceMonth,
+		AvailableCents: availableCents, AppliedCents: applied, FundedAt: fundedAt,
+	}
+	remaining := applied
+	for i := range c.IntermediationPlan.Shares {
+		share := &c.IntermediationPlan.Shares[i]
+		shareOutstanding := share.TargetAmountCents - share.FundedAmountCents
+		if shareOutstanding <= 0 || remaining <= 0 {
+			continue
+		}
+		funded := shareOutstanding
+		if funded > remaining {
+			funded = remaining
+		}
+		share.FundedAmountCents += funded
+		remaining -= funded
+		entry.BrokerFunding = append(entry.BrokerFunding, IntermediationFundingShare{
+			BrokerID: share.BrokerID, Role: share.Role, CommissionID: share.CommissionID,
+			PayoutOrderID: share.PayoutOrderID, AmountCents: funded,
+		})
+	}
+	if remaining > 0 {
+		agencyOutstanding := c.IntermediationPlan.AgencyRetainedTargetCents - c.IntermediationPlan.AgencyRetainedFundedAmountCents
+		if agencyOutstanding < remaining {
+			return IntermediationFundingEntry{}, false, errors.New("intermediation funding exceeds frozen plan")
+		}
+		c.IntermediationPlan.AgencyRetainedFundedAmountCents += remaining
+		entry.AgencyRetainedCents = remaining
+		remaining = 0
+	}
+	entry.OutstandingAfterCents = c.IntermediationOutstandingCents()
+	c.IntermediationPlan.FundingEntries = append(c.IntermediationPlan.FundingEntries, entry)
+	c.UpdatedAt = time.Now()
+	return entry, true, nil
 }
 
 // TotalMonthlyCents returns the actual cents to bill each month:
