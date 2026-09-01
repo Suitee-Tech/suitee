@@ -74,4 +74,33 @@ describe("classifyLancamentos", () => {
     expect(result.aReceber).toEqual({ count: 1, amount: 1200 });
     expect(result.aPagar).toEqual({ count: 1, amount: 300 });
   });
+
+  it("separates nominal value under review from the calculated difference", () => {
+    const paidWithoutProof: Commission = {
+      ...commission,
+      id: "commission-without-proof",
+      status: "PAID",
+      gross_amount: 500,
+      net_amount: 500,
+      paid_at: "2026-08-07T10:00:00Z",
+    };
+    const amountMismatch: Commission = {
+      ...commission,
+      id: "commission-amount-mismatch",
+      status: "APPROVED",
+      gross_amount: 500,
+      deductions: [{ kind: "OUTROS", amount: 100 }],
+      net_amount: 380,
+    };
+
+    const result = classifyLancamentos(
+      mapLancamentos({ commissions: [paidWithoutProof, amountMismatch] }),
+    );
+
+    expect(result.divergencias).toEqual({
+      count: 2,
+      amount: 1000,
+      differenceAmount: 20,
+    });
+  });
 });

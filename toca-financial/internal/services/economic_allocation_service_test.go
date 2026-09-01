@@ -7,12 +7,28 @@ import (
 
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
 )
 
 type fixedAllocationSettings struct {
 	adminFeePct float64
 	err         error
+}
+
+type fixedRentalIntermediationAllocator struct {
+	entry             rental_charge_config.IntermediationFundingEntry
+	availableReceived int64
+}
+
+func (f *fixedRentalIntermediationAllocator) FundPayment(
+	_ context.Context,
+	_, _, _, _, _ string,
+	availableCents int64,
+	_ time.Time,
+) (rental_charge_config.IntermediationFundingEntry, error) {
+	f.availableReceived = availableCents
+	return f.entry, nil
 }
 
 func (s fixedAllocationSettings) Get(_ context.Context, tenantID string) (*tenant_financial_settings.Settings, error) {
@@ -90,6 +106,60 @@ func TestEconomicAllocationServiceCanonicalRentCase(t *testing.T) {
 	}
 	if c.Status != charge.StatusPaid || len(c.Payments) != 1 || len(c.Payments[0].Allocations) != 4 {
 		t.Fatalf("paid charge did not retain allocations: %+v", c)
+	}
+}
+
+func TestEconomicAllocationServiceAppliesRentalWaterfallBeforeOwnerTransfer(t *testing.T) {
+	c, err := charge.NewWithLineItems(
+		"contract-rent", "payer-1", "owner-1", "property-1", "tenant-1",
+		charge.TypeRent, "Primeiro aluguel proporcional", "2026-08", 3000,
+		time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC),
+		[]charge.LineItem{{
+			Description: "Aluguel proporcional", AmountCents: 300000, SourceType: "rental_base",
+			SourceID: "cfg-1", EconomicOwnerID: "owner-1", SettlementMode: charge.SettlementModeCollection,
+		}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allocator := &fixedRentalIntermediationAllocator{entry: rental_charge_config.IntermediationFundingEntry{
+		PaymentID: "payment-1", ChargeID: c.ID, ReferenceMonth: "2026-08", AppliedCents: 120000,
+		BrokerFunding: []rental_charge_config.IntermediationFundingShare{{
+			BrokerID: "broker-1", Role: "fechamento", CommissionID: "commission-1", AmountCents: 100000,
+		}},
+		AgencyRetainedCents: 20000, OutstandingAfterCents: 180000,
+	}}
+	svc := NewEconomicAllocationService(fixedAllocationSettings{adminFeePct: 10}).WithRentalIntermediation(allocator)
+
+	_, allocations, err := svc.BuildPaymentAllocations(context.Background(), c, "payment-1", 300000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allocator.availableReceived != 270000 {
+		t.Fatalf("available after recurring admin fee = %d, want 270000", allocator.availableReceived)
+	}
+	got := map[charge.AllocationPurpose]int64{}
+	var total int64
+	for _, allocation := range allocations {
+		got[allocation.Purpose] += allocation.AmountCents
+		total += allocation.AmountCents
+		if allocation.Purpose == charge.AllocationPurposeRentalIntermediationBroker && allocation.RelatedEntityID != "commission-1" {
+			t.Fatalf("broker funding lost commission identity: %+v", allocation)
+		}
+	}
+	want := map[charge.AllocationPurpose]int64{
+		charge.AllocationPurposeAdminFee:                   30000,
+		charge.AllocationPurposeRentalIntermediationBroker: 100000,
+		charge.AllocationPurposeRentalIntermediationAgency: 20000,
+		charge.AllocationPurposeOwnerRent:                  150000,
+	}
+	if total != 300000 || len(got) != len(want) {
+		t.Fatalf("waterfall allocations total=%d got=%+v", total, got)
+	}
+	for purpose, amount := range want {
+		if got[purpose] != amount {
+			t.Errorf("purpose %s = %d, want %d", purpose, got[purpose], amount)
+		}
 	}
 }
 
@@ -181,6 +251,35 @@ func TestEconomicAllocationServiceUsesLargestRemainderAndDoesNotDoubleChargeExpl
 	}
 	if revenue != 40000 {
 		t.Fatalf("explicit administration revenue = %d, want 40000 without a second fee", revenue)
+	}
+}
+
+func TestEconomicAllocationServiceHonorsExplicitSaleDestinations(t *testing.T) {
+	sale, err := charge.NewWithLineItems(
+		"sale-contract", "buyer-1", "owner-1", "property-1", "tenant-1", charge.TypeSale,
+		"Venda", "2026-08", 980000, time.Now(),
+		[]charge.LineItem{
+			{Description: "Saldo do proprietário", AmountCents: 92120000, SourceType: "sale_owner_proceeds", EconomicOwnerID: "owner-1", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeOwnerPayable},
+			{Description: "Comissões", AmountCents: 3528000, SourceType: "sale_commission_payable", EconomicOwnerID: "tenant-1", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeCommissionPayable},
+			{Description: "Retenção", AmountCents: 2352000, SourceType: "sale_agency_retained", EconomicOwnerID: "tenant-1", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeRevenue},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, allocations, err := NewEconomicAllocationService(nil).BuildPaymentAllocations(context.Background(), sale, "sale-payment", 98000000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[charge.AllocationType]int64{}
+	for _, allocation := range allocations {
+		got[allocation.AllocationType] += allocation.AmountCents
+	}
+	if got[charge.AllocationTypeOwnerPayable] != 92120000 ||
+		got[charge.AllocationTypeCommissionPayable] != 3528000 ||
+		got[charge.AllocationTypeRevenue] != 2352000 {
+		t.Fatalf("sale destinations were reclassified: %+v", got)
 	}
 }
 

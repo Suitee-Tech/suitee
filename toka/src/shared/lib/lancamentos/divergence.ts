@@ -59,9 +59,22 @@ function computeCommissionDivergence(lancamento: CommissionLancamento): Divergen
 }
 
 function computeTransferDivergence(lancamento: TransferLancamento): DivergenceInfo | null {
-  const { gross_rent, admin_fee_amount, maintenance_deductions, other_deductions, processed_at } = lancamento.kind_data;
+  const {
+    gross_rent,
+    admin_fee_amount,
+    maintenance_deductions,
+    other_deductions,
+    processed_at,
+    economic_breakdown,
+  } = lancamento.kind_data;
   if (lancamento.net_amount !== undefined) {
-    const expected = gross_rent - admin_fee_amount - maintenance_deductions - other_deductions;
+    // Allocation-aware transfers already carry the authoritative amount that
+    // may leave the owner's subledger. In SALE this excludes the complete
+    // commission pool; in RENT it also excludes reserved managed bills. The
+    // legacy arithmetic remains only for rows without an economic allocation.
+    const expected = economic_breakdown
+      ? economic_breakdown.available_cents / 100
+      : gross_rent - admin_fee_amount - maintenance_deductions - other_deductions;
     const delta = lancamento.net_amount - expected;
     if (Math.abs(delta) > DIVERGENCE_TOLERANCE_BRL) {
       return { reason: "amount_mismatch", delta, expected, received: lancamento.net_amount };
@@ -97,3 +110,17 @@ export function describeDivergence(info: DivergenceInfo): string {
   }
 }
 
+export function divergenceReasonLabel(info: DivergenceInfo): string {
+  switch (info.reason) {
+    case "amount_mismatch": {
+      const delta = info.delta ?? 0;
+      const sign = delta > 0 ? "+" : "−";
+      const formatter = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+      return `Diferença ${sign}${formatter.format(Math.abs(delta))}`;
+    }
+    case "missing_proof":
+      return "Sem comprovante";
+    case "missing_timestamp":
+      return "Sem data de liquidação";
+  }
+}

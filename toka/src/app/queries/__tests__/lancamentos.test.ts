@@ -137,6 +137,28 @@ describe("applyFilters", () => {
     expect(out.map((l) => l.id).sort()).toEqual(["ch-1", "ch-2"]);
   });
 
+  it("filters paid items by settlement date and includes the whole final day", () => {
+    const paidAtEndOfDay = commissionToLancamento(makeCommission({
+      id: "paid-in-august",
+      status: "PAID",
+      paid_at: "2026-08-31T22:45:00Z",
+      created_at: "2026-07-10T10:00:00Z",
+    }));
+    const unpaid = commissionToLancamento(makeCommission({
+      id: "not-settled",
+      status: "APPROVED",
+      created_at: "2026-08-15T10:00:00Z",
+    }));
+
+    const out = applyFilters([paidAtEndOfDay, unpaid], {
+      from: "2026-08-01",
+      to: "2026-08-31",
+      dateBasis: "settled",
+    });
+
+    expect(out.map((item) => item.id)).toEqual(["paid-in-august"]);
+  });
+
   it("returns empty when no item matches", () => {
     expect(
       applyFilters(lancamentos, { search: "string-improvavel-de-existir" }),

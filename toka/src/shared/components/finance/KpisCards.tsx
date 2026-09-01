@@ -6,6 +6,12 @@ import type { KPIs } from '../../services/financialReport.service';
 
 const centsToReais = (v: number) => (typeof v === 'number' ? v / 100 : 0);
 
+const localDateISO = (date: Date) => [
+  date.getFullYear(),
+  String(date.getMonth() + 1).padStart(2, '0'),
+  String(date.getDate()).padStart(2, '0'),
+].join('-');
+
 interface KpisCardsProps {
   data: KPIs | null;
   loading?: boolean;
@@ -26,15 +32,19 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
     );
   }
 
+  const now = new Date();
+  const monthStart = localDateISO(new Date(now.getFullYear(), now.getMonth(), 1));
+  const today = localDateISO(now);
   const cards = [
     {
-      label: 'Receita do mês',
+      label: 'Receita própria do mês',
       value: formatMoneyBR(centsToReais(data.revenue_month_cents)),
+      subtitle: 'Exclui valores de terceiros',
       icon: TrendingUp,
       tone: 'text-status-success',
     },
     {
-      label: 'Receita últimos 30d',
+      label: 'Receita própria em 30d',
       value: formatMoneyBR(centsToReais(data.revenue_last_30_cents)),
       icon: DollarSign,
       tone: 'text-primary-600',
@@ -44,7 +54,7 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       value: formatMoneyBR(centsToReais(data.receivable_cents)),
       icon: FileText,
       tone: 'text-status-info',
-      to: '/financeiro/lancamentos?kind=charge',
+      to: '/financeiro/lancamentos?kind=charge&status=pendente,aprovado,parcial,vencido&flow=receber',
     },
     {
       label: 'Em atraso',
@@ -52,7 +62,7 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       subtitle: `${data.overdue_count} cobrança${data.overdue_count === 1 ? '' : 's'}`,
       icon: AlertTriangle,
       tone: 'text-status-critical',
-      to: '/financeiro/lancamentos?kind=charge',
+      to: '/financeiro/lancamentos?kind=charge&status=vencido',
     },
     {
       label: 'Inadimplência',
@@ -61,7 +71,7 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       tone: 'text-status-warning',
     },
     {
-      label: 'Ticket médio',
+      label: 'Receita média realizada',
       value: formatMoneyBR(centsToReais(data.average_ticket_cents)),
       icon: DollarSign,
       tone: 'text-foreground',
@@ -73,11 +83,12 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       tone: 'text-foreground',
     },
     {
-      label: 'Comissão paga (mês)',
+      label: 'Comissões distribuídas (mês)',
       value: formatMoneyBR(centsToReais(data.commission_paid_month_cents)),
+      subtitle: 'Movimentação destinada aos corretores',
       icon: DollarSign,
       tone: 'text-primary-600',
-      to: '/financeiro/lancamentos?kind=commission',
+      to: `/financeiro/lancamentos?kind=commission&status=pago&from=${monthStart}&to=${today}&date_basis=settled`,
     },
   ];
 
@@ -108,4 +119,3 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
     </div>
   );
 }
-

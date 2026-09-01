@@ -15,7 +15,7 @@ function flowOf(l: Lancamento): Flow {
   return "pagar";
 }
 
-const SETTLED = new Set(["pago", "processado", "cancelado"]);
+const SETTLED = new Set(["pago", "processado", "cancelado", "revertido"]);
 
 export interface PagadorGroup {
   key: string;
@@ -67,8 +67,8 @@ export function PagadoresView({ lancamentos, onSelect }: PagadoresViewProps) {
   if (groups.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-card p-12 text-center">
-        <p className="text-sm font-bold text-foreground">Nenhum pagador encontrado</p>
-        <p className="mt-1 text-xs text-muted-foreground">Os pagadores aparecem conforme os lançamentos são criados.</p>
+        <p className="text-sm font-bold text-foreground">Nenhuma parte relacionada encontrada</p>
+        <p className="mt-1 text-xs text-muted-foreground">Pagadores e beneficiários aparecem conforme os lançamentos são criados.</p>
       </div>
     );
   }
@@ -78,10 +78,10 @@ export function PagadoresView({ lancamentos, onSelect }: PagadoresViewProps) {
       <table className="w-full text-sm">
         <thead className="bg-muted/40 text-xs text-muted-foreground">
           <tr>
-            <th className="px-4 py-3 text-left font-bold">Pagador / Recebedor</th>
+            <th className="px-4 py-3 text-left font-bold">Parte relacionada</th>
             <th className="px-4 py-3 text-right font-bold">A receber</th>
             <th className="px-4 py-3 text-right font-bold">A pagar</th>
-            <th className="px-4 py-3 text-right font-bold">Pendente</th>
+            <th className="px-4 py-3 text-right font-bold">Em aberto</th>
             <th className="px-4 py-3 text-right font-bold">Itens</th>
           </tr>
         </thead>
@@ -102,7 +102,7 @@ export function PagadoresView({ lancamentos, onSelect }: PagadoresViewProps) {
                 </div>
               </td>
               <td className="px-4 py-3 text-right text-status-ok">{g.receber > 0 ? formatMoneyBR(g.receber, { withSymbol: true }) : "—"}</td>
-              <td className="px-4 py-3 text-right text-status-critical">{g.pagar > 0 ? formatMoneyBR(g.pagar, { withSymbol: true }) : "—"}</td>
+              <td className="px-4 py-3 text-right text-status-info">{g.pagar > 0 ? formatMoneyBR(g.pagar, { withSymbol: true }) : "—"}</td>
               <td className="px-4 py-3 text-right text-status-warning">{g.pendente > 0 ? formatMoneyBR(g.pendente, { withSymbol: true }) : "—"}</td>
               <td className="px-4 py-3 text-right text-muted-foreground">{g.count}</td>
             </tr>

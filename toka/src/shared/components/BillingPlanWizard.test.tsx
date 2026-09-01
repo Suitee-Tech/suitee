@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 // O wizard importa serviços que constroem um cliente HTTP no import. Em modo
@@ -20,6 +20,7 @@ vi.mock("../services/saleBillingPlan.service", () => ({
 }));
 
 import { BillingPlanWizard } from "./BillingPlanWizard";
+import { saleBillingPlanService } from "../services/saleBillingPlan.service";
 
 beforeAll(() => {
   // jsdom não implementa as APIs de ponteiro/scroll que o Radix Dialog (Sheet) usa.
@@ -66,7 +67,7 @@ describe("BillingPlanWizard — máscara de moeda nos valores da venda", () => {
 
     // O resumo usa formatMoneyBR; só renderiza certo se o round-trip
     // string→parseMoneyBR→número funcionar (o bug anterior gravava o evento).
-    expect(screen.getByText(/1\.500,00/)).toBeInTheDocument();
+    expect(screen.getAllByText(/1\.500,00/).length).toBeGreaterThan(0);
   });
 
   it("mascara o valor por parcela no modo Parcelado", async () => {
@@ -80,5 +81,38 @@ describe("BillingPlanWizard — máscara de moeda nos valores da venda", () => {
 
     expect(parcela.value).toMatch(/250,00/);
     expect(parcela.value).not.toContain("object Object");
+  });
+
+  it("calcula o recebimento à vista como a parcela única e salva apenas o rascunho", async () => {
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <BillingPlanWizard
+        contractId=""
+        contractType="SALE"
+        defaultTotalAmount={980_000}
+        mode="draft"
+        dealId="deal-1"
+        onClose={onClose}
+        onSaved={onSaved}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /salvar plano financeiro/i }));
+
+    await waitFor(() => {
+      expect(saleBillingPlanService.upsertDraft).toHaveBeenCalledWith(
+        "deal-1",
+        expect.objectContaining({
+          mode: "SINGLE",
+          total_amount: 980_000,
+          installment_count: 1,
+          installment_amount: 980_000,
+        }),
+      );
+    });
+    expect(saleBillingPlanService.create).not.toHaveBeenCalled();
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

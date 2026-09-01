@@ -81,6 +81,10 @@ func (h *UtilityChargeHandler) Create(c *gin.Context) {
 	case utility_account.ResponsibleAgency:
 		tx := transaction.New(ua.ContractID, transaction.TypeDespesa, desc, amount, req.DueDate, tenantID)
 		tx.Category = "Conta de consumo"
+		// Mantém a despesa no mesmo evento econômico da cobrança/repasse da
+		// competência. Sem Month, a caixa de entrada exibia a conta em um cartão
+		// isolado e escondia seu efeito no saldo efetivo da imobiliária.
+		tx.Month = req.ReferenceMonth
 		if err := h.txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {
 			response.ValidationError(c, err.Error())
 			return

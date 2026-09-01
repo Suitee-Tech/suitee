@@ -17,6 +17,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
 
@@ -24,10 +25,20 @@ type TransactionService struct {
 	repo                    transaction.RepositoryInterface
 	db                      *database.PostgresDB
 	manualCommissionService *CommissionService
+	manualReceiptSettlement manualReceiptSettlementHook
+	journalService          *JournalService
 }
 
 type transactionVersionedRepository interface {
 	UpdateIfVersion(ctx context.Context, t *transaction.Transaction, expected time.Time) (bool, error)
+}
+
+type transactionOperationRepository interface {
+	ListByOperationID(ctx context.Context, tenantID, operationID string) ([]*transaction.Transaction, error)
+}
+
+type manualReceiptSettlementHook interface {
+	EnsureForSettledReceipt(ctx context.Context, receipt *transaction.Transaction) error
 }
 
 func NewTransactionService(repo transaction.RepositoryInterface) *TransactionService {
@@ -45,6 +56,21 @@ func (s *TransactionService) WithDB(db *database.PostgresDB) *TransactionService
 // together with WithDB so both repositories participate in the same SQL tx.
 func (s *TransactionService) WithManualCommissionService(commissions *CommissionService) *TransactionService {
 	s.manualCommissionService = commissions
+	return s
+}
+
+// WithManualReceiptSettlement connects a settled manual SALE receipt to the
+// corresponding owner transfer inside the same database transaction.
+func (s *TransactionService) WithManualReceiptSettlement(hook manualReceiptSettlementHook) *TransactionService {
+	s.manualReceiptSettlement = hook
+	return s
+}
+
+// WithJournalService records cash settlement for manual Commission ledger
+// lines. Production wires it with the same database transaction used by the
+// Transaction and Commission aggregates.
+func (s *TransactionService) WithJournalService(journalService *JournalService) *TransactionService {
+	s.journalService = journalService
 	return s
 }
 
@@ -144,6 +170,7 @@ func (s *TransactionService) CreateFromRequest(ctx context.Context, sourceEventI
 // BatchCreateInput is one line-item in a manual batch posting.
 type BatchCreateInput struct {
 	ContractID    string  `json:"contract_id"`
+	DealID        string  `json:"deal_id,omitempty"`
 	Type          string  `json:"type"`
 	Description   string  `json:"description"`
 	Value         float64 `json:"value"`
@@ -152,6 +179,7 @@ type BatchCreateInput struct {
 	PaymentMethod string  `json:"payment_method,omitempty"`
 	BrokerID      string  `json:"broker_id,omitempty"`
 	Role          string  `json:"role,omitempty"`
+	Flow          string  `json:"flow,omitempty"` // sale | rent
 }
 
 // BatchCreateOutput wraps the result of a batch insert.
@@ -228,13 +256,41 @@ func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, o
 		return nil, fmt.Errorf("%w: tenant_id is required", transaction.ErrBatchValidation)
 	}
 	if len(commissions) == 0 {
-		if retention != nil {
-			return nil, fmt.Errorf("%w: commission_retention requires broker commissions", transaction.ErrBatchValidation)
-		}
 		if err := validateCommissionMirrors(items, nil); err != nil {
 			return nil, err
 		}
-		return s.BatchCreate(ctx, tenantID, operationKey, items)
+		if !manualBatchContainsSaleReceipt(items) {
+			if retention != nil {
+				return nil, fmt.Errorf("%w: commission_retention requires a sale receipt", transaction.ErrBatchValidation)
+			}
+			return s.BatchCreate(ctx, tenantID, operationKey, items)
+		}
+		receiptContractID, err := manualCommissionReceiptContract(items)
+		if err != nil {
+			return nil, err
+		}
+		normalizedRetention, err := validateManualCommissionRetention(receiptContractID != "", 0, 0, nil, retention)
+		if err != nil {
+			return nil, err
+		}
+		receiptBreakdown, receiptDealID, err := buildManualReceiptBreakdown(items, nil, normalizedRetention)
+		if err != nil {
+			return nil, err
+		}
+		work := func(execCtx context.Context) ([]BatchCreateOutput, error) {
+			outputs, _, err := s.batchCreate(execCtx, tenantID, operationKey, items, nil, normalizedRetention, receiptBreakdown, receiptDealID)
+			return outputs, err
+		}
+		if database.TxFromCtx(ctx) != nil || s.db == nil {
+			return work(ctx)
+		}
+		var outputs []BatchCreateOutput
+		err = s.db.RunInTx(ctx, func(dbTx *sqlx.Tx) error {
+			var err error
+			outputs, err = work(database.WithTx(ctx, dbTx))
+			return err
+		})
+		return outputs, err
 	}
 	if s.manualCommissionService == nil {
 		return nil, fmt.Errorf("manual commission persistence is not configured")
@@ -295,9 +351,13 @@ func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, o
 	if err := validateCommissionMirrors(items, normalizedCommissions); err != nil {
 		return nil, err
 	}
+	receiptBreakdown, receiptDealID, err := buildManualReceiptBreakdown(items, normalizedCommissions, normalizedRetention)
+	if err != nil {
+		return nil, err
+	}
 
 	work := func(execCtx context.Context) ([]BatchCreateOutput, error) {
-		outputs, retry, err := s.batchCreate(execCtx, tenantID, operationKey, items, normalizedCommissions, normalizedRetention)
+		outputs, retry, err := s.batchCreate(execCtx, tenantID, operationKey, items, normalizedCommissions, normalizedRetention, receiptBreakdown, receiptDealID)
 		if err != nil {
 			return nil, err
 		}
@@ -312,7 +372,7 @@ func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, o
 			sourceID := events.DeriveNotificationID(operationKey, "manual_commission", tenantID, strconv.Itoa(i))
 			created, err := s.manualCommissionService.createWithRoleFromEventAndLedger(
 				execCtx, sourceID, item.DealID, item.BrokerID, item.ContractID,
-				item.Role, item.Percentage, item.Amount, tenantID, "", "", "", "", ledgerTransactionIDs[i],
+				item.Role, item.Percentage, item.Amount, tenantID, "", "", "", "", ledgerTransactionIDs[i], 0,
 			)
 			if err != nil {
 				return nil, fmt.Errorf("create manual commission %d: %w", i, err)
@@ -362,6 +422,73 @@ func manualCommissionReceiptContract(items []BatchCreateInput) (string, error) {
 
 func roundManualCommissionPercentage(value float64) float64 {
 	return math.Round(value*10_000) / 10_000
+}
+
+func manualBatchContainsSaleReceipt(items []BatchCreateInput) bool {
+	for _, item := range items {
+		if transaction.Type(strings.TrimSpace(item.Type)) != transaction.TypeReceita {
+			continue
+		}
+		flow := strings.ToLower(strings.TrimSpace(item.Flow))
+		if flow == "sale" || (flow == "" && strings.Contains(strings.ToLower(item.Description), "venda")) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildManualReceiptBreakdown(items []BatchCreateInput, commissions []ManualCommissionInput, retention *ManualCommissionRetentionInput) (*transaction.EconomicBreakdown, string, error) {
+	var receipt *BatchCreateInput
+	for i := range items {
+		if transaction.Type(strings.TrimSpace(items[i].Type)) != transaction.TypeReceita {
+			continue
+		}
+		if receipt != nil {
+			return nil, "", fmt.Errorf("%w: a distributed manual receipt must contain exactly one receipt line", transaction.ErrBatchValidation)
+		}
+		receipt = &items[i]
+	}
+	if receipt == nil {
+		return nil, "", nil
+	}
+	flow := strings.ToLower(strings.TrimSpace(receipt.Flow))
+	if flow == "" && strings.Contains(strings.ToLower(receipt.Description), "venda") {
+		flow = "sale"
+	}
+	if flow != "sale" {
+		return nil, "", nil
+	}
+	grossCents := int64(math.Round(receipt.Value * 100))
+	var commissionPayableCents int64
+	dealID := strings.TrimSpace(receipt.DealID)
+	for _, item := range commissions {
+		commissionPayableCents += int64(math.Round(item.Amount * 100))
+		if dealID == "" {
+			dealID = strings.TrimSpace(item.DealID)
+		} else if dealID != strings.TrimSpace(item.DealID) {
+			return nil, "", fmt.Errorf("%w: receipt commissions cannot span multiple deals", transaction.ErrBatchValidation)
+		}
+	}
+	agencyRetainedCents := int64(0)
+	if retention != nil {
+		agencyRetainedCents = int64(math.Round(retention.Amount * 100))
+	}
+	commissionPoolCents := commissionPayableCents + agencyRetainedCents
+	ownerPayableCents := grossCents - commissionPoolCents
+	if grossCents <= 0 || ownerPayableCents < 0 {
+		return nil, "", fmt.Errorf("%w: sale commissions exceed the receipt value", transaction.ErrBatchValidation)
+	}
+	if dealID == "" {
+		return nil, "", fmt.Errorf("%w: sale receipt requires deal_id", transaction.ErrBatchValidation)
+	}
+	return &transaction.EconomicBreakdown{
+		Flow:                   "sale",
+		GrossCents:             grossCents,
+		CommissionPoolCents:    commissionPoolCents,
+		CommissionPayableCents: commissionPayableCents,
+		AgencyRetainedCents:    agencyRetainedCents,
+		OwnerPayableCents:      ownerPayableCents,
+	}, dealID, nil
 }
 
 func validateManualCommissionRetention(hasReceipt bool, brokerPercentageTotal, rawBrokerPercentageTotal float64, commissions []ManualCommissionInput, retention *ManualCommissionRetentionInput) (*ManualCommissionRetentionInput, error) {
@@ -560,20 +687,20 @@ func (s *TransactionService) verifyManualCommissionCardinality(ctx context.Conte
 // under those source IDs rather than fresh request-side objects.
 func (s *TransactionService) BatchCreate(ctx context.Context, tenantID string, operationKey string, items []BatchCreateInput) ([]BatchCreateOutput, error) {
 	if database.TxFromCtx(ctx) != nil || s.db == nil {
-		outputs, _, err := s.batchCreate(ctx, tenantID, operationKey, items, nil, nil)
+		outputs, _, err := s.batchCreate(ctx, tenantID, operationKey, items, nil, nil, nil, "")
 		return outputs, err
 	}
 
 	var outputs []BatchCreateOutput
 	err := s.db.RunInTx(ctx, func(dbTx *sqlx.Tx) error {
 		var err error
-		outputs, _, err = s.batchCreate(database.WithTx(ctx, dbTx), tenantID, operationKey, items, nil, nil)
+		outputs, _, err = s.batchCreate(database.WithTx(ctx, dbTx), tenantID, operationKey, items, nil, nil, nil, "")
 		return err
 	})
 	return outputs, err
 }
 
-func (s *TransactionService) batchCreate(ctx context.Context, tenantID string, operationKey string, items []BatchCreateInput, commissions []ManualCommissionInput, retention *ManualCommissionRetentionInput) ([]BatchCreateOutput, bool, error) {
+func (s *TransactionService) batchCreate(ctx context.Context, tenantID string, operationKey string, items []BatchCreateInput, commissions []ManualCommissionInput, retention *ManualCommissionRetentionInput, receiptBreakdown *transaction.EconomicBreakdown, receiptDealID string) ([]BatchCreateOutput, bool, error) {
 	tenantID = strings.TrimSpace(tenantID)
 	operationKey = strings.TrimSpace(operationKey)
 	if operationKey == "" {
@@ -622,6 +749,11 @@ func (s *TransactionService) batchCreate(ctx context.Context, tenantID string, o
 		tx.PaymentMethod = item.PaymentMethod
 		tx.BrokerID = strings.TrimSpace(item.BrokerID)
 		tx.Role = strings.ToLower(strings.TrimSpace(item.Role))
+		if tt == transaction.TypeReceita && receiptBreakdown != nil {
+			breakdown := *receiptBreakdown
+			tx.DealID = receiptDealID
+			tx.EconomicBreakdown = &breakdown
+		}
 
 		lineIndex := strconv.Itoa(i)
 		tx.OperationID = operationID
@@ -753,6 +885,12 @@ func manualPostingFingerprint(txs []*transaction.Transaction, commissions []Manu
 	if retention != nil {
 		version = "v2"
 	}
+	for _, tx := range txs {
+		if tx != nil && tx.EconomicBreakdown != nil {
+			version = "v3"
+			break
+		}
+	}
 	fmt.Fprintf(h, "manual-posting:%s\nlines=%d\ncommissions=%d\n", version, len(txs), len(commissions))
 	for i, tx := range txs {
 		fmt.Fprintf(h, "tx[%d]=contract:%q,type:%q,description:%q,cents:%d,date:%q,category:%q,payment:%q\n",
@@ -766,6 +904,13 @@ func manualPostingFingerprint(txs []*transaction.Transaction, commissions []Manu
 			tx.PaymentMethod,
 		)
 		fmt.Fprintf(h, "tx[%d].commission-dimensions=broker:%q,role:%q\n", i, tx.BrokerID, tx.Role)
+		if tx.EconomicBreakdown != nil {
+			b := tx.EconomicBreakdown
+			fmt.Fprintf(h, "tx[%d].economic=deal:%q,flow:%q,gross:%d,pool:%d,commissions:%d,partners:%d,agency:%d,owner:%d,discount:%d\n",
+				i, tx.DealID, b.Flow, b.GrossCents, b.CommissionPoolCents, b.CommissionPayableCents,
+				b.PartnerPayableCents, b.AgencyRetainedCents, b.OwnerPayableCents, b.DiscountCents,
+			)
+		}
 	}
 	for i, item := range commissions {
 		fmt.Fprintf(h, "commission[%d]=deal:%q,contract:%q,broker:%q,role:%q,percentage-1e6:%d,cents:%d\n",
@@ -810,8 +955,17 @@ func sameBatchTransaction(canonical, expected *transaction.Transaction) bool {
 		canonical.PaymentMethod == expected.PaymentMethod &&
 		canonical.BrokerID == expected.BrokerID &&
 		strings.EqualFold(strings.TrimSpace(canonical.Role), strings.TrimSpace(expected.Role)) &&
+		canonical.DealID == expected.DealID &&
+		sameTransactionEconomicBreakdown(canonical.EconomicBreakdown, expected.EconomicBreakdown) &&
 		canonical.Date.Equal(expected.Date) &&
 		math.Abs(canonical.Value-expected.Value) <= 0.005
+}
+
+func sameTransactionEconomicBreakdown(a, b *transaction.EconomicBreakdown) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 func hasCentPrecision(value float64) bool {
@@ -841,7 +995,7 @@ func (s *TransactionService) GetByID(ctx context.Context, tenantID, id string) (
 		return nil, err
 	}
 	if t == nil {
-		return nil, fmt.Errorf("transaction not found")
+		return nil, transaction.ErrTransactionNotFound
 	}
 	return t, nil
 }
@@ -865,7 +1019,7 @@ func (s *TransactionService) Update(ctx context.Context, t *transaction.Transact
 		return err
 	}
 	if existing == nil {
-		return fmt.Errorf("transaction not found")
+		return transaction.ErrTransactionNotFound
 	}
 	// Source/batch rows are immutable ledger facts. Generic PUT cannot rewrite
 	// their amount, dimensions, command manifest, or lifecycle state; settle,
@@ -924,13 +1078,22 @@ func (s *TransactionService) settleAndSync(ctx context.Context, id, tenantID str
 		return nil, err
 	}
 	if t == nil {
-		return nil, fmt.Errorf("transaction not found")
+		return nil, transaction.ErrTransactionNotFound
 	}
 	if tenantID != "" && t.TenantID != tenantID {
-		return nil, fmt.Errorf("transaction not found")
+		return nil, transaction.ErrTransactionNotFound
 	}
 	if err := s.requireManualLedgerLifecycle(ctx, t); err != nil {
 		return nil, err
+	}
+	manualReceipt := isDistributedManualReceipt(t)
+	if manualReceipt {
+		if err := s.ensureManualReceiptBreakdown(ctx, t); err != nil {
+			return nil, err
+		}
+		if t.EconomicBreakdown != nil && t.EconomicBreakdown.Flow == "sale" && s.manualReceiptSettlement == nil {
+			return nil, errors.New("manual sale receipt settlement is not configured")
+		}
 	}
 	linked, err := s.manualCommissionForLedger(ctx, t)
 	if err != nil {
@@ -939,10 +1102,20 @@ func (s *TransactionService) settleAndSync(ctx context.Context, id, tenantID str
 	// A retried linked lifecycle is idempotent. If an older non-atomic writer
 	// left only the Transaction paid, the same command completes the Commission
 	// side now instead of rejecting the repair.
-	if transaction.CanonicalStatus(t.Status) == transaction.StatusPaid && linked != nil {
-		if linked.Status != commission.StatusPaid {
+	if transaction.CanonicalStatus(t.Status) == transaction.StatusPaid && (linked != nil || manualReceipt) {
+		if linked != nil && linked.Status != commission.StatusPaid {
 			if _, err := s.manualCommissionService.markPaidFromLedger(ctx, linked, t.PaymentDate); err != nil {
 				return nil, fmt.Errorf("mark linked commission %s paid: %w", linked.ID, err)
+			}
+		}
+		if linked != nil {
+			if err := s.postManualCommissionSettlementJournal(ctx, t, linked); err != nil {
+				return nil, err
+			}
+		}
+		if manualReceipt && t.EconomicBreakdown != nil && t.EconomicBreakdown.Flow == "sale" {
+			if err := s.manualReceiptSettlement.EnsureForSettledReceipt(ctx, t); err != nil {
+				return nil, fmt.Errorf("release owner transfer from manual receipt: %w", err)
 			}
 		}
 		return t, nil
@@ -970,8 +1143,113 @@ func (s *TransactionService) settleAndSync(ctx context.Context, id, tenantID str
 		if _, err := s.manualCommissionService.markPaidFromLedger(ctx, linked, t.PaymentDate); err != nil {
 			return nil, fmt.Errorf("mark linked commission %s paid: %w", linked.ID, err)
 		}
+		if err := s.postManualCommissionSettlementJournal(ctx, t, linked); err != nil {
+			return nil, err
+		}
+	}
+	if manualReceipt && t.EconomicBreakdown != nil && t.EconomicBreakdown.Flow == "sale" {
+		if err := s.manualReceiptSettlement.EnsureForSettledReceipt(ctx, t); err != nil {
+			return nil, fmt.Errorf("release owner transfer from manual receipt: %w", err)
+		}
 	}
 	return t, nil
+}
+
+func isDistributedManualReceipt(t *transaction.Transaction) bool {
+	if t == nil || t.Type != transaction.TypeReceita || strings.TrimSpace(t.BatchFingerprint) == "" {
+		return false
+	}
+	return t.CommissionCount > 0 || (t.EconomicBreakdown != nil && t.EconomicBreakdown.Flow == "sale")
+}
+
+func (s *TransactionService) ensureManualReceiptBreakdown(ctx context.Context, receipt *transaction.Transaction) error {
+	if receipt == nil || !isDistributedManualReceipt(receipt) {
+		return nil
+	}
+	if receipt.EconomicBreakdown != nil {
+		return validateManualReceiptBreakdown(receipt)
+	}
+	operationRepo, ok := s.repo.(transactionOperationRepository)
+	if !ok {
+		return errors.New("transaction repository cannot resolve the manual posting operation")
+	}
+	if s.manualCommissionService == nil {
+		return errors.New("manual commission persistence is not configured")
+	}
+	lines, err := operationRepo.ListByOperationID(ctx, receipt.TenantID, receipt.OperationID)
+	if err != nil {
+		return fmt.Errorf("load manual posting operation: %w", err)
+	}
+	var brokerCents int64
+	var percentageTotal float64
+	dealID := ""
+	commissionCount := 0
+	for _, line := range lines {
+		if line == nil || line.Type != transaction.TypeComissao {
+			continue
+		}
+		linked, err := s.manualCommissionForLedger(ctx, line)
+		if err != nil {
+			return err
+		}
+		if linked == nil {
+			continue
+		}
+		commissionCount++
+		brokerCents += int64(math.Round(linked.Amount * 100))
+		percentageTotal += linked.Percentage
+		if dealID == "" {
+			dealID = linked.DealID
+		} else if dealID != linked.DealID {
+			return errors.New("manual receipt commissions span multiple deals")
+		}
+	}
+	if commissionCount != receipt.CommissionCount || commissionCount == 0 {
+		return fmt.Errorf("manual receipt resolves %d commission obligations, expected %d", commissionCount, receipt.CommissionCount)
+	}
+	flow := ""
+	if strings.Contains(strings.ToLower(receipt.Description), "venda") {
+		flow = "sale"
+	}
+	if flow != "sale" {
+		return nil
+	}
+	if percentageTotal <= 0 || percentageTotal > 100.01 {
+		return fmt.Errorf("manual receipt commission percentages total %.4f%%", percentageTotal)
+	}
+	commissionPoolCents := int64(math.Round(float64(brokerCents) * 100 / percentageTotal))
+	grossCents := int64(math.Round(receipt.Value * 100))
+	ownerCents := grossCents - commissionPoolCents
+	if ownerCents < 0 {
+		return errors.New("manual receipt commission pool exceeds gross receipt")
+	}
+	receipt.DealID = dealID
+	receipt.EconomicBreakdown = &transaction.EconomicBreakdown{
+		Flow:                   "sale",
+		GrossCents:             grossCents,
+		CommissionPoolCents:    commissionPoolCents,
+		CommissionPayableCents: brokerCents,
+		AgencyRetainedCents:    commissionPoolCents - brokerCents,
+		OwnerPayableCents:      ownerCents,
+	}
+	return validateManualReceiptBreakdown(receipt)
+}
+
+func validateManualReceiptBreakdown(receipt *transaction.Transaction) error {
+	if receipt == nil || receipt.EconomicBreakdown == nil {
+		return nil
+	}
+	b := receipt.EconomicBreakdown
+	if b.Flow != "sale" || strings.TrimSpace(receipt.DealID) == "" || b.GrossCents <= 0 ||
+		b.CommissionPoolCents < 0 || b.CommissionPayableCents < 0 || b.PartnerPayableCents < 0 ||
+		b.AgencyRetainedCents < 0 || b.OwnerPayableCents < 0 || b.DiscountCents < 0 {
+		return errors.New("manual sale receipt has an invalid economic breakdown")
+	}
+	if b.CommissionPoolCents != b.CommissionPayableCents+b.PartnerPayableCents+b.AgencyRetainedCents ||
+		b.GrossCents-b.DiscountCents != b.OwnerPayableCents+b.CommissionPoolCents {
+		return errors.New("manual sale receipt economic breakdown does not close")
+	}
+	return nil
 }
 
 func (s *TransactionService) Delete(ctx context.Context, id, tenantID string) error {
@@ -980,7 +1258,7 @@ func (s *TransactionService) Delete(ctx context.Context, id, tenantID string) er
 		return err
 	}
 	if tx == nil {
-		return fmt.Errorf("transaction not found")
+		return transaction.ErrTransactionNotFound
 	}
 
 	// Event/batch rows are part of an immutable financial trail. Deleting one
@@ -1029,7 +1307,10 @@ func (s *TransactionService) reverseAndSync(ctx context.Context, id, tenantID, r
 		return nil, err
 	}
 	if original == nil || original.TenantID != tenantID {
-		return nil, fmt.Errorf("transaction not found")
+		return nil, transaction.ErrTransactionNotFound
+	}
+	if isDistributedManualReceipt(original) && original.EconomicBreakdown != nil && original.EconomicBreakdown.Flow == "sale" {
+		return nil, fmt.Errorf("%w: reverse the sale receipt through the owner-obligation workflow", transaction.ErrInvalidStatusTransition)
 	}
 	if err := s.requireManualLedgerLifecycle(ctx, original); err != nil {
 		return nil, err
@@ -1057,10 +1338,10 @@ func (s *TransactionService) reverse(ctx context.Context, id, tenantID, reason s
 		return nil, err
 	}
 	if original == nil {
-		return nil, fmt.Errorf("transaction not found")
+		return nil, transaction.ErrTransactionNotFound
 	}
 	if original.TenantID != tenantID {
-		return nil, fmt.Errorf("transaction not found")
+		return nil, transaction.ErrTransactionNotFound
 	}
 	if original.Type == transaction.TypeEstorno {
 		return nil, fmt.Errorf("%w: cannot reverse an estorno transaction", transaction.ErrInvalidStatusTransition)
@@ -1198,6 +1479,153 @@ func validateManualCommissionLedgerPair(t *transaction.Transaction, c *commissio
 	return nil
 }
 
+func manualCommissionPaymentJournalSourceID(c *commission.Commission) string {
+	if c == nil {
+		return ""
+	}
+	return events.DeriveNotificationID("manual_commission.payment", c.TenantID, c.ID)
+}
+
+func (s *TransactionService) manualSaleReceiptForCommission(ctx context.Context, ledger *transaction.Transaction) (*transaction.Transaction, error) {
+	if ledger == nil || strings.TrimSpace(ledger.OperationID) == "" {
+		return nil, nil
+	}
+	repo, ok := s.repo.(transactionOperationRepository)
+	if !ok {
+		return nil, errors.New("transaction repository cannot resolve the manual commission operation")
+	}
+	lines, err := repo.ListByOperationID(ctx, ledger.TenantID, ledger.OperationID)
+	if err != nil {
+		return nil, fmt.Errorf("load manual commission operation: %w", err)
+	}
+	var receipt *transaction.Transaction
+	for _, line := range lines {
+		if line == nil || line.Type != transaction.TypeReceita || line.EconomicBreakdown == nil || line.EconomicBreakdown.Flow != "sale" {
+			continue
+		}
+		if receipt != nil && receipt.ID != line.ID {
+			return nil, errors.New("manual commission operation has multiple sale receipts")
+		}
+		receipt = line
+	}
+	if receipt != nil && transaction.CanonicalStatus(receipt.Status) != transaction.StatusPaid {
+		return nil, fmt.Errorf("%w: sale commission cannot be paid before its receipt", transaction.ErrInvalidStatusTransition)
+	}
+	return receipt, nil
+}
+
+func newManualCommissionSettlementJournalEntry(ledger *transaction.Transaction, c *commission.Commission, saleBacked bool) (*journal.Entry, error) {
+	if ledger == nil || c == nil {
+		return nil, errors.New("manual commission ledger pair is required")
+	}
+	grossCents := int64(math.Round(c.GrossAmount * 100))
+	if grossCents == 0 {
+		grossCents = int64(math.Round(c.Amount * 100))
+	}
+	if grossCents <= 0 {
+		return nil, errors.New("manual commission settlement amount must be positive")
+	}
+	var taxCents, otherCents int64
+	for _, deduction := range c.Deductions {
+		amountCents := int64(math.Round(deduction.Amount * 100))
+		if amountCents < 0 {
+			return nil, errors.New("manual commission deduction cannot be negative")
+		}
+		switch deduction.Kind {
+		case commission.DeductionIRRF, commission.DeductionINSS, commission.DeductionISS:
+			taxCents += amountCents
+		case commission.DeductionOutros:
+			otherCents += amountCents
+		default:
+			return nil, errors.New("manual commission has an invalid deduction kind")
+		}
+	}
+	netCents := int64(math.Round(c.NetAmount * 100))
+	if c.NetAmount == 0 && taxCents+otherCents == 0 {
+		netCents = grossCents
+	}
+	if netCents < 0 || netCents+taxCents+otherCents != grossCents {
+		return nil, errors.New("manual commission settlement does not close in cents")
+	}
+	debitAccount := journal.AccountCommissionExpense
+	if saleBacked {
+		debitAccount = journal.AccountCommissionPayable
+	}
+	legs := []journal.Leg{{
+		Account: debitAccount, Direction: journal.Debit, AmountCents: grossCents, BeneficiaryPartyID: c.BrokerID,
+	}}
+	if netCents > 0 {
+		legs = append(legs, journal.Leg{
+			Account: journal.AccountCash, Direction: journal.Credit, AmountCents: netCents, BeneficiaryPartyID: c.BrokerID,
+		})
+	}
+	if taxCents > 0 {
+		legs = append(legs, journal.Leg{Account: journal.AccountTaxWithheld, Direction: journal.Credit, AmountCents: taxCents})
+	}
+	if otherCents > 0 {
+		legs = append(legs, journal.Leg{Account: journal.AccountOtherPayable, Direction: journal.Credit, AmountCents: otherCents})
+	}
+	paidAt := ledger.Date
+	if c.PaidAt != nil && !c.PaidAt.IsZero() {
+		paidAt = *c.PaidAt
+	} else if ledger.PaymentDate != nil && !ledger.PaymentDate.IsZero() {
+		paidAt = *ledger.PaymentDate
+	}
+	paidAt = paidAt.UTC().Truncate(time.Microsecond)
+	entry, err := journal.New(c.TenantID, c.ContractID, "Pagamento da comissão "+c.ID, paidAt, legs)
+	if err != nil {
+		return nil, err
+	}
+	entry.OperationID = c.ID
+	return entry, nil
+}
+
+func (s *TransactionService) postManualCommissionSettlementJournal(ctx context.Context, ledger *transaction.Transaction, c *commission.Commission) error {
+	if s.journalService == nil {
+		return nil
+	}
+	receipt, err := s.manualSaleReceiptForCommission(ctx, ledger)
+	if err != nil {
+		return err
+	}
+	if receipt != nil {
+		sourceID := manualSaleReceiptJournalSourceID(receipt)
+		posted, err := s.journalService.GetBySourceEventID(ctx, receipt.TenantID, sourceID)
+		if err != nil {
+			return err
+		}
+		if posted == nil || posted.Status != journal.StatusPosted {
+			return errors.New("manual sale receipt journal must exist before commission payment")
+		}
+	}
+	entry, err := newManualCommissionSettlementJournalEntry(ledger, c, receipt != nil)
+	if err != nil {
+		return err
+	}
+	if _, err := s.journalService.CreateCanonicalWithSourceEventID(ctx, manualCommissionPaymentJournalSourceID(c), entry); err != nil {
+		return fmt.Errorf("post manual commission payment journal: %w", err)
+	}
+	return nil
+}
+
+func (s *TransactionService) reverseManualCommissionSettlementJournal(ctx context.Context, c *commission.Commission, reason string) error {
+	if s.journalService == nil {
+		return nil
+	}
+	sourceID := manualCommissionPaymentJournalSourceID(c)
+	entry, err := s.journalService.GetBySourceEventID(ctx, c.TenantID, sourceID)
+	if err != nil {
+		return err
+	}
+	if entry == nil {
+		return errors.New("manual commission payment journal is missing")
+	}
+	if _, err := s.journalService.Reverse(ctx, entry.ID, c.TenantID, reason, "commission:"+c.ID); err != nil {
+		return fmt.Errorf("reverse manual commission payment journal: %w", err)
+	}
+	return nil
+}
+
 func (s *TransactionService) transactionForCommission(ctx context.Context, c *commission.Commission) (*transaction.Transaction, error) {
 	if c == nil || strings.TrimSpace(c.LedgerTransactionID) == "" {
 		return nil, errors.New("commission has no ledger_transaction_id")
@@ -1222,6 +1650,9 @@ func (s *TransactionService) settleFromCommission(ctx context.Context, c *commis
 	}
 	switch transaction.CanonicalStatus(t.Status) {
 	case transaction.StatusPaid:
+		if err := s.postManualCommissionSettlementJournal(ctx, t, c); err != nil {
+			return nil, err
+		}
 		return t, nil
 	case transaction.StatusPending, transaction.StatusOverdue:
 	default:
@@ -1236,6 +1667,9 @@ func (s *TransactionService) settleFromCommission(ctx context.Context, c *commis
 		return nil, err
 	}
 	if err := s.updateIfCurrent(ctx, t, expectedUpdatedAt); err != nil {
+		return nil, err
+	}
+	if err := s.postManualCommissionSettlementJournal(ctx, t, c); err != nil {
 		return nil, err
 	}
 	return t, nil
@@ -1268,7 +1702,14 @@ func (s *TransactionService) reverseFromCommission(ctx context.Context, c *commi
 	case transaction.StatusPending, transaction.StatusOverdue:
 		return s.cancelFromCommission(ctx, c)
 	case transaction.StatusPaid:
-		return s.reverse(ctx, t.ID, t.TenantID, reason, "commission:"+c.ID)
+		reversal, err := s.reverse(ctx, t.ID, t.TenantID, reason, "commission:"+c.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.reverseManualCommissionSettlementJournal(ctx, c, reason); err != nil {
+			return nil, err
+		}
+		return reversal, nil
 	case transaction.StatusCancelled:
 		return t, nil
 	case transaction.StatusReversed:
@@ -1279,6 +1720,9 @@ func (s *TransactionService) reverseFromCommission(ctx context.Context, c *commi
 		}
 		if reversal == nil {
 			return nil, fmt.Errorf("reversed transaction %s has no counter-posting", t.ID)
+		}
+		if err := s.reverseManualCommissionSettlementJournal(ctx, c, reason); err != nil {
+			return nil, err
 		}
 		return reversal, nil
 	default:

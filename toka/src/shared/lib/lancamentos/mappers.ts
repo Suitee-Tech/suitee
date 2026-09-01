@@ -51,7 +51,17 @@ export function chargeToLancamento(charge: Charge): ChargeLancamento {
       interest: charge.interest,
       discount: charge.discount,
       paid_amount: charge.paid_amount,
-      line_items: charge.line_items?.map((li) => ({ description: li.description, amount_cents: li.amount_cents })),
+      line_items: charge.line_items?.map((li) => ({
+        id: li.id,
+        description: li.description,
+        amount_cents: li.amount_cents,
+        source_type: li.source_type,
+        source_id: li.source_id,
+        economic_owner_id: li.economic_owner_id,
+        settlement_mode: li.settlement_mode,
+        rule_version_id: li.rule_version_id,
+        allocation_type: li.allocation_type,
+      })),
       reminders_count: charge.reminders_sent?.length ?? 0,
     },
     source: charge,
@@ -60,7 +70,10 @@ export function chargeToLancamento(charge: Charge): ChargeLancamento {
   return lancamento;
 }
 
-export function commissionToLancamento(commission: Commission): CommissionLancamento {
+export function commissionToLancamento(
+  commission: Commission,
+  options: { linkedOperationId?: string } = {},
+): CommissionLancamento {
   const status = normalizeStatusOrDefault("commission", commission.status);
   const deductionsTotal = commission.deductions?.reduce((sum, d) => sum + (d.amount || 0), 0) ?? 0;
   const lancamento: CommissionLancamento = {
@@ -97,6 +110,15 @@ export function commissionToLancamento(commission: Commission): CommissionLancam
       split_origin: "desconhecido",
       cancelled_at: commission.cancelled_at,
       proof_url: commission.proof_url,
+      funding_required_cents: commission.funding_required_cents,
+      funded_amount_cents: commission.funded_amount_cents,
+      funding_outstanding_cents: Math.max(
+        0,
+        (commission.funding_required_cents ?? 0) - (commission.funded_amount_cents ?? 0),
+      ),
+      funding_entries: commission.funding_entries,
+      ledger_transaction_id: commission.ledger_transaction_id,
+      linked_operation_id: options.linkedOperationId,
     },
     source: commission,
   };
@@ -110,7 +132,10 @@ export function transferToLancamento(transfer: OwnerTransfer): TransferLancament
     id: transfer.id,
     kind: "transfer",
     status,
-    amount: transfer.gross_rent,
+    // A lista unificada representa a obrigação financeira que efetivamente
+    // será paga. O valor bruto continua disponível no detalhamento para
+    // explicar a composição (taxas, descontos e demais retenções).
+    amount: transfer.net_amount,
     net_amount: transfer.net_amount,
     currency: "BRL",
     settled_at: transfer.processed_at,
@@ -122,7 +147,9 @@ export function transferToLancamento(transfer: OwnerTransfer): TransferLancament
     origin: {
       entity_kind: "contract",
       entity_id: transfer.contract_id,
-      label: transfer.reference_month ? `Locação · ${transfer.reference_month}` : "Locação",
+      label: transfer.reference_month
+        ? `${transfer.settlement_type === "sale" || transfer.economic_breakdown?.flow === "sale" ? "Venda" : "Locação"} · ${transfer.reference_month}`
+        : transfer.settlement_type === "sale" || transfer.economic_breakdown?.flow === "sale" ? "Venda" : "Locação",
     },
     timeline_summary: {
       last_event_at: transfer.updated_at,
@@ -140,6 +167,8 @@ export function transferToLancamento(transfer: OwnerTransfer): TransferLancament
       approved_at: transfer.approved_at,
       processed_at: transfer.processed_at,
       history_count: transfer.history?.length ?? 0,
+      settlement_type: transfer.settlement_type,
+      economic_breakdown: transfer.economic_breakdown,
     },
     source: transfer,
   };
@@ -204,7 +233,10 @@ export function transactionToLancamento(tx: TransactionDTO): TransactionLancamen
     settled_at: tx.payment_date ?? undefined,
     counterparty: {
       kind: payerKind,
-      id: tx.payer_name || undefined,
+      // payer_name is a display value, not an entity identifier. A canonical
+      // ID is attached later only when the presentation layer resolves the
+      // party against leads/corretores already carregados.
+      id: undefined,
       label: counterpartyLabel,
     },
     origin: manual
@@ -224,6 +256,8 @@ export function transactionToLancamento(tx: TransactionDTO): TransactionLancamen
       payment_method: tx.payment_method ?? undefined,
       payment_date: tx.payment_date ?? undefined,
       contract_id: tx.contract_id || undefined,
+      deal_id: tx.deal_id,
+      economic_breakdown: tx.economic_breakdown,
       manual,
     },
     source: tx,
@@ -258,10 +292,13 @@ export function mapLancamentos(input: {
 }): Lancamento[] {
   const out: Lancamento[] = [];
   const commissions = input.commissions ?? [];
-  const transactions = reconcileCommissionLedgerTransactions(commissions, input.transactions);
+  const sourceTransactions = input.transactions ?? [];
+  const transactions = reconcileCommissionLedgerTransactions(commissions, sourceTransactions);
 
   input.charges?.forEach((c) => out.push(chargeToLancamento(c)));
-  commissions.forEach((c) => out.push(commissionToLancamento(c)));
+  commissions.forEach((c) => out.push(commissionToLancamento(c, {
+    linkedOperationId: linkedCommissionOperationID(c, sourceTransactions),
+  })));
   input.transfers?.forEach((t) => out.push(transferToLancamento(t)));
   input.payouts?.forEach((p) => {
     const r = payoutOrderToRoyaltyLancamento(p);
@@ -269,4 +306,23 @@ export function mapLancamentos(input: {
   });
   transactions.forEach((t) => out.push(transactionToLancamento(t)));
   return out;
+}
+
+function linkedCommissionOperationID(commission: Commission, transactions: TransactionDTO[]): string | undefined {
+  const explicitLedgerID = commission.ledger_transaction_id?.trim();
+  if (explicitLedgerID) {
+    const explicit = transactions.find((transaction) => transaction.id === explicitLedgerID);
+    if (explicit?.operation_id?.trim()) return explicit.operation_id.trim();
+  }
+
+  const role = commission.role?.trim().toLocaleLowerCase("pt-BR");
+  const candidates = transactions.filter((transaction) => (
+    transaction.type === "comissao" &&
+    !!transaction.operation_id?.trim() &&
+    transaction.contract_id === commission.contract_id &&
+    transaction.broker_id === commission.broker_id &&
+    transaction.role?.trim().toLocaleLowerCase("pt-BR") === role &&
+    Math.round(transaction.value * 100) === Math.round(commission.amount * 100)
+  ));
+  return candidates.length === 1 ? candidates[0].operation_id?.trim() : undefined;
 }

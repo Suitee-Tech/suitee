@@ -2,6 +2,8 @@ package commission
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -49,6 +51,17 @@ type Deduction struct {
 	Amount      float64       `json:"amount"`
 }
 
+// FundingEntry records how a rental receipt backed this commission. It is
+// separate from the contractual amount: a pro-rata first rent can fund only a
+// slice while the remaining obligation carries into subsequent competences.
+type FundingEntry struct {
+	PaymentID      string    `json:"payment_id"`
+	ChargeID       string    `json:"charge_id"`
+	ReferenceMonth string    `json:"reference_month"`
+	AmountCents    int64     `json:"amount_cents"`
+	FundedAt       time.Time `json:"funded_at"`
+}
+
 // Commission representa uma fatia da comissão de um deal devida a um
 // broker específico. Antes desta entrega, a struct era genérica
 // (DealID, BrokerID, Amount); a versão expandida carrega:
@@ -91,15 +104,101 @@ type Commission struct {
 	// the manual posting command. It is deliberately the Transaction primary
 	// key: one deterministic identity is enough to make lifecycle synchronization
 	// and reconciliation unambiguous, including when plan_hash is absent.
-	LedgerTransactionID string     `json:"ledger_transaction_id,omitempty"`
-	PlanHash            string     `json:"plan_hash,omitempty"` // FIN-COM-04: links commission to its resolved plan
-	ProofURL            string     `json:"proof_url,omitempty"`
-	Note                string     `json:"note,omitempty"`
-	CreatedAt           time.Time  `json:"created_at" bson:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at" bson:"updated_at"`
-	PaidAt              *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
-	CancelledAt         *time.Time `json:"cancelled_at,omitempty"`
-	TenantID            string     `json:"tenant_id" bson:"tenant_id"`
+	LedgerTransactionID string `json:"ledger_transaction_id,omitempty"`
+	PlanHash            string `json:"plan_hash,omitempty"` // FIN-COM-04: links commission to its resolved plan
+	// FundingRequiredCents is populated for rental intermediation. Sale and
+	// legacy commissions keep zero and remain immediately eligible for the
+	// existing payout lifecycle.
+	FundingRequiredCents int64          `json:"funding_required_cents,omitempty"`
+	FundedAmountCents    int64          `json:"funded_amount_cents,omitempty"`
+	FundingEntries       []FundingEntry `json:"funding_entries,omitempty"`
+	ProofURL             string         `json:"proof_url,omitempty"`
+	Note                 string         `json:"note,omitempty"`
+	CreatedAt            time.Time      `json:"created_at" bson:"created_at"`
+	UpdatedAt            time.Time      `json:"updated_at" bson:"updated_at"`
+	PaidAt               *time.Time     `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
+	CancelledAt          *time.Time     `json:"cancelled_at,omitempty"`
+	TenantID             string         `json:"tenant_id" bson:"tenant_id"`
+}
+
+// FundingOutstandingCents reports how much of a rental commission still
+// needs collected cash before it can be settled. Zero funding requirement is
+// the backward-compatible "not funding-gated" state.
+func (c *Commission) FundingOutstandingCents() int64 {
+	if c == nil || c.FundingRequiredCents <= 0 {
+		return 0
+	}
+	outstanding := c.FundingRequiredCents - c.FundedAmountCents
+	if outstanding < 0 {
+		return 0
+	}
+	return outstanding
+}
+
+// EnableRentalFundingGate upgrades a still-pending legacy rental commission
+// to the collected-cash lifecycle. It is deliberately fail-closed for
+// approved/paid rows: without a receipt trail there is no safe way to infer
+// whether that historical obligation was already funded.
+func (c *Commission) EnableRentalFundingGate(requiredCents int64) (bool, error) {
+	if c == nil || requiredCents <= 0 {
+		return false, fmt.Errorf("%w: funding requirement must be positive", ErrFundingGateConflict)
+	}
+	gross := c.GrossAmount
+	if gross == 0 {
+		gross = c.Amount
+	}
+	if grossCents := int64(math.Round(gross * 100)); grossCents != requiredCents {
+		return false, fmt.Errorf("%w: contractual amount is %d cents, requirement is %d", ErrFundingGateConflict, grossCents, requiredCents)
+	}
+	if c.FundingRequiredCents != 0 && c.FundingRequiredCents != requiredCents {
+		return false, fmt.Errorf("%w: requirement changed from %d to %d cents", ErrFundingGateConflict, c.FundingRequiredCents, requiredCents)
+	}
+	if c.FundedAmountCents < 0 || c.FundedAmountCents > requiredCents {
+		return false, fmt.Errorf("%w: funded amount is outside the contractual requirement", ErrFundingGateConflict)
+	}
+	if c.FundingRequiredCents == requiredCents {
+		if c.FundingOutstandingCents() > 0 && c.Status != StatusPending {
+			return false, fmt.Errorf("%w: %s commission still has an unfunded balance", ErrFundingGateConflict, c.Status)
+		}
+		return false, nil
+	}
+	if c.Status != StatusPending || c.FundedAmountCents != 0 || len(c.FundingEntries) != 0 {
+		return false, fmt.Errorf("%w: only an unfunded PENDING commission can be upgraded", ErrFundingGateConflict)
+	}
+	c.FundingRequiredCents = requiredCents
+	c.UpdatedAt = time.Now()
+	return true, nil
+}
+
+// RecordFunding appends one idempotent rental-payment slice. Reusing a
+// payment ID with different data is rejected and aggregate funding can never
+// exceed the frozen contractual requirement.
+func (c *Commission) RecordFunding(entry FundingEntry) (bool, error) {
+	entry.PaymentID = strings.TrimSpace(entry.PaymentID)
+	entry.ChargeID = strings.TrimSpace(entry.ChargeID)
+	entry.ReferenceMonth = strings.TrimSpace(entry.ReferenceMonth)
+	if c.FundingRequiredCents <= 0 {
+		return false, errors.New("commission is not funding-gated")
+	}
+	if entry.PaymentID == "" || entry.ChargeID == "" || entry.AmountCents <= 0 || entry.FundedAt.IsZero() {
+		return false, errors.New("commission funding entry is invalid")
+	}
+	for _, existing := range c.FundingEntries {
+		if existing.PaymentID != entry.PaymentID {
+			continue
+		}
+		if existing.ChargeID != entry.ChargeID || existing.ReferenceMonth != entry.ReferenceMonth || existing.AmountCents != entry.AmountCents {
+			return false, errors.New("commission funding payment_id was reused with different data")
+		}
+		return false, nil
+	}
+	if entry.AmountCents > c.FundingOutstandingCents() {
+		return false, errors.New("commission funding exceeds contractual requirement")
+	}
+	c.FundingEntries = append(c.FundingEntries, entry)
+	c.FundedAmountCents += entry.AmountCents
+	c.UpdatedAt = time.Now()
+	return true, nil
 }
 
 // New cria uma commission "bruta" com role/percentage vazios — caller
@@ -247,6 +346,9 @@ func (c *Commission) Approve() error {
 	case StatusApproved:
 		return nil
 	case StatusPending:
+		if c.FundingOutstandingCents() > 0 {
+			return ErrFundingIncomplete
+		}
 		c.Status = StatusApproved
 		c.UpdatedAt = time.Now()
 		return nil
@@ -258,10 +360,25 @@ func (c *Commission) Approve() error {
 // fluxos manuais (conciliação) marcam direto como pago.
 func (c *Commission) MarkPaid(proofURL, note string) error {
 	if c.Status == StatusPaid {
+		changed := false
+		if proofURL != "" && proofURL != c.ProofURL {
+			c.ProofURL = proofURL
+			changed = true
+		}
+		if note != "" && note != c.Note {
+			c.Note = note
+			changed = true
+		}
+		if changed {
+			c.UpdatedAt = time.Now()
+		}
 		return nil
 	}
 	if c.Status != StatusPending && c.Status != StatusApproved {
 		return errors.New("only PENDING/APPROVED commissions can be marked paid")
+	}
+	if c.FundingOutstandingCents() > 0 {
+		return ErrFundingIncomplete
 	}
 	now := time.Now()
 	c.Status = StatusPaid

@@ -73,6 +73,16 @@ func (r *storingTxRepo) GetBySourceEventID(_ context.Context, tenantID, sourceEv
 	return nil, nil
 }
 
+func (r *storingTxRepo) ListByOperationID(_ context.Context, tenantID, operationID string) ([]*transaction.Transaction, error) {
+	var matches []*transaction.Transaction
+	for _, item := range r.byID {
+		if item != nil && item.TenantID == tenantID && item.OperationID == operationID {
+			matches = append(matches, item)
+		}
+	}
+	return matches, nil
+}
+
 func (r *storingTxRepo) Update(_ context.Context, t *transaction.Transaction) error {
 	r.updateCalls++
 	r.byID[t.ID] = t
@@ -127,6 +137,15 @@ func (r *storingManualCommissionRepo) GetBySourceEventID(_ context.Context, tena
 	return nil, nil
 }
 
+func (r *storingManualCommissionRepo) GetByLedgerTransactionID(_ context.Context, tenantID, ledgerTransactionID string) (*commission.Commission, error) {
+	for _, item := range r.byID {
+		if item != nil && item.TenantID == tenantID && item.LedgerTransactionID == ledgerTransactionID {
+			return item, nil
+		}
+	}
+	return nil, nil
+}
+
 func (r *storingManualCommissionRepo) List(_ context.Context, _ string, _, _ int64) ([]*commission.Commission, int64, error) {
 	return nil, 0, nil
 }
@@ -149,6 +168,25 @@ func (r *storingManualCommissionRepo) ListByBrokerID(_ context.Context, _, _ str
 func (r *storingManualCommissionRepo) Delete(_ context.Context, id, _ string) error {
 	delete(r.byID, id)
 	return nil
+}
+
+type recordingManualReceiptSettlement struct {
+	calls   int
+	receipt *transaction.Transaction
+	err     error
+}
+
+func (r *recordingManualReceiptSettlement) EnsureForSettledReceipt(_ context.Context, receipt *transaction.Transaction) error {
+	r.calls++
+	if receipt != nil {
+		copy := *receipt
+		if receipt.EconomicBreakdown != nil {
+			breakdown := *receipt.EconomicBreakdown
+			copy.EconomicBreakdown = &breakdown
+		}
+		r.receipt = &copy
+	}
+	return r.err
 }
 
 func TestTransactionCreate_AllowsContractlessManualEntry(t *testing.T) {
@@ -602,6 +640,126 @@ func TestTransactionBatchCreatePosting_ReceiptDistributionRetainsAgencyRemainder
 	commissions[1].Percentage = 50
 	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-complete", items, commissions, nil); err != nil {
 		t.Fatalf("complete receipt distribution: %v", err)
+	}
+}
+
+func TestTransactionSettle_ManualSaleReceiptHydratesLegacyWaterfallAndReleasesOwnerTransfer(t *testing.T) {
+	txRepo := newStoringTxRepo()
+	commissionRepo := newStoringManualCommissionRepo()
+	settlement := &recordingManualReceiptSettlement{}
+	svc := NewTransactionService(txRepo).
+		WithManualCommissionService(NewCommissionService(commissionRepo)).
+		WithManualReceiptSettlement(settlement)
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+	items := []BatchCreateInput{
+		{ContractID: "contract-sale", Type: string(transaction.TypeReceita), Description: "Recebimento - Venda", Value: 980_000, DateStr: "2026-08-29", Flow: "sale"},
+		{ContractID: "contract-sale", Type: string(transaction.TypeComissao), Description: "Comissão - captador", Value: 11_760, DateStr: "2026-08-29", BrokerID: "broker-cap", Role: "captador"},
+		{ContractID: "contract-sale", Type: string(transaction.TypeComissao), Description: "Comissão - fechamento", Value: 23_520, DateStr: "2026-08-29", BrokerID: "broker-close", Role: "fechamento"},
+	}
+	commissions := []ManualCommissionInput{
+		{DealID: "deal-sale", ContractID: "contract-sale", BrokerID: "broker-cap", Role: "captador", Percentage: 20, Amount: 11_760},
+		{DealID: "deal-sale", ContractID: "contract-sale", BrokerID: "broker-close", Role: "fechamento", Percentage: 40, Amount: 23_520},
+	}
+	retention := &ManualCommissionRetentionInput{Percentage: 40, Amount: 23_520}
+
+	created, err := svc.BatchCreatePosting(ctx, "tenant-sale", "sale-waterfall", items, commissions, retention)
+	if err != nil {
+		t.Fatalf("create manual sale posting: %v", err)
+	}
+	var receipt *transaction.Transaction
+	for _, output := range created {
+		if output.Transaction != nil && output.Transaction.Type == transaction.TypeReceita {
+			receipt = output.Transaction
+			break
+		}
+	}
+	if receipt == nil || receipt.EconomicBreakdown == nil {
+		t.Fatalf("manual sale receipt has no economic waterfall: %+v", receipt)
+	}
+	if receipt.DealID != "deal-sale" || receipt.EconomicBreakdown.GrossCents != 98_000_000 ||
+		receipt.EconomicBreakdown.CommissionPoolCents != 5_880_000 ||
+		receipt.EconomicBreakdown.CommissionPayableCents != 3_528_000 ||
+		receipt.EconomicBreakdown.AgencyRetainedCents != 2_352_000 ||
+		receipt.EconomicBreakdown.OwnerPayableCents != 92_120_000 {
+		t.Fatalf("unexpected sale waterfall: deal=%s breakdown=%+v", receipt.DealID, receipt.EconomicBreakdown)
+	}
+
+	// Simulate a row created before economic_breakdown/deal_id were persisted.
+	// Settlement must reconstruct it from the immutable operation manifest and
+	// its linked commission obligations before any money is released.
+	receipt.DealID = ""
+	receipt.EconomicBreakdown = nil
+	if err := txRepo.Update(ctx, receipt); err != nil {
+		t.Fatalf("prepare legacy receipt: %v", err)
+	}
+	paymentDate := time.Date(2026, time.August, 29, 17, 30, 0, 0, time.UTC)
+	settled, err := svc.Settle(ctx, receipt.ID, "tenant-sale", &paymentDate, "PIX")
+	if err != nil {
+		t.Fatalf("settle legacy manual sale receipt: %v", err)
+	}
+	if settled.Status != transaction.StatusPaid || settlement.calls != 1 || settlement.receipt == nil {
+		t.Fatalf("settlement hook was not called with the paid receipt: status=%s calls=%d receipt=%+v", settled.Status, settlement.calls, settlement.receipt)
+	}
+	if settlement.receipt.DealID != "deal-sale" || settlement.receipt.EconomicBreakdown == nil ||
+		settlement.receipt.EconomicBreakdown.OwnerPayableCents != 92_120_000 ||
+		settlement.receipt.EconomicBreakdown.AgencyRetainedCents != 2_352_000 {
+		t.Fatalf("legacy waterfall was not reconstructed: deal=%s breakdown=%+v", settlement.receipt.DealID, settlement.receipt.EconomicBreakdown)
+	}
+	if persisted := txRepo.byID[receipt.ID]; persisted.EconomicBreakdown == nil || persisted.DealID != "deal-sale" {
+		t.Fatalf("hydrated waterfall was not persisted with the baixa: %+v", persisted)
+	}
+
+	// Lost-response retries intentionally call the idempotent hook again. The
+	// transfer service below proves that this still creates exactly one repasse.
+	if _, err := svc.Settle(ctx, receipt.ID, "tenant-sale", &paymentDate, "PIX"); err != nil {
+		t.Fatalf("retry settled sale receipt: %v", err)
+	}
+	if settlement.calls != 2 {
+		t.Fatalf("retry must repair through the idempotent hook, calls=%d", settlement.calls)
+	}
+}
+
+func TestTransactionSettle_ManualSaleWithoutBrokerKeepsAgencyCommissionAndOwnerObligation(t *testing.T) {
+	txRepo := newStoringTxRepo()
+	settlement := &recordingManualReceiptSettlement{}
+	svc := NewTransactionService(txRepo).WithManualReceiptSettlement(settlement)
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+	items := []BatchCreateInput{{
+		ContractID:  "contract-agency-only",
+		DealID:      "deal-agency-only",
+		Type:        string(transaction.TypeReceita),
+		Description: "Recebimento - Venda",
+		Value:       980_000,
+		DateStr:     "2026-08-29",
+		Flow:        "sale",
+	}}
+	retention := &ManualCommissionRetentionInput{Percentage: 100, Amount: 58_800}
+
+	created, err := svc.BatchCreatePosting(ctx, "tenant-sale", "agency-only-waterfall", items, nil, retention)
+	if err != nil {
+		t.Fatalf("create agency-only sale receipt: %v", err)
+	}
+	receipt := created[0].Transaction
+	if receipt.CommissionCount != 0 || receipt.DealID != "deal-agency-only" || receipt.EconomicBreakdown == nil {
+		t.Fatalf("agency-only receipt identity was not frozen: %+v", receipt)
+	}
+	if receipt.EconomicBreakdown.CommissionPoolCents != 5_880_000 ||
+		receipt.EconomicBreakdown.CommissionPayableCents != 0 ||
+		receipt.EconomicBreakdown.AgencyRetainedCents != 5_880_000 ||
+		receipt.EconomicBreakdown.OwnerPayableCents != 92_120_000 {
+		t.Fatalf("agency-only receipt waterfall is wrong: %+v", receipt.EconomicBreakdown)
+	}
+
+	settled, err := svc.Settle(ctx, receipt.ID, "tenant-sale", nil, "PIX")
+	if err != nil {
+		t.Fatalf("settle agency-only sale receipt: %v", err)
+	}
+	if settled.Status != transaction.StatusPaid || settlement.calls != 1 {
+		t.Fatalf("agency-only owner obligation was not released: status=%s calls=%d", settled.Status, settlement.calls)
+	}
+
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-sale", "agency-only-missing-retention", items, nil, nil); !errors.Is(err, transaction.ErrBatchValidation) {
+		t.Fatalf("sale receipt without a closed commission composition must fail, got %v", err)
 	}
 }
 

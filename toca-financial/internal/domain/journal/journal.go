@@ -37,6 +37,7 @@ const (
 	AccountPartnerPayable    Account = "partner_payable"    // valor devido a empresa parceira
 	AccountRoyaltyPayable    Account = "royalty_payable"    // royalty devido a franqueadora
 	AccountTaxWithheld       Account = "tax_withheld"       // tributo retido a recolher
+	AccountOtherPayable      Account = "other_payable"      // outras retenções a destinar
 	AccountWithdrawalPayable Account = "withdrawal_payable" // saque a pagar
 	// Patrimônio líquido.
 	AccountEquity Account = "equity" // patrimônio líquido da imobiliária (disponível para saque)
@@ -55,6 +56,7 @@ var ValidAccounts = map[Account]bool{
 	AccountPartnerPayable:     true,
 	AccountRoyaltyPayable:     true,
 	AccountTaxWithheld:        true,
+	AccountOtherPayable:       true,
 	AccountWithdrawalPayable:  true,
 	AccountEquity:             true,
 	AccountRevenue:            true,
@@ -91,6 +93,8 @@ type Leg struct {
 	TransferID         string    `json:"transfer_id,omitempty"`
 	BeneficiaryPartyID string    `json:"beneficiary_party_id,omitempty"`
 	RuleVersionID      string    `json:"rule_version_id,omitempty"`
+	AllocationPurpose  string    `json:"allocation_purpose,omitempty"`
+	RelatedEntityID    string    `json:"related_entity_id,omitempty"`
 }
 
 // Entry é um lançamento contábil imutável de dupla entrada.
@@ -122,11 +126,15 @@ func New(tenantID, contractID, description string, date time.Time, legs []Leg) (
 	if strings.TrimSpace(tenantID) == "" {
 		return nil, fmt.Errorf("%w: tenant_id is required", ErrInvalidEntry)
 	}
+	// PostgreSQL timestamptz persists microseconds. Canonicalizing before
+	// serializing the JSON witness keeps journal dates identical to the typed
+	// lifecycle timestamps used by payment/reversal guards.
+	date = date.UTC().Truncate(time.Microsecond)
 	entry := &Entry{
 		ID:          uuid.New().String(),
 		TenantID:    tenantID,
 		ContractID:  strings.TrimSpace(contractID),
-		Date:        date.UTC(),
+		Date:        date,
 		Description: description,
 		Legs:        append([]Leg(nil), legs...),
 		Status:      StatusPosted,
@@ -250,7 +258,7 @@ func (e *Entry) MarkReconciled(reconciledAt time.Time) error {
 	if reconciledAt.IsZero() {
 		reconciledAt = time.Now().UTC()
 	}
-	reconciledAt = reconciledAt.UTC()
+	reconciledAt = reconciledAt.UTC().Truncate(time.Microsecond)
 	e.ReconciliationDate = &reconciledAt
 	e.UpdatedAt = time.Now().UTC()
 	return nil

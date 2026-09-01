@@ -8,6 +8,7 @@ import { transactionService, type TransactionDTO } from "../services/transaction
 import { transferService, type OwnerTransfer } from "../services/transfer.service";
 
 import { mapLancamentos } from "../lib/lancamentos/mappers";
+import { sortLancamentosForOperations } from "../lib/lancamentos/presentation";
 import type { CounterpartyKind, Lancamento, LancamentoKind, LancamentoStatus } from "../lib/lancamentos/types";
 
 const STALE_TIME = 30 * 1000;
@@ -28,6 +29,7 @@ export interface LancamentosFilters {
   flow?: "receber" | "pagar";
   from?: string;
   to?: string;
+  dateBasis?: "operational" | "settled" | "created";
   counterparty?: {
     kind?: CounterpartyKind;
     id: string;
@@ -126,14 +128,14 @@ export function useLancamentosList(filters: LancamentosFilters = {}): UseLancame
 }
 
 export function applyFilters(lancamentos: Lancamento[], filters: LancamentosFilters): Lancamento[] {
-  const { search, kinds, statuses, flow, from, to, counterparty, divergentOnly } = filters;
+  const { search, kinds, statuses, flow, from, to, dateBasis = "operational", counterparty, divergentOnly } = filters;
   const needle = search?.trim().toLowerCase();
   const kindSet = kinds && kinds.length > 0 ? new Set(kinds) : null;
   const statusSet = statuses && statuses.length > 0 ? new Set(statuses) : null;
-  const fromTime = from ? Date.parse(from) : null;
-  const toTime = to ? Date.parse(to) : null;
+  const fromTime = from ? Date.parse(from.includes("T") ? from : `${from}T00:00:00.000`) : null;
+  const toTime = to ? Date.parse(to.includes("T") ? to : `${to}T23:59:59.999`) : null;
 
-  return lancamentos.filter((l) => {
+  const filtered = lancamentos.filter((l) => {
     if (kindSet && !kindSet.has(l.kind)) return false;
     if (statusSet && !statusSet.has(l.status)) return false;
     if (flow) {
@@ -151,19 +153,31 @@ export function applyFilters(lancamentos: Lancamento[], filters: LancamentosFilt
       if (counterparty.kind && l.counterparty.kind !== counterparty.kind) return false;
     }
     if (fromTime || toTime) {
-      const refDate = l.due_at || l.created_at;
+      const refDate = dateBasis === "settled" ? l.settled_at : dateBasis === "created" ? l.created_at : l.due_at || l.created_at;
       const refTime = refDate ? Date.parse(refDate) : NaN;
-      if (Number.isFinite(refTime)) {
-        if (fromTime && refTime < fromTime) return false;
-        if (toTime && refTime > toTime) return false;
-      }
+      if (!Number.isFinite(refTime)) return false;
+      if (fromTime && refTime < fromTime) return false;
+      if (toTime && refTime > toTime) return false;
     }
     if (needle) {
-      const hay = [l.id, l.counterparty.label, l.origin.label, l.origin.entity_id].filter(Boolean).join(" ").toLowerCase();
+      const source = l.source as { description?: string; category?: string; reference_month?: string; month?: string };
+      const hay = [
+        l.id,
+        l.counterparty.label,
+        l.origin.label,
+        l.origin.entity_id,
+        l.presentation?.operation_title,
+        l.presentation?.operation_subtitle,
+        source.description,
+        source.category,
+        source.reference_month,
+        source.month,
+      ].filter(Boolean).join(" ").toLowerCase();
       if (!hay.includes(needle)) return false;
     }
     return true;
   });
+  return sortLancamentosForOperations(filtered);
 }
 
 export function groupByKind(lancamentos: Lancamento[]): Record<LancamentoKind, Lancamento[]> {

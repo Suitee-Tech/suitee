@@ -34,10 +34,25 @@ import (
 //     leaving a repairable-but-orphaned partial graph.
 type BrokerCommissionHandler struct {
 	txService              *TransactionService
+	chargeService          *ChargeService
 	journalService         *JournalService
 	commissionService      *CommissionService
 	commissionRulesService *CommissionRulesService
 	tenantSettings         *TenantFinancialSettingsService
+	rentalIntermediation   *RentalIntermediationService
+}
+
+func (h *BrokerCommissionHandler) WithRentalIntermediation(s *RentalIntermediationService) *BrokerCommissionHandler {
+	h.rentalIntermediation = s
+	return h
+}
+
+// WithChargeService lets the commission step freeze the SALE waterfall on
+// the receivables created immediately before it. The dependency is optional
+// for focused tests and legacy deployments without charge persistence.
+func (h *BrokerCommissionHandler) WithChargeService(s *ChargeService) *BrokerCommissionHandler {
+	h.chargeService = s
+	return h
 }
 
 // NewBrokerCommissionHandler builds the per-broker step. txService is
@@ -114,6 +129,9 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 			return fmt.Errorf("resolve consolidated commission plan: %w", err)
 		}
 		h.storePlan(in, plan)
+		if err := h.freezeSaleComposition(ctx, in, plan); err != nil {
+			return err
+		}
 		audit.Record(ctx, audit.Entry{
 			Action:     "commission.no_participants",
 			EntityType: "Deal",
@@ -135,6 +153,12 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		return fmt.Errorf("resolve commission plan: %w", err)
 	}
 	h.storePlan(in, plan)
+	if err := h.freezeSaleComposition(ctx, in, plan); err != nil {
+		return err
+	}
+	if err := h.freezeRentalIntermediation(ctx, in, plan); err != nil {
+		return err
+	}
 	shares := plan.Shares
 	commissionAmount := float64(plan.TotalAmountCents) / 100.0
 
@@ -181,6 +205,21 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	return nil
 }
 
+func (h *BrokerCommissionHandler) freezeRentalIntermediation(ctx context.Context, in ContractFinancialsInput, plan ResolvedCommissionPlan) error {
+	if !isRentalDealType(in.Payload.Type) || plan.TotalAmountCents <= 0 {
+		return nil
+	}
+	if h.rentalIntermediation == nil {
+		return nil
+	}
+	if err := h.rentalIntermediation.FreezePlan(
+		ctx, in.Payload.TenantID, in.Payload.ContractID, in.Payload.DealID, plan,
+	); err != nil {
+		return fmt.Errorf("freeze rental intermediation plan: %w", err)
+	}
+	return nil
+}
+
 // loadRules reads the tenant snapshot once so ledger, Commission and payout all
 // receive values produced from the same rules. A lookup failure aborts the
 // financial chain: silently freezing a fallback plan would make preview,
@@ -214,6 +253,26 @@ func (h *BrokerCommissionHandler) storePlan(in ContractFinancialsInput, plan Res
 	if in.CommissionPlan != nil {
 		*in.CommissionPlan = plan
 	}
+}
+
+func (h *BrokerCommissionHandler) freezeSaleComposition(ctx context.Context, in ContractFinancialsInput, plan ResolvedCommissionPlan) error {
+	if h.chargeService == nil || !isSaleDealType(in.Payload.Type) {
+		return nil
+	}
+	partnerCents := int64(0)
+	partnerID := ""
+	royaltyCents := int64(0)
+	royaltyPayeeID := ""
+	if in.CrossCompany != nil {
+		partnerCents = in.CrossCompany.OwnerAmountCents
+		partnerID = in.CrossCompany.RecipientTenant
+		royaltyCents = in.CrossCompany.RoyaltyAmountCents
+		royaltyPayeeID = in.CrossCompany.RoyaltyPayeeTenant
+	}
+	if err := h.chargeService.ApplySaleEconomicComposition(ctx, in.Payload.TenantID, in.Payload.ContractID, plan, partnerCents, partnerID, royaltyCents, royaltyPayeeID); err != nil {
+		return fmt.Errorf("freeze SALE economic composition: %w", err)
+	}
+	return nil
 }
 
 // commissionPlanInput builds the resolver input from the (already cross-company
@@ -365,13 +424,28 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 			continue
 		}
 		sourceEventID := events.DeriveNotificationID(in.EventID, "commission", p.ContractID, share.BrokerID, share.Role)
-		c, err := h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role, share.Percentage, float64(share.AmountCents)/100.0, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID, planHash)
+		var c *commission.Commission
+		var err error
+		if isRentalDealType(p.Type) {
+			c, err = h.commissionService.CreateRentalWithRoleFromEvent(
+				ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role,
+				share.Percentage, float64(share.AmountCents)/100.0, p.TenantID,
+				p.OwnerID, p.CustomerID, p.PropertyID, planHash, share.AmountCents,
+			)
+		} else {
+			c, err = h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role, share.Percentage, float64(share.AmountCents)/100.0, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID, planHash)
+		}
 		if err != nil {
 			log.Printf("[WARN] failed to persist Commission for broker %s deal %s: %v", share.BrokerID, p.DealID, err)
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
+		}
+		if isRentalDealType(p.Type) && h.rentalIntermediation != nil {
+			if err := h.rentalIntermediation.LinkCommission(ctx, p.TenantID, p.ContractID, share.BrokerID, share.Role, c.ID); err != nil {
+				return fmt.Errorf("link rental commission %s: %w", c.ID, err)
+			}
 		}
 		audit.Record(ctx, audit.Entry{
 			Action:     "commission.created",
@@ -400,4 +474,3 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 	}
 	return nil
 }
-

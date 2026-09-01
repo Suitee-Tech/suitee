@@ -3,9 +3,11 @@ import { Loader2, BarChart3 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card } from '../ui/card';
 import { KpisCards } from '../components/finance/KpisCards';
+import { FinancialPositionCard } from '../components/finance/FinancialPositionCard';
 import { DRETable } from '../components/finance/DRETable';
 import { CashflowChart } from '../components/finance/CashflowChart';
 import { OwnerStatementPanel } from '../components/finance/OwnerStatementPanel';
+import { useLeadsContext } from '../context/LeadsContext';
 import {
   financialReportService,
   type DREReport,
@@ -39,6 +41,7 @@ interface FinanceDashboardProps {
 }
 
 export default function FinanceDashboard({ embedded = false }: FinanceDashboardProps) {
+  const { leads } = useLeadsContext();
   const [preset, setPreset] = useState<PeriodPreset>('month');
   const [granularity, setGranularity] = useState<CashFlowGranularity>('day');
   const [customFrom, setCustomFrom] = useState('');
@@ -47,7 +50,8 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
   const [kpis, setKpis] = useState<KPIs | null>(null);
   const [dre, setDre] = useState<DREReport | null>(null);
   const [cashflow, setCashflow] = useState<CashFlowReport | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [kpisLoading, setKpisLoading] = useState(true);
+  const [periodLoading, setPeriodLoading] = useState(true);
 
   const range = useMemo(() => {
     if (preset === 'custom') {
@@ -56,29 +60,46 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
     return presetRange(preset);
   }, [preset, customFrom, customTo]);
 
-  const refresh = useCallback(async () => {
+  useEffect(() => {
+    let active = true;
+    setKpisLoading(true);
+    financialReportService.kpis()
+      .then((result) => {
+        if (active) setKpis(result);
+      })
+      .catch((err) => {
+        console.error(err);
+        if (active) toast.error('Erro ao carregar a posição financeira atual.');
+      })
+      .finally(() => {
+        if (active) setKpisLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const refreshPeriod = useCallback(async () => {
     if (preset === 'custom' && !customFrom) return;
-    setLoading(true);
+    setPeriodLoading(true);
     try {
-      const [k, d, c] = await Promise.all([
-        financialReportService.kpis(),
+      const [d, c] = await Promise.all([
         financialReportService.dre(range),
         financialReportService.cashflow(range, granularity),
       ]);
-      setKpis(k);
       setDre(d);
       setCashflow(c);
     } catch (err) {
       console.error(err);
       toast.error('Erro ao carregar dashboard financeiro.');
     } finally {
-      setLoading(false);
+      setPeriodLoading(false);
     }
   }, [customFrom, granularity, preset, range]);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    refreshPeriod();
+  }, [refreshPeriod]);
 
   return (
     <div className={embedded ? "space-y-4" : "p-6 max-w-7xl mx-auto space-y-6"}>
@@ -96,11 +117,25 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
             </h1>
           )}
           <p className="text-sm text-muted-foreground mt-1">
-            KPIs em tempo real, DRE simplificado e curva de fluxo de caixa por período.
+            Posição de caixa, obrigações, resultado econômico e movimentação financeira por período.
           </p>
         </div>
       </div>
 
+      <section className="space-y-3" aria-labelledby="current-position-title">
+        <div>
+          <h3 id="current-position-title" className="text-sm font-bold text-foreground">Posição atual</h3>
+          <p className="text-xs text-muted-foreground">Saldos e pendências no momento da consulta; estes indicadores não mudam com o período abaixo.</p>
+        </div>
+        <KpisCards data={kpis} loading={kpisLoading} />
+        <FinancialPositionCard data={kpis} loading={kpisLoading} />
+      </section>
+
+      <section className="space-y-3" aria-labelledby="period-performance-title">
+        <div>
+          <h3 id="period-performance-title" className="text-sm font-bold text-foreground">Desempenho no período</h3>
+          <p className="text-xs text-muted-foreground">A DRE considera somente resultado próprio; o fluxo mostra toda movimentação de caixa, inclusive recursos de terceiros. A granularidade afeta somente o gráfico.</p>
+        </div>
       <Card className="p-4">
         <div className="flex items-center flex-wrap gap-2">
           {(
@@ -155,20 +190,19 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
         </div>
       </Card>
 
-      {loading ? (
+      {periodLoading ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
         </div>
       ) : (
-        <>
-          <KpisCards data={kpis} />
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <DRETable data={dre} />
-            <CashflowChart data={cashflow} />
-          </div>
-          <OwnerStatementPanel />
-        </>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <DRETable data={dre} />
+          <CashflowChart data={cashflow} />
+        </div>
       )}
+      </section>
+
+      <OwnerStatementPanel owners={leads} />
     </div>
   );
 }
