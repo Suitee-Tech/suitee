@@ -248,7 +248,7 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 	}
 
 	if isRentalDealType(d.Type) {
-		if err := s.appendRentPreview(out, d, startDate, endDate, defaultDueDay); err != nil {
+		if err := s.appendRentPreview(ctx, out, d, startDate, endDate, defaultDueDay); err != nil {
 			return nil, err
 		}
 	} else if isSaleDealType(d.Type) {
@@ -355,7 +355,7 @@ func (s *FinancialPreviewService) normalizeDates(d *clients.DealDTO) (time.Time,
 	return start, end
 }
 
-func (s *FinancialPreviewService) appendRentPreview(out *FinancialPreviewDTO, d *clients.DealDTO, startDate, endDate time.Time, defaultDueDay int) error {
+func (s *FinancialPreviewService) appendRentPreview(ctx context.Context, out *FinancialPreviewDTO, d *clients.DealDTO, startDate, endDate time.Time, defaultDueDay int) error {
 	firstChargeDate := defaultFirstChargeDate(startDate, defaultDueDay)
 	monthlyCents := int64(math.Round(d.Value * 100))
 	if monthlyCents <= 0 {
@@ -363,6 +363,7 @@ func (s *FinancialPreviewService) appendRentPreview(out *FinancialPreviewDTO, d 
 		return nil
 	}
 	charges, err := s.rentalConfigService.BuildChargesPreview(
+		ctx,
 		"preview-"+d.ID,
 		d.TenantID,
 		d.CustomerID,

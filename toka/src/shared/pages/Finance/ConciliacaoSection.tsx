@@ -333,21 +333,26 @@ export function ConciliacaoSection({
  confirmLabel: 'Conciliar',
  variant: 'default',
  doubleConfirm: false,
- onConfirm: async () => {
+ input: {
+  label: 'Referência da conciliação',
+  placeholder: 'ex.: nº do extrato/ID',
+  required: true,
+  minLength: 3,
+ },
+ onConfirm: async (value) => {
   // Conciliação legada com referência ancorada (FIN-E2E-35): exigimos a
   // referência da movimentação antes de marcar como pago — sem ela o fluxo
   // não é auditável. O caminho moderno com referência persistida é o
   // /reconcile das Contas Administradas.
-  const reference = window.prompt("Referência da conciliação (ex.: nº do extrato/ID):");
-  if (reference === null) return;
-  if (!reference || reference.trim().length < 3) {
+  const reference = (value ?? "").trim();
+  if (reference.length < 3) {
    toast.error("Informe uma referência de conciliação (mínimo 3 caracteres).");
    return;
   }
   await updateTransaction(item.id, { status: 'Pago' });
   closeConfirm();
   toast.success('Conta conciliada', {
-   description: `${item.id} marcado como pago (ref.: ${reference.trim()}).`,
+   description: `${item.id} marcado como pago (ref.: ${reference}).`,
    action: {
     label: 'Desfazer',
     onClick: () => {
