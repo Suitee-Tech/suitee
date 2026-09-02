@@ -17,5 +17,6 @@ export type FinanceConfirmOptions = {
  variant?: "danger" | "warning" | "default";
  doubleConfirm?: boolean;
  doubleConfirmLabel?: string;
- onConfirm: () => void | Promise<void>;
+ onConfirm: (value?: string) => void | Promise<void>;
+ input?: { label: string; placeholder?: string; required?: boolean; minLength?: number };
 };

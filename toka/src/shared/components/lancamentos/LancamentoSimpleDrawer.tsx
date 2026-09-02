@@ -279,7 +279,7 @@ function TransactionSection({ l }: { l: TransactionLancamento }) {
   const breakdown = l.kind_data.economic_breakdown;
   if (!breakdown || breakdown.flow !== "sale") return null;
   return (
-    <Section title="Destino do recebimento da venda">
+    <Section title="Destinos do valor">
       <Fact icon={DollarSign} label="Valor recebido" value={formatMoneyBR(breakdown.gross_cents / 100, { withSymbol: true })} />
       <Fact icon={DollarSign} label="Comissão total" value={formatMoneyBR(breakdown.commission_pool_cents / 100, { withSymbol: true })} />
       <Fact icon={DollarSign} label="Comissões a corretores" value={formatMoneyBR(breakdown.commission_payable_cents / 100, { withSymbol: true })} />

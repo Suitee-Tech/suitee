@@ -50,6 +50,13 @@ const SettingsPage = withSuspense(lazy(() => import("./pages/Settings").then((m)
 const NotificationsPage = withSuspense(lazy(() => import("./pages/Notifications").then((m) => ({ default: m.Notifications }))));
 const FinancialSettingsPage = withSuspense(lazy(() => import("./pages/FinancialSettings")));
 const PayoutsPage = withSuspense(lazy(() => import("./pages/Payouts")));
+const PayoutOrderTablePage = withSuspense(lazy(() => import("./pages/PayoutOrderTablePage")));
+const ComissoesPage = withSuspense(lazy(() => import("./pages/ComissoesPage")));
+const ContasPage = withSuspense(lazy(() => import("./pages/ContasPage")));
+const PainelFinanceiroPage = withSuspense(lazy(() => import("./pages/PainelFinanceiroPage")));
+const ConciliacaoPage = withSuspense(lazy(() => import("./pages/ConciliacaoPage")));
+const RepassesPage = withSuspense(lazy(() => import("./pages/RepassesPage")));
+const CobrancasPage = withSuspense(lazy(() => import("./pages/CobrancasPage")));
 const ReguaPage = withSuspense(lazy(() => import("./pages/Regua")));
 const AccessDeniedPage = withSuspense(lazy(() => import("./pages/AccessDenied")));
 const CaptacoesPage = withSuspense(lazy(() => import("./pages/CaptacoesPage").then((m) => ({ default: m.CaptacoesPage }))));
@@ -79,10 +86,20 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   { path: "documentos", Component: DocumentsPage, permissions: ["module:portfolio", "documents:read"] },
   { path: "esteira", Component: EsteiraPage, permissions: ["module:portfolio", "deals:read"] },
   { path: "esteira/deals/:id", Component: EsteiraDealDetailPage, permissions: ["module:portfolio", "deals:read"] },
-  { path: "financeiro", Component: FinancePage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro", Component: PainelFinanceiroPage, permissions: ["module:finance", "finance:read"] },
+  // Áreas do Financeiro em rota própria (Fase 1/2): páginas extraídas do Finance.
+  // Rotas estáticas têm precedência sobre o :module dinâmico.
+  { path: "financeiro/:module", Component: FinancePage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/comissoes", Component: ComissoesPage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/contas", Component: ContasPage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/conciliacao", Component: ConciliacaoPage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/repasses", Component: RepassesPage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/cobrancas", Component: CobrancasPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/lancamentos", Component: LancamentosInboxPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/dashboard", Component: FinanceDashboardPage, permissions: ["module:finance", "finance:read"] },
-  { path: "financeiro/payouts", Component: PayoutsPage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/payouts", Component: PayoutOrderTablePage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/payouts-lista", Component: PayoutsPage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/comissoes", Component: ComissoesPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/regua", Component: ReguaPage, permissions: ["module:finance", "charges:write"] },
   { path: "configuracoes/financeiro", Component: FinancialSettingsPage, permissions: ["module:finance", "finance:write"] },
   { path: "inadimplencia", Component: InadimplenciaPage, permissions: ["module:finance", "charges:read"] },

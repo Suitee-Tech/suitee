@@ -26,7 +26,7 @@ func TestBuildBundledLineItemsSetsEconomicOwnership(t *testing.T) {
 	}
 
 	monthlyTotal := cfg.TotalMonthlyCents()
-	items := buildBundledLineItems(cfg, monthlyTotal, monthlyTotal)
+	items := buildBundledLineItems(cfg, monthlyTotal, monthlyTotal, 0)
 	if len(items) != 4 {
 		t.Fatalf("items = %d, want 4 (base + 3 enabled)", len(items))
 	}
@@ -72,7 +72,7 @@ func TestBuildBundledLineItemsEmitsEconomicBaseWithoutExtras(t *testing.T) {
 		MonthlyAmount:          500000,
 		MonthlyProductRevision: 3,
 	}
-	items := buildBundledLineItems(cfg, 500000, 500000)
+	items := buildBundledLineItems(cfg, 500000, 500000, 0)
 	if len(items) != 1 {
 		t.Fatalf("items = %d, want the typed rental base", len(items))
 	}
@@ -86,8 +86,60 @@ func TestBuildBundledLineItemsEmitsEconomicBaseWithoutExtras(t *testing.T) {
 	}
 }
 
-// TestValidateLineItemsRejectsUnknownSettlementMode assegura que a validação
-// de LineItem rejeita um settlement_mode desconhecido.
+func TestBuildBundledLineItemsSplitsAdminFeeToImobiliaria(t *testing.T) {
+	cfg := &rental_charge_config.RentalChargeConfig{
+		ID:                     "cfg-admin",
+		TenantID:               "imobiliaria-1",
+		OwnerID:                "owner-1",
+		MonthlyAmount:          500000, // R$ 5.000
+		MonthlyProductRevision: 1,
+		AdminFeePercent:        8, // 8%
+	}
+	// Sem extras: aluguel = R$5.000; admin = R$400 (imobiliária); owner = R$4.600.
+	items := buildBundledLineItems(cfg, 500000, 500000, 8)
+	if len(items) != 2 {
+		t.Fatalf("items = %d, want [Aluguel, Taxa de administração]", len(items))
+	}
+	var ownerRent, admin int64
+	var adminAllocationType charge.AllocationType
+	for _, it := range items {
+		switch it.Description {
+		case "Aluguel":
+			ownerRent = it.AmountCents
+		case "Taxa de administração":
+			admin = it.AmountCents
+			adminAllocationType = it.AllocationType
+		}
+	}
+	if ownerRent != 460000 || admin != 40000 {
+		t.Fatalf("owner=%d admin=%d, want 460000/40000", ownerRent, admin)
+	}
+	if ownerRent+admin != 500000 {
+		t.Fatalf("split does not preserve charge total: %d+%d != 500000", ownerRent, admin)
+	}
+	if adminAllocationType != charge.AllocationTypeRevenue {
+		t.Fatalf("admin allocation_type = %q, want revenue (receita da imobiliária)", adminAllocationType)
+	}
+
+	// Com condomínio/IPTU: o admin escala pro-rata e não muda o total.
+	cfg2 := &rental_charge_config.RentalChargeConfig{
+		ID: "cfg2", TenantID: "imobiliaria-1", OwnerID: "owner-1",
+		MonthlyAmount: 500000, MonthlyProductRevision: 1, AdminFeePercent: 8,
+		BundledItems: []rental_charge_config.BundledItem{
+			{Key: "condominio", Description: "Condomínio", AmountCents: 70000, Enabled: true},
+			{Key: "iptu", Description: "IPTU", AmountCents: 30000, Enabled: true},
+		},
+	}
+	items2 := buildBundledLineItems(cfg2, 600000, 600000, 8)
+	var total int64
+	for _, it := range items2 {
+		total += it.AmountCents
+	}
+	if total != 600000 {
+		t.Fatalf("total = %d, want 600000 (total da cobrança inalterado)", total)
+	}
+}
+
 func TestValidateLineItemsRejectsUnknownSettlementMode(t *testing.T) {
 	err := charge.ValidateLineItems([]charge.LineItem{
 		{Description: "Aluguel", AmountCents: 100, SettlementMode: charge.SettlementMode("foo")},

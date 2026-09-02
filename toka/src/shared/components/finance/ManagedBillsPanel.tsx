@@ -10,7 +10,7 @@ import {
   ReceiptText,
   RefreshCw,
   RotateCcw,
-  Scale,
+  Scale, Upload,
 } from "lucide-react";
 
 import {
@@ -23,6 +23,7 @@ import {
 import { usePermissionsContext } from "../../context/PermissionsContext";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
+import { proofService } from "../../services/proof.service";
 import {
   Dialog,
   DialogContent,
@@ -170,6 +171,7 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
   const [actionError, setActionError] = useState<string | null>(null);
   const [paymentReference, setPaymentReference] = useState("");
   const [proofUrl, setProofUrl] = useState("");
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const [reconciliationReference, setReconciliationReference] = useState("");
   const [reversalReference, setReversalReference] = useState("");
   const [reversalReason, setReversalReason] = useState("");
@@ -295,10 +297,16 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
       if (action === "approve") {
         result = await managedBillService.approve(bill.id, { expected_version: expectedVersion });
       } else if (action === "pay") {
+        let proofUrlFinal = cleanProofUrl || undefined;
+        if (proofFile) {
+          const uploaded = await proofService.upload(proofFile, "payout");
+          proofUrlFinal = uploaded.url;
+          setProofFile(null);
+        }
         result = await managedBillService.pay(bill.id, {
           expected_version: expectedVersion,
           payment_reference: cleanPaymentReference,
-          proof_url: cleanProofUrl || undefined,
+          proof_url: proofUrlFinal,
         });
       } else if (action === "reconcile") {
         result = await managedBillService.reconcile(bill.id, {
@@ -306,11 +314,17 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
           reconciliation_reference: cleanReconciliationReference,
         });
       } else if (action === "reverse") {
+        let proofUrlFinal = cleanProofUrl || undefined;
+        if (proofFile) {
+          const uploaded = await proofService.upload(proofFile, "payout");
+          proofUrlFinal = uploaded.url;
+          setProofFile(null);
+        }
         result = await managedBillService.reversePayment(bill.id, {
           expected_version: expectedVersion,
           reversal_reference: cleanReversalReference,
           reason: cleanReversalReason,
-          proof_url: cleanProofUrl || undefined,
+          proof_url: proofUrlFinal,
         });
       } else {
         result = await managedBillService.cancel(bill.id, {
@@ -487,6 +501,8 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
         cancelReason={cancelReason}
         onPaymentReferenceChange={setPaymentReference}
         onProofUrlChange={setProofUrl}
+        proofFile={proofFile}
+        onProofFileChange={setProofFile}
         onReconciliationReferenceChange={setReconciliationReference}
         onReversalReferenceChange={setReversalReference}
         onReversalReasonChange={setReversalReason}
@@ -496,6 +512,16 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
       />
     </section>
   );
+}
+
+const HISTORY_ACTION_TONES: Record<string, { dot: string }> = {
+  cancelled: { dot: "bg-gray-400" },
+  payment_reversed: { dot: "bg-red-500" },
+  reconciled: { dot: "bg-blue-500" },
+  paid: { dot: "bg-emerald-500" },
+};
+function historyTone(action: string) {
+  return HISTORY_ACTION_TONES[action] ?? { dot: "bg-amber-500" };
 }
 
 const HISTORY_ACTION_LABELS: Record<string, string> = {
@@ -524,13 +550,16 @@ function ManagedBillAuditDetails({ bill }: { bill: ManagedBill }) {
             <p className="font-bold text-foreground">Histórico</p>
             <ol className="mt-1 space-y-2" aria-label="Histórico da conta administrada">
               {history.map((entry, index) => (
-                <li key={`${entry.version}-${entry.action}-${index}`} className="border-l-2 border-primary-200 pl-2 text-muted-foreground">
-                  <p className="font-medium text-foreground">
-                    {HISTORY_ACTION_LABELS[entry.action] ?? entry.action} · v{entry.version}
-                  </p>
-                  <p>{entry.actor || "Ator não informado"} · {formatDateTime(entry.at)}</p>
-                  {entry.reference && <p className="break-all">Referência: {entry.reference}</p>}
-                  {entry.reason && <p className="break-words">Motivo: {entry.reason}</p>}
+                <li key={`${entry.version}-${entry.action}-${index}`} className="relative flex gap-2.5 pl-1">
+                  <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${historyTone(entry.action).dot}`} />
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-foreground">
+                      {HISTORY_ACTION_LABELS[entry.action] ?? entry.action} · v{entry.version}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">{entry.actor || "Ator não informado"} · {formatDateTime(entry.at)}</p>
+                    {entry.reference && <p className="break-all text-[11px] text-muted-foreground">Ref: {entry.reference}</p>}
+                    {entry.reason && <p className="break-words text-[11px] text-muted-foreground">Motivo: {entry.reason}</p>}
+                  </div>
                 </li>
               ))}
             </ol>
@@ -598,6 +627,8 @@ function ActionDialog({
   cancelReason,
   onPaymentReferenceChange,
   onProofUrlChange,
+  proofFile,
+  onProofFileChange,
   onReconciliationReferenceChange,
   onReversalReferenceChange,
   onReversalReasonChange,
@@ -616,6 +647,8 @@ function ActionDialog({
   cancelReason: string;
   onPaymentReferenceChange: (value: string) => void;
   onProofUrlChange: (value: string) => void;
+  proofFile: File | null;
+  onProofFileChange: (file: File | null) => void;
   onReconciliationReferenceChange: (value: string) => void;
   onReversalReferenceChange: (value: string) => void;
   onReversalReasonChange: (value: string) => void;
@@ -659,7 +692,20 @@ function ActionDialog({
                   autoFocus
                 />
               </Field>
-              <Field label="URL do comprovante (opcional)" htmlFor="managed-bill-proof-url">
+              <Field label="Comprovante (opcional)" htmlFor="managed-bill-proof-file">
+                <label className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card px-3 text-sm text-muted-foreground transition-colors hover:border-primary-500 hover:text-foreground">
+                  <Upload className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{proofFile ? proofFile.name : "Anexar PDF, JPG ou PNG"}</span>
+                  <input
+                    id="managed-bill-proof-file"
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    className="sr-only"
+                    onChange={(event) => onProofFileChange(event.target.files?.[0] ?? null)}
+                  />
+                </label>
+              </Field>
+              <Field label="ou informe o link do comprovante (opcional)" htmlFor="managed-bill-proof-url">
                 <input
                   id="managed-bill-proof-url"
                   type="url"

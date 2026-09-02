@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useState, useEffect, useRef, useCallback, useMemo, type SetStateAction } from "react";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   DRAFT_TTL_MS,
   LANCAMENTO_DRAFT_VERSION,
@@ -18,8 +18,6 @@ import {
   Search,
   Eye,
   X,
-  Maximize2,
-  Minimize2,
   Calendar,
   FileText,
   Plus,
@@ -30,7 +28,6 @@ import {
   Inbox,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { PayoutOrderTable } from "../components/PayoutOrderTable";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import type { Transaction } from "../types/transaction";
 import { useFinanceContext } from "../context/FinanceContext";
@@ -51,6 +48,8 @@ import { ComissoesTab } from "./Finance/ComissoesTab";
 import { ExportReportModal, ExportConfig } from "../components/ExportReportModal";
 import { AuditTrailPanel as SharedAuditTrailPanel } from "../components/AuditTrailPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { useFinancialModals } from "../hooks/useFinancialModals";
+import { TransactionDetailSlideover } from "./Finance/TransactionDetailSlideover";
 import { invoiceService } from "../services/invoice.service";
 import { brokerService } from "../services/broker.service";
 import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
@@ -84,32 +83,32 @@ import { ContasSection } from "./Finance/ContasSection";
 import { ConciliacaoSection } from "./Finance/ConciliacaoSection";
 import FinanceDashboard from "./FinanceDashboard";
 
-type FinancePrimaryModule =
-  | "overview"
-  | "generation"
-  | "receivables"
-  | "payables"
-  | "accounts"
-  | "reconciliation";
-
-const PRIMARY_FINANCE_MODULES: Array<{
-  id: FinancePrimaryModule;
-  label: string;
-  module: FinanceModule;
-}> = [
-  { id: "overview", label: "Visão geral", module: "overview" },
-  { id: "generation", label: "Geração por contrato", module: "lancamentos" },
-  { id: "receivables", label: "Recebimentos", module: "cobrancas" },
-  { id: "payables", label: "Pagamentos", module: "comissoes" },
-  { id: "accounts", label: "Contas", module: "contas" },
-  { id: "reconciliation", label: "Conciliação", module: "conciliacao" },
+/**
+ * Áreas do Financeiro — cada uma em rota própria (Fase 1 de separação).
+ * O módulo ativo é dirigido pela rota (`/financeiro/:area`); `?module=`
+ * continua aceito como deep-link legado. "Ordens de pagamento" vive em
+ * `/financeiro/payouts` (página própria), então `split_payouts` não ganhou
+ * rota própria e segue acessível via `?module=split_payouts`.
+ */
+export const FINANCE_AREA_TABS: Array<{ id: FinanceModule; label: string; path: string }> = [
+  { id: "overview", label: "Visão geral", path: "/financeiro" },
+  { id: "lancamentos", label: "Geração", path: "/financeiro/geracao" },
+  { id: "cobrancas", label: "Recebimentos", path: "/financeiro/cobrancas" },
+  { id: "comissoes", label: "Comissões", path: "/financeiro/comissoes" },
+  { id: "repasses", label: "Repasses", path: "/financeiro/repasses" },
+  { id: "contas", label: "Contas", path: "/financeiro/contas" },
+  { id: "conciliacao", label: "Conciliação", path: "/financeiro/conciliacao" },
 ];
 
-const PAYABLE_MODULES: Array<{ id: FinanceModule; label: string }> = [
-  { id: "comissoes", label: "Comissões" },
-  { id: "repasses", label: "Repasses" },
-  { id: "split_payouts", label: "Ordens de pagamento" },
-];
+// Mapa rota(slug) -> módulo.
+const FINANCE_AREA_BY_PATH: Record<string, FinanceModule> = {
+  geracao: "lancamentos",
+  cobrancas: "cobrancas",
+  comissoes: "comissoes",
+  repasses: "repasses",
+  contas: "contas",
+  conciliacao: "conciliacao",
+};
 
 const FINANCE_MODULE_IDS = new Set<FinanceModule>([
   "overview",
@@ -124,15 +123,6 @@ const FINANCE_MODULE_IDS = new Set<FinanceModule>([
 
 function isFinanceModule(value: string | null): value is FinanceModule {
   return Boolean(value && FINANCE_MODULE_IDS.has(value as FinanceModule));
-}
-
-function primaryModuleFor(module: FinanceModule): FinancePrimaryModule {
-  if (module === "lancamentos") return "generation";
-  if (module === "cobrancas") return "receivables";
-  if (module === "comissoes" || module === "repasses" || module === "split_payouts") return "payables";
-  if (module === "contas") return "accounts";
-  if (module === "conciliacao") return "reconciliation";
-  return "overview";
 }
 
 const COMMISSION_BROKER_ROLE_OPTIONS = [
@@ -166,6 +156,17 @@ export function Finance() {
     processTransfer,
   } = useFinanceContext();
   const { focusMode } = useFocusMode();
+  // Estado centralizado dos modais do Financeiro (hook compartilhado).
+  const {
+    state: modalState,
+    confirm: confirmDialog,
+    openConfirm,
+    closeConfirm,
+    openExport: openExportModal,
+    openAudit: openAuditModal,
+    openReceipt: openReceiptModal,
+    close: closeAnyModal,
+  } = useFinancialModals();
   const navigate = useNavigate();
   const [financeSearchParams] = useSearchParams();
   const { getAuditLog, appendAuditLogEntry } = useAuditLogContext();
@@ -265,16 +266,19 @@ export function Finance() {
   // em um reducer único (state.ts). Reduz o churn de re-renders e elimina
   // bugs de "filtro X não limpa quando filtro Y muda".
   const [filters, filtersDispatch] = useFinanceFilters();
-  const activeModule = filters.module;
+  const financeParams = useParams();
   const requestedFinanceModule = financeSearchParams.get("module");
+  // Módulo ativo: rota tem prioridade; senão `?module=`; senão overview.
+  const routeModule = FINANCE_AREA_BY_PATH[financeParams?.module ?? ""];
+  const activeModule: FinanceModule =
+    routeModule ?? (isFinanceModule(requestedFinanceModule) ? requestedFinanceModule : "overview");
 
   useEffect(() => {
-    if (isFinanceModule(requestedFinanceModule) && requestedFinanceModule !== activeModule) {
+    if (isFinanceModule(requestedFinanceModule) && requestedFinanceModule !== filters.module) {
       filtersDispatch({ type: "SET_MODULE", module: requestedFinanceModule });
     }
-  }, [activeModule, filtersDispatch, requestedFinanceModule]);
+  }, [filters.module, filtersDispatch, requestedFinanceModule]);
 
-  const activePrimaryModule = primaryModuleFor(activeModule);
   const activeTab = filters.cobrancaSubTab;
   const cobrancaSearch = filters.cobranca.search;
   const cobrancaStatusFilter = filters.cobranca.status;
@@ -294,7 +298,12 @@ export function Finance() {
   // Charge receipt modal — opens the cupom-fiscal-style receipt for a
   // generated charge. The id lookup against the live `charges` array
   // keeps the receipt in sync with any status change (e.g. PAID).
-  const [receiptChargeId, setReceiptChargeId] = useState<string | null>(null);
+  // Charge receipt modal — estado centralizado no useFinancialModals.
+  const receiptChargeId = modalState.modal === "receipt" ? modalState.chargeId : null;
+  const setReceiptChargeId = useCallback((next: string | null) => {
+    if (next) openReceiptModal(next);
+    else closeAnyModal();
+  }, [openReceiptModal, closeAnyModal]);
 
   // Edit Modal — tx + mode são sempre setados/limpos juntos.
   const [editing, setEditing] = useState<{ tx: Transaction; mode: 'cobranca' | 'repasse' } | null>(null);
@@ -306,7 +315,7 @@ export function Finance() {
   const [showNovoRepasse, setShowNovoRepasse] = useState(false);
 
   // Mark Charge Paid Modal — id + form sempre abertos juntos.
-  const [markingPaid, setMarkingPaid] = useState<{ chargeId: string; defaultAmount: number } | null>(null);
+  const [markingPaid, setMarkingPaid] = useState<{ chargeId: string; defaultAmount: number; charge?: Charge } | null>(null);
 
   // Novos: drawer/edit/cancel/QR dirigidos por id contra a lista live de
   // charges. Manter id (não objeto) evita estado obsoleto após optimistic
@@ -315,11 +324,21 @@ export function Finance() {
   const [editingChargeId, setEditingChargeId] = useState<string | null>(null);
   const [cancellingChargeId, setCancellingChargeId] = useState<string | null>(null);
 
-  // Export Modal
-  const [exportConfig, setExportConfig] = useState<ExportConfig | null>(null);
+  // Export Modal — estado centralizado no useFinancialModals (mantém nome/assinatura).
+  const exportConfig = modalState.modal === "export" ? modalState.config : null;
+  const setExportConfig = useCallback((next: SetStateAction<ExportConfig | null>) => {
+    const config = typeof next === "function" ? null : next;
+    if (config) openExportModal(config);
+    else closeAnyModal();
+  }, [openExportModal, closeAnyModal]);
 
   // Audit Trail — entityId + label sempre setados/limpos juntos.
-  const [audit, setAudit] = useState<{ entityId: string; label: string } | null>(null);
+  const audit = modalState.modal === "audit" ? { entityId: modalState.entityId, label: modalState.label } : null;
+  const setAudit = useCallback((next: SetStateAction<{ entityId: string; label: string } | null>) => {
+    const value = typeof next === "function" ? null : next;
+    if (value) openAuditModal(value.entityId, value.label);
+    else closeAnyModal();
+  }, [openAuditModal, closeAnyModal]);
 
   // Draft do Lançamento — formulário da aba Lançamentos & Comissões.
   // Reducer único valida shape via LancamentoSchema (Zod) no restore.
@@ -362,23 +381,6 @@ export function Finance() {
     setManualPostingSaving(false);
   }, [activeTenantID]);
 
-  // Confirm dialog state
-  const [confirmDialog, setConfirmDialog] = useState<{
-    open: boolean;
-    title: string;
-    description: string;
-    confirmLabel?: string;
-    variant?: 'danger' | 'warning' | 'default';
-    doubleConfirm?: boolean;
-    doubleConfirmLabel?: string;
-    onConfirm: () => void | Promise<void>;
-  }>({
-    open: false,
-    title: '',
-    description: '',
-    onConfirm: () => { },
-  });
-
   // Despachante central de ações sobre uma cobrança. Compartilhado entre row
   // actions, drawer e atalhos de tecla — fonte única evita divergência (e.g.
   // um lugar mostrar "Cancelar" para PAID e outro não). availableChargeActions
@@ -390,7 +392,7 @@ export function Finance() {
         // → markingPaid { chargeId, defaultAmount }) sem atualizar este handler.
         // O MarkPaidModal gerencia o próprio form internamente; só precisamos
         // passar o chargeId e o defaultAmount inicial.
-        setMarkingPaid({ chargeId: charge.id, defaultAmount: charge.total_amount });
+        setMarkingPaid({ chargeId: charge.id, defaultAmount: charge.total_amount, charge });
         break;
       case 'edit':
         setEditingChargeId(charge.id);
@@ -484,11 +486,6 @@ export function Finance() {
   };
 
   const markTouched = (field: string) => setFormTouched(prev => ({ ...prev, [field]: true }));
-
-  const openConfirm = (opts: Omit<typeof confirmDialog, 'open'>) => {
-    setConfirmDialog({ ...opts, open: true });
-  };
-  const closeConfirm = () => setConfirmDialog(prev => ({ ...prev, open: false }));
 
   const getFormErrors = () => {
     const errors: Record<string, string> = {};
@@ -1654,7 +1651,7 @@ export function Finance() {
                       <div className="bg-card rounded-xl border border-border overflow-hidden">
                         <div className="px-4 py-3 bg-muted border-b border-border flex items-center justify-between gap-3">
                           <div>
-                            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Destino do recebimento</p>
+                            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Destinos do valor</p>
                             <p className="text-xs text-muted-foreground mt-0.5">A baixa criará a obrigação de repasse ao proprietário.</p>
                           </div>
                           <span className="text-xs font-bold text-primary-700 bg-primary-50 border border-primary-200 rounded-full px-2.5 py-1">Venda</span>
@@ -2048,7 +2045,7 @@ export function Finance() {
               <Button
                 variant="link"
                 size="sm"
-                onClick={() => filtersDispatch({ type: 'SET_MODULE', module: 'cobrancas' })}
+                onClick={() => navigate('/financeiro/cobrancas')}
               >
                 Ver todos
               </Button>
@@ -2119,13 +2116,13 @@ export function Finance() {
           </Button>
         </div>
         <div className="flex bg-muted p-1 rounded-xl border border-border overflow-x-auto max-w-full w-fit">
-          {PRIMARY_FINANCE_MODULES.map(tab => (
+          {FINANCE_AREA_TABS.map(tab => (
               <button
                 key={tab.id}
-                onClick={() => filtersDispatch({ type: 'SET_MODULE', module: tab.module })}
+                onClick={() => navigate(tab.path)}
                 className={clsx(
                   "px-4 py-2 text-sm font-bold rounded-lg transition-all whitespace-nowrap",
-                  activePrimaryModule === tab.id
+                  activeModule === tab.id
                     ? "bg-card text-primary-700 shadow-sm"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
                 )}
@@ -2137,25 +2134,6 @@ export function Finance() {
       </div>
 
       <div className="flex-1 p-5 lg:p-6 space-y-4">
-        {activePrimaryModule === 'payables' && (
-          <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-card p-1" aria-label="Tipos de pagamento">
-            {PAYABLE_MODULES.map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => filtersDispatch({ type: 'SET_MODULE', module: tab.id })}
-                className={clsx(
-                  "px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors",
-                  activeModule === tab.id
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        )}
         <AnimatePresence mode="wait">
           <motion.div
             key={activeModule}
@@ -2226,17 +2204,7 @@ export function Finance() {
                 closeConfirm={closeConfirm}
               />
             )}
-            {activeModule === 'split_payouts' && (
-              <div className="space-y-2">
-                <div>
-                  <h2 className="text-xl font-bold text-foreground">Ordens de pagamento</h2>
-                  <p className="text-sm text-muted-foreground">
-                    Ordens de pagamento geradas automaticamente quando uma cobrança é paga. Revise, agrupe e marque como pago após efetuar o PIX/TED.
-                  </p>
-                </div>
-                <PayoutOrderTable />
-              </div>
-            )}
+            {activeModule === 'split_payouts' && <Navigate to="/financeiro/payouts" replace />}
             {activeModule === 'contas' && (
               <ContasSection
                 contracts={contracts}
@@ -2266,163 +2234,46 @@ export function Finance() {
         </AnimatePresence>
       </div>
 
-      {/* Slide-over Detail Modal for Cobranças */}
-      <AnimatePresence>
-        {selectedTransaction && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setSelectedTransaction(null)}
-              className="fixed inset-0 bg-foreground/50 backdrop-blur-sm z-40"
-            />
-            <motion.div
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: "spring", damping: 25, stiffness: 200 }}
-              className={clsx(
-                "fixed inset-y-0 right-0 bg-card shadow-2xl z-50 flex flex-col border-l border-border transition-[max-width] duration-300 ease-in-out",
-                isExpanded ? "w-full max-w-full" : "w-full max-w-lg"
-              )}
-            >
-              <div className="px-6 py-4 border-b border-border flex items-start justify-between">
-                <div>
-                  <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-primary-600" />
-                    Detalhes da Cobrança
-                  </h2>
-                  <p className="text-xs text-muted-foreground mt-1">Código: 8df9c0e0-6a32-424e-8f8b-3e6b41ff0589</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={toggleExpand}
-                    className={clsx(
-                      isExpanded && "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100 hover:text-primary-600"
-                    )}
-                    title={isExpanded ? "Recolher painel" : "Expandir painel"}
-                  >
-                    {isExpanded ? (
-                      <Minimize2 className="w-4 h-4" />
-                    ) : (
-                      <Maximize2 className="w-4 h-4" />
-                    )}
-                    <span className="hidden sm:inline">
-                      {isExpanded ? "Recolher" : "Expandir"}
-                    </span>
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setSelectedTransaction(null)}
-                  >
-                    <X className="w-5 h-5" />
-                  </Button>
-                </div>
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-6 space-y-8">
-                <div className="flex justify-end">
-                  <StatusBadge status={selectedTransaction.status} />
-                </div>
-
-                <div className="grid grid-cols-2 gap-6">
-                  <div>
-                    <p className="text-xs font-bold text-muted-foreground mb-1">Tipo de Cobrança / Transação</p>
-                    <div className="flex items-center gap-2 font-bold text-foreground text-sm">
-                      <FileText className="w-4 h-4 text-primary-600" /> {selectedTransaction.categoria || (selectedTransaction.type === 'despesa' ? 'Despesa' : 'Receita')}
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-muted-foreground mb-1">Contrato</p>
-                    <div className="flex items-center gap-2 font-bold text-foreground text-sm">
-                      <FileText className="w-4 h-4 text-primary-600" /> {selectedTransaction.contractId || 'Avulso'}
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-muted-foreground mb-1">Data</p>
-                    <div className="flex items-center gap-2 font-bold text-foreground text-sm">
-                      <Calendar className="w-4 h-4" /> {selectedTransaction.data || selectedTransaction.date}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-muted rounded-xl p-5 border border-border space-y-4">
-                  <div className="flex justify-between items-center text-sm">
-                    <span className="text-muted-foreground">Valor Original</span>
-                    <span className="font-bold text-foreground">{formatCurrency(selectedTransaction.valor || selectedTransaction.value)}</span>
-                  </div>
-                  <div className="h-px bg-muted w-full" />
-                  <div className="flex justify-between items-center">
-                    <span className="font-bold text-foreground text-base">Valor Total</span>
-                    <span className="font-bold text-primary-600 text-xl">{formatCurrency(selectedTransaction.valor || selectedTransaction.value)}</span>
-                  </div>
-                </div>
-
-                <div>
-                  <h3 className="text-sm font-bold text-foreground mb-2">Descrição</h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed">
-                    {selectedTransaction.desc || selectedTransaction.description}
-                  </p>
-                </div>
-              </div>
-
-              <div className="px-6 py-4 border-t border-border bg-muted flex justify-end gap-3">
-                <Button
-                  variant="outline"
-                  onClick={() => setSelectedTransaction(null)}
-                >
-                  Fechar
-                </Button>
-                {selectedTransaction.status !== 'Pago' && selectedTransaction.status !== 'Concluído' && (
-                  <Button
-                    onClick={() => {
-                      const txId = selectedTransaction.id;
-                      const txDesc = selectedTransaction.desc || selectedTransaction.description || txId;
-                      const txVal = selectedTransaction.valor || selectedTransaction.value;
-
-                      if (selectedTransaction._source === 'charge') {
-                        setMarkingPaid({ chargeId: selectedTransaction._chargeId, defaultAmount: txVal });
-                        setSelectedTransaction(null);
-                        return;
-                      }
-
-                      openConfirm({
-                        title: 'Registrar Pagamento',
-                        description: `Deseja registrar o pagamento de ${formatCurrency(txVal)} referente a "${txDesc}"?`,
-                        confirmLabel: 'Registrar Pagamento',
-                        variant: 'warning',
-                        doubleConfirm: true,
-                        doubleConfirmLabel: 'Confirme que o pagamento foi efetivamente recebido ou realizado.',
-                        onConfirm: async () => {
-                          await updateTransaction(txId, { status: 'Pago' });
-                          closeConfirm();
-                          setSelectedTransaction(null);
-                          toast.success('Pagamento registrado e baixado', {
-                            description: `${txDesc} - ${formatCurrency(txVal)}`,
-                            action: {
-                              label: 'Desfazer',
-                              onClick: () => {
-                                updateTransaction(txId, { status: 'Pendente' });
-                                toast.info('Pagamento revertido para Pendente');
-                              },
-                            },
-                          });
-                        },
-                      });
-                    }}
-                  >
-                    <DollarSign className="w-4 h-4" /> Registrar Pagamento
-                  </Button>
-                )}
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+		{/* Slide-over Detail Modal for Cobranças */}
+		<TransactionDetailSlideover
+			transaction={selectedTransaction}
+			isExpanded={isExpanded}
+			onToggleExpand={toggleExpand}
+			onClose={() => setSelectedTransaction(null)}
+			onRegisterPayment={(tx) => {
+				const txId = tx.id;
+				const txDesc = tx.desc || tx.description || txId;
+				const txVal = tx.valor || tx.value;
+				if (tx._source === 'charge') {
+					setMarkingPaid({ chargeId: tx._chargeId, defaultAmount: txVal });
+					setSelectedTransaction(null);
+					return;
+				}
+				openConfirm({
+					title: 'Registrar Pagamento',
+					description: `Deseja registrar o pagamento de ${formatCurrency(txVal)} referente a "${txDesc}"?`,
+					confirmLabel: 'Registrar Pagamento',
+					variant: 'warning',
+					doubleConfirm: true,
+					doubleConfirmLabel: 'Confirme que o pagamento foi efetivamente recebido ou realizado.',
+					onConfirm: async () => {
+						await updateTransaction(txId, { status: 'Pago' });
+						closeConfirm();
+						setSelectedTransaction(null);
+						toast.success('Pagamento registrado e baixado', {
+							description: `${txDesc} - ${formatCurrency(txVal)}`,
+							action: {
+								label: 'Desfazer',
+								onClick: () => {
+									updateTransaction(txId, { status: 'Pendente' });
+									toast.info('Pagamento revertido para Pendente');
+								},
+							},
+						});
+					},
+				});
+			}}
+		/>
 
       {/* Edit Transaction Modal */}
       {editing && (
@@ -2480,6 +2331,7 @@ export function Finance() {
         <MarkPaidModal
           chargeId={markingPaid.chargeId}
           defaultAmount={markingPaid.defaultAmount || 0}
+          charge={markingPaid.charge}
           onClose={() => setMarkingPaid(null)}
           onSave={async (chargeId, data) => {
             await markChargePaid(chargeId, data);
@@ -2605,14 +2457,14 @@ export function Finance() {
 
       {/* Confirm Dialog */}
       <ConfirmDialog
-        open={confirmDialog.open}
-        title={confirmDialog.title}
-        description={confirmDialog.description}
-        confirmLabel={confirmDialog.confirmLabel}
-        variant={confirmDialog.variant}
-        doubleConfirm={confirmDialog.doubleConfirm}
-        doubleConfirmLabel={confirmDialog.doubleConfirmLabel}
-        onConfirm={confirmDialog.onConfirm}
+        open={!!confirmDialog}
+        title={confirmDialog?.title ?? ""}
+        description={confirmDialog?.description ?? ""}
+        confirmLabel={confirmDialog?.confirmLabel}
+        variant={confirmDialog?.variant}
+        doubleConfirm={confirmDialog?.doubleConfirm}
+        doubleConfirmLabel={confirmDialog?.doubleConfirmLabel}
+        onConfirm={confirmDialog?.onConfirm ?? (() => {})}
         onCancel={closeConfirm}
       />
     </div>

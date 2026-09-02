@@ -248,7 +248,7 @@ function RentalOperationSummary({
         <section className="rounded-xl border border-border bg-card p-3.5">
           <div className="flex items-center gap-2">
             <Building2 className="h-4 w-4 text-primary-600" aria-hidden="true" />
-            <h3 className="text-xs font-bold text-foreground">Destino do recebimento</h3>
+            <h3 className="text-xs font-bold text-foreground">Destinos do valor</h3>
             <span className="ml-auto text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
               {allocationStateLabel(summary.allocationState)}
             </span>
