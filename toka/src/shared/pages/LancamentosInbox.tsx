@@ -24,10 +24,12 @@ import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
 import { MarkPaidCommissionModal, type MarkPaidCommissionMode } from "../components/MarkPaidCommissionModal";
 import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
+import { SettlementEffects } from "../components/SettlementEffects";
 
 import { applyFilters, groupByKind, useLancamentosList, type LancamentosFilters as FiltersState } from "../queries/lancamentos";
 import type { Lancamento, LancamentoKind, LancamentoStatus } from "../lib/lancamentos/types";
 import { enrichLancamentos, groupEconomicOperations, groupByMonth, lancamentoMonth } from "../lib/lancamentos/presentation";
+import { deriveSettlementEffects, settlementContextLabel, type SettlementConfirmAction } from "../lib/lancamentos/settlement";
 
 import { chargeService, type Charge } from "../services/charge.service";
 import { commissionService, type Commission } from "../services/commission.service";
@@ -165,7 +167,11 @@ export function LancamentosInbox() {
   const [editingCommission, setEditingCommission] = useState<Commission | null>(null);
   const [markPaidCommission, setMarkPaidCommission] = useState<Commission | null>(null);
   const [markPaidCommissionMode, setMarkPaidCommissionMode] = useState<MarkPaidCommissionMode>("mark-paid");
+  const [cancelCommission, setCancelCommission] = useState<Commission | null>(null);
   const [reverseCommission, setReverseCommission] = useState<Commission | null>(null);
+
+  // Confirmação de baixa/liquidação manual (transação "Dar baixa", repasse aprovar/processar).
+  const [pendingLancAction, setPendingLancAction] = useState<{ action: SettlementConfirmAction; lancamento: Lancamento } | null>(null);
 
   const [novoRepasseOpen, setNovoRepasseOpen] = useState(false);
   const [novaTransacaoDir, setNovaTransacaoDir] = useState<NovaTransacaoDirection | null>(null);
@@ -480,15 +486,8 @@ export function LancamentosInbox() {
       return;
     }
     if (action === "cancel") {
-      try {
-        await commissionService.cancel(commission.id);
-        toast.success("Comissão cancelada.");
-        refetchAll();
-        closeDrawer();
-      } catch (err) {
-        console.error(err);
-        toast.error("Não foi possível cancelar a comissão.");
-      }
+      setEditingCommission(null);
+      setCancelCommission(commission);
       return;
     }
     if (action === "reverse") {
@@ -508,6 +507,20 @@ export function LancamentosInbox() {
     } catch (err) {
       console.error(err);
       toast.error("Não foi possível estornar a comissão.");
+    }
+  };
+
+  const handleCancelCommission = async (reason: string) => {
+    if (!cancelCommission) return;
+    try {
+      await commissionService.cancel(cancelCommission.id, reason);
+      toast.success("Comissão cancelada.");
+      setCancelCommission(null);
+      setEditingCommission(null);
+      refetchAll();
+    } catch (err) {
+      console.error(err);
+      toast.error("Não foi possível cancelar a comissão.");
     }
   };
 
@@ -648,15 +661,27 @@ export function LancamentosInbox() {
               <TabsTrigger value="all">Operações ({operations.length})</TabsTrigger>
               <TabsTrigger value="mensal">Mensal</TabsTrigger>
               <TabsTrigger value="ledger">Livro ({allCount})</TabsTrigger>
-              <TabsTrigger value="charge">Cobranças ({grouped.charge.length})</TabsTrigger>
-              <TabsTrigger value="commission">Comissões ({grouped.commission.length})</TabsTrigger>
-              <TabsTrigger value="transfer">Repasses ({grouped.transfer.length})</TabsTrigger>
               <TabsTrigger value="royalty">Royalties ({grouped.royalty.length})</TabsTrigger>
               <TabsTrigger value="transaction">Caixa ({grouped.transaction.length})</TabsTrigger>
               <TabsTrigger value="pagadores">Partes</TabsTrigger>
             </TabsList>
           </div>
           <div className="text-xs text-muted-foreground font-bold">{activeTab === "all" ? "Visão por evento" : kindLabel(activeTab)}</div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-bold text-muted-foreground">Ver em:</span>
+          <button type="button" className="font-bold text-primary-600 hover:underline" onClick={() => navigate("/financeiro/cobrancas")}>
+            Recebimentos
+          </button>
+          <span className="text-muted-foreground">·</span>
+          <button type="button" className="font-bold text-primary-600 hover:underline" onClick={() => navigate("/financeiro/comissoes")}>
+            Comissões
+          </button>
+          <span className="text-muted-foreground">·</span>
+          <button type="button" className="font-bold text-primary-600 hover:underline" onClick={() => navigate("/financeiro/repasses")}>
+            Repasses
+          </button>
         </div>
 
         <LancamentosFilters value={filters} onChange={(next) => { setFilters(next); updateUrl({ q: next.search || null, divergent: next.divergentOnly ? "1" : null, flow: next.flow, status: next.statuses?.join(",") || null, from: next.from, to: next.to, date_basis: next.dateBasis && next.dateBasis !== "operational" ? next.dateBasis : null }); }} />
@@ -713,9 +738,9 @@ export function LancamentosInbox() {
             approving: transferActionKey === `approve:${selectedLancamento.id}`,
             processing: transferActionKey === `process:${selectedLancamento.id}`,
             settling: settlingTransactionId === selectedLancamento.id,
-            onApprove: () => handleApproveTransfer(selectedLancamento),
-            onProcess: () => handleProcessTransfer(selectedLancamento),
-            onSettle: () => handleSettleTransaction(selectedLancamento),
+            onApprove: () => setPendingLancAction({ action: "approve", lancamento: selectedLancamento }),
+            onProcess: () => setPendingLancAction({ action: "process", lancamento: selectedLancamento }),
+            onSettle: () => setPendingLancAction({ action: "settle", lancamento: selectedLancamento }),
           }}
         />
       )}
@@ -787,6 +812,7 @@ export function LancamentosInbox() {
         <MarkPaidModal
           chargeId={markPaidCharge.id}
           defaultAmount={markPaidCharge.total_amount || markPaidCharge.amount}
+          charge={markPaidCharge}
           onClose={() => setMarkPaidCharge(null)}
           onSave={handleMarkPaidCharge}
         />
@@ -823,6 +849,44 @@ export function LancamentosInbox() {
         loadingText="Estornando..."
         onCancel={() => setReverseCommission(null)}
         onConfirm={handleReverseCommission}
+      />
+
+      {pendingLancAction && (
+        <CancelarCobrancaDialog
+          open
+          title={deriveSettlementEffects(pendingLancAction.action, pendingLancAction.lancamento).title}
+          description={`${pendingLancAction.action === "settle" ? "Confirme a baixa manual deste lançamento." : pendingLancAction.action === "approve" ? "Confirme a aprovação do repasse." : "Confirme o processamento do repasse."}`}
+          contextLine={settlementContextLabel(pendingLancAction.lancamento)}
+          variant="default"
+          wide
+          requireReason={false}
+          confirmLabel={pendingLancAction.action === "settle" ? "Confirmar baixa" : pendingLancAction.action === "approve" ? "Aprovar repasse" : "Processar repasse"}
+          loadingText={pendingLancAction.action === "settle" ? "Baixando..." : pendingLancAction.action === "approve" ? "Aprovando..." : "Processando..."}
+          effects={<SettlementEffects data={deriveSettlementEffects(pendingLancAction.action, pendingLancAction.lancamento)} />}
+          onCancel={() => setPendingLancAction(null)}
+          onConfirm={async () => {
+            const target = pendingLancAction;
+            setPendingLancAction(null);
+            if (target.action === "settle") await handleSettleTransaction(target.lancamento);
+            else if (target.action === "approve") await handleApproveTransfer(target.lancamento);
+            else await handleProcessTransfer(target.lancamento);
+          }}
+        />
+      )}
+
+      <CancelarCobrancaDialog
+        open={!!cancelCommission}
+        title="Cancelar Comissão"
+        description="A comissão será marcada como CANCELADA. O motivo entra no audit trail. Nenhum valor foi movimentado enquanto ela estava sem pagamento."
+        contextLine={
+          cancelCommission
+            ? `${cancelCommission.role || "Comissão"} · ${formatCurrencyBRL0(cancelCommission.net_amount ?? cancelCommission.amount)}`
+            : undefined
+        }
+        confirmLabel="Cancelar Comissão"
+        loadingText="Cancelando..."
+        onCancel={() => setCancelCommission(null)}
+        onConfirm={handleCancelCommission}
       />
     </div>
   );

@@ -150,6 +150,12 @@ type RentalChargeConfig struct {
 	//   1. computes the monthly total as MonthlyAmount + Σ enabled items,
 	//   2. emits each charge with LineItems = [base, ...enabled items].
 	BundledItems []BundledItem `json:"bundled_items,omitempty"`
+	// AdminFeePercent é a taxa de administração da imobiliária como % do
+	// aluguel (ex.: 8 → 8%). Congelada na config para reproduzibilidade; ao
+	// gerar as cobranças, o aluguel é dividido em [repasse ao proprietário]
+	// + [taxa admin da imobiliária (revenue)] — mesma fatia que o repasse
+	// desconta. Sem item fixo `admin_fee` no bundle. 0 = sem taxa (legado).
+	AdminFeePercent float64 `json:"admin_fee_percent,omitempty"`
 	// IntermediationPlan freezes the one-time first-rent fee and tracks how
 	// monthly receipts fund it. Nil means the contract predates this policy or
 	// has no intermediation commission.

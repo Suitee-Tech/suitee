@@ -109,7 +109,7 @@ const partyLabel = (partyId: string | undefined, charge: Charge, ownerLabel?: st
 // Raio econômico da cobrança de locação: quanto do valor colecionado vai para
 // cada dono econômico. Prefere os ALLOCATIONS realizados (por pagamento, já
 // com allocation_type); sem pagamentos, usa os LineItems como projeção.
-type EconomicBreakdown = {
+export type EconomicBreakdown = {
   valor: number;
   desconto: number;
   total: number;
@@ -143,7 +143,7 @@ const classifyByAllocationType = (t: string | undefined): keyof EconomicBreakdow
   }
 };
 
-function computeEconomicBreakdown(charge: Charge): EconomicBreakdown {
+export function computeEconomicBreakdown(charge: Charge): EconomicBreakdown {
   const valor = charge.amount ?? 0;
   const desconto = charge.discount ?? 0;
   const total = charge.total_amount ?? valor;
@@ -183,12 +183,14 @@ function computeEconomicBreakdown(charge: Charge): EconomicBreakdown {
     if (li.allocation_type) {
       const key = classifyByAllocationType(li.allocation_type);
       buckets[key] = (buckets[key] ?? 0) + cents;
-    } else if (isImobiliariaItem(li)) {
-      buckets.imobiliaria += cents;
     } else if (li.economic_owner_id && li.economic_owner_id === charge.tenant_id) {
+      // A imobiliária é o dono econômico (ex.: taxa de administração).
       buckets.imobiliaria += cents;
     } else if (li.economic_owner_id && li.economic_owner_id === charge.owner_id) {
+      // O aluguel base e encargos do proprietário vão para o repasse.
       buckets.proprietario += cents;
+    } else if (isImobiliariaItem(li)) {
+      buckets.imobiliaria += cents;
     } else {
       buckets.outros += cents;
     }
@@ -350,7 +352,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
               </Section>
 
               {breakdown && (
-                <Section title="Raio econômico">
+                <Section title="Destinos do valor">
                   <div className="col-span-2 rounded-xl border border-border overflow-hidden">
                     <BreakdownRow label="Valor da cobrança" value={breakdown.valor} />
                     {breakdown.desconto > 0 && <BreakdownRow label="Descontos incidentes" value={-breakdown.desconto} negative />}

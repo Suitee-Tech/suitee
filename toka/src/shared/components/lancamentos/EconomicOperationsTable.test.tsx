@@ -101,7 +101,7 @@ describe("EconomicOperationsTable rental UX", () => {
       />,
     );
 
-    expect(screen.getByText("Destino do recebimento")).toBeInTheDocument();
+    expect(screen.getByText("Destinos do valor")).toBeInTheDocument();
     expect(screen.getByText("Intermediação é uma obrigação vinculada — não é uma segunda entrada")).toBeInTheDocument();
     expect(screen.getAllByText("A apurar").length).toBeGreaterThan(1);
     expect(screen.getByText("Recebimento sem composição mensal reconciliada")).toBeInTheDocument();
