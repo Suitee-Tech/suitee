@@ -91,6 +91,7 @@ const SETTLEMENT_MODE_LABEL: Record<string, string> = {
 };
 
 const ALLOCATION_TYPE_LABEL: Record<string, string> = {
+  accounts_receivable: "Contas a receber",
   revenue: "Receita da imobiliária",
   owner_payable: "Repasse ao proprietário",
   commission_payable: "Comissão a pagar",

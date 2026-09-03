@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, BookOpenCheck, Calendar, ChevronDown, ChevronUp, Coins, Receipt, TrendingUp, Users, Wallet } from "lucide-react";
 import { financialPreviewService, FinancialPreview } from "../../../../shared/services/financialPreview.service";
 import { formatMoneyBR } from "../../../../shared/utils/format";
+import { allocationTypeLabel } from "../../../../shared/lib/finance/allocationLabels";
 
 interface FinancialPreviewCardProps {
  dealId: string;
@@ -174,7 +175,7 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  <div className="min-w-0">
  <div className="flex flex-wrap items-center gap-2">
  <p className="font-medium text-foreground">{row.label}</p>
- <code className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-primary-700">{row.code}</code>
+ <code className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-primary-700">{allocationTypeLabel(row.code)}</code>
  </div>
  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{row.description}</p>
  </div>
