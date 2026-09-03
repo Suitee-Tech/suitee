@@ -14,6 +14,7 @@ import type { SaleBillingPlanDraft } from "../../../../shared/services/saleBilli
 import type { FirstChargeType } from "../../../../shared/rentals/types";
 import { Button } from "../../../../shared/ui/button";
 import { formatISODateBR, formatMoneyBR } from "../../../../shared/utils/format";
+import { allocationTypeLabel } from "../../../../shared/lib/finance/allocationLabels";
 
 export interface RentalPreContractPlan {
   startDate: string;
@@ -205,7 +206,7 @@ export function PreContractFinancialSetup({
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{account.description}</p>
-                <code className="mt-2 block text-[10px] font-semibold text-primary-700">{account.code}</code>
+                <code className="mt-2 block text-[10px] font-semibold text-primary-700">{allocationTypeLabel(account.code)}</code>
               </div>
             ))}
           </div>
