@@ -29,7 +29,7 @@ test.describe.serial('Cenário 12 — Reajuste anual', () => {
       description: 'Casa centro',
       status: 'published', publication_status: 'published',
       property_type: 'house', listing_type: 'rent', condition: 'used',
-      address: { street: 'Rua das Palmeiras', number: '128', neighborhood: 'Centro', city: 'Piracaia', state: 'SP', state_code: 'SP', postal_code: '12970904', country: 'Brasil', country_code: 'BR' },
+      address: { street: 'Rua das Palmeiras', number: '128', neighborhood: 'Centro', city: 'Piracaia', state: 'SP', state_code: 'SP', postal_code: '12971000', country: 'Brasil', country_code: 'BR' },
       pricing: { rent_price: { original_amount: 2100, current_amount: 2100, currency: 'BRL' } },
       owner: { id: owner.id, type: 'person', percentage: 100 },
       broker: { id: acc }, available_for: ['rent'],

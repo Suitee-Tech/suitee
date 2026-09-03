@@ -33,7 +33,7 @@ test.describe.serial('Cenário 4 — Venda com permuta parcial', () => {
       description: 'Terreno ~2.400m², 4 dorm, piscina',
       status: 'published', publication_status: 'published',
       property_type: 'house', listing_type: 'sale', condition: 'used',
-      address: { street: 'Estrada do Horizonte', number: '890', neighborhood: 'Bairro dos Pires', city: 'Atibaia', state: 'SP', state_code: 'SP', postal_code: '12950909', country: 'Brasil', country_code: 'BR' },
+      address: { street: 'Estrada do Horizonte', number: '890', neighborhood: 'Bairro dos Pires', city: 'Atibaia', state: 'SP', state_code: 'SP', postal_code: '12945000', country: 'Brasil', country_code: 'BR' },
       pricing: { sale_price: { original_amount: 2250000, current_amount: 2200000, currency: 'BRL' } },
       areas: { land_area_m2: 2400 },
       features: { bedrooms: 4, bathrooms: 4, parking_spaces: 4 },

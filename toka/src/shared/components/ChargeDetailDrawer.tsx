@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router";
 
 import { Button } from "../ui/button";
+import { formatCompetencia } from "../utils/format";
 import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
 import { chargeToLancamento } from "../lib/lancamentos/mappers";
 import type { Charge } from "../services/charge.service";
@@ -318,7 +319,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                 <FactCell icon={ListTree} label="Tipo" value={CHARGE_TYPE_LABEL[charge.type] || charge.type} />
                 <FactCell icon={FileText} label="Contrato" value={contract?.property_title || charge.contract_id || "Avulso"} />
                 <FactCell icon={Calendar} label="Vencimento" value={formatDate(charge.due_date)} />
-                <FactCell icon={Calendar} label="Mês de Referência" value={charge.reference_month || "—"} />
+                <FactCell icon={Calendar} label="Mês de Referência" value={formatCompetencia(charge.reference_month)} />
                 {charge.paid_at && <FactCell icon={CheckCircle2} label="Data do Pagamento" value={formatDateTime(charge.paid_at)} accent="ok" />}
                 {charge.payment_method && <FactCell icon={DollarSign} label="Método" value={charge.payment_method.toUpperCase()} />}
               </div>

@@ -55,7 +55,7 @@ import { ReminderRuleModal } from "../components/ReminderRuleModal";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
 import type { Contract } from "../contracts/types";
-import { formatCurrencyBRL, formatCurrencyBRL0 } from "../utils/format";
+import { formatCurrencyBRL, formatCurrencyBRL0, formatCompetencia } from "../utils/format";
 
 export function RentalDetails() {
   const { id } = useParams<{ id: string }>();
@@ -433,7 +433,7 @@ export function RentalDetails() {
                     return (
                       <li key={transfer.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50">
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold text-foreground truncate">{transfer.reference_month || "—"}</p>
+                          <p className="text-sm font-semibold text-foreground truncate">{formatCompetencia(transfer.reference_month)}</p>
                           <p className="text-xs text-muted-foreground">Líquido: {formatCurrencyBRL(transfer.net_amount || 0)}</p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">

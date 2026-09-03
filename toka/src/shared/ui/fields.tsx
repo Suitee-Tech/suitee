@@ -235,7 +235,8 @@ export function CepField<T extends FieldValues>({
   placeholder = "00000-000",
   disabled,
   inputClassName,
-}: BaseFieldProps<T> & InputExtras) {
+  onCep,
+}: BaseFieldProps<T> & InputExtras & { onCep?: (cep: string) => void }) {
   return (
     <FormField
       control={control}
@@ -250,7 +251,11 @@ export function CepField<T extends FieldValues>({
             ref={field.ref}
             value={field.value as string | undefined}
             onChange={field.onChange}
-            onBlur={field.onBlur}
+            onBlur={(e) => {
+              field.onBlur(e);
+              const cep = String(field.value || "");
+              if (onCep && cep.length === 8) onCep(cep);
+            }}
           />
         </Frame>
       )}

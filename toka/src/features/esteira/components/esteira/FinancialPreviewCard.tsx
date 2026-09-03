@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, BookOpenCheck, Calendar, ChevronDown, ChevronUp, Coins, Receipt, TrendingUp, Users, Wallet } from "lucide-react";
 import { financialPreviewService, FinancialPreview } from "../../../../shared/services/financialPreview.service";
-import { formatMoneyBR } from "../../../../shared/utils/format";
+import { formatMoneyBR, formatCompetencia } from "../../../../shared/utils/format";
 import { allocationTypeLabel } from "../../../../shared/lib/finance/allocationLabels";
 
 interface FinancialPreviewCardProps {
@@ -202,7 +202,7 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  <p className="font-medium text-foreground truncate">{c.description}</p>
  <p className="text-xs text-muted-foreground">
  <Calendar className="inline w-3 h-3 mr-1" />
- {dateFmt.format(new Date(c.due_date))} · ref {c.reference_month}
+ {dateFmt.format(new Date(c.due_date))} · ref {formatCompetencia(c.reference_month)}
  </p>
  </div>
  <span className="font-bold text-foreground whitespace-nowrap">{fmt(c.amount_cents)}</span>
@@ -252,7 +252,7 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  {transfers.slice(0, 6).map((t) => (
  <div key={t.reference_month} className="flex items-center justify-between gap-3 py-2 px-3 text-sm">
  <div className="min-w-0 flex-1">
- <p className="font-medium text-foreground">Mês {t.reference_month}</p>
+ <p className="font-medium text-foreground">Mês {formatCompetencia(t.reference_month)}</p>
  <p className="text-xs text-muted-foreground">
  Recebido {fmt(t.gross_cents)} · adm. {fmt(t.admin_fee_cents)}
  {t.intermediation_cents > 0 && ` · intermediação ${fmt(t.intermediation_cents)}`}

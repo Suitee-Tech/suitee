@@ -16,7 +16,7 @@ import {
   PayoutSettlementMethod,
   payoutOrderService,
 } from '../services/payoutOrder.service';
-import { formatMoneyBR } from '../utils/format';
+import { formatMoneyBR, formatCompetencia } from '../utils/format';
 
 interface PayoutOrderDetailModalProps {
   order: PayoutOrder;
@@ -174,7 +174,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
               <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {order.contract_id && <SourceFact label="Contrato" value={order.contract_id} />}
                 {typeof order.source_ref.deal_id === 'string' && <SourceFact label="Negócio" value={order.source_ref.deal_id} />}
-                {typeof order.source_ref.reference_month === 'string' && <SourceFact label="Competência" value={order.source_ref.reference_month} />}
+                {typeof order.source_ref.reference_month === 'string' && <SourceFact label="Competência" value={formatCompetencia(order.source_ref.reference_month)} />}
                 {typeof order.source_ref.split_pct === 'number' && <SourceFact label="Participação" value={`${order.source_ref.split_pct}%`} />}
               </dl>
             </div>

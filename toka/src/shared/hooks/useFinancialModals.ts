@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 
 import type { Transaction } from "../types/transaction";
 import type { Charge } from "../services/charge.service";
+import type { OwnerTransfer } from "../services/transfer.service";
 import type { ExportConfig } from "../components/ExportReportModal";
 
 /**
@@ -24,6 +25,7 @@ export type FinancialModalState =
   | { modal: "markPaid"; chargeId: string; defaultAmount: number; charge?: Charge }
   | { modal: "novaCobranca" }
   | { modal: "novaRepasse" }
+  | { modal: "processRepasse"; transferId: string; transfer: OwnerTransfer }
   | { modal: "editTransaction"; tx: Transaction; mode: EditTxMode }
   | { modal: "export"; config: ExportConfig }
   | { modal: "audit"; entityId: string; label: string };
@@ -56,6 +58,7 @@ export interface UseFinancialModals {
   openMarkPaid: (chargeId: string, defaultAmount: number, charge?: Charge) => void;
   openNovaCobranca: () => void;
   openNovaRepasse: () => void;
+  openProcessRepasse: (transferId: string, transfer: OwnerTransfer) => void;
   openEditTransaction: (tx: Transaction, mode: EditTxMode) => void;
   openExport: (config: ExportConfig) => void;
   openAudit: (entityId: string, label: string) => void;
@@ -84,6 +87,7 @@ export function useFinancialModals(): UseFinancialModals {
   );
   const openNovaCobranca = useCallback(() => setState({ modal: "novaCobranca" }), []);
   const openNovaRepasse = useCallback(() => setState({ modal: "novaRepasse" }), []);
+  const openProcessRepasse = useCallback((transferId: string, transfer: OwnerTransfer) => setState({ modal: "processRepasse", transferId, transfer }), []);
   const openEditTransaction = useCallback((tx: Transaction, mode: EditTxMode) => setState({ modal: "editTransaction", tx, mode }), []);
   const openExport = useCallback((config: ExportConfig) => setState({ modal: "export", config }), []);
   const openAudit = useCallback((entityId: string, label: string) => setState({ modal: "audit", entityId, label }), []);
@@ -94,12 +98,12 @@ export function useFinancialModals(): UseFinancialModals {
   return useMemo(() => ({
     state, open, close,
     openTransaction, openReceipt, openChargeDetail, openEditCharge, openCancelCharge,
-    openMarkPaid, openNovaCobranca, openNovaRepasse, openEditTransaction, openExport, openAudit,
+    openMarkPaid, openNovaCobranca, openNovaRepasse, openProcessRepasse, openEditTransaction, openExport, openAudit,
     confirm, openConfirm, closeConfirm,
   }), [
     state, open, close,
     openTransaction, openReceipt, openChargeDetail, openEditCharge, openCancelCharge,
-    openMarkPaid, openNovaCobranca, openNovaRepasse, openEditTransaction, openExport, openAudit,
+    openMarkPaid, openNovaCobranca, openNovaRepasse, openProcessRepasse, openEditTransaction, openExport, openAudit,
     confirm, openConfirm, closeConfirm,
   ]);
 }

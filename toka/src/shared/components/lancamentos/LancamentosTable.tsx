@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Briefcase, ChevronLeft, ChevronRight, Crown, FileText, Home, Wallet } from "lucide-react";
 import { clsx } from "clsx";
 
 import { formatMoneyBR } from "../../utils/format";
+import { groupFinanceList, groupHeaderCell } from "../../pages/Finance/listGroups";
 import { computeDivergence, describeDivergence, divergenceReasonLabel } from "../../lib/lancamentos/divergence";
 import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
 import type { Lancamento, LancamentoKind } from "../../lib/lancamentos/types";
@@ -42,6 +43,7 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
     () => lancamentos.slice((page - 1) * pageSize, page * pageSize),
     [lancamentos, page, pageSize],
   );
+  const groupedPage = useMemo(() => groupFinanceList(pageItems, (l) => l.status), [pageItems]);
 
   useEffect(() => {
     setPage(1);
@@ -79,17 +81,28 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
             </tr>
           </thead>
           <tbody>
-            {pageItems.map((l) => (
-              <Row key={`${l.kind}-${l.id}`} l={l} onSelect={onSelect} extension={extensionColumn?.render(l)} />
+            {groupedPage.map((group) => (
+              <Fragment key={group.key}>
+                <tr className="bg-muted/40">{groupHeaderCell(group.label, group.items.length, 7 + (extensionColumn ? 1 : 0))}</tr>
+                {group.items.map((l) => (
+                  <Row key={`${l.kind}-${l.id}`} l={l} onSelect={onSelect} extension={extensionColumn?.render(l)} />
+                ))}
+              </Fragment>
             ))}
           </tbody>
         </table>
       </div>
 
       <ul className="md:hidden divide-y divide-border">
-        {pageItems.map((l) => {
-          const kind = KIND_META[l.kind];
-          const variant = statusBadgeVariant(l.status);
+        {groupedPage.map((group) => (
+          <Fragment key={group.key}>
+            <li className="bg-muted/50 px-4 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-2">
+              <span className="size-1.5 rounded-full bg-current" />{group.label}
+              <span className="text-muted-foreground font-medium normal-case tracking-normal">({group.items.length})</span>
+            </li>
+            {group.items.map((l) => {
+              const kind = KIND_META[l.kind];
+              const variant = statusBadgeVariant(l.status);
           return (
             <li key={`${l.kind}-${l.id}`}>
               <button type="button" onClick={() => onSelect(l)} className="w-full text-left p-4 hover:bg-muted/30 transition-colors">
@@ -113,7 +126,9 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
               </button>
             </li>
           );
-        })}
+            })}
+          </Fragment>
+        ))}
       </ul>
 
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">

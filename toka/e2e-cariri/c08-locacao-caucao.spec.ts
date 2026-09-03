@@ -36,7 +36,7 @@ test.describe.serial('Cenário 8 — Locação com caução em dinheiro', () => 
       description: '2 dorm, 1 suíte, 78m², 2 vagas',
       status: 'published', publication_status: 'published',
       property_type: 'apartment', listing_type: 'rent', condition: 'used',
-      address: { street: 'Rua das Magnólias', number: '245', neighborhood: 'Jardim Paulista', city: 'Atibaia', state: 'SP', state_code: 'SP', postal_code: '12947921', country: 'Brasil', country_code: 'BR' },
+      address: { street: 'Rua das Magnólias', number: '245', neighborhood: 'Jardim Paulista', city: 'Atibaia', state: 'SP', state_code: 'SP', postal_code: '12947000', country: 'Brasil', country_code: 'BR' },
       pricing: { rent_price: { original_amount: 3350, current_amount: 3350, currency: 'BRL' }, condominium_fee: { original_amount: 720, current_amount: 720, currency: 'BRL' }, property_tax: { original_amount: 185, current_amount: 185, currency: 'BRL' } },
       areas: { built_area_m2: 78 },
       features: { bedrooms: 2, suites: 1, bathrooms: 2, parking_spaces: 2 },
