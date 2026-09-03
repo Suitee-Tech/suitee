@@ -7,7 +7,8 @@ import {
   addProposal,
   createBroker,
   createContract,
-  createCharge,
+  apiRequest,
+  expectOk,
   type TestUser,
 } from './support/seed';
 import { loginViaUI, gotoApp } from './support/helpers';
@@ -127,29 +128,29 @@ test.describe.serial('Cenário 2 — Venda à vista', () => {
     });
     contractId = contract.id;
 
-    // Sinal vinculado à proposta (pago) e saldo na escritura (previsto)
-    await createCharge(request, user.token, {
-      contract_id: contractId,
-      tenant_party_id: buyerId,
+    // SINAL (entrada 185k) + SALDO na escritura (1.665k) via plano de venda.
+    // O plano materializa a cobrança "Sinal / Entrada" e a "Saldo".
+    const saldoDue = new Date(); saldoDue.setUTCDate(saldoDue.getUTCDate() + 45);
+    const planRes = await apiRequest(request, 'POST', `/sale-billing-plans/contracts/${contractId}`, user.token, {
+      deal_id: dealId,
+      buyer_party_id: buyerId,
       owner_id: ownerId,
       property_id: propertyId,
-      type: 'SALE',
-      description: 'Sinal do compromisso',
-      reference_month: '2026-03',
-      amount: 185000,
-      due_date: new Date().toISOString(),
+      mode: 'SINGLE',
+      total_amount: 1850000,
+      down_payment_amount: 185000,
+      installment_amount: 0,
+      installment_count: 1,
+      first_due_date: new Date().toISOString(),
+      saldo_amount: 1665000,
+      saldo_due_date: saldoDue.toISOString(),
+      saldo_description: 'Saldo na assinatura da escritura',
     });
-    await createCharge(request, user.token, {
-      contract_id: contractId,
-      tenant_party_id: buyerId,
-      owner_id: ownerId,
-      property_id: propertyId,
-      type: 'SALE',
-      description: 'Saldo na escritura',
-      reference_month: '2026-03',
-      amount: 1665000,
-      due_date: new Date(Date.now() + 45 * 86400_000).toISOString(),
-    });
+    await expectOk(planRes, 'create sale billing plan (sinal)');
+    const planBody = (await planRes.json()) as { data: { down_payment_cents: number; saldo_amount_cents: number }; charges_created: number };
+    expect(planBody.charges_created).toBeGreaterThan(0);
+    expect(planBody.data.down_payment_cents).toBe(18500000);
+    expect(planBody.data.saldo_amount_cents).toBe(166500000);
   });
 
   test('portfólio, estoque e cobranças refletem a venda à vista', async ({ page }) => {
@@ -163,7 +164,7 @@ test.describe.serial('Cenário 2 — Venda à vista', () => {
     await page.screenshot({ path: 'test-results/cariri/c02-esteira.png', fullPage: true });
 
     await gotoApp(page, '/financeiro/cobrancas');
-    await expect(page.getByText('Sinal do compromisso', { exact: false }).first()).toBeVisible();
+    await expect(page.getByText('Sinal / Entrada', { exact: false }).first()).toBeVisible();
     await page.screenshot({ path: 'test-results/cariri/c02-cobrancas.png', fullPage: true });
   });
 });

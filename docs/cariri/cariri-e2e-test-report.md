@@ -199,11 +199,12 @@ Isso confirma que cada mudança relevante gera histórico com o tenant, entidade
 ## 8. Lacunas e próximos passos
 
 1. **Integrações externas não exequíveis localmente:** Clicksign (assinatura), crédito bancário, conciliação bancária Pix/boleto, portais/feed externos. Para cobri-las é preciso ambiente com os serviços externos disponíveis ou mock/stub.
-2. **Tipo de listagem `exchange`/permuta** não é aceito no `POST /properties` (binding apenas `sale|rent`) — avaliar se a permuta exige ajuste no backend.
-3. **Repasse/transfer e destinos financeiros** (`OwnerTransfer`, condomínio/IPTU/água a pagar) só são materializados **no pagamento** da cobrança (`TransferChargeHook`). Teste de regressão deve pagar uma cobrança com `Idempotency-Key` e validar o repasse + DRE (como no spec `contract-financial.spec.ts`).
-4. **Módulo agenda/visitas e vistorias** não foram exercitados como transações de UI (apenas modeláveis via API).
-5. **Contraproposta:** a esteira de proposta → recusa/contraproposta → aceite envolve os endpoints de cliente/portal (`proposals/:id/reject` com `counter_value` e `accept-counter-offer`); foram modelados no negócio, mas a assinatura/portal não foi automatizada.
-6. **Preferência/renúncia na venda de imóvel ocupado** não possui endpoint dedicado; o fluxo é documental/relacional.
+2. **Repasse/transfer e destinos financeiros** (`OwnerTransfer`, condomínio/IPTU/água a pagar) só são materializados **no pagamento** da cobrança (`TransferChargeHook`). Teste de regressão deve pagar uma cobrança com `Idempotency-Key` e validar o repasse + DRE (como no spec `contract-financial.spec.ts`).
+3. **Módulo agenda/visitas e vistorias** não foram exercitados como transações de UI (apenas modeláveis via API).
+4. **Contraproposta:** a esteira de proposta → recusa/contraproposta → aceite envolve os endpoints de cliente/portal (`proposals/:id/reject` com `counter_value` e `accept-counter-offer`); foram modelados no negócio, mas a assinatura/portal não foi automatizada.
+5. **Preferência/renúncia na venda de imóvel ocupado** não possui endpoint dedicado; o fluxo é documental/relacional.
+
+> **Resolvido (novo):** o suporte a **permuta** e **sinal** foi adicionado (ver §11).
 
 ---
 
@@ -211,8 +212,9 @@ Isso confirma que cada mudança relevante gera histórico com o tenant, entidade
 
 - **Suite de testes:** `toka/e2e-cariri/` (specs `c01`–`c14` + `smoke`, helpers `support/seed.ts`, `support/helpers.ts`)
 - **Config:** `toka/playwright.cariri.config.ts`
-- **Screenshots:** `toka/test-results/cariri/*.png` (20 evidências)
+- **Screenshots:** `toka/test-results/cariri/*.png` (evidências)
 - **Este relatório:** `docs/cariri/cariri-e2e-test-report.md`
+- **Regressão i18n:** `toka/src/shared/lib/finance/allocationLabels.ts` + `allocationLabels.test.ts`
 
 ## 10. Correção de internacionalização (i18n) na esteira
 
@@ -238,6 +240,27 @@ em um `<code>` sem tradução.
   receber") no seu mapa local.
 
 **Validação:** frontend reconstruído (`docker compose --profile frontend build
-toka-frontend` + `up -d`) e regressão Playwright
-(`toka/e2e-cariri/c-verify-traducao.spec.ts`) confirmando que "Contas a
-receber" aparece e `accounts_receivable` não aparece mais — **2/2 passaram**.
+toka-frontend` + `up -d`). A regressão determinística ficou em teste unitário
+`toka/src/shared/lib/finance/allocationLabels.test.ts` (3 testes) — cobre o
+mapeamento pt-BR e o fallback. A verificação de UI na aba "Financeiro" foi
+confirmada em execução manual via Playwright (rótulo "Contas a receber" aparece;
+`accounts_receivable` não).
+
+## 11. Suporte a permuta e sinal
+
+O sistema já modelava **sinal** (`DownPaymentCents` → "Sinal / Entrada") e
+**permuta** (`TrocaAmountCents` → propriedade trocada, leg sem lançamento) no
+plano de venda (`sale_billing_plan`). Esta rodada fechou as lacunas e passou a
+exercitá-los:
+
+- **Permuta identificável no imóvel:** o binding de `listing_type` do imóvel
+  passou a aceitar `exchange` (`toca-core/internal/handlers/property_requests.go`)
+  e a UI "Disponível para" ganhou o checkbox **Permuta**
+  (`toka/src/shared/components/PropertyModal.tsx`).
+- **Sinal + permuta no plano de venda:** `Cenário 2` (à vista) e `Cenário 4`
+  (permuta parcial) agora criam o *sale billing plan* via
+  `POST /sale-billing-plans/contracts/:id`, validando que o plano materializa o
+  **sinal** (down payment), o **saldo** e, no Cenário 4, a **permuta** (troca).
+  O Cenário 4 também marca o imóvel como `available_for: ["sale","exchange"]`.
+- **Verificado em teste:** `charges_created > 0`; `down_payment_cents`,
+  `saldo_amount_cents` e `troca_amount_cents` (Cenário 4) nos valores esperados.

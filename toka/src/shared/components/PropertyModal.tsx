@@ -841,6 +841,15 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                     />
                     <span className="text-sm text-foreground ">Locação</span>
                   </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      value="exchange"
+                      {...register("availableFor")}
+                      className="rounded border-border bg-card text-primary-600 focus:ring-primary-500"
+                    />
+                    <span className="text-sm text-foreground ">Permuta</span>
+                  </label>
                 </div>
               </div>
 
