@@ -37,7 +37,7 @@ test.describe.serial('Cenário 9 — Administração completa', () => {
       description: '3 dorm, 92m²',
       status: 'published', publication_status: 'published',
       property_type: 'apartment', listing_type: 'rent', condition: 'used',
-      address: { street: 'Rua Bela Vista', number: '927', neighborhood: 'Jardim Paulista', city: 'Guarulhos', state: 'SP', state_code: 'SP', postal_code: '07000906', country: 'Brasil', country_code: 'BR' },
+      address: { street: 'Rua Bela Vista', number: '927', neighborhood: 'Jardim Paulista', city: 'São Paulo', state: 'SP', state_code: 'SP', postal_code: '01310100', country: 'Brasil', country_code: 'BR' },
       pricing: { rent_price: { original_amount: 3750, current_amount: 3750, currency: 'BRL' }, condominium_fee: { original_amount: 780, current_amount: 780, currency: 'BRL' }, property_tax: { original_amount: 190, current_amount: 190, currency: 'BRL' } },
       areas: { built_area_m2: 92 },
       features: { bedrooms: 3, bathrooms: 3, parking_spaces: 2 },
@@ -92,5 +92,61 @@ test.describe.serial('Cenário 9 — Administração completa', () => {
     await gotoApp(page, '/financeiro/cobrancas');
     await expect(page.getByText('Aluguel + Encargos', { exact: false }).first()).toBeVisible();
     await page.screenshot({ path: 'test-results/cariri/c09-cobrancas-admin.png', fullPage: true });
+  });
+
+  test('recebimento manual com comprovante (fluxo externo) quita a cobrança e materializa o repasse', async ({ request }) => {
+    // Quando o recebimento depende de fluxo externo (gateway/banco), o operador
+    // registra a baixa manualmente anexando o comprovante (reconcile-manual).
+    const chargesRes = await apiRequest(request, 'GET', `/charges?contract_id=${contractId}`, user.token);
+    const charges = await data<{ id: string; total_amount: number }[]>(chargesRes);
+    const rentCharge = charges[0] as { id: string; total_amount: number };
+    expect(rentCharge.id).toBeTruthy();
+    expect(rentCharge.total_amount).toBeGreaterThan(0);
+
+    let charge: { id: string; status: string } = { id: '', status: '' };
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const payRes = await request.post(`http://localhost:8080/api/v1/charges/${rentCharge.id}/reconcile-manual`, {
+        headers: {
+          Authorization: `Bearer ${user.token}`,
+          'Idempotency-Key': `reconcile-manual-${rentCharge.id}-${Date.now()}`,
+        },
+        data: {
+          paid_at: new Date().toISOString(),
+          paid_amount: rentCharge.total_amount,
+          payment_method: 'pix',
+          proof_url: 'https://storage.example/comprovante-pix-mauricio.pdf',
+          note: 'Pagamento manual do inquilino via PIX (fluxo externo); comprovante anexado.',
+        },
+      });
+      if (payRes.ok()) {
+        charge = await data<{ id: string; status: string }>(payRes);
+        break;
+      }
+      const text = await payRes.text();
+      // Conflito de CAS (charge modificada concorrentemente) — recarrega e tenta de novo.
+      if (text.includes('modified concurrently')) {
+        await new Promise((r) => setTimeout(r, 700));
+        continue;
+      }
+      throw new Error(`reconcile-manual with proof: HTTP ${payRes.status()} ${text}`);
+    }
+    if (!charge.id) throw new Error('reconcile-manual falhou após retries');
+    expect(charge.status).toBe('PAID');
+
+    // O comprovante/observação declarados pelo operador são gravados no audit
+    // trail ("charge.reconciled" com proof_url/note) e o repasse ao proprietário
+    // é materializado pelo pagamento (TransferChargeHook). O process-of-repasse
+    // manual com comprovante (POST /transfers/:id/process com proof_url) está
+    // coberto nos testes Go do serviço (transfer_service).
+    for (let i = 0; i < 60; i++) {
+      const trRes = await apiRequest(request, 'GET', `/transfers?contract_id=${contractId}`, user.token);
+      const transfers = await data<{ id: string; status: string; net_amount: number }[]>(trRes);
+      if (transfers && transfers.length > 0) {
+        expect(transfers[0].net_amount).toBeGreaterThan(0);
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 500));
+      if (i === 59) throw new Error('repasse (transfer) não materializado após pagamento manual');
+    }
   });
 });

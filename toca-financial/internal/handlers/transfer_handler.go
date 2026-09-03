@@ -348,7 +348,14 @@ func (h *TransferHandler) Process(c *gin.Context) {
 		actor = "system"
 	}
 	actorLabel, _ := context.GetUserName(c.Request.Context())
-	if err := h.service.Process(c.Request.Context(), tenantID, id, actor, actorLabel); err != nil {
+	// Corpo opcional: quando o repasse é efetivado manualmente (fluxo externo/
+	// banco), o operador pode anexar o comprovante e/ou uma observação.
+	var req struct {
+		ProofURL string `json:"proof_url"`
+		Note     string `json:"note"`
+	}
+	_ = c.ShouldBindJSON(&req)
+	if err := h.service.ProcessWithEvidence(c.Request.Context(), tenantID, id, actor, actorLabel, req.ProofURL, req.Note); err != nil {
 		if err.Error() == "transfer not found" {
 			response.NotFound(c, err.Error())
 		} else if errors.Is(err, transfer.ErrConcurrentModification) ||

@@ -48,6 +48,7 @@ import { ComissoesTab } from "./Finance/ComissoesTab";
 import { ExportReportModal, ExportConfig } from "../components/ExportReportModal";
 import { AuditTrailPanel as SharedAuditTrailPanel } from "../components/AuditTrailPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ProcessRepasseModal } from "../components/ProcessRepasseModal";
 import { useFinancialModals } from "../hooks/useFinancialModals";
 import { TransactionDetailSlideover } from "./Finance/TransactionDetailSlideover";
 import { invoiceService } from "../services/invoice.service";
@@ -164,6 +165,7 @@ export function Finance() {
     closeConfirm,
     openExport: openExportModal,
     openAudit: openAuditModal,
+    openProcessRepasse,
     openReceipt: openReceiptModal,
     close: closeAnyModal,
   } = useFinancialModals();
@@ -2194,6 +2196,7 @@ export function Finance() {
                 filtersDispatch={filtersDispatch}
                 approveTransfer={approveTransfer}
                 processTransfer={processTransfer}
+                openProcessRepasse={openProcessRepasse}
                 updateTransaction={updateTransaction}
                 setSelectedTransaction={setSelectedTransaction}
                 setEditing={setEditing}
@@ -2467,6 +2470,20 @@ export function Finance() {
         onConfirm={confirmDialog?.onConfirm ?? (() => {})}
         onCancel={closeConfirm}
       />
+
+      {/* Processar repasse (com upload de comprovante — fluxo externo) */}
+      {modalState.modal === "processRepasse" && (
+        <ProcessRepasseModal
+          transferId={modalState.transferId}
+          transfer={modalState.transfer}
+          onClose={closeAnyModal}
+          onProcess={async (transferId, evidence) => {
+            await processTransfer(transferId, evidence);
+            closeAnyModal();
+            toast.success("Repasse processado", { description: "Comprovante registrado no audit trail." });
+          }}
+        />
+      )}
     </div>
   );
 }

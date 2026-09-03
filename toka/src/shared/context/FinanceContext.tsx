@@ -48,7 +48,7 @@ type FinanceContextValue = {
   transfers: OwnerTransfer[];
   addTransfer: (data: CreateTransferDTO) => Promise<void>;
   approveTransfer: (id: string) => Promise<void>;
-  processTransfer: (id: string) => Promise<void>;
+  processTransfer: (id: string, evidence?: { proof_url?: string; note?: string }) => Promise<void>;
 
   collections: Collection[];
   addCollection: (data: CreateCollectionDTO) => Promise<void>;
@@ -841,10 +841,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     }
   }, [beginFinanceMutation]);
 
-  const processTransfer = useCallback(async (id: string) => {
+  const processTransfer = useCallback(async (id: string, evidence?: { proof_url?: string; note?: string }) => {
     const isCurrent = beginFinanceMutation(`transfer:${id}`);
     try {
-      const response = await transferService.process(id);
+      const response = await transferService.process(id, evidence);
       if (!isCurrent()) return;
       let updated = unwrapApiData<OwnerTransfer | null>(response);
       if (!updated?.id) {

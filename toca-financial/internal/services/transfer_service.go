@@ -883,7 +883,15 @@ func (s *TransferService) Approve(ctx context.Context, tenantID, id, actor, acto
 // Process marca o repasse como processed (banco confirmou crédito ao
 // owner). Publica transfer.processed para que toca-comm notifique o
 // owner via portal/email e o frontend atualize Meus Repasses (#461).
+// Process marks the transfer as PROCESSED (backward-compatible, sem evidência).
 func (s *TransferService) Process(ctx context.Context, tenantID, id, actor, actorLabel string) error {
+	return s.ProcessWithEvidence(ctx, tenantID, id, actor, actorLabel, "", "")
+}
+
+// ProcessWithEvidence marks a transfer as PROCESSED. Quando o repasse depende
+// de fluxo externo (banco), o operador pode efetivá-lo manualmente anexando um
+// comprovante (proofURL) e/ou observação (note), registrados no repasse e no audit.
+func (s *TransferService) ProcessWithEvidence(ctx context.Context, tenantID, id, actor, actorLabel, proofURL, note string) error {
 	if s.journalService != nil && s.db == nil && database.TxFromCtx(ctx) == nil {
 		return ErrTransferSettlementTransactionRequired
 	}
@@ -904,7 +912,7 @@ func (s *TransferService) Process(ctx context.Context, tenantID, id, actor, acto
 		}
 		beforeStatus := t.Status
 		expectedVersion := t.UpdatedAt
-		if err := t.Process(actor, actorLabel); err != nil {
+		if err := t.ProcessWithProof(actor, actorLabel, proofURL, note); err != nil {
 			return err
 		}
 
@@ -959,6 +967,8 @@ func (s *TransferService) Process(ctx context.Context, tenantID, id, actor, acto
 				"processed_by":                 actor,
 				"net_amount":                   t.NetAmount,
 				"settlement_journal_source_id": t.SettlementJournalSourceID,
+				"proof_url":                    t.ProofURL,
+				"notes":                        t.Notes,
 			},
 			Metadata: map[string]any{
 				"actor_label":     actorLabel,

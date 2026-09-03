@@ -15,6 +15,7 @@ import { useFinancialModals } from "../hooks/useFinancialModals";
 import { TransactionDetailSlideover } from "./Finance/TransactionDetailSlideover";
 import { TransactionEditModal } from "../components/TransactionEditModal";
 import { NovoRepasseModal } from "../components/NovoRepasseModal";
+import { ProcessRepasseModal } from "../components/ProcessRepasseModal";
 import { ExportReportModal } from "../components/ExportReportModal";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -153,6 +154,7 @@ export default function RepassesPage() {
         filtersDispatch={dispatchRepasse}
         approveTransfer={approveTransfer}
         processTransfer={processTransfer}
+        openProcessRepasse={modals.openProcessRepasse}
         updateTransaction={updateTransaction}
         setSelectedTransaction={(tx) => { if (tx) modals.openTransaction(tx); else modals.close(); }}
         setEditing={(sel: any) => { if (sel) modals.openEditTransaction(sel.tx, sel.mode); else modals.close(); }}
@@ -191,6 +193,20 @@ export default function RepassesPage() {
             await addTransfer(data as any);
             modals.close();
             toast.success("Repasse agendado com sucesso");
+          }}
+        />
+      )}
+
+      {/* Processar repasse (com upload de comprovante — fluxo externo) */}
+      {modals.state.modal === "processRepasse" && (
+        <ProcessRepasseModal
+          transferId={modals.state.transferId}
+          transfer={modals.state.transfer}
+          onClose={() => modals.close()}
+          onProcess={async (transferId, evidence) => {
+            await processTransfer(transferId, evidence);
+            modals.close();
+            toast.success("Repasse processado", { description: "Comprovante registrado no audit trail." });
           }}
         />
       )}

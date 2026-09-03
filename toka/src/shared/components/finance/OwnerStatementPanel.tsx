@@ -7,7 +7,7 @@ import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { SearchableSelect } from "../../ui/searchable-select";
 import type { Lead } from "../../data";
-import { formatMoneyBR } from "../../utils/format";
+import { formatMoneyBR, formatCompetencia } from "../../utils/format";
 import {
   ownerStatementService,
   type MonthlyStatement,
@@ -222,7 +222,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                   <Wallet className="h-4 w-4 text-primary-600" />
                   <p className="text-sm font-bold text-foreground">Saldo atual do proprietário</p>
                   {balance?.has_balance && balance.reference_month && (
-                    <span className="text-xs text-muted-foreground">(competência {balance.reference_month})</span>
+                    <span className="text-xs text-muted-foreground">(competência {formatCompetencia(balance.reference_month)})</span>
                   )}
                 </div>
                 <Button
@@ -361,7 +361,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                 <tbody>
                   {statement.transfers.map((t) => (
                     <tr key={t.id} className="border-t border-border">
-                      <td className="px-3 py-2">{t.reference_month}</td>
+                      <td className="px-3 py-2">{formatCompetencia(t.reference_month)}</td>
                       <td className="px-3 py-2 text-right">{formatMoneyBR(t.gross_rent, { withSymbol: true })}</td>
                       <td className="px-3 py-2 text-right">{formatMoneyBR(t.admin_fee_amount, { withSymbol: true })}</td>
                       <td className="px-3 py-2 text-right">{formatMoneyBR(t.net_amount, { withSymbol: true })}</td>

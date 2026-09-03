@@ -811,7 +811,7 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 		completed    bool
 	)
 	versioned, supportsCAS := s.repo.(chargeVersionedRepository)
-	for attempt := 0; attempt < 4; attempt++ {
+	for attempt := 0; attempt < 8; attempt++ {
 		var current *charge.Charge
 		var err error
 		if attempt == 0 && database.TxFromCtx(ctx) != nil {
@@ -895,6 +895,14 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 				return nil, err
 			}
 			if !updated {
+				// Conflito de CAS: a charge foi atualizada concorrentemente
+				// (ex.: DelinquencyEngine marcando OVERDUE). Aguarda um backoff
+				// curto e re-lê para acumular em vez de estourar 409 pro cliente.
+				select {
+				case <-time.After(time.Duration(attempt+1) * 40 * time.Millisecond):
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
 				continue
 			}
 		} else if err := s.repo.Update(ctx, current); err != nil {

@@ -36,6 +36,7 @@ import { InspectionDiffDialog } from "./inspection/InspectionDiffDialog";
 import { maintenanceService, type MaintenanceTicket } from "../services/maintenance.service";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { formatCompetencia } from "../utils/format";
 import { MoneyInput } from "../ui/money-input";
 
 interface ContractRentalTabProps {
@@ -332,7 +333,7 @@ function PrevisibilidadeSection({
               <div key={c.id} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-muted/40">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-foreground truncate">{c.description || c.type}</p>
-                  <p className="text-xs text-muted-foreground">Vencimento: {formatDate(c.due_date)} · Ref.: {c.reference_month}</p>
+                  <p className="text-xs text-muted-foreground">Vencimento: {formatDate(c.due_date)} · Ref.: {formatCompetencia(c.reference_month)}</p>
                 </div>
                 <p className="text-sm font-bold text-foreground">{formatCurrency(c.total_amount || c.amount)}</p>
                 <span className={clsx("px-2 py-0.5 text-xs font-semibold rounded-full border whitespace-nowrap", CHARGE_STATUS_STYLES[c.status] || CHARGE_STATUS_STYLES.PENDING)}>

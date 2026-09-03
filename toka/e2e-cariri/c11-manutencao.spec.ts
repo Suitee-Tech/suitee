@@ -29,7 +29,7 @@ test.describe.serial('Cenário 11 — Manutenção com desconto no repasse', () 
       description: '3 dorm, 92m²',
       status: 'rented', publication_status: 'published',
       property_type: 'apartment', listing_type: 'rent', condition: 'used',
-      address: { street: 'Rua Bela Vista', number: '927', neighborhood: 'Jardim Paulista', city: 'Guarulhos', state: 'SP', state_code: 'SP', postal_code: '07000906', country: 'Brasil', country_code: 'BR' },
+      address: { street: 'Rua Bela Vista', number: '927', neighborhood: 'Jardim Paulista', city: 'São Paulo', state: 'SP', state_code: 'SP', postal_code: '01310100', country: 'Brasil', country_code: 'BR' },
       pricing: { rent_price: { original_amount: 3750, current_amount: 3750, currency: 'BRL' } },
       owner: { id: owner.id, type: 'person', percentage: 100 },
       broker: { id: acc }, available_for: ['rent'],

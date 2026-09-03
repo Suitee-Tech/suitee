@@ -138,15 +138,23 @@ func (r *chargePostgresRepository) UpdateIfVersion(ctx context.Context, c *charg
 	if err != nil {
 		return false, fmt.Errorf("encode charge metadata: %w", err)
 	}
+	// Passa o versão esperada como string UTC RFC3339 (em vez de time.Time)
+	// para eliminar a ambiguidade de encoding do driver em comparação
+	// `timestamptz = $param` — o mesmo instante pode ser serializado com
+	// offset de fuso diferente e nunca casar, gerando "modified concurrently".
+	expectedStr := ""
+	if !expected.IsZero() {
+		expectedStr = expected.UTC().Format(time.RFC3339Nano)
+	}
 	result, err := r.db.Exec(ctx, `UPDATE financial.charges
 		SET metadata = $1
 		WHERE id = $2
 		  AND tenant_id = $3
 		  AND deleted_at IS NULL
 		  AND (
-			NULLIF(metadata->>'updated_at', '')::timestamptz = $4
+			NULLIF(metadata->>'updated_at', '')::timestamptz = NULLIF($4, '')::timestamptz
 			OR ($5 AND NOT (metadata ? 'updated_at'))
-		  )`, string(metadata), c.ID, c.TenantID, expected, expected.IsZero())
+		  )`, string(metadata), c.ID, c.TenantID, expectedStr, expected.IsZero())
 	if err != nil {
 		return false, err
 	}

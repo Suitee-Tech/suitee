@@ -29,7 +29,7 @@ test.describe.serial('Cenário 10 — Inadimplência e regularização', () => {
       description: '2 dorm, 64m²',
       status: 'rented', publication_status: 'published',
       property_type: 'apartment', listing_type: 'rent', condition: 'used',
-      address: { street: 'Avenida das Acácias', number: '1560', neighborhood: 'Vila Galvão', city: 'Guarulhos', state: 'SP', state_code: 'SP', postal_code: '07050908', country: 'Brasil', country_code: 'BR' },
+      address: { street: 'Avenida das Acácias', number: '1560', neighborhood: 'Vila Galvão', city: 'Guarulhos', state: 'SP', state_code: 'SP', postal_code: '07013000', country: 'Brasil', country_code: 'BR' },
       pricing: { rent_price: { original_amount: 2650, current_amount: 2450, currency: 'BRL' } },
       owner: { id: owner.id, type: 'person', percentage: 100 },
       broker: { id: acc }, available_for: ['rent'],
