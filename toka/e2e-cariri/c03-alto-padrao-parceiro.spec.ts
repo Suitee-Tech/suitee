@@ -115,7 +115,7 @@ test.describe.serial('Cenário 3 — Alto padrão com parceria', () => {
         city: 'Atibaia',
         state: 'SP',
         state_code: 'SP',
-        postal_code: '12945905',
+        postal_code: '12945000',
         country: 'Brasil',
         country_code: 'BR',
       },

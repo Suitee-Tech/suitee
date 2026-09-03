@@ -100,6 +100,9 @@ type OwnerTransfer struct {
 	SettlementJournalSourceID     string                 `json:"settlement_journal_source_id,omitempty" bson:"settlement_journal_source_id,omitempty"`
 	BankAccount                   string                 `json:"bank_account,omitempty" bson:"bank_account,omitempty"`
 	Notes                         string                 `json:"notes,omitempty" bson:"notes,omitempty"`
+	// ProofURL é o comprovante anexado pelo operador ao efetivar o repasse
+	// manualmente (fluxo externo/banco). Registrado no PROCESSED para auditoria.
+	ProofURL string `json:"proof_url,omitempty" bson:"proof_url,omitempty"`
 	// History is the append-only audit trail of state transitions
 	// (created → approved → processed) plus any future cancel/reopen. UI
 	// surfaces this on the repasse detail so operators can see who did what
@@ -189,6 +192,13 @@ func (t *OwnerTransfer) Approve(actor, actorLabel string) error {
 
 // Process marks the transfer as PROCESSED (banked) and records the actor.
 func (t *OwnerTransfer) Process(actor, actorLabel string) error {
+	return t.ProcessWithProof(actor, actorLabel, "", "")
+}
+
+// ProcessWithProof marks the transfer as PROCESSED (banked), recording the
+// actor and, quando o repasse é efetivado manualmente (fluxo externo/banco),
+// o comprovante (proofURL) e/ou uma observação (note).
+func (t *OwnerTransfer) ProcessWithProof(actor, actorLabel, proofURL, note string) error {
 	if t.Status != StatusApproved {
 		return ErrCannotProcess
 	}
@@ -196,6 +206,12 @@ func (t *OwnerTransfer) Process(actor, actorLabel string) error {
 	t.Status = StatusProcessed
 	t.ProcessedAt = &now
 	t.ProcessedBy = actor
+	if proofURL != "" {
+		t.ProofURL = proofURL
+	}
+	if note != "" {
+		t.Notes = note
+	}
 	t.UpdatedAt = now
 	t.History = append(t.History, HistoryEntry{At: now, Action: "processed", Actor: actor, ActorLabel: actorLabel})
 	return nil

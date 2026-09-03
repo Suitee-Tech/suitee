@@ -77,7 +77,7 @@ test.describe.serial('Cenário 1 — Venda financiada', () => {
         city: 'Atibaia',
         state: 'SP',
         state_code: 'SP',
-        postal_code: '12940901',
+        postal_code: '12941000',
         country: 'Brasil',
         country_code: 'BR',
       },

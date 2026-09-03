@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import { Fragment } from "react";
 import type { NavigateFunction } from "react-router";
 import {
  AlertCircle,
@@ -40,6 +41,8 @@ import { Can } from "../../../lib/permissions/Can";
 import { availableChargeActions, mapChargeStatus } from "../../utils/charge";
 import type { FilterAction } from "./state";
 import { formatCurrency, StatusBadge } from "./presentation";
+import { groupFinanceList, groupHeaderCell } from "./listGroups";
+import { formatCompetencia, formatISODateBR } from "../../utils/format";
 import type { FinanceAuditSelection, FinanceConfirmOptions, FinanceEditSelection } from "./sectionTypes";
 
 type MarkingPaidSelection = { chargeId: string; defaultAmount: number };
@@ -67,6 +70,22 @@ type CobrancasSectionProps = {
  handleChargeAction: (action: "pay" | "edit" | "cancel" | "notify" | "receipt", charge: Charge) => Promise<void>;
  openConfirm: (options: FinanceConfirmOptions) => void;
  closeConfirm: () => void;
+};
+
+const chargeStatusPriority = (status: string): number => {
+ const s = (status || '').toUpperCase();
+ if (s === 'OVERDUE') return 0;      // crítico — em atraso
+ if (s === 'PENDING') return 1;      // a vencer (mais atual / próximo)
+ if (s === 'PARTIALLY_PAID') return 2;
+ if (s === 'PAID') return 3;
+ return 4;                            // CANCELLED / outros
+};
+const transactionStatusPriority = (status: string): number => {
+ const s = (status || '').toLowerCase();
+ if (s === 'atraso' || s === 'vencido') return 0;
+ if (s === 'pendente') return 1;
+ if (s === 'pago') return 3;
+ return 2;
 };
 
 export function CobrancasSection({
@@ -106,13 +125,15 @@ export function CobrancasSection({
  pessoa: contract?.client || ch.tenant_party_id || 'Inquilino',
  imovel: contract?.property_title || ch.property_id || 'N/A',
  valor: ch.total_amount,
- data: ch.due_date ? ch.due_date.split('T')[0] : ch.created_at.split('T')[0],
+ data: formatISODateBR(ch.due_date || ch.created_at),
  status: mappedStatus,
  categoria: ch.type || 'Aluguel/Venda',
- desc: ch.description || `Cobrança ${ch.reference_month}`,
+ desc: ch.description || `Cobrança ${formatCompetencia(ch.reference_month)}`,
  contractId: ch.contract_id,
  _source: 'charge' as const,
  _chargeId: ch.id,
+ _sortDate: ch.due_date || ch.created_at,
+ _priority: chargeStatusPriority(ch.status),
  };
  });
 
@@ -134,11 +155,18 @@ export function CobrancasSection({
  contractId: tx.contractId,
  _source: 'transaction' as const,
  _chargeId: null as string | null,
+ _sortDate: tx.date,
+ _priority: transactionStatusPriority(tx.status),
  };
  });
 
- // Combine: charges first, then transactions
- const transactionsList = [...chargesList, ...txList];
+ // Ordena por prioridade (status) e, dentro da mesma faixa, por vencimento
+ // mais próximo. Itens em atraso/a vencer (atuais) sobem; pagas e outras
+ // competências descem.
+ const transactionsList = [...chargesList, ...txList].sort((a, b) => {
+  if (a._priority !== b._priority) return a._priority - b._priority;
+  return (a._sortDate || '').localeCompare(b._sortDate || '');
+ });
 
  // Apply filters
  const filteredList = transactionsList.filter(t => {
@@ -151,6 +179,9 @@ export function CobrancasSection({
  const matchesTab = activeTab === 'cobrancas' ? t.categoria === 'Manutenção/Vistoria' : true;
  return matchesSearch && matchesStatus && matchesTab;
  });
+
+ // Dados agrupados por urgência (Em atraso / A vencer / Concluídas)
+ const grouped = groupFinanceList(filteredList, (tx) => tx.status);
 
  // Summary: prefer charge data for financial totals. Backend devolve status
  // em UPPER (PENDING/PAID/OVERDUE/PARTIALLY_PAID/CANCELLED) — comparações
@@ -391,7 +422,10 @@ export function CobrancasSection({
  <tbody className="divide-y divide-border text-sm">
  {loadingInvoices && filteredList.length === 0 ? (
  Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={`sk-${i}`} cols={7} />)
- ) : filteredList.map((tx) => (
+ ) : grouped.map((group) => (
+ <Fragment key={group.key}>
+ <tr className="bg-muted/40">{groupHeaderCell(group.label, group.items.length, 7)}</tr>
+ {group.items.map((tx) => (
  <tr key={tx.id} className="hover:bg-muted/50 transition-colors group">
  <td className="py-4 px-4 font-bold text-foreground">{tx.pessoa}</td>
  <td className="py-4 px-4 text-muted-foreground">{tx.imovel}</td>
@@ -542,6 +576,8 @@ export function CobrancasSection({
  </div>
  </td>
  </tr>
+ ))}
+ </Fragment>
  ))}
  </tbody>
  </table>

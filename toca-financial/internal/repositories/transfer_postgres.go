@@ -138,6 +138,12 @@ func (r *transferPostgresRepository) ClaimLegacyForCharge(ctx context.Context, i
 	if err != nil {
 		return false, err
 	}
+	// Versão esperada como string UTC RFC3339 — evita ambiguidade de encoding
+	// time.Time -> driver em `timestamptz = $param` (mesma correção da charge).
+	expectedStr := ""
+	if !expectedVersion.IsZero() {
+		expectedStr = expectedVersion.UTC().Format(time.RFC3339Nano)
+	}
 	result, err := r.db.Exec(ctx, `
 		UPDATE financial.transfers
 		SET metadata = $1, updated_at = NOW()
@@ -147,10 +153,10 @@ func (r *transferPostgresRepository) ClaimLegacyForCharge(ctx context.Context, i
 		  AND COALESCE(metadata->>'source_charge_id', '') = ''
 		  AND COALESCE(metadata->>'source_transaction_id', '') = ''
 		  AND (
-			NULLIF(metadata->>'updated_at', '')::timestamptz = $4
+			NULLIF(metadata->>'updated_at', '')::timestamptz = NULLIF($4, '')::timestamptz
 			OR ($5 AND NOT (metadata ? 'updated_at'))
 		  )
-	`, string(metadata), item.ID, item.TenantID, expectedVersion, expectedVersion.IsZero())
+	`, string(metadata), item.ID, item.TenantID, expectedStr, expectedVersion.IsZero())
 	if err != nil {
 		return false, err
 	}
@@ -507,6 +513,10 @@ func (r *transferPostgresRepository) UpdateIfVersion(ctx context.Context, item *
 	if err != nil {
 		return false, err
 	}
+	expectedStr := ""
+	if !expected.IsZero() {
+		expectedStr = expected.UTC().Format(time.RFC3339Nano)
+	}
 	result, err := r.db.Exec(ctx, `
 		UPDATE financial.transfers
 		SET metadata = $1, updated_at = NOW()
@@ -514,10 +524,10 @@ func (r *transferPostgresRepository) UpdateIfVersion(ctx context.Context, item *
 		  AND tenant_id = $3
 		  AND deleted_at IS NULL
 		  AND (
-			NULLIF(metadata->>'updated_at', '')::timestamptz = $4
+			NULLIF(metadata->>'updated_at', '')::timestamptz = NULLIF($4, '')::timestamptz
 			OR ($5 AND NOT (metadata ? 'updated_at'))
 		  )
-	`, string(metadata), item.ID, item.TenantID, expected, expected.IsZero())
+	`, string(metadata), item.ID, item.TenantID, expectedStr, expected.IsZero())
 	if err != nil {
 		return false, err
 	}

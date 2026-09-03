@@ -30,7 +30,7 @@ test.describe.serial('Cenário 13 — Rescisão antecipada e caução', () => {
       description: '2 dorm, 1 suíte, 78m²',
       status: 'published', publication_status: 'published',
       property_type: 'apartment', listing_type: 'rent', condition: 'used',
-      address: { street: 'Rua das Magnólias', number: '245', neighborhood: 'Jardim Paulista', city: 'Atibaia', state: 'SP', state_code: 'SP', postal_code: '12947921', country: 'Brasil', country_code: 'BR' },
+      address: { street: 'Rua das Magnólias', number: '245', neighborhood: 'Jardim Paulista', city: 'Atibaia', state: 'SP', state_code: 'SP', postal_code: '12947000', country: 'Brasil', country_code: 'BR' },
       pricing: { rent_price: { original_amount: 3350, current_amount: 3350, currency: 'BRL' } },
       owner: { id: owner.id, type: 'person', percentage: 100 },
       broker: { id: acc }, available_for: ['rent'],

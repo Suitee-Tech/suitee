@@ -110,8 +110,8 @@ const response = await api.post<{ data: OwnerTransfer }>(`${this.baseUrl}/${id}/
 return response.data;
 }
 
-async process(id: string) {
-const response = await api.post<{ data: OwnerTransfer }>(`${this.baseUrl}/${id}/process`, {});
+async process(id: string, evidence?: { proof_url?: string; note?: string }) {
+const response = await api.post<{ data: OwnerTransfer }>(`${this.baseUrl}/${id}/process`, evidence ?? {});
 return response.data;
 }
 

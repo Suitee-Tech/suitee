@@ -77,7 +77,7 @@ test.describe.serial('Cenário 2 — Venda à vista', () => {
         city: 'Bragança Paulista',
         state: 'SP',
         state_code: 'SP',
-        postal_code: '12900903',
+        postal_code: '12902000',
         country: 'Brasil',
         country_code: 'BR',
       },

@@ -52,7 +52,7 @@ test.describe.serial('Cenário 7 — Locação com fiador', () => {
       description: '2 dorm, 64m²',
       status: 'published', publication_status: 'published',
       property_type: 'apartment', listing_type: 'rent', condition: 'used',
-      address: { street: 'Avenida das Acácias', number: '1560', neighborhood: 'Vila Galvão', city: 'Guarulhos', state: 'SP', state_code: 'SP', postal_code: '07050908', country: 'Brasil', country_code: 'BR' },
+      address: { street: 'Avenida das Acácias', number: '1560', neighborhood: 'Vila Galvão', city: 'Guarulhos', state: 'SP', state_code: 'SP', postal_code: '07013000', country: 'Brasil', country_code: 'BR' },
       pricing: { rent_price: { original_amount: 2650, current_amount: 2450, currency: 'BRL' }, condominium_fee: { original_amount: 420, current_amount: 420, currency: 'BRL' }, property_tax: { original_amount: 90, current_amount: 90, currency: 'BRL' } },
       areas: { built_area_m2: 64 },
       features: { bedrooms: 2, bathrooms: 2, parking_spaces: 1 },

@@ -134,6 +134,19 @@ describe("lancamentos presentation", () => {
     expect(sortLancamentosForOperations(rows).map((item) => item.id)).toEqual(["late", "pending", "paid"]);
   });
 
+  it("ordena por prioridade granular de status (pendente > aprovado > processado)", () => {
+    const rows = mapLancamentos({
+      transfers: [
+        { ...transfer, id: "t-processado", status: "PROCESSED", net_amount: 1 },
+        { ...transfer, id: "t-pendente", status: "PENDING", net_amount: 1 },
+        { ...transfer, id: "t-aprovado", status: "APPROVED", net_amount: 1 },
+      ],
+    });
+    expect(sortLancamentosForOperations(rows).map((item) => item.id)).toEqual([
+      "t-pendente", "t-aprovado", "t-processado",
+    ]);
+  });
+
   it("reúne a comissão manual com a entrada de locação sem repetir seu espelho contábil", () => {
     const receipt: TransactionDTO = {
       ...transaction,

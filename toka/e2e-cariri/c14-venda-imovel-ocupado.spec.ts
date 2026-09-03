@@ -37,7 +37,7 @@ test.describe.serial('Cenário 14 — Venda de imóvel ocupado', () => {
       description: '2 dorm, 78m², 2 vagas',
       status: 'rented', publication_status: 'published',
       property_type: 'apartment', listing_type: 'rent', condition: 'used',
-      address: { street: 'Alameda dos Ipês', number: '72', neighborhood: 'Vila Santista', city: 'Atibaia', state: 'SP', state_code: 'SP', postal_code: '12941902', country: 'Brasil', country_code: 'BR' },
+      address: { street: 'Alameda dos Ipês', number: '72', neighborhood: 'Vila Santista', city: 'Atibaia', state: 'SP', state_code: 'SP', postal_code: '12941000', country: 'Brasil', country_code: 'BR' },
       pricing: { rent_price: { original_amount: 3200, current_amount: 3200, currency: 'BRL' } },
       owner: { id: owner.id, type: 'person', percentage: 100 },
       broker: { id: acc }, available_for: ['rent', 'sale'],

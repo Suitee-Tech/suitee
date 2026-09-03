@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import { Fragment } from "react";
 import {
  ChevronDown,
  Download,
@@ -22,6 +23,8 @@ import { SkeletonRow } from "../../components/finance/SkeletonRow";
 import { Button } from "../../ui/button";
 import type { FilterAction } from "./state";
 import { formatCurrency } from "./presentation";
+import { formatCompetencia, formatISODateBR } from "../../utils/format";
+import { groupFinanceList, groupHeaderCell } from "./listGroups";
 import type { FinanceAuditSelection, FinanceConfirmOptions, FinanceEditSelection } from "./sectionTypes";
 
 type RepassesSectionProps = {
@@ -36,6 +39,7 @@ type RepassesSectionProps = {
  filtersDispatch: Dispatch<FilterAction>;
  approveTransfer: (id: string) => Promise<void>;
  processTransfer: (id: string) => Promise<void>;
+  openProcessRepasse: (transferId: string, transfer: OwnerTransfer) => void;
  updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<boolean>;
  setSelectedTransaction: Dispatch<SetStateAction<any>>;
  setEditing: Dispatch<SetStateAction<FinanceEditSelection | null>>;
@@ -55,6 +59,17 @@ type RepassesSectionProps = {
  };
 
 
+const repasseStatusPriority = (rawStatus: string): number => {
+ const s = String(rawStatus).toUpperCase();
+ if (s === 'PENDING') return 0;      // precisa aprovação — mais atual
+ if (s === 'APPROVED') return 1;     // aprovada — aguarda processamento
+ if (s === 'PROCESSED' || s === 'COMPLETED') return 2; // concluída
+ return 3;
+};
+const legacyRepassePriority = (status: string): number => {
+ return (status || '').toLowerCase() === 'pago' ? 2 : 0;
+};
+
 export function RepassesSection({
  transfers,
  contracts,
@@ -67,6 +82,7 @@ export function RepassesSection({
  filtersDispatch,
  approveTransfer,
  processTransfer,
+ openProcessRepasse,
  updateTransaction,
  setSelectedTransaction,
  setEditing,
@@ -84,17 +100,19 @@ export function RepassesSection({
  id: tr.id,
  prop: contract?.client || tr.owner_id || 'Proprietário',
  imovel: contract?.property_title || tr.property_id || 'Imóvel',
- periodo: tr.reference_month,
+ periodo: formatCompetencia(tr.reference_month),
  aluguel: tr.gross_rent,
  taxa: tr.economic_breakdown
    ? tr.economic_breakdown.deductions_cents / 100
    : tr.admin_fee_amount + tr.maintenance_deductions + tr.other_deductions,
  liquido: tr.net_amount,
- data: tr.processed_at ? tr.processed_at.split('T')[0] : (mappedStatus === 'Concluído' ? tr.updated_at.split('T')[0] : '-'),
+ data: tr.processed_at ? formatISODateBR(tr.processed_at) : (mappedStatus === 'Concluído' ? formatISODateBR(tr.updated_at) : '-'),
  sortDate: tr.created_at.split('T')[0],
  status: mappedStatus,
  _transferId: tr.id,
  _rawStatus: tr.status,
+ _sortMonth: tr.reference_month,
+ _priority: repasseStatusPriority(tr.status),
  // Allocation-aware (doc §8/§11): reservado vs disponível no momento do repasse.
  _ownerBalance: tr.owner_balance,
  _economicBreakdown: tr.economic_breakdown,
@@ -114,21 +132,29 @@ export function RepassesSection({
  id: tx.id,
  prop: contract?.client || 'Proprietario nao identificado',
  imovel: contract?.property_title || 'Imovel avulso',
- periodo: (tx as any).month || tx.date.substring(0, 7),
+ periodo: formatCompetencia((tx as any).month || tx.date.substring(0, 7)),
  aluguel: valorBruto,
  taxa: taxa,
  liquido: valorLiquido,
- data: tx.status === 'Pago' ? ((tx as any).paymentDate || tx.date) : '-',
+ data: tx.status === 'Pago' ? formatISODateBR(((tx as any).paymentDate || tx.date)) : '-',
  sortDate: tx.date,
  status: tx.status === 'Pago' ? 'Concluído' : 'Pendente' as 'Pendente' | 'Concluído' | 'Aprovado' | 'Sem saldo',
  _transferId: null as string | null,
  _ownerBalance: undefined,
  _economicBreakdown: undefined,
  _rawStatus: tx.status,
- };
+ 
+  _sortMonth: (tx as any).month || tx.date.substring(0, 7),
+  _priority: legacyRepassePriority(tx.status),};
  });
 
- const repassesList = [...transfersList, ...legacyRepasses];
+ // Ordena: abertas primeiro (pendentes/aprovadas) e, dentro da mesma
+ // faixa, pela competência mais recente. Concluídas e competências
+ // antigas descem (separadas do atual).
+ const repassesList = [...transfersList, ...legacyRepasses].sort((a, b) => {
+  if (a._priority !== b._priority) return a._priority - b._priority;
+  return (b._sortMonth || '').localeCompare(a._sortMonth || '');
+ });
 
  // Apply filters
  const filteredRepasses = repassesList.filter(r => {
@@ -139,6 +165,9 @@ export function RepassesSection({
  const matchesStatus = repasseStatusFilter === 'Todos' || r.status === repasseStatusFilter;
  return matchesSearch && matchesStatus;
  });
+
+ // Dados agrupados por urgência (Em atraso / A vencer / Concluídas)
+ const grouped = groupFinanceList(filteredRepasses, (r) => r.status);
 
  return (
  <div className="space-y-6 animate-in fade-in duration-300">
@@ -326,7 +355,10 @@ export function RepassesSection({
  <tbody className="divide-y divide-border">
  {loadingInvoices && filteredRepasses.length === 0 ? (
  Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={`sk-rep-${i}`} cols={11} />)
- ) : filteredRepasses.map((item) => (
+ ) : grouped.map((group) => (
+ <Fragment key={group.key}>
+ <tr className="bg-muted/40">{groupHeaderCell(group.label, group.items.length, 11)}</tr>
+ {group.items.map((item) => (
  <tr key={item.id} className="hover:bg-muted/50 transition-colors">
  <td className="px-6 py-4 text-xs font-bold text-foreground">{item.id}</td>
  <td className="px-6 py-4 text-sm font-medium text-foreground">{item.prop}</td>
@@ -404,25 +436,30 @@ export function RepassesSection({
  size="sm"
  className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
  onClick={() => {
- openConfirm({
- title: 'Processar Repasse',
- description: `Deseja processar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"? Isso indica que o deposito foi realizado.`,
- confirmLabel: 'Processar',
- variant: 'warning',
- doubleConfirm: true,
- doubleConfirmLabel: 'O repasse sera marcado como concluido. Verifique se o deposito foi realizado.',
- onConfirm: async () => {
- try {
- await processTransfer(item._transferId!);
- closeConfirm();
- toast.success('Repasse processado', { description: `${item.prop} - ${formatCurrency(item.liquido)} concluido.` });
- } catch (error) {
- toast.error('Erro ao processar repasse');
- throw error;
- }
- },
- });
- }}
+  const transfer = transfers.find((t: OwnerTransfer) => t.id === item._transferId);
+  if (transfer) {
+    openProcessRepasse(item._transferId!, transfer);
+  } else {
+    openConfirm({
+      title: 'Processar Repasse',
+      description: `Deseja processar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"? Isso indica que o deposito foi realizado.`,
+      confirmLabel: 'Processar',
+      variant: 'warning',
+      doubleConfirm: true,
+      doubleConfirmLabel: 'O repasse sera marcado como concluido. Verifique se o deposito foi realizado.',
+      onConfirm: async () => {
+        try {
+          await processTransfer(item._transferId!);
+          closeConfirm();
+          toast.success('Repasse processado', { description: `${item.prop} - ${formatCurrency(item.liquido)} concluido.` });
+        } catch (error) {
+          toast.error('Erro ao processar repasse');
+          throw error;
+        }
+      },
+    });
+  }
+}}
  >
  Processar
  </Button>
@@ -493,6 +530,8 @@ export function RepassesSection({
  </div>
  </td>
  </tr>
+ ))}
+ </Fragment>
  ))}
  </tbody>
  </table>

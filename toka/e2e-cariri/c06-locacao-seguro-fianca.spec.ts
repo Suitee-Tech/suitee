@@ -79,7 +79,7 @@ test.describe.serial('Cenário 6 — Locação com seguro-fiança e administraç
         city: 'Atibaia',
         state: 'SP',
         state_code: 'SP',
-        postal_code: '12941902',
+        postal_code: '12941000',
         country: 'Brasil',
         country_code: 'BR',
       },

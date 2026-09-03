@@ -282,10 +282,14 @@ function safeTime(value?: string): number {
 }
 
 function statusPriority(status: LancamentoStatus): number {
-  if (status === "vencido") return 0;
-  if (status === "pendente" || status === "parcial") return 1;
-  if (status === "aprovado") return 2;
-  return 3;
+  if (status === "vencido") return 0;               // em atraso — mais urgente
+  if (status === "pendente") return 1;              // a vencer / aguardando
+  if (status === "parcial") return 2;               // pago parcialmente
+  if (status === "aprovado") return 3;              // aprovado — aguarda processamento
+  if (status === "processado") return 4;
+  if (status === "pago") return 5;                  // concluído
+  if (status === "revertido") return 6;
+  return 7;                                          // cancelado
 }
 
 /** Ordenação operacional: urgências primeiro; histórico recente depois. */
@@ -296,6 +300,9 @@ export function sortLancamentosForOperations(lancamentos: Lancamento[]): Lancame
     const leftOpen = OPEN_STATUSES.has(left.status);
     const rightOpen = OPEN_STATUSES.has(right.status);
     if (leftOpen || rightOpen) {
+      // Itens em aberto: o mais próximo do vencimento (futuro) sobe primeiro;
+      // itens sem vencimento (transferências, comissões) vêm em seguida, por
+      // recência — mantém o "agora" no topo e separa o histórico.
       const leftDue = left.due_at ? safeTime(left.due_at) : Number.POSITIVE_INFINITY;
       const rightDue = right.due_at ? safeTime(right.due_at) : Number.POSITIVE_INFINITY;
       const due = leftDue - rightDue;
