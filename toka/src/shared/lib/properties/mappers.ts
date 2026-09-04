@@ -105,6 +105,8 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
       dto.listing_type === "sale"
         ? pricing.sale_price?.current_amount || 0
         : pricing.rent_price?.current_amount || 0,
+    salePrice: pricing.sale_price?.current_amount || 0,
+    rentPrice: pricing.rent_price?.current_amount || 0,
     condominiumFee: pricing.condominium_fee?.current_amount || 0,
     propertyTax: pricing.property_tax?.current_amount || 0,
     type: propertyTypeLabelFromBackend[String(dto.property_type || "").toLowerCase()] || "Apartamento",

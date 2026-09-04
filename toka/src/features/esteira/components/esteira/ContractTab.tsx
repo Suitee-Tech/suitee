@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../../../../shared/ui/p
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../../../../shared/ui/command";
 import { PreviewVariableForm } from "../../../../shared/components/contract-editor/PreviewVariableForm";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
+import { useAuthUser } from "../../../../shared/context/AuthUserContext";
 import { useDealContractMutationsContext } from "../../../../shared/context/DealContractMutationsContext";
 import { useDealChecklistsContext } from "../../../../shared/context/DealChecklistsContext";
 import { dealService, DealDTO } from "../../../../shared/services/deal.service";
@@ -107,6 +108,7 @@ export function ContractTab({
   const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
   const [sellerLead, setSellerLead] = useState<ApiLead | null>(null);
   const [brokersById, setBrokersById] = useState<Record<string, BrokerDTO>>({});
+  const { user: me } = useAuthUser();
   const [ownerLeadsById, setOwnerLeadsById] = useState<Record<string, ApiLead>>({});
 
   const [contract, setContract] = useState<Contract | null>(null);
@@ -280,6 +282,30 @@ export function ContractTab({
       },
     );
   }, [dealDetails?.id, property?.id, property?.capturing_brokers?.length, dealDetails?.broker_participations?.length, brokersById]);
+
+  // Garante que o próprio corretor logado esteja sempre em brokersById, mesmo
+  // sem permissão de leitura (brokers:read), para o template de contrato
+  // resolver o nome do captador/visitador/fechamento quando for o próprio.
+  useEffect(() => {
+    const mid = me?.id;
+    if (!mid) return;
+    setBrokersById((prev) => {
+      if (prev[mid]) return prev;
+      return {
+        ...prev,
+        [mid]: {
+          id: mid,
+          name: me.fullname || me.email || "Você",
+          role: me.role || "corretor",
+          avatar: me.avatar_url || "",
+          active: true,
+          tenant_id: "",
+          created_at: "",
+          updated_at: "",
+        },
+      };
+    });
+  }, [me?.id, me?.fullname, me?.avatar_url]);
 
   const [loadingContract, setLoadingContract] = useState(false);
   const [generating, setGenerating] = useState(false);
