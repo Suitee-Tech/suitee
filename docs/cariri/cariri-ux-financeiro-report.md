@@ -303,3 +303,41 @@ não encontram o corretor → caem no **id cru** e na **foto ausente**.
 **Validação:** `tsc` 0 erros; frontend reconstruído; `c02` passa. Agora, no próprio acesso de um
 corretor, o card "Corretores captadores" exibe o **nome** do corretor logado e o card usa o
 **avatar** do usuário quando disponível.
+
+### Resolução do corretor em todo o app (roleta de leads + Esteira)
+
+Além do card "Corretores captadores" (PropertyDetails), a **mesma** resolução de identidade do
+corretor logado foi garantida nos demais pontos que exibem corretor:
+
+- **`shared/context/AgentsContext.tsx`** (`agentsWithMe`) — o contexto de corretores **sempre**
+  inclui o usuário logado (nome + avatar), mesmo sem `brokers:read`. Como a roleta de leads,
+  Comissões e Lançamentos consomem `useAgentsContext().agents`, eles passam a resolver o nome do
+  **próprio corretor** automaticamente:
+  - Roleta de leads: coluna "Corretor"/histórico (`brokerObj = agents.find(...)`, `LeadRoulette`).
+  - Comissões (`brokerName`), Lançamentos (`agents.find(...)?.name`), PropertyDetails.
+- **`features/esteira/components/esteira/ContractTab.tsx`** — o template de contrato/proposta
+  usa `brokersById` (fetch próprio, não o contexto). Adicionado o corretor logado a `brokersById`
+  como fallback, para o documento resolver o nome do **captador/visitador/fechamento** quando for
+  o próprio usuário (mesmo sem `brokers:read`).
+
+**Validação:** `tsc` 0 erros; frontend reconstruído. O FinancialPreviewCard da Esteira exibe o
+**papel** (captador/fechamento), não o nome — não há id cru nesse card; a resolução de nome fica
+no template de contrato (cobrindo o corretor logado).
+
+---
+
+## Enhancement — Card de imóvel (`/imoveis`): tipo de negócio + valor + tooltip
+
+Melhoria no **card do imóvel** para ajudar o corretor a encontrar o imóvel com mais fit:
+
+- **Badges do tipo de negócio** — `VENDA` (info) / `LOCAÇÃO` (ok) / `PERMUTA` (warning), derivados de
+  `available_for` (com fallback para `listing_type`). Exibidos no card.
+- **Valor por negócio** — `Venda: R$ …` e `Locação: R$ …/mês` exibidos quando os respectivos preços
+  existem (`salePrice`/`rentPrice`). Adicionados os campos `salePrice`/`rentPrice` ao `Property`
+  (`shared/data.ts`) e preenchidos no mapper (`shared/lib/properties/mappers.ts`).
+- **Tooltip no nome** — `title={p.title}` no botão do nome do imóvel (truncate), para não haver
+  overflow/esconder o texto completo.
+- Arquivo: `src/shared/pages/Properties.tsx` (badges + valores + tooltip).
+
+**Validação:** `tsc` 0 erros; frontend reconstruído; verificado visualmente (card exibindo
+"VENDA", "LOCAÇÃO", "Venda: R$ 1.180.000,00", "Locação: R$ 350.000,00/mês"); `c01`/`c02` passam.
