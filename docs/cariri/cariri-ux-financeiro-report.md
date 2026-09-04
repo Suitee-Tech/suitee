@@ -273,3 +273,33 @@ no `useForm` quanto no `useEffect` de `reset` ao abrir, sem ligar ao usuário lo
   que usa `broker.id = user.id`).
 
 **Validação:** `tsc` 0 erros; frontend reconstruído.
+
+---
+
+## Fix — Identidade do corretor no próprio acesso (id cru / foto ausente)
+
+**Bug (UX):** quando o usuário está no **perfil de corretor** e abre um imóvel que **cadastrou**
+(ou um lead atribuído a ele), no **histórico CRM** o card "Corretores captadores" mostrava um
+**id ilegível** (`da61030e-...`) em vez do nome, e o card do próprio corretor não exibia a
+**foto**.
+
+**Causa raiz:** a `AgentsContext` só popula a lista de corretores quando o usuário tem a
+permissão `brokers:read`:
+```
+if (!canReadBrokers) { setAgents([]); return; }
+```
+Num perfil **corretor** (que não lê a lista de corretores), `agents` fica **vazio**, então
+a resolução `brokerNameById.get(b.id)` (PropertyDetails) e `agents.find(...)` (LeadRoulette)
+não encontram o corretor → caem no **id cru** e na **foto ausente**.
+
+**Correção:**
+- [`shared/context/AgentsContext.tsx`](/Users/macbookair/toca/toka/src/shared/context/AgentsContext.tsx) —
+  nova prop `me` (usuário logado) e memo `agentsWithMe`: **sempre** inclui o próprio usuário na
+  lista de corretores (mesmo com `agents` vazio), de modo que o próprio corretor resolve para
+  **nome + avatar**; sem duplicar quando já presente.
+- [`apps/admin/CRMProviders.tsx`](/Users/macbookair/toca/toka/src/apps/admin/CRMProviders.tsx) —
+  passa `me={user}` ao provider.
+
+**Validação:** `tsc` 0 erros; frontend reconstruído; `c02` passa. Agora, no próprio acesso de um
+corretor, o card "Corretores captadores" exibe o **nome** do corretor logado e o card usa o
+**avatar** do usuário quando disponível.
