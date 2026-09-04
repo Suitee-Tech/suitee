@@ -12,6 +12,17 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Property, formatPropertyAddress, PropertyStatus } from "../data";
+import { formatMoneyBR } from "../utils/format";
+
+const BUSINESS_TYPE_LABEL: Record<string, string> = { sale: "Venda", venda: "Venda", rent: "Locação", locacao: "Locação", exchange: "Permuta", permuta: "Permuta" };
+const BUSINESS_TYPE_TONE: Record<string, string> = {
+  sale: "bg-status-info-soft text-status-info border-status-info/30",
+  venda: "bg-status-info-soft text-status-info border-status-info/30",
+  rent: "bg-status-ok-soft text-status-ok border-status-ok/30",
+  locacao: "bg-status-ok-soft text-status-ok border-status-ok/30",
+  exchange: "bg-status-warning-soft text-status-warning border-status-warning/30",
+  permuta: "bg-status-warning-soft text-status-warning border-status-warning/30",
+};
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { PropertyMap } from "../components/PropertyMap";
@@ -235,6 +246,7 @@ export function Properties() {
                       <button
                         type="button"
                         onClick={() => navigate(`/imoveis/${p.id}`)}
+                        title={p.title}
                         className="text-base font-bold text-foreground truncate group-hover:text-primary-600 transition-colors"
                       >
                         {p.title}
@@ -247,6 +259,25 @@ export function Properties() {
                       <SharedBadge companyName={p.sharedFrom.companyName} />
                     ) : null}
                   </div>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {(p.availableFor && p.availableFor.length > 0 ? p.availableFor : p.listingType ? [p.listingType] : []).map((t) => {
+                      const tone = BUSINESS_TYPE_TONE[String(t).toLowerCase()] || "status-info";
+                      return (
+                        <span
+                          key={t}
+                          className={"px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wide " + (BUSINESS_TYPE_TONE[String(t).toLowerCase()] || "bg-status-info-soft text-status-info border-status-info/30")}
+                        >
+                          {BUSINESS_TYPE_LABEL[String(t).toLowerCase()] || t}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  {(p.salePrice ?? 0) > 0 && (
+                    <p className="text-sm font-bold text-foreground">Venda: {formatMoneyBR(p.salePrice)}</p>
+                  )}
+                  {(p.rentPrice ?? 0) > 0 && (
+                    <p className="text-sm font-bold text-foreground">Locação: {formatMoneyBR(p.rentPrice)}<span className="text-muted-foreground font-medium">/mês</span></p>
+                  )}
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-xs text-muted-foreground">{p.type}</span>
                     <span className="text-xs font-bold text-foreground">{p.status}</span>
