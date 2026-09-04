@@ -20,6 +20,7 @@ import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
 import type { FilterAction } from "./state";
 import { formatCurrency } from "./presentation";
+import { formatISODateBR } from "../../utils/format";
 import type { FinanceConfirmOptions } from "./sectionTypes";
 
 type ConciliacaoSectionProps = {
@@ -152,13 +153,13 @@ export function ConciliacaoSection({
  return matchesSearch && matchesStatus;
  });
  setExportConfig({
- title: "Relatorio de Conciliacao Bancaria",
- subtitle: "Movimentacoes conciliadas e pendentes - suitee",
+ title: "Relatório de Conciliação Bancária",
+ subtitle: "Movimentações conciliadas e pendentes — Suíte",
  filterDescription: [conciliacaoSearch && `Busca: "${conciliacaoSearch}"`, conciliacaoStatusFilter !== 'Todos' && `Status: ${conciliacaoStatusFilter}`].filter(Boolean).join(' | ') || undefined,
  columns: [
  { key: 'data', label: 'Data' },
  { key: 'tipo', label: 'Tipo' },
- { key: 'desc', label: 'Descricao' },
+ { key: 'desc', label: 'Descrição' },
  { key: 'contrato', label: 'Contrato' },
  { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => v >= 0 ? formatCurrency(v) : `-${formatCurrency(v)}` },
  { key: 'status', label: 'Status' },
@@ -166,16 +167,16 @@ export function ConciliacaoSection({
  data: filteredConciliacao,
  dateKey: 'data',
  summaryRows: [
- { label: 'Movimentacoes', value: String(filteredConciliacao.length) },
+ { label: 'Movimentações', value: String(filteredConciliacao.length) },
  { label: 'Conciliadas', value: String(filteredConciliacao.filter(i => i.status === 'Conciliado').length), color: '#059669' },
  { label: 'Pendentes', value: String(filteredConciliacao.filter(i => i.status === 'Pendente').length), color: '#d97706' },
- { label: 'Divergencias', value: String(filteredConciliacao.filter(i => i.status === 'Divergência').length), color: '#e11d48' },
+ { label: 'Divergências', value: String(filteredConciliacao.filter(i => i.status === 'Divergência').length), color: '#e11d48' },
  ],
  recalcSummary: (d) => [
- { label: 'Movimentacoes', value: String(d.length) },
+ { label: 'Movimentações', value: String(d.length) },
  { label: 'Conciliadas', value: String(d.filter((i: any) => i.status === 'Conciliado').length), color: '#059669' },
  { label: 'Pendentes', value: String(d.filter((i: any) => i.status === 'Pendente').length), color: '#d97706' },
- { label: 'Divergencias', value: String(d.filter((i: any) => i.status === 'Divergência').length), color: '#e11d48' },
+ { label: 'Divergências', value: String(d.filter((i: any) => i.status === 'Divergência').length), color: '#e11d48' },
  ],
  });
  }}
@@ -221,7 +222,7 @@ export function ConciliacaoSection({
  type="text"
  value={conciliacaoSearch}
  onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'conciliacao', search: e.target.value })}
- placeholder="Buscar descricao, contrato..."
+ placeholder="Buscar descrição, contrato..."
  className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-muted/50"
  />
  </div>
@@ -259,11 +260,11 @@ export function ConciliacaoSection({
  <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide bg-muted/50">
  <th className="px-6 py-4">Data</th>
  <th className="px-6 py-4">Tipo</th>
- <th className="px-6 py-4">Descricao</th>
+ <th className="px-6 py-4">Descrição</th>
  <th className="px-6 py-4">Contrato</th>
  <th className="px-6 py-4">Valor</th>
  <th className="px-6 py-4">Status</th>
- <th className="px-6 py-4 text-right">Acoes</th>
+ <th className="px-6 py-4 text-right">Ações</th>
  </tr>
  </thead>
  <tbody className="divide-y divide-border">
@@ -328,8 +329,8 @@ export function ConciliacaoSection({
  className="text-muted-foreground hover:text-primary-600 ml-auto"
  onClick={() => {
  openConfirm({
- title: 'Confirmar Conciliacao',
- description: `Deseja conciliar a movimentacao "${item.desc}" (${item.valor >= 0 ? formatCurrency(item.valor) : `-${formatCurrency(item.valor)}`})?`,
+ title: 'Confirmar Conciliação',
+ description: `Deseja conciliar a movimentação "${item.desc}" (${item.valor >= 0 ? formatCurrency(item.valor) : `-${formatCurrency(item.valor)}`})?`,
  confirmLabel: 'Conciliar',
  variant: 'default',
  doubleConfirm: false,
@@ -357,7 +358,7 @@ export function ConciliacaoSection({
     label: 'Desfazer',
     onClick: () => {
      updateTransaction(item.id, { status: 'Pendente' });
-     toast.info('Conciliacao revertida para Pendente');
+     toast.info('Conciliação revertida para Pendente');
     },
    },
   });

@@ -75,6 +75,7 @@ export function ContasSection({
 }: ContasSectionProps) {
   const [loading, setLoading] = useState(true);
   const [allAccounts, setAllAccounts] = useState<UtilityAccount[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Busca contas de consumo reais — por contrato selecionado ou todos
   useEffect(() => {
@@ -93,7 +94,7 @@ export function ContasSection({
           const results = await Promise.all(
             activeRentals.map(c => utilityAccountService.list(c.id).catch(() => [] as UtilityAccount[]))
           );
-          if (active) setAllAccounts(results.flat());
+          if (active) { setAllAccounts(results.flat()); setLoadError(null); }
         }
       } catch {
         if (active) setAllAccounts([]);

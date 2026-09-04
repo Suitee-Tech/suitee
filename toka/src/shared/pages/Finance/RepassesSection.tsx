@@ -130,8 +130,8 @@ export function RepassesSection({
 
  return {
  id: tx.id,
- prop: contract?.client || 'Proprietario nao identificado',
- imovel: contract?.property_title || 'Imovel avulso',
+ prop: contract?.client || 'Proprietário não identificado',
+ imovel: contract?.property_title || 'Imóvel avulso',
  periodo: formatCompetencia((tx as any).month || tx.date.substring(0, 7)),
  aluguel: valorBruto,
  taxa: taxa,
@@ -218,17 +218,17 @@ export function RepassesSection({
  <Button
  variant="outline"
  onClick={() => setExportConfig({
- title: "Relatorio de Repasses",
- subtitle: "Repasses aos proprietarios - suitee",
+ title: "Relatório de Repasses",
+ subtitle: "Repasses aos proprietários — Suíte",
  filterDescription: [repasseSearch && `Busca: "${repasseSearch}"`, repasseStatusFilter !== 'Todos' && `Status: ${repasseStatusFilter}`].filter(Boolean).join(' | ') || undefined,
  columns: [
- { key: 'id', label: 'Codigo' },
- { key: 'prop', label: 'Beneficiario' },
+ { key: 'id', label: 'Código' },
+ { key: 'prop', label: 'Beneficiário' },
  { key: 'imovel', label: 'Origem' },
  { key: 'periodo', label: 'Referencia' },
  { key: 'aluguel', label: 'Valor Base', align: 'right', format: (v: number) => formatCurrency(v) },
- { key: 'taxa', label: 'Retencoes e deducoes', align: 'right', format: (v: number) => `-${formatCurrency(v)}` },
- { key: 'liquido', label: 'Valor Liquido', align: 'right', format: (v: number) => formatCurrency(v) },
+ { key: 'taxa', label: 'Retenções e deduções', align: 'right', format: (v: number) => `-${formatCurrency(v)}` },
+ { key: 'liquido', label: 'Valor Líquido', align: 'right', format: (v: number) => formatCurrency(v) },
  { key: 'data', label: 'Data Repasse' },
  { key: 'status', label: 'Status' },
  ],
@@ -264,7 +264,7 @@ export function RepassesSection({
  confirmLabel: 'Processar Todos',
  variant: 'warning',
  doubleConfirm: true,
- doubleConfirmLabel: 'Todos os repasses pendentes serao aprovados e processados.',
+ doubleConfirmLabel: 'Todos os repasses pendentes serão aprovados e processados.',
  onConfirm: async () => {
  let ok = 0;
  for (const tr of pendingTransfers) {
@@ -304,7 +304,7 @@ export function RepassesSection({
  type="text"
  value={repasseSearch}
  onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'repasse', search: e.target.value })}
- placeholder="Buscar por codigo, proprietario ou imovel..."
+ placeholder="Buscar por código, proprietário ou imóvel..."
  className="w-full pl-9 pr-4 py-2 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
@@ -442,16 +442,16 @@ export function RepassesSection({
   } else {
     openConfirm({
       title: 'Processar Repasse',
-      description: `Deseja processar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"? Isso indica que o deposito foi realizado.`,
+      description: `Deseja processar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"? Isso indica que o depósito foi realizado.`,
       confirmLabel: 'Processar',
       variant: 'warning',
       doubleConfirm: true,
-      doubleConfirmLabel: 'O repasse sera marcado como concluido. Verifique se o deposito foi realizado.',
+      doubleConfirmLabel: 'O repasse será marcado como concluído. Verifique se o depósito foi realizado.',
       onConfirm: async () => {
         try {
           await processTransfer(item._transferId!);
           closeConfirm();
-          toast.success('Repasse processado', { description: `${item.prop} - ${formatCurrency(item.liquido)} concluido.` });
+          toast.success('Repasse processado', { description: `${item.prop} - ${formatCurrency(item.liquido)} concluído.` });
         } catch (error) {
           toast.error('Erro ao processar repasse');
           throw error;
@@ -476,7 +476,7 @@ export function RepassesSection({
  confirmLabel: 'Dar Baixa',
  variant: 'warning',
  doubleConfirm: true,
- doubleConfirmLabel: 'O repasse sera marcado como pago. Verifique se o deposito foi realizado.',
+ doubleConfirmLabel: 'O repasse será marcado como pago. Verifique se o depósito foi realizado.',
  onConfirm: async () => {
  await updateTransaction(item.id, { status: 'Pago' });
  closeConfirm();
@@ -523,7 +523,7 @@ export function RepassesSection({
  size="icon"
  onClick={() => setAudit({ entityId: item.id, label: item.prop + ' - ' + item.periodo })}
  className="size-7 text-muted-foreground"
- title="Historico de alteracoes"
+ title="Histórico de alterações"
  >
  <History className="w-3.5 h-3.5" />
  </Button>

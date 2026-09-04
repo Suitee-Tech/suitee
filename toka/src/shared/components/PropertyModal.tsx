@@ -145,6 +145,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
     watch,
     setValue,
     getValues,
+    trigger,
   } = useForm<PropertyFormData>({
     defaultValues: property
       ? {
@@ -278,7 +279,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
       setCepLoading(false);
       // Só depois da consulta valida os campos preenchidos (evita erro durante o load).
       if (filled) {
-        form.trigger(["address.street", "address.neighborhood", "address.city", "address.state", "address.stateCode"]).catch(() => {});
+        trigger(["address.street", "address.neighborhood", "address.city", "address.state", "address.stateCode"]).catch(() => {});
       }
     }
   };

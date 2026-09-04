@@ -95,12 +95,12 @@ const CHARGE_CATEGORIES = [
 ];
 
 const MONTHS = [
- "Janeiro", "Fevereiro", "Marco", "Abril", "Maio", "Junho",
+ "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
 ];
 
 const RECURRENCE_OPTIONS = [
- { value: "unica", label: "Cobranca Unica" },
+ { value: "unica", label: "Cobrança Única" },
  { value: "mensal", label: "Mensal (Recorrente)" },
  { value: "parcelada", label: "Parcelada" },
 ];
@@ -158,7 +158,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
 
  const validateStep1 = (): boolean => {
  const newErrors: Partial<Record<keyof ChargeFormData, string>> = {};
- if (!form.description.trim()) newErrors.description = "Descricao obrigatoria";
+ if (!form.description.trim()) newErrors.description = "Descrição obrigatória";
  if (!form.category) newErrors.category = "Selecione uma categoria";
  const val = parseCurrencyValue(form.value);
  if (val <= 0) newErrors.value = "Valor deve ser maior que zero";
@@ -169,7 +169,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  const validateStep2 = (): boolean => {
  const newErrors: Partial<Record<keyof ChargeFormData, string>> = {};
  const day = parseInt(form.dueDay);
- if (isNaN(day) || day < 1 || day > 31) newErrors.dueDay = "Dia invalido";
+ if (isNaN(day) || day < 1 || day > 31) newErrors.dueDay = "Dia inválido";
  if (form.recurrence === "parcelada") {
  const inst = parseInt(form.installments);
  if (isNaN(inst) || inst < 2 || inst > 60)
@@ -273,7 +273,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  className="text-xl font-bold text-foreground mb-2"
  >
  {installmentCount > 1
- ? `${installmentCount} cobrancas criadas`
+ ? `${installmentCount} cobranças criadas`
  : "Cobranca criada"}
  </motion.h2>
  <motion.p
@@ -307,7 +307,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  <Plus className="w-5 h-5" />
  </div>
  <div>
- <h2 className="text-lg font-bold text-foreground">Nova Cobranca</h2>
+ <h2 className="text-lg font-bold text-foreground">Nova Cobrança</h2>
  <p className="text-sm text-muted-foreground">
  {contract.id} - {contract.client}
  </p>
@@ -703,7 +703,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  </div>
  )}
  <div className="flex justify-between items-center">
- <span className="text-sm text-muted-foreground">1o Vencimento</span>
+ <span className="text-sm text-muted-foreground">1º Vencimento</span>
  <span className="text-sm font-bold text-foreground">
  {form.dueDay.padStart(2, "0")}/{form.dueMonth}/{form.dueYear}
  </span>
@@ -711,7 +711,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  <div className="flex justify-between items-center">
  <span className="text-sm text-muted-foreground">
  {form.recurrence === "parcelada"
- ? "Cobrancas a criar"
+ ? "Cobranças a criar"
  : "Tipo"}
  </span>
  <span className="text-sm font-bold text-foreground">
@@ -833,7 +833,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  const newErrors: Partial<Record<keyof RepasseFormData, string>> = {};
  if (grossValue <= 0) newErrors.grossValue = "Valor deve ser maior que zero";
  if (adminFeePct < 0 || adminFeePct > 100) newErrors.adminFeePct = "Percentual invalido";
- if (netValue < 0) newErrors.utilityDeductions = "Deducoes excedem o valor bruto";
+ if (netValue < 0) newErrors.utilityDeductions = "Deduções excedem o valor bruto";
  setErrors(newErrors);
  return Object.keys(newErrors).length === 0;
  };
@@ -984,7 +984,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </div>
  </div>
 
- {/* Competencia */}
+ {/* Competência */}
  <div>
  <label className="block text-sm font-bold text-foreground mb-3">
  Competencia *
@@ -1032,7 +1032,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  {/* Valores */}
  <div>
  <label className="block text-sm font-bold text-foreground mb-3">
- Valores e Deducoes
+ Valores e Deduções
  </label>
  <div className="space-y-4">
  {/* Gross Value */}
@@ -1063,7 +1063,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  {/* Admin Fee */}
  <div>
  <label className="block text-xs font-medium text-foreground mb-1">
- Taxa de Administracao (%)
+ Taxa de Administração (%)
  </label>
  <div className="relative">
  <Percent className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -1087,7 +1087,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  {/* Utility Deductions */}
  <div>
  <label className="block text-xs font-medium text-foreground mb-1">
- Deducoes de Contas (R$)
+ Deduções de Contas (R$)
  </label>
  <div className="relative">
  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -1106,7 +1106,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  {/* Maintenance Deductions */}
  <div>
  <label className="block text-xs font-medium text-foreground mb-1">
- Deducoes de Manutencao (R$)
+ Deduções de Manutenção (R$)
  </label>
  <div className="relative">
  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -1158,7 +1158,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </div>
  <div className="flex justify-between items-center py-1 text-status-critical">
  <span className="text-sm">
- (-) Taxa de Administracao ({form.adminFeePct}%)
+ (-) Taxa de Administração ({form.adminFeePct}%)
  </span>
  <span className="text-sm font-bold">
  -{formatCurrency(adminFeeValue)}
@@ -1166,7 +1166,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </div>
  {utilityDed > 0 && (
  <div className="flex justify-between items-center py-1 text-status-critical">
- <span className="text-sm">(-) Deducoes de contas</span>
+ <span className="text-sm">(-) Deduções de contas</span>
  <span className="text-sm font-bold">
  -{formatCurrency(utilityDed)}
  </span>
@@ -1182,7 +1182,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  )}
  <div className="border-t-2 border-border pt-3 flex justify-between items-center">
  <span className="text-base font-bold text-foreground">
- Valor Liquido
+ Valor Líquido
  </span>
  <span
  className={clsx(

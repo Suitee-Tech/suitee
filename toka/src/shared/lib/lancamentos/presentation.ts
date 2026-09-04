@@ -1,4 +1,5 @@
 import type { Contract } from "../../contracts/types";
+import { formatCompetencia } from "../../utils/format";
 import type { Lead, Property } from "../../data";
 import type { Agent } from "../../types/agent";
 import type { Charge } from "../../services/charge.service";
@@ -214,7 +215,7 @@ export function enrichLancamentos(
     const referenceMonth = referenceMonthOf(lancamento);
     const flow = flowOf(lancamento, contract);
     const contractLabel = shortContract(contract, contractId);
-    const subtitle = [contractLabel ? `Contrato ${contractLabel}` : undefined, clean(contract?.client), referenceMonth ? `Competência ${referenceMonth}` : undefined]
+    const subtitle = [contractLabel ? `Contrato ${contractLabel}` : undefined, clean(contract?.client), referenceMonth ? `Competência ${formatCompetencia(referenceMonth)}` : undefined]
       .filter(Boolean)
       .join(" · ") || undefined;
 
@@ -254,7 +255,7 @@ export function enrichLancamentos(
     const originLabel = flow === "sale"
       ? `Venda${propertyTitle ? ` · ${propertyTitle}` : ""}`
       : flow === "rent"
-        ? `Locação${propertyTitle ? ` · ${propertyTitle}` : ""}${referenceMonth ? ` · ${referenceMonth}` : ""}`
+        ? `Locação${propertyTitle ? ` · ${propertyTitle}` : ""}${referenceMonth ? ` · ${formatCompetencia(referenceMonth)}` : ""}`
         : propertyTitle
           ? `${propertyTitle}${contractLabel ? ` · Contrato ${contractLabel}` : ""}`
           : lancamento.origin.label;
