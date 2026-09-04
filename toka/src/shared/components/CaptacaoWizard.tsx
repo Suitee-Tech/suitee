@@ -25,6 +25,7 @@ import { PropertyPicker } from "./PropertyPicker";
 import { LeadPicker } from "./LeadPicker";
 import { DeferredMediaSection } from "./DeferredMediaSection";
 import { useAgentsContext } from "../context/AgentsContext";
+import { useAuth } from "../context/AuthContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import {
@@ -203,6 +204,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
   const navigate = useNavigate();
   const { leads, updateLeadStatus } = useLeadsContext();
   const { agents } = useAgentsContext();
+  const { user: authUser } = useAuth();
   const { properties, fetchProperties } = usePropertiesContext();
     const handleCepEnrich = async (cep: string) => {
     try {
@@ -235,7 +237,7 @@ const [step, setStep] = useState<Step>(1);
       listing_type: "sale",
       condition: "used",
       value_cents: 0,
-      capturing_brokers: [{ broker_id: "", brokerage_type: "captacao", commission_pct: 100, creci: "" }],
+      capturing_brokers: [{ broker_id: authUser?.id ?? "", brokerage_type: "captacao", commission_pct: 100, creci: "" }],
       address_state_code: "",
       images: [],
     },
@@ -336,13 +338,13 @@ const [step, setStep] = useState<Step>(1);
         listing_type: "sale",
         condition: "used",
         value_cents: 0,
-        capturing_brokers: [{ broker_id: "", brokerage_type: "captacao", commission_pct: 100, creci: "" }],
+        capturing_brokers: [{ broker_id: authUser?.id ?? "", brokerage_type: "captacao", commission_pct: 100, creci: "" }],
         address_state_code: "",
         images: [],
       });
       setStep(1);
     }
-  }, [open, initialOwnerLeadId, form]);
+  }, [open, initialOwnerLeadId, form, authUser?.id]);
 
   // On open, fetch owner leads fresh (server-side role filter) so the latest
   // captação leads show even when the in-memory context list is stale or the

@@ -251,8 +251,8 @@ export function CepField<T extends FieldValues>({
             ref={field.ref}
             value={field.value as string | undefined}
             onChange={field.onChange}
-            onBlur={(e) => {
-              field.onBlur(e);
+            onBlur={() => {
+              field.onBlur();
               const cep = String(field.value || "");
               if (onCep && cep.length === 8) onCep(cep);
             }}

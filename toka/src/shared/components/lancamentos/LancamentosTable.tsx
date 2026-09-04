@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Briefcase, ChevronLeft, ChevronRight, Crown, FileText, Home, Wallet } from "lucide-react";
 import { clsx } from "clsx";
 
-import { formatMoneyBR } from "../../utils/format";
+import { formatMoneyBR, formatISODateBR } from "../../utils/format";
 import { groupFinanceList, groupHeaderCell } from "../../pages/Finance/listGroups";
 import { computeDivergence, describeDivergence, divergenceReasonLabel } from "../../lib/lancamentos/divergence";
 import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
@@ -28,11 +28,7 @@ const KIND_META: Record<LancamentoKind, { label: string; icon: typeof FileText; 
 
 const formatDate = (iso?: string) => {
   if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
-  } catch {
-    return iso.split("T")[0];
-  }
+  return formatISODateBR(iso) || "—";
 };
 
 export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionColumn }: LancamentosTableProps) {

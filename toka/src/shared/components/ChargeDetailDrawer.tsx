@@ -25,7 +25,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router";
 
 import { Button } from "../ui/button";
-import { formatCompetencia } from "../utils/format";
+import { formatCompetencia, formatISODateBR, formatDateTimeBR } from "../utils/format";
 import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
 import { chargeToLancamento } from "../lib/lancamentos/mappers";
 import type { Charge } from "../services/charge.service";
@@ -55,22 +55,14 @@ const formatBRL = (cents: number | undefined) => {
 
 const formatDate = (iso?: string) => {
   if (!iso) return "—";
-  try {
-    const d = new Date(iso);
-    return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
-  } catch {
-    return iso.split("T")[0];
-  }
+  const out = formatISODateBR(iso);
+  return out || "—";
 };
 
 const formatDateTime = (iso?: string) => {
   if (!iso) return "—";
-  try {
-    const d = new Date(iso);
-    return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-  } catch {
-    return iso;
-  }
+  const out = formatDateTimeBR(iso);
+  return out || "—";
 };
 
 const CHARGE_TYPE_LABEL: Record<string, string> = {

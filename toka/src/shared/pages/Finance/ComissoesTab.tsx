@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { commissionService, Commission, CommissionStatus } from "../../services/commission.service";
+import { formatMoneyBR, formatISODateBR } from "../../utils/format";
 import { CommissionDetailDrawer, CommissionDrawerAction } from "../../components/CommissionDetailDrawer";
 import { MarkPaidCommissionModal } from "../../components/MarkPaidCommissionModal";
 import { CancelarCobrancaDialog } from "../../components/CancelarCobrancaDialog";
@@ -54,18 +55,22 @@ const STATUS_PILL: Record<CommissionStatus, string> = {
   CANCELLED: "bg-muted text-muted-foreground border-border",
 };
 
+const STATUS_LABEL: Record<CommissionStatus, string> = {
+  PENDING: "Pendente",
+  APPROVED: "Aprovada",
+  PAID: "Paga",
+  REVERSED: "Estornada",
+  CANCELLED: "Cancelada",
+};
+
 const formatBRL = (v?: number) => {
   if (v === undefined || v === null || isNaN(v)) return "—";
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return formatMoneyBR(v);
 };
 
 const formatDate = (iso?: string) => {
   if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
-  } catch {
-    return iso.split("T")[0];
-  }
+  return formatISODateBR(iso) || "—";
 };
 
 const isRentalDealType = (value?: string) => {
@@ -368,7 +373,7 @@ export function ComissoesTab() {
                       </td>
                       <td className="px-4 py-3">
                         <span className={clsx("inline-flex px-2 py-0.5 rounded-full text-xs font-bold border", meta)}>
-                          {c.status}
+                          {STATUS_LABEL[c.status] || c.status}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
