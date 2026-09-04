@@ -85,6 +85,60 @@ func (c *CalendarClient) CreateAppointment(ctx context.Context, req CreateAppoin
 }
 
 // ListAppointmentsByDeal lists appointments by deal id
+
+// UpdateAppointmentRequest is the payload to update an appointment.
+type UpdateAppointmentRequest struct {
+	Title       string `json:"title"`
+	Date        string `json:"date"`
+	Time        string `json:"time"`
+	EndTime     string `json:"end_time"`
+	Type        string `json:"type"`
+	Priority    string `json:"priority"`
+	Client      string `json:"client"`
+	LeadID      string `json:"lead_id,omitempty"`
+	Property    string `json:"property"`
+	PropertyID  string `json:"property_id,omitempty"`
+	Agent       string `json:"agent"`
+	AgentID     string `json:"agent_id,omitempty"`
+	DealID      string `json:"deal_id,omitempty"`
+	Status      string `json:"status"`
+	Description string `json:"description,omitempty"`
+}
+
+// UpdateAppointment atualiza um appointment (data/hora/status) no calendar service.
+func (c *CalendarClient) UpdateAppointment(ctx context.Context, id string, req UpdateAppointmentRequest) (*Appointment, error) {
+	path := fmt.Sprintf("/api/v1/calendar/internal/appointments/%s", id)
+	resp, err := c.BaseClient.Do(ctx, http.MethodPut, path, req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("calendar update returned status: %d", resp.StatusCode)
+	}
+	var response struct {
+		Data *Appointment `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, err
+	}
+	return response.Data, nil
+}
+
+// DeleteAppointment remove um appointment do calendar service.
+func (c *CalendarClient) DeleteAppointment(ctx context.Context, id string) error {
+	path := fmt.Sprintf("/api/v1/calendar/internal/appointments/%s", id)
+	resp, err := c.BaseClient.Do(ctx, http.MethodDelete, path, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("calendar delete returned status: %d", resp.StatusCode)
+	}
+	return nil
+}
+
 func (c *CalendarClient) ListAppointmentsByDeal(ctx context.Context, dealID string) ([]*Appointment, error) {
 	path := fmt.Sprintf("/api/v1/calendar/internal/deals/%s/appointments", dealID)
 	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)

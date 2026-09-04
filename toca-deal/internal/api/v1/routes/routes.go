@@ -220,6 +220,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 		// New routes for granular Esteira Digital
 		deals.POST("/:id/proposals", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddProposal)
+		// Operador/corretor agenda uma visita para o cliente (o cliente acompanha no portal).
+		deals.POST("/:id/appointments", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.CreateDealAppointment)
+		// Corretor recomenda um imóvel ao cliente (appears as "Sugestão do seu corretor").
+		deals.PUT("/:id/recommended-property", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.SetRecommendedProperty)
 		// Admin/operador aceita contraproposta do cliente (#424).
 		// Requer `deals:approve` para evitar que corretor feche
 		// negociações de qualquer valor sozinho — mesma proteção do

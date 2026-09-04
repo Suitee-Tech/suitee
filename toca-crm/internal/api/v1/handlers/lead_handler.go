@@ -1445,3 +1445,104 @@ func (h *LeadHandler) GetMatchedProperties(c *gin.Context) {
 
 	response.Success(c, "Matched properties retrieved", matches)
 }
+
+// GetClientPortalOverview godoc
+// @Summary      Client portal overview (lead + imóveis recomendados)
+// @Description  Resolve o(s) lead(s) do cliente convidado (account_id) e,
+// @Description  quando houver preferências, os imóveis recomendados (match #415).
+// @Tags         portal
+// @Accept       json
+// @Produce      json
+// @Success      200  {object}  response.Response{data=[]service.ClientPortalOverviewLead}
+// @Router       /client-portal/overview [get]
+func (h *LeadHandler) GetClientPortalOverview(c *gin.Context) {
+	accountID, err := context.GetAccountID(c.Request.Context())
+	if err != nil || accountID == "" {
+		response.Forbidden(c, "user context required")
+		return
+	}
+	email, _ := context.GetEmail(c.Request.Context())
+	leads, err := h.service.ClientPortalOverview(c.Request.Context(), accountID, email)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Client portal overview retrieved", leads)
+}
+// SetRecommendedProperty godoc
+// @Router       /leads/{id}/recommended-property [put]
+// UpdateLeadVisit godoc @Router /client-portal/leads/{id}/visit [put]
+func (h *LeadHandler) UpdateLeadVisit(c *gin.Context) {
+	id := c.Param("id")
+	var req struct {
+		Date string `json:"date" binding:"required"`
+		Time string `json:"time" binding:"required"`
+	}
+	if !validation.BindJSON(c, &req) { return }
+	if err := h.service.UpdateLeadVisit(c.Request.Context(), id, req.Date, req.Time); err != nil {
+		response.InternalServerError(c, err.Error()); return
+	}
+	response.Success(c, "Visita atualizada", nil)
+}
+
+// CancelLeadVisit godoc @Router /client-portal/leads/{id}/visit [delete]
+func (h *LeadHandler) CancelLeadVisit(c *gin.Context) {
+	id := c.Param("id")
+	if err := h.service.CancelLeadVisit(c.Request.Context(), id); err != nil {
+		response.InternalServerError(c, err.Error()); return
+	}
+	response.Success(c, "Visita cancelada", nil)
+}
+
+// ConfirmLeadVisit godoc @Router /leads/{id}/visit/confirm [put]
+func (h *LeadHandler) ConfirmLeadVisit(c *gin.Context) {
+	id := c.Param("id")
+	if err := h.service.ConfirmLeadVisit(c.Request.Context(), id); err != nil {
+		if err.Error() == "lead not found" { response.NotFound(c, "lead não encontrado"); return }
+		response.InternalServerError(c, err.Error()); return
+	}
+	response.Success(c, "Visita confirmada", nil)
+}
+
+func (h *LeadHandler) SetRecommendedProperty(c *gin.Context) {
+	id := c.Param("id")
+	var req struct {
+		PropertyID string `json:"property_id" binding:"required"`
+	}
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if err := h.service.SetRecommendedProperty(c.Request.Context(), id, req.PropertyID); err != nil {
+		if err.Error() == "lead not found" {
+			response.NotFound(c, "lead não encontrado")
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Imóvel recomendado com sucesso", nil)
+}
+
+// RequestLeadVisit godoc
+// @Router       /client-portal/leads/{id}/visit-request [post]
+func (h *LeadHandler) RequestLeadVisit(c *gin.Context) {
+	id := c.Param("id")
+	var req struct {
+		PropertyID string `json:"property_id"`
+		Date       string `json:"date" binding:"required"`
+		Time       string `json:"time" binding:"required"`
+	}
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if err := h.service.RequestLeadVisit(c.Request.Context(), id, req.PropertyID, req.Date, req.Time); err != nil {
+		if err.Error() == "lead not found" {
+			response.NotFound(c, "lead não encontrado")
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Visita solicitada com sucesso", nil)
+}
+

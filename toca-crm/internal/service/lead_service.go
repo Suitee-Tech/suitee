@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -19,6 +20,8 @@ import (
 	"github.com/oginoino/toca/pkg/metrics"
 	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
+	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/domain"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/toca-crm/internal/repository"
 )
@@ -71,6 +74,7 @@ type LeadService struct {
 	// matched-properties responde "lookup client not configured" e a
 	// rota continua respondendo 500 com mensagem clara.
 	propertyClient propertyLookup
+	calendarClient *clients.CalendarClient
 
 	// crossRepo reads core.partnerships to resolve which partner companies
 	// the caller shares leads with. Wired via WithCrossRepo — optional; when
@@ -103,14 +107,24 @@ func (s *LeadService) WithPropertyClient(c propertyLookup) *LeadService {
 	return s
 }
 
-func (s *LeadService) publishAsync(ctx context.Context, evt events.Event) {
+// WithCalendarClient wires the calendar service client used to sync the
+// lead visit as a real event in the broker's agenda.
+func (s *LeadService) WithCalendarClient(c *clients.CalendarClient) *LeadService {
+	s.calendarClient = c
+	return s
+}
+
+func (s *LeadService) publishAsync(_ context.Context, evt events.Event) {
 	if s.eventBus == nil || evt == nil {
 		return
 	}
+	// Usa um contexto de fundo (não o da request) — o handler HTTP retorna
+	// imediatamente e cancela o ctx da request, o que fazia o publish falhar
+	// com "context canceled" (o evento nunca chegava ao bus → sem e-mail).
 	go func() {
-		ctx2, cancel := context.WithTimeout(ctx, 5*time.Second)
+		backgroundCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := s.eventBus.PublishReliable(ctx2, evt); err != nil {
+		if err := s.eventBus.PublishReliable(backgroundCtx, evt); err != nil {
 			log.Printf("WARN: failed to enqueue %s event: %v", evt.Name(), err)
 		}
 	}()
@@ -883,6 +897,36 @@ func (e ClientInvitedEvent) EventID() string {
 func (e ClientInvitedEvent) Name() string         { return "auth.client.invited" }
 func (e ClientInvitedEvent) Payload() interface{} { return e }
 
+// ClientVisitRequestedEvent é publicado quando o cliente solicita uma visita.
+type ClientVisitRequestedEvent struct {
+	LeadID        string `json:"lead_id"`
+	BrokerID      string `json:"broker_id"`
+	TenantID      string `json:"tenant_id"`
+	ClientName    string `json:"client_name"`
+	ClientEmail   string `json:"client_email"`
+	PropertyID    string `json:"property_id"`
+	Date          string `json:"date"`
+	Time          string `json:"time"`
+	AppointmentID string `json:"appointment_id"`
+}
+
+func (e ClientVisitRequestedEvent) EventID() string { return fmt.Sprintf("%s-%s-%s", e.Name(), e.LeadID, e.Date+ " "+ e.Time) }
+func (e ClientVisitRequestedEvent) Name() string         { return "client.visit.requested" }
+func (e ClientVisitRequestedEvent) Payload() interface{} { return e }
+
+// ClientVisitConfirmedEvent é publicado quando o corretor confirma a visita.
+type ClientVisitConfirmedEvent struct {
+	LeadID     string `json:"lead_id"`
+	BrokerID   string `json:"broker_id"`
+	TenantID   string `json:"tenant_id"`
+	ClientEmail string `json:"client_email"`
+	Date       string `json:"date"`
+	Time       string `json:"time"`
+}
+func (e ClientVisitConfirmedEvent) EventID() string { return fmt.Sprintf("%s-%s", e.Name(), e.LeadID) }
+func (e ClientVisitConfirmedEvent) Name() string         { return "client.visit.confirmed" }
+func (e ClientVisitConfirmedEvent) Payload() interface{} { return e }
+
 func (s *LeadService) InviteClient(ctx context.Context, id string) error {
 	l, err := s.repo.GetByID(ctx, id)
 	if err != nil {
@@ -977,4 +1021,206 @@ func (s *LeadService) InviteClient(ctx context.Context, id string) error {
 	}
 
 	return nil
+}
+
+// ClientPortalOverviewLead é o payload do GET /client-portal/overview.
+// Para um cliente convidado (account_id), devolve o(s) lead(s) ligado(s) e,
+// quando houver preferências de busca, os imóveis recomendados (match #415).
+type ClientPortalOverviewLead struct {
+	ID                    string             `json:"id"`
+	Name                  string             `json:"name"`
+	Email                 string             `json:"email"`
+	Phone                 string             `json:"phone"`
+	Interest              *lead.LeadProperty `json:"interest,omitempty"`
+	HasPreferences        bool               `json:"has_preferences"`
+	RecommendedPropertyID string             `json:"recommended_property_id,omitempty"`
+	RecommendedProperty   *clients.PropertyDTO `json:"recommended_property,omitempty"`
+	BrokerName            string             `json:"broker_name,omitempty"`
+	BrokerEmail           string             `json:"broker_email,omitempty"`
+	VisitRequest          *lead.VisitRequest `json:"visit_request,omitempty"`
+	MatchedProperties     []MatchedProperty  `json:"matched_properties"`
+}
+
+
+// SetRecommendedProperty registra o imóvel recomendado pelo corretor ao lead/cliente.
+// RequestLeadVisit registra a solicitação de visita do cliente para o imóvel
+// recomendado (lead-scoped; não depende de negócio).
+func (s *LeadService) RequestLeadVisit(ctx context.Context, leadID, propertyID, date, time string) error {
+	l, err := s.repo.GetByID(ctx, leadID)
+	if err != nil {
+		return err
+	}
+	if l == nil {
+		return fmt.Errorf("lead not found")
+	}
+	l.VisitRequest = &lead.VisitRequest{PropertyID: propertyID, Date: date, Time: time, Status: "Aguardando"}
+	// Cria o evento de agenda do corretor (toca-calendar), quando disponível.
+	if s.calendarClient != nil {
+		if appt, aerr := s.calendarClient.CreateAppointment(ctx, s.buildCalendarVisit(l, propertyID, date, time, "Agendado")); aerr == nil && appt != nil {
+			l.VisitRequest.AppointmentID = appt.ID
+		}
+	}
+	if err := s.repo.Update(ctx, l); err != nil {
+		return err
+	}
+	// Notifica o corretor da visita solicitada pelo cliente.
+	s.publishAsync(ctx, ClientVisitRequestedEvent{
+		LeadID: l.ID, BrokerID: l.AssignedBrokerID, TenantID: l.TenantID,
+		ClientName: l.Name, ClientEmail: l.Email, PropertyID: propertyID,
+		Date: date, Time: time, AppointmentID: l.VisitRequest.AppointmentID,
+	})
+	return nil
+}
+
+// buildCalendarVisit monta o request de appointment da visita no calendário.
+func (s *LeadService) buildCalendarVisit(l *lead.Lead, propertyID, date, time, status string) clients.CreateAppointmentRequest {
+	endTime := ""
+	if t := strings.Split(time, ":"); len(t) == 2 {
+		var h int
+		fmt.Sscanf(t[0], "%d", &h)
+		endTime = fmt.Sprintf("%02d:%s", (h+1)%24, t[1])
+	}
+	tid, _ := domain.NewTenantID(l.TenantID)
+	return clients.CreateAppointmentRequest{
+		TenantID: tid, Title: "Visita", Date: date, Time: time, EndTime: endTime,
+		Type: "Visita", Priority: "Media", Client: l.Name, LeadID: l.ID,
+		PropertyID: propertyID, Agent: "Portal do Cliente", AgentID: l.AssignedBrokerID,
+		Status: status, DealID: "",
+	}
+}
+
+// UpdateLeadVisit atualiza a data/hora da visita solicitada pelo cliente.
+func (s *LeadService) UpdateLeadVisit(ctx context.Context, leadID, date, time string) error {
+	l, err := s.repo.GetByID(ctx, leadID)
+	if err != nil { return err }
+	if l == nil { return fmt.Errorf("lead not found") }
+	if l.VisitRequest == nil { return fmt.Errorf("no visit requested") }
+	l.VisitRequest.Date = date
+	l.VisitRequest.Time = time
+	l.VisitRequest.Status = "Aguardando"
+	if s.calendarClient != nil && l.VisitRequest.AppointmentID != "" {
+		req := s.buildCalendarVisit(l, l.VisitRequest.PropertyID, date, time, "Agendado")
+		if _, uerr := s.calendarClient.UpdateAppointment(ctx, l.VisitRequest.AppointmentID, clients.UpdateAppointmentRequest{
+			Date: date, Time: time, EndTime: req.EndTime, Status: "Agendado", Title: "Visita", Type: "Visita", Client: l.Name, LeadID: l.ID, AgentID: l.AssignedBrokerID, PropertyID: l.VisitRequest.PropertyID,
+		}); uerr != nil {
+			log.Printf("WARN: failed to update visit appointment: %v", uerr)
+		}
+	}
+	return s.repo.Update(ctx, l)
+}
+
+// CancelLeadVisit cancela a visita solicitada pelo cliente.
+func (s *LeadService) CancelLeadVisit(ctx context.Context, leadID string) error {
+	l, err := s.repo.GetByID(ctx, leadID)
+	if err != nil { return err }
+	if l == nil { return fmt.Errorf("lead not found") }
+	if l.VisitRequest == nil { return fmt.Errorf("no visit requested") }
+	l.VisitRequest.Status = "Cancelado"
+	if s.calendarClient != nil && l.VisitRequest.AppointmentID != "" {
+		_ = s.calendarClient.DeleteAppointment(ctx, l.VisitRequest.AppointmentID)
+	}
+	return s.repo.Update(ctx, l)
+}
+
+// ConfirmLeadVisit confirma a visita (corretor) e notifica o cliente.
+func (s *LeadService) ConfirmLeadVisit(ctx context.Context, leadID string) error {
+	l, err := s.repo.GetByID(ctx, leadID)
+	if err != nil { return err }
+	if l == nil { return fmt.Errorf("lead not found") }
+	if l.VisitRequest == nil { return fmt.Errorf("no visit requested") }
+	l.VisitRequest.Status = "Confirmado"
+	if s.calendarClient != nil && l.VisitRequest.AppointmentID != "" {
+		if _, uerr := s.calendarClient.UpdateAppointment(ctx, l.VisitRequest.AppointmentID, clients.UpdateAppointmentRequest{
+			Date: l.VisitRequest.Date, Time: l.VisitRequest.Time, Status: "Confirmado", Title: "Visita", Type: "Visita", Client: l.Name, LeadID: l.ID, AgentID: l.AssignedBrokerID, PropertyID: l.VisitRequest.PropertyID,
+		}); uerr != nil {
+			log.Printf("WARN: failed to confirm visit appointment: %v", uerr)
+		}
+	}
+	if err := s.repo.Update(ctx, l); err != nil { return err }
+	s.publishAsync(ctx, ClientVisitConfirmedEvent{
+		LeadID: l.ID, BrokerID: l.AssignedBrokerID, TenantID: l.TenantID,
+		ClientEmail: l.Email, Date: l.VisitRequest.Date, Time: l.VisitRequest.Time,
+	})
+	return nil
+}
+
+func (s *LeadService) SetRecommendedProperty(ctx context.Context, leadID, propertyID string) error {
+	l, err := s.repo.GetByID(ctx, leadID)
+	if err != nil {
+		return err
+	}
+	if l == nil {
+		return fmt.Errorf("lead not found")
+	}
+	l.RecommendedPropertyID = propertyID
+	// Snapshot do imóvel recomendado (o operador tem token para acessar o core;
+	// o cliente no portal não). O overview usa esse snapshot para exibir a
+	// sugestão com detalhes.
+	if s.propertyClient != nil {
+		if prop, perr := s.propertyClient.GetPropertyByID(ctx, propertyID); perr == nil {
+			l.RecommendedPropertySnapshot = &lead.RecommendedPropertySnapshot{
+				ID: prop.ID, Title: prop.Title, Neighborhood: prop.Neighborhood,
+				City: prop.City, State: prop.State, SalePrice: prop.SalePrice,
+				RentPrice: prop.RentPrice, ListingType: prop.ListingType, ThumbnailURL: prop.ThumbnailURL,
+			}
+		}
+	}
+	return s.repo.Update(ctx, l)
+}
+
+func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email string) ([]ClientPortalOverviewLead, error) {
+	leads, err := s.repo.FindByAccountID(ctx, accountID, 20)
+	if err != nil {
+		return nil, err
+	}
+	// A identidade do cliente convidado pode divergir entre o account_id
+	// (ensure-client) e o usuário do OTP (Supabase). Como fallback robusto,
+	// busca também pelo e-mail, que é a identidade estável do lead.
+	if len(leads) == 0 && email != "" {
+		if eLeads, eErr := s.repo.FindByEmailGlobal(ctx, email, 20); eErr == nil && len(eLeads) > 0 {
+			leads = eLeads
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ClientPortalOverviewLead, 0, len(leads))
+	for _, l := range leads {
+		item := ClientPortalOverviewLead{
+			ID: l.ID, Name: l.Name, Email: l.Email, Phone: l.Phone,
+			Interest:              l.PropertyInterest,
+			RecommendedPropertyID: l.RecommendedPropertyID,
+			VisitRequest:          l.VisitRequest,
+			MatchedProperties:     []MatchedProperty{},
+		}
+		if l.AssignedBrokerID != "" && s.brokerRepo != nil {
+			if b, berr := s.brokerRepo.GetByID(ctx, l.AssignedBrokerID); berr == nil && b != nil {
+				item.BrokerName = b.Name
+				item.BrokerEmail = b.Email
+			}
+		}
+		if l.RecommendedPropertyID != "" {
+			if l.RecommendedPropertySnapshot != nil {
+				item.RecommendedProperty = &clients.PropertyDTO{
+					ID: l.RecommendedPropertySnapshot.ID, Title: l.RecommendedPropertySnapshot.Title,
+					Neighborhood: l.RecommendedPropertySnapshot.Neighborhood, City: l.RecommendedPropertySnapshot.City,
+					State: l.RecommendedPropertySnapshot.State, SalePrice: l.RecommendedPropertySnapshot.SalePrice,
+					RentPrice: l.RecommendedPropertySnapshot.RentPrice, ListingType: l.RecommendedPropertySnapshot.ListingType,
+					ThumbnailURL: l.RecommendedPropertySnapshot.ThumbnailURL,
+				}
+			} else if s.propertyClient != nil {
+				if prop, perr := s.propertyClient.GetPropertyByID(ctx, l.RecommendedPropertyID); perr == nil {
+					item.RecommendedProperty = prop
+				}
+			}
+		}
+		if l.PropertyInterest != nil && hasAnyPreference(*l.PropertyInterest) {
+			item.HasPreferences = true
+			if matches, mErr := s.MatchProperties(ctx, l.TenantID, l.ID, 10); mErr == nil {
+				item.MatchedProperties = matches
+			}
+		}
+		out = append(out, item)
+	}
+	return out, nil
 }

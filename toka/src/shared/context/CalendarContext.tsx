@@ -281,21 +281,29 @@ export function CalendarProvider({
             setAppointments((prev) => prev.map((a) => (a.id === id ? normalizeAppointment(apiApt, a) : a)));
             calendarCooldownUntilRef.current = Date.now() + 2000;
           }
-        } catch (error) {
+        } catch (error: any) {
           if (!isCurrent()) return;
           ++calendarVersionRef.current;
           console.error("Erro ao atualizar agendamento:", error);
-          // Fetch authoritative state on failure
-          try {
-            const response = await calendarService.getAll();
-            const data = unwrapApiData<ApiAppointment[]>(response);
-            if (data && isCurrent()) {
-              setAppointments(data.map((a) => normalizeAppointment(a)));
+          const status = error?.response?.status;
+          if (status === 404) {
+            // O compromisso foi removido/cancelado (ex. cliente cancelou a visita
+            // pelo portal) — não existe mais para editar.
+            setAppointments((prev) => prev.filter((a) => a.id !== id));
+            toast.error("Este compromisso não existe mais (foi cancelado/removido).");
+          } else {
+            // Fetch authoritative state on failure
+            try {
+              const response = await calendarService.getAll();
+              const data = unwrapApiData<ApiAppointment[]>(response);
+              if (data && isCurrent()) {
+                setAppointments(data.map((a) => normalizeAppointment(a)));
+              }
+            } catch {
+              // Refetch failed — keep optimistic state
             }
-          } catch {
-            // Refetch failed — keep optimistic state
+            toast.error("Erro ao atualizar agendamento.");
           }
-          toast.error("Erro ao atualizar agendamento.");
         }
       })();
 
