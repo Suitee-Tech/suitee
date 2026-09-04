@@ -5,6 +5,7 @@ import { clsx } from "clsx";
 import { formatCurrencyBRL0 } from "../utils/format";
 import { leadService, type MatchedProperty } from "../services/lead.service";
 import { MediaImage } from "./MediaImage";
+import { toast } from "sonner";
 
 interface MatchedPropertiesCardProps {
   leadId: string;
@@ -40,6 +41,19 @@ export function MatchedPropertiesCard({ leadId, compact = true, refreshKey }: Ma
   useEffect(() => {
     void fetchMatches();
   }, [leadId, refreshKey]);
+
+  const [recommendingId, setRecommendingId] = useState<string | null>(null);
+  const handleRecommend = async (propertyId: string) => {
+    setRecommendingId(propertyId);
+    try {
+      await leadService.setRecommendedProperty(leadId, propertyId);
+      toast.success("Imóvel recomendado para este cliente. Ele verá a sugestão no portal.");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Não foi possível recomendar o imóvel.");
+    } finally {
+      setRecommendingId(null);
+    }
+  };
 
   return (
     <section className="w-full min-w-0 bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
@@ -103,7 +117,7 @@ export function MatchedPropertiesCard({ leadId, compact = true, refreshKey }: Ma
         {!loading && !error && data && data.length > 0 && (
           <ul className="min-w-0 space-y-2">
             {data.map((m) => (
-              <MatchCardItem key={m.property.id} match={m} />
+              <MatchCardItem key={m.property.id} match={m} onRecommend={handleRecommend} recommending={recommendingId === m.property.id} />
             ))}
           </ul>
         )}
@@ -112,7 +126,7 @@ export function MatchedPropertiesCard({ leadId, compact = true, refreshKey }: Ma
   );
 }
 
-function MatchCardItem({ match }: { match: MatchedProperty }) {
+function MatchCardItem({ match, onRecommend, recommending }: { match: MatchedProperty; onRecommend: (id: string) => void; recommending: boolean }) {
   const p = match.property;
   const price = p.listing_type === "rent" ? p.rent_price ?? 0 : p.sale_price ?? 0;
   const scoreColor =
@@ -184,6 +198,17 @@ function MatchCardItem({ match }: { match: MatchedProperty }) {
           </div>
         </div>
       </Link>
+      <div className="flex items-center justify-end gap-2 px-3 pb-3 -mt-1">
+        <button
+          type="button"
+          onClick={(e) => { e.preventDefault(); onRecommend(p.id); }}
+          disabled={recommending}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-caption font-semibold text-primary border border-primary/30 hover:bg-primary/5 transition-colors disabled:opacity-60"
+        >
+          {recommending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+          {recommending ? "Recomendando…" : "Recomendar para este cliente"}
+        </button>
+      </div>
     </li>
   );
 }

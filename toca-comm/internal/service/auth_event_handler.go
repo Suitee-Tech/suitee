@@ -3,19 +3,60 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/toca-comm/internal/domain/notification"
 )
 
 type AuthEventHandler struct {
-	emailService *EmailService
+	emailService  *EmailService
+	inAppService  *InAppNotificationService
 }
 
-func NewAuthEventHandler(emailService *EmailService) *AuthEventHandler {
+func NewAuthEventHandler(emailService *EmailService, inAppService *InAppNotificationService) *AuthEventHandler {
 	return &AuthEventHandler{
 		emailService: emailService,
+		inAppService: inAppService,
 	}
+}
+
+// ClientVisitRequestedData é o payload do evento client.visit.requested.
+type ClientVisitRequestedData struct {
+	LeadID        string `json:"lead_id"`
+	BrokerID      string `json:"broker_id"`
+	TenantID      string `json:"tenant_id"`
+	ClientName    string `json:"client_name"`
+	ClientEmail   string `json:"client_email"`
+	PropertyID    string `json:"property_id"`
+	Date          string `json:"date"`
+	Time          string `json:"time"`
+	AppointmentID string `json:"appointment_id"`
+}
+
+// HandleClientVisitRequested notifica o corretor quando o cliente solicita uma visita.
+func (h *AuthEventHandler) HandleClientVisitRequested(ctx context.Context, event events.Event) error {
+	payloadBytes, err := json.Marshal(event.Payload())
+	if err != nil {
+		return err
+	}
+	var data ClientVisitRequestedData
+	if err := json.Unmarshal(payloadBytes, &data); err != nil {
+		return err
+	}
+	logger.Info("Client visit requested", "lead", data.LeadID, "broker", data.BrokerID, "date", data.Date, "time", data.Time)
+	if h.inAppService == nil || data.BrokerID == "" || data.TenantID == "" {
+		return nil
+	}
+	title := "Visita solicitada pelo cliente"
+	content := fmt.Sprintf("%s solicitou uma visita para %s às %s.", data.ClientName, data.Date, data.Time)
+	link := fmt.Sprintf("/agenda?compromisso=%s", data.AppointmentID)
+	if data.AppointmentID == "" {
+		link = "/agenda"
+	}
+	_ = h.inAppService.Create(ctx, data.TenantID, data.BrokerID, notification.InAppTypeSystem, notification.PriorityImportant, title, content, link, map[string]interface{}{"lead_id": data.LeadID, "visit_date": data.Date, "appointment_id": data.AppointmentID})
+	return nil
 }
 
 // UserRegisteredEvent matches toca-auth domain events

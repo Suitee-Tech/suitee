@@ -354,6 +354,32 @@ export interface PortalInforme {
   created_at: string;
 }
 
+export interface PortalMatchedProperty {
+  id: string;
+  title: string;
+  sale_price?: number;
+  rent_price?: number;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+  score?: number;
+}
+
+export interface PortalOverviewLead {
+  id: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  interest?: unknown;
+  has_preferences: boolean;
+  recommended_property_id?: string;
+  recommended_property?: PortalMatchedProperty;
+  broker_name?: string;
+  broker_email?: string;
+  visit_request?: { property_id?: string; date?: string; time?: string; status?: string };
+  matched_properties: Array<{ property: PortalMatchedProperty; score: number }>;
+}
+
 export const portalService = {
   requestOtp: async (contact: string, method: 'email' | 'whatsapp' = 'email'): Promise<void> => {
     await portalApi.post('/auth/otp/request', { contact, method });
@@ -375,6 +401,22 @@ export const portalService = {
 
   getDeals: async () => {
     const response = await portalApi.get('/client-portal/deals');
+    return unwrapPortalData(response);
+  },
+  getOverview: async (): Promise<PortalOverviewLead[]> => {
+    const response = await portalApi.get('/client-portal/overview');
+    return unwrapPortalData<PortalOverviewLead[]>(response);
+  },
+  requestLeadVisit: async (leadId: string, req: { property_id?: string; date: string; time: string }) => {
+    const response = await portalApi.post(`/client-portal/leads/${leadId}/visit-request`, req);
+    return unwrapPortalData(response);
+  },
+  updateLeadVisit: async (leadId: string, req: { date: string; time: string }) => {
+    const response = await portalApi.put(`/client-portal/leads/${leadId}/visit`, req);
+    return unwrapPortalData(response);
+  },
+  cancelLeadVisit: async (leadId: string) => {
+    const response = await portalApi.delete(`/client-portal/leads/${leadId}/visit`);
     return unwrapPortalData(response);
   },
 

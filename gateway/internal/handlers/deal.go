@@ -43,6 +43,14 @@ func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 			strings.HasPrefix(path, "/owner-statements"):
 			pxy.ReverseProxy(cfg.FinancialServiceURL)(c)
 			return
+		case strings.HasPrefix(path, "/overview"):
+			// Portal overview (lead + imóveis recomendados) fica no toca-crm.
+			pxy.ReverseProxy(cfg.CRMServiceURL)(c)
+			return
+		case strings.HasPrefix(path, "/leads/") && (strings.HasSuffix(path, "/visit-request") || strings.HasSuffix(path, "/visit")):
+			// Solicitação/edição/cancelamento de visita (lead-scoped) fica no toca-crm.
+			pxy.ReverseProxy(cfg.CRMServiceURL)(c)
+			return
 		}
 		pxy.ReverseProxy(cfg.DealServiceURL)(c)
 	}

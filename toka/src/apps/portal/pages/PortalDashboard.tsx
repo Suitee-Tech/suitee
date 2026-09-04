@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
+
+function formatBRDate(iso?: string): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
+}
 import { usePortalDeals } from "../context/PortalDealsContext";
-import { portalService, PortalPropertySummary } from "../services/portal.service";
+import { portalService, PortalPropertySummary, type PortalOverviewLead } from "../services/portal.service";
 import { DealStatus, ChecklistItemDTO } from "../../../shared/services/deal.service";
 import {
   Briefcase,
@@ -16,12 +23,14 @@ import {
   Heart,
   Home,
   RefreshCw,
+  Search,
+  UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
 import { NotificationCenter } from "../components/NotificationCenter";
 import { DealSwitcher } from "../components/DealSwitcher";
 import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
-import { PortalEmpty, PortalError, PortalLoading } from "../components/PortalState";
+import { PortalError, PortalLoading } from "../components/PortalState";
 import { DealStageStepper } from "../components/DealStageStepper";
 import { Button } from "../../../shared/ui/button";
 import { Skeleton } from "../../../shared/ui/skeleton";
@@ -117,7 +126,55 @@ export function PortalDashboard() {
   const [propertyError, setPropertyError] = useState(false);
   const [recommendationsError, setRecommendationsError] = useState(false);
   const [overviewReload, setOverviewReload] = useState(0);
+  const [overview, setOverview] = useState<PortalOverviewLead[]>([]);
+  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [visitOpen, setVisitOpen] = useState(false);
+  const [visitReq, setVisitReq] = useState({ date: "", time: "" });
+  const [visitLoading, setVisitLoading] = useState(false);
+  const handleRequestVisit = async (le: PortalOverviewLead) => {
+    if (!visitReq.date || !visitReq.time) { toast.error("Informe a data e o horário da visita."); return; }
+    setVisitLoading(true);
+    try {
+      await portalService.requestLeadVisit(le.id, { property_id: le.recommended_property_id, date: visitReq.date, time: visitReq.time });
+      toast.success("Visita solicitada! Seu corretor confirmará o horário.");
+      setOverview((prev) => prev.map((o) => o.id === le.id ? { ...o, visit_request: { property_id: o.recommended_property_id, date: visitReq.date, time: visitReq.time, status: "Aguardando" } } : o));
+      setVisitOpen(false);
+      setVisitReq({ date: "", time: "" });
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Não foi possível solicitar a visita.");
+    } finally { setVisitLoading(false); }
+  };
+  const [cancelLoading, setCancelLoading] = useState(false);
+  const handleCancelVisit = async (le: PortalOverviewLead) => {
+    setCancelLoading(true);
+    try {
+      await portalService.cancelLeadVisit(le.id);
+      toast.success("Visita cancelada.");
+      setOverview((prev) => prev.map((o) => o.id === le.id ? { ...o, visit_request: { ...(o.visit_request!), status: "Cancelado" } } : o));
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Não foi possível cancelar a visita.");
+    } finally { setCancelLoading(false); }
+  };
   const checklistHashRef = useRef<Record<string, string>>({});
+  useEffect(() => {
+    if (activeDeal) return;
+    let ignore = false;
+    setOverviewLoading(true);
+    portalService
+      .getOverview()
+      .then((data) => {
+        if (!ignore) setOverview(data ?? []);
+      })
+      .catch(() => {
+        if (!ignore) setOverview([]);
+      })
+      .finally(() => {
+        if (!ignore) setOverviewLoading(false);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [activeDeal, overviewReload]);
   const favoritesQuery = usePortalDealFavorites(activeDeal?.id);
   const toggleFavoriteMutation = useToggleDealFavorite(activeDeal?.id);
   const favoriteIds = useMemo(() => new Set(favoritesQuery.data ?? []), [favoritesQuery.data]);
@@ -231,15 +288,176 @@ export function PortalDashboard() {
   }
 
   if (!activeDeal) {
+    // Jornada pré-negócio: cliente convidado ao portal ainda sem negócio na
+    // esteira. Em vez de um estado vazio, apresentamos a jornada (imóveis +
+    // contato) e deixamos claro que, quando um negócio for aberto, ele aparece
+    // aqui — sem perder o contexto do convite.
     return (
       <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
         <h1 className="text-[24px] font-bold text-foreground tracking-tight">{greeting}</h1>
-        <div className="mt-6">
-          <PortalEmpty
-            icon={Briefcase}
-            title="Nenhum negócio ativo"
-            description="Quando um corretor abrir um negócio para você, ele aparecerá aqui."
-          />
+        <div className="mt-6 space-y-4">
+          <div className="rounded-2xl border border-border bg-card p-5">
+            <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+              <Home className="w-4 h-4 text-primary-600" /> Bem-vindo(a) à sua jornada
+            </h2>
+            <p className="text-sm text-muted-foreground mt-2">
+              {firstName ? `${firstName}, seu` : "Seu"} corretor está buscando a melhor oportunidade
+              para você. Explore imóveis e fale com seu corretor enquanto a negociação acontece.
+            </p>
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Link
+                to="/portal/buscar"
+                className="rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground flex items-center gap-2 transition-colors"
+              >
+                <Search className="w-4 h-4 text-muted-foreground" /> Conhecer imóveis
+              </Link>
+              <Link
+                to="/portal/mensagens"
+                className="rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground flex items-center gap-2 transition-colors"
+              >
+                <MessageSquareText className="w-4 h-4 text-muted-foreground" /> Falar com meu corretor
+              </Link>
+            </div>
+          </div>
+          {overviewLoading && (
+            <p className="text-sm text-muted-foreground text-center">Buscando imóveis que combinam com você…</p>
+          )}
+          {!overviewLoading &&
+            (() => {
+              const lead = overview[0];
+              const recId = lead?.recommended_property_id;
+              if (!recId) return null;
+              const rec = lead?.recommended_property || lead?.matched_properties?.find((m) => m.property.id === recId)?.property;
+              const price = rec ? rec.sale_price || rec.rent_price || 0 : 0;
+              return (
+                <div className="rounded-2xl border-2 border-primary/40 bg-card p-5">
+                  <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+                    <Heart className="w-4 h-4 text-primary-600" /> Sugestão do seu corretor
+                  </h2>
+                  {rec ? (
+                    <div className="mt-3 flex items-start gap-3">
+                      <div className="w-24 aspect-[4/3] rounded-xl border border-border overflow-hidden shrink-0 bg-muted flex items-center justify-center text-muted-foreground">
+                        {(rec as any).thumbnail_url ? (
+                          <img src={(rec as any).thumbnail_url} alt={rec.title} className="w-full h-full object-cover" />
+                        ) : (
+                          <Home className="w-6 h-6" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground truncate">{rec.title}</p>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {[rec.neighborhood, rec.city, rec.state].filter(Boolean).join(", ")}
+                        </p>
+                        {price > 0 && <p className="text-sm font-bold text-foreground mt-1">{formatCurrencyBRL(price)}</p>}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground mt-2">
+                      Seu corretor selecionou um imóvel especialmente para você. Fale com ele para
+                      agendar uma visita.
+                    </p>
+                  )}
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {lead?.broker_name && (
+                      <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <UserRound className="w-3.5 h-3.5" /> Corretor: <strong className="text-foreground">{lead.broker_name}</strong>
+                      </span>
+                    )}
+                    <a
+                      href={lead?.broker_email ? `mailto:${lead.broker_email}?subject=Quero saber mais sobre o imóvel recomendado` : '#'}
+                      onClick={(e) => { if (!lead?.broker_email) e.preventDefault(); }}
+                      className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors"
+                    >
+                      <MessageSquareText className="w-4 h-4 text-muted-foreground" /> Falar com meu corretor
+                    </a>
+                    {lead?.visit_request?.status ? (
+                      <div className="w-full flex flex-wrap items-center gap-2 mt-1">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-status-ok">
+                          {lead.visit_request.status === "Cancelado" ? "Visita cancelada" : `Visita ${lead.visit_request.status === "Confirmado" ? "confirmada" : "solicitada"} · ${formatBRDate(lead.visit_request.date)} ${lead.visit_request.time}`}
+                        </span>
+                        {lead.visit_request.status !== "Cancelado" && (
+                          <>
+                            <button type="button" onClick={() => { setVisitReq({ date: lead.visit_request?.date || "", time: lead.visit_request?.time || "" }); setVisitOpen(true); }} className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground border border-border hover:bg-muted px-3 py-1.5 rounded-lg">Editar</button>
+                            <button type="button" onClick={() => handleCancelVisit(lead)} disabled={cancelLoading} className="inline-flex items-center gap-1.5 text-xs font-semibold text-status-critical border border-border hover:bg-muted px-3 py-1.5 rounded-lg disabled:opacity-60">{cancelLoading ? "…" : "Cancelar"}</button>
+                          </>
+                        )}
+                        {lead.visit_request.status === "Cancelado" && (
+                          <button type="button" onClick={() => { setVisitReq({ date: "", time: "" }); setVisitOpen(true); }} className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground border border-border hover:bg-muted px-3 py-1.5 rounded-lg">Agendar novamente</button>
+                        )}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setVisitOpen(true)}
+                        className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors"
+                      >
+                        <CalendarDays className="w-4 h-4 text-muted-foreground" /> Agendar visita
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          {visitOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+              <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
+                <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                  <CalendarDays className="w-4 h-4 text-primary-600" /> Agendar visita
+                </h3>
+                <p className="text-sm text-muted-foreground mt-1">Escolha a data e o horário para visitar o imóvel recomendado.</p>
+                <div className="mt-4 space-y-3">
+                  <label className="block"><span className="text-xs font-bold text-foreground mb-1 block">Data</span>
+                    <input type="date" value={visitReq.date} onChange={(e) => setVisitReq((v) => ({ ...v, date: e.target.value }))} className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-2.5 outline-none focus:border-primary-500" />
+                  </label>
+                  <label className="block"><span className="text-xs font-bold text-foreground mb-1 block">Horário</span>
+                    <input type="time" value={visitReq.time} onChange={(e) => setVisitReq((v) => ({ ...v, time: e.target.value }))} className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-2.5 outline-none focus:border-primary-500" />
+                  </label>
+                </div>
+                <div className="mt-4 flex justify-end gap-2">
+                  <button type="button" onClick={() => setVisitOpen(false)} className="px-4 py-2 rounded-lg border border-border text-sm font-semibold text-muted-foreground hover:text-foreground">Cancelar</button>
+                  <button type="button" onClick={() => overview[0] && handleRequestVisit(overview[0])} disabled={visitLoading} className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-semibold hover:bg-primary-600 disabled:opacity-60">
+                    {visitLoading ? "Solicitando…" : "Solicitar visita"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          {!overviewLoading && overview[0]?.matched_properties?.length > 0 && (
+            <div className="rounded-2xl border border-border bg-card p-5">
+              <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+                <Heart className="w-4 h-4 text-primary-600" /> Imóveis que combinam com você
+              </h2>
+              <div className="mt-3 space-y-2">
+                {overview[0].matched_properties.slice(0, 3).map((mp, i) => {
+                  const p = mp.property;
+                  const price = p.sale_price || p.rent_price || 0;
+                  return (
+                    <div
+                      key={p.id || i}
+                      className="flex items-start justify-between gap-3 rounded-xl border border-border bg-muted/50 px-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground truncate">{p.title}</p>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {[p.neighborhood, p.city, p.state].filter(Boolean).join(", ")}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        {price > 0 && <p className="text-sm font-bold text-foreground">{formatCurrencyBRL(price)}</p>}
+                        {mp.score != null && (
+                          <p className="text-xs font-bold text-status-ok">{Math.round(mp.score)}% match</p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          <p className="text-xs text-muted-foreground text-center">
+            Assim que um negócio for aberto para você, ele aparece aqui — acompanhe propostas,
+            imóveis, financeiro e documentos.
+          </p>
         </div>
       </div>
     );

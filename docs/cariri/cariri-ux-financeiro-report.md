@@ -341,3 +341,18 @@ Melhoria no **card do imóvel** para ajudar o corretor a encontrar o imóvel com
 
 **Validação:** `tsc` 0 erros; frontend reconstruído; verificado visualmente (card exibindo
 "VENDA", "LOCAÇÃO", "Venda: R$ 1.180.000,00", "Locação: R$ 350.000,00/mês"); `c01`/`c02` passam.
+
+---
+
+## Enhancement — Esteira (card do negócio) + Filtro por tipo de negócio em /imoveis
+
+**1. Card da Esteira (onde o imóvel aparece no negócio)** — `src/features/esteira/pages/Esteira.tsx`
+- O valor do negócio agora segue o mesmo formato do card de imóveis: para **Locação** exibe
+  `R$ …/mês` (tabela e card compacto), mantendo o badge do tipo (Venda/Locação) e o valor.
+
+**2. Filtro por tipo de negócio em /imoveis** — `src/shared/pages/Properties.tsx`
+- Toggle **Todos | Venda | Locação** no cabeçalho, filtrando `properties` por
+  `availableFor` (com fallback `listingType`).
+
+**Validação:** `tsc` 0 erros; frontend reconstruído; verificado (toggle filtra corretamente, card
+de locação mostra "Locação: R$ 300.000,00/mês"); `c01`/`c02` passam.

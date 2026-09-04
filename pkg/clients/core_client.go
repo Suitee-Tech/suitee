@@ -234,6 +234,44 @@ func (c *CoreClient) SearchProperties(ctx context.Context, filter PropertyFilter
 	return out, nil
 }
 
+
+// GetPropertyByID busca um imóvel por id (GET /api/v1/properties/:id).
+func (c *CoreClient) GetPropertyByID(ctx context.Context, id string) (*PropertyDTO, error) {
+	if c.BaseURL == "" {
+		return nil, fmt.Errorf("CORE_SERVICE_URL is not set")
+	}
+	token, err := appCtx.GetAuthToken(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("auth token required: %w", err)
+	}
+	endpoint := fmt.Sprintf("%s/api/v1/properties/%s", c.BaseURL, url.PathEscape(id))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("core get property: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("core /properties/%s returned status %d", id, resp.StatusCode)
+	}
+	var raw struct {
+		Data *rawProperty `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return nil, fmt.Errorf("decode core /properties/%s: %w", id, err)
+	}
+	if raw.Data == nil {
+		return nil, fmt.Errorf("core /properties/%s returned no data", id)
+	}
+	dto := raw.Data.toDTO()
+	return &dto, nil
+}
+
 // rawProperty espelha o JSON do core.Property só o suficiente pra
 // extrair o que o DTO precisa. Internal type — não exportado.
 type rawProperty struct {
