@@ -156,7 +156,7 @@ export function PayoutOrderTable() {
             ) : items.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-3 py-6 text-center text-muted-foreground italic">
-                  Nenhum repasse {status ? `em ${status}` : 'cadastrado'}.
+                  Nenhum repasse {status ? `em ${(STATUS_LABEL[status] || status).toLowerCase()}` : 'cadastrado'}.
                 </td>
               </tr>
             ) : (

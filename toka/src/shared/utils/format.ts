@@ -79,6 +79,13 @@ export const formatISODateBR = (date: string | null | undefined): string => {
   return new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(d);
 };
 
+/** Data + hora em pt-BR com timeZone UTC (evita deslocamento de dia no Brasil). */
+export const formatDateTimeBR = (date: string | null | undefined): string => {
+  const d = date ? toUTCDate(date) : null;
+  if (!d) return '';
+  return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' }).format(d);
+};
+
 export const getDayFromISODate = (date: string | null | undefined): string => {
   const d = date ? toUTCDate(date) : null;
   if (!d) return '';

@@ -7,7 +7,7 @@ import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { SearchableSelect } from "../../ui/searchable-select";
 import type { Lead } from "../../data";
-import { formatMoneyBR, formatCompetencia } from "../../utils/format";
+import { formatMoneyBR, formatCompetencia, formatISODateBR } from "../../utils/format";
 import {
   ownerStatementService,
   type MonthlyStatement,
@@ -319,7 +319,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                         <td className="px-3 py-2 text-muted-foreground">{bill.description || "—"}</td>
                         <td className="px-3 py-2 text-right">{formatMoneyBR(bill.amount, { withSymbol: true })}</td>
                         <td className="px-3 py-2 text-right">
-                          {bill.due_date ? new Date(bill.due_date).toLocaleDateString("pt-BR") : "—"}
+                          {bill.due_date ? (formatISODateBR(bill.due_date) || "—") : "—"}
                         </td>
                         <td className="px-3 py-2">{MANAGED_BILL_STATUS_LABELS[bill.status] ?? bill.status}</td>
                       </tr>

@@ -7,7 +7,7 @@ import type { UtilityAccount } from "../services/utilityAccount.service";
 import { utilityChargeService } from "../services/utilityCharge.service";
 import { contractsKeys } from "../contracts/queries";
 import { utilityAccountsKey } from "../hooks/useContracts";
-import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { formatMoneyBR, parseMoneyBR, formatCompetencia } from "../utils/format";
 import { Button } from "../ui/button";
 import { MoneyInput } from "../ui/money-input";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
@@ -197,7 +197,7 @@ export function UtilityChargeModal({ contract, account, accountLabel, onClose }:
         <div className="flex justify-end gap-3 border-t border-border bg-card px-6 py-4">
           <Button variant="outline" onClick={onClose}>Cancelar</Button>
           <Button onClick={handleSubmit} loading={emitMutation.isPending} loadingText="Registrando…">
-            Registrar valor de {referenceMonth || "competência"}
+            Registrar valor de {formatCompetencia(referenceMonth) || "competência"}
           </Button>
         </div>
       </div>

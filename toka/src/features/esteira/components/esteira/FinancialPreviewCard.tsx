@@ -41,7 +41,7 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
 
  const fmt = (cents: number) => formatMoneyBR(cents / 100);
 
- const dateFmt = useMemo(() => new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }), []);
+ const dateFmt = useMemo(() => new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }), []);
 
  if (isLoading) {
  return (

@@ -123,7 +123,7 @@ export function CobrancasSection({
  id: ch.id,
  tipo: 'Cobrança',
  pessoa: contract?.client || ch.tenant_party_id || 'Inquilino',
- imovel: contract?.property_title || ch.property_id || 'N/A',
+ imovel: contract?.property_title || ch.property_id || '—',
  valor: ch.total_amount,
  data: formatISODateBR(ch.due_date || ch.created_at),
  status: mappedStatus,
@@ -187,7 +187,7 @@ export function CobrancasSection({
  // em UPPER (PENDING/PAID/OVERDUE/PARTIALLY_PAID/CANCELLED) — comparações
  // em lower-case acima da correção zeravam os totais.
  const chargesPending = charges
-  .filter((c: Charge) => c.status === 'PENDING' || c.status === 'OVERDUE' || c.status === 'PARTIALLY_PAID')
+  .filter((c: Charge) => c.status === 'PENDING' || c.status === 'PARTIALLY_PAID')
   .reduce((acc, c: Charge) => acc + (c.status === 'PARTIALLY_PAID' ? Math.max(0, c.total_amount - (c.paid_amount || 0)) : c.total_amount), 0);
  const chargesPaid = charges.filter((c: Charge) => c.status === 'PAID').reduce((acc, c: Charge) => acc + (c.paid_amount || c.total_amount), 0);
  const chargesLate = charges.filter((c: Charge) => c.status === 'OVERDUE').reduce((acc, c: Charge) => acc + c.total_amount, 0);
@@ -198,7 +198,7 @@ export function CobrancasSection({
  const pendingTotal = chargesPending + txPending;
  const paidTotal = chargesPaid + txPaid;
  const lateTotal = chargesLate + txLate;
- const allTotal = pendingTotal + paidTotal;
+ const allTotal = pendingTotal + paidTotal + lateTotal;
 
  const dynamicStats = [
  { label: "Total Transações", value: formatCurrency(allTotal), icon: TrendingDown, iconBg: "bg-muted", iconColor: "text-muted-foreground" },
@@ -254,15 +254,15 @@ export function CobrancasSection({
               <Button
  variant="outline"
  onClick={() => setExportConfig({
- title: "Relatorio de Cobrancas e Transacoes",
- subtitle: "Modulo Financeiro - suitee",
- filterDescription: [cobrancaSearch && `Busca: "${cobrancaSearch}"`, cobrancaStatusFilter !== 'Todos' && `Status: ${cobrancaStatusFilter}`, activeTab !== 'todas' && 'Apenas Manutencoes'].filter(Boolean).join(' | ') || undefined,
+ title: "Relatório de Cobranças e Transações",
+ subtitle: "Módulo Financeiro — Suíte",
+ filterDescription: [cobrancaSearch && `Busca: "${cobrancaSearch}"`, cobrancaStatusFilter !== 'Todos' && `Status: ${cobrancaStatusFilter}`, activeTab !== 'todas' && 'Apenas Manutenções'].filter(Boolean).join(' | ') || undefined,
  columns: [
  { key: 'id', label: 'ID' },
  { key: 'pessoa', label: 'Pessoa / Contrato' },
- { key: 'imovel', label: 'Imovel' },
+ { key: 'imovel', label: 'Imóvel' },
  { key: 'categoria', label: 'Categoria' },
- { key: 'desc', label: 'Descricao' },
+ { key: 'desc', label: 'Descrição' },
  { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => formatCurrency(v) },
  { key: 'data', label: 'Data' },
  { key: 'status', label: 'Status' },
@@ -296,7 +296,7 @@ export function CobrancasSection({
                 variant="outline"
                 onClick={() => setAudit({ entityId: '__all__', label: 'Todas as Transacoes' })}
               >
-                <History className="w-4 h-4" /> Historico
+                <History className="w-4 h-4" /> Histórico
               </Button>
             </Can>
             <Button variant="outline" onClick={() => navigate('/financeiro/regua')}>
@@ -381,11 +381,11 @@ export function CobrancasSection({
  type="text"
  value={cobrancaSearch}
  onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'cobranca', search: e.target.value })}
- placeholder="Buscar pessoa, imovel, descricao..."
+ placeholder="Buscar pessoa, imóvel, descrição..."
  className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
- <span className="text-xs text-muted-foreground">{filteredList.length} de {transactionsList.length} movimentacao(oes)</span>
+ <span className="text-xs text-muted-foreground">{filteredList.length} de {transactionsList.length} movimentações</span>
  </div>
  </div>
 
@@ -446,7 +446,7 @@ export function CobrancasSection({
  </td>
  <td className="py-4 px-4 text-right">
  <div className="flex items-center justify-end gap-2 relative">
- {tx.status === 'Pendente' || tx.status === 'Parcial' && (
+ {(tx.status === 'Pendente' || tx.status === 'Parcial') && (
  <Button
  variant="outline"
  size="sm"
@@ -461,7 +461,7 @@ export function CobrancasSection({
  confirmLabel: 'Confirmar Baixa',
  variant: 'warning',
  doubleConfirm: true,
- doubleConfirmLabel: 'Esta acao altera o status financeiro deste lancamento.',
+ doubleConfirmLabel: 'Esta ação altera o status financeiro deste lançamento.',
  onConfirm: async () => {
  await updateTransaction(tx.id, { status: 'Pago' });
  closeConfirm();
@@ -569,7 +569,7 @@ export function CobrancasSection({
  size="icon"
  onClick={() => setAudit({ entityId: tx.id, label: tx.desc })}
  className="size-8 text-muted-foreground"
- title="Historico de alteracoes"
+ title="Histórico de alterações"
  >
  <History className="w-3.5 h-3.5" />
  </Button>
