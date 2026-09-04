@@ -96,6 +96,17 @@ type Lead struct {
 	// AccountID links to the unified auth account for client portal access
 	AccountID string `bson:"account_id,omitempty"`
 
+	// RecommendedPropertyID é o imóvel que o corretor recomenda ao cliente
+	// (exibido no portal como "Sugestão do seu corretor").
+	RecommendedPropertyID string `bson:"recommended_property_id,omitempty" json:"recommended_property_id,omitempty"`
+	// RecommendedPropertySnapshot guarda um resumo do imóvel recomendado
+	// (título/localização/valor) para o portal exibir sem depender do token
+	// do cliente acessar o core.
+	RecommendedPropertySnapshot *RecommendedPropertySnapshot `bson:"recommended_property_snapshot,omitempty" json:"recommended_property_snapshot,omitempty"`
+	// VisitRequest guarda a solicitação de visita do cliente para o imóvel
+	// recomendado (agendamento por lead, sem depender de negócio).
+	VisitRequest *VisitRequest `bson:"visit_request,omitempty" json:"visit_request,omitempty"`
+
 	// PartnershipShared is the per-lead opt-in for the partner shared-content
 	// feature: when true, this lead is exposed (privacy-projected) to partner
 	// companies whose active partnership grants the `leads` view scope.
@@ -226,6 +237,28 @@ func (l *Lead) ConvertToClient(role ClientRole, contractID string) {
 }
 
 // NewLeadWithOptionalTenant creates a new lead with optional tenant ID and other fields
+// VisitRequest é a solicitação de visita do cliente para o imóvel recomendado.
+type VisitRequest struct {
+	PropertyID    string `bson:"property_id,omitempty" json:"property_id,omitempty"`
+	Date          string `bson:"date,omitempty" json:"date,omitempty"`
+	Time          string `bson:"time,omitempty" json:"time,omitempty"`
+	Status        string `bson:"status,omitempty" json:"status,omitempty"`
+	AppointmentID string `bson:"appointment_id,omitempty" json:"appointment_id,omitempty"`
+}
+
+// RecommendedPropertySnapshot é um resumo leve do imóvel recomendado pelo corretor.
+type RecommendedPropertySnapshot struct {
+	ID           string  `bson:"id,omitempty" json:"id,omitempty"`
+	Title        string  `bson:"title,omitempty" json:"title,omitempty"`
+	Neighborhood string  `bson:"neighborhood,omitempty" json:"neighborhood,omitempty"`
+	City         string  `bson:"city,omitempty" json:"city,omitempty"`
+	State        string  `bson:"state,omitempty" json:"state,omitempty"`
+	SalePrice    float64 `bson:"sale_price,omitempty" json:"sale_price,omitempty"`
+	RentPrice    float64 `bson:"rent_price,omitempty" json:"rent_price,omitempty"`
+	ListingType  string  `bson:"listing_type,omitempty" json:"listing_type,omitempty"`
+	ThumbnailURL string  `bson:"thumbnail_url,omitempty" json:"thumbnail_url,omitempty"`
+}
+
 func NewLeadWithOptionalTenant(name, email, phone string, avatar string, source LeadSource, status LeadStatus, propertyInterest *LeadProperty, assignedBrokerID string, tenantID string) (*Lead, error) {
 	now := time.Now()
 

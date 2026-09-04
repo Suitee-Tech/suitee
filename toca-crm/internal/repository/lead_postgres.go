@@ -155,6 +155,68 @@ func (r *leadPostgresRepository) ListByAccountID(ctx context.Context, tenantID, 
 	return leads, nil
 }
 
+func (r *leadPostgresRepository) FindByAccountID(ctx context.Context, accountID string, limit int64) ([]*lead.Lead, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM crm.leads
+		WHERE (metadata->>'AccountID') = $1 AND deleted_at IS NULL
+		ORDER BY created_at DESC
+		LIMIT $2
+	`, accountID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	leads := make([]*lead.Lead, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var l lead.Lead
+		if err := json.Unmarshal(metadata, &l); err != nil {
+			return nil, err
+		}
+		leads = append(leads, &l)
+	}
+	return leads, rows.Err()
+}
+
+func (r *leadPostgresRepository) FindByEmailGlobal(ctx context.Context, email string, limit int64) ([]*lead.Lead, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM crm.leads
+		WHERE lower(metadata->>'Email') = lower($1) AND deleted_at IS NULL
+		ORDER BY created_at DESC
+		LIMIT $2
+	`, email, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	leads := make([]*lead.Lead, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var l lead.Lead
+		if err := json.Unmarshal(metadata, &l); err != nil {
+			return nil, err
+		}
+		leads = append(leads, &l)
+	}
+	return leads, rows.Err()
+}
+
 func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error {
 	l.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(l)

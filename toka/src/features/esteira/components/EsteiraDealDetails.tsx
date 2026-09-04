@@ -3,14 +3,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { getMediaUrl } from "../../../shared/media";
 import { motion, AnimatePresence } from "motion/react";
-import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus, Settings2, ExternalLink, Award } from "lucide-react";
+import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus, Settings2, ExternalLink, Award, CalendarDays } from "lucide-react";
 import { clsx } from "clsx";
 import type { EsteiraDeal } from "../../../shared/deals/types";
 import { useDealChecklistsContext } from "../../../shared/context/DealChecklistsContext";
 import { useDealsContext } from "../../../shared/context/DealsContext";
 import { useAuth } from "../../../shared/context/AuthContext";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
-import type { DealDTO } from "../../../shared/services/deal.service";
+import { dealService, type DealDTO } from "../../../shared/services/deal.service";
 import { flags } from "../../../shared/config/flags";
 import { getActiveCompanyId } from "../../../shared/utils/tenant";
 import { PartiesPanel } from "./PartiesPanel";
@@ -37,6 +37,9 @@ type TabType = 'proposta' | 'partes' | 'documentacao' | 'analise' | 'contrato' |
 export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProps) {
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
   const [showSettings, setShowSettings] = useState(false);
+  const [visitaOpen, setVisitaOpen] = useState(false);
+  const [visita, setVisita] = useState({ date: "", time: "" });
+  const [visitaLoading, setVisitaLoading] = useState(false);
   const { dealChecklists, updateChecklistFromDeal } = useDealChecklistsContext();
   const { latestDeals } = useDealsContext();
   const queryClient = useQueryClient();
@@ -116,6 +119,25 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val);
   const isMultiParty = !!(flags.multiPartyUI && dealDetails?.parties && dealDetails.parties.length > 0);
   const dealId = dealDetails?.id ?? "";
+  const handleScheduleVisita = async () => {
+    if (!dealId || !visita.date || !visita.time) {
+      toast.error("Informe a data e o horário da visita.");
+      return;
+    }
+    setVisitaLoading(true);
+    try {
+      const [h, m] = visita.time.split(":");
+      const end = `${String((Number(h) + 1) % 24).padStart(2, "0")}:${m}`;
+      await dealService.createAppointment(dealId, { date: visita.date, time: visita.time, end_time: end, type: "Visita", title: "Visita" });
+      toast.success("Visita agendada para o cliente. Ele verá no portal.");
+      setVisitaOpen(false);
+      setVisita({ date: "", time: "" });
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Não foi possível agendar a visita.");
+    } finally {
+      setVisitaLoading(false);
+    }
+  };
   const checklist = dealId ? (dealChecklists[dealId] ?? []) : [];
   const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
   const allSigners = dealDetails?.signers ?? [];
@@ -247,6 +269,17 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                   <span className="hidden sm:inline">Parâmetros</span>
                 </button>
               )}
+              {dealDetails && (
+                  <button
+                    type="button"
+                    onClick={() => setVisitaOpen(true)}
+                    className="p-2 rounded-lg border border-border bg-card hover:bg-muted transition-colors flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+                    title="Agendar uma visita para o cliente"
+                  >
+                    <CalendarDays className="w-4 h-4" />
+                    <span className="hidden sm:inline">Agendar visita</span>
+                  </button>
+                )}
               {expandButton}
               {closeButton}
             </div>
@@ -341,6 +374,43 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
         deal={dealDetails}
       />
     )}
+    {/* Modal: agendar visita para o cliente */}
+    {visitaOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+            <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
+              <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                <CalendarDays className="w-4 h-4 text-primary-600" /> Agendar visita
+              </h3>
+              <p className="text-sm text-muted-foreground mt-1">Escolha a data e o horário para o cliente visitar o imóvel.</p>
+              <div className="mt-4 space-y-3">
+                <label className="block">
+                  <span className="text-xs font-bold text-foreground mb-1 block">Data</span>
+                  <input
+                    type="date"
+                    value={visita.date}
+                    onChange={(e) => setVisita((v) => ({ ...v, date: e.target.value }))}
+                    className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-2.5 outline-none focus:border-primary-500"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-bold text-foreground mb-1 block">Horário</span>
+                  <input
+                    type="time"
+                    value={visita.time}
+                    onChange={(e) => setVisita((v) => ({ ...v, time: e.target.value }))}
+                    className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-2.5 outline-none focus:border-primary-500"
+                  />
+                </label>
+              </div>
+              <div className="mt-4 flex justify-end gap-2">
+                <button type="button" onClick={() => setVisitaOpen(false)} className="px-4 py-2 rounded-lg border border-border text-sm font-semibold text-muted-foreground hover:text-foreground">Cancelar</button>
+                <button type="button" onClick={handleScheduleVisita} disabled={visitaLoading} className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-semibold hover:bg-primary-600 disabled:opacity-60">
+                  {visitaLoading ? "Agendando…" : "Confirmar visita"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
     </>
   );
 }

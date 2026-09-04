@@ -40,6 +40,8 @@ import {
   ChevronsUpDown,
   Check,
   Wrench,
+  CalendarClock,
+  CalendarDays,
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "../../shared/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../../shared/ui/command";
@@ -61,6 +63,13 @@ import { SharedBadge } from "../../shared/components/SharedBadge";
 import { CounterpartyLancamentosLink } from "../../shared/components/lancamentos/CounterpartyLancamentosLink";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { toast } from "sonner";
+
+function formatBRDate(iso?: string): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
+}
 import { ContractStatus } from "../../shared/contracts/types";
 import { Avatar, AvatarImage, AvatarFallback } from "../../shared/ui/avatar";
 import { Button } from "../../shared/ui/button";
@@ -855,6 +864,34 @@ export function LeadDetails() {
                   (apiLead.role === "buyer" || apiLead.role === "tenant" || lead.leadType === "compra_venda" || lead.leadType === "locacao") && (
                     <MatchedPropertiesCard leadId={apiLead.id} refreshKey={apiLead.updated_at} compact />
                   )}
+                {apiLead?.id && (apiLead as any).visit_request?.status && (
+                  <div className="p-4 rounded-2xl border border-border bg-card shadow-sm">
+                    <div className="flex items-center gap-2 mb-2">
+                      <CalendarClock className="w-4 h-4 text-primary" />
+                      <h4 className="text-label font-bold uppercase tracking-wide">Visita do cliente</h4>
+                    </div>
+                    <p className="text-sm text-muted-foreground flex items-center gap-1.5">
+                      <CalendarDays className="w-3.5 h-3.5" /> {formatBRDate((apiLead as any).visit_request.date)} às {(apiLead as any).visit_request.time}
+                      <span className={clsx("text-xs font-bold", (apiLead as any).visit_request.status === "Confirmado" ? "text-status-ok" : (apiLead as any).visit_request.status === "Cancelado" ? "text-status-critical" : "text-status-warning")}>
+                        {(() => { const s=(apiLead as any).visit_request.status; return s === "Confirmado" ? "· Confirmada" : s === "Cancelado" ? "· Cancelada" : "· Aguardando"; })()}
+                      </span>
+                    </p>
+                    {(apiLead as any).visit_request.status === "Aguardando" && (
+                      <Button
+                        size="sm"
+                        className="mt-3"
+                        variant="default"
+                        onClick={async () => {
+                          await leadService.confirmLeadVisit(apiLead.id);
+                          updateLead(apiLead.id, { visit_request: { ...(apiLead as any).visit_request, status: "Confirmado" } } as any);
+                          toast.success("Visita confirmada. O cliente foi notificado.");
+                        }}
+                      >
+                        <Check className="w-4 h-4" /> Confirmar visita
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="lg:col-span-2 space-y-6">

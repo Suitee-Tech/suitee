@@ -75,6 +75,7 @@ export function Properties() {
   const [search, setSearch] = useState("");
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("list");
+  const [businessType, setBusinessType] = useState<"todos" | "sale" | "rent">("todos");
   const [createOpen, setCreateOpen] = useState(false);
   const [editProperty, setEditProperty] = useState<Property | null>(null);
   const [editLoadingId, setEditLoadingId] = useState<string | null>(null);
@@ -101,11 +102,15 @@ export function Properties() {
     const allowed = tab?.statuses ? new Set<PropertyStatus>(tab.statuses) : null;
     return properties.filter((p) => {
       if (allowed && !allowed.has(p.status)) return false;
+      if (businessType !== "todos") {
+        const types = p.availableFor?.length ? p.availableFor : (p.listingType ? [p.listingType] : []);
+        if (!types.includes(businessType)) return false;
+      }
       if (!q) return true;
       const hay = `${p.id} ${p.displayId || ""} ${p.title} ${formatPropertyAddress(p.address)} ${p.type}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [properties, search, statusTab]);
+  }, [properties, search, statusTab, businessType]);
 
   const handleReload = async () => {
     setLoading(true);
@@ -140,6 +145,23 @@ export function Properties() {
                 placeholder="Buscar por ID, bairro ou título…"
                 className="w-full pl-9 pr-4 py-2 bg-muted border-transparent rounded-lg text-sm focus:bg-card focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-all"
               />
+            </div>
+
+            <div className="hidden sm:flex items-center rounded-lg border border-border overflow-hidden bg-muted">
+              {(["todos", "sale", "rent"] as const).map((bt) => (
+                <button
+                  key={bt}
+                  type="button"
+                  onClick={() => setBusinessType(bt)}
+                  className={clsx(
+                    "px-3 py-2 text-sm font-medium",
+                    businessType === bt ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground",
+                    bt !== "todos" && "border-l border-border",
+                  )}
+                >
+                  {bt === "todos" ? "Todos" : bt === "sale" ? "Venda" : "Locação"}
+                </button>
+              ))}
             </div>
 
             <div className="hidden sm:flex items-center rounded-lg border border-border overflow-hidden bg-muted">

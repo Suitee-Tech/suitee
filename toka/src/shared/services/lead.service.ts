@@ -468,6 +468,16 @@ class LeadService {
  return response.data;
  }
 
+ /** Corretor recomenda um imóvel ao cliente (sugestão exibida no portal). */
+ async setRecommendedProperty(id: string, propertyId: string) {
+  return api.put(`${this.baseUrl}/${id}/recommended-property`, { property_id: propertyId });
+ }
+
+ /** Corretor confirma a visita solicitada pelo cliente. */
+ async confirmLeadVisit(id: string) {
+  return api.put(`${this.baseUrl}/${id}/visit/confirm`);
+ }
+
  async inviteClient(id: string) {
  await api.post(`${this.baseUrl}/${id}/invite`);
  }

@@ -66,6 +66,8 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	// devolve erro descritivo no Search; o handler GET /leads/:id/matched-properties
 	// responde 500 com a causa.
 	leadService.WithPropertyClient(clients.NewCoreClient())
+	// Agenda: a visita do lead vira um evento real no calendário do corretor (toca-calendar).
+	leadService.WithCalendarClient(clients.NewCalendarClient())
 	// crossRepo reads core.partnerships so SharedLeadsForCompany can resolve
 	// which partner companies the caller shares leads with (cross-tenant,
 	// gated by the partnership permission check inside the service).
@@ -178,6 +180,10 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		leadsProtected.GET("/stats", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetStats)
 		leadsProtected.GET("/:id", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByID)
 		leadsProtected.POST("/:id/notes", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.AddNote)
+		// Corretor recomenda um imóvel ao cliente (sugestão exibida no portal).
+		leadsProtected.PUT("/:id/recommended-property", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.SetRecommendedProperty)
+		// Corretor confirma a visita solicitada pelo cliente.
+		leadsProtected.PUT("/:id/visit/confirm", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.ConfirmLeadVisit)
 		// Issue #427 — corretor registra primeiro contato. Idempotente.
 		// leads:write porque transita status; mesma permission usada em
 		// outras ações de qualificação.
@@ -209,6 +215,19 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		// /properties já é gated por properties:read no toca-core via
 		// JWT herdado.
 		leadsProtected.GET("/:id/matched-properties", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetMatchedProperties)
+	}
+
+	// Client portal — overview (lead + imóveis recomendados) para o cliente
+	// convidado (functional_role "cliente"). O gateway roteia /client-portal/overview
+	// aqui. Registrado no root (não em v1) para não herdar o
+	// RejectFunctionalRole("cliente") do grupo de operador.
+	clientPortal := r.Group("/api/v1/client-portal")
+	clientPortal.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RequireFunctionalRole("cliente"))
+	{
+		clientPortal.GET("/overview", leadHandler.GetClientPortalOverview)
+		clientPortal.POST("/leads/:id/visit-request", leadHandler.RequestLeadVisit)
+		clientPortal.PUT("/leads/:id/visit", leadHandler.UpdateLeadVisit)
+		clientPortal.DELETE("/leads/:id/visit", leadHandler.CancelLeadVisit)
 	}
 
 	// Partnerships — shared-content surface owned by toca-crm. Only the
