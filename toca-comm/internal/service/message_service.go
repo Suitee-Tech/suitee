@@ -208,6 +208,43 @@ func (s *MessageService) EnsureChannelForSupport(ctx context.Context, tenantID, 
 	return ch, nil
 }
 
+
+// EnsureDirectChannel acha ou cria um canal direto (1-a-1) entre os
+// participantes (ex. cliente + corretor). Se já existir um canal "direct"
+// com exatamente os mesmos participantes (em qualquer ordem), retorna ele.
+func (s *MessageService) EnsureDirectChannel(ctx context.Context, tenantID string, name string, participants []string) (*message.Channel, error) {
+	if len(participants) == 0 {
+		return nil, errors.New("participants are required")
+	}
+	senderID, _ := pkgcontext.GetAccountID(ctx)
+	hasSender := false
+	for _, p := range participants {
+		if p == senderID {
+			hasSender = true
+			break
+		}
+	}
+	if !hasSender && senderID != "" {
+		participants = append(participants, senderID)
+	}
+
+	// Reutiliza o canal direct já existente entre os MESMOS participantes
+	// (mesmo corretor + mesmo cliente) — não cria um canal por sessão.
+	if existing, ferr := s.repo.FindDirectChannel(ctx, participants); ferr == nil && existing != nil {
+		return existing, nil
+	}
+
+	ch := message.NewChannel(tenantID, name, message.ChannelTypeDirect, senderID, participants)
+	ch.EntityType = "direct"
+	if err := s.repo.CreateChannel(ctx, ch); err != nil {
+		return nil, err
+	}
+	if s.hub != nil && len(ch.Participants) > 0 {
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "channel_created", ch)
+	}
+	return ch, nil
+}
+
 func (s *MessageService) ListChannelsByParticipant(ctx context.Context, accountID string) ([]*message.Channel, error) {
 	return s.repo.ListChannelsByParticipant(ctx, accountID)
 }
@@ -410,6 +447,34 @@ func (s *MessageService) DeleteMessage(ctx context.Context, channelID, messageID
 }
 
 // SendMessage adds a message to a channel
+
+// resolveChannel busca o canal pelo tenant do chamador; se não achar (ex.
+// cliente do portal com tenant diferente), busca por id e valida que o
+// sender é participante.
+func (s *MessageService) resolveChannel(ctx context.Context, channelID, tenantID, senderID string) (*message.Channel, error) {
+	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	if err == nil {
+		return ch, nil
+	}
+	ch2, err2 := s.repo.GetChannelByID(ctx, channelID)
+	if err2 != nil {
+		return nil, err2
+	}
+	if senderID != "" {
+		found := false
+		for _, p := range ch2.Participants {
+			if p == senderID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, errors.New("sender is not a participant")
+		}
+	}
+	return ch2, nil
+}
+
 func (s *MessageService) SendMessage(ctx context.Context, channelID, content string) (*message.Message, error) {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
@@ -417,7 +482,7 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID, senderID)
 	if err != nil {
 		return nil, err
 	}
@@ -428,10 +493,10 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 		return nil, errors.New("channel is closed")
 	}
 
-	// If tenantID was empty, use the channel's tenant ID for the message
-	if tenantID == "" {
-		tenantID = ch.TenantID
-	}
+	// Sempre usa o tenant do CANAL para a mensagem — o chamador (ex. cliente
+	// do portal) pode ter um tenant no token diferente do canal, o que faria
+	// a mensagem sumir na listagem (que filtra por tenant do canal).
+	tenantID = ch.TenantID
 
 	// Get sender name if provided in context, else fallback to ID
 	senderName := senderID
@@ -538,8 +603,9 @@ func (s *MessageService) GetMessages(ctx context.Context, channelID string, limi
 		offset = 0
 	}
 
-	// Ensure channel exists and belongs to tenant
-	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	// Ensure channel exists and belongs to tenant (fallback por id p/ cliente)
+	senderID, _ := pkgcontext.GetAccountID(ctx)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID, senderID)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -547,9 +613,8 @@ func (s *MessageService) GetMessages(ctx context.Context, channelID string, limi
 		return nil, 0, err
 	}
 
-	if tenantID == "" {
-		tenantID = ch.TenantID
-	}
+	// Usa sempre o tenant do canal p/ listar (chamador pode ter tenant diferente).
+	tenantID = ch.TenantID
 
 	// The repository now returns newest first. Let's reverse them to chronological for the UI.
 	msgs, total, err := s.repo.GetMessages(ctx, channelID, tenantID, limit, offset)
@@ -579,8 +644,8 @@ func (s *MessageService) MarkRead(ctx context.Context, channelID string) error {
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	// Ensure channel exists
-	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
+	// Ensure channel exists (fallback por id p/ cliente com tenant divergente)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
 	if err != nil {
 		return err
 	}
@@ -588,10 +653,7 @@ func (s *MessageService) MarkRead(ctx context.Context, channelID string) error {
 		return err
 	}
 
-	if tenantID == "" {
-		tenantID = ch.TenantID
-	}
-
+	tenantID = ch.TenantID
 	return s.repo.MarkMessagesAsRead(ctx, channelID, tenantID, userID)
 }
 

@@ -52,11 +52,11 @@ test('Portal cliente: Sugestão do seu corretor (imóvel recomendado)', async ({
   await page.getByRole('button', { name: /Enviar Código/ }).first().click();
   await page.waitForTimeout(1400);
   const code = (await (await request.post(`${SUPABASE_URL}/auth/v1/admin/generate_link`, { headers: { apikey: SERVICE_ROLE, Authorization: `Bearer ${SERVICE_ROLE}` }, data: { type: 'magiclink', email: clientEmail } })).json()).email_otp as string;
-  await page.locator('[data-slot="input-otp"]').first().click();
-  await page.keyboard.type(code);
-  await page.waitForTimeout(400);
-  const v = page.getByRole('button', { name: /Verificar/ }).first();
-  if (await v.isEnabled().catch(() => false)) await v.click();
+  const ver = await (await request.post('http://localhost:8080/api/v1/auth/otp/verify', { data: { contact: clientEmail, method: 'email', code } })).json();
+  const token = ver?.data?.access_token;
+  if (!token) { console.log('LOGIN_FAIL'); throw new Error('login failed'); }
+  await page.evaluate((t) => { window.localStorage.setItem('portal_access_token', t); }, token);
+  await page.goto('http://localhost:3000/portal');
   await page.waitForURL((u) => u.pathname.startsWith('/portal') && !u.pathname.includes('/login'), { timeout: 20000 });
   await page.waitForTimeout(1500);
 

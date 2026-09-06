@@ -23,12 +23,48 @@ func NewCommClient() *CommClient {
 type EnsureChannelRequest struct {
 	TenantID     domain.TenantID `json:"tenant_id"`
 	DealID       string          `json:"deal_id"`
+	Name         string          `json:"name"`
 	Participants []string        `json:"participants"`
 }
 
 type ChannelResponse struct {
-	ID           string   `json:"id"`
-	Participants []string `json:"participants"`
+	ID           string              `json:"id"`
+	Name         string              `json:"name,omitempty"`
+	Type         string              `json:"type,omitempty"`
+	Participants []string            `json:"participants"`
+	UpdatedAt    string              `json:"updated_at,omitempty"`
+	LastMessage  *MessageParticipant `json:"last_message,omitempty"`
+}
+
+// MessageParticipant é um resumo da última mensagem de um canal.
+type MessageParticipant struct {
+	ID          string `json:"id,omitempty"`
+	Content     string `json:"content,omitempty"`
+	SenderID    string `json:"sender_id,omitempty"`
+	SenderName  string `json:"sender_name,omitempty"`
+	SentAt      string `json:"sent_at,omitempty"`
+	ChannelID   string `json:"channel_id,omitempty"`
+}
+
+
+// EnsureDirectChannel acha ou cria um canal direto (1-a-1) entre participantes.
+func (c *CommClient) EnsureDirectChannel(ctx context.Context, req EnsureChannelRequest) (*ChannelResponse, error) {
+	path := "/api/v1/comm/internal/channels/direct"
+	resp, err := c.BaseClient.Do(ctx, http.MethodPost, path, req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return nil, fmt.Errorf("comm service returned status: %d", resp.StatusCode)
+	}
+	var response struct {
+		Data *ChannelResponse `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, err
+	}
+	return response.Data, nil
 }
 
 // EnsureChannelForDeal creates or gets a channel for a deal
