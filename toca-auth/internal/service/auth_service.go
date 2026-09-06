@@ -629,6 +629,16 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 		return nil, err
 	}
 	if acc == nil {
+		// Reusa a conta criada pelo convite (ensure-client) para o mesmo email —
+		// evita DUAS contas por cliente (a do invite e a do OTP), o que quebrava
+		// a associação do canal de chat no portal.
+		if cred, cerr := s.credentialRepo.GetByEmail(ctx, sess.Email); cerr == nil && cred != nil {
+			if existing, eerr := s.accountRepo.GetByID(ctx, cred.AccountID); eerr == nil && existing != nil {
+				acc = existing
+			}
+		}
+	}
+	if acc == nil {
 		acc = &account.Account{
 			ID:        sess.UserID,
 			Type:      account.AccountTypeIndividual,

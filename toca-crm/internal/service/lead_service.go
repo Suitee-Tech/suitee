@@ -22,6 +22,7 @@ import (
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/domain"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/toca-crm/internal/repository"
 )
@@ -75,6 +76,7 @@ type LeadService struct {
 	// rota continua respondendo 500 com mensagem clara.
 	propertyClient propertyLookup
 	calendarClient *clients.CalendarClient
+	commClient     *clients.CommClient
 
 	// crossRepo reads core.partnerships to resolve which partner companies
 	// the caller shares leads with. Wired via WithCrossRepo — optional; when
@@ -112,6 +114,64 @@ func (s *LeadService) WithPropertyClient(c propertyLookup) *LeadService {
 func (s *LeadService) WithCalendarClient(c *clients.CalendarClient) *LeadService {
 	s.calendarClient = c
 	return s
+}
+
+// WithCommClient wires the messaging client used to open a direct chat
+// channel between the client and the broker.
+func (s *LeadService) WithCommClient(c *clients.CommClient) *LeadService {
+	s.commClient = c
+	return s
+}
+
+// EnsureDirectChannel abre (acha ou cria) um canal direto de chat entre o
+// cliente e o corretor do lead. Retorna o id do canal.
+func (s *LeadService) EnsureDirectChannel(ctx context.Context, leadID string) (string, error) {
+	l, err := s.repo.GetByID(ctx, leadID)
+	if err != nil {
+		return "", err
+	}
+	if l == nil {
+		return "", fmt.Errorf("lead not found")
+	}
+	if s.commClient == nil {
+		return "", fmt.Errorf("messaging not configured")
+	}
+	if l.AssignedBrokerID == "" {
+		return "", fmt.Errorf("lead has no assigned broker")
+	}
+	// O cliente pode ter mais de uma identidade de conta (conta OTP/sub e a
+	// conta do invite/portal). Incluímos AMBAS como participantes (dedupe) para
+	// o canal funcionar independentemente de qual conta o portal resolve
+	// (lista de canais / envio / recebimento).
+	clientAccountID, _ := pkgcontext.GetAccountID(ctx)
+	participants := []string{l.AssignedBrokerID}
+	seen := map[string]bool{l.AssignedBrokerID: true}
+	add := func(id string) {
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		participants = append(participants, id)
+	}
+	add(clientAccountID)
+	add(l.AccountID)
+	if len(participants) == 1 {
+		return "", fmt.Errorf("lead has no client account")
+	}
+	tid, _ := domain.NewTenantID(l.TenantID)
+	ch, err := s.commClient.EnsureDirectChannel(ctx, clients.EnsureChannelRequest{
+		TenantID:     tid,
+		DealID:       "",
+		Name:         fmt.Sprintf("Conversa com %s", l.Name),
+		Participants: participants,
+	})
+	if err != nil {
+		return "", err
+	}
+	if ch == nil {
+		return "", fmt.Errorf("channel not created")
+	}
+	return ch.ID, nil
 }
 
 func (s *LeadService) publishAsync(_ context.Context, evt events.Event) {

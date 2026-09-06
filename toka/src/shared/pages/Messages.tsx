@@ -127,7 +127,13 @@ export function Messages() {
     map.set("system", { name: "Sistema" });
 
     agents.forEach((a) => map.set(a.id, { name: a.name, avatar: a.avatar }));
-    leads.forEach((l) => map.set(l.id, { name: l.name, avatar: (l as any).avatar }));
+    leads.forEach((l) => {
+      map.set(l.id, { name: l.name, avatar: (l as any).avatar });
+      // O cliente/lead conversando via portal aparece por account_id (a conta
+      // do convite/OTP) — resolve pelo account_id para mostrar o NOME em /mensagens.
+      const acct = (l as any).account_id as string | undefined;
+      if (acct) map.set(acct, { name: l.name, avatar: (l as any).avatar });
+    });
     companyMembers.forEach((m) => map.set(m.account_id, { name: m.name, avatar: m.avatar_url }));
 
     Object.entries(fetchedParticipants).forEach(([id, data]) => {
@@ -276,6 +282,16 @@ export function Messages() {
   useEffect(() => {
     resolveParticipantNameRef.current = resolveParticipantName;
   }, [resolveParticipantName]);
+  // Label amigável de canal direto: resolve o OUTRO participante (o lead/cliente
+  // ou o corretor) em vez do nome genérico "Conversa".
+  const channelDisplayName = useMemo(() => {
+    if (!activeChannel) return "";
+    if (activeChannel.type !== "direct") return activeChannel.name || "Conversa";
+    const other = (activeChannel.participants || []).find((p) => String(p) !== String(userId));
+    if (other) return resolveParticipantName(String(other), "Conversa");
+    return activeChannel.name || "Conversa";
+  }, [activeChannel, userId, resolveParticipantName]);
+
 
   const handleWsEvent = useCallback(
     (event: any) => {
@@ -1143,7 +1159,7 @@ export function Messages() {
                     <AvatarImage src={getMediaUrl(resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url)!)} alt="Avatar" />
                   )}
                   <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(activeChannel.id))}>
-                    {getInitials(activeChannel.type === "direct" ? resolveParticipantName(activeChannel.name, activeChannel.name) : activeChannel.name)}
+                    {getInitials(channelDisplayName)}
                   </AvatarFallback>
                 </Avatar>
               ) : (
@@ -1155,7 +1171,7 @@ export function Messages() {
                 </div>
               )}
               <div className="min-w-0">
-                <h2 className="text-sm font-bold text-foreground dark:text-white truncate">{activeChannel.type === "direct" ? resolveParticipantName(activeChannel.name, activeChannel.name) : activeChannel.name}</h2>
+                <h2 className="text-sm font-bold text-foreground dark:text-white truncate">{channelDisplayName}</h2>
                 <p className="text-xs text-muted-foreground flex items-center gap-1.5 truncate">
                   <span
                     className={clsx(
@@ -1759,7 +1775,7 @@ export function Messages() {
                         className="w-full h-full object-cover rounded-full shrink-0"
                       />
                     ) : (
-                      getInitials(resolveParticipantName(activeChannel.name, activeChannel.name))
+                      getInitials(channelDisplayName)
                     )
                   ) : (
                     (() => {
@@ -1769,7 +1785,7 @@ export function Messages() {
                   )}
                 </div>
                 <h4 className="text-base font-bold text-foreground dark:text-white">
-                  {activeChannel.type === "direct" ? resolveParticipantName(activeChannel.name, activeChannel.name) : activeChannel.name}
+                  {channelDisplayName}
                 </h4>
                 {activeChannel.description && <p className="text-xs text-muted-foreground mt-1">{activeChannel.description}</p>}
                 <div className="flex items-center gap-2 mt-3">

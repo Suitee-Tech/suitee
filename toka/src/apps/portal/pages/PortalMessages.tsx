@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { usePortalChannels } from "../hooks/usePortalChannels";
+import { usePortalChannels, type Channel, type Message } from "../hooks/usePortalChannels";
 import { AlertCircle, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../shared/ui/button";
@@ -20,10 +20,12 @@ export function PortalMessages() {
     sendMessage,
     retryMessage,
     myAccountId,
+    typingUsers,
   } = usePortalChannels();
   const hasError = Boolean(error);
 
   const [input, setInput] = useState("");
+  const [replyTo, setReplyTo] = useState<(Message & { _local_id?: string }) | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
@@ -34,13 +36,25 @@ export function PortalMessages() {
     scrollToBottom();
   }, [messages]);
 
+  // Abre o canal indicado via ?channel= (ex. "Falar com meu corretor" no onboarding).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const channelId = params.get("channel");
+    if (!channelId || channels.length === 0) return;
+    const target = channels.find((c) => c.id === channelId);
+    if (target) {
+      setActiveChannel(target);
+    }
+  }, [channels, setActiveChannel]);
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || !activeChannel) return;
     const currentInput = input;
     setInput("");
     try {
-      await sendMessage(activeChannel.id, currentInput);
+      await sendMessage(activeChannel.id, currentInput, replyTo);
+      setReplyTo(null);
     } catch (err) {
       console.error(err);
       toast.error("Não foi possível enviar. Toque em reenviar.");
@@ -49,7 +63,7 @@ export function PortalMessages() {
 
   if (hasError && channels.length === 0 && !isLoading) {
     return (
-      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
+      <div className="max-w-lg mx-auto bg-[#fafafa] h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] px-5 pt-6">
         <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Mensagens</h1>
         <PortalError title="Não foi possível carregar as mensagens" onRetry={() => void refreshChannels()} />
       </div>
@@ -57,8 +71,8 @@ export function PortalMessages() {
   }
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20 flex flex-col overflow-x-hidden">
-      <header className="px-5 pt-8 pb-4 border-b bg-card">
+    <div className="max-w-lg mx-auto bg-[#fafafa] h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] flex flex-col overflow-x-hidden">
+      <header className="px-5 pt-6 pb-4 border-b bg-card flex-shrink-0">
         <h1 className="text-section font-bold text-foreground tracking-tight">Mensagens</h1>
         <div className="flex gap-2 mt-2 overflow-x-auto">
           {isLoadingChannels && channels.length === 0 ? (
@@ -77,7 +91,7 @@ export function PortalMessages() {
                     : "bg-card text-muted-foreground border-border"
                 }`}
               >
-                {c.name || `Canal ${c.id.slice(0, 4)}`}
+                {c.name && c.name !== "Conversa" ? c.name : `Conversa (${c.participants?.length || 2} participantes)`}
               </button>
             ))
           )}
@@ -96,6 +110,9 @@ export function PortalMessages() {
           />
         )}
 
+        {Object.keys(typingUsers).length > 0 && (
+          <p className="text-[11px] text-muted-foreground px-1">{String(Object.values(typingUsers)[0] || "")} está digitando…</p>
+        )}
         {!isLoadingMessages && !hasError && !activeChannel && (
           <PortalEmpty
             icon={MessageSquare}
@@ -117,20 +134,38 @@ export function PortalMessages() {
         {!hasError && messages.map((m) => {
           const isMe = m.sender_id === myAccountId || m.sender_id === "me";
           const status = (m as any)._status as string | undefined;
+          const senderName = m.sender_name || m.sender_id || "";
 
           return (
-            <div key={m.id} className="flex flex-col">
-              <div
-                className={`max-w-[85%] rounded-2xl px-4 py-3 text-[14px] leading-relaxed ${
-                  isMe
-                    ? "self-end bg-status-ok text-white rounded-tr-sm"
-                    : "self-start bg-card border border-border text-foreground rounded-tl-sm"
-                } break-words`}
-              >
-                {!isMe && <div className="font-semibold text-micro opacity-70 mb-1">{m.sender_name || m.sender_id}</div>}
-                {m.content}
+            <div
+              key={m.id}
+              className={`flex flex-col mb-1 ${isMe ? "items-end" : "items-start"}`}
+              onClick={() => setReplyTo(m as any)}
+              title="Responder"
+              role="button"
+            >
+              <div className={`flex items-end gap-1.5 max-w-[85%] ${isMe ? "flex-row-reverse" : ""}`}>
+                {!isMe && (
+                  (m as any).sender_avatar_url ? (
+                    <img src={(m as any).sender_avatar_url} alt={senderName} className="w-6 h-6 rounded-full object-cover flex-shrink-0 mb-1" />
+                  ) : (
+                    <div className="w-6 h-6 rounded-full bg-primary/15 text-primary text-[11px] font-bold flex items-center justify-center flex-shrink-0 mb-1">
+                      {(senderName || "?").charAt(0).toUpperCase()}
+                    </div>
+                  )
+                )}
+                <div
+                  className={`px-3.5 py-2 rounded-2xl text-[13.5px] leading-relaxed shadow-sm min-w-[60px] break-words ${
+                    isMe
+                      ? "bg-primary-600 text-white rounded-br-sm"
+                      : "bg-card border border-border text-foreground rounded-bl-sm"
+                  }`}
+                >
+                  {!isMe && <div className="text-[11px] font-bold text-primary-600 mb-0.5">{senderName}</div>}
+                  {m.content}
+                </div>
               </div>
-              <span className={`text-micro mt-1 text-muted-foreground/70 ${isMe ? "self-end" : "self-start"}`}>
+              <span className={`text-[10px] mt-0.5 text-muted-foreground/70 px-1 ${isMe ? "self-end" : "self-start"}`}>
                 {status === "sending"
                   ? "Enviando..."
                   : status === "failed"
@@ -157,7 +192,13 @@ export function PortalMessages() {
         <div ref={messagesEndRef} />
       </div>
 
-      <div className="px-5 pb-6">
+      <div className="px-5 py-4 border-t border-border bg-card flex-shrink-0">
+        {replyTo && (
+          <div className="flex items-center justify-between gap-2 mb-2 px-3 py-2 rounded-xl bg-muted border border-border text-[11px]">
+            <span className="truncate"><strong>{replyTo.sender_name || "Mensagem"}</strong> · {replyTo.content?.slice(0, 60)}</span>
+            <button type="button" onClick={() => setReplyTo(null)} className="text-muted-foreground hover:text-foreground flex-shrink-0" aria-label="Cancelar resposta">✕</button>
+          </div>
+        )}
         <form onSubmit={handleSend} className="flex items-center gap-3">
           <input
             aria-label="Mensagem"

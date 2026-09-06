@@ -25,6 +25,7 @@ import {
   RefreshCw,
   Search,
   UserRound,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { NotificationCenter } from "../components/NotificationCenter";
@@ -143,6 +144,19 @@ export function PortalDashboard() {
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Não foi possível solicitar a visita.");
     } finally { setVisitLoading(false); }
+  };
+  const [chatLoading, setChatLoading] = useState<string | null>(null);
+  const handleOpenChat = async (le: PortalOverviewLead) => {
+    setChatLoading(le.id);
+    try {
+      const res = await portalService.openDirectChannel(le.id);
+      const channelId = res?.channel_id;
+      if (channelId) { window.location.href = `/portal/mensagens?channel=${encodeURIComponent(channelId)}`; }
+      else { window.location.href = "/portal/mensagens"; }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Não foi possível abrir o chat com o corretor.");
+      setChatLoading(null);
+    }
   };
   const [cancelLoading, setCancelLoading] = useState(false);
   const handleCancelVisit = async (le: PortalOverviewLead) => {
@@ -363,13 +377,14 @@ export function PortalDashboard() {
                         <UserRound className="w-3.5 h-3.5" /> Corretor: <strong className="text-foreground">{lead.broker_name}</strong>
                       </span>
                     )}
-                    <a
-                      href={lead?.broker_email ? `mailto:${lead.broker_email}?subject=Quero saber mais sobre o imóvel recomendado` : '#'}
-                      onClick={(e) => { if (!lead?.broker_email) e.preventDefault(); }}
-                      className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors"
+                    <button
+                      type="button"
+                      onClick={() => handleOpenChat(lead)}
+                      disabled={!!chatLoading}
+                      className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors disabled:opacity-60"
                     >
-                      <MessageSquareText className="w-4 h-4 text-muted-foreground" /> Falar com meu corretor
-                    </a>
+                      {chatLoading ? <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /> : <MessageSquareText className="w-4 h-4 text-muted-foreground" />} Falar com meu corretor
+                    </button>
                     {lead?.visit_request?.status ? (
                       <div className="w-full flex flex-wrap items-center gap-2 mt-1">
                         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-status-ok">
