@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
 
 function formatBRDate(iso?: string): string {
@@ -35,10 +35,13 @@ import { DealSwitcher } from "../components/DealSwitcher";
 import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
 import { PortalError, PortalLoading } from "../components/PortalState";
 import { DealStageStepper } from "../components/DealStageStepper";
+import { AppointmentPickerDialog, type AppointmentPickerValues } from "../components/AppointmentPickerDialog";
 import { Button } from "../../../shared/ui/button";
 import { Skeleton } from "../../../shared/ui/skeleton";
 import { usePortalDealFavorites } from "../hooks/useDealResources";
 import { useToggleDealFavorite } from "../hooks/useDealMutations";
+import { getStageMeta } from "../../../shared/deals/dealStages";
+import { format } from "date-fns";
 
 const STAGE_LABELS: Record<DealStatus, string> = {
   NEGOTIATION: "Em Negociação",
@@ -100,13 +103,30 @@ function matchReason(property: PortalPropertySummary) {
 function getPrimaryActionLabel(status: DealStatus) {
   switch (status) {
     case "CONTRACT":
-      return "Assinar contrato";
+      return "Revisar contrato";
     case "ANALYSIS":
       return "Enviar documentos";
     case "PROPOSAL":
       return "Ver proposta";
     default:
       return "Acompanhar";
+  }
+}
+
+function getJourneyHeadline(status: DealStatus) {
+  switch (status) {
+    case "NEGOTIATION":
+      return "Vamos acompanhar cada próximo passo.";
+    case "PROPOSAL":
+      return "Sua proposta está pronta para revisão.";
+    case "ANALYSIS":
+      return "Sua documentação está em análise.";
+    case "CONTRACT":
+      return "Seu contrato está na reta final.";
+    case "CONVERTED":
+      return "Seu negócio foi concluído.";
+    case "CANCELLED":
+      return "Este negócio foi encerrado.";
   }
 }
 
@@ -119,6 +139,7 @@ function buildPropertyTitle(p: PortalPropertySummary) {
 
 export function PortalDashboard() {
   const { user } = usePortalAuth();
+  const navigate = useNavigate();
   const { deals, activeDeal, activeDealId, isLoading, error, retry, setActiveDealId, updateDeal } = usePortalDeals();
   const [activeProperty, setActiveProperty] = useState<PortalPropertySummary | null>(null);
   const [recommendations, setRecommendations] = useState<PortalPropertySummary[]>([]);
@@ -131,21 +152,61 @@ export function PortalDashboard() {
   const [overviewReload, setOverviewReload] = useState(0);
   const [overview, setOverview] = useState<PortalOverviewLead[]>([]);
   const [overviewLoading, setOverviewLoading] = useState(false);
+  const [overviewError, setOverviewError] = useState(false);
   const [visitOpen, setVisitOpen] = useState(false);
-  const [visitReq, setVisitReq] = useState({ date: "", time: "" });
-  const [visitLoading, setVisitLoading] = useState(false);
-  const handleRequestVisit = async (le: PortalOverviewLead) => {
-    if (!visitReq.date || !visitReq.time) { toast.error("Informe a data e o horário da visita."); return; }
-    setVisitLoading(true);
+  const [visitLeadId, setVisitLeadId] = useState<string | null>(null);
+  const [activeOverviewLeadId, setActiveOverviewLeadId] = useState<string | null>(null);
+  const activeOverviewLead = useMemo(
+    () => overview.find((lead) => lead.id === activeOverviewLeadId) ?? overview[0] ?? null,
+    [activeOverviewLeadId, overview],
+  );
+  const visitLead = useMemo(
+    () => overview.find((lead) => lead.id === visitLeadId) ?? activeOverviewLead,
+    [activeOverviewLead, overview, visitLeadId],
+  );
+  const openVisitPicker = (lead: PortalOverviewLead) => {
+    setVisitLeadId(lead.id);
+    setVisitOpen(true);
+  };
+  const handleRequestVisit = async (values: AppointmentPickerValues) => {
+    if (!visitLead) return;
+    const request = {
+      date: format(values.date, "yyyy-MM-dd"),
+      time: values.startTime,
+    };
     try {
-      await portalService.requestLeadVisit(le.id, { property_id: le.recommended_property_id, date: visitReq.date, time: visitReq.time });
-      toast.success("Visita solicitada! Seu corretor confirmará o horário.");
-      setOverview((prev) => prev.map((o) => o.id === le.id ? { ...o, visit_request: { property_id: o.recommended_property_id, date: visitReq.date, time: visitReq.time, status: "Aguardando" } } : o));
-      setVisitOpen(false);
-      setVisitReq({ date: "", time: "" });
+      const updating = Boolean(visitLead.visit_request && visitLead.visit_request.status !== "Cancelado");
+      if (updating) {
+        await portalService.updateLeadVisit(visitLead.id, request);
+      } else {
+        await portalService.requestLeadVisit(visitLead.id, {
+          property_id: visitLead.recommended_property_id,
+          ...request,
+        });
+      }
+      toast.success(
+        updating
+          ? "Novo horário solicitado. Seu corretor fará a confirmação."
+          : "Visita solicitada. Seu corretor fará a confirmação.",
+      );
+      setOverview((prev) =>
+        prev.map((lead) =>
+          lead.id === visitLead.id
+            ? {
+                ...lead,
+                visit_request: {
+                  property_id: lead.recommended_property_id,
+                  ...request,
+                  status: "Aguardando",
+                },
+              }
+            : lead,
+        ),
+      );
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível solicitar a visita.");
-    } finally { setVisitLoading(false); }
+      toast.error(err?.response?.data?.message || "Não foi possível solicitar esse horário.");
+      throw err;
+    }
   };
   const [chatLoading, setChatLoading] = useState<string | null>(null);
   const handleOpenChat = async (le: PortalOverviewLead) => {
@@ -153,36 +214,45 @@ export function PortalDashboard() {
     try {
       const res = await portalService.openDirectChannel(le.id);
       const channelId = res?.channel_id;
-      if (channelId) { window.location.href = `/portal/mensagens?channel=${encodeURIComponent(channelId)}`; }
-      else { window.location.href = "/portal/mensagens"; }
+      navigate(channelId ? `/portal/mensagens?channel=${encodeURIComponent(channelId)}` : "/portal/mensagens");
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Não foi possível abrir o chat com o corretor.");
       setChatLoading(null);
     }
   };
-  const [cancelLoading, setCancelLoading] = useState(false);
+  const [cancelLoading, setCancelLoading] = useState<string | null>(null);
   const handleCancelVisit = async (le: PortalOverviewLead) => {
-    setCancelLoading(true);
+    setCancelLoading(le.id);
     try {
       await portalService.cancelLeadVisit(le.id);
       toast.success("Visita cancelada.");
       setOverview((prev) => prev.map((o) => o.id === le.id ? { ...o, visit_request: { ...(o.visit_request!), status: "Cancelado" } } : o));
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Não foi possível cancelar a visita.");
-    } finally { setCancelLoading(false); }
+    } finally { setCancelLoading(null); }
   };
   const checklistHashRef = useRef<Record<string, string>>({});
   useEffect(() => {
     if (activeDeal) return;
     let ignore = false;
     setOverviewLoading(true);
+    setOverviewError(false);
     portalService
       .getOverview()
       .then((data) => {
-        if (!ignore) setOverview(data ?? []);
+        if (!ignore) {
+          const next = data ?? [];
+          setOverview(next);
+          setActiveOverviewLeadId((current) =>
+            current && next.some((lead) => lead.id === current) ? current : next[0]?.id ?? null,
+          );
+        }
       })
       .catch(() => {
-        if (!ignore) setOverview([]);
+        if (!ignore) {
+          setOverview([]);
+          setOverviewError(true);
+        }
       })
       .finally(() => {
         if (!ignore) setOverviewLoading(false);
@@ -294,7 +364,7 @@ export function PortalDashboard() {
 
   if (error && deals.length === 0) {
     return (
-      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
+      <div className="mx-auto min-h-screen max-w-3xl px-5 pt-8">
         <h1 className="text-[24px] font-bold text-foreground tracking-tight">{greeting}</h1>
         <div className="mt-6">
           <PortalError onRetry={retry} />
@@ -309,8 +379,14 @@ export function PortalDashboard() {
     // contato) e deixamos claro que, quando um negócio for aberto, ele aparece
     // aqui — sem perder o contexto do convite.
     return (
-      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
-        <h1 className="text-[24px] font-bold text-foreground tracking-tight">{greeting}</h1>
+      <div className="mx-auto min-h-screen max-w-3xl px-5 pb-24 pt-8">
+        <header className="max-w-2xl">
+          <p className="text-sm font-semibold text-primary">Sua jornada imobiliária</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{greeting}</h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            Acompanhe suas buscas, converse com seu corretor e escolha o melhor momento para visitar.
+          </p>
+        </header>
         <div className="mt-6 space-y-4">
           <div className="rounded-2xl border border-border bg-card p-5">
             <h2 className="text-base font-bold text-foreground flex items-center gap-2">
@@ -335,12 +411,37 @@ export function PortalDashboard() {
               </Link>
             </div>
           </div>
-          {overviewLoading && (
-            <p className="text-sm text-muted-foreground text-center">Buscando imóveis que combinam com você…</p>
+          {overview.length > 1 && (
+            <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Selecionar busca acompanhada">
+              {overview.map((lead, index) => (
+                <button
+                  key={lead.id}
+                  type="button"
+                  onClick={() => setActiveOverviewLeadId(lead.id)}
+                  aria-pressed={activeOverviewLead?.id === lead.id}
+                  className={`min-h-10 shrink-0 rounded-full border px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    activeOverviewLead?.id === lead.id
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Busca {index + 1}
+                </button>
+              ))}
+            </div>
+          )}
+          {overviewLoading && <PortalLoading rows={2} header={false} className="px-0 pb-0 pt-0" />}
+          {overviewError && !overviewLoading && (
+            <PortalError
+              title="Não foi possível carregar sua busca"
+              description="Você ainda pode explorar os imóveis ou tentar novamente."
+              onRetry={() => setOverviewReload((value) => value + 1)}
+              className="py-8"
+            />
           )}
           {!overviewLoading &&
             (() => {
-              const lead = overview[0];
+              const lead = activeOverviewLead;
               const recId = lead?.recommended_property_id;
               if (!recId) return null;
               const recMatch = lead?.matched_properties?.find((m) => m.property.id === recId);
@@ -433,18 +534,18 @@ export function PortalDashboard() {
                         </span>
                         {lead.visit_request.status !== "Cancelado" && (
                           <>
-                            <button type="button" onClick={() => { setVisitReq({ date: lead.visit_request?.date || "", time: lead.visit_request?.time || "" }); setVisitOpen(true); }} className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground border border-border hover:bg-muted px-3 py-1.5 rounded-lg">Editar</button>
-                            <button type="button" onClick={() => handleCancelVisit(lead)} disabled={cancelLoading} className="inline-flex items-center gap-1.5 text-xs font-semibold text-status-critical border border-border hover:bg-muted px-3 py-1.5 rounded-lg disabled:opacity-60">{cancelLoading ? "…" : "Cancelar"}</button>
+                            <button type="button" onClick={() => openVisitPicker(lead)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Alterar horário</button>
+                            <button type="button" onClick={() => handleCancelVisit(lead)} disabled={cancelLoading === lead.id} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-status-critical hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60">{cancelLoading === lead.id ? "Cancelando…" : "Cancelar visita"}</button>
                           </>
                         )}
                         {lead.visit_request.status === "Cancelado" && (
-                          <button type="button" onClick={() => { setVisitReq({ date: "", time: "" }); setVisitOpen(true); }} className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground border border-border hover:bg-muted px-3 py-1.5 rounded-lg">Agendar novamente</button>
+                          <button type="button" onClick={() => openVisitPicker(lead)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Agendar novamente</button>
                         )}
                       </div>
                     ) : (
                       <button
                         type="button"
-                        onClick={() => setVisitOpen(true)}
+                        onClick={() => openVisitPicker(lead)}
                         className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors"
                       >
                         <CalendarDays className="w-4 h-4 text-muted-foreground" /> Agendar visita
@@ -455,42 +556,25 @@ export function PortalDashboard() {
                 </div>
               );
             })()}
-          {visitOpen && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-              <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-lg">
-                <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-                  <CalendarDays className="w-4 h-4 text-primary-600" /> Agendar visita
-                </h3>
-                <p className="text-sm text-muted-foreground mt-1">Escolha a data e o horário para visitar o imóvel recomendado.</p>
-                <div className="mt-4 space-y-3">
-                  <label className="block"><span className="text-xs font-bold text-foreground mb-1 block">Data</span>
-                    <input type="date" value={visitReq.date} onChange={(e) => setVisitReq((v) => ({ ...v, date: e.target.value }))} className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-2.5 outline-none focus:border-primary-500" />
-                  </label>
-                  <label className="block"><span className="text-xs font-bold text-foreground mb-1 block">Horário</span>
-                    <input type="time" value={visitReq.time} onChange={(e) => setVisitReq((v) => ({ ...v, time: e.target.value }))} className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-2.5 outline-none focus:border-primary-500" />
-                  </label>
-                </div>
-                <div className="mt-4 flex justify-end gap-2">
-                  <button type="button" onClick={() => setVisitOpen(false)} className="px-4 py-2 rounded-lg border border-border text-sm font-semibold text-muted-foreground hover:text-foreground">Cancelar</button>
-                  <button type="button" onClick={() => overview[0] && handleRequestVisit(overview[0])} disabled={visitLoading} className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-semibold hover:bg-primary-600 disabled:opacity-60">
-                    {visitLoading ? "Solicitando…" : "Solicitar visita"}
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-          {!overviewLoading && overview[0]?.matched_properties?.length > 0 && (
+          <AppointmentPickerDialog
+            open={visitOpen}
+            onOpenChange={setVisitOpen}
+            onSubmit={handleRequestVisit}
+            propertyLabel={visitLead?.recommended_property?.title}
+          />
+          {!overviewLoading && activeOverviewLead?.matched_properties?.length > 0 && (
             <div className="rounded-2xl border border-border bg-card p-5">
               <h2 className="text-base font-bold text-foreground flex items-center gap-2">
                 <Heart className="w-4 h-4 text-primary-600" /> Imóveis que combinam com você
               </h2>
               <div className="mt-3 space-y-2">
-                {overview[0].matched_properties.slice(0, 3).map((mp, i) => {
+                {activeOverviewLead.matched_properties.slice(0, 3).map((mp, i) => {
                   const p = mp.property;
                   const price = p.sale_price || p.rent_price || 0;
                   return (
-                    <div
+                    <Link
                       key={p.id || i}
+                      to={`/portal/imoveis/${p.id}`}
                       className="flex items-start justify-between gap-3 rounded-xl border border-border bg-muted/50 px-3 py-2.5"
                     >
                       <div className="min-w-0">
@@ -505,7 +589,7 @@ export function PortalDashboard() {
                           <p className="text-xs font-bold text-status-ok">{Math.round(mp.score)}% match</p>
                         )}
                       </div>
-                    </div>
+                    </Link>
                   );
                 })}
               </div>
@@ -539,15 +623,17 @@ export function PortalDashboard() {
     }
   };
 
+  const stageMeta = getStageMeta(activeDeal.status);
+
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
-      <header className="px-5 pt-8 pb-6 flex items-start justify-between relative">
-        <div>
-          <h1 className="text-[28px] font-bold text-status-ok leading-tight tracking-tight">
+    <div className="mx-auto min-h-screen max-w-5xl pb-24">
+      <header className="relative flex items-start justify-between gap-4 px-5 pb-6 pt-8 sm:px-8">
+        <div className="max-w-2xl">
+          <p className="text-sm font-semibold text-primary">Visão geral</p>
+          <h1 className="mt-1 text-2xl font-bold leading-tight tracking-tight text-foreground sm:text-3xl">
             {greeting}
-            {firstName ? "," : ""}
           </h1>
-          <p className="text-[28px] font-bold text-status-ok leading-tight tracking-tight">seu novo lar está quase pronto.</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground sm:text-base">{getJourneyHeadline(activeDeal.status)}</p>
         </div>
         <div className="relative mt-1">
           <NotificationCenter />
@@ -555,18 +641,18 @@ export function PortalDashboard() {
       </header>
 
       {deals.length > 1 && (
-        <div className="px-5 -mt-2 mb-4">
+        <div className="-mt-2 mb-4 px-5 sm:px-8">
           <DealSwitcher deals={deals} activeDealId={activeDealId} onSelect={setActiveDealId} />
         </div>
       )}
 
-      <div className="px-5 mb-4">
+      <div className="mb-4 px-5 sm:px-8">
         <DealStageStepper status={activeDeal.status} />
       </div>
 
-      <section className="px-5">
+      <section className="px-5 sm:px-8">
         <div className="bg-card rounded-3xl border border-border overflow-hidden shadow-sm">
-          <div className="relative h-48 bg-border">
+          <div className="relative h-52 bg-border sm:h-72">
             {isPropertyLoading ? (
               <Skeleton className="w-full h-full rounded-none" />
             ) : propertyError ? (
@@ -588,9 +674,9 @@ export function PortalDashboard() {
               <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
             )}
             <div className="absolute top-4 left-4">
-              <span className="inline-flex items-center gap-1.5 bg-card/95 backdrop-blur-sm rounded-full px-3 py-1.5 text-caption font-semibold text-foreground/80 shadow-sm">
-                <span className="w-1.5 h-1.5 rounded-full bg-status-ok" />
-                Em andamento
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-card/95 px-3 py-1.5 text-caption font-semibold text-foreground/80 shadow-sm backdrop-blur-sm">
+                <span className={`h-1.5 w-1.5 rounded-full ${activeDeal.status === "CANCELLED" ? "bg-status-critical" : activeDeal.status === "CONVERTED" ? "bg-status-ok" : "bg-primary"}`} />
+                {stageMeta.label}
               </span>
             </div>
           </div>
@@ -601,8 +687,8 @@ export function PortalDashboard() {
               {cityLine && <p className="text-sm text-muted-foreground mt-0.5">{cityLine}</p>}
             </div>
 
-            <div className="bg-muted/50 rounded-2xl p-4 mb-5">
-              <p className="text-caption text-muted-foreground font-medium mb-1">Etapa atual</p>
+            <div className="mb-5 rounded-2xl bg-muted/50 p-4">
+              <p className="mb-1 text-caption font-medium text-muted-foreground">Etapa atual</p>
               <div className="flex items-center gap-2">
                 <p className="text-sm font-bold text-foreground">{STAGE_LABELS[activeDeal.status] || activeDeal.status}</p>
                 {(activeDeal as any).my_role && (
@@ -611,6 +697,7 @@ export function PortalDashboard() {
                   </span>
                 )}
               </div>
+              <p className="mt-1 text-caption leading-5 text-muted-foreground">{stageMeta.description}</p>
             </div>
 
             <div className="mb-6">
@@ -622,19 +709,30 @@ export function PortalDashboard() {
               </p>
             </div>
 
-            <Link
-              to={`/portal/deals/${activeDeal.id}`}
-              className="w-full flex items-center justify-center gap-2 py-3.5 bg-status-ok hover:bg-status-ok/90 text-white font-semibold rounded-xl text-sm transition-colors"
-            >
-              <FileText className="w-4 h-4" />
-              {getPrimaryActionLabel(activeDeal.status)}
-            </Link>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Link
+                to={`/portal/deals/${activeDeal.id}`}
+                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              >
+                <FileText className="h-4 w-4" />
+                {getPrimaryActionLabel(activeDeal.status)}
+              </Link>
+              {activeProperty?.id && (
+                <Link
+                  to={`/portal/imoveis/${activeProperty.id}`}
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-border bg-card py-3.5 text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                >
+                  <Eye className="h-4 w-4" />
+                  Ver detalhes do imóvel
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       </section>
 
       {(pendingDocs > 0 || activeDeal.status === "CONTRACT") && (
-        <section className="px-5 mt-8">
+        <section className="mt-8 px-5 sm:px-8">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-title-lg font-bold text-foreground">Lembretes</h2>
             <Button
@@ -683,9 +781,9 @@ export function PortalDashboard() {
         </section>
       )}
 
-      <section className="px-5 mt-8">
+      <section className="mt-8 px-5 sm:px-8">
         <h2 className="text-title-lg font-bold text-foreground mb-4">Acesso rápido</h2>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Link to="/portal/locacao" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
             <Home className="w-5 h-5 text-muted-foreground mb-3" />
             <span className="text-sm font-medium text-foreground">Minhas locações</span>
@@ -695,8 +793,8 @@ export function PortalDashboard() {
             <span className="text-sm font-medium text-foreground">Meus imóveis</span>
           </Link>
           <Link to="/portal/buscar" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
-            <CalendarDays className="w-5 h-5 text-muted-foreground mb-3" />
-            <span className="text-sm font-medium text-foreground">Agendar visita</span>
+            <Search className="w-5 h-5 text-muted-foreground mb-3" />
+            <span className="text-sm font-medium text-foreground">Explorar imóveis</span>
           </Link>
           <Link to="/portal/finance" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
             <Receipt className="w-5 h-5 text-muted-foreground mb-3" />
@@ -714,7 +812,7 @@ export function PortalDashboard() {
       </section>
 
       {(isRecommendationsLoading || recommendationsError || recommendations.length > 0) && (
-        <section className="px-5 mt-10">
+        <section className="mt-10 px-5 sm:px-8">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-title-lg font-bold text-foreground">Selecionados para você</h2>
             {!recommendationsError && !isRecommendationsLoading && (
@@ -790,6 +888,12 @@ export function PortalDashboard() {
                     <span className="flex items-center gap-1">🚿 {prop.bathrooms ?? 0}</span>
                     <span className="flex items-center gap-1">🚗 {prop.parking_spaces ?? 0}</span>
                   </div>
+                  <Link
+                    to={`/portal/imoveis/${prop.id}`}
+                    className="mt-3 inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    Ver detalhes
+                  </Link>
                 </div>
               </div>
             ))}
