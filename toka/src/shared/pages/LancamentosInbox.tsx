@@ -25,6 +25,7 @@ import { MarkPaidModal } from "../components/MarkPaidModal";
 import { MarkPaidCommissionModal, type MarkPaidCommissionMode } from "../components/MarkPaidCommissionModal";
 import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
 import { SettlementEffects } from "../components/SettlementEffects";
+import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 
 import { applyFilters, groupByKind, useLancamentosList, type LancamentosFilters as FiltersState } from "../queries/lancamentos";
 import type { Lancamento, LancamentoKind, LancamentoStatus } from "../lib/lancamentos/types";
@@ -455,7 +456,7 @@ export function LancamentosInbox() {
 
   const onCommissionAction = async (action: CommissionDrawerAction, commission: Commission) => {
     if (commission.payout_order_id) {
-      toast.info("Esta comissão é gerenciada pela ordem de payout vinculada.");
+      toast.info("Esta comissão é gerenciada pela ordem de pagamento vinculada.");
       setEditingCommission(null);
       closeDrawer();
       navigate("/financeiro/payouts");
@@ -641,7 +642,8 @@ export function LancamentosInbox() {
   };
 
   return (
-    <div className="space-y-4 p-6">
+    <div className="mx-auto max-w-7xl space-y-4 p-6">
+      <FinanceAreaNav />
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Lançamentos</h1>
@@ -725,11 +727,11 @@ export function LancamentosInbox() {
           onClose={closeDrawer}
           onNavigate={navigateToSpecific}
           divergenceActionLabel={
-            drawerOpen === "royalty" ? "Abrir payout" : drawerOpen === "transfer" ? "Abrir repasses" : undefined
+            drawerOpen === "royalty" ? "Abrir ordem de pagamento" : drawerOpen === "transfer" ? "Abrir repasses" : undefined
           }
           onResolveDivergence={(lancamento) => {
             closeDrawer();
-            navigate(lancamento.kind === "royalty" ? "/financeiro/payouts" : "/financeiro?module=repasses");
+            navigate(lancamento.kind === "royalty" ? "/financeiro/payouts" : "/financeiro/repasses");
           }}
           actions={{
             canApprove: drawerOpen === "transfer" && selectedLancamento.status === "pendente" && canApproveTransfer,

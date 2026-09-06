@@ -5,6 +5,7 @@ import { Card } from '../ui/card';
 import { Button } from '../ui/button';
 import { ReminderRuleModal } from '../components/ReminderRuleModal';
 import { reminderRuleService, type ReminderRule } from '../services/reminderRule.service';
+import { FinanceAreaNav } from '../components/finance/FinanceAreaNav';
 
 const TRIGGER_LABEL: Record<ReminderRule['trigger_type'], string> = {
   BEFORE_DUE: 'Antes do vencimento',
@@ -82,7 +83,8 @@ export default function Regua() {
   };
 
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6">
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <FinanceAreaNav />
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -170,4 +172,3 @@ export default function Regua() {
     </div>
   );
 }
-

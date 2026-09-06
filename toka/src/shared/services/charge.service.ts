@@ -55,6 +55,9 @@ export interface ChargePaymentEntry {
 export interface Charge {
   id: string;
   tenant_id: string;
+  /** Identidade determinística do fato econômico que também pode ter gerado
+   *  um espelho em /transactions. Nunca substituir por heurística. */
+  source_event_id?: string;
   contract_id: string;
   tenant_party_id: string;
   owner_id: string;

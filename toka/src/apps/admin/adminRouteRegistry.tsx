@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ComponentType } from "react";
-import type { RouteObject } from "react-router";
+import { Navigate, type RouteObject } from "react-router";
 import { Layout } from "./Layout";
 import { RequirePermission } from "../../shared/components/RequirePermission";
 import { RouteErrorFallback } from "../../shared/components/RouteErrorFallback";
@@ -32,7 +32,6 @@ const EsteiraPage = withSuspense(lazy(() => import("../../features/esteira/pages
 const EsteiraDealDetailPage = withSuspense(lazy(() => import("../../features/esteira/pages/EsteiraDealDetail").then((m) => ({ default: m.EsteiraDealDetail }))));
 const FinancePage = withSuspense(lazy(() => import("./pages/Finance").then((m) => ({ default: m.Finance }))));
 const LancamentosInboxPage = withSuspense(lazy(() => import("./pages/LancamentosInbox").then((m) => ({ default: m.LancamentosInbox }))));
-const FinanceDashboardPage = withSuspense(lazy(() => import("./pages/FinanceDashboard")));
 const FiscalReportsPage = withSuspense(lazy(() => import("./pages/FiscalReports").then((m) => ({ default: m.FiscalReports }))));
 const InadimplenciaPage = withSuspense(lazy(() => import("./pages/Inadimplencia").then((m) => ({ default: m.Inadimplencia }))));
 const ReportsPage = withSuspense(lazy(() => import("./pages/Reports").then((m) => ({ default: m.Reports }))));
@@ -60,6 +59,8 @@ const CobrancasPage = withSuspense(lazy(() => import("./pages/CobrancasPage")));
 const ReguaPage = withSuspense(lazy(() => import("./pages/Regua")));
 const AccessDeniedPage = withSuspense(lazy(() => import("./pages/AccessDenied")));
 const CaptacoesPage = withSuspense(lazy(() => import("./pages/CaptacoesPage").then((m) => ({ default: m.CaptacoesPage }))));
+const LegacyLancamentosRedirect = () => <Navigate to="/financeiro/lancamentos" replace />;
+const LegacyFinanceDashboardRedirect = () => <Navigate to="/financeiro" replace />;
 
 type AdminRouteDef = {
   index?: boolean;
@@ -87,20 +88,20 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   { path: "esteira", Component: EsteiraPage, permissions: ["module:portfolio", "deals:read"] },
   { path: "esteira/deals/:id", Component: EsteiraDealDetailPage, permissions: ["module:portfolio", "deals:read"] },
   { path: "financeiro", Component: PainelFinanceiroPage, permissions: ["module:finance", "finance:read"] },
-  // Áreas do Financeiro em rota própria (Fase 1/2): páginas extraídas do Finance.
-  // Rotas estáticas têm precedência sobre o :module dinâmico.
-  { path: "financeiro/:module", Component: FinancePage, permissions: ["module:finance", "finance:read"] },
+  // Áreas canônicas do Financeiro. Os deep-links antigos redirecionam para a
+  // mesma experiência para evitar duas implementações concorrentes.
   { path: "financeiro/comissoes", Component: ComissoesPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/contas", Component: ContasPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/conciliacao", Component: ConciliacaoPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/repasses", Component: RepassesPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/cobrancas", Component: CobrancasPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/lancamentos", Component: LancamentosInboxPage, permissions: ["module:finance", "finance:read"] },
-  { path: "financeiro/dashboard", Component: FinanceDashboardPage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/geracao", Component: LegacyLancamentosRedirect, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/dashboard", Component: LegacyFinanceDashboardRedirect, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/payouts", Component: PayoutOrderTablePage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/payouts-lista", Component: PayoutsPage, permissions: ["module:finance", "finance:read"] },
-  { path: "financeiro/comissoes", Component: ComissoesPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/regua", Component: ReguaPage, permissions: ["module:finance", "charges:write"] },
+  { path: "financeiro/:module", Component: FinancePage, permissions: ["module:finance", "finance:read"] },
   { path: "configuracoes/financeiro", Component: FinancialSettingsPage, permissions: ["module:finance", "finance:write"] },
   { path: "inadimplencia", Component: InadimplenciaPage, permissions: ["module:finance", "charges:read"] },
   { path: "fiscal", Component: FiscalReportsPage, permissions: ["module:finance", "fiscal:read"] },

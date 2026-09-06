@@ -26,7 +26,7 @@ const formatCurrency = (value: number | undefined) =>
 function resolutionCopy(lancamento: Lancamento, info: DivergenceInfo): string {
   if (info.reason === "missing_proof") {
     if (lancamento.kind === "commission") {
-      return "Anexe o comprovante do pagamento. Se a comissão for gerenciada por uma ordem de pagamento, faça a correção no payout vinculado.";
+      return "Anexe o comprovante do pagamento. Se a comissão for gerenciada por uma ordem de pagamento, faça a correção na ordem vinculada.";
     }
     return "Abra a ordem de pagamento vinculada e anexe o comprovante da liquidação para completar a trilha de auditoria.";
   }

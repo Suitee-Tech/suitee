@@ -34,6 +34,8 @@ export interface EconomicBreakdown {
 export interface OwnerTransfer {
 id: string;
 tenant_id: string;
+source_charge_id?: string;
+source_transaction_id?: string;
 contract_id: string;
 owner_id: string;
 property_id: string;
@@ -51,9 +53,11 @@ processed_at?: string;
 approved_at?: string;
 approved_by?: string;
 processed_by?: string;
+settlement_journal_source_id?: string;
 history?: TransferHistoryEntry[];
 bank_account?: string;
 notes?: string;
+proof_url?: string;
 created_at: string;
 updated_at: string;
 // Alocação econômica (repasse allocation-aware): total/reservado/bloqueado/

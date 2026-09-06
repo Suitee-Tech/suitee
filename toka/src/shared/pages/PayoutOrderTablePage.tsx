@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 
 import { PayoutOrderTable } from "../components/PayoutOrderTable";
 import { Button } from "../ui/button";
+import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 
 /**
  * Página de "Ordens de pagamento" — a ferramenta de consolidação do operador
@@ -14,7 +15,8 @@ export default function PayoutOrderTablePage() {
   const navigate = useNavigate();
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <FinanceAreaNav />
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">

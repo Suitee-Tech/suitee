@@ -47,4 +47,14 @@ describe("ProcessRepasseModal", () => {
     expect(fileInput).toBeTruthy();
     expect(fileInput.getAttribute("accept")).toBe(".pdf,.jpg,.jpeg,.png");
   });
+
+  it("não conclui o repasse sem comprovante", async () => {
+    const onProcess = vi.fn();
+    render(<ProcessRepasseModal transferId="t1" transfer={baseTransfer} onClose={vi.fn()} onProcess={onProcess} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Confirmar Repasse/i }));
+
+    expect(await screen.findByText(/Anexe um comprovante ou informe a URL/i)).toBeInTheDocument();
+    expect(onProcess).not.toHaveBeenCalled();
+  });
 });

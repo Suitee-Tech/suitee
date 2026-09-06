@@ -1,6 +1,7 @@
 import { HandCoins } from "lucide-react";
 
 import { ComissoesTab } from "./Finance/ComissoesTab";
+import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 
 /**
  * Página de Comissões — componente autônomo (busca os próprios dados via
@@ -9,7 +10,8 @@ import { ComissoesTab } from "./Finance/ComissoesTab";
  */
 export default function ComissoesPage() {
   return (
-    <div className="space-y-4 p-5 lg:p-6">
+    <div className="mx-auto max-w-7xl space-y-4 p-5 lg:p-6">
+      <FinanceAreaNav />
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
           <HandCoins className="w-6 h-6 text-primary-600" />

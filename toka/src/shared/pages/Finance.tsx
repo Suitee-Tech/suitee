@@ -83,6 +83,7 @@ import { RepassesSection } from "./Finance/RepassesSection";
 import { ContasSection } from "./Finance/ContasSection";
 import { ConciliacaoSection } from "./Finance/ConciliacaoSection";
 import FinanceDashboard from "./FinanceDashboard";
+import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
 
 /**
  * Áreas do Financeiro — cada uma em rota própria (Fase 1 de separação).
@@ -93,12 +94,12 @@ import FinanceDashboard from "./FinanceDashboard";
  */
 export const FINANCE_AREA_TABS: Array<{ id: FinanceModule; label: string; path: string }> = [
   { id: "overview", label: "Visão geral", path: "/financeiro" },
-  { id: "lancamentos", label: "Geração", path: "/financeiro/geracao" },
+  { id: "lancamentos", label: "Operações", path: "/financeiro/lancamentos" },
   { id: "cobrancas", label: "Recebimentos", path: "/financeiro/cobrancas" },
   { id: "comissoes", label: "Comissões", path: "/financeiro/comissoes" },
   { id: "repasses", label: "Repasses", path: "/financeiro/repasses" },
   { id: "contas", label: "Contas", path: "/financeiro/contas" },
-  { id: "conciliacao", label: "Conciliação", path: "/financeiro/conciliacao" },
+  { id: "conciliacao", label: "Conferência", path: "/financeiro/conciliacao" },
 ];
 
 // Mapa rota(slug) -> módulo.
@@ -394,7 +395,10 @@ export function Finance() {
         // → markingPaid { chargeId, defaultAmount }) sem atualizar este handler.
         // O MarkPaidModal gerencia o próprio form internamente; só precisamos
         // passar o chargeId e o defaultAmount inicial.
-        setMarkingPaid({ chargeId: charge.id, defaultAmount: charge.total_amount, charge });
+        {
+          const amounts = chargeReceivableAmounts(charge);
+          setMarkingPaid({ chargeId: charge.id, defaultAmount: amounts.pending + amounts.overdue, charge });
+        }
         break;
       case 'edit':
         setEditingChargeId(charge.id);
@@ -2195,7 +2199,6 @@ export function Finance() {
                 repasseStatusOpen={repasseStatusOpen}
                 filtersDispatch={filtersDispatch}
                 approveTransfer={approveTransfer}
-                processTransfer={processTransfer}
                 openProcessRepasse={openProcessRepasse}
                 updateTransaction={updateTransaction}
                 setSelectedTransaction={setSelectedTransaction}
@@ -2221,16 +2224,13 @@ export function Finance() {
             {activeModule === 'conciliacao' && (
               <ConciliacaoSection
                 contracts={contracts}
-                transactions={transactions}
+                transactions={contextTransactions}
                 focusMode={focusMode}
                 conciliacaoSearch={conciliacaoSearch}
                 conciliacaoStatusFilter={conciliacaoStatusFilter}
                 conciliacaoStatusOpen={conciliacaoStatusOpen}
                 filtersDispatch={filtersDispatch}
-                updateTransaction={updateTransaction}
                 setExportConfig={setExportConfig}
-                openConfirm={openConfirm}
-                closeConfirm={closeConfirm}
               />
             )}
           </motion.div>
@@ -2260,18 +2260,12 @@ export function Finance() {
 					doubleConfirm: true,
 					doubleConfirmLabel: 'Confirme que o pagamento foi efetivamente recebido ou realizado.',
 					onConfirm: async () => {
-						await updateTransaction(txId, { status: 'Pago' });
+						const updated = await updateTransaction(txId, { status: 'Pago' });
+						if (!updated) return;
 						closeConfirm();
 						setSelectedTransaction(null);
 						toast.success('Pagamento registrado e baixado', {
 							description: `${txDesc} - ${formatCurrency(txVal)}`,
-							action: {
-								label: 'Desfazer',
-								onClick: () => {
-									updateTransaction(txId, { status: 'Pendente' });
-									toast.info('Pagamento revertido para Pendente');
-								},
-							},
 						});
 					},
 				});

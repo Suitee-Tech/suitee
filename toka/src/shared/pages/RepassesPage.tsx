@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useMemo, useState, type Dispatch } from "react";
+import { useCallback, useState, type Dispatch } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import { toast } from "sonner";
 
 import { RepassesSection } from "./Finance/RepassesSection";
 import type { FilterAction } from "./Finance/state";
-import { mapInvoiceToTransaction, formatCurrency } from "./Finance/presentation";
+import { formatCurrency } from "./Finance/presentation";
 import { useFinanceContext } from "../context/FinanceContext";
 import { useContractsContext } from "../context/ContractsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useAuditLogContext } from "../context/AuditLogContext";
-import { invoiceService } from "../services/invoice.service";
 import { useFinancialModals } from "../hooks/useFinancialModals";
 import { TransactionDetailSlideover } from "./Finance/TransactionDetailSlideover";
 import { TransactionEditModal } from "../components/TransactionEditModal";
@@ -19,7 +18,7 @@ import { ProcessRepasseModal } from "../components/ProcessRepasseModal";
 import { ExportReportModal } from "../components/ExportReportModal";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
-import type { Transaction } from "../types/transaction";
+import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 
 /**
  * Página "Repasses" — autossuficiente (transfers + transações merge, approve/
@@ -35,55 +34,13 @@ export default function RepassesPage() {
     addTransfer,
     approveTransfer,
     processTransfer,
-    transactions: contextTransactions,
-    updateTransaction: contextUpdateTx,
+    transactions,
+    updateTransaction,
+    loading,
   } = useFinanceContext();
   const modals = useFinancialModals();
 
   const [isExpanded, setIsExpanded] = useState(false);
-
-  // Merge de transações (contexto + invoices) — mesmo comportamento do Finance.
-  const [apiTransactions, setApiTransactions] = useState<Transaction[]>([]);
-  const [loadingInvoices, setLoadingInvoices] = useState(true);
-  const loadApiInvoices = useCallback(async () => {
-    try {
-      setLoadingInvoices(true);
-      const invoices = await invoiceService.list();
-      setApiTransactions(invoices.map(mapInvoiceToTransaction));
-    } catch {
-      // silencioso — contextTransactions seguem disponíveis.
-    } finally {
-      setLoadingInvoices(false);
-    }
-  }, []);
-  useEffect(() => { loadApiInvoices(); }, [loadApiInvoices]);
-
-  const transactions = useMemo(() => {
-    const merged = new Map<string, Transaction>();
-    contextTransactions.forEach((t) => merged.set(t.id, t));
-    apiTransactions.forEach((t) => { if (!merged.has(t.id)) merged.set(t.id, t); });
-    return Array.from(merged.values());
-  }, [contextTransactions, apiTransactions]);
-
-  const updateTransaction = useCallback(async (id: string, updates: Partial<Transaction>): Promise<boolean> => {
-    const isApi = apiTransactions.find((t) => t.id === id);
-    if (isApi) {
-      if (updates.status === "Pago") {
-        try {
-          await invoiceService.pay(id);
-          toast.success("Pagamento registrado com sucesso");
-          await loadApiInvoices();
-          return true;
-        } catch (error: any) {
-          toast.error(error?.response?.data?.message || "Erro ao registrar pagamento");
-          return false;
-        }
-      }
-      toast.info("Apenas o status de pagamento pode ser atualizado via API por enquanto.");
-      return false;
-    }
-    return await contextUpdateTx(id, updates);
-  }, [apiTransactions, loadApiInvoices, contextUpdateTx]);
 
   // Filtros do módulo de repasses.
   const [repasseSearch, setRepasseSearch] = useState("");
@@ -114,25 +71,20 @@ export default function RepassesPage() {
       doubleConfirm: true,
       doubleConfirmLabel: "Confirme que o pagamento foi efetivamente recebido ou realizado.",
       onConfirm: async () => {
-        await updateTransaction(txId, { status: "Pago" });
+        const updated = await updateTransaction(txId, { status: "Pago" });
+        if (!updated) return;
         modals.closeConfirm();
         modals.close();
         toast.success("Pagamento registrado e baixado", {
           description: `${txDesc} - ${formatCurrency(txVal)}`,
-          action: {
-            label: "Desfazer",
-            onClick: () => {
-              updateTransaction(txId, { status: "Pendente" });
-              toast.info("Pagamento revertido para Pendente");
-            },
-          },
         });
       },
     });
   }, [modals, updateTransaction]);
 
   return (
-    <div className="space-y-6 p-5 lg:p-6">
+    <div className="mx-auto max-w-7xl space-y-6 p-5 lg:p-6">
+      <FinanceAreaNav />
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
           <ArrowLeftRight className="w-6 h-6 text-primary-600" /> Repasses
@@ -147,13 +99,12 @@ export default function RepassesPage() {
         contracts={contracts}
         transactions={transactions}
         focusMode={focusMode}
-        loadingInvoices={loadingInvoices}
+        loadingInvoices={loading.transactions || loading.transfers}
         repasseSearch={repasseSearch}
         repasseStatusFilter={repasseStatusFilter}
         repasseStatusOpen={repasseStatusOpen}
         filtersDispatch={dispatchRepasse}
         approveTransfer={approveTransfer}
-        processTransfer={processTransfer}
         openProcessRepasse={modals.openProcessRepasse}
         updateTransaction={updateTransaction}
         setSelectedTransaction={(tx) => { if (tx) modals.openTransaction(tx); else modals.close(); }}
