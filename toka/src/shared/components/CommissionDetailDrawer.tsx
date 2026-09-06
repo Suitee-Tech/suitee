@@ -100,7 +100,7 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
   const divergenceActionLabel = divergence
     ? divergence.reason === "missing_proof"
       ? managedByPayout
-        ? "Abrir payout vinculado"
+        ? "Abrir ordem vinculada"
         : "Anexar comprovante"
       : divergence.reason === "amount_mismatch" && (status === "PAID" || status === "APPROVED")
         ? "Estornar para corrigir"
@@ -245,15 +245,15 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                     : "border-status-info/30 bg-status-info-soft",
                 )}>
                   <p className={clsx("text-sm font-bold", fundingBlocked ? "text-status-warning" : "text-status-info")}>
-                    {fundingBlocked ? "Pagamento aguardando cobertura" : "Lifecycle gerenciado pelo payout"}
+                    {fundingBlocked ? "Pagamento aguardando cobertura" : "Ciclo gerenciado pela ordem de pagamento"}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {fundingBlocked
                       ? `A ordem já foi provisionada, mas só será liberada para revisão após os aluguéis cobrirem os ${formatCurrencyFromCents(fundingOutstandingCents)} restantes.`
-                      : "Aprovação, pagamento e cancelamento devem ser feitos na ordem de payout vinculada para manter os dois registros sincronizados."}
+                      : "Aprovação, pagamento e cancelamento devem ser feitos na ordem de pagamento vinculada para manter os dois registros sincronizados."}
                   </p>
                   <Button variant="outline" size="sm" onClick={() => { onClose(); navigate("/financeiro/payouts"); }}>
-                    <DollarSign className="w-4 h-4" /> Abrir payouts
+                    <DollarSign className="w-4 h-4" /> Abrir ordem de pagamento
                   </Button>
                 </div>
               )}
@@ -281,7 +281,7 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                         ? "Reprocesse o plano de locação para liberar a aprovação"
                         : "Aprovação liberada após a cobertura pelos recebimentos"
                       : managedByPayout
-                        ? "Use a ordem de payout vinculada"
+                        ? "Use a ordem de pagamento vinculada"
                         : "Nenhuma ação disponível para este status"}
                   </span>
                 ) : (

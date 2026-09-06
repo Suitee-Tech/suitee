@@ -11,6 +11,8 @@ import {
   type PayoutSettlementMethod,
   type PayoutStatus,
 } from '../services/payoutOrder.service';
+import { FinanceAreaNav } from '../components/finance/FinanceAreaNav';
+import { Can } from '../../lib/permissions/Can';
 
 const STATUS_LABEL: Record<PayoutStatus | string, string> = {
   DRAFT: 'Rascunho',
@@ -58,7 +60,7 @@ export default function Payouts() {
       setItems(res.items);
     } catch (err) {
       console.error(err);
-      toast.error('Não foi possível carregar os payouts.');
+      toast.error('Não foi possível carregar as ordens de pagamento.');
     } finally {
       setLoading(false);
     }
@@ -72,11 +74,11 @@ export default function Payouts() {
     setBusyId(p.id);
     try {
       await payoutOrderService.approve(p.id);
-      toast.success('Payout aprovado');
+      toast.success('Ordem de pagamento aprovada');
       await refresh();
     } catch (err) {
       console.error(err);
-      toast.error('Erro ao aprovar payout.');
+      toast.error('Erro ao aprovar a ordem de pagamento.');
       await refresh();
     } finally {
       setBusyId(null);
@@ -107,7 +109,7 @@ export default function Payouts() {
         proof_filename: proofFilename,
         note,
       });
-      toast.success('Payout marcado como pago');
+      toast.success('Ordem de pagamento marcada como paga');
       await refresh();
     } catch (err) {
       console.error(err);
@@ -125,12 +127,13 @@ export default function Payouts() {
   );
 
   return (
-    <div className="p-6 max-w-6xl mx-auto space-y-6">
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <FinanceAreaNav />
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Wallet className="w-6 h-6 text-primary-600" />
-            Payouts
+            Ordens de pagamento — lista
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             Pagamentos de comissões, repasses e royalties que liquidam off-platform (PIX, TED).
@@ -170,7 +173,7 @@ export default function Payouts() {
       ) : items.length === 0 ? (
         <Card className="p-12 text-center">
           <Wallet className="w-12 h-12 mx-auto text-muted-foreground mb-3" />
-          <p className="text-sm text-muted-foreground">Nenhum payout encontrado neste filtro.</p>
+          <p className="text-sm text-muted-foreground">Nenhuma ordem de pagamento encontrada neste filtro.</p>
         </Card>
       ) : (
         <div className="space-y-2">
@@ -206,28 +209,32 @@ export default function Payouts() {
                 </div>
                 <div className="flex gap-2 shrink-0">
                   {p.status === 'PENDING_REVIEW' && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleApprove(p)}
-                      disabled={busyId === p.id}
-                    >
-                      {busyId === p.id ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="w-4 h-4" />
-                      )}
-                      <span className="ml-2">Aprovar</span>
-                    </Button>
+                    <Can permission="finance:approve_transfer">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleApprove(p)}
+                        disabled={busyId === p.id}
+                      >
+                        {busyId === p.id ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4" />
+                        )}
+                        <span className="ml-2">Aprovar</span>
+                      </Button>
+                    </Can>
                   )}
                   {p.status === 'APPROVED' && (
-                    <Button
-                      size="sm"
-                      onClick={() => handleOpenMarkPaid(p)}
-                      disabled={busyId === p.id}
-                    >
-                      Marcar pago
-                    </Button>
+                    <Can permission="finance:approve_transfer">
+                      <Button
+                        size="sm"
+                        onClick={() => handleOpenMarkPaid(p)}
+                        disabled={busyId === p.id}
+                      >
+                        Marcar pago
+                      </Button>
+                    </Can>
                   )}
                 </div>
               </div>

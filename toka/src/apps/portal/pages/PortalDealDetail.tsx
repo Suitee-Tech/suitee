@@ -70,6 +70,12 @@ import {
   type PortalDealTone,
 } from "./PortalDealDetail.presentation";
 
+function formatDate(date: string | Date | undefined): string {
+  if (!date) return "";
+  try { return formatDateFns(new Date(date), "dd/MM/yyyy"); } catch { return String(date); }
+}
+
+
 function stageTimestamp(stage: DealStatus, history: DealHistory[] | undefined, createdAt: string): string | null {
   if (history && history.length > 0) {
     const entry = [...history].reverse().find((h) => h.status === stage);
@@ -106,6 +112,61 @@ const TONE_STYLES: Record<PortalDealTone, { card: string; icon: string; badge: s
     badge: "bg-status-critical-soft text-status-critical",
   },
 };
+
+interface PropertyJourneyCardProps {
+  property: PortalPropertySummary | null;
+  error?: unknown;
+  displayTitle: string;
+  cityLine: string;
+  onRetry?: () => void;
+  onViewProperty?: () => void;
+}
+
+function PropertyJourneyCard({ property, error, displayTitle, cityLine, onRetry, onViewProperty }: PropertyJourneyCardProps) {
+  const price = property ? ((property as any).sale_price || (property as any).rent_price || 0) : 0;
+  return (
+    <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
+      <div className="relative w-full h-44 bg-muted overflow-hidden">
+        {((property as any)?.media?.images?.length || property?.image_url) ? (
+          <PropertyMediaCarousel
+            images={(property as any)?.media?.images}
+            fallbackUrl={property?.image_url}
+            alt={property?.title || "Imóvel"}
+            className="w-full h-full"
+            imgClassName="w-full h-full object-cover"
+          />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center text-muted-foreground"><Home className="w-8 h-8" /></div>
+        )}
+      </div>
+      <div className="p-4">
+        {error ? (
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm text-muted-foreground">Não foi possível carregar o imóvel.</p>
+            {onRetry && <Button size="sm" variant="outline" onClick={onRetry}>Tentar novamente</Button>}
+          </div>
+        ) : property ? (
+          <>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-base font-bold text-foreground truncate">{displayTitle}</p>
+                {cityLine && <p className="text-xs text-muted-foreground mt-0.5 truncate">{cityLine}</p>}
+              </div>
+              {price > 0 && <p className="text-base font-bold text-foreground tabular-nums shrink-0">{formatCurrencyBRL(price)}</p>}
+            </div>
+            {onViewProperty && (
+              <Button size="sm" variant="ghost" className="mt-3 w-full" onClick={onViewProperty}>
+                <Eye className="w-4 h-4" /> Ver imóvel
+              </Button>
+            )}
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">Carregando informações do imóvel…</p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function PortalDealDetail() {
   const { id } = useParams<{ id: string }>();
@@ -425,7 +486,7 @@ export function PortalDealDetail() {
 
   if (!deal) {
     return (
-      <div className="mx-auto min-h-screen max-w-3xl px-5 pb-24 pt-8 sm:px-6">
+      <div className="mx-auto min-h-screen max-w-3xl px-5 pb-24 pt-8 sm:px-6 overflow-x-hidden">
         <Button variant="ghost" onClick={() => navigate("/portal")} className="mb-6 -ml-3 rounded-xl">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Voltar ao início
@@ -491,7 +552,7 @@ export function PortalDealDetail() {
     : "";
 
   return (
-    <div className="min-h-screen bg-[#fafafa] pb-24">
+    <div className="min-h-screen bg-[#fafafa] pb-24 overflow-x-hidden">
       <header className="sticky top-0 z-20 border-b border-border/80 bg-[#fafafa]/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <Button
@@ -538,8 +599,8 @@ export function PortalDealDetail() {
           </div>
         )}
 
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <aside className="space-y-4 lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1">
+        <div className="grid items-start gap-6 overflow-x-hidden lg:grid-cols-[minmax(0,1fr)_320px]">
+          <aside className="space-y-4 min-w-0 lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1">
             <div className={clsx("rounded-3xl border p-5 shadow-sm", TONE_STYLES[nextAction.tone].card)}>
               <div className={clsx("mb-4 flex h-10 w-10 items-center justify-center rounded-2xl", TONE_STYLES[nextAction.tone].icon)}>
                 {nextAction.tone === "warning" || nextAction.tone === "critical" ? (
@@ -579,14 +640,14 @@ export function PortalDealDetail() {
             <PortalSection title="Resumo do processo">
               <dl className="space-y-3 text-sm">
                 <div className="flex items-start justify-between gap-4">
-                  <dt className="text-muted-foreground">Etapa atual</dt>
-                  <dd className="text-right font-semibold text-foreground">
+                  <dt className="text-muted-foreground flex-shrink-0">Etapa atual</dt>
+                  <dd className="text-right font-semibold text-foreground min-w-0 truncate max-w-[60%]">
                     {PORTAL_DEAL_STAGES.find((stage) => stage.key === deal.status)?.label ?? dealStatus.label}
                   </dd>
                 </div>
                 <div className="flex items-start justify-between gap-4">
-                  <dt className="text-muted-foreground">Início</dt>
-                  <dd className="text-right font-semibold text-foreground">{formatPortalDateTime(deal.created_at) ?? "Não informado"}</dd>
+                  <dt className="text-muted-foreground flex-shrink-0">Início</dt>
+                  <dd className="text-right font-semibold text-foreground min-w-0 truncate max-w-[60%]">{formatPortalDateTime(deal.created_at) ?? "Não informado"}</dd>
                 </div>
                 {checklistProgress.total > 0 && (
                   <div className="flex items-start justify-between gap-4">
@@ -602,7 +663,7 @@ export function PortalDealDetail() {
             </PortalSection>
           </aside>
 
-          <main className="space-y-6 lg:col-start-1 lg:row-start-1">
+          <main className="space-y-6 min-w-0 lg:col-start-1 lg:row-start-1">
             <PropertyJourneyCard
               property={property}
               error={resourceErrors.property}

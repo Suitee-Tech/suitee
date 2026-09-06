@@ -94,10 +94,10 @@ const normalizeTransactionStatus = (status: TransactionDTO["status"]): Transacti
       return "Em Atraso";
     case "REVERSED":
     case "ESTORNADO":
-      // A reversão gera um lançamento negativo separado. Para as telas
-      // legadas de três estados, o original continua liquidado e não pode
-      // voltar a aparecer como pendente/acionável.
-      return "Pago";
+      return "Estornado";
+    case "CANCELLED":
+    case "CANCELADO":
+      return "Cancelado";
     case "PENDING":
     case "PENDENTE":
     default:
@@ -200,6 +200,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       sourceEventID: dto.source_event_id,
       operationID: dto.operation_id,
       postingID: dto.posting_id,
+      recordSource: "transaction",
     }),
     [],
   );

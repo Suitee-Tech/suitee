@@ -27,6 +27,8 @@ import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
 import { ExportReportModal } from "../components/ExportReportModal";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
+import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
 
 /**
  * Página "Recebimentos" — autossuficiente (charges + transações merge, modais
@@ -111,7 +113,10 @@ export default function CobrancasPage() {
   }, []);
 
   const handleChargeAction = useCallback(async (action: "pay" | "edit" | "cancel" | "notify" | "receipt", charge: Charge) => {
-    if (action === "pay") modals.openMarkPaid(charge.id, charge.total_amount, charge);
+    if (action === "pay") {
+      const amounts = chargeReceivableAmounts(charge);
+      modals.openMarkPaid(charge.id, amounts.pending + amounts.overdue, charge);
+    }
     else if (action === "edit") modals.openEditCharge(charge.id);
     else if (action === "cancel") modals.openCancelCharge(charge.id);
     else if (action === "notify") { try { await notifyCharge(charge.id); } catch { /* toast já tratado */ } }
@@ -130,7 +135,8 @@ export default function CobrancasPage() {
       doubleConfirm: true,
       doubleConfirmLabel: "Confirme que o pagamento foi efetivamente recebido ou realizado.",
       onConfirm: async () => {
-        await updateTransaction(txId, { status: "Pago" });
+        const updated = await updateTransaction(txId, { status: "Pago" });
+        if (!updated) return;
         modals.closeConfirm();
         modals.close();
       },
@@ -149,13 +155,14 @@ export default function CobrancasPage() {
   const cancellingCharge = cancellingChargeId ? charges.find((c) => c.id === cancellingChargeId) : null;
 
   return (
-    <div className="space-y-6 p-5 lg:p-6">
+    <div className="mx-auto max-w-7xl space-y-6 p-5 lg:p-6">
+      <FinanceAreaNav />
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
           <Receipt className="w-6 h-6 text-primary-600" /> Recebimentos
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Cobranças a receber, pagamentos recebidos e conciliação de recebimentos.
+          Cobranças a receber, pagamentos registrados e conferência do fluxo de recebimentos.
         </p>
       </div>
 

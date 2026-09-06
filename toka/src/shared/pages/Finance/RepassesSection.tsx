@@ -6,6 +6,7 @@ import {
  Filter,
  Hand,
  History,
+ Info,
  Pencil,
  Plus,
  Search,
@@ -25,6 +26,8 @@ import type { FilterAction } from "./state";
 import { formatCurrency } from "./presentation";
 import { formatCompetencia, formatISODateBR } from "../../utils/format";
 import { groupFinanceList, groupHeaderCell } from "./listGroups";
+import { reconcileTransferTransactions } from "../../lib/finance/economicRecords";
+import { normalizeStatus } from "../../lib/lancamentos/status";
 import type { FinanceAuditSelection, FinanceConfirmOptions, FinanceEditSelection } from "./sectionTypes";
 
 type RepassesSectionProps = {
@@ -38,8 +41,7 @@ type RepassesSectionProps = {
  repasseStatusOpen: boolean;
  filtersDispatch: Dispatch<FilterAction>;
  approveTransfer: (id: string) => Promise<void>;
- processTransfer: (id: string) => Promise<void>;
-  openProcessRepasse: (transferId: string, transfer: OwnerTransfer) => void;
+ openProcessRepasse: (transferId: string, transfer: OwnerTransfer) => void;
  updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<boolean>;
  setSelectedTransaction: Dispatch<SetStateAction<any>>;
  setEditing: Dispatch<SetStateAction<FinanceEditSelection | null>>;
@@ -50,10 +52,11 @@ type RepassesSectionProps = {
  closeConfirm: () => void;
 };
 
- const mapTransferStatus = (status: string, netAmount = 0): 'Pendente' | 'Concluído' | 'Aprovado' | 'Sem saldo' => {
+ const mapTransferStatus = (status: string, netAmount = 0): 'Pendente' | 'Concluído' | 'Aprovado' | 'Sem saldo' | 'Encerrado' => {
  const s = String(status).toUpperCase();
  if (s === 'PROCESSED' || s === 'COMPLETED') return 'Concluído';
  if (s === 'APPROVED') return 'Aprovado';
+ if (s === 'CANCELLED' || s === 'REVERSED') return 'Encerrado';
  if (netAmount <= 0) return 'Sem saldo';
  return 'Pendente';
  };
@@ -67,7 +70,10 @@ const repasseStatusPriority = (rawStatus: string): number => {
  return 3;
 };
 const legacyRepassePriority = (status: string): number => {
- return (status || '').toLowerCase() === 'pago' ? 2 : 0;
+ const canonical = normalizeStatus('transaction', status);
+ if (canonical === 'pago') return 2;
+ if (canonical === 'cancelado' || canonical === 'revertido') return 3;
+ return 0;
 };
 
 export function RepassesSection({
@@ -81,7 +87,6 @@ export function RepassesSection({
  repasseStatusOpen,
  filtersDispatch,
  approveTransfer,
- processTransfer,
  openProcessRepasse,
  updateTransaction,
  setSelectedTransaction,
@@ -92,6 +97,8 @@ export function RepassesSection({
  openConfirm,
  closeConfirm,
 }: RepassesSectionProps) {
+ const reconciliation = reconcileTransferTransactions(transfers, transactions);
+
  // Map real transfers from backend
  const transfersList = transfers.map((tr: OwnerTransfer) => {
  const contract = contracts.find(c => c.id === tr.contract_id);
@@ -113,6 +120,8 @@ export function RepassesSection({
  _rawStatus: tr.status,
  _sortMonth: tr.reference_month,
  _priority: repasseStatusPriority(tr.status),
+ _includedInTotals: true,
+ _legacy: false,
  // Allocation-aware (doc §8/§11): reservado vs disponível no momento do repasse.
  _ownerBalance: tr.owner_balance,
  _economicBreakdown: tr.economic_breakdown,
@@ -120,13 +129,18 @@ export function RepassesSection({
  });
 
  // Also include legacy transaction-based repasses not in transfers
- const legacyRepasses = transactions
- .filter(t => t.type === 'repasse' || (t.type === 'despesa' && t.description.toLowerCase().includes('repasse')))
+ const legacyRepasses = reconciliation.transactions
  .map(tx => {
  const contract = contracts.find(c => c.id === tx.contractId);
  const valorLiquido = Math.abs(tx.value);
  const valorBruto = (tx as any).grossValue || (valorLiquido / 0.9);
  const taxa = (tx as any).adminFee || (valorBruto - valorLiquido);
+ const canonicalStatus = normalizeStatus('transaction', tx.status);
+ const legacyStatus = canonicalStatus === 'pago'
+  ? 'Concluído'
+  : canonicalStatus === 'cancelado' || canonicalStatus === 'revertido'
+   ? 'Encerrado'
+   : 'Pendente';
 
  return {
  id: tx.id,
@@ -136,16 +150,19 @@ export function RepassesSection({
  aluguel: valorBruto,
  taxa: taxa,
  liquido: valorLiquido,
- data: tx.status === 'Pago' ? formatISODateBR(((tx as any).paymentDate || tx.date)) : '-',
+ data: canonicalStatus === 'pago' ? formatISODateBR(((tx as any).paymentDate || tx.date)) : '-',
  sortDate: tx.date,
- status: tx.status === 'Pago' ? 'Concluído' : 'Pendente' as 'Pendente' | 'Concluído' | 'Aprovado' | 'Sem saldo',
+ status: legacyStatus,
  _transferId: null as string | null,
  _ownerBalance: undefined,
  _economicBreakdown: undefined,
  _rawStatus: tx.status,
  
   _sortMonth: (tx as any).month || tx.date.substring(0, 7),
-  _priority: legacyRepassePriority(tx.status),};
+  _priority: legacyRepassePriority(tx.status),
+  _includedInTotals: false,
+  _legacy: true,
+  };
  });
 
  // Ordena: abertas primeiro (pendentes/aprovadas) e, dentro da mesma
@@ -165,6 +182,8 @@ export function RepassesSection({
  const matchesStatus = repasseStatusFilter === 'Todos' || r.status === repasseStatusFilter;
  return matchesSearch && matchesStatus;
  });
+ const canonicalFilteredRepasses = filteredRepasses.filter(r => r._includedInTotals);
+ const legacyFilteredRepasses = filteredRepasses.filter(r => r._legacy);
 
  // Dados agrupados por urgência (Em atraso / A vencer / Concluídas)
  const grouped = groupFinanceList(filteredRepasses, (r) => r.status);
@@ -188,8 +207,8 @@ export function RepassesSection({
  <div>
  <h3 className="text-base font-bold text-foreground mb-1">Controle de Repasses</h3>
  <p className="text-sm text-muted-foreground">
- Gerencie repasses aos proprietários de imóveis e parceiros.<br/>
- Agende novos repasses com descontos de taxa administrativa e IRRF aplicados automaticamente.
+ Acompanhe obrigações de repasse, valores reservados e o saldo disponível do proprietário.<br/>
+ Repasses canônicos seguem aprovação e processamento; registros legados permanecem identificados para conferência.
  </p>
  </div>
  </div>
@@ -197,6 +216,16 @@ export function RepassesSection({
  </motion.div>
  )}
  </AnimatePresence>
+
+ {(reconciliation.consolidatedTransactionIDs.length > 0 || reconciliation.legacyTransactionIDs.length > 0) && (
+  <div className="flex items-start gap-2 rounded-xl border border-status-info/30 bg-status-info-soft/50 px-4 py-3 text-sm text-muted-foreground" role="status">
+   <Info className="mt-0.5 h-4 w-4 shrink-0 text-status-info" />
+   <p>
+    {reconciliation.consolidatedTransactionIDs.length > 0 && <><strong className="text-foreground">{reconciliation.consolidatedTransactionIDs.length}</strong> lançamento(s) com vínculo exato foram consolidados. </>}
+    {reconciliation.legacyTransactionIDs.length > 0 && <><strong className="text-foreground">{reconciliation.legacyTransactionIDs.length}</strong> registro(s) legado(s) aparecem como <strong className="text-foreground">A apurar</strong> e não compõem os totais canônicos.</>}
+   </p>
+  </div>
+ )}
 
  <AnimatePresence>
  {!focusMode && (
@@ -210,7 +239,7 @@ export function RepassesSection({
  <div>
  <div className="flex items-center gap-3">
  <h2 className="text-2xl font-bold text-foreground">Repasses</h2>
- <span className="px-2.5 py-0.5 bg-muted text-muted-foreground text-xs font-bold rounded-full border border-border">{repassesList.length} repasses</span>
+ <span className="px-2.5 py-0.5 bg-muted text-muted-foreground text-xs font-bold rounded-full border border-border">{transfersList.length} canônico(s){legacyRepasses.length > 0 ? ` · ${legacyRepasses.length} a apurar` : ''}</span>
  </div>
  <p className="text-sm text-muted-foreground mt-1">Gerencie os repasses aos proprietários de imóveis e parceiros</p>
  </div>
@@ -235,17 +264,23 @@ export function RepassesSection({
  data: filteredRepasses,
  dateKey: 'sortDate',
  summaryRows: [
- { label: 'Total Repasses', value: String(filteredRepasses.length) },
- { label: 'Valor Bruto Total', value: formatCurrency(filteredRepasses.reduce((a, r) => a + r.aluguel, 0)) },
- { label: 'Total Deducoes', value: `-${formatCurrency(filteredRepasses.reduce((a, r) => a + r.taxa, 0))}`, color: '#e11d48' },
- { label: 'Liquido Total', value: formatCurrency(filteredRepasses.reduce((a, r) => a + r.liquido, 0)), color: '#059669' },
+ { label: 'Repasses canônicos', value: String(canonicalFilteredRepasses.length) },
+ { label: 'Valor Bruto Canônico', value: formatCurrency(canonicalFilteredRepasses.reduce((a, r) => a + r.aluguel, 0)) },
+ { label: 'Deduções Canônicas', value: `-${formatCurrency(canonicalFilteredRepasses.reduce((a, r) => a + r.taxa, 0))}`, color: '#e11d48' },
+ { label: 'Líquido Canônico', value: formatCurrency(canonicalFilteredRepasses.reduce((a, r) => a + r.liquido, 0)), color: '#059669' },
+ { label: 'Legados a apurar', value: String(legacyFilteredRepasses.length), color: '#d97706' },
  ],
- recalcSummary: (d) => [
- { label: 'Total Repasses', value: String(d.length) },
- { label: 'Valor Bruto Total', value: formatCurrency(d.reduce((a: number, r: any) => a + r.aluguel, 0)) },
- { label: 'Total Deducoes', value: `-${formatCurrency(d.reduce((a: number, r: any) => a + r.taxa, 0))}`, color: '#e11d48' },
- { label: 'Liquido Total', value: formatCurrency(d.reduce((a: number, r: any) => a + r.liquido, 0)), color: '#059669' },
- ],
+ recalcSummary: (d) => {
+  const canonical = d.filter((r: any) => r._includedInTotals);
+  const legacy = d.filter((r: any) => r._legacy);
+  return [
+   { label: 'Repasses canônicos', value: String(canonical.length) },
+   { label: 'Valor Bruto Canônico', value: formatCurrency(canonical.reduce((a: number, r: any) => a + r.aluguel, 0)) },
+   { label: 'Deduções Canônicas', value: `-${formatCurrency(canonical.reduce((a: number, r: any) => a + r.taxa, 0))}`, color: '#e11d48' },
+   { label: 'Líquido Canônico', value: formatCurrency(canonical.reduce((a: number, r: any) => a + r.liquido, 0)), color: '#059669' },
+   { label: 'Legados a apurar', value: String(legacy.length), color: '#d97706' },
+  ];
+ },
  })}
  >
  <Download className="w-4 h-4" /> Exportar
@@ -255,35 +290,31 @@ export function RepassesSection({
  onClick={() => {
  const pendingTransfers = transfers.filter((t: OwnerTransfer) => String(t.status).toUpperCase() === 'PENDING' && t.net_amount > 0);
  if (pendingTransfers.length === 0) {
- toast.info('Nenhum repasse pendente para processar automaticamente.');
+ toast.info('Nenhum repasse pendente para aprovar.');
  return;
  }
  openConfirm({
- title: 'Processar Repasses Automáticos',
- description: `Deseja aprovar e processar ${pendingTransfers.length} repasse(s) pendente(s)?`,
- confirmLabel: 'Processar Todos',
- variant: 'warning',
+ title: 'Aprovar Repasses Pendentes',
+ description: `Deseja aprovar ${pendingTransfers.length} repasse(s) pendente(s)? O pagamento continuará exigindo processamento e comprovante individual.`,
+ confirmLabel: 'Aprovar Todos',
+ variant: 'default',
  doubleConfirm: true,
- doubleConfirmLabel: 'Todos os repasses pendentes serão aprovados e processados.',
+ doubleConfirmLabel: 'Os repasses serão apenas aprovados; nenhum pagamento será marcado como realizado.',
  onConfirm: async () => {
  let ok = 0;
  for (const tr of pendingTransfers) {
   try {
-   // O fluxo documentado é PENDING → APPROVED → PROCESSED. O Process do
-   // backend exige APPROVED, então aprovamos primeiro e processamos na
-   // sequência (a mesma dupla ação do botão individual "Aprovar").
    await approveTransfer(tr.id);
-   await processTransfer(tr.id);
    ok++;
   } catch { }
  }
  closeConfirm();
- toast.success(`${ok} repasse(s) processado(s) com sucesso.`);
+ toast.success(`${ok} repasse(s) aprovado(s) com sucesso.`);
  },
  });
  }}
  >
- Processar Repasses Automáticos
+ Aprovar pendentes
  </Button>
  <Button
  onClick={() => setShowNovoRepasse(true)}
@@ -319,7 +350,7 @@ export function RepassesSection({
  </Button>
  {repasseStatusOpen && (
  <div className="absolute top-full right-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
- {['Todos', 'Pendente', 'Aprovado', 'Concluído', 'Sem saldo'].map(s => (
+ {['Todos', 'Pendente', 'Aprovado', 'Concluído', 'Sem saldo', 'Encerrado'].map(s => (
  <Button
  key={s}
  variant="ghost"
@@ -360,7 +391,10 @@ export function RepassesSection({
  <tr className="bg-muted/40">{groupHeaderCell(group.label, group.items.length, 11)}</tr>
  {group.items.map((item) => (
  <tr key={item.id} className="hover:bg-muted/50 transition-colors">
- <td className="px-6 py-4 text-xs font-bold text-foreground">{item.id}</td>
+ <td className="px-6 py-4 text-xs font-bold text-foreground">
+  {item.id}
+  {item._legacy && <span className="mt-1 block w-fit rounded-full border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-[10px] text-status-warning">Legado · A apurar</span>}
+ </td>
  <td className="px-6 py-4 text-sm font-medium text-foreground">{item.prop}</td>
  <td className="px-6 py-4 text-sm text-muted-foreground">{item.imovel}</td>
  <td className="px-6 py-4 text-sm text-muted-foreground">{item.periodo}</td>
@@ -381,9 +415,9 @@ export function RepassesSection({
  <td className="px-6 py-4 text-sm text-muted-foreground">
  {item._ownerBalance ? (
   <span className="tabular-nums">
-   R$ {formatCurrency(item._ownerBalance.reserved_cents / 100)} reservado
+   {formatCurrency(item._ownerBalance.reserved_cents / 100)} reservado
    {' • '}
-   R$ {formatCurrency(item._ownerBalance.available_cents / 100)} disponível
+   {formatCurrency(item._ownerBalance.available_cents / 100)} disponível
   </span>
  ) : (
   '—'
@@ -395,7 +429,7 @@ export function RepassesSection({
  "px-2.5 py-1 text-caption font-bold rounded-full",
  item.status === 'Concluído' ? "bg-primary-900 text-white" :
  item.status === 'Aprovado' ? "bg-status-ok-soft text-status-ok" :
- item.status === 'Sem saldo' ? "bg-muted text-muted-foreground" :
+ item.status === 'Sem saldo' || item.status === 'Encerrado' ? "bg-muted text-muted-foreground" :
  "bg-status-warning-soft text-status-warning"
  )}>
  {item.status}
@@ -440,24 +474,7 @@ export function RepassesSection({
   if (transfer) {
     openProcessRepasse(item._transferId!, transfer);
   } else {
-    openConfirm({
-      title: 'Processar Repasse',
-      description: `Deseja processar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"? Isso indica que o depósito foi realizado.`,
-      confirmLabel: 'Processar',
-      variant: 'warning',
-      doubleConfirm: true,
-      doubleConfirmLabel: 'O repasse será marcado como concluído. Verifique se o depósito foi realizado.',
-      onConfirm: async () => {
-        try {
-          await processTransfer(item._transferId!);
-          closeConfirm();
-          toast.success('Repasse processado', { description: `${item.prop} - ${formatCurrency(item.liquido)} concluído.` });
-        } catch (error) {
-          toast.error('Erro ao processar repasse');
-          throw error;
-        }
-      },
-    });
+    toast.error('O repasse mudou ou não está mais disponível. Atualize a página antes de processar.');
   }
 }}
  >
@@ -478,17 +495,11 @@ export function RepassesSection({
  doubleConfirm: true,
  doubleConfirmLabel: 'O repasse será marcado como pago. Verifique se o depósito foi realizado.',
  onConfirm: async () => {
- await updateTransaction(item.id, { status: 'Pago' });
+ const updated = await updateTransaction(item.id, { status: 'Pago' });
+ if (!updated) return;
  closeConfirm();
  toast.success('Repasse baixado', {
  description: `Repasse ${item.id} para ${item.prop} - ${formatCurrency(item.liquido)} marcado como pago.`,
- action: {
- label: 'Desfazer',
- onClick: () => {
- updateTransaction(item.id, { status: 'Pendente' });
- toast.info('Repasse revertido para Pendente');
- },
- },
  });
  },
  });

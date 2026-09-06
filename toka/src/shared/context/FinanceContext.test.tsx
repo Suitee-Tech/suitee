@@ -163,6 +163,7 @@ describe("FinanceContext.updateTransaction", () => {
         transactionDto({ id: "tx-paid", status: "PAID" }),
         transactionDto({ id: "tx-overdue", status: "OVERDUE" }),
         transactionDto({ id: "tx-reversed", status: "REVERSED" }),
+        transactionDto({ id: "tx-cancelled", status: "CANCELLED" }),
       ],
     });
 
@@ -172,12 +173,13 @@ describe("FinanceContext.updateTransaction", () => {
       </FinanceProvider>,
     );
 
-    await waitFor(() => expect(finance.transactions).toHaveLength(4));
+    await waitFor(() => expect(finance.transactions).toHaveLength(5));
     expect(finance.transactions.map((tx) => tx.status)).toEqual([
       "Pendente",
       "Pago",
       "Em Atraso",
-      "Pago",
+      "Estornado",
+      "Cancelado",
     ]);
   });
 

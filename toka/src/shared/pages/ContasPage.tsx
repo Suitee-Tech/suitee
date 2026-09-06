@@ -6,6 +6,7 @@ import type { FilterAction } from "./Finance/state";
 import { useContractsContext } from "../context/ContractsContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { ExportReportModal, type ExportConfig } from "../components/ExportReportModal";
+import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 
 /**
  * Página "Contas & encargos" — envolve o ContasSection com estado próprio
@@ -26,7 +27,8 @@ export default function ContasPage() {
   };
 
   return (
-    <div className="space-y-6 p-5 lg:p-6">
+    <div className="mx-auto max-w-7xl space-y-6 p-5 lg:p-6">
+      <FinanceAreaNav />
       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2 text-foreground">
           <Landmark className="w-6 h-6 text-primary-600" /> Contas &amp; encargos

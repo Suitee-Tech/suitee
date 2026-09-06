@@ -11,6 +11,8 @@ import {
 import { Button } from '../ui/button';
 import { FinancialProofCard } from './lancamentos/FinancialProofCard';
 import { RentalFundingProgressCard } from './lancamentos/RentalFundingProgressCard';
+import { ConfirmDialog } from './ConfirmDialog';
+import { useCan } from '../permissions/usePermission';
 import {
   PayoutOrder,
   PayoutSettlementMethod,
@@ -42,11 +44,13 @@ const STATUS_LABEL: Record<PayoutOrder['status'], string> = {
 // can swap it for a multipart upload that lands the file in the project's
 // existing storage and pre-fills the URL.
 export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrderDetailModalProps) {
+  const can = useCan();
   const [saving, setSaving] = useState(false);
   const [method, setMethod] = useState<PayoutSettlementMethod>('MANUAL_PIX');
   const [proofURL, setProofURL] = useState('');
   const [proofFilename, setProofFilename] = useState('');
   const [note, setNote] = useState('');
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const fundingRequiredCents = order.funding_required_cents ?? 0;
   const fundedAmountCents = order.funded_amount_cents ?? 0;
   const fundingOutstandingCents = Math.max(0, fundingRequiredCents - fundedAmountCents);
@@ -89,24 +93,26 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
   };
 
   const handleCancel = async () => {
-    if (!window.confirm('Cancelar este repasse?')) return;
     setSaving(true);
     try {
       await payoutOrderService.cancel(order.id);
-      toast.success('Cancelado.');
+      setCancelConfirmOpen(false);
+      toast.success('Ordem de pagamento cancelada.');
       onUpdated();
     } catch (err: any) {
       toast.error(err?.response?.data?.message ?? 'Falha ao cancelar.');
+      throw err;
     } finally {
       setSaving(false);
     }
   };
 
-  const canApprove = order.status === 'PENDING_REVIEW' && !fundingBlocked;
-  const canMarkPaid = order.status === 'APPROVED';
-  const canCancel = order.status === 'DRAFT' || order.status === 'PENDING_REVIEW' || order.status === 'APPROVED';
+  const canApprove = can('finance:approve_transfer') && order.status === 'PENDING_REVIEW' && !fundingBlocked;
+  const canMarkPaid = can('finance:approve_transfer') && order.status === 'APPROVED';
+  const canCancel = can('finance:write') && (order.status === 'DRAFT' || order.status === 'PENDING_REVIEW' || order.status === 'APPROVED');
 
   return (
+    <>
     <Sheet open onOpenChange={(next) => { if (!next) onClose(); }}>
       <SheetContent side="right" expandable className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <div className="border-b border-border bg-muted/50 px-6 py-4 pr-12">
@@ -257,7 +263,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
           </Button>
           <div className="flex items-center gap-2">
             {canCancel && (
-              <Button variant="outline" onClick={handleCancel} disabled={saving}>
+              <Button variant="outline" onClick={() => setCancelConfirmOpen(true)} disabled={saving}>
                 Cancelar ordem
               </Button>
             )}
@@ -275,6 +281,16 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
         </SheetFooter>
       </SheetContent>
     </Sheet>
+    <ConfirmDialog
+      open={cancelConfirmOpen}
+      title="Cancelar ordem de pagamento"
+      description={`A ordem para ${order.recipient_label || order.recipient_id || 'o destinatário informado'} será encerrada sem registrar pagamento.`}
+      confirmLabel="Cancelar ordem"
+      variant="warning"
+      onConfirm={handleCancel}
+      onCancel={() => setCancelConfirmOpen(false)}
+    />
+    </>
   );
 }
 

@@ -74,6 +74,12 @@ export function ProcessRepasseModal({ transferId, transfer, onClose, onProcess }
   };
 
   const onSubmit = async (values: FormValues) => {
+    if (!file && !values.proof_url.trim()) {
+      const message = "Anexe um comprovante ou informe a URL do comprovante antes de concluir o repasse.";
+      setSubmitError(message);
+      toast.error(message);
+      return;
+    }
     try {
       let proofURL = values.proof_url.trim() || undefined;
       if (file) {
@@ -113,8 +119,7 @@ export function ProcessRepasseModal({ transferId, transfer, onClose, onProcess }
           Processar Repasse
         </DialogTitle>
         <DialogDescription>
-          Efetive o repasse ao proprietário. Quando o depósito depende de fluxo externo (banco/TED/Pix), anexe o
-          comprovante.
+          Efetive o repasse ao proprietário e registre o comprovante do depósito externo (banco, TED ou Pix).
         </DialogDescription>
 
         <div className="rounded-xl border border-border bg-muted/30 px-4 py-3 text-sm">
@@ -132,7 +137,7 @@ export function ProcessRepasseModal({ transferId, transfer, onClose, onProcess }
             {/* Comprovante: upload de arquivo OU link */}
             <div>
               <p className="mb-1.5 flex items-center gap-1 text-sm font-bold text-foreground">
-                <Upload className="h-3.5 w-3.5 text-muted-foreground" /> Arquivo do comprovante (opcional)
+                <Upload className="h-3.5 w-3.5 text-muted-foreground" /> Arquivo do comprovante
               </p>
               <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/30 px-4 py-4 text-center transition-colors hover:border-primary-500 hover:bg-muted/50">
                 <Paperclip className="mb-2 h-5 w-5 text-primary-600" />
@@ -158,7 +163,7 @@ export function ProcessRepasseModal({ transferId, transfer, onClose, onProcess }
               type="url"
               label={
                 <span className="flex items-center gap-1">
-                  <Link2 className="w-3.5 h-3.5 text-muted-foreground" /> URL do comprovante (opcional)
+                  <Link2 className="w-3.5 h-3.5 text-muted-foreground" /> URL do comprovante
                 </span>
               }
               placeholder="https://drive.google.com/… ou https://s3…/recibo-bank.pdf"
