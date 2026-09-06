@@ -33,4 +33,11 @@ export interface Transaction {
   operationID?: string;
   /** ID persistido e estável desta linha dentro da operação. */
   postingID?: string;
+  /** Origem do registro exibido. Campos de apresentação não são enviados em
+   *  mutações: servem para reconciliar projeções sem inferir por descrição,
+   *  valor ou competência. */
+  recordSource?: "transaction" | "invoice";
+  /** Cobrança canônica que originou uma projeção de fatura, quando informada
+   *  explicitamente pela API. */
+  linkedChargeID?: string;
 }

@@ -287,7 +287,7 @@ export default function FinancialSettings() {
             />
             <FileCheck className="w-4 h-4" />
             <div>
-              <p className="text-sm font-medium">Exigir comprovante ao marcar payout como pago</p>
+              <p className="text-sm font-medium">Exigir comprovante ao marcar ordem de pagamento como paga</p>
               <p className="text-xs text-muted-foreground">
                 Quando ligado, "marcar como pago" só finaliza após upload do PDF/imagem do comprovante.
               </p>

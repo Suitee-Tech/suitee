@@ -211,7 +211,7 @@ describe("OwnerStatementPanel", () => {
 
     const widget = await screen.findByTestId("owner-balance-widget");
     expect(within(widget).getByText("Saldo atual do proprietário")).toBeInTheDocument();
-    expect(within(widget).getByText(/competência 2026-08/)).toBeInTheDocument();
+    expect(within(widget).getByText(/competência Ago\/2026/)).toBeInTheDocument();
     expect(within(widget).getByText("Total").parentElement).toHaveTextContent("R$ 5.600,00");
     expect(within(widget).getByText("Disponível para repasse").parentElement).toHaveTextContent("R$ 4.600,00");
 

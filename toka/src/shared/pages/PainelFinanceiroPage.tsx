@@ -1,9 +1,17 @@
-import { ArrowLeftRight, ChevronRight, HandCoins, Receipt, Wallet } from "lucide-react";
+import { ArrowLeftRight, BadgeDollarSign, BookOpenText, ChevronRight, HandCoins, Landmark, Receipt, Repeat, Wallet } from "lucide-react";
 import { useNavigate } from "react-router";
 
 import FinanceDashboard from "./FinanceDashboard";
+import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 
 const SHORTCUTS = [
+  {
+    to: "/financeiro/lancamentos",
+    label: "Operações",
+    desc: "Uma visão por fato econômico, obrigações e caixa.",
+    icon: BookOpenText,
+    accent: "bg-muted text-foreground",
+  },
   {
     to: "/financeiro/cobrancas",
     label: "Recebimentos",
@@ -25,6 +33,27 @@ const SHORTCUTS = [
     icon: ArrowLeftRight,
     accent: "bg-status-info-soft text-status-info",
   },
+  {
+    to: "/financeiro/contas",
+    label: "Contas & encargos",
+    desc: "Obrigações administradas, pagamentos e referências.",
+    icon: Landmark,
+    accent: "bg-status-warning-soft text-status-warning",
+  },
+  {
+    to: "/financeiro/conciliacao",
+    label: "Conferência",
+    desc: "Baixas e vencimentos dos lançamentos internos.",
+    icon: Repeat,
+    accent: "bg-muted text-muted-foreground",
+  },
+  {
+    to: "/financeiro/payouts",
+    label: "Ordens de pagamento",
+    desc: "Aprovação e liquidação de obrigações off-platform.",
+    icon: BadgeDollarSign,
+    accent: "bg-status-info-soft text-status-info",
+  },
 ];
 
 /**
@@ -37,6 +66,7 @@ export default function PainelFinanceiroPage() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <FinanceAreaNav />
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -49,7 +79,7 @@ export default function PainelFinanceiroPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {SHORTCUTS.map((s) => (
           <button
             key={s.to}
@@ -69,7 +99,7 @@ export default function PainelFinanceiroPage() {
         ))}
       </div>
 
-      <FinanceDashboard />
+      <FinanceDashboard embedded />
     </div>
   );
 }

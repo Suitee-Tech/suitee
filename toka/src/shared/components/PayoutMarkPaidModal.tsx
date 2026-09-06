@@ -76,8 +76,8 @@ export function PayoutMarkPaidModal({
     <Dialog open={open} onOpenChange={(v) => !v && !submitting && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Marcar payout como pago</DialogTitle>
-          <DialogDescription>{payoutLabel ? `Payout ${payoutLabel}` : payoutId}</DialogDescription>
+          <DialogTitle>Marcar ordem como paga</DialogTitle>
+          <DialogDescription>{payoutLabel ? `Ordem para ${payoutLabel}` : payoutId}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-2">
           <div>

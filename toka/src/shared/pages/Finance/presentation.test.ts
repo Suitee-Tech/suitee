@@ -6,6 +6,7 @@ import { formatCurrency, mapInvoiceToTransaction } from "./presentation";
 const invoice: Invoice = {
  id: "invoice-12345678",
  reference_id: "contract-1",
+ charge_id: "charge-1",
  payer_id: "payer-1",
  amount: 1250,
  currency: "BRL",
@@ -30,6 +31,8 @@ describe("mapInvoiceToTransaction", () => {
    paymentDate: "2026-07-18",
    status: "Pago",
    category: InvoiceType.RENT,
+   recordSource: "invoice",
+   linkedChargeID: "charge-1",
   });
  });
 

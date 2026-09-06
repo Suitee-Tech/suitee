@@ -53,7 +53,9 @@ export function mapInvoiceToTransaction(inv: Invoice): Transaction {
   date: inv.created_at ? inv.created_at.split("T")[0] : "",
   status,
   dueDate: inv.due_date ? inv.due_date.split("T")[0] : undefined,
-  paymentDate: inv.paid_at ? inv.paid_at.split("T")[0] : null,
-  category: inv.type,
+ paymentDate: inv.paid_at ? inv.paid_at.split("T")[0] : null,
+ category: inv.type,
+  recordSource: "invoice",
+  linkedChargeID: inv.charge_id,
  };
 }
