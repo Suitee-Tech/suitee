@@ -21,6 +21,7 @@ export function PortalMessages() {
     retryMessage,
     myAccountId,
     typingUsers,
+    brokerInfo,
   } = usePortalChannels();
   const hasError = Boolean(error);
 
@@ -134,7 +135,10 @@ export function PortalMessages() {
         {!hasError && messages.map((m) => {
           const isMe = m.sender_id === myAccountId || m.sender_id === "me";
           const status = (m as any)._status as string | undefined;
-          const senderName = m.sender_name || m.sender_id || "";
+          const rawName = m.sender_name || m.sender_id || "";
+          const isEmailish = rawName.includes("@") || rawName.includes("+") || rawName === m.sender_id;
+          const senderName = isMe ? "Você" : (isEmailish ? (brokerInfo?.name || "Seu corretor") : rawName);
+          const senderAvatar = isMe ? undefined : ((m as any).sender_avatar_url || brokerInfo?.avatar);
 
           return (
             <div
@@ -146,8 +150,8 @@ export function PortalMessages() {
             >
               <div className={`flex items-end gap-1.5 max-w-[85%] ${isMe ? "flex-row-reverse" : ""}`}>
                 {!isMe && (
-                  (m as any).sender_avatar_url ? (
-                    <img src={(m as any).sender_avatar_url} alt={senderName} className="w-6 h-6 rounded-full object-cover flex-shrink-0 mb-1" />
+                  senderAvatar ? (
+                    <img src={senderAvatar} alt={senderName} className="w-6 h-6 rounded-full object-cover flex-shrink-0 mb-1" />
                   ) : (
                     <div className="w-6 h-6 rounded-full bg-primary/15 text-primary text-[11px] font-bold flex items-center justify-center flex-shrink-0 mb-1">
                       {(senderName || "?").charAt(0).toUpperCase()}

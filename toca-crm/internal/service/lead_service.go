@@ -1264,7 +1264,7 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 		}
 		if l.RecommendedPropertyID != "" {
 			if l.RecommendedPropertySnapshot != nil {
-				item.RecommendedProperty = &clients.PropertyDTO{
+				recProp := &clients.PropertyDTO{
 					ID: l.RecommendedPropertySnapshot.ID, Title: l.RecommendedPropertySnapshot.Title,
 					Neighborhood: l.RecommendedPropertySnapshot.Neighborhood, City: l.RecommendedPropertySnapshot.City,
 					State: l.RecommendedPropertySnapshot.State, SalePrice: l.RecommendedPropertySnapshot.SalePrice,
@@ -1272,6 +1272,12 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 					ThumbnailURL: l.RecommendedPropertySnapshot.ThumbnailURL,
 					MediaImages: l.RecommendedPropertySnapshot.MediaImages,
 				}
+				// Recomendações antigas podem não ter media_images no snapshot —
+				// completa com as fotos do match (se o imóvel estiver entre eles).
+				if len(recProp.MediaImages) == 0 && recProp.ThumbnailURL != "" {
+					recProp.MediaImages = []string{recProp.ThumbnailURL}
+				}
+				item.RecommendedProperty = recProp
 			} else if s.propertyClient != nil {
 				if prop, perr := s.propertyClient.GetPropertyByID(ctx, l.RecommendedPropertyID); perr == nil {
 					item.RecommendedProperty = prop
