@@ -187,7 +187,7 @@ const myAccountId = useMemo(() => {
     return unsubscribe;
   }, [activeChannel, onMessage, myAccountId]);
 
-  const sendMessage = async (channelId: string, content: string, replyTo?: { id?: string } | null) => {
+  const sendMessage = async (channelId: string, content: string, replyTo?: { id?: string } | null, attachments?: Array<{ name: string; url: string; type?: string; size?: number }>) => {
     const localId = `${Date.now()}_${Math.random().toString(16).slice(2)}`;
     const optimistic: UIMessage = {
       id: localId,
@@ -201,7 +201,11 @@ const myAccountId = useMemo(() => {
     };
     setMessages((prev) => [...prev, optimistic]);
     try {
-      const res = await portalApi.post(`/channels/${channelId}/messages`, { content, reply_to: replyTo?.id || undefined });
+      const res = await portalApi.post(`/channels/${channelId}/messages`, {
+        content,
+        reply_to_id: replyTo?.id || undefined,
+        attachments: attachments && attachments.length > 0 ? attachments : undefined,
+      });
       const newMsg = unwrapPortalData<Message>(res);
       if (newMsg) {
         setMessages((prev) => prev.map((m) => (m._local_id === localId ? { ...newMsg, _status: 'sent' as const } : m)));
@@ -212,6 +216,36 @@ const myAccountId = useMemo(() => {
       throw error;
     }
   };
+
+
+  const uploadAttachment = useCallback(async (channelId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await portalApi.post(`/channels/${channelId}/messages/upload`, form, { headers: { "Content-Type": "multipart/form-data" } } as any);
+    return unwrapPortalData<any>(res);
+  }, []);
+
+  const addReaction = useCallback(async (channelId: string, messageId: string, emoji: string, myId?: string) => {
+    const res = await portalApi.post(`/channels/${channelId}/messages/${messageId}/reactions`, { emoji });
+    setMessages((prev) => prev.map((m) => {
+      if (m.id !== messageId) return m;
+      const reactions = Array.isArray((m as any).reactions) ? [...(m as any).reactions] : [];
+      const found = reactions.find((r: any) => r.emoji === emoji);
+      if (found) { if (!(found.user_ids || []).includes(myId || "")) found.user_ids = [...(found.user_ids || []), myId || ""]; }
+      else reactions.push({ emoji, user_ids: [myId || ""] });
+      return { ...m, reactions };
+    }));
+    return unwrapPortalData(res);
+  }, []);
+
+  const removeReaction = useCallback(async (channelId: string, messageId: string, emoji: string, myId?: string) => {
+    await portalApi.delete(`/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`);
+    setMessages((prev) => prev.map((m) => {
+      if (m.id !== messageId) return m;
+      const reactions = (Array.isArray((m as any).reactions) ? [...(m as any).reactions] : []).map((r: any) => r.emoji === emoji ? { ...r, user_ids: (r.user_ids || []).filter((u: string) => u !== myId) } : r).filter((r: any) => (r.user_ids || []).length > 0) as any;
+      return { ...m, reactions };
+    }));
+  }, []);
 
   const retryMessage = async (msg: UIMessage) => {
     if (!activeChannel) return;
@@ -242,6 +276,9 @@ const myAccountId = useMemo(() => {
     error: channelsError || messagesError,
     sendMessage,
     retryMessage,
+    uploadAttachment,
+    addReaction,
+    removeReaction,
     myAccountId,
     typingUsers,
     brokerInfo,
