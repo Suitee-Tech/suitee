@@ -399,6 +399,27 @@ export function Messages() {
             }),
           );
         }
+      } else if (event.type === "messages_read") {
+        const { channel_id, user_id } = event.payload;
+        if (channel_id === currentChannelId && user_id) {
+          setMessages((prev) =>
+            prev.map((message) => ({
+              ...message,
+              read_by: (message.read_by || []).includes(user_id) ? message.read_by : [...(message.read_by || []), user_id],
+            })),
+          );
+        }
+      } else if (event.type === "message_pinned" || event.type === "message_unpinned") {
+        const { channel_id, message_id } = event.payload;
+        if (channel_id === currentChannelId) {
+          setMessages((prev) =>
+            prev.map((message) =>
+              message.id === message_id
+                ? { ...message, is_pinned: event.type === "message_pinned" }
+                : message,
+            ),
+          );
+        }
       } else if (event.type === "channel_created") {
         const ch = event.payload as Channel;
         setChannels((prev) => {
