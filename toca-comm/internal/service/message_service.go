@@ -208,7 +208,6 @@ func (s *MessageService) EnsureChannelForSupport(ctx context.Context, tenantID, 
 	return ch, nil
 }
 
-
 // EnsureDirectChannel acha ou cria um canal direto (1-a-1) entre os
 // participantes (ex. cliente + corretor). Se já existir um canal "direct"
 // com exatamente os mesmos participantes (em qualquer ordem), retorna ele.
@@ -388,7 +387,7 @@ func (s *MessageService) EditMessage(ctx context.Context, channelID, messageID, 
 		return nil, errors.New("only the sender can edit this message")
 	}
 
-	if err := s.repo.UpdateMessageContent(ctx, messageID, channelID, tenantID, content); err != nil {
+	if err := s.repo.UpdateMessageContent(ctx, messageID, ch.TenantID, senderID, content); err != nil {
 		return nil, err
 	}
 
@@ -396,7 +395,7 @@ func (s *MessageService) EditMessage(ctx context.Context, channelID, messageID, 
 	msg.IsEdited = true
 
 	if s.hub != nil {
-		s.hub.BroadcastEvent(tenantID, ch.Participants, "message_edited", map[string]interface{}{
+		s.hub.BroadcastEvent(ch.TenantID, ch.Participants, "message_edited", map[string]interface{}{
 			"channel_id": channelID,
 			"message_id": messageID,
 			"content":    content,
@@ -423,7 +422,7 @@ func (s *MessageService) DeleteMessage(ctx context.Context, channelID, messageID
 		return err
 	}
 
-	msg, err := s.repo.GetMessage(ctx, messageID, tenantID, senderID)
+	msg, err := s.repo.GetMessage(ctx, messageID, ch.TenantID, senderID)
 	if err != nil {
 		return err
 	}
@@ -432,12 +431,12 @@ func (s *MessageService) DeleteMessage(ctx context.Context, channelID, messageID
 		return errors.New("only the sender can delete this message")
 	}
 
-	if err := s.repo.DeleteMessage(ctx, messageID, channelID, tenantID); err != nil {
+	if err := s.repo.DeleteMessage(ctx, messageID, ch.TenantID, senderID); err != nil {
 		return err
 	}
 
 	if s.hub != nil {
-		s.hub.BroadcastEvent(tenantID, ch.Participants, "message_deleted", map[string]interface{}{
+		s.hub.BroadcastEvent(ch.TenantID, ch.Participants, "message_deleted", map[string]interface{}{
 			"channel_id": channelID,
 			"message_id": messageID,
 		})
@@ -654,7 +653,16 @@ func (s *MessageService) MarkRead(ctx context.Context, channelID string) error {
 	}
 
 	tenantID = ch.TenantID
-	return s.repo.MarkMessagesAsRead(ctx, channelID, tenantID, userID)
+	if err := s.repo.MarkMessagesAsRead(ctx, channelID, tenantID, userID); err != nil {
+		return err
+	}
+	if s.hub != nil {
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "messages_read", map[string]interface{}{
+			"channel_id": channelID,
+			"user_id":    userID,
+		})
+	}
+	return nil
 }
 
 // AddReaction adds an emoji reaction to a message
@@ -705,7 +713,7 @@ func (s *MessageService) AddReaction(ctx context.Context, channelID, messageID, 
 	}
 
 	if s.hub != nil {
-		s.hub.BroadcastEvent(tenantID, ch.Participants, "reaction_added", map[string]interface{}{
+		s.hub.BroadcastEvent(ch.TenantID, ch.Participants, "reaction_added", map[string]interface{}{
 			"channel_id": channelID,
 			"message_id": messageID,
 			"emoji":      emoji,
@@ -733,7 +741,7 @@ func (s *MessageService) CreateTemplate(ctx context.Context, name, category, con
 }
 
 // UploadAttachment handles file upload and returns an attachment object
-func (s *MessageService) UploadAttachment(ctx context.Context, channelID string, filename string, contentType string, size int64, content io.Reader) (*message.Attachment, error) {
+func (s *MessageService) UploadAttachment(ctx context.Context, channelID string, filename string, displayName string, contentType string, size int64, content io.Reader) (*message.Attachment, error) {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
 		return nil, errors.New("tenant ID is required")
@@ -757,7 +765,7 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 
 	attachment := &message.Attachment{
 		ID:   filename, // Could use a UUID here
-		Name: filename,
+		Name: displayName,
 		URL:  attachmentDownloadPath(channelID, filename),
 		Type: contentType,
 		Size: size,
@@ -819,6 +827,7 @@ func (s *MessageService) SearchMessages(ctx context.Context, query, channelID, h
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
 	var channelIDs []string
+	effectiveTenantID := tenantID
 	if channelID != "" {
 		// Validate that the user is in this specific channel
 		ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
@@ -828,6 +837,7 @@ func (s *MessageService) SearchMessages(ctx context.Context, query, channelID, h
 		if err := s.checkParticipant(ctx, ch); err != nil {
 			return nil, 0, err
 		}
+		effectiveTenantID = ch.TenantID
 		channelIDs = []string{channelID}
 	} else {
 		// Get all channels for user
@@ -843,7 +853,7 @@ func (s *MessageService) SearchMessages(ctx context.Context, query, channelID, h
 		}
 	}
 
-	return s.repo.SearchMessages(ctx, tenantID, query, channelIDs, hashtag, mention, limit, offset)
+	return s.repo.SearchMessages(ctx, effectiveTenantID, userID, channelIDs, query, hashtag, mention, limit, offset)
 }
 
 // TogglePinMessage pins or unpins a message
@@ -853,7 +863,8 @@ func (s *MessageService) TogglePinMessage(ctx context.Context, channelID, messag
 		return errors.New("tenant ID is required")
 	}
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, "")
+	userID, _ := pkgcontext.GetAccountID(ctx)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
 	if err != nil {
 		return err
 	}
@@ -861,7 +872,7 @@ func (s *MessageService) TogglePinMessage(ctx context.Context, channelID, messag
 		return err
 	}
 
-	if err := s.repo.UpdateMessagePinStatus(ctx, messageID, channelID, tenantID, pin); err != nil {
+	if err := s.repo.UpdateMessagePinStatus(ctx, messageID, ch.TenantID, userID, pin); err != nil {
 		return err
 	}
 
@@ -871,7 +882,7 @@ func (s *MessageService) TogglePinMessage(ctx context.Context, channelID, messag
 		if !pin {
 			eventType = "message_unpinned"
 		}
-		s.hub.BroadcastEvent(tenantID, ch.Participants, eventType, map[string]interface{}{
+		s.hub.BroadcastEvent(ch.TenantID, ch.Participants, eventType, map[string]interface{}{
 			"channel_id": channelID,
 			"message_id": messageID,
 			"is_pinned":  pin,
@@ -1068,7 +1079,7 @@ func (s *MessageService) RemoveReaction(ctx context.Context, channelID, messageI
 	}
 
 	if s.hub != nil {
-		s.hub.BroadcastEvent(tenantID, ch.Participants, "reaction_removed", map[string]interface{}{
+		s.hub.BroadcastEvent(ch.TenantID, ch.Participants, "reaction_removed", map[string]interface{}{
 			"channel_id": channelID,
 			"message_id": messageID,
 			"emoji":      emoji,
@@ -1100,7 +1111,7 @@ func (s *MessageService) SendTyping(ctx context.Context, channelID string) error
 	}
 
 	if s.hub != nil {
-		s.hub.BroadcastEvent(tenantID, ch.Participants, "typing", map[string]interface{}{
+		s.hub.BroadcastEvent(ch.TenantID, ch.Participants, "typing", map[string]interface{}{
 			"channel_id":  channelID,
 			"user_id":     userID,
 			"sender_name": senderName,

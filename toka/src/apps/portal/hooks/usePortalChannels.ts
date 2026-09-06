@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import portalApi, { getPortalAccessToken, unwrapPortalData } from '../services/portal-api';
 import { usePortalWebSocket } from './usePortalWebSocket';
 
@@ -10,47 +10,167 @@ function parseJwt(token: string) {
       atob(base64)
         .split('')
         .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join('')
+        .join(''),
     );
     return JSON.parse(jsonPayload);
-  } catch (e) {
+  } catch {
     return null;
   }
+}
+
+export interface PortalParticipant {
+  id: string;
+  name?: string;
+  avatar_url?: string;
+  role?: string;
+}
+
+export interface PortalAttachment {
+  id?: string;
+  name: string;
+  url: string;
+  type?: string;
+  size?: number;
+}
+
+export interface PortalReaction {
+  emoji: string;
+  user_ids: string[];
 }
 
 export interface Channel {
   id: string;
   name: string;
+  description?: string;
   type: string;
-  participants: string[];
+  status?: 'open' | 'archived' | 'closed';
+  participants: Array<string | PortalParticipant>;
   entity_id?: string;
   entity_type?: string;
   updated_at?: string;
-  last_message?: {
-    id?: string; content?: string; sender_id?: string; sender_name?: string; sent_at?: string;
-  };
+  last_message?: Message;
+  unread_count?: number;
+  pinned_by?: string[];
+  muted_by?: string[];
+  is_pinned?: boolean;
+  is_muted?: boolean;
 }
 
 export interface Message {
   id: string;
   channel_id: string;
+  tenant_id?: string;
   sender_id: string;
   sender_name: string;
   sender_avatar_url?: string;
+  sender_avatar?: string;
   content: string;
+  content_type?: string;
+  attachments?: PortalAttachment[];
+  reply_to_id?: string;
+  reply_to?: {
+    id: string;
+    sender_name: string;
+    content: string;
+  };
+  reactions?: PortalReaction[];
+  is_pinned?: boolean;
+  is_edited?: boolean;
   sent_at: string;
+  edited_at?: string;
+  read_by?: string[];
 }
 
 export type MessageDeliveryStatus = 'sent' | 'sending' | 'failed';
 
+interface RetryPayload {
+  content: string;
+  reply_to_id?: string;
+  attachments?: PortalAttachment[];
+  content_type?: string;
+}
+
 export type UIMessage = Message & {
   _local_id?: string;
   _status?: MessageDeliveryStatus;
+  _retry_payload?: RetryPayload;
 };
+
+function channelIdOf(payload: any): string {
+  if (typeof payload?.channel_id === 'string') return payload.channel_id;
+  return typeof payload?.channel === 'object' && payload.channel?.id ? payload.channel.id : '';
+}
+
+export function normalizePortalChannel(channel: Channel, accountId: string | null): Channel {
+  return {
+    ...channel,
+    participants: Array.isArray(channel.participants) ? channel.participants : [],
+    is_pinned: Boolean(accountId && channel.pinned_by?.includes(accountId)),
+    is_muted: Boolean(accountId && channel.muted_by?.includes(accountId)),
+  };
+}
+
+export function sortPortalChannels(channels: Channel[]): Channel[] {
+  return [...channels].sort((a, b) => {
+    if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
+    const aTime = new Date(a.updated_at || a.last_message?.sent_at || 0).getTime();
+    const bTime = new Date(b.updated_at || b.last_message?.sent_at || 0).getTime();
+    return bTime - aTime;
+  });
+}
+
+export function applyPortalReaction(
+  messages: UIMessage[],
+  payload: { message_id?: string; emoji?: string; user_id?: string },
+  action: 'add' | 'remove',
+): UIMessage[] {
+  const { message_id: messageId, emoji, user_id: userId } = payload;
+  if (!messageId || !emoji || !userId) return messages;
+
+  return messages.map((message) => {
+    if (message.id !== messageId) return message;
+
+    let reactions = (message.reactions || []).map((reaction) => ({
+      ...reaction,
+      user_ids: [...reaction.user_ids],
+    }));
+    const existing = reactions.find((reaction) => reaction.emoji === emoji);
+
+    if (action === 'add') {
+      if (existing && !existing.user_ids.includes(userId)) existing.user_ids.push(userId);
+      if (!existing) reactions.push({ emoji, user_ids: [userId] });
+    } else if (existing) {
+      existing.user_ids = existing.user_ids.filter((id) => id !== userId);
+      reactions = reactions.filter((reaction) => reaction.user_ids.length > 0);
+    }
+
+    return { ...message, reactions };
+  });
+}
+
+function mergeRealtimeMessage(messages: UIMessage[], incoming: Message, accountId: string | null): UIMessage[] {
+  if (messages.some((message) => message.id === incoming.id)) return messages;
+
+  if (incoming.sender_id === accountId) {
+    const optimisticIndex = messages.findIndex(
+      (message) =>
+        message._status === 'sending' &&
+        message.sender_id === accountId &&
+        message.content === incoming.content,
+    );
+    if (optimisticIndex >= 0) {
+      return messages.map((message, index) =>
+        index === optimisticIndex ? { ...incoming, _status: 'sent' as const } : message,
+      );
+    }
+  }
+
+  return [...messages, { ...incoming, _status: 'sent' as const }];
+}
 
 export function usePortalChannels() {
   const [channels, setChannels] = useState<Channel[]>([]);
-  const [activeChannel, setActiveChannel] = useState<Channel | null>(null);
+  const [activeChannel, setActiveChannelState] = useState<Channel | null>(null);
   const [messages, setMessages] = useState<UIMessage[]>([]);
   const [isLoadingChannels, setIsLoadingChannels] = useState(false);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
@@ -58,28 +178,27 @@ export function usePortalChannels() {
   const [messagesError, setMessagesError] = useState<unknown>(null);
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
   const [brokerInfo, setBrokerInfo] = useState<{ name?: string; avatar?: string } | null>(null);
-  const { onMessage } = usePortalWebSocket();
+  const { onMessage, isConnected } = usePortalWebSocket();
+  const activeChannelIdRef = useRef<string | null>(null);
+  const loadMessagesRequestRef = useRef(0);
+  const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
-  // Resolve o nome/label de um participante (ex. o corretor) a partir dos
-  // canais carregados + nomes enviados nas mensagens.
-  const participantNames = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const ch of channels) {
-      for (const p of ch.participants || []) map.set(p, "Conselheiro");
-    }
-    return map;
-  }, [channels]);
-
-  function channel_idOf(payload: any): string {
-  return typeof payload?.channel === 'object' && payload.channel?.id ? payload.channel.id : '';
-}
-
-const myAccountId = useMemo(() => {
+  const myAccountId = useMemo(() => {
     const token = getPortalAccessToken();
     if (!token) return null;
     const payload = parseJwt(token);
-    // O token do cliente (OTP) não tem account_id top-level — usa o sub.
     return payload?.account_id || payload?.sub || null;
+  }, []);
+
+  const setActiveChannel = useCallback((channel: Channel | null) => {
+    activeChannelIdRef.current = channel?.id || null;
+    setActiveChannelState(channel);
+    setTypingUsers({});
+    if (channel) {
+      setChannels((current) =>
+        current.map((item) => (item.id === channel.id ? { ...item, unread_count: 0 } : item)),
+      );
+    }
   }, []);
 
   const loadChannels = useCallback(async () => {
@@ -88,182 +207,401 @@ const myAccountId = useMemo(() => {
       setChannelsError(null);
       const res = await portalApi.get('/client-portal/channels');
       const list = unwrapPortalData<Channel[]>(res) || [];
-      const normalized = Array.isArray(list) ? list : [];
+      const normalized = sortPortalChannels(
+        (Array.isArray(list) ? list : []).map((channel) => normalizePortalChannel(channel, myAccountId)),
+      );
       setChannels(normalized);
-      setActiveChannel((current) => {
-        if (current && normalized.some((channel) => channel.id === current.id)) return current;
-        // Prefere o canal indicado via ?channel= (abre a mesma conversa na
-        // recarga) antes de cair no primeiro da lista.
-        const target = new URLSearchParams(window.location.search).get("channel");
-        if (target) {
-          const t = normalized.find((c) => c.id === target);
-          if (t) return t;
+      setActiveChannelState((current) => {
+        const currentChannel = current && normalized.find((channel) => channel.id === current.id);
+        if (currentChannel) {
+          activeChannelIdRef.current = currentChannel.id;
+          return currentChannel;
         }
-        return normalized[0] || null;
+
+        const target = new URLSearchParams(window.location.search).get('channel');
+        const next = (target && normalized.find((channel) => channel.id === target)) || normalized[0] || null;
+        activeChannelIdRef.current = next?.id || null;
+        return next;
       });
+      return normalized;
     } catch (error) {
       setChannelsError(error);
+      throw error;
     } finally {
       setIsLoadingChannels(false);
     }
-  }, []);
+  }, [myAccountId]);
 
   const loadMessages = useCallback(async (channelId: string) => {
+    const requestId = ++loadMessagesRequestRef.current;
     try {
       setIsLoadingMessages(true);
       setMessagesError(null);
-      setMessages([]);
-      const res = await portalApi.get(`/channels/${channelId}/messages`);
+      const res = await portalApi.get(`/channels/${channelId}/messages?limit=100&offset=0`);
       const unwrapped = unwrapPortalData<Message[] | { messages?: Message[] }>(res);
-      // A API devolve { limit, messages } (não um array direto).
-      const list = Array.isArray(unwrapped) ? unwrapped : (unwrapped?.messages || []);
-      const normalized = (Array.isArray(list) ? list : []).map((m) => ({ ...m, _status: 'sent' as const }));
-      setMessages(normalized);
+      const list = Array.isArray(unwrapped) ? unwrapped : unwrapped?.messages || [];
+      if (requestId !== loadMessagesRequestRef.current || activeChannelIdRef.current !== channelId) return;
+      setMessages((Array.isArray(list) ? list : []).map((message) => ({ ...message, _status: 'sent' as const })));
     } catch (error) {
+      if (requestId !== loadMessagesRequestRef.current) return;
       setMessagesError(error);
       setMessages([]);
+      throw error;
     } finally {
-      setIsLoadingMessages(false);
+      if (requestId === loadMessagesRequestRef.current) setIsLoadingMessages(false);
     }
   }, []);
-
-  useEffect(() => {
-    import("../services/portal.service").then(({ portalService }) => {
-      portalService.getOverview().then((ov) => {
-        const l = ov?.[0];
-        if (l?.broker_name) setBrokerInfo({ name: l.broker_name, avatar: l.broker_avatar || undefined });
-      }).catch(() => {});
-    }).catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    loadChannels();
-  }, [loadChannels]);
-
-  useEffect(() => {
-    if (activeChannel) {
-      loadMessages(activeChannel.id);
-    }
-  }, [activeChannel, loadMessages]);
 
   const markChannelRead = useCallback(async (channelId: string) => {
     try {
       await portalApi.post(`/channels/${channelId}/read`);
     } catch {
-      // Marcar como lida é auxiliar à leitura e não deve bloquear o canal.
+      // Leitura é uma melhoria de estado e não deve bloquear a conversa.
     }
   }, []);
 
   useEffect(() => {
-    if (activeChannel) void markChannelRead(activeChannel.id);
-  }, [activeChannel, markChannelRead]);
+    import('../services/portal.service')
+      .then(({ portalService }) =>
+        portalService
+          .getOverview()
+          .then((overview) => {
+            const lead = overview?.[0];
+            if (lead?.broker_name) {
+              setBrokerInfo({ name: lead.broker_name, avatar: lead.broker_avatar || undefined });
+            }
+          })
+          .catch(() => {}),
+      )
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
-    const unsubscribe = onMessage((type: string, payload: any) => {
+    void loadChannels().catch(() => {});
+  }, [loadChannels]);
+
+  useEffect(() => {
+    activeChannelIdRef.current = activeChannel?.id || null;
+    if (!activeChannel) {
+      setMessages([]);
+      return;
+    }
+
+    setMessages([]);
+    void loadMessages(activeChannel.id).catch(() => {});
+    void markChannelRead(activeChannel.id);
+  }, [activeChannel?.id, loadMessages, markChannelRead]);
+
+  useEffect(() => {
+    const timers = typingTimersRef.current;
+    return () => Object.values(timers).forEach(clearTimeout);
+  }, []);
+
+  useEffect(() => {
+    return onMessage((type: string, payload: any) => {
+      const currentChannelId = activeChannelIdRef.current;
+      const eventChannelId = channelIdOf(payload);
+
       if (type === 'new_message' && payload) {
-        const msg = payload;
-        if (activeChannel && msg.channel_id === activeChannel.id) {
-          setMessages((prev) => {
-            if (prev.find((m) => m.id === msg.id)) return prev;
-            return [...prev, { ...msg, _status: 'sent' as const }];
+        const incoming = payload as Message;
+        setChannels((current) =>
+          sortPortalChannels(
+            current.map((channel) =>
+              channel.id === incoming.channel_id
+                ? {
+                    ...channel,
+                    last_message: incoming,
+                    updated_at: incoming.sent_at,
+                    unread_count:
+                      incoming.channel_id !== currentChannelId && incoming.sender_id !== myAccountId
+                        ? (channel.unread_count || 0) + 1
+                        : channel.unread_count,
+                  }
+                : channel,
+            ),
+          ),
+        );
+
+        if (incoming.channel_id === currentChannelId) {
+          setMessages((current) => mergeRealtimeMessage(current, incoming, myAccountId));
+          if (incoming.sender_id !== myAccountId) void markChannelRead(incoming.channel_id);
+          const timer = typingTimersRef.current[incoming.sender_id];
+          if (timer) clearTimeout(timer);
+          setTypingUsers((current) => {
+            const next = { ...current };
+            delete next[incoming.sender_id];
+            return next;
           });
         }
+        return;
       }
-    });
-    return unsubscribe;
-  }, [activeChannel, onMessage]);
 
-  // Indicador de "digitando..." (mesmo evento `typing` do painel).
-  useEffect(() => {
-    const unsubscribe = onMessage((type: string, payload: any) => {
-      if (type === 'typing' && payload) {
-        const chId = typeof payload.channel_id === 'string' ? payload.channel_id : channel_idOf(payload);
-        if (activeChannel && chId === activeChannel.id) {
-          const who = typeof payload.sender_id === 'string' ? payload.sender_id : '';
-          if (who && who !== myAccountId) setTypingUsers((prev) => ({ ...prev, [who]: payload.sender_name || 'Digitando...' }));
+      if (type === 'typing' && eventChannelId === currentChannelId) {
+        const userId = payload?.user_id || payload?.sender_id;
+        if (!userId || userId === myAccountId) return;
+        const existing = typingTimersRef.current[userId];
+        if (existing) clearTimeout(existing);
+        setTypingUsers((current) => ({ ...current, [userId]: payload?.sender_name || 'A equipe' }));
+        typingTimersRef.current[userId] = setTimeout(() => {
+          setTypingUsers((current) => {
+            const next = { ...current };
+            delete next[userId];
+            return next;
+          });
+          delete typingTimersRef.current[userId];
+        }, 3000);
+        return;
+      }
+
+      if ((type === 'reaction_added' || type === 'reaction_removed') && eventChannelId === currentChannelId) {
+        setMessages((current) => applyPortalReaction(current, payload, type === 'reaction_added' ? 'add' : 'remove'));
+        return;
+      }
+
+      if (type === 'message_edited' && eventChannelId === currentChannelId) {
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === payload?.message_id
+              ? { ...message, content: payload.content, is_edited: true, edited_at: new Date().toISOString() }
+              : message,
+          ),
+        );
+        return;
+      }
+
+      if (type === 'message_deleted' && eventChannelId === currentChannelId) {
+        setMessages((current) => current.filter((message) => message.id !== payload?.message_id));
+        return;
+      }
+
+      if ((type === 'message_pinned' || type === 'message_unpinned') && eventChannelId === currentChannelId) {
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === payload?.message_id
+              ? { ...message, is_pinned: type === 'message_pinned' }
+              : message,
+          ),
+        );
+        return;
+      }
+
+      if (type === 'messages_read' && eventChannelId === currentChannelId && payload?.user_id) {
+        setMessages((current) =>
+          current.map((message) => ({
+            ...message,
+            read_by: message.read_by?.includes(payload.user_id)
+              ? message.read_by
+              : [...(message.read_by || []), payload.user_id],
+          })),
+        );
+        return;
+      }
+
+      if (type === 'channel_created' && payload?.id) {
+        setChannels((current) => {
+          if (current.some((channel) => channel.id === payload.id)) return current;
+          return sortPortalChannels([normalizePortalChannel(payload as Channel, myAccountId), ...current]);
+        });
+        return;
+      }
+
+      if (type === 'channel_updated' && eventChannelId) {
+        setChannels((current) =>
+          current.map((channel) =>
+            channel.id === eventChannelId
+              ? normalizePortalChannel({ ...channel, ...payload }, myAccountId)
+              : channel,
+          ),
+        );
+        return;
+      }
+
+      if (type === 'channel_removed' && eventChannelId) {
+        setChannels((current) => current.filter((channel) => channel.id !== eventChannelId));
+        if (eventChannelId === currentChannelId) {
+          setActiveChannel(null);
+          setMessages([]);
         }
       }
     });
-    return unsubscribe;
-  }, [activeChannel, onMessage, myAccountId]);
+  }, [markChannelRead, myAccountId, onMessage, setActiveChannel]);
 
-  const sendMessage = async (channelId: string, content: string, replyTo?: { id?: string } | null, attachments?: Array<{ name: string; url: string; type?: string; size?: number }>) => {
-    const localId = `${Date.now()}_${Math.random().toString(16).slice(2)}`;
-    const optimistic: UIMessage = {
-      id: localId,
-      _local_id: localId,
-      _status: 'sending',
-      channel_id: channelId,
-      sender_id: myAccountId || 'me',
-      sender_name: 'Você',
-      content,
-      sent_at: new Date().toISOString(),
-    };
-    setMessages((prev) => [...prev, optimistic]);
-    try {
-      const res = await portalApi.post(`/channels/${channelId}/messages`, {
-        content,
-        reply_to_id: replyTo?.id || undefined,
-        attachments: attachments && attachments.length > 0 ? attachments : undefined,
-      });
-      const newMsg = unwrapPortalData<Message>(res);
-      if (newMsg) {
-        setMessages((prev) => prev.map((m) => (m._local_id === localId ? { ...newMsg, _status: 'sent' as const } : m)));
+  const updateChannelPreview = useCallback((channelId: string, message: Message) => {
+    setChannels((current) =>
+      sortPortalChannels(
+        current.map((channel) =>
+          channel.id === channelId
+            ? { ...channel, last_message: message, updated_at: message.sent_at }
+            : channel,
+        ),
+      ),
+    );
+  }, []);
+
+  const sendMessage = useCallback(
+    async (
+      channelId: string,
+      content: string,
+      replyTo?: Message | null,
+      attachments?: PortalAttachment[],
+    ) => {
+      const normalizedContent = content.trim() || (attachments?.length ? 'Arquivo enviado' : '');
+      if (!normalizedContent) return undefined;
+
+      const localId = `${Date.now()}_${Math.random().toString(16).slice(2)}`;
+      const payload: RetryPayload = {
+        content: normalizedContent,
+        reply_to_id: replyTo?.id,
+        attachments: attachments?.length ? attachments : undefined,
+        content_type: attachments?.length ? 'file' : 'text',
+      };
+      const optimistic: UIMessage = {
+        id: localId,
+        _local_id: localId,
+        _status: 'sending',
+        _retry_payload: payload,
+        channel_id: channelId,
+        sender_id: myAccountId || 'me',
+        sender_name: 'Você',
+        content: normalizedContent,
+        content_type: payload.content_type,
+        attachments: payload.attachments,
+        reply_to_id: payload.reply_to_id,
+        reply_to: replyTo
+          ? { id: replyTo.id, sender_name: replyTo.sender_name, content: replyTo.content }
+          : undefined,
+        sent_at: new Date().toISOString(),
+        read_by: myAccountId ? [myAccountId] : [],
+      };
+      setMessages((current) => [...current, optimistic]);
+
+      try {
+        const res = await portalApi.post(`/channels/${channelId}/messages`, payload);
+        const newMessage = unwrapPortalData<Message>(res);
+        if (newMessage) {
+          setMessages((current) =>
+            current.map((message) =>
+              message._local_id === localId ? { ...newMessage, _status: 'sent' as const } : message,
+            ),
+          );
+          updateChannelPreview(channelId, newMessage);
+        }
+        return newMessage;
+      } catch (error) {
+        setMessages((current) =>
+          current.map((message) =>
+            message._local_id === localId ? { ...message, _status: 'failed' as const } : message,
+          ),
+        );
+        throw error;
       }
-      return newMsg;
-    } catch (error) {
-      setMessages((prev) => prev.map((m) => (m._local_id === localId ? { ...m, _status: 'failed' as const } : m)));
-      throw error;
-    }
-  };
+    },
+    [myAccountId, updateChannelPreview],
+  );
 
+  const retryMessage = useCallback(
+    async (message: UIMessage) => {
+      if (!activeChannel) return;
+      const localId = message._local_id || message.id;
+      const payload = message._retry_payload || {
+        content: message.content,
+        reply_to_id: message.reply_to_id,
+        attachments: message.attachments,
+        content_type: message.content_type,
+      };
+      setMessages((current) =>
+        current.map((item) =>
+          (item._local_id || item.id) === localId ? { ...item, _status: 'sending' as const } : item,
+        ),
+      );
+      try {
+        const res = await portalApi.post(`/channels/${activeChannel.id}/messages`, payload);
+        const newMessage = unwrapPortalData<Message>(res);
+        if (!newMessage) throw new Error('Resposta inválida ao reenviar mensagem');
+        setMessages((current) =>
+          current.map((item) =>
+            (item._local_id || item.id) === localId ? { ...newMessage, _status: 'sent' as const } : item,
+          ),
+        );
+        updateChannelPreview(activeChannel.id, newMessage);
+        return newMessage;
+      } catch (error) {
+        setMessages((current) =>
+          current.map((item) =>
+            (item._local_id || item.id) === localId ? { ...item, _status: 'failed' as const } : item,
+          ),
+        );
+        throw error;
+      }
+    },
+    [activeChannel, updateChannelPreview],
+  );
 
   const uploadAttachment = useCallback(async (channelId: string, file: File) => {
     const form = new FormData();
-    form.append("file", file);
-    const res = await portalApi.post(`/channels/${channelId}/messages/upload`, form, { headers: { "Content-Type": "multipart/form-data" } } as any);
-    return unwrapPortalData<any>(res);
+    form.append('file', file);
+    const res = await portalApi.post(`/channels/${channelId}/messages/upload`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    } as any);
+    return unwrapPortalData<PortalAttachment>(res);
   }, []);
 
-  const addReaction = useCallback(async (channelId: string, messageId: string, emoji: string, myId?: string) => {
-    const res = await portalApi.post(`/channels/${channelId}/messages/${messageId}/reactions`, { emoji });
-    setMessages((prev) => prev.map((m) => {
-      if (m.id !== messageId) return m;
-      const reactions = Array.isArray((m as any).reactions) ? [...(m as any).reactions] : [];
-      const found = reactions.find((r: any) => r.emoji === emoji);
-      if (found) { if (!(found.user_ids || []).includes(myId || "")) found.user_ids = [...(found.user_ids || []), myId || ""]; }
-      else reactions.push({ emoji, user_ids: [myId || ""] });
-      return { ...m, reactions };
-    }));
-    return unwrapPortalData(res);
-  }, []);
+  const addReaction = useCallback(async (channelId: string, messageId: string, emoji: string) => {
+    await portalApi.post(`/channels/${channelId}/messages/${messageId}/reactions`, { emoji });
+    setMessages((current) => applyPortalReaction(current, { message_id: messageId, emoji, user_id: myAccountId || 'me' }, 'add'));
+  }, [myAccountId]);
 
-  const removeReaction = useCallback(async (channelId: string, messageId: string, emoji: string, myId?: string) => {
+  const removeReaction = useCallback(async (channelId: string, messageId: string, emoji: string) => {
     await portalApi.delete(`/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}`);
-    setMessages((prev) => prev.map((m) => {
-      if (m.id !== messageId) return m;
-      const reactions = (Array.isArray((m as any).reactions) ? [...(m as any).reactions] : []).map((r: any) => r.emoji === emoji ? { ...r, user_ids: (r.user_ids || []).filter((u: string) => u !== myId) } : r).filter((r: any) => (r.user_ids || []).length > 0) as any;
-      return { ...m, reactions };
-    }));
+    setMessages((current) => applyPortalReaction(current, { message_id: messageId, emoji, user_id: myAccountId || 'me' }, 'remove'));
+  }, [myAccountId]);
+
+  const editMessage = useCallback(async (channelId: string, messageId: string, content: string) => {
+    const res = await portalApi.patch(`/channels/${channelId}/messages/${messageId}`, { content });
+    const edited = unwrapPortalData<Message>(res);
+    setMessages((current) =>
+      current.map((message) =>
+        message.id === messageId
+          ? { ...message, ...(edited || {}), content, is_edited: true, edited_at: edited?.edited_at || new Date().toISOString() }
+          : message,
+      ),
+    );
+    return edited;
   }, []);
 
-  const retryMessage = async (msg: UIMessage) => {
-    if (!activeChannel) return;
-    const localId = msg._local_id || msg.id;
-    setMessages((prev) => prev.map((m) => (m._local_id === localId ? { ...m, _status: 'sending' as const } : m)));
-    try {
-      const res = await portalApi.post(`/channels/${activeChannel.id}/messages`, { content: msg.content });
-      const newMsg = unwrapPortalData<Message>(res);
-      if (newMsg) {
-        setMessages((prev) => prev.map((m) => (m._local_id === localId ? { ...newMsg, _status: 'sent' as const } : m)));
-      } else {
-        setMessages((prev) => prev.map((m) => (m._local_id === localId ? { ...m, _status: 'failed' as const } : m)));
-      }
-    } catch (error) {
-      setMessages((prev) => prev.map((m) => (m._local_id === localId ? { ...m, _status: 'failed' as const } : m)));
-      throw error;
-    }
-  };
+  const deleteMessage = useCallback(async (channelId: string, messageId: string) => {
+    await portalApi.delete(`/channels/${channelId}/messages/${messageId}`);
+    setMessages((current) => current.filter((message) => message.id !== messageId));
+  }, []);
+
+  const togglePinMessage = useCallback(async (channelId: string, messageId: string, pinned: boolean) => {
+    await portalApi.patch(`/channels/${channelId}/messages/${messageId}/pin`, { is_pinned: pinned });
+    setMessages((current) =>
+      current.map((message) => (message.id === messageId ? { ...message, is_pinned: pinned } : message)),
+    );
+  }, []);
+
+  const togglePinChannel = useCallback(async (channelId: string, pinned: boolean) => {
+    await portalApi.patch(`/channels/${channelId}/pin`, { is_pinned: pinned });
+    setChannels((current) =>
+      sortPortalChannels(
+        current.map((channel) => (channel.id === channelId ? { ...channel, is_pinned: pinned } : channel)),
+      ),
+    );
+    setActiveChannelState((current) => (current?.id === channelId ? { ...current, is_pinned: pinned } : current));
+  }, []);
+
+  const toggleMuteChannel = useCallback(async (channelId: string, muted: boolean) => {
+    await portalApi.patch(`/channels/${channelId}/mute`, { is_muted: muted });
+    setChannels((current) =>
+      current.map((channel) => (channel.id === channelId ? { ...channel, is_muted: muted } : channel)),
+    );
+    setActiveChannelState((current) => (current?.id === channelId ? { ...current, is_muted: muted } : current));
+  }, []);
+
+  const sendTyping = useCallback(async (channelId: string) => {
+    await portalApi.post(`/channels/${channelId}/typing`).catch(() => {});
+  }, []);
 
   return {
     channels,
@@ -273,15 +611,24 @@ const myAccountId = useMemo(() => {
     isLoading: isLoadingChannels || isLoadingMessages,
     isLoadingChannels,
     isLoadingMessages,
+    channelsError,
+    messagesError,
     error: channelsError || messagesError,
     sendMessage,
     retryMessage,
     uploadAttachment,
     addReaction,
     removeReaction,
+    editMessage,
+    deleteMessage,
+    togglePinMessage,
+    togglePinChannel,
+    toggleMuteChannel,
+    sendTyping,
     myAccountId,
     typingUsers,
     brokerInfo,
+    isConnected,
     refreshChannels: loadChannels,
     refreshMessages: () => (activeChannel ? loadMessages(activeChannel.id) : Promise.resolve()),
   };

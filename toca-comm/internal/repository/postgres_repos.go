@@ -32,7 +32,7 @@ type MessageRepository interface {
 	Create(ctx context.Context, msg *message.Message) error
 	GetMessage(ctx context.Context, id, tenantID, accountID string) (*message.Message, error)
 	GetMessages(ctx context.Context, channelID, tenantID string, limit, offset int) ([]*message.Message, int, error)
-	SearchMessages(ctx context.Context, tenantID, accountID string, channelIDs []string, query string, tag string, limit, offset int) ([]*message.Message, int, error)
+	SearchMessages(ctx context.Context, tenantID, accountID string, channelIDs []string, query string, hashtag string, mention string, limit, offset int) ([]*message.Message, int, error)
 	UpdateMessageContent(ctx context.Context, id, tenantID, accountID, content string) error
 	UpdateMessagePinStatus(ctx context.Context, id, tenantID, accountID string, pinned bool) error
 	UpdateMessageReactions(ctx context.Context, id, tenantID, accountID string, reactions []message.Reaction) error
@@ -656,7 +656,7 @@ func (r *messagePostgresRepository) SaveMessage(ctx context.Context, msg *messag
 	return err
 }
 
-func (r *messagePostgresRepository) SearchMessages(ctx context.Context, tenantID, accountID string, channelIDs []string, query string, tag string, limit, offset int) ([]*message.Message, int, error) {
+func (r *messagePostgresRepository) SearchMessages(ctx context.Context, tenantID, accountID string, channelIDs []string, query string, hashtag string, mention string, limit, offset int) ([]*message.Message, int, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -680,9 +680,15 @@ func (r *messagePostgresRepository) SearchMessages(ctx context.Context, tenantID
 		argN++
 	}
 
-	if t := strings.TrimSpace(tag); t != "" {
+	if tag := strings.TrimSpace(hashtag); tag != "" {
 		where = append(where, fmt.Sprintf("(metadata->'hashtags') ? $%d", argN))
-		args = append(args, t)
+		args = append(args, tag)
+		argN++
+	}
+
+	if participant := strings.TrimSpace(mention); participant != "" {
+		where = append(where, fmt.Sprintf("(metadata->'mentions') ? $%d", argN))
+		args = append(args, participant)
 		argN++
 	}
 
