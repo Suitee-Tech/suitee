@@ -30,22 +30,27 @@ type EnsureChannelRequest struct {
 type ChannelResponse struct {
 	ID           string              `json:"id"`
 	Name         string              `json:"name,omitempty"`
+	Description  string              `json:"description,omitempty"`
 	Type         string              `json:"type,omitempty"`
+	Status       string              `json:"status,omitempty"`
 	Participants []string            `json:"participants"`
+	EntityID     string              `json:"entity_id,omitempty"`
+	EntityType   string              `json:"entity_type,omitempty"`
+	PinnedBy     []string            `json:"pinned_by,omitempty"`
+	MutedBy      []string            `json:"muted_by,omitempty"`
 	UpdatedAt    string              `json:"updated_at,omitempty"`
 	LastMessage  *MessageParticipant `json:"last_message,omitempty"`
 }
 
 // MessageParticipant é um resumo da última mensagem de um canal.
 type MessageParticipant struct {
-	ID          string `json:"id,omitempty"`
-	Content     string `json:"content,omitempty"`
-	SenderID    string `json:"sender_id,omitempty"`
-	SenderName  string `json:"sender_name,omitempty"`
-	SentAt      string `json:"sent_at,omitempty"`
-	ChannelID   string `json:"channel_id,omitempty"`
+	ID         string `json:"id,omitempty"`
+	Content    string `json:"content,omitempty"`
+	SenderID   string `json:"sender_id,omitempty"`
+	SenderName string `json:"sender_name,omitempty"`
+	SentAt     string `json:"sent_at,omitempty"`
+	ChannelID  string `json:"channel_id,omitempty"`
 }
-
 
 // EnsureDirectChannel acha ou cria um canal direto (1-a-1) entre participantes.
 func (c *CommClient) EnsureDirectChannel(ctx context.Context, req EnsureChannelRequest) (*ChannelResponse, error) {
