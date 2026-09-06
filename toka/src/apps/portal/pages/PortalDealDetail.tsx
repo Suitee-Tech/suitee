@@ -10,7 +10,7 @@ import {
 import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../../../shared/services/deal.service";
 import { ClicksignWidget } from "../../../shared/components/signature/ClicksignWidget";
 import { SignatureStatusBadge } from "../../../shared/components/signature/SignatureStatusBadge";
-import { ArrowLeft, CheckCircle2, ChevronDown, FileText, XCircle, Clock, Check, Download, Eye } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ChevronDown, FileText, XCircle, Clock, Check, Download, Eye, CalendarDays, Loader2, MessageSquareText } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { format as formatDateFns } from "date-fns";
@@ -330,6 +330,20 @@ export function PortalDealDetail() {
     [id, invalidateDeal],
   );
 
+  const [chatLoadingDeal, setChatLoadingDeal] = useState(false);
+  const handleOpenChatDeal = async () => {
+    if (!deal?.customer_id) return;
+    setChatLoadingDeal(true);
+    try {
+      const res = await portalService.openDirectChannel(deal.customer_id);
+      const channelId = res?.channel_id;
+      window.location.href = `/portal/mensagens${channelId ? '?channel=' + encodeURIComponent(channelId) : ''}`;
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Não foi possível abrir o chat com o corretor.");
+      setChatLoadingDeal(false);
+    }
+  };
+
   const currentIdx = useMemo(() => {
     if (!deal) return -1;
     return STAGES.findIndex((s) => s.key === deal.status);
@@ -510,6 +524,8 @@ export function PortalDealDetail() {
                       onUpload={handleUpload}
                       onUpdatePartyFields={updateChecklistPartyFields}
                       onCreateAppointment={() => setScheduleModalOpen(true)}
+                      onOpenChat={handleOpenChatDeal}
+                      isChatLoading={chatLoadingDeal}
                       onAcceptProposal={handleAcceptProposal}
                       onRejectProposal={handleRejectClick}
                       userEmail={user?.email}
@@ -591,6 +607,8 @@ function StageDetails({
   onUpload,
   onUpdatePartyFields,
   onCreateAppointment,
+  onOpenChat,
+  isChatLoading,
   onAcceptProposal,
   onRejectProposal,
   userEmail,
@@ -606,6 +624,8 @@ function StageDetails({
   onUpload: (id: string, file: File) => void;
   onUpdatePartyFields: (id: string, req: PortalPartyFieldsUpdateRequest) => Promise<void>;
   onCreateAppointment: () => void;
+  onOpenChat: () => void;
+  isChatLoading: boolean;
   onAcceptProposal: (id: string) => void;
   onRejectProposal: (id: string) => void;
   userEmail?: string;
@@ -627,12 +647,21 @@ function StageDetails({
     return (
       <div className="mt-3 p-4 bg-muted/50 border border-border rounded-2xl">
         <p className="text-label text-muted-foreground mb-3">Sua transação iniciou. Abaixo você pode conferir as visitas agendadas.</p>
-        <Button
-          onClick={onCreateAppointment}
-          className="w-full mb-3 h-10 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white font-semibold text-sm"
-        >
-          Agendar visita
-        </Button>
+        <div className="grid grid-cols-2 gap-2 mb-3">
+          <Button
+            onClick={onCreateAppointment}
+            className="h-10 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white font-semibold text-sm"
+          >
+            <CalendarDays className="w-4 h-4" /> Agendar visita
+          </Button>
+          <Button
+            onClick={onOpenChat}
+            disabled={isChatLoading}
+            className="h-10 rounded-xl bg-primary hover:bg-primary-600 text-white font-semibold text-sm"
+          >
+            {isChatLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquareText className="w-4 h-4" />} Falar com corretor
+          </Button>
+        </div>
         {appointments && appointments.length > 0 ? (
           <div className="space-y-2">
             {appointments.map((appt) => (

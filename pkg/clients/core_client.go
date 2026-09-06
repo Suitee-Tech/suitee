@@ -138,6 +138,7 @@ type PropertyDTO struct {
 	// Media — só a thumbnail principal. O frontend pode pedir mais
 	// fotos via GET /properties/:id quando o usuário clicar no card.
 	ThumbnailURL string `json:"thumbnail_url,omitempty"`
+	MediaImages  []string `json:"media_images,omitempty"`
 }
 
 // PropertyFilterDTO espelha os query params do GET /api/v1/properties
@@ -354,6 +355,14 @@ func (r rawProperty) toDTO() PropertyDTO {
 		dto.ThumbnailURL = r.Media.ThumbnailURL
 	} else if len(r.Media.Images) > 0 {
 		dto.ThumbnailURL = r.Media.Images[0].URL
+	}
+	for _, img := range r.Media.Images {
+		if img.URL != "" {
+			dto.MediaImages = append(dto.MediaImages, img.URL)
+		}
+	}
+	if len(dto.MediaImages) == 0 && dto.ThumbnailURL != "" {
+		dto.MediaImages = []string{dto.ThumbnailURL}
 	}
 	return dto
 }
