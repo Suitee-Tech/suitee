@@ -68,6 +68,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	leadService.WithPropertyClient(clients.NewCoreClient())
 	// Agenda: a visita do lead vira um evento real no calendário do corretor (toca-calendar).
 	leadService.WithCalendarClient(clients.NewCalendarClient())
+	leadService.WithCommClient(clients.NewCommClient())
 	// crossRepo reads core.partnerships so SharedLeadsForCompany can resolve
 	// which partner companies the caller shares leads with (cross-tenant,
 	// gated by the partnership permission check inside the service).
@@ -226,6 +227,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	{
 		clientPortal.GET("/overview", leadHandler.GetClientPortalOverview)
 		clientPortal.POST("/leads/:id/visit-request", leadHandler.RequestLeadVisit)
+		clientPortal.POST("/leads/:id/channel", leadHandler.OpenDirectChannel)
 		clientPortal.PUT("/leads/:id/visit", leadHandler.UpdateLeadVisit)
 		clientPortal.DELETE("/leads/:id/visit", leadHandler.CancelLeadVisit)
 	}

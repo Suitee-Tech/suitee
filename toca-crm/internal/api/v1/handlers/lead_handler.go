@@ -1472,6 +1472,19 @@ func (h *LeadHandler) GetClientPortalOverview(c *gin.Context) {
 // SetRecommendedProperty godoc
 // @Router       /leads/{id}/recommended-property [put]
 // UpdateLeadVisit godoc @Router /client-portal/leads/{id}/visit [put]
+// OpenDirectChannel godoc
+// @Router       /client-portal/leads/{id}/channel [post]
+func (h *LeadHandler) OpenDirectChannel(c *gin.Context) {
+	id := c.Param("id")
+	channelID, err := h.service.EnsureDirectChannel(c.Request.Context(), id)
+	if err != nil {
+		if err.Error() == "lead not found" { response.NotFound(c, "lead não encontrado"); return }
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Canal aberto", gin.H{"channel_id": channelID})
+}
+
 func (h *LeadHandler) UpdateLeadVisit(c *gin.Context) {
 	id := c.Param("id")
 	var req struct {

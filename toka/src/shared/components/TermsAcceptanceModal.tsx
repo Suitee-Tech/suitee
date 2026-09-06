@@ -10,19 +10,26 @@ import { CURRENT_TERMS_VERSION, TERMS_SUMMARY } from "../config/lgpd";
 interface TermsAcceptanceModalProps {
   policyPath: string;
   onLogout?: () => void | Promise<void>;
+  /** Cliente de settings injetado — o PORTAL passa o portalService (token do
+   *  portal) para NÃO tocar na sessão/API do painel (auth separada). */
+  settings?: {
+    getPreferences: () => Promise<Record<string, unknown>>;
+    patchPreferences: (data: Record<string, unknown>) => Promise<void>;
+  };
 }
 
-export function TermsAcceptanceModal({ policyPath, onLogout }: TermsAcceptanceModalProps) {
+export function TermsAcceptanceModal({ policyPath, onLogout, settings }: TermsAcceptanceModalProps) {
+  const settingsClient = settings ?? settingsService as unknown as { getPreferences: () => Promise<Record<string, unknown>>; patchPreferences: (data: Record<string, unknown>) => Promise<void> };
   const [needsAccept, setNeedsAccept] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    settingsService
+    settingsClient
       .getPreferences()
       .then((prefs) => {
         if (cancelled) return;
-        const accepted = prefs.consent?.terms_version ?? "";
+        const accepted = (prefs as any)?.consent?.terms_version ?? "";
         if (accepted !== CURRENT_TERMS_VERSION) {
           setNeedsAccept(true);
         }
@@ -40,7 +47,7 @@ export function TermsAcceptanceModal({ policyPath, onLogout }: TermsAcceptanceMo
       const consent: Partial<UserConsent> = {
         terms_version: CURRENT_TERMS_VERSION,
       };
-      await settingsService.patchPreferences({ consent: consent as UserConsent });
+      await settingsClient.patchPreferences({ consent: consent as UserConsent });
       setNeedsAccept(false);
       toast.success("Política aceita. Obrigado.");
     } catch {

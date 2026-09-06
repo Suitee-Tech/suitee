@@ -26,6 +26,9 @@ export interface Channel {
   entity_id?: string;
   entity_type?: string;
   updated_at?: string;
+  last_message?: {
+    id?: string; content?: string; sender_id?: string; sender_name?: string; sent_at?: string;
+  };
 }
 
 export interface Message {
@@ -33,6 +36,7 @@ export interface Message {
   channel_id: string;
   sender_id: string;
   sender_name: string;
+  sender_avatar_url?: string;
   content: string;
   sent_at: string;
 }
@@ -52,13 +56,29 @@ export function usePortalChannels() {
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [channelsError, setChannelsError] = useState<unknown>(null);
   const [messagesError, setMessagesError] = useState<unknown>(null);
+  const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
   const { onMessage } = usePortalWebSocket();
 
-  const myAccountId = useMemo(() => {
+  // Resolve o nome/label de um participante (ex. o corretor) a partir dos
+  // canais carregados + nomes enviados nas mensagens.
+  const participantNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const ch of channels) {
+      for (const p of ch.participants || []) map.set(p, "Conselheiro");
+    }
+    return map;
+  }, [channels]);
+
+  function channel_idOf(payload: any): string {
+  return typeof payload?.channel === 'object' && payload.channel?.id ? payload.channel.id : '';
+}
+
+const myAccountId = useMemo(() => {
     const token = getPortalAccessToken();
     if (!token) return null;
     const payload = parseJwt(token);
-    return payload?.account_id || null;
+    // O token do cliente (OTP) não tem account_id top-level — usa o sub.
+    return payload?.account_id || payload?.sub || null;
   }, []);
 
   const loadChannels = useCallback(async () => {
@@ -71,6 +91,13 @@ export function usePortalChannels() {
       setChannels(normalized);
       setActiveChannel((current) => {
         if (current && normalized.some((channel) => channel.id === current.id)) return current;
+        // Prefere o canal indicado via ?channel= (abre a mesma conversa na
+        // recarga) antes de cair no primeiro da lista.
+        const target = new URLSearchParams(window.location.search).get("channel");
+        if (target) {
+          const t = normalized.find((c) => c.id === target);
+          if (t) return t;
+        }
         return normalized[0] || null;
       });
     } catch (error) {
@@ -86,7 +113,9 @@ export function usePortalChannels() {
       setMessagesError(null);
       setMessages([]);
       const res = await portalApi.get(`/channels/${channelId}/messages`);
-      const list = unwrapPortalData<Message[]>(res) || [];
+      const unwrapped = unwrapPortalData<Message[] | { messages?: Message[] }>(res);
+      // A API devolve { limit, messages } (não um array direto).
+      const list = Array.isArray(unwrapped) ? unwrapped : (unwrapped?.messages || []);
       const normalized = (Array.isArray(list) ? list : []).map((m) => ({ ...m, _status: 'sent' as const }));
       setMessages(normalized);
     } catch (error) {
@@ -134,7 +163,21 @@ export function usePortalChannels() {
     return unsubscribe;
   }, [activeChannel, onMessage]);
 
-  const sendMessage = async (channelId: string, content: string) => {
+  // Indicador de "digitando..." (mesmo evento `typing` do painel).
+  useEffect(() => {
+    const unsubscribe = onMessage((type: string, payload: any) => {
+      if (type === 'typing' && payload) {
+        const chId = typeof payload.channel_id === 'string' ? payload.channel_id : channel_idOf(payload);
+        if (activeChannel && chId === activeChannel.id) {
+          const who = typeof payload.sender_id === 'string' ? payload.sender_id : '';
+          if (who && who !== myAccountId) setTypingUsers((prev) => ({ ...prev, [who]: payload.sender_name || 'Digitando...' }));
+        }
+      }
+    });
+    return unsubscribe;
+  }, [activeChannel, onMessage, myAccountId]);
+
+  const sendMessage = async (channelId: string, content: string, replyTo?: { id?: string } | null) => {
     const localId = `${Date.now()}_${Math.random().toString(16).slice(2)}`;
     const optimistic: UIMessage = {
       id: localId,
@@ -148,7 +191,7 @@ export function usePortalChannels() {
     };
     setMessages((prev) => [...prev, optimistic]);
     try {
-      const res = await portalApi.post(`/channels/${channelId}/messages`, { content });
+      const res = await portalApi.post(`/channels/${channelId}/messages`, { content, reply_to: replyTo?.id || undefined });
       const newMsg = unwrapPortalData<Message>(res);
       if (newMsg) {
         setMessages((prev) => prev.map((m) => (m._local_id === localId ? { ...newMsg, _status: 'sent' as const } : m)));
@@ -190,6 +233,7 @@ export function usePortalChannels() {
     sendMessage,
     retryMessage,
     myAccountId,
+    typingUsers,
     refreshChannels: loadChannels,
     refreshMessages: () => (activeChannel ? loadMessages(activeChannel.id) : Promise.resolve()),
   };

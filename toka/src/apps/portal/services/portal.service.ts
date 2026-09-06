@@ -419,6 +419,19 @@ export const portalService = {
     const response = await portalApi.delete(`/client-portal/leads/${leadId}/visit`);
     return unwrapPortalData(response);
   },
+  openDirectChannel: async (leadId: string): Promise<{ channel_id?: string }> => {
+    const response = await portalApi.post(`/client-portal/leads/${leadId}/channel`);
+    return unwrapPortalData<{ channel_id?: string }>(response);
+  },
+  // Preferências do cliente no portal — usa o portalApi (token do PORTAL),
+  // sem tocar na API/sessão do painel (auth separada por contexto).
+  getPreferences: async (): Promise<Record<string, unknown>> => {
+    const response = await portalApi.get('/settings/preferences');
+    return unwrapPortalData<Record<string, unknown>>(response);
+  },
+  patchPreferences: async (data: Record<string, unknown>) => {
+    await portalApi.patch('/settings/preferences', data);
+  },
 
   getMyRentals: async (): Promise<PortalRentalDTO[]> => {
     const response = await portalApi.get('/client-portal/rentals');

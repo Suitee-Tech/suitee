@@ -73,6 +73,7 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	internalComm.Use(pkgauth.RequireInternalKey())
 	{
 		internalComm.POST("/channels/ensure", msgHandler.EnsureChannelForDeal)
+		internalComm.POST("/channels/direct", msgHandler.EnsureDirectChannel)
 		internalComm.GET("/channels", msgHandler.ListChannelsByParticipant)
 		internalComm.POST("/notifications/:accountId", inappNotifHandler.PushNotification)
 	}

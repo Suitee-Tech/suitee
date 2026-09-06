@@ -40,6 +40,8 @@ type MessageRepository interface {
 	SaveMessage(ctx context.Context, msg *message.Message) error
 
 	GetChannel(ctx context.Context, id, tenantID string) (*message.Channel, error)
+	GetChannelByID(ctx context.Context, id string) (*message.Channel, error)
+	FindDirectChannel(ctx context.Context, participants []string) (*message.Channel, error)
 	GetChannelByReference(ctx context.Context, tenantID, refID, refType string) (*message.Channel, error)
 	ListChannels(ctx context.Context, tenantID, accountID, role string) ([]*message.Channel, error)
 	ListChannelsByParticipant(ctx context.Context, participantID string) ([]*message.Channel, error)
@@ -222,6 +224,49 @@ func (r *messagePostgresRepository) GetChannel(ctx context.Context, id, tenantID
 		FROM comm.channels
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
 	`, id, tenantID).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("channel not found: %w", err)
+	}
+	var c message.Channel
+	if err := json.Unmarshal(metadata, &c); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// GetChannelByID busca um canal por id sem filtro de tenant (usado quando o
+// chamador — ex. cliente do portal — tem tenant diferente do canal).
+func (r *messagePostgresRepository) GetChannelByID(ctx context.Context, id string) (*message.Channel, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM comm.channels
+		WHERE id = $1 AND deleted_at IS NULL
+	`, id).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("channel not found: %w", err)
+	}
+	var c message.Channel
+	if err := json.Unmarshal(metadata, &c); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// FindDirectChannel busca um canal "direct" com EXATAMENTE os participantes
+// dados (conversa corretor+cliente já existente — reutiliza em vez de criar).
+func (r *messagePostgresRepository) FindDirectChannel(ctx context.Context, participants []string) (*message.Channel, error) {
+	partJSON, _ := json.Marshal(participants)
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM comm.channels
+		WHERE deleted_at IS NULL
+		  AND metadata->>'type' = 'direct'
+		  AND metadata->'participants' @> $1::jsonb
+		  AND jsonb_array_length(metadata->'participants') = $2
+		LIMIT 1
+	`, string(partJSON), len(participants)).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("channel not found: %w", err)
 	}
