@@ -36,6 +36,7 @@ const PortalInformeRendimentosPage = withSuspense(
 const PortalRentalsPage = withSuspense(lazy(() => import("./pages/PortalRentals").then((m) => ({ default: m.PortalRentals }))));
 const PortalRentalDetailsPage = withSuspense(lazy(() => import("./pages/PortalRentalDetails").then((m) => ({ default: m.PortalRentalDetails }))));
 const PortalImoveisPage = withSuspense(lazy(() => import("./pages/PortalImoveis").then((m) => ({ default: m.PortalImoveis }))));
+const PortalImovelDetailPage = withSuspense(lazy(() => import("./pages/PortalImovelDetail").then((m) => ({ default: m.PortalImovelDetail }))));
 const PrivacyPagePage = withSuspense(lazy(() => import("./pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage }))));
 
 export function getPortalRouteObjects(): RouteObject[] {
@@ -65,6 +66,7 @@ export function getPortalRouteObjects(): RouteObject[] {
                 { path: "/portal/locacao", Component: PortalRentalsPage },
                 { path: "/portal/locacao/:id", Component: PortalRentalDetailsPage },
                 { path: "/portal/imoveis", Component: PortalImoveisPage },
+                { path: "/portal/imoveis/:id", Component: PortalImovelDetailPage },
                 { path: "/portal/notificacoes", Component: PortalNotificationsPage },
                 { path: "/portal/suporte", Component: PortalSupportPage },
               ],

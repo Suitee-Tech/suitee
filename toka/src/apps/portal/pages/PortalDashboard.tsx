@@ -26,6 +26,8 @@ import {
   Search,
   UserRound,
   Loader2,
+  Eye,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { NotificationCenter } from "../components/NotificationCenter";
@@ -341,40 +343,73 @@ export function PortalDashboard() {
               const lead = overview[0];
               const recId = lead?.recommended_property_id;
               if (!recId) return null;
-              const rec = lead?.recommended_property || lead?.matched_properties?.find((m) => m.property.id === recId)?.property;
+              const recMatch = lead?.matched_properties?.find((m) => m.property.id === recId);
+              const rec = lead?.recommended_property || recMatch?.property;
               const price = rec ? rec.sale_price || rec.rent_price || 0 : 0;
+              const recScore = recMatch?.score;
               return (
-                <div className="rounded-2xl border-2 border-primary/40 bg-card p-5">
-                  <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                    <Heart className="w-4 h-4 text-primary-600" /> Sugestão do seu corretor
-                  </h2>
-                  {rec ? (
-                    <div className="mt-3 flex items-start gap-3">
-                      <div className="w-24 aspect-[4/3] rounded-xl border border-border overflow-hidden shrink-0 bg-muted flex items-center justify-center text-muted-foreground">
-                        {(rec as any).thumbnail_url ? (
-                          <img src={(rec as any).thumbnail_url} alt={rec.title} className="w-full h-full object-cover" />
-                        ) : (
-                          <Home className="w-6 h-6" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-foreground truncate">{rec.title}</p>
-                        <p className="text-xs text-muted-foreground truncate">
+                <div className="rounded-2xl border-2 border-primary/40 bg-card overflow-hidden shadow-sm">
+                  {/* Imagem em destaque — COVER full-width com carrossel */}
+                  <div className="relative w-full h-48 bg-muted overflow-hidden">
+                    {(rec as any)?.media_images?.length > 0 ? (
+                      <PropertyMediaCarousel
+                        images={(rec as any).media_images.map((u: string) => ({ url: u }))}
+                        fallbackUrl={(rec as any).thumbnail_url}
+                        alt={rec?.title || "Imóvel"}
+                        className="w-full h-full"
+                        imgClassName="w-full h-full object-cover"
+                      />
+                    ) : (rec as any)?.thumbnail_url ? (
+                      <img src={(rec as any).thumbnail_url} alt={rec?.title || "Imóvel"} className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-muted-foreground"><Home className="w-8 h-8" /></div>
+                    )}
+                    {typeof recScore === "number" && (
+                      <span className="absolute top-3 right-3 bg-primary-600/90 text-white text-[11px] font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">
+                        {recScore.toFixed(0)}% compatível
+                      </span>
+                    )}
+                  </div>
+                  <div className="p-4">
+                    <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+                      <Heart className="w-4 h-4 text-primary-600" /> Sugestão do seu corretor
+                    </h2>
+                    {rec ? (
+                      <div className="mt-2">
+                        <p className="text-lg font-bold text-foreground truncate">{rec.title}</p>
+                        <p className="text-sm text-muted-foreground truncate">
                           {[rec.neighborhood, rec.city, rec.state].filter(Boolean).join(", ")}
                         </p>
-                        {price > 0 && <p className="text-sm font-bold text-foreground mt-1">{formatCurrencyBRL(price)}</p>}
+                        <div className="flex items-center justify-between mt-2">
+                          <p className="text-xl font-bold text-foreground tabular-nums">
+                            {price > 0 ? formatCurrencyBRL(price) : "Preço sob consulta"}
+                          </p>
+                          {typeof recScore === "number" && (
+                            <span className="text-xs font-bold text-status-ok">{matchLabel(recScore)}</span>
+                          )}
+                        </div>
+                        {rec && (
+                          <p className="text-xs text-muted-foreground mt-2 flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-primary-600" />
+                            {matchReason(rec as any)}
+                          </p>
+                        )}
                       </div>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-muted-foreground mt-2">
-                      Seu corretor selecionou um imóvel especialmente para você. Fale com ele para
-                      agendar uma visita.
-                    </p>
-                  )}
+                    ) : (
+                      <p className="text-sm text-muted-foreground mt-2">
+                        Seu corretor selecionou um imóvel especialmente para você. Fale com ele para
+                        agendar uma visita.
+                      </p>
+                    )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {lead?.broker_name && (
-                      <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <UserRound className="w-3.5 h-3.5" /> Corretor: <strong className="text-foreground">{lead.broker_name}</strong>
+                      <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                        {lead.broker_avatar ? (
+                          <img src={lead.broker_avatar} alt={lead.broker_name} className="w-6 h-6 rounded-full object-cover" />
+                        ) : (
+                          <div className="w-6 h-6 rounded-full bg-primary/15 text-primary text-[10px] font-bold flex items-center justify-center"><UserRound className="w-3 h-3" /></div>
+                        )}
+                        Corretor: <strong className="text-foreground">{lead.broker_name}</strong>
                       </span>
                     )}
                     <button
@@ -385,6 +420,12 @@ export function PortalDashboard() {
                     >
                       {chatLoading ? <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /> : <MessageSquareText className="w-4 h-4 text-muted-foreground" />} Falar com meu corretor
                     </button>
+                    <Link
+                      to={`/portal/imoveis/${recId}`}
+                      className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors"
+                    >
+                      <Eye className="w-4 h-4 text-muted-foreground" /> Ver imóvel
+                    </Link>
                     {lead?.visit_request?.status ? (
                       <div className="w-full flex flex-wrap items-center gap-2 mt-1">
                         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-status-ok">
@@ -409,6 +450,7 @@ export function PortalDashboard() {
                         <CalendarDays className="w-4 h-4 text-muted-foreground" /> Agendar visita
                       </button>
                     )}
+                  </div>
                   </div>
                 </div>
               );
@@ -666,7 +708,7 @@ export function PortalDashboard() {
           </Link>
           <Link to="/portal/mensagens" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
             <MessageSquareText className="w-5 h-5 text-muted-foreground mb-3" />
-            <span className="text-sm font-medium text-foreground">Falar com IA</span>
+            <span className="text-sm font-medium text-foreground">Falar com meu corretor</span>
           </Link>
         </div>
       </section>

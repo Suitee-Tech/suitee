@@ -1097,6 +1097,7 @@ type ClientPortalOverviewLead struct {
 	RecommendedProperty   *clients.PropertyDTO `json:"recommended_property,omitempty"`
 	BrokerName            string             `json:"broker_name,omitempty"`
 	BrokerEmail           string             `json:"broker_email,omitempty"`
+	BrokerAvatar          string             `json:"broker_avatar,omitempty"`
 	VisitRequest          *lead.VisitRequest `json:"visit_request,omitempty"`
 	MatchedProperties     []MatchedProperty  `json:"matched_properties"`
 }
@@ -1222,6 +1223,7 @@ func (s *LeadService) SetRecommendedProperty(ctx context.Context, leadID, proper
 				ID: prop.ID, Title: prop.Title, Neighborhood: prop.Neighborhood,
 				City: prop.City, State: prop.State, SalePrice: prop.SalePrice,
 				RentPrice: prop.RentPrice, ListingType: prop.ListingType, ThumbnailURL: prop.ThumbnailURL,
+				MediaImages: prop.MediaImages,
 			}
 		}
 	}
@@ -1257,6 +1259,7 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 			if b, berr := s.brokerRepo.GetByID(ctx, l.AssignedBrokerID); berr == nil && b != nil {
 				item.BrokerName = b.Name
 				item.BrokerEmail = b.Email
+				item.BrokerAvatar = b.Avatar
 			}
 		}
 		if l.RecommendedPropertyID != "" {
@@ -1267,6 +1270,7 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 					State: l.RecommendedPropertySnapshot.State, SalePrice: l.RecommendedPropertySnapshot.SalePrice,
 					RentPrice: l.RecommendedPropertySnapshot.RentPrice, ListingType: l.RecommendedPropertySnapshot.ListingType,
 					ThumbnailURL: l.RecommendedPropertySnapshot.ThumbnailURL,
+					MediaImages: l.RecommendedPropertySnapshot.MediaImages,
 				}
 			} else if s.propertyClient != nil {
 				if prop, perr := s.propertyClient.GetPropertyByID(ctx, l.RecommendedPropertyID); perr == nil {
