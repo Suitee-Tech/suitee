@@ -257,6 +257,7 @@ type RecommendedPropertySnapshot struct {
 	RentPrice    float64 `bson:"rent_price,omitempty" json:"rent_price,omitempty"`
 	ListingType  string  `bson:"listing_type,omitempty" json:"listing_type,omitempty"`
 	ThumbnailURL string  `bson:"thumbnail_url,omitempty" json:"thumbnail_url,omitempty"`
+	MediaImages  []string `bson:"media_images,omitempty" json:"media_images,omitempty"`
 }
 
 func NewLeadWithOptionalTenant(name, email, phone string, avatar string, source LeadSource, status LeadStatus, propertyInterest *LeadProperty, assignedBrokerID string, tenantID string) (*Lead, error) {

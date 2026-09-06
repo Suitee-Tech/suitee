@@ -13,9 +13,19 @@ export function PortalImoveis() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [overviewProps, setOverviewProps] = useState<any[]>([]);
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    // Para LEAD sem negócio, mostra os imóveis combinados/recomendados (overview)
+    portalService.getOverview().then((ov) => {
+      if (cancelled) return;
+      const lead = ov?.[0];
+      const props: any[] = [];
+      if (lead?.recommended_property) props.push({ property: lead.recommended_property, score: 100, recommended: true });
+      (lead?.matched_properties || []).forEach((m: any) => props.push({ property: m.property, score: m.score }));
+      if (props.length > 0) setOverviewProps(props);
+    }).catch(() => {});
     portalService
       .getMyRentals()
       .then((data) => {
@@ -58,8 +68,48 @@ export function PortalImoveis() {
 
         {error && <PortalError description={error} />}
 
-        {!loading && !error && items.length === 0 && (
+        {!loading && !error && items.length === 0 && overviewProps.length === 0 && (
           <PortalEmpty icon={Building2} title="Sem imóveis cadastrados" description="Os imóveis que você captou pelo nosso sistema aparecerão aqui." />
+        )}
+
+        {!loading && !error && overviewProps.length > 0 && (
+          <div className="space-y-4">
+            {overviewProps.map(({ property: p, score, recommended }, i) => {
+              const price = (p as any).sale_price || (p as any).rent_price || 0;
+              return (
+                <Link
+                  key={(p as any).id || i}
+                  to={`/portal/imoveis/${(p as any).id}`}
+                  className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="w-20 h-16 rounded-xl overflow-hidden shrink-0 bg-muted flex items-center justify-center text-muted-foreground">
+                      {(p as any).media_images?.length > 0 ? (
+                        <img src={(p as any).media_images[0]} alt={(p as any).title || "Imóvel"} className="w-full h-full object-cover" />
+                      ) : (p as any).thumbnail_url ? (
+                        <img src={(p as any).thumbnail_url} alt={(p as any).title || "Imóvel"} className="w-full h-full object-cover" />
+                      ) : (
+                        <Building2 className="w-5 h-5" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-bold text-foreground truncate">{(p as any).title || "Imóvel"}</p>
+                        {recommended && <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-primary-500/10 text-primary-600 flex-shrink-0">Sugestão do corretor</span>}
+                      </div>
+                      {((p as any).neighborhood || (p as any).city) && (
+                        <p className="text-xs text-muted-foreground mt-0.5 truncate">{[ (p as any).neighborhood, (p as any).city ].filter(Boolean).join(", ")}</p>
+                      )}
+                      <div className="flex items-center justify-between mt-2">
+                        <span className="text-sm font-bold text-foreground tabular-nums">{price > 0 ? formatCurrencyBRL0(price) : "Preço sob consulta"}</span>
+                        {typeof score === "number" && <span className="text-[10px] font-bold text-status-ok">{(score).toFixed(0)}% compatível</span>}
+                      </div>
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
         )}
 
         {items.map(({ rental: r }) => (

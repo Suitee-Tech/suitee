@@ -363,6 +363,8 @@ export interface PortalMatchedProperty {
   city?: string;
   state?: string;
   score?: number;
+  thumbnail_url?: string;
+  media_images?: string[];
 }
 
 export interface PortalOverviewLead {
@@ -376,6 +378,7 @@ export interface PortalOverviewLead {
   recommended_property?: PortalMatchedProperty;
   broker_name?: string;
   broker_email?: string;
+  broker_avatar?: string;
   visit_request?: { property_id?: string; date?: string; time?: string; status?: string };
   matched_properties: Array<{ property: PortalMatchedProperty; score: number }>;
 }
