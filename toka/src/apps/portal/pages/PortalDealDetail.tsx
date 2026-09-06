@@ -10,7 +10,29 @@ import {
 import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../../../shared/services/deal.service";
 import { ClicksignWidget } from "../../../shared/components/signature/ClicksignWidget";
 import { SignatureStatusBadge } from "../../../shared/components/signature/SignatureStatusBadge";
-import { ArrowLeft, CheckCircle2, ChevronDown, FileText, XCircle, Clock, Check, Download, Eye, CalendarDays, Loader2, MessageSquareText } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Bath,
+  BedDouble,
+  CalendarDays,
+  CarFront,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Download,
+  Eye,
+  FileText,
+  Home,
+  Loader2,
+  MapPin,
+  MessageSquareText,
+  RefreshCw,
+  Ruler,
+  XCircle,
+} from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { format as formatDateFns } from "date-fns";
@@ -22,7 +44,7 @@ import { toGatewayUrl, withGatewayToken } from "../../../shared/services/api";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { AppointmentPickerDialog } from "../components/AppointmentPickerDialog";
-import { PortalEmpty, PortalLoading } from "../components/PortalState";
+import { PortalEmpty, PortalError, PortalLoading, PortalSection } from "../components/PortalState";
 import { DealPartiesSection, DealSignersList } from "../components/DealPartiesSection";
 import { DealStageStepper } from "../components/DealStageStepper";
 import { Search as SearchIcon } from "lucide-react";
@@ -34,51 +56,56 @@ import { DocumentViewerDialog } from "../../../shared/components/DocumentViewerD
 import { MoneyInput } from "../../../shared/ui/money-input";
 import { parseCpfCnpj, isValidCpfCnpj } from "../../../shared/utils/masks";
 import { DocumentInput } from "../../../shared/ui/document-input";
-
-const STAGES: Array<{ key: DealStatus; label: string }> = [
-  { key: "NEGOTIATION", label: "Em Negociação" },
-  { key: "PROPOSAL", label: "Proposta" },
-  { key: "ANALYSIS", label: "Análise" },
-  { key: "CONTRACT", label: "Contrato" },
-  { key: "CONVERTED", label: "Concluído" },
-];
-
-function formatDate(dateStr: string): string {
-  const d = new Date(dateStr);
-  const day = d.getDate();
-  const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-  const hours = d.getHours().toString().padStart(2, "0");
-  const mins = d.getMinutes().toString().padStart(2, "0");
-  return `${day} ${months[d.getMonth()]}, ${hours}h${mins}`;
-}
+import { formatCurrencyBRL } from "../../../shared/utils/format";
+import {
+  PORTAL_DEAL_STAGES,
+  formatAppointmentDate,
+  formatPortalDateTime,
+  getAppointmentStatusMeta,
+  getChecklistProgress,
+  getPortalDealNextAction,
+  getPortalDealStatus,
+  sortAppointments,
+  sortProposalsNewestFirst,
+  type PortalDealTone,
+} from "./PortalDealDetail.presentation";
 
 function stageTimestamp(stage: DealStatus, history: DealHistory[] | undefined, createdAt: string): string | null {
   if (history && history.length > 0) {
     const entry = [...history].reverse().find((h) => h.status === stage);
-    if (entry) return formatDate(entry.timestamp);
+    if (entry) return formatPortalDateTime(entry.timestamp);
   }
-  if (stage === "NEGOTIATION") return formatDate(createdAt);
+  if (stage === "NEGOTIATION") return formatPortalDateTime(createdAt);
   return null;
 }
 
-function getCTA(status: DealStatus): { label: string; description: string } | null {
-  switch (status) {
-    case "CONTRACT":
-      return {
-        label: "Assinar contrato",
-        description: "Assine o contrato digitalmente para avançar para a próxima etapa.",
-      };
-    case "ANALYSIS":
-      return { label: "Enviar documentos", description: "Envie os documentos solicitados para avançar na análise." };
-    case "PROPOSAL":
-      return {
-        label: "Acompanhar proposta",
-        description: "Acompanhe o andamento da proposta e envie contraproposta se necessário.",
-      };
-    default:
-      return null;
-  }
-}
+const TONE_STYLES: Record<PortalDealTone, { card: string; icon: string; badge: string }> = {
+  neutral: {
+    card: "border-border bg-card",
+    icon: "bg-muted text-muted-foreground",
+    badge: "bg-muted text-muted-foreground",
+  },
+  info: {
+    card: "border-primary/20 bg-primary-50/60",
+    icon: "bg-primary-100 text-primary-700",
+    badge: "bg-primary-100 text-primary-700",
+  },
+  warning: {
+    card: "border-status-warning/25 bg-status-warning-soft/60",
+    icon: "bg-status-warning-soft text-status-warning",
+    badge: "bg-status-warning-soft text-status-warning",
+  },
+  success: {
+    card: "border-status-ok/25 bg-status-ok-soft/60",
+    icon: "bg-status-ok-soft text-status-ok",
+    badge: "bg-status-ok-soft text-status-ok",
+  },
+  critical: {
+    card: "border-status-critical/25 bg-status-critical-soft/60",
+    icon: "bg-status-critical-soft text-status-critical",
+    badge: "bg-status-critical-soft text-status-critical",
+  },
+};
 
 export function PortalDealDetail() {
   const { id } = useParams<{ id: string }>();
@@ -88,6 +115,13 @@ export function PortalDealDetail() {
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
   const [appointments, setAppointments] = useState<PortalAppointment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [resourceErrors, setResourceErrors] = useState({
+    deal: false,
+    property: false,
+    checklist: false,
+    appointments: false,
+  });
   const [expandedStage, setExpandedStage] = useState<number | null>(null);
   const { user } = usePortalAuth();
   const { getDeal, fetchDeal, invalidateDeal, updateDeal } = usePortalDeals();
@@ -114,9 +148,17 @@ export function PortalDealDetail() {
   }, [onMessage, id, invalidateDeal]);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id) {
+      setLoading(false);
+      setResourceErrors((current) => ({ ...current, deal: true }));
+      return;
+    }
     const requestId = ++loadRequestRef.current;
     setLoading(true);
+    setProperty(null);
+    setChecklist([]);
+    setAppointments([]);
+    setResourceErrors({ deal: false, property: false, checklist: false, appointments: false });
     (async () => {
       try {
         const [dealRes, propRes, checklistRes, apptRes] = await Promise.allSettled([
@@ -128,17 +170,25 @@ export function PortalDealDetail() {
 
         if (requestId !== loadRequestRef.current) return;
 
-        if (dealRes.status === "rejected" || propRes.status === "rejected" || checklistRes.status === "rejected") {
-          toast.error("Não foi possível carregar o negócio.");
-          navigate("/portal");
-          return;
+        const nextErrors = {
+          deal: dealRes.status === "rejected",
+          property: propRes.status === "rejected",
+          checklist: checklistRes.status === "rejected",
+          appointments: apptRes.status === "rejected",
+        };
+        setResourceErrors(nextErrors);
+
+        if (propRes.status === "fulfilled") {
+          setProperty(propRes.value);
+        } else {
+          setProperty(null);
         }
 
-        setProperty(propRes.value);
-
-        const checklistList = Array.isArray(checklistRes.value) ? checklistRes.value : [];
-        setChecklist(checklistList);
-        updateDeal(id, (prev) => ({ ...prev, checklist: checklistList }));
+        if (checklistRes.status === "fulfilled") {
+          const checklistList = Array.isArray(checklistRes.value) ? checklistRes.value : [];
+          setChecklist(checklistList);
+          updateDeal(id, (prev) => ({ ...prev, checklist: checklistList }));
+        }
 
         if (apptRes.status === "fulfilled") {
           setAppointments(Array.isArray(apptRes.value) ? apptRes.value : []);
@@ -152,11 +202,11 @@ export function PortalDealDetail() {
     return () => {
       if (loadRequestRef.current === requestId) loadRequestRef.current += 1;
     };
-  }, [fetchDeal, id, navigate, updateDeal]);
+  }, [fetchDeal, id, reloadNonce, updateDeal]);
 
   useEffect(() => {
     if (deal) {
-      const idx = STAGES.findIndex((s) => s.key === deal.status);
+      const idx = PORTAL_DEAL_STAGES.findIndex((s) => s.key === deal.status);
       if (idx >= 0) setExpandedStage(idx);
     }
   }, [deal?.status]);
@@ -332,48 +382,72 @@ export function PortalDealDetail() {
 
   const [chatLoadingDeal, setChatLoadingDeal] = useState(false);
   const handleOpenChatDeal = async () => {
-    if (!deal?.customer_id) return;
+    if (!deal?.customer_id) {
+      navigate("/portal/mensagens");
+      return;
+    }
     setChatLoadingDeal(true);
     try {
       const res = await portalService.openDirectChannel(deal.customer_id);
       const channelId = res?.channel_id;
-      window.location.href = `/portal/mensagens${channelId ? '?channel=' + encodeURIComponent(channelId) : ''}`;
+      navigate(`/portal/mensagens${channelId ? `?channel=${encodeURIComponent(channelId)}` : ""}`);
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Não foi possível abrir o chat com o corretor.");
+    } finally {
       setChatLoadingDeal(false);
     }
   };
 
   const currentIdx = useMemo(() => {
     if (!deal) return -1;
-    return STAGES.findIndex((s) => s.key === deal.status);
+    return PORTAL_DEAL_STAGES.findIndex((s) => s.key === deal.status);
   }, [deal]);
 
-  const handlePrimaryAction = useCallback(() => {
-    if (currentIdx < 0 || !deal) return;
-    setExpandedStage(currentIdx);
+  const scrollToStage = useCallback((status: DealStatus) => {
+    const stageIndex = PORTAL_DEAL_STAGES.findIndex((stage) => stage.key === status);
+    if (stageIndex < 0) return;
+    setExpandedStage(stageIndex);
     if (typeof window !== "undefined") {
       window.requestAnimationFrame(() => {
-        document.getElementById(`portal-stage-${deal.status.toLowerCase()}`)?.scrollIntoView({
+        document.getElementById(`portal-stage-${status.toLowerCase()}`)?.scrollIntoView({
           behavior: "smooth",
-          block: "center",
+          block: "start",
         });
       });
     }
-  }, [currentIdx, deal]);
+  }, []);
+
+  const retryLoad = useCallback(() => setReloadNonce((value) => value + 1), []);
 
   if (loading) {
-    return <PortalLoading rows={5} />;
+    return <PortalLoading rows={5} className="mx-auto max-w-6xl sm:px-6 lg:px-8" />;
   }
 
   if (!deal) {
     return (
-      <div className="px-5 pt-8">
-        <PortalEmpty
-          icon={SearchIcon}
-          title="Negócio não encontrado"
-          description="Esse negócio pode ter sido encerrado ou você não tem mais acesso a ele."
-        />
+      <div className="mx-auto min-h-screen max-w-3xl px-5 pb-24 pt-8 sm:px-6">
+        <Button variant="ghost" onClick={() => navigate("/portal")} className="mb-6 -ml-3 rounded-xl">
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Voltar ao início
+        </Button>
+        {resourceErrors.deal ? (
+          <PortalError
+            title="Não foi possível carregar esta jornada"
+            description="Sua página continua disponível. Tente carregar novamente ou volte ao início do portal."
+            onRetry={retryLoad}
+          />
+        ) : (
+          <PortalEmpty
+            icon={SearchIcon}
+            title="Negócio não encontrado"
+            description="Esse negócio pode ter sido encerrado ou você não tem mais acesso a ele."
+            action={
+              <Button variant="outline" onClick={() => navigate("/portal")}>
+                Ir para o início
+              </Button>
+            }
+          />
+        )}
       </div>
     );
   }
@@ -384,13 +458,32 @@ export function PortalDealDetail() {
     owner: "Proprietário",
     guarantor: "Fiador/Avalista",
     witness: "Testemunha",
+    spouse: "Cônjuge",
+    attorney: "Procurador(a)",
+    legal_representative: "Representante legal",
+    guardian: "Tutor(a)",
+    curator: "Curador(a)",
   };
 
   const displayTitle = property?.address || property?.title || "Minha transação";
-  const cityLine = property
-    ? `${property.neighborhood || ""}${property.neighborhood ? ", " : ""}${property.city || ""}${property.city ? ", " : ""}${property.state || ""}`
-    : "";
-  const cta = getCTA(deal.status);
+  const cityLine = property ? [property.neighborhood, property.city, property.state].filter(Boolean).join(", ") : "";
+  const dealStatus = getPortalDealStatus(deal.status);
+  const nextAction = getPortalDealNextAction({
+    status: deal.status,
+    checklist,
+    proposals: deal.proposals,
+    appointments,
+    signature: signatureView,
+  });
+  const checklistProgress = getChecklistProgress(checklist);
+  const partialErrorCount = [resourceErrors.property, resourceErrors.checklist, resourceErrors.appointments].filter(Boolean).length;
+  const handleNextAction = () => {
+    if (nextAction.action === "schedule") {
+      setScheduleModalOpen(true);
+      return;
+    }
+    if (nextAction.stage) scrollToStage(nextAction.stage);
+  };
   const appointmentPropertyLabel = property
     ? [property.title, property.address, [property.neighborhood, property.city, property.state].filter(Boolean).join(", ")]
         .filter(Boolean)
@@ -398,167 +491,227 @@ export function PortalDealDetail() {
     : "";
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
-      <header className="sticky top-0 z-10 bg-[#fafafa] px-5 pt-8 pb-4">
-        <div className="flex items-center gap-3 mb-3">
+    <div className="min-h-screen bg-[#fafafa] pb-24">
+      <header className="sticky top-0 z-20 border-b border-border/80 bg-[#fafafa]/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <Button
             variant="ghost"
             size="icon"
             onClick={() => navigate("/portal")}
-            className="size-10 shrink-0 rounded-full bg-muted text-muted-foreground"
+            aria-label="Voltar ao início do portal"
+            className="size-10 shrink-0 rounded-full text-muted-foreground hover:bg-muted"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
           </Button>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-section font-bold text-foreground leading-tight tracking-tight truncate">Minha transação</h1>
-              {(deal as any).my_role && (
-                <span className="text-micro font-bold px-2 py-1 rounded-full bg-muted text-foreground/80 border border-border whitespace-nowrap">
-                  {roleLabel[(deal as any).my_role] ?? (deal as any).my_role}
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-lg font-bold leading-tight tracking-tight text-foreground sm:text-xl">Sua jornada</h1>
+              {deal.my_role && (
+                <span className="hidden whitespace-nowrap rounded-full border border-border bg-muted px-2 py-1 text-micro font-bold text-foreground/80 sm:inline-flex">
+                  {roleLabel[deal.my_role] ?? deal.my_role}
                 </span>
               )}
             </div>
-            <p className="text-sm text-muted-foreground mt-0.5 truncate">{displayTitle}</p>
+            <p className="mt-0.5 truncate text-xs text-muted-foreground sm:text-sm">{displayTitle}</p>
           </div>
+          <span className={clsx("inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-caption font-bold", TONE_STYLES[dealStatus.tone].badge)}>
+            <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+            {dealStatus.label}
+          </span>
         </div>
       </header>
 
-      <section className="px-5 mt-2">
-        <div className="flex items-center gap-4 bg-card rounded-3xl border border-border p-4 shadow-sm">
-          <div className="w-[60px] h-[60px] rounded-[14px] bg-muted flex items-center justify-center flex-shrink-0 overflow-hidden">
-            {((property as any)?.media?.images?.length || property?.image_url) ? (
-              <PropertyMediaCarousel
-                images={(property as any)?.media?.images}
-                fallbackUrl={property?.image_url}
-                alt={property?.title || "Imóvel"}
-                className="w-full h-full"
-                imgClassName="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full bg-border" />
-            )}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold text-foreground truncate">{displayTitle}</p>
-            {cityLine && <p className="text-xs text-muted-foreground mt-0.5 truncate">{cityLine}</p>}
-            <div className="flex items-center gap-1.5 mt-2">
-              <span className="w-[6px] h-[6px] rounded-full bg-status-ok" />
-              <span className="text-caption text-muted-foreground font-medium">Em andamento</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="px-5 mt-5">
-        <DealStageStepper status={deal.status} />
-      </section>
-
-      <section className="px-5 mt-6">
-        <DealPartiesSection
-          parties={deal.parties}
-          signers={deal.signers}
-          myPartyId={deal.my_party_id}
-          myEmail={user?.email}
-          signatureSnapshot={signatureView ?? undefined}
-        />
-      </section>
-
-      <section className="px-5 mt-8">
-        <div className="relative">
-          {STAGES.map((stage, i) => {
-            const isCompleted = currentIdx >= 0 && i < currentIdx;
-            const isCurrent = i === currentIdx;
-            const isFuture = currentIdx >= 0 && i > currentIdx;
-            const isExpanded = expandedStage === i;
-            const subtitle = stageTimestamp(stage.key, deal.history, deal.created_at);
-
-            return (
-              <div id={`portal-stage-${stage.key.toLowerCase()}`} key={stage.key} className="relative flex gap-4">
-                {i < STAGES.length - 1 && (
-                  <div
-                    className={clsx("absolute left-[11px] top-8 w-[2px] bottom-[-8px]", isCompleted ? "bg-border" : "bg-muted")}
-                  />
-                )}
-
-                <div className="relative z-10 flex-shrink-0 mt-1 bg-[#fafafa] py-1">
-                  {isCompleted ? (
-                    <div className="w-6 h-6 rounded-full bg-foreground flex items-center justify-center">
-                      <Check className="w-3.5 h-3.5 text-white stroke-[3]" />
-                    </div>
-                  ) : isCurrent ? (
-                    <div className="w-6 h-6 rounded-full border-2 border-status-ok bg-card flex items-center justify-center">
-                      <div className="w-2.5 h-2.5 rounded-full bg-status-ok" />
-                    </div>
-                  ) : (
-                    <div className="w-6 h-6 rounded-full border-2 border-border bg-[#fafafa]" />
-                  )}
-                </div>
-
-                <div className={clsx("flex-1 pb-6", isFuture && "opacity-50")}>
-                  <button onClick={() => setExpandedStage(isExpanded ? null : i)} className="w-full flex items-center justify-between mt-1">
-                    <div className="text-left">
-                      <p
-                        className={clsx(
-                          "text-title font-bold tracking-tight",
-                          isCurrent ? "text-foreground" : isCompleted ? "text-foreground" : "text-muted-foreground/70",
-                        )}
-                      >
-                        {stage.label}
-                      </p>
-                      {subtitle && <p className="text-label text-muted-foreground mt-0.5 font-medium">{subtitle}</p>}
-                    </div>
-                    <ChevronDown
-                      className={clsx(
-                        "w-4 h-4 text-muted-foreground/60 transition-transform duration-200",
-                        isExpanded && "rotate-180",
-                      )}
-                    />
-                  </button>
-
-                  {isExpanded && (
-                    <StageDetails
-                      stageKey={stage.key}
-                      deal={deal}
-                      checklist={checklist}
-                      appointments={appointments}
-                      onUpload={handleUpload}
-                      onUpdatePartyFields={updateChecklistPartyFields}
-                      onCreateAppointment={() => setScheduleModalOpen(true)}
-                      onOpenChat={handleOpenChatDeal}
-                      isChatLoading={chatLoadingDeal}
-                      onAcceptProposal={handleAcceptProposal}
-                      onRejectProposal={handleRejectClick}
-                      userEmail={user?.email}
-                      isSubmittingProposal={isSubmittingProposal}
-                      signatureRealtimeNonce={signatureRealtimeNonce}
-                      signatureView={signatureView}
-                      appointmentPropertyLabel={appointmentPropertyLabel}
-                    />
-                  )}
-                </div>
+      <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
+        {partialErrorCount > 0 && (
+          <div role="status" className="mb-5 flex flex-col gap-3 rounded-2xl border border-status-warning/25 bg-status-warning-soft/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" aria-hidden="true" />
+              <div>
+                <p className="text-sm font-semibold text-foreground">Algumas informações não foram atualizadas</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">Você pode continuar navegando e tentar carregar os dados novamente.</p>
               </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {cta && (
-        <section className="px-5 mt-2 mb-6">
-          <div className="bg-card border border-border rounded-3xl p-6 shadow-sm">
-            <p className="text-title font-bold text-foreground mb-1.5">O que fazer agora</p>
-            <p className="text-label text-muted-foreground mb-5 leading-relaxed">{cta.description}</p>
-            <Button
-              type="button"
-              onClick={handlePrimaryAction}
-              className="w-full h-11 rounded-xl text-title font-bold bg-status-ok hover:bg-status-ok/90"
-            >
-              {cta.label}
+            </div>
+            <Button variant="outline" size="sm" onClick={retryLoad} className="self-start bg-card sm:self-auto">
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              Tentar novamente
             </Button>
           </div>
-        </section>
-      )}
+        )}
 
-      <AppointmentPickerDialog open={scheduleModalOpen} onOpenChange={setScheduleModalOpen} onSubmit={handleScheduleSubmit} propertyLabel={property?.title} />
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <aside className="space-y-4 lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1">
+            <div className={clsx("rounded-3xl border p-5 shadow-sm", TONE_STYLES[nextAction.tone].card)}>
+              <div className={clsx("mb-4 flex h-10 w-10 items-center justify-center rounded-2xl", TONE_STYLES[nextAction.tone].icon)}>
+                {nextAction.tone === "warning" || nextAction.tone === "critical" ? (
+                  <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                ) : nextAction.tone === "success" ? (
+                  <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <ArrowRight className="h-5 w-5" aria-hidden="true" />
+                )}
+              </div>
+              <p className="text-caption font-bold uppercase tracking-wide text-muted-foreground">Próxima ação</p>
+              <h2 className="mt-1 text-lg font-bold text-foreground">{nextAction.title}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{nextAction.description}</p>
+              {nextAction.label && (
+                <Button type="button" onClick={handleNextAction} className="mt-5 h-11 w-full rounded-xl font-bold">
+                  {nextAction.label}
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              )}
+            </div>
+
+            <PortalSection title="Acesso rápido" subtitle="Resolva tudo sem sair da sua jornada">
+              <div className="grid gap-2">
+                <Button variant="outline" onClick={handleOpenChatDeal} disabled={chatLoadingDeal} className="h-11 justify-start rounded-xl">
+                  {chatLoadingDeal ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />}
+                  Falar com a imobiliária
+                </Button>
+                {deal.status !== "CANCELLED" && deal.status !== "CONVERTED" && (
+                  <Button variant="outline" onClick={() => setScheduleModalOpen(true)} className="h-11 justify-start rounded-xl">
+                    <CalendarDays className="h-4 w-4" aria-hidden="true" />
+                    Solicitar visita
+                  </Button>
+                )}
+              </div>
+            </PortalSection>
+
+            <PortalSection title="Resumo do processo">
+              <dl className="space-y-3 text-sm">
+                <div className="flex items-start justify-between gap-4">
+                  <dt className="text-muted-foreground">Etapa atual</dt>
+                  <dd className="text-right font-semibold text-foreground">
+                    {PORTAL_DEAL_STAGES.find((stage) => stage.key === deal.status)?.label ?? dealStatus.label}
+                  </dd>
+                </div>
+                <div className="flex items-start justify-between gap-4">
+                  <dt className="text-muted-foreground">Início</dt>
+                  <dd className="text-right font-semibold text-foreground">{formatPortalDateTime(deal.created_at) ?? "Não informado"}</dd>
+                </div>
+                {checklistProgress.total > 0 && (
+                  <div className="flex items-start justify-between gap-4">
+                    <dt className="text-muted-foreground">Documentos</dt>
+                    <dd className="text-right font-semibold text-foreground">{checklistProgress.percent}% enviados</dd>
+                  </div>
+                )}
+                <div className="flex items-start justify-between gap-4">
+                  <dt className="text-muted-foreground">Identificação</dt>
+                  <dd className="text-right font-semibold text-foreground">{deal.display_id || `#${deal.id.slice(0, 8)}`}</dd>
+                </div>
+              </dl>
+            </PortalSection>
+          </aside>
+
+          <main className="space-y-6 lg:col-start-1 lg:row-start-1">
+            <PropertyJourneyCard
+              property={property}
+              error={resourceErrors.property}
+              displayTitle={displayTitle}
+              cityLine={cityLine}
+              onRetry={retryLoad}
+              onViewProperty={property?.id ? () => navigate(`/portal/imoveis/${property.id}`) : undefined}
+            />
+
+            <PortalSection title="Etapas da jornada" subtitle="Abra cada etapa para ver detalhes, pendências e histórico">
+              <DealStageStepper status={deal.status} onStageClick={scrollToStage} className="border-0 p-0 shadow-none" />
+
+              <div className="relative mt-6 border-t border-border pt-5">
+                {PORTAL_DEAL_STAGES.map((stage, i) => {
+                  const isCompleted = currentIdx >= 0 && i < currentIdx;
+                  const isCurrent = i === currentIdx;
+                  const isFuture = currentIdx >= 0 && i > currentIdx;
+                  const isExpanded = expandedStage === i;
+                  const subtitle = stageTimestamp(stage.key, deal.history, deal.created_at);
+                  const stageState = isCurrent ? "Etapa atual" : isCompleted ? "Concluída" : isFuture ? "Próxima etapa" : "Não iniciada";
+                  const panelId = `portal-stage-panel-${stage.key.toLowerCase()}`;
+
+                  return (
+                    <div id={`portal-stage-${stage.key.toLowerCase()}`} key={stage.key} className="relative flex scroll-mt-28 gap-3 sm:gap-4">
+                      {i < PORTAL_DEAL_STAGES.length - 1 && (
+                        <div className={clsx("absolute bottom-[-4px] left-[13px] top-9 w-px", isCompleted ? "bg-foreground/40" : "bg-border")} aria-hidden="true" />
+                      )}
+
+                      <div className="relative z-10 mt-1 shrink-0 bg-card py-1" aria-hidden="true">
+                        {isCompleted ? (
+                          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-foreground">
+                            <Check className="h-4 w-4 text-background" strokeWidth={3} />
+                          </div>
+                        ) : isCurrent ? (
+                          <div className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-status-ok bg-card ring-4 ring-status-ok/10">
+                            <div className="h-2.5 w-2.5 rounded-full bg-status-ok" />
+                          </div>
+                        ) : (
+                          <div className="h-7 w-7 rounded-full border-2 border-border bg-card" />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1 pb-5">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedStage(isExpanded ? null : i)}
+                          aria-expanded={isExpanded}
+                          aria-controls={panelId}
+                          className="flex w-full items-start justify-between gap-3 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className={clsx("text-title font-bold tracking-tight", isFuture ? "text-muted-foreground" : "text-foreground")}>{stage.label}</p>
+                              <span className={clsx("rounded-full px-2 py-0.5 text-micro font-bold", isCurrent ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground")}>{stageState}</span>
+                            </div>
+                            {subtitle && <p className="mt-0.5 text-xs font-medium text-muted-foreground">Desde {subtitle}</p>}
+                          </div>
+                          <ChevronDown className={clsx("mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200", isExpanded && "rotate-180")} aria-hidden="true" />
+                        </button>
+
+                        {isExpanded && (
+                          <div id={panelId}>
+                            <StageDetails
+                              stageKey={stage.key}
+                              deal={deal}
+                              checklist={checklist}
+                              appointments={appointments}
+                              checklistError={resourceErrors.checklist}
+                              appointmentsError={resourceErrors.appointments}
+                              onRetry={retryLoad}
+                              onUpload={handleUpload}
+                              onUpdatePartyFields={updateChecklistPartyFields}
+                              onCreateAppointment={() => setScheduleModalOpen(true)}
+                              onOpenChat={handleOpenChatDeal}
+                              isChatLoading={chatLoadingDeal}
+                              onAcceptProposal={handleAcceptProposal}
+                              onRejectProposal={handleRejectClick}
+                              userEmail={user?.email}
+                              isSubmittingProposal={isSubmittingProposal}
+                              signatureRealtimeNonce={signatureRealtimeNonce}
+                              signatureView={signatureView}
+                              appointmentPropertyLabel={appointmentPropertyLabel}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </PortalSection>
+
+            <DealPartiesSection
+              parties={deal.parties}
+              signers={deal.signers}
+              myPartyId={deal.my_party_id}
+              myEmail={user?.email}
+              signatureSnapshot={signatureView ?? undefined}
+            />
+          </main>
+        </div>
+      </div>
+
+      <AppointmentPickerDialog
+        open={scheduleModalOpen}
+        onOpenChange={setScheduleModalOpen}
+        onSubmit={handleScheduleSubmit}
+        propertyLabel={property?.title || property?.address}
+      />
 
       <Dialog open={rejectModalOpen} onOpenChange={setRejectModalOpen}>
         <DialogContent>
