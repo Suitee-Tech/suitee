@@ -57,6 +57,7 @@ export function usePortalChannels() {
   const [channelsError, setChannelsError] = useState<unknown>(null);
   const [messagesError, setMessagesError] = useState<unknown>(null);
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
+  const [brokerInfo, setBrokerInfo] = useState<{ name?: string; avatar?: string } | null>(null);
   const { onMessage } = usePortalWebSocket();
 
   // Resolve o nome/label de um participante (ex. o corretor) a partir dos
@@ -124,6 +125,15 @@ const myAccountId = useMemo(() => {
     } finally {
       setIsLoadingMessages(false);
     }
+  }, []);
+
+  useEffect(() => {
+    import("../services/portal.service").then(({ portalService }) => {
+      portalService.getOverview().then((ov) => {
+        const l = ov?.[0];
+        if (l?.broker_name) setBrokerInfo({ name: l.broker_name, avatar: l.broker_avatar || undefined });
+      }).catch(() => {});
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -234,6 +244,7 @@ const myAccountId = useMemo(() => {
     retryMessage,
     myAccountId,
     typingUsers,
+    brokerInfo,
     refreshChannels: loadChannels,
     refreshMessages: () => (activeChannel ? loadMessages(activeChannel.id) : Promise.resolve()),
   };
