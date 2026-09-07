@@ -45,7 +45,7 @@ export function PortalImoveis() {
   }, []);
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
+    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20 overflow-x-hidden">
       <header className="sticky top-0 z-20 bg-card border-b border-border px-5 py-4 flex items-center gap-3">
         <Button
           variant="ghost"

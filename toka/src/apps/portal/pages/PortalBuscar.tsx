@@ -191,7 +191,7 @@ export function PortalBuscar() {
 
   if (isLoading) {
     return (
-      <main className="mx-auto min-h-screen max-w-6xl bg-muted px-5 py-6" aria-busy="true" aria-label="Carregando busca de imóveis">
+      <main className="mx-auto min-h-screen max-w-6xl bg-muted px-5 py-6 overflow-x-hidden" aria-busy="true" aria-label="Carregando busca de imóveis">
         <Skeleton className="h-20 w-full rounded-2xl" />
         <Skeleton className="mt-5 h-12 w-full rounded-2xl" />
         <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -202,7 +202,7 @@ export function PortalBuscar() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-6xl bg-muted pb-24">
+    <main className="mx-auto min-h-screen max-w-6xl bg-muted pb-24 overflow-x-hidden">
       <section className="px-5 pt-6 sm:px-6 sm:pt-8">
         {deals.length > 1 && (
           <div className="mb-5 max-w-xl">

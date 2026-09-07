@@ -215,6 +215,13 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			if accountID == "" && claims.Subject != "" {
 				accountID = claims.Subject
 			}
+			// Portal cliente (OTP): o app_metadata.tenant_id é a CONTA LOCAL
+			// (reutilizada do convite) — o sub é o usuário Supabase e pode
+			// divergir do account local. Sem isso o /auth/me (e as demais
+			// rotas) retorna "account not found" para clientes/proprietários.
+			if claims.AppMetadata != nil && claims.AppMetadata.FunctionalRole == "cliente" && claims.AppMetadata.TenantID != "" {
+				accountID = claims.AppMetadata.TenantID
+			}
 
 			if strings.TrimSpace(accountID) == "" {
 				logger.Warn("Unauthorized access attempt: empty account_id", map[string]interface{}{
