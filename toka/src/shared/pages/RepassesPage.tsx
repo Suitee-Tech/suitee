@@ -4,16 +4,12 @@ import { toast } from "sonner";
 
 import { RepassesSection } from "./Finance/RepassesSection";
 import type { FilterAction } from "./Finance/state";
-import { formatCurrency } from "./Finance/presentation";
 import { useFinanceContext } from "../context/FinanceContext";
 import { useContractsContext } from "../context/ContractsContext";
-import { usePropertiesContext } from "../context/PropertiesContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useAuditLogContext } from "../context/AuditLogContext";
 import { useFinancialModals } from "../hooks/useFinancialModals";
 import { TransactionDetailSlideover } from "./Finance/TransactionDetailSlideover";
-import { TransactionEditModal } from "../components/TransactionEditModal";
-import { NovoRepasseModal } from "../components/NovoRepasseModal";
 import { ProcessRepasseModal } from "../components/ProcessRepasseModal";
 import { ExportReportModal } from "../components/ExportReportModal";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
@@ -26,16 +22,13 @@ import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
  */
 export default function RepassesPage() {
   const { contracts } = useContractsContext();
-  const { properties } = usePropertiesContext();
   const { focusMode } = useFocusMode();
   const { getAuditLog } = useAuditLogContext();
   const {
     transfers,
-    addTransfer,
     approveTransfer,
     processTransfer,
     transactions,
-    updateTransaction,
     loading,
   } = useFinanceContext();
   const modals = useFinancialModals();
@@ -56,31 +49,6 @@ export default function RepassesPage() {
       setRepasseStatusOpen(false);
     }
   }, []);
-
-  // Slide-over: registrar pagamento (mesma lógica do Finance, sem branch de charge —
-  // o updateTransaction já roteia invoices/contexto).
-  const handleRegisterPayment = useCallback((tx: any) => {
-    const txId = tx.id;
-    const txDesc = tx.desc || tx.description || txId;
-    const txVal = tx.valor || tx.value;
-    modals.openConfirm({
-      title: "Registrar Pagamento",
-      description: `Deseja registrar o pagamento de ${formatCurrency(txVal)} referente a "${txDesc}"?`,
-      confirmLabel: "Registrar Pagamento",
-      variant: "warning",
-      doubleConfirm: true,
-      doubleConfirmLabel: "Confirme que o pagamento foi efetivamente recebido ou realizado.",
-      onConfirm: async () => {
-        const updated = await updateTransaction(txId, { status: "Pago" });
-        if (!updated) return;
-        modals.closeConfirm();
-        modals.close();
-        toast.success("Pagamento registrado e baixado", {
-          description: `${txDesc} - ${formatCurrency(txVal)}`,
-        });
-      },
-    });
-  }, [modals, updateTransaction]);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-5 lg:p-6">
@@ -106,10 +74,7 @@ export default function RepassesPage() {
         filtersDispatch={dispatchRepasse}
         approveTransfer={approveTransfer}
         openProcessRepasse={modals.openProcessRepasse}
-        updateTransaction={updateTransaction}
         setSelectedTransaction={(tx) => { if (tx) modals.openTransaction(tx); else modals.close(); }}
-        setEditing={(sel: any) => { if (sel) modals.openEditTransaction(sel.tx, sel.mode); else modals.close(); }}
-        setShowNovoRepasse={(open) => { if (open) modals.openNovaRepasse(); else modals.close(); }}
         setExportConfig={(cfg: any) => { const c = typeof cfg === "function" ? null : cfg; if (c) modals.openExport(c); else modals.close(); }}
         setAudit={(sel: any) => { if (sel) modals.openAudit(sel.entityId, sel.label); else modals.close(); }}
         openConfirm={modals.openConfirm}
@@ -122,31 +87,11 @@ export default function RepassesPage() {
         isExpanded={isExpanded}
         onToggleExpand={() => setIsExpanded((v) => !v)}
         onClose={() => modals.close()}
-        onRegisterPayment={handleRegisterPayment}
+        onRegisterPayment={() => {}}
+        title="Detalhes do repasse"
+        canRegisterPayment={false}
+        operationalNotice="A apurar: este registro legado não possui vínculo econômico confiável e permanece somente leitura até a conciliação da origem."
       />
-
-      {/* Editar repasse */}
-      {modals.state.modal === "editTransaction" && (
-        <TransactionEditModal
-          transaction={modals.state.tx}
-          mode={modals.state.mode}
-          onClose={() => modals.close()}
-        />
-      )}
-
-      {/* Novo repasse */}
-      {modals.state.modal === "novaRepasse" && (
-        <NovoRepasseModal
-          contracts={contracts}
-          properties={properties}
-          onClose={() => modals.close()}
-          onSave={async (data) => {
-            await addTransfer(data as any);
-            modals.close();
-            toast.success("Repasse agendado com sucesso");
-          }}
-        />
-      )}
 
       {/* Processar repasse (com upload de comprovante — fluxo externo) */}
       {modals.state.modal === "processRepasse" && (

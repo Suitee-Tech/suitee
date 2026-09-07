@@ -19,10 +19,10 @@ import { PagadoresView, type PagadorGroup } from "../components/lancamentos/Paga
 
 import { ChargeDetailDrawer } from "../components/ChargeDetailDrawer";
 import { CommissionDetailDrawer, type CommissionDrawerAction } from "../components/CommissionDetailDrawer";
-import { NovoRepasseModal } from "../components/NovoRepasseModal";
 import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
 import { MarkPaidCommissionModal, type MarkPaidCommissionMode } from "../components/MarkPaidCommissionModal";
+import { ProcessRepasseModal } from "../components/ProcessRepasseModal";
 import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
 import { SettlementEffects } from "../components/SettlementEffects";
 import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
@@ -30,11 +30,12 @@ import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 import { applyFilters, groupByKind, useLancamentosList, type LancamentosFilters as FiltersState } from "../queries/lancamentos";
 import type { Lancamento, LancamentoKind, LancamentoStatus } from "../lib/lancamentos/types";
 import { enrichLancamentos, groupEconomicOperations, groupByMonth, lancamentoMonth } from "../lib/lancamentos/presentation";
-import { deriveSettlementEffects, settlementContextLabel, type SettlementConfirmAction } from "../lib/lancamentos/settlement";
+import { deriveSettlementEffects, settlementContextLabel } from "../lib/lancamentos/settlement";
+import { getOwnerTransferPresentation } from "../lib/finance/ownerTransferFlow";
 
 import { chargeService, type Charge } from "../services/charge.service";
 import { commissionService, type Commission } from "../services/commission.service";
-import { transferService } from "../services/transfer.service";
+import { transferService, type OwnerTransfer } from "../services/transfer.service";
 import { transactionService } from "../services/transaction.service";
 
 import { useContractsContext } from "../context/ContractsContext";
@@ -171,10 +172,14 @@ export function LancamentosInbox() {
   const [cancelCommission, setCancelCommission] = useState<Commission | null>(null);
   const [reverseCommission, setReverseCommission] = useState<Commission | null>(null);
 
-  // Confirmação de baixa/liquidação manual (transação "Dar baixa", repasse aprovar/processar).
-  const [pendingLancAction, setPendingLancAction] = useState<{ action: SettlementConfirmAction; lancamento: Lancamento } | null>(null);
+  // Confirmações que não exigem evidência. O processamento do repasse usa um
+  // fluxo próprio, com comprovante obrigatório.
+  const [pendingLancAction, setPendingLancAction] = useState<{
+    action: "settle" | "approve";
+    lancamento: Lancamento;
+  } | null>(null);
 
-  const [novoRepasseOpen, setNovoRepasseOpen] = useState(false);
+  const [processingTransfer, setProcessingTransfer] = useState<OwnerTransfer | null>(null);
   const [novaTransacaoDir, setNovaTransacaoDir] = useState<NovaTransacaoDirection | null>(null);
   const [settlingTransactionId, setSettlingTransactionId] = useState<string | null>(null);
   const settlingTransactionRef = useRef<string | null>(null);
@@ -353,14 +358,16 @@ export function LancamentosInbox() {
     }
   };
 
-  const handleProcessTransfer = async (l: Lancamento) => {
-    if (l.kind !== "transfer") return;
-    const actionKey = `process:${l.id}`;
+  const handleProcessTransfer = async (
+    transferId: string,
+    evidence: { proof_url?: string; note?: string },
+  ) => {
+    const actionKey = `process:${transferId}`;
     if (transferActionRef.current === actionKey) return;
     transferActionRef.current = actionKey;
     setTransferActionKey(actionKey);
     try {
-      await transferService.process(l.id);
+      await transferService.process(transferId, evidence);
       toast.success("Repasse processado.");
       closeDrawer();
       refetchAll();
@@ -372,7 +379,7 @@ export function LancamentosInbox() {
         toast.warning("O repasse foi alterado por outra operação. A lista foi atualizada; confira o status atual.");
       } else {
         console.error(err);
-        toast.error(error.response?.data?.message || "Não foi possível processar o repasse.");
+        throw err;
       }
     } finally {
       if (transferActionRef.current === actionKey) {
@@ -532,7 +539,6 @@ export function LancamentosInbox() {
       return;
     }
     setNovoKind(kind);
-    if (kind === "transfer") setNovoRepasseOpen(true);
   };
 
   const handleCreateCharge = async (data: any) => {
@@ -544,19 +550,6 @@ export function LancamentosInbox() {
     } catch (err) {
       console.error(err);
       toast.error("Não foi possível criar a cobrança.");
-    }
-  };
-
-  const handleCreateRepasse = async (data: any) => {
-    try {
-      await transferService.create(data);
-      toast.success("Repasse criado.");
-      setNovoRepasseOpen(false);
-      setNovoKind(null);
-      refetchAll();
-    } catch (err) {
-      console.error(err);
-      toast.error("Não foi possível criar o repasse.");
     }
   };
 
@@ -640,6 +633,11 @@ export function LancamentosInbox() {
     else if (l.kind === "royalty") openRoyaltyDetail(l);
     else openGenericDrawer(l);
   };
+
+  const selectedTransferPresentation = useMemo(() => {
+    if (!selectedLancamento || selectedLancamento.kind !== "transfer") return null;
+    return getOwnerTransferPresentation(selectedLancamento.source as OwnerTransfer);
+  }, [selectedLancamento]);
 
   return (
     <div className="mx-auto max-w-7xl space-y-4 p-6">
@@ -729,19 +727,24 @@ export function LancamentosInbox() {
           divergenceActionLabel={
             drawerOpen === "royalty" ? "Abrir ordem de pagamento" : drawerOpen === "transfer" ? "Abrir repasses" : undefined
           }
+          operationalNotice={
+            drawerOpen === "transfer" && selectedTransferPresentation && !selectedTransferPresentation.settlementReady
+              ? "A apurar: este registro não possui origem econômica e saldo do proprietário conciliados. Revise-o em Repasses antes de qualquer movimentação."
+              : undefined
+          }
           onResolveDivergence={(lancamento) => {
             closeDrawer();
             navigate(lancamento.kind === "royalty" ? "/financeiro/payouts" : "/financeiro/repasses");
           }}
           actions={{
-            canApprove: drawerOpen === "transfer" && selectedLancamento.status === "pendente" && canApproveTransfer,
-            canProcess: drawerOpen === "transfer" && selectedLancamento.status === "aprovado" && canApproveTransfer,
+            canApprove: drawerOpen === "transfer" && selectedTransferPresentation?.action === "approve" && canApproveTransfer,
+            canProcess: drawerOpen === "transfer" && selectedTransferPresentation?.action === "process" && canApproveTransfer,
             canSettle: drawerOpen === "transaction" && (selectedLancamento.status === "pendente" || selectedLancamento.status === "vencido") && canWrite,
             approving: transferActionKey === `approve:${selectedLancamento.id}`,
             processing: transferActionKey === `process:${selectedLancamento.id}`,
             settling: settlingTransactionId === selectedLancamento.id,
             onApprove: () => setPendingLancAction({ action: "approve", lancamento: selectedLancamento }),
-            onProcess: () => setPendingLancAction({ action: "process", lancamento: selectedLancamento }),
+            onProcess: () => setProcessingTransfer(selectedLancamento.source as OwnerTransfer),
             onSettle: () => setPendingLancAction({ action: "settle", lancamento: selectedLancamento }),
           }}
         />
@@ -800,13 +803,12 @@ export function LancamentosInbox() {
         />
       )}
 
-      {novoRepasseOpen && (
-        <NovoRepasseModal
-          onClose={() => { setNovoRepasseOpen(false); setNovoKind(null); }}
-          onSave={handleCreateRepasse}
-          contracts={contracts}
-          properties={properties}
-          leads={leads}
+      {processingTransfer && (
+        <ProcessRepasseModal
+          transferId={processingTransfer.id}
+          transfer={processingTransfer}
+          onClose={() => setProcessingTransfer(null)}
+          onProcess={handleProcessTransfer}
         />
       )}
 
@@ -857,21 +859,20 @@ export function LancamentosInbox() {
         <CancelarCobrancaDialog
           open
           title={deriveSettlementEffects(pendingLancAction.action, pendingLancAction.lancamento).title}
-          description={`${pendingLancAction.action === "settle" ? "Confirme a baixa manual deste lançamento." : pendingLancAction.action === "approve" ? "Confirme a aprovação do repasse." : "Confirme o processamento do repasse."}`}
+          description={pendingLancAction.action === "settle" ? "Confirme a baixa manual deste lançamento." : "Confirme a aprovação do repasse."}
           contextLine={settlementContextLabel(pendingLancAction.lancamento)}
           variant="default"
           wide
           requireReason={false}
-          confirmLabel={pendingLancAction.action === "settle" ? "Confirmar baixa" : pendingLancAction.action === "approve" ? "Aprovar repasse" : "Processar repasse"}
-          loadingText={pendingLancAction.action === "settle" ? "Baixando..." : pendingLancAction.action === "approve" ? "Aprovando..." : "Processando..."}
+          confirmLabel={pendingLancAction.action === "settle" ? "Confirmar baixa" : "Aprovar repasse"}
+          loadingText={pendingLancAction.action === "settle" ? "Baixando..." : "Aprovando..."}
           effects={<SettlementEffects data={deriveSettlementEffects(pendingLancAction.action, pendingLancAction.lancamento)} />}
           onCancel={() => setPendingLancAction(null)}
           onConfirm={async () => {
             const target = pendingLancAction;
             setPendingLancAction(null);
             if (target.action === "settle") await handleSettleTransaction(target.lancamento);
-            else if (target.action === "approve") await handleApproveTransfer(target.lancamento);
-            else await handleProcessTransfer(target.lancamento);
+            else await handleApproveTransfer(target.lancamento);
           }}
         />
       )}
