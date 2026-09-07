@@ -139,6 +139,9 @@ export default function CobrancasPage() {
         if (!updated) return;
         modals.closeConfirm();
         modals.close();
+        toast.success("Pagamento registrado e baixado", {
+          description: `${txDesc} - ${formatCurrency(txVal)}`,
+        });
       },
     });
   }, [modals, updateTransaction]);
@@ -197,6 +200,7 @@ export default function CobrancasPage() {
         onToggleExpand={() => setIsExpanded((v) => !v)}
         onClose={() => modals.close()}
         onRegisterPayment={handleRegisterPayment}
+        title="Detalhes do recebimento"
       />
 
       {modals.state.modal === "editTransaction" && (

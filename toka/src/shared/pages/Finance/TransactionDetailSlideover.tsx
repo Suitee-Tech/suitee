@@ -1,9 +1,10 @@
 import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
-import { Calendar, DollarSign, FileText, Maximize2, Minimize2, X } from "lucide-react";
+import { AlertTriangle, Calendar, DollarSign, FileText, Maximize2, Minimize2, X } from "lucide-react";
 
 import { Button } from "../../ui/button";
 import { formatCurrency, StatusBadge } from "./presentation";
+import { normalizeStatus } from "../../lib/lancamentos/status";
 
 /**
  * Slide-over de detalhe de uma transação/cobrança selecionada no Financeiro.
@@ -17,6 +18,10 @@ interface TransactionDetailSlideoverProps {
   onToggleExpand: () => void;
   onClose: () => void;
   onRegisterPayment: (transaction: any) => void;
+  title?: string;
+  actionLabel?: string;
+  canRegisterPayment?: boolean;
+  operationalNotice?: string;
 }
 
 export function TransactionDetailSlideover({
@@ -25,7 +30,19 @@ export function TransactionDetailSlideover({
   onToggleExpand,
   onClose,
   onRegisterPayment,
+  title = "Detalhes da movimentação",
+  actionLabel = "Registrar pagamento",
+  canRegisterPayment,
+  operationalNotice,
 }: TransactionDetailSlideoverProps) {
+  const canonicalStatus = transaction ? normalizeStatus("transaction", transaction.status) : null;
+  const inferredCanRegister = Boolean(
+    transaction &&
+    transaction._includedInTotals !== false &&
+    (canonicalStatus === "pendente" || canonicalStatus === "vencido" || canonicalStatus === "parcial"),
+  );
+  const showRegisterPayment = canRegisterPayment ?? inferredCanRegister;
+
   return (
     <AnimatePresence>
       {transaction && (
@@ -51,7 +68,7 @@ export function TransactionDetailSlideover({
               <div>
                 <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
                   <FileText className="w-5 h-5 text-primary-600" />
-                  Detalhes da Cobrança
+                  {title}
                 </h2>
                 <p className="text-xs text-muted-foreground mt-1">Código: {transaction.id}</p>
               </div>
@@ -82,6 +99,13 @@ export function TransactionDetailSlideover({
               <div className="flex justify-end">
                 <StatusBadge status={transaction.status} />
               </div>
+
+              {operationalNotice && (
+                <div role="status" className="flex gap-3 rounded-xl border border-status-warning/30 bg-status-warning-soft p-4 text-sm text-status-warning">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <p className="leading-relaxed">{operationalNotice}</p>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-6">
                 <div>
@@ -128,9 +152,9 @@ export function TransactionDetailSlideover({
               <Button variant="outline" onClick={onClose}>
                 Fechar
               </Button>
-              {transaction.status !== "Pago" && transaction.status !== "Concluído" && (
+              {showRegisterPayment && (
                 <Button onClick={() => onRegisterPayment(transaction)}>
-                  <DollarSign className="w-4 h-4" /> Registrar Pagamento
+                  <DollarSign className="w-4 h-4" /> {actionLabel}
                 </Button>
               )}
             </div>

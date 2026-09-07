@@ -40,7 +40,6 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { TransactionEditModal } from "../components/TransactionEditModal";
 import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
-import { NovoRepasseModal } from "../components/NovoRepasseModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
 import { ChargeDetailDrawer } from "../components/ChargeDetailDrawer";
 import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
@@ -153,7 +152,6 @@ export function Finance() {
     cancelCharge,
     notifyCharge,
     transfers,
-    addTransfer,
     approveTransfer,
     processTransfer,
   } = useFinanceContext();
@@ -311,11 +309,9 @@ export function Finance() {
   // Edit Modal — tx + mode são sempre setados/limpos juntos.
   const [editing, setEditing] = useState<{ tx: Transaction; mode: 'cobranca' | 'repasse' } | null>(null);
 
-  // Modal toggles — drafts dos forms são gerenciados internamente pelos
-  // próprios modais (NovaCobrancaModal/NovoRepasseModal mantêm useState
-  // local). Manter o draft aqui só duplicava state sem ser lido.
+  // Modal de nova cobrança. O repasse não possui criação avulsa: ele nasce da
+  // liquidação canônica de cobrança/recebimento.
   const [showNovaCobranca, setShowNovaCobranca] = useState(false);
-  const [showNovoRepasse, setShowNovoRepasse] = useState(false);
 
   // Mark Charge Paid Modal — id + form sempre abertos juntos.
   const [markingPaid, setMarkingPaid] = useState<{ chargeId: string; defaultAmount: number; charge?: Charge } | null>(null);
@@ -2200,10 +2196,7 @@ export function Finance() {
                 filtersDispatch={filtersDispatch}
                 approveTransfer={approveTransfer}
                 openProcessRepasse={openProcessRepasse}
-                updateTransaction={updateTransaction}
                 setSelectedTransaction={setSelectedTransaction}
-                setEditing={setEditing}
-                setShowNovoRepasse={setShowNovoRepasse}
                 setExportConfig={setExportConfig}
                 setAudit={setAudit}
                 openConfirm={openConfirm}
@@ -2243,10 +2236,19 @@ export function Finance() {
 			isExpanded={isExpanded}
 			onToggleExpand={toggleExpand}
 			onClose={() => setSelectedTransaction(null)}
+			title={activeModule === 'repasses' ? 'Detalhes do repasse' : 'Detalhes da movimentação'}
+			canRegisterPayment={activeModule === 'repasses' ? false : undefined}
+			operationalNotice={activeModule === 'repasses'
+				? 'A apurar: este registro legado não possui vínculo econômico confiável e permanece somente leitura até a conciliação da origem.'
+				: undefined}
 			onRegisterPayment={(tx) => {
 				const txId = tx.id;
 				const txDesc = tx.desc || tx.description || txId;
 				const txVal = tx.valor || tx.value;
+				if (activeModule === 'repasses') {
+					toast.warning('Registros a apurar são somente leitura. Concilie a origem antes de movimentar valores.');
+					return;
+				}
 				if (tx._source === 'charge') {
 					setMarkingPaid({ chargeId: tx._chargeId, defaultAmount: txVal });
 					setSelectedTransaction(null);
@@ -2306,19 +2308,6 @@ export function Finance() {
           onSave={async (data) => {
             await addCharge(data as any);
             toast.success('Cobrança criada com sucesso');
-          }}
-        />
-      )}
-
-      {/* Novo Repasse Modal */}
-      {showNovoRepasse && (
-        <NovoRepasseModal
-          contracts={contracts}
-          properties={properties}
-          onClose={() => setShowNovoRepasse(false)}
-          onSave={async (data) => {
-            await addTransfer(data as any);
-            toast.success('Repasse agendado com sucesso');
           }}
         />
       )}
