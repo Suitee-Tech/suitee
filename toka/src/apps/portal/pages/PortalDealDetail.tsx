@@ -818,6 +818,9 @@ function StageDetails({
   deal,
   checklist,
   appointments,
+  checklistError,
+  appointmentsError,
+  onRetry,
   onUpload,
   onUpdatePartyFields,
   onCreateAppointment,
@@ -835,6 +838,9 @@ function StageDetails({
   deal: DealDTO;
   checklist: ChecklistItemDTO[];
   appointments: PortalAppointment[];
+  checklistError: boolean;
+  appointmentsError: boolean;
+  onRetry: () => void;
   onUpload: (id: string, file: File) => void;
   onUpdatePartyFields: (id: string, req: PortalPartyFieldsUpdateRequest) => Promise<void>;
   onCreateAppointment: () => void;
@@ -876,7 +882,17 @@ function StageDetails({
             {isChatLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquareText className="w-4 h-4" />} Falar com corretor
           </Button>
         </div>
-        {appointments && appointments.length > 0 ? (
+        {appointmentsError ? (
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-status-warning/25 bg-status-warning-soft/60 p-3">
+            <div className="flex min-w-0 items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" aria-hidden="true" />
+              <p className="text-label text-muted-foreground">Não foi possível carregar seus agendamentos.</p>
+            </div>
+            <Button type="button" size="sm" variant="outline" onClick={onRetry} className="shrink-0 bg-card">
+              Tentar novamente
+            </Button>
+          </div>
+        ) : appointments && appointments.length > 0 ? (
           <div className="space-y-2">
             {appointments.map((appt) => (
               <div key={appt.id} className="flex items-start gap-3 p-3 bg-card border border-border rounded-xl shadow-sm">
@@ -1034,6 +1050,22 @@ function StageDetails({
   }
 
   if (stageKey === "ANALYSIS") {
+    if (checklistError) {
+      return (
+        <div className="mt-3 flex items-start justify-between gap-3 rounded-2xl border border-status-warning/25 bg-status-warning-soft/60 p-4">
+          <div className="flex min-w-0 items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-semibold text-foreground">Documentos indisponíveis</p>
+              <p className="mt-0.5 text-label text-muted-foreground">Não foi possível carregar as pendências desta análise.</p>
+            </div>
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={onRetry} className="shrink-0 bg-card">
+            Tentar novamente
+          </Button>
+        </div>
+      );
+    }
     const myPartyId = deal.my_party_id;
     const relevantItems = checklist
       .filter((c) => c.category === "financeiro" || c.category === "pessoal" || c.category === "imovel" || c.category === "juridico" || c.category === "outros")

@@ -140,9 +140,9 @@
     "semantic_hash": "fd5d4e3f7da5b0e401b619e3d08d88ad"
   },
   "pkg/auth/middleware.go": {
-    "mtime": 1779709251.3088703,
-    "ast_hash": "31d0e1ef0289c32b79de401618097ab4",
-    "semantic_hash": "31d0e1ef0289c32b79de401618097ab4"
+    "mtime": 1788737952.8551145,
+    "ast_hash": "47d1d69129122ba91e6dc2ca6548181b",
+    "semantic_hash": ""
   },
   "pkg/auth/permission_catalog.go": {
     "mtime": 1779709251.3092453,
@@ -6685,9 +6685,9 @@
     "semantic_hash": "5de98e39338f58825f818907e54994f2"
   },
   "toka/src/apps/portal/context/PortalAuthContext.tsx": {
-    "mtime": 1780360491.4286685,
-    "ast_hash": "9464436521e7c280a22b27ee54b9b25e",
-    "semantic_hash": "9464436521e7c280a22b27ee54b9b25e"
+    "mtime": 1788737596.732411,
+    "ast_hash": "bb1ba37fa8442f1e6cc352db313363e6",
+    "semantic_hash": ""
   },
   "toka/src/apps/portal/context/PortalDealsContext.tsx": {
     "mtime": 1788530494.2615533,
@@ -6735,8 +6735,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalBuscar.tsx": {
-    "mtime": 1788728501.3596308,
-    "ast_hash": "49f6a7f67f16b2ef4dfa62997f34548a",
+    "mtime": 1788801174.7067182,
+    "ast_hash": "5d6e9153b39252c514a4563850f4d0aa",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalChamados.tsx": {
@@ -6745,13 +6745,13 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDashboard.tsx": {
-    "mtime": 1788728327.9091852,
-    "ast_hash": "e97e32c798f745898992e829d609d8aa",
+    "mtime": 1788736664.8568804,
+    "ast_hash": "25e40b1f7c113c7c50c2efa4f17076e2",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDealDetail.tsx": {
-    "mtime": 1788728448.3720636,
-    "ast_hash": "8ecd67b723b3e792723f20d89f93fffb",
+    "mtime": 1788801174.8795323,
+    "ast_hash": "f799cfdde965de639192c2a64c29c788",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalFinance.tsx": {
@@ -6760,8 +6760,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalImoveis.tsx": {
-    "mtime": 1788660730.7731116,
-    "ast_hash": "e8ab37d09d80c3e81f6905bd22af2e18",
+    "mtime": 1788736664.8574817,
+    "ast_hash": "a39ee4cf1acb9ad5893898ae5eaa0c2d",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalInformeRendimentos.tsx": {
@@ -6785,8 +6785,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMessages.tsx": {
-    "mtime": 1788726907.953928,
-    "ast_hash": "a4c33d6a5fa0f31cff133eb201c8fae2",
+    "mtime": 1788736664.8582582,
+    "ast_hash": "f128447f68160669b813f0fcc6a147f4",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalNotifications.tsx": {
@@ -7485,8 +7485,8 @@
     "semantic_hash": "8bd062bad4a124d7ee810145ff1fe5d2"
   },
   "toka/src/shared/components/lancamentos/LancamentoSimpleDrawer.tsx": {
-    "mtime": 1788379965.038424,
-    "ast_hash": "0f91a22168e1fed25aafb2ee48bd9284",
+    "mtime": 1788780809.2338655,
+    "ast_hash": "a6771de42c14acd882530afb2aad1844",
     "semantic_hash": ""
   },
   "toka/src/shared/components/lancamentos/LancamentosFilters.tsx": {
@@ -7515,8 +7515,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/lancamentos/NovoLancamentoModal.tsx": {
-    "mtime": 1788146234.4969122,
-    "ast_hash": "f0ed8876fb955491dd3c541d637b6922",
+    "mtime": 1788780556.068951,
+    "ast_hash": "70811624d0992ce26dfbd62e68eeb5be",
     "semantic_hash": ""
   },
   "toka/src/shared/components/lancamentos/PagadoresView.tsx": {
@@ -7760,8 +7760,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/hooks/useContracts.ts": {
-    "mtime": 1788231277.5992956,
-    "ast_hash": "bd899832b4095bd9a78ad81c15547dbb",
+    "mtime": 1788749811.4203322,
+    "ast_hash": "7beed4af0b5d297fa0406bcd055bbefa",
     "semantic_hash": ""
   },
   "toka/src/shared/hooks/useDebouncedValue.ts": {
@@ -7970,8 +7970,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance.tsx": {
-    "mtime": 1788731236.6099102,
-    "ast_hash": "d6552627c73a2fd5448827f07b1b21a7",
+    "mtime": 1788782062.9265811,
+    "ast_hash": "824a6f8716092c557686fef1134d8e89",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/ComissoesTab.tsx": {
@@ -8020,8 +8020,8 @@
     "semantic_hash": "ce82fb7f1d24b9e9749ac9a40426a521"
   },
   "toka/src/shared/pages/LancamentosInbox.tsx": {
-    "mtime": 1788730529.6908963,
-    "ast_hash": "9006ba2a4fff5a24254975d773155d88",
+    "mtime": 1788780791.3693569,
+    "ast_hash": "01e59080ccf4cb9dbc6e654bb3b2d871",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/LeadRoulette.tsx": {
@@ -8080,13 +8080,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/RentalDetails.tsx": {
-    "mtime": 1788460299.2722914,
-    "ast_hash": "0a71f242497752c61c2e9bda8e586eab",
+    "mtime": 1788780505.907878,
+    "ast_hash": "3077b3ac2a0b243c4ccf0b519cd6452c",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Rentals.tsx": {
-    "mtime": 1788231659.4975686,
-    "ast_hash": "b750fbfb75495aa6147deb3eec8e0178",
+    "mtime": 1788780505.8412008,
+    "ast_hash": "ebac44364f787337e82499d163fff4e5",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Reports.tsx": {
@@ -8180,8 +8180,8 @@
     "semantic_hash": "02d5d75429b8e369422af85815d0d71f"
   },
   "toka/src/shared/permissions/catalog.ts": {
-    "mtime": 1785547019.8046496,
-    "ast_hash": "b82de6093c596bb52ceef943b0c49206",
+    "mtime": 1788749877.8274627,
+    "ast_hash": "d706314ea38a4d97c3acd9a5e7e2f3cc",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/usePermission.ts": {
@@ -10170,8 +10170,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/RepassesSection.tsx": {
-    "mtime": 1788731072.5030563,
-    "ast_hash": "9b4ce2742d06429dad3eb117bb891dd5",
+    "mtime": 1788781312.531691,
+    "ast_hash": "382779d35c80fde5dddc72778c7cf7b3",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/presentation.test.ts": {
@@ -10210,13 +10210,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Rentals/RentalDetailView.tsx": {
-    "mtime": 1788231597.4450378,
-    "ast_hash": "1ea3921474ae4e4266553ac63e66cc42",
+    "mtime": 1788749980.2972362,
+    "ast_hash": "ba3e9f784cc27a793465a7f1d4f52113",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Rentals/RentalListView.tsx": {
-    "mtime": 1788231550.4207582,
-    "ast_hash": "333599b94a621c2674b61ebfcecc8d0e",
+    "mtime": 1788749675.5162284,
+    "ast_hash": "68c53c76289e27368df2b50753a91bcc",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Rentals/RentalSettingsPanel.tsx": {
@@ -10225,8 +10225,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Rentals/presentation.tsx": {
-    "mtime": 1787694470.852696,
-    "ast_hash": "efc06acaa970ed621b185330e8730748",
+    "mtime": 1788749675.5921948,
+    "ast_hash": "e4eccc60b8cedba90645ca71ba8e6627",
     "semantic_hash": ""
   },
   "toka/vite.e2e.config.ts": {
@@ -10600,8 +10600,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalBuscar.test.tsx": {
-    "mtime": 1785266384.956486,
-    "ast_hash": "ecb0f2523b7215a36700d86f231747ac",
+    "mtime": 1788801174.8040109,
+    "ast_hash": "866970229231ba21c489ed9f9058d6db",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/AnalysisTab.test.tsx": {
@@ -11730,8 +11730,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Rentals/RentalContractActionLauncher.tsx": {
-    "mtime": 1788232104.2030327,
-    "ast_hash": "c20a6b113844011cca3bd944825cabcb",
+    "mtime": 1788749675.4433086,
+    "ast_hash": "64ee9d694a936385c71a62326a2fde51",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260901_121056_erro_ao_gerar_o_contrato__post__api_v1_contracts_r.md": {
@@ -11955,8 +11955,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/hooks/useFinancialModals.ts": {
-    "mtime": 1788433153.5228605,
-    "ast_hash": "d683e3ddce6282a8fa16150d7ab54512",
+    "mtime": 1788781163.6994483,
+    "ast_hash": "f7be7fa508352dab7d5eba6b2fb46c46",
     "semantic_hash": ""
   },
   "toka/src/shared/lib/finance/allocationLabels.test.ts": {
@@ -11980,8 +11980,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/CobrancasPage.tsx": {
-    "mtime": 1788731236.526427,
-    "ast_hash": "fa278bcd6cd5cab7a3a1967547ba433b",
+    "mtime": 1788748704.5142941,
+    "ast_hash": "fc887daac14db26a246cf1f178623038",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ComissoesPage.tsx": {
@@ -12000,8 +12000,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/TransactionDetailSlideover.tsx": {
-    "mtime": 1788381709.6364038,
-    "ast_hash": "ea19fecb5409f7941d7b5e08abe1e7bf",
+    "mtime": 1788782062.7990255,
+    "ast_hash": "089c76d9f7e46c54e526fa224471c650",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/listGroups.test.ts": {
@@ -12025,8 +12025,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/RepassesPage.tsx": {
-    "mtime": 1788730291.9126103,
-    "ast_hash": "bc199998d75f9fa8737aa371e35c51f4",
+    "mtime": 1788782063.0115495,
+    "ast_hash": "2c40b055fce5fb5ccc93c270206c1610",
     "semantic_hash": ""
   },
   "toka/src/shared/services/cep.service.test.ts": {
@@ -12075,8 +12075,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDealDetail.presentation.test.ts": {
-    "mtime": 1788728214.7485301,
-    "ast_hash": "23091920d37da8a4266cd1010dda28a7",
+    "mtime": 1788801174.951152,
+    "ast_hash": "4ba4615346b8d171ba80bc25c3dd4033",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDealDetail.presentation.ts": {
@@ -12117,6 +12117,41 @@
   "toka/src/shared/pages/Finance/ConciliacaoSection.test.tsx": {
     "mtime": 1788730601.7289639,
     "ast_hash": "0ed692af24a45cf3d16f800cf5620af4",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/lancamentos/NovoLancamentoModal.test.tsx": {
+    "mtime": 1788781251.1833577,
+    "ast_hash": "6fa1420ec50414ebc58d482582cd1c96",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useContracts.financial.test.tsx": {
+    "mtime": 1788750104.928059,
+    "ast_hash": "e2b586edcf2b20cf4f33c54f9e2a41e2",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/finance/ownerTransferFlow.test.ts": {
+    "mtime": 1788780490.4480116,
+    "ast_hash": "5d5ce7f0af9003e52736bea3c8753adb",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/finance/ownerTransferFlow.ts": {
+    "mtime": 1788780490.2631626,
+    "ast_hash": "5235084a41cafe08763fbeabc073cb69",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Finance/RepassesSection.test.tsx": {
+    "mtime": 1788781430.1083941,
+    "ast_hash": "72d16b2fa68e6f41b472e31c04fc7681",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Finance/TransactionDetailSlideover.test.tsx": {
+    "mtime": 1788782063.091409,
+    "ast_hash": "684e8c2dcd747aacf27f5f8435ef63ff",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Rentals/RentalDetailView.test.tsx": {
+    "mtime": 1788749948.9042656,
+    "ast_hash": "be7dddea18312716fcec72ec51dc6ab7",
     "semantic_hash": ""
   }
 }
