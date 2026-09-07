@@ -76,7 +76,13 @@ describe("PortalDealDetail presentation", () => {
     expect(
       getPortalDealNextAction({
         status: "CONTRACT",
-        signature: { has_envelope: true, my_signer: { signer_id: "me", name: "Ana", role: "Compradora", status: "PENDING" } },
+        signature: {
+          has_envelope: true,
+          my_signer: { signer_id: "me", name: "Ana", role: "Compradora", status: "PENDING" },
+          other_signers: [],
+          signed_count: 0,
+          total_count: 1,
+        },
       }),
     ).toMatchObject({ label: "Assinar contrato", tone: "warning" });
 
@@ -87,6 +93,8 @@ describe("PortalDealDetail presentation", () => {
           has_envelope: true,
           my_signer: { signer_id: "me", name: "Ana", role: "Compradora", status: "SIGNED" },
           other_signers: [{ signer_id: "other", name: "João", role: "Vendedor", status: "PENDING" }],
+          signed_count: 1,
+          total_count: 2,
         },
       }),
     ).toMatchObject({ title: "Aguardando as outras assinaturas", tone: "success" });

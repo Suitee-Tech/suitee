@@ -26,7 +26,7 @@ import { formatCompetencia, formatISODateBR } from "../../utils/format";
 import { groupFinanceList, groupHeaderCell } from "./listGroups";
 import { reconcileTransferTransactions } from "../../lib/finance/economicRecords";
 import { normalizeStatus } from "../../lib/lancamentos/status";
-import { getOwnerTransferPresentation } from "../../lib/finance/ownerTransferFlow";
+import { getOwnerTransferOrigin, getOwnerTransferPresentation } from "../../lib/finance/ownerTransferFlow";
 import { Can } from "../../permissions/Can";
 import type { FinanceAuditSelection, FinanceConfirmOptions } from "./sectionTypes";
 
@@ -87,6 +87,7 @@ export function RepassesSection({
  const transfersList = transfers.map((tr: OwnerTransfer) => {
  const contract = contracts.find(c => c.id === tr.contract_id);
  const presentation = getOwnerTransferPresentation(tr);
+ const origin = getOwnerTransferOrigin(tr, contract?.type);
  const mappedStatus = tr.net_amount <= 0
   ? 'Sem saldo'
   : presentation.status === 'Processado'
@@ -98,6 +99,11 @@ export function RepassesSection({
  id: tr.id,
  prop: contract?.client || tr.owner_id || 'Proprietário',
  imovel: contract?.property_title || tr.property_id || 'Imóvel',
+ modalidade: origin.label,
+ origem: origin.source,
+ geracao: origin.automatic ? 'Gerado pelo recebimento' : 'Origem a apurar',
+ _flow: origin.flow,
+ _automatic: origin.automatic,
  periodo: formatCompetencia(tr.reference_month),
  aluguel: tr.gross_rent,
  taxa: tr.economic_breakdown
@@ -134,6 +140,11 @@ export function RepassesSection({
  id: tx.id,
  prop: contract?.client || 'Proprietário não identificado',
  imovel: contract?.property_title || 'Imóvel avulso',
+ modalidade: getOwnerTransferOrigin({}, contract?.type).label,
+ origem: 'Origem a apurar',
+ geracao: 'Legado',
+ _flow: getOwnerTransferOrigin({}, contract?.type).flow,
+ _automatic: false,
  periodo: formatCompetencia((tx as any).month || tx.date.substring(0, 7)),
  aluguel: valorBruto,
  taxa: taxa,
@@ -167,6 +178,8 @@ export function RepassesSection({
  const matchesSearch = !repasseSearch ||
  r.prop.toLowerCase().includes(repasseSearch.toLowerCase()) ||
  r.imovel.toLowerCase().includes(repasseSearch.toLowerCase()) ||
+ r.modalidade.toLowerCase().includes(repasseSearch.toLowerCase()) ||
+ r.origem.toLowerCase().includes(repasseSearch.toLowerCase()) ||
  r.id.toLowerCase().includes(repasseSearch.toLowerCase());
  const matchesStatus = repasseStatusFilter === 'Todos' || r.status === repasseStatusFilter;
  return matchesSearch && matchesStatus;
@@ -197,8 +210,8 @@ export function RepassesSection({
  <div>
  <h3 className="text-base font-bold text-foreground mb-1">Controle de Repasses</h3>
  <p className="text-sm text-muted-foreground">
- Acompanhe obrigações de repasse, valores reservados e o saldo disponível do proprietário.<br/>
- Repasses canônicos seguem aprovação e processamento; registros legados permanecem identificados para conferência.
+ Vendas e locações geram o repasse automaticamente após a quitação da cobrança, com o saldo líquido do proprietário.<br/>
+ Confira a origem, aprove o repasse e registre a confirmação do pagamento para concluir a transferência.
  </p>
  </div>
  </div>
@@ -249,6 +262,9 @@ export function RepassesSection({
  { key: 'id', label: 'Código' },
  { key: 'prop', label: 'Beneficiário' },
  { key: 'imovel', label: 'Origem' },
+ { key: 'modalidade', label: 'Modalidade' },
+ { key: 'origem', label: 'Recebimento de origem' },
+ { key: 'geracao', label: 'Geração' },
  { key: 'periodo', label: 'Referencia' },
  { key: 'aluguel', label: 'Valor Base', align: 'right', format: (v: number) => formatCurrency(v) },
  { key: 'taxa', label: 'Retenções e deduções', align: 'right', format: (v: number) => `-${formatCurrency(v)}` },
@@ -328,7 +344,7 @@ export function RepassesSection({
  type="text"
  value={repasseSearch}
  onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'repasse', search: e.target.value })}
- placeholder="Buscar por código, proprietário ou imóvel..."
+ placeholder="Buscar por proprietário, imóvel, cobrança ou modalidade..."
  className="w-full pl-9 pr-4 py-2 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
@@ -389,15 +405,21 @@ export function RepassesSection({
   {!item._includedInTotals && <span className="mt-1 block w-fit rounded-full border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-[10px] text-status-warning">{item._legacy ? 'Legado' : 'Sem conciliação'} · A apurar</span>}
  </td>
  <td className="px-6 py-4 text-sm font-medium text-foreground">{item.prop}</td>
- <td className="px-6 py-4 text-sm text-muted-foreground">{item.imovel}</td>
+ <td className="px-6 py-4 text-sm text-muted-foreground">
+  <span className="block">{item.imovel}</span>
+  <span className="mt-1 block text-[11px] font-semibold text-foreground">{item.modalidade}</span>
+  {item._automatic && <span className="mt-1 block text-[11px]">Gerado pelo recebimento</span>}
+  <span className="mt-1 block max-w-56 break-all text-[10px]" title={item.origem}>{item.origem}</span>
+ </td>
  <td className="px-6 py-4 text-sm text-muted-foreground">{item.periodo}</td>
  <td className="px-6 py-4 text-sm font-medium text-foreground">{formatCurrency(item.aluguel)}</td>
  <td className="px-6 py-4 text-sm font-medium text-status-critical">
   -{formatCurrency(item.taxa)}
   {item._economicBreakdown && (
    <span className="mt-1 block text-[11px] font-normal leading-relaxed text-muted-foreground">
-    Adm. {formatCurrency((item._economicBreakdown.admin_fee_cents ?? 0) / 100)}
-    {(item._economicBreakdown.intermediation_revenue_cents ?? 0) > 0 && ` • Intermediação ${formatCurrency((item._economicBreakdown.intermediation_revenue_cents ?? 0) / 100)}`}
+    {item._flow === 'rent' && <>Adm. {formatCurrency((item._economicBreakdown.admin_fee_cents ?? 0) / 100)}</>}
+    {(item._economicBreakdown.intermediation_revenue_cents ?? 0) > 0 && `${item._flow === 'rent' ? ' • ' : ''}Intermediação ${formatCurrency((item._economicBreakdown.intermediation_revenue_cents ?? 0) / 100)}`}
+    {item._economicBreakdown.commission_payable_cents > 0 && <span className="block">Corretores a pagar {formatCurrency(item._economicBreakdown.commission_payable_cents / 100)}</span>}
    </span>
   )}
  </td>
