@@ -18,3 +18,10 @@ type Repository interface {
 	// devolvendo o saldo em débito (positivo) e crédito (negativo) em centavos.
 	AccountBalance(ctx context.Context, tenantID string, account Account) (int64, error)
 }
+
+// FlowBalanceRepository é implementado pelo repositório PostgreSQL e reporta
+// o saldo de uma única conta agrupado pela tag de modalidade da perna
+// (sale/rent/vazio), para o desdobramento do plano de contas por modalidade.
+type FlowBalanceRepository interface {
+	AccountBalanceByFlow(ctx context.Context, tenantID string, account Account) (map[string]int64, error)
+}

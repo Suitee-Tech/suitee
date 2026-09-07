@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
@@ -315,7 +317,12 @@ func (m *fullStackTxRepo) CreateBatch(_ context.Context, txs []*transaction.Tran
 	m.created = append(m.created, txs...)
 	return nil
 }
-func (m *fullStackTxRepo) GetByID(_ context.Context, _, _ string) (*transaction.Transaction, error) {
+func (m *fullStackTxRepo) GetByID(_ context.Context, _ string, id string) (*transaction.Transaction, error) {
+	for _, tx := range m.created {
+		if tx.ID == id {
+			return tx, nil
+		}
+	}
 	return nil, nil
 }
 func (m *fullStackTxRepo) GetBySourceEventID(_ context.Context, _, _ string) (*transaction.Transaction, error) {
@@ -486,7 +493,7 @@ func TestParity_FullStack_CommissionLifecycle(t *testing.T) {
 	payoutRepo := &fullStackPayoutRepo{}
 
 	txService := NewTransactionService(txRepo)
-	commService := NewCommissionService(commRepo)
+	commService := NewCommissionService(commRepo).WithManualTransactionService(txService)
 	rulesService := NewCommissionRulesService(&fullStackRulesRepo{rules: rules})
 	settingsService := NewTenantFinancialSettingsService(&fullStackSettingsRepo{settings: settings})
 	payoutService := NewPayoutOrchestrationService(payoutRepo, nil, nil)
@@ -541,9 +548,10 @@ func TestParity_FullStack_CommissionLifecycle(t *testing.T) {
 	// participation are not payables.
 	require.Len(t, commRepo.created, 2, "should create 2 commission entities (captador + fechamento)")
 
-	// Verify PlanHash is embedded in every Commission.
+	// Verify PlanHash and LedgerTransactionID are embedded in every Commission.
 	for _, c := range commRepo.created {
 		assert.NotEmpty(t, c.PlanHash, "every commission must carry the plan hash")
+		assert.NotEmpty(t, c.LedgerTransactionID, "every commission must link to its ledger transaction")
 		assert.Equal(t, commission.StatusPending, c.Status)
 		assert.Equal(t, "deal-fullstack", c.DealID)
 		assert.Equal(t, "cont-fullstack", c.ContractID)
@@ -592,12 +600,15 @@ func TestParity_FullStack_CommissionLifecycle(t *testing.T) {
 	payoutOrderService.commissionService = commService
 
 	// Approve → mark paid → verify cascade.
+	// The baixa now settles the linked ledger transaction (LedgerTransactionID),
+	// which requires a database transaction context in the DB-less unit test.
+	txCtx := database.WithTx(context.Background(), &sqlx.Tx{})
 	for i, po := range payoutRepo.created {
-		approved, err := payoutOrderService.Approve(context.Background(), po.TenantID, po.ID, "operator-1")
+		approved, err := payoutOrderService.Approve(txCtx, po.TenantID, po.ID, "operator-1")
 		require.NoError(t, err)
 		assert.Equal(t, payout_order.StatusApproved, approved.Status)
 
-		paid, err := payoutOrderService.MarkPaid(context.Background(), po.TenantID, po.ID, "operator-1", MarkPaidInput{
+		paid, err := payoutOrderService.MarkPaid(txCtx, po.TenantID, po.ID, "operator-1", MarkPaidInput{
 			Method:   "MANUAL_TED",
 			ProofURL: "https://proof.example.com/receipt-" + po.ID + ".pdf",
 		})

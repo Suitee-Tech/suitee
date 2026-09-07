@@ -180,7 +180,9 @@ func (c *Commission) RecordFunding(entry FundingEntry) (bool, error) {
 	if c.FundingRequiredCents <= 0 {
 		return false, errors.New("commission is not funding-gated")
 	}
-	if entry.PaymentID == "" || entry.ChargeID == "" || entry.AmountCents <= 0 || entry.FundedAt.IsZero() {
+	// ChargeID is provenance for charge payments; a manual receipt may leave it
+	// empty and still fund the obligation via its payment ID.
+	if entry.PaymentID == "" || entry.AmountCents <= 0 || entry.FundedAt.IsZero() {
 		return false, errors.New("commission funding entry is invalid")
 	}
 	for _, existing := range c.FundingEntries {

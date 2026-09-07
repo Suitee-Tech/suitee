@@ -221,7 +221,10 @@ func TestManualSaleFinancialJourneyPostgresClosesCashAndLiabilities(t *testing.T
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountCommissionPayable, 0)
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountTaxWithheld, -10_000)
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountOtherPayable, -5_000)
-	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountRevenue, -2_352_000)
+	// GROSS model: the receipt recognizes the full commission as revenue
+	// (3_528_000 brokers + 2_352_000 retention) and the broker share is expensed.
+	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountRevenue, -5_880_000)
+	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountCommissionExpense, 3_528_000)
 
 	position, err := repositories.NewFinancialReportPostgresRepository(db).KpisSnapshot(ctx, tenantID)
 	if err != nil {

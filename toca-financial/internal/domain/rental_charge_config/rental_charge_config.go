@@ -382,8 +382,11 @@ func (c *RentalChargeConfig) AllocateIntermediationFunding(paymentID, chargeID, 
 	paymentID = strings.TrimSpace(paymentID)
 	chargeID = strings.TrimSpace(chargeID)
 	referenceMonth = strings.TrimSpace(referenceMonth)
-	if paymentID == "" || chargeID == "" {
-		return IntermediationFundingEntry{}, false, errors.New("intermediation funding requires payment_id and charge_id")
+	// chargeID is provenance for charge payments; a manual receipt funds the
+	// plan with an empty chargeID and its own payment ID. The payment ID is the
+	// idempotency key in both cases.
+	if paymentID == "" {
+		return IntermediationFundingEntry{}, false, errors.New("intermediation funding requires payment_id")
 	}
 	if availableCents < 0 {
 		return IntermediationFundingEntry{}, false, errors.New("intermediation available amount cannot be negative")

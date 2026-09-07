@@ -301,7 +301,9 @@ func (p *PayoutOrder) RecordFunding(entry FundingEntry) (bool, error) {
 	if p.Status != StatusDraft && p.Status != StatusPendingReview {
 		return false, ErrInvalidStatus
 	}
-	if entry.PaymentID == "" || entry.ChargeID == "" || entry.AmountCents <= 0 || entry.FundedAt.IsZero() {
+	// ChargeID is provenance for charge payments; a manual receipt may leave it
+	// empty and still fund the order via its payment ID.
+	if entry.PaymentID == "" || entry.AmountCents <= 0 || entry.FundedAt.IsZero() {
 		return false, errors.New("payout funding entry is invalid")
 	}
 	for _, existing := range p.FundingEntries {
