@@ -364,7 +364,7 @@ export function PortalDashboard() {
 
   if (error && deals.length === 0) {
     return (
-      <div className="mx-auto min-h-screen max-w-3xl px-5 pt-8">
+      <div className="mx-auto min-h-screen max-w-3xl px-5 pt-8 overflow-x-hidden">
         <h1 className="text-[24px] font-bold text-foreground tracking-tight">{greeting}</h1>
         <div className="mt-6">
           <PortalError onRetry={retry} />
@@ -379,7 +379,7 @@ export function PortalDashboard() {
     // contato) e deixamos claro que, quando um negócio for aberto, ele aparece
     // aqui — sem perder o contexto do convite.
     return (
-      <div className="mx-auto min-h-screen max-w-3xl px-5 pb-24 pt-8">
+      <div className="mx-auto min-h-screen max-w-3xl px-5 pb-24 pt-8 overflow-x-hidden">
         <header className="max-w-2xl">
           <p className="text-sm font-semibold text-primary">Sua jornada imobiliária</p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{greeting}</h1>
@@ -626,7 +626,7 @@ export function PortalDashboard() {
   const stageMeta = getStageMeta(activeDeal.status);
 
   return (
-    <div className="mx-auto min-h-screen max-w-5xl pb-24">
+    <div className="mx-auto min-h-screen max-w-5xl pb-24 overflow-x-hidden">
       <header className="relative flex items-start justify-between gap-4 px-5 pb-6 pt-8 sm:px-8">
         <div className="max-w-2xl">
           <p className="text-sm font-semibold text-primary">Visão geral</p>
