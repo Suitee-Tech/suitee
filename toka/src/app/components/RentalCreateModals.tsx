@@ -1,1 +1,1 @@
-export { NovaCobrancaModal, NovoRepasseModal } from "../../shared/components/RentalCreateModals";
+export { NovaCobrancaModal } from "../../shared/components/RentalCreateModals";

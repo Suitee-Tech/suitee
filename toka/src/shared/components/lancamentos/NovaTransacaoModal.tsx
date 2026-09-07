@@ -44,7 +44,6 @@ const CATEGORY_OPTIONS: Record<NovaTransacaoDirection, { value: string; label: s
   ],
   saida: [
     { value: "Comissão", label: "Comissão" },
-    { value: "Repasse ao proprietário", label: "Repasse ao proprietário" },
     { value: "Condomínio", label: "Condomínio" },
     { value: "IPTU", label: "IPTU" },
     { value: "Manutenção", label: "Manutenção / reparo" },

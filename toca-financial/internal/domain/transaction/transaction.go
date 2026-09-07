@@ -127,6 +127,10 @@ type EconomicBreakdown struct {
 	AgencyRetainedCents    int64  `json:"agency_retained_cents" bson:"agency_retained_cents"`
 	OwnerPayableCents      int64  `json:"owner_payable_cents" bson:"owner_payable_cents"`
 	DiscountCents          int64  `json:"discount_cents" bson:"discount_cents"`
+	// AdminFeeCents is the recurring administration fee (taxa de administração)
+	// retained by the agency on RENT receipts. It is zero for SALE receipts and
+	// for legacy rows predating rental manual receipts.
+	AdminFeeCents int64 `json:"admin_fee_cents" bson:"admin_fee_cents"`
 }
 
 type Transaction struct {
