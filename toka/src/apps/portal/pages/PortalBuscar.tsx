@@ -413,7 +413,11 @@ export function PortalBuscar() {
                 : dealId
                   ? "A imobiliária ainda não publicou opções para este perfil. Tente novamente mais tarde."
                   : "Seu corretor ainda está preparando uma seleção com base nas suas preferências."}
-              action={query ? { label: "Limpar busca", onClick: () => setQuery("") } : undefined}
+              action={query ? (
+                <Button type="button" variant="outline" onClick={() => setQuery("")}>
+                  Limpar busca
+                </Button>
+              ) : undefined}
             />
             {!query && !dealId && (
               <div className="mt-4 flex justify-center">
