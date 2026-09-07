@@ -31,9 +31,9 @@ const ACTION_COPY: Record<
     icon: Droplet,
   },
   transfer: {
-    title: "Registrar repasse manual",
-    description: "Use para exceções. No fluxo normal, o repasse nasce do recebimento e das deduções da competência.",
-    button: "Continuar para repasse",
+    title: "Preparar repasse da locação",
+    description: "O repasse nasce da quitação integral de uma cobrança com composição financeira. Escolha a locação para conferir os recebimentos.",
+    button: "Abrir recebimentos",
     icon: FileText,
   },
 };

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
+  AlertTriangle,
   Briefcase,
   Calendar,
   CheckCircle2,
@@ -48,6 +49,7 @@ interface LancamentoSimpleDrawerProps {
   onNavigate?: (l: Lancamento) => void;
   divergenceActionLabel?: string;
   onResolveDivergence?: (l: Lancamento) => void;
+  operationalNotice?: string;
   actions?: LancamentoSimpleDrawerActions;
 }
 
@@ -74,7 +76,7 @@ const KIND_HEADER: Record<Lancamento["kind"], { title: string; icon: typeof File
   transaction: { title: "Detalhes do Lançamento de Caixa", icon: Wallet },
 };
 
-export function LancamentoSimpleDrawer({ lancamento, onClose, onNavigate, divergenceActionLabel, onResolveDivergence, actions }: LancamentoSimpleDrawerProps) {
+export function LancamentoSimpleDrawer({ lancamento, onClose, onNavigate, divergenceActionLabel, onResolveDivergence, operationalNotice, actions }: LancamentoSimpleDrawerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const copyId = () => {
@@ -120,6 +122,12 @@ export function LancamentoSimpleDrawer({ lancamento, onClose, onNavigate, diverg
                 actionLabel={divergenceActionLabel}
                 onAction={onResolveDivergence ? () => onResolveDivergence(lancamento) : undefined}
               />
+              {operationalNotice && (
+                <div role="status" className="flex gap-3 rounded-xl border border-status-warning/30 bg-status-warning-soft p-4 text-sm text-status-warning">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <p className="leading-relaxed">{operationalNotice}</p>
+                </div>
+              )}
               <FactsBlock lancamento={lancamento} />
               {lancamento.kind === "transfer" && <TransferSection l={lancamento} />}
               {lancamento.kind === "royalty" && <RoyaltySection l={lancamento} />}

@@ -24,7 +24,6 @@ export type FinancialModalState =
   | { modal: "cancelCharge"; chargeId: string }
   | { modal: "markPaid"; chargeId: string; defaultAmount: number; charge?: Charge }
   | { modal: "novaCobranca" }
-  | { modal: "novaRepasse" }
   | { modal: "processRepasse"; transferId: string; transfer: OwnerTransfer }
   | { modal: "editTransaction"; tx: Transaction; mode: EditTxMode }
   | { modal: "export"; config: ExportConfig }
@@ -57,7 +56,6 @@ export interface UseFinancialModals {
   openCancelCharge: (chargeId: string) => void;
   openMarkPaid: (chargeId: string, defaultAmount: number, charge?: Charge) => void;
   openNovaCobranca: () => void;
-  openNovaRepasse: () => void;
   openProcessRepasse: (transferId: string, transfer: OwnerTransfer) => void;
   openEditTransaction: (tx: Transaction, mode: EditTxMode) => void;
   openExport: (config: ExportConfig) => void;
@@ -86,7 +84,6 @@ export function useFinancialModals(): UseFinancialModals {
     [],
   );
   const openNovaCobranca = useCallback(() => setState({ modal: "novaCobranca" }), []);
-  const openNovaRepasse = useCallback(() => setState({ modal: "novaRepasse" }), []);
   const openProcessRepasse = useCallback((transferId: string, transfer: OwnerTransfer) => setState({ modal: "processRepasse", transferId, transfer }), []);
   const openEditTransaction = useCallback((tx: Transaction, mode: EditTxMode) => setState({ modal: "editTransaction", tx, mode }), []);
   const openExport = useCallback((config: ExportConfig) => setState({ modal: "export", config }), []);
@@ -98,12 +95,12 @@ export function useFinancialModals(): UseFinancialModals {
   return useMemo(() => ({
     state, open, close,
     openTransaction, openReceipt, openChargeDetail, openEditCharge, openCancelCharge,
-    openMarkPaid, openNovaCobranca, openNovaRepasse, openProcessRepasse, openEditTransaction, openExport, openAudit,
+    openMarkPaid, openNovaCobranca, openProcessRepasse, openEditTransaction, openExport, openAudit,
     confirm, openConfirm, closeConfirm,
   }), [
     state, open, close,
     openTransaction, openReceipt, openChargeDetail, openEditCharge, openCancelCharge,
-    openMarkPaid, openNovaCobranca, openNovaRepasse, openProcessRepasse, openEditTransaction, openExport, openAudit,
+    openMarkPaid, openNovaCobranca, openProcessRepasse, openEditTransaction, openExport, openAudit,
     confirm, openConfirm, closeConfirm,
   ]);
 }
