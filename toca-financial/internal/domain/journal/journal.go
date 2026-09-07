@@ -95,6 +95,10 @@ type Leg struct {
 	RuleVersionID      string    `json:"rule_version_id,omitempty"`
 	AllocationPurpose  string    `json:"allocation_purpose,omitempty"`
 	RelatedEntityID    string    `json:"related_entity_id,omitempty"`
+	// Flow tags the economic modality of the posting ("sale" | "rent") so the
+	// plano de contas can break down revenue (and other economic accounts) by
+	// intermediação de compra/venda versus locação without duplicating accounts.
+	Flow string `json:"flow,omitempty"`
 }
 
 // Entry é um lançamento contábil imutável de dupla entrada.

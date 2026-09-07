@@ -1047,8 +1047,9 @@ func newAllocatedPaymentJournalEntry(c *charge.Charge, payment *charge.PaymentEn
 	if err := charge.ValidateAllocations(payment.Allocations, payment.AmountCents); err != nil {
 		return nil, err
 	}
+	flow := chargeFlow(c.Type)
 	legs := make([]journal.Leg, 0, len(payment.Allocations)+1)
-	legs = append(legs, journal.Leg{Account: journal.AccountCash, Direction: journal.Debit, AmountCents: payment.AmountCents})
+	legs = append(legs, journal.Leg{Account: journal.AccountCash, Direction: journal.Debit, AmountCents: payment.AmountCents, Flow: flow})
 	for _, allocation := range payment.Allocations {
 		account, err := journalAccountForAllocation(allocation.AllocationType)
 		if err != nil {
@@ -1064,6 +1065,7 @@ func newAllocatedPaymentJournalEntry(c *charge.Charge, payment *charge.PaymentEn
 			RuleVersionID:      allocation.RuleVersionID,
 			AllocationPurpose:  string(allocation.Purpose),
 			RelatedEntityID:    allocation.RelatedEntityID,
+			Flow:               flow,
 		})
 	}
 	entry, err := journal.New(c.TenantID, c.ContractID, "Recebimento alocado da cobrança "+c.ID, payment.PaidAt, legs)
@@ -1090,6 +1092,19 @@ func journalAccountForAllocation(allocationType charge.AllocationType) (journal.
 		return journal.AccountTaxWithheld, nil
 	default:
 		return "", fmt.Errorf("unsupported allocation type %q", allocationType)
+	}
+}
+
+// chargeFlow maps a charge type to the economic modality tag written on the
+// journal legs so the plano de contas can break revenue down by sale vs rent.
+func chargeFlow(t charge.ChargeType) string {
+	switch t {
+	case charge.TypeSale:
+		return "sale"
+	case charge.TypeRent:
+		return "rent"
+	default:
+		return ""
 	}
 }
 

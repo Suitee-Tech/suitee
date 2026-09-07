@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
@@ -13,6 +14,12 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
+
+// commissionLedgerKey identifies a broker share so the ledger transaction and
+// the Commission aggregate can be linked deterministically.
+func commissionLedgerKey(brokerID, role string) string {
+	return strings.TrimSpace(brokerID) + "\x1f" + strings.ToLower(strings.TrimSpace(role))
+}
 
 // BrokerCommissionHandler is the broker-distribution step of the
 // contract.signed pipeline. It owns the per-broker Transaction ledger
@@ -189,11 +196,12 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		})
 	}
 
-	if err := h.emitLedgerForShares(ctx, in.EventID, p.ContractID, p.TenantID, shares, plan.PlanHash); err != nil {
+	ledgerIDs, err := h.emitLedgerForShares(ctx, in.EventID, p.ContractID, p.TenantID, shares, plan.PlanHash)
+	if err != nil {
 		return err
 	}
 	if h.commissionService != nil {
-		if err := h.persistCommissionEntities(ctx, in, shares, plan.PlanHash); err != nil {
+		if err := h.persistCommissionEntities(ctx, in, shares, plan.PlanHash, ledgerIDs); err != nil {
 			return err
 		}
 	}
@@ -335,7 +343,11 @@ func (h *BrokerCommissionHandler) hasLegacySyntheticLedger(ctx context.Context, 
 //
 // planHash links the transaction to its resolved commission plan so the
 // inbox view can reconcile Transaction ↔ Commission rows unambiguously.
-func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, eventID, contractID, tenantID string, shares []ResolvedCommissionShare, planHash string) error {
+//
+// Returns the ledger transaction ID per broker share so the Commission
+// aggregate can persist its LedgerTransactionID.
+func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, eventID, contractID, tenantID string, shares []ResolvedCommissionShare, planHash string) (map[string]string, error) {
+	ledgerIDs := make(map[string]string)
 	for _, share := range shares {
 		if share.AmountCents <= 0 {
 			continue
@@ -347,14 +359,18 @@ func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, event
 		tx.BrokerID = share.BrokerID
 		tx.Role = string(share.Role)
 		sourceEventID := events.DeriveNotificationID(eventID, "commission_tx", contractID, share.BrokerID, share.Role)
+		// Deterministic primary key so the Commission aggregate can reference
+		// its ledger row (LedgerTransactionID) across idempotent redeliveries.
+		tx.ID = events.DeriveNotificationID(sourceEventID, "posting")
 		if err := h.txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {
-			return fmt.Errorf("failed to create commission tx for broker %s: %v", share.BrokerID, err)
+			return nil, fmt.Errorf("failed to create commission tx for broker %s: %v", share.BrokerID, err)
 		}
+		ledgerIDs[commissionLedgerKey(share.BrokerID, share.Role)] = tx.ID
 	}
 	if err := h.emitJournalForShares(ctx, eventID, contractID, tenantID, shares); err != nil {
-		return err
+		return nil, err
 	}
-	return nil
+	return ledgerIDs, nil
 }
 
 // emitJournalForShares materializa a perna de dupla entrada de cada comissão no
@@ -410,7 +426,7 @@ func (h *BrokerCommissionHandler) emitFallbackLedger(ctx context.Context, eventI
 //
 // planHash links the Commission entity to its resolved plan so the
 // inbox view can reconcile Transaction ↔ Commission rows unambiguously.
-func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context, in ContractFinancialsInput, shares []ResolvedCommissionShare, planHash string) error {
+func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context, in ContractFinancialsInput, shares []ResolvedCommissionShare, planHash string, ledgerIDs map[string]string) error {
 	p := in.Payload
 	var firstErr error
 	for _, share := range shares {
@@ -424,16 +440,21 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 			continue
 		}
 		sourceEventID := events.DeriveNotificationID(in.EventID, "commission", p.ContractID, share.BrokerID, share.Role)
+		ledgerTransactionID := ledgerIDs[commissionLedgerKey(share.BrokerID, share.Role)]
 		var c *commission.Commission
 		var err error
 		if isRentalDealType(p.Type) {
-			c, err = h.commissionService.CreateRentalWithRoleFromEvent(
+			c, err = h.commissionService.createWithRoleFromEventAndLedger(
 				ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role,
 				share.Percentage, float64(share.AmountCents)/100.0, p.TenantID,
-				p.OwnerID, p.CustomerID, p.PropertyID, planHash, share.AmountCents,
+				p.OwnerID, p.CustomerID, p.PropertyID, planHash, ledgerTransactionID, share.AmountCents,
 			)
 		} else {
-			c, err = h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role, share.Percentage, float64(share.AmountCents)/100.0, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID, planHash)
+			c, err = h.commissionService.createWithRoleFromEventAndLedger(
+				ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role,
+				share.Percentage, float64(share.AmountCents)/100.0, p.TenantID,
+				p.OwnerID, p.CustomerID, p.PropertyID, planHash, ledgerTransactionID, 0,
+			)
 		}
 		if err != nil {
 			log.Printf("[WARN] failed to persist Commission for broker %s deal %s: %v", share.BrokerID, p.DealID, err)

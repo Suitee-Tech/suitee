@@ -131,7 +131,9 @@ func main() {
 		WithManualCommissionService(commService).
 		WithJournalService(journalService).
 		WithManualReceiptSettlement(
-			service.NewManualReceiptSettlementService(transferService, clients.NewDealClient()).WithJournalService(journalService),
+			service.NewManualReceiptSettlementService(transferService, clients.NewDealClient()).
+				WithJournalService(journalService).
+				WithRentalIntermediation(rentalIntermediationService),
 		)
 	commService.WithManualTransactionService(txService)
 
@@ -153,6 +155,7 @@ func main() {
 	// para fallback chain contract → tenant → global.
 	tenantSettingsRepo := repository.NewTenantFinancialSettingsPostgresRepository(pgDB)
 	tenantSettingsService := service.NewTenantFinancialSettingsService(tenantSettingsRepo)
+	txService.WithManualReceiptSettings(tenantSettingsService)
 	chargeService.SetPaymentAllocationResolver(
 		service.NewEconomicAllocationService(tenantSettingsService).
 			WithRentalIntermediation(rentalIntermediationService),

@@ -177,7 +177,7 @@ export function Finance() {
   //  - tenantDefaults: % padrão de comissão SALE/RENT (substitui 6/100 chumbado)
   const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
   const [commissionRulesByRole, setCommissionRulesByRole] = useState<Record<string, number>>({});
-  const [tenantDefaults, setTenantDefaults] = useState<{ rent: number; sale: number }>({ rent: 100, sale: 6 });
+  const [tenantDefaults, setTenantDefaults] = useState<{ rent: number; sale: number; adminFeePct: number }>({ rent: 100, sale: 6, adminFeePct: 0 });
 
   useEffect(() => {
     (async () => {
@@ -200,6 +200,7 @@ export function Finance() {
           setTenantDefaults({
             rent: settings.default_commission_pct_rent,
             sale: settings.default_commission_pct_sale,
+            adminFeePct: settings.admin_fee_pct ?? 0,
           });
         }
       } catch (err) {
@@ -859,6 +860,14 @@ export function Finance() {
       distributeCommission ? payableCommissionParticipants.map((participant) => participant.percent) : [],
     );
   const ownerSalePreviewCents = Math.max(0, Math.round(baseValue * 100) - totalCommissionPreviewCents);
+  const baseCentsForPreview = Math.round(baseValue * 100);
+  const isRentReceipt = lancamentoTipo === 'recebimento' && lancamentoOrigem === 'locacao';
+  const adminFeePreviewCents = isRentReceipt
+    ? Math.round(baseCentsForPreview * (tenantDefaults.adminFeePct / 100))
+    : 0;
+  // A corretagem da locação é congelada na assinatura e financiada automaticamente
+  // na baixa; o repasse exibido aqui é o valor antes da intermediação.
+  const ownerRentPreviewCents = Math.max(0, baseCentsForPreview - adminFeePreviewCents);
 
   const ParticipantRow = ({ id, role, name, brokerId, percent, totalVal }: { id: number, role: string, name: string, brokerId?: string, percent: number, totalVal: number }) => {
     const calculatedValue = totalVal * (percent / 100);
@@ -1685,8 +1694,39 @@ export function Finance() {
                       </div>
                     )}
 
+                    {isRentReceipt && (
+                      <div className="bg-card rounded-xl border border-border overflow-hidden">
+                        <div className="px-4 py-3 bg-muted border-b border-border flex items-center justify-between gap-3">
+                          <div>
+                            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Destinos do valor</p>
+                            <p className="text-xs text-muted-foreground mt-0.5">A baixa criará a obrigação de repasse ao proprietário.</p>
+                          </div>
+                          <span className="text-xs font-bold text-primary-700 bg-primary-50 border border-primary-200 rounded-full px-2.5 py-1">Locação</span>
+                        </div>
+                        <div className="divide-y divide-border">
+                          <div className="flex items-center justify-between px-4 py-2.5 gap-4">
+                            <span className="text-sm text-muted-foreground">Valor recebido</span>
+                            <span className="text-sm font-bold text-foreground tabular-nums">{formatCurrency(baseValue)}</span>
+                          </div>
+                          {adminFeePreviewCents > 0 && (
+                            <div className="flex items-center justify-between px-4 py-2.5 gap-4">
+                              <span className="text-sm text-muted-foreground">Taxa de administração ({tenantDefaults.adminFeePct}%)</span>
+                              <span className="text-sm font-bold text-status-critical tabular-nums">−{formatCurrency(adminFeePreviewCents / 100)}</span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between px-4 py-3 gap-4 bg-status-ok-soft/50">
+                            <div>
+                              <p className="text-sm font-bold text-foreground">Obrigação ao proprietário</p>
+                              <p className="text-xs text-muted-foreground mt-0.5">A corretagem (intermediação) é financiada automaticamente na baixa.</p>
+                            </div>
+                            <span className="text-base font-bold text-status-ok tabular-nums">{formatCurrency(ownerRentPreviewCents / 100)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Commission split preview */}
-                    {lancamentoTipo === 'recebimento' && distributeCommission && payableCommissionParticipants.length > 0 && (
+                    {lancamentoTipo === 'recebimento' && lancamentoOrigem === 'venda' && distributeCommission && payableCommissionParticipants.length > 0 && (
                       <div className="bg-card rounded-xl border border-border overflow-hidden">
                         <div className="px-4 py-3 bg-muted border-b border-border">
                           <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Distribuição da Comissão</p>
@@ -1806,7 +1846,10 @@ export function Finance() {
                             ...(lancamentoTipo === 'recebimento' ? { flow: lancamentoOrigem === 'venda' ? 'sale' as const : 'rent' as const } : {}),
                           }];
 
-                          const eligibleParticipants = lancamentoTipo === 'recebimento' && distributeCommission
+                          // Locação não distribui comissão no recebimento: a
+                          // corretagem é congelada na assinatura e o recebimento
+                          // financia o plano de intermediação automaticamente.
+                          const eligibleParticipants = lancamentoTipo === 'recebimento' && distributeCommission && lancamentoOrigem === 'venda'
                             ? payableCommissionParticipants
                             : [];
                           const sourceDealID = foundContract?.deal_id || foundDeal?.id || '';
@@ -1815,7 +1858,7 @@ export function Finance() {
                             ? deals.find((deal) => deal.id === foundContract.deal_id)
                             : foundDeal;
                           const isSaleReceipt = lancamentoTipo === 'recebimento' && lancamentoOrigem === 'venda';
-                          const requiresCommission = lancamentoTipo === 'comissao' || eligibleParticipants.length > 0 || isSaleReceipt;
+                          const requiresCommission = lancamentoTipo === 'comissao' || eligibleParticipants.length > 0 || isSaleReceipt || isRentReceipt;
                           if (requiresCommission && !sourceDealID) {
                             toast.error('O contrato selecionado não possui um negócio de origem válido.');
                             return;
@@ -1828,7 +1871,7 @@ export function Finance() {
                             toast.error('Informe uma comissão total entre 0% e 100% para fechar o destino do recebimento.');
                             return;
                           }
-                          if (isSaleReceipt) {
+                          if (lancamentoTipo === 'recebimento') {
                             batchItems[0].deal_id = sourceDealID;
                           }
                           const unresolvedParticipant = eligibleParticipants.find((p) => {
@@ -1872,7 +1915,7 @@ export function Finance() {
                             : totalCommissionCents;
                           const commissionRetention =
                             lancamentoTipo === 'recebimento' &&
-                            (isSaleReceipt || distributeCommission) &&
+                            isSaleReceipt &&
                             agencyRetentionPercentage > 0
                               ? {
                                 percentage: agencyRetentionPercentage,

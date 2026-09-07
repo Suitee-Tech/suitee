@@ -126,6 +126,45 @@ func (r *journalPostgresRepository) AccountBalance(ctx context.Context, tenantID
 	return balance, nil
 }
 
+// AccountBalanceByFlow agrega o saldo de uma conta por modalidade econômica
+// (leg.flow = sale|rent|vazio). É a base do desdobramento do plano de contas
+// em receita de compra/venda versus locação.
+func (r *journalPostgresRepository) AccountBalanceByFlow(ctx context.Context, tenantID string, account journal.Account) (map[string]int64, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT COALESCE(leg->>'flow', ''),
+		       COALESCE(SUM(
+		           CASE
+		               WHEN leg->>'direction' = 'debit' THEN COALESCE((leg->>'amount_cents')::bigint, 0)
+		               ELSE -COALESCE((leg->>'amount_cents')::bigint, 0)
+		           END
+		       ), 0)
+		FROM financial.journal_entries,
+		     LATERAL jsonb_array_elements(metadata->'legs') AS leg
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (leg->>'account') = $2
+		GROUP BY COALESCE(leg->>'flow', '')
+	`, tenantID, string(account))
+	if err != nil {
+		return nil, fmt.Errorf("journal account balance by flow: %w", err)
+	}
+	defer rows.Close()
+
+	out := make(map[string]int64)
+	for rows.Next() {
+		var flow string
+		var balance int64
+		if err := rows.Scan(&flow, &balance); err != nil {
+			return nil, err
+		}
+		out[flow] = balance
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r *journalPostgresRepository) List(ctx context.Context, tenantID, contractID string, limit, offset int64) ([]*journal.Entry, int64, error) {
 	if limit <= 0 {
 		limit = 10
