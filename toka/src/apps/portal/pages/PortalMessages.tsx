@@ -324,7 +324,7 @@ export function PortalMessages() {
 
   if (channelsError && channels.length === 0 && !isLoading) {
     return (
-      <div className="mx-auto h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] max-w-lg bg-muted px-5 pt-6">
+      <div className="mx-auto h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] max-w-lg bg-muted px-5 pt-6 overflow-x-hidden">
         <h1 className="mb-6 text-section font-bold tracking-tight text-foreground">Mensagens</h1>
         <PortalError title="Não foi possível carregar as conversas" onRetry={() => void refreshChannels()} />
       </div>
@@ -435,7 +435,7 @@ export function PortalMessages() {
   );
 
   return (
-    <div className="mx-auto h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] max-w-6xl bg-muted md:p-4">
+    <div className="mx-auto h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] max-w-6xl bg-muted md:p-4 overflow-x-hidden">
       <div className="relative flex h-full overflow-hidden bg-card md:rounded-3xl md:border md:border-border md:shadow-sm">
         <div className="hidden md:block">{channelList}</div>
 
