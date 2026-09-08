@@ -230,6 +230,11 @@ func (p *PayoutOrder) FundingOutstandingCents() int64 {
 // that are still awaiting review. Advanced historical states require explicit
 // reconciliation because their funding source cannot be inferred.
 func (p *PayoutOrder) EnableRentalFundingGate(requiredCents int64) (bool, error) {
+	return p.EnableFundingGate(requiredCents)
+}
+
+// EnableFundingGate holds automatic obligations until collected cash covers them.
+func (p *PayoutOrder) EnableFundingGate(requiredCents int64) (bool, error) {
 	if p == nil || requiredCents <= 0 {
 		return false, ErrFundingGateConflict
 	}
@@ -269,19 +274,19 @@ func (p *PayoutOrder) EnableRentalFundingGate(requiredCents int64) (bool, error)
 		changed = true
 	}
 	if changed {
-		p.addHistory("funding_gate_enabled", "system", "Pagamento condicionado à cobertura por aluguéis recebidos")
+		p.addHistory("funding_gate_enabled", "system", "Pagamento condicionado à cobertura por recebimentos")
 	}
 	return changed, nil
 }
 
-func (p *PayoutOrder) requiresRentalFundingReconciliation() bool {
+func (p *PayoutOrder) requiresFundingReconciliation() bool {
 	if p == nil || p.RecipientType != RecipientBroker || p.FundingRequiredCents > 0 {
 		return false
 	}
 	for _, key := range []string{"charge_type", "deal_type"} {
 		value, _ := p.SourceRef[key].(string)
 		normalized := strings.ToLower(strings.TrimSpace(value))
-		if normalized == "rent" || normalized == "rental" || normalized == "locacao" || normalized == "locação" {
+		if normalized == "sale" || normalized == "venda" || normalized == "rent" || normalized == "rental" || normalized == "locacao" || normalized == "locação" {
 			return true
 		}
 	}
@@ -323,9 +328,9 @@ func (p *PayoutOrder) RecordFunding(entry FundingEntry) (bool, error) {
 	p.UpdatedAt = time.Now()
 	if p.FundingOutstandingCents() == 0 && p.Status == StatusDraft {
 		p.Status = StatusPendingReview
-		p.addHistory("funded", "system", "Comissão integralmente coberta por aluguéis recebidos")
+		p.addHistory("funded", "system", "Comissão integralmente coberta por recebimentos")
 	} else {
-		p.addHistory("funding_received", "system", "Financiamento parcial por aluguel recebido")
+		p.addHistory("funding_received", "system", "Cobertura parcial por recebimento")
 	}
 	return true, nil
 }
@@ -337,7 +342,7 @@ func (p *PayoutOrder) Approve(actor string) error {
 	if p.Status != StatusPendingReview && p.Status != StatusDraft {
 		return ErrInvalidStatus
 	}
-	if p.requiresRentalFundingReconciliation() {
+	if p.requiresFundingReconciliation() {
 		return ErrFundingGateConflict
 	}
 	if p.FundingOutstandingCents() > 0 {
@@ -358,8 +363,11 @@ func (p *PayoutOrder) MarkPaid(actor, method, proofURL, proofFilename, note stri
 	if p.Status != StatusApproved {
 		return ErrInvalidStatus
 	}
-	if p.requiresRentalFundingReconciliation() {
+	if p.requiresFundingReconciliation() {
 		return ErrFundingGateConflict
+	}
+	if p.FundingOutstandingCents() > 0 {
+		return ErrFundingIncomplete
 	}
 	if err := ValidateSettlementMethod(SettlementMethod(method)); err != nil {
 		return err

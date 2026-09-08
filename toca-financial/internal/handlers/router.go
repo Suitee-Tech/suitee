@@ -144,9 +144,9 @@ func SetupRouter(
 		WithDB(pgDB).
 		WithJournalService(journalService).
 		WithEventBus(eventBus)
-	txService.WithManualReceiptSettlement(
-		service.NewManualReceiptSettlementService(transferService, clients.NewDealClient()).WithJournalService(journalService),
-	)
+	manualReceiptSettlement := service.NewManualReceiptSettlementService(transferService, clients.NewDealClient()).
+		WithJournalService(journalService)
+	txService.WithManualReceiptSettlement(manualReceiptSettlement)
 	transferHandler := NewTransferHandler(transferService)
 	// Reuses the same deal-client used by the delinquency engine to enrich
 	// the receipt PDF with contract metadata. CRM client adds the owner
@@ -192,6 +192,10 @@ func SetupRouter(
 	partnerRoyaltyRepo := repository.NewPartnerRoyaltyPostgresRepository(pgDB)
 	payoutOrderService.SetPartnerRoyaltyService(service.NewPartnerRoyaltyService(partnerRoyaltyRepo))
 	payoutOrchestration.SetCommissionService(commService)
+	rentalIntermediationService := service.NewRentalIntermediationService(rentalConfigRepo, commService, payoutOrderRepo).
+		RequirePaymentTransaction()
+	payoutOrchestration.SetRentalIntermediation(rentalIntermediationService)
+	manualReceiptSettlement.WithRentalIntermediation(rentalIntermediationService)
 	payoutOrderHandler := NewPayoutOrderHandler(payoutOrderService, payoutOrchestration)
 
 	reminderRuleRepo := repository.NewReminderRulePostgresRepository(pgDB)
@@ -211,7 +215,12 @@ func SetupRouter(
 	tenantSettingsRepo := repository.NewTenantFinancialSettingsPostgresRepository(pgDB)
 	tenantSettingsService := service.NewTenantFinancialSettingsService(tenantSettingsRepo)
 	tenantSettingsHandler := NewTenantFinancialSettingsHandler(tenantSettingsService)
-	chargeService.SetPaymentAllocationResolver(service.NewEconomicAllocationService(tenantSettingsService))
+	txService.WithManualReceiptSettings(tenantSettingsService)
+	rentalConfigService.SetTenantSettings(tenantSettingsService)
+	chargeService.SetPaymentAllocationResolver(
+		service.NewEconomicAllocationService(tenantSettingsService).
+			WithRentalIntermediation(rentalIntermediationService),
+	)
 
 	// FASE D — TransferChargeHook: cada charge marcada paga dispara
 	// a criação do OwnerTransfer mensal idempotente em
@@ -385,6 +394,7 @@ func SetupRouter(
 		// Phase 6 — dashboard (DRE + cashflow + KPIs)
 		reports.GET("/financial/dre", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.DRE)
 		reports.GET("/financial/cashflow", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.CashFlow)
+		reports.GET("/financial/chart-of-accounts", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.ChartOfAccounts)
 		reports.GET("/financial/kpis", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.KPIs)
 		// FIN-COM-14: reconciliation dry-run report
 		reports.GET("/financial/reconciliation", auth.RequirePermission(permissionProvider, "finance:read"), reconciliationHandler.Run)

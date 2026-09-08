@@ -103,9 +103,9 @@ func (s *ManualReceiptSettlementService) fundRentIntermediation(ctx context.Cont
 	if b == nil || b.Flow != "rent" {
 		return nil
 	}
-	availableCents := b.GrossCents - b.AdminFeeCents
+	availableCents := b.GrossCents - b.DiscountCents - b.AdminFeeCents
 	if availableCents < 0 {
-		availableCents = 0
+		return errors.New("manual rent receipt fees exceed collected cash")
 	}
 	appliedCents := int64(0)
 	if s.rentalIntermediation != nil && availableCents > 0 {
@@ -121,13 +121,16 @@ func (s *ManualReceiptSettlementService) fundRentIntermediation(ctx context.Cont
 		}
 		appliedCents = funding.AppliedCents
 	}
+	if appliedCents < 0 || appliedCents > availableCents {
+		return errors.New("manual rent intermediation exceeds collected cash")
+	}
 	receipt.EconomicBreakdown = &transaction.EconomicBreakdown{
 		Flow:                   "rent",
 		GrossCents:             b.GrossCents,
 		CommissionPoolCents:    appliedCents,
 		CommissionPayableCents: 0,
 		AgencyRetainedCents:    appliedCents,
-		OwnerPayableCents:      b.OwnerPayableCents - appliedCents,
+		OwnerPayableCents:      availableCents - appliedCents,
 		AdminFeeCents:          b.AdminFeeCents,
 		DiscountCents:          b.DiscountCents,
 	}

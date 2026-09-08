@@ -1,5 +1,23 @@
 import api from './api';
 
+export type FinancialFlow = 'sale' | 'rent';
+export type FinancialAccountNature = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense';
+
+export interface FinancialAccount {
+  code: string;
+  name: string;
+  nature: FinancialAccountNature;
+  ledger_account: string;
+  flows: FinancialFlow[];
+  description: string;
+  parent_code?: string;
+}
+
+export interface ChartOfAccounts {
+  version: string;
+  accounts: FinancialAccount[];
+}
+
 export interface CategoryBucket {
   category: string;
   count: number;
@@ -69,6 +87,11 @@ interface DateRange {
 
 class FinancialReportService {
   private readonly baseUrl = '/reports/financial';
+
+  async chartOfAccounts(): Promise<ChartOfAccounts> {
+    const res = await api.get<{ data: ChartOfAccounts }>(`${this.baseUrl}/chart-of-accounts`);
+    return res.data.data;
+  }
 
   async kpis(): Promise<KPIs> {
     const res = await api.get<{ data: KPIs }>(`${this.baseUrl}/kpis`);

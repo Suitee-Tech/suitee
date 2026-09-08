@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/report"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
@@ -21,6 +22,23 @@ type FinancialReportHandler struct {
 
 func NewFinancialReportHandler(svc *service.FinancialReportService) *FinancialReportHandler {
 	return &FinancialReportHandler{service: svc}
+}
+
+// ChartOfAccounts godoc
+// @Summary      Plano de contas de vendas e locações
+// @Description  Read-only catalogue of ledger accounts and automatic economic classifications.
+// @Tags         reports
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} response.Response{data=journal.ChartOfAccounts}
+// @Failure      403 {object} response.Response
+// @Router       /reports/financial/chart-of-accounts [get]
+func (h *FinancialReportHandler) ChartOfAccounts(c *gin.Context) {
+	if _, err := context.GetTenantID(c.Request.Context()); err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	response.Success(c, "Chart of accounts retrieved", journal.GetChartOfAccounts())
 }
 
 // Summary godoc
