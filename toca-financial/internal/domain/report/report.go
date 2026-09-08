@@ -50,13 +50,14 @@ type CategoryBucket struct {
 // dinheiro administrado de proprietários, corretores e parceiros permanece no
 // fluxo de caixa e nos passivos. As linhas seguem o agrupamento do frontend.
 type DREReport struct {
-	TenantID    string           `json:"tenant_id"`
-	From        time.Time        `json:"from"`
-	To          time.Time        `json:"to"`
-	GeneratedAt time.Time        `json:"generated_at"`
-	Revenue     []CategoryBucket `json:"revenue"`
-	Expense     []CategoryBucket `json:"expense"`
-	NetCents    int64            `json:"net_cents"`
+	TenantID                  string           `json:"tenant_id"`
+	From                      time.Time        `json:"from"`
+	To                        time.Time        `json:"to"`
+	GeneratedAt               time.Time        `json:"generated_at"`
+	Revenue                   []CategoryBucket `json:"revenue"`
+	Expense                   []CategoryBucket `json:"expense"`
+	NetCents                  int64            `json:"net_cents"`
+	UnclassifiedReceiptsCents int64            `json:"unclassified_receipts_cents"`
 }
 
 // CashFlowGranularity controla a resolução do CashFlowReport. Day é a

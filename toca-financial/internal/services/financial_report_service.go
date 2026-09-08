@@ -113,6 +113,15 @@ func (s *FinancialReportService) DRE(ctx context.Context, tenantID string, from,
 	if err != nil {
 		return nil, err
 	}
+	var unclassifiedCents int64
+	if repo, ok := s.repo.(interface {
+		UnclassifiedReceiptTotal(context.Context, string, time.Time, time.Time) (int64, error)
+	}); ok {
+		unclassifiedCents, err = repo.UnclassifiedReceiptTotal(ctx, tenantID, from, to)
+		if err != nil {
+			return nil, err
+		}
+	}
 	var revSum, expSum int64
 	for _, r := range revenue {
 		revSum += r.TotalCents
@@ -121,13 +130,14 @@ func (s *FinancialReportService) DRE(ctx context.Context, tenantID string, from,
 		expSum += e.TotalCents
 	}
 	return &report.DREReport{
-		TenantID:    tenantID,
-		From:        from,
-		To:          to,
-		GeneratedAt: time.Now().UTC(),
-		Revenue:     revenue,
-		Expense:     expense,
-		NetCents:    revSum - expSum,
+		TenantID:                  tenantID,
+		From:                      from,
+		To:                        to,
+		GeneratedAt:               time.Now().UTC(),
+		Revenue:                   revenue,
+		Expense:                   expense,
+		NetCents:                  revSum - expSum,
+		UnclassifiedReceiptsCents: unclassifiedCents,
 	}, nil
 }
 

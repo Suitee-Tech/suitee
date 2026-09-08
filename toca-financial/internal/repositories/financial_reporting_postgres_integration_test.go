@@ -247,15 +247,19 @@ func TestFinancialReportingPostgres_EndToEndConsistency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("revenue by type: %v", err)
 	}
-	if got := sumCategoryCents(revenue); got != 5800 {
-		t.Fatalf("realized revenue cents = %d, want 5800 (revenue allocations + legacy paid, reversals net zero)", got)
+	if got := sumCategoryCents(revenue); got != 800 {
+		t.Fatalf("realized revenue cents = %d, want 800 (only allocated revenue; unclassified receipts excluded)", got)
+	}
+	unclassified, err := reportRepo.UnclassifiedReceiptTotal(ctx, tenantID, from, to)
+	if err != nil || unclassified != 5000 {
+		t.Fatalf("unclassified receipts = %d, want 5000, err=%v", unclassified, err)
 	}
 	expense, err := reportRepo.ExpenseByCategory(ctx, tenantID, from, to)
 	if err != nil {
 		t.Fatalf("expense by category: %v", err)
 	}
-	if got := sumCategoryCents(expense); got != 1200 {
-		t.Fatalf("realized expense cents = %d, want 1200 (despesa + repasse + comissão)", got)
+	if got := sumCategoryCents(expense); got != 900 {
+		t.Fatalf("realized expense cents = %d, want 900 (agency expense + commission, excluding third-party repasse)", got)
 	}
 
 	cashflow, err := reportRepo.CashFlowByDay(ctx, tenantID, from, to)
@@ -275,7 +279,7 @@ func TestFinancialReportingPostgres_EndToEndConsistency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("KPIs: %v", err)
 	}
-	if kpis.RevenueMonthCents != 5800 || kpis.RevenueLast30Cents != 5800 || kpis.AverageTicketCents != 1160 ||
+	if kpis.RevenueMonthCents != 800 || kpis.RevenueLast30Cents != 800 || kpis.AverageTicketCents != 266 ||
 		kpis.DelinquencyPct != 40 || kpis.ReceivableCents != 8000 || kpis.OverdueCents != 6000 ||
 		kpis.OverdueCount != 1 || kpis.CommissionPaidMonth != 400 {
 		t.Fatalf("KPIs = %#v", kpis)

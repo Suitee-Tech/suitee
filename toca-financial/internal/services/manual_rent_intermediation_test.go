@@ -86,14 +86,14 @@ func TestManualRentReceiptFundsFrozenIntermediation(t *testing.T) {
 	if b.OwnerPayableCents != 0 {
 		t.Fatalf("owner payable = %d, want 0", b.OwnerPayableCents)
 	}
-	if b.AgencyRetainedCents != 450000 {
-		t.Fatalf("agency retained = %d, want 450000", b.AgencyRetainedCents)
+	if b.AgencyRetainedCents != 0 {
+		t.Fatalf("agency retained = %d, want 0", b.AgencyRetainedCents)
 	}
 	if b.CommissionPoolCents != 450000 {
 		t.Fatalf("commission pool = %d, want 450000", b.CommissionPoolCents)
 	}
-	if b.CommissionPayableCents != 0 {
-		t.Fatalf("commission payable = %d, want 0", b.CommissionPayableCents)
+	if b.CommissionPayableCents != 450000 || b.CommissionFundedCents != 450000 || !b.CommissionFundingKnown {
+		t.Fatalf("commission payable = %d, want 450000", b.CommissionPayableCents)
 	}
 	if b.AdminFeeCents != 50000 {
 		t.Fatalf("admin fee = %d, want 50000", b.AdminFeeCents)
