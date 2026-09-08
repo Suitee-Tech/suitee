@@ -217,9 +217,9 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 		return err
 	}
 	order.ContractID = contractID
-	if recipientType == payout_order.RecipientBroker && isRentalDealType(dealType) {
-		if _, err := order.EnableRentalFundingGate(amountCents); err != nil {
-			return fmt.Errorf("configure rental payout funding gate: %w", err)
+	if recipientType == payout_order.RecipientBroker && (isRentalDealType(dealType) || isSaleDealType(dealType)) {
+		if _, err := order.EnableFundingGate(amountCents); err != nil {
+			return fmt.Errorf("configure payout funding gate: %w", err)
 		}
 	}
 	order.SourceRef = map[string]any{
@@ -260,8 +260,8 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 			}
 		}
 	}
-	if recipientType == payout_order.RecipientBroker && isRentalDealType(dealType) {
-		persistedOrder, err = s.ensureRentalPayoutFundingGate(ctx, persistedOrder, amountCents)
+	if recipientType == payout_order.RecipientBroker && (isRentalDealType(dealType) || isSaleDealType(dealType)) {
+		persistedOrder, err = s.ensurePayoutFundingGate(ctx, persistedOrder, amountCents)
 		if err != nil {
 			return err
 		}
@@ -282,12 +282,12 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 	return nil
 }
 
-func (s *PayoutOrchestrationService) ensureRentalPayoutFundingGate(ctx context.Context, order *payout_order.PayoutOrder, requiredCents int64) (*payout_order.PayoutOrder, error) {
+func (s *PayoutOrchestrationService) ensurePayoutFundingGate(ctx context.Context, order *payout_order.PayoutOrder, requiredCents int64) (*payout_order.PayoutOrder, error) {
 	expectedStatus := order.Status
 	expectedUpdatedAt := order.UpdatedAt
-	changed, err := order.EnableRentalFundingGate(requiredCents)
+	changed, err := order.EnableFundingGate(requiredCents)
 	if err != nil {
-		return nil, fmt.Errorf("rental payout %s requires historical reconciliation: %w", order.ID, err)
+		return nil, fmt.Errorf("payout %s requires historical reconciliation: %w", order.ID, err)
 	}
 	if !changed {
 		return order, nil

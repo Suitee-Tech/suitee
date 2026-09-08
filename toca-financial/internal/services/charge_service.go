@@ -100,6 +100,7 @@ type ChargeService struct {
 	collectionResolver  chargeCollectionResolver
 	allocationResolver  chargePaymentAllocationResolver
 	paymentJournal      *JournalService
+	saleFunding         *SaleCommissionFundingService
 	invoiceReservations chargeInvoiceReservationLookup
 	db                  *database.PostgresDB
 	paymentTx           chargePaymentTxRunner
@@ -122,6 +123,12 @@ type chargePartyLookup interface {
 
 func NewChargeService(repo charge.RepositoryInterface, rentalConfigRepo rental_charge_config.Repository) *ChargeService {
 	return &ChargeService{repo: repo, rentalConfigRepo: rentalConfigRepo}
+}
+
+// WithSaleCommissionFunding connects signed-sale obligations to collected cash.
+func (s *ChargeService) WithSaleCommissionFunding(funding *SaleCommissionFundingService) *ChargeService {
+	s.saleFunding = funding
+	return s
 }
 
 // SetCommClient wires the messaging service used by Notify. Nil-safe: when
@@ -591,10 +598,11 @@ func (s *ChargeService) ApplySaleEconomicComposition(
 				Description: description, SourceType: sourceType, SourceID: sourceID,
 				AmountCents: amount, EconomicOwnerID: economicOwnerID,
 				SettlementMode: charge.SettlementModeCollection, AllocationType: allocationType,
+				RuleVersionID: plan.PlanHash,
 			})
 		}
 		appendItem("Saldo do proprietário", "sale_owner_proceeds", "owner_proceeds", ownerByCharge[i], c.OwnerID, charge.AllocationTypeOwnerPayable)
-		appendItem("Comissões a corretores", "sale_commission_payable", "broker_commissions", brokerByCharge[i], c.TenantID, charge.AllocationTypeCommissionPayable)
+		appendItem("Comissões a corretores", "sale_commission_payable", "broker_commissions", brokerByCharge[i], c.TenantID, charge.AllocationTypeRevenue)
 		appendItem("Comissão da empresa captadora", "sale_partner_payable", "owner_company_commission", partnerByCharge[i], partnerID, charge.AllocationTypePartnerPayable)
 		appendItem("Royalty de franquia", "sale_royalty_payable", "franchise_royalty", royaltyByCharge[i], royaltyPayeeID, charge.AllocationTypeRoyaltyPayable)
 		appendItem("Retenção da imobiliária", "sale_agency_retained", "agency_retained", retainedByCharge[i], c.TenantID, charge.AllocationTypeRevenue)
@@ -874,6 +882,18 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 			)
 			if err != nil {
 				return nil, fmt.Errorf("build payment allocations: %w", err)
+			}
+		}
+		if current.Type == charge.TypeSale && hasSaleCommissionPool(current) {
+			if s.saleFunding == nil {
+				if s.db != nil {
+					return nil, errors.New("sale commission funding service is required for a signed sale receipt")
+				}
+			} else {
+				allocations, err = s.saleFunding.FundAllocations(ctx, current, paymentID, paidAt, allocations)
+				if err != nil {
+					return nil, fmt.Errorf("fund sale commissions: %w", err)
+				}
 			}
 		}
 		applied, err := current.ApplyPaymentWithAllocations(paymentID, paidAmount, paymentMethod, paidAt, allocationMethod, allocations)

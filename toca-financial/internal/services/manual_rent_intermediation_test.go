@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -96,6 +97,38 @@ func TestManualRentReceiptFundsFrozenIntermediation(t *testing.T) {
 	}
 	if b.AdminFeeCents != 50000 {
 		t.Fatalf("admin fee = %d, want 50000", b.AdminFeeCents)
+	}
+	// A retry starts from the already funded composition. It must not
+	// subtract the same intermediation from the owner's balance twice.
+	want := *receipt.EconomicBreakdown
+	if err := svc.fundRentIntermediation(context.Background(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(want, *receipt.EconomicBreakdown) || len(cfg.IntermediationPlan.FundingEntries) != 1 {
+		t.Fatalf("retry changed economic composition: before=%+v after=%+v", want, receipt.EconomicBreakdown)
+	}
+}
+
+func TestManualRentFundingExcludesDiscountedCash(t *testing.T) {
+	cfg := &rental_charge_config.RentalChargeConfig{ID: "config", TenantID: "tenant", ContractID: "contract", OwnerID: "owner"}
+	if _, err := cfg.FreezeIntermediationPlan(rental_charge_config.IntermediationPlan{PlanHash: "plan", TotalAmountCents: 500000}); err != nil {
+		t.Fatal(err)
+	}
+	svc := &ManualReceiptSettlementService{rentalIntermediation: NewRentalIntermediationService(&rentalFundingConfigRepo{item: cfg}, nil, nil)}
+	receipt := &transaction.Transaction{
+		ID: "discounted-receipt", TenantID: "tenant", ContractID: "contract", DealID: "deal", Date: time.Now(),
+		EconomicBreakdown: &transaction.EconomicBreakdown{
+			Flow: "rent", GrossCents: 500000, DiscountCents: 10000, AdminFeeCents: 50000, OwnerPayableCents: 440000,
+		},
+	}
+	if err := svc.fundRentIntermediation(context.Background(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if receipt.EconomicBreakdown.CommissionPoolCents != 440000 || receipt.EconomicBreakdown.OwnerPayableCents != 0 {
+		t.Fatalf("funding used cash that was not received: %+v", receipt.EconomicBreakdown)
+	}
+	if err := validateManualReceiptBreakdown(receipt); err != nil {
+		t.Fatal(err)
 	}
 }
 

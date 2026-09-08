@@ -1238,6 +1238,14 @@ func (s *TransactionService) settleAndSync(ctx context.Context, id, tenantID str
 	if err := t.MarkPaid(pd, method); err != nil {
 		return nil, err
 	}
+	// Funding updates the frozen receipt composition. Persist that same
+	// composition with the paid status so the journal, transfer and receipt
+	// continue to agree after reload and on an idempotent retry.
+	if manualReceipt && t.EconomicBreakdown != nil && isManualReceiptFlow(t.EconomicBreakdown.Flow) {
+		if err := s.manualReceiptSettlement.EnsureForSettledReceipt(ctx, t); err != nil {
+			return nil, fmt.Errorf("release owner transfer from manual receipt: %w", err)
+		}
+	}
 	if err := s.updateIfCurrent(ctx, t, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
@@ -1254,11 +1262,6 @@ func (s *TransactionService) settleAndSync(ctx context.Context, id, tenantID str
 		}
 		if err := s.postManualCommissionSettlementJournal(ctx, t, linked); err != nil {
 			return nil, err
-		}
-	}
-	if manualReceipt && t.EconomicBreakdown != nil && isManualReceiptFlow(t.EconomicBreakdown.Flow) {
-		if err := s.manualReceiptSettlement.EnsureForSettledReceipt(ctx, t); err != nil {
-			return nil, fmt.Errorf("release owner transfer from manual receipt: %w", err)
 		}
 	}
 	return t, nil
