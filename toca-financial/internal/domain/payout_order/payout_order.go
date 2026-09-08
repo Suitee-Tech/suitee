@@ -140,8 +140,8 @@ var (
 	ErrInvalidSource       = errors.New("invalid source_type")
 	ErrInvalidSettlement   = errors.New("invalid settlement_method")
 	ErrProofRequired       = errors.New("proof is required when marking the order paid")
-	ErrFundingIncomplete   = errors.New("payout is waiting for collected rental funds")
-	ErrFundingGateConflict = errors.New("rental payout funding gate conflicts with existing payout state")
+	ErrFundingIncomplete   = errors.New("payout is waiting for collected funds")
+	ErrFundingGateConflict = errors.New("payout funding gate conflicts with existing payout state")
 )
 
 // New builds a payout order in PENDING_REVIEW state — the default starting

@@ -55,8 +55,9 @@ export function ChartOfAccountsSection() {
           <div>
             <h2 className="flex items-center gap-2 text-base font-semibold"><BookOpen className="size-4" />Plano de contas</h2>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Contas usadas na classificação automática de vendas e locações. Valores de proprietários,
-              vendedores e corretores permanecem como obrigações a pagar; somente a parcela da imobiliária compõe sua receita.
+              Contas usadas na classificação automática de vendas e locações. Valores de proprietários e
+              vendedores são obrigações a pagar. A intermediação compõe a receita bruta, e as comissões
+              dos corretores são despesas e obrigações até o pagamento. A administração é uma receita separada.
             </p>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

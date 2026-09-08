@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -27,6 +28,11 @@ type retryPayoutOrderRepo struct {
 func (r *retryPayoutOrderRepo) Create(_ context.Context, order *payout_order.PayoutOrder) error {
 	r.attempted = order
 	return r.createErr
+}
+
+func (r *retryPayoutOrderRepo) UpdateIfStatus(_ context.Context, order *payout_order.PayoutOrder, _ payout_order.Status, _ time.Time) error {
+	r.existing = order
+	return nil
 }
 
 func (r *retryPayoutOrderRepo) GetBySourceEventID(_ context.Context, tenantID, sourceEventID string) (*payout_order.PayoutOrder, error) {
@@ -114,8 +120,8 @@ func TestPayoutOrchestrationContractSignedRetryLinksPersistedOrder(t *testing.T)
 			Type: "SALE", Value: 2000, CommissionPct: 7.5,
 		},
 		CommissionPlan: &service.ResolvedCommissionPlan{
-			CommissionPct: 7.5,
-			TotalAmountCents:   15000,
+			CommissionPct:    7.5,
+			TotalAmountCents: 15000,
 			Shares: []service.ResolvedCommissionShare{{
 				BrokerID: brokerID, Role: "captador", Percentage: 40, AmountCents: 6000,
 			}},
@@ -131,7 +137,7 @@ func TestPayoutOrchestrationContractSignedRetryLinksPersistedOrder(t *testing.T)
 	assert.Equal(t, 1, commissionRepo.updates)
 }
 
-func TestPayoutOrchestrationContractSignedRetryKeepsIdentityWhenPlanChanges(t *testing.T) {
+func TestPayoutOrchestrationContractSignedRetryRejectsDivergentFrozenAmount(t *testing.T) {
 	const (
 		tenantID   = "tenant-retry"
 		contractID = "contract-retry"
@@ -173,16 +179,18 @@ func TestPayoutOrchestrationContractSignedRetryKeepsIdentityWhenPlanChanges(t *t
 		// Simula redrive posterior a uma mudança de regra. Label, percentual e
 		// valor mudaram, mas a origem econômica e o beneficiário são os mesmos.
 		CommissionPlan: &service.ResolvedCommissionPlan{
-			CommissionPct: 7.5,
-			TotalAmountCents:   15000,
+			CommissionPct:    7.5,
+			TotalAmountCents: 15000,
 			Shares: []service.ResolvedCommissionShare{{
 				BrokerID: brokerID, Role: "captador", Percentage: 35, AmountCents: 5250,
 			}},
 		},
 	}
 
-	require.NoError(t, payoutService.OnContractSigned(context.Background(), in))
+	require.ErrorIs(t, payoutService.OnContractSigned(context.Background(), in), payout_order.ErrFundingGateConflict)
 	require.NotNil(t, payoutRepo.attempted)
+	assert.Empty(t, comm.PayoutOrderID, "a conflicting obligation must not be linked")
+	assert.Equal(t, int64(6000), existing.AmountCents, "the frozen obligation must remain unchanged")
 	assert.Equal(t, "Comissão captador (35.0%)", payoutRepo.attempted.RecipientLabel)
 	assert.Equal(t, int64(5250), payoutRepo.attempted.AmountCents)
 	assert.Equal(t, sourceEventID, payoutRepo.attempted.SourceEventID)

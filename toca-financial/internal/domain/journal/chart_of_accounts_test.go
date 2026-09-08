@@ -56,6 +56,8 @@ func TestClassifyLegAccountPreservesEconomicOwnership(t *testing.T) {
 		{"sale agency revenue", Leg{Account: AccountRevenue, Flow: "sale"}, CodeSaleIntermediation, NatureRevenue},
 		{"rental administration", Leg{Account: AccountRevenue, Flow: "rent", AllocationPurpose: string(charge.AllocationPurposeAdminFee)}, CodeRentalAdministration, NatureRevenue},
 		{"rental agency intermediation", Leg{Account: AccountRevenue, Flow: "rent", AllocationPurpose: string(charge.AllocationPurposeRentalIntermediationAgency)}, CodeRentalIntermediation, NatureRevenue},
+		{"rental gross intermediation funds broker", Leg{Account: AccountRevenue, Flow: "rent", AllocationPurpose: string(charge.AllocationPurposeRentalIntermediationBroker)}, CodeRentalIntermediation, NatureRevenue},
+		{"legacy gross intermediation funds broker", Leg{Account: AccountRevenue, AllocationPurpose: string(charge.AllocationPurposeRentalIntermediationBroker)}, CodeRentalIntermediation, NatureRevenue},
 		{"rental purpose still pending", Leg{Account: AccountRevenue, Flow: "rent"}, CodeRentalRevenuePending, NatureRevenue},
 		{"legacy revenue still pending", Leg{Account: AccountRevenue}, CodeRevenuePending, NatureRevenue},
 		{"legacy recorded rental purpose", Leg{Account: AccountRevenue, AllocationPurpose: string(charge.AllocationPurposeAdminFee)}, CodeRentalAdministration, NatureRevenue},

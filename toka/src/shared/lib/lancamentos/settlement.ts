@@ -68,7 +68,8 @@ const transactionEffects = (l: TransactionLancamento): SettlementEffectRow[] => 
       { label: "Comissões a corretores", value: moneyCents(bd.commission_payable_cents) },
       ...(bd.partner_payable_cents > 0 ? [{ label: "Parceiros e entidades", value: moneyCents(bd.partner_payable_cents) } as const] : []),
       { label: "Obrigação ao proprietário", value: moneyCents(bd.owner_payable_cents), accent: "ok" },
-      { label: "Receita efetiva da imobiliária", value: moneyCents(bd.agency_retained_cents), accent: "ok" },
+      { label: "Receita bruta de intermediação", value: moneyCents(bd.agency_retained_cents + bd.commission_payable_cents) },
+      { label: "Saldo retido pela imobiliária", value: moneyCents(bd.agency_retained_cents), accent: "ok" },
     ];
   }
   const direction = l.kind_data.direction;
@@ -126,8 +127,9 @@ export function deriveSettlementEffects(action: SettlementConfirmAction, lancame
         accounting: isSale
           ? [
               "Débito: Caixa (valor recebido).",
-              "Crédito: Comissões a pagar, Obrigação ao proprietário e Parceiros.",
-              "Crédito: Receita da imobiliária (receita efetiva).",
+              "Crédito: Obrigação ao proprietário e Parceiros.",
+              "Crédito: Receita bruta de intermediação.",
+              "Débito: Despesa de comissão; crédito: Comissões a pagar.",
             ]
           : direction === "entrada"
             ? ["Débito: Caixa.", "Crédito: Receita / Conta a receber."]

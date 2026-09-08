@@ -117,7 +117,7 @@ func TestLegacyRentalObligationsGainFundingGateOnSafeRedrive(t *testing.T) {
 	}
 	payoutRepo := &rentalFundingPayoutRepo{item: legacyPayout}
 	payoutService := NewPayoutOrchestrationService(payoutRepo, nil, nil)
-	upgradedPayout, err := payoutService.ensureRentalPayoutFundingGate(context.Background(), legacyPayout, 500000)
+	upgradedPayout, err := payoutService.ensurePayoutFundingGate(context.Background(), legacyPayout, 500000)
 	if err != nil {
 		t.Fatal(err)
 	}
