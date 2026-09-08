@@ -26,6 +26,8 @@ export interface TransactionEconomicBreakdown {
   agency_retained_cents: number;
   owner_payable_cents: number;
   discount_cents: number;
+  /** Recurring administration revenue, separate from rental intermediation. */
+  admin_fee_cents?: number;
 }
 
 export interface TransactionDTO {

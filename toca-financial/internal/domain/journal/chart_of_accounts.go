@@ -104,7 +104,8 @@ func ClassifyLegAccount(leg Leg) (ChartAccount, bool) {
 		// Purpose is a recorded allocation dimension. It can identify rental
 		// revenue on older legs that predate the explicit modality field.
 		if leg.AllocationPurpose == string(charge.AllocationPurposeAdminFee) ||
-			leg.AllocationPurpose == string(charge.AllocationPurposeRentalIntermediationAgency) {
+			leg.AllocationPurpose == string(charge.AllocationPurposeRentalIntermediationAgency) ||
+			leg.AllocationPurpose == string(charge.AllocationPurposeRentalIntermediationBroker) {
 			code = rentalRevenueCode(leg.AllocationPurpose)
 		}
 	}
@@ -120,7 +121,7 @@ func rentalRevenueCode(purpose string) string {
 	switch charge.AllocationPurpose(purpose) {
 	case charge.AllocationPurposeAdminFee:
 		return CodeRentalAdministration
-	case charge.AllocationPurposeRentalIntermediationAgency:
+	case charge.AllocationPurposeRentalIntermediationAgency, charge.AllocationPurposeRentalIntermediationBroker:
 		return CodeRentalIntermediation
 	default:
 		return CodeRentalRevenuePending
