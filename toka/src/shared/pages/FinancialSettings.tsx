@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { Loader2, Save, Percent, Calendar, DollarSign, FileCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card } from '../ui/card';
 import { Button } from '../ui/button';
+import { ChartOfAccountsSection } from '../components/finance/ChartOfAccountsSection';
+import { FinancialFlowSummary } from '../components/finance/FinancialFlowSummary';
 import { tenantFinancialSettingsService, type TenantFinancialSettings } from '../services/tenantFinancialSettings.service';
 import { commissionRulesService, type CommissionRole, type CommissionRule } from '../services/commissionRules.service';
 import {
@@ -22,22 +25,33 @@ const ROLE_LABELS: Record<CommissionRole, string> = {
 };
 
 const TABS = [
-  { id: 'defaults', label: 'Defaults' },
+  { id: 'defaults', label: 'Valores padrão' },
   { id: 'rules', label: 'Comissão por papel' },
   { id: 'payout', label: 'Repasse' },
+  { id: 'accounts', label: 'Plano de contas' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
 
 export default function FinancialSettings() {
-  const [tab, setTab] = useState<TabId>('defaults');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
+  const tab: TabId = TABS.find((item) => item.id === requestedTab)?.id ?? 'defaults';
+  const setTab = (nextTab: TabId) => setSearchParams((params) => {
+    params.set('tab', nextTab);
+    return params;
+  });
   const [settings, setSettings] = useState<TenantFinancialSettings | null>(null);
   const [rules, setRules] = useState<CommissionRule[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setLoadFailed(false);
     (async () => {
       try {
         const [s, r] = await Promise.all([
@@ -48,6 +62,8 @@ export default function FinancialSettings() {
         setSettings(s);
         setRules(r);
       } catch (err) {
+        if (!active) return;
+        setLoadFailed(true);
         console.error(err);
         toast.error('Não foi possível carregar as configurações financeiras.');
       } finally {
@@ -57,7 +73,7 @@ export default function FinancialSettings() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadAttempt]);
 
   const updateField = <K extends keyof TenantFinancialSettings>(key: K, value: TenantFinancialSettings[K]) => {
     setSettings((prev) => (prev ? { ...prev, [key]: value } : prev));
@@ -109,14 +125,6 @@ export default function FinancialSettings() {
     }
   };
 
-  if (loading || !settings) {
-    return (
-      <div className="p-8 flex items-center justify-center">
-        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
   const distribution = calculateCommissionDistribution(rules);
 
   return (
@@ -124,17 +132,18 @@ export default function FinancialSettings() {
       <div>
         <h1 className="text-2xl font-bold text-foreground">Configurações financeiras</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Defaults aplicados a todo o tenant quando um contrato não traz override próprio.
+          Valores padrão, divisão de comissões e contas usadas nos contratos de venda e locação.
         </p>
       </div>
 
-      <div className="flex gap-1 border-b border-border">
+      <div className="flex gap-1 overflow-x-auto border-b border-border" role="group" aria-label="Seções das configurações financeiras">
         {TABS.map((t) => (
           <button
             key={t.id}
             type="button"
+            aria-pressed={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+            className={`whitespace-nowrap px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
               tab === t.id
                 ? 'border-primary-600 text-primary-600'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -145,7 +154,22 @@ export default function FinancialSettings() {
         ))}
       </div>
 
-      {tab === 'defaults' && (
+      {tab === 'accounts' && <ChartOfAccountsSection />}
+
+      {tab !== 'accounts' && loading && (
+        <div role="status" className="flex items-center justify-center gap-2 p-8 text-sm text-muted-foreground">
+          <Loader2 className="size-5 animate-spin" />Carregando configurações…
+        </div>
+      )}
+
+      {tab !== 'accounts' && !loading && (loadFailed || !settings) && (
+        <Card className="space-y-3 p-6" role="alert">
+          <p className="text-sm">Não foi possível carregar as configurações financeiras.</p>
+          <Button variant="outline" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Tentar novamente</Button>
+        </Card>
+      )}
+
+      {tab === 'defaults' && !loading && settings && (
         <Card className="p-6 space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <NumberField
@@ -172,14 +196,14 @@ export default function FinancialSettings() {
               step={1}
             />
             <NumberField
-              label="Comissão padrão SALE (%)"
+              label="Comissão padrão de venda (%)"
               icon={<DollarSign className="w-4 h-4" />}
               value={settings.default_commission_pct_sale}
               onChange={(v) => updateField('default_commission_pct_sale', v)}
               help="Sobre o valor total da venda"
             />
             <NumberField
-              label="Comissão padrão RENT (%)"
+              label="Comissão padrão de locação (%)"
               icon={<DollarSign className="w-4 h-4" />}
               value={settings.default_commission_pct_rent}
               onChange={(v) => updateField('default_commission_pct_rent', v)}
@@ -196,12 +220,13 @@ export default function FinancialSettings() {
         </Card>
       )}
 
-      {tab === 'rules' && (
+      {tab === 'rules' && !loading && settings && (
         <Card className="p-6 space-y-4">
           <div>
             <p className="text-sm font-semibold mb-2">Divisão da comissão por papel do corretor</p>
             <p className="text-xs text-muted-foreground">
-              A imobiliária recebe automaticamente o restante. Papéis com 0% não participam.
+              O restante é atribuído à imobiliária. Papéis com 0% não participam.
+              A assinatura provisiona a comissão, e sua liberação depende da cobertura pelos recebimentos.
             </p>
           </div>
           <div className="space-y-3">
@@ -277,7 +302,9 @@ export default function FinancialSettings() {
         </Card>
       )}
 
-      {tab === 'payout' && (
+      {tab === 'payout' && !loading && settings && (
+        <div className="space-y-5">
+        <FinancialFlowSummary />
         <Card className="p-6 space-y-4">
           <label className="flex items-center gap-3 cursor-pointer">
             <input
@@ -294,14 +321,15 @@ export default function FinancialSettings() {
             </div>
           </label>
         </Card>
+        </div>
       )}
 
-      <div className="flex justify-end">
+      {tab !== 'accounts' && !loading && settings && !loadFailed && <div className="flex justify-end">
         <Button onClick={handleSave} disabled={saving || (tab === 'rules' && distribution.overallocated)}>
           {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
           Salvar alterações
         </Button>
-      </div>
+      </div>}
     </div>
   );
 }

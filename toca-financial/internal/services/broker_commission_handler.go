@@ -443,7 +443,7 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 		ledgerTransactionID := ledgerIDs[commissionLedgerKey(share.BrokerID, share.Role)]
 		var c *commission.Commission
 		var err error
-		if isRentalDealType(p.Type) {
+		if isRentalDealType(p.Type) || isSaleDealType(p.Type) {
 			c, err = h.commissionService.createWithRoleFromEventAndLedger(
 				ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role,
 				share.Percentage, float64(share.AmountCents)/100.0, p.TenantID,

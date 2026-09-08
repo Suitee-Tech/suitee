@@ -1,6 +1,8 @@
 import { forwardRef, useImperativeHandle, useState, useEffect, useCallback } from "react";
 import { Loader2, DollarSign, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
+import { Link } from "react-router";
+import { Can } from "../../permissions/Can";
 import { useAuth } from "../../context/AuthContext";
 import { tenantFinancialSettingsService, type TenantFinancialSettings } from "../../services/tenantFinancialSettings.service";
 import { commissionRulesService, type CommissionRole, type CommissionRule } from "../../services/commissionRules.service";
@@ -133,6 +135,14 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
 
   return (
     <div className="space-y-6">
+      <Can permission="finance:write">
+        <div className="rounded-xl border border-border bg-card p-4 text-sm">
+          <p className="text-muted-foreground">Consulte como as comissões e os repasses de vendas e locações são classificados.</p>
+          <Link to="/configuracoes/financeiro?tab=accounts" className="mt-2 inline-block font-semibold text-primary-600 hover:underline">
+            Ver plano de contas e fluxo financeiro
+          </Link>
+        </div>
+      </Can>
       {/* ── Comissão padrão (SALE / RENT) ── */}
       <SectionCard title="Percentual de comissão padrão" subtitle="Aplicado automaticamente quando um contrato ou negócio não define um percentual próprio.">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

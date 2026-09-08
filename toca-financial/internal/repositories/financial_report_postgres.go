@@ -217,6 +217,9 @@ func transactionOwnRevenueCentsSQL(alias string) string {
 	return `CASE WHEN LOWER(BTRIM(COALESCE(` + breakdown + `->>'flow', ''))) IN ('sale', 'rent')
 		AND NULLIF(` + breakdown + `->>'agency_retained_cents', '') IS NOT NULL
 		THEN GREATEST(COALESCE(NULLIF(` + breakdown + `->>'agency_retained_cents', '')::bigint, 0), 0)
+		   + CASE WHEN LOWER(BTRIM(COALESCE(` + breakdown + `->>'flow', ''))) = 'rent'
+		          THEN GREATEST(COALESCE(NULLIF(` + breakdown + `->>'admin_fee_cents', '')::bigint, 0), 0)
+		          ELSE 0 END
 		ELSE ABS(ROUND(COALESCE(NULLIF(` + alias + `.metadata->>'value', '')::numeric, 0) * 100))::bigint END`
 }
 

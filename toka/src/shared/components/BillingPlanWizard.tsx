@@ -12,6 +12,7 @@ import {
 import { Button } from "../ui/button";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 import { MoneyInput } from "../ui/money-input";
+import { FinancialFlowSummary } from "./finance/FinancialFlowSummary";
 import { rentalChargeConfigService, BundledItem } from "../services/rentalChargeConfig.service";
 import {
   saleBillingPlanService,
@@ -308,6 +309,7 @@ export function BillingPlanWizard({
 
         {contractType === "RENT" ? (
           <div className="flex-1 overflow-y-auto p-6 space-y-6">
+            <FinancialFlowSummary flow="rent" compact />
             <div className="rounded-xl border border-primary-100 bg-primary-50 p-4 text-sm text-primary-800">
               Valores adicionados aqui são <strong>somados ao aluguel</strong> e discriminados na mesma cobrança.
               Consumos variáveis devem ser vinculados em Contas e lançados por competência. A taxa de administração
@@ -406,6 +408,7 @@ export function BillingPlanWizard({
           </div>
         ) : (
           <form onSubmit={handleSaleSave} className="flex-1 overflow-y-auto p-6 space-y-5">
+            <FinancialFlowSummary flow="sale" compact />
             <div>
               <label className="block text-sm font-bold mb-1">Estrutura do recebimento</label>
               <div className="flex gap-2">
