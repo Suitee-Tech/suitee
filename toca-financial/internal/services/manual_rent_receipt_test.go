@@ -150,7 +150,7 @@ func TestTransferServiceCreatesOneOwnerTransferForManualRentReceipt(t *testing.T
 	assert.Equal(t, int64(8_000_000), created.OwnerBalance.TotalCents)
 	assert.Equal(t, int64(8_000_000), created.OwnerBalance.AvailableCents())
 	assert.Equal(t, int64(1_000_000), created.EconomicBreakdown.AdminFeeCents)
-	assert.Equal(t, int64(1_400_000), created.EconomicBreakdown.AgencyRevenueCents)
+	assert.Equal(t, int64(2_000_000), created.EconomicBreakdown.AgencyRevenueCents)
 	assert.Equal(t, int64(600_000), created.EconomicBreakdown.CommissionPayableCents)
 	assert.Equal(t, int64(400_000), created.EconomicBreakdown.AgencyRetainedCents)
 
@@ -158,5 +158,19 @@ func TestTransferServiceCreatesOneOwnerTransferForManualRentReceipt(t *testing.T
 	require.NoError(t, err)
 	require.False(t, wasCreated)
 	assert.Equal(t, created.ID, retry.ID)
+	assert.Len(t, repo.items, 1)
+
+	// Compatibility with a transfer posted before broker funding was split
+	// from retained revenue: its historical payload and identity stay intact.
+	created.EconomicBreakdown.CommissionPayableCents = 0
+	created.EconomicBreakdown.CommissionFundedCents = 0
+	created.EconomicBreakdown.IntermediationRevenueCents = 0
+	created.EconomicBreakdown.AgencyRetainedCents = receipt.EconomicBreakdown.CommissionPoolCents
+	legacy := *created.EconomicBreakdown
+	repo.items[0] = cloneOwnerTransfer(created)
+	retry, wasCreated, err = svc.EnsureForManualRentReceipt(context.Background(), receipt, "owner-rent", "property-rent")
+	require.NoError(t, err)
+	require.False(t, wasCreated)
+	assert.Equal(t, legacy, *retry.EconomicBreakdown)
 	assert.Len(t, repo.items, 1)
 }

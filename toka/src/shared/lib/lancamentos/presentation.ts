@@ -414,6 +414,7 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
   let allocatedOwnerCents = 0;
   let allocatedAgencyCents = 0;
   let allocatedCommissionCents = 0;
+  let allocatedCommissionFundedCents = 0;
   let allocatedPartnerCents = 0;
   let allocatedReservedCents = 0;
   let allocationCount = 0;
@@ -427,6 +428,7 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
           if (lineItem?.settlement_mode === "liquidacao_direta") allocatedReservedCents += allocation.amount_cents;
         } else if (allocation.allocation_type === "revenue") {
           allocatedAgencyCents += allocation.amount_cents;
+          if (allocation.purpose === "rental_intermediation_broker") allocatedCommissionFundedCents += allocation.amount_cents;
         } else if (allocation.allocation_type === "commission_payable") {
           allocatedCommissionCents += allocation.amount_cents;
         } else if (allocation.allocation_type === "partner_payable" || allocation.allocation_type === "royalty_payable") {
@@ -501,7 +503,9 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
     return sum + (item.kind_data.funded_amount_cents ?? 0);
   }, 0);
   const intermediationFundedCents = Math.max(
+    transactionBreakdown?.commission_funded_cents ?? 0,
     transferBreakdown?.commission_funded_cents ?? 0,
+    allocatedCommissionFundedCents,
     allocatedCommissionCents,
     fundedByCommissionCents,
   );
@@ -515,12 +519,17 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
     ?? transactionBreakdown?.admin_fee_cents
     ?? (componentAdminFeeCents > 0 ? componentAdminFeeCents : legacyAdminCents);
   const ownerExpenseCents = Math.max(projectedReservedCents, legacyExpenseCents, reservedCents ?? 0);
-  const agencyExpenseCents = Math.round(components
+  const ownExpenseCents = Math.round(components
     .filter((component) => component.billing === "agency_expense")
     .reduce((sum, component) => sum + component.amount, 0) * 100);
-  // Manual rent freezes gross intermediation revenue but not its broker expense
-  // split. Do not present that gross amount as a verified agency margin.
-  const unknownBrokerExpense = !!transactionBreakdown && transactionBreakdown.commission_pool_cents > 0;
+  // Only the broker funding attributed to this receipt belongs in its margin.
+  // Contract-wide funded balances can include later rents and must not be
+  // subtracted from every month again. Legacy unknown splits remain explicit.
+  const receiptBrokerExpenseCents = transactionBreakdown?.commission_funding_known
+    ? transactionBreakdown.commission_funded_cents ?? 0
+    : transferBreakdown?.commission_funded_cents ?? allocatedCommissionFundedCents;
+  const agencyExpenseCents = ownExpenseCents + receiptBrokerExpenseCents;
+  const unknownBrokerExpense = !!transactionBreakdown && transactionBreakdown.commission_pool_cents > 0 && !transactionBreakdown.commission_funding_known;
   const baseRentCents = Math.round(components.filter((component) => component.isBaseRent).reduce((sum, component) => sum + component.amount, 0) * 100);
   const includedChargesCents = Math.round(components.filter((component) => component.billing === "included" && !component.isBaseRent).reduce((sum, component) => sum + component.amount, 0) * 100);
   const separateChargesCents = Math.round(components.filter((component) => component.billing === "separate").reduce((sum, component) => sum + component.amount, 0) * 100);
@@ -551,7 +560,9 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
     flow: "rent",
     gross: rental.chargedTotal,
     ownerPayable: rental.ownerPayable ?? 0,
-    commissionPayable: (transferBreakdown?.commission_payable_cents ?? Math.max(allocatedCommissionCents, intermediationRequiredCents)) / 100,
+    commissionPayable: (transactionBreakdown?.commission_funding_known
+      ? Math.max(transactionBreakdown.commission_payable_cents, intermediationRequiredCents)
+      : transferBreakdown?.commission_payable_cents ?? Math.max(allocatedCommissionCents, intermediationRequiredCents)) / 100,
     partnerPayable: (transferBreakdown?.partner_payable_cents ?? allocatedPartnerCents) / 100,
     agencyRevenue: rental.agencyRevenue ?? 0,
     discounts: transactionBreakdown ? transactionBreakdown.discount_cents / 100 : charges.reduce((sum, charge) => sum + (charge.discount || 0), 0),

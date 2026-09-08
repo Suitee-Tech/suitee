@@ -169,9 +169,14 @@ func TestManualRentFinancialJourneyPostgresPreservesFundingAndReceiptComposition
 			t.Fatalf("settle rental receipt %d: %v", i, err)
 		}
 		persisted, err := txRepo.GetByID(ctx, tenantID, receipt.ID)
+		fundedThisReceipt := want.brokerFundedCents
+		if i > 0 {
+			fundedThisReceipt -= cases[i-1].brokerFundedCents
+		}
 		wantBreakdown := transaction.EconomicBreakdown{
 			Flow: "rent", GrossCents: want.grossCents, AdminFeeCents: want.feeCents,
-			CommissionPoolCents: want.appliedCents, AgencyRetainedCents: want.appliedCents, OwnerPayableCents: want.ownerCents,
+			CommissionPoolCents: want.appliedCents, AgencyRetainedCents: want.appliedCents - fundedThisReceipt, OwnerPayableCents: want.ownerCents,
+			CommissionPayableCents: fundedThisReceipt, CommissionFundedCents: fundedThisReceipt, CommissionFundingKnown: true,
 		}
 		if err != nil || persisted == nil || persisted.EconomicBreakdown == nil ||
 			transaction.CanonicalStatus(persisted.Status) != transaction.StatusPaid ||

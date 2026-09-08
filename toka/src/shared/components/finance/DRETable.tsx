@@ -12,9 +12,11 @@ interface DRETableProps {
 }
 
 const REVENUE_LABELS: Record<string, string> = {
-  RENT: 'Aluguel',
-  SALE: 'Venda',
+  RENT: 'Serviços de locação',
+  SALE: 'Intermediação de vendas',
   SALE_AGENCY_RETAINED: 'Corretagem retida na venda',
+  SALE_INTERMEDIATION: 'Intermediação de vendas',
+  RENT_INTERMEDIATION: 'Intermediação e administração de locações',
   RENT_AGENCY_RETAINED: 'Taxa retida na locação',
   RECEITA_MANUAL: 'Receita manual',
   'RECEITA MANUAL': 'Receita manual',
@@ -71,8 +73,14 @@ export function DRETable({ data, loading }: DRETableProps) {
 
       <div className="mb-4 flex gap-2 rounded-xl border border-status-info/20 bg-status-info-soft p-3 text-xs text-muted-foreground">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-status-info" aria-hidden="true" />
-        <p>Valores de proprietários, corretores e parceiros aparecem no fluxo de caixa e nas obrigações, mas não são receita nem despesa própria novamente.</p>
+        <p>Repasses a proprietários e parceiros liquidam obrigações de terceiros. Comissões suportadas pela imobiliária são despesas próprias; o pagamento baixa a obrigação provisionada. Este resultado considera os recebimentos e pagamentos do período.</p>
       </div>
+
+      {!!data.unclassified_receipts_cents && (
+        <p role="status" className="mb-4 rounded-xl border border-border p-3 text-sm text-muted-foreground">
+          Recebimentos a classificar: {formatMoneyBR(centsToReais(data.unclassified_receipts_cents))}. Esses valores estão no fluxo de caixa e ficam fora da receita própria até a identificação de seus beneficiários.
+        </p>
+      )}
 
       <div className="space-y-1">
         <button

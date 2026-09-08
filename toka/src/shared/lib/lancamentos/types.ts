@@ -148,6 +148,8 @@ export interface TransactionKindData {
     commission_pool_cents: number;
     admin_fee_cents?: number;
     commission_payable_cents: number;
+    commission_funded_cents?: number;
+    commission_funding_known?: boolean;
     partner_payable_cents: number;
     agency_retained_cents: number;
     owner_payable_cents: number;

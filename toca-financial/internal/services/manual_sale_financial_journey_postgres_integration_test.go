@@ -98,6 +98,11 @@ func TestManualSaleFinancialJourneyPostgresClosesCashAndLiabilities(t *testing.T
 		t.Fatalf("manual sale outputs = %#v", outputs)
 	}
 	receipt := outputs[0].Transaction
+	provisioned, err := journalService.AccountBalanceByFlow(ctx, tenantID, journal.AccountCommissionPayable)
+	if err != nil || provisioned["sale"] != -3_528_000 {
+		t.Fatalf("sale commission provision by flow = %+v, err=%v", provisioned, err)
+	}
+	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountCash, 0)
 	if receipt.EconomicBreakdown == nil || receipt.EconomicBreakdown.OwnerPayableCents != 92_120_000 ||
 		receipt.EconomicBreakdown.CommissionPayableCents != 3_528_000 || receipt.EconomicBreakdown.AgencyRetainedCents != 2_352_000 {
 		t.Fatalf("manual sale waterfall = %+v", receipt.EconomicBreakdown)
@@ -219,12 +224,45 @@ func TestManualSaleFinancialJourneyPostgresClosesCashAndLiabilities(t *testing.T
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountCash, 2_367_000)
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountOwnerPayable, 0)
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountCommissionPayable, 0)
+	remainingByFlow, err := journalService.AccountBalanceByFlow(ctx, tenantID, journal.AccountCommissionPayable)
+	if err != nil || remainingByFlow["sale"] != 0 {
+		t.Fatalf("settled sale commission provision by flow = %+v, err=%v", remainingByFlow, err)
+	}
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountTaxWithheld, -10_000)
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountOtherPayable, -5_000)
 	// GROSS model: the receipt recognizes the full commission as revenue
 	// (3_528_000 brokers + 2_352_000 retention) and the broker share is expensed.
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountRevenue, -5_880_000)
 	assertJournalAccountBalance(t, ctx, journalService, tenantID, journal.AccountCommissionExpense, 3_528_000)
+
+	// The realized report must use the same gross model as the posted journal:
+	// broker expenses count once, while the seller's 921,200 stays out of DRE.
+	reports := repositories.NewFinancialReportPostgresRepository(db)
+	dre, err := NewFinancialReportService(reports).DRE(ctx, tenantID, time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), time.Now().UTC().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("manual sale DRE: %v", err)
+	}
+	var revenueCents, expenseCents int64
+	for _, category := range dre.Revenue {
+		revenueCents += category.TotalCents
+	}
+	for _, category := range dre.Expense {
+		expenseCents += category.TotalCents
+	}
+	if revenueCents != 5_880_000 || expenseCents != 3_528_000 || dre.NetCents != 2_352_000 {
+		t.Fatalf("manual sale DRE: revenue=%d expense=%d net=%d", revenueCents, expenseCents, dre.NetCents)
+	}
+	cashflow, err := reports.CashFlowByDay(ctx, tenantID, dre.From, dre.To)
+	if err != nil {
+		t.Fatalf("manual sale cash flow: %v", err)
+	}
+	var cashNet int64
+	for _, day := range cashflow {
+		cashNet += day.InflowCents - day.OutflowCents
+	}
+	if cashNet != 2_367_000 {
+		t.Fatalf("cash flow net = %d, want 2367000 excluding unpaid withholdings", cashNet)
+	}
 
 	position, err := repositories.NewFinancialReportPostgresRepository(db).KpisSnapshot(ctx, tenantID)
 	if err != nil {
