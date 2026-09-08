@@ -354,6 +354,9 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 			switch allocation.AllocationType {
 			case charge.AllocationTypeRevenue:
 				agencyRevenueCents += allocation.AmountCents
+				if c.Type == charge.TypeSale && allocation.Purpose == charge.AllocationPurposeSaleCommissionBroker {
+					commissionFundedCents += allocation.AmountCents
+				}
 			case charge.AllocationTypeCommissionPayable:
 				commissionPayableCents += allocation.AmountCents
 			case charge.AllocationTypePartnerPayable, charge.AllocationTypeRoyaltyPayable, charge.AllocationTypeTaxWithheld:
@@ -404,7 +407,7 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 	}
 	agencyRetainedCents := baseRevenueCents + intermediationAgencyCents
 	if c.Type == charge.TypeSale {
-		agencyRetainedCents = agencyRevenueCents
+		agencyRetainedCents = agencyRevenueCents - commissionFundedCents
 	}
 	return paidChargeTransferComposition{
 		grossRentCents:             grossCents,

@@ -114,7 +114,7 @@ func TestManualRentFundingExcludesDiscountedCash(t *testing.T) {
 	if _, err := cfg.FreezeIntermediationPlan(rental_charge_config.IntermediationPlan{PlanHash: "plan", TotalAmountCents: 500000}); err != nil {
 		t.Fatal(err)
 	}
-	svc := &ManualReceiptSettlementService{rentalIntermediation: NewRentalIntermediationService(&rentalFundingConfigRepo{item: cfg}, nil, nil)}
+	svc := &ManualReceiptSettlementService{rentalIntermediation: NewRentalIntermediationService(&rentalFundingConfigRepo{item: cfg}, NewCommissionService(&rentalFundingCommissionRepo{}), &rentalFundingPayoutRepo{})}
 	receipt := &transaction.Transaction{
 		ID: "discounted-receipt", TenantID: "tenant", ContractID: "contract", DealID: "deal", Date: time.Now(),
 		EconomicBreakdown: &transaction.EconomicBreakdown{

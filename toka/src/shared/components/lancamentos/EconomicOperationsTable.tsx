@@ -129,9 +129,10 @@ export function EconomicOperationsTable({ operations, onSelect, onOpenRentalPlan
               {operation.breakdown && !rental && (
                 <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-3 sm:grid-cols-4">
                   <BreakdownValue label="Ao proprietário" value={operation.breakdown.ownerPayable} />
-                  <BreakdownValue label="Comissões" value={operation.breakdown.commissionPayable} />
+                  <BreakdownValue label="Comissões a pagar" value={operation.breakdown.commissionPayable} />
                   <BreakdownValue label="Parceiros" value={operation.breakdown.partnerPayable} />
-                  <BreakdownValue label="Receita da imobiliária" value={operation.breakdown.agencyRevenue} accent />
+                  <BreakdownValue label="Receita bruta de intermediação" value={operation.breakdown.agencyRevenue} />
+                  {operation.breakdown.agencyNet !== undefined && <BreakdownValue label="Saldo retido pela imobiliária" value={operation.breakdown.agencyNet} accent />}
                 </div>
               )}
             </button>

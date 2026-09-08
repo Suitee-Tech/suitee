@@ -23,6 +23,7 @@ export interface EconomicOperationBreakdown {
   commissionPayable: number;
   partnerPayable: number;
   agencyRevenue: number;
+  agencyNet?: number;
   discounts: number;
   availableToOwner?: number;
   rental?: RentalEconomicSummary;
@@ -389,6 +390,8 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
       })),
   ];
   const transferBreakdown = transfers.find((transfer) => transfer.economic_breakdown)?.economic_breakdown;
+  const economicReceipt = transactions.find((item) => item.kind_data.direction === "entrada" && item.kind_data.economic_breakdown?.flow === "rent");
+  const transactionBreakdown = economicReceipt?.kind_data.economic_breakdown;
 
   const listedChargeCents = charges.length > 0
     ? charges.reduce((sum, charge) => sum + Math.round((charge.total_amount ?? charge.amount) * 100), 0)
@@ -463,6 +466,12 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
     availableToOwnerCents = transferBreakdown.available_cents;
     reservedCents = transferBreakdown.reserved_cents;
     agencyRevenueCents = transferBreakdown.agency_revenue_cents || transferBreakdown.agency_retained_cents;
+  } else if (transactionBreakdown) {
+    allocationState = economicReceipt?.status === "pago" || economicReceipt?.status === "processado" ? "allocated" : "projected";
+    ownerPayableCents = transactionBreakdown.owner_payable_cents;
+    availableToOwnerCents = transactionBreakdown.owner_payable_cents;
+    reservedCents = 0;
+    agencyRevenueCents = transactionBreakdown.agency_retained_cents + transactionBreakdown.commission_payable_cents + (transactionBreakdown.admin_fee_cents ?? 0);
   } else if (allocationCount > 0) {
     allocationState = "allocated";
     ownerPayableCents = allocatedOwnerCents;
@@ -501,13 +510,17 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
   const componentAdminFeeCents = Math.round(components
     .filter((component) => component.sourceId === "admin_fee")
     .reduce((sum, component) => sum + component.amount, 0) * 100);
-  const hasAdminFeeEvidence = transferBreakdown?.admin_fee_cents !== undefined || componentAdminFeeCents > 0 || legacySource?.admin_fee !== undefined;
+  const hasAdminFeeEvidence = transferBreakdown?.admin_fee_cents !== undefined || transactionBreakdown?.admin_fee_cents !== undefined || componentAdminFeeCents > 0 || legacySource?.admin_fee !== undefined;
   const adminFeeCents = transferBreakdown?.admin_fee_cents
+    ?? transactionBreakdown?.admin_fee_cents
     ?? (componentAdminFeeCents > 0 ? componentAdminFeeCents : legacyAdminCents);
   const ownerExpenseCents = Math.max(projectedReservedCents, legacyExpenseCents, reservedCents ?? 0);
   const agencyExpenseCents = Math.round(components
     .filter((component) => component.billing === "agency_expense")
     .reduce((sum, component) => sum + component.amount, 0) * 100);
+  // Manual rent freezes gross intermediation revenue but not its broker expense
+  // split. Do not present that gross amount as a verified agency margin.
+  const unknownBrokerExpense = !!transactionBreakdown && transactionBreakdown.commission_pool_cents > 0;
   const baseRentCents = Math.round(components.filter((component) => component.isBaseRent).reduce((sum, component) => sum + component.amount, 0) * 100);
   const includedChargesCents = Math.round(components.filter((component) => component.billing === "included" && !component.isBaseRent).reduce((sum, component) => sum + component.amount, 0) * 100);
   const separateChargesCents = Math.round(components.filter((component) => component.billing === "separate").reduce((sum, component) => sum + component.amount, 0) * 100);
@@ -524,8 +537,8 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
     availableToOwner: availableToOwnerCents === undefined ? undefined : availableToOwnerCents / 100,
     reservedForExpenses: reservedCents === undefined ? undefined : reservedCents / 100,
     agencyRevenue: agencyRevenueCents === undefined ? undefined : agencyRevenueCents / 100,
-    agencyExpenses: allocationState === "unlinked" && agencyExpenseCents === 0 ? undefined : agencyExpenseCents / 100,
-    agencyNet: agencyRevenueCents === undefined ? undefined : (agencyRevenueCents - agencyExpenseCents) / 100,
+    agencyExpenses: unknownBrokerExpense || (allocationState === "unlinked" && agencyExpenseCents === 0) ? undefined : agencyExpenseCents / 100,
+    agencyNet: unknownBrokerExpense || agencyRevenueCents === undefined ? undefined : (agencyRevenueCents - agencyExpenseCents) / 100,
     adminFee: hasAdminFeeEvidence ? adminFeeCents / 100 : undefined,
     ownerExpenses: ownerExpenseCents / 100,
     intermediationRequired: intermediationRequiredCents / 100,
@@ -541,7 +554,7 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
     commissionPayable: (transferBreakdown?.commission_payable_cents ?? Math.max(allocatedCommissionCents, intermediationRequiredCents)) / 100,
     partnerPayable: (transferBreakdown?.partner_payable_cents ?? allocatedPartnerCents) / 100,
     agencyRevenue: rental.agencyRevenue ?? 0,
-    discounts: charges.reduce((sum, charge) => sum + (charge.discount || 0), 0),
+    discounts: transactionBreakdown ? transactionBreakdown.discount_cents / 100 : charges.reduce((sum, charge) => sum + (charge.discount || 0), 0),
     availableToOwner: rental.availableToOwner,
     rental,
   };
@@ -563,7 +576,8 @@ function breakdownOf(items: Lancamento[]): EconomicOperationBreakdown | undefine
       ownerPayable: value.owner_payable_cents / 100,
       commissionPayable: value.commission_payable_cents / 100,
       partnerPayable: value.partner_payable_cents / 100,
-      agencyRevenue: value.agency_retained_cents / 100,
+      agencyRevenue: (value.agency_retained_cents + value.commission_payable_cents) / 100,
+      agencyNet: value.agency_retained_cents / 100,
       discounts: value.discount_cents / 100,
     };
   }
@@ -577,7 +591,8 @@ function breakdownOf(items: Lancamento[]): EconomicOperationBreakdown | undefine
       ownerPayable: value.owner_payable_cents / 100,
       commissionPayable: value.commission_payable_cents / 100,
       partnerPayable: value.partner_payable_cents / 100,
-      agencyRevenue: (value.agency_revenue_cents || value.agency_retained_cents) / 100,
+      agencyRevenue: (value.agency_retained_cents + value.commission_payable_cents) / 100,
+      agencyNet: value.agency_retained_cents / 100,
       discounts: value.discount_cents / 100,
       availableToOwner: value.available_cents / 100,
     };

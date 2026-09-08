@@ -96,6 +96,9 @@ describe("deriveSettlementEffects", () => {
     expect(data.title).toBe("Dar baixa manual");
     expect(data.effects.some((e) => e.label === "Valor recebido" && e.value.includes("5.000,00"))).toBe(true);
     expect(data.effects.some((e) => e.label === "Obrigação ao proprietário" && e.value.includes("4.300,00"))).toBe(true);
+    expect(data.effects.some((e) => e.label === "Receita bruta de intermediação" && e.value.includes("700,00"))).toBe(true);
+    expect(data.effects.some((e) => e.label === "Saldo retido pela imobiliária" && e.value.includes("400,00"))).toBe(true);
+    expect(data.accounting.some((l) => l.includes("Débito: Despesa de comissão"))).toBe(true);
     expect(data.accounting.some((l) => l.includes("Débito: Caixa"))).toBe(true);
     expect(data.impactNote).toContain("baixa + repasse atômicos");
   });

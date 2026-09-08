@@ -297,7 +297,9 @@ func (h *BrokerCommissionHandler) commissionPlanInput(in ContractFinancialsInput
 		Rules:                rules,
 		TenantSettings:       settings,
 	}
-	if in.CrossCompany != nil {
+	// The event always carries an empty settlement container. Only a resolved
+	// partnership belongs in the fingerprint, as in the preview path.
+	if in.CrossCompany != nil && in.CrossCompany.PartnershipID != "" {
 		planInput.CrossCompany = &CrossCompanyPlanInput{
 			OwnerPercentage:   in.CrossCompany.OwnerPercentage,
 			ClosingPercentage: in.CrossCompany.ClosingPercentage,

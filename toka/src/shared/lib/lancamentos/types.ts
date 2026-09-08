@@ -146,6 +146,7 @@ export interface TransactionKindData {
     flow: string;
     gross_cents: number;
     commission_pool_cents: number;
+    admin_fee_cents?: number;
     commission_payable_cents: number;
     partner_payable_cents: number;
     agency_retained_cents: number;

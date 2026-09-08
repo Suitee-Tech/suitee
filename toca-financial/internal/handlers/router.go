@@ -186,6 +186,9 @@ func SetupRouter(
 	saleBillingPlanHandler := NewSaleBillingPlanHandler(saleBillingPlanService)
 
 	payoutOrderRepo := repository.NewPayoutOrderPostgresRepository(pgDB)
+	chargeService.WithSaleCommissionFunding(
+		service.NewSaleCommissionFundingService(commService, payoutOrderRepo).RequirePaymentTransaction(),
+	)
 	payoutOrderService := service.NewPayoutOrderService(payoutOrderRepo)
 	payoutOrchestration := service.NewPayoutOrchestrationService(payoutOrderRepo, chargeRepo, clients.NewDealClient())
 	payoutOrderService.SetCommissionService(commService)

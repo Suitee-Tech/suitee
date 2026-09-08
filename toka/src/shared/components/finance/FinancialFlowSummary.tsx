@@ -32,7 +32,7 @@ export function FinancialFlowSummary({
     },
     {
       title: 'Recebimento conciliado',
-      description: 'O valor recebido é distribuído entre receita da imobiliária, comissões e valores de terceiros, conforme a composição do contrato.',
+      description: 'O recebimento cobre as obrigações e os valores de terceiros. A intermediação é receita bruta; as comissões dos corretores são despesas. Na locação, a taxa de administração é uma receita separada.',
     },
     {
       title: 'Comissão e repasse',

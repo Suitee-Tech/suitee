@@ -117,6 +117,34 @@ func (s *SaleCommissionFundingService) FundAllocations(ctx context.Context, c *c
 	if len(obligations) == 0 {
 		return nil, errors.New("no linked commission obligations match the frozen sale plan")
 	}
+	orders := make(map[string]*payout_order.PayoutOrder, len(obligations))
+	for _, obligation := range obligations {
+		if _, duplicate := orders[obligation.PayoutOrderID]; duplicate {
+			return nil, errors.New("sale commissions cannot share a payout order")
+		}
+		order, err := s.payoutRepo.GetByID(ctx, c.TenantID, obligation.PayoutOrderID)
+		if err != nil {
+			return nil, err
+		}
+		if order == nil || order.TenantID != c.TenantID || order.ContractID != c.ContractID || order.RecipientType != payout_order.RecipientBroker || order.RecipientID != obligation.BrokerID || order.FundingRequiredCents != obligation.FundingRequiredCents {
+			return nil, fmt.Errorf("sale commission %s has an inconsistent payout link", obligation.ID)
+		}
+		if _, err := obligation.EnableFundingGate(obligation.FundingRequiredCents); err != nil {
+			return nil, err
+		}
+		if _, err := order.EnableFundingGate(obligation.FundingRequiredCents); err != nil {
+			return nil, err
+		}
+		for key, expected := range map[string]string{"commission_id": obligation.ID, "deal_id": obligation.DealID, "plan_hash": obligation.PlanHash, "role": obligation.Role} {
+			if value, exists := order.SourceRef[key]; exists && value != expected {
+				return nil, fmt.Errorf("sale commission %s has a conflicting payout %s", obligation.ID, key)
+			}
+		}
+		if err := validateSaleFundingHistory(obligation, order); err != nil {
+			return nil, err
+		}
+		orders[order.ID] = order
+	}
 	// A stable tie order ensures deterministic largest-remainder rounding.
 	sort.Slice(obligations, func(i, j int) bool { return obligations[i].ID < obligations[j].ID })
 	parts := make([]int64, len(obligations))
@@ -164,13 +192,7 @@ func (s *SaleCommissionFundingService) FundAllocations(ctx context.Context, c *c
 			return nil, err
 		}
 		result = append(result, *allocation)
-		order, err := s.payoutRepo.GetByID(ctx, c.TenantID, obligation.PayoutOrderID)
-		if err != nil {
-			return nil, err
-		}
-		if order == nil || order.TenantID != c.TenantID || order.ContractID != c.ContractID || order.RecipientType != payout_order.RecipientBroker || order.RecipientID != obligation.BrokerID || order.FundingRequiredCents != obligation.FundingRequiredCents {
-			return nil, fmt.Errorf("sale commission %s has an inconsistent payout link", obligation.ID)
-		}
+		order := orders[obligation.PayoutOrderID]
 		if replayCents > 0 {
 			matched := false
 			for _, entry := range order.FundingEntries {
@@ -198,4 +220,33 @@ func (s *SaleCommissionFundingService) FundAllocations(ctx context.Context, c *c
 		}
 	}
 	return result, nil
+}
+
+// Funding history is the cash evidence behind both obligations. Check all
+// links before writing, including retries, so a damaged aggregate cannot be
+// repaired by silently crediting one side a second time.
+func validateSaleFundingHistory(c *commission.Commission, p *payout_order.PayoutOrder) error {
+	if c.FundedAmountCents != p.FundedAmountCents || len(c.FundingEntries) != len(p.FundingEntries) {
+		return errors.New("sale commission and payout funding histories disagree")
+	}
+	entries := make(map[string]payout_order.FundingEntry, len(p.FundingEntries))
+	var total int64
+	for _, entry := range p.FundingEntries {
+		if _, duplicate := entries[entry.PaymentID]; duplicate || entry.AmountCents <= 0 || entry.AmountCents > p.FundedAmountCents-total {
+			return errors.New("sale payout funding history is invalid")
+		}
+		entries[entry.PaymentID] = entry
+		total += entry.AmountCents
+	}
+	if total != c.FundedAmountCents {
+		return errors.New("sale funding history does not match its balance")
+	}
+	for _, entry := range c.FundingEntries {
+		other, ok := entries[entry.PaymentID]
+		if !ok || other.ChargeID != entry.ChargeID || other.ReferenceMonth != entry.ReferenceMonth || other.AmountCents != entry.AmountCents || !other.FundedAt.Equal(entry.FundedAt) {
+			return errors.New("sale commission and payout funding histories disagree")
+		}
+		delete(entries, entry.PaymentID)
+	}
+	return nil
 }

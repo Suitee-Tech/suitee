@@ -107,6 +107,9 @@ func main() {
 	saleBillingPlanService := service.NewSaleBillingPlanService(saleBillingPlanRepo, chargeService).
 		WithDraftRepo(saleBillingPlanDraftRepo)
 	payoutOrderRepo := repository.NewPayoutOrderPostgresRepository(pgDB)
+	chargeService.WithSaleCommissionFunding(
+		service.NewSaleCommissionFundingService(commService, payoutOrderRepo).RequirePaymentTransaction(),
+	)
 	// PayoutOrderService is consumed by the HTTP layer (built in
 	// routes.go); the orchestration service below is what the event
 	// handlers use to materialize payout_orders.
