@@ -32,6 +32,7 @@ export interface DREReport {
   revenue: CategoryBucket[];
   expense: CategoryBucket[];
   net_cents: number;
+  unclassified_receipts_cents?: number;
 }
 
 export type CashFlowGranularity = 'day' | 'week' | 'month';

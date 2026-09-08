@@ -656,7 +656,7 @@ func (s *TransferService) EnsureForManualSaleReceipt(ctx context.Context, receip
 		GrossCents:             b.GrossCents,
 		OwnerPayableCents:      b.OwnerPayableCents,
 		AvailableCents:         b.OwnerPayableCents,
-		AgencyRevenueCents:     b.AgencyRetainedCents,
+		AgencyRevenueCents:     b.AgencyRetainedCents + b.CommissionPayableCents,
 		CommissionPayableCents: b.CommissionPayableCents,
 		PartnerPayableCents:    b.PartnerPayableCents,
 		AgencyRetainedCents:    b.AgencyRetainedCents,
@@ -745,16 +745,18 @@ func (s *TransferService) EnsureForManualRentReceipt(ctx context.Context, receip
 	}
 	item.GrossRent = float64(b.GrossCents) / 100
 	item.EconomicBreakdown = &transfer.EconomicBreakdown{
-		Flow:                   "rent",
-		GrossCents:             b.GrossCents,
-		OwnerPayableCents:      b.OwnerPayableCents,
-		AvailableCents:         b.OwnerPayableCents,
-		AgencyRevenueCents:     b.AgencyRetainedCents + b.AdminFeeCents,
-		AdminFeeCents:          b.AdminFeeCents,
-		CommissionPayableCents: b.CommissionPayableCents,
-		PartnerPayableCents:    b.PartnerPayableCents,
-		AgencyRetainedCents:    b.AgencyRetainedCents,
-		DiscountCents:          b.DiscountCents,
+		Flow:                       "rent",
+		GrossCents:                 b.GrossCents,
+		OwnerPayableCents:          b.OwnerPayableCents,
+		AvailableCents:             b.OwnerPayableCents,
+		AgencyRevenueCents:         b.AgencyRetainedCents + b.CommissionPayableCents + b.AdminFeeCents,
+		IntermediationRevenueCents: b.CommissionPoolCents,
+		CommissionFundedCents:      b.CommissionFundedCents,
+		AdminFeeCents:              b.AdminFeeCents,
+		CommissionPayableCents:     b.CommissionPayableCents,
+		PartnerPayableCents:        b.PartnerPayableCents,
+		AgencyRetainedCents:        b.AgencyRetainedCents,
+		DiscountCents:              b.DiscountCents,
 	}
 	item.Calculate()
 	if err := s.repo.Create(ctx, item); err != nil {
@@ -777,14 +779,20 @@ func sameManualRentTransfer(item *transfer.OwnerTransfer, receipt *transaction.T
 		return false
 	}
 	b := receipt.EconomicBreakdown
+	// Older manual rent transfers stored the entire intermediation as retained.
+	// Accept that exact historical representation on retry without rewriting a
+	// processed transfer or creating a second owner obligation.
+	stored := item.EconomicBreakdown
+	sameSplit := stored.CommissionPayableCents == b.CommissionPayableCents && stored.AgencyRetainedCents == b.AgencyRetainedCents && stored.CommissionFundedCents == b.CommissionFundedCents
+	legacySplit := stored.CommissionPayableCents == 0 && stored.CommissionFundedCents == 0 && stored.IntermediationRevenueCents == 0 && stored.AgencyRetainedCents == b.CommissionPoolCents && b.PartnerPayableCents == 0
 	return item.SourceTransactionID == receipt.ID && item.SourceChargeID == "" && item.TenantID == receipt.TenantID &&
 		item.ContractID == receipt.ContractID && item.OwnerID == ownerID && item.PropertyID == propertyID &&
 		item.SettlementType == "rent" && item.OwnerBalance.TotalCents == b.OwnerPayableCents &&
 		item.EconomicBreakdown.GrossCents == b.GrossCents && item.EconomicBreakdown.OwnerPayableCents == b.OwnerPayableCents &&
 		item.EconomicBreakdown.AdminFeeCents == b.AdminFeeCents &&
-		item.EconomicBreakdown.CommissionPayableCents == b.CommissionPayableCents &&
+		(sameSplit || legacySplit) &&
 		item.EconomicBreakdown.PartnerPayableCents == b.PartnerPayableCents &&
-		item.EconomicBreakdown.AgencyRetainedCents == b.AgencyRetainedCents && item.EconomicBreakdown.DiscountCents == b.DiscountCents
+		item.EconomicBreakdown.DiscountCents == b.DiscountCents
 }
 
 func sameManualSaleTransfer(item *transfer.OwnerTransfer, receipt *transaction.Transaction, ownerID, propertyID string) bool {

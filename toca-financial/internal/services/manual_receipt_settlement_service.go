@@ -23,9 +23,9 @@ type manualReceiptDealLookup interface {
 // obligation commit or roll back together. For RENT receipts it also funds the
 // frozen rental intermediation plan (funding-gated commissions + payouts).
 type ManualReceiptSettlementService struct {
-	transfers           *TransferService
-	deals               manualReceiptDealLookup
-	journal             *JournalService
+	transfers            *TransferService
+	deals                manualReceiptDealLookup
+	journal              *JournalService
 	rentalIntermediation *RentalIntermediationService
 }
 
@@ -97,7 +97,8 @@ func (s *ManualReceiptSettlementService) EnsureForSettledReceipt(ctx context.Con
 // after the administration fee, then rewrites the receipt's economic breakdown
 // so the owner obligation reflects the funded slice. Broker funding is already
 // accrued as commission_payable at contract signing, so the manual receipt
-// recognizes the whole applied slice as agency revenue (net view).
+// recognizes gross intermediation revenue while retaining the broker/agency
+// split for obligations and available-margin views.
 func (s *ManualReceiptSettlementService) fundRentIntermediation(ctx context.Context, receipt *transaction.Transaction) error {
 	b := receipt.EconomicBreakdown
 	if b == nil || b.Flow != "rent" {
@@ -108,6 +109,7 @@ func (s *ManualReceiptSettlementService) fundRentIntermediation(ctx context.Cont
 		return errors.New("manual rent receipt fees exceed collected cash")
 	}
 	appliedCents := int64(0)
+	brokerCents := int64(0)
 	if s.rentalIntermediation != nil && availableCents > 0 {
 		referenceDate := receipt.Date
 		if receipt.PaymentDate != nil && !receipt.PaymentDate.IsZero() {
@@ -120,16 +122,21 @@ func (s *ManualReceiptSettlementService) fundRentIntermediation(ctx context.Cont
 			return fmt.Errorf("fund rental intermediation from manual receipt: %w", err)
 		}
 		appliedCents = funding.AppliedCents
+		for _, broker := range funding.BrokerFunding {
+			brokerCents += broker.AmountCents
+		}
 	}
-	if appliedCents < 0 || appliedCents > availableCents {
+	if appliedCents < 0 || appliedCents > availableCents || brokerCents < 0 || brokerCents > appliedCents {
 		return errors.New("manual rent intermediation exceeds collected cash")
 	}
 	receipt.EconomicBreakdown = &transaction.EconomicBreakdown{
 		Flow:                   "rent",
 		GrossCents:             b.GrossCents,
 		CommissionPoolCents:    appliedCents,
-		CommissionPayableCents: 0,
-		AgencyRetainedCents:    appliedCents,
+		CommissionPayableCents: brokerCents,
+		CommissionFundedCents:  brokerCents,
+		CommissionFundingKnown: true,
+		AgencyRetainedCents:    appliedCents - brokerCents,
 		OwnerPayableCents:      availableCents - appliedCents,
 		AdminFeeCents:          b.AdminFeeCents,
 		DiscountCents:          b.DiscountCents,

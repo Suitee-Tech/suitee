@@ -433,17 +433,30 @@ func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, o
 			// commission_payable to clear the liability.
 			if s.journalService != nil {
 				amountCents := int64(math.Round(item.Amount * 100))
+				flow := ""
+				accrualDate := created.CreatedAt
+				for _, output := range outputs {
+					if output.Transaction != nil && output.Transaction.ID == ledgerTransactionIDs[i] {
+						flow = items[output.Index].Flow
+						if flow == "" && receiptBreakdown != nil {
+							flow = receiptBreakdown.Flow
+						}
+						accrualDate = output.Transaction.Date
+						break
+					}
+				}
 				accrual, buildErr := journal.New(tenantID, item.ContractID,
 					fmt.Sprintf("Comissão - %s (%.1f%%)", item.Role, item.Percentage),
-					time.Now().UTC(),
+					accrualDate,
 					[]journal.Leg{
-						{Account: journal.AccountCommissionExpense, Direction: journal.Debit, AmountCents: amountCents},
-						{Account: journal.AccountCommissionPayable, Direction: journal.Credit, AmountCents: amountCents},
+						{Account: journal.AccountCommissionExpense, Direction: journal.Debit, AmountCents: amountCents, Flow: flow},
+						{Account: journal.AccountCommissionPayable, Direction: journal.Credit, AmountCents: amountCents, Flow: flow, BeneficiaryPartyID: item.BrokerID},
 					},
 				)
 				if buildErr != nil {
 					return nil, fmt.Errorf("build manual commission accrual %d: %w", i, buildErr)
 				}
+				accrual.OperationID = ledgerTransactionIDs[i]
 				accrualSourceID := events.DeriveNotificationID(sourceID, "journal_commission")
 				if postErr := s.journalService.CreateWithSourceEventID(execCtx, accrualSourceID, accrual); postErr != nil {
 					return nil, fmt.Errorf("post manual commission accrual %d: %w", i, postErr)
@@ -1376,6 +1389,10 @@ func validateManualReceiptBreakdown(receipt *transaction.Transaction) error {
 		b.AgencyRetainedCents < 0 || b.OwnerPayableCents < 0 || b.DiscountCents < 0 || b.AdminFeeCents < 0 {
 		return errors.New("manual receipt has an invalid economic breakdown")
 	}
+	if b.CommissionFundedCents < 0 || b.CommissionFundedCents > b.CommissionPayableCents ||
+		(!b.CommissionFundingKnown && b.CommissionFundedCents != 0) {
+		return errors.New("manual receipt has invalid commission funding")
+	}
 	if b.CommissionPoolCents != b.CommissionPayableCents+b.PartnerPayableCents+b.AgencyRetainedCents ||
 		b.GrossCents-b.DiscountCents != b.OwnerPayableCents+b.CommissionPoolCents+b.AdminFeeCents {
 		return errors.New("manual receipt economic breakdown does not close")
@@ -1730,6 +1747,24 @@ func (s *TransactionService) postManualCommissionSettlementJournal(ctx context.C
 	entry, err := newManualCommissionSettlementJournalEntry(ledger, c)
 	if err != nil {
 		return err
+	}
+	// Clear the same modality provisioned by a manual posting. Read the
+	// original accrual so historical entries without a flow stay consistent.
+	if c.SourceEventID != "" {
+		accrual, lookupErr := s.journalService.GetBySourceEventID(ctx, c.TenantID, events.DeriveNotificationID(c.SourceEventID, "journal_commission"))
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if accrual != nil {
+			for _, leg := range accrual.Legs {
+				if leg.Account == journal.AccountCommissionPayable && leg.Direction == journal.Credit {
+					for i := range entry.Legs {
+						entry.Legs[i].Flow = leg.Flow
+					}
+					break
+				}
+			}
+		}
 	}
 	if _, err := s.journalService.CreateCanonicalWithSourceEventID(ctx, manualCommissionPaymentJournalSourceID(c), entry); err != nil {
 		return fmt.Errorf("post manual commission payment journal: %w", err)

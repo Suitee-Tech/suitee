@@ -175,6 +175,26 @@ describe("lancamentos presentation", () => {
     expect(operation.breakdown?.discounts).toBe(50);
   });
 
+  it("separa a comissão coberta da retenção da imobiliária sem usar o saldo de outros meses", () => {
+    const receipt: TransactionDTO = {
+      ...transaction, contract_id: rentalContract.id, value: 3000,
+      economic_breakdown: {
+        flow: 'rent', gross_cents: 300000, commission_pool_cents: 120000,
+        commission_payable_cents: 90000, commission_funded_cents: 90000, commission_funding_known: true,
+        partner_payable_cents: 0, agency_retained_cents: 30000,
+        owner_payable_cents: 150000, discount_cents: 0, admin_fee_cents: 30000,
+      },
+    };
+    const [operation] = groupEconomicOperations(enrichLancamentos(
+      mapLancamentos({ transactions: [receipt] }), { contracts: [rentalContract] },
+    ));
+    expect(operation.breakdown).toMatchObject({ commissionPayable: 900, ownerPayable: 1500 });
+    expect(operation.breakdown?.rental).toMatchObject({
+      agencyRevenue: 1500, agencyExpenses: 900, agencyNet: 600,
+      intermediationFunded: 900, availableToOwner: 1500,
+    });
+  });
+
   it("ordena vencidos e pendências antes do histórico concluído", () => {
     const rows = mapLancamentos({
       transactions: [

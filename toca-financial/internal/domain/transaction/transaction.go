@@ -123,10 +123,14 @@ type EconomicBreakdown struct {
 	GrossCents             int64  `json:"gross_cents" bson:"gross_cents"`
 	CommissionPoolCents    int64  `json:"commission_pool_cents" bson:"commission_pool_cents"`
 	CommissionPayableCents int64  `json:"commission_payable_cents" bson:"commission_payable_cents"`
-	PartnerPayableCents    int64  `json:"partner_payable_cents" bson:"partner_payable_cents"`
-	AgencyRetainedCents    int64  `json:"agency_retained_cents" bson:"agency_retained_cents"`
-	OwnerPayableCents      int64  `json:"owner_payable_cents" bson:"owner_payable_cents"`
-	DiscountCents          int64  `json:"discount_cents" bson:"discount_cents"`
+	// Funding is a receipt-specific subset of the existing broker obligation,
+	// never a second payable. The flag distinguishes known zero from legacy data.
+	CommissionFundedCents  int64 `json:"commission_funded_cents" bson:"commission_funded_cents"`
+	CommissionFundingKnown bool  `json:"commission_funding_known,omitempty" bson:"commission_funding_known,omitempty"`
+	PartnerPayableCents    int64 `json:"partner_payable_cents" bson:"partner_payable_cents"`
+	AgencyRetainedCents    int64 `json:"agency_retained_cents" bson:"agency_retained_cents"`
+	OwnerPayableCents      int64 `json:"owner_payable_cents" bson:"owner_payable_cents"`
+	DiscountCents          int64 `json:"discount_cents" bson:"discount_cents"`
 	// AdminFeeCents is the recurring administration fee (taxa de administração)
 	// retained by the agency on RENT receipts. It is zero for SALE receipts and
 	// for legacy rows predating rental manual receipts.

@@ -41,6 +41,8 @@ export interface ChargeAllocation {
   allocation_type: ChargeAllocationType;
   beneficiary_party_id: string;
   rule_version_id: string;
+  purpose?: string;
+  related_entity_id?: string;
 }
 
 export interface ChargePaymentEntry {

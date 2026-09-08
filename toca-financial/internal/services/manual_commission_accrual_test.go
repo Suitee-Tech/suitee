@@ -112,5 +112,5 @@ func TestBatchCreatePostingAccruesStandaloneCommission(t *testing.T) {
 		t.Fatalf("standalone accrual must be balanced: %+v", entry.Legs)
 	}
 	assertJournalLeg(t, entry, journal.AccountCommissionExpense, journal.Debit, 600_000, "")
-	assertJournalLeg(t, entry, journal.AccountCommissionPayable, journal.Credit, 600_000, "")
+	assertJournalLeg(t, entry, journal.AccountCommissionPayable, journal.Credit, 600_000, "broker-cap")
 }

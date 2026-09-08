@@ -45,7 +45,7 @@ func TestChargeReceiptSQLEmitsCompensatingReversal(t *testing.T) {
 	}
 }
 
-func TestPaymentRevenueCentsUsesAllocationsBeforeLegacyFallback(t *testing.T) {
+func TestPaymentRevenueCentsRequiresRecordedAllocation(t *testing.T) {
 	t.Parallel()
 	expr := paymentRevenueCentsSQL("payment")
 	for _, want := range []string{
@@ -53,7 +53,7 @@ func TestPaymentRevenueCentsUsesAllocationsBeforeLegacyFallback(t *testing.T) {
 		"jsonb_array_length",
 		"allocation->>'allocation_type'",
 		"= 'revenue'",
-		"payment->>'amount_cents'",
+		"ELSE 0::bigint",
 	} {
 		if !strings.Contains(expr, want) {
 			t.Fatalf("payment revenue SQL missing %q:\n%s", want, expr)
@@ -61,13 +61,13 @@ func TestPaymentRevenueCentsUsesAllocationsBeforeLegacyFallback(t *testing.T) {
 	}
 }
 
-func TestChargeRevenueSQLHasAllocationAwareReversalAndLegacyChargeFallback(t *testing.T) {
+func TestChargeRevenueSQLHasAllocationAwareReversalWithoutGrossFallback(t *testing.T) {
 	t.Parallel()
 	sql := chargeRevenueLateralSQL("c")
 	for _, want := range []string{
 		"payment_revenue.cents > 0",
 		"allocation->>'allocation_type'",
-		"c.metadata->>'paid_amount'",
+		"ELSE 0::bigint",
 		"SELECT -",
 		"= 'REVERSED'",
 		"revenue_receipt",
@@ -114,9 +114,9 @@ func TestManualDistributedReceiptGetsEconomicRevenueCategory(t *testing.T) {
 	}
 }
 
-func TestThirdPartyDistributionRequiresSameFrozenOperation(t *testing.T) {
+func TestLegacyNetCommissionRequiresSameFrozenOperation(t *testing.T) {
 	t.Parallel()
-	expr := transactionThirdPartyDistributionPredicate("commission_tx")
+	expr := legacyNetCommissionPredicate("commission_tx")
 	for _, want := range []string{
 		"economic_receipt.tenant_id = commission_tx.tenant_id",
 		"economic_receipt.metadata->>'operation_id' = commission_tx.metadata->>'operation_id'",
