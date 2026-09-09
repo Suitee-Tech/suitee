@@ -140,6 +140,8 @@ export interface TransactionKindData {
   category?: string;
   payment_method?: string;
   payment_date?: string;
+  /** Plano de pagamentos programado na esteira (proveniência informacional). */
+  payment_plan?: string;
   contract_id?: string;
   deal_id?: string;
   economic_breakdown?: {

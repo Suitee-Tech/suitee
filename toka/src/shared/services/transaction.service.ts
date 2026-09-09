@@ -51,6 +51,8 @@ export interface TransactionDTO {
  admin_fee?: number;
  maintenance_deductions?: number;
  utility_deductions?: number;
+ /** Plano de pagamentos programado na esteira (proveniência informacional). */
+ payment_plan?: string;
  tenant_id: string;
  created_at: string;
  updated_at: string;
@@ -127,6 +129,10 @@ export interface CreateTransactionBatchItem {
   broker_id?: string;
   role?: string;
   flow?: 'sale' | 'rent';
+  /** Primeiro vencimento programado na esteira (YYYY-MM-DD). */
+  due_date?: string;
+  /** Plano de pagamentos programado na esteira (ex.: "Entrada + 11x de R$ 8.333,33"). */
+  payment_plan?: string;
 }
 
 export interface CreateTransactionBatchResult {
