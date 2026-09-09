@@ -152,6 +152,15 @@ func (r *transactionPostgresRepository) UpdateIfVersion(ctx context.Context, t *
 	if err != nil {
 		return false, fmt.Errorf("marshal transaction: %w", err)
 	}
+	// Passa a versão esperada como string UTC RFC3339 (em vez de time.Time)
+	// para eliminar a ambiguidade de encoding do driver na comparação
+	// `timestamptz = $param`: o mesmo instante pode ser truncado pelo driver
+	// (micros) e arredondado pelo parse do texto do metadata, gerando um falso
+	// "modified concurrently". Mesmo padrão já usado em charge/transfer.
+	expectedStr := ""
+	if !expected.IsZero() {
+		expectedStr = expected.UTC().Format(time.RFC3339Nano)
+	}
 	result, err := r.db.Exec(ctx, `
 		UPDATE financial.transactions
 		SET metadata = $1, updated_at = NOW()
@@ -159,10 +168,10 @@ func (r *transactionPostgresRepository) UpdateIfVersion(ctx context.Context, t *
 		  AND tenant_id = $3
 		  AND deleted_at IS NULL
 		  AND (
-			NULLIF(metadata->>'updated_at', '')::timestamptz = $4
+			NULLIF(metadata->>'updated_at', '')::timestamptz = NULLIF($4, '')::timestamptz
 			OR ($5 AND NOT (metadata ? 'updated_at'))
 		  )
-	`, string(metadata), t.ID, t.TenantID, expected, expected.IsZero())
+	`, string(metadata), t.ID, t.TenantID, expectedStr, expected.IsZero())
 	if err != nil {
 		return false, err
 	}
