@@ -68,6 +68,9 @@ type CreateTransactionRequest struct {
 	// transações event-driven (contract.signed → UUID derivado) de
 	// transações manuais (Finance.tsx → crypto.randomUUID).
 	SourceEventID string `json:"source_event_id"`
+	// PaymentPlan é a proveniência informacional do plano de pagamentos
+	// programado na esteira (ex.: "Entrada + 11x de R$ 8.333,33").
+	PaymentPlan string `json:"payment_plan,omitempty"`
 }
 
 type UpdateTransactionRequest struct {
@@ -87,6 +90,8 @@ type UpdateTransactionRequest struct {
 	AdminFee              *float64           `json:"admin_fee,omitempty"`
 	MaintenanceDeductions *float64           `json:"maintenance_deductions,omitempty"`
 	UtilityDeductions     *float64           `json:"utility_deductions,omitempty"`
+	// PaymentPlan é a proveniência informacional do plano de pagamentos.
+	PaymentPlan string `json:"payment_plan,omitempty"`
 }
 
 func (h *TransactionHandler) Create(c *gin.Context) {
@@ -121,6 +126,7 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 	t.AdminFee = req.AdminFee
 	t.MaintenanceDeductions = req.MaintenanceDeductions
 	t.UtilityDeductions = req.UtilityDeductions
+	t.PaymentPlan = strings.TrimSpace(req.PaymentPlan)
 
 	// FIN-COM-12: validação cruzada — se gross_value está presente,
 	// a soma de admin_fee + maintenance_deductions + utility_deductions
@@ -261,6 +267,9 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	existing.AdminFee = req.AdminFee
 	existing.MaintenanceDeductions = req.MaintenanceDeductions
 	existing.UtilityDeductions = req.UtilityDeductions
+	if req.PaymentPlan != "" {
+		existing.PaymentPlan = req.PaymentPlan
+	}
 	if err := existing.Validate(); err != nil {
 		response.ValidationError(c, err.Error())
 		return

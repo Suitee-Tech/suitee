@@ -156,6 +156,10 @@ type Transaction struct {
 	AdminFee              *float64   `json:"admin_fee,omitempty" bson:"admin_fee,omitempty"`
 	MaintenanceDeductions *float64   `json:"maintenance_deductions,omitempty" bson:"maintenance_deductions,omitempty"`
 	UtilityDeductions     *float64   `json:"utility_deductions,omitempty" bson:"utility_deductions,omitempty"`
+	// PaymentPlan carries the payment plan programmed in the pipeline when the
+	// operator posted a manual receipt (ex.: "Entrada + 11x de R$ 8.333,33").
+	// It is informational provenance and does not affect the posting math.
+	PaymentPlan string `json:"payment_plan,omitempty" bson:"payment_plan,omitempty"`
 	// OperationID groups every posting created by the same manual action. It is
 	// deliberately distinct from SourceEventID, which identifies one line for
 	// idempotency, and from ID/PostingID, which identifies the persisted entry.
@@ -251,6 +255,11 @@ func (t *Transaction) Validate() error {
 	}
 	if strings.TrimSpace(t.Description) == "" && strings.TrimSpace(t.Category) == "" && t.ContractID == "" {
 		return fmt.Errorf("a manual transaction requires a description or category when contract_id is empty")
+	}
+	// PaymentPlan é proveniência informacional; um limite evita abuso no
+	// JSONB sem perder nenhum valor legítimo de plano de pagamento.
+	if len(t.PaymentPlan) > 512 {
+		return fmt.Errorf("payment_plan must be at most 512 characters")
 	}
 	return nil
 }

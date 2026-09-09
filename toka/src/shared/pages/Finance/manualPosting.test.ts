@@ -192,6 +192,22 @@ describe("manual posting durability", () => {
     )).not.toBe(first);
   });
 
+  it("inclui vencimento e plano de pagamentos no fingerprint do lançamento", () => {
+    const base = items("2026-08-29")[0];
+    const withProvenance = manualPostingIntentFingerprint(
+      [{ ...base, due_date: "2026-09-07", payment_plan: "Entrada + 11x de R$ 8.333,33" }],
+      [],
+    );
+    const withoutProvenance = manualPostingIntentFingerprint([base], []);
+
+    expect(withProvenance).not.toBe(withoutProvenance);
+    // Mesma proveniência → mesmo fingerprint (retry idempotente no cliente).
+    expect(manualPostingIntentFingerprint(
+      [{ ...base, due_date: "2026-09-07", payment_plan: "Entrada + 11x de R$ 8.333,33" }],
+      [],
+    )).toBe(withProvenance);
+  });
+
   it("limpa somente a tentativa confirmada e preserva outras pendentes", () => {
     const firstFingerprint = manualPostingIntentFingerprint(items("2026-08-13"), []);
     const secondItems = [{ ...items("2026-08-13")[0], value: 200 }];

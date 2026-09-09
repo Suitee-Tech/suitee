@@ -196,6 +196,12 @@ type BatchCreateInput struct {
 	BrokerID      string  `json:"broker_id,omitempty"`
 	Role          string  `json:"role,omitempty"`
 	Flow          string  `json:"flow,omitempty"` // sale | rent
+	// DueDateStr is the programmed first due date brought from the pipeline
+	// ("YYYY-MM-DD"). Optional: it becomes the posting's due_date provenance.
+	DueDateStr string `json:"due_date,omitempty"`
+	// PaymentPlan is the payment plan label programmed in the pipeline
+	// (ex.: "Entrada + 11x de R$ 8.333,33"). Informational provenance.
+	PaymentPlan string `json:"payment_plan,omitempty"`
 }
 
 // BatchCreateOutput wraps the result of a batch insert.
@@ -871,6 +877,16 @@ func (s *TransactionService) batchCreate(ctx context.Context, tenantID string, o
 		tx.PaymentMethod = item.PaymentMethod
 		tx.BrokerID = strings.TrimSpace(item.BrokerID)
 		tx.Role = strings.ToLower(strings.TrimSpace(item.Role))
+		tx.PaymentPlan = strings.TrimSpace(item.PaymentPlan)
+		if strings.TrimSpace(item.DueDateStr) != "" {
+			dueDate, dueErr := parseBatchTransactionDate(item.DueDateStr)
+			if dueErr != nil {
+				outputs[i].Error = fmt.Sprintf("invalid due_date: %v", dueErr)
+				validationErrors = append(validationErrors, fmt.Sprintf("item %d: %s", i, outputs[i].Error))
+				continue
+			}
+			tx.DueDate = &dueDate
+		}
 		if tt == transaction.TypeReceita && receiptBreakdown != nil {
 			breakdown := *receiptBreakdown
 			tx.DealID = receiptDealID
@@ -1025,6 +1041,11 @@ func manualPostingFingerprint(txs []*transaction.Transaction, commissions []Manu
 			tx.Category,
 			tx.PaymentMethod,
 		)
+		dueDate := ""
+		if tx.DueDate != nil {
+			dueDate = tx.DueDate.UTC().Format(time.RFC3339Nano)
+		}
+		fmt.Fprintf(h, "tx[%d].provenance=due:%q,plan:%q\n", i, dueDate, tx.PaymentPlan)
 		fmt.Fprintf(h, "tx[%d].commission-dimensions=broker:%q,role:%q\n", i, tx.BrokerID, tx.Role)
 		if tx.EconomicBreakdown != nil {
 			b := tx.EconomicBreakdown
@@ -1076,6 +1097,8 @@ func sameBatchTransaction(canonical, expected *transaction.Transaction) bool {
 		canonical.Category == expected.Category &&
 		canonical.PaymentMethod == expected.PaymentMethod &&
 		canonical.BrokerID == expected.BrokerID &&
+		canonical.PaymentPlan == expected.PaymentPlan &&
+		sameOptionalDate(canonical.DueDate, expected.DueDate) &&
 		strings.EqualFold(strings.TrimSpace(canonical.Role), strings.TrimSpace(expected.Role)) &&
 		canonical.DealID == expected.DealID &&
 		sameTransactionEconomicBreakdown(canonical.EconomicBreakdown, expected.EconomicBreakdown) &&
@@ -1088,6 +1111,13 @@ func sameTransactionEconomicBreakdown(a, b *transaction.EconomicBreakdown) bool 
 		return a == nil && b == nil
 	}
 	return *a == *b
+}
+
+func sameOptionalDate(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Equal(*b)
 }
 
 func hasCentPrecision(value float64) bool {
