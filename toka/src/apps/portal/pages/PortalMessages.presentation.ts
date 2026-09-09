@@ -6,6 +6,30 @@ export type PortalMessageTimelineItem =
 
 const genericChannelNames = new Set(['', 'Conversa', 'Canal direto', 'Direct']);
 
+export function getPortalMessageSender(
+  message: UIMessage,
+  channel: Channel | null,
+  accountId: string | null,
+): { isMe: boolean; name: string; avatar?: string } {
+  const isMe = message.sender_id === accountId || message.sender_id === 'me';
+  if (isMe) return { isMe, name: 'Você' };
+
+  const participant = channel?.participants
+    ?.find((candidate) => typeof candidate !== 'string' && candidate.id === message.sender_id);
+  const profile = typeof participant === 'object' ? participant : undefined;
+  const name = [profile?.name, message.sender_name]
+    .map((value) => value?.trim())
+    .find((value) => value && value !== message.sender_id && !value.includes('@') && !value.includes('+'));
+
+  // A conversa pode ter vários clientes e corretores. Só use dados ligados ao
+  // sender_id: o corretor do overview não identifica o autor desta mensagem.
+  return {
+    isMe,
+    name: name || (message.sender_id === 'system' ? 'Sistema' : 'Participante da conversa'),
+    avatar: profile?.avatar_url || message.sender_avatar_url || message.sender_avatar,
+  };
+}
+
 export function getPortalChannelName(
   channel: Channel | null,
   accountId: string | null,

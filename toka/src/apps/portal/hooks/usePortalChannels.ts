@@ -1,22 +1,7 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import portalApi, { getPortalAccessToken, unwrapPortalData } from '../services/portal-api';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { usePortalAuth } from '../context/PortalAuthContext';
+import portalApi, { unwrapPortalData } from '../services/portal-api';
 import { usePortalWebSocket } from './usePortalWebSocket';
-
-function parseJwt(token: string) {
-  try {
-    const base64Url = token.split('.')[1];
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split('')
-        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-        .join(''),
-    );
-    return JSON.parse(jsonPayload);
-  } catch {
-    return null;
-  }
-}
 
 export interface PortalParticipant {
   id: string;
@@ -148,6 +133,27 @@ export function applyPortalReaction(
   });
 }
 
+function mergeConfirmedMessage(messages: UIMessage[], incoming: Message, localId?: string): UIMessage[] {
+  let inserted = false;
+  // Realtime edits, reactions and reads may already be newer than this HTTP
+  // response. Keep the persisted message's current state when it is present.
+  const existing = messages.find((message) => message.id === incoming.id);
+  const confirmed: UIMessage = { ...incoming, ...existing, _status: 'sent' };
+  const merged = messages.flatMap((message) => {
+    if (
+      message.channel_id !== incoming.channel_id ||
+      (message.id !== incoming.id && (!localId || message._local_id !== localId))
+    ) return [message];
+
+    // HTTP and WebSocket can confirm the same send in either order. Replace
+    // the draft and any copy of the persisted ID together, preserving position.
+    if (inserted) return [];
+    inserted = true;
+    return [confirmed];
+  });
+  return inserted ? merged : [...merged, confirmed];
+}
+
 function mergeRealtimeMessage(messages: UIMessage[], incoming: Message, accountId: string | null): UIMessage[] {
   if (messages.some((message) => message.id === incoming.id)) return messages;
 
@@ -156,6 +162,7 @@ function mergeRealtimeMessage(messages: UIMessage[], incoming: Message, accountI
       (message) =>
         message._status === 'sending' &&
         message.sender_id === accountId &&
+        message.channel_id === incoming.channel_id &&
         message.content === incoming.content,
     );
     if (optimisticIndex >= 0) {
@@ -169,6 +176,10 @@ function mergeRealtimeMessage(messages: UIMessage[], incoming: Message, accountI
 }
 
 export function usePortalChannels() {
+  const { user } = usePortalAuth();
+  // /auth/me returns the same local account used as sender_id by the API.
+  // An OTP token's Supabase subject can refer to a different account ID.
+  const myAccountId = user?.id || null;
   const [channels, setChannels] = useState<Channel[]>([]);
   const [activeChannel, setActiveChannelState] = useState<Channel | null>(null);
   const [messages, setMessages] = useState<UIMessage[]>([]);
@@ -181,14 +192,8 @@ export function usePortalChannels() {
   const { onMessage, isConnected } = usePortalWebSocket();
   const activeChannelIdRef = useRef<string | null>(null);
   const loadMessagesRequestRef = useRef(0);
+  const deletedMessageIdsRef = useRef(new Set<string>());
   const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
-
-  const myAccountId = useMemo(() => {
-    const token = getPortalAccessToken();
-    if (!token) return null;
-    const payload = parseJwt(token);
-    return payload?.account_id || payload?.sub || null;
-  }, []);
 
   const setActiveChannel = useCallback((channel: Channel | null) => {
     activeChannelIdRef.current = channel?.id || null;
@@ -304,6 +309,7 @@ export function usePortalChannels() {
 
       if (type === 'new_message' && payload) {
         const incoming = payload as Message;
+        if (deletedMessageIdsRef.current.has(incoming.id)) return;
         setChannels((current) =>
           sortPortalChannels(
             current.map((channel) =>
@@ -370,6 +376,7 @@ export function usePortalChannels() {
       }
 
       if (type === 'message_deleted' && eventChannelId === currentChannelId) {
+        if (payload?.message_id) deletedMessageIdsRef.current.add(payload.message_id);
         setMessages((current) => current.filter((message) => message.id !== payload?.message_id));
         return;
       }
@@ -478,12 +485,10 @@ export function usePortalChannels() {
       try {
         const res = await portalApi.post(`/channels/${channelId}/messages`, payload);
         const newMessage = unwrapPortalData<Message>(res);
-        if (newMessage) {
-          setMessages((current) =>
-            current.map((message) =>
-              message._local_id === localId ? { ...newMessage, _status: 'sent' as const } : message,
-            ),
-          );
+        if (newMessage && !deletedMessageIdsRef.current.has(newMessage.id)) {
+          if (activeChannelIdRef.current === channelId) {
+            setMessages((current) => mergeConfirmedMessage(current, newMessage, localId));
+          }
           updateChannelPreview(channelId, newMessage);
         }
         return newMessage;
@@ -501,7 +506,8 @@ export function usePortalChannels() {
 
   const retryMessage = useCallback(
     async (message: UIMessage) => {
-      if (!activeChannel) return;
+      const channelId = message.channel_id;
+      if (activeChannelIdRef.current !== channelId) return;
       const localId = message._local_id || message.id;
       const payload = message._retry_payload || {
         content: message.content,
@@ -515,15 +521,14 @@ export function usePortalChannels() {
         ),
       );
       try {
-        const res = await portalApi.post(`/channels/${activeChannel.id}/messages`, payload);
+        const res = await portalApi.post(`/channels/${channelId}/messages`, payload);
         const newMessage = unwrapPortalData<Message>(res);
         if (!newMessage) throw new Error('Resposta inválida ao reenviar mensagem');
-        setMessages((current) =>
-          current.map((item) =>
-            (item._local_id || item.id) === localId ? { ...newMessage, _status: 'sent' as const } : item,
-          ),
-        );
-        updateChannelPreview(activeChannel.id, newMessage);
+        if (deletedMessageIdsRef.current.has(newMessage.id)) return newMessage;
+        if (activeChannelIdRef.current === channelId) {
+          setMessages((current) => mergeConfirmedMessage(current, newMessage, localId));
+        }
+        updateChannelPreview(channelId, newMessage);
         return newMessage;
       } catch (error) {
         setMessages((current) =>
@@ -534,7 +539,7 @@ export function usePortalChannels() {
         throw error;
       }
     },
-    [activeChannel, updateChannelPreview],
+    [updateChannelPreview],
   );
 
   const uploadAttachment = useCallback(async (channelId: string, file: File) => {
@@ -571,6 +576,7 @@ export function usePortalChannels() {
 
   const deleteMessage = useCallback(async (channelId: string, messageId: string) => {
     await portalApi.delete(`/channels/${channelId}/messages/${messageId}`);
+    deletedMessageIdsRef.current.add(messageId);
     setMessages((current) => current.filter((message) => message.id !== messageId));
   }, []);
 
