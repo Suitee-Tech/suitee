@@ -2397,6 +2397,8 @@ export function Finance() {
               <ConciliacaoSection
                 contracts={contracts}
                 transactions={contextTransactions}
+                charges={charges}
+                transfers={transfers}
                 focusMode={focusMode}
                 conciliacaoSearch={conciliacaoSearch}
                 conciliacaoStatusFilter={conciliacaoStatusFilter}

@@ -13,6 +13,8 @@ import { clsx } from "clsx";
 
 import type { Contract } from "../../contracts/types";
 import type { Transaction } from "../../types/transaction";
+import type { Charge } from "../../services/charge.service";
+import type { OwnerTransfer } from "../../services/transfer.service";
 import type { ExportConfig } from "../../components/ExportReportModal";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
@@ -23,6 +25,10 @@ import { normalizeStatus } from "../../lib/lancamentos/status";
 type ConciliacaoSectionProps = {
  contracts: Contract[];
  transactions: Transaction[];
+ /** Cobranças (recebimentos de aluguel/venda) — fonte de crédito do caixa. */
+ charges: Charge[];
+ /** Repasses ao proprietário — fonte de débito do caixa. */
+ transfers: OwnerTransfer[];
  focusMode: boolean;
  conciliacaoSearch: string;
  conciliacaoStatusFilter: string;
@@ -34,6 +40,8 @@ type ConciliacaoSectionProps = {
 export function ConciliacaoSection({
  contracts,
  transactions,
+ charges,
+ transfers,
  focusMode,
  conciliacaoSearch,
  conciliacaoStatusFilter,
@@ -41,43 +49,109 @@ export function ConciliacaoSection({
  filtersDispatch,
  setExportConfig,
 }: ConciliacaoSectionProps) {
- // Esta visão confere o estado dos lançamentos internos. Sem uma linha de
- // extrato persistida, "Pago" prova baixa operacional, não conciliação bancária.
- const conciliacaoItems = transactions.map(tx => {
- const contract = contracts.find(c => c.id === tx.contractId);
- const isCredit = tx.type === 'receita';
- const isDebit = tx.type === 'despesa' || tx.type === 'repasse' || tx.type === 'comissao';
- const valor = isDebit ? -Math.abs(tx.value) : Math.abs(tx.value);
+ // Esta visão confere o estado das movimentações econômicas internas. Sem uma
+ // linha de extrato persistida, "Pago" prova baixa operacional, não conciliação
+ // bancária. Reúne as TRÊS fontes do caixa: lançamentos manuais (/transactions),
+ // recebimentos de cobranças (charges pagas) e repasses ao proprietário
+ // (transfers) — sem elas o total de créditos/débitos não fecha para a venda/locação.
+ const transactionRows = transactions.map(tx => {
+  const contract = contracts.find(c => c.id === tx.contractId);
+  const isCredit = tx.type === 'receita';
+  const isDebit = tx.type === 'despesa' || tx.type === 'repasse' || tx.type === 'comissao';
+  const valor = isDebit ? -Math.abs(tx.value) : Math.abs(tx.value);
 
- const canonicalStatus = normalizeStatus('transaction', tx.status);
- let concStatus: 'Baixado' | 'Aguardando baixa' | 'Vencido' | 'Encerrado' = 'Aguardando baixa';
- let subdesc: string | undefined;
- let isAlert = false;
+  const canonicalStatus = normalizeStatus('transaction', tx.status);
+  let concStatus: 'Baixado' | 'Aguardando baixa' | 'Vencido' | 'Encerrado' = 'Aguardando baixa';
+  let subdesc: string | undefined;
+  let isAlert = false;
 
- if (canonicalStatus === 'pago' || canonicalStatus === 'processado') {
- concStatus = 'Baixado';
- subdesc = tx.paymentDate ? `Baixa registrada em: ${tx.paymentDate}` : `Baixa registrada em: ${tx.date}`;
- } else if (canonicalStatus === 'vencido') {
- concStatus = 'Vencido';
- subdesc = `Vencimento original: ${tx.dueDate || tx.date}`;
- isAlert = true;
- } else if (canonicalStatus === 'cancelado' || canonicalStatus === 'revertido') {
- concStatus = 'Encerrado';
- subdesc = canonicalStatus === 'revertido' ? 'Lançamento revertido; histórico preservado' : 'Lançamento cancelado';
- }
+  if (canonicalStatus === 'pago' || canonicalStatus === 'processado') {
+    concStatus = 'Baixado';
+    subdesc = tx.paymentDate ? `Baixa registrada em: ${tx.paymentDate}` : `Baixa registrada em: ${tx.date}`;
+  } else if (canonicalStatus === 'vencido') {
+    concStatus = 'Vencido';
+    subdesc = `Vencimento original: ${tx.dueDate || tx.date}`;
+    isAlert = true;
+  } else if (canonicalStatus === 'cancelado' || canonicalStatus === 'revertido') {
+    concStatus = 'Encerrado';
+    subdesc = canonicalStatus === 'revertido' ? 'Lançamento revertido; histórico preservado' : 'Lançamento cancelado';
+  }
 
- return {
- id: tx.id,
- data: tx.date,
- tipo: isCredit ? 'Crédito' as const : 'Débito' as const,
- desc: `${tx.description} - ${tx.contractId}${contract ? ` - ${contract.client}` : ''}`,
- subdesc,
- isAlert,
- contrato: tx.contractId,
- valor,
- status: concStatus,
- };
- }).sort((a, b) => b.data.localeCompare(a.data));
+  return {
+    id: tx.id,
+    data: tx.date,
+    tipo: isCredit ? 'Crédito' as const : 'Débito' as const,
+    desc: `${tx.description} - ${tx.contractId}${contract ? ` - ${contract.client}` : ''}`,
+    subdesc,
+    isAlert,
+    contrato: tx.contractId,
+    valor,
+    status: concStatus,
+  };
+ });
+
+ // Recebimentos de cobranças: entrada de caixa originada pelo charge pago.
+ const chargeRows = charges.map(c => {
+  const contract = contracts.find(item => item.id === c.contract_id);
+  const canonicalStatus = normalizeStatus('charge', c.status);
+  let concStatus: 'Baixado' | 'Aguardando baixa' | 'Vencido' | 'Encerrado' = 'Aguardando baixa';
+  let subdesc: string | undefined;
+  let isAlert = false;
+  if (canonicalStatus === 'pago') {
+    concStatus = 'Baixado';
+    subdesc = c.paid_at ? `Baixa registrada em: ${c.paid_at}` : undefined;
+  } else if (canonicalStatus === 'vencido') {
+    concStatus = 'Vencido';
+    subdesc = `Vencimento original: ${c.due_date || ''}`;
+    isAlert = true;
+  } else if (canonicalStatus === 'cancelado' || canonicalStatus === 'revertido') {
+    concStatus = 'Encerrado';
+    subdesc = 'Cobrança encerrada; histórico preservado';
+  }
+  return {
+    id: c.id,
+    data: c.paid_at ?? c.due_date,
+    tipo: 'Crédito' as const,
+    desc: `${c.description} - ${c.contract_id}${contract ? ` - ${contract.client}` : ''}`,
+    subdesc,
+    isAlert,
+    contrato: c.contract_id,
+    valor: (c.paid_amount ?? c.total_amount) ?? c.amount,
+    status: concStatus,
+  };
+ });
+
+ // Repasses ao proprietário: saída de caixa quando processados.
+ const transferRows = transfers.map(t => {
+  const contract = contracts.find(c => c.id === t.contract_id);
+  const canonicalStatus = normalizeStatus('transfer', t.status);
+  let concStatus: 'Baixado' | 'Aguardando baixa' | 'Vencido' | 'Encerrado' = 'Aguardando baixa';
+  let subdesc: string | undefined;
+  if (canonicalStatus === 'processado') {
+    concStatus = 'Baixado';
+    subdesc = t.processed_at ? `Baixa registrada em: ${t.processed_at}` : undefined;
+  } else if (canonicalStatus === 'aprovado') {
+    concStatus = 'Aguardando baixa';
+    subdesc = t.approved_at ? `Aprovado em: ${t.approved_at}` : 'Aprovado aguardando processamento';
+  } else if (canonicalStatus === 'cancelado' || canonicalStatus === 'revertido') {
+    concStatus = 'Encerrado';
+    subdesc = 'Repasse encerrado; histórico preservado';
+  }
+  return {
+    id: t.id,
+    data: t.processed_at ?? t.approved_at ?? t.created_at,
+    tipo: 'Débito' as const,
+    desc: `Repasse ao proprietário - ${t.contract_id}${contract ? ` - ${contract.client}` : ''}`,
+    subdesc,
+    isAlert: false,
+    contrato: t.contract_id,
+    valor: -Math.abs(t.net_amount),
+    status: concStatus,
+  };
+ });
+
+ const conciliacaoItems = [...chargeRows, ...transferRows, ...transactionRows]
+  .sort((a, b) => b.data.localeCompare(a.data));
 
  const totalItems = conciliacaoItems.length;
  const baixados = conciliacaoItems.filter(i => i.status === 'Baixado');
