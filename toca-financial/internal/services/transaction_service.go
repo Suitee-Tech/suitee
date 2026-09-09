@@ -1221,20 +1221,32 @@ func (s *TransactionService) Update(ctx context.Context, t *transaction.Transact
 
 // Settle records a manual baixa on a transaction: marks it Pago with the given
 // payment date/method. Mirrors CommissionService.MarkPaidWithProof.
+// Settle records a manual baixa (pagamento) WITHOUT proof evidence —
+// compatibility wrapper kept for callers that do not attach a document.
 func (s *TransactionService) Settle(ctx context.Context, id, tenantID string, paymentDate *time.Time, method string) (*transaction.Transaction, error) {
+	return s.SettleWithProof(ctx, id, tenantID, paymentDate, method, "", "")
+}
+
+// SettleWithProof records a manual baixa (pagamento) on a transaction:
+// transitions it to Pago with the given payment date/method and, whenever a
+// comprovante/observação é anexado, persiste a evidência no lançamento.
+// A baixa de entradas/saídas/comissões/repasse gerados manualmente registra o
+// movimento no caixa (journal de dupla entrada, idempotente) — o plano de
+// contas e a posição de caixa passam a refletir o pagamento.
+func (s *TransactionService) SettleWithProof(ctx context.Context, id, tenantID string, paymentDate *time.Time, method, proofURL, note string) (*transaction.Transaction, error) {
 	if s.db != nil && database.TxFromCtx(ctx) == nil {
 		var settled *transaction.Transaction
 		err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
 			var err error
-			settled, err = s.settleAndSync(database.WithTx(ctx, tx), id, tenantID, paymentDate, method)
+			settled, err = s.settleAndSync(database.WithTx(ctx, tx), id, tenantID, paymentDate, method, proofURL, note)
 			return err
 		})
 		return settled, err
 	}
-	return s.settleAndSync(ctx, id, tenantID, paymentDate, method)
+	return s.settleAndSync(ctx, id, tenantID, paymentDate, method, proofURL, note)
 }
 
-func (s *TransactionService) settleAndSync(ctx context.Context, id, tenantID string, paymentDate *time.Time, method string) (*transaction.Transaction, error) {
+func (s *TransactionService) settleAndSync(ctx context.Context, id, tenantID string, paymentDate *time.Time, method, proofURL, note string) (*transaction.Transaction, error) {
 	t, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
@@ -1263,8 +1275,14 @@ func (s *TransactionService) settleAndSync(ctx context.Context, id, tenantID str
 	}
 	// A retried linked lifecycle is idempotent. If an older non-atomic writer
 	// left only the Transaction paid, the same command completes the Commission
-	// side now instead of rejecting the repair.
-	if transaction.CanonicalStatus(t.Status) == transaction.StatusPaid && (linked != nil || manualReceipt) {
+	// side now instead of rejecting the repair. Lançamentos avulsos já pagos
+	// aceitam retry somente para anexar comprovante/observação (sem duplicar
+	// o journal de caixa).
+	if transaction.CanonicalStatus(t.Status) == transaction.StatusPaid &&
+		(linked != nil || manualReceipt || strings.TrimSpace(proofURL) != "" || strings.TrimSpace(note) != "") {
+		if err := s.attachProofIfProvided(ctx, t, proofURL, note); err != nil {
+			return nil, err
+		}
 		if linked != nil && linked.Status != commission.StatusPaid {
 			if _, err := s.manualCommissionService.markPaidFromLedger(ctx, linked, t.PaymentDate); err != nil {
 				return nil, fmt.Errorf("mark linked commission %s paid: %w", linked.ID, err)
@@ -1291,6 +1309,10 @@ func (s *TransactionService) settleAndSync(ctx context.Context, id, tenantID str
 	if err := t.MarkPaid(pd, method); err != nil {
 		return nil, err
 	}
+	// Evidência do pagamento (comprovante/observação) persiste junto com a
+	// baixa — o recibo e o audit trail passam a exibi-la como nos demais fluxos.
+	t.ProofURL = strings.TrimSpace(proofURL)
+	t.Note = strings.TrimSpace(note)
 	// Funding updates the frozen receipt composition. Persist that same
 	// composition with the paid status so the journal, transfer and receipt
 	// continue to agree after reload and on an idempotent retry.
@@ -1307,8 +1329,18 @@ func (s *TransactionService) settleAndSync(ctx context.Context, id, tenantID str
 		EntityType: "Transaction",
 		EntityID:   t.ID,
 		Before:     map[string]any{"status": prev},
-		After:      map[string]any{"status": t.Status, "payment_date": t.PaymentDate},
+		After: map[string]any{
+			"status": t.Status, "payment_date": t.PaymentDate,
+			"payment_method": t.PaymentMethod, "proof_url": t.ProofURL, "note": t.Note,
+		},
+		Metadata: map[string]any{"tenant_id": t.TenantID},
 	})
+	// Lançamento manual sem fluxo econômico próprio (entrada/saída avulsa,
+	// repasse/comissão legada): a baixa precisa mover o caixa no ledger para
+	// o plano de contas/posição refletirem o pagamento.
+	if err := s.postPlainCashJournal(ctx, t); err != nil {
+		return nil, fmt.Errorf("post plain cash journal: %w", err)
+	}
 	if linked != nil {
 		if _, err := s.manualCommissionService.markPaidFromLedger(ctx, linked, t.PaymentDate); err != nil {
 			return nil, fmt.Errorf("mark linked commission %s paid: %w", linked.ID, err)
@@ -1318,6 +1350,32 @@ func (s *TransactionService) settleAndSync(ctx context.Context, id, tenantID str
 		}
 	}
 	return t, nil
+}
+
+// attachProofIfProvided persiste comprovante/observação num lançamento já
+// pago (retry idempotente): o operador pode anexar o documento depois da
+// baixa sem reverter o pagamento.
+func (s *TransactionService) attachProofIfProvided(ctx context.Context, t *transaction.Transaction, proofURL, note string) error {
+	if t == nil || (strings.TrimSpace(proofURL) == "" && strings.TrimSpace(note) == "") {
+		return nil
+	}
+	if t.ProofURL == strings.TrimSpace(proofURL) && t.Note == strings.TrimSpace(note) {
+		return nil
+	}
+	expected := t.UpdatedAt
+	t.ProofURL = strings.TrimSpace(proofURL)
+	t.Note = strings.TrimSpace(note)
+	if err := s.updateIfCurrent(ctx, t, expected); err != nil {
+		return fmt.Errorf("attach settlement proof: %w", err)
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "settle.proof",
+		EntityType: "Transaction",
+		EntityID:   t.ID,
+		After:      map[string]any{"proof_url": t.ProofURL, "note": t.Note},
+		Metadata:   map[string]any{"tenant_id": t.TenantID},
+	})
+	return nil
 }
 
 // isManualReceiptFlow reports whether an economic breakdown flow belongs to a
@@ -1519,6 +1577,12 @@ func (s *TransactionService) reverseAndSync(ctx context.Context, id, tenantID, r
 		if err := s.reverseDistributedReceipt(ctx, original, reason, operatorID); err != nil {
 			return nil, fmt.Errorf("reverse distributed receipt obligations: %w", err)
 		}
+	} else {
+		// Lançamento avulso (entrada/saída/repasse/comissão legada): estorna o
+		// journal de caixa criado na baixa.
+		if err := s.reversePlainCashJournal(ctx, original, operatorID, reason); err != nil {
+			return nil, fmt.Errorf("reverse plain cash journal: %w", err)
+		}
 	}
 	return reversed, nil
 }
@@ -1585,6 +1649,147 @@ func (s *TransactionService) reverseReceiptCommissions(ctx context.Context, rece
 		}
 	}
 	return nil
+}
+
+// plainCashJournalCovered reports whether a transaction's settlement already
+// produces a ledger journal (distributed manual receipt or linked commission)
+// — in those cases the plain cash posting must NOT be duplicated.
+func plainCashJournalCovered(t *transaction.Transaction) bool {
+	if t == nil {
+		return true
+	}
+	if t.Type == transaction.TypeReceita && isDistributedManualReceipt(t) &&
+		t.EconomicBreakdown != nil && isManualReceiptFlow(t.EconomicBreakdown.Flow) {
+		return true
+	}
+	if isManualCommissionLedger(t) {
+		return true
+	}
+	return false
+}
+
+// postPlainCashJournal registra no caixa (journal de dupla entrada) a baixa de
+// lançamentos manuais sem fluxo econômico próprio:
+//   - entrada  → cash D / revenue C
+//   - saída    → expense D / cash C
+//   - repasse  → owner_payable D / cash C
+//   - comissão avulsa legada → acrual (commission_expense D / commission_payable
+//     C) + settlement (commission_payable D / cash C)
+//
+// Idempotente por source_event_id determinístico. Sem esse passo, a baixa
+// marcava o lançamento como pago mas o caixa do plano de contas não se movia,
+// e o fluxo de comissões/repasse não tinha o caixa para cobrir.
+func (s *TransactionService) postPlainCashJournal(ctx context.Context, t *transaction.Transaction) error {
+	if s.journalService == nil || t == nil || plainCashJournalCovered(t) {
+		return nil
+	}
+	if transaction.CanonicalStatus(t.Status) != transaction.StatusPaid {
+		return nil
+	}
+	if t.Type == transaction.TypeComissao {
+		accrual, err := newPlainCommissionAccrualEntry(t)
+		if err != nil {
+			return err
+		}
+		accrualSourceID := events.DeriveNotificationID("transaction.commission.accrual", t.TenantID, t.ID)
+		if err := s.journalService.CreateWithSourceEventID(ctx, accrualSourceID, accrual); err != nil {
+			return err
+		}
+	}
+	entry, err := newPlainCashJournalEntry(t)
+	if err != nil {
+		return err
+	}
+	sourceID := events.DeriveNotificationID("transaction.cash.journal", t.TenantID, t.ID)
+	return s.journalService.CreateWithSourceEventID(ctx, sourceID, entry)
+}
+
+func newPlainCashJournalEntry(t *transaction.Transaction) (*journal.Entry, error) {
+	cents := int64(math.Round(t.Value * 100))
+	if cents <= 0 {
+		return nil, fmt.Errorf("transaction %s has non-positive value", t.ID)
+	}
+	flow := ""
+	if t.EconomicBreakdown != nil {
+		flow = t.EconomicBreakdown.Flow
+	}
+	date := t.Date
+	if t.PaymentDate != nil {
+		date = *t.PaymentDate
+	}
+	var legs []journal.Leg
+	switch t.Type {
+	case transaction.TypeReceita:
+		legs = []journal.Leg{
+			{Account: journal.AccountCash, Direction: journal.Debit, AmountCents: cents, Flow: flow},
+			{Account: journal.AccountRevenue, Direction: journal.Credit, AmountCents: cents, Flow: flow},
+		}
+	case transaction.TypeDespesa:
+		legs = []journal.Leg{
+			{Account: journal.AccountExpense, Direction: journal.Debit, AmountCents: cents, Flow: flow},
+			{Account: journal.AccountCash, Direction: journal.Credit, AmountCents: cents, Flow: flow},
+		}
+	case transaction.TypeRepasse:
+		legs = []journal.Leg{
+			{Account: journal.AccountOwnerPayable, Direction: journal.Debit, AmountCents: cents, Flow: flow},
+			{Account: journal.AccountCash, Direction: journal.Credit, AmountCents: cents, Flow: flow},
+		}
+	case transaction.TypeComissao:
+		legs = []journal.Leg{
+			{Account: journal.AccountCommissionPayable, Direction: journal.Debit, AmountCents: cents, Flow: flow},
+			{Account: journal.AccountCash, Direction: journal.Credit, AmountCents: cents, Flow: flow},
+		}
+	default:
+		return nil, fmt.Errorf("transaction %s has no plain cash journal mapping for type %s", t.ID, t.Type)
+	}
+	return journal.New(t.TenantID, t.ContractID, fmt.Sprintf("Baixa - %s", t.Description), date, legs)
+}
+
+func newPlainCommissionAccrualEntry(t *transaction.Transaction) (*journal.Entry, error) {
+	cents := int64(math.Round(t.Value * 100))
+	if cents <= 0 {
+		return nil, fmt.Errorf("transaction %s has non-positive value", t.ID)
+	}
+	flow := ""
+	if t.EconomicBreakdown != nil {
+		flow = t.EconomicBreakdown.Flow
+	}
+	date := t.Date
+	if t.PaymentDate != nil {
+		date = *t.PaymentDate
+	}
+	return journal.New(t.TenantID, t.ContractID, fmt.Sprintf("Comissão acruada - %s", t.Description), date, []journal.Leg{
+		{Account: journal.AccountCommissionExpense, Direction: journal.Debit, AmountCents: cents, Flow: flow},
+		{Account: journal.AccountCommissionPayable, Direction: journal.Credit, AmountCents: cents, Flow: flow},
+	})
+}
+
+// reversePlainCashJournal estorna (reversão) o journal de caixa de um
+// lançamento manual sem fluxo econômico próprio — espelho do
+// reverseDistributedReceipt para entradas/saídas/repasse/comissão avulsa.
+func (s *TransactionService) reversePlainCashJournal(ctx context.Context, original *transaction.Transaction, operatorID, reason string) error {
+	if s.journalService == nil || original == nil || plainCashJournalCovered(original) {
+		return nil
+	}
+	if original.Type == transaction.TypeComissao {
+		if err := s.reverseJournalBySource(ctx, original, "transaction.commission.accrual", operatorID, reason); err != nil {
+			return err
+		}
+	}
+	return s.reverseJournalBySource(ctx, original, "transaction.cash.journal", operatorID, reason)
+}
+
+func (s *TransactionService) reverseJournalBySource(ctx context.Context, original *transaction.Transaction, sourcePrefix, operatorID, reason string) error {
+	sourceID := events.DeriveNotificationID(sourcePrefix, original.TenantID, original.ID)
+	entry, err := s.journalService.GetBySourceEventID(ctx, original.TenantID, sourceID)
+	if err != nil {
+		return err
+	}
+	if entry == nil {
+		return nil
+	}
+	_, err = s.journalService.Reverse(ctx, entry.ID, original.TenantID, "Lançamento revertido: "+reason, operatorID)
+	return err
 }
 
 // Cancel cancela um lançamento manual ainda não pago (PENDING/OVERDUE). Para um

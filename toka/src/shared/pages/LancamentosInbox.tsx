@@ -15,6 +15,8 @@ import { MonthlySummaryView } from "../components/lancamentos/MonthlySummaryView
 import { NovoLancamentoModal, type NovoLancamentoKind } from "../components/lancamentos/NovoLancamentoModal";
 import { NovaComissaoModal } from "../components/lancamentos/NovaComissaoModal";
 import { NovaTransacaoModal, type NovaTransacaoDirection } from "../components/lancamentos/NovaTransacaoModal";
+import { SettleLancamentoModal, type SettleLancamentoTarget } from "../components/lancamentos/SettleLancamentoModal";
+import type { TransactionDTO } from "../services/transaction.service";
 import { PagadoresView, type PagadorGroup } from "../components/lancamentos/PagadoresView";
 
 import { ChargeDetailDrawer } from "../components/ChargeDetailDrawer";
@@ -183,6 +185,8 @@ export function LancamentosInbox() {
   const [novaTransacaoDir, setNovaTransacaoDir] = useState<NovaTransacaoDirection | null>(null);
   const [settlingTransactionId, setSettlingTransactionId] = useState<string | null>(null);
   const settlingTransactionRef = useRef<string | null>(null);
+  // Baixa padronizada de lançamento (método + data + comprovante).
+  const [settleTarget, setSettleTarget] = useState<SettleLancamentoTarget | null>(null);
   const [transferActionKey, setTransferActionKey] = useState<string | null>(null);
   const transferActionRef = useRef<string | null>(null);
 
@@ -295,38 +299,15 @@ export function LancamentosInbox() {
     if (l.kind !== "transaction") return;
     if (settlingTransactionRef.current === l.id) return;
 
-    settlingTransactionRef.current = l.id;
-    setSettlingTransactionId(l.id);
-
-    try {
-      await transactionService.settle(l.id);
-      toast.success("Lançamento baixado.");
-      closeDrawer();
-      refetchAll();
-    } catch (err) {
-      const error = err as {
-        response?: { status?: number; data?: { message?: string } };
-      };
-      const status = error.response?.status;
-
-      if (status === 404 || status === 409) {
-        closeDrawer();
-        refetchAll();
-        toast.warning(
-          status === 404
-            ? "Este lançamento não está mais disponível como transação. A lista foi atualizada."
-            : "Este lançamento já foi pago, revertido ou alterado por outra operação. A lista foi atualizada; confira o status antes de tentar novamente.",
-        );
-      } else {
-        console.error(err);
-        toast.error(error.response?.data?.message || "Não foi possível dar baixa no lançamento.");
-      }
-    } finally {
-      if (settlingTransactionRef.current === l.id) {
-        settlingTransactionRef.current = null;
-        setSettlingTransactionId(null);
-      }
-    }
+    // Fluxo padrão de baixa: método + data + comprovante (upload/link) +
+    // observação, igual aos demais pagamentos do financeiro.
+    const tx = l.source as TransactionDTO;
+    setSettleTarget({
+      id: l.id,
+      type: tx?.type ?? "receita",
+      description: tx?.description || l.counterparty.label || "Lançamento",
+      value: l.amount,
+    });
   };
 
   const handleCancelTransaction = async (l: Lancamento) => {
@@ -971,6 +952,18 @@ export function LancamentosInbox() {
         onCancel={() => setCancelCommission(null)}
         onConfirm={handleCancelCommission}
       />
+
+      {settleTarget && (
+        <SettleLancamentoModal
+          lancamento={settleTarget}
+          onClose={() => setSettleTarget(null)}
+          onSaved={() => {
+            setSettleTarget(null);
+            closeDrawer();
+            refetchAll();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -83,6 +83,7 @@ import { CobrancasSection } from "./Finance/CobrancasSection";
 import { RepassesSection } from "./Finance/RepassesSection";
 import { ContasSection } from "./Finance/ContasSection";
 import { ConciliacaoSection } from "./Finance/ConciliacaoSection";
+import { SettleLancamentoModal, type SettleLancamentoTarget } from "../components/lancamentos/SettleLancamentoModal";
 import FinanceDashboard from "./FinanceDashboard";
 import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
 
@@ -195,6 +196,7 @@ export function Finance() {
     addTransactionBatch,
     transactions: contextTransactions,
     updateTransaction: contextUpdateTx,
+    refetchTransactions,
     charges,
     addCharge,
     markChargePaid,
@@ -347,6 +349,8 @@ export function Finance() {
 
   // Selection / modal state
   const [selectedTransaction, setSelectedTransaction] = useState<any>(null);
+  // Baixa padronizada de lançamento manual (método + data + comprovante).
+  const [settleLancamento, setSettleLancamento] = useState<SettleLancamentoTarget | null>(null);
   // Charge receipt modal — opens the cupom-fiscal-style receipt for a
   // generated charge. The id lookup against the live `charges` array
   // keeps the receipt in sync with any status change (e.g. PAID).
@@ -2429,25 +2433,49 @@ export function Finance() {
 					setSelectedTransaction(null);
 					return;
 				}
-				openConfirm({
-					title: 'Registrar Pagamento',
-					description: `Deseja registrar o pagamento de ${formatCurrency(txVal)} referente a "${txDesc}"?`,
-					confirmLabel: 'Registrar Pagamento',
-					variant: 'warning',
-					doubleConfirm: true,
-					doubleConfirmLabel: 'Confirme que o pagamento foi efetivamente recebido ou realizado.',
-					onConfirm: async () => {
-						const updated = await updateTransaction(txId, { status: 'Pago' });
-						if (!updated) return;
-						closeConfirm();
-						setSelectedTransaction(null);
-						toast.success('Pagamento registrado e baixado', {
-							description: `${txDesc} - ${formatCurrency(txVal)}`,
-						});
-					},
+				if (tx._source === 'invoice') {
+					openConfirm({
+						title: 'Registrar Pagamento',
+						description: `Deseja registrar o pagamento de ${formatCurrency(txVal)} referente a "${txDesc}"?`,
+						confirmLabel: 'Registrar Pagamento',
+						variant: 'warning',
+						doubleConfirm: true,
+						doubleConfirmLabel: 'Confirme que o pagamento foi efetivamente recebido ou realizado.',
+						onConfirm: async () => {
+							const updated = await updateTransaction(txId, { status: 'Pago' });
+							if (!updated) return;
+							closeConfirm();
+							setSelectedTransaction(null);
+							toast.success('Pagamento registrado e baixado', {
+								description: `${txDesc} - ${formatCurrency(txVal)}`,
+							});
+						},
+					});
+					return;
+				}
+				// Lançamento manual: baixa padronizada — método + data +
+				// comprovante (upload/link) + observação.
+				setSettleLancamento({
+					id: txId,
+					type: tx.kind_data?.transaction_type ?? 'receita',
+					description: txDesc,
+					value: txVal,
 				});
 			}}
 		/>
+
+      {settleLancamento && (
+        <SettleLancamentoModal
+          lancamento={settleLancamento}
+          onClose={() => setSettleLancamento(null)}
+          onSaved={() => {
+            setSettleLancamento(null);
+            setSelectedTransaction(null);
+            void refetchTransactions();
+            void loadInvoices();
+          }}
+        />
+      )}
 
       {/* Edit Transaction Modal */}
       {editing && (

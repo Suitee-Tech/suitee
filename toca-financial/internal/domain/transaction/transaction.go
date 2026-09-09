@@ -160,6 +160,12 @@ type Transaction struct {
 	// operator posted a manual receipt (ex.: "Entrada + 11x de R$ 8.333,33").
 	// It is informational provenance and does not affect the posting math.
 	PaymentPlan string `json:"payment_plan,omitempty" bson:"payment_plan,omitempty"`
+	// ProofURL é o comprovante (foto/PDF/link) anexado na baixa do lançamento.
+	// Padronizado com o fluxo de cobranças/comissões/repasse: qualquer baixa
+	// aceita documento e o guarda no lançamento para o recibo e auditoria.
+	ProofURL string `json:"proof_url,omitempty" bson:"proof_url,omitempty"`
+	// Note é a observação do operador na baixa (ex.: "TED 14:30, conferido").
+	Note string `json:"note,omitempty" bson:"note,omitempty"`
 	// OperationID groups every posting created by the same manual action. It is
 	// deliberately distinct from SourceEventID, which identifies one line for
 	// idempotency, and from ID/PostingID, which identifies the persisted entry.

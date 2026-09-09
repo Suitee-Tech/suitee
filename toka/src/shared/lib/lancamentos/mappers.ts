@@ -260,6 +260,8 @@ export function transactionToLancamento(tx: TransactionDTO): TransactionLancamen
       deal_id: tx.deal_id,
       economic_breakdown: tx.economic_breakdown,
       manual,
+      proof_url: tx.proof_url ?? undefined,
+      note: tx.note ?? undefined,
     },
     source: tx,
   };

@@ -159,6 +159,10 @@ export interface TransactionKindData {
   };
   /** True when this is an ad-hoc entry not tied to a contract. */
   manual: boolean;
+  /** Comprovante da baixa (upload ou link) — padrão dos demais fluxos. */
+  proof_url?: string;
+  /** Observação do operador registrada na baixa. */
+  note?: string;
 }
 
 export type ChargeLancamento = LancamentoBase<"charge", ChargeKindData>;
