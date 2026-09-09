@@ -129,7 +129,7 @@ func (r *payoutOrderPostgresRepository) List(ctx context.Context, tenantID strin
 	}
 
 	args = append(args, limit, offset)
-	query := fmt.Sprintf("SELECT metadata FROM financial.payout_orders %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, len(args)-1, len(args))
+	query := fmt.Sprintf("SELECT metadata FROM financial.payout_orders %s ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", whereSQL, len(args)-1, len(args))
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err

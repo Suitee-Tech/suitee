@@ -222,7 +222,7 @@ func (r *transactionPostgresRepository) List(ctx context.Context, tenantID strin
 	}
 
 	args = append(args, limit, offset)
-	query := fmt.Sprintf("SELECT metadata FROM financial.transactions %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	query := fmt.Sprintf("SELECT metadata FROM financial.transactions %s ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
@@ -396,7 +396,7 @@ func (r *transactionPostgresRepository) Search(ctx context.Context, tenantID str
 	}
 
 	args = append(args, limit, offset)
-	query := fmt.Sprintf("SELECT metadata FROM financial.transactions %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	query := fmt.Sprintf("SELECT metadata FROM financial.transactions %s ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err

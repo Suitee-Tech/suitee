@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Loader2, BarChart3 } from 'lucide-react';
-import { toast } from 'sonner';
+import { useFinancialRead } from '../hooks/useFinancialRead';
+import { FinanceLoadError } from '../components/finance/FinanceLoadError';
 import { Card } from '../ui/card';
 import { KpisCards } from '../components/finance/KpisCards';
 import { FinancialPositionCard } from '../components/finance/FinancialPositionCard';
@@ -22,15 +23,15 @@ function presetRange(preset: PeriodPreset): { from: string; to: string } {
   const now = new Date();
   const to = now.toISOString().slice(0, 10);
   if (preset === 'month') {
-    const from = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+    const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
     return { from, to };
   }
   if (preset === 'last3') {
-    const from = new Date(now.getFullYear(), now.getMonth() - 2, 1).toISOString().slice(0, 10);
+    const from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1)).toISOString().slice(0, 10);
     return { from, to };
   }
   if (preset === 'year') {
-    const from = new Date(now.getFullYear(), 0, 1).toISOString().slice(0, 10);
+    const from = new Date(Date.UTC(now.getUTCFullYear(), 0, 1)).toISOString().slice(0, 10);
     return { from, to };
   }
   return { from: '', to };
@@ -47,12 +48,6 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
 
-  const [kpis, setKpis] = useState<KPIs | null>(null);
-  const [dre, setDre] = useState<DREReport | null>(null);
-  const [cashflow, setCashflow] = useState<CashFlowReport | null>(null);
-  const [kpisLoading, setKpisLoading] = useState(true);
-  const [periodLoading, setPeriodLoading] = useState(true);
-
   const range = useMemo(() => {
     if (preset === 'custom') {
       return { from: customFrom, to: customTo || new Date().toISOString().slice(0, 10) };
@@ -60,46 +55,20 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
     return presetRange(preset);
   }, [preset, customFrom, customTo]);
 
-  useEffect(() => {
-    let active = true;
-    setKpisLoading(true);
-    financialReportService.kpis()
-      .then((result) => {
-        if (active) setKpis(result);
-      })
-      .catch((err) => {
-        console.error(err);
-        if (active) toast.error('Erro ao carregar a posição financeira atual.');
-      })
-      .finally(() => {
-        if (active) setKpisLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const refreshPeriod = useCallback(async () => {
-    if (preset === 'custom' && !customFrom) return;
-    setPeriodLoading(true);
-    try {
-      const [d, c] = await Promise.all([
-        financialReportService.dre(range),
-        financialReportService.cashflow(range, granularity),
-      ]);
-      setDre(d);
-      setCashflow(c);
-    } catch (err) {
-      console.error(err);
-      toast.error('Erro ao carregar dashboard financeiro.');
-    } finally {
-      setPeriodLoading(false);
-    }
-  }, [customFrom, granularity, preset, range]);
-
-  useEffect(() => {
-    refreshPeriod();
-  }, [refreshPeriod]);
+  const validation = !range.from ? 'Selecione a data inicial.'
+    : range.from > range.to ? 'A data final deve ser igual ou posterior à inicial.' : '';
+  const loadKpis = useCallback(() => financialReportService.kpis(), []);
+  const position = useFinancialRead<KPIs>('position', loadKpis);
+  const loadPeriod = useCallback(async () => {
+    const [dre, cashflow] = await Promise.all([
+      financialReportService.dre(range),
+      financialReportService.cashflow(range, granularity),
+    ]);
+    return { dre, cashflow };
+  }, [range, granularity]);
+  const period = useFinancialRead<{ dre: DREReport; cashflow: CashFlowReport }>(
+    `${range.from}/${range.to}/${granularity}`, loadPeriod, !validation,
+  );
 
   return (
     <div className={embedded ? "space-y-4" : "p-6 max-w-7xl mx-auto space-y-6"}>
@@ -127,8 +96,10 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
           <h3 id="current-position-title" className="text-sm font-bold text-foreground">Posição atual</h3>
           <p className="text-xs text-muted-foreground">Saldos e pendências no momento da consulta; estes indicadores não mudam com o período abaixo.</p>
         </div>
-        <KpisCards data={kpis} loading={kpisLoading} />
-        <FinancialPositionCard data={kpis} loading={kpisLoading} />
+        {position.error ? <FinanceLoadError message={position.error} onRetry={position.retry} /> : <>
+          <KpisCards data={position.data ?? null} loading={position.loading} />
+          <FinancialPositionCard data={position.data ?? null} loading={position.loading} />
+        </>}
       </section>
 
       <section className="space-y-3" aria-labelledby="period-performance-title">
@@ -143,12 +114,13 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
               { id: 'month', label: 'Mês atual' },
               { id: 'last3', label: 'Últimos 3 meses' },
               { id: 'year', label: 'Ano atual' },
-              { id: 'custom', label: 'Período custom' },
+              { id: 'custom', label: 'Período personalizado' },
             ] as { id: PeriodPreset; label: string }[]
           ).map((p) => (
             <button
               key={p.id}
               type="button"
+              aria-pressed={preset === p.id}
               onClick={() => setPreset(p.id)}
               className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
                 preset === p.id
@@ -163,6 +135,7 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
             <div className="flex items-center gap-2 ml-2">
               <input
                 type="date"
+                aria-label="Data inicial"
                 value={customFrom}
                 onChange={(e) => setCustomFrom(e.target.value)}
                 className="px-3 py-1.5 bg-card border border-border rounded-xl text-xs"
@@ -170,6 +143,8 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
               <span className="text-xs text-muted-foreground">até</span>
               <input
                 type="date"
+                aria-label="Data final"
+                min={customFrom || undefined}
                 value={customTo}
                 onChange={(e) => setCustomTo(e.target.value)}
                 className="px-3 py-1.5 bg-card border border-border rounded-xl text-xs"
@@ -179,6 +154,7 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
           <div className="flex-1" />
           <span className="text-xs text-muted-foreground">Granularidade:</span>
           <select
+            aria-label="Granularidade"
             value={granularity}
             onChange={(e) => setGranularity(e.target.value as CashFlowGranularity)}
             className="px-3 py-1.5 bg-card border border-border rounded-xl text-xs"
@@ -190,14 +166,16 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
         </div>
       </Card>
 
-      {periodLoading ? (
+      {validation ? <p role="alert" className="text-sm text-status-critical">{validation}</p> : period.error ? (
+        <FinanceLoadError message={period.error} onRetry={period.retry} />
+      ) : period.loading ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <DRETable data={dre} />
-          <CashflowChart data={cashflow} />
+          <DRETable data={period.data?.dre ?? null} />
+          <CashflowChart data={period.data?.cashflow ?? null} />
         </div>
       )}
       </section>

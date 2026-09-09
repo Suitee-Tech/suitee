@@ -1,3 +1,4 @@
+import { FinanceLoadError } from "../components/finance/FinanceLoadError";
 import { useCallback, useState, type Dispatch } from "react";
 import { Repeat } from "lucide-react";
 
@@ -16,7 +17,7 @@ import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 export default function ConciliacaoPage() {
   const { contracts } = useContractsContext();
   const { focusMode } = useFocusMode();
-  const { transactions, charges, transfers } = useFinanceContext();
+  const { transactions, charges, transfers, errors, loading, refetchCharges, refetchTransactions, refetchTransfers } = useFinanceContext();
 
   // Filtros do módulo de conciliação.
   const [conciliacaoSearch, setConciliacaoSearch] = useState("");
@@ -35,6 +36,12 @@ export default function ConciliacaoPage() {
 
   // Export.
   const [exportConfig, setExportConfig] = useState<ExportConfig | null>(null);
+
+  if (errors?.charges || errors?.transfers || errors?.transactions) return <div className="p-6 space-y-4"><FinanceAreaNav /><FinanceLoadError
+    message="Conferência indisponível: não foi possível carregar todas as movimentações."
+    onRetry={() => { void refetchCharges(); void refetchTransfers(); void refetchTransactions(); }}
+  /></div>;
+  if (loading.charges || loading.transfers || loading.transactions) return <div className="p-6 space-y-4"><FinanceAreaNav /><p role="status">Carregando movimentações…</p></div>;
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-5 lg:p-6">

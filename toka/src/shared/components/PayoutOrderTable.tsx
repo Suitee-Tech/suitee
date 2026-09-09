@@ -1,3 +1,6 @@
+import { listAllPayouts } from "../services/financialLists";
+import { useFinancialRead } from "../hooks/useFinancialRead";
+import { FinanceLoadError } from "./finance/FinanceLoadError";
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Group } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,7 +17,7 @@ import { useCan } from '../permissions/usePermission';
 
 const STATUS_FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
   { value: '', label: 'Todos' },
-  { value: 'DRAFT', label: 'Aguardando aluguéis' },
+  { value: 'DRAFT', label: 'Aguardando recursos' },
   { value: 'PENDING_REVIEW', label: 'Aguardando revisão' },
   { value: 'APPROVED', label: 'Aprovados' },
   { value: 'PAID', label: 'Pagos' },
@@ -22,7 +25,7 @@ const STATUS_FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
 ];
 
 const STATUS_LABEL: Record<PayoutStatus, string> = {
-  DRAFT: 'Aguardando aluguéis',
+  DRAFT: 'Aguardando recursos',
   PENDING_REVIEW: 'Aguardando revisão',
   APPROVED: 'Aprovado',
   PAID: 'Pago',
@@ -39,28 +42,16 @@ export function PayoutOrderTable() {
   const can = useCan();
   const canGroup = can('finance:write');
   const canApprove = can('finance:approve_transfer');
-  const [items, setItems] = useState<PayoutOrder[]>([]);
-  const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<PayoutStatus | ''>('PENDING_REVIEW');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [detailOrder, setDetailOrder] = useState<PayoutOrder | null>(null);
   const [bulkAction, setBulkAction] = useState<'group' | 'approve' | null>(null);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      const { items } = await payoutOrderService.list({ status, limit: 100 });
-      setItems(items);
-    } catch {
-      toast.error('Falha ao carregar ordens de pagamento.');
-    } finally {
-      setLoading(false);
-    }
-  }, [status]);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+  const load = useCallback(() => listAllPayouts({ status: status }), [status]);
+  const read = useFinancialRead(`payouts/${status}`, load);
+  const items = read.data ?? [];
+  const loading = read.loading;
+  const refresh = read.retry;
 
   const toggleSelect = (id: string) => {
     setSelected((prev) => {
@@ -117,6 +108,9 @@ export function PayoutOrderTable() {
     setBulkAction(null);
     await refresh();
   };
+
+  if (read.error) return <FinanceLoadError message={read.error} onRetry={refresh} />;
+  if (loading) return <p role="status">Carregando ordens de pagamento…</p>;
 
   return (
     <div className="space-y-4">

@@ -137,8 +137,9 @@ export function CobrancasSection({
  imovel: contract?.property_title || ch.property_id || '—',
  valor: ch.total_amount,
  data: formatISODateBR(ch.due_date || ch.created_at),
+ recebidoEm: formatISODateBR(ch.paid_at),
  status: mappedStatus,
- categoria: ch.type || 'Aluguel/Venda',
+ categoria: ({ SALE: 'Venda', RENT: 'Locação', UTILITY: 'Encargos', MAINTENANCE: 'Manutenção/Vistoria', OTHER: 'Outros' } as Record<string, string>)[ch.type] || ch.type || 'Aluguel/Venda',
  desc: ch.description || `Cobrança ${formatCompetencia(ch.reference_month)}`,
  contractId: ch.contract_id,
  _source: 'charge' as const,
@@ -170,6 +171,7 @@ export function CobrancasSection({
  imovel: contract?.property_title || tx.contractId || 'N/A',
  valor: tx.value,
  data: formatISODateBR(tx.dueDate || tx.date),
+ recebidoEm: formatISODateBR(tx.paymentDate),
  status: tx.status,
  categoria: isUnresolvedProjection ? 'Vínculo a apurar' : (isMaintenance ? 'Manutenção/Vistoria' : 'Aluguel/Venda'),
  desc: tx.description,
@@ -212,9 +214,9 @@ export function CobrancasSection({
  // Cada linha carrega a decomposição do seu próprio valor. Assim uma cobrança
  // parcial contribui simultaneamente para "Pagas" e "Pendentes", sem duplicar
  // o valor total do fato econômico.
- const pendingTotal = transactionsList.reduce((sum, item) => sum + item._pendingAmount, 0);
- const paidTotal = transactionsList.reduce((sum, item) => sum + item._paidAmount, 0);
- const lateTotal = transactionsList.reduce((sum, item) => sum + item._lateAmount, 0);
+ const pendingTotal = filteredList.reduce((sum, item) => sum + item._pendingAmount, 0);
+ const paidTotal = filteredList.reduce((sum, item) => sum + item._paidAmount, 0);
+ const lateTotal = filteredList.reduce((sum, item) => sum + item._lateAmount, 0);
  const allTotal = pendingTotal + paidTotal + lateTotal;
 
  const dynamicStats = [
@@ -295,7 +297,8 @@ export function CobrancasSection({
  { key: 'categoria', label: 'Categoria' },
  { key: 'desc', label: 'Descrição' },
  { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => formatCurrency(v) },
- { key: 'data', label: 'Data' },
+ { key: 'data', label: 'Vencimento' },
+ { key: 'recebidoEm', label: 'Recebido em' },
  { key: 'status', label: 'Status' },
  ],
  data: filteredList,
@@ -448,7 +451,7 @@ export function CobrancasSection({
  <th className="py-3 px-4">Imóvel</th>
  <th className="py-3 px-4">Categoria / Descrição</th>
  <th className="py-3 px-4">Valor</th>
- <th className="py-3 px-4">Data</th>
+ <th className="py-3 px-4">Vencimento / Recebimento</th>
  <th className="py-3 px-4">Status</th>
  <th className="py-3 px-4 text-right">Ações</th>
  </tr>
@@ -472,8 +475,9 @@ export function CobrancasSection({
  </div>
  </td>
  <td className="py-4 px-4 font-bold text-foreground">{formatCurrency(tx.valor)}</td>
- <td className="py-4 px-4 text-muted-foreground flex items-center gap-1.5 mt-2">
- <Calendar className="w-3.5 h-3.5 text-muted-foreground" /> {tx.data}
+ <td className="py-4 px-4 text-muted-foreground">
+ <div className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> {tx.data}</div>
+ {tx.recebidoEm && <div className="mt-1 text-xs">Recebido em {tx.recebidoEm}</div>}
  </td>
  <td className="py-4 px-4">
  <StatusBadge status={tx.status} />
