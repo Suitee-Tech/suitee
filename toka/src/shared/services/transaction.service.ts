@@ -53,6 +53,10 @@ export interface TransactionDTO {
  utility_deductions?: number;
  /** Plano de pagamentos programado na esteira (proveniência informacional). */
  payment_plan?: string;
+ /** Comprovante da baixa (upload ou link) — mesmo padrão dos demais fluxos. */
+ proof_url?: string | null;
+ /** Observação do operador registrada na baixa. */
+ note?: string | null;
  tenant_id: string;
  created_at: string;
  updated_at: string;
@@ -196,7 +200,7 @@ class TransactionService {
  return response.data;
  }
 
- async settle(id: string, data?: { payment_date?: string; payment_method?: string }) {
+ async settle(id: string, data?: { payment_date?: string; payment_method?: string; proof_url?: string; note?: string }) {
  const response = await api.post<{ data: TransactionDTO }>(`${this.baseUrl}/${id}/settle`, data ?? {});
  return response.data;
  }

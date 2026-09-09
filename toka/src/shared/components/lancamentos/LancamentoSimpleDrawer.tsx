@@ -296,21 +296,38 @@ function RoyaltySection({ l }: { l: RoyaltyLancamento }) {
 
 function TransactionSection({ l }: { l: TransactionLancamento }) {
   const breakdown = l.kind_data.economic_breakdown;
-  if (!breakdown || breakdown.flow !== "sale") return null;
+  const proof = l.kind_data.proof_url;
+  const note = l.kind_data.note;
+  if ((!breakdown || breakdown.flow !== "sale") && !proof && !note) return null;
   return (
-    <Section title="Destinos do valor">
-      <Fact icon={DollarSign} label="Valor recebido" value={formatMoneyBR(breakdown.gross_cents / 100, { withSymbol: true })} />
-      <Fact icon={DollarSign} label="Comissão total" value={formatMoneyBR(breakdown.commission_pool_cents / 100, { withSymbol: true })} />
-      <Fact icon={DollarSign} label="Comissões a corretores" value={formatMoneyBR(breakdown.commission_payable_cents / 100, { withSymbol: true })} />
-      {breakdown.partner_payable_cents > 0 && <Fact icon={DollarSign} label="Parceiros e entidades" value={formatMoneyBR(breakdown.partner_payable_cents / 100, { withSymbol: true })} />}
-      {breakdown.discount_cents > 0 && <Fact icon={DollarSign} label="Descontos aplicados" value={formatMoneyBR(breakdown.discount_cents / 100, { withSymbol: true })} accent="critical" />}
-      <Fact icon={DollarSign} label="Receita efetiva da imobiliária" value={formatMoneyBR(breakdown.agency_retained_cents / 100, { withSymbol: true })} accent="ok" />
-      <Fact icon={Home} label="Obrigação ao proprietário" value={formatMoneyBR(breakdown.owner_payable_cents / 100, { withSymbol: true })} />
-      <p className="col-span-full text-xs text-muted-foreground rounded-lg bg-muted/50 border border-border p-3">
-        {l.status === "pago" || l.status === "processado"
-          ? "Recebimento liquidado. A obrigação do proprietário foi registrada no mesmo evento e deve ser acompanhada no repasse vinculado."
-          : "Ao dar baixa, a obrigação do proprietário será criada no mesmo evento econômico. A baixa e o repasse são registrados de forma atômica."}
-      </p>
+    <Section title="Baixa do lançamento">
+      {proof && (
+        <div className="col-span-2">
+          <FinancialProofCard url={proof} />
+        </div>
+      )}
+      {note && <Fact icon={FileText} label="Observação da baixa" value={note} />}
+      {breakdown && breakdown.flow === "sale" && (<>
+        <Fact icon={DollarSign} label="Valor recebido" value={formatMoneyBR(breakdown.gross_cents / 100, { withSymbol: true })} />
+        <Fact icon={DollarSign} label="Comissão total" value={formatMoneyBR(breakdown.commission_pool_cents / 100, { withSymbol: true })} />
+        <Fact icon={DollarSign} label="Comissões a corretores" value={formatMoneyBR(breakdown.commission_payable_cents / 100, { withSymbol: true })} />
+        {breakdown.partner_payable_cents > 0 && <Fact icon={DollarSign} label="Parceiros e entidades" value={formatMoneyBR(breakdown.partner_payable_cents / 100, { withSymbol: true })} />}
+        {breakdown.discount_cents > 0 && <Fact icon={DollarSign} label="Descontos aplicados" value={formatMoneyBR(breakdown.discount_cents / 100, { withSymbol: true })} accent="critical" />}
+        <Fact icon={DollarSign} label="Receita efetiva da imobiliária" value={formatMoneyBR(breakdown.agency_retained_cents / 100, { withSymbol: true })} accent="ok" />
+        <Fact icon={Home} label="Obrigação ao proprietário" value={formatMoneyBR(breakdown.owner_payable_cents / 100, { withSymbol: true })} />
+        <p className="col-span-full text-xs text-muted-foreground rounded-lg bg-muted/50 border border-border p-3">
+          {l.status === "pago" || l.status === "processado"
+            ? "Recebimento liquidado. A obrigação do proprietário foi registrada no mesmo evento e deve ser acompanhada no repasse vinculado."
+            : "Ao dar baixa, a obrigação do proprietário será criada no mesmo evento econômico. A baixa e o repasse são registrados de forma atômica."}
+        </p>
+      </>)}
+      {!breakdown && (
+        <p className="col-span-full text-xs text-muted-foreground rounded-lg bg-muted/50 border border-border p-3">
+          {l.status === "pago"
+            ? "Baixa registrada no caixa (journal). Acompanhe o plano de contas na visão de posição financeira."
+            : "Ao dar baixa, o valor é registrado no caixa e aparece no plano de contas."}
+        </p>
+      )}
     </Section>
   );
 }

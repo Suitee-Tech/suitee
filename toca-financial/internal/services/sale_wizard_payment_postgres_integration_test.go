@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
@@ -13,7 +14,9 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 	"github.com/oginoino/toca/toca-financial/internal/repositories"
 	"github.com/stretchr/testify/require"
@@ -228,4 +231,74 @@ func TestSaleWizardPaidChargeRepairPostgres(t *testing.T) {
 	require.NoError(t, getErr)
 	require.Len(t, afterAgain.Payments, 1, "second payment attempt must not add money")
 	require.Len(t, afterAgain.Payments[0].Allocations, len(updated.Payments[0].Allocations))
+}
+
+// TestPlainEntradaSaidaSettlePostsCashJournalPostgres prova, contra o Postgres
+// real, que a baixa de uma entrada (receita) e de uma saída (despesa) avulsas
+// registra o movimento no caixa do plano de contas e persiste o comprovante.
+func TestPlainEntradaSaidaSettlePostsCashJournalPostgres(t *testing.T) {
+	databaseURI := os.Getenv("TOCA_TEST_DATABASE_URI")
+	if databaseURI == "" {
+		t.Skip("TOCA_TEST_DATABASE_URI is not configured")
+	}
+	ctx, cancel := context.WithTimeout(pkgcontext.WithTenantID(context.Background(), "e2e-plain-cash"), 60*time.Second)
+	defer cancel()
+
+	db, err := database.ConnectPostgres(ctx, config.DatabaseConfig{URI: databaseURI, MaxPoolSize: 12})
+	require.NoError(t, err)
+	defer db.Close()
+
+	tenantID := uuid.NewString()
+	txRepo := repositories.NewTransactionPostgresRepository(db)
+	journalRepo := repositories.NewJournalPostgresRepository(db)
+	txService := NewTransactionService(txRepo).WithDB(db).WithJournalService(NewJournalService(journalRepo))
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = db.Exec(cleanupCtx, "DELETE FROM financial.journal_entries WHERE tenant_id = $1", tenantID)
+		_, _ = db.Exec(cleanupCtx, "DELETE FROM financial.transactions WHERE tenant_id = $1", tenantID)
+	})
+
+	// Entrada avulsa: baixa → cash D / revenue C + comprovante persistido.
+	receipt := transaction.New("contract-e2e", transaction.TypeReceita, "Entrada avulsa", 8_000, time.Now().UTC(), tenantID)
+	require.NoError(t, txService.Create(ctx, receipt))
+	paidAt := time.Now().UTC()
+	got, err := txService.SettleWithProof(ctx, receipt.ID, tenantID, &paidAt, "PIX", "https://files.example/entrada-e2e.pdf", "PDF conferido")
+	require.NoError(t, err)
+	require.Equal(t, "https://files.example/entrada-e2e.pdf", got.ProofURL)
+	require.Equal(t, "PDF conferido", got.Note)
+
+	entry, err := journalRepo.GetBySourceEventID(ctx, tenantID, events.DeriveNotificationID("transaction.cash.journal", tenantID, receipt.ID))
+	require.NoError(t, err)
+	require.NotNil(t, entry, "entrada settle must post the cash journal")
+	require.Len(t, entry.Legs, 2)
+	require.Equal(t, journal.AccountCash, entry.Legs[0].Account)
+	require.Equal(t, int64(800_000), entry.Legs[0].AmountCents)
+
+	// Saída avulsa: baixa → expense D / cash C.
+	expense := transaction.New("contract-e2e", transaction.TypeDespesa, "Saída avulsa", 2_400, time.Now().UTC(), tenantID)
+	require.NoError(t, txService.Create(ctx, expense))
+	_, err = txService.SettleWithProof(ctx, expense.ID, tenantID, &paidAt, "TED", "", "")
+	require.NoError(t, err)
+	expenseEntry, err := journalRepo.GetBySourceEventID(ctx, tenantID, events.DeriveNotificationID("transaction.cash.journal", tenantID, expense.ID))
+	require.NoError(t, err)
+	require.NotNil(t, expenseEntry)
+	require.Len(t, expenseEntry.Legs, 2)
+	require.Equal(t, journal.AccountExpense, expenseEntry.Legs[0].Account)
+	require.Equal(t, journal.AccountCash, expenseEntry.Legs[1].Account)
+	require.Equal(t, int64(240_000), expenseEntry.Legs[0].AmountCents)
+
+	// Idempotência: re-baixar a entrada (já paga) com nova evidência apenas
+	// anexa o comprovante — nunca duplica o journal.
+	_, err = txService.SettleWithProof(ctx, receipt.ID, tenantID, &paidAt, "PIX", "https://files.example/entrada-e2e-v2.pdf", "refeito")
+	require.NoError(t, err)
+	entries, _, err := journalRepo.List(ctx, tenantID, "", 100, 0)
+	require.NoError(t, err)
+	var cashEntries int
+	for _, e := range entries {
+		if e.SourceEventID == events.DeriveNotificationID("transaction.cash.journal", tenantID, receipt.ID) {
+			cashEntries++
+		}
+	}
+	require.Equal(t, 1, cashEntries, "re-settle must not duplicate the cash journal")
 }
