@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -550,6 +551,21 @@ func (b OwnerBalance) AvailableCents() int64 {
 		return 0
 	}
 	return available
+}
+
+// MarshalJSON expõe available_cents (derivado) no payload de API/UI. O valor
+// nunca é persistido — é sempre computado a partir dos buckets para que
+// reserva e disponível não divirjam — mas o frontend/consumo usa o campo para
+// decidir se o repasse tem cobertura econômica exata.
+func (b OwnerBalance) MarshalJSON() ([]byte, error) {
+	type balanceAlias OwnerBalance
+	return json.Marshal(&struct {
+		AvailableCents int64 `json:"available_cents"`
+		balanceAlias
+	}{
+		AvailableCents: b.AvailableCents(),
+		balanceAlias:   balanceAlias(b),
+	})
 }
 
 // NewOwnerBalance monta o subledger validando que os bolsões não são negativos
