@@ -35,13 +35,14 @@ const (
 )
 
 // validProofKinds restringe os valores aceitos em ?kind= — espelha as
-// 3 entidades cobertas pelo upload no MVP. Adicionar uma nova categoria
+// entidades cobertas pelo upload. Adicionar uma nova categoria
 // (ex.: "inspection") exige cadastrar aqui para a UI evitar usar valor
 // fora do conjunto.
 var validProofKinds = map[string]bool{
-	"payout":     true,
-	"charge":     true,
-	"commission": true,
+	"payout":      true,
+	"charge":      true,
+	"commission":  true,
+	"transaction": true,
 }
 
 var proofExtensionByContentType = map[string]string{

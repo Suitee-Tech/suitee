@@ -1,6 +1,6 @@
 import api, { API_URL } from './api';
 
-export type ProofKind = 'payout' | 'charge' | 'commission';
+export type ProofKind = 'payout' | 'charge' | 'commission' | 'transaction';
 
 export interface ProofUploadResponse {
   url: string;

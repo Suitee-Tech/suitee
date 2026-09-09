@@ -286,6 +286,11 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 type SettleTransactionRequest struct {
 	PaymentDate   *time.Time `json:"payment_date,omitempty"`
 	PaymentMethod string     `json:"payment_method,omitempty"`
+	// ProofURL e Note padronizam o comprovante da baixa com o restante do
+	// fluxo financeiro: qualquer lançamento pode anexar documento e
+	// observação ao ser marcado como pago.
+	ProofURL string `json:"proof_url,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
 // Settle records a manual baixa (recebimento/pagamento) on a transaction:
@@ -303,7 +308,7 @@ func (h *TransactionHandler) Settle(c *gin.Context) {
 		return
 	}
 
-	t, err := h.service.Settle(c.Request.Context(), id, tenantID, req.PaymentDate, req.PaymentMethod)
+	t, err := h.service.SettleWithProof(c.Request.Context(), id, tenantID, req.PaymentDate, req.PaymentMethod, req.ProofURL, req.Note)
 	if err != nil {
 		respondTransactionLifecycleError(c, err)
 		return
