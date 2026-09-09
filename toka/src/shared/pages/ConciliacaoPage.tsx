@@ -16,7 +16,7 @@ import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 export default function ConciliacaoPage() {
   const { contracts } = useContractsContext();
   const { focusMode } = useFocusMode();
-  const { transactions } = useFinanceContext();
+  const { transactions, charges, transfers } = useFinanceContext();
 
   // Filtros do módulo de conciliação.
   const [conciliacaoSearch, setConciliacaoSearch] = useState("");
@@ -51,6 +51,8 @@ export default function ConciliacaoPage() {
       <ConciliacaoSection
         contracts={contracts}
         transactions={transactions}
+        charges={charges}
+        transfers={transfers}
         focusMode={focusMode}
         conciliacaoSearch={conciliacaoSearch}
         conciliacaoStatusFilter={conciliacaoStatusFilter}

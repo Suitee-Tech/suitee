@@ -26,6 +26,8 @@ describe("ConciliacaoSection", () => {
           transaction("late", "Em Atraso"),
           transaction("reversed", "Estornado"),
         ]}
+        charges={[]}
+        transfers={[]}
         focusMode={false}
         conciliacaoSearch=""
         conciliacaoStatusFilter="Todos"
