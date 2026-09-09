@@ -83,6 +83,12 @@ func (r *journalPostgresRepository) UpdateStatus(ctx context.Context, entry *jou
 	if err != nil {
 		return false, fmt.Errorf("marshal journal entry: %w", err)
 	}
+	// Mesmo padrão de charge/transfer/transaction: versão esperada como texto
+	// UTC RFC3339 para que o parse do metadata e o parâmetro arredondem igual.
+	expectedStr := ""
+	if !expected.IsZero() {
+		expectedStr = expected.UTC().Format(time.RFC3339Nano)
+	}
 	result, err := r.db.Exec(ctx, `
 		UPDATE financial.journal_entries
 		SET metadata = $1, updated_at = $2
@@ -90,10 +96,10 @@ func (r *journalPostgresRepository) UpdateStatus(ctx context.Context, entry *jou
 		  AND tenant_id = $4
 		  AND deleted_at IS NULL
 		  AND (
-			NULLIF(metadata->>'updated_at', '')::timestamptz = $5
+			NULLIF(metadata->>'updated_at', '')::timestamptz = NULLIF($5, '')::timestamptz
 			OR ($6 AND NOT (metadata ? 'updated_at'))
 		  )
-	`, string(metadata), entry.UpdatedAt, entry.ID, entry.TenantID, expected, expected.IsZero())
+	`, string(metadata), entry.UpdatedAt, entry.ID, entry.TenantID, expectedStr, expected.IsZero())
 	if err != nil {
 		return false, err
 	}

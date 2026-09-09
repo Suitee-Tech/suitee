@@ -302,3 +302,52 @@ func TestPlainEntradaSaidaSettlePostsCashJournalPostgres(t *testing.T) {
 	}
 	require.Equal(t, 1, cashEntries, "re-settle must not duplicate the cash journal")
 }
+
+// TestTransactionCASMicrosecondPrecisionPostgres é o regressão do 400 em
+// /payout-orders/:id/mark-paid ("transaction was modified concurrently"):
+// a comparação CAS com timestamp do metadata arredondava de um lado (parse
+// do texto, micros) e truncava do outro (param do driver), falhando para
+// rows com updated_at de 9 dígitos. A versão esperada agora viaja como texto
+// RFC3339 (mesmo padrão de charge/transfer).
+func TestTransactionCASMicrosecondPrecisionPostgres(t *testing.T) {
+	databaseURI := os.Getenv("TOCA_TEST_DATABASE_URI")
+	if databaseURI == "" {
+		t.Skip("TOCA_TEST_DATABASE_URI is not configured")
+	}
+	ctx, cancel := context.WithTimeout(pkgcontext.WithTenantID(context.Background(), "e2e-cas-regression"), 60*time.Second)
+	defer cancel()
+	db, err := database.ConnectPostgres(ctx, config.DatabaseConfig{URI: databaseURI, MaxPoolSize: 12})
+	require.NoError(t, err)
+	defer db.Close()
+
+	tenantID := uuid.NewString()
+	txRepo := repositories.NewTransactionPostgresRepository(db)
+	tx := transaction.New("contract-cas", transaction.TypeReceita, "CAS regression", 100, time.Now().UTC(), tenantID)
+	require.NoError(t, txRepo.Create(ctx, tx))
+
+	loaded, err := txRepo.GetByID(ctx, tenantID, tx.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loaded)
+
+	// updated_at com 9 dígitos (produzido por time.Now()) — a comparação CAS
+	// precisa casar com a versão lida mesmo com o arredondamento do Postgres.
+	versioned, ok := txRepo.(interface {
+		UpdateIfVersion(ctx context.Context, t *transaction.Transaction, expected time.Time) (bool, error)
+	})
+	require.True(t, ok, "transaction repository must expose the versioned CAS")
+	loaded.Description = "CAS regression updated"
+	updated, err := versioned.UpdateIfVersion(ctx, loaded, loaded.UpdatedAt)
+	require.NoError(t, err)
+	require.True(t, updated, "CAS must match the read revision regardless of microsecond rounding")
+
+	// Versão obsoleta deve falhar (nunca aplicar duas escritas).
+	updated, err = versioned.UpdateIfVersion(ctx, loaded, loaded.UpdatedAt.Add(-time.Millisecond))
+	require.NoError(t, err)
+	require.False(t, updated, "stale revision must be rejected")
+
+	t.Cleanup(func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = db.Exec(cleanupCtx, "DELETE FROM financial.transactions WHERE tenant_id = $1", tenantID)
+	})
+}
