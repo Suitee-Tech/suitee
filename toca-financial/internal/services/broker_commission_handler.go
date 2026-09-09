@@ -160,6 +160,20 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		return fmt.Errorf("resolve commission plan: %w", err)
 	}
 	h.storePlan(in, plan)
+	// Snapshot já materializado (ex.: wizard commit materializou o plano
+	// antes da assinatura): a redelivery do contract.signed ou uma re-exec
+	// do materializer não pode duplicar ledger/comissões/payouts do mesmo
+	// plan hash. A composição econômica da charge já foi congelada e é
+	// idempotente (ApplySaleEconomicComposition valida match).
+	materialized, err := h.hasMaterializedSnapshot(ctx, p.TenantID, p.ContractID, p.DealID, plan.PlanHash)
+	if err != nil {
+		return err
+	}
+	if materialized {
+		log.Printf("[INFO] deal %s contract %s already has the materialized commission snapshot (plan_hash=%s); skipping broker step",
+			p.DealID, p.ContractID, plan.PlanHash)
+		return nil
+	}
 	if err := h.freezeSaleComposition(ctx, in, plan); err != nil {
 		return err
 	}
@@ -308,6 +322,32 @@ func (h *BrokerCommissionHandler) commissionPlanInput(in ContractFinancialsInput
 		}
 	}
 	return planInput
+}
+
+// hasMaterializedSnapshot reports whether a live commission snapshot
+// (Commission entities matching tenant/contract/deal + the same plan hash)
+// already exists. Both the wizard materializer (pre-signature plan commit)
+// and the deal.contract.signed pipeline call this guard so neither trigger
+// can duplicate the broker ledger, journal entries, Commission entities or
+// payout orders for the same frozen plan.
+func (h *BrokerCommissionHandler) hasMaterializedSnapshot(ctx context.Context, tenantID, contractID, dealID, planHash string) (bool, error) {
+	if h.commissionService == nil || strings.TrimSpace(dealID) == "" || strings.TrimSpace(planHash) == "" {
+		return false, nil
+	}
+	all, err := h.commissionService.ListByDeal(ctx, tenantID, dealID)
+	if err != nil {
+		return false, fmt.Errorf("list commissions for materialization guard: %w", err)
+	}
+	for _, c := range all {
+		if c == nil || c.ContractID != contractID || c.PlanHash != planHash {
+			continue
+		}
+		if c.Status == commission.StatusCancelled || c.Status == commission.StatusReversed {
+			continue
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 // hasLegacySyntheticLedger bridges contract.signed deliveries created before

@@ -217,6 +217,24 @@ func (t *OwnerTransfer) ProcessWithProof(actor, actorLabel, proofURL, note strin
 	return nil
 }
 
+// Cancel voids an unbanked transfer (PENDING or APPROVED). A PROCESSED
+// transfer is a cash movement already completed and cannot be cancelled
+// here — it requires an explicit estorno of the owner settlement.
+func (t *OwnerTransfer) Cancel(actor, actorLabel, reason string) error {
+	if t.Status == StatusCancelled {
+		return nil
+	}
+	if t.Status != StatusPending && t.Status != StatusApproved {
+		return fmt.Errorf("only PENDING or APPROVED transfers can be cancelled (current: %s)", t.Status)
+	}
+	now := time.Now()
+	t.Status = StatusCancelled
+	t.UpdatedAt = now
+	note := strings.TrimSpace(reason)
+	t.History = append(t.History, HistoryEntry{At: now, Action: "cancelled", Actor: actor, ActorLabel: actorLabel, Note: note})
+	return nil
+}
+
 // Sentinel errors so the service can branch on cause without string-matching.
 var (
 	ErrCannotApprove           = ownerTransferStateErr("transfer must be in PENDING status to approve")

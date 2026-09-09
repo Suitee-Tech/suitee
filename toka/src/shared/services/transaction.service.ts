@@ -201,6 +201,20 @@ class TransactionService {
  return response.data;
  }
 
+ /** Cancela um lançamento ainda não pago (PENDING/OVERDUE). */
+ async cancel(id: string, reason?: string) {
+ const response = await api.post<{ data: TransactionDTO }>(`${this.baseUrl}/${id}/cancel`, {
+  reason: reason ?? "Cancelamento manual",
+ });
+ return response.data;
+ }
+
+ /** Estorna (reverte) um lançamento pago. */
+ async reverse(id: string, reason: string) {
+ const response = await api.post<{ data: TransactionDTO }>(`${this.baseUrl}/${id}/reverse`, { reason });
+ return response.data;
+ }
+
  async delete(id: string) {
  return api.delete(`${this.baseUrl}/${id}`);
  }

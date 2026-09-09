@@ -171,9 +171,11 @@ func (r *storingManualCommissionRepo) Delete(_ context.Context, id, _ string) er
 }
 
 type recordingManualReceiptSettlement struct {
-	calls   int
-	receipt *transaction.Transaction
-	err     error
+	calls            int
+	cancelCalls      int
+	receipt          *transaction.Transaction
+	cancelledReceipt *transaction.Transaction
+	err              error
 }
 
 func (r *recordingManualReceiptSettlement) EnsureForSettledReceipt(_ context.Context, receipt *transaction.Transaction) error {
@@ -185,6 +187,19 @@ func (r *recordingManualReceiptSettlement) EnsureForSettledReceipt(_ context.Con
 			copy.EconomicBreakdown = &breakdown
 		}
 		r.receipt = &copy
+	}
+	return r.err
+}
+
+func (r *recordingManualReceiptSettlement) CancelForReceipt(_ context.Context, receipt *transaction.Transaction) error {
+	r.cancelCalls++
+	if receipt != nil {
+		copy := *receipt
+		if receipt.EconomicBreakdown != nil {
+			breakdown := *receipt.EconomicBreakdown
+			copy.EconomicBreakdown = &breakdown
+		}
+		r.cancelledReceipt = &copy
 	}
 	return r.err
 }

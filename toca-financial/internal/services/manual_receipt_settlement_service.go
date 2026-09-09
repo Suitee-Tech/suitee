@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
 
 type manualReceiptDealLookup interface {
@@ -91,6 +92,30 @@ func (s *ManualReceiptSettlementService) EnsureForSettledReceipt(ctx context.Con
 	}
 	_, _, err = s.transfers.EnsureForManualReceipt(ctx, receipt, deal.OwnerID, deal.PropertyID)
 	return err
+}
+
+// CancelForReceipt cancela o OwnerTransfer liberado por um recebimento manual,
+// usado quando o recebimento é revertido/cancelado. Repasse já processado
+// (caixa movido ao proprietário) falha fechado — exige estorno explícito.
+func (s *ManualReceiptSettlementService) CancelForReceipt(ctx context.Context, receipt *transaction.Transaction) error {
+	if s == nil || s.transfers == nil || receipt == nil {
+		return nil
+	}
+	identityRepo, ok := s.transfers.repo.(transferTransactionIdentityRepository)
+	if !ok {
+		return errors.New("transfer repository cannot identify manual receipt transfers")
+	}
+	existing, err := identityRepo.GetBySourceTransactionID(ctx, receipt.TenantID, receipt.ID)
+	if err != nil {
+		return err
+	}
+	if existing == nil {
+		return nil
+	}
+	if existing.Status == transfer.StatusProcessed {
+		return errors.New("owner transfer already processed; estorno of the owner settlement is required before reversing this receipt")
+	}
+	return s.transfers.Cancel(ctx, existing.TenantID, existing.ID, "system:receipt-cancel", "Sistema", "Recebimento manual revertido")
 }
 
 // fundRentIntermediation funds the frozen first-rent plan with the rent left

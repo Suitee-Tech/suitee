@@ -141,12 +141,14 @@ const COMMISSION_BROKER_ROLE_OPTIONS = [
 // campo "Parcelas / Recorrência" do formulário de operações.
 function paymentPlanLabelFromPreview(preview: FinancialPreview): string {
   const charges = preview.charges ?? [];
-  if (charges.length === 0) return '';
   const dealType = (preview.deal_type ?? '').toLowerCase();
   const isSale = dealType === 'sale' || dealType === 'venda';
   if (!isSale) {
+    // Locação é sempre recorrente mensal; mesmo sem cobranças geradas ainda,
+    // o contrato tem a configuração recorrente programada na esteira.
     return 'Mensal (recorrente)';
   }
+  if (charges.length === 0) return '';
   const installments = charges.filter((c) =>
     (c.description ?? '').toLowerCase().includes('parcela'),
   ).length;
@@ -391,6 +393,9 @@ export function Finance() {
   // Draft do Lançamento — formulário da aba Lançamentos & Comissões.
   // Reducer único valida shape via LancamentoSchema (Zod) no restore.
   const [draft, draftDispatch] = useLancamentoDraft(tenantDefaults.sale);
+  // Seq incremental para descartar respostas de auto-fill obsoletas quando o
+  // operador troca de contrato/negócio rapidamente.
+  const contractFetchSeq = useRef(0);
   const lancamentoTipo = draft.lancamentoTipo;
   const lancamentoOrigem = draft.lancamentoOrigem;
   const selectedContractId = draft.selectedContractId;
@@ -592,6 +597,7 @@ export function Finance() {
 
   const handleContractChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const cId = e.target.value;
+    const fetchSeq = ++contractFetchSeq.current;
     setShowPreview(false);
     markTouched('contractId');
     if (!cId) {
@@ -702,6 +708,9 @@ export function Finance() {
           // Configuração opcional — segue sem primeiro vencimento.
         }
       }
+
+      // Troca de contrato/negócio durante a busca: descarta a resposta obsoleta.
+      if (fetchSeq !== contractFetchSeq.current) return;
 
       const hasCommissions = preview.commissions && preview.commissions.length > 0;
 
@@ -1964,8 +1973,9 @@ export function Finance() {
                             date: postingDate,
                             ...(lancamentoTipo === 'recebimento' ? { flow: lancamentoOrigem === 'venda' ? 'sale' as const : 'rent' as const } : {}),
                             // Proveniência programada na esteira: primeiro vencimento e plano.
-                            ...(firstDueDate ? { due_date: firstDueDate } : {}),
-                            ...(paymentPlanLabel ? { payment_plan: paymentPlanLabel } : {}),
+                            // Aplicada apenas ao recebimento — comissão avulsa não carrega plano.
+                            ...(lancamentoTipo === 'recebimento' && firstDueDate ? { due_date: firstDueDate } : {}),
+                            ...(lancamentoTipo === 'recebimento' && paymentPlanLabel ? { payment_plan: paymentPlanLabel } : {}),
                           }];
 
                           // Locação não distribui comissão no recebimento: a
