@@ -275,7 +275,7 @@ func (r *invoicePostgresRepository) Search(ctx context.Context, tenantID string,
 	}
 
 	args = append(args, limit, offset)
-	query := fmt.Sprintf("SELECT metadata FROM financial.invoices %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	query := fmt.Sprintf("SELECT metadata FROM financial.invoices %s ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err

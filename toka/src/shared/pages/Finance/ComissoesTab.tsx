@@ -1,3 +1,5 @@
+import { listAllCommissions } from "../../services/financialLists";
+import { FinanceLoadError } from "../../components/finance/FinanceLoadError";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   Search,
@@ -83,6 +85,7 @@ export function ComissoesTab() {
   const { agents } = useAgentsContext();
   const [items, setItems] = useState<Commission[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [brokerOptions, setBrokerOptions] = useState<Array<{ id: string; label: string }>>([]);
 
   // Filtros — controlados no client. O backend `list` ainda não aceita
@@ -104,12 +107,13 @@ export function ComissoesTab() {
 
   const refetch = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
+    setItems([]);
     try {
-      // Buscamos um lote grande para o filtro client-side. Quando crescer,
-      // migrar para paginação no backend.
-      const result = await commissionService.list(500, 0);
-      setItems(result.data || []);
+      // Publica os indicadores somente depois de carregar todas as páginas.
+      setItems(await listAllCommissions());
     } catch {
+      setLoadError(true);
       toast.error("Não foi possível carregar as comissões.");
     } finally {
       setLoading(false);
@@ -168,27 +172,27 @@ export function ComissoesTab() {
       }
       if (dateTo) {
         const cd = new Date(c.created_at);
-        if (cd > new Date(`${dateTo}T23:59:59`)) return false;
+        if (cd > new Date(`${dateTo}T23:59:59.999`)) return false;
       }
       if (q) {
-        const hay = `${c.id} ${c.broker_id} ${c.deal_id} ${c.contract_id || ""} ${c.role || ""}`.toLowerCase();
+        const hay = `${c.id} ${brokerName(c.broker_id)} ${dealLabel(c.deal_id)} ${c.broker_id} ${c.deal_id} ${c.contract_id || ""} ${c.role || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [items, search, statusFilter, brokerFilter, contractFilter, dateFrom, dateTo]);
+  }, [items, search, statusFilter, brokerFilter, contractFilter, dateFrom, dateTo, brokerName, dealLabel]);
 
   const kpis = useMemo(() => {
-    const pendingGross = items
+    const pendingGross = filtered
       .filter((c) => c.status === "PENDING")
       .reduce((sum, c) => sum + (c.gross_amount ?? c.amount), 0);
-    const approvedNet = items
+    const approvedNet = filtered
       .filter((c) => c.status === "APPROVED")
       .reduce((sum, c) => sum + (c.net_amount ?? c.gross_amount ?? c.amount), 0);
-    const paidNet = items
+    const paidNet = filtered
       .filter((c) => c.status === "PAID")
       .reduce((sum, c) => sum + (c.net_amount ?? c.gross_amount ?? c.amount), 0);
-    const byStatus = items.reduce(
+    const byStatus = filtered.reduce(
       (acc, c) => {
         acc[c.status] = (acc[c.status] || 0) + 1;
         return acc;
@@ -196,7 +200,7 @@ export function ComissoesTab() {
       {} as Record<string, number>
     );
     return { pendingGross, approvedNet, paidNet, byStatus };
-  }, [items]);
+  }, [filtered]);
 
   // Update local item após ação (evita refetch full a cada toggle).
   const applyUpdate = (updated: Commission) => {
@@ -230,8 +234,12 @@ export function ComissoesTab() {
   const cancellingCommission = cancellingId ? items.find((c) => c.id === cancellingId) : null;
   const reversingCommission = reversingId ? items.find((c) => c.id === reversingId) : null;
 
+  if (loadError) return <FinanceLoadError message="Não foi possível carregar todas as comissões." onRetry={() => void refetch()} />;
+  if (loading) return <p role="status">Carregando comissões…</p>;
+
   return (
     <div className="space-y-6">
+      <p className="text-xs text-muted-foreground">Totais da seleção atual. O período filtra a data de criação da comissão.</p>
       {/* KPIs */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <KpiCard

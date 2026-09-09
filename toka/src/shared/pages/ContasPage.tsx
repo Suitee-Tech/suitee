@@ -34,7 +34,7 @@ export default function ContasPage() {
           <Landmark className="w-6 h-6 text-primary-600" /> Contas &amp; encargos
         </h1>
         <p className="text-sm text-muted-foreground mt-1">
-          Contas de consumo configuradas por imóvel — débito automático e pagamentos.
+          Contas e encargos por imóvel, com configuração de pagamento e acompanhamento das obrigações.
         </p>
       </div>
 

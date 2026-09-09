@@ -408,7 +408,7 @@ func (r *commissionPostgresRepository) List(ctx context.Context, tenantID string
 		SELECT metadata, updated_at
 		FROM financial.commissions
 		WHERE tenant_id = $1 AND deleted_at IS NULL
-		ORDER BY created_at DESC
+		ORDER BY created_at DESC, id DESC
 		LIMIT $2 OFFSET $3
 	`, tenantID, limit, offset)
 	if err != nil {
@@ -499,7 +499,7 @@ func (r *commissionPostgresRepository) ListByBrokerID(ctx context.Context, tenan
 		SELECT metadata, updated_at
 		FROM financial.commissions
 		WHERE tenant_id = $1 AND metadata->>'broker_id' = $2 AND deleted_at IS NULL
-		ORDER BY created_at DESC
+		ORDER BY created_at DESC, id DESC
 		LIMIT $3 OFFSET $4
 	`, tenantID, brokerID, limit, offset)
 	if err != nil {

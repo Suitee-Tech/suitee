@@ -1,11 +1,7 @@
+import { listAllCharges, listAllCommissions, listAllTransfers, listAllPayouts, listAllTransactions } from "../services/financialLists";
 import { useQueries } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { chargeService, type Charge } from "../services/charge.service";
-import { commissionService, type Commission } from "../services/commission.service";
-import { payoutOrderService, type PayoutOrder } from "../services/payoutOrder.service";
-import { transactionService, type TransactionDTO } from "../services/transaction.service";
-import { transferService, type OwnerTransfer } from "../services/transfer.service";
 
 import { mapLancamentos } from "../lib/lancamentos/mappers";
 import { sortLancamentosForOperations } from "../lib/lancamentos/presentation";
@@ -51,45 +47,27 @@ export function useLancamentosList(filters: LancamentosFilters = {}): UseLancame
     queries: [
       {
         queryKey: lancamentosKeys.charges(),
-        queryFn: async (): Promise<Charge[]> => {
-          const res = await chargeService.getAll({ limit: 200 });
-          return res?.data ?? [];
-        },
+        queryFn: listAllCharges,
         staleTime: STALE_TIME,
       },
       {
         queryKey: lancamentosKeys.commissions(),
-        queryFn: async (): Promise<Commission[]> => {
-          const res = await commissionService.list(200, 0);
-          return res?.data ?? [];
-        },
+        queryFn: listAllCommissions,
         staleTime: STALE_TIME,
       },
       {
         queryKey: lancamentosKeys.transfers(),
-        queryFn: async (): Promise<OwnerTransfer[]> => {
-          const res = await transferService.getAll({ limit: 200 });
-          return res?.data ?? [];
-        },
+        queryFn: listAllTransfers,
         staleTime: STALE_TIME,
       },
       {
         queryKey: lancamentosKeys.payouts(),
-        queryFn: async (): Promise<PayoutOrder[]> => {
-          const res = await payoutOrderService.list({
-            source_type: "royalty_settlement",
-            limit: 200,
-          });
-          return res?.items ?? [];
-        },
+        queryFn: () => listAllPayouts({ source_type: "royalty_settlement" }),
         staleTime: STALE_TIME,
       },
       {
         queryKey: lancamentosKeys.transactions(),
-        queryFn: async (): Promise<TransactionDTO[]> => {
-          const res = await transactionService.getAll({ limit: 200 });
-          return res?.data ?? [];
-        },
+        queryFn: listAllTransactions,
         staleTime: STALE_TIME,
       },
     ],
@@ -117,7 +95,7 @@ export function useLancamentosList(filters: LancamentosFilters = {}): UseLancame
 
   return {
     data: lancamentos,
-    isLoading: queries.some((q) => q.isLoading),
+    isLoading: queries.some((q) => q.isLoading || q.isFetching),
     isError: queries.every((q) => q.isError),
     errors: queries.map((q) => q.error).filter(Boolean),
     partialFailures,

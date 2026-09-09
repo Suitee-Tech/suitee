@@ -163,7 +163,7 @@ class TransactionService {
  private readonly baseUrl = '/transactions';
 
  async getAll(params?: { contract_id?: string; limit?: number; offset?: number }) {
- const response = await api.get<{ data: TransactionDTO[]; total?: number }>(this.baseUrl, { params });
+ const response = await api.get<{ data: TransactionDTO[]; total?: number; meta?: { total?: number; limit?: number } }>(this.baseUrl, { params });
  return response.data;
  }
 

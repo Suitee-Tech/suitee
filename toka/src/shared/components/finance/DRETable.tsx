@@ -1,7 +1,7 @@
 import { ChevronRight, Info } from 'lucide-react';
 import { useState } from 'react';
 import { Card } from '../../ui/card';
-import { formatMoneyBR } from '../../utils/format';
+import { formatMoneyBR, formatISODateBR } from '../../utils/format';
 import type { DREReport } from '../../services/financialReport.service';
 
 const centsToReais = (v: number) => (typeof v === 'number' ? v / 100 : 0);
@@ -67,7 +67,7 @@ export function DRETable({ data, loading }: DRETableProps) {
           <p className="mt-0.5 text-xs text-muted-foreground">Reconhece somente valores que pertencem economicamente à empresa.</p>
         </div>
         <span className="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground">
-          {data.from?.slice(0, 10)} → {data.to?.slice(0, 10)}
+          {formatISODateBR(data.from)} → {formatISODateBR(data.to)}
         </span>
       </div>
 

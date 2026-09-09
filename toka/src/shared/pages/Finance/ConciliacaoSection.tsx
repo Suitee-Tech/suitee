@@ -1,3 +1,4 @@
+import { formatISODateBR } from "../../utils/format";
 import type { Dispatch, SetStateAction } from "react";
 import {
  AlertCircle,
@@ -151,7 +152,12 @@ export function ConciliacaoSection({
  });
 
  const conciliacaoItems = [...chargeRows, ...transferRows, ...transactionRows]
-  .sort((a, b) => b.data.localeCompare(a.data));
+  .filter(item => {
+    const q = conciliacaoSearch.trim().toLocaleLowerCase('pt-BR');
+    return (!q || `${item.desc} ${item.contrato}`.toLocaleLowerCase('pt-BR').includes(q)) &&
+      (conciliacaoStatusFilter === 'Todos' || item.status === conciliacaoStatusFilter);
+  })
+  .sort((a, b) => (b.data ?? '').localeCompare(a.data ?? ''));
 
  const totalItems = conciliacaoItems.length;
  const baixados = conciliacaoItems.filter(i => i.status === 'Baixado');
@@ -348,7 +354,7 @@ export function ConciliacaoSection({
  return matchesSearch && matchesStatus;
  }).map((item) => (
  <tr key={item.id} className="hover:bg-muted/50 transition-colors">
- <td className="px-6 py-4 text-sm font-medium text-foreground">{item.data}</td>
+ <td className="px-6 py-4 text-sm font-medium text-foreground">{formatISODateBR(item.data)}</td>
  <td className="px-6 py-4">
  <span className={clsx(
  "px-2.5 py-1 text-micro font-bold uppercase tracking-wider rounded-md border",
