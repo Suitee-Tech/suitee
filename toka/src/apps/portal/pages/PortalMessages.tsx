@@ -46,6 +46,7 @@ import {
   getPortalChannelName,
   getPortalChannelSubtitle,
   getPortalInitials,
+  getPortalMessageSender,
 } from './PortalMessages.presentation';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '🔥', '👏', '😮'];
@@ -600,12 +601,8 @@ export function PortalMessages() {
                   }
 
                   const message = item.message;
-                  const isMe = message.sender_id === myAccountId || message.sender_id === 'me';
+                  const { isMe, name: senderName, avatar: senderAvatar } = getPortalMessageSender(message, activeChannel, myAccountId);
                   const status = message._status;
-                  const rawName = message.sender_name || message.sender_id || '';
-                  const isTechnicalName = rawName.includes('@') || rawName.includes('+') || rawName === message.sender_id;
-                  const senderName = isMe ? 'Você' : isTechnicalName ? brokerInfo?.name || 'Equipe da imobiliária' : rawName;
-                  const senderAvatar = isMe ? undefined : message.sender_avatar_url || message.sender_avatar || brokerInfo?.avatar;
                   const isInteractive = status === 'sent' || !status;
 
                   return (

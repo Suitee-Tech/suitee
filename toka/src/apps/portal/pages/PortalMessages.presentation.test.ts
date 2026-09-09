@@ -11,6 +11,7 @@ import {
   filterPortalMessages,
   getPortalChannelName,
   getPortalInitials,
+  getPortalMessageSender,
 } from './PortalMessages.presentation';
 
 function message(overrides: Partial<UIMessage> = {}): UIMessage {
@@ -38,6 +39,52 @@ function channel(overrides: Partial<Channel> = {}): Channel {
 }
 
 describe('portal message presentation', () => {
+  it('recognizes persisted client messages by account identity even with a technical sender name', () => {
+    expect(getPortalMessageSender(
+      message({ sender_id: 'portal-client', sender_name: 'cliente@portal.local' }),
+      channel({ type: 'deal' }),
+      'portal-client',
+    )).toEqual({ isMe: true, name: 'Você' });
+  });
+
+  it('resolves other deal participants by sender id without borrowing the broker identity', () => {
+    const dealChannel = channel({
+      type: 'deal',
+      participants: [
+        { id: 'operator-1', name: 'Maria Corretora', avatar_url: '/maria.png' },
+        { id: 'other-client', name: 'João Cliente', avatar_url: '/joao.png' },
+        'portal-client',
+      ],
+    });
+
+    expect(getPortalMessageSender(
+      message({ sender_id: 'other-client', sender_name: 'other-client' }),
+      dealChannel,
+      'portal-client',
+    )).toEqual({ isMe: false, name: 'João Cliente', avatar: '/joao.png' });
+    expect(getPortalMessageSender(message(), dealChannel, 'portal-client')).toEqual({
+      isMe: false,
+      name: 'Maria Corretora',
+      avatar: '/maria.png',
+    });
+  });
+
+  it.each(['unknown-client', 'cliente@portal.local', '+5511999999999', ''])('uses a neutral label for unresolved author %j', (senderName) => {
+    expect(getPortalMessageSender(
+      message({ sender_id: 'unknown-client', sender_name: senderName }),
+      channel({ type: 'deal', participants: ['portal-client', 'operator-1', 'unknown-client'] }),
+      'portal-client',
+    )).toEqual({ isMe: false, name: 'Participante da conversa', avatar: undefined });
+  });
+
+  it('preserves the name and avatar supplied for the actual sender', () => {
+    expect(getPortalMessageSender(
+      message({ sender_id: 'other-client', sender_name: 'João Cliente', sender_avatar_url: '/joao.png' }),
+      channel({ type: 'deal' }),
+      'portal-client',
+    )).toEqual({ isMe: false, name: 'João Cliente', avatar: '/joao.png' });
+  });
+
   it('uses the broker name instead of a generic direct-channel label', () => {
     expect(getPortalChannelName(channel(), 'portal-client', 'Maria Corretora')).toBe('Maria Corretora');
     expect(
