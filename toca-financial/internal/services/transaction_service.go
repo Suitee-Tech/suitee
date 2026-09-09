@@ -1658,6 +1658,11 @@ func plainCashJournalCovered(t *transaction.Transaction) bool {
 	if t == nil {
 		return true
 	}
+	// Estorno é o reverso de outro lançamento: o journal da baixa original já
+	// foi estornado pelo reverse do respectivo fluxo.
+	if t.Type == transaction.TypeEstorno {
+		return true
+	}
 	if t.Type == transaction.TypeReceita && isDistributedManualReceipt(t) &&
 		t.EconomicBreakdown != nil && isManualReceiptFlow(t.EconomicBreakdown.Flow) {
 		return true
