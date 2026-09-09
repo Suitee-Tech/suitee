@@ -48,6 +48,10 @@ type transactionOperationRepository interface {
 
 type manualReceiptSettlementHook interface {
 	EnsureForSettledReceipt(ctx context.Context, receipt *transaction.Transaction) error
+	// CancelForReceipt cancels the owner obligation released by a manual
+	// receipt when the receipt is reversed/cancelled. Fails closed when the
+	// owner transfer already processed (cash moved to the owner).
+	CancelForReceipt(ctx context.Context, receipt *transaction.Transaction) error
 }
 
 func NewTransactionService(repo transaction.RepositoryInterface) *TransactionService {
@@ -1041,11 +1045,17 @@ func manualPostingFingerprint(txs []*transaction.Transaction, commissions []Manu
 			tx.Category,
 			tx.PaymentMethod,
 		)
-		dueDate := ""
-		if tx.DueDate != nil {
-			dueDate = tx.DueDate.UTC().Format(time.RFC3339Nano)
+		// Proveniência condicional: postings antigos (sem due_date/plan) retêm
+		// o fingerprint legado, então um retry pré-deploy continua idempotente.
+		// Com proveniência presente, o hash diverge — retry com plano/vencimento
+		// diferente é detectado como conflito.
+		if tx.DueDate != nil || tx.PaymentPlan != "" {
+			dueDate := ""
+			if tx.DueDate != nil {
+				dueDate = tx.DueDate.UTC().Format(time.RFC3339Nano)
+			}
+			fmt.Fprintf(h, "tx[%d].provenance=due:%q,plan:%q\n", i, dueDate, tx.PaymentPlan)
 		}
-		fmt.Fprintf(h, "tx[%d].provenance=due:%q,plan:%q\n", i, dueDate, tx.PaymentPlan)
 		fmt.Fprintf(h, "tx[%d].commission-dimensions=broker:%q,role:%q\n", i, tx.BrokerID, tx.Role)
 		if tx.EconomicBreakdown != nil {
 			b := tx.EconomicBreakdown
@@ -1487,9 +1497,7 @@ func (s *TransactionService) reverseAndSync(ctx context.Context, id, tenantID, r
 	if original == nil || original.TenantID != tenantID {
 		return nil, transaction.ErrTransactionNotFound
 	}
-	if isDistributedManualReceipt(original) && original.EconomicBreakdown != nil && isManualReceiptFlow(original.EconomicBreakdown.Flow) {
-		return nil, fmt.Errorf("%w: reverse the receipt through the owner-obligation workflow", transaction.ErrInvalidStatusTransition)
-	}
+	distributed := isDistributedManualReceipt(original) && original.EconomicBreakdown != nil && isManualReceiptFlow(original.EconomicBreakdown.Flow)
 	if err := s.requireManualLedgerLifecycle(ctx, original); err != nil {
 		return nil, err
 	}
@@ -1507,7 +1515,152 @@ func (s *TransactionService) reverseAndSync(ctx context.Context, id, tenantID, r
 			return nil, fmt.Errorf("reverse linked commission %s: %w", linked.ID, err)
 		}
 	}
+	if distributed {
+		if err := s.reverseDistributedReceipt(ctx, original, reason, operatorID); err != nil {
+			return nil, fmt.Errorf("reverse distributed receipt obligations: %w", err)
+		}
+	}
 	return reversed, nil
+}
+
+// reverseDistributedReceipt desfaz as obrigações liberadas por um recebimento
+// manual distribuído (comissões vinculadas, repasse ao proprietário e journal
+// de liquidação). Repasse já PROCESSADO (caixa movido) falha fechado.
+func (s *TransactionService) reverseDistributedReceipt(ctx context.Context, receipt *transaction.Transaction, reason, operatorID string) error {
+	if s.manualCommissionService != nil && receipt.OperationID != "" {
+		if err := s.reverseReceiptCommissions(ctx, receipt, reason, operatorID); err != nil {
+			return err
+		}
+	}
+	if s.manualReceiptSettlement != nil {
+		if err := s.manualReceiptSettlement.CancelForReceipt(ctx, receipt); err != nil {
+			return err
+		}
+	}
+	if s.journalService != nil {
+		entry, err := s.journalService.GetBySourceEventID(ctx, receipt.TenantID, manualReceiptJournalSourceID(receipt))
+		if err != nil {
+			return err
+		}
+		if entry != nil {
+			if _, err := s.journalService.Reverse(ctx, entry.ID, receipt.TenantID, "Recebimento revertido: "+reason, operatorID); err != nil {
+				return fmt.Errorf("reverse receipt settlement journal: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *TransactionService) reverseReceiptCommissions(ctx context.Context, receipt *transaction.Transaction, reason, operatorID string) error {
+	operationRepo, ok := s.repo.(transactionOperationRepository)
+	if !ok {
+		return errors.New("transaction repository cannot resolve the manual posting operation")
+	}
+	lines, err := operationRepo.ListByOperationID(ctx, receipt.TenantID, receipt.OperationID)
+	if err != nil {
+		return fmt.Errorf("load manual posting operation: %w", err)
+	}
+	for _, line := range lines {
+		if line == nil || line.Type != transaction.TypeComissao {
+			continue
+		}
+		linked, err := s.manualCommissionForLedger(ctx, line)
+		if err != nil {
+			return err
+		}
+		if linked == nil {
+			continue
+		}
+		switch linked.Status {
+		case commission.StatusPaid:
+			if _, err := s.manualCommissionService.reverseFromLedger(ctx, linked, reason); err != nil {
+				return fmt.Errorf("reverse linked commission %s: %w", linked.ID, err)
+			}
+		case commission.StatusPending, commission.StatusApproved:
+			if _, err := s.manualCommissionService.Cancel(ctx, linked.TenantID, linked.ID, reason); err != nil {
+				return fmt.Errorf("cancel linked commission %s: %w", linked.ID, err)
+			}
+		default:
+			return fmt.Errorf("linked commission %s is in state %s; cannot reverse receipt", linked.ID, linked.Status)
+		}
+	}
+	return nil
+}
+
+// Cancel cancela um lançamento manual ainda não pago (PENDING/OVERDUE). Para um
+// recebimento distribuído, também cancela as comissões vinculadas pendentes.
+// Um lançamento pago exige reversão (estorno), não cancelamento.
+func (s *TransactionService) Cancel(ctx context.Context, id, tenantID, reason string) (*transaction.Transaction, error) {
+	if s.db != nil && database.TxFromCtx(ctx) == nil {
+		var cancelled *transaction.Transaction
+		err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+			var err error
+			cancelled, err = s.cancelAndCascade(database.WithTx(ctx, tx), id, tenantID, reason)
+			return err
+		})
+		return cancelled, err
+	}
+	return s.cancelAndCascade(ctx, id, tenantID, reason)
+}
+
+func (s *TransactionService) cancelAndCascade(ctx context.Context, id, tenantID, reason string) (*transaction.Transaction, error) {
+	t, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil || t.TenantID != tenantID {
+		return nil, transaction.ErrTransactionNotFound
+	}
+	switch transaction.CanonicalStatus(t.Status) {
+	case transaction.StatusCancelled:
+		return t, nil
+	case transaction.StatusPending, transaction.StatusOverdue:
+	default:
+		return nil, fmt.Errorf("%w: only PENDING or OVERDUE transactions can be cancelled (current: %s)", transaction.ErrInvalidStatusTransition, t.Status)
+	}
+	if isDistributedManualReceipt(t) {
+		if err := s.cancelReceiptCommissions(ctx, t, reason); err != nil {
+			return nil, err
+		}
+	}
+	expectedUpdatedAt := t.UpdatedAt
+	if err := t.MarkCancelled(); err != nil {
+		return nil, err
+	}
+	if err := s.updateIfCurrent(ctx, t, expectedUpdatedAt); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+func (s *TransactionService) cancelReceiptCommissions(ctx context.Context, receipt *transaction.Transaction, reason string) error {
+	operationRepo, ok := s.repo.(transactionOperationRepository)
+	if !ok {
+		return errors.New("transaction repository cannot resolve the manual posting operation")
+	}
+	lines, err := operationRepo.ListByOperationID(ctx, receipt.TenantID, receipt.OperationID)
+	if err != nil {
+		return fmt.Errorf("load manual posting operation: %w", err)
+	}
+	for _, line := range lines {
+		if line == nil || line.Type != transaction.TypeComissao {
+			continue
+		}
+		linked, err := s.manualCommissionForLedger(ctx, line)
+		if err != nil {
+			return err
+		}
+		if linked == nil {
+			continue
+		}
+		if transaction.CanonicalStatus(line.Status) != transaction.StatusPending && transaction.CanonicalStatus(line.Status) != transaction.StatusOverdue {
+			return fmt.Errorf("linked commission %s is %s; reverse the receipt instead of cancelling", linked.ID, line.Status)
+		}
+		if _, err := s.manualCommissionService.Cancel(ctx, linked.TenantID, linked.ID, reason); err != nil {
+			return fmt.Errorf("cancel linked commission %s: %w", linked.ID, err)
+		}
+	}
+	return nil
 }
 
 func (s *TransactionService) reverse(ctx context.Context, id, tenantID, reason string, operatorID string) (*transaction.Transaction, error) {

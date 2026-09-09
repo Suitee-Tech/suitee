@@ -183,6 +183,12 @@ func main() {
 	// RabbitMQ & Events
 	var eventBus events.EventBus
 	var rb *events.RabbitMQEventBus
+	// SalePlanMaterializationService materializa o snapshot congelado de
+	// comissões quando o wizard grava o plano de venda antes da assinatura
+	// (POST /sale-billing-plans/contracts/:id). Nil quando o broker de
+	// eventos está desligado — os call sites degradam para a composição
+	// aplicada na baixa.
+	var planMaterializer *service.SalePlanMaterializationService
 	if cfg.RabbitMQ.URI != "" {
 		rb, err = events.NewRabbitMQEventBusPG(cfg.RabbitMQ.URI, pgDB)
 		if err != nil {
@@ -221,6 +227,12 @@ func main() {
 			// transaction carried by the context. Keep all financial obligations
 			// from one delivery atomic (FIN-COM-08).
 			contractSignedHandler := service.NewContractSignedEventHandler(pgDB, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService, tenantSettingsService, payoutOrchestration)
+			// MESMA chain para o caminho manual (wizard commit
+			// pré-assinatura): o snapshot de comissões congelado no
+			// contract.signed e o congelado no wizard compartilham steps,
+			// transação e chaves de idempotência.
+			materializerChain := service.NewContractSignedChain(pgDB, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService, tenantSettingsService, payoutOrchestration)
+			planMaterializer = service.NewSalePlanMaterializationService(materializerChain, clients.NewDealClient(), crossRepo, tenantSettingsService)
 			// IMPORTANT: the signed event is published as "deal.contract.signed"
 			// (pkg/events/contracts/deal_events.go) — same name crm/comm/ops bind
 			// to. A previous binding to "contract.signed" never matched on the
@@ -341,7 +353,7 @@ func main() {
 	defer reminderRuleService.Stop()
 
 	// Setup Router
-	r := handlers.SetupRouter(cfg, pgDB, eventBus, delinquencyService)
+	r := handlers.SetupRouter(cfg, pgDB, eventBus, delinquencyService, planMaterializer)
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(r, rb)
 	}

@@ -356,6 +356,31 @@ func (h *TransactionHandler) Reverse(c *gin.Context) {
 	response.Success(c, "Transaction reversed successfully", reversed)
 }
 
+// Cancel cancela um lançamento manual ainda não pago (PENDING/OVERDUE), com
+// cascade para as comissões vinculadas. Depois do cancelamento o operador pode
+// fazer um novo lançamento.
+func (h *TransactionHandler) Cancel(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req ReverseTransactionRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	cancelled, err := h.service.Cancel(c.Request.Context(), id, tenantID, req.Reason)
+	if err != nil {
+		respondTransactionLifecycleError(c, err)
+		return
+	}
+
+	response.Success(c, "Transaction cancelled successfully", cancelled)
+}
+
 func (h *TransactionHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)

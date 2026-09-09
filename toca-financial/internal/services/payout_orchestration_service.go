@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"strings"
 
@@ -137,24 +138,38 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 	}
 	commissionCents := plan.TotalAmountCents
 	if p.Value > 0 && plan.CommissionPct > 0 && commissionCents > 0 && len(plan.Shares) > 0 {
-		for _, share := range plan.Shares {
-			if share.BrokerID == "" || share.Percentage <= 0 {
-				continue
-			}
-			amount := share.AmountCents
-			if amount <= 0 {
-				continue
-			}
-			label := fmt.Sprintf("Comissão %s (%.1f%%)", share.Role, share.Percentage)
-			linkRole := strings.ToLower(strings.TrimSpace(share.Role))
-			sourceEventID := events.DeriveNotificationID(
-				in.EventID, "commission_payout", p.ContractID,
-				string(payout_order.RecipientBroker), share.BrokerID, linkRole,
-			)
-			if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
-				payout_order.RecipientBroker, share.BrokerID, label, amount, share.Percentage,
-				sourceEventID, linkRole); err != nil {
-				return err
+		// Snapshot já materializado pelo wizard (commit pré-assinatura): os
+		// payout_orders de assinatura já foram provisionados com o mesmo
+		// plan hash. Uma segunda execução (contract.signed após o wizard, ou
+		// re-run do materializer) não pode duplicar os orders por um EventID
+		// distinto. Royalties de franquia permanecem fora do guard (idp.).
+		payoutSnapshot, err := s.hasSigningPayoutSnapshot(ctx, p.TenantID, p.ContractID, p.DealID, plan.PlanHash)
+		if err != nil {
+			return err
+		}
+		if payoutSnapshot {
+			log.Printf("[INFO] deal %s contract %s already has the materialized signing payouts (plan_hash=%s); skipping payout provisioning",
+				p.DealID, p.ContractID, plan.PlanHash)
+		} else {
+			for _, share := range plan.Shares {
+				if share.BrokerID == "" || share.Percentage <= 0 {
+					continue
+				}
+				amount := share.AmountCents
+				if amount <= 0 {
+					continue
+				}
+				label := fmt.Sprintf("Comissão %s (%.1f%%)", share.Role, share.Percentage)
+				linkRole := strings.ToLower(strings.TrimSpace(share.Role))
+				sourceEventID := events.DeriveNotificationID(
+					in.EventID, "commission_payout", p.ContractID,
+					string(payout_order.RecipientBroker), share.BrokerID, linkRole,
+				)
+				if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
+					payout_order.RecipientBroker, share.BrokerID, label, amount, share.Percentage,
+					sourceEventID, linkRole, plan.PlanHash); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -167,7 +182,7 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 		)
 		if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
 			payout_order.RecipientPartnerTenant, settlement.RecipientTenant, label, amount, settlement.OwnerPercentage,
-			sourceEventID, ""); err != nil {
+			sourceEventID, "", plan.PlanHash); err != nil {
 			return err
 		}
 	}
@@ -179,6 +194,41 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 	return s.provisionRoyaltiesAtSigning(ctx, in)
 }
 
+// hasSigningPayoutSnapshot reports whether signing payout orders for the
+// same deal + frozen plan hash already exist. Both the wizard materializer
+// (pre-signature plan commit) and the deal.contract.signed pipeline call
+// this guard so neither trigger can duplicate the broker payout orders.
+func (s *PayoutOrchestrationService) hasSigningPayoutSnapshot(ctx context.Context, tenantID, contractID, dealID, planHash string) (bool, error) {
+	if s == nil || s.repo == nil || strings.TrimSpace(dealID) == "" || strings.TrimSpace(planHash) == "" {
+		return false, nil
+	}
+	orders, _, err := s.repo.List(ctx, tenantID, payout_order.ListFilter{
+		ContractID:    contractID,
+		RecipientType: string(payout_order.RecipientBroker),
+		Limit:         1000,
+		Offset:        0,
+	})
+	if err != nil {
+		return false, fmt.Errorf("list signing payouts for materialization guard: %w", err)
+	}
+	for _, order := range orders {
+		if order == nil || order.ContractID != contractID {
+			continue
+		}
+		if ref, ok := order.SourceRef["deal_id"].(string); !ok || ref != dealID {
+			continue
+		}
+		if ref, ok := order.SourceRef["trigger"].(string); !ok || ref != "contract.signed" {
+			continue
+		}
+		if ref, ok := order.SourceRef["plan_hash"].(string); !ok || ref != planHash {
+			continue
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
 func (s *PayoutOrchestrationService) createSigningPayout(
 	ctx context.Context,
 	tenantID, contractID, dealID, dealType string,
@@ -186,7 +236,7 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 	recipientID, label string,
 	amountCents int64,
 	splitPct float64,
-	sourceEventID, linkRole string,
+	sourceEventID, linkRole, planHash string,
 ) error {
 	linkedCommissionID := ""
 	if recipientType == payout_order.RecipientBroker {
@@ -224,6 +274,9 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 	}
 	order.SourceRef = map[string]any{
 		"deal_id": dealID, "charge_type": dealType, "split_pct": splitPct, "trigger": "contract.signed",
+	}
+	if strings.TrimSpace(planHash) != "" {
+		order.SourceRef["plan_hash"] = planHash
 	}
 	// The identity of this obligation comes from the immutable delivery and
 	// beneficiary, never from label/percentage/amount. A retry after rules

@@ -19,6 +19,7 @@ import {
   User,
   Wallet,
   X,
+  XCircle,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -35,13 +36,19 @@ export interface LancamentoSimpleDrawerActions {
   canProcess?: boolean;
   canDownloadReceipt?: boolean;
   canSettle?: boolean;
+  canCancel?: boolean;
+  canReverse?: boolean;
   approving?: boolean;
   processing?: boolean;
   settling?: boolean;
+  cancelling?: boolean;
+  reversing?: boolean;
   onApprove?: () => void;
   onProcess?: () => void;
   onDownloadReceipt?: () => void;
   onSettle?: () => void;
+  onCancel?: () => void;
+  onReverse?: () => void;
 }
 
 interface LancamentoSimpleDrawerProps {
@@ -328,7 +335,7 @@ function Footer({
   onNavigate?: (l: Lancamento) => void;
   actions?: LancamentoSimpleDrawerActions;
 }) {
-  const hasInlineActions = !!actions && (actions.canApprove || actions.canProcess || actions.canDownloadReceipt || actions.canSettle);
+  const hasInlineActions = !!actions && (actions.canApprove || actions.canProcess || actions.canDownloadReceipt || actions.canSettle || actions.canCancel || actions.canReverse);
   return (
     <div className="px-6 py-4 border-t border-border bg-muted/30 flex items-center justify-between flex-wrap gap-2">
       <Button variant="ghost" onClick={onClose}>
@@ -371,6 +378,30 @@ function Footer({
             loadingText="Baixando..."
           >
             <CheckCircle2 className="w-4 h-4" /> Dar baixa
+          </Button>
+        )}
+        {actions?.canCancel && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={actions.onCancel}
+            loading={actions.cancelling}
+            loadingText="Cancelando..."
+            className="text-status-critical border-status-critical/40 hover:bg-status-critical-soft"
+          >
+            <XCircle className="w-4 h-4" /> Cancelar
+          </Button>
+        )}
+        {actions?.canReverse && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={actions.onReverse}
+            loading={actions.reversing}
+            loadingText="Estornando..."
+            className="text-status-critical border-status-critical/40 hover:bg-status-critical-soft"
+          >
+            <XCircle className="w-4 h-4" /> Estornar
           </Button>
         )}
         {!hasInlineActions && onNavigate && (

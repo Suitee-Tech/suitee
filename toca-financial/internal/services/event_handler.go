@@ -36,6 +36,30 @@ func newJournalServiceForHandler(pgDB *database.PostgresDB) *JournalService {
 	return NewJournalService(repository.NewJournalPostgresRepository(pgDB)).WithDB(pgDB)
 }
 
+// newContractSignedChain builds the canonical contract.signed pipeline used
+// by the event handler AND by the sale-plan materializer (wizard commit
+// path). Sharing the builder keeps both triggers on the exact same step
+// composition, transaction policy and idempotency keys.
+func NewContractSignedChain(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService, commissionRulesService *CommissionRulesService, tenantSettings *TenantFinancialSettingsService, payoutOrchestration *PayoutOrchestrationService) *ChainedContractHandler {
+	brokerHandler := NewBrokerCommissionHandler(txService, commissionService, commissionRulesService).
+		WithTenantSettings(tenantSettings).
+		WithChargeService(chargeService).
+		WithJournalService(newJournalServiceForHandler(pgDB))
+	if payoutOrchestration != nil && payoutOrchestration.rentalIntermediation != nil {
+		brokerHandler.WithRentalIntermediation(payoutOrchestration.rentalIntermediation)
+	}
+	chain := NewChainedContractHandler(
+		NewChargeIssuanceHandler(chargeService, rentalConfigService, rentalService, saleBillingPlanService).WithTenantSettings(tenantSettings),
+		NewOwnerTransferHandler(transferService, tenantSettings),
+		brokerHandler,
+		NewCrossCompanyHandler(crossRepo, txService, commissionService, partnerRoyaltyService),
+	).WithDB(pgDB)
+	if payoutOrchestration != nil {
+		chain.WithPayoutProvisioning(NewPayoutProvisioningStep(payoutOrchestration))
+	}
+	return chain
+}
+
 // NewContractSignedEventHandler wires the contract.signed pipeline as a
 // thin adapter on top of ChainedContractHandler. The chain composes
 // ChargeIssuanceHandler → OwnerTransferHandler → BrokerCommissionHandler
@@ -57,22 +81,7 @@ func newJournalServiceForHandler(pgDB *database.PostgresDB) *JournalService {
 // `commissionRulesService` is optional — when nil the commission share
 // resolution falls back to commission.DefaultPercentages.
 func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService, commissionRulesService *CommissionRulesService, tenantSettings *TenantFinancialSettingsService, payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
-	brokerHandler := NewBrokerCommissionHandler(txService, commissionService, commissionRulesService).
-		WithTenantSettings(tenantSettings).
-		WithChargeService(chargeService).
-		WithJournalService(newJournalServiceForHandler(pgDB))
-	if payoutOrchestration != nil && payoutOrchestration.rentalIntermediation != nil {
-		brokerHandler.WithRentalIntermediation(payoutOrchestration.rentalIntermediation)
-	}
-	chain := NewChainedContractHandler(
-		NewChargeIssuanceHandler(chargeService, rentalConfigService, rentalService, saleBillingPlanService).WithTenantSettings(tenantSettings),
-		NewOwnerTransferHandler(transferService, tenantSettings),
-		brokerHandler,
-		NewCrossCompanyHandler(crossRepo, txService, commissionService, partnerRoyaltyService),
-	).WithDB(pgDB)
-	if payoutOrchestration != nil {
-		chain.WithPayoutProvisioning(NewPayoutProvisioningStep(payoutOrchestration))
-	}
+	chain := NewContractSignedChain(pgDB, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService, tenantSettings, payoutOrchestration)
 
 	return func(ctx context.Context, event events.Event) error {
 		in, err := parseContractSignedEvent(event)

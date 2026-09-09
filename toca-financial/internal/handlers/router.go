@@ -28,6 +28,7 @@ func SetupRouter(
 	pgDB *database.PostgresDB,
 	eventBus events.EventBus,
 	delinquencyService *service.DelinquencyService,
+	planMaterializer *service.SalePlanMaterializationService,
 ) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
@@ -183,7 +184,8 @@ func SetupRouter(
 	saleBillingPlanDraftRepo := repository.NewSaleBillingPlanDraftPostgresRepository(pgDB)
 	saleBillingPlanService := service.NewSaleBillingPlanService(saleBillingPlanRepo, chargeService).
 		WithDraftRepo(saleBillingPlanDraftRepo)
-	saleBillingPlanHandler := NewSaleBillingPlanHandler(saleBillingPlanService)
+	saleBillingPlanHandler := NewSaleBillingPlanHandler(saleBillingPlanService).
+		WithDealClient(clients.NewDealClient())
 
 	payoutOrderRepo := repository.NewPayoutOrderPostgresRepository(pgDB)
 	chargeService.WithSaleCommissionFunding(
@@ -255,6 +257,13 @@ func SetupRouter(
 		tenantSettingsService,
 	)
 	financialPreviewService.SetCrossCompanyLookup(crossRepo)
+	// Permite que a baixa de uma charge de venda sem composição econômica
+	// (plano criado antes da assinatura) aplique a composição automaticamente.
+	chargeService.WithSalePlanResolver(financialPreviewService)
+	// Materializa o snapshot congelado de comissões do deal de venda na baixa
+	// (obrigações Commission + payout orders com o mesmo plan hash) quando o
+	// plano foi criado pelo wizard antes do contract.signed. Nil-safe.
+	chargeService.WithSalePlanMaterializer(planMaterializer)
 	financialPreviewHandler := NewFinancialPreviewHandler(financialPreviewService)
 
 	// O provedor de comprovantes acompanha STORAGE_PROVIDER em cada ambiente
@@ -419,6 +428,7 @@ func SetupRouter(
 		transactions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.GetByID)
 		transactions.PUT("/:id", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Update)
 		transactions.POST("/:id/settle", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Settle)
+		transactions.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Cancel)
 		transactions.POST("/:id/reverse", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Reverse)
 		transactions.DELETE("/:id", auth.RequirePermission(permissionProvider, "finance:delete"), txHandler.Delete)
 	}

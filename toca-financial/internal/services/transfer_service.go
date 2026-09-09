@@ -1000,6 +1000,27 @@ func (s *TransferService) Approve(ctx context.Context, tenantID, id, actor, acto
 	return updateTransferIfCurrent(ctx, s.repo, t, expectedVersion)
 }
 
+// Cancel cancela um repasse ainda não processado (PENDING/APPROVED). Um
+// repasse PROCESSED já movimentou caixa e não é cancelável por este caminho —
+// exige estorno explícito da baixa do proprietário. Idempotente.
+func (s *TransferService) Cancel(ctx context.Context, tenantID, id, actor, actorLabel, reason string) error {
+	t, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if t == nil {
+		return fmt.Errorf("transfer not found")
+	}
+	if t.Status == transfer.StatusCancelled {
+		return nil
+	}
+	expectedVersion := t.UpdatedAt
+	if err := t.Cancel(actor, actorLabel, reason); err != nil {
+		return err
+	}
+	return updateTransferIfCurrent(ctx, s.repo, t, expectedVersion)
+}
+
 // Process marca o repasse como processed (banco confirmou crédito ao
 // owner). Publica transfer.processed para que toca-comm notifique o
 // owner via portal/email e o frontend atualize Meus Repasses (#461).

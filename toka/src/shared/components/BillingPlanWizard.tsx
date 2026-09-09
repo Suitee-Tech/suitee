@@ -239,6 +239,9 @@ export function BillingPlanWizard({
       return;
     }
     const input: CreateSaleBillingPlanInput = {
+      // O negócio vinculado é necessário para a composição econômica da venda
+      // (repasse ao proprietário + comissões) ser aplicada às cobranças.
+      deal_id: dealId || undefined,
       mode: saleMode,
       total_amount: total,
       down_payment_amount: down,
