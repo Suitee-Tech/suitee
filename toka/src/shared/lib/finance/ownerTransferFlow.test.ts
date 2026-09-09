@@ -79,3 +79,39 @@ describe("owner transfer financial flow", () => {
     });
   });
 });
+
+describe("owner transfer settlement coverage (payloads legados)", () => {
+  it("calcula available a partir dos buckets quando available_cents não veio", () => {
+    const legacy = transfer({
+      owner_balance: { total_cents: 90_000, reserved_cents: 10_000, blocked_cents: 0 } as OwnerTransfer["owner_balance"],
+    });
+    // 90.000 − 10.000 = 80.000 ≠ net 900*100 → ainda A apurar (cobertura
+    // exata exige igualdade).
+    expect(hasOwnerTransferSettlementCoverage(legacy)).toBe(false);
+    const covered = transfer({
+      net_amount: 800,
+      owner_balance: { total_cents: 90_000, reserved_cents: 10_000, blocked_cents: 0 } as OwnerTransfer["owner_balance"],
+    });
+    expect(getOwnerTransferPresentation(covered).status).toBe("Pendente");
+  });
+
+  it("usa o available do breakdown econômico como último fallback", () => {
+    const fallback = transfer({
+      owner_balance: undefined,
+      economic_breakdown: {
+        flow: "sale",
+        gross_cents: 100_000,
+        owner_payable_cents: 90_000,
+        reserved_cents: 0,
+        available_cents: 90_000,
+        agency_revenue_cents: 10_000,
+        commission_payable_cents: 0,
+        partner_payable_cents: 0,
+        agency_retained_cents: 10_000,
+        discount_cents: 0,
+        deductions_cents: 0,
+      },
+    });
+    expect(getOwnerTransferPresentation(fallback).status).toBe("Pendente");
+  });
+});

@@ -35,19 +35,33 @@ export function getOwnerTransferOrigin(
 export function hasOwnerTransferSettlementCoverage(
   transfer: Pick<
     OwnerTransfer,
-    "source_charge_id" | "source_transaction_id" | "owner_balance" | "net_amount"
+    "source_charge_id" | "source_transaction_id" | "owner_balance" | "net_amount" | "economic_breakdown"
   >,
 ): boolean {
   const hasCanonicalSource = Boolean(
     transfer.source_charge_id?.trim() || transfer.source_transaction_id?.trim(),
   );
-  const availableCents = transfer.owner_balance?.available_cents;
   const expectedCents = Math.round(Number(transfer.net_amount) * 100);
+  if (!Number.isFinite(expectedCents) || expectedCents <= 0) return false;
+
+  // available_cents do owner_balance é derivado no backend (total − reservado
+  // − bloqueado). Defensivo: se o payload veio sem ele (registros antigos),
+  // calcula dos buckets; e, por fim, usa o available do breakdown econômico.
+  const buckets = transfer.owner_balance;
+  let availableCents: number | undefined;
+  if (typeof buckets?.available_cents === "number") {
+    availableCents = buckets.available_cents;
+  } else if (typeof buckets?.total_cents === "number") {
+    availableCents = Math.max(
+      buckets.total_cents - (buckets.reserved_cents ?? 0) - (buckets.blocked_cents ?? 0),
+      0,
+    );
+  } else {
+    availableCents = transfer.economic_breakdown?.available_cents;
+  }
 
   return (
     hasCanonicalSource &&
-    Number.isFinite(expectedCents) &&
-    expectedCents > 0 &&
     typeof availableCents === "number" &&
     availableCents === expectedCents
   );
@@ -56,7 +70,7 @@ export function hasOwnerTransferSettlementCoverage(
 export function getOwnerTransferPresentation(
   transfer: Pick<
     OwnerTransfer,
-    "status" | "source_charge_id" | "source_transaction_id" | "owner_balance" | "net_amount"
+    "status" | "source_charge_id" | "source_transaction_id" | "owner_balance" | "net_amount" | "economic_breakdown"
   >,
 ): {
   status: OwnerTransferDisplayStatus;
