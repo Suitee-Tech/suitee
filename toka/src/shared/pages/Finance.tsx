@@ -55,7 +55,9 @@ import { brokerService } from "../services/broker.service";
 import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
 import { commissionRulesService } from "../services/commissionRules.service";
 import type { CreateTransactionBatchItem, ManualCommissionBatchItem } from "../services/transaction.service";
-import { financialPreviewService } from "../services/financialPreview.service";
+import { financialPreviewService, type FinancialPreview } from "../services/financialPreview.service";
+import { saleBillingPlanService } from "../services/saleBillingPlan.service";
+import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
 import { Charge } from "../services/charge.service";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
@@ -133,6 +135,52 @@ const COMMISSION_BROKER_ROLE_OPTIONS = [
   { value: 'atendente', label: 'Atendente' },
   { value: 'fechamento', label: 'Fechamento' },
 ] as const;
+
+// Resumo do plano de pagamentos programado na esteira, derivado das cobranças
+// projetadas pelo financial preview. Usado para preencher automaticamente o
+// campo "Parcelas / Recorrência" do formulário de operações.
+function paymentPlanLabelFromPreview(preview: FinancialPreview): string {
+  const charges = preview.charges ?? [];
+  if (charges.length === 0) return '';
+  const dealType = (preview.deal_type ?? '').toLowerCase();
+  const isSale = dealType === 'sale' || dealType === 'venda';
+  if (!isSale) {
+    return 'Mensal (recorrente)';
+  }
+  const installments = charges.filter((c) =>
+    (c.description ?? '').toLowerCase().includes('parcela'),
+  ).length;
+  if (installments === 0) {
+    return 'À vista (1x)';
+  }
+  const firstInstallment = charges.find((c) =>
+    (c.description ?? '').toLowerCase().includes('parcela'),
+  );
+  const amountLabel = firstInstallment
+    ? ` de ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(firstInstallment.amount_cents / 100)}`
+    : '';
+  return `Entrada + ${installments}x${amountLabel}`;
+}
+
+// Resumo dos descontos/abatimentos programados no plano de venda (dação,
+// troca e saldo) — exibidos como "descontos aplicáveis" no formulário.
+function discountSummaryFromSalePlan(plan: {
+  dacao_amount_cents?: number;
+  troca_amount_cents?: number;
+  saldo_amount_cents?: number;
+}): string | undefined {
+  const parts: string[] = [];
+  if (plan.dacao_amount_cents && plan.dacao_amount_cents > 0) {
+    parts.push(`Dação: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(plan.dacao_amount_cents / 100)}`);
+  }
+  if (plan.troca_amount_cents && plan.troca_amount_cents > 0) {
+    parts.push(`Troca: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(plan.troca_amount_cents / 100)}`);
+  }
+  if (plan.saldo_amount_cents && plan.saldo_amount_cents > 0) {
+    parts.push(`Saldo: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(plan.saldo_amount_cents / 100)}`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}
 
 export function Finance() {
   const { user } = useAuth();
@@ -352,6 +400,9 @@ export function Finance() {
   const commissionPercent = draft.commissionPercent;
   const distributeCommission = draft.distributeCommission;
   const participants = draft.participants;
+  const paymentPlanLabel = draft.paymentPlanLabel ?? '';
+  const firstDueDate = draft.firstDueDate ?? '';
+  const discountSummary = draft.discountSummary ?? '';
   // A imobiliária é o residual econômico automático da distribuição. Mesmo
   // que um preview/draft legado traga uma linha explícita, ela nunca deve ser
   // exibida nem enviada como contraparte de corretor.
@@ -550,7 +601,14 @@ export function Finance() {
     }
 
     const contract = contracts.find(c => c.id === cId);
-    if (!contract) {
+    // Busca o deal associado via contract.deal_id — não pelo contract.id,
+    // que é diferente do deal.id. Sem isso, brokerParticipations nunca
+    // é encontrado e os splits da esteira são ignorados. Seleção direta de
+    // um [Negócio] também é suportada (contract fica undefined e o deal é o cId).
+    const matchingDeal = contract?.deal_id
+      ? deals.find((d) => d.id === contract.deal_id)
+      : deals.find((d) => d.id === cId);
+    if (!contract && !matchingDeal) {
       draftDispatch({ type: 'SET_CONTRACT', contractId: cId });
       return;
     }
@@ -563,12 +621,7 @@ export function Finance() {
       return b?.name || '';
     };
     const pickPct = (role: string): number => commissionRulesByRole[role] ?? 0;
-    // Busca o deal associado via contract.deal_id — não pelo contract.id,
-    // que é diferente do deal.id. Sem isso, brokerParticipations nunca
-    // é encontrado e os splits da esteira são ignorados.
-    const matchingDeal = contract.deal_id
-      ? deals.find((d) => d.id === contract.deal_id)
-      : undefined;
+    const effectiveType = (contract?.type || matchingDeal?.type || '').toLowerCase();
     const bps: Array<{ broker_id?: string; role?: string; percentage?: number }> =
       matchingDeal?.brokerParticipations || [];
     let newParticipants;
@@ -581,7 +634,7 @@ export function Finance() {
         percent: bp.percentage ?? pickPct(String(bp.role || '').toLowerCase()),
         brokerId: bp.broker_id,
       }));
-    } else if (contract.type === 'venda') {
+    } else if (effectiveType === 'venda') {
       newParticipants = [
         { id: 1, role: 'captador', name: '', percent: pickPct('captador'), brokerId: undefined },
         { id: 2, role: 'fechamento', name: '', percent: pickPct('fechamento'), brokerId: undefined },
@@ -595,143 +648,190 @@ export function Finance() {
     draftDispatch({
       type: 'SET_CONTRACT',
       contractId: cId,
-      baseValue: contract.value || matchingDeal?.value || 0,
-      commissionPercent: contract.commission_pct ?? matchingDeal?.commission ?? 0,
+      baseValue: contract?.value || matchingDeal?.value || 0,
+      commissionPercent: contract?.commission_pct ?? matchingDeal?.commission ?? 0,
       participants: newParticipants,
     });
 
-    // === NOVO: Busca automática de dados de comissionamento via API ===
-    // Quando "distribuir comissionamento" está ativo, busca os dados
-    // completos de comissionamento do contrato em tempo real.
-    if (distributeCommission) {
-      draftDispatch({ type: 'SET_COMMISSION_LOADING', loading: true });
+    // === Busca automática dos dados programados na esteira via API ===
+    // Preenche: valor do lançamento, plano de pagamentos, primeiro vencimento,
+    // descontos aplicáveis (dação/troca/saldo) e distribuição de comissão.
+    // Tudo permanece editável — o preenchimento é apenas a sugestão inicial.
+    draftDispatch({ type: 'SET_COMMISSION_LOADING', loading: true });
 
+    try {
+      // Tenta primeiro por contract, fallback por deal
+      let preview: FinancialPreview;
       try {
-        // Tenta primeiro por contract, fallback por deal
-        let preview;
-        try {
-          preview = await financialPreviewService.getByContract(cId);
-        } catch {
-          // Fallback: tenta buscar pelo deal associado ao contrato
-          if (contract.deal_id) {
-            preview = await financialPreviewService.getByDeal(contract.deal_id);
-          } else {
-            throw new Error('Sem deal_id no contrato para fallback');
-          }
-        }
-
-        const hasCommissions = preview.commissions && preview.commissions.length > 0;
-
-        if (!hasCommissions) {
-          // Contrato sem dados de comissionamento — alerta o usuário
-          draftDispatch({
-            type: 'SET_COMMISSION_ERROR',
-            error: 'Este contrato não possui dados de comissionamento cadastrados. Verifique as regras de comissão e as participações de corretores no negócio.',
-          });
-          toast.warning('Sem dados de comissionamento', {
-            description: 'O contrato selecionado não possui regras de comissionamento configuradas. Os participantes foram carregados com valores padrão.',
-            duration: 6000,
-          });
-
-          // Audit: registro de busca sem dados de comissionamento
-          appendAuditLogEntry({
-            id: `comm-lookup-${Date.now()}`,
-            entityType: 'contract',
-            entityId: cId,
-            action: 'edicao',
-            changes: [{
-              field: 'commission_distribution',
-              oldValue: 'unloaded',
-              newValue: 'empty',
-            }],
-            timestamp: new Date().toISOString(),
-            user: 'sistema',
-          });
+        preview = await financialPreviewService.getByContract(cId);
+      } catch {
+        // Fallback: tenta buscar pelo deal associado ao contrato
+        // (ou pelo próprio negócio selecionado diretamente).
+        if (matchingDeal?.id) {
+          preview = await financialPreviewService.getByDeal(matchingDeal.id);
         } else {
-          // Mapeia as comissões da API para participantes do formulário
-          const apiParticipants = payableBrokerCommissionEntries(preview.commissions)
-            .map((comm, idx) => ({
-              id: idx + 1,
-              role: comm.role || 'Participante',
-              name: pickName(comm.broker_id),
-              percent: comm.percentage,
-              brokerId: comm.broker_id || undefined,
-              amount: comm.amount_cents / 100,
-              commissionType: comm.role,
-            }));
-
-          // Se houver participantes da API, usa-os; senão mantém os do contexto local
-          if (apiParticipants.length > 0) {
-            const totalCommissionCents = preview.total_commission_cents;
-            const totalCommissionValue = totalCommissionCents / 100;
-            // Recalcula o commissionPercent com base no baseValue.
-            // Quando o preview não tem total (CommissionPct ainda não
-            // configurado no deal), usa o fallback do deal/contract.
-            const effectiveBaseValue = contract.value && contract.value > 0
-              ? contract.value
-              : (matchingDeal as any)?.value || 0;
-            const effectiveCommissionPct = effectiveBaseValue > 0 && totalCommissionCents > 0
-              ? (totalCommissionValue / effectiveBaseValue) * 100
-              : matchingDeal?.commission ?? contract.commission_pct ?? 0;
-
-            draftDispatch({
-              type: 'SET_COMMISSION_DATA',
-              participants: apiParticipants,
-              baseValue: effectiveBaseValue || contract.value || 0,
-              commissionPercent: Math.round(effectiveCommissionPct * 100) / 100,
-            });
-
-            toast.success('Comissionamento carregado', {
-              description: `${apiParticipants.length} participante(s) carregado(s) do contrato. Total: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalCommissionValue)}`,
-              duration: 4000,
-            });
-          }
-
-          // Audit: registro de carregamento bem-sucedido dos dados de comissionamento
-          appendAuditLogEntry({
-            id: `comm-load-${Date.now()}`,
-            entityType: 'contract',
-            entityId: cId,
-            action: 'edicao',
-            changes: [{
-              field: 'commission_distribution',
-              oldValue: 'unloaded',
-              newValue: `loaded_${preview.commissions.length}_participants`,
-            }],
-            timestamp: new Date().toISOString(),
-            user: 'sistema',
-          });
+          throw new Error('Sem deal_id no contrato para fallback');
         }
-      } catch (err: any) {
-        // Tratamento de exceção: API indisponível ou erro de rede
-        console.warn('Finance: failed to load commission distribution', err);
-        const errorMsg = err?.response?.data?.message || err?.message || 'Erro ao buscar dados de comissionamento';
+      }
 
+      // Plano de pagamentos + primeiro vencimento derivados das cobranças projetadas.
+      const planLabel = paymentPlanLabelFromPreview(preview);
+      let firstDue = preview.charges?.[0]?.due_date
+        ? preview.charges[0].due_date.slice(0, 10)
+        : undefined;
+
+      // Descontos aplicáveis: dação/troca/saldo do plano de venda.
+      let discountSummary: string | undefined;
+      if (contract && effectiveType === 'venda') {
+        try {
+          const salePlan = await saleBillingPlanService.getByContractId(cId);
+          if (salePlan) {
+            discountSummary = discountSummaryFromSalePlan(salePlan);
+          }
+        } catch {
+          // Plano de venda opcional — segue sem resumo de descontos.
+        }
+      } else if (contract && firstDue === undefined) {
+        // Locação: fallback do primeiro vencimento na configuração recorrente.
+        try {
+          const rentConfig = await rentalChargeConfigService.getByContractId(cId);
+          if (rentConfig?.first_charge_date) {
+            firstDue = rentConfig.first_charge_date.slice(0, 10);
+          }
+        } catch {
+          // Configuração opcional — segue sem primeiro vencimento.
+        }
+      }
+
+      const hasCommissions = preview.commissions && preview.commissions.length > 0;
+
+      if (!hasCommissions) {
+        // Contrato sem dados de comissionamento — alerta o usuário
         draftDispatch({
           type: 'SET_COMMISSION_ERROR',
-          error: `Falha ao carregar dados de comissionamento: ${errorMsg}. Os participantes foram carregados com valores do contexto local.`,
+          error: 'Este contrato não possui dados de comissionamento cadastrados. Verifique as regras de comissão e as participações de corretores no negócio.',
+        });
+        draftDispatch({
+          type: 'SET_CONTRACT',
+          contractId: cId,
+          paymentPlanLabel: planLabel,
+          firstDueDate: firstDue,
+          discountSummary,
+        });
+        toast.warning('Sem dados de comissionamento', {
+          description: 'O contrato selecionado não possui regras de comissionamento configuradas. Os participantes foram carregados com valores padrão.',
+          duration: 6000,
         });
 
-        toast.error('Erro ao buscar comissionamento', {
-          description: 'Não foi possível carregar os dados de comissionamento do contrato. Usando dados disponíveis localmente.',
-          duration: 5000,
-        });
-
-        // Audit: registro de falha na busca
+        // Audit: registro de busca sem dados de comissionamento
         appendAuditLogEntry({
-          id: `comm-error-${Date.now()}`,
+          id: `comm-lookup-${Date.now()}`,
           entityType: 'contract',
           entityId: cId,
           action: 'edicao',
           changes: [{
             field: 'commission_distribution',
             oldValue: 'unloaded',
-            newValue: `error_${errorMsg.substring(0, 50)}`,
+            newValue: 'empty',
+          }],
+          timestamp: new Date().toISOString(),
+          user: 'sistema',
+        });
+      } else {
+        // Mapeia as comissões da API para participantes do formulário
+        const apiParticipants = payableBrokerCommissionEntries(preview.commissions)
+          .map((comm, idx) => ({
+            id: idx + 1,
+            role: comm.role || 'Participante',
+            name: pickName(comm.broker_id),
+            percent: comm.percentage,
+            brokerId: comm.broker_id || undefined,
+            amount: comm.amount_cents / 100,
+            commissionType: comm.role,
+          }));
+
+        // Se houver participantes da API, usa-os; senão mantém os do contexto local
+        if (apiParticipants.length > 0) {
+          const totalCommissionCents = preview.total_commission_cents;
+          const totalCommissionValue = totalCommissionCents / 100;
+          // Recalcula o commissionPercent com base no baseValue.
+          // Quando o preview não tem total (CommissionPct ainda não
+          // configurado no deal), usa o fallback do deal/contract.
+          const effectiveBaseValue = contract?.value && contract.value > 0
+            ? contract.value
+            : matchingDeal?.value || 0;
+          const effectiveCommissionPct = effectiveBaseValue > 0 && totalCommissionCents > 0
+            ? (totalCommissionValue / effectiveBaseValue) * 100
+            : matchingDeal?.commission ?? contract?.commission_pct ?? 0;
+
+          draftDispatch({
+            type: 'SET_COMMISSION_DATA',
+            participants: apiParticipants,
+            baseValue: effectiveBaseValue || contract?.value || 0,
+            commissionPercent: Math.round(effectiveCommissionPct * 100) / 100,
+            paymentPlanLabel: planLabel,
+            firstDueDate: firstDue,
+            discountSummary,
+          });
+
+          toast.success('Comissionamento carregado', {
+            description: `${apiParticipants.length} participante(s) carregado(s) do contrato. Total: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalCommissionValue)}`,
+            duration: 4000,
+          });
+        } else {
+          draftDispatch({
+            type: 'SET_CONTRACT',
+            contractId: cId,
+            paymentPlanLabel: planLabel,
+            firstDueDate: firstDue,
+            discountSummary,
+          });
+        }
+
+        // Audit: registro de carregamento bem-sucedido dos dados de comissionamento
+        appendAuditLogEntry({
+          id: `comm-load-${Date.now()}`,
+          entityType: 'contract',
+          entityId: cId,
+          action: 'edicao',
+          changes: [{
+            field: 'commission_distribution',
+            oldValue: 'unloaded',
+            newValue: `loaded_${preview.commissions.length}_participants`,
           }],
           timestamp: new Date().toISOString(),
           user: 'sistema',
         });
       }
+    } catch (err: any) {
+      // Tratamento de exceção: API indisponível ou erro de rede
+      console.warn('Finance: failed to load commission distribution', err);
+      const errorMsg = err?.response?.data?.message || err?.message || 'Erro ao buscar dados de comissionamento';
+
+      draftDispatch({
+        type: 'SET_COMMISSION_ERROR',
+        error: `Falha ao carregar dados de comissionamento: ${errorMsg}. Os participantes foram carregados com valores do contexto local.`,
+      });
+
+      toast.error('Erro ao buscar comissionamento', {
+        description: 'Não foi possível carregar os dados de comissionamento do contrato. Usando dados disponíveis localmente.',
+        duration: 5000,
+      });
+
+      // Audit: registro de falha na busca
+      appendAuditLogEntry({
+        id: `comm-error-${Date.now()}`,
+        entityType: 'contract',
+        entityId: cId,
+        action: 'edicao',
+        changes: [{
+          field: 'commission_distribution',
+          oldValue: 'unloaded',
+          newValue: `error_${errorMsg.substring(0, 50)}`,
+        }],
+        timestamp: new Date().toISOString(),
+        user: 'sistema',
+      });
     }
   };
 
@@ -1187,24 +1287,36 @@ export function Finance() {
                       <label className="block text-sm font-medium text-foreground mb-1.5">
                         {lancamentoOrigem === 'venda' ? 'Parcelas' : 'Recorrencia'}
                       </label>
-                      <select className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all">
+                      <select
+                        value={paymentPlanLabel}
+                        onChange={(e) => draftDispatch({ type: 'SET_PAYMENT_PLAN', label: e.target.value })}
+                        className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                      >
+                        {paymentPlanLabel && (
+                          <option value={paymentPlanLabel}>{paymentPlanLabel} (da esteira)</option>
+                        )}
                         {lancamentoOrigem === 'venda' ? (
                           <>
-                            <option>A vista (1x)</option>
-                            <option>Entrada + 12x</option>
-                            <option>Entrada + 24x</option>
+                            <option value="A vista (1x)">A vista (1x)</option>
+                            <option value="Entrada + 12x">Entrada + 12x</option>
+                            <option value="Entrada + 24x">Entrada + 24x</option>
                           </>
                         ) : (
                           <>
-                            <option>Mensal</option>
-                            <option>Anual</option>
+                            <option value="Mensal">Mensal</option>
+                            <option value="Anual">Anual</option>
                           </>
                         )}
                       </select>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-foreground mb-1.5">1o Vencimento</label>
-                      <input type="date" className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all" />
+                      <input
+                        type="date"
+                        value={firstDueDate}
+                        onChange={(e) => draftDispatch({ type: 'SET_FIRST_DUE_DATE', value: e.target.value })}
+                        className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                      />
                     </div>
                   </div>
 
@@ -1216,6 +1328,13 @@ export function Finance() {
                       <option>Taxas Administrativas</option>
                     </select>
                   </div>
+
+                  {discountSummary && (
+                    <div className="flex items-start gap-2 rounded-xl border border-primary-200 bg-primary-50/60 px-3 py-2.5 text-xs">
+                      <span className="font-semibold text-primary-700 shrink-0">Descontos aplicáveis (da esteira):</span>
+                      <span className="text-muted-foreground">{discountSummary}</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Commission Distribution Section */}
@@ -1844,6 +1963,9 @@ export function Finance() {
                             value: effectiveValue,
                             date: postingDate,
                             ...(lancamentoTipo === 'recebimento' ? { flow: lancamentoOrigem === 'venda' ? 'sale' as const : 'rent' as const } : {}),
+                            // Proveniência programada na esteira: primeiro vencimento e plano.
+                            ...(firstDueDate ? { due_date: firstDueDate } : {}),
+                            ...(paymentPlanLabel ? { payment_plan: paymentPlanLabel } : {}),
                           }];
 
                           // Locação não distribui comissão no recebimento: a

@@ -2,9 +2,13 @@ package services
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/stretchr/testify/assert"
@@ -120,6 +124,90 @@ func TestNewManualRentReceiptJournalEntryClosesEconomicOwnership(t *testing.T) {
 	assertJournalLeg(t, entry, journal.AccountOwnerPayable, journal.Credit, 8_000_000, "owner-1")
 	// GROSS revenue = administration fee (1_000_000) + intermediation funding (1_000_000).
 	assertJournalLeg(t, entry, journal.AccountRevenue, journal.Credit, 2_000_000, "tenant-1")
+}
+
+func TestBatchCreatePostingPersistsDueDateAndPaymentPlan(t *testing.T) {
+	txRepo := newStoringTxRepo()
+	svc := NewTransactionService(txRepo)
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+
+	items := []BatchCreateInput{{
+		ContractID:  "contract-rent",
+		DealID:      "deal-rent",
+		Type:        "receita",
+		Description: "Recebimento - Locação",
+		Value:       100_000,
+		DateStr:     "2026-08-29",
+		Flow:        "rent",
+		DueDateStr:  "2026-09-07",
+		PaymentPlan: "Mensal (recorrente)",
+	}}
+
+	outputs, err := svc.BatchCreatePosting(ctx, "tenant-rent", "plan-provenance", items, nil, nil)
+	if err != nil {
+		t.Fatalf("post manual rent receipt with plan provenance: %v", err)
+	}
+	if len(outputs) != 1 || outputs[0].Transaction == nil {
+		t.Fatalf("unexpected outputs: %#v", outputs)
+	}
+	tx := outputs[0].Transaction
+	if tx.DueDate == nil || tx.DueDate.UTC().Format("2006-01-02") != "2026-09-07" {
+		t.Fatalf("due date = %v, want 2026-09-07", tx.DueDate)
+	}
+	if tx.PaymentPlan != "Mensal (recorrente)" {
+		t.Fatalf("payment plan = %q, want Mensal (recorrente)", tx.PaymentPlan)
+	}
+	if txRepo.byID[tx.ID] == nil || txRepo.byID[tx.ID].PaymentPlan != "Mensal (recorrente)" {
+		t.Fatal("persisted transaction did not carry the payment plan")
+	}
+}
+
+func planProvenanceItem(dueDate, plan string) []BatchCreateInput {
+	return []BatchCreateInput{{
+		ContractID:  "contract-rent",
+		DealID:      "deal-rent",
+		Type:        "receita",
+		Description: "Recebimento - Locação",
+		Value:       100_000,
+		DateStr:     "2026-08-29",
+		Flow:        "rent",
+		DueDateStr:  dueDate,
+		PaymentPlan: plan,
+	}}
+}
+
+func TestBatchCreatePostingRejectsInvalidDueDate(t *testing.T) {
+	svc := NewTransactionService(newStoringTxRepo())
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+
+	_, err := svc.BatchCreatePosting(ctx, "tenant-rent", "invalid-due", planProvenanceItem("not-a-date", "Mensal"), nil, nil)
+	if !errors.Is(err, transaction.ErrBatchValidation) || !strings.Contains(err.Error(), "invalid due_date") {
+		t.Fatalf("invalid due date must fail batch validation, got %v", err)
+	}
+}
+
+func TestBatchCreatePostingRejectsOversizedPaymentPlan(t *testing.T) {
+	svc := NewTransactionService(newStoringTxRepo())
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+
+	oversized := strings.Repeat("x", 513)
+	_, err := svc.BatchCreatePosting(ctx, "tenant-rent", "oversized-plan", planProvenanceItem("2026-09-07", oversized), nil, nil)
+	if !errors.Is(err, transaction.ErrBatchValidation) || !strings.Contains(err.Error(), "payment_plan") {
+		t.Fatalf("oversized payment plan must fail batch validation, got %v", err)
+	}
+}
+
+func TestBatchCreatePostingIdempotencyConflictOnDifferentPlan(t *testing.T) {
+	svc := NewTransactionService(newStoringTxRepo())
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-rent", "same-plan-key", planProvenanceItem("2026-09-07", "Entrada + 11x"), nil, nil); err != nil {
+		t.Fatalf("first posting: %v", err)
+	}
+	_, err := svc.BatchCreatePosting(ctx, "tenant-rent", "same-plan-key", planProvenanceItem("2026-09-07", "Entrada + 24x"), nil, nil)
+	if !errors.Is(err, transaction.ErrBatchIdempotencyConflict) {
+		t.Fatalf("retry with a different payment plan must conflict, got %v", err)
+	}
 }
 
 func TestTransferServiceCreatesOneOwnerTransferForManualRentReceipt(t *testing.T) {

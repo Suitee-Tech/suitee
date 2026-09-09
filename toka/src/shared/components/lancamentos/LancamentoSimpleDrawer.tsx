@@ -12,6 +12,7 @@ import {
   ExternalLink,
   FileText,
   Home,
+  LayoutList,
   Maximize2,
   Minimize2,
   PlayCircle,
@@ -206,6 +207,8 @@ function FactsBlock({ lancamento }: { lancamento: Lancamento }) {
   const hasDistinctNetAmount =
     lancamento.net_amount !== undefined &&
     Math.abs(lancamento.net_amount - lancamento.amount) > 0.005;
+  const paymentPlan =
+    lancamento.kind === "transaction" ? lancamento.kind_data.payment_plan : undefined;
 
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -213,6 +216,7 @@ function FactsBlock({ lancamento }: { lancamento: Lancamento }) {
       {hasDistinctNetAmount && <Fact icon={DollarSign} label="Líquido" value={formatMoneyBR(lancamento.net_amount!, { withSymbol: true })} />}
       {lancamento.due_at && <Fact icon={Calendar} label="Vencimento" value={formatDateTime(lancamento.due_at)} />}
       {lancamento.settled_at && <Fact icon={Calendar} label="Liquidado em" value={formatDateTime(lancamento.settled_at)} accent="ok" />}
+      {paymentPlan && <Fact icon={LayoutList} label="Plano de pagamentos" value={paymentPlan} />}
       <Fact icon={FileText} label="Origem" value={lancamento.origin.label ?? lancamento.origin.entity_kind} />
     </div>
   );
