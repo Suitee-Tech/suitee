@@ -177,3 +177,55 @@ Versionamento de plano com vigência/prioridade, alçada por valor, período fec
 ### Fase E — Backlog (P6)
 
 9. Seguir `compendio-financeiro-gap-analysis.md` Fases 2–5 (motor de regras versionado, alçada, clawback, período fechado, conciliação/PSP/NFS-e).
+
+---
+
+## Fase F — Comissionamento/repasse de venda criada pelo wizard no financeiro (bug pós-Fase D)
+
+**Sintoma:** cobrança de venda paga pelo caminho manual (plano criado no wizard,
+`POST /sale-billing-plans/contracts/:id`) mostrava **R$ 0,00** de alocação em
+imobiliária/corretor/repasse, a página Repasses ficava vazia e nenhuma comissão
+existia — mesmo com comissionamento configurado.
+
+**Causa raiz:** o wizard não enviava `deal_id` (nem `owner_id`/`property_id`)
+para o plano → a cobrança SALE não tinha identidade econômica → nenhuma
+composição (line items) era aplicada; a baixa alocava zero e o funding de
+comissões rejeitava/era pulado. Agravante: o snapshot congelado de comissões
+(ledger + `Commission` + `payout_order` + journal) só nascia no
+`deal.contract.signed`; para contrato ainda **DRAFT** (não assinado via
+esteira), o wizard era o único gatilho e nada materializava.
+
+**Correções (committed `16a9b655`):**
+
+1. **Wizard envia o negócio** — `BillingPlanWizard` passa `deal_id` e
+   `ContractDetails` repassa `contract.deal_id`; `SaleBillingPlanHandler`
+   deriva `owner_id`/`property_id`/`buyer_party_id` do deal quando ausentes.
+2. **Materialização do snapshot (caminho wizard)** —
+   `SalePlanMaterializationService.EnsureMaterialized` roda a MESMA
+   `ChainedContractHandler` do `deal.contract.signed` (reuso da
+   `NewContractSignedChain`, mesma transação, mesmos IDs determinísticos)
+   sintetizando o payload a partir do deal via `DealClient`. Cross-company
+   (parceria/franquia) continua propriedade do pipeline assinado.
+3. **Guarda de snapshot única** — `BrokerCommissionHandler` e o payout
+   provisioning consultam a existência de obrigações com o mesmo
+   `plan_hash` (Commission entities / signing payouts) antes de escrever:
+   wizard e assinatura não duplicam nada do mesmo plano.
+4. **Baixa auto-suficiente** — `ChargeService.ensureSaleCompositionBeforePayment`
+   materializa o snapshot + congela a composição econômica na cobrança na
+   baixa de charge SALE sem line items (planos legados e novas crias).
+5. **Reparo de charge já paga** — `markPaidIdempotent` detecta charge paga
+   com pagamento(s) sem alocação e re-deriva (novo
+   `EconomicAllocationService.RebuildPaymentAllocations` tolera histórico)
+   + funde o pool de comissões + grava journal alocado + dispara o repasse.
+6. **Hash consistente** — `ResolvePlanForDeal` auto-resolve o percentual do
+   tenant ANTES do plan hash (espelhando o adapter do `contract.signed`);
+   ao materializar no wizard, o mesmo auto-fill é aplicado — garantindo que
+   `RuleVersionID` da composição (charge) case com o `PlanHash` das
+   obrigações congeladas (Commissions/payouts).
+7. **Verificação** — novo integration test Postgres
+   `TestSaleWizardPaidChargeRepairPostgres` reproduz o cenário real
+   (charge paga sem alocação e sem deal_id; backfill; re-reconcile) e prova a
+   composição (R$ 1.128.000 owner / R$ 43.200 corretores / R$ 28.800 retenção),
+   alocações fechadas, 2 Commissions PENDING + payout orders, repasse PENDING
+   e journal de recebimento alocado + acruais de comissão; segundo pagamento é
+   rejeitado (idempotência).
