@@ -906,6 +906,9 @@ export function ContractDetails() {
         <BillingPlanWizard
           contractId={contract.id}
           contractType={isRentalContract ? "RENT" : "SALE"}
+          // O negócio vinculado alimenta a composição econômica da venda
+          // (repasse ao proprietário + comissões) nas cobranças geradas.
+          dealId={contract.deal_id || undefined}
           defaultMonthlyAmount={isRentalContract ? contract.value : undefined}
           defaultTotalAmount={!isRentalContract ? contract.value : undefined}
           onClose={() => setShowBillingPlanWizard(false)}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/stretchr/testify/assert"
@@ -208,6 +209,165 @@ func TestBatchCreatePostingIdempotencyConflictOnDifferentPlan(t *testing.T) {
 	if !errors.Is(err, transaction.ErrBatchIdempotencyConflict) {
 		t.Fatalf("retry with a different payment plan must conflict, got %v", err)
 	}
+}
+
+func TestManualPostingFingerprintProvenanceConditional(t *testing.T) {
+	due := time.Date(2026, 9, 7, 0, 0, 0, 0, time.UTC)
+	makeTx := func(withDue bool, plan string) *transaction.Transaction {
+		tx := transaction.New("contract-1", transaction.TypeReceita, "Recebimento", 100, time.Date(2026, 8, 29, 12, 0, 0, 0, time.UTC), "tenant-1")
+		tx.ID = "tx-1"
+		tx.PaymentPlan = plan
+		if withDue {
+			tx.DueDate = &due
+		}
+		return tx
+	}
+	empty := manualPostingFingerprint([]*transaction.Transaction{makeTx(false, "")}, nil, nil)
+	withPlan := manualPostingFingerprint([]*transaction.Transaction{makeTx(false, "Mensal")}, nil, nil)
+	withDue := manualPostingFingerprint([]*transaction.Transaction{makeTx(true, "")}, nil, nil)
+
+	if empty == withPlan {
+		t.Fatal("fingerprint must change when payment plan is present")
+	}
+	if empty == withDue {
+		t.Fatal("fingerprint must change when due date is present")
+	}
+	if withPlan == withDue {
+		t.Fatal("plan and due date must influence the fingerprint independently")
+	}
+	if empty != manualPostingFingerprint([]*transaction.Transaction{makeTx(false, "")}, nil, nil) {
+		t.Fatal("empty provenance must remain determinant/stable for legacy retries")
+	}
+}
+
+func TestBatchCreatePostingLegacyRetryWithoutProvenanceIsIdempotent(t *testing.T) {
+	svc := NewTransactionService(newStoringTxRepo())
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+	items := []BatchCreateInput{{
+		ContractID:  "contract-rent",
+		DealID:      "deal-rent",
+		Type:        "receita",
+		Description: "Recebimento - Locação",
+		Value:       100_000,
+		DateStr:     "2026-08-29",
+		Flow:        "rent",
+	}}
+
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-rent", "legacy-key", items, nil, nil); err != nil {
+		t.Fatalf("first posting: %v", err)
+	}
+	// Retry com a mesma operação e sem proveniência (comando legado) permanece
+	// idempotente após a introdução do due_date/payment_plan.
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-rent", "legacy-key", items, nil, nil); err != nil {
+		t.Fatalf("legacy retry must stay idempotent, got %v", err)
+	}
+}
+
+func cancelReverseTestSetup() (*TransactionService, *storingTxRepo, *storingManualCommissionRepo, *recordingManualReceiptSettlement, *transaction.Transaction) {
+	txRepo := newStoringTxRepo()
+	commissionRepo := newStoringManualCommissionRepo()
+	commService := NewCommissionService(commissionRepo)
+	settlement := &recordingManualReceiptSettlement{}
+	svc := NewTransactionService(txRepo).
+		WithManualCommissionService(commService).
+		WithManualReceiptSettlement(settlement)
+	commService.WithManualTransactionService(svc)
+
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+	items := []BatchCreateInput{
+		{ContractID: "contract-sale", DealID: "deal-sale", Type: string(transaction.TypeReceita), Description: "Recebimento - Venda", Value: 980_000, DateStr: "2026-08-29", Flow: "sale"},
+		{ContractID: "contract-sale", Type: string(transaction.TypeComissao), Description: "Comissão - captador", Value: 11_760, DateStr: "2026-08-29", BrokerID: "broker-cap", Role: "captador"},
+		{ContractID: "contract-sale", Type: string(transaction.TypeComissao), Description: "Comissão - fechamento", Value: 23_520, DateStr: "2026-08-29", BrokerID: "broker-close", Role: "fechamento"},
+	}
+	commissions := []ManualCommissionInput{
+		{DealID: "deal-sale", ContractID: "contract-sale", BrokerID: "broker-cap", Role: "captador", Percentage: 20, Amount: 11_760},
+		{DealID: "deal-sale", ContractID: "contract-sale", BrokerID: "broker-close", Role: "fechamento", Percentage: 40, Amount: 23_520},
+	}
+	retention := &ManualCommissionRetentionInput{Percentage: 40, Amount: 23_520}
+	outputs, err := svc.BatchCreatePosting(ctx, "tenant-sale", "cancel-reverse-setup", items, commissions, retention)
+	if err != nil {
+		panic(err)
+	}
+	var receipt *transaction.Transaction
+	for _, output := range outputs {
+		if output.Transaction != nil && output.Transaction.Type == transaction.TypeReceita {
+			receipt = output.Transaction
+			break
+		}
+	}
+	return svc, txRepo, commissionRepo, settlement, receipt
+}
+
+func TestTransactionServiceCancelPendingDistributedReceipt(t *testing.T) {
+	svc, txRepo, commissionRepo, _, receipt := cancelReverseTestSetup()
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+
+	cancelled, err := svc.Cancel(ctx, receipt.ID, "tenant-sale", "Cancelamento do recebimento")
+	if err != nil {
+		t.Fatalf("cancel pending distributed receipt: %v", err)
+	}
+	if transaction.CanonicalStatus(cancelled.Status) != transaction.StatusCancelled {
+		t.Fatalf("receipt status = %s, want CANCELLED", cancelled.Status)
+	}
+	for _, c := range commissionRepo.byID {
+		if c.Status != commission.StatusCancelled {
+			t.Fatalf("linked commission %s status = %s, want CANCELLED", c.ID, c.Status)
+		}
+	}
+	if txRepo.byID[receipt.ID] == nil || transaction.CanonicalStatus(txRepo.byID[receipt.ID].Status) != transaction.StatusCancelled {
+		t.Fatal("cancelled receipt was not persisted")
+	}
+}
+
+func TestTransactionServiceCancelPaidReceiptRejected(t *testing.T) {
+	svc, _, _, _, receipt := cancelReverseTestSetup()
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+	paidAt := time.Date(2026, time.August, 29, 18, 30, 0, 0, time.UTC)
+
+	if _, err := svc.Settle(ctx, receipt.ID, "tenant-sale", &paidAt, "PIX"); err != nil {
+		t.Fatalf("settle receipt: %v", err)
+	}
+	_, err := svc.Cancel(ctx, receipt.ID, "tenant-sale", "Cancelar pago")
+	if !errors.Is(err, transaction.ErrInvalidStatusTransition) {
+		t.Fatalf("cancel of a paid receipt must fail, got %v", err)
+	}
+}
+
+func TestTransactionServiceReverseDistributedReceipt(t *testing.T) {
+	svc, _, commissionRepo, settlement, receipt := cancelReverseTestSetup()
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+	paidAt := time.Date(2026, time.August, 29, 18, 30, 0, 0, time.UTC)
+
+	if _, err := svc.Settle(ctx, receipt.ID, "tenant-sale", &paidAt, "PIX"); err != nil {
+		t.Fatalf("settle receipt: %v", err)
+	}
+	reversed, err := svc.Reverse(ctx, receipt.ID, "tenant-sale", "Estorno do recebimento", "operator-1")
+	if err != nil {
+		t.Fatalf("reverse distributed receipt: %v", err)
+	}
+	if reversed.Type != transaction.TypeEstorno || reversed.Value >= 0 {
+		t.Fatalf("estorno not created: %+v", reversed)
+	}
+	if transaction.CanonicalStatus(txRepoByID(t, svc, receipt.ID).Status) != transaction.StatusReversed {
+		t.Fatal("original receipt was not marked REVERSED")
+	}
+	for _, c := range commissionRepo.byID {
+		if c.Status != commission.StatusCancelled && c.Status != commission.StatusReversed {
+			t.Fatalf("linked commission %s status = %s, want CANCELLED/REVERSED", c.ID, c.Status)
+		}
+	}
+	if settlement.cancelCalls != 1 {
+		t.Fatalf("owner transfer cancel calls = %d, want 1", settlement.cancelCalls)
+	}
+}
+
+func txRepoByID(t *testing.T, svc *TransactionService, id string) *transaction.Transaction {
+	t.Helper()
+	repo, ok := svc.repo.(*storingTxRepo)
+	if !ok {
+		t.Fatal("svc repo is not storingTxRepo")
+	}
+	return repo.byID[id]
 }
 
 func TestTransferServiceCreatesOneOwnerTransferForManualRentReceipt(t *testing.T) {

@@ -175,7 +175,7 @@ export function LancamentosInbox() {
   // Confirmações que não exigem evidência. O processamento do repasse usa um
   // fluxo próprio, com comprovante obrigatório.
   const [pendingLancAction, setPendingLancAction] = useState<{
-    action: "settle" | "approve";
+    action: "settle" | "approve" | "cancel" | "reverse";
     lancamento: Lancamento;
   } | null>(null);
 
@@ -325,6 +325,46 @@ export function LancamentosInbox() {
       if (settlingTransactionRef.current === l.id) {
         settlingTransactionRef.current = null;
         setSettlingTransactionId(null);
+      }
+    }
+  };
+
+  const handleCancelTransaction = async (l: Lancamento) => {
+    if (l.kind !== "transaction") return;
+    try {
+      await transactionService.cancel(l.id, "Cancelamento manual do recebimento");
+      toast.success("Lançamento cancelado. Você pode criar um novo lançamento.");
+      closeDrawer();
+      refetchAll();
+    } catch (err) {
+      const error = err as { response?: { status?: number; data?: { message?: string } } };
+      if (error.response?.status === 404 || error.response?.status === 409) {
+        closeDrawer();
+        refetchAll();
+        toast.warning("Este lançamento já foi cancelado ou alterado por outra operação. A lista foi atualizada.");
+      } else {
+        console.error(err);
+        toast.error(error.response?.data?.message || "Não foi possível cancelar o lançamento.");
+      }
+    }
+  };
+
+  const handleReverseTransaction = async (l: Lancamento) => {
+    if (l.kind !== "transaction") return;
+    try {
+      await transactionService.reverse(l.id, "Estorno do recebimento para novo lançamento");
+      toast.success("Recebimento estornado. Você pode criar um novo lançamento.");
+      closeDrawer();
+      refetchAll();
+    } catch (err) {
+      const error = err as { response?: { status?: number; data?: { message?: string } } };
+      if (error.response?.status === 404 || error.response?.status === 409) {
+        closeDrawer();
+        refetchAll();
+        toast.warning("Este lançamento já foi estornado ou alterado por outra operação. A lista foi atualizada.");
+      } else {
+        console.error(err);
+        toast.error(error.response?.data?.message || "Não foi possível estornar o recebimento.");
       }
     }
   };
@@ -740,12 +780,16 @@ export function LancamentosInbox() {
             canApprove: drawerOpen === "transfer" && selectedTransferPresentation?.action === "approve" && canApproveTransfer,
             canProcess: drawerOpen === "transfer" && selectedTransferPresentation?.action === "process" && canApproveTransfer,
             canSettle: drawerOpen === "transaction" && (selectedLancamento.status === "pendente" || selectedLancamento.status === "vencido") && canWrite,
+            canCancel: drawerOpen === "transaction" && (selectedLancamento.status === "pendente" || selectedLancamento.status === "vencido") && canWrite,
+            canReverse: drawerOpen === "transaction" && selectedLancamento.status === "pago" && canWrite,
             approving: transferActionKey === `approve:${selectedLancamento.id}`,
             processing: transferActionKey === `process:${selectedLancamento.id}`,
             settling: settlingTransactionId === selectedLancamento.id,
             onApprove: () => setPendingLancAction({ action: "approve", lancamento: selectedLancamento }),
             onProcess: () => setProcessingTransfer(selectedLancamento.source as OwnerTransfer),
             onSettle: () => setPendingLancAction({ action: "settle", lancamento: selectedLancamento }),
+            onCancel: () => setPendingLancAction({ action: "cancel", lancamento: selectedLancamento }),
+            onReverse: () => setPendingLancAction({ action: "reverse", lancamento: selectedLancamento }),
           }}
         />
       )}
@@ -858,20 +902,56 @@ export function LancamentosInbox() {
       {pendingLancAction && (
         <CancelarCobrancaDialog
           open
-          title={deriveSettlementEffects(pendingLancAction.action, pendingLancAction.lancamento).title}
-          description={pendingLancAction.action === "settle" ? "Confirme a baixa manual deste lançamento." : "Confirme a aprovação do repasse."}
+          title={
+            pendingLancAction.action === "cancel"
+              ? "Cancelar lançamento"
+              : pendingLancAction.action === "reverse"
+                ? "Estornar recebimento"
+                : deriveSettlementEffects(pendingLancAction.action, pendingLancAction.lancamento).title
+          }
+          description={
+            pendingLancAction.action === "cancel"
+              ? "O lançamento será marcado como CANCELADO e as comissões vinculadas pendentes também serão canceladas. Depois, você pode criar um novo lançamento."
+              : pendingLancAction.action === "reverse"
+                ? "O recebimento será estornado (valor negativo), as comissões vinculadas serão revertidas/canceladas e o repasse ao proprietário pendente será cancelado. Depois, você pode criar um novo lançamento."
+                : pendingLancAction.action === "settle"
+                  ? "Confirme a baixa manual deste lançamento."
+                  : "Confirme a aprovação do repasse."
+          }
           contextLine={settlementContextLabel(pendingLancAction.lancamento)}
           variant="default"
           wide
           requireReason={false}
-          confirmLabel={pendingLancAction.action === "settle" ? "Confirmar baixa" : "Aprovar repasse"}
-          loadingText={pendingLancAction.action === "settle" ? "Baixando..." : "Aprovando..."}
-          effects={<SettlementEffects data={deriveSettlementEffects(pendingLancAction.action, pendingLancAction.lancamento)} />}
+          confirmLabel={
+            pendingLancAction.action === "cancel"
+              ? "Cancelar lançamento"
+              : pendingLancAction.action === "reverse"
+                ? "Estornar recebimento"
+                : pendingLancAction.action === "settle"
+                  ? "Confirmar baixa"
+                  : "Aprovar repasse"
+          }
+          loadingText={
+            pendingLancAction.action === "cancel"
+              ? "Cancelando..."
+              : pendingLancAction.action === "reverse"
+                ? "Estornando..."
+                : pendingLancAction.action === "settle"
+                  ? "Baixando..."
+                  : "Aprovando..."
+          }
+          effects={
+            pendingLancAction.action === "settle" || pendingLancAction.action === "approve" ? (
+              <SettlementEffects data={deriveSettlementEffects(pendingLancAction.action, pendingLancAction.lancamento)} />
+            ) : undefined
+          }
           onCancel={() => setPendingLancAction(null)}
           onConfirm={async () => {
             const target = pendingLancAction;
             setPendingLancAction(null);
             if (target.action === "settle") await handleSettleTransaction(target.lancamento);
+            else if (target.action === "cancel") await handleCancelTransaction(target.lancamento);
+            else if (target.action === "reverse") await handleReverseTransaction(target.lancamento);
             else await handleApproveTransfer(target.lancamento);
           }}
         />
