@@ -1,3 +1,4 @@
+import { FinanceLoadError } from "../components/finance/FinanceLoadError";
 import { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AlertOctagon, Plus } from "lucide-react";
@@ -659,6 +660,9 @@ export function LancamentosInbox() {
     if (!selectedLancamento || selectedLancamento.kind !== "transfer") return null;
     return getOwnerTransferPresentation(selectedLancamento.source as OwnerTransfer);
   }, [selectedLancamento]);
+
+  if (partialFailures.length > 0) return <div className="p-6 space-y-4"><FinanceAreaNav /><FinanceLoadError message="Operações incompletas: não foi possível carregar todas as origens. Os totais estão indisponíveis." onRetry={refetchAll} /></div>;
+  if (isLoading) return <div className="p-6 space-y-4"><FinanceAreaNav /><p role="status">Carregando todas as operações…</p></div>;
 
   return (
     <div className="mx-auto max-w-7xl space-y-4 p-6">

@@ -1,3 +1,4 @@
+import { FinanceLoadError } from "../components/finance/FinanceLoadError";
 import { useCallback, useEffect, useMemo, useState, type Dispatch } from "react";
 import { Receipt } from "lucide-react";
 import { useNavigate } from "react-router";
@@ -49,6 +50,10 @@ export default function CobrancasPage() {
     cancelCharge,
     notifyCharge,
     transactions: contextTransactions,
+    errors: financeErrors,
+    loading: financeLoading,
+    refetchCharges,
+    refetchTransactions,
     updateTransaction: contextUpdateTx,
   } = useFinanceContext();
   const modals = useFinancialModals();
@@ -58,13 +63,15 @@ export default function CobrancasPage() {
   // Merge de transações (contexto + invoices).
   const [apiTransactions, setApiTransactions] = useState<Transaction[]>([]);
   const [loadingInvoices, setLoadingInvoices] = useState(true);
+  const [invoiceError, setInvoiceError] = useState(false);
   const loadApiInvoices = useCallback(async () => {
     try {
       setLoadingInvoices(true);
+      setInvoiceError(false);
       const invoices = await invoiceService.list();
       setApiTransactions(invoices.map(mapInvoiceToTransaction));
     } catch {
-      // silencioso
+      setInvoiceError(true);
     } finally {
       setLoadingInvoices(false);
     }
@@ -156,6 +163,16 @@ export default function CobrancasPage() {
   const editingCharge = editingChargeId ? charges.find((c) => c.id === editingChargeId) : null;
   const cancellingChargeId = modals.state.modal === "cancelCharge" ? modals.state.chargeId : null;
   const cancellingCharge = cancellingChargeId ? charges.find((c) => c.id === cancellingChargeId) : null;
+
+  if (invoiceError || financeErrors?.charges || financeErrors?.transactions) {
+    return <div className="p-6 space-y-4"><FinanceAreaNav /><FinanceLoadError
+      message="Recebimentos incompletos: não foi possível carregar todas as cobranças e documentos."
+      onRetry={() => { void loadApiInvoices(); void refetchCharges(); void refetchTransactions(); }}
+    /></div>;
+  }
+  if (loadingInvoices || financeLoading?.charges || financeLoading?.transactions) {
+    return <div className="p-6 space-y-4"><FinanceAreaNav /><p role="status">Carregando recebimentos…</p></div>;
+  }
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-5 lg:p-6">

@@ -79,6 +79,8 @@ export default function PainelFinanceiroPage() {
         </div>
       </div>
 
+      <FinanceDashboard embedded />
+
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {SHORTCUTS.map((s) => (
           <button
@@ -98,8 +100,6 @@ export default function PainelFinanceiroPage() {
           </button>
         ))}
       </div>
-
-      <FinanceDashboard embedded />
     </div>
   );
 }

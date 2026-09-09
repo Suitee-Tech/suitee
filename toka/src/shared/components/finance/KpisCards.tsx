@@ -66,7 +66,7 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
     },
     {
       label: 'Inadimplência',
-      value: `${data.delinquency_pct.toFixed(1)}%`,
+      value: `${data.delinquency_pct.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`,
       icon: TrendingDown,
       tone: 'text-status-warning',
     },
@@ -77,7 +77,7 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       tone: 'text-foreground',
     },
     {
-      label: 'Contratos ativos',
+      label: 'Locações ativas',
       value: String(data.active_contract_count),
       icon: Users,
       tone: 'text-foreground',

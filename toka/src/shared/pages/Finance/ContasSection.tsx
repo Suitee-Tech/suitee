@@ -1,3 +1,4 @@
+import { FinanceLoadError } from "../../components/finance/FinanceLoadError";
 import { useEffect, useState, useMemo, type Dispatch, type SetStateAction } from "react";
 import {
  CheckCircle2,
@@ -74,6 +75,7 @@ export function ContasSection({
   setExportConfig,
 }: ContasSectionProps) {
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [allAccounts, setAllAccounts] = useState<UtilityAccount[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -82,6 +84,8 @@ export function ContasSection({
     let active = true;
     (async () => {
       setLoading(true);
+      setLoadError(null);
+      setAllAccounts([]);
       try {
         if (selectedContractId) {
           const accounts = await utilityAccountService.list(selectedContractId);
@@ -92,18 +96,18 @@ export function ContasSection({
             c => c.type === 'locacao' && c.status === ContractStatus.ACTIVE
           );
           const results = await Promise.all(
-            activeRentals.map(c => utilityAccountService.list(c.id).catch(() => [] as UtilityAccount[]))
+            activeRentals.map(c => utilityAccountService.list(c.id))
           );
           if (active) { setAllAccounts(results.flat()); setLoadError(null); }
         }
       } catch {
-        if (active) setAllAccounts([]);
+        if (active) { setAllAccounts([]); setLoadError("Não foi possível carregar as contas de todos os contratos."); }
       } finally {
         if (active) setLoading(false);
       }
     })();
     return () => { active = false; };
-  }, [contracts, selectedContractId]);
+  }, [contracts, selectedContractId, attempt]);
 
   // Mapeia contas de consumo reais para o formato de exibição
   const dynamicContas: DisplayConta[] = allAccounts.map(acc => {
@@ -145,10 +149,10 @@ export function ContasSection({
     [contracts],
   );
 
- const totalEstimado = dynamicContas.reduce((acc, curr) => acc + curr.valor, 0);
- const countAutomaticas = dynamicContas.filter(c => c.status === 'Automático').length;
- const countManuais = dynamicContas.filter(c => c.status === 'Manual').length;
- const valorAutomatico = dynamicContas.filter(c => c.status === 'Automático').reduce((acc, curr) => acc + curr.valor, 0);
+ const totalEstimado = filtered.reduce((acc, curr) => acc + curr.valor, 0);
+ const countAutomaticas = filtered.filter(c => c.status === 'Automático').length;
+ const countManuais = filtered.filter(c => c.status === 'Manual').length;
+ const valorAutomatico = filtered.filter(c => c.status === 'Automático').reduce((acc, curr) => acc + curr.valor, 0);
 
  const dynamicStatsContas = [
  { label: "Total Estimado", value: formatCurrency(totalEstimado), icon: DollarSign, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
@@ -156,6 +160,9 @@ export function ContasSection({
  { label: "Manuais", value: countManuais.toString(), icon: Hand, colorClass: "text-muted-foreground", bgClass: "bg-muted" },
  { label: "Estimativa com débito", value: formatCurrency(valorAutomatico), icon: CheckCircle2, colorClass: "text-status-ok", bgClass: "bg-status-ok-soft" },
  ];
+
+ if (loadError) return <FinanceLoadError message={loadError} onRetry={() => setAttempt(value => value + 1)} />;
+ if (loading) return <p role="status">Carregando contas…</p>;
 
  return (
  <div className="space-y-6 animate-in fade-in duration-300">

@@ -193,6 +193,11 @@ func parseReportRange(fromStr, toStr string) (time.Time, time.Time, error) {
 		return from, to, err
 	} else if p != nil {
 		to = *p
+		// Date-only bounds represent an inclusive UTC calendar day. Preserve
+		// explicit RFC3339 instants; PostgreSQL timestamps have microsecond precision.
+		if len(strings.TrimSpace(toStr)) == len("2006-01-02") {
+			to = to.AddDate(0, 0, 1).Add(-time.Microsecond)
+		}
 	}
 	if to.Before(from) {
 		return from, to, errors.New("'to' must be >= 'from'")

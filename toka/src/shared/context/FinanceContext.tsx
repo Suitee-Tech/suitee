@@ -1,3 +1,4 @@
+import { listAllCharges, listAllTransfers, listAllTransactions } from "../services/financialLists";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { Transaction } from "../types/transaction";
@@ -212,7 +213,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setLoading((p) => ({ ...p, transactions: true }));
         setErrors((p) => ({ ...p, transactions: null }));
         try {
-          const response = await retry(() => transactionService.getAll(), { attempts: 2, baseDelayMs: 300 });
+          const response = await retry(async () => ({ data: await listAllTransactions() }), { attempts: 2, baseDelayMs: 300 });
           if (runId !== runIdRef.current) return;
           if (financeVersionRef.current !== fetchVersion) return;
           const data = unwrapApiData<TransactionDTO[]>(response);
@@ -241,7 +242,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setLoading((p) => ({ ...p, charges: true }));
         setErrors((p) => ({ ...p, charges: null }));
         try {
-          const response = await retry(() => chargeService.getAll(), { attempts: 2, baseDelayMs: 300 });
+          const response = await retry(async () => ({ data: await listAllCharges() }), { attempts: 2, baseDelayMs: 300 });
           if (runId !== runIdRef.current) return;
           const data = unwrapApiData<Charge[]>(response);
           if (Array.isArray(data)) setCharges(data);
@@ -287,7 +288,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setLoading((p) => ({ ...p, transfers: true }));
         setErrors((p) => ({ ...p, transfers: null }));
         try {
-          const response = await retry(() => transferService.getAll(), { attempts: 2, baseDelayMs: 300 });
+          const response = await retry(async () => ({ data: await listAllTransfers() }), { attempts: 2, baseDelayMs: 300 });
           if (runId !== runIdRef.current) return;
           const data = unwrapApiData<OwnerTransfer[]>(response);
           if (Array.isArray(data)) setTransfers(data);

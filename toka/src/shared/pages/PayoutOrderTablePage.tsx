@@ -24,7 +24,7 @@ export default function PayoutOrderTablePage() {
             Ordens de pagamento
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Consolide e aprove em lote as ordens de pagamento de comissões, repasses e royalties, acompanhando a cobertura pelos aluguéis.
+            Consolide e aprove em lote as ordens de pagamento de comissões, repasses e royalties, acompanhando os recursos disponíveis para liquidação.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => navigate("/financeiro/payouts-lista")}>
