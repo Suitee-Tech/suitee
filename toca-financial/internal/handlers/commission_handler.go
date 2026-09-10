@@ -19,11 +19,18 @@ import (
 var _ = commission.Commission{}
 
 type CommissionHandler struct {
-	service *service.CommissionService
+	service     *service.CommissionService
+	proofPolicy proofPolicySettings
 }
 
 func NewCommissionHandler(service *service.CommissionService) *CommissionHandler {
 	return &CommissionHandler{service: service}
+}
+
+// SetProofPolicy conecta a política de comprovante do tenant para as baixas
+// manuais deste handler. Sem isso vale o default do domínio, que exige.
+func (h *CommissionHandler) SetProofPolicy(settings proofPolicySettings) {
+	h.proofPolicy = settings
 }
 
 func respondCommissionLifecycleError(c *gin.Context, err error) {
@@ -34,6 +41,8 @@ func respondCommissionLifecycleError(c *gin.Context, err error) {
 		response.Conflict(c, err.Error())
 		return
 	}
+	// service.ErrManualProofRequired (falta o comprovante exigido pela política
+	// do tenant) também cai aqui: é entrada incompleta, não falha de servidor.
 	response.ValidationError(c, err.Error())
 }
 
@@ -365,6 +374,13 @@ func (h *CommissionHandler) MarkPaid(c *gin.Context) {
 	}
 	var req CommissionPayRequest
 	_ = c.ShouldBindJSON(&req)
+	// Confirmação manual do operador: a política do tenant é aplicada na borda
+	// HTTP, porque qualquer cliente pode chamar o endpoint — a interface não é
+	// barreira suficiente.
+	if err := requireManualProof(c.Request.Context(), h.proofPolicy, tenantID, req.ProofURL); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
 	updated, err := h.service.MarkPaidWithProof(c.Request.Context(), tenantID, c.Param("id"), req.ProofURL, req.Note)
 	if err != nil {
 		respondCommissionLifecycleError(c, err)

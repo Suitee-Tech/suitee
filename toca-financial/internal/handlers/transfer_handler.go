@@ -22,9 +22,16 @@ import (
 var _ = transfer.OwnerTransfer{}
 
 type TransferHandler struct {
-	service    *service.TransferService
-	dealClient *clients.DealClient
-	crmClient  *clients.CrmClient
+	service     *service.TransferService
+	dealClient  *clients.DealClient
+	crmClient   *clients.CrmClient
+	proofPolicy proofPolicySettings
+}
+
+// SetProofPolicy conecta a política de comprovante do tenant para a efetivação
+// manual do repasse. Sem isso vale o default do domínio, que exige.
+func (h *TransferHandler) SetProofPolicy(settings proofPolicySettings) {
+	h.proofPolicy = settings
 }
 
 func NewTransferHandler(svc *service.TransferService) *TransferHandler {
@@ -355,6 +362,12 @@ func (h *TransferHandler) Process(c *gin.Context) {
 		Note     string `json:"note"`
 	}
 	_ = c.ShouldBindJSON(&req)
+	// Efetivar o repasse registra um depósito feito fora do sistema. Sem
+	// evidência o registro não distingue "paguei" de "pretendo pagar".
+	if err := requireManualProof(c.Request.Context(), h.proofPolicy, tenantID, req.ProofURL); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
 	if err := h.service.ProcessWithEvidence(c.Request.Context(), tenantID, id, actor, actorLabel, req.ProofURL, req.Note); err != nil {
 		if err.Error() == "transfer not found" {
 			response.NotFound(c, err.Error())
