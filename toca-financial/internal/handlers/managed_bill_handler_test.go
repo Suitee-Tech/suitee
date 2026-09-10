@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -262,5 +263,83 @@ func TestRespondManagedBillErrorMapsReversalActorConflictToConflict(t *testing.T
 	respondManagedBillError(ctx, service.ErrManagedBillReversalActorConflict)
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+// Reproduz o 409 de "Registrar pagamento": a versão em mãos está defasada.
+// Antes a resposta era o mesmo "modificado por outra operação" de qualquer
+// outro conflito, sem dizer o que fazer. Agora carrega a versão vigente para a
+// interface recarregar e refazer a operação.
+func TestManagedBillHandlerStaleVersionReturnsCurrentVersion(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	stub := &managedBillHandlerStub{}
+	stub.payFn = func(context.Context, string, string, string, int64, string, string, time.Time) (*service.ManagedBillMutationResult, error) {
+		return nil, &service.ManagedBillStaleVersionError{Expected: 2, Current: 4, Status: managed_bill.StatusApproved}
+	}
+
+	router := gin.New()
+	router.POST("/managed-bills/:id/pay", NewManagedBillHandler(stub).Pay)
+	body := []byte(`{"expected_version":2,"payment_reference":"pix-1"}`)
+	req := httptest.NewRequest(http.MethodPost, "/managed-bills/bill-1/pay", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	ctx := appcontext.WithTenantID(req.Context(), "tenant-a")
+	ctx = appcontext.WithAccountID(ctx, "operator-2")
+	req = req.WithContext(ctx)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	data, _ := payload["data"].(map[string]any)
+	if data["reason"] != "stale_version" {
+		t.Fatalf("reason = %v, want stale_version", data["reason"])
+	}
+	if data["current_version"] != float64(4) {
+		t.Fatalf("current_version = %v, want 4", data["current_version"])
+	}
+	message, _ := payload["message"].(string)
+	if !strings.Contains(message, "recarregue a lista") {
+		t.Fatalf("mensagem sem orientação de recuperação: %q", message)
+	}
+}
+
+// Conta já paga com outra referência: repetir não resolve, e a mensagem precisa
+// dizer isso em vez de sugerir nova tentativa.
+func TestManagedBillHandlerAlreadyPaidIsDistinctFromStaleVersion(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	stub := &managedBillHandlerStub{}
+	stub.payFn = func(context.Context, string, string, string, int64, string, string, time.Time) (*service.ManagedBillMutationResult, error) {
+		return nil, &service.ManagedBillAlreadyPaidError{CurrentReference: "pix-original", Status: managed_bill.StatusPaid}
+	}
+
+	router := gin.New()
+	router.POST("/managed-bills/:id/pay", NewManagedBillHandler(stub).Pay)
+	body := []byte(`{"expected_version":3,"payment_reference":"pix-outro"}`)
+	req := httptest.NewRequest(http.MethodPost, "/managed-bills/bill-1/pay", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	ctx := appcontext.WithTenantID(req.Context(), "tenant-a")
+	ctx = appcontext.WithAccountID(ctx, "operator-2")
+	req = req.WithContext(ctx)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	data, _ := payload["data"].(map[string]any)
+	if data["reason"] != "already_paid" {
+		t.Fatalf("reason = %v, want already_paid", data["reason"])
+	}
+	if data["payment_reference"] != "pix-original" {
+		t.Fatalf("payment_reference = %v, want a referência registrada", data["payment_reference"])
 	}
 }
