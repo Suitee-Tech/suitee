@@ -9,6 +9,7 @@ import { useContractsContext } from "../context/ContractsContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { ExportReportModal, type ExportConfig } from "../components/ExportReportModal";
 import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
+import { ReconciliationReportSection } from "../components/finance/ReconciliationReportSection";
 
 /**
  * Conferência operacional das baixas do ledger. Invoices não são adicionadas:
@@ -67,6 +68,11 @@ export default function ConciliacaoPage() {
         filtersDispatch={dispatchConciliacao}
         setExportConfig={setExportConfig}
       />
+
+      {/* Verificações técnicas de integridade (duplicatas, órfãos, alocação).
+          Ficam separadas do ledger operacional acima porque não são uma
+          movimentação: são um diagnóstico somente leitura sobre os registros. */}
+      <ReconciliationReportSection />
 
       {exportConfig && <ExportReportModal config={exportConfig} onClose={() => setExportConfig(null)} />}
     </div>
