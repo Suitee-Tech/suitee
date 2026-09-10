@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import type { Control, UseFormSetValue } from "react-hook-form";
 
 import { TextField, TextareaField } from "../../ui/fields";
+import type { useProofUpload } from "../../hooks/useProofUpload";
 
 export const PROOF_MAX_SIZE_BYTES = 20 * 1024 * 1024;
 
@@ -12,12 +13,25 @@ export interface ProofAttachmentState {
   uploading: boolean;
 }
 
+/** Máquina de estado compartilhada devolvida por `useProofUpload` (N-06). */
+export type ProofUploadState = Pick<
+  ReturnType<typeof useProofUpload>,
+  "file" | "uploading" | "handleFileChange"
+>;
+
 export interface ProofAttachmentFieldsProps {
   control: Control<any>;
   setValue: UseFormSetValue<any>;
-  state: ProofAttachmentState;
-  setFile: (file: File | null) => void;
-  setUploadedProof: (proof: { file: File; url: string } | null) => void;
+  /**
+   * Máquina de estado compartilhada do comprovante. Quando informada, é ela
+   * quem manda: o fluxo migrado não mantém mais `file`/`uploadedProof` locais,
+   * e as props abaixo ficam sem uso.
+   */
+  upload?: ProofUploadState;
+  /** Estado local — apenas fluxos ainda não migrados para `useProofUpload`. */
+  state?: ProofAttachmentState;
+  setFile?: (file: File | null) => void;
+  setUploadedProof?: (proof: { file: File; url: string } | null) => void;
   setSubmitError?: (message: string | null) => void;
 }
 
@@ -25,6 +39,10 @@ export interface ProofAttachmentFieldsProps {
  * Seção padronizada de comprovante usada por TODOS os fluxos de baixa do
  * financeiro (cobranças, comissões, payouts, repasses e lançamentos):
  * upload de arquivo (PDF/JPG/PNG, até 20 MB) OU link, mais observação.
+ *
+ * A origem do estado é escolhida por quem renderiza: fluxos migrados passam o
+ * hook `useProofUpload` (fonte única da máquina de estado — N-06) e os demais
+ * ainda passam `state`/`setFile`/`setUploadedProof` locais.
  */
 export function ProofAttachmentFields({
   control,
@@ -32,21 +50,29 @@ export function ProofAttachmentFields({
   state,
   setFile,
   setUploadedProof,
+  upload,
   setSubmitError,
 }: ProofAttachmentFieldsProps) {
-  const { file, uploading } = state;
+  const file = upload?.file ?? state?.file ?? null;
+  const uploading = upload?.uploading ?? state?.uploading ?? false;
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    // Fluxos migrados delegam a seleção ao hook: ele aplica o limite de 20 MB,
+    // invalida o envio anterior e avisa quem o instanciou.
+    if (upload) {
+      upload.handleFileChange(event);
+      return;
+    }
     const selected = event.target.files?.[0] ?? null;
     if (selected && selected.size > PROOF_MAX_SIZE_BYTES) {
       toast.error("O comprovante deve ter no máximo 20 MB.");
       event.target.value = "";
-      setFile(null);
-      setUploadedProof(null);
+      setFile?.(null);
+      setUploadedProof?.(null);
       return;
     }
-    setFile(selected);
-    setUploadedProof(null);
+    setFile?.(selected);
+    setUploadedProof?.(null);
     setSubmitError?.(null);
     // Com arquivo anexado, o link deixa de ser a fonte — limpa para evitar
     // conflito de validação.
