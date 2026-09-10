@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 
@@ -59,6 +60,11 @@ func NewDealSubscriber(svc *EnvelopeService) events.EventHandler {
 		opts.SignerAuth = parseSignerAuth(payload)
 
 		if _, err := svc.CreateForContract(ctx, tenantID, contractID, opts); err != nil {
+			if errors.Is(err, ErrContractNotReadyForSignature) {
+				// A regenerated draft requires a new explicit send. A delayed
+				// request for the previous draft must not send it automatically.
+				return nil
+			}
 			return fmt.Errorf("create envelope for contract %s: %w", contractID, err)
 		}
 		return nil

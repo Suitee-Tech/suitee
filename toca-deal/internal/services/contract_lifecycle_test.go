@@ -513,3 +513,7 @@ func TestSupersedeOriginalOnAmendmentSigned_NoopForNonAmendment(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func (m *trackingContractRepo) UpdateIfUnchanged(ctx context.Context, c *contract.Contract, _ time.Time) error {
+	return m.Update(ctx, c)
+}

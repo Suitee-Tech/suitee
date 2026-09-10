@@ -963,10 +963,14 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 	}
 	// If the contract has already been sent and the envelope is in flight,
 	// don't republish. Operator must cancel first via signature service.
-	if c.SignatureLockedAt != nil && c.Status == contract.StatusPending {
+	if c.SignatureLockedAt != nil || c.Status != contract.StatusDraft {
 		return nil, ErrContractLockedForSignature
 	}
 
+	expectedUpdatedAt := c.UpdatedAt
+	copyContract := *c
+	copyContract.Signatories = append([]contract.Signatory(nil), c.Signatories...)
+	c = &copyContract
 	now := time.Now()
 	c.Status = contract.StatusPending
 	c.SignatureProvider = "clicksign"
@@ -986,7 +990,7 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 		}
 	}
 
-	if err := s.contractRepo.Update(ctx, c); err != nil {
+	if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 
@@ -1006,10 +1010,13 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 			Locale:            req.Locale,
 			Deadline:          formatOptionalTime(req.Deadline),
 		}); err != nil {
+			sentUpdatedAt := c.UpdatedAt
 			c.Status = contract.StatusDraft
 			c.SignatureLockedAt = nil
 			c.UpdatedAt = time.Now()
-			_ = s.contractRepo.Update(ctx, c)
+			if updateErr := s.contractRepo.UpdateIfUnchanged(ctx, c, sentUpdatedAt); updateErr != nil {
+				log.Printf("signature send failed; contract recovery update failed: %v", updateErr)
+			}
 			return c, err
 		}
 	}
