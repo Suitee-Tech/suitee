@@ -77,15 +77,15 @@ func TestSummaryIncludesEntireFinalCalendarDay(t *testing.T) {
 	if repo.chargeTo == nil {
 		t.Fatal("o handler não repassou o limite superior")
 	}
-	// Um pagamento às 15h do último dia precisa estar dentro da janela.
-	inLastDay, _ := time.Parse(time.RFC3339, "2026-09-09T15:00:00Z")
-	if inLastDay.After(*repo.chargeTo) {
-		t.Fatalf("último dia truncado: to=%s exclui %s", repo.chargeTo.Format(time.RFC3339), inLastDay.Format(time.RFC3339))
+	loc := FinancialDayLocation()
+	lastDayNoon := time.Date(2026, 9, 9, 12, 0, 0, 0, loc)
+	if lastDayNoon.After(*repo.chargeTo) {
+		t.Fatalf("último dia truncado: to=%s exclui %s", repo.chargeTo.In(loc).Format(time.RFC3339), lastDayNoon.Format(time.RFC3339))
 	}
-	// E o dia seguinte continua fora.
-	nextDay, _ := time.Parse(time.RFC3339, "2026-09-10T00:00:00Z")
-	if !nextDay.After(*repo.chargeTo) {
-		t.Fatalf("dia seguinte deveria estar fora: to=%s", repo.chargeTo.Format(time.RFC3339))
+	// O dia seguinte, no mesmo fuso, continua fora.
+	nextDayLocal := time.Date(2026, 9, 10, 0, 0, 0, 0, loc)
+	if !nextDayLocal.After(*repo.chargeTo) {
+		t.Fatalf("dia seguinte deveria estar fora: to=%s", repo.chargeTo.In(loc).Format(time.RFC3339))
 	}
 }
 
@@ -94,7 +94,9 @@ func TestSummaryAndDreAgreeOnRange(t *testing.T) {
 	summaryRepo := &capturingReportRepo{}
 	getSummary(t, summaryRouter(summaryRepo), "/reports/financial/summary", "from=2026-09-01&to=2026-09-09")
 
-	_, dreTo, err := parseReportRange("2026-09-01", "2026-09-09")
+	// DRE usa reportRange, o mesmo resolvedor do Summary: o intervalo visível
+	// precisa significar a mesma coisa nos dois.
+	_, dreTo, err := reportRange("2026-09-01", "2026-09-09")
 	if err != nil {
 		t.Fatal(err)
 	}
