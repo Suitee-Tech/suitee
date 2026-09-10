@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { cn } from "../ui/utils";
-import { toGatewayUrl } from "../services/api";
+import { getGatewayOrigin, toGatewayUrl } from "../services/api";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import {
   DocumentErrorState,
@@ -266,12 +266,45 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
     setDetecting(true);
     setDetectionError(false);
 
+    // A detecção buscava o arquivo sem a autenticação que a API usa: sem
+    // `X-Tenant-Id` (e sem cookie de sessão) o backend responde 403/404 para uma
+    // URL autenticada, a detecção falha e o comprovante aparece como "formato
+    // não identificado" — mesmo existindo. O mesmo vale para o cookie, já que o
+    // cliente HTTP do app usa `withCredentials`.
+    //
+    // Só para a origem da API: enviar cookie e identificador de tenant a um
+    // domínio de terceiro seria vazamento, e o provedor externo não os usa.
+    //
+    // A comparação é contra a origem da API, não a da página: em desenvolvimento
+    // elas diferem por porta (página em :3000, API em :8080), e comparar com a
+    // página classificaria a própria API como terceiro — deixando a detecção sem
+    // autenticação, que é o defeito original.
+    const targetsApi = (() => {
+      try {
+        return new URL(effectiveUrl, getGatewayOrigin()).origin === getGatewayOrigin();
+      } catch {
+        return false;
+      }
+    })();
+
+    const tenantId = (() => {
+      try {
+        return localStorage.getItem("current_company_id");
+      } catch {
+        return null;
+      }
+    })();
+
     const tryDetect = async (fetchInit: RequestInit) => {
       try {
         const res = await fetch(effectiveUrl, {
           ...fetchInit,
           signal: controller.signal,
-          credentials: "omit",
+          credentials: targetsApi ? "include" : "omit",
+          headers: {
+            ...(fetchInit.headers ?? {}),
+            ...(targetsApi && tenantId ? { "X-Tenant-Id": tenantId } : {}),
+          },
         });
         if (!res.ok) return false;
 
