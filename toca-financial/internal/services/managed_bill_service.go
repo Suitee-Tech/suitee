@@ -252,7 +252,12 @@ func (s *ManagedBillService) Pay(ctx context.Context, tenantID, id, actor string
 			// que de fato aconteceu.
 			return &ManagedBillStaleVersionError{Expected: expectedVersion, Current: bill.Version, Status: bill.Status}
 		}
-		if actor == strings.TrimSpace(bill.ApprovedBy) {
+		// Segregação de funções: quem aprova não paga. A exigência de dois
+		// operadores é controle interno, e a imobiliária pode dispensá-la para
+		// quem responde pela operação financeira — sozinho na função, o
+		// administrador precisa concluir os dois passos. A dispensa vem da borda
+		// autenticada (WithSeparationOfDutiesWaiver), nunca do corpo da requisição.
+		if actor == strings.TrimSpace(bill.ApprovedBy) && !SeparationOfDutiesWaived(ctx) {
 			return ErrManagedBillActorConflict
 		}
 		paidAt = normalizedManagedBillTime(paidAt)
@@ -424,7 +429,9 @@ func (s *ManagedBillService) ReversePayment(
 		if bill.Version != expectedVersion {
 			return managed_bill.ErrConcurrentModification
 		}
-		if actor == strings.TrimSpace(bill.PaidBy) {
+		// Mesma dispensa no estorno: pela nova política o administrador também
+		// corrige o que ele mesmo pagou, sem depender de um segundo operador.
+		if actor == strings.TrimSpace(bill.PaidBy) && !SeparationOfDutiesWaived(ctx) {
 			return ErrManagedBillReversalActorConflict
 		}
 		if s.journalService == nil || strings.TrimSpace(bill.PaymentJournalSourceID) == "" {

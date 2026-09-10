@@ -239,10 +239,14 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
     };
   }, [loadBills]);
 
-  // Quem aprovou não pode registrar o pagamento: é a segregação de funções que o
-  // backend aplica (ErrManagedBillActorConflict). Oferecer o botão levava o
-  // operador a um 409 em ciclo — ele tentava de novo achando que era falha
-  // temporária, quando na verdade a ação é vedada para o usuário atual.
+  // Segregação de funções: quem aprova não paga — EXCETO quando responde pela
+  // operação financeira da imobiliária. O administrador precisa concluir os dois
+  // passos quando é o único operador, e é o backend quem decide isso pelo papel
+  // autenticado; aqui a interface só evita oferecer uma ação que seria recusada.
+  //
+  // O critério é a mesma permissão de aprovação que já governa a autorização das
+  // rotas: quem pode aprovar tem autoridade financeira, quem não pode continua
+  // sujeito à regra de dois operadores.
   const isOwnApproval = useCallback(
     (bill: ManagedBill) => Boolean(currentUserId && bill.approved_by && bill.approved_by === currentUserId),
     [currentUserId],
@@ -253,7 +257,9 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
       getManagedBillActions(bill.status).filter((action) => {
         const allowed = action === "approve" || action === "reverse" ? canApprove : canWrite;
         if (!allowed) return false;
-        if (action === "pay" && isOwnApproval(bill)) return false;
+        // Só bloqueia quem NÃO tem autoridade para aprovar: para esse, a
+        // segregação continua valendo e o backend recusaria com 409.
+        if (action === "pay" && isOwnApproval(bill) && !canApprove) return false;
         return true;
       }),
     [canApprove, canWrite, isOwnApproval],
@@ -438,7 +444,7 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
                 const status = STATUS_PRESENTATION[bill.status];
                 const lifecycleActions = getManagedBillActions(bill.status);
                 const actions = permittedActions(bill);
-                const blockedBySegregation = isOwnApproval(bill) && lifecycleActions.includes("pay");
+                const blockedBySegregation = isOwnApproval(bill) && !canApprove && lifecycleActions.includes("pay");
                 const isPending = pendingBillId === bill.id;
                 return (
                   <tr key={bill.id} className="align-top hover:bg-muted/20">
