@@ -68,6 +68,21 @@ import { DrillDownPanel, type DrillDownData } from "../components/reports/DrillD
 import { ComparisonIndicator } from "../components/reports/ComparisonIndicator";
 import { MediaImage } from "../components/MediaImage";
 import { Button } from "../ui/button";
+import { financialReportService } from "../services/financialReport.service";
+import { useFinancialRead } from "../hooks/useFinancialRead";
+import {
+  chargeEconomicDate,
+  chargeReceivableStatus,
+  commissionEconomicDate,
+  commissionPaidValue,
+  computeFinanceTotals,
+  computeFinanceMonthly,
+  monthLabelOf,
+  transferEconomicDate,
+  type FinancePeriodTotals,
+  type FinanceMonthlyBucket,
+} from "../lib/reports/financeTotals";
+import { listAllCommissions } from "../services/financialLists";
 
 type ReportTab = "overview" | "sales" | "leads" | "finance" | "performance";
 
@@ -86,6 +101,32 @@ const PERIODS = [
   { value: "12m", label: "12 meses" },
   { value: "ytd", label: "Ano atual" },
 ];
+
+/**
+ * Janela do relatório. O fuso é o do operador (fuso da empresa): o backend
+ * resolve data-only no fuso da imobiliária, então enviamos datas simples.
+ */
+function resolveReportWindow(filters: ReportFilterState, period: string): { from: Date; to: Date } {
+  const now = new Date();
+  const to = filters.dateTo
+    ? new Date(`${filters.dateTo}T23:59:59.999`)
+    : now;
+  let from: Date;
+  if (filters.dateFrom) {
+    from = new Date(`${filters.dateFrom}T00:00:00`);
+  } else {
+    const days: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90, "12m": 365, ytd: 365 };
+    const span = days[period] ?? 365;
+    const base = period === "ytd" ? new Date(now.getFullYear(), 0, 1) : new Date(to.getTime() - span * 86400000);
+    from = base;
+  }
+  return { from, to };
+}
+
+function dateOnly(value: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+}
 
 const propertyTypeLabel = (raw: string): string => {
   const v = String(raw || "").trim();
@@ -159,12 +200,52 @@ function pct(v: number): string {
   return `${v.toFixed(1)}%`;
 }
 
+const chargeStatusLabel = (charge: import("../services/charge.service").Charge): string => {
+  const status = chargeReceivableStatus(charge);
+  return status === "pago" ? "Pago" : status === "vencido" ? "Em Atraso" : "Pendente";
+};
+
 export function Reports() {
   const [activeTab, setActiveTab] = useState<ReportTab>("overview");
   const [period, setPeriod] = useState("12m");
+  const [filters, setFilters] = useState<ReportFilterState>(EMPTY_FILTERS);
+  const reportWindow = useMemo(() => resolveReportWindow(filters, period), [filters, period]);
+  const prevWindow = useMemo(() => {
+    const duration = reportWindow.to.getTime() - reportWindow.from.getTime();
+    const prevTo = new Date(reportWindow.from.getTime() - 1);
+    return { from: new Date(prevTo.getTime() - duration), to: prevTo };
+  }, [reportWindow]);
+
+  // Totais autoritativos vêm do servidor (DRE usa a fronteira econômica);
+  // a granularidade local usa as mesmas listas que a Conferência.
+  const rangeKey = `${dateOnly(reportWindow.from)}/${dateOnly(reportWindow.to)}`;
+  const periodRead = useFinancialRead(
+    `reports.finance.${rangeKey}`,
+    useCallback(
+      () =>
+        Promise.all([
+          financialReportService.dre({ from: dateOnly(reportWindow.from), to: dateOnly(reportWindow.to) }),
+          financialReportService.cashflow({ from: dateOnly(reportWindow.from), to: dateOnly(reportWindow.to) }, "month"),
+        ]).then(([dre, cashflow]) => ({ dre, cashflow })),
+      [rangeKey],
+    ),
+  );
+  const dre = periodRead.data?.dre;
+  const cashflow = periodRead.data?.cashflow;
+
+  // Janela anterior, para a comparação "vs. período anterior" usar a MESMA
+  // fronteira econômica do servidor, não uma aproximação local.
+  const prevRangeKey = `${dateOnly(prevWindow.from)}/${dateOnly(prevWindow.to)}`;
+  const prevPeriodRead = useFinancialRead(
+    `reports.finance.prev.${prevRangeKey}`,
+    useCallback(
+      () => financialReportService.dre({ from: dateOnly(prevWindow.from), to: dateOnly(prevWindow.to) }),
+      [prevRangeKey],
+    ),
+  );
+  const prevDre = prevPeriodRead.data;
   const [showPeriod, setShowPeriod] = useState(false);
   const [exportConfig, setExportConfig] = useState<ExportConfig | null>(null);
-  const [filters, setFilters] = useState<ReportFilterState>(EMPTY_FILTERS);
   const [drillDown, setDrillDown] = useState<DrillDownData | null>(null);
   const [showComparison, setShowComparison] = useState(false);
 
@@ -172,8 +253,10 @@ export function Reports() {
   const { contracts } = useContractsContext();
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
-  const { transactions } = useFinanceContext();
+  const { transactions, charges, transfers } = useFinanceContext();
   const { deals } = useEsteiraDeals();
+  const commissionsRead = useFinancialRead("reports.commissions", () => listAllCommissions());
+  const commissions = commissionsRead.data ?? [];
   const { tickets } = useMaintenanceContext();
   const { appointments } = useCalendarContext();
 
@@ -219,6 +302,23 @@ export function Reports() {
 
   const availablePropertyTypes = useMemo(() => [...new Set(properties.map((p) => propertyTypeLabel(p.type)))].sort(), [properties]);
 
+  // ── Finanças: fonte econômica correta ─────────────────────────────────────
+  // Receita é a PARCELA PRÓPRIA da imobiliária (taxa/intermediação), não o valor
+  // arrecadado de terceiros. A granularidade local usa as mesmas listas da
+  // Conferência; os totais do cartão usam a DRE do servidor.
+  const financeCurrent = useMemo<FinancePeriodTotals>(
+    () => computeFinanceTotals(charges, transfers, commissions, reportWindow),
+    [charges, transfers, commissions, reportWindow],
+  );
+  const financePrevious = useMemo<FinancePeriodTotals>(
+    () => computeFinanceTotals(charges, transfers, commissions, prevWindow),
+    [charges, transfers, commissions, prevWindow],
+  );
+  const financeMonthly = useMemo<FinanceMonthlyBucket[]>(
+    () => computeFinanceMonthly(charges, commissions, reportWindow),
+    [charges, commissions, reportWindow],
+  );
+
   const computeAnalytics = useCallback(
     (
       props: typeof properties,
@@ -226,6 +326,7 @@ export function Reports() {
       lds: typeof leads,
       txns: typeof transactions,
       dls: typeof deals,
+      finance: FinancePeriodTotals,
     ) => {
       const totalProperties = props.length;
       const propertiesByStatus = props.reduce<Record<string, number>>((acc, p) => {
@@ -256,15 +357,15 @@ export function Reports() {
       const lostLeads = leadsByStatus["Perdido"] || 0;
       const conversionRate = totalLeads > 0 ? (convertedLeads / totalLeads) * 100 : 0;
 
-      const revenue = txns.filter((t) => t.type === "receita");
-      const expenses = txns.filter((t) => t.type === "despesa");
-      const repasses = txns.filter((t) => t.type === "repasse");
-      const totalRevenue = revenue.reduce((s, t) => s + t.value, 0);
-      const totalExpenses = expenses.reduce((s, t) => s + t.value, 0);
-      const totalRepasses = repasses.reduce((s, t) => s + t.value, 0);
-      const paidRevenue = revenue.filter((t) => t.status === "Pago").reduce((s, t) => s + t.value, 0);
-      const pendingRevenue = revenue.filter((t) => t.status === "Pendente").reduce((s, t) => s + t.value, 0);
-      const overdueRevenue = revenue.filter((t) => t.status === "Em Atraso").reduce((s, t) => s + t.value, 0);
+      // Fronteira econômica (não arrecadação): os valores vêm dos totais
+      // financeiros computados sobre charges/transfers/comissões — recursos de
+      // proprietários e corretores não são receita da imobiliária.
+      const totalRevenue = finance.revenue;
+      const totalExpenses = finance.commissionExpense;
+      const totalRepasses = finance.transfers;
+      const paidRevenue = finance.received;
+      const pendingRevenue = finance.pending;
+      const overdueRevenue = finance.overdue;
 
       const totalDeals = dls.length;
       const pipelineValue = dls.reduce((s, d) => s + d.value, 0);
@@ -342,8 +443,8 @@ export function Reports() {
   );
 
   const analytics = useMemo(
-    () => computeAnalytics(filteredData.properties, filteredData.contracts, filteredData.leads, filteredData.transactions, filteredData.deals),
-    [filteredData, computeAnalytics],
+    () => computeAnalytics(filteredData.properties, filteredData.contracts, filteredData.leads, filteredData.transactions, filteredData.deals, financeCurrent),
+    [filteredData, computeAnalytics, financeCurrent],
   );
 
   const prevAnalytics = useMemo(() => {
@@ -387,7 +488,7 @@ export function Reports() {
       return dt >= prevFrom && dt <= prevTo;
     });
 
-    const prev = computeAnalytics(prevProps, prevContracts, prevLeads, prevTxns, prevDeals);
+    const prev = computeAnalytics(prevProps, prevContracts, prevLeads, prevTxns, prevDeals, financePrevious);
     return {
       portfolioValue: prev.portfolioValue,
       totalRevenue: prev.totalRevenue,
@@ -406,27 +507,20 @@ export function Reports() {
       lostLeads: prev.lostLeads,
       totalDeals: prev.totalDeals,
     };
-  }, [properties, contracts, leads, transactions, deals, filters, period, computeAnalytics]);
+  }, [properties, contracts, leads, transactions, deals, filters, period, computeAnalytics, financePrevious]);
 
-  const monthlyRevenueData = useMemo(() => {
-    const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-    const grouped: Record<string, { receita: number; despesa: number }> = {};
-
-    for (const t of filteredData.transactions) {
-      const d = new Date(t.date);
-      const key = months[d.getMonth()];
-      if (!grouped[key]) grouped[key] = { receita: 0, despesa: 0 };
-      if (t.type === "receita") grouped[key].receita += t.value;
-      if (t.type === "despesa") grouped[key].despesa += t.value;
-    }
-
-    return months.map((m) => ({
-      month: m,
-      receita: grouped[m]?.receita || 0,
-      despesa: grouped[m]?.despesa || 0,
-      lucro: (grouped[m]?.receita || 0) - (grouped[m]?.despesa || 0),
-    }));
-  }, [filteredData.transactions]);
+  // Série mensal da fronteira econômica (receita própria × comissões pagas),
+  // com o mês no rótulo brasileiro que os gráficos esperam.
+  const monthlyRevenueData = useMemo(
+    () =>
+      financeMonthly.map((bucket) => ({
+        month: monthLabelOf(bucket.month),
+        receita: bucket.revenue,
+        despesa: bucket.expense,
+        lucro: bucket.revenue - bucket.expense,
+      })),
+    [financeMonthly],
+  );
 
   const leadFunnelData = useMemo(() => {
     const stages = [
@@ -458,13 +552,15 @@ export function Reports() {
     [analytics.propertiesByStatus],
   );
 
+  // O gráfico é da CARTEIRA DE COBRANÇAS: valores brutos arrecadados, a
+  // receber e vencidos — não a fronteira econômica da agência.
   const revenueByStatusData = useMemo(
     () => [
-      { name: "Pago", value: analytics.paidRevenue, fill: COLORS.emerald },
-      { name: "Pendente", value: analytics.pendingRevenue, fill: COLORS.amber },
-      { name: "Em Atraso", value: analytics.overdueRevenue, fill: COLORS.rose },
+      { name: "Pago", value: financeCurrent.grossReceived, fill: COLORS.emerald },
+      { name: "Pendente", value: financeCurrent.pending, fill: COLORS.amber },
+      { name: "Em Atraso", value: financeCurrent.overdue, fill: COLORS.rose },
     ],
-    [analytics],
+    [financeCurrent],
   );
 
   const agentRadarData = useMemo(
@@ -517,25 +613,18 @@ export function Reports() {
       .sort((a, b) => b.value - a.value);
   }, [filteredData.leads]);
 
-  const cashFlowData = useMemo(() => {
-    const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-    const grouped: Record<string, { entradas: number; saidas: number }> = {};
-
-    for (const t of filteredData.transactions) {
-      const d = new Date(t.date);
-      const key = months[d.getMonth()];
-      if (!grouped[key]) grouped[key] = { entradas: 0, saidas: 0 };
-      if (t.type === "receita") grouped[key].entradas += t.value;
-      if (t.type === "despesa") grouped[key].saidas += t.value;
-    }
-
-    return months.map((m) => ({
-      month: m,
-      entradas: grouped[m]?.entradas || 0,
-      saidas: grouped[m]?.saidas || 0,
-      saldo: (grouped[m]?.entradas || 0) - (grouped[m]?.saidas || 0),
-    }));
-  }, [filteredData.transactions]);
+  // Fluxo de caixa vem do servidor (entradas e saídas reais do journal), não
+  // de lançamentos de tipo: a fronteira de caixa é a mesma da Conferência.
+  const cashFlowData = useMemo(
+    () =>
+      (cashflow?.entries ?? []).map((entry) => ({
+        month: monthLabelOf(entry.period),
+        entradas: entry.inflow_cents / 100,
+        saidas: entry.outflow_cents / 100,
+        saldo: entry.net_cents / 100,
+      })),
+    [cashflow],
+  );
 
   const handleDrillDownLeadStatus = useCallback(
     (status: string) => {
@@ -608,30 +697,35 @@ export function Reports() {
 
   const handleDrillDownRevenueStatus = useCallback(
     (status: string) => {
-      const matched = filteredData.transactions.filter((t) => t.type === "receita" && t.status === status);
+      // Drill-down sobre cobranças: a receita do status é a carteira de
+      // cobranças correspondente, não lançamentos do ledger.
+      const matched = charges.filter((c) => {
+        const label = chargeStatusLabel(c);
+        return label === status;
+      });
       setDrillDown({
-        title: `Receitas: ${status}`,
-        subtitle: `${matched.length} transacao(oes)`,
+        title: `Cobranças: ${status}`,
+        subtitle: `${matched.length} cobrança(s)`,
         summary: [
           { label: "Quantidade", value: String(matched.length) },
-          { label: "Valor Total", value: currency(matched.reduce((s, t) => s + t.value, 0)) },
+          { label: "Valor Total", value: currency(matched.reduce((sum, c) => sum + (c.total_amount || c.amount || 0), 0)) },
         ],
-        records: matched.map((t) => ({
-          id: t.id,
-          label: t.description,
-          sublabel: `${t.date} - Contrato ${t.contractId}`,
-          value: currency(t.value),
-          status: t.status,
+        records: matched.map((c) => ({
+          id: c.id,
+          label: c.description || "Cobrança",
+          sublabel: `${chargeEconomicDate(c)} - Contrato ${c.contract_id}`,
+          value: currency(c.total_amount || c.amount || 0),
+          status: chargeStatusLabel(c),
           statusColor:
-            t.status === "Pago"
+            chargeStatusLabel(c) === "Pago"
               ? "bg-status-ok-soft text-status-ok border-status-ok/30"
-              : t.status === "Em Atraso"
+              : chargeStatusLabel(c) === "Em Atraso"
                 ? "bg-status-critical-soft text-status-critical border-status-critical/30"
                 : "bg-status-warning-soft text-status-warning border-status-warning/30",
         })),
       });
     },
-    [filteredData.transactions],
+    [charges],
   );
 
   const handleExportOverview = useCallback(() => {
@@ -684,17 +778,42 @@ export function Reports() {
         { key: "status", label: "Status" },
         { key: "date", label: "Data" },
       ],
-      data: transactions.map((t) => ({
-        id: t.id,
-        description: t.description,
-        type: t.type === "receita" ? "Receita" : t.type === "despesa" ? "Despesa" : t.type === "repasse" ? "Repasse" : "Comissão",
-        value: t.value,
-        status: t.status,
-        date: t.date,
-      })),
+      // Exportação das três fontes econômicas: cobranças (carteira), repasses
+      // (proprietários) e comissões pagas. Lançamentos do ledger ficam fora:
+      // são espelho contábil, não fato econômico primário.
+      data: [
+        ...charges.map((c) => ({
+          id: c.id,
+          description: c.description || "Cobrança",
+          type: c.type === "RENT" ? "Locação" : c.type === "SALE" ? "Venda" : "Cobrança",
+          value: c.total_amount || c.amount || 0,
+          status: chargeStatusLabel(c),
+          date: chargeEconomicDate(c),
+        })),
+        ...transfers
+          .filter((t) => String(t.status).toUpperCase() === "PROCESSED")
+          .map((t) => ({
+            id: t.id,
+            description: `Repasse ao proprietário`,
+            type: "Repasse",
+            value: t.net_amount || 0,
+            status: "Processado",
+            date: transferEconomicDate(t),
+          })),
+        ...commissions
+          .filter((c) => String(c.status).toUpperCase() === "PAID")
+          .map((c) => ({
+            id: c.id,
+            description: `Comissão ${c.role ? `- ${c.role}` : ""}`,
+            type: "Comissão",
+            value: commissionPaidValue(c),
+            status: "Paga",
+            date: commissionEconomicDate(c),
+          })),
+      ],
       dateKey: "date",
     });
-  }, [transactions]);
+  }, [charges, transfers, commissions]);
 
   const handleExportAgents = useCallback(() => {
     setExportConfig({
@@ -841,6 +960,7 @@ export function Reports() {
                 onDrillDownLeadStatus={handleDrillDownLeadStatus}
                 onDrillDownDealStage={handleDrillDownDealStage}
                 onDrillDownPropertyType={handleDrillDownPropertyType}
+                dre={dre}
               />
             )}
             {activeTab === "sales" && (
@@ -874,6 +994,9 @@ export function Reports() {
                 revenueByStatusData={revenueByStatusData}
                 cashFlowData={cashFlowData}
                 onDrillDownRevenueStatus={handleDrillDownRevenueStatus}
+                dre={dre}
+                prevDre={prevDre}
+                financeCurrent={financeCurrent}
               />
             )}
             {activeTab === "performance" && <PerformanceTab analytics={analytics} agentRadarData={agentRadarData} />}
@@ -899,7 +1022,13 @@ function OverviewTab({
   onDrillDownLeadStatus,
   onDrillDownDealStage,
   onDrillDownPropertyType,
+  dre,
 }: any) {
+  // Receita = soma dos buckets de receita da DRE. net_cents é receita −
+  // despesa e não cabe no cartão de receita (a despesa tem cartão próprio).
+  const revenueTotal = dre
+    ? dre.revenue.reduce((sum: number, bucket: { total_cents: number }) => sum + bucket.total_cents, 0) / 100
+    : analytics.totalRevenue;
   const compChange = (cur: number, prev: number) => (prev !== 0 ? ((cur - prev) / prev) * 100 : 0);
   const { focusMode } = useFocusMode();
 
@@ -927,8 +1056,8 @@ function OverviewTab({
               />
               <ReportKPICard
                 label="Receita Total"
-                value={currency(analytics.totalRevenue)}
-                change={compChange(analytics.totalRevenue, prevAnalytics.totalRevenue)}
+                value={currency(revenueTotal)}
+                change={compChange(revenueTotal, prevAnalytics.totalRevenue)}
                 changeLabel="vs. periodo anterior"
                 icon={DollarSign}
                 iconBg="bg-status-ok-soft"
@@ -1449,7 +1578,21 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
   );
 }
 
-function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueData, revenueByStatusData, cashFlowData, onDrillDownRevenueStatus }: any) {
+function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueData, revenueByStatusData, cashFlowData, onDrillDownRevenueStatus, dre, prevDre, financeCurrent }: any) {
+  // Totais autoritativos do servidor quando presentes; a fronteira local é o
+  // fallback para antes da resposta chegar.
+  // Receita = soma dos buckets de receita da DRE. net_cents é receita −
+  // despesa e não cabe no cartão de receita (a despesa tem cartão próprio).
+  const revenueTotal = dre
+    ? dre.revenue.reduce((sum: number, bucket: { total_cents: number }) => sum + bucket.total_cents, 0) / 100
+    : analytics.totalRevenue;
+  const expensesTotal = dre ? dre.expense.reduce((sum: number, b: { total_cents: number }) => sum + b.total_cents, 0) / 100 : analytics.totalExpenses;
+  const prevRevenueTotal = prevDre
+    ? prevDre.revenue.reduce((sum: number, b: { total_cents: number }) => sum + b.total_cents, 0) / 100
+    : prevAnalytics.totalRevenue;
+  const prevExpensesTotal = prevDre
+    ? prevDre.expense.reduce((sum: number, b: { total_cents: number }) => sum + b.total_cents, 0) / 100
+    : prevAnalytics.totalExpenses;
   const compChange = (cur: number, prev: number) => (prev !== 0 ? ((cur - prev) / prev) * 100 : 0);
   const { focusMode } = useFocusMode();
 
@@ -1466,8 +1609,8 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <ReportKPICard
                 label="Receita Total"
-                value={currency(analytics.totalRevenue)}
-                change={compChange(analytics.totalRevenue, prevAnalytics.totalRevenue)}
+                value={currency(revenueTotal)}
+                change={compChange(revenueTotal, prevAnalytics.totalRevenue)}
                 icon={ArrowUpRight}
                 iconBg="bg-status-ok-soft"
                 iconColor="text-status-ok"
@@ -1476,8 +1619,8 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
               />
               <ReportKPICard
                 label="Despesas Totais"
-                value={currency(analytics.totalExpenses)}
-                change={compChange(analytics.totalExpenses, prevAnalytics.totalExpenses)}
+                value={currency(expensesTotal)}
+                change={compChange(expensesTotal, prevAnalytics.totalExpenses)}
                 icon={ArrowDownRight}
                 iconBg="bg-status-critical-soft"
                 iconColor="text-status-critical"
@@ -1514,8 +1657,8 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
           exit={{ opacity: 0, height: 0 }}
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
         >
-          <ComparisonIndicator currentValue={analytics.totalRevenue} previousValue={prevAnalytics.totalRevenue} format={currency} label="Receita Atual" previousLabel="Receita Ant." />
-          <ComparisonIndicator currentValue={analytics.totalExpenses} previousValue={prevAnalytics.totalExpenses} format={currency} label="Despesas Atual" previousLabel="Despesas Ant." />
+          <ComparisonIndicator currentValue={revenueTotal} previousValue={prevRevenueTotal} format={currency} label="Receita Atual" previousLabel="Receita Ant." />
+          <ComparisonIndicator currentValue={expensesTotal} previousValue={prevExpensesTotal} format={currency} label="Despesas Atual" previousLabel="Despesas Ant." />
           <ComparisonIndicator currentValue={analytics.paidRevenue} previousValue={prevAnalytics.paidRevenue} format={currency} label="Recebido" previousLabel="Receb. Ant." />
           <ComparisonIndicator currentValue={analytics.overdueRevenue} previousValue={prevAnalytics.overdueRevenue} format={currency} label="Inadimplencia" previousLabel="Inadimp. Ant." />
         </motion.div>
@@ -1547,7 +1690,7 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
           </RC>
         </ChartCard>
 
-        <ChartCard title="Receitas por Status" subtitle="Clique para detalhes" delay={0.15}>
+        <ChartCard title="Cobranças por Status" subtitle="Carteira arrecadada, pendente e vencida -- clique para detalhes" delay={0.15}>
           <RC height={300}>
             <RechartsPie>
               <Pie
@@ -1593,9 +1736,9 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
         </div>
         <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-6">
           {[
-            { label: "Receita Recebida", value: analytics.paidRevenue, color: "text-status-ok", bg: "bg-status-ok-soft", icon: CheckCircle2 },
-            { label: "A Receber (Pendente)", value: analytics.pendingRevenue, color: "text-status-warning", bg: "bg-status-warning-soft", icon: Clock },
-            { label: "Em Atraso", value: analytics.overdueRevenue, color: "text-status-critical", bg: "bg-status-critical-soft", icon: AlertCircle },
+            { label: "Receita Recebida", value: financeCurrent.received, color: "text-status-ok", bg: "bg-status-ok-soft", icon: CheckCircle2 },
+            { label: "A Receber (Pendente)", value: financeCurrent.pending, color: "text-status-warning", bg: "bg-status-warning-soft", icon: Clock },
+            { label: "Em Atraso", value: financeCurrent.overdue, color: "text-status-critical", bg: "bg-status-critical-soft", icon: AlertCircle },
           ].map((item) => (
             <div key={item.label} className="flex items-center gap-4">
               <div className={clsx("w-12 h-12 rounded-xl flex items-center justify-center", item.bg)}>
