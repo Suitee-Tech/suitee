@@ -21,6 +21,7 @@ import {
   type ManagedBillStatus,
 } from "../../services/managedBill.service";
 import { usePermissionsContext } from "../../context/PermissionsContext";
+import { useOptionalAuth } from "../../context/AuthContext";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
 import { proofService } from "../../services/proof.service";
@@ -168,6 +169,7 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
   const { can } = usePermissionsContext();
   const canApprove = can("finance:approve_transfer");
   const canWrite = can("finance:write");
+  const currentUserId = useOptionalAuth()?.user?.id ?? null;
   const [bills, setBills] = useState<ManagedBill[]>([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState<ManagedBillsPagination>({
@@ -237,12 +239,24 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
     };
   }, [loadBills]);
 
+  // Quem aprovou não pode registrar o pagamento: é a segregação de funções que o
+  // backend aplica (ErrManagedBillActorConflict). Oferecer o botão levava o
+  // operador a um 409 em ciclo — ele tentava de novo achando que era falha
+  // temporária, quando na verdade a ação é vedada para o usuário atual.
+  const isOwnApproval = useCallback(
+    (bill: ManagedBill) => Boolean(currentUserId && bill.approved_by && bill.approved_by === currentUserId),
+    [currentUserId],
+  );
+
   const permittedActions = useCallback(
-    (status: ManagedBillStatus) =>
-      getManagedBillActions(status).filter((action) =>
-        action === "approve" || action === "reverse" ? canApprove : canWrite,
-      ),
-    [canApprove, canWrite],
+    (bill: ManagedBill) =>
+      getManagedBillActions(bill.status).filter((action) => {
+        const allowed = action === "approve" || action === "reverse" ? canApprove : canWrite;
+        if (!allowed) return false;
+        if (action === "pay" && isOwnApproval(bill)) return false;
+        return true;
+      }),
+    [canApprove, canWrite, isOwnApproval],
   );
 
   const beginAction = (action: ManagedBillAction, bill: ManagedBill) => {
@@ -423,7 +437,8 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
               {bills.map((bill) => {
                 const status = STATUS_PRESENTATION[bill.status];
                 const lifecycleActions = getManagedBillActions(bill.status);
-                const actions = permittedActions(bill.status);
+                const actions = permittedActions(bill);
+                const blockedBySegregation = isOwnApproval(bill) && lifecycleActions.includes("pay");
                 const isPending = pendingBillId === bill.id;
                 return (
                   <tr key={bill.id} className="align-top hover:bg-muted/20">
@@ -461,7 +476,16 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
                         ))}
                         {actions.length === 0 && (
                           <span className="py-2 text-xs text-muted-foreground">
-                            {lifecycleActions.length > 0 ? "Sem permissão para agir" : "Sem ações pendentes"}
+                            {blockedBySegregation
+                              ? "Aprovada por você — o pagamento deve ser registrado por outro operador"
+                              : lifecycleActions.length > 0
+                                ? "Sem permissão para agir"
+                                : "Sem ações pendentes"}
+                          </span>
+                        )}
+                        {blockedBySegregation && actions.length > 0 && (
+                          <span className="py-2 text-xs text-muted-foreground">
+                            Pagamento por outro operador
                           </span>
                         )}
                       </div>
