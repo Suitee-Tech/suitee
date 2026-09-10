@@ -1,8 +1,8 @@
-import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
-import { AlertTriangle, Calendar, DollarSign, FileText, Maximize2, Minimize2, X } from "lucide-react";
+import { AlertTriangle, Calendar, DollarSign, FileText, Maximize2, Minimize2 } from "lucide-react";
 
 import { Button } from "../../ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../ui/sheet";
 import { formatCurrency, StatusBadge } from "./presentation";
 import { normalizeStatus } from "../../lib/lancamentos/status";
 
@@ -44,33 +44,34 @@ export function TransactionDetailSlideover({
   const showRegisterPayment = canRegisterPayment ?? inferredCanRegister;
 
   return (
-    <AnimatePresence>
-      {transaction && (
-        <>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-foreground/50 backdrop-blur-sm z-40"
-          />
-          <motion.div
-            initial={{ x: "100%" }}
-            animate={{ x: 0 }}
-            exit={{ x: "100%" }}
-            transition={{ type: "spring", damping: 25, stiffness: 200 }}
-            className={clsx(
-              "fixed inset-y-0 right-0 bg-card shadow-2xl z-50 flex flex-col border-l border-border transition-[max-width] duration-300 ease-in-out",
-              isExpanded ? "w-full max-w-full" : "w-full max-w-lg",
-            )}
-          >
-            <div className="px-6 py-4 border-b border-border flex items-start justify-between">
+    // Primitiva compartilhada (Radix Dialog via Sheet): papel de diálogo,
+    // título associado, portal, contenção de foco, Escape e retorno do foco ao
+    // gatilho. O overlay artesanal com motion.div não tinha nenhum disso — nem
+    // Escape, então o teclado não conseguia fechar o painel.
+    //
+    // A expansão continua controlada pelo pai (`isExpanded`/`onToggleExpand`):
+    // quatro telas já mantêm esse estado, e movê-lo para dentro do painel
+    // mudaria a API sem ganho.
+    <Sheet open={Boolean(transaction)} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <SheetContent
+        side="right"
+        className={clsx(
+          "w-full gap-0 overflow-hidden p-0 transition-[max-width] duration-300 ease-in-out",
+          isExpanded ? "max-w-full" : "sm:max-w-lg",
+        )}
+        data-testid="transaction-detail-slideover"
+      >
+        {transaction && (
+          <>
+            <div className="px-6 py-4 border-b border-border flex items-start justify-between pr-20">
               <div>
-                <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+                <SheetTitle className="text-xl font-bold text-foreground flex items-center gap-2">
                   <FileText className="w-5 h-5 text-primary-600" />
                   {title}
-                </h2>
-                <p className="text-xs text-muted-foreground mt-1">Código: {transaction.id}</p>
+                </SheetTitle>
+                <SheetDescription className="text-xs text-muted-foreground mt-1">
+                  Código: {transaction.id}
+                </SheetDescription>
               </div>
               <div className="flex items-center gap-2">
                 <Button
@@ -80,17 +81,15 @@ export function TransactionDetailSlideover({
                   className={clsx(
                     isExpanded && "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100 hover:text-primary-600",
                   )}
-                  title={isExpanded ? "Recolher painel" : "Expandir painel"}
+                  aria-expanded={isExpanded}
+                  aria-label={isExpanded ? "Recolher painel" : "Expandir painel"}
                 >
                   {isExpanded ? (
-                    <Minimize2 className="w-4 h-4" />
+                    <Minimize2 className="w-4 h-4" aria-hidden="true" />
                   ) : (
-                    <Maximize2 className="w-4 h-4" />
+                    <Maximize2 className="w-4 h-4" aria-hidden="true" />
                   )}
                   <span className="hidden sm:inline">{isExpanded ? "Recolher" : "Expandir"}</span>
-                </Button>
-                <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar">
-                  <X className="w-5 h-5" />
                 </Button>
               </div>
             </div>
@@ -158,9 +157,9 @@ export function TransactionDetailSlideover({
                 </Button>
               )}
             </div>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }

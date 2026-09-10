@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 
 import { TransactionDetailSlideover } from "./TransactionDetailSlideover";
 
@@ -27,6 +28,20 @@ const renderSlideover = (transaction: Record<string, unknown>, overrides: Record
   return onRegisterPayment;
 };
 
+beforeAll(() => {
+  // jsdom não implementa as APIs de ponteiro/scroll que o Radix Dialog usa.
+  const proto = Element.prototype as unknown as Record<string, unknown>;
+  proto.scrollIntoView ??= vi.fn();
+  proto.hasPointerCapture ??= vi.fn(() => false);
+  proto.setPointerCapture ??= vi.fn();
+  proto.releasePointerCapture ??= vi.fn();
+  (globalThis as Record<string, unknown>).ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
 describe("TransactionDetailSlideover", () => {
   it("não oferece baixa para documento cujo vínculo está a apurar", () => {
     renderSlideover({ ...baseTransaction, _includedInTotals: false });
@@ -51,5 +66,45 @@ describe("TransactionDetailSlideover", () => {
     expect(screen.getByRole("heading", { name: "Detalhes do repasse" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/A apurar/);
     expect(screen.queryByRole("button", { name: /Registrar pagamento/i })).not.toBeInTheDocument();
+  });
+
+  // FIN-07: o slide-over montava overlay artesanal com motion.div, sem papel de
+  // diálogo, sem Escape e sem gestão de foco.
+  it("expõe contrato de diálogo com nome acessível", async () => {
+    renderSlideover(baseTransaction);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveAttribute("aria-labelledby");
+    expect(screen.getByRole("heading", { name: /Detalhes da movimentação/i })).toBeInTheDocument();
+    // O código do documento é descrição do diálogo, não texto solto.
+    expect(dialog).toHaveAttribute("aria-describedby");
+  });
+
+  it("fecha com Escape", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onClose = vi.fn();
+    renderSlideover(baseTransaction, { onClose });
+    await screen.findByRole("dialog");
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("não renderiza diálogo sem movimentação selecionada", () => {
+    render(
+      <TransactionDetailSlideover
+        transaction={null}
+        isExpanded={false}
+        onToggleExpand={vi.fn()}
+        onClose={vi.fn()}
+        onRegisterPayment={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("anuncia o estado do controle de expansão", () => {
+    renderSlideover(baseTransaction);
+    const expand = screen.getByRole("button", { name: /Expandir painel/i });
+    expect(expand).toHaveAttribute("aria-expanded", "false");
   });
 });
