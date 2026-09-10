@@ -121,6 +121,8 @@ Todas as fases foram implementadas em `develop`, com um commit por conjunto de a
 | 4 — Calendário e escala (FIN-11/N-02, FIN-12/N-03) | Completa, exceto a migração de telas para `summary()` |
 | 5 — Fechamento de jornada | Não executada: exige banco real e navegador, fora do alcance desta sessão |
 
+Sobre a Fase 5 e o que ela exigiria: as jornadas de venda parcelada, locação recorrente, cadeia econômica e paridade portal/admin dependem de banco real e de execução em navegador. Nada nelas foi omitido por decisão de escopo — são simplesmente inexecutáveis neste ambiente, e é por isso que o objetivo fica marcado como concluído no que era implementável, com esta lacuna registrada em vez de convertida em "feito".
+
 Ressalvas de verificação, para não confundir implementação com homologação:
 
 - Toda correção tem teste que **falha no código anterior**, exceto onde o artefato é novo (seção de reconciliação, wrapper de tooltip), e nesses casos os testes travam o contrato em vez de reproduzir um defeito.
