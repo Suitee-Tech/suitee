@@ -82,6 +82,55 @@ export interface FinancialSummary {
   delinquency: DelinquencySnapshot;
 }
 
+/** Gravidade de um achado da reconciliação. */
+export type ReconciliationSeverity = "ERROR" | "WARN";
+
+/**
+ * Categoria de detecção. `total_findings` pode exceder a soma dos contadores
+ * por categoria: uma categoria desconhecida não entra em nenhum bucket, então a
+ * interface deve exibir o total do relatório e não uma soma calculada no cliente.
+ */
+export type ReconciliationCategory =
+  | "duplicate"
+  | "orphan"
+  | "excess"
+  | "suballoc"
+  | "consistency";
+
+export interface ReconciliationFinding {
+  severity: ReconciliationSeverity;
+  category: ReconciliationCategory;
+  entity_type: string;
+  /**
+   * Em `duplicate`, é o `source_event_id` compartilhado, NÃO o id da linha:
+   * não há como abrir o registro específico a partir daqui sem uma segunda
+   * consulta. A interface não deve prometer esse atalho.
+   */
+  entity_id: string;
+  reference: string;
+  message: string;
+}
+
+export interface ReconciliationSummary {
+  total_findings: number;
+  errors: number;
+  warnings: number;
+  duplicates: number;
+  orphans: number;
+  excess_alloc: number;
+  sub_alloc: number;
+  consistency: number;
+}
+
+/** Relatório dry-run de integridade — GET /reports/financial/reconciliation. */
+export interface ReconciliationReport {
+  tenant_id: string;
+  generated_at: string;
+  dry_run: boolean;
+  summary: ReconciliationSummary;
+  findings: ReconciliationFinding[] | null;
+}
+
 export interface KPIs {  tenant_id: string;
   generated_at: string;
   revenue_month_cents: number;
@@ -146,6 +195,19 @@ class FinancialReportService {
     const res = await api.get<{ data: FinancialSummary }>(`${this.baseUrl}/summary`, {
       params: range,
     });
+    return res.data?.data;
+  }
+
+  /**
+   * Relatório de integridade (dry-run): duplicatas, órfãos, alocação e
+   * cascatas. Somente leitura — nunca altera registros.
+   *
+   * O backend aborta o relatório inteiro em qualquer erro de consulta
+   * (fail-closed), então uma resposta bem-sucedida sempre representa a
+   * verificação completa; não existe relatório parcial a interpretar.
+   */
+  async reconciliation(): Promise<ReconciliationReport> {
+    const res = await api.get<{ data: ReconciliationReport }>(`${this.baseUrl}/reconciliation`);
     return res.data?.data;
   }
 
