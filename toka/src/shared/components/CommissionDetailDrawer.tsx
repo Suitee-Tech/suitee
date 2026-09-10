@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
 import {
   AlertTriangle,
   Briefcase,
@@ -8,12 +7,9 @@ import {
   Copy,
   DollarSign,
   FileText,
-  Maximize2,
-  Minimize2,
   Pencil,
   RotateCcw,
   User,
-  X,
   XCircle,
 } from "lucide-react";
 import { clsx } from "clsx";
@@ -21,6 +17,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router";
 
 import { Button } from "../ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../ui/sheet";
 import { CommissionDeductionsEditor } from "./CommissionDeductionsEditor";
 import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
 import { FinancialProofCard } from "./lancamentos/FinancialProofCard";
@@ -82,7 +79,6 @@ const availableCommissionActions = (status: CommissionStatus): CommissionDrawerA
 };
 
 export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel, rentalOrigin = false, onClose, onAction, onCommissionChange }: CommissionDetailDrawerProps) {
-  const [isExpanded, setIsExpanded] = useState(false);
   const navigate = useNavigate();
   const status: CommissionStatus | undefined = commission?.status;
   const statusMeta = status ? STATUS_META[status] : null;
@@ -113,52 +109,37 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
   };
 
   return (
-    <AnimatePresence>
-      {commission && (
-        <>
-          <motion.div
-            key="commission-drawer-overlay"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-foreground/50 backdrop-blur-sm z-40"
-          />
-          <motion.div
-            key="commission-drawer-panel"
-            initial={{ x: "100%" }}
-            animate={{ x: 0 }}
-            exit={{ x: "100%" }}
-            transition={{ type: "spring", damping: 25, stiffness: 200 }}
-            className={clsx(
-              "fixed inset-y-0 right-0 bg-card shadow-2xl z-50 flex flex-col border-l border-border transition-[max-width] duration-300 ease-in-out",
-              isExpanded ? "w-full max-w-full" : "w-full max-w-lg",
-            )}
-          >
-            <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-3">
+    // Primitiva compartilhada (Radix Dialog via Sheet): entrega papel de
+    // diálogo, aria-modal, título associado, portal, contenção de foco, Escape
+    // e retorno do foco ao gatilho. O overlay artesanal com motion.div não
+    // tinha nenhum disso — nem Escape, o que impedia fechar pelo teclado.
+    <Sheet open={Boolean(commission)} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <SheetContent
+        side="right"
+        expandable
+        className="w-full gap-0 overflow-hidden p-0 sm:max-w-lg"
+        data-testid="commission-detail-drawer"
+      >
+        {commission && (
+          <>
+            <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-3 pr-20">
               <div className="min-w-0">
-                <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+                <SheetTitle className="text-xl font-bold text-foreground flex items-center gap-2">
                   <Briefcase className="w-5 h-5 text-primary-600" />
                   Detalhes da Comissão
-                </h2>
+                </SheetTitle>
+                <SheetDescription className="sr-only">
+                  Composição, evidências e ações da comissão selecionada.
+                </SheetDescription>
                 <button
                   type="button"
                   onClick={copyId}
                   className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors group"
-                  title="Copiar ID"
+                  aria-label={`Copiar ID da comissão ${commission.id}`}
                 >
                   <span className="font-mono truncate max-w-[260px]">{commission.id}</span>
-                  <Copy className="w-3 h-3 opacity-50 group-hover:opacity-100" />
+                  <Copy className="w-3 h-3 opacity-50 group-hover:opacity-100" aria-hidden="true" />
                 </button>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <Button variant="outline" size="sm" onClick={() => setIsExpanded((v) => !v)}>
-                  {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-                  <span className="hidden sm:inline">{isExpanded ? "Recolher" : "Expandir"}</span>
-                </Button>
-                <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar">
-                  <X className="w-5 h-5" />
-                </Button>
               </div>
             </div>
 
@@ -316,10 +297,10 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                 )}
               </div>
             </div>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }
 
