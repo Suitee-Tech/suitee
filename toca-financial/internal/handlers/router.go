@@ -221,6 +221,14 @@ func SetupRouter(
 	tenantSettingsService := service.NewTenantFinancialSettingsService(tenantSettingsRepo)
 	tenantSettingsHandler := NewTenantFinancialSettingsHandler(tenantSettingsService)
 	txService.WithManualReceiptSettings(tenantSettingsService)
+	// Política de comprovante das baixas manuais. Vale para os quatro caminhos
+	// que confirmam dinheiro movido fora do sistema — comissão, repasse, baixa
+	// de lançamento e ordem de pagamento — na borda HTTP, que é por onde a
+	// confirmação do operador entra.
+	commHandler.SetProofPolicy(tenantSettingsService)
+	transferHandler.SetProofPolicy(tenantSettingsService)
+	txHandler.SetProofPolicy(tenantSettingsService)
+	payoutOrderHandler.SetProofPolicy(tenantSettingsService)
 	rentalConfigService.SetTenantSettings(tenantSettingsService)
 	chargeService.SetPaymentAllocationResolver(
 		service.NewEconomicAllocationService(tenantSettingsService).

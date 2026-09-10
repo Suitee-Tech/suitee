@@ -485,6 +485,13 @@ func (s *CommissionService) markPaidWithProof(ctx context.Context, tenantID, id,
 	return c, nil
 }
 
+// MarkPaidWithProof é a confirmação manual de pagamento da comissão — o
+// operador informa que pagou fora do sistema e anexa a evidência.
+//
+// A exigência de comprovante NÃO é aplicada aqui: a política do tenant é
+// resolvida na borda HTTP, que é onde a confirmação manual do operador entra.
+// MarkPaidFromPayout é a liquidação automática via ordem de pagamento e
+// legitimamente não carrega comprovante próprio.
 func (s *CommissionService) MarkPaidWithProof(ctx context.Context, tenantID, id, proofURL, note string) (*commission.Commission, error) {
 	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
 		return s.markPaidWithProof(txCtx, tenantID, id, "", proofURL, note)

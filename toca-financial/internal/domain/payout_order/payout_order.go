@@ -356,10 +356,15 @@ func (p *PayoutOrder) Approve(actor string) error {
 	return nil
 }
 
-// MarkPaid records that the operator settled the payout off-platform. A
-// proofURL is required because that's our audit trail — the actual money
-// movement happened outside our system.
-func (p *PayoutOrder) MarkPaid(actor, method, proofURL, proofFilename, note string) error {
+// MarkPaid records that the operator settled the payout off-platform. The
+// actual money movement happened outside our system, so the proof is our audit
+// trail.
+//
+// `requireProof` é decidido pelo serviço, que conhece a configuração do
+// tenant. Antes a exigência era incondicional aqui, e por isso o setting
+// payout_proof_required não conseguia governá-la: desligá-lo não tinha efeito
+// algum. A entidade valida a invariante; a política é do chamador.
+func (p *PayoutOrder) MarkPaid(actor, method, proofURL, proofFilename, note string, requireProof bool) error {
 	if p.Status != StatusApproved {
 		return ErrInvalidStatus
 	}
@@ -372,7 +377,7 @@ func (p *PayoutOrder) MarkPaid(actor, method, proofURL, proofFilename, note stri
 	if err := ValidateSettlementMethod(SettlementMethod(method)); err != nil {
 		return err
 	}
-	if proofURL == "" {
+	if requireProof && proofURL == "" {
 		return ErrProofRequired
 	}
 	now := time.Now()

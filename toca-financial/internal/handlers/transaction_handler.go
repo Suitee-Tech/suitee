@@ -18,7 +18,14 @@ import (
 )
 
 type TransactionHandler struct {
-	service *service.TransactionService
+	service     *service.TransactionService
+	proofPolicy proofPolicySettings
+}
+
+// SetProofPolicy conecta a política de comprovante do tenant para a baixa
+// manual de lançamentos. Sem isso vale o default do domínio, que exige.
+func (h *TransactionHandler) SetProofPolicy(settings proofPolicySettings) {
+	h.proofPolicy = settings
 }
 
 func NewTransactionHandler(svc *service.TransactionService) *TransactionHandler {
@@ -308,6 +315,10 @@ func (h *TransactionHandler) Settle(c *gin.Context) {
 		return
 	}
 
+	if err := requireManualProof(c.Request.Context(), h.proofPolicy, tenantID, req.ProofURL); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
 	t, err := h.service.SettleWithProof(c.Request.Context(), id, tenantID, req.PaymentDate, req.PaymentMethod, req.ProofURL, req.Note)
 	if err != nil {
 		respondTransactionLifecycleError(c, err)
