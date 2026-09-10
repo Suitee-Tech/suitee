@@ -23,6 +23,7 @@ import { useNavigate } from "react-router";
 
 import { Button } from "../ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../ui/sheet";
+import { TooltipText } from "../ui/TooltipText";
 import { formatCompetencia, formatISODateBR, formatDateTimeBR } from "../utils/format";
 import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
 import { chargeToLancamento } from "../lib/lancamentos/mappers";
@@ -372,11 +373,14 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                           </span>
                         </div>
                         {(li.id || li.rule_version_id) && (
-                          <p className="mt-2 truncate font-mono text-[11px] text-muted-foreground" title={[li.id && `Item ${li.id}`, li.rule_version_id && `Regra ${li.rule_version_id}`].filter(Boolean).join(" · ")}>
+                          <TooltipText
+                            text={[li.id && `Item ${li.id}`, li.rule_version_id && `Regra ${li.rule_version_id}`].filter(Boolean).join(" · ")}
+                            className="mt-2 block truncate font-mono text-[11px] text-muted-foreground"
+                          >
                             {li.id && `Item ${li.id}`}
                             {li.id && li.rule_version_id && " · "}
                             {li.rule_version_id && `Regra ${li.rule_version_id}`}
-                          </p>
+                          </TooltipText>
                         )}
                       </div>
                     ))}
@@ -424,9 +428,12 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                                         {" · "}Beneficiário: {partyLabel(allocation.beneficiary_party_id, charge, ownerLabel)}
                                       </p>
                                       {allocation.rule_version_id && (
-                                        <p className="truncate font-mono text-[11px] text-muted-foreground" title={allocation.rule_version_id}>
+                                        <TooltipText
+                                          text={allocation.rule_version_id}
+                                          className="block truncate font-mono text-[11px] text-muted-foreground"
+                                        >
                                           Regra {allocation.rule_version_id}
-                                        </p>
+                                        </TooltipText>
                                       )}
                                     </div>
                                     <span className="shrink-0 font-mono text-xs font-bold text-foreground">

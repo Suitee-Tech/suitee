@@ -7,6 +7,7 @@ import { groupFinanceList, groupHeaderCell } from "../../pages/Finance/listGroup
 import { computeDivergence, describeDivergence, divergenceReasonLabel } from "../../lib/lancamentos/divergence";
 import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
 import type { Lancamento, LancamentoKind } from "../../lib/lancamentos/types";
+import { TooltipText } from "../../ui/TooltipText";
 
 interface LancamentosTableProps {
   lancamentos: Lancamento[];
@@ -189,14 +190,17 @@ function Row({ l, onSelect, extension }: { l: Lancamento; onSelect: (l: Lancamen
         <KindBadge kind={l.kind} />
       </td>
       <td className="px-4 py-3 max-w-[220px]">
-        <div className="font-bold text-foreground truncate" title={l.counterparty.label}>
+        {/* Contraparte e origem são truncadas na célula: o texto completo
+            precisa continuar alcançável por teclado e toque, não só por
+            hover (o `title` nativo não aparece no foco). */}
+        <TooltipText text={l.counterparty.label} className="block font-bold text-foreground truncate">
           {l.counterparty.label}
-        </div>
+        </TooltipText>
       </td>
       <td className="px-4 py-3 max-w-[220px]">
-        <div className="text-muted-foreground truncate" title={l.origin.label ?? ""}>
+        <TooltipText text={l.origin.label ?? ""} className="block text-muted-foreground truncate">
           {l.origin.label ?? "—"}
-        </div>
+        </TooltipText>
       </td>
       <td className="px-4 py-3 text-right font-bold tabular-nums text-foreground">{formatMoneyBR(l.amount, { withSymbol: true })}</td>
       <td className="px-4 py-3 text-muted-foreground tabular-nums">

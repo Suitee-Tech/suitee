@@ -386,8 +386,15 @@ export function ComissoesTab() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <Button variant="ghost" size="sm" onClick={() => setSelectedId(c.id)} title="Ver detalhe">
-                            <Eye className="w-4 h-4" />
+                          {/* Nome acessível próprio: o `title` não é lido por
+                              leitor de tela e não aparece no foco do teclado. */}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setSelectedId(c.id)}
+                            aria-label={`Ver detalhe da comissão ${c.id}`}
+                          >
+                            <Eye className="w-4 h-4" aria-hidden="true" />
                           </Button>
                           {!c.payout_order_id && (c.status === "PENDING" || c.status === "APPROVED") && (
                             <DropdownMenu>
