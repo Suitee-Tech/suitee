@@ -45,29 +45,32 @@ export interface UseLancamentosListResult {
 export function useLancamentosList(filters: LancamentosFilters = {}): UseLancamentosListResult {
   const queries = useQueries({
     queries: [
+      // O `signal` do React Query é repassado para a coleta: sem ele, uma
+      // varredura de páginas em andamento continuaria buscando a carteira
+      // inteira depois que a tela saiu ou o filtro mudou.
       {
         queryKey: lancamentosKeys.charges(),
-        queryFn: listAllCharges,
+        queryFn: ({ signal }) => listAllCharges({ signal }),
         staleTime: STALE_TIME,
       },
       {
         queryKey: lancamentosKeys.commissions(),
-        queryFn: listAllCommissions,
+        queryFn: ({ signal }) => listAllCommissions({ signal }),
         staleTime: STALE_TIME,
       },
       {
         queryKey: lancamentosKeys.transfers(),
-        queryFn: listAllTransfers,
+        queryFn: ({ signal }) => listAllTransfers({ signal }),
         staleTime: STALE_TIME,
       },
       {
         queryKey: lancamentosKeys.payouts(),
-        queryFn: () => listAllPayouts({ source_type: "royalty_settlement" }),
+        queryFn: ({ signal }) => listAllPayouts({ source_type: "royalty_settlement" }, { signal }),
         staleTime: STALE_TIME,
       },
       {
         queryKey: lancamentosKeys.transactions(),
-        queryFn: listAllTransactions,
+        queryFn: ({ signal }) => listAllTransactions({ signal }),
         staleTime: STALE_TIME,
       },
     ],
