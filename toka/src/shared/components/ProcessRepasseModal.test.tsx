@@ -12,6 +12,13 @@ import type { OwnerTransfer } from "../services/transfer.service";
  */
 const dialogCapture: { onOpenChange?: (next: boolean) => void } = {};
 
+// A política de comprovante vem do backend via React Query; aqui é fixada para
+// o teste não precisar de QueryClientProvider e para deixar explícito o cenário
+// (exigir comprovante) que a maioria dos casos deste arquivo assume.
+vi.mock("../hooks/useProofPolicy", () => ({
+  useProofPolicy: () => ({ proofRequired: true, loading: false }),
+}));
+
 vi.mock("../ui/dialog", async () => {
   const actual = await vi.importActual<typeof import("../ui/dialog")>("../ui/dialog");
   return {
