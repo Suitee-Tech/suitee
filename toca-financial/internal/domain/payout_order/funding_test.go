@@ -81,7 +81,7 @@ func TestLegacyRentalPayoutRequiresReconciliationBeforeApprovalOrPayment(t *test
 	}
 
 	order.Status = StatusApproved
-	if err := order.MarkPaid("operator-1", string(SettlementManualPIX), "proof.pdf", "proof.pdf", ""); !errors.Is(err, ErrFundingGateConflict) {
+	if err := order.MarkPaid("operator-1", string(SettlementManualPIX), "proof.pdf", "proof.pdf", "", true); !errors.Is(err, ErrFundingGateConflict) {
 		t.Fatalf("MarkPaid legacy rental payout = %v, want ErrFundingGateConflict", err)
 	}
 	if order.Status != StatusApproved {
@@ -105,7 +105,7 @@ func TestLegacySalePayoutRequiresFundingReconciliation(t *testing.T) {
 		t.Fatalf("status = %s, want PENDING_REVIEW", order.Status)
 	}
 	order.Status = StatusApproved
-	if err := order.MarkPaid("operator-1", string(SettlementManualPIX), "proof.pdf", "proof.pdf", ""); !errors.Is(err, ErrFundingGateConflict) {
+	if err := order.MarkPaid("operator-1", string(SettlementManualPIX), "proof.pdf", "proof.pdf", "", true); !errors.Is(err, ErrFundingGateConflict) {
 		t.Fatalf("MarkPaid legacy sale payout = %v, want ErrFundingGateConflict", err)
 	}
 	if order.Status != StatusApproved {
