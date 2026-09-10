@@ -281,6 +281,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		contracts.DELETE("/:id", auth.RequirePermission(permissionProvider, "contracts:delete"), contractHandler.Delete)
 		contracts.POST("/:id/sign", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Sign)
 		contracts.POST("/:id/send-for-signature", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.SendForSignature)
+		contracts.POST("/:id/regenerate", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Regenerate)
 		contracts.GET("/:id/signed-file", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetSignedFile)
 		// Rental management actions (Fase 1)
 		contracts.POST("/:id/terminate", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Terminate)

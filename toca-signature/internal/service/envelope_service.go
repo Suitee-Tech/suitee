@@ -169,12 +169,16 @@ type InlineAttachment struct {
 // Error handling: any failure after step 4 (CreateEnvelope on Clicksign side
 // succeeded but a subsequent step failed) is persisted with status=ERROR and
 // last_error populated. The operator can then resend or cancel via the UI.
+var ErrContractNotReadyForSignature = errors.New("contract is not pending signature")
+
 func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contractID string, opts CreateOptions) (*envelope.SignatureEnvelope, error) {
 	// 1. Idempotency check.
 	if existing, err := s.repo.GetByContractID(ctx, tenantID, contractID); err != nil {
 		return nil, fmt.Errorf("check existing envelope: %w", err)
 	} else if existing != nil && isActive(existing.Status) {
 		return existing, nil
+	} else if existing != nil && existing.Status == envelope.StatusError && existing.ExternalEnvelopeID != "" {
+		return nil, errors.New("O envio anterior criou um envelope externo. Reconcilie a assinatura antes de tentar novamente.")
 	}
 
 	// 2. Fetch contract details from toca-deal.
@@ -184,6 +188,9 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	}
 	if contract == nil {
 		return nil, errors.New("contract not found")
+	}
+	if contract.Status != "PENDING_SIGNATURE" {
+		return nil, ErrContractNotReadyForSignature
 	}
 	if len(contract.Signatories) == 0 {
 		return nil, errors.New("contract has no signatories")
