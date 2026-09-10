@@ -64,7 +64,7 @@ func (h *FinancialReportHandler) Summary(c *gin.Context) {
 	// era silenciosamente descartado aqui, embora fosse incluído nos outros
 	// relatórios. O mesmo intervalo visível precisa significar a mesma coisa em
 	// todos os endpoints.
-	from, to, err := parseReportRange(c.Query("from"), c.Query("to"))
+	from, to, err := reportRange(c.Query("from"), c.Query("to"))
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -107,7 +107,7 @@ func (h *FinancialReportHandler) DRE(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	from, to, err := parseReportRange(c.Query("from"), c.Query("to"))
+	from, to, err := reportRange(c.Query("from"), c.Query("to"))
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -136,7 +136,7 @@ func (h *FinancialReportHandler) CashFlow(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	from, to, err := parseReportRange(c.Query("from"), c.Query("to"))
+	from, to, err := reportRange(c.Query("from"), c.Query("to"))
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -177,30 +177,17 @@ func (h *FinancialReportHandler) KPIs(c *gin.Context) {
 	response.Success(c, "KPIs retrieved successfully", out)
 }
 
-// parseReportRange aplica defaults sensatos quando os params estão vazios:
-// from=início do mês corrente, to=now. UI sempre passa explicitamente,
-// mas mantemos os defaults para chamadas exploratórias via swagger.
+// parseReportRange interpreta from/to no dia civil UTC.
+//
+// Mantida porque é a convenção documentada até aqui e porque os testes de
+// intervalo a exercitam diretamente. Os handlers usam reportRange, que aplica o
+// fuso da empresa (FIN-11) sobre a mesma forma de entrada.
 func parseReportRange(fromStr, toStr string) (time.Time, time.Time, error) {
-	now := time.Now().UTC()
-	from := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	to := now
-	if p, err := parseReportDate(fromStr); err != nil {
-		return from, to, err
-	} else if p != nil {
-		from = *p
-	}
-	if p, err := parseReportDate(toStr); err != nil {
-		return from, to, err
-	} else if p != nil {
-		to = *p
-		// Date-only bounds represent an inclusive UTC calendar day. Preserve
-		// explicit RFC3339 instants; PostgreSQL timestamps have microsecond precision.
-		if len(strings.TrimSpace(toStr)) == len("2006-01-02") {
-			to = to.AddDate(0, 0, 1).Add(-time.Microsecond)
-		}
-	}
-	if to.Before(from) {
-		return from, to, errors.New("'to' must be >= 'from'")
-	}
-	return from, to, nil
+	return resolveFinancialRange(fromStr, toStr, time.UTC)
+}
+
+// reportRange é o intervalo usado pelos relatórios: mesma entrada, mas o dia
+// civil é o do fuso da empresa, não UTC.
+func reportRange(fromStr, toStr string) (time.Time, time.Time, error) {
+	return resolveFinancialRange(fromStr, toStr, FinancialDayLocation())
 }

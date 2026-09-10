@@ -4,17 +4,40 @@ export interface ListPage<T> {
   meta?: { total?: number; limit?: number };
 }
 
-/** Loads the entire result before publishing a financial total. A failed or
- * unstable page rejects the whole read rather than silently dropping records. */
+/** Erro de cancelamento, quando o chamador aborta a coleta em andamento. */
+export class CollectionAbortedError extends Error {
+  constructor() {
+    super('Coleta cancelada.');
+    this.name = 'CollectionAbortedError';
+  }
+}
+
+/**
+ * Loads the entire result before publishing a financial total. A failed or
+ * unstable page rejects the whole read rather than silently dropping records.
+ *
+ * Ponto cego conhecido e não detectável aqui: uma substituição concorrente que
+ * preserve a contagem (remove um registro e insere outro entre duas páginas)
+ * passa por todos os guardas — total estável, ids únicos, comprimento correto —
+ * e produz um snapshot bem formado porém incorreto. Detectar isso exigiria
+ * cursor estável ou marca d'água de versão no servidor, não uma checagem no
+ * cliente. Enquanto isso não existir, a garantia é "nenhuma página foi
+ * perdida", não "a lista é um retrato instantâneo".
+ */
 export async function collectPages<T extends { id: string }>(
   fetchPage: (paging: { limit: number; offset: number }) => Promise<ListPage<T>>,
+  options: { signal?: AbortSignal } = {},
 ): Promise<T[]> {
   const limit = 100;
   const result: T[] = [];
   const seen = new Set<string>();
   let expectedTotal: number | undefined;
   for (let pageNumber = 0; pageNumber < 10000; pageNumber++) {
+    // Cancelar entre páginas evita seguir buscando uma carteira inteira depois
+    // que a tela que pediu a leitura já saiu.
+    if (options.signal?.aborted) throw new CollectionAbortedError();
     const page = await fetchPage({ limit, offset: result.length });
+    if (options.signal?.aborted) throw new CollectionAbortedError();
     if (!Array.isArray(page.data)) throw new Error('Resposta de listagem inválida. Tente carregar novamente.');
     const total = page.meta?.total ?? page.total;
     if (total !== undefined) {

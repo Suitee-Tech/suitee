@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { collectPages } from './collectPages';
+import { CollectionAbortedError, collectPages } from './collectPages';
 
 describe('complete financial lists', () => {
   it('includes older records beyond all former limits, including server-clamped pages', async () => {
@@ -46,5 +46,27 @@ describe('complete financial lists', () => {
       data: records.slice(offset, offset + 50), meta: { limit: 50 },
     }));
     await expect(collectPages(fetch)).resolves.toEqual(records);
+  });
+
+  // FIN-12: sem sinal de cancelamento, uma leitura em andamento seguia
+  // varrendo a carteira inteira depois que a tela já tinha saído.
+  it('interrompe a coleta quando o chamador cancela', async () => {
+    const controller = new AbortController();
+    const fetch = vi.fn(async ({ offset }: { offset: number }) => {
+      controller.abort();
+      return { data: [{ id: String(offset) }], meta: { total: 500, limit: 1 } };
+    });
+
+    await expect(collectPages(fetch, { signal: controller.signal })).rejects.toBeInstanceOf(CollectionAbortedError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('não inicia a coleta quando o sinal já está abortado', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetch = vi.fn();
+
+    await expect(collectPages(fetch, { signal: controller.signal })).rejects.toBeInstanceOf(CollectionAbortedError);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
