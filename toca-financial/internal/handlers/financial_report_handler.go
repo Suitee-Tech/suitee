@@ -59,17 +59,17 @@ func (h *FinancialReportHandler) Summary(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	from, err := parseReportDate(c.Query("from"))
+	// Mesmo parser do DRE e do CashFlow, deliberadamente: com parseReportDate
+	// direto, um `to` em data-only virava 00:00:00Z e o último dia do período
+	// era silenciosamente descartado aqui, embora fosse incluído nos outros
+	// relatórios. O mesmo intervalo visível precisa significar a mesma coisa em
+	// todos os endpoints.
+	from, to, err := parseReportRange(c.Query("from"), c.Query("to"))
 	if err != nil {
-		response.ValidationError(c, "invalid 'from' date")
+		response.ValidationError(c, err.Error())
 		return
 	}
-	to, err := parseReportDate(c.Query("to"))
-	if err != nil {
-		response.ValidationError(c, "invalid 'to' date")
-		return
-	}
-	summary, err := h.service.Summary(c.Request.Context(), tenantID, from, to)
+	summary, err := h.service.Summary(c.Request.Context(), tenantID, &from, &to)
 	if err != nil {
 		respondInternalError(c, err)
 		return

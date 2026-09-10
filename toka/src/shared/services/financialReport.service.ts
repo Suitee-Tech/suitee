@@ -53,8 +53,36 @@ export interface CashFlowReport {
   entries: CashFlowEntry[];
 }
 
-export interface KPIs {
+export interface StatusBucket {
+  status: string;
+  count: number;
+  total_cents: number;
+}
+
+/** Uma área do relatório quebrada por status, com o total do período. */
+export interface ReportSection {
+  by_status: StatusBucket[] | null;
+  total_cents: number;
+}
+
+export interface DelinquencySnapshot {
+  overdue_count: number;
+  overdue_total_cents: number;
+  average_days_overdue: number;
+}
+
+/** Relatório consolidado — GET /reports/financial/summary. */
+export interface FinancialSummary {
   tenant_id: string;
+  generated_at: string;
+  from?: string;
+  to?: string;
+  receivables: ReportSection;
+  withdrawals: ReportSection;
+  delinquency: DelinquencySnapshot;
+}
+
+export interface KPIs {  tenant_id: string;
   generated_at: string;
   revenue_month_cents: number;
   revenue_last_30_cents: number;
@@ -101,6 +129,21 @@ class FinancialReportService {
 
   async dre(range: DateRange): Promise<DREReport> {
     const res = await api.get<{ data: DREReport }>(`${this.baseUrl}/dre`, {
+      params: range,
+    });
+    return res.data?.data;
+  }
+
+  /**
+   * Relatório consolidado do período. Existe no backend desde a Fase 6 e não
+   * tinha consumidor: as telas de total varriam a carteira inteira pelo
+   * `collectPages` para somar no cliente. Agregar no servidor é o caminho para
+   * reduzir essa dependência.
+   *
+   * O mesmo `to` em data-only é inclusivo aqui, como no DRE e no CashFlow.
+   */
+  async summary(range: DateRange): Promise<FinancialSummary> {
+    const res = await api.get<{ data: FinancialSummary }>(`${this.baseUrl}/summary`, {
       params: range,
     });
     return res.data?.data;

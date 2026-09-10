@@ -314,9 +314,11 @@ export default function FinancialSettings() {
             />
             <FileCheck className="w-4 h-4" />
             <div>
-              <p className="text-sm font-medium">Exigir comprovante ao marcar ordem de pagamento como paga</p>
+              <p className="text-sm font-medium">Exigir comprovante nas confirmações manuais</p>
               <p className="text-xs text-muted-foreground">
-                Quando ligado, "marcar como pago" só finaliza após upload do PDF/imagem do comprovante.
+                Quando ligado, confirmar um pagamento ou recebimento só finaliza após anexar o comprovante
+                (PDF/imagem ou URL). Vale para ordens de pagamento, comissões, repasses e baixas de lançamentos —
+                todos registram uma operação feita fora do sistema, e o comprovante é a evidência dela.
               </p>
             </div>
           </label>
