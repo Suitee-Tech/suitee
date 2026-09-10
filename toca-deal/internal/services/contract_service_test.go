@@ -297,3 +297,7 @@ func TestBackfillContract_NilSafe(t *testing.T) {
 		t.Errorf("nil deal should return false")
 	}
 }
+
+func (m *mockContractRepo) UpdateIfUnchanged(ctx context.Context, c *contract.Contract, _ time.Time) error {
+	return m.Update(ctx, c)
+}
