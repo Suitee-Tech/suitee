@@ -148,6 +148,17 @@ const formatDateTime = (value: string): string => {
 const availableCents = (balance: ManagedBillOwnerBalance): number =>
   balance.available_cents;
 
+/**
+ * Conflito de escrita devolvido pelo backend com o motivo discriminado:
+ * `stale_version` (o registro mudou) ou `already_paid` (o pagamento já existe).
+ * Distinguir importa porque a recuperação é diferente — recarregar resolve o
+ * primeiro, e só o estorno resolve o segundo.
+ */
+const conflictReason = (error: unknown): string | null => {
+  const candidate = error as { response?: { data?: { data?: { reason?: string } } } };
+  return candidate.response?.data?.data?.reason ?? null;
+};
+
 const errorMessage = (error: unknown): string => {
   const candidate = error as { response?: { data?: { message?: string } }; message?: string };
   return candidate.response?.data?.message || candidate.message || "Não foi possível concluir a ação.";
@@ -337,6 +348,12 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
       setLastMutation(result);
       setOpenAction(null);
     } catch (error) {
+      // Conflito de versão: o estado em mãos está defasado. Recarregar a lista
+      // é o que devolve a operação ao trilho — sem isso o operador repetiria a
+      // mesma tentativa com a mesma versão e receberia o mesmo 409.
+      if (conflictReason(error)) {
+        await loadBills();
+      }
       setActionError(errorMessage(error));
     } finally {
       setPendingBillId(null);

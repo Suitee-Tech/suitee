@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 	appcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
@@ -242,9 +244,38 @@ func validManagedBillStatus(status managed_bill.Status) bool {
 }
 
 func respondManagedBillError(c *gin.Context, err error) {
+	// Casos específicos primeiro: os dois são 409, mas o operador precisa saber
+	// qual é. Antes caíam no mesmo ErrConcurrentModification genérico.
+	var staleVersion *service.ManagedBillStaleVersionError
+	var alreadyPaid *service.ManagedBillAlreadyPaidError
+
 	switch {
 	case errors.Is(err, managed_bill.ErrNotFound):
 		response.NotFound(c, "managed bill not found")
+	case errors.As(err, &staleVersion):
+		// Corpo com a versão vigente: a interface recarrega e refaz a operação
+		// com estado atual, em vez de só exibir o conflito.
+		c.JSON(http.StatusConflict, gin.H{
+			"success":    false,
+			"message":    err.Error(),
+			"statusCode": http.StatusConflict,
+			"data": gin.H{
+				"reason":          "stale_version",
+				"current_version": staleVersion.Current,
+				"current_status":  string(staleVersion.Status),
+			},
+		})
+	case errors.As(err, &alreadyPaid):
+		c.JSON(http.StatusConflict, gin.H{
+			"success":    false,
+			"message":    err.Error(),
+			"statusCode": http.StatusConflict,
+			"data": gin.H{
+				"reason":            "already_paid",
+				"current_status":    string(alreadyPaid.Status),
+				"payment_reference": alreadyPaid.CurrentReference,
+			},
+		})
 	case errors.Is(err, managed_bill.ErrConcurrentModification), errors.Is(err, transfer.ErrConcurrentModification):
 		response.Conflict(c, err.Error())
 	case errors.Is(err, managed_bill.ErrInvalidTransition),
