@@ -24,6 +24,48 @@ var (
 	ErrManagedBillAtomicUnitOfWork      = errors.New("managed bill payment reversal requires an atomic unit of work")
 )
 
+// ManagedBillStaleVersionError é a rejeição por versão defasada: o cliente
+// mandou `expected_version` de um estado que já não é o atual.
+//
+// Carrega a versão vigente para que a interface possa recarregar sem uma segunda
+// consulta e para que o operador entenda que o problema é o estado em mãos, não
+// os dados que ele informou. Antes este caso era indistinguível dos demais no
+// mesmo ErrConcurrentModification genérico.
+type ManagedBillStaleVersionError struct {
+	Expected int64
+	Current  int64
+	Status   managed_bill.Status
+}
+
+func (e *ManagedBillStaleVersionError) Error() string {
+	return fmt.Sprintf(
+		"esta conta foi alterada por outra operação (versão enviada %d, versão atual %d, situação %s): recarregue a lista antes de registrar o pagamento",
+		e.Expected, e.Current, e.Status,
+	)
+}
+
+// Is mantém a compatibilidade com quem já checava o sentinela genérico.
+func (e *ManagedBillStaleVersionError) Is(target error) bool {
+	return target == managed_bill.ErrConcurrentModification
+}
+
+// ManagedBillAlreadyPaidError indica que o pagamento já foi registrado, com
+// outra referência. Não é uma alteração concorrente qualquer: a conta já está
+// paga, e repetir não vai funcionar.
+type ManagedBillAlreadyPaidError struct {
+	CurrentReference string
+	Status           managed_bill.Status
+}
+
+func (e *ManagedBillAlreadyPaidError) Error() string {
+	return "esta conta já está paga com outra referência de pagamento (situação " +
+		string(e.Status) + "): confira a referência registrada ou estorne o pagamento para corrigir"
+}
+
+func (e *ManagedBillAlreadyPaidError) Is(target error) bool {
+	return target == managed_bill.ErrConcurrentModification
+}
+
 type ManagedBillBalanceSnapshot struct {
 	TotalCents     int64 `json:"total_cents"`
 	ReservedCents  int64 `json:"reserved_cents"`
@@ -193,7 +235,9 @@ func (s *ManagedBillService) Pay(ctx context.Context, tenantID, id, actor string
 		before := managedBillBalanceSnapshot(item)
 		if bill.Status == managed_bill.StatusPaid || bill.Status == managed_bill.StatusReconciled {
 			if bill.PaymentReference != paymentReference {
-				return managed_bill.ErrConcurrentModification
+				// A conta já está paga, mas com outra referência: repetir não
+				// resolve. Distinto de "alguém alterou o registro".
+				return &ManagedBillAlreadyPaidError{CurrentReference: bill.PaymentReference, Status: bill.Status}
 			}
 			complete, err := s.coverageComplete(txCtx, item)
 			if err != nil {
@@ -203,7 +247,10 @@ func (s *ManagedBillService) Pay(ctx context.Context, tenantID, id, actor string
 			return nil
 		}
 		if bill.Version != expectedVersion {
-			return managed_bill.ErrConcurrentModification
+			// O cliente está com um estado defasado. Devolver a versão vigente
+			// permite recarregar sem uma segunda consulta e dizer ao operador o
+			// que de fato aconteceu.
+			return &ManagedBillStaleVersionError{Expected: expectedVersion, Current: bill.Version, Status: bill.Status}
 		}
 		if actor == strings.TrimSpace(bill.ApprovedBy) {
 			return ErrManagedBillActorConflict

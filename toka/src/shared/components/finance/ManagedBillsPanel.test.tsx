@@ -450,3 +450,68 @@ describe("managedBillService", () => {
     expect(post.mock.calls.every((call) => call.length === 2)).toBe(true);
   });
 });
+
+describe("ManagedBillsPanel · conflito ao registrar pagamento", () => {
+  it("recarrega a lista e explica o conflito de versão, em vez de só exibir o 409", async () => {
+    const list = vi.spyOn(managedBillService, "list").mockResolvedValue({
+      data: [approvedBill],
+      meta: { total: 1, limit: 25, page: 1, totalPages: 1 },
+    });
+    // 409 com o motivo discriminado, como o backend passou a responder.
+    vi.spyOn(managedBillService, "pay").mockRejectedValue({
+      response: {
+        status: 409,
+        data: {
+          message:
+            "esta conta foi alterada por outra operação (versão enviada 2, versão atual 4, situação APPROVED): recarregue a lista antes de registrar o pagamento",
+          data: { reason: "stale_version", current_version: 4, current_status: "APPROVED" },
+        },
+      },
+    });
+    const user = userEvent.setup();
+
+    render(panelWithPermissions({ contractId: "ctr-palmeiras" }));
+
+    expect(await screen.findByText("Condomínio Palmeiras")).toBeInTheDocument();
+    const listCallsBefore = list.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Registrar pagamento" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Referência do pagamento/i), "PIX-DEFASADA");
+    await user.click(within(dialog).getByRole("button", { name: "Registrar pagamento" }));
+
+    // A mensagem diz o que fazer...
+    expect(await screen.findByText(/recarregue a lista antes de registrar o pagamento/i)).toBeInTheDocument();
+    // ...e a lista foi efetivamente recarregada, para a próxima tentativa usar o
+    // estado atual em vez de repetir a mesma versão defasada.
+    expect(list.mock.calls.length).toBeGreaterThan(listCallsBefore);
+  });
+
+  it("conta já paga com outra referência não sugere nova tentativa de pagamento", async () => {
+    vi.spyOn(managedBillService, "list").mockResolvedValue({
+      data: [approvedBill],
+      meta: { total: 1, limit: 25, page: 1, totalPages: 1 },
+    });
+    vi.spyOn(managedBillService, "pay").mockRejectedValue({
+      response: {
+        status: 409,
+        data: {
+          message:
+            "esta conta já está paga com outra referência de pagamento (situação PAID): confira a referência registrada ou estorne o pagamento para corrigir",
+          data: { reason: "already_paid", current_status: "PAID", payment_reference: "PIX-ORIGINAL" },
+        },
+      },
+    });
+    const user = userEvent.setup();
+
+    render(panelWithPermissions({ contractId: "ctr-palmeiras" }));
+
+    expect(await screen.findByText("Condomínio Palmeiras")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Registrar pagamento" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Referência do pagamento/i), "PIX-OUTRA");
+    await user.click(within(dialog).getByRole("button", { name: "Registrar pagamento" }));
+
+    expect(await screen.findByText(/já está paga com outra referência/i)).toBeInTheDocument();
+    expect(screen.getByText(/estorne o pagamento para corrigir/i)).toBeInTheDocument();
+  });
+});
