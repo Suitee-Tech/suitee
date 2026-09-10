@@ -5,6 +5,7 @@ import { useState } from "react";
 import { CheckCircle2, FileCheck2, Link2, Paperclip, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useProofUpload } from "../hooks/useProofUpload";
+import { useProofPolicy } from "../hooks/useProofPolicy";
 import type { OwnerTransfer } from "../services/transfer.service";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
@@ -57,8 +58,12 @@ export function ProcessRepasseModal({ transferId, transfer, onClose, onProcess }
   const beneficiary = transfer.owner_id || "Proprietário";
   const netAmount = transfer.net_amount;
 
+  // Política do tenant. O backend aplica a mesma regra, então a interface não
+  // pode ser nem mais frouxa (400 depois do envio) nem mais rígida do que ele.
+  const { proofRequired } = useProofPolicy();
+
   const onSubmit = async (values: FormValues) => {
-    if (!proof.file && !values.proof_url.trim()) {
+    if (proofRequired && !proof.file && !values.proof_url.trim()) {
       const message = "Anexe um comprovante ou informe a URL do comprovante antes de concluir o repasse.";
       setSubmitError(message);
       toast.error(message);
