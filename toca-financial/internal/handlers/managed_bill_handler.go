@@ -203,7 +203,10 @@ func (h *ManagedBillHandler) runMutation(c *gin.Context, mutate func(stdcontext.
 		response.Forbidden(c, "account context required for managed bill mutation")
 		return
 	}
-	result, err := mutate(c.Request.Context(), tenantID, strings.TrimSpace(c.Param("id")), strings.TrimSpace(actor))
+	// A dispensa da segregação de funções é decidida aqui, a partir do papel
+	// autenticado, e não no serviço: ele não tem como distinguir o papel do ator.
+	ctx := withFinanceAuthorityWaiver(c.Request.Context())
+	result, err := mutate(ctx, tenantID, strings.TrimSpace(c.Param("id")), strings.TrimSpace(actor))
 	if err != nil {
 		respondManagedBillError(c, err)
 		return

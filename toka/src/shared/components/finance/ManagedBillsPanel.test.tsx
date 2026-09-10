@@ -535,37 +535,38 @@ describe("ManagedBillsPanel · conflito ao registrar pagamento", () => {
   });
 });
 
-describe("ManagedBillsPanel · segregação de funções", () => {
-  // A conta do caso real estava APPROVED na versão corrente, sem pagamento — o
-  // 409 não vinha de versão defasada, e sim de o aprovador tentar pagar a
-  // própria aprovação. O backend recusa corretamente; oferecer o botão levava o
-  // operador a um ciclo de tentativas.
+describe("ManagedBillsPanel · administrador aprova e paga", () => {
+  // Política nova: o administrador da imobiliária conclui os dois passos
+  // sozinho quando é o único operador. O hook de permissões é o mesmo que
+  // governa as rotas, então quem aprova é quem tem autoridade financeira.
   const billApprovedByBruno: ManagedBill = { ...approvedBill, approved_by: "bruno-id" };
 
-  it("não oferece pagamento a quem aprovou a conta", async () => {
+  it("oferece o pagamento ao administrador que aprovou a conta", async () => {
     vi.spyOn(managedBillService, "list").mockResolvedValue({
       data: [billApprovedByBruno],
       meta: { total: 1, limit: 25, page: 1, totalPages: 1 },
     });
 
+    // allManagedBillPermissions inclui finance:approve_transfer.
     render(panelAsUser("bruno-id", { contractId: "ctr-palmeiras" }));
 
     expect(await screen.findByText("Condomínio Palmeiras")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Registrar pagamento" })).not.toBeInTheDocument();
-    // E explica o motivo, em vez de simplesmente omitir a ação. A frase longa
-    // aparece quando não sobra nenhuma ação; havendo outra (Cancelar), a curta.
-    expect(screen.getByText(/pagamento por outro operador/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Registrar pagamento" })).toBeInTheDocument();
+    expect(screen.queryByText(/pagamento por outro operador/i)).not.toBeInTheDocument();
   });
 
-  it("mantém o pagamento disponível para outro operador", async () => {
+  it("mantém a regra de dois operadores para quem não tem autoridade de aprovação", async () => {
     vi.spyOn(managedBillService, "list").mockResolvedValue({
       data: [billApprovedByBruno],
       meta: { total: 1, limit: 25, page: 1, totalPages: 1 },
     });
 
-    render(panelAsUser("outro-operador", { contractId: "ctr-palmeiras" }));
+    // Sem finance:approve_transfer o usuário não tem autoridade financeira; se
+    // ele aprovou (por override ou mudança de papel), não paga.
+    render(panelAsUser("bruno-id", { contractId: "ctr-palmeiras" }, ["finance:write", "finance:read"]));
 
     expect(await screen.findByText("Condomínio Palmeiras")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Registrar pagamento" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar pagamento" })).not.toBeInTheDocument();
+    expect(screen.getByText(/pagamento por outro operador/i)).toBeInTheDocument();
   });
 });
