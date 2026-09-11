@@ -202,7 +202,13 @@ function RC({ height, children }: { height: number; children: React.ReactElement
   );
 }
 
-function pct(v: number): string {
+/**
+ * Percentual formatado. `null` significa "sem base de cálculo" (por exemplo,
+ * corretor sem leads): mostrar 0% afirmaria "nenhuma conversão" e 100% afirmaria
+ * "converteu tudo", ambas falsas. N/D é a resposta honesta.
+ */
+function pct(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "N/D";
   return `${v.toFixed(1)}%`;
 }
 
@@ -270,7 +276,7 @@ export function Reports() {
   const commissionsRead = useFinancialRead(
     "reports.commissions",
     () => listAllCommissions(),
-    activeTab === "finance",
+    activeTab === "finance" || activeTab === "sales" || activeTab === "performance",
   );
   const commissions = commissionsRead.data ?? [];
   const { tickets } = useMaintenanceContext();
@@ -348,6 +354,7 @@ export function Reports() {
       lds: typeof leads,
       txns: typeof transactions,
       dls: typeof deals,
+      kms: typeof commissions,
       finance: FinancePeriodTotals,
     ) => {
       const totalProperties = props.length;
@@ -368,7 +375,12 @@ export function Reports() {
       const rentalContracts = contr.filter((c) => c.type === "locacao");
       const totalSalesValue = salesContracts.reduce((s, c) => s + (c.value || 0), 0);
       const totalRentalValue = rentalContracts.reduce((s, c) => s + (c.value || 0), 0);
-      const totalCommissions = contr.reduce((s, c) => s + ((c.value || 0) * (c.commission_pct || 0)) / 100, 0);
+      // Comissão gerada vem do registro de COMISSÕES — a entidade que carrega o
+      // valor. As duas tentativas anteriores liam campos que chegam nulos
+      // (`contract.commission_pct`) ou vazios (`deal.commission`), e o cartão
+      // exibia R$ 0 com comissões registradas no sistema.
+      const totalCommissions = kms.reduce((sum, c) => sum + commissionPaidValue(c), 0);
+      const commissionCount = kms.length;
 
       const totalLeads = lds.length;
       const leadsByStatus = lds.reduce<Record<string, number>>((acc, l) => {
@@ -405,9 +417,15 @@ export function Reports() {
       const completedAppointments = appointments.filter((a) => a.status === "Concluido").length;
       const cancelledAppointments = appointments.filter((a) => a.status === "Cancelado").length;
 
+      // Vínculo REAL, não rodízio. A distribuição por índice (i % agentes) dava a
+      // todo corretor a mesma fatia da carteira: todos apareciam com 1 lead e
+      // 100% de conversão, inclusive quem não tinha lead nenhum. Negócio tem
+      // broker_id e lead tem agentId — usar os dois é o que torna a métrica
+      // verificável.
       const agentPerformance = agents.map((agent) => {
-        const agentDeals = dls.filter((_, i) => i % agents.length === agents.indexOf(agent));
-        const agentLeads = lds.filter((_, i) => i % agents.length === agents.indexOf(agent));
+        const agentDeals = dls.filter((d) => d.brokerId === agent.id);
+        const agentLeads = lds.filter((l) => l.agentId === agent.id);
+        const convertedLeads = agentLeads.filter((l) => l.status === "Convertido").length;
         const agentAppointments = appointments.filter((a) => a.agentId === agent.id);
         return {
           id: agent.id,
@@ -416,12 +434,17 @@ export function Reports() {
           avatar: agent.avatar,
           deals: agentDeals.length,
           dealsValue: agentDeals.reduce((s, d) => s + d.value, 0),
+          // Comissão dos negócios do corretor: campo próprio do negócio, que o
+          // contrato não carrega (commission_pct vem nulo).
+          dealsCommission: agentDeals.reduce((s, d) => s + (d.commission || 0), 0),
           leads: agentLeads.length,
-          convertedLeads: agentLeads.filter((l) => l.status === "Convertido").length,
+          convertedLeads,
           appointments: agentAppointments.length,
           completedAppointments: agentAppointments.filter((a) => a.status === "Concluido").length,
-          conversionRate:
-            agentLeads.length > 0 ? (agentLeads.filter((l) => l.status === "Convertido").length / agentLeads.length) * 100 : 0,
+          // Sem lead não há taxa: 0% afirmaria "nenhuma conversão" e 100%
+          // afirmaria "converteu tudo". `null` é a resposta honesta e a interface
+          // mostra N/D.
+          conversionRate: agentLeads.length > 0 ? (convertedLeads / agentLeads.length) * 100 : null,
           avgResponseTime: null as number | null,
           satisfaction: null as string | null,
         };
@@ -439,6 +462,7 @@ export function Reports() {
         totalSalesValue,
         totalRentalValue,
         totalCommissions,
+        commissionCount,
         totalLeads,
         leadsByStatus,
         convertedLeads,
@@ -465,8 +489,8 @@ export function Reports() {
   );
 
   const analytics = useMemo(
-    () => computeAnalytics(filteredData.properties, filteredData.contracts, filteredData.leads, filteredData.transactions, filteredData.deals, financeCurrent),
-    [filteredData, computeAnalytics, financeCurrent],
+    () => computeAnalytics(filteredData.properties, filteredData.contracts, filteredData.leads, filteredData.transactions, filteredData.deals, commissions, financeCurrent),
+    [filteredData, computeAnalytics, commissions, financeCurrent],
   );
 
   const prevAnalytics = useMemo(() => {
@@ -510,7 +534,7 @@ export function Reports() {
       return dt >= prevFrom && dt <= prevTo;
     });
 
-    const prev = computeAnalytics(prevProps, prevContracts, prevLeads, prevTxns, prevDeals, financePrevious);
+    const prev = computeAnalytics(prevProps, prevContracts, prevLeads, prevTxns, prevDeals, commissions, financePrevious);
     return {
       portfolioValue: prev.portfolioValue,
       totalRevenue: prev.totalRevenue,
@@ -521,6 +545,7 @@ export function Reports() {
       totalSalesValue: prev.totalSalesValue,
       totalRentalValue: prev.totalRentalValue,
       totalCommissions: prev.totalCommissions,
+      commissionCount: prev.commissionCount,
       paidRevenue: prev.paidRevenue,
       pendingRevenue: prev.pendingRevenue,
       overdueRevenue: prev.overdueRevenue,
@@ -1389,14 +1414,12 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground">Comissões Geradas</h3>
-            <p className="text-caption text-muted-foreground">Total de comissoes sobre contratos ativos</p>
+            <p className="text-caption text-muted-foreground">
+              {"Soma das comissões registradas"}{analytics.commissionCount > 0 ? ` (${analytics.commissionCount})` : ""}
+            </p>
           </div>
         </div>
         <p className="text-3xl font-bold text-foreground">{currency(analytics.totalCommissions)}</p>
-        <div className="mt-3 h-2 bg-muted rounded-full overflow-hidden">
-          <div className="h-full bg-gradient-to-r from-violet-500 to-primary-500 rounded-full" style={{ width: "72%" }} />
-        </div>
-        <p className="text-xs text-muted-foreground mt-2">72% da meta trimestral atingida</p>
       </div>
 
       <ChartCard title="Distribuição por Tipo de Imóvel" subtitle="Segmentação do portfólio" delay={0.25}>
