@@ -185,6 +185,22 @@ export const resetPasswordWithRecoverySession = async (accessToken: string, refr
   await supabase.auth.signOut();
 };
 
+/**
+ * O fragmento do link de recuperação (#access_token=...&type=recovery) é apagado
+ * da URL pelo próprio cliente Supabase assim que o módulo carrega
+ * (`detectSessionInUrl`). Lendo `window.location.hash` depois disso, a tela de
+ * redefinição encontrava vazio e concluía "link inválido ou expirado" — mesmo
+ * com o link correto, com a sessão já disponível.
+ *
+ * Por isso o fragmento é capturado UMA vez na carga do módulo, antes do cliente
+ * processá-lo, e usado como fonte confiável.
+ */
+const recoveryHashSnapshot: string = (() => {
+  if (typeof window === 'undefined') return '';
+  const hash = window.location.hash || '';
+  return hash.includes('access_token') && hash.includes('type=recovery') ? hash : '';
+})();
+
 export const getRecoverySessionFromUrl = async (): Promise<{ accessToken: string; refreshToken: string } | null> => {
   const authAny = supabase.auth as any;
   if (typeof authAny.getSessionFromUrl === 'function') {
@@ -196,7 +212,8 @@ export const getRecoverySessionFromUrl = async (): Promise<{ accessToken: string
     }
   }
 
-  const hash = window.location.hash || '';
+  // Preferência pelo instantâneo: o hash ao vivo já pode ter sido limpo.
+  const hash = recoveryHashSnapshot || window.location.hash || '';
   const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
   const accessToken = params.get('access_token') || '';
   const refreshToken = params.get('refresh_token') || '';
