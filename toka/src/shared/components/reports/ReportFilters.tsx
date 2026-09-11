@@ -89,7 +89,12 @@ export function ReportFilters({ agents, propertyTypes, filters, onChange, onRese
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="overflow-hidden"
+            // Sem `overflow-hidden`: ele recortava as listas de Agente e Tipo de
+            // Imóvel, que abrem para baixo além da altura do painel. O z-50 das
+            // listas não resolvia porque o corte é do ancestral, não ordem de
+            // empilhamento. Durante a animação de entrada o conteúdo fica oculto
+            // pela própria opacidade.
+            style={{ willChange: "opacity" }}
           >
             <div className={clsx("px-4 pb-4 pt-1 flex flex-wrap items-end gap-4 border-t", "border-border")}>
               <div className="relative min-w-[180px]" ref={agentRef}>
