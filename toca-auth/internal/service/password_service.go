@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -45,9 +46,17 @@ func (s *PasswordService) ForgotPassword(ctx context.Context, req *auth.ForgotPa
 		return nil
 	}
 
+	// O link precisa cair na TELA DE REDEFINIÇÃO, não no login.
+	//
+	// O Supabase devolve a sessão de recuperação no fragmento da URL
+	// (#access_token=...&type=recovery) da página de redirect. Apontando para
+	// /login, o usuário via o formulário de login com os tokens ignorados no
+	// fragmento — o "link não abre a redefinição" relatado. A tela
+	// /reset-password lê esse fragmento via getRecoverySessionFromUrl.
 	redirectTo := ""
 	if s.config.FrontendURL != "" {
-		redirectTo = fmt.Sprintf("%s/login", s.config.FrontendURL)
+		base := strings.TrimRight(s.config.FrontendURL, "/")
+		redirectTo = fmt.Sprintf("%s/reset-password", base)
 	}
 
 	resetURL, err := s.authService.supabaseAuth.GenerateRecoveryLink(ctx, req.Email, redirectTo)
