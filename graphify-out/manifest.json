@@ -2990,8 +2990,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/commission_handler.go": {
-    "mtime": 1789045891.745345,
-    "ast_hash": "3ad81bad399deea1e9b6ef754a68decd",
+    "mtime": 1789046153.0119412,
+    "ast_hash": "aa556f2e09e1d6bb73a690d47124c3b7",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/commission_rules_handler.go": {
@@ -3010,8 +3010,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/financial_report_handler.go": {
-    "mtime": 1788978561.982835,
-    "ast_hash": "23893c1c1c7095dbc3812c0f2f3bbb5b",
+    "mtime": 1789047708.9796665,
+    "ast_hash": "146d107d6896753118764876cf26276a",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/fiscal_handler.go": {
@@ -3040,8 +3040,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/payout_order_handler.go": {
-    "mtime": 1788214850.6604002,
-    "ast_hash": "159161cca94c3ae633d1f2c469372340",
+    "mtime": 1789046136.8480353,
+    "ast_hash": "fd0839a33e1f8e85461deac7a2aa9ce0",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/portal_charge_handler.go": {
@@ -3100,8 +3100,8 @@
     "semantic_hash": "f73838a15e050728acf9ab162e4ab635"
   },
   "toca-financial/internal/handlers/router.go": {
-    "mtime": 1789045794.2493944,
-    "ast_hash": "6bdefc5397c3d172f4047ca49bdacd81",
+    "mtime": 1789046149.793108,
+    "ast_hash": "4c1a460b390ea34c52c69a72902c685a",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/sale_billing_plan_handler.go": {
@@ -3115,13 +3115,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/transaction_handler.go": {
-    "mtime": 1789045855.844756,
-    "ast_hash": "0b10d6e5e6c3769f4ba0761546e0e2e0",
+    "mtime": 1789046178.2626665,
+    "ast_hash": "d5e73b97a915eee51c55bd633943c533",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/transfer_handler.go": {
-    "mtime": 1789045871.3074112,
-    "ast_hash": "6cdd1b12ee29c2b56bc1af01f5ea75bc",
+    "mtime": 1789046178.2628977,
+    "ast_hash": "d8e287ecac3d46e2a9567e15bf5e9a61",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/utility_account_handler.go": {
@@ -3310,8 +3310,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/commission_service.go": {
-    "mtime": 1789044703.2802653,
-    "ast_hash": "c6d35336bc6449b34367184e14307280",
+    "mtime": 1789046047.4326482,
+    "ast_hash": "45f3e34cf1ce757edaf45c1c44c700b4",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/contract_financials.go": {
@@ -3495,8 +3495,8 @@
     "semantic_hash": "abf9a2fce527eb487234e217dd3722bd"
   },
   "toca-financial/internal/services/transaction_service.go": {
-    "mtime": 1789045710.8409028,
-    "ast_hash": "4b59dc8c054d19457fea51ce8f83c9e6",
+    "mtime": 1789046047.4340389,
+    "ast_hash": "be2e530bfc2b9553cca0379504440399",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/transaction_service_test.go": {
@@ -3525,8 +3525,8 @@
     "semantic_hash": "b3437ad452da2682827b9531a95b59ba"
   },
   "toca-financial/internal/services/transfer_service.go": {
-    "mtime": 1789044790.3533685,
-    "ast_hash": "8e3b85fa5fe23c5d92dfb575779d774a",
+    "mtime": 1789046047.4333742,
+    "ast_hash": "6384aa1f1247b692452fc581169dd2f8",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/utility_account_service.go": {
@@ -7050,8 +7050,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/ChargeDetailDrawer.tsx": {
-    "mtime": 1788478831.6561062,
-    "ast_hash": "b7483a68a0be7585048290a1bc569910",
+    "mtime": 1789047333.4263995,
+    "ast_hash": "d05820fa6007172907d59e5cd86f4717",
     "semantic_hash": ""
   },
   "toka/src/shared/components/ChargeReceiptModal.tsx": {
@@ -7070,8 +7070,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/CommissionDetailDrawer.tsx": {
-    "mtime": 1788730529.7716198,
-    "ast_hash": "9b3ca79da7a236352788a925ac95f945",
+    "mtime": 1789046982.8920963,
+    "ast_hash": "9b200c5fcc7a54b77efebfb54c353aec",
     "semantic_hash": ""
   },
   "toka/src/shared/components/CompanyLogo.tsx": {
@@ -7100,8 +7100,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/DocumentViewerDialog.tsx": {
-    "mtime": 1785804568.4067502,
-    "ast_hash": "608fd28b93995b900fde4a329ec47b30",
+    "mtime": 1789053601.6882513,
+    "ast_hash": "a9e58fd5dda093cf397b9b9c06f2875f",
     "semantic_hash": ""
   },
   "toka/src/shared/components/DocumentViewerStates.tsx": {
@@ -7165,18 +7165,18 @@
     "semantic_hash": "b9c7304f4180d592a124c4da650cf454"
   },
   "toka/src/shared/components/MarkPaidCommissionModal.tsx": {
-    "mtime": 1789045882.824424,
-    "ast_hash": "1f5e4e75d160f8ea09761cb6e140b849",
+    "mtime": 1789046282.165277,
+    "ast_hash": "29bad500d2e3e9179da3e06eeca39d0a",
     "semantic_hash": ""
   },
   "toka/src/shared/components/MarkPaidModal.test.tsx": {
-    "mtime": 1789045684.3319664,
-    "ast_hash": "92a1baaf44cb2924f909b4923f2e5d4c",
+    "mtime": 1789046359.1638544,
+    "ast_hash": "ffcbdbf4dcc3a139f17df747180af276",
     "semantic_hash": ""
   },
   "toka/src/shared/components/MarkPaidModal.tsx": {
-    "mtime": 1789045735.7636998,
-    "ast_hash": "c606b1c7e561b56fb7848f9715c960e3",
+    "mtime": 1789046306.3473516,
+    "ast_hash": "ff29785f461f5e654c1406f4575e8ca4",
     "semantic_hash": ""
   },
   "toka/src/shared/components/MatchedPropertiesCard.tsx": {
@@ -7230,8 +7230,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/PayoutOrderDetailModal.tsx": {
-    "mtime": 1788731420.6758332,
-    "ast_hash": "cb44e4a3581c4969c911a0cbbbe57905",
+    "mtime": 1789053409.2215233,
+    "ast_hash": "e099b83635ac666265c019ac93370853",
     "semantic_hash": ""
   },
   "toka/src/shared/components/PayoutOrderTable.tsx": {
@@ -7485,8 +7485,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/lancamentos/LancamentosTable.tsx": {
-    "mtime": 1788479141.5427685,
-    "ast_hash": "b279a7296d739a54d358ede823c74a9e",
+    "mtime": 1789047286.3903542,
+    "ast_hash": "30fdf1f8f0c0b82b8efff710b366698a",
     "semantic_hash": ""
   },
   "toka/src/shared/components/lancamentos/NovaComissaoModal.tsx": {
@@ -7960,8 +7960,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/ComissoesTab.tsx": {
-    "mtime": 1788978644.8904588,
-    "ast_hash": "a4a9d94e69bc3ef5211dab3729a989a3",
+    "mtime": 1789047299.5602112,
+    "ast_hash": "3c13a4cfc21f8f0031e09a1e88073f84",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/schema.ts": {
@@ -7980,8 +7980,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FinancialSettings.tsx": {
-    "mtime": 1788823637.4393737,
-    "ast_hash": "470de077ff1c4faf8b0b13722892774e",
+    "mtime": 1789046476.81385,
+    "ast_hash": "7407b3c4ca29e2458d733ae658499b06",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FiscalReports.tsx": {
@@ -8075,8 +8075,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Reports.tsx": {
-    "mtime": 1787694470.8675787,
-    "ast_hash": "4931c3e8a0ac0a42cd705bdb32472994",
+    "mtime": 1789080594.754437,
+    "ast_hash": "05544e5dc1365663389bdfdcc8102ac6",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ResetPassword.tsx": {
@@ -8185,8 +8185,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/queries/lancamentos.ts": {
-    "mtime": 1788978917.5603733,
-    "ast_hash": "ba60b71a50908154d6777abb0a0c3a03",
+    "mtime": 1789049238.2391078,
+    "ast_hash": "27be802a2290eb64d9664a178769297f",
     "semantic_hash": ""
   },
   "toka/src/shared/rentals/queries.ts": {
@@ -8280,8 +8280,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/services/financialReport.service.ts": {
-    "mtime": 1788907159.2683496,
-    "ast_hash": "64d70a8fcb0dae4568a405e509718ab3",
+    "mtime": 1789047050.4714332,
+    "ast_hash": "3353962d04be1b9a0700f3dda7fc0c58",
     "semantic_hash": ""
   },
   "toka/src/shared/services/fiscal.service.ts": {
@@ -10405,8 +10405,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/DocumentViewerDialog.test.tsx": {
-    "mtime": 1785026876.492226,
-    "ast_hash": "ecc7c7a1fcad3b968ed839a4fbed6412",
+    "mtime": 1789053593.2951057,
+    "ast_hash": "f5638340d9a3d9eecc4047a48635b73c",
     "semantic_hash": ""
   },
   "toka/src/shared/components/MediaImage.test.tsx": {
@@ -10480,8 +10480,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/context/FinanceContext.test.tsx": {
-    "mtime": 1788729927.1007323,
-    "ast_hash": "5fe32e2a196ecad0b3a606973cb144d6",
+    "mtime": 1789046906.721422,
+    "ast_hash": "976f4a91e07f8216bba0f614d1d1a6d6",
     "semantic_hash": ""
   },
   "toka/src/shared/hooks/useDataChangeRefresh.test.tsx": {
@@ -10895,8 +10895,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/transaction_handler_test.go": {
-    "mtime": 1788106527.327813,
-    "ast_hash": "9c7abb43e92c4bbe2ec3d651d2133681",
+    "mtime": 1789045957.8549592,
+    "ast_hash": "63150156671ed98e6ae107937e0bbcc9",
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/reconciliation_postgres_test.go": {
@@ -10980,8 +10980,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/transfer_lifecycle_conflict_test.go": {
-    "mtime": 1789045939.6770968,
-    "ast_hash": "475421ff7a8dea9d134f313f93dc9370",
+    "mtime": 1789045944.0463977,
+    "ast_hash": "d09921319f9580a1a40faead5d676123",
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/payout_order_postgres_revision_test.go": {
@@ -11050,8 +11050,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/commission_lifecycle_conflict_test.go": {
-    "mtime": 1788230004.3500545,
-    "ast_hash": "80d43b1eb56e2b4445a16220de115c9d",
+    "mtime": 1789045964.7978387,
+    "ast_hash": "1ae2428a3699119a35c7c9f72dcab806",
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/commission_deduction_migration_test.go": {
@@ -11225,8 +11225,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/ChargeDetailDrawer.test.tsx": {
-    "mtime": 1788288919.071026,
-    "ast_hash": "d8a2209251445b4f58739ddcec12cafc",
+    "mtime": 1789047201.535485,
+    "ast_hash": "c5ba41ca276e6e640d0f8e5d2670d3cd",
     "semantic_hash": ""
   },
   "docs/architecture/plans/compendio-financeiro-gap-analysis.md": {
@@ -11290,18 +11290,18 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/managed_bill_service.go": {
-    "mtime": 1787431984.4903252,
-    "ast_hash": "6664319f3af23da2f1fa95364e6601a3",
+    "mtime": 1789070497.2226696,
+    "ast_hash": "eb338fbb731aab2c735bf8f6dab6c384",
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/ManagedBillsPanel.test.tsx": {
-    "mtime": 1787430259.4152367,
-    "ast_hash": "349e9e38b3cc72c8d6cc10a96aac567d",
+    "mtime": 1789070592.921327,
+    "ast_hash": "c1a1b3b8c1bdc5f29eba33737b725331",
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/ManagedBillsPanel.tsx": {
-    "mtime": 1788383506.488836,
-    "ast_hash": "8b51a8a763ce122109c52479026689f7",
+    "mtime": 1789070576.642932,
+    "ast_hash": "abb39c59fec99c8ef5907b8d19caca15",
     "semantic_hash": ""
   },
   "toka/src/shared/services/managedBill.service.ts": {
@@ -11315,8 +11315,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/managed_bill_handler.go": {
-    "mtime": 1787428992.08796,
-    "ast_hash": "2591613881ac214725eb2fd7535b84e8",
+    "mtime": 1789070514.2315629,
+    "ast_hash": "a50cfc45124d5ff10a2e71ed47f4daeb",
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/managed_bill_postgres_test.go": {
@@ -11325,8 +11325,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/managed_bill_handler_test.go": {
-    "mtime": 1787429002.1807246,
-    "ast_hash": "ca830ff3417d7959bc55aff1522b51cd",
+    "mtime": 1789050246.580009,
+    "ast_hash": "01377c017e7e8dd9f66121dc88683658",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/managed_bill_service_test.go": {
@@ -11545,8 +11545,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/MarkPaidCommissionModal.test.tsx": {
-    "mtime": 1789045867.7435637,
-    "ast_hash": "139ba16b08992c902d48d909c82fbceb",
+    "mtime": 1789046326.2668755,
+    "ast_hash": "4b922fba3c13f4b628f2d0e01f68c9f4",
     "semantic_hash": ""
   },
   "toka/src/shared/components/lancamentos/DivergenceResolutionCard.tsx": {
@@ -11910,13 +11910,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/ProcessRepasseModal.test.tsx": {
-    "mtime": 1789044510.9680698,
-    "ast_hash": "3a47a026ddc5ef7044a3a915efcfaef6",
+    "mtime": 1789046326.2676027,
+    "ast_hash": "0a50921099e3f388971cf1c2fe69bea7",
     "semantic_hash": ""
   },
   "toka/src/shared/components/ProcessRepasseModal.tsx": {
-    "mtime": 1789044517.629364,
-    "ast_hash": "154412a7fcec40038ced0ef90596ebf4",
+    "mtime": 1789046382.1868854,
+    "ast_hash": "1b717b1d0b9fef3f04447be7133c5f45",
     "semantic_hash": ""
   },
   "toka/src/shared/components/SettlementEffects.tsx": {
@@ -11975,8 +11975,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ConciliacaoPage.tsx": {
-    "mtime": 1788978749.8651464,
-    "ast_hash": "232c4b62d0a1ce1c0aee84ba3955514c",
+    "mtime": 1789047078.0922222,
+    "ast_hash": "3f2d3ffebb50dcfc6f015a3fb41cd2ba",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ContasPage.tsx": {
@@ -11985,8 +11985,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/TransactionDetailSlideover.tsx": {
-    "mtime": 1788782062.7990255,
-    "ast_hash": "089c76d9f7e46c54e526fa224471c650",
+    "mtime": 1789047259.39739,
+    "ast_hash": "536ed5e2a7c80522915fb34f798dd475",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/listGroups.test.ts": {
@@ -12130,8 +12130,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/TransactionDetailSlideover.test.tsx": {
-    "mtime": 1788782063.091409,
-    "ast_hash": "684e8c2dcd747aacf27f5f8435ef63ff",
+    "mtime": 1789047250.4104826,
+    "ast_hash": "741b129375bb05e53d5a7b180cc48905",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Rentals/RentalDetailView.test.tsx": {
@@ -12300,18 +12300,18 @@
     "semantic_hash": ""
   },
   "toka/src/shared/services/collectPages.test.ts": {
-    "mtime": 1788978889.2667658,
-    "ast_hash": "574a0082f155f698cea590d9c29e28cb",
+    "mtime": 1789047669.8708425,
+    "ast_hash": "51dde8506f20a670217adb72309e4741",
     "semantic_hash": ""
   },
   "toka/src/shared/services/collectPages.ts": {
-    "mtime": 1788978561.6955209,
-    "ast_hash": "6557cfb7ab1d710caa931c7020822eac",
+    "mtime": 1789047676.9579675,
+    "ast_hash": "9fb37096475d50750ee3b93379abaf75",
     "semantic_hash": ""
   },
   "toka/src/shared/services/financialLists.ts": {
-    "mtime": 1788978561.808391,
-    "ast_hash": "ac5039fb955e73402d070b7ac3f43c17",
+    "mtime": 1789049221.9794445,
+    "ast_hash": "487181343dd53862acc11b843b5c5260",
     "semantic_hash": ""
   },
   "docs/reviews/2026-09-09-financeiro-review.md": {
@@ -12325,8 +12325,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/proof_policy.go": {
-    "mtime": 1789044616.6536932,
-    "ast_hash": "54803dbe96df07bea3f498e3a1a16555",
+    "mtime": 1789046168.4504132,
+    "ast_hash": "ea6fb71e6ae32f0658cc5fdd65e70b6e",
     "semantic_hash": ""
   },
   "toka/src/shared/hooks/useProofUpload.ts": {
@@ -12350,8 +12350,98 @@
     "semantic_hash": ""
   },
   "docs/diagnostics/2026-09-10-plano-implementacao-fluxo-financeiro.md": {
-    "mtime": 1789044046.7056544,
-    "ast_hash": "68fabb092057e85cec7fda8197b4e92d",
+    "mtime": 1789049323.481117,
+    "ast_hash": "9bc6086e4b221e4f040d71754ac55879",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/finance_authority.go": {
+    "mtime": 1789070509.4217958,
+    "ast_hash": "a2efeccf87a24bee77e040f0c458f514",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/financial_report_summary_range_test.go": {
+    "mtime": 1789047732.1649487,
+    "ast_hash": "0c2988082792ae241ae12b0b852f55d8",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/financial_timezone.go": {
+    "mtime": 1789047695.410901,
+    "ast_hash": "e79dcbda83abd1cecb12b13cc47d70c5",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/financial_timezone_test.go": {
+    "mtime": 1789047743.3342094,
+    "ast_hash": "d4f87526512b71ef8dba0761c5117121",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/proof_policy.go": {
+    "mtime": 1789046074.2805605,
+    "ast_hash": "38e5723bdbb018803365ba9574ff2e8f",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/proof_policy_test.go": {
+    "mtime": 1789046426.0794952,
+    "ast_hash": "7644c551ec8887aa88fc9fcb03e64b01",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/separation_of_duties_test.go": {
+    "mtime": 1789070559.4662185,
+    "ast_hash": "5c014a1fc04eaf978403de6df94d6fa5",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/services/managed_bill_pay_conflict_test.go": {
+    "mtime": 1789070548.7010841,
+    "ast_hash": "7586aa048cab5d0084d913fd85289e33",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/services/separation_of_duties.go": {
+    "mtime": 1789070488.369916,
+    "ast_hash": "b6705f7a9001b606f45b34cb3e6fe809",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/CommissionDetailDrawer.test.tsx": {
+    "mtime": 1789046938.4395514,
+    "ast_hash": "ddf8277d5667c3df291b94c548be4e60",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/PayoutOrderDetailModal.test.tsx": {
+    "mtime": 1789053423.771659,
+    "ast_hash": "6c0cc553005bed8d34d572a13f916b3e",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/finance/ReconciliationReportSection.test.tsx": {
+    "mtime": 1789047132.87859,
+    "ast_hash": "dd41788084c03f7dccb6458a63b0e014",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/finance/ReconciliationReportSection.tsx": {
+    "mtime": 1789047114.5844402,
+    "ast_hash": "e63e91c85da87cefcb8ade13956a9869",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useProofPolicy.ts": {
+    "mtime": 1789046211.216275,
+    "ast_hash": "cf8d56c50d79aeb9e1e97f1214a506b1",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/reports/financeTotals.test.ts": {
+    "mtime": 1789080404.9599638,
+    "ast_hash": "2c30a7b1299301bb281f800a6602a7aa",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/reports/financeTotals.ts": {
+    "mtime": 1789079884.446884,
+    "ast_hash": "7664ae623ef568d4c6d4b27f49ca3256",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/ui/TooltipText.test.tsx": {
+    "mtime": 1789047349.4503796,
+    "ast_hash": "652a2d927d71ee6cf07707c22c7fa872",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/ui/TooltipText.tsx": {
+    "mtime": 1789047273.8520777,
+    "ast_hash": "7e2c45ed7082b327f6250fa385a52075",
     "semantic_hash": ""
   }
 }
