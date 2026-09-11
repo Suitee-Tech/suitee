@@ -119,10 +119,13 @@ describe("financeTotals · fronteira econômica da imobiliária", () => {
       [paidCommission(1000, "2026-09-06T10:00:00Z")],
       window2026,
     );
-    expect(monthly.map((b) => b.month)).toEqual(["2026-09", "2026-10"]);
-    expect(monthly[0].revenue).toBe(100);
-    expect(monthly[0].expense).toBe(1000);
-    expect(monthly[1].revenue).toBe(27120);
+    // A série cobre o ano inteiro; o que importa é o valor cair no mês certo.
+    const setembro = monthly.find((b) => b.month === "2026-09")!;
+    const outubro = monthly.find((b) => b.month === "2026-10")!;
+    expect(setembro.revenue).toBe(100);
+    expect(setembro.expense).toBe(1000);
+    expect(outubro.revenue).toBe(27120);
+    expect(monthly.find((b) => b.month === "2026-08")!.revenue).toBe(0);
     expect(monthLabelOf("2026-09")).toBe("Set");
   });
 
@@ -164,5 +167,21 @@ describe("financeTotals · fronteira econômica da imobiliária", () => {
     const totals = computeFinanceTotals([dentro, fora], [], [], setembro);
     expect(totals.revenue).toBe(100);
     expect(totals.received).toBe(100);
+  });
+
+  // O gráfico mensal precisa da linha do tempo completa: uma barra isolada não
+  // situa o mês no ano e parece dado faltando.
+  it("a série mensal cobre os doze meses do ano, com zero onde não há movimento", () => {
+    const monthly = computeFinanceMonthly(
+      [rentCharge("PAID", "2026-09-05T10:00:00Z")],
+      [],
+      { from: new Date("2026-01-01"), to: new Date("2026-12-31T23:59:59") },
+    );
+    expect(monthly).toHaveLength(12);
+    expect(monthly[0].month).toBe("2026-01");
+    expect(monthly[11].month).toBe("2026-12");
+    expect(monthly[8].month).toBe("2026-09");
+    expect(monthly[8].revenue).toBe(100);
+    expect(monthly[0].revenue).toBe(0);
   });
 });
