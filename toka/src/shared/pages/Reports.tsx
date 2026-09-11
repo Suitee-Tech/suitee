@@ -60,6 +60,7 @@ import { useCalendarContext } from "../context/CalendarContext";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { ContractStatus } from "../contracts/types";
 import { formatPropertyAddress, resolvePropertyDisplay } from "../data";
+import { propertyStatusFromBackend } from "../lib/properties/mappers";
 import { ReportKPICard } from "../components/reports/ReportKPICard";
 import { ChartCard } from "../components/reports/ChartCard";
 import { ExportReportModal, type ExportConfig } from "../components/ExportReportModal";
@@ -358,12 +359,20 @@ export function Reports() {
       finance: FinancePeriodTotals,
     ) => {
       const totalProperties = props.length;
+      // O status chega CRU da API ("rented"/"sold") e precisa do rótulo do
+      // domínio ("Alugado"/"Vendido"): sem isso o gráfico mostra a chave interna,
+      // que não é o que o operador lê no resto do sistema.
       const propertiesByStatus = props.reduce<Record<string, number>>((acc, p) => {
-        acc[p.status] = (acc[p.status] || 0) + 1;
+        const raw = String(p.status ?? "").trim();
+        const label = propertyStatusFromBackend[raw] ?? raw ?? "";
+        const key = label || "Sem status";
+        acc[key] = (acc[key] || 0) + 1;
         return acc;
       }, {});
       const propertiesByType = props.reduce<Record<string, number>>((acc, p) => {
-        const key = propertyTypeLabel(p.type);
+        // `propertyTypeLabel` devolve string vazia quando o tipo não vem; um
+        // balde com chave vazia não é legível e vira um setor sem nome.
+        const key = propertyTypeLabel(p.type) || "Não informado";
         acc[key] = (acc[key] || 0) + 1;
         return acc;
       }, {});
@@ -592,12 +601,17 @@ export function Reports() {
     return stages;
   }, [analytics.dealsByStage]);
 
-  const propertyTypeData = useMemo(() => Object.entries(analytics.propertiesByType).map(([name, value]) => ({ name, value })), [analytics.propertiesByType]);
+  // Valor numérico garantido e entradas vazias fora: o Recharts desenha um setor
+  // sem geometria quando o valor não é um número válido, e o gráfico fica em
+  // branco com a legenda presente.
+  const toPieData = (buckets: Record<string, number>) =>
+    Object.entries(buckets)
+      .map(([name, value]) => ({ name: name || "Não informado", value: Number(value) || 0 }))
+      .filter((item) => item.value > 0);
 
-  const propertyStatusData = useMemo(
-    () => Object.entries(analytics.propertiesByStatus).map(([name, value]) => ({ name, value })),
-    [analytics.propertiesByStatus],
-  );
+  const propertyTypeData = useMemo(() => toPieData(analytics.propertiesByType), [analytics.propertiesByType]);
+
+  const propertyStatusData = useMemo(() => toPieData(analytics.propertiesByStatus), [analytics.propertiesByStatus]);
 
   // O gráfico é da CARTEIRA DE COBRANÇAS: valores brutos arrecadados, a
   // receber e vencidos — não a fronteira econômica da agência.
@@ -1161,8 +1175,8 @@ function OverviewTab({
               <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(value) => currency(Number(value))} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="receita" name="Receita" fill={COLORS.primary} radius={[4, 4, 0, 0]} className="cursor-pointer" />
-              <Bar dataKey="despesa" name="Despesa" fill={COLORS.rose} radius={[4, 4, 0, 0]} className="cursor-pointer" />
+              <Bar dataKey="receita" name="Receita" fill={COLORS.primary} radius={[4, 4, 0, 0]} className="cursor-pointer"  isAnimationActive={false} />
+              <Bar dataKey="despesa" name="Despesa" fill={COLORS.rose} radius={[4, 4, 0, 0]} className="cursor-pointer"  isAnimationActive={false} />
             </BarChart>
           </RC>
         </ChartCard>
@@ -1180,7 +1194,7 @@ function OverviewTab({
                 dataKey="value"
                 onClick={(entry: any) => onDrillDownPropertyType(entry.name)}
                 className="cursor-pointer"
-              >
+ isAnimationActive={false}>
                 {propertyTypeData.map((_: any, i: number) => (
                   <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                 ))}
@@ -1212,7 +1226,7 @@ function OverviewTab({
                 contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
                 formatter={(value, name) => [name === "valor" ? currency(Number(value)) : value, name === "valor" ? "Valor" : "Quantidade"]}
               />
-              <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]} />
+              <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]}  isAnimationActive={false} />
             </BarChart>
           </RC>
         </ChartCard>
@@ -1372,8 +1386,8 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
               <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Area type="monotone" dataKey="vendas" name="Vendas" stroke={COLORS.primary} fill="url(#gradVendas)" strokeWidth={2} />
-              <Area type="monotone" dataKey="locacoes" name="Locações" stroke={COLORS.emerald} fill="url(#gradLocacoes)" strokeWidth={2} />
+              <Area type="monotone" dataKey="vendas" name="Vendas" stroke={COLORS.primary} fill="url(#gradVendas)" strokeWidth={2}  isAnimationActive={false} />
+              <Area type="monotone" dataKey="locacoes" name="Locações" stroke={COLORS.emerald} fill="url(#gradLocacoes)" strokeWidth={2}  isAnimationActive={false} />
             </AreaChart>
           </RC>
         </ChartCard>
@@ -1401,8 +1415,8 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
             <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`} />
             <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar dataKey="valorVendas" name="Volume Vendas" fill={COLORS.primary} radius={[4, 4, 0, 0]} />
-            <Bar dataKey="valorLocacoes" name="Volume Locações" fill={COLORS.teal} radius={[4, 4, 0, 0]} />
+            <Bar dataKey="valorVendas" name="Volume Vendas" fill={COLORS.primary} radius={[4, 4, 0, 0]}  isAnimationActive={false} />
+            <Bar dataKey="valorLocacoes" name="Volume Locações" fill={COLORS.teal} radius={[4, 4, 0, 0]}  isAnimationActive={false} />
           </BarChart>
         </RC>
       </ChartCard>
@@ -1547,7 +1561,7 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
                 paddingAngle={3}
                 dataKey="value"
                 label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
-              >
+ isAnimationActive={false}>
                 {leadSourceData.map((_: any, i: number) => (
                   <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                 ))}
@@ -1578,8 +1592,8 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
               formatter={(v, name) => [name === "valor" ? currency(Number(v)) : v, name === "valor" ? "Valor" : "Quantidade"]}
             />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]} />
-            <Bar dataKey="valor" name="Valor" fill={COLORS.emerald} radius={[0, 4, 4, 0]} />
+            <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]}  isAnimationActive={false} />
+            <Bar dataKey="valor" name="Valor" fill={COLORS.emerald} radius={[0, 4, 4, 0]}  isAnimationActive={false} />
           </BarChart>
         </RC>
       </ChartCard>
@@ -1736,9 +1750,9 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
               <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Area type="monotone" dataKey="entradas" name="Entradas" stroke={COLORS.emerald} fill="url(#gradEntrada)" strokeWidth={2} />
-              <Area type="monotone" dataKey="saidas" name="Saidas" stroke={COLORS.rose} fill="url(#gradSaida)" strokeWidth={2} />
-              <Line type="monotone" dataKey="saldo" name="Saldo" stroke={COLORS.primary} strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 3, fill: COLORS.primary }} />
+              <Area type="monotone" dataKey="entradas" name="Entradas" stroke={COLORS.emerald} fill="url(#gradEntrada)" strokeWidth={2}  isAnimationActive={false} />
+              <Area type="monotone" dataKey="saidas" name="Saidas" stroke={COLORS.rose} fill="url(#gradSaida)" strokeWidth={2}  isAnimationActive={false} />
+              <Line type="monotone" dataKey="saldo" name="Saldo" stroke={COLORS.primary} strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 3, fill: COLORS.primary }}  isAnimationActive={false} />
             </AreaChart>
           </RC>
         </ChartCard>
@@ -1757,7 +1771,7 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
                 label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
                 onClick={(entry: any) => onDrillDownRevenueStatus(entry.name)}
                 className="cursor-pointer"
-              >
+ isAnimationActive={false}>
                 {revenueByStatusData.map((entry: any, i: number) => (
                   <Cell key={i} fill={entry.fill} />
                 ))}
@@ -1776,9 +1790,9 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
             <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
             <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Line type="monotone" dataKey="receita" name="Receita" stroke={COLORS.emerald} strokeWidth={2.5} dot={{ r: 3 }} />
-            <Line type="monotone" dataKey="despesa" name="Despesa" stroke={COLORS.rose} strokeWidth={2.5} dot={{ r: 3 }} />
-            <Line type="monotone" dataKey="lucro" name="Lucro" stroke={COLORS.primary} strokeWidth={2.5} dot={{ r: 3 }} />
+            <Line type="monotone" dataKey="receita" name="Receita" stroke={COLORS.emerald} strokeWidth={2.5} dot={{ r: 3 }}  isAnimationActive={false} />
+            <Line type="monotone" dataKey="despesa" name="Despesa" stroke={COLORS.rose} strokeWidth={2.5} dot={{ r: 3 }}  isAnimationActive={false} />
+            <Line type="monotone" dataKey="lucro" name="Lucro" stroke={COLORS.primary} strokeWidth={2.5} dot={{ r: 3 }}  isAnimationActive={false} />
           </LineChart>
         </RC>
       </ChartCard>
