@@ -261,5 +261,16 @@ export function computeFinanceMonthly(
     bucketFor(monthKeyOf(commissionEconomicDate(commission))).expense += commissionPaidValue(commission);
   }
 
-  return Array.from(buckets.values()).sort((a, b) => a.month.localeCompare(b.month));
+  // Completa os doze meses do ano corrente.
+  //
+  // Sem isto o gráfico "Receita Mensal" desenhava só os meses COM movimento: com
+  // uma única competência lançada ele exibia uma barra isolada, sem o resto da
+  // linha do tempo. Quem olha não consegue situar o mês no ano — e um painel
+  // anual que mostra um mês só parece dado faltando, não ausência de movimento.
+  // A série dos lançamentos (buildMonthlySummary) já preenche os doze.
+  const year = window.to.getFullYear();
+  return MONTHS_PT.map((_, index) => {
+    const month = `${year}-${String(index + 1).padStart(2, "0")}`;
+    return buckets.get(month) ?? { month, revenue: 0, expense: 0 };
+  });
 }
