@@ -4,6 +4,7 @@ import {
   chargeAgencyCents,
   chargeOpenCents,
   chargeReceivableStatus,
+  computeChargePortfolio,
   computeFinanceMonthly,
   computeFinanceTotals,
   monthLabelOf,
@@ -134,5 +135,34 @@ describe("financeTotals · fronteira econômica da imobiliária", () => {
       september,
     );
     expect(totals.revenue).toBe(100);
+  });
+
+  // A carteira aberta é fotografia: amarrá-la à janela escondia 29 cobranças
+  // em aberto porque venciam fora do período selecionado.
+  it("a carteira aberta não depende da janela de datas", () => {
+    const future = rentCharge("PENDING", undefined, "2029-03-10");
+    const pastDue = rentCharge("OVERDUE", undefined, "2025-01-10");
+
+    const estreita = { from: new Date("2026-09-01"), to: new Date("2026-09-30T23:59:59") };
+    const totals = computeFinanceTotals([future, pastDue], [], [], estreita);
+
+    // A janela é só de setembro, mas a carteira inteira aparece.
+    expect(totals.pending).toBe(1000);
+    expect(totals.overdue).toBe(1000);
+    expect(totals.revenue).toBe(0);
+
+    const portfolio = computeChargePortfolio([future, pastDue, rentCharge("PAID", "2026-09-05T10:00:00Z")]);
+    expect(portfolio.pending).toBe(1000);
+    expect(portfolio.overdue).toBe(1000);
+    expect(portfolio.grossReceived).toBe(1000);
+  });
+
+  it("a receita recebida continua restrita ao período", () => {
+    const dentro = rentCharge("PAID", "2026-09-05T10:00:00Z");
+    const fora = rentCharge("PAID", "2026-08-05T10:00:00Z");
+    const setembro = { from: new Date("2026-09-01"), to: new Date("2026-09-30T23:59:59") };
+    const totals = computeFinanceTotals([dentro, fora], [], [], setembro);
+    expect(totals.revenue).toBe(100);
+    expect(totals.received).toBe(100);
   });
 });
