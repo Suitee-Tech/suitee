@@ -90,12 +90,52 @@ export interface FinancePeriodTotals {
   transfers: number;
   /** Receita própria recebida (cobranças pagas), em reais. */
   received: number;
-  /** A receber: saldo aberto de cobranças pendentes, em reais. */
+  /** A receber: saldo aberto da carteira (fotografia, não do período). */
   pending: number;
-  /** Em atraso: saldo aberto de cobranças vencidas, em reais. */
+  /** Em atraso: saldo aberto vencido da carteira (fotografia). */
   overdue: number;
-  /** Cobranças pagas no período, em reais (valor arrecadado bruto). */
+  /** Arrecadado bruto da carteira (fotografia). */
   grossReceived: number;
+}
+
+/**
+ * Posição da carteira de cobranças — uma FOTOGRAFIA, não um recorte de período.
+ *
+ * "A receber" e "em atraso" listam o que está em aberto hoje. Amarrá-los à
+ * janela do relatório escondia a carteira inteira quando as parcelas venciam
+ * fora do período (uma locação de 30 meses, por exemplo): o painel mostrava
+ * R$ 0 a receber com 29 cobranças em aberto.
+ */
+export interface ChargePortfolio {
+  /** Saldo aberto de cobranças pendentes, em reais. */
+  pending: number;
+  /** Saldo aberto de cobranças vencidas, em reais. */
+  overdue: number;
+  /** Valor bruto das cobranças já pagas, em reais — independente de período. */
+  grossReceived: number;
+}
+
+export function computeChargePortfolio(charges: Charge[]): ChargePortfolio {
+  let pendingCents = 0;
+  let overdueCents = 0;
+  let grossReceivedCents = 0;
+
+  for (const charge of charges) {
+    const status = chargeReceivableStatus(charge);
+    if (status === "pago") {
+      grossReceivedCents += chargeTotalCents(charge);
+    } else if (status === "vencido") {
+      overdueCents += chargeOpenCents(charge);
+    } else {
+      pendingCents += chargeOpenCents(charge);
+    }
+  }
+
+  return {
+    pending: centsToReais(pendingCents),
+    overdue: centsToReais(overdueCents),
+    grossReceived: centsToReais(grossReceivedCents),
+  };
 }
 
 export interface FinanceMonthlyBucket {
@@ -148,24 +188,14 @@ export function computeFinanceTotals(
   let commissionExpenseCents = 0;
   let transfersCents = 0;
   let receivedCents = 0;
-  let pendingCents = 0;
-  let overdueCents = 0;
-  let grossReceivedCents = 0;
 
+  // Receita recebida é do PERÍODO (cobranças pagas na janela). A carteira
+  // aberta vem de computeChargePortfolio, que é fotografia.
   for (const charge of charges) {
-    const date = chargeEconomicDate(charge);
-    if (!inWindow(date)) continue;
-
-    const status = chargeReceivableStatus(charge);
-    if (status === "pago") {
-      revenueCents += chargeAgencyCents(charge);
-      receivedCents += chargeAgencyCents(charge);
-      grossReceivedCents += chargeTotalCents(charge);
-    } else if (status === "vencido") {
-      overdueCents += chargeOpenCents(charge);
-    } else {
-      pendingCents += chargeOpenCents(charge);
-    }
+    if (!inWindow(chargeEconomicDate(charge))) continue;
+    if (chargeReceivableStatus(charge) !== "pago") continue;
+    revenueCents += chargeAgencyCents(charge);
+    receivedCents += chargeAgencyCents(charge);
   }
 
   for (const transfer of transfers) {
@@ -182,14 +212,16 @@ export function computeFinanceTotals(
     commissionExpenseCents += Math.round(commissionPaidValue(commission) * 100);
   }
 
+  const portfolio = computeChargePortfolio(charges);
+
   return {
     revenue: centsToReais(revenueCents),
     commissionExpense: centsToReais(commissionExpenseCents),
     transfers: centsToReais(transfersCents),
     received: centsToReais(receivedCents),
-    pending: centsToReais(pendingCents),
-    overdue: centsToReais(overdueCents),
-    grossReceived: centsToReais(grossReceivedCents),
+    pending: portfolio.pending,
+    overdue: portfolio.overdue,
+    grossReceived: portfolio.grossReceived,
   };
 }
 
