@@ -70,6 +70,7 @@ import { MediaImage } from "../components/MediaImage";
 import { Button } from "../ui/button";
 import { financialReportService } from "../services/financialReport.service";
 import { useFinancialRead } from "../hooks/useFinancialRead";
+import { applyFinanceFilters } from "../lib/reports/financeFilters";
 import {
   chargeEconomicDate,
   chargeReceivableStatus,
@@ -121,6 +122,11 @@ function resolveReportWindow(filters: ReportFilterState, period: string): { from
     from = base;
   }
   return { from, to };
+}
+
+/** Filtros que os agregados do servidor não sabem aplicar. */
+function hasFinanceDimensionFilters(filters: ReportFilterState): boolean {
+  return filters.propertyTypes.length > 0 || filters.agentIds.length > 0;
 }
 
 function dateOnly(value: Date): string {
@@ -219,6 +225,10 @@ export function Reports() {
   // Totais autoritativos vêm do servidor (DRE usa a fronteira econômica);
   // a granularidade local usa as mesmas listas que a Conferência.
   const rangeKey = `${dateOnly(reportWindow.from)}/${dateOnly(reportWindow.to)}`;
+  // Só busca o agregado do servidor quando o filtro ativo é o que ele entende
+  // (período). Com imóvel ou corretor selecionado, o agregado do servidor
+  // ignoraria o filtro e o cartão divergiria dos gráficos.
+  const serverAggregateApplies = !hasFinanceDimensionFilters(filters);
   const periodRead = useFinancialRead(
     `reports.finance.${rangeKey}`,
     useCallback(
@@ -229,8 +239,9 @@ export function Reports() {
         ]).then(([dre, cashflow]) => ({ dre, cashflow })),
       [rangeKey],
     ),
+    serverAggregateApplies,
   );
-  const dre = periodRead.data?.dre;
+  const dre = serverAggregateApplies ? periodRead.data?.dre : undefined;
   const cashflow = periodRead.data?.cashflow;
 
   // Janela anterior, para a comparação "vs. período anterior" usar a MESMA
@@ -242,8 +253,9 @@ export function Reports() {
       () => financialReportService.dre({ from: dateOnly(prevWindow.from), to: dateOnly(prevWindow.to) }),
       [prevRangeKey],
     ),
+    serverAggregateApplies,
   );
-  const prevDre = prevPeriodRead.data;
+  const prevDre = serverAggregateApplies ? prevPeriodRead.data : undefined;
   const [showPeriod, setShowPeriod] = useState(false);
   const [exportConfig, setExportConfig] = useState<ExportConfig | null>(null);
   const [drillDown, setDrillDown] = useState<DrillDownData | null>(null);
@@ -255,7 +267,11 @@ export function Reports() {
   const { agents } = useAgentsContext();
   const { transactions, charges, transfers } = useFinanceContext();
   const { deals } = useEsteiraDeals();
-  const commissionsRead = useFinancialRead("reports.commissions", () => listAllCommissions());
+  const commissionsRead = useFinancialRead(
+    "reports.commissions",
+    () => listAllCommissions(),
+    activeTab === "finance",
+  );
   const commissions = commissionsRead.data ?? [];
   const { tickets } = useMaintenanceContext();
   const { appointments } = useCalendarContext();
@@ -304,19 +320,25 @@ export function Reports() {
 
   // ── Finanças: fonte econômica correta ─────────────────────────────────────
   // Receita é a PARCELA PRÓPRIA da imobiliária (taxa/intermediação), não o valor
-  // arrecadado de terceiros. A granularidade local usa as mesmas listas da
-  // Conferência; os totais do cartão usam a DRE do servidor.
+  // arrecadado de terceiros. Os endpoints do servidor aceitam só período, então
+  // imóvel e corretor são aplicados aqui — sem isso o cartão exibiria o total da
+  // carteira como se fosse do filtro selecionado.
+  const financeLists = useMemo(
+    () => applyFinanceFilters(charges, transfers, commissions, properties, contracts, filters),
+    [charges, transfers, commissions, properties, contracts, filters],
+  );
+
   const financeCurrent = useMemo<FinancePeriodTotals>(
-    () => computeFinanceTotals(charges, transfers, commissions, reportWindow),
-    [charges, transfers, commissions, reportWindow],
+    () => computeFinanceTotals(financeLists.charges, financeLists.transfers, financeLists.commissions, reportWindow),
+    [financeLists, reportWindow],
   );
   const financePrevious = useMemo<FinancePeriodTotals>(
-    () => computeFinanceTotals(charges, transfers, commissions, prevWindow),
-    [charges, transfers, commissions, prevWindow],
+    () => computeFinanceTotals(financeLists.charges, financeLists.transfers, financeLists.commissions, prevWindow),
+    [financeLists, prevWindow],
   );
   const financeMonthly = useMemo<FinanceMonthlyBucket[]>(
-    () => computeFinanceMonthly(charges, commissions, reportWindow),
-    [charges, commissions, reportWindow],
+    () => computeFinanceMonthly(financeLists.charges, financeLists.commissions, reportWindow),
+    [financeLists, reportWindow],
   );
 
   const computeAnalytics = useCallback(
@@ -697,12 +719,10 @@ export function Reports() {
 
   const handleDrillDownRevenueStatus = useCallback(
     (status: string) => {
-      // Drill-down sobre cobranças: a receita do status é a carteira de
-      // cobranças correspondente, não lançamentos do ledger.
-      const matched = charges.filter((c) => {
-        const label = chargeStatusLabel(c);
-        return label === status;
-      });
+      // Drill-down sobre a MESMA carteira do gráfico (já filtrada por imóvel e
+      // corretor): abrir um painel com cobranças fora do filtro contradiria o
+      // número clicado.
+      const matched = financeLists.charges.filter((c) => chargeStatusLabel(c) === status);
       setDrillDown({
         title: `Cobranças: ${status}`,
         subtitle: `${matched.length} cobrança(s)`,
@@ -725,7 +745,7 @@ export function Reports() {
         })),
       });
     },
-    [charges],
+    [financeLists],
   );
 
   const handleExportOverview = useCallback(() => {
@@ -997,6 +1017,7 @@ export function Reports() {
                 dre={dre}
                 prevDre={prevDre}
                 financeCurrent={financeCurrent}
+                dimensionFilterActive={!serverAggregateApplies}
               />
             )}
             {activeTab === "performance" && <PerformanceTab analytics={analytics} agentRadarData={agentRadarData} />}
@@ -1100,7 +1121,7 @@ function OverviewTab({
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
         >
           <ComparisonIndicator currentValue={analytics.portfolioValue} previousValue={prevAnalytics.portfolioValue} format={currency} label="Atual" previousLabel="Anterior" />
-          <ComparisonIndicator currentValue={analytics.totalRevenue} previousValue={prevAnalytics.totalRevenue} format={currency} label="Receita Atual" previousLabel="Receita Ant." />
+          <ComparisonIndicator currentValue={revenueTotal} previousValue={prevAnalytics.totalRevenue} format={currency} label="Receita Atual" previousLabel="Receita Ant." />
           <ComparisonIndicator currentValue={analytics.totalLeads} previousValue={prevAnalytics.totalLeads} format={(v) => String(v)} label="Leads Atual" previousLabel="Leads Ant." />
           <ComparisonIndicator currentValue={analytics.pipelineValue} previousValue={prevAnalytics.pipelineValue} format={currency} label="Pipeline Atual" previousLabel="Pipeline Ant." />
         </motion.div>
@@ -1578,7 +1599,11 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
   );
 }
 
-function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueData, revenueByStatusData, cashFlowData, onDrillDownRevenueStatus, dre, prevDre, financeCurrent }: any) {
+function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueData, revenueByStatusData, cashFlowData, onDrillDownRevenueStatus, dre, prevDre, financeCurrent, dimensionFilterActive }: any) {
+  // Procedência dos números. O agregado do servidor (DRE) é autoritativo, mas
+  // não sabe filtrar por imóvel nem corretor; com esses filtros ativos o total
+  // passa a ser calculado localmente sobre as listas já filtradas.
+  const origem = dimensionFilterActive ? "filtro de imóvel/corretor aplicado" : "consolidado do período";
   // Totais autoritativos do servidor quando presentes; a fronteira local é o
   // fallback para antes da resposta chegar.
   // Receita = soma dos buckets de receita da DRE. net_cents é receita −
@@ -1646,6 +1671,11 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
                 delay={0.15}
               />
             </div>
+            {/* Sem isto, o operador não saberia se o número é o consolidado
+                do período ou o recorte por imóvel/corretor. */}
+            <p className="mt-3 text-xs text-muted-foreground">
+              Origem dos totais: {origem}.
+            </p>
           </motion.div>
         )}
       </AnimatePresence>
