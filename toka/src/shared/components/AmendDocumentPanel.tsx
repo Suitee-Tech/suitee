@@ -221,31 +221,35 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
 
 
   /**
-   * Escala o documento para caber na largura do painel, sem ampliar.
+   * Impõe ao SuperDoc uma caixa em pixels, medida do espaço disponível.
    *
-   * O zoom do SuperDoc fica PERSISTIDO. Usá-lo aqui criou um ciclo: cada medição
-   * partia do valor gravado, encolhia um pouco, gravava — e o documento chegou a
-   * 0,7%, ilegível, mantendo-se assim nas aberturas seguintes. Aqui a escala é
-   * aplicada por CSS sobre a página, é derivada apenas da largura do container e
-   * é reescrita a cada medição, sem estado acumulado.
+   * O componente monta o documento inteiro na DOM: o container de edição mede
+   * ~40.000px e ignora altura de flex (`flex-1`, `h-full`, `min-h-0` foram
+   * testados em cada nível e o conteúdo sempre estourou). Uma altura explícita
+   * em pixels, no `.superdoc-layout` — que é o único ancestral com
+   * `overflow: auto` — contém o documento, e ele rola dentro da caixa.
+   *
+   * Verificado isoladamente antes de entrar aqui: com 320px no layout, o editor
+   * passou de 40.752px para 320px, manteve o texto renderizado e rolou
+   * internamente.
    */
-  const [escalaDocumento, setEscalaDocumento] = useState(1);
+  const [alturaDocumento, setAlturaDocumento] = useState<number | null>(null);
 
-  const ajustarEscala = useCallback(() => {
+  const medirEspacoDoDocumento = useCallback(() => {
     const raiz = pageRef.current;
     if (!raiz) return;
-    const pagina = raiz.querySelector<HTMLElement>(".superdoc-page");
-    if (!pagina) return;
-
-    // A largura de layout da página (816px) não depende da escala aplicada:
-    // `offsetWidth` é imune ao `zoom` de CSS, então não há realimentação.
-    const larguraPagina = pagina.offsetWidth;
-    const larguraDisponivel = raiz.clientWidth;
-    if (!larguraPagina || !larguraDisponivel) return;
-
-    // Só reduz; nunca amplia o documento (era o que produzia o efeito "minúsculo").
-    const fator = Math.min(1, (larguraDisponivel - 24) / larguraPagina);
-    setEscalaDocumento(Math.max(0.5, Math.round(fator * 20) / 20));
+    // Espaço útil: do topo da área do documento até o fim do que está visível
+    // na janela. Descontado o rodapé do painel, que é fixo.
+    // Mede do FIM do toolbar do SuperDoc até o fim da janela: é o espaço que
+    // sobra de fato para o documento, sem depender de um desconto estimado.
+    const toolbar = raiz.querySelector<HTMLElement>(".superdoc-toolbar-container");
+    const inicioDocumento = toolbar
+      ? toolbar.getBoundingClientRect().bottom
+      : raiz.getBoundingClientRect().top;
+    const fimDisponivel = window.innerHeight - 16;
+    const disponivel = fimDisponivel - inicioDocumento;
+    if (disponivel <= 0) return;
+    setAlturaDocumento(Math.max(200, Math.round(disponivel)));
   }, []);
 
   useEffect(() => {
@@ -253,23 +257,27 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
     const raiz = pageRef.current;
     if (!raiz) return;
 
-    const timers = [200, 800, 1600].map((ms) => window.setTimeout(ajustarEscala, ms));
+    const timers = [200, 800, 1600].map((ms) => window.setTimeout(medirEspacoDoDocumento, ms));
     const observador =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => ajustarEscala());
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => medirEspacoDoDocumento());
     observador?.observe(raiz);
+    window.addEventListener("resize", medirEspacoDoDocumento);
     return () => {
       timers.forEach(window.clearTimeout);
       observador?.disconnect();
+      window.removeEventListener("resize", medirEspacoDoDocumento);
     };
-  }, [editorFile, variableFormOpen, isFullScreen, ajustarEscala]);
+  }, [editorFile, variableFormOpen, isFullScreen, medirEspacoDoDocumento]);
 
-  // A escala é escrita no elemento da página: ele é criado pelo SuperDoc, fora
-  // do nosso JSX, então não há prop do React que o alcance.
+  // Aplica a caixa no container de rolagem real do SuperDoc. Ele é criado pela
+  // biblioteca, fora do nosso JSX, então não há prop do React que o alcance.
   useEffect(() => {
-    const pagina = pageRef.current?.querySelector<HTMLElement>(".superdoc-page");
-    if (!pagina) return;
-    pagina.style.zoom = String(escalaDocumento);
-  }, [escalaDocumento, editorFile, variableFormOpen, isFullScreen]);
+    if (!alturaDocumento) return;
+    const layout = pageRef.current?.querySelector<HTMLElement>(".superdoc-layout");
+    if (!layout) return;
+    layout.style.height = `${alturaDocumento}px`;
+    layout.style.maxHeight = `${alturaDocumento}px`;
+  }, [alturaDocumento, editorFile, variableFormOpen, isFullScreen]);
 
   const escolheuDocumento = source === "upload" ? Boolean(uploadBase64) : Boolean(selectedTemplate);
   // Documento aberto no editor: layout de altura cheia e sem scroll externo.
