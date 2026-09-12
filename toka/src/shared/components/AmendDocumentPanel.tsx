@@ -221,57 +221,55 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
 
 
   /**
-   * Ajusta o documento à largura do painel e o centraliza.
+   * Escala o documento para caber na largura do painel, sem ampliar.
    *
-   * O SuperDoc abre em 100% e a página tem largura fixa (816px). Num painel de
-   * 621px o documento vazava para a direita e ficava cortado. O menu de zoom só
-   * oferece percentuais fixos (sem "ajustar à largura"), então o zoom é
-   * calculado a partir da largura real da página e do container.
+   * O zoom do SuperDoc fica PERSISTIDO. Usá-lo aqui criou um ciclo: cada medição
+   * partia do valor gravado, encolhia um pouco, gravava — e o documento chegou a
+   * 0,7%, ilegível, mantendo-se assim nas aberturas seguintes. Aqui a escala é
+   * aplicada por CSS sobre a página, é derivada apenas da largura do container e
+   * é reescrita a cada medição, sem estado acumulado.
    */
-  const fitDocumentToWidth = useCallback(() => {
+  const [escalaDocumento, setEscalaDocumento] = useState(1);
+
+  const ajustarEscala = useCallback(() => {
     const raiz = pageRef.current;
     if (!raiz) return;
     const pagina = raiz.querySelector<HTMLElement>(".superdoc-page");
-    const instancia = editorRef.current?.getInstance?.() as
-      | { setZoom?: (value: number) => void }
-      | null
-      | undefined;
-    if (!pagina || !instancia?.setZoom) return;
+    if (!pagina) return;
 
-    // Reset para a base antes de medir.
-    //
-    // A largura da página depende do zoom vigente, e o zoom fica PERSISTIDO: uma
-    // medição ruim o deixava em 6% e, na abertura seguinte, o cálculo partia
-    // desse estado degenerado e o mantinha — a página nunca voltava.
-    instancia.setZoom(1);
-    const larguraBase = pagina.offsetWidth || pagina.getBoundingClientRect().width;
+    // A largura de layout da página (816px) não depende da escala aplicada:
+    // `offsetWidth` é imune ao `zoom` de CSS, então não há realimentação.
+    const larguraPagina = pagina.offsetWidth;
     const larguraDisponivel = raiz.clientWidth;
-    if (!larguraBase || !larguraDisponivel) return;
+    if (!larguraPagina || !larguraDisponivel) return;
 
-    // Pequena folga para não encostar nas bordas; nunca amplia acima de 100%.
-    const fator = Math.min(1, (larguraDisponivel - 24) / larguraBase);
-    const desejado = Math.max(0.5, Math.min(1, Math.round(fator * 20) / 20));
-    if (Math.abs(desejado - 1) > 0.01) instancia.setZoom(desejado);
+    // Só reduz; nunca amplia o documento (era o que produzia o efeito "minúsculo").
+    const fator = Math.min(1, (larguraDisponivel - 24) / larguraPagina);
+    setEscalaDocumento(Math.max(0.5, Math.round(fator * 20) / 20));
   }, []);
 
-  // Reajusta quando o documento abre, quando a tela cheia muda e quando o painel
-  // muda de largura (expandir/recolher, redimensionar a janela).
   useEffect(() => {
     if (!editorFile || variableFormOpen) return;
     const raiz = pageRef.current;
     if (!raiz) return;
 
-    const timers = [150, 600, 1500].map((ms) => window.setTimeout(fitDocumentToWidth, ms));
-    // `ResizeObserver` não existe em todo ambiente (jsdom nos testes, por
-    // exemplo). O ajuste é uma conveniência: sem ele o documento abre em 100%,
-    // como antes, em vez de a tela quebrar.
-    const observador = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => fitDocumentToWidth());
+    const timers = [200, 800, 1600].map((ms) => window.setTimeout(ajustarEscala, ms));
+    const observador =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => ajustarEscala());
     observador?.observe(raiz);
     return () => {
       timers.forEach(window.clearTimeout);
       observador?.disconnect();
     };
-  }, [editorFile, variableFormOpen, isFullScreen, fitDocumentToWidth]);
+  }, [editorFile, variableFormOpen, isFullScreen, ajustarEscala]);
+
+  // A escala é escrita no elemento da página: ele é criado pelo SuperDoc, fora
+  // do nosso JSX, então não há prop do React que o alcance.
+  useEffect(() => {
+    const pagina = pageRef.current?.querySelector<HTMLElement>(".superdoc-page");
+    if (!pagina) return;
+    pagina.style.zoom = String(escalaDocumento);
+  }, [escalaDocumento, editorFile, variableFormOpen, isFullScreen]);
 
   const escolheuDocumento = source === "upload" ? Boolean(uploadBase64) : Boolean(selectedTemplate);
   // Documento aberto no editor: layout de altura cheia e sem scroll externo.
