@@ -21,6 +21,21 @@ vi.mock("react-router", () => ({ useNavigate: () => vi.fn() }));
 // O editor é um componente de terceiro pesado; aqui interessa o contrato do
 // painel com o serviço, não o SuperDoc em si.
 vi.mock("@superdoc-dev/react", () => ({ SuperDocEditor: () => <div data-testid="editor" /> }));
+
+// O contexto de variáveis vem do contrato (deal, imóvel, partes). Aqui só
+// interessa o que o painel faz com ele.
+vi.mock("../hooks/useContractVariableData", () => ({
+  useContractVariableData: () => ({ data: { buyer_name: "Lana del Rey", property_address: "Rua A, 10" }, loading: false }),
+}));
+
+vi.mock("../utils/docx", async () => {
+  const actual = await vi.importActual<typeof import("../utils/docx")>("../utils/docx");
+  return {
+    ...actual,
+    extractDocxTemplateVariables: vi.fn(() => ["buyer_name"]),
+    fillDocxTemplate: vi.fn(() => "cHJlZW5jaGlkby1jb20tdmFyaWF2ZWlz"),
+  };
+});
 vi.mock("@superdoc-dev/react/style.css", () => ({}));
 
 import { AmendDocumentPanel } from "./AmendDocumentPanel";
@@ -104,5 +119,58 @@ describe("AmendDocumentPanel", () => {
     await user.click(screen.getByText("Criar a partir de modelo"));
 
     await waitFor(() => expect(screen.getByRole("option", { name: "Aditivo de prazo" })).toBeInTheDocument());
+  });
+
+  // Paridade com o editor de contrato da esteira: as variáveis do modelo são
+  // extraídas, o operador confirma e o documento é preenchido com elas.
+  it("extrai, preenche e aplica as variáveis do modelo", async () => {
+    const { extractDocxTemplateVariables, fillDocxTemplate } = await import("../utils/docx");
+    vi.mocked(templateService.list).mockResolvedValue([
+      { id: "t1", name: "Aditivo de prazo", description: "", content: "bW9kZWxv", variables: [], created_at: "", updated_at: "" },
+    ]);
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByText("Criar a partir de modelo"));
+    await waitFor(() => expect(screen.getByRole("option", { name: "Aditivo de prazo" })).toBeInTheDocument());
+
+    await user.selectOptions(
+      screen.getByRole("combobox"),
+      screen.getByRole("option", { name: "Aditivo de prazo" }),
+    );
+
+    // A extração usa o conteúdo do modelo e o contexto do contrato.
+    await waitFor(() => expect(extractDocxTemplateVariables).toHaveBeenCalled());
+
+    // O formulário de variáveis abre com o que o contrato já sabe.
+    await waitFor(() => expect(screen.getByText(/Variáveis do modelo/)).toBeInTheDocument());
+    expect(screen.getByDisplayValue("Lana del Rey")).toBeInTheDocument();
+
+    const confirm = screen.getByRole("button", { name: /Confirmar|Aplicar|Gerar/i });
+    await user.click(confirm);
+
+    await waitFor(() => expect(fillDocxTemplate).toHaveBeenCalled());
+    const [, data] = vi.mocked(fillDocxTemplate).mock.calls[0];
+    expect(data).toMatchObject({ buyer_name: "Lana del Rey" });
+  });
+
+  // Variável sem valor não pode virar a linha de preenchimento (`______`): o
+  // aditivo vai para assinatura eletrônica e esse texto entraria no contrato.
+  it("variável sem valor vai vazia, não com a linha de preenchimento", async () => {
+    const { fillDocxTemplate } = await import("../utils/docx");
+    vi.mocked(templateService.list).mockResolvedValue([
+      { id: "t1", name: "Aditivo de prazo", description: "", content: "bW9kZWxv", variables: [], created_at: "", updated_at: "" },
+    ]);
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByText("Criar a partir de modelo"));
+    await waitFor(() => expect(screen.getByRole("option", { name: "Aditivo de prazo" })).toBeInTheDocument());
+    await user.selectOptions(screen.getByRole("combobox"), screen.getByRole("option", { name: "Aditivo de prazo" }));
+    await waitFor(() => expect(screen.getByText(/Variáveis do modelo/)).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /Confirmar|Aplicar|Gerar/i }));
+
+    await waitFor(() => expect(fillDocxTemplate).toHaveBeenCalled());
+    const [, data] = vi.mocked(fillDocxTemplate).mock.calls[0];
+    expect(Object.values(data as Record<string, unknown>)).not.toContain("______________________");
   });
 });

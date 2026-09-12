@@ -1,11 +1,15 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   Check,
+  Eye,
   FileSignature,
   FileText,
   Loader2,
-  PenLine,
+  Maximize2,
+  Minimize2,
+  Pencil,
+  RefreshCw,
   Upload,
 } from "lucide-react";
 import { clsx } from "clsx";
@@ -16,7 +20,15 @@ import "@superdoc-dev/react/style.css";
 import type { Contract } from "../contracts/types";
 import { contractService } from "../services/contract.service";
 import { templateService, type ContractTemplate } from "../services/template.service";
-import { base64ToFile, fileToBase64, stripDataUrlPrefix } from "../utils/docx";
+import {
+  base64ToFile,
+  extractDocxTemplateVariables,
+  fileToBase64,
+  fillDocxTemplate,
+  stripDataUrlPrefix,
+} from "../utils/docx";
+import { useContractVariableData } from "../hooks/useContractVariableData";
+import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../ui/sheet";
 import { Button } from "../ui/button";
 
@@ -28,8 +40,10 @@ import { Button } from "../ui/button";
  * documento próprio, e o que ia para assinatura era o contrato antigo.
  *
  * Aqui o aditivo nasce COM documento, por um de dois caminhos:
- *  - upload de um arquivo (.docx)
- *  - novo documento criado no editor a partir de um modelo
+ *  - upload de um arquivo .docx
+ *  - novo documento criado no editor a partir de um modelo, com as MESMAS
+ *    variáveis do editor de contrato da esteira (`fillDocxTemplate` +
+ *    `PreviewVariableForm`), para os dois não divergirem.
  *
  * Em ambos o documento é enviado no próprio `amend` (o backend já aceita
  * `content` e o usa como corpo do aditivo) e segue para o fluxo de assinatura
@@ -50,6 +64,10 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
   const navigate = useNavigate();
   const editorRef = useRef<SuperDocRef>(null);
 
+  // Só carrega o contexto quando o painel está aberto: não faz sentido gastar
+  // requisições de negócio, imóvel, partes e corretores com o painel fechado.
+  const { data: variableData } = useContractVariableData(open ? contract : null);
+
   const [source, setSource] = useState<Source>(null);
   const [reason, setReason] = useState("");
 
@@ -62,6 +80,11 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<ContractTemplate | null>(null);
   const [editorFile, setEditorFile] = useState<File | null>(null);
+  const [variableFormOpen, setVariableFormOpen] = useState(false);
+  const [variableKeys, setVariableKeys] = useState<string[]>([]);
+  const [autoFilledData, setAutoFilledData] = useState<Record<string, unknown>>({});
+  const [appliedVariables, setAppliedVariables] = useState(false);
+  const [isFullScreen, setIsFullScreen] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
 
@@ -72,6 +95,10 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
     setUploadBase64(null);
     setSelectedTemplate(null);
     setEditorFile(null);
+    setVariableFormOpen(false);
+    setVariableKeys([]);
+    setAppliedVariables(false);
+    setIsFullScreen(false);
   }, []);
 
   const loadTemplates = useCallback(async () => {
@@ -95,9 +122,8 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
       toast.error("O arquivo passa de 10 MB.");
       return;
     }
-    // Nome e motivo são síncronos; só o conteúdo depende da leitura. Assim uma
-    // falha de leitura não deixa o motivo em branco, e a interface reflete o
-    // arquivo escolhido imediatamente.
+    // Nome é síncrono; só o conteúdo depende da leitura, para uma falha de
+    // leitura não deixar a interface num estado mentiroso.
     setUploadName(file.name);
     const base64 = await fileToBase64(file);
     setUploadBase64(stripDataUrlPrefix(base64));
@@ -105,7 +131,34 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
 
   const handlePickTemplate = (template: ContractTemplate) => {
     setSelectedTemplate(template);
+    setAppliedVariables(false);
     setEditorFile(base64ToFile(template.content, `${template.name}.docx`));
+
+    // Mesmas variáveis do editor da esteira: as declaradas no modelo mais as
+    // que o próprio documento usa.
+    const keys = Array.from(
+      new Set([...(template.variables || []), ...extractDocxTemplateVariables(template.content, variableData)]),
+    );
+    setVariableKeys(keys);
+    setAutoFilledData(variableData);
+    // Sem variáveis não há o que preencher: vai direto para o documento.
+    setVariableFormOpen(keys.length > 0);
+    setAppliedVariables(keys.length === 0);
+  };
+
+  const handleVariableConfirm = (finalData: Record<string, unknown>) => {
+    if (!selectedTemplate) return;
+    try {
+      const filled = fillDocxTemplate(selectedTemplate.content, finalData);
+      setEditorFile(base64ToFile(filled, `Aditivo_${selectedTemplate.name}.docx`));
+      setAppliedVariables(true);
+      setVariableFormOpen(false);
+      toast.success("Variáveis aplicadas ao documento.");
+    } catch (error) {
+      const detail = (error as { properties?: { errors?: { properties?: { explanation?: string }; message?: string }[] } })
+        ?.properties?.errors?.map((item) => item.properties?.explanation || item.message).join(", ");
+      toast.error(detail ? `Erro no modelo: ${detail}` : "Erro ao aplicar as variáveis do modelo.");
+    }
   };
 
   const contentFromEditor = async (): Promise<string | null> => {
@@ -113,31 +166,27 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
     if (!instance?.exportEditorsToDOCX) return null;
     const blobs = await instance.exportEditorsToDOCX();
     if (!blobs?.length) return null;
-    const base64 = await fileToBase64(blobs[0]);
-    return stripDataUrlPrefix(base64);
+    return stripDataUrlPrefix(await fileToBase64(blobs[0]));
   };
 
-  const resolvedContent = useMemo(() => {
-    if (source === "upload") return uploadBase64;
-    return null;
-  }, [source, uploadBase64]);
-
-  const canSubmit = Boolean(reason.trim()) && !submitting && (
-    (source === "upload" && Boolean(uploadBase64)) ||
-    (source === "template" && Boolean(editorFile))
-  );
+  const canSubmit =
+    Boolean(reason.trim()) &&
+    !submitting &&
+    ((source === "upload" && Boolean(uploadBase64)) || (source === "template" && Boolean(editorFile)));
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
     setSubmitting(true);
     try {
-      let content = resolvedContent;
-      if (source === "template") {
+      let content: string | null = null;
+      if (source === "upload") {
+        content = uploadBase64;
+      } else {
         content = await contentFromEditor();
-        if (!content) {
-          // Sem exportação do editor, cai no conteúdo do modelo escolhido —
-          // melhor enviar o modelo do que falhar silenciosamente.
-          content = selectedTemplate ? stripDataUrlPrefix(selectedTemplate.content) : null;
+        if (!content && selectedTemplate && appliedVariables) {
+          // Sem exportação do editor, envia o modelo preenchido — melhor do que
+          // falhar sem explicação.
+          content = selectedTemplate.content;
         }
       }
       if (!content) {
@@ -147,32 +196,44 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
 
       const created = await contractService.amend(contract.id, {
         reason: reason.trim(),
-        content,
+        content: stripDataUrlPrefix(content),
       });
       toast.success("Aditivo criado com o documento. Envie para assinatura na aba Assinatura.");
       onCompleted?.(created);
       reset();
       onClose();
       navigate(`/contratos/${created.id}`);
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Erro ao criar aditivo.");
+    } catch (err: unknown) {
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(message || "Erro ao criar aditivo.");
     } finally {
       setSubmitting(false);
     }
   };
 
-  // Progresso reflete o que o operador fez, não o que o formulário pré-preencheu.
   const escolheuDocumento = source === "upload" ? Boolean(uploadBase64) : Boolean(selectedTemplate);
-
   const steps: { id: string; label: string; done: boolean }[] = [
-    { id: "doc", label: "Documento", done: Boolean(escolheuDocumento) },
+    { id: "doc", label: "Documento", done: escolheuDocumento },
     { id: "reason", label: "Motivo", done: Boolean(reason.trim()) },
   ];
 
   return (
-    <Sheet open={open} onOpenChange={(next: boolean) => { if (!next) { reset(); onClose(); } }}>
-      <SheetContent side="right" expandable expandedWidth="sm:max-w-6xl" className="w-full sm:max-w-2xl">
-        <SheetHeader>
+    <Sheet
+      open={open}
+      onOpenChange={(next: boolean) => {
+        if (!next) {
+          reset();
+          onClose();
+        }
+      }}
+    >
+      <SheetContent
+        side="right"
+        expandable
+        expandedWidth="sm:max-w-6xl"
+        className={clsx("w-full sm:max-w-2xl", isFullScreen && "sm:max-w-none")}
+      >
+        <SheetHeader className="px-1">
           <SheetTitle className="flex items-center gap-2">
             <FileSignature className="h-5 w-5 text-primary-600" />
             Criar aditivo
@@ -183,7 +244,7 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
           </SheetDescription>
         </SheetHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-1 pb-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-1 pb-2">
           <ol className="flex items-center gap-3 text-xs">
             {steps.map((step, index) => (
               <li key={step.id} className="flex items-center gap-2">
@@ -204,15 +265,17 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
           </ol>
 
           {!source && (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => setSource("upload")}
-                className="flex flex-col items-start gap-2 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary-300 hover:bg-muted"
+                className="flex flex-col items-start gap-2 rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary-300 hover:bg-muted"
               >
-                <Upload className="h-5 w-5 text-primary-600" />
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-50">
+                  <Upload className="h-4 w-4 text-primary-600" />
+                </span>
                 <span className="text-sm font-bold text-foreground">Carregar documento</span>
-                <span className="text-xs text-muted-foreground">Envie o aditivo já pronto em .docx.</span>
+                <span className="text-xs leading-relaxed text-muted-foreground">Envie o aditivo já pronto em .docx.</span>
               </button>
               <button
                 type="button"
@@ -220,24 +283,36 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
                   setSource("template");
                   if (templates.length === 0) void loadTemplates();
                 }}
-                className="flex flex-col items-start gap-2 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary-300 hover:bg-muted"
+                className="flex flex-col items-start gap-2 rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary-300 hover:bg-muted"
               >
-                <PenLine className="h-5 w-5 text-primary-600" />
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-50">
+                  <Pencil className="h-4 w-4 text-primary-600" />
+                </span>
                 <span className="text-sm font-bold text-foreground">Criar a partir de modelo</span>
-                <span className="text-xs text-muted-foreground">Escolha um modelo e edite o documento aqui.</span>
+                <span className="text-xs leading-relaxed text-muted-foreground">
+                  Escolha um modelo, preencha as variáveis e edite o documento.
+                </span>
               </button>
             </div>
           )}
 
           {source === "upload" && (
-            <div className="space-y-3">
+            <section className="space-y-3">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold uppercase tracking-wider text-foreground">Documento do aditivo *</label>
-                <button type="button" onClick={() => { setSource(null); setUploadBase64(null); setUploadName(null); }} className="text-xs text-primary-600 hover:underline">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">Documento do aditivo *</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSource(null);
+                    setUploadName(null);
+                    setUploadBase64(null);
+                  }}
+                  className="text-xs font-medium text-primary-600 hover:underline"
+                >
                   Trocar forma
                 </button>
               </div>
-              <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted p-8 text-center transition-colors hover:border-primary-300">
+              <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted p-10 text-center transition-colors hover:border-primary-300 hover:bg-card">
                 <Upload className="h-6 w-6 text-muted-foreground" />
                 <span className="text-sm font-medium text-foreground">
                   {uploadName ?? "Clique para escolher um arquivo .docx"}
@@ -253,19 +328,30 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
                 />
               </label>
               {uploadName && (
-                <p className="flex items-center gap-2 text-xs text-status-ok">
+                <p className="flex items-center gap-2 text-xs font-medium text-status-ok">
                   <FileText className="h-3.5 w-3.5" />
                   {uploadName} pronto para envio
                 </p>
               )}
-            </div>
+            </section>
           )}
 
           {source === "template" && (
-            <div className="space-y-3">
+            <section className="space-y-4">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold uppercase tracking-wider text-foreground">Modelo *</label>
-                <button type="button" onClick={() => { setSource(null); setEditorFile(null); setSelectedTemplate(null); }} className="text-xs text-primary-600 hover:underline">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">Modelo *</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSource(null);
+                    setEditorFile(null);
+                    setSelectedTemplate(null);
+                    setVariableKeys([]);
+                    setAppliedVariables(false);
+                    setVariableFormOpen(false);
+                  }}
+                  className="text-xs font-medium text-primary-600 hover:underline"
+                >
                   Trocar forma
                 </button>
               </div>
@@ -276,7 +362,8 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
                 </p>
               ) : templates.length === 0 ? (
                 <p className="rounded-xl border border-border bg-muted p-4 text-sm text-muted-foreground">
-                  Nenhum modelo cadastrado. Cadastre em <strong>Modelos de Contrato</strong> ou use o carregamento de documento.
+                  Nenhum modelo cadastrado. Cadastre em <strong>Modelos de Contrato</strong> ou use o carregamento de
+                  documento.
                 </p>
               ) : (
                 <select
@@ -285,46 +372,103 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
                     const template = templates.find((item) => item.id === event.target.value);
                     if (template) handlePickTemplate(template);
                   }}
-                  className="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm"
+                  className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm outline-none focus:ring-2 focus:ring-primary-500"
                 >
                   <option value="">Selecione um modelo…</option>
                   {templates.map((template) => (
-                    <option key={template.id} value={template.id}>{template.name}</option>
+                    <option key={template.id} value={template.id}>
+                      {template.name}
+                    </option>
                   ))}
                 </select>
               )}
 
-              {editorFile && (
-                <div className="overflow-hidden rounded-xl border border-border">
-                  <div className="border-b border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
-                    Edite o documento antes de enviar
+              {editorFile && variableFormOpen && (
+                <div className="overflow-hidden rounded-xl border border-border bg-muted/40">
+                  <div className="flex items-center gap-2 border-b border-border bg-card px-4 py-3">
+                    <Eye className="h-4 w-4 text-primary-600" />
+                    <span className="text-sm font-bold text-foreground">Variáveis do modelo</span>
+                    <span className="text-xs text-muted-foreground">
+                      {variableKeys.length} {variableKeys.length === 1 ? "variável" : "variáveis"}
+                    </span>
                   </div>
-                  <div className="h-[420px] overflow-auto">
-                    <SuperDocEditor
-                      ref={editorRef}
-                      document={editorFile}
-                      user={{ name: "Operador", email: "operador@suitee.com" }}
-                      isInternal
-                      hideToolbar={false}
+                  <div className="max-h-[440px] overflow-y-auto p-4">
+                    <PreviewVariableForm
+                      templateVariables={variableKeys}
+                      autoFilledData={autoFilledData}
+                      onConfirm={handleVariableConfirm}
+                      onCancel={() => setVariableFormOpen(false)}
+                      // O aditivo vai para assinatura eletrônica: variável sem
+                      // valor fica vazia, não com a linha de preenchimento.
+                      emptyValue=""
                     />
                   </div>
                 </div>
               )}
-            </div>
+
+              {editorFile && !variableFormOpen && (
+                <div
+                  className={clsx(
+                    "overflow-hidden rounded-xl border border-border bg-card",
+                    isFullScreen && "fixed inset-4 z-[60] flex flex-col",
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-border bg-muted px-3 py-2">
+                    <span className="truncate text-xs text-muted-foreground">
+                      {appliedVariables
+                        ? "Documento com as variáveis aplicadas — edite antes de enviar"
+                        : "Edite o documento antes de enviar"}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1">
+                      {variableKeys.length > 0 && (
+                        <Button variant="ghost" size="sm" className="gap-1 text-xs" onClick={() => setVariableFormOpen(true)}>
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          Variáveis
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="gap-1 text-xs"
+                        onClick={() => setIsFullScreen((value) => !value)}
+                      >
+                        {isFullScreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                        {isFullScreen ? "Sair" : "Tela cheia"}
+                      </Button>
+                    </div>
+                  </div>
+                  <div className={clsx("bg-[#f3f3f3]", isFullScreen ? "min-h-0 flex-1 overflow-y-auto py-6" : "")}>
+                    <div className={clsx(isFullScreen && "mx-auto w-full max-w-[850px] bg-card shadow-xl")}>
+                      <div className={clsx(!isFullScreen && "h-[380px] overflow-auto")}>
+                        <SuperDocEditor
+                          ref={editorRef}
+                          document={editorFile}
+                          user={{ name: "Operador", email: "operador@suitee.com" }}
+                          isInternal
+                          hideToolbar={false}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
           )}
 
-          <div>
-            <label className="mb-1 block text-xs font-bold uppercase tracking-wider text-foreground">Motivo do aditivo *</label>
+          <section>
+            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground">
+              Motivo do aditivo *
+            </label>
             <textarea
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               rows={2}
               placeholder="Ex.: prorrogação de prazo por 12 meses; mudança de fiador"
-              className="w-full resize-none rounded-xl border border-border bg-muted px-4 py-2.5 text-sm outline-none focus:bg-card focus:ring-2 focus:ring-primary-500"
+              className="w-full resize-none rounded-xl border border-border bg-muted px-4 py-3 text-sm outline-none focus:bg-card focus:ring-2 focus:ring-primary-500"
             />
-          </div>
+          </section>
 
-          <p className="rounded-xl border border-border bg-muted p-3 text-xs text-muted-foreground">
+          <p className="rounded-xl border border-border bg-muted p-4 text-xs leading-relaxed text-muted-foreground">
             Os signatários do contrato atual são copiados para o aditivo e precisam assinar novamente. Ao ser
             assinado, o contrato original passa para <em>expirado</em> e o aditivo se torna o vigente. O
             acompanhamento fica na aba <strong>Assinatura</strong> do aditivo.
@@ -332,7 +476,14 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
         </div>
 
         <div className="flex items-center justify-end gap-3 border-t border-border px-1 pt-4">
-          <Button variant="outline" onClick={() => { reset(); onClose(); }} disabled={submitting}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              reset();
+              onClose();
+            }}
+            disabled={submitting}
+          >
             Cancelar
           </Button>
           <Button onClick={handleSubmit} disabled={!canSubmit}>
