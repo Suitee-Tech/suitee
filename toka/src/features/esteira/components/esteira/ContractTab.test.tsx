@@ -33,7 +33,7 @@ vi.mock("sonner", () => ({ toast: { success: mocks.success, error: vi.fn(), warn
 vi.mock("@superdoc-dev/react", () => ({ SuperDocEditor: () => <div>Editor da nova minuta</div> }));
 vi.mock("../../../../shared/components/BillingPlanWizard", () => ({ BillingPlanWizard: () => null }));
 vi.mock("./ContractSignatureSection", () => ({ ContractSignatureSection: () => null }));
-vi.mock("./contractVariableData", () => ({ buildContractVariableData: () => ({ buyer: "Cliente Teste" }) }));
+vi.mock("../../../../shared/utils/contractVariableData", () => ({ buildContractVariableData: () => ({ buyer: "Cliente Teste" }) }));
 vi.mock("../../../../shared/components/signature/SignedDocumentsSection", () => ({ SignedDocumentsSection: () => null }));
 vi.mock("../../../../shared/components/signature/SendForSignatureModal", () => ({
   SendForSignatureModal: ({ open, onSubmit }: { open: boolean; onSubmit: (a: object, b: object) => void }) => open ? <button onClick={() => onSubmit({}, {})}>Confirmar envio</button> : null,

@@ -42,7 +42,7 @@ import { flags } from "../../../../shared/config/flags";
 import { Button } from "../../../../shared/ui/button";
 import { RequirementCard } from "./RequirementCard";
 import { ContractSignatureSection } from "./ContractSignatureSection";
-import { buildContractVariableData } from "./contractVariableData";
+import { buildContractVariableData } from "../../../../shared/utils/contractVariableData";
 import { useContractSignatureEnvelope } from "./useContractSignatureEnvelope";
 import { isRentalPreContractPlanReady, PreContractFinancialSetup } from "./PreContractFinancialSetup";
 

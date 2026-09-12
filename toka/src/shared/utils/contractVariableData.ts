@@ -1,11 +1,11 @@
-import type { Contract } from "../../../../shared/contracts/types";
-import type { FirstChargeType } from "../../../../shared/rentals/types";
-import type { ApiLead } from "../../../../shared/services/lead.service";
-import type { BrokerDTO } from "../../../../shared/services/broker.service";
-import type { DealDTO, Proposal, Signer } from "../../../../shared/services/deal.service";
-import type { PropertyDTO } from "../../../../shared/services/property.service";
-import { buildRoleLegacy as buildRoleLegacyUtil, toPartyLoopItem as toPartyLoopItemUtil } from "../../../../shared/utils/contractParties";
-import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../../../../shared/utils/format";
+import type { Contract } from "../contracts/types";
+import type { FirstChargeType } from "../rentals/types";
+import type { ApiLead } from "../services/lead.service";
+import type { BrokerDTO } from "../services/broker.service";
+import type { DealDTO, Proposal, Signer } from "../services/deal.service";
+import type { PropertyDTO } from "../services/property.service";
+import { buildRoleLegacy as buildRoleLegacyUtil, toPartyLoopItem as toPartyLoopItemUtil } from "../utils/contractParties";
+import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../utils/format";
 
 interface ContractVariableDataArgs {
   dealDetails: DealDTO | null;
