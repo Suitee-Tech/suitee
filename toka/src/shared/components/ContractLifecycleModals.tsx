@@ -523,7 +523,7 @@ export function AmendContractModal({ open, onClose, contract, onCompleted }: Bas
       if (changeEnd && newEndDate) req.end_date = new Date(newEndDate + "T00:00:00").toISOString();
       if (changeIndex && newIndex) req.adjust_index = newIndex;
       const created = await contractService.amend(contract.id, req);
-      toast.success("Aditivo criado em rascunho. Envie para assinatura na nova tela.");
+      toast.success("Aditivo criado em rascunho. Envie para assinatura na aba Assinatura.");
       onCompleted?.(created);
       onClose();
       navigate(`/contratos/${created.id}`);

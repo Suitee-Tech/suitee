@@ -30,6 +30,7 @@ import { documentService, DocumentDTO, CreateDocumentDTO, DocumentCategory } fro
 import { unwrapApiData } from "../services/api";
 import { ContractStatus, type Contract, type SignatureEnvelope, type SignatureSignerStatus } from "../contracts/types";
 import { SendForSignatureModal } from "../components/signature/SendForSignatureModal";
+import { ContractSignaturePanel } from "../components/signature/ContractSignaturePanel";
 import { SuperDocEditor } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { base64ToFile } from "../utils/docx";
@@ -55,7 +56,7 @@ export function ContractDetails() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [documents, setDocuments] = useState<DocumentDTO[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"geral" | "locacao" | "financeiro" | "documentos">("geral");
+  const [activeTab, setActiveTab] = useState<"geral" | "locacao" | "financeiro" | "assinatura" | "documentos">("geral");
   const [showBillingPlanWizard, setShowBillingPlanWizard] = useState(false);
   const [showAddDoc, setShowAddDoc] = useState(false);
   const [addingDoc, setAddingDoc] = useState(false);
@@ -452,6 +453,7 @@ export function ContractDetails() {
             { id: "geral", label: "Visão Geral", icon: Eye },
             { id: "locacao", label: "Locação", icon: Building2 },
             { id: "financeiro", label: "Financeiro", icon: DollarSign },
+            { id: "assinatura", label: "Assinatura", icon: FileSignature },
             { id: "documentos", label: "Documentos", icon: FileText },
           ]
             .filter((tab) => tab.id !== "locacao" || isRentalContract)
@@ -722,6 +724,16 @@ export function ContractDetails() {
                 )}
               </div>
             </motion.div>
+          )}
+
+          {activeTab === "assinatura" && contract && (
+            <ContractSignaturePanel
+              contract={contract}
+              envelope={envelope}
+              onEnvelopeChange={setEnvelope}
+              onContractChange={setContract}
+              onRefresh={() => loadContract(contract.id)}
+            />
           )}
 
           {activeTab === "documentos" && (
