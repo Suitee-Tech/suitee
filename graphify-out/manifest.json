@@ -1355,9 +1355,9 @@
     "semantic_hash": "c83a18f299a61299e020b9a575e0bebb"
   },
   "toca-auth/internal/infrastructure/supabase/auth_client.go": {
-    "mtime": 1776901405.2064316,
-    "ast_hash": "27f455f813c5a8c627a3ee7455a12228",
-    "semantic_hash": "27f455f813c5a8c627a3ee7455a12228"
+    "mtime": 1789132496.148776,
+    "ast_hash": "b768f7ded5564613d6426a2543af9ddb",
+    "semantic_hash": ""
   },
   "toca-auth/internal/repository/account_postgres.go": {
     "mtime": 1778920426.567398,
@@ -1405,9 +1405,9 @@
     "semantic_hash": ""
   },
   "toca-auth/internal/service/auth_service_test.go": {
-    "mtime": 1779709251.3200848,
-    "ast_hash": "cdfb5fff3c92ac40e1b8bf9219138023",
-    "semantic_hash": "cdfb5fff3c92ac40e1b8bf9219138023"
+    "mtime": 1789131538.8419783,
+    "ast_hash": "ffa50d9d5739c1074e7fd17260f1741c",
+    "semantic_hash": ""
   },
   "toca-auth/internal/service/company_service.go": {
     "mtime": 1779709251.3204203,
@@ -1425,9 +1425,9 @@
     "semantic_hash": "175ce655f3ce01d08d0627240dcebe45"
   },
   "toca-auth/internal/service/password_service.go": {
-    "mtime": 1776905878.0482275,
-    "ast_hash": "578937a277fc2d74a090532fa2cae60f",
-    "semantic_hash": "578937a277fc2d74a090532fa2cae60f"
+    "mtime": 1789131558.117695,
+    "ast_hash": "d529d45141f92a9467d0bcc6158ed9b2",
+    "semantic_hash": ""
   },
   "toca-auth/internal/service/preferences_service.go": {
     "mtime": 1779709251.3205912,
@@ -6425,9 +6425,9 @@
     "semantic_hash": "12513d1b5484d122952a5532407ecbae"
   },
   "toka/src/apps/admin/Layout.tsx": {
-    "mtime": 1780323244.187734,
-    "ast_hash": "aa0661c70daa554672ed8c1fea5722aa",
-    "semantic_hash": "aa0661c70daa554672ed8c1fea5722aa"
+    "mtime": 1789095963.1845665,
+    "ast_hash": "d22ecf2eb4807c7650a83a3ad86dc1ae",
+    "semantic_hash": ""
   },
   "toka/src/apps/admin/LeadDetails.tsx": {
     "mtime": 1780277252.160943,
@@ -6870,8 +6870,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/ContractTab.tsx": {
-    "mtime": 1788998071.949407,
-    "ast_hash": "ed451bc1f26bae974bfc0fd926cdcffe",
+    "mtime": 1789178780.7854533,
+    "ast_hash": "84062f2043c01cd59b82a6e919ed1588",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/DocumentationTab.tsx": {
@@ -7085,9 +7085,9 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/ContractLifecycleModals.tsx": {
-    "mtime": 1780927329.4091494,
-    "ast_hash": "667cb0454a013188a0f574428c5037a4",
-    "semantic_hash": "667cb0454a013188a0f574428c5037a4"
+    "mtime": 1789177502.133769,
+    "ast_hash": "4213658657239426dca49b2ee3507560",
+    "semantic_hash": ""
   },
   "toka/src/shared/components/ContractRentalTab.tsx": {
     "mtime": 1788479308.1383278,
@@ -7385,8 +7385,8 @@
     "semantic_hash": "4ba43e0072115bf39a5a4b04ba10316b"
   },
   "toka/src/shared/components/contract-editor/PreviewVariableForm.tsx": {
-    "mtime": 1785982180.4681814,
-    "ast_hash": "2a7669013d4ecb4a224740266359cf53",
+    "mtime": 1789180730.2959526,
+    "ast_hash": "5c1c75a6578be1c13766387992d4ec79",
     "semantic_hash": ""
   },
   "toka/src/shared/components/contract-editor/TextToVariablePopover.tsx": {
@@ -7515,9 +7515,9 @@
     "semantic_hash": "e2cdb171f27a64e1d012d53c2edb4768"
   },
   "toka/src/shared/components/reports/ComparisonIndicator.tsx": {
-    "mtime": 1780344075.5162778,
-    "ast_hash": "1df821e94eaf6ac0468e0d9ca6ad0213",
-    "semantic_hash": "1df821e94eaf6ac0468e0d9ca6ad0213"
+    "mtime": 1789151321.9189656,
+    "ast_hash": "c5980ec84e51ad0c4a439036790f7e7c",
+    "semantic_hash": ""
   },
   "toka/src/shared/components/reports/DrillDownPanel.tsx": {
     "mtime": 1780343801.8103745,
@@ -7525,9 +7525,9 @@
     "semantic_hash": "d0bc796fceaa9e9872d2d8ec05c3b4da"
   },
   "toka/src/shared/components/reports/ReportFilters.tsx": {
-    "mtime": 1780343781.4148352,
-    "ast_hash": "002db40a3ee39dcd87f39bbdebc1f047",
-    "semantic_hash": "002db40a3ee39dcd87f39bbdebc1f047"
+    "mtime": 1789151302.4296813,
+    "ast_hash": "5a626acde8ecfab48442b7484ea21401",
+    "semantic_hash": ""
   },
   "toka/src/shared/components/reports/ReportKPICard.tsx": {
     "mtime": 1780343751.44081,
@@ -7930,13 +7930,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ContractDetails.tsx": {
-    "mtime": 1788923178.5495925,
-    "ast_hash": "77fe2575f20f6c9ca5626e4f4d3758f6",
+    "mtime": 1789185491.4855254,
+    "ast_hash": "f2d20dd6f64b2f4ecaa5e05ccb106a1f",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ContractTemplates.tsx": {
-    "mtime": 1785981460.1049864,
-    "ast_hash": "bcbe7c655df1d7bb7f8fa19399be5b4c",
+    "mtime": 1789177450.6812398,
+    "ast_hash": "37f633cba089072fc717827c75af22f8",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Contracts.tsx": {
@@ -8075,8 +8075,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Reports.tsx": {
-    "mtime": 1789080594.754437,
-    "ast_hash": "05544e5dc1365663389bdfdcc8102ac6",
+    "mtime": 1789173879.779545,
+    "ast_hash": "97d1de0e302fef8bb7d66d591553943d",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ResetPassword.tsx": {
@@ -8210,9 +8210,9 @@
     "semantic_hash": ""
   },
   "toka/src/shared/services/auth.service.ts": {
-    "mtime": 1780322034.7226262,
-    "ast_hash": "575ff9468bb406b1d391ccf941d26873",
-    "semantic_hash": "575ff9468bb406b1d391ccf941d26873"
+    "mtime": 1789133979.186585,
+    "ast_hash": "c5205904f3ae89f7f9ae70edb82cd683",
+    "semantic_hash": ""
   },
   "toka/src/shared/services/broker.service.ts": {
     "mtime": 1780231646.2270954,
@@ -8810,8 +8810,8 @@
     "semantic_hash": "f5138c29ae04d90a01e7085a24a6d2c8"
   },
   "toka/src/shared/utils/docx.ts": {
-    "mtime": 1785986027.7576535,
-    "ast_hash": "9e80ce04aee74addba6289c60d2ee492",
+    "mtime": 1789177433.806687,
+    "ast_hash": "142edf07b1139d31c8d4b31ee6e852fe",
     "semantic_hash": ""
   },
   "toka/src/shared/utils/format.ts": {
@@ -10127,11 +10127,6 @@
   "toka/src/features/esteira/components/esteira/RequirementCard.tsx": {
     "mtime": 1784334482.3278224,
     "ast_hash": "eec3019e341dc0440295259968640cd1",
-    "semantic_hash": ""
-  },
-  "toka/src/features/esteira/components/esteira/contractVariableData.ts": {
-    "mtime": 1785956547.7056806,
-    "ast_hash": "f12db337b4fa58a43c389b220cc4dd90",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/useContractSignatureEnvelope.ts": {
@@ -12280,8 +12275,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/ContractTab.test.tsx": {
-    "mtime": 1788998192.6193604,
-    "ast_hash": "093a60309f8aceec980724fd5f9d39dc",
+    "mtime": 1789178780.7863653,
+    "ast_hash": "5b591b9b837ab773dd8bbf776fd5c973",
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/FinanceLoadError.tsx": {
@@ -12425,13 +12420,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/lib/reports/financeTotals.test.ts": {
-    "mtime": 1789080404.9599638,
-    "ast_hash": "2c30a7b1299301bb281f800a6602a7aa",
+    "mtime": 1789161845.3404875,
+    "ast_hash": "eda6dd670ccdc709191f38aa40ed84ad",
     "semantic_hash": ""
   },
   "toka/src/shared/lib/reports/financeTotals.ts": {
-    "mtime": 1789079884.446884,
-    "ast_hash": "7664ae623ef568d4c6d4b27f49ca3256",
+    "mtime": 1789161828.0260336,
+    "ast_hash": "6f77e800d87a7d2fa47f97e837d436e4",
     "semantic_hash": ""
   },
   "toka/src/shared/ui/TooltipText.test.tsx": {
@@ -12442,6 +12437,61 @@
   "toka/src/shared/ui/TooltipText.tsx": {
     "mtime": 1789047273.8520777,
     "ast_hash": "7e2c45ed7082b327f6250fa385a52075",
+    "semantic_hash": ""
+  },
+  "toca-auth/internal/infrastructure/supabase/auth_client_test.go": {
+    "mtime": 1789132403.9948516,
+    "ast_hash": "8dd765599dd35aee9b2b1adec3b0fe43",
+    "semantic_hash": ""
+  },
+  "toca-auth/internal/service/password_service_test.go": {
+    "mtime": 1789131526.9818811,
+    "ast_hash": "42451fc650319afb2c6c00959840f48c",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/AmendDocumentPanel.test.tsx": {
+    "mtime": 1789185461.3045585,
+    "ast_hash": "9209e32c3b9e939fcb08f204288543b5",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/AmendDocumentPanel.tsx": {
+    "mtime": 1789185491.4859285,
+    "ast_hash": "b04b8db57cdbfa60299fe68c6b4de627",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/signature/ContractSignaturePanel.test.tsx": {
+    "mtime": 1789176092.9195797,
+    "ast_hash": "5a64eacd063a133702d7ce12281adb23",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/signature/ContractSignaturePanel.tsx": {
+    "mtime": 1789176076.7312715,
+    "ast_hash": "838c88921d41c080a8aae3ab54b12e9b",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useContractVariableData.ts": {
+    "mtime": 1789181494.7782578,
+    "ast_hash": "a693a6cbe25b9652883b309baafdf260",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/reports/financeFilters.test.ts": {
+    "mtime": 1789094688.9034646,
+    "ast_hash": "9dbb4f2f68937940e1e6a604cb147d94",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/reports/financeFilters.ts": {
+    "mtime": 1789094630.186466,
+    "ast_hash": "276ecb07f1fa72afee14638885e20d92",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/contractVariableData.test.ts": {
+    "mtime": 1789181561.1623583,
+    "ast_hash": "f92fc96afbf79094ddf086c8cf8caab6",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/contractVariableData.ts": {
+    "mtime": 1789181579.5725586,
+    "ast_hash": "53d05ab6736775e6ec8346aeec1b5898",
     "semantic_hash": ""
   }
 }
