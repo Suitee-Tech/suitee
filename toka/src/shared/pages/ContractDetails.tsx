@@ -42,7 +42,8 @@ import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { useFocusMode } from "../context/FocusModeContext";
-import { TerminateContractModal, ReadjustContractModal, AmendContractModal } from "../components/ContractLifecycleModals";
+import { TerminateContractModal, ReadjustContractModal } from "../components/ContractLifecycleModals";
+import { AmendDocumentPanel } from "../components/AmendDocumentPanel";
 import { ContractRentalTab } from "../components/ContractRentalTab";
 import { BillingPlanWizard } from "../components/BillingPlanWizard";
 
@@ -913,7 +914,13 @@ export function ContractDetails() {
       {contract && (
         <ReadjustContractModal open={showReadjust} onClose={() => setShowReadjust(false)} contract={contract} onCompleted={(updated) => setContract(updated)} />
       )}
-      {contract && <AmendContractModal open={showAmend} onClose={() => setShowAmend(false)} contract={contract} />}
+      {contract && (
+        <AmendDocumentPanel
+          open={showAmend}
+          onClose={() => setShowAmend(false)}
+          contract={contract}
+        />
+      )}
       {contract && showBillingPlanWizard && (
         <BillingPlanWizard
           contractId={contract.id}
