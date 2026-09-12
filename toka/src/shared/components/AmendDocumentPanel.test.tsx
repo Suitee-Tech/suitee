@@ -7,7 +7,7 @@ import { templateService } from "../services/template.service";
 import type { Contract } from "../contracts/types";
 
 vi.mock("../services/contract.service", () => ({
-  contractService: { amend: vi.fn() },
+  contractService: { amend: vi.fn(), update: vi.fn() },
 }));
 
 vi.mock("../services/template.service", () => ({
@@ -20,7 +20,14 @@ vi.mock("react-router", () => ({ useNavigate: () => vi.fn() }));
 
 // O editor é um componente de terceiro pesado; aqui interessa o contrato do
 // painel com o serviço, não o SuperDoc em si.
-vi.mock("@superdoc-dev/react", () => ({ SuperDocEditor: () => <div data-testid="editor" /> }));
+const { exportDocument } = vi.hoisted(() => ({ exportDocument: vi.fn() }));
+vi.mock("@superdoc-dev/react", async () => {
+  const { forwardRef, useImperativeHandle } = await import("react");
+  return { SuperDocEditor: forwardRef((_props, ref) => {
+    useImperativeHandle(ref, () => ({ getInstance: () => ({ exportEditorsToDOCX: exportDocument }) }));
+    return <div data-testid="editor" />;
+  }) };
+});
 
 // O contexto de variáveis vem do contrato (deal, imóvel, partes). Aqui só
 // interessa o que o painel faz com ele.
@@ -40,7 +47,7 @@ vi.mock("@superdoc-dev/react/style.css", () => ({}));
 
 import { AmendDocumentPanel } from "./AmendDocumentPanel";
 
-const contract = { id: "c1", content: "Y29udHJhdG8tb3JpZ2luYWw=" } as Contract;
+const contract = { id: "c1", status: "DRAFT", content: "Y29udHJhdG8tb3JpZ2luYWw=" } as Contract;
 
 const renderPanel = () =>
   render(<AmendDocumentPanel open onClose={vi.fn()} contract={contract} />);
@@ -48,8 +55,32 @@ const renderPanel = () =>
 describe("AmendDocumentPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    exportDocument.mockResolvedValue([new Blob(["revised-document"])]);
     vi.mocked(templateService.list).mockResolvedValue([]);
     vi.mocked(contractService.amend).mockResolvedValue({ id: "novo" } as Contract);
+  });
+
+
+  it("salva a revisão no mesmo contrato antes de abrir a assinatura", async () => {
+    const user = userEvent.setup();
+    const completed = vi.fn();
+    vi.mocked(contractService.update).mockResolvedValue(contract);
+    render(<AmendDocumentPanel open mode="edit" onClose={vi.fn()} contract={contract} onCompleted={completed} />);
+    await user.click(screen.getByRole("button", { name: "Salvar e revisar assinatura" }));
+    await waitFor(() => expect(completed).toHaveBeenCalledWith(contract, true));
+    expect(contractService.update).toHaveBeenCalledWith("c1", { content: btoa("revised-document") });
+    expect(contractService.amend).not.toHaveBeenCalled();
+  });
+
+  it("mantém o editor aberto e não salva conteúdo antigo quando a exportação falha", async () => {
+    exportDocument.mockResolvedValue([]);
+    const completed = vi.fn();
+    render(<AmendDocumentPanel open mode="edit" onClose={vi.fn()} contract={contract} onCompleted={completed} />);
+    await userEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    const { toast } = await import("sonner");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Não foi possível obter o documento do aditivo."));
+    expect(contractService.update).not.toHaveBeenCalled();
+    expect(completed).not.toHaveBeenCalled();
   });
 
   // O fluxo antigo criava o aditivo sem documento: o que ia para assinatura era
@@ -73,7 +104,7 @@ describe("AmendDocumentPanel", () => {
     expect(id).toBe("c1");
     expect(payload.reason).toBe("Prorrogação");
     // Conteúdo do ARQUIVO, e não o `contract.content` herdado.
-    expect(payload.content).toBeTruthy();
+    expect(payload.content).toBe(btoa("revised-document"));
     expect(payload.content).not.toBe(contract.content);
   });
 
@@ -142,7 +173,7 @@ describe("AmendDocumentPanel", () => {
     await waitFor(() => expect(extractDocxTemplateVariables).toHaveBeenCalled());
 
     // O formulário de variáveis abre com o que o contrato já sabe.
-    await waitFor(() => expect(screen.getByText(/Variáveis do modelo/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Preencher Variáveis do Contrato/)).toBeInTheDocument());
     expect(screen.getByDisplayValue("Lana del Rey")).toBeInTheDocument();
 
     const confirm = screen.getByRole("button", { name: /Confirmar|Aplicar|Gerar/i });
@@ -165,7 +196,7 @@ describe("AmendDocumentPanel", () => {
     await user.click(screen.getByText("Criar a partir de modelo"));
     await waitFor(() => expect(screen.getByRole("option", { name: "Aditivo de prazo" })).toBeInTheDocument());
     await user.selectOptions(screen.getByRole("combobox"), screen.getByRole("option", { name: "Aditivo de prazo" }));
-    await waitFor(() => expect(screen.getByText(/Variáveis do modelo/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Preencher Variáveis do Contrato/)).toBeInTheDocument());
 
     await user.click(screen.getByRole("button", { name: /Confirmar|Aplicar|Gerar/i }));
 
