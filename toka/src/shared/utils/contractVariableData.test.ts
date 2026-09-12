@@ -29,6 +29,36 @@ const build = (defaultDueDay: number) =>
     defaultDueDay,
   });
 
+describe("buildContractVariableData · datas ausentes", () => {
+  // Contrato de locação sem data de primeira cobrança (ou sem término) montava
+  // `new Date("T00:00:00Z")`, que é inválida: `.toISOString()` lançava
+  // `RangeError: Invalid time value` e derrubava a página inteira do contrato.
+  it("não quebra e deixa as variáveis vazias quando faltam datas", () => {
+    const data = buildContractVariableData({
+      ...rentalArgs,
+      rentalStartDate: "",
+      rentalEndDate: "",
+      computedEndDate: "",
+      firstChargeDate: "",
+      contract: { type: "locacao" } as never,
+      defaultDueDay: 10,
+    });
+    expect(data.contract_start_date_iso).toBe("");
+    expect(data.rent_standard_due_date).toBe("");
+  });
+
+  it("degrada para valores válidos em vez de lançar", () => {
+    expect(() =>
+      buildContractVariableData({
+        ...rentalArgs,
+        rentalStartDate: "data-invalida",
+        contract: { type: "locacao" } as never,
+        defaultDueDay: 10,
+      }),
+    ).not.toThrow();
+  });
+});
+
 describe("buildContractVariableData · vencimento padrão", () => {
   it("usa o dia configurado para a variável e para a data de vencimento", () => {
     const data = build(10);
