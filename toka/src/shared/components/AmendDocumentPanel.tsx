@@ -86,6 +86,7 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
   const [autoFilledData, setAutoFilledData] = useState<Record<string, unknown>>({});
   const [appliedVariables, setAppliedVariables] = useState(false);
   const [isFullScreen, setIsFullScreen] = useState(false);
+  const pageRef = useRef<HTMLDivElement>(null);
 
   const [submitting, setSubmitting] = useState(false);
 
@@ -217,6 +218,60 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
       setSubmitting(false);
     }
   };
+
+
+  /**
+   * Ajusta o documento à largura do painel e o centraliza.
+   *
+   * O SuperDoc abre em 100% e a página tem largura fixa (816px). Num painel de
+   * 621px o documento vazava para a direita e ficava cortado. O menu de zoom só
+   * oferece percentuais fixos (sem "ajustar à largura"), então o zoom é
+   * calculado a partir da largura real da página e do container.
+   */
+  const fitDocumentToWidth = useCallback(() => {
+    const raiz = pageRef.current;
+    if (!raiz) return;
+    const pagina = raiz.querySelector<HTMLElement>(".superdoc-page");
+    const instancia = editorRef.current?.getInstance?.() as
+      | { setZoom?: (value: number) => void }
+      | null
+      | undefined;
+    if (!pagina || !instancia?.setZoom) return;
+
+    // Reset para a base antes de medir.
+    //
+    // A largura da página depende do zoom vigente, e o zoom fica PERSISTIDO: uma
+    // medição ruim o deixava em 6% e, na abertura seguinte, o cálculo partia
+    // desse estado degenerado e o mantinha — a página nunca voltava.
+    instancia.setZoom(1);
+    const larguraBase = pagina.offsetWidth || pagina.getBoundingClientRect().width;
+    const larguraDisponivel = raiz.clientWidth;
+    if (!larguraBase || !larguraDisponivel) return;
+
+    // Pequena folga para não encostar nas bordas; nunca amplia acima de 100%.
+    const fator = Math.min(1, (larguraDisponivel - 24) / larguraBase);
+    const desejado = Math.max(0.5, Math.min(1, Math.round(fator * 20) / 20));
+    if (Math.abs(desejado - 1) > 0.01) instancia.setZoom(desejado);
+  }, []);
+
+  // Reajusta quando o documento abre, quando a tela cheia muda e quando o painel
+  // muda de largura (expandir/recolher, redimensionar a janela).
+  useEffect(() => {
+    if (!editorFile || variableFormOpen) return;
+    const raiz = pageRef.current;
+    if (!raiz) return;
+
+    const timers = [150, 600, 1500].map((ms) => window.setTimeout(fitDocumentToWidth, ms));
+    // `ResizeObserver` não existe em todo ambiente (jsdom nos testes, por
+    // exemplo). O ajuste é uma conveniência: sem ele o documento abre em 100%,
+    // como antes, em vez de a tela quebrar.
+    const observador = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => fitDocumentToWidth());
+    observador?.observe(raiz);
+    return () => {
+      timers.forEach(window.clearTimeout);
+      observador?.disconnect();
+    };
+  }, [editorFile, variableFormOpen, isFullScreen, fitDocumentToWidth]);
 
   const escolheuDocumento = source === "upload" ? Boolean(uploadBase64) : Boolean(selectedTemplate);
   // Documento aberto no editor: layout de altura cheia e sem scroll externo.
@@ -469,9 +524,15 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
                   </Button>
                 </div>
               </div>
-              <div className={clsx("min-h-0 bg-[#f3f3f3]", isFullScreen ? "flex-1 overflow-y-auto py-6" : "flex-1")}>
-                <div className={clsx("h-full", isFullScreen && "mx-auto w-full max-w-[850px] bg-card shadow-xl")}>
-                  <div className="h-full overflow-auto">
+              <div
+                ref={pageRef}
+                className={clsx(
+                  "flex min-h-0 justify-center bg-[#f3f3f3]",
+                  isFullScreen ? "flex-1 overflow-y-auto py-6" : "flex-1 overflow-hidden",
+                )}
+              >
+                <div className={clsx("h-full min-w-0", isFullScreen && "w-full max-w-[850px] bg-card shadow-xl")}>
+                  <div className="h-full overflow-y-auto">
                     <SuperDocEditor
                       ref={editorRef}
                       document={editorFile}
