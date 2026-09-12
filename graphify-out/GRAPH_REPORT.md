@@ -1,16 +1,16 @@
-# Graph Report - toca  (2026-09-10)
+# Graph Report - toca  (2026-09-12)
 
 ## Corpus Check
-- 2435 files · ~1,610,991 words
+- 2445 files · ~1,619,641 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 20502 nodes · 48492 edges · 1101 communities (917 shown, 184 thin omitted)
-- Extraction: 86% EXTRACTED · 14% INFERRED · 0% AMBIGUOUS · INFERRED: 6618 edges (avg confidence: 0.8)
+- 20552 nodes · 48654 edges · 1089 communities (905 shown, 184 thin omitted)
+- Extraction: 86% EXTRACTED · 14% INFERRED · 0% AMBIGUOUS · INFERRED: 6613 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `d64fdcf0`
+- Built from commit: `34331b51`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -1002,19 +1002,12 @@
 - rentalChargeConfigPostgresRepository
 - fakeStorage
 - item
-- toca-auth (IAM / Identidade)
 - toca-ops (Operações)
 - Worker
 - preferencesPostgresRepository
-- ticketAttachmentStorage
 - transferListerStub
 - DocumentFolderTree.tsx
-- Notifications.tsx
-- FinancialReportService
 - .PreviewByContract
-- .PortalUploadChecklistItem
-- serviceTimeoutValues
-- SetupCORS
 - NovaCobrancaModal.test.tsx
 - TestTransferProcessProofPolicy
 - imageCompression.ts
@@ -1022,29 +1015,24 @@
 - BrokerUpdatedEvent
 - .UpdateChannelStatus
 - checklist_request_mode_test.go
-- TransactionDetailSlideover.test.tsx
 - ListFilters
 - normalizePoolLimits
-- sanitizeAssistantOutput
 - legacyNetCommissionPredicate
-- collectVariableTags
-- LeadFirstContactRegisteredEvent
 - storage.go
 - TestSanitizeFilenameBase
-- TestSetIndexCAS_Concurrent
 - TestFilterPublicTicketComments
 - @radix-ui/react-accordion
 
 ## God Nodes (most connected - your core abstractions)
 1. `Success()` - 364 edges
-2. `react` - 343 edges
+2. `react` - 346 edges
 3. `GetTenantID()` - 335 edges
 4. `Forbidden()` - 318 edges
 5. `InternalServerError()` - 272 edges
 6. `cn()` - 241 edges
 7. `BindJSON()` - 183 edges
 8. `NotFound()` - 171 edges
-9. `Button` - 168 edges
+9. `Button` - 170 edges
 10. `Deal` - 163 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -1062,7 +1050,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (1101 total, 184 thin omitted)
+## Communities (1089 total, 184 thin omitted)
 
 ### Community 0 - "Rentals.tsx"
 Cohesion: 0.20
@@ -1074,31 +1062,31 @@ Nodes (12): PartnerRoyalty, Status, crossCompanyTxRepo, mockPartnerRoyaltyRepo, 
 
 ### Community 2 - "PortalDealDetail.tsx"
 Cohesion: 0.01
-Nodes (213): RFC-3339, UtilityChargeModalProps, PropertyJourneyCard(), AmendContractModal(), BaseModalProps, formatCurrency(), ReadjustContractModal(), TerminateContractModal() (+205 more)
+Nodes (343): RFC-3339, UtilityChargeModalProps, BillingPlanWizard(), ACTION_META, ALLOCATION_TYPE_LABEL, CHARGE_TYPE_LABEL, ChargeDetailContractInfo, ChargeDetailDrawer() (+335 more)
 
 ### Community 3 - "ContractFinancialsInput"
-Cohesion: 0.02
-Nodes (154): FinanceiroTab(), FinanceiroTabProps, ACTION_CONFIG, apiLeadStatusToLeadStatus, AuditTrailPanel(), AuditTrailPanelProps, dealStatusLabels, ENTITY_TYPE_LABELS (+146 more)
+Cohesion: 0.04
+Nodes (50): ACCENT_BG, ACCENT_RING, DealStageStepper(), DealStageStepperProps, PortalDealNextAction, ALL_STAGES, DraggableCard(), Esteira() (+42 more)
 
 ### Community 4 - "dealPostgresRepository"
 Cohesion: 0.03
-Nodes (93): TagsInput(), PayoutMarkPaidModal(), PayoutMarkPaidModalProps, PayoutOrderDetailModalProps, order, PayoutOrderTable(), STATUS_FILTERS, STATUS_LABEL (+85 more)
+Nodes (82): CommissionDeductionsEditor(), CommissionDeductionsEditorProps, KIND_OPTIONS, ChartCard(), ChartCardProps, ComparisonIndicator(), ComparisonIndicatorProps, DrillDownData (+74 more)
 
 ### Community 5 - "Documents.tsx"
-Cohesion: 0.17
-Nodes (14): buildCommissionRulesPayload(), calculateCommissionDistribution(), COMMISSION_ROLES, CommissionDistribution, commissionRulePercentage(), EDITABLE_COMMISSION_ROLES, roundPercentage(), FinancialSettings() (+6 more)
+Cohesion: 0.09
+Nodes (23): buildCommissionRulesPayload(), calculateCommissionDistribution(), COMMISSION_ROLES, CommissionDistribution, commissionRulePercentage(), EDITABLE_COMMISSION_ROLES, roundPercentage(), FinancialSettings() (+15 more)
 
 ### Community 6 - "ChargeDetailDrawer.tsx"
-Cohesion: 0.06
-Nodes (51): SAMPLE, ActionCard(), ContractRentalTab(), EconomicOperationsTable(), AuthProvider(), clearAgentsCache(), key(), readAgentsCache() (+43 more)
+Cohesion: 0.02
+Nodes (122): Snapshot, BrokerCapabilitiesPanel(), ConfirmDialog(), ConfirmDialogInput, ConfirmDialogProps, MultiSelectTagPicker(), PayoutMarkPaidModal(), PayoutOrderTable() (+114 more)
 
 ### Community 7 - "Success"
 Cohesion: 0.10
 Nodes (64): T, TestDeferUntilCommitQueuesOnlyManagedTransactions(), TestRunInServiceContextRejectsTenantTransaction(), TestRunInTxPropagatesNestedErrorToOuterOwner(), TestRunInTxReusesTransactionFromContext(), WithTx(), T, TestBatchCreatePostingAccruesReceiptBackedCommission() (+56 more)
 
 ### Community 8 - "MapPinPicker.tsx"
-Cohesion: 0.08
-Nodes (34): DealMutationScope, FavoriteMutationScope, requireId(), mocks, ticket(), TicketMutationScope, upsertById(), useAcceptProposal() (+26 more)
+Cohesion: 0.07
+Nodes (29): AddFavoriteRequest, ClientPortalDealDTO, ClientPortalSignatureDTO, ClientPortalSignerDTO, CreateLeadExportRequest, ExportHandler, GetAccountID(), GetEmail() (+21 more)
 
 ### Community 9 - "Context"
 Cohesion: 0.09
@@ -1106,47 +1094,47 @@ Nodes (19): AddTicketCommentRequest, CreateMaintenanceTicketRequest, CreateTicke
 
 ### Community 10 - "SetupRouter"
 Cohesion: 0.02
-Nodes (153): BillingPlanWizard(), BillingPlanWizardProps, BUNDLED_SLOTS, ContractType, WizardMode, classifyByAllocationType(), computeEconomicBreakdown(), isImobiliariaItem() (+145 more)
+Nodes (116): companyNamePromiseCache, mapSharedLeadsToLeads(), mapSharedPropertiesToProperties(), resolveCompanyName(), MediaImage, Props, CommonProps, CounterpartyKind (+108 more)
 
 ### Community 11 - "SetupRouter"
 Cohesion: 0.05
 Nodes (37): 10. Correção de internacionalização (i18n) na esteira, 11. Suporte a permuta e sinal, 12. Fluxo financeiro manual com comprovante (fluxo externo), 1. Resumo executivo, 2. Como executar, 3. Metodologia, 4. Cenários — detalhamento, cobertura e evidência, 5. Cobertura da matriz funcional (+29 more)
 
 ### Community 12 - "Reports.tsx"
-Cohesion: 0.08
-Nodes (21): classify(), CONDITION_RANK, diffInspections(), DiffPair, DiffStatus, DiffSummary, groupByRoom(), indexInEntry() (+13 more)
+Cohesion: 0.23
+Nodes (12): classify(), CONDITION_RANK, diffInspections(), DiffStatus, DiffSummary, groupByRoom(), indexInEntry(), makeKey() (+4 more)
 
 ### Community 13 - "Forbidden"
-Cohesion: 0.01
-Nodes (293): f(), TestComponent(), companyNamePromiseCache, mapSharedLeadsToLeads(), mapSharedPropertiesToProperties(), resolveCompanyName(), toastError, AdminDomainProviders() (+285 more)
+Cohesion: 0.02
+Nodes (200): TestComponent(), SAMPLE, AdminDomainProviders(), AdminProvidersInner(), PropertiesProviderBridge(), CRMProviders(), CRMProvidersInner(), SharedCalendarProviderBridge() (+192 more)
 
 ### Community 14 - "MaintenanceHandler"
 Cohesion: 0.03
-Nodes (50): apiGet, MatchCardItem(), MatchedPropertiesCard(), MatchedPropertiesCardProps, strongestMatchReason(), MediaImage(), MediaImageProps, RuntimeEnvGlobal (+42 more)
+Nodes (59): DEFAULT_QUAL_FIELDS, FIELD_TYPE_META, FieldType, genId(), QualificationFormBuilder(), RouletteUnassignedAlertDialog(), COLOR_MAP, DEFAULT_ESCALATION (+51 more)
 
 ### Community 15 - "FinancialPreviewCard.tsx"
 Cohesion: 0.04
 Nodes (47): 14.1. Exemplo, 14.2. Versionamento, 14. Planos de comissão, 15.1. Tipos de parceria, 15.2. Exemplo, 15.3. Parceria deve ter contrato financeiro, 15. Parcerias entre imobiliárias e corretores, 17. Serviços adicionais e receitas acessórias (+39 more)
 
 ### Community 16 - "DealService"
-Cohesion: 0.13
-Nodes (14): coBrokeringDecision, CrossTenantLookup, DealSignerSyncer, LeadRepository, PartyLeadHydrator, PartyProfileHints, PropertyRepository, ensureSignersFromParties() (+6 more)
+Cohesion: 0.11
+Nodes (17): coBrokeringDecision, CrossTenantLookup, DealSignerSyncer, LeadRepository, PartyLeadHydrator, PartyProfileHints, PropertyRepository, Context (+9 more)
 
 ### Community 17 - "Financeiro — financeiro e cobranças [C17]"
 Cohesion: 0.12
 Nodes (18): CreateRuleInput, EvaluationResult, reminderRuleNotifier, ReminderRuleService, UpdateRuleInput, alreadyRemindedOn(), Channel, Charge (+10 more)
 
 ### Community 18 - "Deal"
-Cohesion: 0.13
-Nodes (6): dealPostgresRepository, Context, PostgresDB, Repository, Tx, NewDealPostgresRepository()
+Cohesion: 0.10
+Nodes (11): DealFilter, Repository, dealPostgresRepository, Status, Time, Type, Context, PostgresDB (+3 more)
 
 ### Community 19 - "ReminderRuleHandler"
 Cohesion: 0.14
 Nodes (16): Charge, Context, SearchFilter, mockChargeRepo, Status, T, sumSaleLineItemsByType(), TestChargeService_Create() (+8 more)
 
 ### Community 20 - "BuildLaudoHTML"
-Cohesion: 0.06
-Nodes (40): BrokerParticipation, BrokerParticipationRole, ChecklistItem, ChecklistItemCategory, ChecklistItemRequestMode, ChecklistItemStatus, Document, DocumentStatus (+32 more)
+Cohesion: 0.07
+Nodes (38): BrokerParticipation, BrokerParticipationRole, ChecklistItem, ChecklistItemCategory, ChecklistItemRequestMode, ChecklistItemStatus, Document, DocumentStatus (+30 more)
 
 ### Community 21 - "property_matching_test.go"
 Cohesion: 0.11
@@ -1154,23 +1142,23 @@ Nodes (49): PriceRange, areaScore(), bedroomsScore(), locationScore(), priceScor
 
 ### Community 22 - "ChargeService"
 Cohesion: 0.08
-Nodes (33): ChargeType, chargeCollectionResolver, chargeInvoiceReservationLookup, chargeLockingRepository, chargeNotifier, chargePartyLookup, chargePaymentAllocationRebuilder, chargePaymentAllocationResolver (+25 more)
+Nodes (32): ChargeType, chargeCollectionResolver, chargeInvoiceReservationLookup, chargeLockingRepository, chargeNotifier, chargePartyLookup, chargePaymentAllocationRebuilder, chargePaymentAllocationResolver (+24 more)
 
 ### Community 23 - "NewDocumentService"
 Cohesion: 0.17
 Nodes (32): RepositoryInterface, Service, NewDocumentService(), buildFakeSignedPDF(), T, TestBackfillUnstoredSignedPDFs_ErrorsWithoutContractLookup(), TestBackfillUnstoredSignedPDFs_IgnoresStaleCachedURL(), TestBackfillUnstoredSignedPDFs_PicksUpFailedRows() (+24 more)
 
 ### Community 24 - "Context"
-Cohesion: 0.08
-Nodes (28): clamp(), configurePdfJsWorker(), DocumentViewerDialog(), DocumentViewerDialogProps, DocxBody(), FileKind, inferFileKind(), inferFromFilename() (+20 more)
+Cohesion: 0.05
+Nodes (52): DealDocumentsSection(), AnalysisAttachments(), DocumentsTab(), formatFileSize(), clamp(), configurePdfJsWorker(), DocumentViewerDialog(), DocumentViewerDialogProps (+44 more)
 
 ### Community 25 - "unwrapApiData"
-Cohesion: 0.07
-Nodes (36): outboxEventDoc, Engine, RegisterInfra(), HandlerFunc, Map, histogram, labels, Duration (+28 more)
+Cohesion: 0.09
+Nodes (32): Engine, RegisterInfra(), HandlerFunc, Map, histogram, labels, writeBusinessMetrics(), AddSignedPdfBackfillRecovered() (+24 more)
 
 ### Community 26 - "docx.ts"
-Cohesion: 0.10
-Nodes (24): PreviewVariableForm(), PreviewVariableFormProps, arrayToNamesString(), classifyAllVariables(), classifyVariableValue(), DocxTemplateInspection, DocxTemplateIssue, DocxTextReplacementResult (+16 more)
+Cohesion: 0.06
+Nodes (50): docxtemplater, pizzip, docxtemplater, pizzip, PreviewVariableForm(), PreviewVariableFormProps, getVariableByKey(), bytesToArrayBuffer() (+42 more)
 
 ### Community 27 - "lead.service.ts"
 Cohesion: 0.08
@@ -1178,31 +1166,31 @@ Nodes (23): Auditoria de UX — Fluxo Financeiro (Suíte), Correção de backend
 
 ### Community 28 - "LeadDetailsImpl.tsx"
 Cohesion: 0.05
-Nodes (40): CommissionSplitCard(), CommissionSplitCardProps, CommissionSplitEditor(), EditorProps, ROLE_LABEL, mocks, buildCommissionSplitAutofillParticipants(), buildCommissionSplitEditorRows() (+32 more)
+Nodes (38): FinancialProofCard(), FinancialProofCardProps, proofMeta(), { toastSuccess, toastError }, MarkPaidCommissionModal(), sheetCapture, baseCharge, proofPolicy (+30 more)
 
 ### Community 29 - ".Update"
 Cohesion: 0.10
 Nodes (24): handlerApprovalPolicyRepo, ApprovalPolicyRepository, ApprovalPolicyService, fakeApprovalPolicyRepository, UpdateApprovalPolicyInput, ApprovalPolicy, containsAll(), ApprovalPolicy (+16 more)
 
 ### Community 30 - "deal.go"
-Cohesion: 0.11
-Nodes (6): ClientVisitConfirmedEvent, ClientVisitRequestedEvent, LeadCreatedEvent, LeadStatusChangedEvent, ClientInvitedEvent, Time
+Cohesion: 0.07
+Nodes (13): MatchedProperty, ClientPortalOverviewLead, ClientVisitConfirmedEvent, ClientVisitRequestedEvent, crossPartnershipLookup, LeadCreatedEvent, LeadFirstContactRegisteredEvent, LeadStatusChangedEvent (+5 more)
 
 ### Community 31 - "whatsapp_business_client_test.go"
 Cohesion: 0.08
-Nodes (22): AuthHandler, ValidationErrorFields(), BindJSON(), BindJSONOptional(), Context, RespondIfValidationError(), toResponseFields(), Extract() (+14 more)
+Nodes (22): AuthHandler, CompanyLookupResponse, BindJSON(), BindJSONOptional(), Context, RespondIfValidationError(), toResponseFields(), Extract() (+14 more)
 
 ### Community 32 - "main"
-Cohesion: 0.05
-Nodes (50): start(), vite, SuiteeAction, AIChat(), AIChatProps, AIChatUser, Message, TOOL_LABELS (+42 more)
+Cohesion: 0.07
+Nodes (37): start(), vite, ActionCard(), SuiteeAction, AIChat(), AIChatProps, AIChatUser, Message (+29 more)
 
 ### Community 33 - "api.ts"
-Cohesion: 0.15
-Nodes (16): CoreClient, MyPermissions, PropertyDTO, rawMoney, rawProperty, Client, Context, NewCoreClient() (+8 more)
+Cohesion: 0.12
+Nodes (31): Recorder, PostgresDB, NewRecorder(), T, TestRequestTimeout_WaitsForHandlerToStopBeforeWritingTimeout(), TestRequestTimeoutWithSkip_LeavesLongLivedRouteUnbounded(), T, TestRespondContractCreateError() (+23 more)
 
 ### Community 34 - "EnvelopeService"
-Cohesion: 0.09
-Nodes (36): DocumentRequest, SanitizePersonName(), T, TestSanitizePersonName(), TestValidateFullPersonName(), TestValidatePersonName(), ValidateFullPersonName(), ValidatePersonName() (+28 more)
+Cohesion: 0.08
+Nodes (38): DocumentRequest, AuthMethod, SanitizePersonName(), T, TestSanitizePersonName(), TestValidateFullPersonName(), TestValidatePersonName(), ValidateFullPersonName() (+30 more)
 
 ### Community 35 - "BillingPlanWizard.test.tsx"
 Cohesion: 0.06
@@ -1213,36 +1201,36 @@ Cohesion: 0.07
 Nodes (30): mockRentalRepo, RentalHandler, LeadRole, Repository, rentalPostgresRepository, CreateFromDealInput, RentalService, RentalService (+22 more)
 
 ### Community 37 - "CRM e leads — leads e imóveis [C37]"
-Cohesion: 0.21
-Nodes (29): Bool, sourcePosition, table, Regexp, captureBalancedParens(), coveredAfter(), dynamicallyCoveredSchemas(), extractTenantTables() (+21 more)
+Cohesion: 0.22
+Nodes (28): sourcePosition, table, Regexp, captureBalancedParens(), coveredAfter(), dynamicallyCoveredSchemas(), extractTenantTables(), fail() (+20 more)
 
 ### Community 38 - "stack.sh"
 Cohesion: 0.21
 Nodes (32): build_images(), build_with_dependencies_sequentially(), check_compose_structure(), check_shell_syntax(), configure_environment(), create_synthetic_env(), deploy_environment(), die() (+24 more)
 
 ### Community 39 - "NewTicketService"
-Cohesion: 0.01
-Nodes (223): react, Snapshot, Layout(), schema, SubmissionState, STAGE_LABELS, DeleteAccountCard(), LGPDDataExportCard() (+215 more)
+Cohesion: 0.02
+Nodes (181): react, f(), NewLeadPanel(), AppointmentPickerDialog(), schema, SubmissionState, addMinutesToTime(), AppointmentDraft (+173 more)
 
 ### Community 40 - "BindJSON"
 Cohesion: 0.13
 Nodes (12): ChecklistRequestedField, AddChecklistItemRequest, InitChecklistRequest, UpdateChecklistItemStatusRequest, ChecklistItemCategory, ChecklistItemStatus, BrokerParticipation, BrokerParticipationRole (+4 more)
 
 ### Community 41 - "LeadService"
-Cohesion: 0.10
-Nodes (22): MatchedProperty, Snapshot(), NormalizeBRPhone(), T, TestNormalizeBRPhone(), ClientPortalOverviewLead, crossPartnershipLookup, propertyLookup (+14 more)
+Cohesion: 0.18
+Nodes (8): Snapshot(), propertyLookup, SharedLead, Context, CreateAppointmentRequest, Lead, LeadService, leadVisibleFieldsChanged()
 
 ### Community 42 - "Agenda — agenda e eventos [C42]"
-Cohesion: 0.11
-Nodes (29): Appointment, Priority, Status, Type, appointmentEvent, AppointmentService, fakeApptRepo, Time (+21 more)
+Cohesion: 0.27
+Nodes (17): fakeApptRepo, NewAppointmentService(), Appointment, Context, ListFilters, Mutex, T, newAppointment() (+9 more)
 
 ### Community 43 - "LeadRouletteService"
-Cohesion: 0.11
-Nodes (22): DistMethod, Rand, LeadAssignedEvent, LeadRouletteService, RouletteActor, RouletteConfigUpdatedEvent, RouletteSimulationItem, RouletteSimulationResult (+14 more)
+Cohesion: 0.08
+Nodes (33): DistMethod, Rand, LeadAssignedEvent, LeadRouletteService, RouletteActor, RouletteConfigUpdatedEvent, RouletteSimulationItem, RouletteSimulationResult (+25 more)
 
 ### Community 44 - "inMemoryDealRepo"
-Cohesion: 0.06
-Nodes (52): payoutOrchestrationRoyaltyLookup, PayoutOrchestrationService, splitLine, daysInMonth(), defaultFirstChargeDate(), getString(), ChargeService, CommissionRulesService (+44 more)
+Cohesion: 0.08
+Nodes (43): CrossCompanyLookup, daysInMonth(), defaultFirstChargeDate(), getString(), ChargeService, CommissionRulesService, CommissionService, Month (+35 more)
 
 ### Community 45 - "document_extraction_service.go"
 Cohesion: 0.16
@@ -1250,11 +1238,11 @@ Nodes (18): ExtractDocumentRequest, ExtractedField, extLLMField, extClamp01(), e
 
 ### Community 46 - "ContractService"
 Cohesion: 0.10
-Nodes (26): SignatoryStatus, CreateContractRequest, PortalSignerView, DocumentStatusSyncer, PortalSignatureView, PortalSignerView, SendForSignatureRequest, SendInlineAttachment (+18 more)
+Nodes (25): CreateContractRequest, PortalSignerView, DocumentStatusSyncer, PortalSignatureView, PortalSignerView, SendForSignatureRequest, SendInlineAttachment, SignatureEnvelopeCreator (+17 more)
 
 ### Community 47 - "Imóveis e captação — imóveis e permissões [C47]"
-Cohesion: 0.10
-Nodes (20): AccessLevel, PermissionScope, PartnershipRepository, PropertyRepository, PartnershipService, SharedProperty, coarsenAddress(), coarsenCoordinate() (+12 more)
+Cohesion: 0.07
+Nodes (26): AccessLevel, PermissionScope, partnershipPostgresRepository, PartnershipRepository, PropertyRepository, PartnershipService, SharedProperty, coarsenAddress() (+18 more)
 
 ### Community 48 - "GetTenantID"
 Cohesion: 0.09
@@ -1270,7 +1258,7 @@ Nodes (49): calendar.appointments, comm.channels, comm.inapp_notifications, comm
 
 ### Community 51 - "NewDealService"
 Cohesion: 0.02
-Nodes (112): UtilityChargeModal(), CachedRentalPreContractPlan, buildContractVariableData(), ContractVariableDataArgs, AccountPreview, isRentalPreContractPlanReady(), isValidDate(), PreContractFinancialSetup() (+104 more)
+Nodes (172): WebSocketEvent, apiGet, PropertyJourneyCard(), formatBRDate(), matchLabel(), matchReason(), PortalImovelDetail(), CommissionSplitCardProps (+164 more)
 
 ### Community 52 - "Button"
 Cohesion: 0.11
@@ -1281,16 +1269,16 @@ Cohesion: 0.09
 Nodes (10): Template, inAppNotificationPostgresRepository, messagePostgresRepository, Channel, ChannelStatus, Context, InAppNotification, Message (+2 more)
 
 ### Community 54 - "NewContractService"
-Cohesion: 0.10
-Nodes (26): PDFDownloadButton(), PDFDownloadButtonProps, BreakdownRow(), formatCurrencyBRL(), formatReferenceMonth(), PortalRepassesView(), STATUS_LABEL, SummaryCard() (+18 more)
+Cohesion: 0.09
+Nodes (21): CancelarCobrancaDialog(), CancelarCobrancaDialogProps, Props, AlertDialog(), AlertDialogAction(), AlertDialogCancel(), AlertDialogContent(), AlertDialogDescription() (+13 more)
 
 ### Community 55 - "Financeiro — financeiro e relatórios [C55]"
 Cohesion: 0.06
 Nodes (45): CashFlowGranularity, CashFlowReport, DREReport, FinancialSummary, capturingReportRepo, FinancialReportRepository, financialReportRepoStub, FinancialReportService (+37 more)
 
 ### Community 56 - "Event"
-Cohesion: 0.10
-Nodes (17): accentClass(), SettlementEffects(), deriveSettlementEffects(), money(), moneyCents(), SettlementConfirmAction, SettlementEffectRow, SettlementEffectsData (+9 more)
+Cohesion: 0.08
+Nodes (21): react, react, ChartConfig, ChartContainer(), ChartContext, ChartContextProps, ChartLegendContent(), ChartTooltipContent() (+13 more)
 
 ### Community 57 - "Banco e RLS — financeiro e autenticação [C57]"
 Cohesion: 0.04
@@ -1301,28 +1289,28 @@ Cohesion: 0.11
 Nodes (23): SortScores(), TestSortScoresUsesPriceAsTieBreaker(), CrossPartnership, CrossPartnershipPermission, CrossPartnershipSharing, leadPostgresRepository, SearchParams, Context (+15 more)
 
 ### Community 59 - "Account"
-Cohesion: 0.09
-Nodes (23): capturingAccountRepo, fakeAccountRepo, fakeEventBus, fakeSupabase, Session, Account, Client, Context (+15 more)
+Cohesion: 0.13
+Nodes (8): capturingAccountRepo, fakeAccountRepo, fakeEventBus, fakeSupabase, Session, Account, Context, Mutex
 
 ### Community 60 - "dependencies"
 Cohesion: 0.04
-Nodes (45): class-variance-authority, date-fns, @hookform/resolvers, pdfjs-dist, @playwright/test, @radix-ui/react-alert-dialog, @radix-ui/react-checkbox, @radix-ui/react-context-menu (+37 more)
+Nodes (45): axios, class-variance-authority, date-fns, @hookform/resolvers, pdfjs-dist, @playwright/test, @radix-ui/react-alert-dialog, @radix-ui/react-context-menu (+37 more)
 
 ### Community 61 - "SetupRouter"
-Cohesion: 0.23
-Nodes (29): fakeTicketRepo, NewTicketService(), Context, ListFilters, Mutex, T, Ticket, newFakeTicketRepo() (+21 more)
+Cohesion: 0.06
+Nodes (63): AddCommentRequest, AssignRequest, CreateTicketRequest, AddCommentRequest, CreateTicketRequest, fakeTicketRepo, ticketAttachmentStorage, TicketService (+55 more)
 
 ### Community 62 - "NewDocumentExtractionHandler"
-Cohesion: 0.33
-Nodes (4): statusConfig, VariableChip(), VariableChipProps, VariableChipStatus
+Cohesion: 0.09
+Nodes (20): labelForTool(), Props, ToolCallBadge(), statusConfig, VariableChip(), VariableChipProps, VariableChipStatus, FieldProvenanceIndicator() (+12 more)
 
 ### Community 63 - "New"
-Cohesion: 0.13
-Nodes (18): CreateCompanyRequest, CompanyMemberDetail, CompanyService, GroupDetail, GroupMemberDetail, GroupService, New(), Account (+10 more)
+Cohesion: 0.12
+Nodes (19): AddUserRequest, CreateCompanyRequest, CompanyMemberDetail, CompanyService, GroupDetail, GroupMemberDetail, GroupService, New() (+11 more)
 
 ### Community 64 - "ai.service.ts"
-Cohesion: 0.05
-Nodes (29): PartnerDealInitiatedEvent, PartnerDealInitiatedEventPayload, TicketAssignedEvent, TicketAssignedEventPayload, TicketCommentAddedEvent, TicketCommentAddedEventPayload, TicketCreatedEvent, TicketCreatedEventPayload (+21 more)
+Cohesion: 0.08
+Nodes (22): PartnerDealInitiatedEvent, PartnerDealInitiatedEventPayload, T, TestIsTimeout(), NewEmail(), NewPercentage(), NewPhone(), HandlerFunc (+14 more)
 
 ### Community 65 - "New"
 Cohesion: 0.15
@@ -1353,32 +1341,32 @@ Cohesion: 0.19
 Nodes (32): absolute_readable_file(), activate_release_context(), apply_release(), backfill_current_release_context(), bootstrap_current_local_image_manifest(), clear_pending(), compose(), confirm_promote_release() (+24 more)
 
 ### Community 72 - "DocumentViewerDialog.tsx"
-Cohesion: 0.05
-Nodes (65): adminBucket, adminRateLimiter, AppMetadata, Config, CorePermissionProvider, PermissionProvider, contextKey, auditRootBypass() (+57 more)
+Cohesion: 0.03
+Nodes (98): adminBucket, adminRateLimiter, AppMetadata, CorePermissionProvider, PermissionProvider, CoreClient, MyPermissions, PropertyDTO (+90 more)
 
 ### Community 73 - "Category"
-Cohesion: 0.13
-Nodes (11): LeadExpectedVersion, LeadFilter, leadPostgresRepository, Repository, Time, buildPatchExpr(), Context, Lead (+3 more)
+Cohesion: 0.17
+Nodes (7): leadPostgresRepository, buildPatchExpr(), Context, Lead, PostgresDB, Time, isMissingUpdatedSeq()
 
 ### Community 74 - "Plataforma compartilhada — leads e autenticação [C74]"
-Cohesion: 0.14
-Nodes (18): journalPostgresRepository, decodeEntry(), Account, Context, Entry, PostgresDB, Repository, Time (+10 more)
+Cohesion: 0.24
+Nodes (9): journalPostgresRepository, decodeEntry(), Account, Context, Entry, PostgresDB, Repository, Time (+1 more)
 
 ### Community 75 - "docx.test.ts"
 Cohesion: 0.04
-Nodes (34): Event, stubBus, Context, RabbitMQEventBus, Tx, tenantIDForOutbox(), Info(), AuthEventHandler (+26 more)
+Nodes (35): Event, outboxEventDoc, stubBus, Context, Duration, RabbitMQEventBus, Time, Tx (+27 more)
 
 ### Community 76 - "summarizeToolResult"
 Cohesion: 0.14
 Nodes (32): suiteeCardDetail, suiteeCardItem, suiteeCardMetadata, suiteeCardsBlock, intFromAny(), minInt(), mustSuiteeCards(), nestedNumber() (+24 more)
 
 ### Community 77 - "InternalOrMiddleware"
-Cohesion: 0.14
-Nodes (24): AddCommentRequest, AssignRequest, CreateTicketRequest, CreateTicketRequest, Comment, CommentVisibility, Ticket, TicketPriority (+16 more)
+Cohesion: 0.09
+Nodes (19): ComissoesTab(), formatBRL(), formatDate(), isRentalDealType(), ROLE_LABEL, STATUS_LABEL, STATUS_OPTIONS, STATUS_PILL (+11 more)
 
 ### Community 78 - "cross_postgres.go"
-Cohesion: 0.11
-Nodes (29): AddressVerificationConfig, RedisConfig, BaseConfig, CORSConfig, DatabaseConfig, EmailConfig, JWTConfig, RabbitMQConfig (+21 more)
+Cohesion: 0.10
+Nodes (30): AddressVerificationConfig, RedisConfig, Bool, BaseConfig, CORSConfig, DatabaseConfig, EmailConfig, JWTConfig (+22 more)
 
 ### Community 79 - "Assinaturas — assinaturas e clientes [C79]"
 Cohesion: 0.12
@@ -1389,28 +1377,28 @@ Cohesion: 0.18
 Nodes (21): BuildLaudoHTML(), conditionBadgeColor(), Builder, Context, Inspection, InspectionService, inspectionTypeLabel(), orEmDash() (+13 more)
 
 ### Community 81 - "RentalChargeConfigService"
-Cohesion: 0.14
-Nodes (23): BundledItem, FirstChargeType, RentalChargeConfigService, buildBundledLineItems(), bundledItemSettlement(), centsToFloat(), Charge, Context (+15 more)
+Cohesion: 0.17
+Nodes (19): BundledItem, FirstChargeType, Country, Location, RentalChargeConfigService, buildBundledLineItems(), bundledItemSettlement(), Charge (+11 more)
 
 ### Community 82 - "DelinquencyService"
-Cohesion: 0.16
-Nodes (11): contractRateLookup, DelinquencyService, ProcessResult, Charge, Context, Mutex, PostgresDB, RepositoryInterface (+3 more)
+Cohesion: 0.09
+Nodes (27): CollectionCreatedEvent, contractRateLookup, DelinquencyConfig, DelinquencyService, ProcessResult, DefaultDelinquencyConfig(), Charge, Context (+19 more)
 
 ### Community 83 - "fakeRepo"
-Cohesion: 0.23
-Nodes (21): NotifyOptions, stubNotifier, NewReminderRuleService(), T, makeCollection(), newPausedEngineFixture(), TestEvaluateAndDispatch_capturesNotifyErrors(), TestEvaluateAndDispatch_DoesNotNotifyReversedCharge() (+13 more)
+Cohesion: 0.20
+Nodes (25): NotifyOptions, stubNotifier, NewReminderRuleService(), Charge, Status, T, Time, makeChargeDue() (+17 more)
 
 ### Community 84 - "Plataforma compartilhada — assinaturas e eventos [C84]"
 Cohesion: 0.07
 Nodes (15): SignatureEnvelopeFinishedEvent, SignatureEnvelopeFinishedEventPayload, SignatureEnvelopeStartedEvent, SignatureEnvelopeStartedEventPayload, SignatureExpiredEvent, SignatureExpiredEventPayload, SignatureRefusedEvent, SignatureRefusedEventPayload (+7 more)
 
 ### Community 85 - "captacao_events.go"
-Cohesion: 0.08
-Nodes (47): Evidence, HistoryEntry, ManagedBill, NewReservedInput, PaymentAttempt, Status, ManagedBillAlreadyPaidError, ManagedBillBalanceSnapshot (+39 more)
+Cohesion: 0.05
+Nodes (79): Evidence, HistoryEntry, ManagedBill, NewReservedInput, PaymentAttempt, Status, fakeManagedBillRepo, ManagedBillAlreadyPaidError (+71 more)
 
 ### Community 86 - "signature_external_test.go"
-Cohesion: 0.09
-Nodes (44): metaContact, metaErrorDetail, metaErrorResponse, metaMessageEntry, metaSuccessResponse, providerCallResult, providerCircuitBreaker, SendTextResult (+36 more)
+Cohesion: 0.11
+Nodes (37): metaContact, metaErrorDetail, metaErrorResponse, metaMessageEntry, metaSuccessResponse, SendTextResult, WhatsAppBusinessClient, WhatsAppConfig (+29 more)
 
 ### Community 87 - "AuthContext.tsx"
 Cohesion: 0.22
@@ -1418,7 +1406,7 @@ Nodes (11): App(), router, blockInvalidationResource(), invalidationResourceLock
 
 ### Community 88 - "Financeiro — financeiro [C88]"
 Cohesion: 0.02
-Nodes (163): AgentDisplay(), fmtDate(), formatBRDate(), LEAD_TYPE_CONFIG, LeadDetails(), PIPELINE_STAGES, SOURCE_LABELS, Tab (+155 more)
+Nodes (125): LeadFormData, Leads(), leadSchema, leadTypeConfig, leadTypeOptions, RouletteModal(), ViewMode, ContractSignatureSection() (+117 more)
 
 ### Community 89 - "Automação e CI — RLS e financeiro [C89]"
 Cohesion: 0.05
@@ -1426,15 +1414,15 @@ Nodes (36): calendar.appointments, comm.inapp_notifications, comm.messages, core
 
 ### Community 90 - "README.md"
 Cohesion: 0.05
-Nodes (25): Diagrama de Entidades e Relacionamentos (UML Detalhado), Diagrama de Entidades e Relacionamentos (UML), Diagrama de IAM, Permissões e Padrão Party/Role, Como validar, Contratos das integrações externas, Matriz atual, Trabalho restante para concluir P1-05, Eventos (+17 more)
+Nodes (34): Diagrama de Entidades e Relacionamentos (UML Detalhado), Diagrama de Entidades e Relacionamentos (UML), Diagrama de IAM, Permissões e Padrão Party/Role, Eventos, Inventário gerado de rotas e eventos, Rotas HTTP, Acesso à produção, Planos e Especificações (+26 more)
 
 ### Community 91 - "inspection_events.go"
 Cohesion: 0.16
 Nodes (26): NewWithLineItems(), T, TestAllocatedPaymentJournalPreservesRentalFundingPurposeAndCommissionLink(), TestAllocatedPaymentJournalUsesTheSameEconomicAllocations(), TestJournalAccountForAllocationCoversEveryAllocationType(), chargeFlow(), Account, Entry (+18 more)
 
 ### Community 92 - "Warn"
-Cohesion: 0.11
-Nodes (19): CompanyMemberDetail, Warn(), sentExternalsPostgresRepository, SentExternalsRepository, EventConsumer, LeadSupervisorRequiredEvent, Context, PostgresDB (+11 more)
+Cohesion: 0.10
+Nodes (20): CompanyMemberDetail, sentExternalsPostgresRepository, SentExternalsRepository, EventConsumer, LeadSupervisorRequiredEvent, Context, PostgresDB, NewSentExternalsPostgresRepository() (+12 more)
 
 ### Community 93 - "WebhookService"
 Cohesion: 0.16
@@ -1442,7 +1430,7 @@ Nodes (16): API, WebhookService, T, TestExtractExternalEnvelopeID(), TestNormali
 
 ### Community 94 - "vrsync_mapper.go"
 Cohesion: 0.10
-Nodes (35): AddressData, Area, AreasData, ContactInfo, Country, Details, Features, FeaturesData (+27 more)
+Nodes (33): AddressData, Area, AreasData, ContactInfo, Details, Features, FeaturesData, ImageData (+25 more)
 
 ### Community 95 - "migration-gate_test.sh"
 Cohesion: 0.23
@@ -1465,8 +1453,8 @@ Cohesion: 0.12
 Nodes (7): stubMessageRepo, Channel, ChannelStatus, Context, Message, Metrics, Reaction
 
 ### Community 100 - "CRM e leads — roleta e leads [C100]"
-Cohesion: 0.31
-Nodes (33): main(), NewBrokerPostgresRepository(), NewLeadPostgresRepository(), NewRouletteHistoryPostgresRepository(), NewRoulettePostgresRepository(), connectTestDB(), createBrokers(), createBrokersWithSpecialties() (+25 more)
+Cohesion: 0.20
+Nodes (39): rouletteHistoryPostgresRepository, main(), NewBrokerPostgresRepository(), NewLeadPostgresRepository(), Context, PostgresDB, RouletteHistory, NewRouletteHistoryPostgresRepository() (+31 more)
 
 ### Community 101 - "dealPostgresRepository"
 Cohesion: 0.09
@@ -1477,24 +1465,24 @@ Cohesion: 0.08
 Nodes (42): CreateUtilityAccountRequest, UpdateUtilityAccountRequest, UtilityChargeHandler, UtilityChargeRequest, CreateUtilityAccountInput, UpdateUtilityAccountInput, utilityAccountMemoryRepo, UtilityAccountService (+34 more)
 
 ### Community 103 - "New"
-Cohesion: 0.10
-Nodes (24): AuthMetadata, ClientRole, LeadAction, LeadHistory, LeadSource, LeadStatus, RecommendedPropertySnapshot, VisitRequest (+16 more)
+Cohesion: 0.14
+Nodes (18): AuthMetadata, ClientRole, LeadAction, LeadHistory, LeadSource, LeadStatus, RecommendedPropertySnapshot, VisitRequest (+10 more)
 
 ### Community 104 - "jwtClaimsFromContext"
 Cohesion: 0.15
-Nodes (13): ToolInvocation, conversationPostgresRepository, Time, Context, Conversation, Message, PostgresDB, NewConversationPostgresRepository() (+5 more)
+Nodes (14): ToolInvocation, conversationPostgresRepository, ConversationRepository, Time, Context, Conversation, Message, PostgresDB (+6 more)
 
 ### Community 105 - "Comunicações — eventos e tenants [C105]"
-Cohesion: 0.12
-Nodes (22): realtimeTestEvent, realtimeTestEventBus, MessageService, NewEventConsumer(), assertNoRealtimeTestEvent(), Client, Context, T (+14 more)
+Cohesion: 0.13
+Nodes (20): realtimeTestEvent, realtimeTestEventBus, assertNoRealtimeTestEvent(), Client, Context, T, hasRealtimeTestEventType(), newRealtimeTestEventBus() (+12 more)
 
 ### Community 106 - "react"
-Cohesion: 0.17
-Nodes (17): invoiceChargeLookup, invoiceChargeReservationLocker, invoicePaymentApplication, InvoiceService, invoiceTransactionalOutbox, invoiceTxRunner, Charge, Context (+9 more)
+Cohesion: 0.12
+Nodes (25): NewMoneyFromFloat(), Money, T, TestMoney_MarshalJSON(), TestMoney_RoundTripJSON(), TestMoney_UnmarshalJSON(), invoiceChargeLookup, invoiceChargeReservationLocker (+17 more)
 
 ### Community 107 - "AuthService"
 Cohesion: 0.09
-Nodes (23): AddUserRequest, CreateCompanyRequest, LoginRequest, OAuthLoginRequest, RefreshTokenRequest, RegisterRequest, TokenPair, AuthService (+15 more)
+Nodes (22): CreateCompanyRequest, LoginRequest, OAuthLoginRequest, RefreshTokenRequest, RegisterRequest, TokenPair, AuthService, otpStore (+14 more)
 
 ### Community 108 - "devDependencies"
 Cohesion: 0.05
@@ -1526,19 +1514,19 @@ Nodes (25): doWebhookRequest(), envelopeWithSigners(), Engine, ResponseRecorder,
 
 ### Community 115 - "PartnerRoyalty"
 Cohesion: 0.03
-Nodes (47): Buffer, Config, main(), Load(), Config, Engine, Service, RegisterAI() (+39 more)
+Nodes (65): Config, main(), Load(), Config, Engine, Service, RegisterAI(), Config (+57 more)
 
 ### Community 116 - ".HandleChat"
-Cohesion: 0.10
-Nodes (38): suiteeAction, toolRouterDecision, T, TestBudgetHistoryForDeepseekDropsOldestWhenOverBudget(), TestBudgetHistoryForDeepseekTruncatesToolContent(), TestTruncateToolResult(), budgetHistoryForDeepseek(), buildRecentToolContextFromMessages() (+30 more)
+Cohesion: 0.13
+Nodes (29): SSEEmitter, T, TestBudgetHistoryForDeepseekDropsOldestWhenOverBudget(), TestBudgetHistoryForDeepseekTruncatesToolContent(), TestTruncateToolResult(), budgetHistoryForDeepseek(), enrichToolArgsForScreen(), entityFromPath() (+21 more)
 
 ### Community 117 - "PayoutOrderHandler"
 Cohesion: 0.21
 Nodes (5): fakeRuleRepo, stubCollectionRepo, Collection, Context, ReminderRule
 
 ### Community 118 - "InternalServerError"
-Cohesion: 0.07
-Nodes (33): ImageWithFallback(), ImageWithFallbackProps, getEnv(), getEnvBool(), getRuntimeEnv(), RuntimeEnv, isTest, missingEnvMessage (+25 more)
+Cohesion: 0.02
+Nodes (103): ImageWithFallback(), ImageWithFallbackProps, AgentDisplay(), fmtDate(), formatBRDate(), LEAD_TYPE_CONFIG, LeadDetails(), PIPELINE_STAGES (+95 more)
 
 ### Community 119 - "Paginated"
 Cohesion: 0.08
@@ -1557,7 +1545,7 @@ Cohesion: 0.21
 Nodes (10): rentalFundingCommissionRepo, rentalFundingConfigRepo, rentalFundingPayoutRepo, Commission, Context, PayoutOrder, RentalChargeConfig, Repository (+2 more)
 
 ### Community 123 - "InspectionDiffDialog.tsx"
-Cohesion: 0.08
+Cohesion: 0.09
 Nodes (25): appointmentDTO, chargeDTO, dealDTO, InspectionHandler, svcResponse, ticketDTO, PaginationMeta, GetAuthToken() (+17 more)
 
 ### Community 124 - "Operações — vistorias e arquivos [C124]"
@@ -1565,16 +1553,16 @@ Cohesion: 0.17
 Nodes (14): FindingPhotoUpload, UploadFindingPhotosResult, NormalizeType(), ValidateType(), Context, Deduction, Inspection, ListFilter (+6 more)
 
 ### Community 125 - "PropertyService"
-Cohesion: 0.09
-Nodes (28): AddressProcessor, addressProcessorStub, propertyRepoStub, PropertyService, Address, Context, Property, PropertyFilter (+20 more)
+Cohesion: 0.05
+Nodes (67): cacheEntry, CanonicalAddress, Mode, Processor, ProcessorConfig, Provider, providerFunc, AddressProcessor (+59 more)
 
 ### Community 126 - "state.ts"
-Cohesion: 0.15
-Nodes (17): CancelManagedBillRequest, ManagedBillHandler, managedBillService, ManagedBillVersionedRequest, PayManagedBillRequest, ReconcileManagedBillRequest, ReverseManagedBillPaymentRequest, actorHasFinanceAuthority() (+9 more)
+Cohesion: 0.19
+Nodes (14): CancelManagedBillRequest, ManagedBillHandler, managedBillService, ManagedBillVersionedRequest, PayManagedBillRequest, ReconcileManagedBillRequest, ReverseManagedBillPaymentRequest, Context (+6 more)
 
 ### Community 127 - "BuildChannelInfo"
-Cohesion: 0.04
-Nodes (45): NotificationCenter(), PortalEmpty(), PortalEmptyProps, PortalError(), PortalErrorProps, PortalLoading(), PortalLoadingProps, PortalSectionProps (+37 more)
+Cohesion: 0.01
+Nodes (218): TagsInput(), AppointmentPickerValues, DealSwitcher(), DeleteAccountCard(), NotificationCenter(), PDFDownloadButton(), PDFDownloadButtonProps, BreakdownRow() (+210 more)
 
 ### Community 128 - "fiscalPostgresRepository"
 Cohesion: 0.14
@@ -1586,7 +1574,7 @@ Nodes (22): ChargeReceiptContext, OwnerStatementPDFContext, TransferReceiptConte
 
 ### Community 130 - "portalRouteRegistry.tsx"
 Cohesion: 0.08
-Nodes (22): PortalProtectedRoute(), PortalProviders(), PortalRoot(), getPortalRouteObjects(), PortalBuscarPage, PortalChamadosPage, PortalDashboardPage, PortalDealDetailPage (+14 more)
+Nodes (23): PortalProtectedRoute(), PortalProviders(), PortalRoot(), getPortalRouteObjects(), PortalBuscarPage, PortalChamadosPage, PortalDashboardPage, PortalDealDetailPage (+15 more)
 
 ### Community 131 - "Deals e contratos — contratos e deals [C131]"
 Cohesion: 0.21
@@ -1598,19 +1586,19 @@ Nodes (16): Cursor, Page, Decode(), DecodeTime(), Encode(), EncodeTime(), T, Tim
 
 ### Community 133 - "EventBus"
 Cohesion: 0.05
-Nodes (38): ChannelSidebar(), ChannelSidebarProps, Messages(), AVATAR_COLORS, avatarColor(), CHANNEL_TYPE_META, EMOJI_CATEGORIES, formatChannelTime() (+30 more)
+Nodes (39): ChannelSidebar(), ChannelSidebarProps, Messages(), AVATAR_COLORS, avatarColor(), CHANNEL_TYPE_META, EMOJI_CATEGORIES, formatChannelTime() (+31 more)
 
 ### Community 134 - "compilerOptions"
 Cohesion: 0.08
 Nodes (25): DOM.Iterable, ES2020, react-dom, src, compilerOptions, allowImportingTsExtensions, esModuleInterop, isolatedModules (+17 more)
 
 ### Community 135 - "deal.service.ts"
-Cohesion: 0.47
-Nodes (6): CreateTransactionRequest, SettleTransactionRequest, UpdateTransactionRequest, Status, Time, Type
+Cohesion: 0.12
+Nodes (20): allocationStateLabel(), billingLabel(), BreakdownValue(), EconomicOperationsTable(), EconomicOperationsTableProps, economicOwnerLabel(), KIND_META, MiniValue() (+12 more)
 
 ### Community 136 - "NewContractSignedEventHandler"
-Cohesion: 0.12
-Nodes (35): T, TestNotify_legacySignatureStillWorks(), TestNotifyWithOptions_channelFilterAllowsOnlyEmail(), TestNotifyWithOptions_channelFilterDropsOthers(), TestNotifyWithOptions_usesRuleTemplate(), TestRenderChargeTemplate_missingPayerNameFallsBackEmpty(), TestRenderChargeTemplate_substitutesAllPlaceholders(), TestRenderChargeTemplate_unknownPlaceholdersLeftAlone() (+27 more)
+Cohesion: 0.17
+Nodes (28): T, TestNotify_legacySignatureStillWorks(), TestNotifyWithOptions_channelFilterAllowsOnlyEmail(), TestNotifyWithOptions_channelFilterDropsOthers(), TestNotifyWithOptions_usesRuleTemplate(), TestRenderChargeTemplate_missingPayerNameFallsBackEmpty(), TestRenderChargeTemplate_substitutesAllPlaceholders(), TestRenderChargeTemplate_unknownPlaceholdersLeftAlone() (+20 more)
 
 ### Community 137 - "Imóveis e captação — empresas e webhooks [C137]"
 Cohesion: 0.14
@@ -1621,8 +1609,8 @@ Cohesion: 0.10
 Nodes (16): DocumentAttributes, DocumentResource, EnvelopeAttributes, EnvelopeResource, Repository, WebhookEventRow, fakeClicksign, fakeRepo (+8 more)
 
 ### Community 139 - "contractVariables.ts"
-Cohesion: 0.15
-Nodes (28): fakeManagedBillRepo, managedBillFixture, separationOfDutiesKey, T, TestManagedBillService_AdminApproverCanPayWithWaiver(), TestManagedBillService_AdminCanReverseOwnPaymentWithWaiver(), TestManagedBillService_PayReplayWithDifferentReferenceIsIndistinguishable(), TestManagedBillService_PayWithStaleVersionIsRejected() (+20 more)
+Cohesion: 0.11
+Nodes (8): TicketAssignedEvent, TicketAssignedEventPayload, TicketCommentAddedEvent, TicketCommentAddedEventPayload, TicketCreatedEvent, TicketCreatedEventPayload, TicketStatusChangedEvent, TicketStatusChangedEventPayload
 
 ### Community 140 - "DealPartiesSection.tsx"
 Cohesion: 0.31
@@ -1637,20 +1625,20 @@ Cohesion: 0.11
 Nodes (19): CredentialProvider, allowedEntry, ConfigHandler, SignatureConfig, IP, IPNet, Context, NewConfigHandler() (+11 more)
 
 ### Community 143 - "contract.go"
-Cohesion: 0.21
-Nodes (20): AdjustmentEntry, AmendmentEntry, Contract, ContractType, CreateContractRequest, DraftRevision, Signatory, SignatoryRole (+12 more)
+Cohesion: 0.20
+Nodes (21): AdjustmentEntry, AmendmentEntry, Contract, ContractType, CreateContractRequest, DraftRevision, Signatory, SignatoryRole (+13 more)
 
 ### Community 144 - "CRM e leads — leads e roleta [C144]"
-Cohesion: 0.13
-Nodes (13): RouletteAuditHandler, RouletteAuditRepository, RouletteRepository, IncRouletteSLAAction(), LeadEscalatedEvent, LeadFirstContactSLAViolatedEvent, LeadSLAService, NewRouletteAuditHandler() (+5 more)
+Cohesion: 0.10
+Nodes (17): RouletteAuditHandler, RouletteAuditRepository, Warn(), IncRouletteSLAAction(), roulettePostgresRepository, LeadEscalatedEvent, LeadFirstContactSLAViolatedEvent, LeadSLAService (+9 more)
 
 ### Community 145 - "Plataforma compartilhada — clientes [C145]"
 Cohesion: 0.15
 Nodes (20): NoopRenderer, buildHTMLForm(), Client, Context, GotenbergRenderer, Renderer, NewGotenbergRenderer(), NewRendererFromEnv() (+12 more)
 
 ### Community 146 - "DeepseekClient"
-Cohesion: 0.12
-Nodes (18): PortalBuscar(), SearchPropertyEntry, mocks, PropertyJourneyCardProps, collectLeadProperties(), filterLeadProperties(), LeadPropertyEntry, matchedToPropertyView() (+10 more)
+Cohesion: 0.17
+Nodes (15): AddReconciliationErrors(), AddReconciliationFixed(), IncReconciliationRun(), SetDanglingLeadRefs(), DanglingLeadRef, ReconciliationReport, Context, ContractService (+7 more)
 
 ### Community 147 - "PropertySummary"
 Cohesion: 0.12
@@ -1677,12 +1665,12 @@ Cohesion: 0.14
 Nodes (17): addOwnerCall, capturingLogger, LeadCaptacaoLinker, PropertyOwnerLinker, setCaptCall, stubLeadLinker, stubPropertyLinker, Syncer (+9 more)
 
 ### Community 153 - ".Printf"
-Cohesion: 0.17
+Cohesion: 0.16
 Nodes (8): recordingManualReceiptSettlement, storingManualCommissionRepo, storingTxRepo, Commission, Context, SearchFilter, Status, Transaction
 
 ### Community 154 - "captureRepo"
-Cohesion: 0.14
-Nodes (22): cacheEntry, CanonicalAddress, Mode, Processor, ProcessorConfig, Provider, applyCanonical(), formatAddress() (+14 more)
+Cohesion: 0.22
+Nodes (5): concurrentSaleChargeRepo, Charge, Context, SearchFilter, Status
 
 ### Community 155 - "SignatureStatusBadge.tsx"
 Cohesion: 0.15
@@ -1697,20 +1685,20 @@ Cohesion: 0.30
 Nodes (22): stubInspectionRepo, NewInspectionService(), Inspection, Repository, T, makeInspection(), makeJPEGBytes(), newStubRepo() (+14 more)
 
 ### Community 158 - "FinancialPreviewDTO"
-Cohesion: 0.08
-Nodes (34): DealClient, financialPreviewServiceAdapter, mockFinancialPreviewService, ChargePreview, CommissionPreview, CrossCompanyLookup, EconomicCompositionPreview, FinancialPreviewDTO (+26 more)
+Cohesion: 0.10
+Nodes (27): financialPreviewServiceAdapter, mockFinancialPreviewService, ChargePreview, CommissionPreview, EconomicCompositionPreview, FinancialPreviewDTO, FinancialPreviewService, TransferPreview (+19 more)
 
 ### Community 159 - "ProcessImage"
 Cohesion: 0.24
 Nodes (20): ProcessImage(), resizeKeepAspect(), encodeJPEG(), encodePNG(), T, makeTestImage(), TestProcessImage_AcceptsPNG(), TestProcessImage_AppliesDefaultsWhenZeroOptions() (+12 more)
 
 ### Community 160 - "Assinaturas — assinaturas e webhooks [C160]"
-Cohesion: 0.03
-Nodes (65): AddFavoriteRequest, ClientPortalDealDTO, ClientPortalSignatureDTO, ClientPortalSignerDTO, ConversationHandler, CreateLeadExportRequest, ExportHandler, GroupHandler (+57 more)
+Cohesion: 0.04
+Nodes (37): GroupHandler, InAppNotificationHandler, LeadHandler, PartnershipHandler, PushNotificationRequest, InternalServerError(), Success(), Context (+29 more)
 
 ### Community 161 - "CRM e leads — leads e roleta [C161]"
-Cohesion: 0.15
-Nodes (17): captureRepo, firstContactRepo, quietRouletteRepo, Context, Lead, Repository, captureBus, T (+9 more)
+Cohesion: 0.14
+Nodes (18): RouletteRepository, captureRepo, firstContactRepo, quietRouletteRepo, Context, Lead, Repository, captureBus (+10 more)
 
 ### Community 162 - "Comunicações — WhatsApp e notificações [C162]"
 Cohesion: 0.18
@@ -1742,11 +1730,11 @@ Nodes (28): allocatedSlice(), allocatedSliceForPayment(), centsPtr(), Charge, T,
 
 ### Community 169 - "Record"
 Cohesion: 0.17
-Nodes (9): Record(), CommissionService, Commission, Context, FundingEntry, PostgresDB, Status, Time (+1 more)
+Nodes (8): CommissionService, Commission, Context, FundingEntry, PostgresDB, Status, Time, TransactionService
 
 ### Community 170 - "stubCommClient"
-Cohesion: 0.19
-Nodes (12): dealStatusLabel(), dealTypeLabel(), formatBRL(), searchBrokers(), searchDeals(), searchLeads(), searchProperties(), SearchResult (+4 more)
+Cohesion: 0.21
+Nodes (13): dealStatusLabel(), dealTypeLabel(), formatBRL(), searchBrokers(), searchDeals(), SearchEntity, searchLeads(), searchProperties() (+5 more)
 
 ### Community 171 - "Comunicações — notificações e clientes [C171]"
 Cohesion: 0.19
@@ -1761,20 +1749,20 @@ Cohesion: 0.11
 Nodes (24): paidChargeTransferComposition, transferChargeIdentityRepository, transferDeductionRepository, TransferProcessedEvent, TransferService, transferTransactionalEventBus, transferTransactionIdentityRepository, transferVersionedRepository (+16 more)
 
 ### Community 174 - "New"
-Cohesion: 0.14
-Nodes (20): DealDocumentsSection(), AnalysisAttachments(), DocumentsTab(), formatFileSize(), useDocumentsContext(), getCategoryLabel(), getCategoryMeta(), getSafeDocumentFallbackUrl() (+12 more)
+Cohesion: 0.48
+Nodes (9): acceptPrivacyIfPresent(), gotoApp(), loginViaUI(), addProposal(), createBroker(), createDeal(), createLead(), createProperty() (+1 more)
 
 ### Community 175 - "Format"
 Cohesion: 0.05
-Nodes (54): DivergenceResolutionCardProps, allocationStateLabel(), billingLabel(), BreakdownValue(), EconomicOperationsTableProps, economicOwnerLabel(), KIND_META, MiniValue() (+46 more)
+Nodes (46): DEFAULT_STATUSES, LancamentosFilters(), LancamentosFiltersProps, accentClass(), SettlementEffects(), deriveSettlementEffects(), money(), moneyCents() (+38 more)
 
 ### Community 176 - "NewService"
-Cohesion: 0.47
-Nodes (11): ResetDefault(), NewService(), T, newRepo(), TestRegistry_RegisterAndResolve(), TestService_GetByID_TenantIsolation(), TestService_Process_GeneratorErrorMarksFailed(), TestService_Process_SuccessPath() (+3 more)
+Cohesion: 0.17
+Nodes (10): ChainedContractHandler, PayoutProvisioningStep, SalePlanMaterializationService, Context, PostgresDB, mergeFields(), Context, NewPayoutProvisioningStep() (+2 more)
 
 ### Community 177 - "Financeiro — cobranças e locações [C177]"
-Cohesion: 0.09
-Nodes (40): BundledItem, FirstChargeType, IntermediationFundingEntry, IntermediationFundingShare, IntermediationPlan, IntermediationShare, ProRataPolicy, RentAdjustment (+32 more)
+Cohesion: 0.08
+Nodes (42): BundledItem, FirstChargeType, IntermediationFundingEntry, IntermediationFundingShare, IntermediationPlan, IntermediationShare, ProRataPolicy, RentAdjustment (+34 more)
 
 ### Community 178 - "Q: Auditoria de race conditions e padrões problemáticos em toda a codebase"
 Cohesion: 0.11
@@ -1802,7 +1790,7 @@ Nodes (10): Session, Store, accountKey(), familyKey(), Client, Context, Duration
 
 ### Community 184 - "TransferHandler"
 Cohesion: 0.05
-Nodes (49): ACTION_PRESENTATION, ActionDialog(), actionIcon(), availableCents(), BalanceSnapshot(), BalanceValue(), conflictReason(), errorMessage() (+41 more)
+Nodes (48): ACTION_PRESENTATION, ActionDialog(), actionIcon(), availableCents(), BalanceSnapshot(), BalanceValue(), conflictReason(), errorMessage() (+40 more)
 
 ### Community 185 - ".CashFlow"
 Cohesion: 0.20
@@ -1817,8 +1805,8 @@ Cohesion: 0.15
 Nodes (6): InspectionCancelledEvent, InspectionCancelledEventPayload, InspectionCompletedEvent, InspectionCompletedEventPayload, InspectionScheduledEvent, InspectionScheduledEventPayload
 
 ### Community 188 - "Assinaturas — assinaturas e documentos [C188]"
-Cohesion: 0.09
-Nodes (27): baseCharge, baseCommission, basePayoutOrder, baseTransfer, commission, ledgerTransaction, aggregatePagadores(), Flow (+19 more)
+Cohesion: 0.11
+Nodes (23): baseCharge, baseCommission, basePayoutOrder, baseTransfer, commission, ledgerTransaction, hasDivergence(), chargeToLancamento() (+15 more)
 
 ### Community 189 - "Imóveis e captação — imóveis e empresas [C189]"
 Cohesion: 0.18
@@ -1829,28 +1817,28 @@ Cohesion: 0.18
 Nodes (13): AccessLevel, AuditLog, CommissionModel, FinancialConfig, Partnership, PartnershipStatus, PartnershipType, Permission (+5 more)
 
 ### Community 191 - "cn"
-Cohesion: 0.10
-Nodes (14): EventBus, CaptacaoHandler, CompanyLookupResponse, RegistrationService, Config, NewAuthHandler(), Client, Config (+6 more)
+Cohesion: 0.16
+Nodes (9): EventBus, CaptacaoHandler, RegistrationService, Client, Config, Repository, NewRegistrationService(), PropertyService (+1 more)
 
 ### Community 192 - "Financeiro — financeiro e tenants [C192]"
-Cohesion: 0.08
-Nodes (40): breakdownOf(), chargeComponents(), clean(), contractFlow(), contractIdOf(), EconomicOperationBreakdown, enrichLancamentos(), flowOf() (+32 more)
+Cohesion: 0.11
+Nodes (31): breakdownOf(), chargeComponents(), clean(), contractFlow(), contractIdOf(), EconomicOperationBreakdown, enrichLancamentos(), flowOf() (+23 more)
 
 ### Community 193 - "SaleBillingPlanService"
-Cohesion: 0.17
-Nodes (13): CreateSaleBillingPlanRequest, UpsertDraftRequest, SaleBillingPlanService, Time, NewSaleBillingPlanHandler(), addMonthsClamped(), Charge, Context (+5 more)
+Cohesion: 0.16
+Nodes (14): CreateSaleBillingPlanRequest, UpsertDraftRequest, SaleBillingPlanService, Time, NewSaleBillingPlanHandler(), centsToFloat(), addMonthsClamped(), Charge (+6 more)
 
 ### Community 194 - "NewPreferencesService"
 Cohesion: 0.07
 Nodes (30): 🔴 ALTA — Bloqueia ou compromete a jornada, Anexos, Auditoria detalhada por etapa, 🟢 BAIXA — Cosmético ou nice-to-have, Comparação cross-jornada, Etapa 10 — Cálculo de caução com deduções ✅, Etapa 11 — Distrato ⚠️, Etapa 12 — Repasse final ⚠️ (+22 more)
 
 ### Community 195 - "Financeiro — financeiro e vistorias [C195]"
-Cohesion: 0.09
-Nodes (24): Config, Engine, Service, RegisterCore(), T, TestRegisterCorePartnershipsDispatch(), Config, Engine (+16 more)
+Cohesion: 0.23
+Nodes (6): appointmentEvent, AppointmentService, Appointment, Context, ListFilters, Repository
 
 ### Community 196 - "wsManager.ts"
-Cohesion: 0.11
-Nodes (19): canonicalSalePlanRepo, concurrentSaleChargeRepo, cloneSaleBillingPlan(), createSingleSalePlanForConcurrencyTest(), Charge, Context, Mutex, SaleBillingPlan (+11 more)
+Cohesion: 0.19
+Nodes (14): canonicalSalePlanRepo, cloneSaleBillingPlan(), createSingleSalePlanForConcurrencyTest(), Mutex, SaleBillingPlan, T, newCanonicalSalePlanRepo(), newConcurrentSaleChargeRepo() (+6 more)
 
 ### Community 197 - "transferPostgresRepository"
 Cohesion: 0.18
@@ -1861,8 +1849,8 @@ Cohesion: 0.10
 Nodes (35): Account, AccountNature, ChartAccount, ChartOfAccounts, Direction, Entry, Leg, Status (+27 more)
 
 ### Community 199 - "PreviewVariableForm.tsx"
-Cohesion: 0.12
-Nodes (12): failingFinancialSettingsRepo, fixedAllocationSettings, fixedFinancialSettingsRepo, fullStackSettingsRepo, staticFinancialSettingsRepo, staticPreviewSettingsRepo, Settings, Time (+4 more)
+Cohesion: 0.10
+Nodes (18): tenantFinancialSettingsPostgresRepository, failingFinancialSettingsRepo, fixedFinancialSettingsRepo, fullStackSettingsRepo, staticFinancialSettingsRepo, staticPreviewSettingsRepo, Settings, Time (+10 more)
 
 ### Community 200 - "Autenticação e tenants — autenticação e e-mail [C200]"
 Cohesion: 0.17
@@ -1873,8 +1861,8 @@ Cohesion: 0.12
 Nodes (16): 1. Sumário executivo, 2. Metodologia, 3. Matriz de gaps (seção a seção), 4. Mapeamento do modelo de dados (seção 37) × entidades atuais, 5. Plano de fechamento de gaps (priorizado), 6. Relação com o backlog existente, 7. Limites dos recortes implementados, 8. Aceite dos recortes FIN-E2E-37/38/39/40 (+8 more)
 
 ### Community 202 - "AppointmentCancelledEvent"
-Cohesion: 0.07
-Nodes (31): manualReceiptDealLookup, ManualReceiptSettlementService, rejectManualRentFundingPayoutRepository, rentalIntermediationAtomicRepository, RentalIntermediationService, Context, Entry, Transaction (+23 more)
+Cohesion: 0.14
+Nodes (12): rentalIntermediationAtomicRepository, RentalIntermediationService, T, TestManualRentFundingExcludesDiscountedCash(), TestManualRentReceiptFundsFrozenIntermediation(), TestManualRentReceiptWithoutFrozenPlanKeepsAdminFeeOnly(), CommissionService, Context (+4 more)
 
 ### Community 203 - "mockChargeRepo"
 Cohesion: 0.30
@@ -1889,8 +1877,8 @@ Cohesion: 0.21
 Nodes (18): fixtureLead, Kind, Value, isProduction(), maskDocument(), maskEmail(), maskFields(), MaskForLog() (+10 more)
 
 ### Community 206 - "Client"
-Cohesion: 0.16
-Nodes (9): capturingEventBus, stubExitChecker, trackingContractRepo, Context, Contract, Mutex, Status, Time (+1 more)
+Cohesion: 0.24
+Nodes (7): stubExitChecker, trackingContractRepo, Context, Contract, Status, Time, Tx
 
 ### Community 207 - "AuthClient"
 Cohesion: 0.23
@@ -1913,12 +1901,12 @@ Cohesion: 0.17
 Nodes (19): HeaderSetter, HTTPClient, HTTPClientOption, T, TestHTTPClientContract_EnforcesConfiguredTimeout(), TestHTTPClientContract_OpensCircuitAfterConsecutiveFailures(), CircuitBreaker, Client (+11 more)
 
 ### Community 212 - "CollectionService"
-Cohesion: 0.13
-Nodes (16): ContractDTO, ContractSignatoryDTO, DealBrokerParticipationDTO, DealDTO, commissionContractLookupHandlerStub, commissionLifecycleConflictRepo, Time, fakeAttachment (+8 more)
+Cohesion: 0.14
+Nodes (12): ContractDTO, ContractSignatoryDTO, DealBrokerParticipationDTO, DealClient, DealDTO, commissionContractLookupHandlerStub, Context, Time (+4 more)
 
 ### Community 213 - "Context"
-Cohesion: 0.08
-Nodes (43): CancelFunc, EventHandler, WithTenantID(), newDeliveryContext(), AddReconciliationErrors(), AddReconciliationFixed(), IncReconciliationRun(), SetDanglingLeadRefs() (+35 more)
+Cohesion: 0.12
+Nodes (29): EventHandler, InMemoryEventBus, Context, RWMutex, NewInMemoryEventBus(), AmendmentLookup, PropertyService, NewDealEventHandler() (+21 more)
 
 ### Community 214 - "Portal do cliente — portal e imóveis [C214]"
 Cohesion: 0.20
@@ -1946,7 +1934,7 @@ Nodes (12): mockInAppRepo, NewInAppNotificationService(), Context, InAppNotifica
 
 ### Community 220 - "PayoutOrderService"
 Cohesion: 0.10
-Nodes (36): Recorder, PostgresDB, NewRecorder(), WithAccountID(), T, TestRequestTimeout_WaitsForHandlerToStopBeforeWritingTimeout(), TestRequestTimeoutWithSkip_LeavesLongLivedRouteUnbounded(), T (+28 more)
+Nodes (46): Config, contextKey, managedBillHandlerStub, InternalOrMiddleware(), Middleware(), GetAvatarURL(), GetPartnerTenantIDs(), GetUserRole() (+38 more)
 
 ### Community 221 - "migration-gate.sh"
 Cohesion: 0.16
@@ -1981,12 +1969,12 @@ Cohesion: 0.22
 Nodes (17): failingManagedBillPaymentReversalRepository, managedBillPaymentReversalPostgresIDs, assertManagedBillJournalRows(), assertManagedBillPaymentMirror(), assertManagedBillPaymentReversalFixtureRows(), Context, Entry, ManagedBill (+9 more)
 
 ### Community 229 - "New"
-Cohesion: 0.19
-Nodes (18): CompositeInput, Mode, SaleBillingPlan, Time, New(), T, TestCompositeInputJSONUsesSnakeCase(), TestNew_Composite_DacaoAndTroca() (+10 more)
+Cohesion: 0.20
+Nodes (17): Mode, SaleBillingPlan, Time, New(), T, TestCompositeInputJSONUsesSnakeCase(), TestNew_Composite_DacaoAndTroca(), TestNew_Composite_LegsMustSumToTotal() (+9 more)
 
 ### Community 230 - "Transaction"
-Cohesion: 0.21
-Nodes (12): BrokerResponse, BrokerHandler, CreateBrokerRequest, UpdateBrokerRequest, UpdateMyQualificationRequest, MapBrokersToDTO(), MapBrokerToDTO(), brokerLabelChanged() (+4 more)
+Cohesion: 0.08
+Nodes (37): BrokerResponse, LeadHistory, LeadResponse, RouletteAuditResponse, RouletteConfigResponse, RouletteHistoryResponse, EscalationStep, BrokerHandler (+29 more)
 
 ### Community 231 - "Frontend — componentes auxiliares [C231]"
 Cohesion: 0.11
@@ -2013,8 +2001,8 @@ Cohesion: 0.16
 Nodes (15): Any, FastAPI, _check_internal_key(), _convert_bytes(), _download(), _extract_confidence(), _filename_from_url(), get_converter() (+7 more)
 
 ### Community 237 - "ProposalRespondedEvent"
-Cohesion: 0.08
-Nodes (35): capturedMockEvent, inMemoryAcceptLeadRepo, Context, Lead, LeadService, Repository, T, Time (+27 more)
+Cohesion: 0.21
+Nodes (4): inMemoryAcceptLeadRepo, Context, Lead, Time
 
 ### Community 238 - "Autenticação e tenants — autenticação e eventos [C238]"
 Cohesion: 0.12
@@ -2037,8 +2025,8 @@ Cohesion: 0.12
 Nodes (16): node, **/*.ts, compilerOptions, esModuleInterop, isolatedModules, lib, module, moduleResolution (+8 more)
 
 ### Community 243 - "api.ts"
-Cohesion: 0.34
-Nodes (23): acceptPrivacyIfPresent(), gotoApp(), loginViaUI(), addParty(), addProposal(), createBroker(), createCharge(), createCommission() (+15 more)
+Cohesion: 0.26
+Nodes (16): addParty(), createCharge(), createCommission(), createContract(), createPartnership(), createRentalChargeConfig(), data(), expectOk() (+8 more)
 
 ### Community 244 - "Portal do cliente — portal e leads [C244]"
 Cohesion: 0.19
@@ -2049,8 +2037,8 @@ Cohesion: 0.26
 Nodes (7): groupPostgresRepository, Context, Group, GroupMember, PostgresDB, Repository, NewGroupPostgresRepository()
 
 ### Community 246 - "auth_service_test.go"
-Cohesion: 0.11
-Nodes (19): conditionStyle(), FindingState, InspectionChecklistDialog(), InspectionChecklistDialogProps, ItemRow(), ItemRowProps, RoomBlockProps, buildFindingsFromTemplate() (+11 more)
+Cohesion: 0.14
+Nodes (14): conditionStyle(), FindingState, InspectionChecklistDialog(), ItemRow(), ItemRowProps, RoomBlockProps, buildFindingsFromTemplate(), ChecklistItemTemplate (+6 more)
 
 ### Community 247 - "Autenticação e tenants — autenticação e documentos [C247]"
 Cohesion: 0.22
@@ -2065,20 +2053,20 @@ Cohesion: 0.18
 Nodes (12): decodeContractSignedPayload(), getStr(), InspectionService, Time, NewContractSignedInspectionHandler(), parseScheduledDate(), mockEvent, T (+4 more)
 
 ### Community 250 - "PayoutOrchestrationService"
-Cohesion: 0.07
-Nodes (32): BrokerCommissionHandler, ChainedContractHandler, ContractFinancialsHandler, ContractFinancialsInput, CrossCompanySettlement, PayoutProvisioningStep, ResolvedCommissionPlan, ResolvedCommissionShare (+24 more)
+Cohesion: 0.10
+Nodes (25): BrokerCommissionHandler, ContractFinancialsHandler, ContractFinancialsInput, CrossCompanySettlement, ResolvedCommissionPlan, ResolvedCommissionShare, commissionLedgerKey(), ChargeService (+17 more)
 
 ### Community 251 - "inspectionDiff.ts"
-Cohesion: 0.12
-Nodes (18): AuthMethod, Document, EnvelopeKind, SignatureEnvelope, Signer, SignerRole, SignerStatus, Status (+10 more)
+Cohesion: 0.20
+Nodes (11): Document, EnvelopeKind, SignatureEnvelope, Signer, SignerRole, SignerStatus, Status, errPDF (+3 more)
 
 ### Community 252 - "trackingContractRepo"
-Cohesion: 0.06
-Nodes (21): CommissionDeductionsEditorProps, availableCommissionActions(), CommissionDetailDrawer(), CommissionDetailDrawerProps, formatCurrencyFromCents(), formatDateTime(), ROLE_LABEL, STATUS_META (+13 more)
+Cohesion: 0.10
+Nodes (15): availableCommissionActions(), CommissionDetailDrawer(), CommissionDetailDrawerProps, CommissionDrawerAction, formatCurrencyFromCents(), formatDateTime(), ROLE_LABEL, STATUS_META (+7 more)
 
 ### Community 253 - "main.go"
-Cohesion: 0.10
-Nodes (39): ChargeIssuanceHandler, CrossCompanyHandler, OwnerTransferHandler, NewChainedContractHandler(), ChargeService, Context, RentalService, TenantFinancialSettingsService (+31 more)
+Cohesion: 0.09
+Nodes (41): ChargeIssuanceHandler, CrossCompanyHandler, OwnerTransferHandler, NewChainedContractHandler(), ChargeService, Context, RentalService, TenantFinancialSettingsService (+33 more)
 
 ### Community 254 - "Portal do Cliente — Integração Consistente e Avanço de Features"
 Cohesion: 0.05
@@ -2093,28 +2081,28 @@ Cohesion: 0.05
 Nodes (43): Arquivos Críticos a Modificar, Backend, Contexto, Estratégia de Execução, Fase P0 — Reparar limites de serviço e destravar mensagens, Fase P1 — UI end-to-end operador ↔ cliente, Fase P2 — Observabilidade mínima + reads canônicos, Fase P3 — Qualidade técnica do frontend (+35 more)
 
 ### Community 257 - "SLARulesConfig.tsx"
-Cohesion: 0.14
-Nodes (20): readjustmentChargeRepo, readjustmentConfigRepo, repairingReadjustmentChargeRepo, Repository, NewRentalChargeConfigService(), T, TestCreateAndGenerateChargesRetryRepairsAfterMidLoopFailure(), TestCreateAndGenerateChargesSkipsExistingBySourceEventID() (+12 more)
+Cohesion: 0.18
+Nodes (14): readjustmentChargeRepo, readjustmentConfigRepo, repairingReadjustmentChargeRepo, cloneReadjustmentCharge(), Charge, Context, Month, RentalChargeConfig (+6 more)
 
 ### Community 258 - "graphify-label-communities.mjs"
 Cohesion: 0.13
 Nodes (12): byCommunity, domainNames, existing, graph, graphDir, graphPath, labels, labelsPath (+4 more)
 
 ### Community 259 - "NotificationService"
-Cohesion: 0.13
-Nodes (30): discountSummaryFromSalePlan(), Finance(), FINANCE_MODULE_IDS, isFinanceModule(), allocateCentsByPercentage(), allocateManualCommissionCents(), ATTEMPT_STORAGE_VERSION, calculateManualCommissionDistribution() (+22 more)
+Cohesion: 0.08
+Nodes (41): discountSummaryFromSalePlan(), Finance(), FINANCE_MODULE_IDS, isFinanceModule(), allocateCentsByPercentage(), allocateManualCommissionCents(), ATTEMPT_STORAGE_VERSION, calculateManualCommissionDistribution() (+33 more)
 
 ### Community 260 - "Plano: Interface do Cliente End-to-End"
 Cohesion: 0.05
 Nodes (39): 1.1 Novos contratos de eventos, 1.2 Enriquecer eventos existentes, 1.3 Novos consumers no toca-comm, 1.4 WebSocket event types, 2.1 Novo domínio no toca-ops, 2.2 Service layer, 2.3 HTTP handlers e rotas, 2.4 Setup no main.go (+31 more)
 
 ### Community 261 - "NewMessageService"
-Cohesion: 0.33
-Nodes (4): PostgresRepository, Context, PostgresDB, NewPostgresRepository()
+Cohesion: 0.28
+Nodes (15): Client, Repository, T, newTestAuthService(), TestIsEmailAvailable(), TestIsPhoneAvailable(), TestNormalizePhone_Idempotent(), TestRegistration_PreChecksDuplicates() (+7 more)
 
 ### Community 262 - "Imóveis e captação — imóveis [C262]"
-Cohesion: 0.15
-Nodes (13): CreatePropertyRequest, Address, Areas, BrokerRef, CaptureExclusivity, CapturingBrokerRef, Features, ListingType (+5 more)
+Cohesion: 0.12
+Nodes (14): CreatePropertyRequest, Legal, Address, Areas, BrokerRef, CaptureExclusivity, CapturingBrokerRef, Features (+6 more)
 
 ### Community 263 - "ChatService"
 Cohesion: 0.14
@@ -2125,8 +2113,8 @@ Cohesion: 0.22
 Nodes (3): Client, Context, Duration
 
 ### Community 265 - "Financeiro — cobrança e inadimplência e financeiro [C265]"
-Cohesion: 0.17
-Nodes (22): Entry, ListFilters, LogEntry, buildListQuery(), Diff(), equalAny(), Context, joinConds() (+14 more)
+Cohesion: 0.20
+Nodes (21): ListFilters, LogEntry, buildListQuery(), Diff(), equalAny(), Context, joinConds(), List() (+13 more)
 
 ### Community 266 - "commissionPostgresRepository"
 Cohesion: 0.17
@@ -2145,8 +2133,8 @@ Cohesion: 0.47
 Nodes (14): NewPreferencesService(), RawMessage, T, mustRawJSON(), newFakePrefsRepo(), TestPatchPreferences_ConsentDoesNotErasePreferences(), TestPatchPreferences_ConsentIdempotent(), TestPatchPreferences_ConsentOptIn() (+6 more)
 
 ### Community 270 - "lifecycle_events.go"
-Cohesion: 0.15
-Nodes (21): captureRepo, Context, OwnerTransfer, SearchFilter, Status, T, newCaptureRepo(), TestOwnerTransferSettlementJournalEntryRejectsNetBalanceDrift() (+13 more)
+Cohesion: 0.26
+Nodes (16): T, newCaptureRepo(), TestOwnerTransferSettlementJournalEntryRejectsNetBalanceDrift(), TestOwnerTransferSettlementJournalEntryRejectsZeroAmount(), TestOwnerTransferSettlementJournalEntryRequiresAllocationCoverage(), TestOwnerTransferSettlementJournalEntryUsesAvailableCentsAndTrace(), TestTransferService_Process_NoBus_NoError(), TestTransferService_Process_NotFound() (+8 more)
 
 ### Community 271 - "Financeiro — cobrança e inadimplência e financeiro [C271]"
 Cohesion: 0.21
@@ -2161,8 +2149,8 @@ Cohesion: 0.15
 Nodes (12): conflictingTransferLifecycleRepo, noOpSettlementJournalRepo, Account, Context, Entry, OwnerTransfer, SearchFilter, Status (+4 more)
 
 ### Community 274 - "processor.go"
-Cohesion: 0.16
-Nodes (19): charge(), centsToReais(), chargeAgencyCents(), chargeEconomicDate(), chargeOpenCents(), ChargeReceivableStatus, chargeTotalCents(), commissionEconomicDate() (+11 more)
+Cohesion: 0.24
+Nodes (11): capturedMockEvent, LeadService, Repository, T, newPropertyCapturedTestService(), TestHandlePropertyCapturedConvert_AcceptsMapPayload(), TestHandlePropertyCapturedConvert_BackfillsTenantID(), TestHandlePropertyCapturedConvert_Idempotent_AlreadyClient() (+3 more)
 
 ### Community 275 - "types.ts"
 Cohesion: 0.18
@@ -2173,8 +2161,8 @@ Cohesion: 0.13
 Nodes (18): AccountResponse, CompanyMember, CompanyResponse, EnsureClientRequest, OTPRequest, OTPVerify, UpdateCompanyRequest, UserResponse (+10 more)
 
 ### Community 277 - "keyRepository"
-Cohesion: 0.13
-Nodes (25): AIClient, AIDocumentContext, AIExtractedDocument, AIExtractedField, AIFieldSpec, ExtractDocumentRequest, aiServiceError(), Context (+17 more)
+Cohesion: 0.12
+Nodes (26): AIClient, AIDocumentContext, AIExtractedDocument, AIExtractedField, AIFieldSpec, ExtractDocumentRequest, aiServiceError(), Context (+18 more)
 
 ### Community 278 - "Portal do cliente — portal e clientes [C278]"
 Cohesion: 0.23
@@ -2185,8 +2173,8 @@ Cohesion: 0.10
 Nodes (20): 🔴 ALTA — Bloqueia experiência financeira do owner ou tem risco, Anexos, Backend, 🟢 BAIXA, Comparação cross-jornada, Evidência executável, Frontend, Gaps por severidade (+12 more)
 
 ### Community 280 - "Financeiro — cobranças e portal [C280]"
-Cohesion: 0.14
-Nodes (11): PartyIdentityPatch, SignerUpdate, applyPartyTargetValue(), Context, PartyRole, DealService, SignatoryRole, SignerStatus (+3 more)
+Cohesion: 0.18
+Nodes (8): PartyIdentityPatch, SignerUpdate, applyPartyTargetValue(), Context, PartyRole, DealService, SignatoryRole, SignerStatus
 
 ### Community 281 - "Financeiro — financeiro [C281]"
 Cohesion: 0.33
@@ -2198,11 +2186,11 @@ Nodes (12): payoutAtomicCommissionRepo, payoutCascadeCommissionRepo, payoutCASTe
 
 ### Community 283 - "invoicePostgresRepository"
 Cohesion: 0.01
-Nodes (171): WebSocketEvent, DealPartiesSection(), DealPartiesSectionProps, DealSignersList(), DealSignersListProps, effectiveSignStatusForParty(), isPartySignatureRequired(), isSignerRequired() (+163 more)
+Nodes (151): toastError, DealPartiesSection(), DealPartiesSectionProps, DealSignersList(), DealSignersListProps, effectiveSignStatusForParty(), isPartySignatureRequired(), isSignerRequired() (+143 more)
 
 ### Community 284 - "Validação — Jornada 03 (Lead → Qualificação → Roleta → Primeiro Contato)"
-Cohesion: 0.11
-Nodes (18): 🔴 ALTA — Bloqueia fluxo E2E, Anexos, Backend toca-crm, 🟢 BAIXA, Comparação cross-jornada, Frontend, Gaps por severidade, 🟡 MÉDIA (+10 more)
+Cohesion: 0.06
+Nodes (35): 🔴 ALTA — Bloqueia fluxo E2E, Anexos, Auditoria detalhada por etapa, Backend toca-crm, 🟢 BAIXA, Comparação cross-jornada, Etapa 10 — Histórico ✅, Etapa 1 — Configuração inicial da roleta ✅ (+27 more)
 
 ### Community 285 - "ticketRepository"
 Cohesion: 0.26
@@ -2226,43 +2214,43 @@ Nodes (19): ChatService, ChatHandler, Suggestion, suggestionsCache, suggestionsC
 
 ### Community 290 - "propertyPostgresRepository"
 Cohesion: 0.11
-Nodes (21): AnalysisCriterion, Source, DocumentSigner, CreateDocumentRequest, DealAccessChecker, DocumentHandler, UpdateDocumentRequest, ValidateWithMIME() (+13 more)
+Nodes (21): AnalysisCriterion, DocumentSigner, CreateDocumentRequest, DealAccessChecker, DocumentHandler, UpdateDocumentRequest, ValidateWithMIME(), applyAnalysisReference() (+13 more)
 
 ### Community 291 - "Auditoria detalhada por etapa"
 Cohesion: 0.17
 Nodes (12): scripts, build, build:ci, bundle:check, check, dev, lint, lint:boundaries (+4 more)
 
 ### Community 292 - "integrationPostgresRepository"
-Cohesion: 0.15
-Nodes (15): CreateSignatureEnvelopeRequest, CreateSignatureInlineAttachment, SignatureClient, SignatureEnvelopeDTO, SignatureEnvelopeSignerDTO, Context, NewSignatureClient(), signatureServiceError() (+7 more)
+Cohesion: 0.21
+Nodes (11): CreateSignatureEnvelopeRequest, CreateSignatureInlineAttachment, SignatureClient, SignatureEnvelopeDTO, SignatureEnvelopeSignerDTO, Context, NewSignatureClient(), signatureServiceError() (+3 more)
 
 ### Community 293 - "MCPClient"
 Cohesion: 0.21
 Nodes (14): ChannelInfoItem, Attachment, Channel, ChannelInfo, ChannelInfoItem, ChannelInfoSection, ChannelStatus, ChannelType (+6 more)
 
 ### Community 294 - "InvitationService"
-Cohesion: 0.08
-Nodes (30): DivergenceResolutionCard(), formatCurrency(), resolutionCopy(), FactsBlock(), formatDateTime(), KIND_HEADER, LancamentoSimpleDrawer(), LancamentoSimpleDrawerActions (+22 more)
+Cohesion: 0.06
+Nodes (43): DivergenceResolutionCard(), DivergenceResolutionCardProps, formatCurrency(), resolutionCopy(), FactsBlock(), formatDateTime(), KIND_HEADER, LancamentoSimpleDrawer() (+35 more)
 
 ### Community 295 - "message_handler.go"
-Cohesion: 0.01
-Nodes (183): react, react, FileDropzone(), FileDropzoneProps, MediaImage, Props, MenuItem, MenuSection (+175 more)
+Cohesion: 0.02
+Nodes (100): FileDropzone(), FileDropzoneProps, AccordionContent(), AccordionItem(), AccordionTrigger(), Alert(), AlertDescription(), AlertTitle() (+92 more)
 
 ### Community 296 - "divergence.ts"
 Cohesion: 0.32
 Nodes (5): integrationPostgresRepository, PortalIntegration, PortalType, marshalPortalIntegration(), unmarshalPortalIntegration()
 
 ### Community 297 - "ViewPreferencesContext.tsx"
-Cohesion: 0.29
-Nodes (20): NewMoney(), Repository, NewInvoiceService(), canonicalChargeForInvoice(), T, TestInvoiceService_Create(), TestInvoiceService_GetByID(), TestInvoiceService_GetByReferenceIDScopesTenant() (+12 more)
+Cohesion: 0.14
+Nodes (27): NewMoney(), mockInvoiceRepo, recordingInvoicePaymentApplication, NewInvoiceService(), canonicalChargeForInvoice(), Charge, Context, Invoice (+19 more)
 
 ### Community 298 - "toca-ai (IA)"
-Cohesion: 0.04
-Nodes (43): Chamadas internas, Código chave, gateway (API Gateway), Papel, Regras especiais, Rotas (no gateway), Serviços (Microsserviços), Índice (+35 more)
+Cohesion: 0.03
+Nodes (53): Chamadas internas, Código chave, gateway (API Gateway), Papel, Regras especiais, Rotas (no gateway), Serviços (Microsserviços), Índice (+45 more)
 
 ### Community 299 - "toca-deal (Esteira / Contratos) — Orchestrator/Saga"
-Cohesion: 0.15
-Nodes (11): ClientVisitRequestedData, EmailService, InvitationCreatedEvent, OTPRequestedEvent, PasswordResetRequestedEvent, resendEmailRequest, resendTemplate, UserRegisteredEvent (+3 more)
+Cohesion: 0.10
+Nodes (17): Info(), AuthEventHandler, ClientVisitRequestedData, EmailService, ExternalChannelDispatcher, InvitationCreatedEvent, NoopExternalDispatcher, OTPRequestedEvent (+9 more)
 
 ### Community 300 - "Integração API Gateway + Plataforma compartilhada — autenticação e agenda [C300]"
 Cohesion: 0.14
@@ -2293,8 +2281,8 @@ Cohesion: 0.12
 Nodes (17): Auditoria detalhada por etapa, Etapa 10 — Documentação ✅⚠️, Etapa 11 — Aprovação de análise ✅, Etapa 12 — Contrato + Clicksign ✅⚠️, Etapa 13 — Gerar parcelas ✅, Etapa 14 — Cliente paga via PIX ✅⚠️, Etapa 15 — Repasse ao proprietário ✅, Etapa 16 — Audit Trail ✅⚠️ (+9 more)
 
 ### Community 307 - "respondInternalError"
-Cohesion: 0.19
-Nodes (16): publishRealtimeChange(), publishReconnect(), getWsUrl(), clearReconnect(), connect(), dedup, disconnect(), dispatch() (+8 more)
+Cohesion: 0.21
+Nodes (14): getWsUrl(), clearReconnect(), connect(), dedup, disconnect(), dispatch(), Handler, maybeDedup() (+6 more)
 
 ### Community 308 - "check-docs.mjs"
 Cohesion: 0.11
@@ -2310,15 +2298,15 @@ Nodes (17): Auditoria detalhada por etapa, Etapa 12 — Notificação aviso de s
 
 ### Community 311 - "IsChecklistGateEnabled"
 Cohesion: 0.15
-Nodes (15): pickDefaultDeal(), PortalDealsContext, PortalDealsContextType, PortalDealsProvider(), safeStorageGet(), safeStorageRemove(), safeStorageSet(), portalKeys (+7 more)
+Nodes (8): DiffPair, conditionStyle(), Props, RoomDiffBlockProps, SidePanel(), SidePanelProps, SummaryCardProps, Finding
 
 ### Community 312 - "fiscalRepoStub"
 Cohesion: 0.13
 Nodes (12): DeadlineStatus, DimobReport, DimobStatus, FiscalDeadline, Informe, InformeStatus, Nfse, NfseStatus (+4 more)
 
 ### Community 313 - "Portal do cliente — portal [C313]"
-Cohesion: 0.16
-Nodes (11): CancelRequest, GroupRequest, MarkPaidRequest, PayoutOrderHandler, proofPolicySettings, getPayoutOrderIdempotencyKey(), Context, proofPolicySettings (+3 more)
+Cohesion: 0.09
+Nodes (24): CancelRequest, CreateTransactionRequest, GroupRequest, MarkPaidRequest, PayoutOrderHandler, proofPolicySettings, ReverseTransactionRequest, SettleTransactionRequest (+16 more)
 
 ### Community 314 - "Plataforma compartilhada — contratos e eventos [C314]"
 Cohesion: 0.51
@@ -2337,8 +2325,8 @@ Cohesion: 0.21
 Nodes (7): ApiAppointment, ApiAppointmentRaw, CalendarService, CreateAppointmentDTO, fromApi(), toApiPayload(), UpdateAppointmentDTO
 
 ### Community 318 - "PortalWebSocketManager"
-Cohesion: 0.24
-Nodes (6): transactionPostgresRepository, Context, PostgresDB, SearchFilter, Time, Transaction
+Cohesion: 0.30
+Nodes (5): transactionPostgresRepository, Context, SearchFilter, Time, Transaction
 
 ### Community 319 - "toca-auth (IAM / Identidade)"
 Cohesion: 0.15
@@ -2357,16 +2345,16 @@ Cohesion: 0.22
 Nodes (4): AppointmentCancelledEvent, AppointmentCancelledEventPayload, AppointmentUpdatedEvent, AppointmentUpdatedEventPayload
 
 ### Community 323 - "newServiceWithHydrator"
-Cohesion: 0.16
-Nodes (14): transferPostgresRepository, applyTransferDeduction(), deductionAmountCents(), Context, Deduction, OwnerTransfer, PostgresDB, RepositoryInterface (+6 more)
+Cohesion: 0.18
+Nodes (11): transferPostgresRepository, applyTransferDeduction(), deductionAmountCents(), Context, Deduction, OwnerTransfer, SearchFilter, Status (+3 more)
 
 ### Community 324 - "Frontend — componentes auxiliares [C324]"
 Cohesion: 0.23
 Nodes (8): useIsAtLeastMd(), useIsDesktop(), useIsMobile(), useIsTablet(), useMediaQuery(), ResponsiveTable(), ResponsiveTableColumn, ResponsiveTableProps
 
 ### Community 325 - "settings.service.ts"
-Cohesion: 0.25
-Nodes (7): Context, PostgresDB, Property, PropertyFilter, PropertyRepository, propertyPostgresRepository, NewPropertyPostgresRepository()
+Cohesion: 0.14
+Nodes (13): AddDeductionRequest, CommissionCancelRequest, CommissionPayRequest, CommissionSplitInput, CreateCommissionBatchRequest, CreateCommissionRequest, Context, PostgresDB (+5 more)
 
 ### Community 326 - "dimob_test.go"
 Cohesion: 0.17
@@ -2377,8 +2365,8 @@ Cohesion: 0.26
 Nodes (17): assert_no_network(), fail(), fake_git_main(), fake_log(), fake_rsync_main(), fake_ssh_main(), fake_tar_main(), run_subject() (+9 more)
 
 ### Community 328 - "PostgresDB"
-Cohesion: 0.11
-Nodes (23): afterCommitCallbacks, ctxServiceTxKey, ctxTxKey, Row, Time, applyJWTClaimsHook(), applyServiceTimeoutsHook(), DeferUntilCommit() (+15 more)
+Cohesion: 0.09
+Nodes (30): afterCommitCallbacks, ctxServiceTxKey, ctxTxKey, Row, Time, applyJWTClaimsHook(), applyServiceTimeoutsHook(), DeferUntilCommit() (+22 more)
 
 ### Community 329 - "PropertyHandler"
 Cohesion: 0.22
@@ -2389,8 +2377,8 @@ Cohesion: 0.38
 Nodes (11): DistMethod, EscalationStep, NotifChannel, QualField, QualRoutingConfig, RouletteConfig, SLATier, SLATierActions (+3 more)
 
 ### Community 331 - "CRM e leads — auditoria e roleta [C331]"
-Cohesion: 0.13
-Nodes (24): rentalChargeConfigChargeRepo, terminationChargeRepo, cancelFutureCharges(), createTerminationTransaction(), dateAfter(), Charge, ChargeService, Context (+16 more)
+Cohesion: 0.24
+Nodes (15): rentalChargeConfigChargeRepo, cancelFutureCharges(), createTerminationTransaction(), dateAfter(), Charge, ChargeService, Context, Repository (+7 more)
 
 ### Community 332 - "reminderRulePostgresRepository"
 Cohesion: 0.17
@@ -2406,7 +2394,7 @@ Nodes (7): expectMoneyFieldsPreserved(), fillMoneyFields(), getMoneyInput(), mon
 
 ### Community 335 - "BootstrapAuthSchema"
 Cohesion: 0.11
-Nodes (17): saleBillingPlanDraftPostgresRepository, Draft, controlledSaleDraftRepo, staticSaleDraftRepo, Mode, Time, New(), Context (+9 more)
+Nodes (18): saleBillingPlanDraftPostgresRepository, CompositeInput, Draft, controlledSaleDraftRepo, staticSaleDraftRepo, Mode, Time, New() (+10 more)
 
 ### Community 336 - "carousel.tsx"
 Cohesion: 0.10
@@ -2429,8 +2417,8 @@ Cohesion: 0.27
 Nodes (7): Appointment, CalendarClient, CreateAppointmentRequest, UpdateAppointmentRequest, Context, Time, NewCalendarClient()
 
 ### Community 341 - "Autenticação e tenants — autenticação e clientes [C341]"
-Cohesion: 0.13
-Nodes (22): mockChargeRepo, ChargeService, NewChargeHandler(), Charge, Context, Engine, SearchFilter, Status (+14 more)
+Cohesion: 0.22
+Nodes (5): mockChargeRepo, Charge, Context, SearchFilter, Status
 
 ### Community 342 - "Imóveis e captação — clientes [C342]"
 Cohesion: 0.19
@@ -2453,8 +2441,8 @@ Cohesion: 0.06
 Nodes (33): 🔴 ALTA — Bloqueia experiência ou tem risco, Anexos, Auditoria detalhada por etapa, Backend, 🟢 BAIXA, Comparação cross-jornada, Etapa 1 — Login inicial ✅, Etapa 2 — Detecção multi-tenant + redirect ✅ (+25 more)
 
 ### Community 347 - "ErrorBoundary.tsx"
-Cohesion: 0.16
-Nodes (17): AppointmentPickerValues, DealSwitcher(), usePortalDeals(), useToggleDealFavorite(), buildPropertyTitle(), formatBRDate(), formatCurrencyBRL(), getJourneyHeadline() (+9 more)
+Cohesion: 0.19
+Nodes (7): failingInvoiceUpdateRepository, invoicePaymentLockingRepository, postgresInvoiceOutboxBus, Context, Invoice, Repository, Tx
 
 ### Community 348 - "rental_charge_config_test.go"
 Cohesion: 0.27
@@ -2481,24 +2469,24 @@ Cohesion: 0.31
 Nodes (3): noopPayoutOrderRepo, ListFilter, PayoutOrder
 
 ### Community 354 - "Validação — Jornada 01 (Captação → Locação operacional)"
-Cohesion: 0.10
-Nodes (29): proofStorageStub, ProofUploadHandler, ProofUploadResponse, ManualInsurer, Request, Result, decodeProofObjectToken(), Context (+21 more)
+Cohesion: 0.13
+Nodes (25): proofStorageStub, ProofUploadHandler, ProofUploadResponse, Request, decodeProofObjectToken(), Service, NewProofUploadHandler(), proofContentTypeByExtension() (+17 more)
 
 ### Community 355 - "LancamentoSimpleDrawer.tsx"
 Cohesion: 0.12
 Nodes (16): 🔴 ALTA — Bloqueia ou compromete a jornada, Anexos, Auditoria de Audit Trail, Auditoria de eventos WebSocket, 🟢 BAIXA — Cosmético ou divergência menor, Gaps por severidade, 🟡 MÉDIA — UX prejudicada ou risco de compliance, Plano de correção sugerido (priorizado) (+8 more)
 
 ### Community 356 - "InvoiceService"
-Cohesion: 0.17
-Nodes (13): TextToVariablePopover(), Tab, VariableSidebar(), VariableSidebarProps, CONTRACT_VARIABLES, ContractVariable, getVariableByKey(), isSystemVariable() (+5 more)
+Cohesion: 0.07
+Nodes (25): BillingPlanWizardProps, BUNDLED_SLOTS, ContractType, WizardMode, TextToVariablePopover(), TextToVariablePopoverProps, CHOICES, NovoLancamentoModal() (+17 more)
 
 ### Community 357 - "Deals e contratos — checklists e deals [C357]"
 Cohesion: 0.27
 Nodes (10): ChecklistTemplateItem, ChecklistTemplate, ChecklistTemplateItem, BuiltinChecklistTemplateByID(), BuiltinChecklistTemplates(), ChecklistItemCategory, T, TestBuiltinChecklistTemplateByID_LookupHit() (+2 more)
 
 ### Community 358 - "EmailService"
-Cohesion: 0.20
-Nodes (9): Chamadas para outros serviços, Código chave, Dados, Eventos (RabbitMQ), HTTP (via gateway), Integrações externas, Papel, Rotas principais (API) (+1 more)
+Cohesion: 0.43
+Nodes (13): LeadService, Repository, T, newAcceptRepo(), newAcceptTestService(), pendingLead(), TestAcceptAssignment_NotFound(), TestAcceptAssignment_NotPending() (+5 more)
 
 ### Community 359 - "Autenticação e tenants — auditoria e autenticação [C359]"
 Cohesion: 0.22
@@ -2529,8 +2517,8 @@ Cohesion: 0.25
 Nodes (5): capturedUpload, stubStorage, Context, Duration, Reader
 
 ### Community 366 - "TransferChargeHook"
-Cohesion: 0.07
-Nodes (42): MaintenanceCompletedEvent, MaintenanceCompletedEventPayload, MaintenanceRequestedEvent, MaintenanceRequestedEventPayload, NewMoneyFromFloat(), Money, T, TestMoney_MarshalJSON() (+34 more)
+Cohesion: 0.06
+Nodes (42): MaintenanceCompletedEvent, MaintenanceCompletedEventPayload, MaintenanceRequestedEvent, MaintenanceRequestedEventPayload, DeriveNotificationID(), T, TestDeriveNotificationID_Deterministic(), TestDeriveNotificationID_DifferentInputs() (+34 more)
 
 ### Community 367 - "Deals e contratos — contratos e deals [C367]"
 Cohesion: 0.23
@@ -2549,8 +2537,8 @@ Cohesion: 0.06
 Nodes (31): 🔴 ALTA, Anexos, Auditoria detalhada por etapa, 🟢 BAIXA, Comparação cross-jornada, 🔄 Correção retroativa de auditoria anterior, Etapa 10-11 — Cliente paga, Diego resolve/fecha ✅, Etapa 12 — Audit trail ⚠️ (+23 more)
 
 ### Community 372 - "tenantSettingsPostgresRepository"
-Cohesion: 0.16
-Nodes (16): PortalDealDetail(), APPOINTMENT_STATUS, formatAppointmentDate(), formatPortalDateTime(), getChecklistProgress(), getPortalDealNextAction(), getPortalDealStatus(), normalizeStatus() (+8 more)
+Cohesion: 0.33
+Nodes (5): captureRepo, Context, OwnerTransfer, SearchFilter, Status
 
 ### Community 373 - "ReconciliationService"
 Cohesion: 0.09
@@ -2561,8 +2549,8 @@ Cohesion: 0.35
 Nodes (10): isNonPIIScalar(), maskAccount(), maskAuditValue(), maskCNPJ(), maskCPF(), maskEmail(), maskName(), maskPhone() (+2 more)
 
 ### Community 375 - "Onda 4 — Saúde estrutural do frontend"
-Cohesion: 0.20
-Nodes (10): 1.1 Apagar scripts one-off da raiz, 1.2 Apagar `scripts/migrations/`, 1.3 Remover `postman/`, 1.4 Mover `spec/*.md` → `docs/architecture/plans/`, 1.5 Deletar `ClientPortalLegacy.tsx` e sua rota, 1.6 Padronizar `COPY pkg/` nos Dockerfiles, 1.7 Completar `.env.example`, 1.8 Desabilitar toca-mcp (decisão do usuário) (+2 more)
+Cohesion: 0.04
+Nodes (50): 1.1 Apagar scripts one-off da raiz, 1.2 Apagar `scripts/migrations/`, 1.3 Remover `postman/`, 1.4 Mover `spec/*.md` → `docs/architecture/plans/`, 1.5 Deletar `ClientPortalLegacy.tsx` e sua rota, 1.6 Padronizar `COPY pkg/` nos Dockerfiles, 1.7 Completar `.env.example`, 1.8 Desabilitar toca-mcp (decisão do usuário) (+42 more)
 
 ### Community 376 - "Imóveis e captação — imóveis e captação [C376]"
 Cohesion: 0.22
@@ -2589,8 +2577,8 @@ Cohesion: 0.24
 Nodes (7): BrokerService, InMemoryBrokerService, RouletteDistribution, Context, Mutex, NewInMemoryBrokerService(), NewRouletteDistribution()
 
 ### Community 382 - "Migrations Supabase neste repositório"
-Cohesion: 0.22
-Nodes (9): Como o deploy funciona, Escalation e pós-incidente, Migrations e dados, Rollback automático, Rollback manual para a última release verificada, Rollback manual para uma SHA específica, Runbook: deploy com falha e rollback, Triagem imediata (+1 more)
+Cohesion: 0.28
+Nodes (9): terminationChargeRepo, Charge, Context, Status, T, Time, terminationCharge(), TestContractTerminationCancelsOnlyPendingChargesAfterEffectiveDate() (+1 more)
 
 ### Community 383 - "JsonTable.tsx"
 Cohesion: 0.24
@@ -2613,8 +2601,8 @@ Cohesion: 0.17
 Nodes (16): transactionHandlerCommissionRepo, transactionHandlerRepo, TransactionService, NewTransactionHandler(), Commission, Context, Engine, SearchFilter (+8 more)
 
 ### Community 388 - "Lancamento"
-Cohesion: 0.35
-Nodes (9): Format, Generator, generatorKey, Registry, EntityType, RWMutex, IsRegistered(), Register() (+1 more)
+Cohesion: 0.16
+Nodes (20): Format, Generator, generatorKey, Registry, EntityType, RWMutex, IsRegistered(), Register() (+12 more)
 
 ### Community 389 - "ClicksignWidget.tsx"
 Cohesion: 0.42
@@ -2665,8 +2653,8 @@ Cohesion: 0.31
 Nodes (6): CorePermissionProvider, PermissionAdapter, BuildDefaultMatrix(), Permission, Context, NewPermissionAdapter()
 
 ### Community 401 - "noopPayoutOrderRepo"
-Cohesion: 0.15
-Nodes (25): SMSSendResult, SMSZenviaClient, SMSZenviaConfig, zenviaErrorResponse, zenviaSuccessResponse, Client, Context, Duration (+17 more)
+Cohesion: 0.11
+Nodes (32): providerCallResult, providerCircuitBreaker, SMSSendResult, SMSZenviaClient, SMSZenviaConfig, zenviaErrorResponse, zenviaSuccessResponse, executeProviderCall() (+24 more)
 
 ### Community 402 - "Imóveis e captação — empresas e tenants [C402]"
 Cohesion: 0.31
@@ -2680,21 +2668,17 @@ Nodes (6): notificationSettingsPostgresRepository, NotificationSettingsRepositor
 Cohesion: 0.06
 Nodes (44): FundingEntry, HistoryEntry, PayoutOrder, PayoutOrderTotals, RecipientType, SettlementMethod, SourceType, Status (+36 more)
 
-### Community 405 - "CRM e leads — roleta e tenants [C405]"
-Cohesion: 0.33
-Nodes (4): roulettePostgresRepository, Context, PostgresDB, RouletteConfig
-
 ### Community 406 - "Draft"
 Cohesion: 0.11
 Nodes (19): chargeIdentityTransferRepo, paymentGateTransferRepo, transferLifecycleRaceRepo, Time, Context, OwnerTransfer, T, Time (+11 more)
 
 ### Community 407 - "maskAuditValue"
-Cohesion: 0.33
-Nodes (4): InMemoryEventBus, Context, RWMutex, NewInMemoryEventBus()
+Cohesion: 0.39
+Nodes (11): DealService, T, newServiceWithHydrator(), TestHydratePartiesFromLeads_CRMErrorDoesNotPanic(), TestHydratePartiesFromLeads_FillsBareLeadIDs(), TestHydratePartiesFromLeads_HandlesMissingLead(), TestHydratePartiesFromLeads_MultiplePartiesPartialFill(), TestHydratePartiesFromLeads_NilServiceOrHydratorIsSafe() (+3 more)
 
 ### Community 408 - "mockTransferRepo"
-Cohesion: 0.10
-Nodes (11): CreateTransactionBatchResult, CreateTransactionDTO, ManualCommissionRetention, PayerKind, apiPost, items, TransactionEconomicBreakdown, TransactionService (+3 more)
+Cohesion: 0.13
+Nodes (13): lancamentosKeys, useLancamentosList(), CollectionAbortedError, collectPages(), ListPage, listAllCharges(), listAllCommissions(), listAllPayouts() (+5 more)
 
 ### Community 409 - "Autenticação e tenants — autenticação e clientes [C409]"
 Cohesion: 0.36
@@ -2717,11 +2701,11 @@ Cohesion: 0.31
 Nodes (8): reconciliationCheck, reconciliationPostgresRepository, canonicalTransactionTypeSQL(), Context, PostgresDB, ReconciliationReport, NewReconciliationPostgresRepository(), runReconciliationChecks()
 
 ### Community 414 - "scripts"
-Cohesion: 0.21
-Nodes (19): amountCents(), commissionDimensionFingerprint(), commissionFingerprint(), dimensionFingerprint(), EventLinked, explicitLedgerTransactionID(), fingerprint(), generatedSourceEventID() (+11 more)
+Cohesion: 0.32
+Nodes (15): amountCents(), commissionDimensionFingerprint(), commissionFingerprint(), dimensionFingerprint(), EventLinked, explicitLedgerTransactionID(), fingerprint(), generatedSourceEventID() (+7 more)
 
 ### Community 415 - "envelope_handler.go"
-Cohesion: 0.21
+Cohesion: 0.22
 Nodes (14): AnalysisCriterion, Category, Document, DocumentExtraction, DocumentSigner, DocumentStatus, EntityType, ExtractedField (+6 more)
 
 ### Community 416 - "Frontend — mensagens [C416]"
@@ -2761,12 +2745,12 @@ Cohesion: 0.15
 Nodes (13): SaleCommissionFundingService, T, TestSaleCommissionFundingPostgresAtomicConcurrentAndIdempotent(), Charge, Commission, CommissionService, Context, PayoutOrder (+5 more)
 
 ### Community 425 - "playwright.ci.config.ts"
-Cohesion: 0.14
-Nodes (15): Role, Rule, fullStackRulesRepo, memoryCommissionRulesRepository, staticCommissionRulesRepo, Time, PercentageFor(), T (+7 more)
+Cohesion: 0.17
+Nodes (10): Rule, CommissionRulesService, fullStackRulesRepo, memoryCommissionRulesRepository, staticCommissionRulesRepo, Time, Context, Role (+2 more)
 
 ### Community 426 - "Runbook: deploy com falha e rollback"
-Cohesion: 0.17
-Nodes (19): deepseekChatRequest, deepseekChatResponse, deepseekChatStreamChunk, DeepseekChatUsage, DeepseekClient, DeepseekMessage, DeepseekResponseFormat, deepseekThinking (+11 more)
+Cohesion: 0.10
+Nodes (30): deepseekChatRequest, deepseekChatResponse, deepseekChatStreamChunk, DeepseekChatUsage, DeepseekClient, DeepseekMessage, DeepseekResponseFormat, deepseekThinking (+22 more)
 
 ### Community 427 - "deploy-environment_test.sh"
 Cohesion: 0.40
@@ -2781,8 +2765,8 @@ Cohesion: 0.47
 Nodes (8): allSameDigits(), cnpjDigit(), cpfDigit(), FieldLevel, IsValidCNPJ(), IsValidCPF(), validateCNPJ(), validateCPF()
 
 ### Community 430 - "Operações — vistorias [C430]"
-Cohesion: 0.38
-Nodes (6): managedBillHandlerStub, Context, Filter, ManagedBill, ManagedBillMutationResult, Time
+Cohesion: 0.33
+Nodes (8): Role, PercentageFor(), T, TestPercentageFor_FallsBackToDefaults(), TestPercentageFor_OverrideWinsOverDefault(), TestPercentageFor_UnknownRoleReturnsZero(), TestRule_Validate(), validRole()
 
 ### Community 431 - "Operações — manutenção e chamados [C431]"
 Cohesion: 0.39
@@ -2793,7 +2777,7 @@ Cohesion: 0.25
 Nodes (7): PartnershipModel, PartnershipStatus, AuditLog, FinancialConfig, PartnershipType, Permission, Time
 
 ### Community 434 - "deal_handler_parties.go"
-Cohesion: 0.23
+Cohesion: 0.24
 Nodes (9): PortalChargeHandler, canOwnerAccessCharge(), Charge, ChargeService, Context, CrossTenantRepository, NewPortalChargeHandler(), T (+1 more)
 
 ### Community 435 - "Imóveis e captação — leads e tenants [C435]"
@@ -2829,16 +2813,16 @@ Cohesion: 0.36
 Nodes (6): gotoLeads(), mockAuthBoot(), mockCatchAll(), mockLeads(), TEST_COMPANY, TEST_USER
 
 ### Community 443 - "Onda 3 — Resiliência e consistência do backend"
-Cohesion: 0.27
-Nodes (9): saleFundingCommissionRepo, saleFundingFixture, saleFundingPayoutRepo, Commission, Context, PayoutOrder, Repository, Status (+1 more)
+Cohesion: 0.28
+Nodes (8): saleFundingCommissionRepo, saleFundingPayoutRepo, Commission, Context, PayoutOrder, Repository, Status, Time
 
 ### Community 444 - "PartnershipAcceptedEvent"
 Cohesion: 0.27
 Nodes (6): partnerRoyaltyPostgresRepository, Context, PostgresDB, Status, Time, NewPartnerRoyaltyPostgresRepository()
 
 ### Community 445 - "main"
-Cohesion: 0.36
-Nodes (4): ApprovalPolicyHandler, updateApprovalPolicyRequest, Context, NewApprovalPolicyHandler()
+Cohesion: 0.31
+Nodes (7): commissionLifecycleConflictRepo, Commission, Context, Status, T, Time, TestCommissionLifecycleConflictsMapToHTTP409()
 
 ### Community 446 - "Portal do cliente — portal e imóveis [C446]"
 Cohesion: 0.13
@@ -2858,11 +2842,11 @@ Nodes (14): ChangeStatusRequest, CheckOutRequest, CreateKeyRequest, CreateMainte
 
 ### Community 450 - "CRM e leads — roleta [C450]"
 Cohesion: 0.29
-Nodes (5): Service, SubmitInput, Context, EntityType, Repository
+Nodes (7): ContractTemplate, TemplateKind, Time, T, TestContractTemplate_EffectiveKind(), TestValidTemplateKind(), ValidTemplateKind()
 
 ### Community 451 - "Runbook: replay de Dead-Letter Queue"
-Cohesion: 0.53
-Nodes (13): Charge, T, newSaleFundingCharge(), newSaleFundingFixture(), saleFundingAllocations(), TestSaleCommissionFundingAccumulatesPartialReceiptsAcrossInstallments(), TestSaleCommissionFundingKeepsSeparateRolesForTheSameBroker(), TestSaleCommissionFundingReceiptRecognizesRevenueWithoutDuplicatingPayable() (+5 more)
+Cohesion: 0.48
+Nodes (14): saleFundingFixture, Charge, T, newSaleFundingCharge(), newSaleFundingFixture(), saleFundingAllocations(), TestSaleCommissionFundingAccumulatesPartialReceiptsAcrossInstallments(), TestSaleCommissionFundingKeepsSeparateRolesForTheSameBroker() (+6 more)
 
 ### Community 452 - "Financeiro — segurança e financeiro [C452]"
 Cohesion: 0.33
@@ -2905,8 +2889,8 @@ Cohesion: 0.20
 Nodes (19): payoutFundingConflictRepo, Context, PayoutOrder, Repository, T, TestLegacyRentalPayoutReconciliationMapsToHTTP409(), TestPayoutFundingIncompleteMapsToHTTP409(), NewPayoutOrderHandler() (+11 more)
 
 ### Community 462 - "LancamentosKpis.tsx"
-Cohesion: 0.26
-Nodes (7): AddCommentRequest, TicketService, Context, ListFilters, Repository, Service, Ticket
+Cohesion: 0.20
+Nodes (9): Chamadas para outros serviços, Código chave, Dados, Eventos (RabbitMQ), HTTP (via gateway), Integrações externas, Papel, Rotas principais (API) (+1 more)
 
 ### Community 463 - "CRM e leads — componentes auxiliares [C463]"
 Cohesion: 0.33
@@ -2921,8 +2905,8 @@ Cohesion: 0.40
 Nodes (4): Address, Company, CompanyMember, CompanyMember
 
 ### Community 466 - "LancamentosTable.tsx"
-Cohesion: 0.23
-Nodes (19): DelinquencyConfig, DefaultDelinquencyConfig(), Duration, NewDelinquencyService(), Charge, Status, Time, makeChargeDue() (+11 more)
+Cohesion: 0.31
+Nodes (4): changePasswordReq, Context, SettingsHandler, NewSettingsHandler()
 
 ### Community 467 - "Runbook: deadlock / locks em Postgres"
 Cohesion: 0.18
@@ -2933,12 +2917,12 @@ Cohesion: 0.23
 Nodes (13): chargePaymentState, transactionReversalState, absCents(), chargePaymentConsistencyFindings(), finalizeReconciliationSummary(), ReconciliationFinding, T, TestChargePaymentConsistencyFindingsCoversPartialsAndAppendOnlyMismatch() (+5 more)
 
 ### Community 469 - "auth.go"
-Cohesion: 0.09
-Nodes (18): Attr, Config, ContextHandler, Context, Level, NewContextHandler(), DebugContext(), Get() (+10 more)
+Cohesion: 0.11
+Nodes (14): Attr, Config, ContextHandler, Context, Level, NewContextHandler(), DebugContext(), Get() (+6 more)
 
 ### Community 470 - "Onda 2 — Gaps críticos de infra, observabilidade e CI"
-Cohesion: 0.23
-Nodes (8): mockInvoiceRepo, recordingInvoicePaymentApplication, Charge, Context, Invoice, SearchFilter, Status, Time
+Cohesion: 0.33
+Nodes (5): tenantSettingsPostgresRepository, ApprovalPolicy, Context, PostgresDB, NewTenantSettingsPostgresRepository()
 
 ### Community 471 - "Imóveis e captação — imóveis [C471]"
 Cohesion: 0.33
@@ -2977,16 +2961,16 @@ Cohesion: 0.08
 Nodes (25): Anexos, Backend Go (`toca-*`), Compliance & Observabilidade, D1 — Compliance fiscal: build ou buy?, D2 — Polling Clicksign de 15s, D3 — Formulário público de captura de lead, D4 — Integração com portais externos, Decisões estratégicas pendentes (+17 more)
 
 ### Community 481 - "Job"
-Cohesion: 0.25
-Nodes (8): Banco local, Colisão histórica `20260522120000`, Deploy integrado de aplicação e schema, Migrations Supabase neste repositório, Pré-requisitos, Snapshot verificado, Validar e aplicar em ambiente remoto, Vincular o projeto uma única vez
+Cohesion: 0.31
+Nodes (9): deleteManagedBillJournalFixturesInTest(), Context, ManagedBill, PostgresDB, T, Time, newPostgresManagedBillFixture(), TestJournalPostgresRejectsConcurrentDuplicateReversals() (+1 more)
 
 ### Community 482 - "PortalSync"
 Cohesion: 0.22
 Nodes (4): RentalChargeOverdueEvent, RentalChargeOverdueEventPayload, RentalCreatedEvent, RentalCreatedEventPayload
 
 ### Community 483 - "PortalTransferHandler"
-Cohesion: 0.12
-Nodes (23): APIError, ClicksignAPIError, DocumentLinkFiles, DocumentLinks, RequirementAction, RequirementRel, RequirementRelationships, RequirementRelData (+15 more)
+Cohesion: 0.17
+Nodes (17): APIError, ClicksignAPIError, DocumentLinkFiles, DocumentLinks, RequirementAction, RequirementRel, RequirementRelationships, RequirementRelData (+9 more)
 
 ### Community 484 - "NewSupabaseStorage"
 Cohesion: 0.17
@@ -2997,36 +2981,40 @@ Cohesion: 0.27
 Nodes (18): T, sampleDeclaration(), TestFormatAmount(), TestOperation_TotalAmount(), TestRender_LinesTerminatedCRLF(), TestRender_NoOperations(), TestRender_R01Fields(), TestRender_R02MonthlyAmounts() (+10 more)
 
 ### Community 486 - "Worker"
-Cohesion: 0.13
-Nodes (14): PropertyHandler, BrokerRole, CaptureExclusivity, ClientRole, ListingType, PropertyCondition, PropertyStatus, PropertyType (+6 more)
+Cohesion: 0.19
+Nodes (7): PropertyHandler, BrokerRole, IsUnavailable(), IsValidationError(), Context, Context, Property
 
 ### Community 487 - "Jornadas End-to-End (E2E)"
 Cohesion: 0.50
 Nodes (7): Server, T, newResendContractService(), TestResendContract_MapsErrorAndEnforcesTimeout(), TestResendContract_OpensCircuitAfterConsecutiveFailures(), TestResendContract_SendRawEmail(), TestResendContract_SendTemplateEmail()
 
 ### Community 488 - "KeyService"
-Cohesion: 0.42
-Nodes (17): providerFunc, NewProcessor(), Address, Mode, T, processorConfig(), TestProcessorBestEffortDoesNotPersistIncompleteFallback(), TestProcessorBestEffortFallbackPersistsValidInputUnverified() (+9 more)
+Cohesion: 0.33
+Nodes (8): decodeInspectionDeductionsPayload(), ChargeService, NewInspectionDeductionsHandler(), T, TestComputeSecurityDepositBalance(), TestInspectionDeductionsHandler_AcceptsMapPayload(), TestInspectionDeductionsHandler_CreatesOneChargePerLine(), TestInspectionDeductionsHandler_IgnoresZeroAmounts()
 
 ### Community 489 - "BrokerHandler"
-Cohesion: 0.18
-Nodes (8): EntityType, inMemoryRepo, Job, Status, stubGenerator, Time, Context, Mutex
+Cohesion: 0.09
+Nodes (28): EntityType, inMemoryRepo, Job, PostgresRepository, Service, Status, stubGenerator, SubmitInput (+20 more)
 
 ### Community 490 - "dimob.go"
 Cohesion: 0.20
 Nodes (10): 52. Referências normativas e técnicas, CNAE, Contabilidade, DIMOB, Franquias e royalties, Locação, Prevenção à lavagem de dinheiro, Profissão e corretagem (+2 more)
 
 ### Community 491 - "DelinquencyStats"
-Cohesion: 0.48
-Nodes (6): assertJournalLeg(), Account, Entry, T, TestNewManualCommissionSettlementJournalEntryConsumesPayableAndSeparatesDeductions(), TestNewManualSaleReceiptJournalEntryClosesEconomicOwnership()
+Cohesion: 0.17
+Nodes (17): manualReceiptDealLookup, ManualReceiptSettlementService, Context, Entry, Transaction, TransferService, manualReceiptJournalSourceID(), manualSaleReceiptJournalSourceID() (+9 more)
 
 ### Community 492 - "PermissionsHandler"
-Cohesion: 0.21
-Nodes (8): Context, Context, drainAndClose(), formatUpstreamStatusError(), ReadCloser, upstreamErrorMessage(), PaginationMeta, Response
+Cohesion: 0.29
+Nodes (7): Context, drainAndClose(), formatUpstreamStatusError(), ReadCloser, upstreamErrorMessage(), PaginationMeta, Response
+
+### Community 493 - "SentExternalsRepository"
+Cohesion: 0.22
+Nodes (8): Entry, Record(), IncLeadStatusChanged(), Context, Lead, LeadService, Context, DealService
 
 ### Community 495 - "DealHandler"
-Cohesion: 0.33
-Nodes (5): Como evoluir o catálogo, Como proteger rotas (Go), JWT claims, Permissões (RBAC), Visão geral
+Cohesion: 0.22
+Nodes (8): Chamadas para outros serviços, Código chave, Dados, Eventos (RabbitMQ), HTTP (via gateway), Papel, Rotas principais (API), toca-crm (CRM / Leads)
 
 ### Community 496 - "Banco e RLS — componentes auxiliares [C496]"
 Cohesion: 0.40
@@ -3061,8 +3049,8 @@ Cohesion: 0.25
 Nodes (7): actual, classified, duplicates, missing, mockedUi, stale, suites
 
 ### Community 505 - "Service"
-Cohesion: 0.09
-Nodes (19): ForgotPasswordRequest, PasswordResetRepository, PasswordResetToken, Repository, ResetPasswordRequest, changePasswordReq, NewCommClient(), passwordResetPostgresRepository (+11 more)
+Cohesion: 0.08
+Nodes (22): ForgotPasswordRequest, PasswordResetRepository, PasswordResetToken, Repository, ResetPasswordRequest, NewCommClient(), passwordResetPostgresRepository, PasswordService (+14 more)
 
 ### Community 507 - "deploy-environment.sh"
 Cohesion: 0.35
@@ -3145,20 +3133,20 @@ Cohesion: 0.23
 Nodes (6): Context, Duration, ReadCloser, Reader, NewLocalStorage(), LocalStorage
 
 ### Community 528 - "@playwright/test"
-Cohesion: 0.07
-Nodes (11): @playwright/test, ForgotMock, services, LoginMock, gotoStep2(), mockAvailability(), gotoStep3(), mockAvailability() (+3 more)
+Cohesion: 0.09
+Nodes (11): @playwright/test, createTestUser(), generateValidCnpj(), ForgotMock, services, LoginMock, waitForLeadAssigned(), gotoStep2() (+3 more)
 
 ### Community 529 - ".UpdateChannelStatus"
-Cohesion: 0.13
-Nodes (13): ApiEnvelope, CategoryBucket, ChargePayment, FinancialCharge, OwnerTransfer, ReconciliationReport, RentalChargeConfig, responseData() (+5 more)
+Cohesion: 0.15
+Nodes (9): ApiEnvelope, CategoryBucket, ChargePayment, FinancialCharge, OwnerTransfer, ReconciliationReport, RentalChargeConfig, responseData() (+1 more)
 
 ### Community 531 - "RegisterCore"
 Cohesion: 0.22
 Nodes (9): 31.1. CNAEs relevantes, 31.2. Reforma Tributária em 2026, 31.3. Documento fiscal, 31.4. *Split payment* e arquitetura financeira, 31. Fiscal, tributário e Reforma Tributária, Cronograma de referência (sujeito a regulamentação infralegal adicional), Implicações de produto, O que é (+1 more)
 
 ### Community 533 - "inspection.service.ts"
-Cohesion: 0.20
-Nodes (14): VariableMappingDialog(), VariableMappingDialogProps, useDomVariableHighlight(), base64ToFile(), ContractTemplates(), EDITOR_USER, fileToBase64(), formatUpdatedAt() (+6 more)
+Cohesion: 0.10
+Nodes (27): VariableMappingDialog(), VariableMappingDialogProps, Tab, VariableSidebar(), VariableSidebarProps, CONTRACT_VARIABLES, ContractVariable, isSystemVariable() (+19 more)
 
 ### Community 536 - "Financeiro — financeiro [C536]"
 Cohesion: 0.33
@@ -3185,7 +3173,7 @@ Cohesion: 0.26
 Nodes (12): browserFacingSupabaseURL(), Service, hasURLPathPrefix(), NewSupabaseStorage(), normalizeSupabaseProjectURL(), T, TestSupabaseStorageInfersLocalhostForDockerInternalURL(), TestSupabaseStoragePresignedPutURLUsesPublicOrigin() (+4 more)
 
 ### Community 559 - "Plan — Upload de Imagens e Vídeos no Imóvel"
-Cohesion: 0.10
+Cohesion: 0.11
 Nodes (19): A1. Registrar bucket novo, A2. Limites/MIME, A3. Handlers novos, A4. Rotas, A5. Persistência de `media` (já pronta), A6. Detecção de plataforma, A. Backend (Go), B. DTO/Service Frontend (+11 more)
 
 ### Community 561 - "Unify and Secure Client Portal Invite/Login Flow"
@@ -3221,8 +3209,8 @@ Cohesion: 0.22
 Nodes (4): ProposalRespondedEvent, ProposalRespondedEventPayload, ProposalSentEvent, ProposalSentEventPayload
 
 ### Community 575 - "deal_handler_brokers.go"
-Cohesion: 0.12
-Nodes (17): Auditoria detalhada por etapa, Etapa 10 — Histórico ✅, Etapa 1 — Configuração inicial da roleta ✅, Etapa 1 — Pools por especialidade ✅⚠️, Etapa 1 — QualificationFormBuilder ✅, Etapa 2 — Lead chega via formulário público ⚠️ (Gap herdado J01), Etapa 3 — Round-robin distribution ✅, Etapa 4-5 — Corretor recebe notificação + SLA aceite ⚠️ (+9 more)
+Cohesion: 0.22
+Nodes (8): Chamadas para outros serviços, Código chave, Dados, Eventos (RabbitMQ), HTTP (via gateway), Papel, Rotas principais (API), toca-portal (Portal / Integrações)
 
 ### Community 577 - "deal_handler_signers.go"
 Cohesion: 0.40
@@ -3253,8 +3241,8 @@ Cohesion: 0.24
 Nodes (6): fakeConfirmChannel, Confirmation, Context, Error, Publishing, Return
 
 ### Community 585 - "isolated-api-server.mjs"
-Cohesion: 0.19
-Nodes (17): previewDealRoundTrip, T, TestFinancialPreviewByContractUsesFrozenSaleValueAfterDealChanges(), NewFinancialPreviewService(), T, TestFinancialPreviewCarriesFirstRentIntermediationIntoFollowingMonth(), TestFinancialPreviewExplainsSaleOwnerAndAgencyWaterfall(), TestFinancialPreviewMirrorsCrossCompanyCommissionSplit() (+9 more)
+Cohesion: 0.12
+Nodes (26): previewDealRoundTrip, T, TestFinancialPreviewByContractUsesFrozenSaleValueAfterDealChanges(), CommissionRulesService, TenantFinancialSettingsService, NewFinancialPreviewService(), T, TestFinancialPreviewCarriesFirstRentIntermediationIntoFollowingMonth() (+18 more)
 
 ### Community 586 - "document.service.ts"
 Cohesion: 0.40
@@ -3309,8 +3297,8 @@ Cohesion: 0.17
 Nodes (21): financialPositionBalances, applyFinancialPosition(), checkedNonNegativeCentsSum(), KPIs, T, TestApplyFinancialPositionIncludesNegativeCashInCoverageGap(), TestApplyFinancialPositionRejectsOverflow(), TestApplyFinancialPositionSeparatesCommittedAndAgencyCash() (+13 more)
 
 ### Community 600 - "Frontend — componentes auxiliares [C600]"
-Cohesion: 0.16
-Nodes (8): auditPaymentBus, auditPaymentCollectionResolver, failOnceAuditTransferHook, Charge, Context, T, Tx, TestMarkPaidAuditRunsOnlyAfterCommitAndOnceAcrossRetry()
+Cohesion: 0.31
+Nodes (8): aggregatePagadores(), Flow, flowOf(), KIND_LABEL, PagadoresView(), PagadoresViewProps, PagadorGroup, SETTLED
 
 ### Community 601 - "IPRateLimiter"
 Cohesion: 0.28
@@ -3357,8 +3345,8 @@ Cohesion: 0.20
 Nodes (10): Aplicar migrations com segurança, Colisão histórica de migrations, Desenvolvimento local, Estado atual de produção, Integração e migrations Supabase, Ledger write-once de checksums, Relação com o deploy da Hostinger, Storage (+2 more)
 
 ### Community 653 - ".GetExport"
-Cohesion: 0.20
-Nodes (9): Chamadas para outros serviços, Código chave, Dados, Eventos (RabbitMQ), HTTP (via gateway), Integrações externas, Papel, Rotas principais (API) (+1 more)
+Cohesion: 0.25
+Nodes (6): Buffer, Client, HandlerFunc, ResponseWriter, RedisCache(), responseBodyWriter
 
 ### Community 654 - "metrics.go"
 Cohesion: 0.15
@@ -3393,8 +3381,8 @@ Cohesion: 0.25
 Nodes (4): DICT_PT_BR, DICTIONARIES, Locale, ptBR
 
 ### Community 716 - "clsx"
-Cohesion: 0.09
-Nodes (22): AuditHandler, tenantSettingsPostgresRepository, filtersForLog(), ListFilters, NewAuditHandler(), T, joinKeys(), TestFiltersForLog() (+14 more)
+Cohesion: 0.29
+Nodes (9): AuditHandler, filtersForLog(), ListFilters, NewAuditHandler(), T, joinKeys(), TestFiltersForLog(), TestFiltersForLog_ContainsAllExpectedKeys() (+1 more)
 
 ### Community 717 - "Diagnóstico técnico consolidado — Suitee Platform"
 Cohesion: 0.17
@@ -3409,8 +3397,12 @@ Cohesion: 0.18
 Nodes (11): 🚨 1. Diagnóstico do Estado Atual, 2.1. Feature-Sliced Design (Arquitetura Orientada a Domínio), 2.2. Gerenciamento de Estado Moderno, 🏗️ 2. Nova Arquitetura Proposta, 🛤️ 3. Fases da Refatoração (Zero Downtime), 🛡️ 4. Regras de Ouro para a Refatoração, Fase 1: Infraestrutura e Setup Inicial, Fase 2: O Estrangulamento do `CRMContext.tsx` (+3 more)
 
 ### Community 720 - "RegisterAI"
-Cohesion: 0.15
-Nodes (14): COLOR_MAP, DEFAULT_ESCALATION, DEFAULT_NOTIF, DEFAULT_SLA_TIERS, DIST_METHODS, DistMethod, genEscId(), genTierId() (+6 more)
+Cohesion: 0.25
+Nodes (7): CaptureExclusivity, ClientRole, ListingType, PropertyCondition, PropertyStatus, PropertyType, PublicationStatus
+
+### Community 721 - "RegisterAuth"
+Cohesion: 0.25
+Nodes (6): rejectManualRentFundingPayoutRepository, Context, PayoutOrder, Repository, Status, Time
 
 ### Community 722 - "Migration Guidelines"
 Cohesion: 0.38
@@ -3449,16 +3441,12 @@ Cohesion: 0.20
 Nodes (8): Aceitas, ADR 0005 — Modularização do frontend e estratégia de estado, Alternativas consideradas, Consequências, Contexto, Decisão, Pagas, Quando reconsiderar
 
 ### Community 731 - "Onda 1 — Remoção de legado e housekeeping"
-Cohesion: 0.26
-Nodes (6): partnershipPostgresRepository, AuditLog, Context, Partnership, PostgresDB, NewPartnershipPostgresRepository()
+Cohesion: 0.43
+Nodes (7): LeadService, Repository, T, newDisqualifyTestService(), TestDisqualify_Idempotent(), TestDisqualify_NotFound(), TestDisqualify_Success()
 
 ### Community 732 - "RegisterComm"
-Cohesion: 0.22
-Nodes (10): settingsFailureEvent, TenantFinancialSettingsService, T, TestContractSignedDoesNotFreezeFallbackWhenSettingsLookupFails(), TestContractSignedServiceRoleRejectsTenantHeaderMismatch(), TestDelinquencyDoesNotMutateChargeWhenSettingsLookupFails(), TestDelinquencyHonorsExplicitZeroTenantRates(), TestFinancialPreviewDoesNotReturnFallbackWhenSettingsLookupFails() (+2 more)
-
-### Community 733 - "README.md"
-Cohesion: 0.40
-Nodes (3): normalizePaging(), T, TestNormalizePaging()
+Cohesion: 0.18
+Nodes (11): settingsFailureEvent, TenantFinancialSettingsService, T, TestContractSignedDoesNotFreezeFallbackWhenSettingsLookupFails(), TestContractSignedServiceRoleRejectsTenantHeaderMismatch(), TestDelinquencyDoesNotMutateChargeWhenSettingsLookupFails(), TestDelinquencyHonorsExplicitZeroTenantRates(), TestFinancialPreviewDoesNotReturnFallbackWhenSettingsLookupFails() (+3 more)
 
 ### Community 734 - "envelope_handler.go"
 Cohesion: 0.29
@@ -3496,16 +3484,20 @@ Nodes (4): Answer, Outcome, Q: Corrigir atualizações inconsistentes de estado 
 Cohesion: 0.33
 Nodes (6): 5.1 Jornadas suportadas (assumidas), 5.2 Fluxo macro (compra/venda), 5.2 Jornada: captação de imóvel (template), 5.3 Jornada: cliente final (autoatendimento), 5.4 Fluxo macro (locação — assumido), 5. Jornadas e fluxos end-to-end
 
+### Community 743 - "RegisterCRM"
+Cohesion: 0.57
+Nodes (6): Appointment, Priority, Status, Type, Time, New()
+
 ### Community 744 - "BaseClient"
 Cohesion: 0.29
 Nodes (7): 6.1. Evento econômico, 6.2. Momento da exigibilidade, 6.3. Recebimento da corretagem, 6.4. Distribuição, 6. Intermediação de compra e venda, Campos mínimos, Cláusulas que deslocam o gatilho
 
 ### Community 745 - "ADR 002 — Optimistic locking via CAS para pointer da Roleta"
-Cohesion: 0.25
+Cohesion: 0.22
 Nodes (8): Aceitas, ADR 002 — Optimistic locking via CAS para pointer da Roleta, Alternativas consideradas, Consequências, Contexto, Decisão, Pagas, Quando reconsiderar
 
 ### Community 746 - "ADR 004 — Default de 3 escalations antes de marcar LOST"
-Cohesion: 0.25
+Cohesion: 0.22
 Nodes (8): Aceitas, ADR 004 — Default de 3 escalations antes de marcar LOST, Alternativas consideradas, Consequências, Contexto, Decisão, Pagas, Quando reconsiderar
 
 ### Community 747 - "MonthlyStatement"
@@ -3549,8 +3541,8 @@ Cohesion: 0.25
 Nodes (7): 1) Subir infraestrutura + microsserviços (Docker), 2) Frontend, 3) Smoke test rápido (API), 4) Testes E2E (Playwright), Opção A — Local (Vite), Opção B — Docker (mesma origem com proxy), Rodar localmente (E2E)
 
 ### Community 758 - "dataSync.ts"
-Cohesion: 0.18
-Nodes (23): CANONICAL_RESOURCES, changeAppliesToCurrentTenant(), currentTenantId(), DataChange, DataChangeInput, dataChangeMatchesResources(), DataChangeSource, ensureChannel() (+15 more)
+Cohesion: 0.14
+Nodes (28): Harness(), CANONICAL_RESOURCES, changeAppliesToCurrentTenant(), currentTenantId(), DataChange, DataChangeInput, dataChangeMatchesResources(), DataChangeSource (+20 more)
 
 ### Community 759 - "IncLeadStatusChanged"
 Cohesion: 0.18
@@ -3585,11 +3577,11 @@ Cohesion: 0.20
 Nodes (10): Cenário A: RabbitMQ recuperou, eventos PENDING acumulados, Cenário B: FAILED com payload bug específico, Cenário C: drainer não está rodando, Escalation, Mitigação, Postmortem trigger, Runbook: outbox emperrado, Sintoma (+2 more)
 
 ### Community 767 - "ADR 001 — Storage de RouletteConfig como JSONB blob"
-Cohesion: 0.22
+Cohesion: 0.25
 Nodes (8): Aceitas, ADR 001 — Storage de RouletteConfig como JSONB blob, Alternativas consideradas, Consequências, Contexto, Decisão, Pagas, Quando reconsiderar
 
 ### Community 768 - "ADR 003 — SLA worker in-process via ticker (vs cron externo)"
-Cohesion: 0.22
+Cohesion: 0.25
 Nodes (8): Aceitas, ADR 003 — SLA worker in-process via ticker (vs cron externo), Alternativas consideradas, Consequências, Contexto, Decisão, Pagas, Quando reconsiderar
 
 ### Community 769 - "RegisterPortal"
@@ -3597,8 +3589,8 @@ Cohesion: 0.38
 Nodes (9): ApprovalPolicy, AuthClient, T, Time, newApprovalPolicyTestClient(), TestAuthClientGetApprovalPolicyRejectsInvalidContract(), TestAuthClientGetApprovalPolicyRemoteThenCache(), TestAuthClientGetApprovalPolicyUsesBoundedStaleCache() (+1 more)
 
 ### Community 770 - "Storage e Banco de Dados (Postgres + Storage Provider)"
-Cohesion: 0.29
-Nodes (7): 1.1. Conexões (DATABASE_URI vs DATABASE_URI_SERVICE), 1. Fonte de Verdade (Dados), 2.1. Buckets e paths, 2.2. Público vs privado, 2. Arquivos (Storage), 3. Ambiente Local, Storage e Banco de Dados (Postgres + Storage Provider)
+Cohesion: 0.15
+Nodes (11): 1.1. Conexões (DATABASE_URI vs DATABASE_URI_SERVICE), 1. Fonte de Verdade (Dados), 2.1. Buckets e paths, 2.2. Público vs privado, 2. Arquivos (Storage), 3. Ambiente Local, Storage e Banco de Dados (Postgres + Storage Provider), Private Buckets (+3 more)
 
 ### Community 772 - "@radix-ui/react-accordion"
 Cohesion: 0.40
@@ -3685,12 +3677,12 @@ Cohesion: 0.33
 Nodes (5): Button, Design system guidelines, General guidelines, Usage, Variants
 
 ### Community 795 - "5. Jornadas e fluxos end-to-end"
-Cohesion: 0.08
-Nodes (37): Connection, Delivery, confirmPublishingChannel, SimpleEvent, subscription, awaitPublishOutcome(), copyAMQPHeaders(), Channel (+29 more)
+Cohesion: 0.05
+Nodes (48): CancelFunc, Connection, Delivery, confirmPublishingChannel, SimpleEvent, subscription, T, TestRLS_TenantIsolation() (+40 more)
 
 ### Community 796 - "7. Guia do administrador (configuração e governança)"
-Cohesion: 0.20
-Nodes (10): 4.1 Lazy loading de rotas, 4.2 Higiene: console.log e `any`, 4.3 Instalar TanStack Query, 4.4 Fatiar `CRMContext.tsx` (2879 linhas), 4.5 Normalizar `EsteiraDeal` ↔ `DealDTO`, 4.6 Zod oportunístico em forms, 4.7 Decompor mega-componentes, 4.8 Testes de UI mínimos (+2 more)
+Cohesion: 0.38
+Nodes (6): recordNow(), ErrorContext(), Context, InfoContext(), HandlerFunc, SetupLogger()
 
 ### Community 797 - "Fluxo base de um Envelope"
 Cohesion: 0.33
@@ -3709,8 +3701,8 @@ Cohesion: 0.09
 Nodes (35): applyPortalReaction(), Channel, channelIdOf(), mergeConfirmedMessage(), mergeRealtimeMessage(), Message, MessageDeliveryStatus, normalizePortalChannel() (+27 more)
 
 ### Community 804 - "1. Visão geral"
-Cohesion: 0.29
-Nodes (11): NewJob(), contains(), T, TestFormat_ContentType(), TestMarkFailed_FromQueued_Ok(), TestMarkFailed_FromRunning_Ok(), TestMarkSucceeded_FromQueued_Rejects(), TestNewJob_GeneratesUUIDAndStatus() (+3 more)
+Cohesion: 0.52
+Nodes (6): SignedContractURL(), T, TestDocumentResource_SignedURL(), TestSignedContractURL_EmptyWhenNoSignedFile(), TestSignedContractURL_FallsBackToFirstSigned(), TestSignedContractURL_PicksContractDocByFilename()
 
 ### Community 805 - "3. Personas, perfis e permissões"
 Cohesion: 0.36
@@ -3749,8 +3741,8 @@ Cohesion: 0.40
 Nodes (4): Responsibilities, Running, Stack, Suitee Ops Service
 
 ### Community 815 - "11. Operação, suporte e SLAs"
-Cohesion: 0.14
-Nodes (20): LeadDTO, Context, PushNotificationRequest, SendNotificationRequest, fakeLeadHydrator, stubCommClient, stubCrmClient, Context (+12 more)
+Cohesion: 0.20
+Nodes (9): LeadDTO, Context, PushNotificationRequest, SendNotificationRequest, fakeLeadHydrator, stubCommClient, stubCrmClient, Context (+1 more)
 
 ### Community 816 - "Q: dependency failed to start: container toca-rabbitmq is unhealthy"
 Cohesion: 0.40
@@ -3765,8 +3757,8 @@ Cohesion: 0.32
 Nodes (7): CancelChargeRequest, CreateChargeRequest, PayChargeRequest, ReconcileManualRequest, UpdateChargeRequest, Status, Time
 
 ### Community 819 - "zod"
-Cohesion: 0.20
-Nodes (14): docxtemplater, docxtemplater, base64ToFile(), bytesToArrayBuffer(), createDocxtemplater(), decodeBase64Bytes(), extractDocxTemplateVariables(), extractTemplateVariables() (+6 more)
+Cohesion: 0.40
+Nodes (5): CreateEnvelopeForContractRequest, EditSignerRequest, InlineAttachmentDTO, RefreshSignedURLResponse, AddSignerRequest
 
 ### Community 820 - "test-stack.sh"
 Cohesion: 0.47
@@ -3797,12 +3789,12 @@ Cohesion: 0.50
 Nodes (3): CompleteMyChecklistItemUploadRequest, GetMyChecklistItemUploadURLRequest, UpdateMyChecklistPartyFieldsRequest
 
 ### Community 830 - "dealWithCounterOffer"
-Cohesion: 0.08
-Nodes (12): ChecklistStats, Deal, Proposal, mockContractRepo, mockDealRepo, Document, Signer, Context (+4 more)
+Cohesion: 0.12
+Nodes (7): mockContractRepo, mockDealRepo, Context, Contract, Status, Time, Tx
 
 ### Community 832 - "setupChargePaymentRouter"
-Cohesion: 0.05
-Nodes (44): ReconciliationHandler, TenantFinancialSettingsHandler, UpdateTenantFinancialSettingsRequest, MessageHandler, InitJWKS(), RejectFunctionalRole(), GinMiddleware(), HandlerFunc (+36 more)
+Cohesion: 0.31
+Nodes (7): ReconciliationHandler, TenantFinancialSettingsHandler, UpdateTenantFinancialSettingsRequest, ReconciliationService, NewReconciliationHandler(), TenantFinancialSettingsService, NewTenantFinancialSettingsHandler()
 
 ### Community 834 - "react-resizable-panels"
 Cohesion: 0.67
@@ -3813,8 +3805,8 @@ Cohesion: 0.40
 Nodes (4): Answer, Outcome, Q: Auditar estorno pós-pagamento de ManagedBill e clawback de comissão F3.2, Source Nodes
 
 ### Community 837 - "deal_handler_portal_operations.go"
-Cohesion: 0.15
-Nodes (13): ContractTemplate, TemplateKind, TemplateHandler, TemplateService, Context, CreateTemplateRequest, NewTemplateHandler(), resolveTemplateKind() (+5 more)
+Cohesion: 0.29
+Nodes (6): TemplateHandler, TemplateService, Context, CreateTemplateRequest, NewTemplateHandler(), resolveTemplateKind()
 
 ### Community 838 - "Supabase Storage Buckets"
 Cohesion: 0.10
@@ -3825,16 +3817,16 @@ Cohesion: 0.33
 Nodes (6): 26.1. Reajuste, 26.2. Renovação, 26.3. Rescisão, 26. Reajustes, renovações e rescisões, Revisão judicial de aluguel, Índices de reajuste
 
 ### Community 840 - "DocumentFolderTree.tsx"
-Cohesion: 0.20
-Nodes (11): AmendContractRequest, ReadjustContractRequest, SendForSignatureRequest, SendInlineAttachmentInput, SignContractRequest, SignedFileResponse, TerminateContractRequest, ContractService (+3 more)
+Cohesion: 0.07
+Nodes (26): AmendContractRequest, ContractHandler, EnvelopeHandler, IntegrationHandler, ReadjustContractRequest, SendForSignatureRequest, SendInlineAttachmentInput, SignContractRequest (+18 more)
 
 ### Community 841 - "20260721190000_deployment_migration_checksums.sql"
 Cohesion: 0.67
 Nodes (3): deployment_migration_checksums_append_only, ops.deployment_migration_checksums, ops.reject_deployment_migration_checksum_mutation()
 
 ### Community 842 - "toggle-group.tsx"
-Cohesion: 0.13
-Nodes (8): DealFilter, Repository, inMemoryDealRepo, Status, Time, Type, Context, Tx
+Cohesion: 0.08
+Nodes (10): ChecklistStats, Deal, PartyRole, Proposal, inMemoryDealRepo, Document, Signer, partyRoleFromSignatoryRole() (+2 more)
 
 ### Community 843 - "axios"
 Cohesion: 0.35
@@ -3845,8 +3837,8 @@ Cohesion: 0.36
 Nodes (6): Service, localUploadsURL(), NewFromEnv(), T, TestLocalUploadsURLUsesActiveEnvironment(), TestNewFromEnvFailsClosedForInvalidProviderConfiguration()
 
 ### Community 851 - "sonner"
-Cohesion: 0.23
-Nodes (7): CreateReminderRuleRequest, ReminderRuleHandler, UpdateReminderRuleRequest, Channel, Context, NewReminderRuleHandler(), toChannels()
+Cohesion: 0.40
+Nodes (3): ManualInsurer, Result, Context
 
 ### Community 855 - "TODO — consistência financeira ponta a ponta"
 Cohesion: 0.08
@@ -3877,16 +3869,16 @@ Cohesion: 0.40
 Nodes (4): Answer, Outcome, Q: dependency failed to start: container toca-rabbitmq is unhealthy, Source Nodes
 
 ### Community 871 - "transferListerStub"
-Cohesion: 0.22
-Nodes (8): Análise técnica e plano priorizado — Suitee (Toca + Toka), Arquivos críticos, Backend, Context, Frontend, O que NÃO recomendo fazer agora, Removíveis, Sequência sugerida
+Cohesion: 0.40
+Nodes (4): LeadExpectedVersion, LeadFilter, Repository, Time
 
 ### Community 873 - "RegisterOps"
 Cohesion: 0.33
 Nodes (6): 7.1. Exemplo, 7.2. Primeiro aluguel não deve ser tratado como exceção improvisada, 7.3. Locação por temporada, 7. Intermediação de locação, Diferenças financeiras relevantes, Modelo financeiro mínimo
 
 ### Community 874 - "envelope_handler.go"
-Cohesion: 0.22
-Nodes (9): 3.1 Health checks: separar `/live` de `/ready`, 3.2 Circuit breaker genérico em `pkg/clients/client.go`, 3.3 Migrations Mongo versionadas, 3.4 Consumer da DLQ com alertas, 3.5 Outbox pattern em eventos transacionais críticos, 3.6 Padronização da camada HTTP, 3.7 Validação centralizada, Critérios de entrega — Onda 3 (+1 more)
+Cohesion: 0.47
+Nodes (5): buildNoToolSuggestions(), sanitizeForMarkdown(), T, TestBuildNoToolSuggestionsFinanceDomain(), TestBuildNoToolSuggestionsLeadsDomain()
 
 ### Community 875 - "RegisterSignature"
 Cohesion: 0.40
@@ -3909,7 +3901,7 @@ Cohesion: 0.33
 Nodes (5): Account, AccountType, Company, Time, User
 
 ### Community 885 - "MockWebSocket"
-Cohesion: 0.09
+Cohesion: 0.08
 Nodes (22): CrmClient, CreateTransferRequest, PortalTransferHandler, TransferHandler, NewCrmClient(), canOwnerAccessTransfer(), Context, CrossTenantRepository (+14 more)
 
 ### Community 888 - "CommissionRulesService"
@@ -3917,12 +3909,12 @@ Cohesion: 0.24
 Nodes (8): commissionContractLookup, commissionDeductionAtomicRepository, commissionLedgerRepository, commissionPayoutNetUpdater, commissionTransitionRepository, Deduction, normalizeDeductionIdentity(), sameDeductionData()
 
 ### Community 889 - "TestDecodeVersionedPayoutOrderUsesPhysicalRevision"
-Cohesion: 0.23
-Nodes (8): tenantCommissionRulesPostgresRepository, TenantCommissionRulesRepository, CommissionRulesService, PostgresDB, NewTenantCommissionRulesPostgresRepository(), Context, Role, ruleMap()
+Cohesion: 0.36
+Nodes (5): tenantCommissionRulesPostgresRepository, TenantCommissionRulesRepository, Context, PostgresDB, NewTenantCommissionRulesPostgresRepository()
 
 ### Community 891 - "ReconciliationService"
-Cohesion: 0.29
-Nodes (7): 1. Testes Unitários no Backend (Go), 2. Testes Unitários no Frontend (Toka), 3. Testes End-to-End (E2E) com Playwright, 4. Importante: Artefatos de Teste, 5. Gates versionados e estado operacional do CI, 6. Validação completa recomendada, Testes e Validação na Suitee Platform
+Cohesion: 0.14
+Nodes (12): Como evoluir o catálogo, Como proteger rotas (Go), JWT claims, Permissões (RBAC), Visão geral, 1. Testes Unitários no Backend (Go), 2. Testes Unitários no Frontend (Toka), 3. Testes End-to-End (E2E) com Playwright (+4 more)
 
 ### Community 900 - "imageCompression.ts"
 Cohesion: 0.67
@@ -3953,8 +3945,8 @@ Cohesion: 0.40
 Nodes (5): 11.1. Fórmula conceitual, 11.2. Status recomendado, 11.3. Demonstrativo, 11.4. Repasse antecipado, 11. Repasses
 
 ### Community 909 - "Load"
-Cohesion: 0.25
-Nodes (8): 2.1 Adicionar Jaeger ao `docker-compose.yml` dev, 2.2 Alinhar variáveis OTEL em todos os serviços, 2.3 CI com testes + lint + scan, 2.4 Trocar defaults inseguros do `docker-compose.yml`, 2.5 Fail-fast em `INTERNAL_API_KEY`, 2.6 Instrumentar toca-mcp com tracing (mesmo experimental), Critérios de entrega — Onda 2, Onda 2 — Gaps críticos de infra, observabilidade e CI
+Cohesion: 0.53
+Nodes (5): T, TestBuildBundledLineItemsEmitsEconomicBaseWithoutExtras(), TestBuildBundledLineItemsSetsEconomicOwnership(), TestBuildBundledLineItemsSplitsAdminFeeToImobiliaria(), TestValidateLineItemsRejectsUnknownSettlementMode()
 
 ### Community 910 - "jspdf-autotable"
 Cohesion: 0.40
@@ -3965,12 +3957,12 @@ Cohesion: 0.40
 Nodes (5): 12.1. Caução em dinheiro, 12.2. Modelo financeiro da caução, 12.3. Campos necessários, 12.4. Modalidades alternativas de garantia e seu tratamento financeiro, 12. Cauções e garantias locatícias
 
 ### Community 913 - "Consent"
-Cohesion: 0.22
-Nodes (8): readFromStorage(), RemotePreferencesClient, ViewPreference, ViewPreferencesContext, ViewPreferencesContextType, ViewPreferencesMap, ViewPreferencesProvider(), writeToStorage()
+Cohesion: 0.33
+Nodes (5): InspectionChecklistDialogProps, CreateInspectionDTO, Deduction, Inspection, UpdateInspectionDTO
 
 ### Community 914 - "motion"
-Cohesion: 0.11
-Nodes (22): Props, Props, createDto, mocks, DOCUMENT_STATUSES, DocumentCategory, DocumentPersistenceStatus, DocumentSource (+14 more)
+Cohesion: 0.17
+Nodes (8): createDto, mocks, ConfidenceTier, CreateDocumentDTO, DocumentExtractionResult, ExtractedFieldDTO, ExtractionStatus, FieldValidationStatus
 
 ### Community 915 - "@mui/icons-material"
 Cohesion: 0.40
@@ -4008,6 +4000,10 @@ Nodes (3): financial.guard_journal_entry_truncate(), trg_guard_journal_entry_tru
 Cohesion: 0.36
 Nodes (5): appearancePostgresRepository, AppearanceSettings, Context, PostgresDB, NewAppearancePostgresRepository()
 
+### Community 931 - "Implementação de Emails com Resend (Ponta a Ponta)"
+Cohesion: 0.40
+Nodes (4): Como validar, Contratos das integrações externas, Matriz atual, Trabalho restante para concluir P1-05
+
 ### Community 933 - "@radix-ui/react-navigation-menu"
 Cohesion: 0.50
 Nodes (3): Filter, Repository, Status
@@ -4017,8 +4013,8 @@ Cohesion: 0.40
 Nodes (5): 24.1. Acordo, 24.2. Recuperação, 24.3. Especificação do cálculo de multa e juros de mora, 24. Inadimplência, juros, multas e acordos, Regra de cálculo pro rata
 
 ### Community 935 - "lgpd_handler.go"
-Cohesion: 0.22
-Nodes (9): tenantFinancialSettingsPostgresRepository, fillDefaults(), Context, PostgresDB, Repository, NewTenantFinancialSettingsPostgresRepository(), T, TestFillFinancialSettingsDefaultsOnlyBackfillsMissingKeys() (+1 more)
+Cohesion: 0.40
+Nodes (3): NormalizeBRPhone(), T, TestNormalizeBRPhone()
 
 ### Community 940 - "@radix-ui/react-tabs"
 Cohesion: 0.50
@@ -4033,16 +4029,16 @@ Cohesion: 0.67
 Nodes (3): financial.guard_managed_bill_insert(), financial.managed_bills, trg_guard_managed_bill_insert
 
 ### Community 943 - "transaction_test.go"
-Cohesion: 0.27
-Nodes (11): countIntersect(), extractQualificationLocation(), extractQualificationValues(), hasIntersection(), regionMatches(), equalUnordered(), T, TestExtractQualificationLocation() (+3 more)
+Cohesion: 0.40
+Nodes (4): conflictingContractRepo, Context, Contract, Time
 
 ### Community 944 - "crossCompanyTxRepo"
 Cohesion: 0.42
 Nodes (9): assertNonThinking(), T, TestDeepseekContract_ChatRequestAndResponse(), TestDeepseekContract_JSONMode(), TestDeepseekContract_StreamAndTimeout(), TestNormalizeDeepseekModel(), Duration, NewDeepseekClient() (+1 more)
 
 ### Community 945 - "TestDecodeVersionedPayoutOrderUsesPhysicalRevision"
-Cohesion: 0.22
-Nodes (8): Chamadas para outros serviços, Código chave, Dados, Eventos (RabbitMQ), HTTP (via gateway), Papel, Rotas principais (API), toca-calendar (Agenda)
+Cohesion: 0.50
+Nodes (3): Context, CustomerHandler, NewCustomerHandler()
 
 ### Community 946 - "inspection.service.ts"
 Cohesion: 0.31
@@ -4117,20 +4113,20 @@ Cohesion: 0.36
 Nodes (12): NewCommissionRulesService(), commissionRulePercentages(), Role, T, sumCommissionRulePercentages(), TestCommissionRulesServiceUpdateNormalizesPartialReplaceAll(), TestCommissionRulesServiceUpdatePreservesZeroDistribution(), TestCommissionRulesServiceUpdateRejectsDistributionNotSummingTo100() (+4 more)
 
 ### Community 980 - "hover-card.tsx"
-Cohesion: 0.04
-Nodes (62): LeadHistory, LeadResponse, RouletteAuditResponse, RouletteConfigResponse, RouletteHistoryResponse, EscalationStep, AddNoteRequest, ConvertToClientRequest (+54 more)
+Cohesion: 0.06
+Nodes (35): AddNoteRequest, ApprovalPolicyHandler, ConversationHandler, ConvertToClientRequest, CreateLeadRequest, DisqualifyLeadRequest, RejectAssignmentRequest, SimulateRouletteRequest (+27 more)
 
 ### Community 981 - "TestBuildNoToolSuggestionsFinanceDomain"
-Cohesion: 0.21
-Nodes (6): DocumentGridCard(), formatDate(), formatSize(), inferThumbKind(), { getPresignedDownloadUrlMock }, IntersectionObserverMock
+Cohesion: 0.16
+Nodes (10): Props, DocumentGridCard(), formatDate(), formatSize(), inferThumbKind(), Props, { getPresignedDownloadUrlMock }, IntersectionObserverMock (+2 more)
 
 ### Community 983 - "TestNormalizeBRPhone"
-Cohesion: 0.29
-Nodes (11): formatDateBR(), PortalChamados(), BadgeVariant, badgeVariantForTicketPriority(), badgeVariantForTicketStatus(), ticketCategoryLabel(), ticketCommentAuthorLabel(), ticketPriorityLabel() (+3 more)
+Cohesion: 0.50
+Nodes (3): SignerStatus, DocumentSignerDTO, DocumentSigner
 
 ### Community 984 - "ProjectLeadForPartner"
-Cohesion: 0.33
-Nodes (4): json(), port, server, unexpectedRequests
+Cohesion: 0.29
+Nodes (5): json(), port, server, unexpectedRequests, LGPDDataExportCard()
 
 ### Community 985 - "FileDropzone.tsx"
 Cohesion: 0.67
@@ -4138,7 +4134,7 @@ Nodes (3): T, TestChargePaidEventContractHasNoSyntheticInvoiceID(), TestInvoiceP
 
 ### Community 989 - "recordNow"
 Cohesion: 0.03
-Nodes (70): AddDeductionRequest, ChargeHandler, CollectionHandler, CommissionCancelRequest, CommissionHandler, CommissionPayRequest, CommissionSplitInput, ContractHandler (+62 more)
+Nodes (76): CollectionService, ActivateGuaranteeRequest, AddActionRequest, ChargeHandler, CollectionHandler, CommissionHandler, CreateCollectionRequest, CreateInvoiceRequest (+68 more)
 
 ### Community 993 - "@radix-ui/react-separator"
 Cohesion: 0.50
@@ -4153,8 +4149,8 @@ Cohesion: 0.40
 Nodes (4): Answer, Outcome, Q: GET http://localhost:3000/uploads/... returned 404 for ticket attachment, Source Nodes
 
 ### Community 998 - "Legal"
-Cohesion: 0.15
-Nodes (11): CashFlowEntry, CashFlowGranularity, CategoryBucket, DateRange, DelinquencySnapshot, FinancialAccount, FinancialSummary, ReconciliationSeverity (+3 more)
+Cohesion: 0.07
+Nodes (34): UtilityChargeModal(), CashflowChart(), CashflowChartProps, CashSummary(), centsToReais(), centsToReais(), DRETable(), DRETableProps (+26 more)
 
 ### Community 1001 - "19. Ledger financeiro"
 Cohesion: 0.50
@@ -4165,24 +4161,20 @@ Cohesion: 0.50
 Nodes (4): 20.1. Tipos, 20.2. Status, 20.3. Baixa, 20. Contas a receber
 
 ### Community 1003 - "react-day-picker"
-Cohesion: 0.17
-Nodes (6): assertNoUndefinedOrNaN(), rentalChargeConfigSample, rentalDTOSample, RentalDTO, RentalService, RentalStatus
+Cohesion: 0.11
+Nodes (13): isPortalNavigationItemActive(), PORTAL_BOTTOM_NAV_ITEMS, PortalNavigationItem, item(), PortalBottomNav(), TermsAcceptanceModal(), assertNoUndefinedOrNaN(), rentalChargeConfigSample (+5 more)
 
 ### Community 1004 - "clsx"
-Cohesion: 0.15
-Nodes (16): ConversationRepository, toolInvocationPostgresRepository, ToolInvocationRepository, domainToolCall, PromptBuilder, PromptContext, SSEEmitter, PostgresDB (+8 more)
+Cohesion: 0.22
+Nodes (11): toolInvocationPostgresRepository, ToolInvocationRepository, domainToolCall, PromptBuilder, PromptContext, PostgresDB, NewToolInvocationPostgresRepository(), ChatService (+3 more)
 
 ### Community 1006 - "react-markdown"
-Cohesion: 0.19
-Nodes (8): CATEGORY_LABEL, ENTITY_LABEL, formatDateTime(), ReconciliationReportSection(), duplicateFinding, ReconciliationCategory, ReconciliationFinding, ReconciliationReport
+Cohesion: 0.07
+Nodes (30): ChartOfAccountsSection(), FLOW_LABELS, NATURE_LABELS, normalizeSearch(), catalogue, FinancialFlowSummary(), CATEGORY_LABEL, ENTITY_LABEL (+22 more)
 
 ### Community 1011 - "Q: Em Análise na esteira digital melhore o layout com agrupamentos entre as partes melhor hierarquia visual consistência de UX e melhores práticas. Permita o upload para cada quesito da análise Score, CND e Parecer de cada parte."
 Cohesion: 0.40
 Nodes (4): Answer, Outcome, Q: Em Análise na esteira digital melhore o layout com agrupamentos entre as partes melhor hierarquia visual consistência de UX e melhores práticas. Permita o upload para cada quesito da análise Score, CND e Parecer de cada parte., Source Nodes
-
-### Community 1012 - "MockWebSocket"
-Cohesion: 0.13
-Nodes (8): MessageHandler, PortalWebSocketManager, resetPortalWebSocketForTests(), StatusHandler, MockWebSocket, useConsumer(), usePortalWebSocket(), WSMessage
 
 ### Community 1014 - "jspdf"
 Cohesion: 0.60
@@ -4192,21 +4184,17 @@ Nodes (4): Conversation, Message, Role, Time
 Cohesion: 0.17
 Nodes (12): Auditoria detalhada por etapa, Etapa 1 — Régua de cobrança automática ✅⚠️, Etapa 2 — Cliente vê alerta no Portal ⚠️, Etapa 3 — Página /inadimplencia ✅, Etapa 4 — Modal "Procedimento de Cobrança" ✅, Etapa 5 — Escalonamento WhatsApp ⚠️, Etapa 6 — Negociação de dívida ✅⚠️, Etapa 7 — Cliente paga acordo ✅ (+4 more)
 
-### Community 1019 - "TestSetIndexCAS_Concurrent"
-Cohesion: 0.24
-Nodes (9): pizzip, pizzip, protectDocxStructuralBraceBoundaries(), createDocxBase64(), createDocxWithHeaderBase64(), decodeWordXmlText(), readDocumentText(), readDocumentXml() (+1 more)
-
 ### Community 1021 - "Q: Quais modais dos lançamentos devem usar painel lateral e quais devem permanecer como confirmação?"
 Cohesion: 0.40
 Nodes (4): Answer, Outcome, Q: Quais modais dos lançamentos devem usar painel lateral e quais devem permanecer como confirmação?, Source Nodes
 
 ### Community 1023 - "@radix-ui/react-accordion"
 Cohesion: 0.05
-Nodes (50): Checker, mutableRabbitMQProvider, PostgresChecker, PostgresDeepChecker, RabbitMQChannelProvider, RabbitMQChecker, ReadinessChecker, RedisChecker (+42 more)
+Nodes (57): Checker, PostgresChecker, PostgresDeepChecker, RabbitMQChannelProvider, RabbitMQChecker, ReadinessChecker, RedisChecker, RedisDeepChecker (+49 more)
 
 ### Community 1024 - "@radix-ui/react-aspect-ratio"
-Cohesion: 0.24
-Nodes (10): classifyLancamentos(), DivergenceBucket, emptyBucket(), emptyDivergenceBucket(), KpiBucket, KpiCard(), KpiCardProps, LancamentosKpis() (+2 more)
+Cohesion: 0.67
+Nodes (3): T, TestValidateKeepsExtensionOnlyCompatibility(), TestValidateWithMIMEReturnsDetectedImageType()
 
 ### Community 1029 - "Q: Corrigir a DRE para reconhecer apenas Payment.Allocations allocation_type=revenue, preservar fluxo de caixa bruto e fallback legado"
 Cohesion: 0.40
@@ -4225,28 +4213,24 @@ Cohesion: 0.33
 Nodes (6): Compêndio Financeiro para Imobiliárias, Intermediação, administração, corretagem, repasses, parcerias, royalties, conciliação e arquitetura financeira, Nota de revisão — versão 1.2, Nota de revisão — versão 1.3, Nota de revisão — versão 1.4, Nota de revisão — versão 1.5
 
 ### Community 1037 - "documents.ts"
-Cohesion: 0.20
-Nodes (9): DOCUMENT_CATEGORIES, buildCategoryMeta(), CATEGORY_BADGE_CLASSES, CATEGORY_META, CATEGORY_OPTIONS, ChecklistItemCategoryName, documentCategoryFromChecklistCategory(), STATUS_BADGE_AND_ICON (+1 more)
+Cohesion: 0.15
+Nodes (16): DOCUMENT_CATEGORIES, DOCUMENT_STATUSES, DocumentCategory, DocumentSource, DocumentStatus, EntityType, buildCategoryMeta(), CATEGORY_BADGE_CLASSES (+8 more)
 
 ### Community 1038 - "ChartOfAccountsSection.tsx"
-Cohesion: 0.26
-Nodes (9): ChartOfAccountsSection(), FLOW_LABELS, NATURE_LABELS, normalizeSearch(), catalogue, FinancialFlowSummary(), ChartOfAccounts, FinancialAccountNature (+1 more)
+Cohesion: 0.67
+Nodes (3): T, TestGenerateRecoveryLinkOmitsRedirectWhenEmpty(), TestGenerateRecoveryLinkSendsRedirectToAtTopLevel()
 
 ### Community 1039 - "rouletteHistoryPostgresRepository"
-Cohesion: 0.38
-Nodes (4): rouletteHistoryPostgresRepository, Context, PostgresDB, RouletteHistory
+Cohesion: 0.50
+Nodes (3): browserChannel, SuiteManifest, suites
 
 ### Community 1040 - "PortalRentalHandler"
 Cohesion: 0.43
 Nodes (6): PortalRentalDTO, PortalRentalHandler, CrossTenantRepository, Rental, RentalService, NewPortalRentalHandler()
 
 ### Community 1041 - "mutableRabbitMQProvider"
-Cohesion: 0.11
-Nodes (31): main(), ConnectPostgres(), T, TestRLS_TenantIsolation(), main(), RepositoryInterface, NewChargePostgresRepository(), Repository (+23 more)
-
-### Community 1042 - "collection_handler.go"
 Cohesion: 0.20
-Nodes (10): CollectionService, ActivateGuaranteeRequest, AddActionRequest, CreateCollectionRequest, JudicialProcessRequest, UpdateCollectionRequest, UpdateGuaranteeStatusRequest, Status (+2 more)
+Nodes (19): RepositoryInterface, NewChargePostgresRepository(), Repository, NewInvoicePostgresRepository(), PostgresDB, Repository, NewRentalChargeConfigPostgresRepository(), deleteJournalFixturesInTest() (+11 more)
 
 ### Community 1044 - "CommissionRulesHandler"
 Cohesion: 0.53
@@ -4255,10 +4239,6 @@ Nodes (5): CommissionRulesHandler, RuleDTO, UpdateCommissionRulesRequest, Commis
 ### Community 1045 - "ChecklistItemSolicitedEvent"
 Cohesion: 0.22
 Nodes (4): ChecklistItemSolicitedEvent, ChecklistItemSolicitedEventPayload, SignerInvitedEvent, SignerInvitedEventPayload
-
-### Community 1046 - "Verificação end-to-end"
-Cohesion: 0.40
-Nodes (5): Após Onda 1, Após Onda 2, Após Onda 3, Após Onda 4, Verificação end-to-end
 
 ### Community 1047 - "dimob.go"
 Cohesion: 0.36
@@ -4273,8 +4253,8 @@ Cohesion: 0.25
 Nodes (7): fakeBrokerEvent, T, TestBrokerUpdatedEventPayloadFields(), TestHandleBrokerChanged_BroadcastReachesConnectedClient(), TestHandleBrokerChanged_OkWithValidPayload_NoConnectedClients(), TestHandleBrokerChanged_RejectsInvalidPayload(), TestHandleBrokerChanged_RejectsMissingTenantID()
 
 ### Community 1052 - "TestManualSaleFinancialJourneyPostgresClosesCashAndLiabilities"
-Cohesion: 0.31
-Nodes (9): fixedManualReceiptDealLookup, assertJournalAccountBalance(), Account, Context, DealDTO, PostgresDB, T, rewriteJSONAggregateUpdatedAtAsUTCOffset() (+1 more)
+Cohesion: 0.22
+Nodes (12): fixedManualReceiptDealLookup, PostgresDB, RepositoryInterface, NewTransferPostgresRepository(), assertJournalAccountBalance(), Account, Context, DealDTO (+4 more)
 
 ### Community 1053 - "fullStackPayoutRepo"
 Cohesion: 0.31
@@ -4292,17 +4272,13 @@ Nodes (9): dateOnly(), FinancialDayLocation(), Time, resolveFinancialRange(), T,
 Cohesion: 0.25
 Nodes (7): AutoSaveStatus, isEqual(), QueuedSave, Deferred, useDocumentAutoSave(), UseDocumentAutoSaveArgs, UpdateDocumentDTO
 
-### Community 1059 - "AppointmentPickerDialog"
-Cohesion: 0.36
-Nodes (10): AppointmentPickerDialog(), addMinutesToTime(), AppointmentDraft, appointmentDurationLabel(), buildDefaultAppointmentValues(), combineDateAndTime(), formatAppointmentDate(), isAppointmentStartInPast() (+2 more)
-
 ### Community 1062 - "toca-comm (Comunicação)"
 Cohesion: 0.20
 Nodes (9): Chamadas para outros serviços, Código chave, Dados, Eventos (RabbitMQ), HTTP (via gateway), Integrações externas, Papel, Rotas principais (API) (+1 more)
 
 ### Community 1063 - "RouletteHistoryRepository"
-Cohesion: 0.83
-Nodes (3): RouletteHistoryHandler, RouletteHistoryRepository, NewRouletteHistoryHandler()
+Cohesion: 0.38
+Nodes (6): RouletteHistoryHandler, RouletteHistoryRepository, NewRouletteHistoryHandler(), PostgresDB, Repository, NewLeadService()
 
 ### Community 1064 - "Q: Erro ao gerar o contrato: POST /api/v1/contracts retorna 500"
 Cohesion: 0.40
@@ -4316,14 +4292,6 @@ Nodes (4): rentalChargeConfigPostgresRepository, Context, RentalChargeConfig, Ti
 Cohesion: 0.22
 Nodes (3): fakeStorage, Duration, Reader
 
-### Community 1067 - "item"
-Cohesion: 0.38
-Nodes (6): isPortalNavigationItemActive(), PORTAL_BOTTOM_NAV_ITEMS, PortalNavigationItem, item(), PortalBottomNav(), queryKeyText()
-
-### Community 1069 - "toca-auth (IAM / Identidade)"
-Cohesion: 0.22
-Nodes (9): Chamadas para outros serviços, Código chave, Dados, Eventos (RabbitMQ), HTTP (via gateway), Integrações externas, Papel, Rotas principais (API) (+1 more)
-
 ### Community 1070 - "toca-ops (Operações)"
 Cohesion: 0.22
 Nodes (8): Chamadas para outros serviços, Código chave, Dados, Eventos (RabbitMQ), HTTP (via gateway), Papel, Rotas principais (API), toca-ops (Operações)
@@ -4336,33 +4304,13 @@ Nodes (6): Uploader, Worker, Context, Repository, Service, NewWorker()
 Cohesion: 0.31
 Nodes (6): preferencesPostgresRepository, Context, PostgresDB, Repository, UserPreferences, NewPreferencesPostgresRepository()
 
-### Community 1073 - "ticketAttachmentStorage"
-Cohesion: 0.25
-Nodes (3): ticketAttachmentStorage, Duration, Reader
-
 ### Community 1075 - "DocumentFolderTree.tsx"
 Cohesion: 0.28
 Nodes (7): CATEGORY_DEFINITIONS, DocumentFolderTree(), FolderItem, FolderKey, folderKeyToString(), isWithinDays(), SmartFolderId
 
-### Community 1076 - "Notifications.tsx"
-Cohesion: 0.31
-Nodes (4): Notifications(), InAppNotification, InAppNotificationType, notificationService
-
 ### Community 1078 - ".PreviewByContract"
 Cohesion: 0.43
 Nodes (5): FinancialPreviewService, FinancialPreviewHandler, Context, isNotFoundFinancialPreviewErr(), NewFinancialPreviewHandler()
-
-### Community 1079 - ".PortalUploadChecklistItem"
-Cohesion: 0.54
-Nodes (4): checkPortalAccess(), decodePortalToken(), Context, DealHandler
-
-### Community 1080 - "serviceTimeoutValues"
-Cohesion: 0.43
-Nodes (7): Time, T, TestServiceTimeoutHookNeverSeedsJWTClaims(), TestServiceTimeoutValuesHonorDeliveryDeadline(), TestServiceTimeoutValuesKeepMinimumForNearDeadline(), TestServiceTimeoutValuesUseBackstopsWithoutDeadline(), serviceTimeoutValues()
-
-### Community 1081 - "SetupCORS"
-Cohesion: 0.32
-Nodes (5): HandlerFunc, SetupCORS(), T, TestSetupCORS_ExplicitOrigin(), TestSetupCORS_Wildcard()
 
 ### Community 1082 - "NovaCobrancaModal.test.tsx"
 Cohesion: 0.25
@@ -4385,27 +4333,19 @@ Cohesion: 0.53
 Nodes (5): T, TestAddChecklistItemConfiguredCarriesRequestModeAndFields(), TestInitChecklistNormalizesRequestMode(), TestNormalizeRequestMode(), TestSolicitChecklistItemScopedSetsFormMode()
 
 ### Community 1090 - "ListFilters"
-Cohesion: 0.40
-Nodes (4): ListFilters, RepositoryInterface, DocumentStatus, EntityType
+Cohesion: 0.33
+Nodes (5): ListFilters, RepositoryInterface, DocumentStatus, EntityType, Source
 
 ### Community 1091 - "normalizePoolLimits"
 Cohesion: 0.50
 Nodes (4): normalizePoolLimits(), T, TestCanHoldSessionLockDuringWork(), TestNormalizePoolLimits()
 
-### Community 1092 - "sanitizeAssistantOutput"
-Cohesion: 0.70
-Nodes (4): isEmojiRune(), isLikelyBoilerplate(), sanitizeAssistantOutput(), stripAssistantBoilerplate()
-
 ### Community 1093 - "legacyNetCommissionPredicate"
 Cohesion: 0.60
 Nodes (5): legacyNetCommissionPredicate(), manualReceiptJournalRevenueSQL(), transactionEconomicBreakdownSQL(), transactionOwnRevenueCategorySQL(), transactionOwnRevenueCentsSQL()
 
-### Community 1094 - "collectVariableTags"
-Cohesion: 0.40
-Nodes (5): collectVariableTags(), collectVariableTagVariants(), getOutermostParagraphRanges(), mapDocxParagraphs(), normalizeLoopTagSpacing()
-
 ## Knowledge Gaps
-- **3800 isolated node(s):** `github.com/oginoino/toca/gateway`, `PermissionDef`, `zenviaSuccessResponse`, `zenviaErrorResponse`, `contextKey` (+3795 more)
+- **3812 isolated node(s):** `github.com/oginoino/toca/gateway`, `PermissionDef`, `zenviaSuccessResponse`, `zenviaErrorResponse`, `contextKey` (+3807 more)
   These have ≤1 connection - possible missing edges or undocumented components.
 - **184 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -4425,12 +4365,12 @@ Nodes (5): collectVariableTags(), collectVariableTagVariants(), getOutermostPara
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `SetupRouter()` connect `setupChargePaymentRouter` to `Rentals.tsx`, `fiscalPostgresRepository`, `SLARulesConfig.tsx`, `DocumentUploadedEvent`, `Verificação end-to-end`, `Success`, `NewContractSignedEventHandler`, `Deals e contratos — contratos e deals [C521]`, `commissionPostgresRepository`, `fakeCollectionRepo`, `PortalRentalHandler`, `mutableRabbitMQProvider`, `collection_handler.go`, `CommissionRulesHandler`, `.AddSigner`, `unwrapApiData`, `Financeiro — financeiro [C281]`, `NewOwnerBalance`, `SignatureStatusBadge.tsx`, `surface.tsx`, `FinancialPreviewDTO`, `DocumentService`, `ticketRepository`, `api.ts`, `Frontend — componentes auxiliares [C674]`, `Financeiro — locações e financeiro [C36]`, `lgpd_handler.go`, `Plataforma compartilhada — componentes auxiliares [C424]`, `ViewPreferencesContext.tsx`, `Portal do cliente — portal e leads [C168]`, `inMemoryDealRepo`, `deal_handler_parties.go`, `Button`, `.PreviewByContract`, `Financeiro — financeiro e relatórios [C55]`, `@radix-ui/react-select`, `PartnershipAcceptedEvent`, `cn`, `SaleBillingPlanService`, `newServiceWithHydrator`, `DocumentViewerDialog.tsx`, `isolated-api-server.mjs`, `Plataforma compartilhada — leads e autenticação [C74]`, `AppointmentCancelledEvent`, `toca-portal (Portal / Integrações)`, `cross_postgres.go`, `BootstrapAuthSchema`, `status.ts`, `DelinquencyService`, `sonner`, `SignedContractFilename`, `Autenticação e tenants — autenticação e clientes [C341]`, `RegisterCalendar`, `captacao_events.go`, `fakeRepo`, `inspection_events.go`, `PayoutOrderService`, `Warn`, `recordNow`, `TestDecodeVersionedPayoutOrderUsesPhysicalRevision`, `envelope_handler.go`, `Credentials`, `Validação — Jornada 01 (Captação → Locação operacional)`, `RegisterComm`, `UtilityAccountService`, `NewFiscalService`, `financial_preview_handler_test.go`, `NewCrossCompanyHandler`, `MockWebSocket`, `ReconciliationService`, `Service`, `Financeiro — cobranças e locações [C378]`, `@radix-ui/react-accordion`?**
-  _High betweenness centrality (0.055) - this node is a cross-community bridge._
-- **Why does `EventBus` connect `cn` to `CRM e leads — leads e roleta [C144]`, `DealService`, `MaintenanceService`, `NewChargeService`, `ChargeService`, `Auditoria detalhada por etapa`, `Operações — vistorias e arquivos [C157]`, `CRM e leads — leads e roleta [C161]`, `EnvelopeService`, `Financeiro — locações e financeiro [C36]`, `Frontend — busca e deals [C164]`, `LeadService`, `Agenda — agenda e eventos [C42]`, `LeadRouletteService`, `ViewPreferencesContext.tsx`, `TransferService`, `ContractService`, `Imóveis e captação — imóveis e permissões [C47]`, `SetupRouter`, `setupChargePaymentRouter`, `DocumentService`, `transferPostgresRepository`, `DocumentViewerDialog.tsx`, `clsx`, `LancamentosKpis.tsx`, `DelinquencyService`, `LancamentosTable.tsx`, `documents.go`, `Runbook: outbox emperrado`, `Warn`, `WebhookService`, `NewEnvelopeService`, `CRM e leads — leads e e-mail [C98]`, `CRM e leads — roleta e leads [C100]`, `Transaction`, `Worker`, `Comunicações — eventos e tenants [C105]`, `react`, `AuthService`, `dealWithCounterOffer`, `webhook_handler_test.go`, `Service`, `Operações — vistorias e arquivos [C124]`, `PropertyService`?**
-  _High betweenness centrality (0.055) - this node is a cross-community bridge._
-- **Why does `GetTenantID()` connect `recordNow` to `Rentals.tsx`, `Financeiro — financeiro [C281]`, `5. Jornadas e fluxos end-to-end`, `Assinaturas — assinaturas e webhooks [C160]`, `propertyPostgresRepository`, `inMemoryDealRepo`, `deal_handler_parties.go`, `.PreviewByContract`, `Portal do cliente — portal [C313]`, `@radix-ui/react-select`, `main`, `New`, `ai.service.ts`, `Commission`, `.UpdateChannelStatus`, `New`, `deal_handler_portal_operations.go`, `settings.service.ts`, `DocumentViewerDialog.tsx`, `PostgresDB`, `docx.test.ts`, `sonner`, `hover-card.tsx`, `RegisterCalendar`, `NewJob`, `Validação — Jornada 01 (Captação → Locação operacional)`, `Transaction`, `Worker`, `jwtClaimsFromContext`, `clsx`, `TemplateHandler`, `MockWebSocket`, `InspectionDiffDialog.tsx`, `PropertyService`, `state.ts`?**
-  _High betweenness centrality (0.030) - this node is a cross-community bridge._
+- **Why does `SetupRouter()` connect `DocumentViewerDialog.tsx` to `Rentals.tsx`, `fiscalPostgresRepository`, `DocumentUploadedEvent`, `Verificação end-to-end`, `Success`, `NewContractSignedEventHandler`, `Deals e contratos — contratos e deals [C521]`, `commissionPostgresRepository`, `fakeCollectionRepo`, `CRM e leads — leads e roleta [C144]`, `PortalRentalHandler`, `mutableRabbitMQProvider`, `CommissionRulesHandler`, `.AddSigner`, `unwrapApiData`, `Financeiro — financeiro [C281]`, `NewOwnerBalance`, `5. Jornadas e fluxos end-to-end`, `surface.tsx`, `TestManualSaleFinancialJourneyPostgresClosesCashAndLiabilities`, `DocumentService`, `SignatureStatusBadge.tsx`, `api.ts`, `Frontend — componentes auxiliares [C674]`, `ticketRepository`, `Financeiro — locações e financeiro [C36]`, `Plataforma compartilhada — componentes auxiliares [C424]`, `ViewPreferencesContext.tsx`, `Portal do cliente — portal e leads [C168]`, `inMemoryDealRepo`, `NewService`, `deal_handler_parties.go`, `Button`, `.PreviewByContract`, `Financeiro — financeiro e relatórios [C55]`, `@radix-ui/react-select`, `PartnershipAcceptedEvent`, `cn`, `setupChargePaymentRouter`, `SaleBillingPlanService`, `PreviewVariableForm.tsx`, `isolated-api-server.mjs`, `Plataforma compartilhada — leads e autenticação [C74]`, `AppointmentCancelledEvent`, `toca-portal (Portal / Integrações)`, `cross_postgres.go`, `BootstrapAuthSchema`, `status.ts`, `DelinquencyService`, `SignedContractFilename`, `CollectionService`, `captacao_events.go`, `RegisterCalendar`, `fakeRepo`, `inspection_events.go`, `PayoutOrderService`, `recordNow`, `TestDecodeVersionedPayoutOrderUsesPhysicalRevision`, `envelope_handler.go`, `Credentials`, `RegisterComm`, `Validação — Jornada 01 (Captação → Locação operacional)`, `UtilityAccountService`, `NewFiscalService`, `DelinquencyStats`, `financial_preview_handler_test.go`, `NewCrossCompanyHandler`, `MockWebSocket`, `ReconciliationService`, `Service`, `Financeiro — cobranças e locações [C378]`, `@radix-ui/react-accordion`?**
+  _High betweenness centrality (0.068) - this node is a cross-community bridge._
+- **Why does `EventBus` connect `cn` to `CRM e leads — leads e roleta [C144]`, `DealService`, `MaintenanceService`, `NewChargeService`, `ChargeService`, `Auditoria detalhada por etapa`, `Operações — vistorias e arquivos [C157]`, `CRM e leads — leads e roleta [C161]`, `EnvelopeService`, `Financeiro — locações e financeiro [C36]`, `Frontend — busca e deals [C164]`, `RouletteHistoryRepository`, `LeadService`, `Agenda — agenda e eventos [C42]`, `LeadRouletteService`, `ViewPreferencesContext.tsx`, `TransferService`, `ContractService`, `Imóveis e captação — imóveis e permissões [C47]`, `SetupRouter`, `DocumentService`, `Financeiro — financeiro e vistorias [C195]`, `transferPostgresRepository`, `DocumentViewerDialog.tsx`, `DelinquencyService`, `documents.go`, `Runbook: outbox emperrado`, `Warn`, `WebhookService`, `NewEnvelopeService`, `CRM e leads — leads e e-mail [C98]`, `CRM e leads — roleta e leads [C100]`, `Transaction`, `Worker`, `react`, `AuthService`, `dealWithCounterOffer`, `webhook_handler_test.go`, `Service`, `Operações — vistorias e arquivos [C124]`, `PropertyService`?**
+  _High betweenness centrality (0.051) - this node is a cross-community bridge._
+- **Why does `GetTenantID()` connect `recordNow` to `Rentals.tsx`, `MapPinPicker.tsx`, `Financeiro — financeiro [C281]`, `5. Jornadas e fluxos end-to-end`, `7. Guia do administrador (configuração e governança)`, `Assinaturas — assinaturas e webhooks [C160]`, `propertyPostgresRepository`, `inMemoryDealRepo`, `deal_handler_parties.go`, `.PreviewByContract`, `Portal do cliente — portal [C313]`, `@radix-ui/react-select`, `New`, `ai.service.ts`, `Commission`, `.UpdateChannelStatus`, `New`, `deal_handler_portal_operations.go`, `settings.service.ts`, `DocumentFolderTree.tsx`, `PostgresDB`, `docx.test.ts`, `hover-card.tsx`, `RegisterCalendar`, `PayoutOrderService`, `NewJob`, `Transaction`, `Worker`, `jwtClaimsFromContext`, `TemplateHandler`, `.HandleChat`, `MockWebSocket`, `InspectionDiffDialog.tsx`, `PropertyService`, `state.ts`?**
+  _High betweenness centrality (0.045) - this node is a cross-community bridge._
 - **Are the 362 inferred relationships involving `Success()` (e.g. with `.Delete()` and `.GetByID()`) actually correct?**
   _`Success()` has 362 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 332 inferred relationships involving `GetTenantID()` (e.g. with `.GetMyPermissions()` and `.EnqueueOutbox()`) actually correct?**
