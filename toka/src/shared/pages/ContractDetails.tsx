@@ -72,6 +72,7 @@ export function ContractDetails() {
   const [signedFileUrl, setSignedFileUrl] = useState<string | null>(null);
   const [showTerminate, setShowTerminate] = useState(false);
   const [showReadjust, setShowReadjust] = useState(false);
+  const [showEditDocument, setShowEditDocument] = useState(false);
   const [showAmend, setShowAmend] = useState(false);
 
   useEffect(() => {
@@ -484,6 +485,11 @@ export function ContractDetails() {
                     <FileText className="w-5 h-5 text-primary-600" />
                     Conteúdo do Contrato
                   </h3>
+                  {contract.status === ContractStatus.DRAFT && !contract.signature_locked_at && (
+                    <Button variant="outline" className="mb-4" onClick={() => setShowEditDocument(true)}>
+                      <PenTool className="w-4 h-4" /> Editar documento
+                    </Button>
+                  )}
                   <div className="border border-border rounded-lg overflow-auto h-[520px]">
                     {signedFileUrl ? (
                       <iframe src={signedFileUrl} title="Contrato assinado" className="w-full h-full" />
@@ -493,6 +499,7 @@ export function ContractDetails() {
                         user={{ name: "Operador", email: "operador@suitee.com" }}
                         isInternal
                         hideToolbar
+                        documentMode="viewing"
                       />
                     ) : (
                       <p className="p-4 text-sm text-muted-foreground">Conteúdo do contrato indisponível.</p>
@@ -916,9 +923,20 @@ export function ContractDetails() {
       )}
       {contract && (
         <AmendDocumentPanel
-          open={showAmend}
-          onClose={() => setShowAmend(false)}
+          key={`${contract.id}-${showEditDocument ? "edit" : "create"}`}
+          mode={showEditDocument ? "edit" : "create"}
+          open={showAmend || showEditDocument}
+          onClose={() => { setShowAmend(false); setShowEditDocument(false); }}
           contract={contract}
+          onCompleted={(updated, reviewSignature) => {
+            setContract(updated);
+            setEnvelope(null);
+            setSignedFileUrl(null);
+            if (reviewSignature) {
+              setActiveTab("assinatura");
+              setShowSendModal(true);
+            }
+          }}
         />
       )}
       {contract && showBillingPlanWizard && (

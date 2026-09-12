@@ -1,8 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   Check,
-  Eye,
   FileSignature,
   FileText,
   Loader2,
@@ -17,7 +16,7 @@ import { toast } from "sonner";
 import { SuperDocEditor, type SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 
-import type { Contract } from "../contracts/types";
+import { ContractStatus, type Contract } from "../contracts/types";
 import { contractService } from "../services/contract.service";
 import { templateService, type ContractTemplate } from "../services/template.service";
 import {
@@ -53,14 +52,16 @@ interface AmendDocumentPanelProps {
   open: boolean;
   onClose: () => void;
   contract: Contract;
-  onCompleted?: (amendment: Contract) => void;
+  mode?: "create" | "edit";
+  onCompleted?: (amendment: Contract, reviewSignature: boolean) => void;
 }
 
 type Source = "upload" | "template" | null;
 
 const MAX_DOCX_BYTES = 10 * 1024 * 1024;
 
-export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: AmendDocumentPanelProps) {
+export function AmendDocumentPanel({ open, onClose, contract, mode = "create", onCompleted }: AmendDocumentPanelProps) {
+  const editing = mode === "edit";
   const navigate = useNavigate();
   const editorRef = useRef<SuperDocRef>(null);
 
@@ -101,6 +102,15 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
     setIsFullScreen(false);
   }, []);
 
+  useEffect(() => {
+    if (open && editing) {
+      setSource("upload");
+      setUploadName("aditivo.docx");
+      setUploadBase64(contract.content);
+      setEditorFile(base64ToFile(contract.content, "aditivo.docx"));
+    }
+  }, [open, editing, contract.id, contract.content]);
+
   const loadTemplates = useCallback(async () => {
     setLoadingTemplates(true);
     try {
@@ -122,11 +132,14 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
       toast.error("O arquivo passa de 10 MB.");
       return;
     }
-    // Nome é síncrono; só o conteúdo depende da leitura, para uma falha de
-    // leitura não deixar a interface num estado mentiroso.
-    setUploadName(file.name);
-    const base64 = await fileToBase64(file);
-    setUploadBase64(stripDataUrlPrefix(base64));
+    try {
+      const base64 = await fileToBase64(file);
+      setUploadName(file.name);
+      setUploadBase64(stripDataUrlPrefix(base64));
+      setEditorFile(file);
+    } catch {
+      toast.error("Não foi possível ler o documento. Tente novamente.");
+    }
   };
 
   const handlePickTemplate = (template: ContractTemplate) => {
@@ -170,42 +183,36 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
   };
 
   const canSubmit =
-    Boolean(reason.trim()) &&
+    (!editing || (contract.status === ContractStatus.DRAFT && !contract.signature_locked_at)) &&
+    (editing || Boolean(reason.trim())) &&
+    !variableFormOpen &&
     !submitting &&
     ((source === "upload" && Boolean(uploadBase64)) || (source === "template" && Boolean(editorFile)));
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (reviewSignature = false) => {
     if (!canSubmit) return;
     setSubmitting(true);
     try {
-      let content: string | null = null;
-      if (source === "upload") {
-        content = uploadBase64;
-      } else {
-        content = await contentFromEditor();
-        if (!content && selectedTemplate && appliedVariables) {
-          // Sem exportação do editor, envia o modelo preenchido — melhor do que
-          // falhar sem explicação.
-          content = selectedTemplate.content;
-        }
-      }
+      const content = await contentFromEditor();
       if (!content) {
         toast.error("Não foi possível obter o documento do aditivo.");
         return;
       }
 
-      const created = await contractService.amend(contract.id, {
-        reason: reason.trim(),
-        content: stripDataUrlPrefix(content),
-      });
-      toast.success("Aditivo criado com o documento. Envie para assinatura na aba Assinatura.");
-      onCompleted?.(created);
+      const created = editing
+        ? await contractService.update(contract.id, { content: stripDataUrlPrefix(content) })
+        : await contractService.amend(contract.id, {
+            reason: reason.trim(),
+            content: stripDataUrlPrefix(content),
+          });
+      toast.success(editing ? "Documento salvo." : "Aditivo criado.");
       reset();
       onClose();
-      navigate(`/contratos/${created.id}`);
+      if (!editing) navigate(`/contratos/${created.id}`);
+      onCompleted?.(created, reviewSignature);
     } catch (err: unknown) {
       const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(message || "Erro ao criar aditivo.");
+      toast.error(message || (editing ? "Erro ao salvar documento." : "Erro ao criar aditivo."));
     } finally {
       setSubmitting(false);
     }
@@ -221,7 +228,7 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
     <Sheet
       open={open}
       onOpenChange={(next: boolean) => {
-        if (!next) {
+        if (!next && !submitting) {
           reset();
           onClose();
         }
@@ -230,22 +237,31 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
       <SheetContent
         side="right"
         expandable
-        expandedWidth="sm:max-w-6xl"
-        className={clsx("w-full sm:max-w-2xl", isFullScreen && "sm:max-w-none")}
+        expandedWidth="sm:max-w-5xl"
+        className={clsx("w-full gap-0 overflow-hidden p-0 sm:max-w-2xl", isFullScreen && "sm:max-w-none")}
       >
-        <SheetHeader className="px-1">
-          <SheetTitle className="flex items-center gap-2">
-            <FileSignature className="h-5 w-5 text-primary-600" />
-            Criar aditivo
-          </SheetTitle>
-          <SheetDescription>
-            O aditivo é um novo contrato que herda os termos do atual e passa a valer quando assinado. Anexe o
-            documento do aditivo ou crie um novo a partir de um modelo.
-          </SheetDescription>
-        </SheetHeader>
+        {/*
+          Cabeçalho, conteúdo e rodapé como três faixas do painel. O scroll fica
+          só no conteúdo, então o rodapé não desliza por cima dele. `pr-20` abre
+          espaço para os controles do Sheet (expandir e fechar), que são
+          absolutos e ficariam sobre o título.
+        */}
+        <div className="flex items-start gap-3 border-b border-border px-6 py-4 pr-20">
+          <div className="min-w-0 flex-1">
+            <SheetTitle className="flex items-center gap-2 text-xl font-bold text-foreground">
+              <FileSignature className="h-5 w-5 shrink-0 text-primary-600" />
+              {editing ? "Editar documento" : "Criar aditivo"}
+            </SheetTitle>
+            <SheetDescription className="mt-1">
+              {editing
+                ? "Revise o documento e salve as alterações antes de conferir os signatários e enviar para assinatura."
+                : "Carregue um documento ou escolha um modelo, revise o texto e salve o aditivo para assinatura."}
+            </SheetDescription>
+          </div>
+        </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-1 pb-2">
-          <ol className="flex items-center gap-3 text-xs">
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 py-5">
+          {!editing && <ol className="flex items-center gap-3 text-xs">
             {steps.map((step, index) => (
               <li key={step.id} className="flex items-center gap-2">
                 <span
@@ -262,20 +278,24 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
                 {index < steps.length - 1 && <span className="text-muted-foreground/40">›</span>}
               </li>
             ))}
-          </ol>
+          </ol>}
 
           {!source && (
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-3">
               <button
                 type="button"
                 onClick={() => setSource("upload")}
-                className="flex flex-col items-start gap-2 rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary-300 hover:bg-muted"
+                className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary-300 hover:bg-muted"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-50">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-50">
                   <Upload className="h-4 w-4 text-primary-600" />
                 </span>
-                <span className="text-sm font-bold text-foreground">Carregar documento</span>
-                <span className="text-xs leading-relaxed text-muted-foreground">Envie o aditivo já pronto em .docx.</span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-foreground">Carregar documento</span>
+                  <span className="block text-xs leading-relaxed text-muted-foreground">
+                    Envie o aditivo já pronto em .docx.
+                  </span>
+                </span>
               </button>
               <button
                 type="button"
@@ -283,20 +303,22 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
                   setSource("template");
                   if (templates.length === 0) void loadTemplates();
                 }}
-                className="flex flex-col items-start gap-2 rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary-300 hover:bg-muted"
+                className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-primary-300 hover:bg-muted"
               >
-                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-50">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-50">
                   <Pencil className="h-4 w-4 text-primary-600" />
                 </span>
-                <span className="text-sm font-bold text-foreground">Criar a partir de modelo</span>
-                <span className="text-xs leading-relaxed text-muted-foreground">
-                  Escolha um modelo, preencha as variáveis e edite o documento.
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-foreground">Criar a partir de modelo</span>
+                  <span className="block text-xs leading-relaxed text-muted-foreground">
+                    Escolha um modelo, preencha as variáveis e edite o documento.
+                  </span>
                 </span>
               </button>
             </div>
           )}
 
-          {source === "upload" && (
+          {source === "upload" && !editing && (
             <section className="space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">Documento do aditivo *</h3>
@@ -306,6 +328,7 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
                     setSource(null);
                     setUploadName(null);
                     setUploadBase64(null);
+                    setEditorFile(null);
                   }}
                   className="text-xs font-medium text-primary-600 hover:underline"
                 >
@@ -384,89 +407,85 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
               )}
 
               {editorFile && variableFormOpen && (
-                <div className="overflow-hidden rounded-xl border border-border bg-muted/40">
-                  <div className="flex items-center gap-2 border-b border-border bg-card px-4 py-3">
-                    <Eye className="h-4 w-4 text-primary-600" />
-                    <span className="text-sm font-bold text-foreground">Variáveis do modelo</span>
-                    <span className="text-xs text-muted-foreground">
-                      {variableKeys.length} {variableKeys.length === 1 ? "variável" : "variáveis"}
-                    </span>
-                  </div>
-                  <div className="max-h-[440px] overflow-y-auto p-4">
-                    <PreviewVariableForm
-                      templateVariables={variableKeys}
-                      autoFilledData={autoFilledData}
-                      onConfirm={handleVariableConfirm}
-                      onCancel={() => setVariableFormOpen(false)}
-                      // O aditivo vai para assinatura eletrônica: variável sem
-                      // valor fica vazia, não com a linha de preenchimento.
-                      emptyValue=""
-                    />
-                  </div>
-                </div>
+                /*
+                  Sem contêiner com scroll próprio: `PreviewVariableForm` já limita
+                  a altura e rola internamente. Aninhar produzia duas barras de
+                  rolagem na mesma área.
+                */
+                <PreviewVariableForm
+                  templateVariables={variableKeys}
+                  autoFilledData={autoFilledData}
+                  onConfirm={handleVariableConfirm}
+                  onCancel={() => setVariableFormOpen(false)}
+                  // O aditivo vai para assinatura eletrônica: variável sem valor
+                  // fica vazia, não com a linha de preenchimento.
+                  emptyValue=""
+                />
               )}
 
-              {editorFile && !variableFormOpen && (
-                <div
-                  className={clsx(
-                    "overflow-hidden rounded-xl border border-border bg-card",
-                    isFullScreen && "fixed inset-4 z-[60] flex flex-col",
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2 border-b border-border bg-muted px-3 py-2">
-                    <span className="truncate text-xs text-muted-foreground">
-                      {appliedVariables
-                        ? "Documento com as variáveis aplicadas — edite antes de enviar"
-                        : "Edite o documento antes de enviar"}
-                    </span>
-                    <div className="flex shrink-0 items-center gap-1">
-                      {variableKeys.length > 0 && (
-                        <Button variant="ghost" size="sm" className="gap-1 text-xs" onClick={() => setVariableFormOpen(true)}>
-                          <RefreshCw className="h-3.5 w-3.5" />
-                          Variáveis
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="gap-1 text-xs"
-                        onClick={() => setIsFullScreen((value) => !value)}
-                      >
-                        {isFullScreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-                        {isFullScreen ? "Sair" : "Tela cheia"}
-                      </Button>
-                    </div>
-                  </div>
-                  <div className={clsx("bg-[#f3f3f3]", isFullScreen ? "min-h-0 flex-1 overflow-y-auto py-6" : "")}>
-                    <div className={clsx(isFullScreen && "mx-auto w-full max-w-[850px] bg-card shadow-xl")}>
-                      <div className={clsx(!isFullScreen && "h-[380px] overflow-auto")}>
-                        <SuperDocEditor
-                          ref={editorRef}
-                          document={editorFile}
-                          user={{ name: "Operador", email: "operador@suitee.com" }}
-                          isInternal
-                          hideToolbar={false}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
             </section>
           )}
 
-          <section>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground">
+          {editorFile && !variableFormOpen && (
+            <div
+              className={clsx(
+                "overflow-hidden rounded-xl border border-border bg-card",
+                isFullScreen && "fixed inset-4 z-[60] flex flex-col",
+              )}
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-border bg-muted px-3 py-2">
+                <span className="truncate text-xs text-muted-foreground">
+                  {appliedVariables
+                    ? "Documento com as variáveis aplicadas — edite antes de enviar"
+                    : "Edite o documento antes de enviar"}
+                </span>
+                <div className="flex shrink-0 items-center gap-1">
+                  {variableKeys.length > 0 && (
+                    <Button variant="ghost" size="sm" className="gap-1 text-xs" onClick={() => setVariableFormOpen(true)}>
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Variáveis
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="gap-1 text-xs"
+                    onClick={() => setIsFullScreen((value) => !value)}
+                  >
+                    {isFullScreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                    {isFullScreen ? "Sair" : "Tela cheia"}
+                  </Button>
+                </div>
+              </div>
+              <div className={clsx("bg-[#f3f3f3]", isFullScreen ? "min-h-0 flex-1 overflow-y-auto py-6" : "")}>
+                <div className={clsx(isFullScreen && "mx-auto w-full max-w-[850px] bg-card shadow-xl")}>
+                  <div className={clsx(!isFullScreen && "h-[380px] overflow-auto")}>
+                    <SuperDocEditor
+                      ref={editorRef}
+                      document={editorFile}
+                      user={{ name: "Operador", email: "operador@suitee.com" }}
+                      isInternal
+                      hideToolbar={false}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!editing && <section>
+            <label htmlFor="amend-reason" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground">
               Motivo do aditivo *
             </label>
             <textarea
+              id="amend-reason"
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               rows={2}
               placeholder="Ex.: prorrogação de prazo por 12 meses; mudança de fiador"
               className="w-full resize-none rounded-xl border border-border bg-muted px-4 py-3 text-sm outline-none focus:bg-card focus:ring-2 focus:ring-primary-500"
             />
-          </section>
+          </section>}
 
           <p className="rounded-xl border border-border bg-muted p-4 text-xs leading-relaxed text-muted-foreground">
             Os signatários do contrato atual são copiados para o aditivo e precisam assinar novamente. Ao ser
@@ -475,7 +494,7 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
           </p>
         </div>
 
-        <div className="flex items-center justify-end gap-3 border-t border-border px-1 pt-4">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border bg-muted/30 px-6 py-4">
           <Button
             variant="outline"
             onClick={() => {
@@ -486,9 +505,12 @@ export function AmendDocumentPanel({ open, onClose, contract, onCompleted }: Ame
           >
             Cancelar
           </Button>
-          <Button onClick={handleSubmit} disabled={!canSubmit}>
+          <Button variant="outline" onClick={() => void handleSubmit()} disabled={!canSubmit}>
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSignature className="h-4 w-4" />}
-            Criar aditivo
+            {editing ? "Salvar alterações" : "Criar aditivo"}
+          </Button>
+          <Button onClick={() => void handleSubmit(true)} disabled={!canSubmit}>
+            Salvar e revisar assinatura
           </Button>
         </div>
       </SheetContent>
