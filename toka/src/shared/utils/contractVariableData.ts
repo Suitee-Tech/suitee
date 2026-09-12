@@ -97,10 +97,26 @@ export function buildContractVariableData({
   const firstChargeTypeLabel = firstChargeType === "same_month_pro_rata" ? "Mesmo mês (pro rata)" : "Próximo mês (acumulado)";
 
   const rentalEndBase = rentalEndDate || computedEndDate;
-  const contractStartIso = isRentalDeal ? new Date(`${rentalStartDate}T00:00:00Z`).toISOString() : new Date().toISOString();
-  const contractEndIso = isRentalDeal && rentalEndBase ? new Date(`${rentalEndBase}T00:00:00Z`).toISOString() : "";
 
-  const firstChargeIso = isRentalDeal ? new Date(`${firstChargeDate}T00:00:00Z`).toISOString() : "";
+  /**
+   * ISO de uma data `YYYY-MM-DD`, ou vazio quando não há data.
+   *
+   * `new Date("T00:00:00Z")` é uma data inválida e `.toISOString()` lança
+   * `RangeError: Invalid time value` — que derrubava a página inteira do
+   * contrato quando qualquer uma dessas datas chegava vazia (contrato de locação
+   * sem data de primeira cobrança, por exemplo). Sem data, a variável fica
+   * vazia em vez de a tela quebrar.
+   */
+  const safeIso = (value?: string | null): string => {
+    if (!value) return "";
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
+  };
+
+  const contractStartIso = isRentalDeal ? safeIso(rentalStartDate) : new Date().toISOString();
+  const contractEndIso = isRentalDeal ? safeIso(rentalEndBase) : "";
+
+  const firstChargeIso = isRentalDeal ? safeIso(firstChargeDate) : "";
 
   const computeNextDueDate = (baseDate: string, dueDay: number): string => {
     const base = new Date(baseDate);
