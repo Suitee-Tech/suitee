@@ -17,6 +17,15 @@ interface PreviewVariableFormProps {
   autoFilledData: Record<string, any>;
   onConfirm: (finalData: Record<string, any>) => void;
   onCancel: () => void;
+  /**
+   * Valor gravado nas variáveis que ficaram em branco.
+   *
+   * O padrão é a linha de preenchimento (`______`), que faz sentido quando o
+   * documento é uma minuta para imprimir e assinar à mão. Quando o documento
+   * vai para assinatura eletrônica, escrever essa linha no lugar do dado
+   * coloca um texto sem sentido no contrato — nesse caso o chamador passa `""`.
+   */
+  emptyValue?: string;
 }
 
 function TypeIcon({ type }: { type: VariableMeta['type'] }) {
@@ -49,7 +58,13 @@ function TypeBadge({ type }: { type: VariableMeta['type'] }) {
   );
 }
 
-export function PreviewVariableForm({ templateVariables, autoFilledData, onConfirm, onCancel }: PreviewVariableFormProps) {
+export function PreviewVariableForm({
+  templateVariables,
+  autoFilledData,
+  onConfirm,
+  onCancel,
+  emptyValue = PLACEHOLDER,
+}: PreviewVariableFormProps) {
   const variableKeys = useMemo(
     () => Array.from(new Set(templateVariables.map((key) => key.trim()).filter(Boolean))),
     [templateVariables],
@@ -169,7 +184,7 @@ export function PreviewVariableForm({ templateVariables, autoFilledData, onConfi
       } else {
         finalData[key] = autoValue !== null && autoValue !== undefined && autoValue !== ''
           ? autoValue
-          : PLACEHOLDER;
+          : emptyValue;
       }
     }
     onConfirm(finalData);
