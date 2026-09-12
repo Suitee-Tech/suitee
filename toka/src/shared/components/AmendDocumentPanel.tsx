@@ -219,6 +219,8 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
   };
 
   const escolheuDocumento = source === "upload" ? Boolean(uploadBase64) : Boolean(selectedTemplate);
+  // Documento aberto no editor: layout de altura cheia e sem scroll externo.
+  const hasDocumentOpen = Boolean(editorFile) && !variableFormOpen;
   const steps: { id: string; label: string; done: boolean }[] = [
     { id: "doc", label: "Documento", done: escolheuDocumento },
     { id: "reason", label: "Motivo", done: Boolean(reason.trim()) },
@@ -260,7 +262,15 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
           </div>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 py-5">
+        <div
+          className={clsx(
+            "flex min-h-0 flex-1 flex-col gap-4 px-6 py-4",
+            // Com o documento aberto o painel vira coluna flex de altura cheia:
+            // com `overflow-y-auto` aqui o filho com `flex-1` não cresce (o
+            // scroller se dimensiona pelo conteúdo) e o editor ficava preso.
+            hasDocumentOpen ? "overflow-hidden" : "overflow-y-auto",
+          )}
+        >
           {!editing && <ol className="flex items-center gap-3 text-xs">
             {steps.map((step, index) => (
               <li key={step.id} className="flex items-center gap-2">
@@ -429,8 +439,10 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
           {editorFile && !variableFormOpen && (
             <div
               className={clsx(
-                "overflow-hidden rounded-xl border border-border bg-card",
-                isFullScreen && "fixed inset-4 z-[60] flex flex-col",
+                "flex flex-col overflow-hidden rounded-xl border border-border bg-card",
+                // Sem tela cheia o bloco ocupa a altura que sobra do painel — é o
+                // que dá área útil ao documento. Em tela cheia, a tela inteira.
+                isFullScreen ? "fixed inset-4 z-[60]" : "flex-1",
               )}
             >
               <div className="flex items-center justify-between gap-2 border-b border-border bg-muted px-3 py-2">
@@ -457,9 +469,9 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
                   </Button>
                 </div>
               </div>
-              <div className={clsx("bg-[#f3f3f3]", isFullScreen ? "min-h-0 flex-1 overflow-y-auto py-6" : "")}>
-                <div className={clsx(isFullScreen && "mx-auto w-full max-w-[850px] bg-card shadow-xl")}>
-                  <div className={clsx(!isFullScreen && "h-[380px] overflow-auto")}>
+              <div className={clsx("min-h-0 bg-[#f3f3f3]", isFullScreen ? "flex-1 overflow-y-auto py-6" : "flex-1")}>
+                <div className={clsx("h-full", isFullScreen && "mx-auto w-full max-w-[850px] bg-card shadow-xl")}>
+                  <div className="h-full overflow-auto">
                     <SuperDocEditor
                       ref={editorRef}
                       document={editorFile}
@@ -483,11 +495,11 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
               onChange={(event) => setReason(event.target.value)}
               rows={2}
               placeholder="Ex.: prorrogação de prazo por 12 meses; mudança de fiador"
-              className="w-full resize-none rounded-xl border border-border bg-muted px-4 py-3 text-sm outline-none focus:bg-card focus:ring-2 focus:ring-primary-500"
+              className="w-full resize-none rounded-lg border border-border bg-muted px-3 py-2 text-sm outline-none focus:bg-card focus:ring-2 focus:ring-primary-500"
             />
           </section>}
 
-          <p className="rounded-xl border border-border bg-muted p-4 text-xs leading-relaxed text-muted-foreground">
+          <p className="rounded-lg border border-border bg-muted/60 px-3 py-2 text-[11px] leading-snug text-muted-foreground">
             Os signatários do contrato atual são copiados para o aditivo e precisam assinar novamente. Ao ser
             assinado, o contrato original passa para <em>expirado</em> e o aditivo se torna o vigente. O
             acompanhamento fica na aba <strong>Assinatura</strong> do aditivo.

@@ -103,7 +103,8 @@ describe("AmendDocumentPanel", () => {
     const [id, payload] = vi.mocked(contractService.amend).mock.calls[0];
     expect(id).toBe("c1");
     expect(payload.reason).toBe("Prorrogação");
-    // Conteúdo do ARQUIVO, e não o `contract.content` herdado.
+    // Conteúdo do documento carregado, e não o `contract.content` herdado — que
+    // era o defeito do fluxo antigo de aditivo.
     expect(payload.content).toBe(btoa("revised-document"));
     expect(payload.content).not.toBe(contract.content);
   });
