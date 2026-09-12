@@ -105,6 +105,11 @@ export function buildContractVariableData({
   const computeNextDueDate = (baseDate: string, dueDay: number): string => {
     const base = new Date(baseDate);
     if (Number.isNaN(base.getTime())) return "";
+    // Dia fora de 1..31 não é dia de vencimento. `setUTCDate` aceita 0 e valores
+    // negativos e transborda para o mês anterior — gerava uma data plausível e
+    // errada (0 → dia 1º do mês seguinte, -1 → último dia do mês anterior) em
+    // vez de ficar em branco. Sem dia válido não há data a afirmar.
+    if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) return "";
     const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), 1));
     d.setUTCDate(dueDay);
     if (d <= base) d.setUTCMonth(d.getUTCMonth() + 1);

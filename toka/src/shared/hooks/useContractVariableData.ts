@@ -9,6 +9,7 @@ import { dealService } from "../services/deal.service";
 import { propertyService } from "../services/property.service";
 import { leadService } from "../services/lead.service";
 import { brokerService } from "../services/broker.service";
+import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
 import { buildContractVariableData } from "../utils/contractVariableData";
 
 /**
@@ -45,7 +46,31 @@ export function useContractVariableData(contract: Contract | null) {
   const [sellerLead, setSellerLead] = useState<ApiLead | null>(null);
   const [brokersById, setBrokersById] = useState<Record<string, BrokerDTO>>({});
   const [ownerLeadsById, setOwnerLeadsById] = useState<Record<string, ApiLead>>({});
+  // Dia de vencimento padrão vem das configurações da imobiliária, não de um
+  // número fixo no código: é o mesmo valor que o financeiro usa ao gerar
+  // cobranças e que o editor da esteira usa nas variáveis do contrato.
+  const [defaultDueDay, setDefaultDueDay] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    // Falha aqui não pode impedir o preenchimento das outras variáveis: sem a
+    // configuração o campo fica vazio, que é melhor do que um dia inventado.
+    tenantFinancialSettingsService
+      .get()
+      .then((settings) => {
+        const configured = settings?.default_due_day;
+        if (cancelled || !configured) return;
+        // Mesmo limite do editor da esteira, para os dois não divergirem.
+        setDefaultDueDay(Math.min(28, Math.max(1, configured)));
+      })
+      .catch(() => {
+        if (!cancelled) setDefaultDueDay(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,10 +158,14 @@ export function useContractVariableData(contract: Contract | null) {
         computedEndDate: dateOnly(contract?.end_date),
         firstChargeDate: dateOnly(contract?.start_date),
         firstChargeType: "same_month_pro_rata",
-        defaultDueDay: 5,
+        // 0 é ausência de configuração, e o builder trata esse número como dia
+        // do mês — `setUTCDate(0)` cairia no último dia do mês ANTERIOR, gerando
+        // uma data de vencimento plausível e errada. Deterministicamente
+        // inválido evita a data inventada; o rótulo do dia fica vazio.
+        defaultDueDay: defaultDueDay ?? Number.NaN,
         contract,
       }),
-    [deal, property, buyerLead, sellerLead, brokersById, ownerLeadsById, contract],
+    [deal, property, buyerLead, sellerLead, brokersById, ownerLeadsById, contract, defaultDueDay],
   );
 
   return { data, loading, deal, property };
