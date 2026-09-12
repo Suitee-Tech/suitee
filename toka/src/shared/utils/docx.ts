@@ -817,3 +817,21 @@ export const base64ToFile = (base64: string, filename: string): File => {
     return new File([], filename);
   }
 };
+
+/**
+ * Lê um arquivo como data URL base64.
+ *
+ * Estava duplicado dentro de uma página; o painel de aditivo precisa do mesmo
+ * comportamento ao exportar do editor e ao subir um documento.
+ */
+export const fileToBase64 = (file: File | Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.readAsDataURL(file);
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = (error) => reject(error);
+  });
+
+/** Remove o prefixo `data:...;base64,` quando presente. */
+export const stripDataUrlPrefix = (value: string): string =>
+  value.includes(",") ? value.split(",")[1] : value;
