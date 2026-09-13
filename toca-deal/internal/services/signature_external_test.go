@@ -61,12 +61,18 @@ type fakeSignatureClient struct {
 	calls int
 	err   error
 	req   clients.CreateSignatureEnvelopeRequest
+	// Chamado quando a criação falha, antes de devolver o erro: permite
+	// reproduzir o timeout do provedor que cancela o contexto da requisição.
+	onFail func()
 }
 
 func (f *fakeSignatureClient) CreateForContract(_ context.Context, _, _ string, req clients.CreateSignatureEnvelopeRequest) (*clients.SignatureEnvelopeDTO, error) {
 	f.calls++
 	f.req = req
 	if f.err != nil {
+		if f.onFail != nil {
+			f.onFail()
+		}
 		return nil, f.err
 	}
 	return &clients.SignatureEnvelopeDTO{ID: "env-1", Status: "RUNNING"}, nil
@@ -200,6 +206,44 @@ func TestSendForSignature_SynchronousCreateFailureUnlocksContract(t *testing.T) 
 	}
 	if out.SignatureLockedAt != nil {
 		t.Errorf("signature lock should be cleared after sync failure")
+	}
+}
+
+// A recuperação do contrato não pode depender do contexto da requisição.
+//
+// Em produção o envio falhou por timeout do provedor (33s) e o contexto chegou
+// cancelado à recuperação: o log registrou "signature send failed; contract
+// recovery update failed: context canceled". O contrato ficou marcado como
+// enviado (PENDING_SIGNATURE + lock) SEM envelope criado, e todo envio
+// seguinte passou a ser recusado com 409 — um estado do qual o contrato não
+// saía sozinho. Este teste trava a correção: a recuperação precisa acontecer
+// mesmo com o contexto cancelado.
+func TestSendForSignature_RecoverySurvivesCanceledContext(t *testing.T) {
+	bus := &recordingBus{}
+	sig := &fakeSignatureClient{err: errors.New("clicksign timeout")}
+	c := sampleSignedContract()
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
+	repo := &mockContractRepo{c: c, failUpdateWhenCanceled: true}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil, sig)
+
+	// O contexto é cancelado no MOMENTO DA FALHA do provedor, como no timeout
+	// real: o contrato já foi persistido como enviado e é a reversão que precisa
+	// sobreviver ao contexto cancelado.
+	ctx, cancel := context.WithCancel(context.Background())
+	sig.onFail = cancel
+
+	_, err := svc.SendForSignature(ctx, "tenant-1", "contract-1", service.SendForSignatureRequest{})
+	if err == nil {
+		t.Fatalf("expected the send to fail")
+	}
+	// O estado que importa é o PERSISTIDO — é ele que decide se o contrato volta
+	// a poder ser enviado. Usar `repo.c` daria falso positivo: é o mesmo ponteiro
+	// que o serviço muta antes de tentar gravar.
+	if repo.ultimoPersistido != contract.StatusDraft {
+		t.Errorf("último estado gravado = %s, want DRAFT: sem a reversão o contrato fica preso em PENDING_SIGNATURE sem envelope, e todo envio seguinte é recusado com 409", repo.ultimoPersistido)
+	}
+	if repo.ultimoLock != nil {
+		t.Errorf("o lock deveria ter sido limpo na gravação, mesmo com o contexto cancelado")
 	}
 }
 

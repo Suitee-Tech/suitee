@@ -1010,11 +1010,26 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 			Locale:            req.Locale,
 			Deadline:          formatOptionalTime(req.Deadline),
 		}); err != nil {
+			// A recuperação NÃO pode usar o contexto da requisição.
+			//
+			// O envio costuma falhar por timeout do provedor, e nesse caso o
+			// contexto já chega cancelado — foi exatamente o que aconteceu em
+			// produção: `signature send failed; contract recovery update failed:
+			// context canceled`. O contrato ficava marcado como enviado
+			// (PENDING_SIGNATURE + SignatureLockedAt) SEM envelope criado, e todo
+			// envio seguinte era recusado com 409 para sempre: um estado do qual
+			// o contrato não saía sozinho.
+			//
+			// `WithoutCancel` preserva os valores do contexto (tenant, tracing) e
+			// descarta o cancelamento; o timeout próprio limita a espera.
 			sentUpdatedAt := c.UpdatedAt
 			c.Status = contract.StatusDraft
 			c.SignatureLockedAt = nil
+			c.SentForSignatureAt = nil
 			c.UpdatedAt = time.Now()
-			if updateErr := s.contractRepo.UpdateIfUnchanged(ctx, c, sentUpdatedAt); updateErr != nil {
+			recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			if updateErr := s.contractRepo.UpdateIfUnchanged(recoveryCtx, c, sentUpdatedAt); updateErr != nil {
 				log.Printf("signature send failed; contract recovery update failed: %v", updateErr)
 			}
 			return c, err
