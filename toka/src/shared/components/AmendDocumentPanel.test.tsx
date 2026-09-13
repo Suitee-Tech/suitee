@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 
 import { contractService } from "../services/contract.service";
 import { templateService } from "../services/template.service";
-import type { Contract } from "../contracts/types";
+import { ContractStatus, type Contract } from "../contracts/types";
 
 vi.mock("../services/contract.service", () => ({
   contractService: { amend: vi.fn(), update: vi.fn() },
@@ -204,5 +204,39 @@ describe("AmendDocumentPanel", () => {
     await waitFor(() => expect(fillDocxTemplate).toHaveBeenCalled());
     const [, data] = vi.mocked(fillDocxTemplate).mock.calls[0];
     expect(Object.values(data as Record<string, unknown>)).not.toContain("______________________");
+  });
+
+  // O envio exige rascunho sem envio anterior: o backend recusa com 409 quando
+  // já existe `signature_locked_at`. Num contrato já enviado o botão de revisar
+  // não pode aparecer — antes aparecia e o operador tomava um 409 sem explicação.
+  it("não oferece 'salvar e revisar' quando o contrato já foi enviado", () => {
+    render(
+      <AmendDocumentPanel
+        open
+        mode="edit"
+        onClose={vi.fn()}
+        contract={{
+          id: "c1",
+          content: "Y29udHJhdG8=",
+          status: ContractStatus.PENDING_SIGNATURE,
+          signature_locked_at: "2026-09-13T03:57:56Z",
+        } as unknown as Contract}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Salvar e revisar assinatura/ })).not.toBeInTheDocument();
+    // E explica por que, em vez de sumir sem contexto.
+    expect(screen.getByText(/não está em rascunho/)).toBeInTheDocument();
+  });
+
+  it("oferece 'salvar e revisar' em contrato em rascunho", () => {
+    render(
+      <AmendDocumentPanel
+        open
+        mode="edit"
+        onClose={vi.fn()}
+        contract={{ id: "c1", content: "Y29udHJhdG8=", status: ContractStatus.DRAFT } as unknown as Contract}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Salvar e revisar assinatura/ })).toBeInTheDocument();
   });
 });

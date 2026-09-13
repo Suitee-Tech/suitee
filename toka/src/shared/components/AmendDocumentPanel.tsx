@@ -183,12 +183,27 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
     return stripDataUrlPrefix(await fileToBase64(blobs[0]));
   };
 
+  const temDocumento =
+    (source === "upload" && Boolean(uploadBase64)) || (source === "template" && Boolean(editorFile));
+
+  // Salvar e enviar têm pré-condições DIFERENTES.
+  //
+  // Salvar corrige o documento e vale em qualquer situação em que o contrato
+  // ainda não foi assinado. Enviar exige rascunho sem envio anterior: o backend
+  // recusa com 409 quando já existe `signature_locked_at`. Antes as duas usavam
+  // a mesma condição, e a tela oferecia "Salvar e revisar assinatura" num
+  // contrato que já estava em assinatura — o operador tomava um 409 sem
+  // explicação.
+  const podeEditar = editing ? contract.status !== ContractStatus.SIGNED && !contract.termination : true;
+  const podeEnviar =
+    editing && contract.status === ContractStatus.DRAFT && !contract.signature_locked_at;
+
   const canSubmit =
-    (!editing || (contract.status === ContractStatus.DRAFT && !contract.signature_locked_at)) &&
+    podeEditar &&
     (editing || Boolean(reason.trim())) &&
     !variableFormOpen &&
     !submitting &&
-    ((source === "upload" && Boolean(uploadBase64)) || (source === "template" && Boolean(editorFile)));
+    temDocumento;
 
   const handleSubmit = async (reviewSignature = false) => {
     if (!canSubmit) return;
@@ -573,6 +588,12 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
           </p>
         </div>
 
+        {editing && !podeEnviar && contract.status !== ContractStatus.DRAFT && (
+          <p className="border-t border-border bg-muted/30 px-6 pt-3 text-[11px] text-muted-foreground">
+            Este contrato não está em rascunho, então não é possível enviar para assinatura por aqui.
+            {contract.signature_locked_at ? " O envio já foi feito — acompanhe na aba Assinatura." : ""}
+          </p>
+        )}
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border bg-muted/30 px-6 py-4">
           <Button
             variant="outline"
@@ -588,9 +609,11 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSignature className="h-4 w-4" />}
             {editing ? "Salvar alterações" : "Criar aditivo"}
           </Button>
-          <Button onClick={() => void handleSubmit(true)} disabled={!canSubmit}>
-            Salvar e revisar assinatura
-          </Button>
+          {podeEnviar && (
+            <Button onClick={() => void handleSubmit(true)} disabled={!canSubmit}>
+              Salvar e revisar assinatura
+            </Button>
+          )}
         </div>
       </SheetContent>
     </Sheet>

@@ -211,9 +211,27 @@ export function ContractDetails() {
       });
       await contractService.update(contract.id, { signatories: updatedSignatories } as any);
     }
-    await contractService.sendForSignature(contract.id, req as any);
-    toast.success("Contrato enviado para Clicksign — aguardando assinaturas.");
-    loadContract(contract.id);
+    try {
+      await contractService.sendForSignature(contract.id, req as any);
+      toast.success("Contrato enviado para Clicksign — aguardando assinaturas.");
+      loadContract(contract.id);
+    } catch (err: unknown) {
+      // O envio é recusado com 409 quando o contrato já foi enviado
+      // (`signature_locked_at` preenchido) ou saiu de rascunho. Antes a promise
+      // rejeitava sem tratamento e o operador só via "409 (Conflict)" no
+      // console, sem saber que o contrato já estava em assinatura.
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      if (status === 409) {
+        toast.error(
+          message || "Este contrato já foi enviado para assinatura. Cancele o envelope antes de enviar novamente.",
+        );
+        // Recarrega para a tela refletir o estado real (envelope em andamento).
+        loadContract(contract.id);
+      } else {
+        toast.error(message || "Não foi possível enviar para assinatura.");
+      }
+    }
   };
 
   if (loading) {
