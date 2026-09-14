@@ -107,6 +107,14 @@ func main() {
 		rb.StartDLQConsumers()
 	}
 
+	// Rede de segurança: webhook pode atrasar ou se perder, e sem isso o
+	// envelope fica preso em RUNNING do nosso lado mesmo já finalizado no
+	// provedor — deixando o contrato em PENDING_SIGNATURE sem ninguém perceber.
+	sweeperCtx, stopSweeper := context.WithCancel(context.Background())
+	defer stopSweeper()
+	sweeper := service.NewReconcileSweeper(envelopeService, envelopeRepo, 0)
+	go sweeper.Start(sweeperCtx)
+
 	r := routes.SetupRouter(cfg, pgDB, routes.Deps{
 		Repo:            envelopeRepo,
 		Creds:           credsProvider,
@@ -154,6 +162,9 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 	log.Println("Shutting down server...")
+	// Encerra a varredura antes do servidor para ela não falar com o provedor
+	// durante o desligamento.
+	stopSweeper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

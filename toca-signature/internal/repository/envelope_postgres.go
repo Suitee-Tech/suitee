@@ -231,6 +231,43 @@ func (r *envelopePostgresRepository) ListByTenant(ctx context.Context, tenantID 
 	return out, rows.Err()
 }
 
+// ListStaleActive devolve envelopes ainda não terminais cuja última atualização
+// passou de `olderThan`. Roda sem filtro de tenant: é a varredura de
+// reconciliação, que existe para não depender da entrega do webhook.
+func (r *envelopePostgresRepository) ListStaleActive(ctx context.Context, olderThan time.Time, limit int) ([]*envelope.SignatureEnvelope, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		  FROM signature.envelopes
+		 WHERE deleted_at IS NULL
+		   AND external_envelope_id IS NOT NULL
+		   AND external_envelope_id <> ''
+		   AND status IN ('PENDING', 'DRAFT', 'RUNNING', 'PARTIALLY_SIGNED')
+		   AND updated_at < $1
+		 ORDER BY updated_at ASC
+		 LIMIT $2`, olderThan, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*envelope.SignatureEnvelope, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		env, err := decodeEnvelope(metadata)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, env)
+	}
+	return out, rows.Err()
+}
+
 func (r *envelopePostgresRepository) AppendWebhookEvent(ctx context.Context, externalEnvelopeID, eventType, deliveryID string, body []byte, sigHeader, sourceIP string) (string, error) {
 	id := uuid.NewString()
 	// tenant_id is derived from the parent envelope (signature.envelopes) so the
