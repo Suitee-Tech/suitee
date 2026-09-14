@@ -994,6 +994,19 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 		return nil, err
 	}
 
+	// A criação do envelope é MELHOR-ESFORÇO aqui; quem garante é o worker.
+	//
+	// Antes esta chamada era obrigatória e uma falha dela revertia o contrato
+	// para rascunho. Como criar o envelope no provedor (render do PDF + várias
+	// chamadas) não cabe no tempo da requisição, o cliente interno cortava em
+	// 15s e o gateway devolvia 504 — e o contrato ainda voltava a rascunho, de
+	// modo que o operador via erro e o envio não acontecia. A tentativa adianta
+	// o envelope quando o provedor responde rápido e, quando não responde, o
+	// evento publicado abaixo faz o worker criar — sem prender a requisição nem
+	// depender dela.
+	//
+	// `WithoutCancel` é essencial: um timeout de gateway cancela o contexto da
+	// requisição, e sem isso a criação em andamento seria abortada junto.
 	if s.signature != nil {
 		inline := make([]clients.CreateSignatureInlineAttachment, 0, len(req.InlineAttachments))
 		for _, in := range req.InlineAttachments {
@@ -1002,42 +1015,31 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 				ContentBase64: in.ContentBase64,
 			})
 		}
-		if _, err := s.signature.CreateForContract(ctx, tenantID, c.ID, clients.CreateSignatureEnvelopeRequest{
+		attemptCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+		_, syncErr := s.signature.CreateForContract(attemptCtx, tenantID, c.ID, clients.CreateSignatureEnvelopeRequest{
 			SignerAuth:        req.SignerAuth,
 			SignerGroups:      req.SignerGroups,
 			AttachmentDocIDs:  req.AttachmentDocIDs,
 			InlineAttachments: inline,
 			Locale:            req.Locale,
 			Deadline:          formatOptionalTime(req.Deadline),
-		}); err != nil {
-			// A recuperação NÃO pode usar o contexto da requisição.
-			//
-			// O envio costuma falhar por timeout do provedor, e nesse caso o
-			// contexto já chega cancelado — foi exatamente o que aconteceu em
-			// produção: `signature send failed; contract recovery update failed:
-			// context canceled`. O contrato ficava marcado como enviado
-			// (PENDING_SIGNATURE + SignatureLockedAt) SEM envelope criado, e todo
-			// envio seguinte era recusado com 409 para sempre: um estado do qual
-			// o contrato não saía sozinho.
-			//
-			// `WithoutCancel` preserva os valores do contexto (tenant, tracing) e
-			// descarta o cancelamento; o timeout próprio limita a espera.
-			sentUpdatedAt := c.UpdatedAt
-			c.Status = contract.StatusDraft
-			c.SignatureLockedAt = nil
-			c.SentForSignatureAt = nil
-			c.UpdatedAt = time.Now()
-			recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			defer cancel()
-			if updateErr := s.contractRepo.UpdateIfUnchanged(recoveryCtx, c, sentUpdatedAt); updateErr != nil {
-				log.Printf("signature send failed; contract recovery update failed: %v", updateErr)
-			}
-			return c, err
+		})
+		cancel()
+		if syncErr != nil {
+			// Não é fatal: o evento abaixo leva o envio para o worker. Fica
+			// registrado para dar visibilidade de lentidão do provedor.
+			log.Printf("signature envelope not created synchronously for contract %s (worker will retry): %v", c.ID, syncErr)
 		}
 	}
 	if s.eventBus != nil {
 		evt := buildSignatureRequestedEvent(c, req, now)
-		if err := s.eventBus.Publish(ctx, evt); err != nil {
+		// O evento é o caminho que GARANTE o envelope (o worker o consome), então
+		// a publicação não pode depender do contexto da requisição: num timeout
+		// de gateway o contexto chega cancelado, o evento não sairia e o contrato
+		// ficaria marcado como enviado sem ninguém criar o envelope.
+		publishCtx, cancelPublish := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancelPublish()
+		if err := s.eventBus.Publish(publishCtx, evt); err != nil {
 			if s.signature == nil {
 				// Legacy async-only path: without direct signature service
 				// creation, the event is the only way to create the envelope.
