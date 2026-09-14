@@ -28,6 +28,8 @@ type fakeRepo struct {
 	updateCalls   int32
 	createErr     error
 	updateErr     error
+	// staleActive alimenta ListStaleActive — a varredura de reconciliação.
+	staleActive []*envelope.SignatureEnvelope
 }
 
 func newFakeRepo() *fakeRepo {
@@ -83,6 +85,9 @@ func (f *fakeRepo) GetByDocumentKey(_ context.Context, _ string) (*envelope.Sign
 	return nil, nil
 }
 
+func (f *fakeRepo) ListStaleActive(_ context.Context, _ time.Time, _ int) ([]*envelope.SignatureEnvelope, error) {
+	return f.staleActive, nil
+}
 func (f *fakeRepo) ListByTenant(_ context.Context, _ string, _ *envelope.Status) ([]*envelope.SignatureEnvelope, error) {
 	return nil, nil
 }
