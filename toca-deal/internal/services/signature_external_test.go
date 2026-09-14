@@ -23,9 +23,15 @@ type recordingBus struct {
 	err       error
 }
 
-func (b *recordingBus) Publish(_ context.Context, e events.Event) error {
+func (b *recordingBus) Publish(ctx context.Context, e events.Event) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// Um bus real não publica com contexto cancelado. Sem isso o mock aceitava a
+	// publicação sempre, e um teste que devia provar que o evento sai apesar do
+	// cancelamento passava mesmo com o defeito presente.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if b.err != nil {
 		return b.err
 	}
@@ -189,61 +195,69 @@ func TestSendForSignature_CreatesEnvelopeSynchronouslyWhenConfigured(t *testing.
 	}
 }
 
-func TestSendForSignature_SynchronousCreateFailureUnlocksContract(t *testing.T) {
+// A falha da tentativa síncrona NÃO derruba o envio.
+//
+// Criar o envelope no provedor não cabe no tempo da requisição: o cliente
+// interno corta em 15s e o gateway devolve 504. Antes, essa falha revertia o
+// contrato para rascunho e o envio simplesmente não acontecia — o operador via
+// erro e o contrato voltava ao ponto de partida. Agora a tentativa é
+// melhor-esforço e o evento publicado leva o envio ao worker, que cria o
+// envelope. O contrato permanece enviado (travado), que é o estado correto.
+func TestSendForSignature_SyncCreateFailureDoesNotAbortSend(t *testing.T) {
 	bus := &recordingBus{}
-	sig := &fakeSignatureClient{err: errors.New("clicksign unavailable")}
+	sig := &fakeSignatureClient{err: errors.New("clicksign timeout")}
 	c := sampleSignedContract()
 	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
 	repo := &mockContractRepo{c: c}
 	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil, sig)
 
 	out, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{})
-	if err == nil {
-		t.Fatalf("expected synchronous signature create error")
+	if err != nil {
+		t.Fatalf("a falha da tentativa síncrona não pode falhar o envio: %v", err)
 	}
-	if out.Status != contract.StatusDraft {
-		t.Errorf("status = %s, want DRAFT after sync failure", out.Status)
+	if sig.calls != 1 {
+		t.Errorf("a tentativa síncrona deveria ter acontecido, calls = %d", sig.calls)
 	}
-	if out.SignatureLockedAt != nil {
-		t.Errorf("signature lock should be cleared after sync failure")
+	if out.Status != contract.StatusPending {
+		t.Errorf("status = %s, want PENDING_SIGNATURE: o contrato segue enviado", out.Status)
+	}
+	if out.SignatureLockedAt == nil {
+		t.Errorf("o lock deve permanecer: o envio está em andamento no worker")
+	}
+	if len(bus.published) != 1 {
+		t.Fatalf("o evento precisa sair para o worker criar o envelope, published = %d", len(bus.published))
 	}
 }
 
-// A recuperação do contrato não pode depender do contexto da requisição.
+// O evento precisa sair mesmo quando o gateway cancela a requisição.
 //
-// Em produção o envio falhou por timeout do provedor (33s) e o contexto chegou
-// cancelado à recuperação: o log registrou "signature send failed; contract
-// recovery update failed: context canceled". O contrato ficou marcado como
-// enviado (PENDING_SIGNATURE + lock) SEM envelope criado, e todo envio
-// seguinte passou a ser recusado com 409 — um estado do qual o contrato não
-// saía sozinho. Este teste trava a correção: a recuperação precisa acontecer
-// mesmo com o contexto cancelado.
-func TestSendForSignature_RecoverySurvivesCanceledContext(t *testing.T) {
+// Um timeout de gateway cancela o contexto. Se a publicação usasse esse
+// contexto, o evento não sairia — e como o worker é quem GARANTE a criação do
+// envelope, o contrato ficaria marcado como enviado sem ninguém criar nada:
+// exatamente o estado sem saída que produziu os 409 em produção.
+func TestSendForSignature_PublishesEnvelopeRequestAfterContextCanceled(t *testing.T) {
 	bus := &recordingBus{}
-	sig := &fakeSignatureClient{err: errors.New("clicksign timeout")}
+	// A tentativa síncrona falha E cancela o contexto, como o timeout do gateway.
+	sig := &fakeSignatureClient{err: errors.New("gateway timeout")}
 	c := sampleSignedContract()
 	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
-	repo := &mockContractRepo{c: c, failUpdateWhenCanceled: true}
+	repo := &mockContractRepo{c: c}
 	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil, sig)
 
-	// O contexto é cancelado no MOMENTO DA FALHA do provedor, como no timeout
-	// real: o contrato já foi persistido como enviado e é a reversão que precisa
-	// sobreviver ao contexto cancelado.
 	ctx, cancel := context.WithCancel(context.Background())
 	sig.onFail = cancel
 
-	_, err := svc.SendForSignature(ctx, "tenant-1", "contract-1", service.SendForSignatureRequest{})
-	if err == nil {
-		t.Fatalf("expected the send to fail")
+	out, err := svc.SendForSignature(ctx, "tenant-1", "contract-1", service.SendForSignatureRequest{})
+	if err != nil {
+		t.Fatalf("envio não pode falhar por lentidão do provedor: %v", err)
 	}
-	// O estado que importa é o PERSISTIDO — é ele que decide se o contrato volta
-	// a poder ser enviado. Usar `repo.c` daria falso positivo: é o mesmo ponteiro
-	// que o serviço muta antes de tentar gravar.
-	if repo.ultimoPersistido != contract.StatusDraft {
-		t.Errorf("último estado gravado = %s, want DRAFT: sem a reversão o contrato fica preso em PENDING_SIGNATURE sem envelope, e todo envio seguinte é recusado com 409", repo.ultimoPersistido)
+	if out.Status != contract.StatusPending {
+		t.Errorf("status = %s, want PENDING_SIGNATURE", out.Status)
 	}
-	if repo.ultimoLock != nil {
-		t.Errorf("o lock deveria ter sido limpo na gravação, mesmo com o contexto cancelado")
+	// O essencial: o worker foi acionado.
+	if len(bus.published) != 1 {
+		t.Fatalf("o evento de envio PRECISA sair mesmo com o contexto cancelado (published = %d); "+
+			"sem ele o contrato fica marcado como enviado e nenhum envelope é criado", len(bus.published))
 	}
 }
 
