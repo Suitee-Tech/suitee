@@ -15,10 +15,11 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
-import type {
-  Contract,
-  SignatureEnvelope,
-  SignatureEnvelopeSigner,
+import {
+  ContractStatus,
+  type Contract,
+  type SignatureEnvelope,
+  type SignatureEnvelopeSigner,
 } from "../../contracts/types";
 import type { Signer } from "../../services/deal.service";
 import { useContractSignatureEnvelope } from "../../../features/esteira/components/esteira/useContractSignatureEnvelope";
@@ -121,7 +122,21 @@ export function ContractSignaturePanel({
   const isFinished = activeEnvelope?.status === "FINISHED" || contract.status === "SIGNED";
   const canCancel = hasEnvelope && !isFinished && activeEnvelope?.status !== "CANCELED";
 
-  const signedDocumentUrl = activeEnvelope?.signed_document_url || contract.signed_document_url;
+  // O documento assinado SÓ existe quando a assinatura terminou.
+  //
+  // A URL do contrato é um campo próprio e pode estar preenchida por um estado
+  // anterior (o contrato pode ter sido regenerado, ou uma tentativa encerrada
+  // pode ter deixado o campo). Confiar nele fazia o painel anunciar "Documento
+  // assinado disponível" e oferecer download num envelope que ainda aguardava
+  // assinatura — contradizendo o próprio selo de status ao lado. O estado do
+  // envelope manda.
+  const assinaturaConcluida = activeEnvelope
+    ? activeEnvelope.status === "FINISHED"
+    : contract.status === ContractStatus.SIGNED;
+
+  const signedDocumentUrl = assinaturaConcluida
+    ? (activeEnvelope?.signed_document_url || contract.signed_document_url)
+    : undefined;
 
   // Um contrato já assinado pode não ter o registro do envelope acessível pela
   // API (o envelope terminou antes, ou o registro não é devolvido). Nesses casos

@@ -537,7 +537,14 @@ export function ContractDetails() {
                         <span className="ml-2 text-primary-800">Status do envelope: {envelope.status}</span>
                         {envelope.last_error && <span className="ml-2 text-red-700">· {envelope.last_error}</span>}
                       </div>
-                      {envelope.signed_document_url || contract.signed_document_url ? (
+                      {/*
+                        Só oferece o PDF assinado quando a assinatura terminou. O
+                        campo do contrato pode estar preenchido por estado anterior
+                        (regeneração, tentativa encerrada) e oferecer o download num
+                        envelope em andamento contradiz o status exibido ao lado.
+                      */}
+                      {envelope.status === "FINISHED" &&
+                      (envelope.signed_document_url || contract.signed_document_url) ? (
                         <a
                           href={envelope.signed_document_url || contract.signed_document_url}
                           target="_blank"
