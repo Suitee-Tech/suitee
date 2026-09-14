@@ -65,10 +65,18 @@ func TestRegenerateContract_RecoversFailedSendWithoutDuplicatingContract(t *test
 	if sig.env.Status != "ERROR" {
 		t.Fatal("failed attempt history changed")
 	}
-	// Explicit send is available after regeneration.
+	// Explicit send is available after regeneration. O envelope é criado pelo
+	// worker: a requisição apenas publica o evento, sem chamar o provedor (a
+	// renderização do PDF leva ~27s e não cabe no tempo de um request).
 	sent, err := svc.SendForSignature(context.Background(), c.TenantID, c.ID, service.SendForSignatureRequest{})
-	if err != nil || sent.Status != contract.StatusPending || sig.calls != 1 {
+	if err != nil || sent.Status != contract.StatusPending {
 		t.Fatalf("explicit retry failed: %v", err)
+	}
+	if sig.calls != 0 {
+		t.Fatalf("o envio não deve chamar o provedor na requisição, calls = %d", sig.calls)
+	}
+	if len(bus.published) != 1 {
+		t.Fatalf("o envio deve publicar o evento para o worker, published = %d", len(bus.published))
 	}
 }
 

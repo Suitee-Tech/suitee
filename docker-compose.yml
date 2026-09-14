@@ -477,7 +477,21 @@ services:
     command:
       - "gotenberg"
       - "--api-port=3000"
-      - "--api-timeout=60s"
+      # Recicla o navegador entre lotes: um processo degradado não contamina as
+      # próximas renderizações.
+      - "--chromium-restart-after=25"
+      # Nesta máquina o Chromium leva mais de 20s (o padrão) para subir: o log
+      # registra "websocket url timeout reached; if Chromium is slow to start,
+      # raise --chromium-start-timeout (currently 20s)" e a conversão vira 500.
+      - "--chromium-start-timeout=120s"
+      - "--api-timeout=180s"
+    # O Chromium depende de /dev/shm e o Docker entrega 64MB por padrão. Com
+    # pouca memória compartilhada o navegador trava no meio da renderização: os
+    # logs mostram "browser health check failed: context deadline exceeded" e
+    # "browser start already in progress", e a conversão do contrato ia de 12s a
+    # 55s até virar status 500 — o gargalo real do envio para assinatura, não o
+    # Clicksign (que responde em menos de 2s).
+    shm_size: "1gb"
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:3000/health" ]
       interval: 10s
