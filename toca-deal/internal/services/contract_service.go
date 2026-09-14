@@ -994,43 +994,17 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 		return nil, err
 	}
 
-	// A criação do envelope é MELHOR-ESFORÇO aqui; quem garante é o worker.
+	// A criação do envelope NÃO acontece nesta requisição.
 	//
-	// Antes esta chamada era obrigatória e uma falha dela revertia o contrato
-	// para rascunho. Como criar o envelope no provedor (render do PDF + várias
-	// chamadas) não cabe no tempo da requisição, o cliente interno cortava em
-	// 15s e o gateway devolvia 504 — e o contrato ainda voltava a rascunho, de
-	// modo que o operador via erro e o envio não acontecia. A tentativa adianta
-	// o envelope quando o provedor responde rápido e, quando não responde, o
-	// evento publicado abaixo faz o worker criar — sem prender a requisição nem
-	// depender dela.
+	// Renderizar o contrato em PDF e criar o envelope no provedor leva ~27s
+	// (medido: Gotenberg/Chromium 27,2s para o PDF), muito acima do tempo de um
+	// request — o cliente interno cortava em 15s e o gateway devolvia 504, com o
+	// contrato ainda revertido para rascunho. A tentativa síncrona foi removida:
+	// o evento publicado abaixo é consumido pelo toca-signature, que cria o
+	// envelope com o tempo que precisar. A tela de contrato já acompanha o
+	// envelope por polling enquanto está em PENDING_SIGNATURE.
 	//
-	// `WithoutCancel` é essencial: um timeout de gateway cancela o contexto da
-	// requisição, e sem isso a criação em andamento seria abortada junto.
-	if s.signature != nil {
-		inline := make([]clients.CreateSignatureInlineAttachment, 0, len(req.InlineAttachments))
-		for _, in := range req.InlineAttachments {
-			inline = append(inline, clients.CreateSignatureInlineAttachment{
-				Filename:      in.Filename,
-				ContentBase64: in.ContentBase64,
-			})
-		}
-		attemptCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
-		_, syncErr := s.signature.CreateForContract(attemptCtx, tenantID, c.ID, clients.CreateSignatureEnvelopeRequest{
-			SignerAuth:        req.SignerAuth,
-			SignerGroups:      req.SignerGroups,
-			AttachmentDocIDs:  req.AttachmentDocIDs,
-			InlineAttachments: inline,
-			Locale:            req.Locale,
-			Deadline:          formatOptionalTime(req.Deadline),
-		})
-		cancel()
-		if syncErr != nil {
-			// Não é fatal: o evento abaixo leva o envio para o worker. Fica
-			// registrado para dar visibilidade de lentidão do provedor.
-			log.Printf("signature envelope not created synchronously for contract %s (worker will retry): %v", c.ID, syncErr)
-		}
-	}
+	// Requisição rápida, trabalho pesado no worker.
 	if s.eventBus != nil {
 		evt := buildSignatureRequestedEvent(c, req, now)
 		// O evento é o caminho que GARANTE o envelope (o worker o consome), então
@@ -1040,12 +1014,21 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 		publishCtx, cancelPublish := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancelPublish()
 		if err := s.eventBus.Publish(publishCtx, evt); err != nil {
-			if s.signature == nil {
-				// Legacy async-only path: without direct signature service
-				// creation, the event is the only way to create the envelope.
-				return c, err
+			// O evento é o ÚNICO caminho para o envelope existir. Devolver
+			// sucesso aqui deixaria o contrato travado em PENDING_SIGNATURE sem
+			// ninguém para criar nada — o estado sem saída que gerou os 409.
+			// Melhor falhar: o operador tenta de novo.
+			sentUpdatedAt := c.UpdatedAt
+			c.Status = contract.StatusDraft
+			c.SignatureLockedAt = nil
+			c.SentForSignatureAt = nil
+			c.UpdatedAt = time.Now()
+			recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			if updateErr := s.contractRepo.UpdateIfUnchanged(recoveryCtx, c, sentUpdatedAt); updateErr != nil {
+				log.Printf("signature.requested publish failed; contract recovery update failed: %v", updateErr)
 			}
-			log.Printf("signature.requested publish failed after synchronous envelope creation: %v", err)
+			return c, err
 		}
 	}
 

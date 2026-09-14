@@ -166,7 +166,13 @@ func TestSendForSignature_PublishesAndLocks(t *testing.T) {
 	_ = repo
 }
 
-func TestSendForSignature_CreatesEnvelopeSynchronouslyWhenConfigured(t *testing.T) {
+// O envio NÃO cria o envelope na requisição.
+//
+// Renderizar o contrato em PDF leva ~27s (medido: Gotenberg/Chromium), muito
+// acima do tempo de um request — o cliente interno cortava em 15s e o gateway
+// devolvia 504. O envio publica o evento e o toca-signature cria o envelope com
+// o tempo que precisar.
+func TestSendForSignature_DelegatesEnvelopeCreationToWorker(t *testing.T) {
 	bus := &recordingBus{}
 	sig := &fakeSignatureClient{}
 	c := sampleSignedContract()
@@ -184,45 +190,12 @@ func TestSendForSignature_CreatesEnvelopeSynchronouslyWhenConfigured(t *testing.
 	if out.Status != contract.StatusPending {
 		t.Errorf("status = %s, want PENDING_SIGNATURE", out.Status)
 	}
-	if sig.calls != 1 {
-		t.Fatalf("signature CreateForContract calls = %d, want 1", sig.calls)
-	}
-	if sig.req.Locale != "pt-BR" || len(sig.req.SignerAuth["sig-1"]) != 1 {
-		t.Errorf("signature request not propagated: %+v", sig.req)
-	}
-	if len(bus.published) != 1 {
-		t.Errorf("event should still be published for async idempotent retry, got %d", len(bus.published))
-	}
-}
-
-// A falha da tentativa síncrona NÃO derruba o envio.
-//
-// Criar o envelope no provedor não cabe no tempo da requisição: o cliente
-// interno corta em 15s e o gateway devolve 504. Antes, essa falha revertia o
-// contrato para rascunho e o envio simplesmente não acontecia — o operador via
-// erro e o contrato voltava ao ponto de partida. Agora a tentativa é
-// melhor-esforço e o evento publicado leva o envio ao worker, que cria o
-// envelope. O contrato permanece enviado (travado), que é o estado correto.
-func TestSendForSignature_SyncCreateFailureDoesNotAbortSend(t *testing.T) {
-	bus := &recordingBus{}
-	sig := &fakeSignatureClient{err: errors.New("clicksign timeout")}
-	c := sampleSignedContract()
-	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
-	repo := &mockContractRepo{c: c}
-	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil, sig)
-
-	out, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{})
-	if err != nil {
-		t.Fatalf("a falha da tentativa síncrona não pode falhar o envio: %v", err)
-	}
-	if sig.calls != 1 {
-		t.Errorf("a tentativa síncrona deveria ter acontecido, calls = %d", sig.calls)
-	}
-	if out.Status != contract.StatusPending {
-		t.Errorf("status = %s, want PENDING_SIGNATURE: o contrato segue enviado", out.Status)
-	}
 	if out.SignatureLockedAt == nil {
-		t.Errorf("o lock deve permanecer: o envio está em andamento no worker")
+		t.Errorf("o envio deve travar o contrato")
+	}
+	// A requisição não pode renderizar o PDF: nada de chamada ao provedor aqui.
+	if sig.calls != 0 {
+		t.Errorf("o envio não deve chamar o provedor na requisição, calls = %d", sig.calls)
 	}
 	if len(bus.published) != 1 {
 		t.Fatalf("o evento precisa sair para o worker criar o envelope, published = %d", len(bus.published))
@@ -261,7 +234,10 @@ func TestSendForSignature_PublishesEnvelopeRequestAfterContextCanceled(t *testin
 	}
 }
 
-func TestSendForSignature_PublishFailureDoesNotBlockSynchronousCreate(t *testing.T) {
+// Sem o evento E sem criação síncrona não há como o envelope existir: o envio
+// precisa falhar para o operador poder tentar de novo, em vez de devolver
+// sucesso e deixar o contrato marcado como enviado sem envelope.
+func TestSendForSignature_FailsWhenWorkerCannotBeReached(t *testing.T) {
 	bus := &recordingBus{err: errors.New("rabbitmq down")}
 	sig := &fakeSignatureClient{}
 	c := sampleSignedContract()
@@ -269,18 +245,8 @@ func TestSendForSignature_PublishFailureDoesNotBlockSynchronousCreate(t *testing
 	repo := &mockContractRepo{c: c}
 	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil, sig)
 
-	out, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{})
-	if err != nil {
-		t.Fatalf("publish failure should not fail after sync create, got %v", err)
-	}
-	if sig.calls != 1 {
-		t.Fatalf("signature CreateForContract calls = %d, want 1", sig.calls)
-	}
-	if out.Status != contract.StatusPending {
-		t.Errorf("status = %s, want PENDING_SIGNATURE", out.Status)
-	}
-	if out.SignatureLockedAt == nil {
-		t.Errorf("signature lock should remain set after sync create")
+	if _, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{}); err == nil {
+		t.Fatalf("o envio precisa falhar quando o worker não pode ser acionado")
 	}
 }
 
