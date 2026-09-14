@@ -154,4 +154,23 @@ describe("ContractSignaturePanel", () => {
     renderPanel(baseContract(), null);
     expect(screen.getByText(/Não foi possível carregar o envelope/)).toBeInTheDocument();
   });
+
+  // A URL do contrato pode estar preenchida por estado anterior (regeneração,
+  // tentativa encerrada). Num envelope que ainda aguarda assinatura, anunciar
+  // "Documento assinado disponível" contradiz o próprio selo de status ao lado.
+  it("não anuncia documento assinado com envelope ainda em andamento", () => {
+    renderPanel(
+      baseContract({ status: ContractStatus.PENDING_SIGNATURE, signed_document_url: "https://exemplo/antigo.pdf" }),
+      envelopeWith([], { status: "RUNNING", signed_document_url: undefined }),
+    );
+    expect(screen.queryByText(/Documento assinado disponível/)).not.toBeInTheDocument();
+  });
+
+  it("anuncia o documento assinado quando o envelope terminou", () => {
+    renderPanel(
+      baseContract({ status: ContractStatus.SIGNED }),
+      envelopeWith([], { status: "FINISHED", signed_document_url: "https://exemplo/assinado.pdf" }),
+    );
+    expect(screen.getByText(/Documento assinado disponível/)).toBeInTheDocument();
+  });
 });
