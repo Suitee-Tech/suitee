@@ -68,7 +68,12 @@ describe("AmendDocumentPanel", () => {
     render(<AmendDocumentPanel open mode="edit" onClose={vi.fn()} contract={contract} onCompleted={completed} />);
     await user.click(screen.getByRole("button", { name: "Salvar e revisar assinatura" }));
     await waitFor(() => expect(completed).toHaveBeenCalledWith(contract, true));
-    expect(contractService.update).toHaveBeenCalledWith("c1", { content: btoa("revised-document") });
+    // O conteúdo é gravado como data URL: o prefixo `data:...;base64,` é o que
+    // diz ao renderizador do backend que aquilo é um DOCX. Sem ele o contrato
+    // chegava ao signatário como uma página de base64 cru.
+    const conteudo = vi.mocked(contractService.update).mock.calls[0][1] as { content: string };
+    expect(conteudo.content.startsWith("data:")).toBe(true);
+    expect(conteudo.content).toContain(btoa("revised-document"));
     expect(contractService.amend).not.toHaveBeenCalled();
   });
 
@@ -104,8 +109,10 @@ describe("AmendDocumentPanel", () => {
     expect(id).toBe("c1");
     expect(payload.reason).toBe("Prorrogação");
     // Conteúdo do documento carregado, e não o `contract.content` herdado — que
-    // era o defeito do fluxo antigo de aditivo.
-    expect(payload.content).toBe(btoa("revised-document"));
+    // era o defeito do fluxo antigo de aditivo. E no formato que o renderizador
+    // do backend reconhece: data URL, não base64 puro.
+    expect(payload.content.startsWith("data:")).toBe(true);
+    expect(payload.content).toContain(btoa("revised-document"));
     expect(payload.content).not.toBe(contract.content);
   });
 
