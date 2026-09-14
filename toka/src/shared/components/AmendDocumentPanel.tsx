@@ -24,7 +24,6 @@ import {
   extractDocxTemplateVariables,
   fileToBase64,
   fillDocxTemplate,
-  stripDataUrlPrefix,
 } from "../utils/docx";
 import { useContractVariableData } from "../hooks/useContractVariableData";
 import { PreviewVariableForm } from "./contract-editor/PreviewVariableForm";
@@ -136,7 +135,7 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
     try {
       const base64 = await fileToBase64(file);
       setUploadName(file.name);
-      setUploadBase64(stripDataUrlPrefix(base64));
+      setUploadBase64(base64);
       setEditorFile(file);
     } catch {
       toast.error("Não foi possível ler o documento. Tente novamente.");
@@ -180,7 +179,10 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
     if (!instance?.exportEditorsToDOCX) return null;
     const blobs = await instance.exportEditorsToDOCX();
     if (!blobs?.length) return null;
-    return stripDataUrlPrefix(await fileToBase64(blobs[0]));
+    // Preserva o data URL inteiro: o prefixo `data:...` é o que diz ao renderizador
+    // do backend que o conteúdo é um DOCX. Removê-lo fazia o contrato chegar ao
+    // signatário como uma página de base64 cru, em vez do contrato.
+    return await fileToBase64(blobs[0]);
   };
 
   const temDocumento =
@@ -216,10 +218,10 @@ export function AmendDocumentPanel({ open, onClose, contract, mode = "create", o
       }
 
       const created = editing
-        ? await contractService.update(contract.id, { content: stripDataUrlPrefix(content) })
+        ? await contractService.update(contract.id, { content })
         : await contractService.amend(contract.id, {
             reason: reason.trim(),
-            content: stripDataUrlPrefix(content),
+            content,
           });
       toast.success(editing ? "Documento salvo." : "Aditivo criado.");
       reset();
