@@ -12,6 +12,11 @@ type ListFilter struct {
 	SourceType    string
 	SourceID      string
 	ContractID    string
+	// DealID filtra pelo negócio. Necessário porque a identidade econômica de um
+	// plano (plan hash) é do negócio, não do contrato: um aditivo tem contrato
+	// novo e plano idêntico, então um filtro por contrato não enxerga as ordens
+	// já materializadas pelo contrato original.
+	DealID        string
 	RecipientType string
 	RecipientID   string
 	GroupID       string
