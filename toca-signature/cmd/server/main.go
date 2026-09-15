@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"log"
 	"net/http"
 	"os"
@@ -51,6 +52,12 @@ func main() {
 	}
 
 	cfg := config.LoadBaseConfig()
+
+	// Comando operacional, antes de qualquer dependencia: registrar webhook só
+	// precisa das credenciais do provedor — não do banco nem do resto do serviço.
+	if len(os.Args) > 1 && os.Args[1] == "register-webhook" {
+		os.Exit(runRegisterWebhook(clicksign.NewClient(credential.NewEnvCredentialProvider())))
+	}
 
 	pgDB, err := database.ConnectPostgres(context.Background(), cfg.Database)
 	if err != nil {
@@ -173,4 +180,40 @@ func main() {
 	}
 
 	log.Println("Server exiting")
+}
+
+// runRegisterWebhook cadastra (ou confirma) a URL de webhook na Clicksign.
+//
+// A URL vem de WEBHOOK_PUBLIC_URL ou PUBLIC_GATEWAY_URL, com o caminho
+// canônico anexado — a mesma resolução que o serviço usa para exibir a URL ao
+// operador, então o que é registrado é exatamente o que o serviço espera.
+func runRegisterWebhook(client *clicksign.Client) int {
+	url := clicksign.PublicWebhookURL()
+	if url == "" {
+		log.Println("WEBHOOK_PUBLIC_URL e PUBLIC_GATEWAY_URL estão vazias: não há URL para registrar.")
+		log.Println("Defina PUBLIC_GATEWAY_URL (ex.: https://app.suitee.com.br) e rode de novo.")
+		return 1
+	}
+
+	// O provedor por env não separa tenants; o identificador só rotula o cache
+	// interno do cliente.
+	tenantID := strings.TrimSpace(os.Getenv("CLICKSIGN_WEBHOOK_TENANT_ID"))
+	if tenantID == "" {
+		tenantID = "default"
+	}
+
+	log.Printf("registrando webhook na Clicksign: %s", url)
+	created, existing, err := client.EnsureWebhook(context.Background(), tenantID, url)
+	if err != nil {
+		log.Printf("falha ao registrar: %v", err)
+		log.Println("A Clicksign valida que a URL responde antes de aceitar o cadastro —")
+		log.Println("confirme que o endpoint está publicado e responde POST em " + url)
+		return 1
+	}
+	if !created {
+		log.Printf("webhook já cadastrado (id=%s); nada a fazer", existing.ID)
+		return 0
+	}
+	log.Printf("webhook cadastrado: id=%s url=%s", existing.ID, existing.Attributes.URL)
+	return 0
 }
