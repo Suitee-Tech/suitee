@@ -111,9 +111,10 @@ describe("AmendDocumentPanel", () => {
     // Conteúdo do documento carregado, e não o `contract.content` herdado — que
     // era o defeito do fluxo antigo de aditivo. E no formato que o renderizador
     // do backend reconhece: data URL, não base64 puro.
-    expect(payload.content.startsWith("data:")).toBe(true);
-    expect(payload.content).toContain(btoa("revised-document"));
-    expect(payload.content).not.toBe(contract.content);
+    const conteudo = payload.content ?? "";
+    expect(conteudo.startsWith("data:")).toBe(true);
+    expect(conteudo).toContain(btoa("revised-document"));
+    expect(conteudo).not.toBe(contract.content);
   });
 
   it("recusa arquivo que não é .docx", async () => {
