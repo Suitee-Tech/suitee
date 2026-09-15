@@ -175,6 +175,7 @@ func buildPayoutOrderWhere(tenantID string, filter payout_order.ListFilter) (str
 	addEq("source_type", filter.SourceType)
 	addEq("source_id", filter.SourceID)
 	addEq("contract_id", filter.ContractID)
+	addEq("deal_id", filter.DealID)
 	addEq("recipient_type", filter.RecipientType)
 	addEq("recipient_id", filter.RecipientID)
 	addEq("group_id", filter.GroupID)
