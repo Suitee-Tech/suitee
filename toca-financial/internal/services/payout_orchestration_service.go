@@ -198,12 +198,19 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 // same deal + frozen plan hash already exist. Both the wizard materializer
 // (pre-signature plan commit) and the deal.contract.signed pipeline call
 // this guard so neither trigger can duplicate the broker payout orders.
+//
+// A consulta é escopada no NEGÓCIO, não no contrato. O plan hash é a identidade
+// econômica do plano e não contém o contrato; escopar a consulta por contrato
+// fazia as ordens já materializadas pelo contrato original ficarem invisíveis
+// quando o mesmo negócio era assinado de novo por um aditivo, e cada aditivo
+// provisionava uma segunda ordem de pagamento ao mesmo corretor — dobrando um
+// valor a pagar. O mesmo defeito existia na guarda de comissões.
 func (s *PayoutOrchestrationService) hasSigningPayoutSnapshot(ctx context.Context, tenantID, contractID, dealID, planHash string) (bool, error) {
 	if s == nil || s.repo == nil || strings.TrimSpace(dealID) == "" || strings.TrimSpace(planHash) == "" {
 		return false, nil
 	}
 	orders, _, err := s.repo.List(ctx, tenantID, payout_order.ListFilter{
-		ContractID:    contractID,
+		DealID:        dealID,
 		RecipientType: string(payout_order.RecipientBroker),
 		Limit:         1000,
 		Offset:        0,
@@ -212,7 +219,7 @@ func (s *PayoutOrchestrationService) hasSigningPayoutSnapshot(ctx context.Contex
 		return false, fmt.Errorf("list signing payouts for materialization guard: %w", err)
 	}
 	for _, order := range orders {
-		if order == nil || order.ContractID != contractID {
+		if order == nil {
 			continue
 		}
 		if ref, ok := order.SourceRef["deal_id"].(string); !ok || ref != dealID {
@@ -223,6 +230,10 @@ func (s *PayoutOrchestrationService) hasSigningPayoutSnapshot(ctx context.Contex
 		}
 		if ref, ok := order.SourceRef["plan_hash"].(string); !ok || ref != planHash {
 			continue
+		}
+		if order.ContractID != contractID {
+			log.Printf("[INFO] signing payouts for plan_hash=%s already materialized by contract %s; contract %s (deal %s) reuses them",
+				planHash, order.ContractID, contractID, dealID)
 		}
 		return true, nil
 	}
