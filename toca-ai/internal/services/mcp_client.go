@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mark3labs/mcp-go/client"
@@ -16,6 +17,23 @@ import (
 
 type MCPSession struct {
 	c *client.Client
+
+	// callMu serializa as chamadas de ferramenta nesta sessão.
+	//
+	// A sessão é um único `SSEMCPClient`, que correlaciona cada resposta pelo
+	// id da requisição no mesmo canal. Fan-out paralelo do modelo (o loop de
+	// chat despacha N tool calls em goroutines) faz várias chamadas concorrentes
+	// disputarem esse canal, e o transporte morre no meio: em produção, 13 de 28
+	// chamadas (46%) voltaram como "transport error: context canceled" ou
+	// "failed to send request", e o stream do chat fechava sem evento de
+	// conclusão — a Suitee Intelligence ficava em "Analisando..." e a resposta
+	// saía incompleta, porque as ferramentas que falharam simplesmente não
+	// entravam no contexto do modelo.
+	//
+	// O paralelismo não é o que dá o ganho aqui: o custo real é a ida ao banco
+	// dentro do MCP, e as chamadas já têm timeout individual de 60s. Serializar
+	// troca um ganho marginal de latência por chamadas que de fato completam.
+	callMu sync.Mutex
 }
 
 func NewMCPClient(serverURL string) *MCPClient {
@@ -188,6 +206,9 @@ func (c *MCPClient) CallTool(ctx context.Context, session *MCPSession, name stri
 	if session == nil || session.c == nil {
 		return "mcp session not available", true, nil
 	}
+
+	session.callMu.Lock()
+	defer session.callMu.Unlock()
 
 	res, err := session.c.CallTool(ctx, mcp.CallToolRequest{
 		Params: mcp.CallToolParams{
