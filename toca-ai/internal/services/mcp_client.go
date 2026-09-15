@@ -10,9 +10,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/oginoino/toca/pkg/logger"
 )
 
 type MCPSession struct {
@@ -34,6 +36,26 @@ type MCPSession struct {
 	// dentro do MCP, e as chamadas já têm timeout individual de 60s. Serializar
 	// troca um ganho marginal de latência por chamadas que de fato completam.
 	callMu sync.Mutex
+
+	// Instrumentação: id curto para correlacionar com os logs do servidor MCP e
+	// contador de chamadas, para saber se uma falha é da primeira chamada da
+	// sessão ou de uma que veio depois do transporte já ter morrido.
+	id      string
+	callSeq int
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func isErrorTexto(isErr bool) string {
+	if isErr {
+		return "tool_is_error=true"
+	}
+	return ""
 }
 
 func NewMCPClient(serverURL string) *MCPClient {
@@ -144,7 +166,7 @@ func (c *MCPClient) Connect(ctx context.Context, tenantID, authToken string) (*M
 			continue
 		}
 
-		return &MCPSession{c: mcpClient}, nil
+		return &MCPSession{c: mcpClient, id: uuid.NewString()[:8]}, nil
 	}
 
 	return nil, fmt.Errorf("mcp connect failed after 3 attempts: %w", lastErr)
@@ -210,15 +232,46 @@ func (c *MCPClient) CallTool(ctx context.Context, session *MCPSession, name stri
 	session.callMu.Lock()
 	defer session.callMu.Unlock()
 
+	session.callSeq++
+	seq := session.callSeq
+	inicio := time.Now()
+	ctxErrAntes := ctx.Err()
+	logger.Info("mcp tool call iniciando",
+		"tool", name, "seq", seq,
+		"ctx_err", errString(ctxErrAntes),
+		"session_id", session.id,
+	)
+
 	res, err := session.c.CallTool(ctx, mcp.CallToolRequest{
 		Params: mcp.CallToolParams{
 			Name:      name,
 			Arguments: args,
 		},
 	})
+	duracao := time.Since(inicio)
+
 	if err != nil {
+		// Diagnóstico da queda do transporte: o que importa é separar
+		// "o chamador cancelou" de "o transporte MCP morreu sozinho". O ctx
+		// carrega a resposta para o primeiro caso; o erro do SDK, para o
+		// segundo. Sem esses dois campos lado a lado, os dois cenários ficam
+		// indistinguíveis no log.
+		logger.Error("mcp tool call falhou",
+			"tool", name, "seq", seq,
+			"ms", duracao.Milliseconds(),
+			"ctx_err_durante", errString(ctx.Err()),
+			"session_id", session.id,
+			"erro", err.Error(),
+		)
 		return err.Error(), true, nil
 	}
+
+	logger.Info("mcp tool call ok",
+		"tool", name, "seq", seq,
+		"ms", duracao.Milliseconds(),
+		"session_id", session.id,
+		isErrorTexto(res.IsError),
+	)
 
 	var b strings.Builder
 	for _, c := range res.Content {

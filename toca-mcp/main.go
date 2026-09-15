@@ -1964,8 +1964,34 @@ func main() {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-mcp"})
 	})
 
-	router.GET("/mcp/sse", gin.WrapH(sse.SSEHandler()))
-	router.POST("/mcp/messages", gin.WrapH(sse.MessageHandler()))
+	// Instrumentação do ciclo de sessão SSE.
+	//
+	// O SDK remove a sessão do mapa quando o handler do stream SSE retorna, e
+	// qualquer POST posterior passa a receber 400 "Invalid session ID". Sem
+	// registrar abertura e fechamento do stream, uma sessão que morre cedo é
+	// indistinguível de um cliente que usa a sessão errada.
+	sseHandler := sse.SSEHandler()
+	router.GET("/mcp/sse", func(c *gin.Context) {
+		sessao := c.Query("sessionId")
+		inicio := time.Now()
+		logger.Info("sse stream abrindo", "session_id", sessao)
+		defer func() {
+			logger.Info("sse stream fechou",
+				"session_id", sessao,
+				"ms", time.Since(inicio).Milliseconds(),
+			)
+		}()
+		sseHandler.ServeHTTP(c.Writer, c.Request)
+	})
+
+	mensagensHandler := sse.MessageHandler()
+	router.POST("/mcp/messages", func(c *gin.Context) {
+		logger.Info("post de mensagem",
+			"session_id", c.Query("sessionId"),
+			"tool_hint", c.GetHeader("X-Tool"),
+		)
+		mensagensHandler.ServeHTTP(c.Writer, c.Request)
+	})
 
 	srv := &http.Server{
 		Addr:    ":" + port,

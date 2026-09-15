@@ -487,12 +487,31 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 
 				args := enrichToolArgsForScreen(tc.Function.Name, parseToolArgs(tc.Function.Arguments), req.ScreenContext)
 
+				// A chamada da ferramenta NÃO pode herdar o ciclo de vida do
+				// request HTTP.
+				//
+				// `ctx` é `c.Request.Context()`: quando o request termina — ou o
+				// cliente desconecta — o Go cancela esse contexto e leva junto
+				// toda ferramenta em voo. Medido com instrumentação: a primeira
+				// ferramenta passava de `ctx_err=""` para `context canceled` em
+				// 1 ms, e as seguintes já entravam com o contexto cancelado
+				// (`ms=0`). O resultado eram 46% das chamadas falhando com
+				// "transport error: failed to send request: ... context canceled",
+				// o stream fechando sem evento de conclusão e a resposta saindo
+				// incompleta — porque as ferramentas que falharam nunca entravam
+				// no contexto do modelo.
+				//
+				// `WithoutCancel` preserva os valores do contexto (tenant e token
+				// de auth, que as ferramentas usam para chamar o gateway) e solta
+				// só o cancelamento. O timeout individual continua valendo.
+				baseCtx := context.WithoutCancel(ctx)
+
 				// Per-tool timeout — when DeepSeek fans out N parallel tool calls
 				// (e.g. one get_broker_performance per broker), a single hung
 				// downstream call must NOT block wg.Wait() forever and freeze
 				// the whole SSE stream. 60s is generous for any single MCP→
 				// gateway round-trip.
-				callCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+				callCtx, cancel := context.WithTimeout(baseCtx, 60*time.Second)
 				start := time.Now()
 				out, hasError, _ := s.mcp.CallTool(callCtx, session, tc.Function.Name, args)
 				out = truncateToolResult(out)
