@@ -201,6 +201,26 @@ func decodeJWTClaims(authHeader string) (string, string) {
 	return role, perm
 }
 
+// instrumentarFerramenta registra o ciclo de cada chamada de ferramenta.
+//
+// Quando o cliente reporta "timeout waiting for SSE response", há duas causas
+// possíveis e indistinguíveis sem log: a ferramenta não rodou, ou rodou e a
+// resposta não chegou ao stream SSE. Este log separa as duas.
+func instrumentarFerramenta(nome string, h server.ToolHandlerFunc) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		inicio := time.Now()
+		logger.Info("ferramenta iniciando", "tool", nome)
+		res, err := h(ctx, req)
+		duracao := time.Since(inicio)
+		if err != nil {
+			logger.Error("ferramenta falhou", "tool", nome, "ms", duracao.Milliseconds(), "erro", err.Error())
+			return res, err
+		}
+		logger.Info("ferramenta concluiu", "tool", nome, "ms", duracao.Milliseconds())
+		return res, nil
+	}
+}
+
 func toolWithMeta(t mcp.Tool, domain, minRole string, readOnly bool, destructive bool) mcp.Tool {
 	if t.Annotations.ReadOnlyHint == nil || *t.Annotations.ReadOnlyHint != readOnly {
 		t.Annotations.ReadOnlyHint = mcp.ToBoolPtr(readOnly)
@@ -1886,6 +1906,24 @@ func main() {
 			}, nil
 		},
 	)
+
+	// Instrumenta TODAS as ferramentas registradas de uma vez.
+	//
+	// Feito aqui, e não em cada um dos 56 registros, para não poluir o código e
+	// para que ferramentas adicionadas depois também sejam cobertas. Quando o
+	// cliente reporta "timeout waiting for SSE response", há duas causas
+	// possíveis e indistinguíveis sem log: a ferramenta não rodou, ou rodou e a
+	// resposta não voltou pelo stream SSE.
+	ferramentasRegistradas := s.ListTools()
+	logger.Info("instrumentando ferramentas", "total", len(ferramentasRegistradas))
+	for nome, st := range ferramentasRegistradas {
+		handlerOriginal := st.Handler
+		nome := nome
+		s.AddTools(server.ServerTool{
+			Tool:    st.Tool,
+			Handler: instrumentarFerramenta(nome, handlerOriginal),
+		})
+	}
 
 	// Create the SSE server using Context Interception for headers
 	sse := server.NewSSEServer(
