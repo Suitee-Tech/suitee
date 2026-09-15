@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 )
 
@@ -82,12 +83,29 @@ func (h *ChargeIssuanceHandler) provisionRentalConfig(ctx context.Context, in Co
 	firstChargeType := rental_charge_config.SameMonthProRata
 	firstChargeDate := defaultFirstChargeDate(in.StartDate, defaultDueDay)
 	monthlyCents := int64(math.Round(p.Value * 100))
-	if _, err := h.rentalConfigService.CreateConfigOnly(
+
+	// Emite as cobranças JUNTO com a config, e não como etapa manual separada.
+	//
+	// Antes o contrato assinado ficava com o cronograma provisionado e nenhuma
+	// cobrança emitida — a emissão dependia do operador clicar "Emitir cobranças
+	// previstas" na tela de Locação. Um contrato assinado sem nenhuma cobrança é
+	// um contrato que não cobra, e nada na tela de contrato sinalizava isso.
+	//
+	// A emissão é idempotente: cada cobrança carrega um `source_event_id`
+	// determinístico por competência, então uma reentrega do evento pula as
+	// linhas já existentes em vez de duplicar. Isso também torna a mudança
+	// segura para contratos antigos que ainda não têm cobranças.
+	_, created, err := h.rentalConfigService.CreateAndGenerateCharges(
 		ctx, p.ContractID, p.TenantID, p.CustomerID, p.OwnerID, p.PropertyID,
 		in.StartDate, in.EndDate, firstChargeDate, firstChargeType,
 		defaultDueDay, monthlyCents,
-	); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("failed to create rental charge config: %w", err)
+	}
+	if created > 0 {
+		logger.FromContext(ctx).Info("cobranças emitidas na assinatura",
+			"contract_id", p.ContractID, "created", created)
 	}
 	return nil
 }
