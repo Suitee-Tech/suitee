@@ -22,17 +22,20 @@ func TestChargeIssuanceHandler_SALE_noChargesIssued(t *testing.T) {
 	assert.Nil(t, cRepo.created, "nenhuma cobrança deve ser emitida no modelo manual")
 }
 
-func TestChargeIssuanceHandler_RENT_noChargesIssued(t *testing.T) {
+// A ausência do serviço de cronograma não pode quebrar o handler.
+//
+// RENT COM serviço emite as cobranças na assinatura (ver
+// charge_issuance_on_signing_test.go). Sem o serviço — montagem parcial, testes
+// de outros passos da chain — o provisionamento é no-op e o handler segue.
+func TestChargeIssuanceHandler_RENT_NoConfigServiceIsNoop(t *testing.T) {
 	cRepo := &mockChargeRepo{}
 	cService := service.NewChargeService(cRepo, nil)
 
-	// RENT com rentalConfigService nil → provisionRentalConfig é no-op e
-	// nenhuma cobrança é criada.
 	h := service.NewChargeIssuanceHandler(cService, nil, nil, nil)
 	err := h.Handle(context.Background(), newRentInput(t))
 
 	assert.NoError(t, err)
-	assert.Nil(t, cRepo.created, "RENT não emite cobrança na assinatura")
+	assert.Nil(t, cRepo.created, "sem serviço de cronograma não há cobrança a emitir")
 }
 
 func TestChargeIssuanceHandler_NilRentalServiceSkipsAggregate(t *testing.T) {
