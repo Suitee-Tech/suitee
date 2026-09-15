@@ -324,12 +324,22 @@ func (h *BrokerCommissionHandler) commissionPlanInput(in ContractFinancialsInput
 	return planInput
 }
 
-// hasMaterializedSnapshot reports whether a live commission snapshot
-// (Commission entities matching tenant/contract/deal + the same plan hash)
-// already exists. Both the wizard materializer (pre-signature plan commit)
-// and the deal.contract.signed pipeline call this guard so neither trigger
-// can duplicate the broker ledger, journal entries, Commission entities or
-// payout orders for the same frozen plan.
+// hasMaterializedSnapshot reports whether a live commission snapshot for the
+// deal's frozen plan already exists. Both the wizard materializer
+// (pre-signature plan commit) and the deal.contract.signed pipeline call this
+// guard so neither trigger can duplicate the broker ledger, journal entries,
+// Commission entities or payout orders for the same frozen plan.
+//
+// A guarda é escopada no DEAL e no plan hash, e não no contrato. O plan hash é
+// a identidade econômica do negócio: deriva de tipo, valor, percentual de
+// comissão, participações e regras — nada dele vem do contrato. Escopar por
+// contrato deixava a comissão já materializada invisível quando o mesmo
+// negócio era assinado de novo por um aditivo (contrato novo, plano idêntico),
+// e cada assinatura de aditivo criava uma segunda comissão para o mesmo
+// corretor: em produção, um negócio com comissões PAID em 09/09 recebeu o mesmo
+// par de comissões PENDING em 14/09, ao assinar o aditivo, dobrando o valor a
+// pagar. Duas parcelas do mesmo plano (papéis distintos) continuam sendo
+// materializadas: cada uma tem seu próprio plan hash.
 func (h *BrokerCommissionHandler) hasMaterializedSnapshot(ctx context.Context, tenantID, contractID, dealID, planHash string) (bool, error) {
 	if h.commissionService == nil || strings.TrimSpace(dealID) == "" || strings.TrimSpace(planHash) == "" {
 		return false, nil
@@ -339,11 +349,18 @@ func (h *BrokerCommissionHandler) hasMaterializedSnapshot(ctx context.Context, t
 		return false, fmt.Errorf("list commissions for materialization guard: %w", err)
 	}
 	for _, c := range all {
-		if c == nil || c.ContractID != contractID || c.PlanHash != planHash {
+		if c == nil || c.PlanHash != planHash {
 			continue
 		}
 		if c.Status == commission.StatusCancelled || c.Status == commission.StatusReversed {
 			continue
+		}
+		if c.ContractID != contractID {
+			// O plano já foi materializado por outro contrato do mesmo negócio
+			// (aditivo). Registra o contrato que materializou para a operação
+			// conseguir distinguir isso de um plano que nunca foi pago.
+			log.Printf("[INFO] commission snapshot for plan_hash=%s already materialized by contract %s; contract %s (deal %s) reuses it",
+				planHash, c.ContractID, contractID, dealID)
 		}
 		return true, nil
 	}
