@@ -2024,9 +2024,28 @@ func main() {
 
 	mensagensHandler := sse.MessageHandler()
 	router.POST("/mcp/messages", func(c *gin.Context) {
+		// Lê o corpo para registrar o método JSON-RPC e o nome da ferramenta, e
+		// devolve o corpo ao request para o handler do SDK não ver um stream
+		// vazio. É o que responde a pergunta que faltava: o cliente chega a
+		// enviar `tools/call`, e com que nome?
+		corpo, _ := io.ReadAll(c.Request.Body)
+		c.Request.Body = io.NopCloser(bytes.NewReader(corpo))
+
+		var envelope struct {
+			ID     any    `json:"id"`
+			Method string `json:"method"`
+			Params struct {
+				Name string `json:"name"`
+			} `json:"params"`
+		}
+		_ = json.Unmarshal(corpo, &envelope)
+
 		logger.Info("post de mensagem",
 			"session_id", c.Query("sessionId"),
-			"tool_hint", c.GetHeader("X-Tool"),
+			"metodo", envelope.Method,
+			"tool", envelope.Params.Name,
+			"tem_id", envelope.ID != nil,
+			"bytes", len(corpo),
 		)
 		mensagensHandler.ServeHTTP(c.Writer, c.Request)
 	})
