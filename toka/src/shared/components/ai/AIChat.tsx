@@ -38,6 +38,7 @@ import {
   ToolEvent,
 } from "../../services/ai.service";
 import { MessageContent } from "./MessageContent";
+import { decidirDesfechoDoStream } from "../../utils/chatStreamOutcome";
 import { ToolCallBadge } from "./ToolCallBadge";
 import { ActionCard, type SuiteeAction } from "./ActionCard";
 import { ResultCards, type SuiteeCardsBlock } from "./ResultCards";
@@ -181,6 +182,15 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   const automaticRetryRef = useRef(false);
   const lastEventAtRef = useRef(0);
   const watchdogAbortedRef = useRef(false);
+  // O stream pode fechar sem `done` nem `error` — o backend perde a conexão no
+  // meio (ferramenta MCP falhando, por exemplo) e o `chatStream` resolve como se
+  // tivesse acabado. Sem esta marca, o `finally` não distingue "terminou" de
+  // "morreu no meio": o usuário fica com a resposta truncada, ou com a bolha
+  // "Analisando..." quando o preâmbulo já tinha chegado.
+  const conclusaoRecebidaRef = useRef(false);
+  // `error` é uma conclusão declarada pelo backend: a mensagem já foi mostrada,
+  // então o finally não deve tratar como queda de conexão.
+  const erroRecebidoRef = useRef(false);
   const isTypingRef = useRef(false);
   const sendingRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -621,6 +631,18 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     })();
   }, [open, lastConversationStorageKey]);
 
+  // Substitui a última bolha do assistente em vez de empilhar outra: evita a
+  // bolha órfã ("Analisando...") ficar acima da mensagem de erro.
+  const substituirUltimaBolha = (content: string) => {
+    setMessages((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && last.role === "assistant") {
+        return [...prev.slice(0, -1), { ...last, content, streaming: false }];
+      }
+      return [...prev, { id: Date.now().toString(), role: "assistant", content, timestamp: new Date(), streaming: false }];
+    });
+  };
+
   const sendMessage = async (text: string, opts?: { retry?: boolean }) => {
     if (!text.trim()) return;
     if (sendingRef.current) return;
@@ -629,6 +651,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     abortRef.current?.abort();
     gotAssistantMessageRef.current = false;
     watchdogAbortedRef.current = false;
+    conclusaoRecebidaRef.current = false;
+    erroRecebidoRef.current = false;
     lastEventAtRef.current = Date.now();
     hasUserInteractedRef.current = true;
     setSlashOpen(false);
@@ -763,6 +787,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             });
           }
           if (evt.type === "done") {
+            conclusaoRecebidaRef.current = true;
             setIsTyping(false);
             setExecutingActionId(null);
             isToolingRef.current = false;
@@ -789,6 +814,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             }
           }
           if (evt.type === "error") {
+            erroRecebidoRef.current = true;
+            conclusaoRecebidaRef.current = true;
             console.error("[Suitee Intelligence] SSE error", evt.data, JSON.stringify(evt.data || {}));
             setIsTyping(false);
             setExecutingActionId(null);
@@ -877,34 +904,55 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         }
         return prev;
       });
-      // Stream morreu sem resposta renderizável: reconecta UMA vez (o backend
-      // é resiliente a reconexões; o problema é a queda do stream no meio).
-      // Se a reconexão também falhar, mostra mensagem honesta.
-      if (!gotAssistantMessageRef.current) {
+      // O stream pode fechar de três formas, e só duas são conclusões. A
+      // terceira — fechar sem `done` nem `error` — é a conexão caindo no meio, e
+      // era justamente a que passava batido: o preâmbulo do modelo já marca a
+      // resposta como "tem conteúdo", então o caminho antigo só disparava quando
+      // NADA chegava, e o usuário ficava com uma resposta truncada (ou com a
+      // bolha "Analisando..." parada) sem saber que algo falhou.
+      const desfecho = decidirDesfechoDoStream({
+        conclusaoRecebida: conclusaoRecebidaRef.current,
+        erroRecebido: erroRecebidoRef.current,
+        abortadoPorWatchdog: watchdogAbortedRef.current,
+        temConteudo: gotAssistantMessageRef.current,
+      });
+
+      if (desfecho === "reconectar") {
+        // Sem conteúdo nenhum: reconecta UMA vez (o backend é resiliente a
+        // reconexões; o problema é a queda do stream no meio).
         if (!automaticRetryRef.current) {
           automaticRetryRef.current = true;
           toast.info("A resposta não chegou. Tentando novamente…");
           void sendMessage(text, { retry: true });
         } else {
           automaticRetryRef.current = false;
-          setMessages((prev) => {
-            const last = prev[prev.length - 1];
-            if (last && last.role === "assistant") {
-              return [
-                ...prev.slice(0, -1),
-                {
-                  id: Date.now().toString(),
-                  role: "assistant",
-                  content: "A resposta não chegou — a conexão pode ter sido interrompida. Tente novamente.",
-                  timestamp: new Date(),
-                  streaming: false,
-                },
-              ];
-            }
-            return prev;
-          });
+          substituirUltimaBolha(
+            "A resposta não chegou — a conexão pode ter sido interrompida. Tente novamente.",
+          );
           setShowSuggestions(true);
         }
+      } else if (desfecho === "resposta-incompleta") {
+        // Conteúdo parcial + conexão caída: o que está na tela parece uma
+        // resposta completa, então precisa dizer que não é. Ao reconectar, o
+        // texto pela metade seria confundido com a resposta final.
+        automaticRetryRef.current = false;
+        console.warn("[Suitee Intelligence] stream encerrado sem conclusão, com conteúdo parcial");
+        toast.error("A resposta foi interrompida no meio. Tente novamente.");
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
+          if (last && last.role === "assistant") {
+            return [
+              ...prev.slice(0, -1),
+              {
+                ...last,
+                streaming: false,
+                content: `${last.content ?? ""}\n\n_(resposta interrompida — a conexão caiu no meio; envie de novo para completar)_`,
+              },
+            ];
+          }
+          return prev;
+        });
+        setShowSuggestions(true);
       }
     }
   };
@@ -922,6 +970,9 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
 
     abortRef.current?.abort();
     gotAssistantMessageRef.current = false;
+    // Ciclo proprio: nao herda as marcas do envio anterior.
+    conclusaoRecebidaRef.current = false;
+    erroRecebidoRef.current = false;
     hasUserInteractedRef.current = true;
     sendingRef.current = true;
     setExecutingActionId(actionId);
@@ -999,6 +1050,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             });
           }
           if (evt.type === "done") {
+            conclusaoRecebidaRef.current = true;
             setIsTyping(false);
             setExecutingActionId(null);
             isToolingRef.current = false;
@@ -1011,6 +1063,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             });
           }
           if (evt.type === "error") {
+            erroRecebidoRef.current = true;
+            conclusaoRecebidaRef.current = true;
             console.error("[Suitee Intelligence] SSE error (action)", evt.data, JSON.stringify(evt.data || {}));
             setIsTyping(false);
             setExecutingActionId(null);
