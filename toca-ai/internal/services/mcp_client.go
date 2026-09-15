@@ -120,6 +120,25 @@ func (c *MCPClient) Connect(ctx context.Context, tenantID, authToken string) (*M
 		"Authorization": "Bearer " + authToken,
 	}
 
+	// O stream SSE da sessão NÃO pode herdar o ciclo de vida do request HTTP.
+	//
+	// `Start(ctx)` amarra o stream ao contexto recebido: quando o request
+	// termina — ou o cliente desconecta — o Go cancela esse contexto, o stream
+	// SSE cai e a sessão é removida do mapa do servidor. Qualquer chamada de
+	// ferramenta que chegue depois recebe 400 "Invalid session ID", e a que
+	// estava em voo espera os 60s de timeout.
+	//
+	// Medido: com 3 ferramentas em um ciclo, as duas primeiras completavam
+	// (37ms e 47ms) e a terceira falhava porque o stream fechou 0,7ms antes de
+	// ela chegar. O hook de perda de conexão registrou `context canceled` — o
+	// cancelamento do request, não uma queda de rede.
+	//
+	// `WithoutCancel` preserva tenant e token (que o servidor MCP lê dos
+	// headers e do contexto) e solta só o cancelamento. A sessão passa a viver
+	// até o handler fechá-la explicitamente (`defer session.Close()`), que é o
+	// dono do ciclo.
+	sessionCtx := context.WithoutCancel(ctx)
+
 	// Retry com backoff: conexões simultâneas (listTools + chat) podem colidir
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -142,13 +161,21 @@ func (c *MCPClient) Connect(ctx context.Context, tenantID, authToken string) (*M
 			continue
 		}
 
-		if err := mcpClient.Start(ctx); err != nil {
+		// O hook de perda de conexão é a única forma de saber que o stream SSE
+		// caiu. Sem ele, uma sessão que morre no meio de um ciclo de ferramentas
+		// é indistinguível de um cliente usando sessão errada — o sintoma dos
+		// dois é o mesmo timeout de 60s no CallTool.
+		mcpClient.OnConnectionLost(func(err error) {
+			logger.Error("mcp stream sse caiu", "endpoint", endpoint, "erro", errString(err))
+		})
+
+		if err := mcpClient.Start(sessionCtx); err != nil {
 			_ = mcpClient.Close()
 			lastErr = err
 			continue
 		}
 
-		ctxInit, cancel := context.WithTimeout(ctx, 15*time.Second)
+		ctxInit, cancel := context.WithTimeout(sessionCtx, 15*time.Second)
 		initReq := mcp.InitializeRequest{
 			Params: mcp.InitializeParams{
 				ClientInfo: mcp.Implementation{
