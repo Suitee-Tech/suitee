@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -24,6 +25,21 @@ func NewChatHandler(chat *services.ChatService, mcp *services.MCPClient) *ChatHa
 
 func (h *ChatHandler) Chat(c *gin.Context) {
 	ctx := c.Request.Context()
+
+	// Vigia o cancelamento do request e registra QUEM cancelou.
+	//
+	// O sintoma e sempre o mesmo: o stream fecha em ~1,3s com "context
+	// canceled", sem erro no servidor e sem abort no frontend (instrumentado).
+	// Como `context canceled` e igual para "o cliente desconectou" e "alguem
+	// cancelou aqui dentro", o log sozinho nao distingue — e a pilha de quem
+	// chamou o cancel e a unica evidencia que separa os dois.
+	go func() {
+		<-ctx.Done()
+		logger.Warn("contexto do request de chat terminou",
+			"erro", ctx.Err().Error(),
+			"stack", string(debug.Stack()),
+		)
+	}()
 
 	var req domain.ChatRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
