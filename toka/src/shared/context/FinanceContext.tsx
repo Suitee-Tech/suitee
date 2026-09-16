@@ -1,3 +1,4 @@
+import { listAllCharges, listAllTransfers, listAllTransactions } from "../services/financialLists";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { Transaction } from "../types/transaction";
@@ -48,7 +49,7 @@ type FinanceContextValue = {
   transfers: OwnerTransfer[];
   addTransfer: (data: CreateTransferDTO) => Promise<void>;
   approveTransfer: (id: string) => Promise<void>;
-  processTransfer: (id: string) => Promise<void>;
+  processTransfer: (id: string, evidence?: { proof_url?: string; note?: string }) => Promise<void>;
 
   collections: Collection[];
   addCollection: (data: CreateCollectionDTO) => Promise<void>;
@@ -94,10 +95,10 @@ const normalizeTransactionStatus = (status: TransactionDTO["status"]): Transacti
       return "Em Atraso";
     case "REVERSED":
     case "ESTORNADO":
-      // A reversão gera um lançamento negativo separado. Para as telas
-      // legadas de três estados, o original continua liquidado e não pode
-      // voltar a aparecer como pendente/acionável.
-      return "Pago";
+      return "Estornado";
+    case "CANCELLED":
+    case "CANCELADO":
+      return "Cancelado";
     case "PENDING":
     case "PENDENTE":
     default:
@@ -200,6 +201,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       sourceEventID: dto.source_event_id,
       operationID: dto.operation_id,
       postingID: dto.posting_id,
+      recordSource: "transaction",
     }),
     [],
   );
@@ -211,7 +213,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setLoading((p) => ({ ...p, transactions: true }));
         setErrors((p) => ({ ...p, transactions: null }));
         try {
-          const response = await retry(() => transactionService.getAll(), { attempts: 2, baseDelayMs: 300 });
+          const response = await retry(async () => ({ data: await listAllTransactions() }), { attempts: 2, baseDelayMs: 300 });
           if (runId !== runIdRef.current) return;
           if (financeVersionRef.current !== fetchVersion) return;
           const data = unwrapApiData<TransactionDTO[]>(response);
@@ -240,7 +242,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setLoading((p) => ({ ...p, charges: true }));
         setErrors((p) => ({ ...p, charges: null }));
         try {
-          const response = await retry(() => chargeService.getAll(), { attempts: 2, baseDelayMs: 300 });
+          const response = await retry(async () => ({ data: await listAllCharges() }), { attempts: 2, baseDelayMs: 300 });
           if (runId !== runIdRef.current) return;
           const data = unwrapApiData<Charge[]>(response);
           if (Array.isArray(data)) setCharges(data);
@@ -286,7 +288,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setLoading((p) => ({ ...p, transfers: true }));
         setErrors((p) => ({ ...p, transfers: null }));
         try {
-          const response = await retry(() => transferService.getAll(), { attempts: 2, baseDelayMs: 300 });
+          const response = await retry(async () => ({ data: await listAllTransfers() }), { attempts: 2, baseDelayMs: 300 });
           if (runId !== runIdRef.current) return;
           const data = unwrapApiData<OwnerTransfer[]>(response);
           if (Array.isArray(data)) setTransfers(data);
@@ -841,10 +843,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     }
   }, [beginFinanceMutation]);
 
-  const processTransfer = useCallback(async (id: string) => {
+  const processTransfer = useCallback(async (id: string, evidence?: { proof_url?: string; note?: string }) => {
     const isCurrent = beginFinanceMutation(`transfer:${id}`);
     try {
-      const response = await transferService.process(id);
+      const response = await transferService.process(id, evidence);
       if (!isCurrent()) return;
       let updated = unwrapApiData<OwnerTransfer | null>(response);
       if (!updated?.id) {

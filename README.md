@@ -104,6 +104,18 @@ make logs ENV=local SERVICE=gateway
 make down ENV=local
 ```
 
+Se o banco já está configurado e você não quer iniciar o Supabase CLI, use
+`make up ENV=local SUPABASE_LOCAL=0`.
+
+O MinIO local usa a imagem oficial no Quay com versão e digest fixos. Se um
+download falhar e o Compose também listar `No such image` para outros serviços,
+baixe novamente as imagens externas antes de repetir o `make up`:
+
+```bash
+docker compose --env-file .env -f docker-compose.yml --profile frontend pull --ignore-buildable
+make up ENV=local SUPABASE_LOCAL=0
+```
+
 ## 🧠 Serviços de IA e documentos
 
 O Compose principal inclui `toca-mcp`, `toca-ai` e `toca-ocr`. O OCR é interno à rede Docker, é acessado sob demanda pelo serviço de IA e integra a cadeia de build/deploy de produção. Esses serviços exigem as variáveis descritas em `.env.example`.

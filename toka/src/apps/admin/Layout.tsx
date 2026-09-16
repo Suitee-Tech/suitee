@@ -364,6 +364,10 @@ export function Layout() {
                     variant="ghost"
                     size="icon"
                     onClick={toggleFocusMode}
+                    // O tooltip não é nome acessível: sem aria-label, leitor de
+                    // tela anuncia só "botão" e o ícone não diz o que faz.
+                    aria-label={focusMode ? "Desativar Modo Foco" : "Ativar Modo Foco"}
+                    aria-pressed={focusMode}
                     className={clsx(
                       "relative size-9 rounded-full",
                       focusMode ? "bg-primary/15 text-primary hover:bg-primary/15" : "text-muted-foreground",

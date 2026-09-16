@@ -39,6 +39,7 @@ function CRMProvidersInner({ children }: { children: ReactNode }) {
       canReadBrokers={can("brokers:read")}
       listCompanyMembers={settingsService.listCompanyMembers}
       getPermissions={settingsService.getPermissions}
+      me={user ? { id: user.id, name: user.fullname || user.email, avatar_url: user.avatar_url, role: user.role } : undefined}
     >
       <SharedContractsProvider
         isAuthenticated={isAuthenticated}

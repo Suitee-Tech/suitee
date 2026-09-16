@@ -186,7 +186,7 @@ func TestTransactionHandler_SettleReversedReturnsConflict(t *testing.T) {
 	repo.byID[entry.ID] = entry
 	router := transactionHandlerRouter(repo)
 
-	request := httptest.NewRequest(http.MethodPost, "/transactions/"+entry.ID+"/settle", bytes.NewBufferString(`{}`))
+	request := httptest.NewRequest(http.MethodPost, "/transactions/"+entry.ID+"/settle", bytes.NewBufferString(`{"proof_url":"https://files.example/baixa.pdf"}`))
 	request.Header.Set("Content-Type", "application/json")
 	responseRecorder := httptest.NewRecorder()
 	router.ServeHTTP(responseRecorder, request)
@@ -203,7 +203,7 @@ func TestTransactionHandler_SettleUnknownIDReturnsNotFound(t *testing.T) {
 	repo := newTransactionHandlerRepo()
 	router := transactionHandlerRouter(repo)
 
-	request := httptest.NewRequest(http.MethodPost, "/transactions/not-a-transaction/settle", bytes.NewBufferString(`{}`))
+	request := httptest.NewRequest(http.MethodPost, "/transactions/not-a-transaction/settle", bytes.NewBufferString(`{"proof_url":"https://files.example/baixa.pdf"}`))
 	request.Header.Set("Content-Type", "application/json")
 	responseRecorder := httptest.NewRecorder()
 	router.ServeHTTP(responseRecorder, request)

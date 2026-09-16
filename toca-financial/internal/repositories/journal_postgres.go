@@ -83,6 +83,12 @@ func (r *journalPostgresRepository) UpdateStatus(ctx context.Context, entry *jou
 	if err != nil {
 		return false, fmt.Errorf("marshal journal entry: %w", err)
 	}
+	// Mesmo padrão de charge/transfer/transaction: versão esperada como texto
+	// UTC RFC3339 para que o parse do metadata e o parâmetro arredondem igual.
+	expectedStr := ""
+	if !expected.IsZero() {
+		expectedStr = expected.UTC().Format(time.RFC3339Nano)
+	}
 	result, err := r.db.Exec(ctx, `
 		UPDATE financial.journal_entries
 		SET metadata = $1, updated_at = $2
@@ -90,10 +96,10 @@ func (r *journalPostgresRepository) UpdateStatus(ctx context.Context, entry *jou
 		  AND tenant_id = $4
 		  AND deleted_at IS NULL
 		  AND (
-			NULLIF(metadata->>'updated_at', '')::timestamptz = $5
+			NULLIF(metadata->>'updated_at', '')::timestamptz = NULLIF($5, '')::timestamptz
 			OR ($6 AND NOT (metadata ? 'updated_at'))
 		  )
-	`, string(metadata), entry.UpdatedAt, entry.ID, entry.TenantID, expected, expected.IsZero())
+	`, string(metadata), entry.UpdatedAt, entry.ID, entry.TenantID, expectedStr, expected.IsZero())
 	if err != nil {
 		return false, err
 	}
@@ -124,6 +130,45 @@ func (r *journalPostgresRepository) AccountBalance(ctx context.Context, tenantID
 		return 0, fmt.Errorf("journal account balance: %w", err)
 	}
 	return balance, nil
+}
+
+// AccountBalanceByFlow agrega o saldo de uma conta por modalidade econômica
+// (leg.flow = sale|rent|vazio). É a base do desdobramento do plano de contas
+// em receita de compra/venda versus locação.
+func (r *journalPostgresRepository) AccountBalanceByFlow(ctx context.Context, tenantID string, account journal.Account) (map[string]int64, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT COALESCE(leg->>'flow', ''),
+		       COALESCE(SUM(
+		           CASE
+		               WHEN leg->>'direction' = 'debit' THEN COALESCE((leg->>'amount_cents')::bigint, 0)
+		               ELSE -COALESCE((leg->>'amount_cents')::bigint, 0)
+		           END
+		       ), 0)
+		FROM financial.journal_entries,
+		     LATERAL jsonb_array_elements(metadata->'legs') AS leg
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (leg->>'account') = $2
+		GROUP BY COALESCE(leg->>'flow', '')
+	`, tenantID, string(account))
+	if err != nil {
+		return nil, fmt.Errorf("journal account balance by flow: %w", err)
+	}
+	defer rows.Close()
+
+	out := make(map[string]int64)
+	for rows.Next() {
+		var flow string
+		var balance int64
+		if err := rows.Scan(&flow, &balance); err != nil {
+			return nil, err
+		}
+		out[flow] = balance
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *journalPostgresRepository) List(ctx context.Context, tenantID, contractID string, limit, offset int64) ([]*journal.Entry, int64, error) {

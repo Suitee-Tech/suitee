@@ -2,6 +2,7 @@ package transaction
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -101,5 +102,24 @@ func TestValidateUsesTypeForDirectionAndNegativeOnlyForReversal(t *testing.T) {
 	reversal.Value = -10
 	if err := reversal.Validate(); err != nil {
 		t.Fatalf("reversal rejected negative counter-posting: %v", err)
+	}
+}
+
+func TestValidateRejectsOversizedPaymentPlan(t *testing.T) {
+	tx := Transaction{
+		Type:        TypeReceita,
+		Status:      StatusPending,
+		Value:       100,
+		TenantID:    "tenant-1",
+		Description: "posting",
+		PaymentPlan: strings.Repeat("x", 513),
+	}
+	if err := tx.Validate(); err == nil || !strings.Contains(err.Error(), "payment_plan") {
+		t.Fatalf("oversized payment plan must be rejected, got %v", err)
+	}
+
+	tx.PaymentPlan = "Entrada + 11x de R$ 8.333,33"
+	if err := tx.Validate(); err != nil {
+		t.Fatalf("legitimate payment plan must be accepted: %v", err)
 	}
 }

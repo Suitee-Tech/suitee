@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Loader2, Mail, MessageCircle, Phone } from "lucide-react";
 import { toast } from "sonner";
-import { settingsService, type UserConsent } from "../../../shared/services/settings.service";
+import { portalService } from "../services/portal.service";
+import type { UserConsent } from "../../../shared/services/settings.service";
 
 const EMPTY_CONSENT: UserConsent = {
   marketing_emails: false,
@@ -16,9 +17,9 @@ export function MarketingConsentCard() {
 
   useEffect(() => {
     let cancelled = false;
-    settingsService
+    portalService
       .getPreferences()
-      .then((p) => {
+      .then((p: any) => {
         if (cancelled) return;
         setConsent(p.consent ?? EMPTY_CONSENT);
       })
@@ -36,7 +37,7 @@ export function MarketingConsentCard() {
     setConsent((c) => ({ ...c, [key]: next }));
     setSaving(key);
     try {
-      await settingsService.patchPreferences({
+      await portalService.patchPreferences({
         consent: { ...consent, [key]: next } as UserConsent,
       });
       toast.success(next ? "Aceite registrado. Você passa a receber comunicações nesse canal." : "Aceite revogado.");

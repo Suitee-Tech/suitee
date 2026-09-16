@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
+import { Fragment } from "react";
 import type { NavigateFunction } from "react-router";
 import {
  AlertCircle,
@@ -40,6 +41,14 @@ import { Can } from "../../../lib/permissions/Can";
 import { availableChargeActions, mapChargeStatus } from "../../utils/charge";
 import type { FilterAction } from "./state";
 import { formatCurrency, StatusBadge } from "./presentation";
+import { groupFinanceList, groupHeaderCell } from "./listGroups";
+import { formatCompetencia, formatISODateBR } from "../../utils/format";
+import {
+ chargeReceivableAmounts,
+ reconcileReceivableTransactions,
+ transactionReceivableAmounts,
+} from "../../lib/finance/economicRecords";
+import { normalizeStatus } from "../../lib/lancamentos/status";
 import type { FinanceAuditSelection, FinanceConfirmOptions, FinanceEditSelection } from "./sectionTypes";
 
 type MarkingPaidSelection = { chargeId: string; defaultAmount: number };
@@ -69,6 +78,22 @@ type CobrancasSectionProps = {
  closeConfirm: () => void;
 };
 
+const chargeStatusPriority = (status: string): number => {
+ const s = (status || '').toUpperCase();
+ if (s === 'OVERDUE') return 0;      // crítico — em atraso
+ if (s === 'PENDING') return 1;      // a vencer (mais atual / próximo)
+ if (s === 'PARTIALLY_PAID') return 2;
+ if (s === 'PAID') return 3;
+ return 4;                            // CANCELLED / outros
+};
+const transactionStatusPriority = (status: string): number => {
+ const canonical = normalizeStatus('transaction', status);
+ if (canonical === 'vencido') return 0;
+ if (canonical === 'pendente' || canonical === 'parcial') return 1;
+ if (canonical === 'pago') return 3;
+ return 2;
+};
+
 export function CobrancasSection({
  charges,
  contracts,
@@ -96,49 +121,80 @@ export function CobrancasSection({
  const handleTabChange = (tab: string) => {
   filtersDispatch({ type: "SET_COBRANCA_SUB_TAB", tab: tab as "todas" | "cobrancas" });
  };
+ const reconciliation = reconcileReceivableTransactions(charges, transactions);
+ const unresolvedProjectionIDs = new Set(reconciliation.unresolvedProjectionIDs);
+
  // Map charges from backend
  const chargesList = charges.map((ch: Charge) => {
  const contract = contracts.find(c => c.id === ch.contract_id);
  const mappedStatus = mapChargeStatus(ch.status);
+ const amounts = chargeReceivableAmounts(ch);
+ const filterStatus = mappedStatus === 'Cancelada' || mappedStatus === 'Reversada' ? 'Encerrado' : mappedStatus;
  return {
  id: ch.id,
  tipo: 'Cobrança',
  pessoa: contract?.client || ch.tenant_party_id || 'Inquilino',
- imovel: contract?.property_title || ch.property_id || 'N/A',
+ imovel: contract?.property_title || ch.property_id || '—',
  valor: ch.total_amount,
- data: ch.due_date ? ch.due_date.split('T')[0] : ch.created_at.split('T')[0],
+ data: formatISODateBR(ch.due_date || ch.created_at),
+ recebidoEm: formatISODateBR(ch.paid_at),
  status: mappedStatus,
- categoria: ch.type || 'Aluguel/Venda',
- desc: ch.description || `Cobrança ${ch.reference_month}`,
+ categoria: ({ SALE: 'Venda', RENT: 'Locação', UTILITY: 'Encargos', MAINTENANCE: 'Manutenção/Vistoria', OTHER: 'Outros' } as Record<string, string>)[ch.type] || ch.type || 'Aluguel/Venda',
+ desc: ch.description || `Cobrança ${formatCompetencia(ch.reference_month)}`,
  contractId: ch.contract_id,
  _source: 'charge' as const,
  _chargeId: ch.id,
+ _sortDate: ch.due_date || ch.created_at,
+ _priority: chargeStatusPriority(ch.status),
+ _filterStatus: filterStatus,
+ _includedInTotals: true,
+ _paidAmount: amounts.paid,
+ _pendingAmount: amounts.pending,
+ _lateAmount: amounts.overdue,
  };
  });
 
- // Map legacy transactions (maintenance charges and manual launches)
- const txList = transactions.map(tx => {
+ // Mantém somente recebíveis independentes. Faturas e espelhos ligados a uma
+ // Charge são projeções do mesmo fato econômico e não viram uma segunda linha.
+ const txList = reconciliation.transactions.map(tx => {
  const contract = contracts.find(c => c.id === tx.contractId);
  const isMaintenance = tx.description.includes('OS ') || tx.description.includes('Manutenção') || tx.description.includes('Serviço de');
+ const isUnresolvedProjection = unresolvedProjectionIDs.has(tx.id);
+ const amounts = isUnresolvedProjection ? { paid: 0, pending: 0, overdue: 0 } : transactionReceivableAmounts(tx);
+ const canonicalStatus = normalizeStatus('transaction', tx.status);
+ const filterStatus = canonicalStatus === 'cancelado' || canonicalStatus === 'revertido' ? 'Encerrado' : tx.status;
 
  return {
  id: tx.id,
- tipo: tx.type === 'receita' ? 'Receita' : tx.type === 'despesa' ? 'Despesa' : tx.type,
+ tipo: isUnresolvedProjection ? 'Documento' : 'Receita',
  pessoa: contract?.client || 'Sistema',
  imovel: contract?.property_title || tx.contractId || 'N/A',
  valor: tx.value,
- data: tx.date,
+ data: formatISODateBR(tx.dueDate || tx.date),
+ recebidoEm: formatISODateBR(tx.paymentDate),
  status: tx.status,
- categoria: isMaintenance ? 'Manutenção/Vistoria' : (tx.type === 'receita' ? 'Aluguel/Venda' : 'Taxa/Repasse'),
+ categoria: isUnresolvedProjection ? 'Vínculo a apurar' : (isMaintenance ? 'Manutenção/Vistoria' : 'Aluguel/Venda'),
  desc: tx.description,
  contractId: tx.contractId,
- _source: 'transaction' as const,
+ _source: tx.recordSource === 'invoice' ? 'invoice' as const : 'transaction' as const,
  _chargeId: null as string | null,
+ _sortDate: tx.date,
+ _priority: transactionStatusPriority(tx.status),
+ _filterStatus: filterStatus,
+ _includedInTotals: !isUnresolvedProjection,
+ _paidAmount: amounts.paid,
+ _pendingAmount: amounts.pending,
+ _lateAmount: amounts.overdue,
  };
  });
 
- // Combine: charges first, then transactions
- const transactionsList = [...chargesList, ...txList];
+ // Ordena por prioridade (status) e, dentro da mesma faixa, por vencimento
+ // mais próximo. Itens em atraso/a vencer (atuais) sobem; pagas e outras
+ // competências descem.
+ const transactionsList = [...chargesList, ...txList].sort((a, b) => {
+  if (a._priority !== b._priority) return a._priority - b._priority;
+  return (a._sortDate || '').localeCompare(b._sortDate || '');
+ });
 
  // Apply filters
  const filteredList = transactionsList.filter(t => {
@@ -147,30 +203,24 @@ export function CobrancasSection({
  t.imovel.toLowerCase().includes(cobrancaSearch.toLowerCase()) ||
  t.desc.toLowerCase().includes(cobrancaSearch.toLowerCase()) ||
  t.id.toLowerCase().includes(cobrancaSearch.toLowerCase());
- const matchesStatus = cobrancaStatusFilter === 'Todos' || t.status === cobrancaStatusFilter;
+ const matchesStatus = cobrancaStatusFilter === 'Todos' || t._filterStatus === cobrancaStatusFilter;
  const matchesTab = activeTab === 'cobrancas' ? t.categoria === 'Manutenção/Vistoria' : true;
  return matchesSearch && matchesStatus && matchesTab;
  });
 
- // Summary: prefer charge data for financial totals. Backend devolve status
- // em UPPER (PENDING/PAID/OVERDUE/PARTIALLY_PAID/CANCELLED) — comparações
- // em lower-case acima da correção zeravam os totais.
- const chargesPending = charges
-  .filter((c: Charge) => c.status === 'PENDING' || c.status === 'OVERDUE' || c.status === 'PARTIALLY_PAID')
-  .reduce((acc, c: Charge) => acc + (c.status === 'PARTIALLY_PAID' ? Math.max(0, c.total_amount - (c.paid_amount || 0)) : c.total_amount), 0);
- const chargesPaid = charges.filter((c: Charge) => c.status === 'PAID').reduce((acc, c: Charge) => acc + (c.paid_amount || c.total_amount), 0);
- const chargesLate = charges.filter((c: Charge) => c.status === 'OVERDUE').reduce((acc, c: Charge) => acc + c.total_amount, 0);
- const txPending = transactions.filter(t => t.status === 'Pendente').reduce((acc, t) => acc + Math.abs(t.value), 0);
- const txPaid = transactions.filter(t => t.status === 'Pago').reduce((acc, t) => acc + Math.abs(t.value), 0);
- const txLate = transactions.filter(t => t.status === 'Em Atraso').reduce((acc, t) => acc + Math.abs(t.value), 0);
+ // Dados agrupados por urgência (Em atraso / A vencer / Concluídas)
+ const grouped = groupFinanceList(filteredList, (tx) => tx.status);
 
- const pendingTotal = chargesPending + txPending;
- const paidTotal = chargesPaid + txPaid;
- const lateTotal = chargesLate + txLate;
- const allTotal = pendingTotal + paidTotal;
+ // Cada linha carrega a decomposição do seu próprio valor. Assim uma cobrança
+ // parcial contribui simultaneamente para "Pagas" e "Pendentes", sem duplicar
+ // o valor total do fato econômico.
+ const pendingTotal = filteredList.reduce((sum, item) => sum + item._pendingAmount, 0);
+ const paidTotal = filteredList.reduce((sum, item) => sum + item._paidAmount, 0);
+ const lateTotal = filteredList.reduce((sum, item) => sum + item._lateAmount, 0);
+ const allTotal = pendingTotal + paidTotal + lateTotal;
 
  const dynamicStats = [
- { label: "Total Transações", value: formatCurrency(allTotal), icon: TrendingDown, iconBg: "bg-muted", iconColor: "text-muted-foreground" },
+ { label: "Total consolidado", value: formatCurrency(allTotal), icon: TrendingDown, iconBg: "bg-muted", iconColor: "text-muted-foreground" },
  { label: "Pagas", value: formatCurrency(paidTotal), icon: CheckCircle2, iconBg: "bg-status-ok-soft", iconColor: "text-status-ok" },
  { label: "Pendentes", value: formatCurrency(pendingTotal), icon: Clock, iconBg: "bg-status-warning-soft", iconColor: "text-status-warning" },
  { label: "Em Atraso", value: formatCurrency(lateTotal), icon: AlertCircle, iconBg: "bg-status-critical-soft", iconColor: "text-status-critical" },
@@ -205,6 +255,20 @@ export function CobrancasSection({
  )}
  </AnimatePresence>
 
+ {(reconciliation.consolidatedTransactionIDs.length > 0 || reconciliation.unresolvedProjectionIDs.length > 0) && (
+  <div className="flex flex-wrap items-start gap-2 rounded-xl border border-status-info/30 bg-status-info-soft/50 px-4 py-3 text-sm text-muted-foreground" role="status">
+   <Info className="mt-0.5 h-4 w-4 shrink-0 text-status-info" />
+   <div>
+    {reconciliation.consolidatedTransactionIDs.length > 0 && (
+     <p><strong className="text-foreground">{reconciliation.consolidatedTransactionIDs.length}</strong> projeção(ões) vinculada(s) foram consolidadas na cobrança canônica e não entram novamente nos totais.</p>
+    )}
+    {reconciliation.unresolvedProjectionIDs.length > 0 && (
+     <p><strong className="text-foreground">{reconciliation.unresolvedProjectionIDs.length}</strong> documento(s) aparecem como <strong className="text-foreground">A apurar</strong> e ficam fora do total consolidado até a cobrança vinculada estar disponível.</p>
+    )}
+   </div>
+  </div>
+ )}
+
  <AnimatePresence>
  {!focusMode && (
  <motion.div
@@ -223,17 +287,18 @@ export function CobrancasSection({
               <Button
  variant="outline"
  onClick={() => setExportConfig({
- title: "Relatorio de Cobrancas e Transacoes",
- subtitle: "Modulo Financeiro - suitee",
- filterDescription: [cobrancaSearch && `Busca: "${cobrancaSearch}"`, cobrancaStatusFilter !== 'Todos' && `Status: ${cobrancaStatusFilter}`, activeTab !== 'todas' && 'Apenas Manutencoes'].filter(Boolean).join(' | ') || undefined,
+ title: "Relatório de Cobranças e Transações",
+ subtitle: "Módulo Financeiro — Suíte",
+ filterDescription: [cobrancaSearch && `Busca: "${cobrancaSearch}"`, cobrancaStatusFilter !== 'Todos' && `Status: ${cobrancaStatusFilter}`, activeTab !== 'todas' && 'Apenas Manutenções'].filter(Boolean).join(' | ') || undefined,
  columns: [
  { key: 'id', label: 'ID' },
  { key: 'pessoa', label: 'Pessoa / Contrato' },
- { key: 'imovel', label: 'Imovel' },
+ { key: 'imovel', label: 'Imóvel' },
  { key: 'categoria', label: 'Categoria' },
- { key: 'desc', label: 'Descricao' },
+ { key: 'desc', label: 'Descrição' },
  { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => formatCurrency(v) },
- { key: 'data', label: 'Data' },
+ { key: 'data', label: 'Vencimento' },
+ { key: 'recebidoEm', label: 'Recebido em' },
  { key: 'status', label: 'Status' },
  ],
  data: filteredList,
@@ -245,9 +310,10 @@ export function CobrancasSection({
  { label: 'Em Atraso', value: formatCurrency(lateTotal), color: '#e11d48' },
  ],
  recalcSummary: (d) => {
- const paid = d.filter(t => t.status === 'Pago' || t.status === 'Concluído').reduce((a: number, c: any) => a + c.valor, 0);
- const pending = d.filter(t => t.status === 'Pendente').reduce((a: number, c: any) => a + c.valor, 0);
- const late = d.filter(t => t.status === 'Em Atraso').reduce((a: number, c: any) => a + c.valor, 0);
+ const trusted = d.filter((t: any) => t._includedInTotals !== false);
+ const paid = trusted.reduce((a: number, c: any) => a + (c._paidAmount || 0), 0);
+ const pending = trusted.reduce((a: number, c: any) => a + (c._pendingAmount || 0), 0);
+ const late = trusted.reduce((a: number, c: any) => a + (c._lateAmount || 0), 0);
  return [
  { label: 'Total', value: formatCurrency(paid + pending + late) },
  { label: 'Pagas', value: formatCurrency(paid), color: '#059669' },
@@ -265,12 +331,14 @@ export function CobrancasSection({
                 variant="outline"
                 onClick={() => setAudit({ entityId: '__all__', label: 'Todas as Transacoes' })}
               >
-                <History className="w-4 h-4" /> Historico
+                <History className="w-4 h-4" /> Histórico
               </Button>
             </Can>
-            <Button variant="outline" onClick={() => navigate('/financeiro/regua')}>
-              <Settings className="w-4 h-4" /> Régua
-            </Button>
+            <Can permission="charges:write">
+              <Button variant="outline" onClick={() => navigate('/financeiro/regua')}>
+                <Settings className="w-4 h-4" /> Régua
+              </Button>
+            </Can>
             <Can permission="finance:write">
               <Button
                 onClick={() => setShowNovaCobranca(true)}
@@ -326,7 +394,7 @@ export function CobrancasSection({
  </Button>
  {cobrancaStatusOpen && (
  <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
- {['Todos', 'Pendente', 'Pago', 'Em Atraso'].map(s => (
+ {['Todos', 'Pendente', 'Parcial', 'Pago', 'Em Atraso', 'Encerrado'].map(s => (
  <Button
  key={s}
  variant="ghost"
@@ -350,11 +418,11 @@ export function CobrancasSection({
  type="text"
  value={cobrancaSearch}
  onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'cobranca', search: e.target.value })}
- placeholder="Buscar pessoa, imovel, descricao..."
+ placeholder="Buscar pessoa, imóvel, descrição..."
  className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
- <span className="text-xs text-muted-foreground">{filteredList.length} de {transactionsList.length} movimentacao(oes)</span>
+ <span className="text-xs text-muted-foreground">{filteredList.length} de {transactionsList.length} movimentações</span>
  </div>
  </div>
 
@@ -383,7 +451,7 @@ export function CobrancasSection({
  <th className="py-3 px-4">Imóvel</th>
  <th className="py-3 px-4">Categoria / Descrição</th>
  <th className="py-3 px-4">Valor</th>
- <th className="py-3 px-4">Data</th>
+ <th className="py-3 px-4">Vencimento / Recebimento</th>
  <th className="py-3 px-4">Status</th>
  <th className="py-3 px-4 text-right">Ações</th>
  </tr>
@@ -391,7 +459,10 @@ export function CobrancasSection({
  <tbody className="divide-y divide-border text-sm">
  {loadingInvoices && filteredList.length === 0 ? (
  Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={`sk-${i}`} cols={7} />)
- ) : filteredList.map((tx) => (
+ ) : grouped.map((group) => (
+ <Fragment key={group.key}>
+ <tr className="bg-muted/40">{groupHeaderCell(group.label, group.items.length, 7)}</tr>
+ {group.items.map((tx) => (
  <tr key={tx.id} className="hover:bg-muted/50 transition-colors group">
  <td className="py-4 px-4 font-bold text-foreground">{tx.pessoa}</td>
  <td className="py-4 px-4 text-muted-foreground">{tx.imovel}</td>
@@ -404,22 +475,23 @@ export function CobrancasSection({
  </div>
  </td>
  <td className="py-4 px-4 font-bold text-foreground">{formatCurrency(tx.valor)}</td>
- <td className="py-4 px-4 text-muted-foreground flex items-center gap-1.5 mt-2">
- <Calendar className="w-3.5 h-3.5 text-muted-foreground" /> {tx.data}
+ <td className="py-4 px-4 text-muted-foreground">
+ <div className="flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" /> {tx.data}</div>
+ {tx.recebidoEm && <div className="mt-1 text-xs">Recebido em {tx.recebidoEm}</div>}
  </td>
  <td className="py-4 px-4">
  <StatusBadge status={tx.status} />
  </td>
  <td className="py-4 px-4 text-right">
  <div className="flex items-center justify-end gap-2 relative">
- {tx.status === 'Pendente' || tx.status === 'Parcial' && (
+ {tx._includedInTotals && (tx.status === 'Pendente' || tx.status === 'Parcial') && (
  <Button
  variant="outline"
  size="sm"
  className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft border-status-ok/20"
  onClick={() => {
  if (tx._source === 'charge' && tx._chargeId) {
- setMarkingPaid({ chargeId: tx._chargeId, defaultAmount: tx.valor });
+ setMarkingPaid({ chargeId: tx._chargeId, defaultAmount: tx._pendingAmount + tx._lateAmount });
  } else {
  openConfirm({
  title: 'Confirmar Baixa de Pagamento',
@@ -427,19 +499,13 @@ export function CobrancasSection({
  confirmLabel: 'Confirmar Baixa',
  variant: 'warning',
  doubleConfirm: true,
- doubleConfirmLabel: 'Esta acao altera o status financeiro deste lancamento.',
+ doubleConfirmLabel: 'Esta ação altera o status financeiro deste lançamento.',
  onConfirm: async () => {
- await updateTransaction(tx.id, { status: 'Pago' });
+ const updated = await updateTransaction(tx.id, { status: 'Pago' });
+ if (!updated) return;
  closeConfirm();
  toast.success('Pagamento registrado', {
  description: `${tx.desc || tx.id} - ${formatCurrency(tx.valor)} baixado como pago.`,
- action: {
- label: 'Desfazer',
- onClick: () => {
- updateTransaction(tx.id, { status: 'Pendente' });
- toast.info('Pagamento revertido para Pendente');
- },
- },
  });
  },
  });
@@ -535,13 +601,15 @@ export function CobrancasSection({
  size="icon"
  onClick={() => setAudit({ entityId: tx.id, label: tx.desc })}
  className="size-8 text-muted-foreground"
- title="Historico de alteracoes"
+ title="Histórico de alterações"
  >
  <History className="w-3.5 h-3.5" />
  </Button>
  </div>
  </td>
  </tr>
+ ))}
+ </Fragment>
  ))}
  </tbody>
  </table>

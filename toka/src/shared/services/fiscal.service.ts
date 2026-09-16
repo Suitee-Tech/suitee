@@ -1,33 +1,12 @@
 import api from "./api";
 
-export type NfseStatus = "DRAFT" | "ISSUED" | "CANCELLED" | "ERROR";
+// NFS-e não é emitida nesta versão: não há integração com emissor municipal.
+// O cliente de emissão (listNfse/issueNfse) e seus tipos foram removidos de
+// propósito — reativar a área exige implementar e validar a integração antes,
+// em vez de reexpor um registro interno que não é nota autorizada.
 export type DimobStatus = "PENDING" | "GENERATING" | "READY" | "SUBMITTED" | "ERROR";
 export type InformeStatus = "PENDING" | "GENERATING" | "READY" | "ERROR";
 export type FiscalReportType = "DIMOB" | "NFSE" | "INFORME";
-
-export interface NfseDTO {
-  id: string;
-  number: string;
-  reference_month: string;
-  issue_date: string;
-  amount: number;
-  service_description: string;
-  recipient_name: string;
-  recipient_document: string;
-  status: NfseStatus;
-  pdf_url?: string;
-  xml_url?: string;
-  created_at: string;
-  updated_at: string;
-  tenant_id: string;
-}
-
-export interface IssueNfseDTO {
-  reference_month: string;
-  recipient_id: string;
-  amount: number;
-  service_description: string;
-}
 
 export interface DimobReportDTO {
   id: string;
@@ -101,19 +80,6 @@ class FiscalService {
       `${this.baseUrl}/dimob/generate`,
       { year },
     );
-    return response.data;
-  }
-
-  async listNfse(params?: { month?: string; status?: string; limit?: number; offset?: number }) {
-    const response = await api.get<{ data: NfseDTO[]; meta: any }>(
-      `${this.baseUrl}/nfse`,
-      { params },
-    );
-    return response.data;
-  }
-
-  async issueNfse(data: IssueNfseDTO) {
-    const response = await api.post<{ data: NfseDTO }>(`${this.baseUrl}/nfse`, data);
     return response.data;
   }
 

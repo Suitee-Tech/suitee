@@ -42,6 +42,18 @@ const cashflow: CashFlowReport = {
 };
 
 describe("resultado econômico e caixa", () => {
+  it("separa recebimentos a classificar da receita e mostra a comissão como despesa", () => {
+    render(<DRETable data={{
+      ...dre,
+      revenue: [{ category: 'SALE_INTERMEDIATION', count: 1, total_cents: 5_880_000 }],
+      expense: [{ category: 'Comissão', count: 2, total_cents: 3_528_000 }],
+      unclassified_receipts_cents: 500_000,
+    }} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Recebimentos a classificar: R$ 5.000,00');
+    expect(screen.getByRole('button', { name: /Receita própria R\$\s*58.800,00/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Despesas próprias -R\$\s*35.280,00/ })).toBeInTheDocument();
+    expect(screen.getByText('Resultado da imobiliária').nextElementSibling).toHaveTextContent('R$ 23.520,00');
+  });
   it("apresenta somente a parcela própria como receita e explica a titularidade", () => {
     render(<DRETable data={dre} />);
 
@@ -51,7 +63,7 @@ describe("resultado econômico e caixa", () => {
     expect(screen.getByRole("button", { name: /Despesas próprias R\$\s*0,00/ })).toBeInTheDocument();
     expect(screen.queryByText(/-R\$\s*0,00/)).not.toBeInTheDocument();
     expect(screen.queryByText("R$ 980.000,00")).not.toBeInTheDocument();
-    expect(screen.getByText(/Valores de proprietários, corretores e parceiros/)).toBeInTheDocument();
+    expect(screen.getByText(/Repasses a proprietários e parceiros liquidam obrigações de terceiros/)).toBeInTheDocument();
   });
 
   it("mantém o recebimento bruto no caixa e o distingue do resultado", () => {

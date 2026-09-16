@@ -1,7 +1,7 @@
 import { CalendarDays, CheckCircle2, Clock3, WalletCards } from "lucide-react";
 
 import { Progress } from "../../ui/progress";
-import { formatMoneyBR } from "../../utils/format";
+import { formatMoneyBR, formatCompetencia } from "../../utils/format";
 
 export interface RentalFundingEntryView {
   payment_id: string;
@@ -19,11 +19,8 @@ interface RentalFundingProgressCardProps {
 }
 
 const competenceLabel = (referenceMonth: string) => {
-  const match = /^(\d{4})-(\d{2})$/.exec(referenceMonth || "");
-  if (!match) return referenceMonth || "Competência não informada";
-  return new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(`${match[1]}-${match[2]}-01T00:00:00Z`),
-  );
+  if (!referenceMonth) return "Competência não informada";
+  return formatCompetencia(referenceMonth);
 };
 
 export function RentalFundingProgressCard({

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
@@ -13,6 +14,12 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
+
+// commissionLedgerKey identifies a broker share so the ledger transaction and
+// the Commission aggregate can be linked deterministically.
+func commissionLedgerKey(brokerID, role string) string {
+	return strings.TrimSpace(brokerID) + "\x1f" + strings.ToLower(strings.TrimSpace(role))
+}
 
 // BrokerCommissionHandler is the broker-distribution step of the
 // contract.signed pipeline. It owns the per-broker Transaction ledger
@@ -153,6 +160,20 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		return fmt.Errorf("resolve commission plan: %w", err)
 	}
 	h.storePlan(in, plan)
+	// Snapshot já materializado (ex.: wizard commit materializou o plano
+	// antes da assinatura): a redelivery do contract.signed ou uma re-exec
+	// do materializer não pode duplicar ledger/comissões/payouts do mesmo
+	// plan hash. A composição econômica da charge já foi congelada e é
+	// idempotente (ApplySaleEconomicComposition valida match).
+	materialized, err := h.hasMaterializedSnapshot(ctx, p.TenantID, p.ContractID, p.DealID, plan.PlanHash)
+	if err != nil {
+		return err
+	}
+	if materialized {
+		log.Printf("[INFO] deal %s contract %s already has the materialized commission snapshot (plan_hash=%s); skipping broker step",
+			p.DealID, p.ContractID, plan.PlanHash)
+		return nil
+	}
 	if err := h.freezeSaleComposition(ctx, in, plan); err != nil {
 		return err
 	}
@@ -189,11 +210,12 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		})
 	}
 
-	if err := h.emitLedgerForShares(ctx, in.EventID, p.ContractID, p.TenantID, shares, plan.PlanHash); err != nil {
+	ledgerIDs, err := h.emitLedgerForShares(ctx, in.EventID, p.ContractID, p.TenantID, shares, plan.PlanHash)
+	if err != nil {
 		return err
 	}
 	if h.commissionService != nil {
-		if err := h.persistCommissionEntities(ctx, in, shares, plan.PlanHash); err != nil {
+		if err := h.persistCommissionEntities(ctx, in, shares, plan.PlanHash, ledgerIDs); err != nil {
 			return err
 		}
 	}
@@ -289,7 +311,9 @@ func (h *BrokerCommissionHandler) commissionPlanInput(in ContractFinancialsInput
 		Rules:                rules,
 		TenantSettings:       settings,
 	}
-	if in.CrossCompany != nil {
+	// The event always carries an empty settlement container. Only a resolved
+	// partnership belongs in the fingerprint, as in the preview path.
+	if in.CrossCompany != nil && in.CrossCompany.PartnershipID != "" {
 		planInput.CrossCompany = &CrossCompanyPlanInput{
 			OwnerPercentage:   in.CrossCompany.OwnerPercentage,
 			ClosingPercentage: in.CrossCompany.ClosingPercentage,
@@ -298,6 +322,49 @@ func (h *BrokerCommissionHandler) commissionPlanInput(in ContractFinancialsInput
 		}
 	}
 	return planInput
+}
+
+// hasMaterializedSnapshot reports whether a live commission snapshot for the
+// deal's frozen plan already exists. Both the wizard materializer
+// (pre-signature plan commit) and the deal.contract.signed pipeline call this
+// guard so neither trigger can duplicate the broker ledger, journal entries,
+// Commission entities or payout orders for the same frozen plan.
+//
+// A guarda é escopada no DEAL e no plan hash, e não no contrato. O plan hash é
+// a identidade econômica do negócio: deriva de tipo, valor, percentual de
+// comissão, participações e regras — nada dele vem do contrato. Escopar por
+// contrato deixava a comissão já materializada invisível quando o mesmo
+// negócio era assinado de novo por um aditivo (contrato novo, plano idêntico),
+// e cada assinatura de aditivo criava uma segunda comissão para o mesmo
+// corretor: em produção, um negócio com comissões PAID em 09/09 recebeu o mesmo
+// par de comissões PENDING em 14/09, ao assinar o aditivo, dobrando o valor a
+// pagar. Duas parcelas do mesmo plano (papéis distintos) continuam sendo
+// materializadas: cada uma tem seu próprio plan hash.
+func (h *BrokerCommissionHandler) hasMaterializedSnapshot(ctx context.Context, tenantID, contractID, dealID, planHash string) (bool, error) {
+	if h.commissionService == nil || strings.TrimSpace(dealID) == "" || strings.TrimSpace(planHash) == "" {
+		return false, nil
+	}
+	all, err := h.commissionService.ListByDeal(ctx, tenantID, dealID)
+	if err != nil {
+		return false, fmt.Errorf("list commissions for materialization guard: %w", err)
+	}
+	for _, c := range all {
+		if c == nil || c.PlanHash != planHash {
+			continue
+		}
+		if c.Status == commission.StatusCancelled || c.Status == commission.StatusReversed {
+			continue
+		}
+		if c.ContractID != contractID {
+			// O plano já foi materializado por outro contrato do mesmo negócio
+			// (aditivo). Registra o contrato que materializou para a operação
+			// conseguir distinguir isso de um plano que nunca foi pago.
+			log.Printf("[INFO] commission snapshot for plan_hash=%s already materialized by contract %s; contract %s (deal %s) reuses it",
+				planHash, c.ContractID, contractID, dealID)
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 // hasLegacySyntheticLedger bridges contract.signed deliveries created before
@@ -335,7 +402,11 @@ func (h *BrokerCommissionHandler) hasLegacySyntheticLedger(ctx context.Context, 
 //
 // planHash links the transaction to its resolved commission plan so the
 // inbox view can reconcile Transaction ↔ Commission rows unambiguously.
-func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, eventID, contractID, tenantID string, shares []ResolvedCommissionShare, planHash string) error {
+//
+// Returns the ledger transaction ID per broker share so the Commission
+// aggregate can persist its LedgerTransactionID.
+func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, eventID, contractID, tenantID string, shares []ResolvedCommissionShare, planHash string) (map[string]string, error) {
+	ledgerIDs := make(map[string]string)
 	for _, share := range shares {
 		if share.AmountCents <= 0 {
 			continue
@@ -347,14 +418,18 @@ func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, event
 		tx.BrokerID = share.BrokerID
 		tx.Role = string(share.Role)
 		sourceEventID := events.DeriveNotificationID(eventID, "commission_tx", contractID, share.BrokerID, share.Role)
+		// Deterministic primary key so the Commission aggregate can reference
+		// its ledger row (LedgerTransactionID) across idempotent redeliveries.
+		tx.ID = events.DeriveNotificationID(sourceEventID, "posting")
 		if err := h.txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {
-			return fmt.Errorf("failed to create commission tx for broker %s: %v", share.BrokerID, err)
+			return nil, fmt.Errorf("failed to create commission tx for broker %s: %v", share.BrokerID, err)
 		}
+		ledgerIDs[commissionLedgerKey(share.BrokerID, share.Role)] = tx.ID
 	}
 	if err := h.emitJournalForShares(ctx, eventID, contractID, tenantID, shares); err != nil {
-		return err
+		return nil, err
 	}
-	return nil
+	return ledgerIDs, nil
 }
 
 // emitJournalForShares materializa a perna de dupla entrada de cada comissão no
@@ -410,7 +485,7 @@ func (h *BrokerCommissionHandler) emitFallbackLedger(ctx context.Context, eventI
 //
 // planHash links the Commission entity to its resolved plan so the
 // inbox view can reconcile Transaction ↔ Commission rows unambiguously.
-func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context, in ContractFinancialsInput, shares []ResolvedCommissionShare, planHash string) error {
+func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context, in ContractFinancialsInput, shares []ResolvedCommissionShare, planHash string, ledgerIDs map[string]string) error {
 	p := in.Payload
 	var firstErr error
 	for _, share := range shares {
@@ -424,16 +499,21 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 			continue
 		}
 		sourceEventID := events.DeriveNotificationID(in.EventID, "commission", p.ContractID, share.BrokerID, share.Role)
+		ledgerTransactionID := ledgerIDs[commissionLedgerKey(share.BrokerID, share.Role)]
 		var c *commission.Commission
 		var err error
-		if isRentalDealType(p.Type) {
-			c, err = h.commissionService.CreateRentalWithRoleFromEvent(
+		if isRentalDealType(p.Type) || isSaleDealType(p.Type) {
+			c, err = h.commissionService.createWithRoleFromEventAndLedger(
 				ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role,
 				share.Percentage, float64(share.AmountCents)/100.0, p.TenantID,
-				p.OwnerID, p.CustomerID, p.PropertyID, planHash, share.AmountCents,
+				p.OwnerID, p.CustomerID, p.PropertyID, planHash, ledgerTransactionID, share.AmountCents,
 			)
 		} else {
-			c, err = h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role, share.Percentage, float64(share.AmountCents)/100.0, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID, planHash)
+			c, err = h.commissionService.createWithRoleFromEventAndLedger(
+				ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role,
+				share.Percentage, float64(share.AmountCents)/100.0, p.TenantID,
+				p.OwnerID, p.CustomerID, p.PropertyID, planHash, ledgerTransactionID, 0,
+			)
 		}
 		if err != nil {
 			log.Printf("[WARN] failed to persist Commission for broker %s deal %s: %v", share.BrokerID, p.DealID, err)

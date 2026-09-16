@@ -45,6 +45,73 @@ func (s *FinancialPreviewService) SetCrossCompanyLookup(lookup CrossCompanyLooku
 	s.crossCompany = lookup
 }
 
+// ResolvePlanForDeal resolves the canonical commission plan for a deal — the
+// same resolution used by the preview and contract.signed — so charge payment
+// can apply the sale economic composition on the fly when the charge was
+// created without line items (e.g. plan/charges created before signing).
+func (s *FinancialPreviewService) ResolvePlanForDeal(ctx context.Context, tenantID, dealID string) (*ResolvedCommissionPlan, error) {
+	if s == nil || s.dealClient == nil {
+		return nil, errors.New("financial preview deal client is not configured")
+	}
+	d, err := s.dealClient.GetDeal(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, nil
+	}
+	rules, settings, err := s.loadResolutionInputs(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	bps := make([]contracts.BrokerParticipation, 0, len(d.BrokerParticipations))
+	for _, bp := range d.BrokerParticipations {
+		bps = append(bps, contracts.BrokerParticipation{
+			BrokerID:   bp.BrokerID,
+			Role:       bp.Role,
+			Percentage: bp.Percentage,
+		})
+	}
+	// Espelha o adapter do contract.signed: CommissionPct == 0 é resolvido
+	// pelo default do tenant ANTES do plan hash, para que a composição
+	// econômica aplicada na baixa (RuleVersionID) coincida com o hash das
+	// comissões congeladas no pipeline (mesmo quando o deal não traz
+	// percentual configurado e o default do tenant supre o valor).
+	commissionPct := ResolveCommissionPercentage(d.Type, d.CommissionPct, settings)
+	plan, err := ResolveCommissionPlan(CommissionPlanInput{
+		DealType:             d.Type,
+		DealValue:            d.Value,
+		CommissionPct:        commissionPct,
+		BrokerParticipations: bps,
+		Rules:                rules,
+		TenantSettings:       settings,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("invalid commission plan: %w", err)
+	}
+	return &plan, nil
+}
+
+func (s *FinancialPreviewService) loadResolutionInputs(ctx context.Context, tenantID string) ([]commission.Rule, *tenant_financial_settings.Settings, error) {
+	var rules []commission.Rule
+	var settings *tenant_financial_settings.Settings
+	if s.tenantSettings != nil {
+		ts, err := s.tenantSettings.Get(ctx, tenantID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("load tenant financial settings: %w", err)
+		}
+		settings = ts
+	}
+	if s.commissionRulesService != nil {
+		r, err := s.commissionRulesService.Get(ctx, tenantID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("load commission rules: %w", err)
+		}
+		rules = r
+	}
+	return rules, settings, nil
+}
+
 func NewFinancialPreviewService(
 	dealClient *clients.DealClient,
 	rentalConfigService *RentalChargeConfigService,
@@ -248,7 +315,7 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 	}
 
 	if isRentalDealType(d.Type) {
-		if err := s.appendRentPreview(out, d, startDate, endDate, defaultDueDay); err != nil {
+		if err := s.appendRentPreview(ctx, out, d, startDate, endDate, defaultDueDay); err != nil {
 			return nil, err
 		}
 	} else if isSaleDealType(d.Type) {
@@ -355,7 +422,7 @@ func (s *FinancialPreviewService) normalizeDates(d *clients.DealDTO) (time.Time,
 	return start, end
 }
 
-func (s *FinancialPreviewService) appendRentPreview(out *FinancialPreviewDTO, d *clients.DealDTO, startDate, endDate time.Time, defaultDueDay int) error {
+func (s *FinancialPreviewService) appendRentPreview(ctx context.Context, out *FinancialPreviewDTO, d *clients.DealDTO, startDate, endDate time.Time, defaultDueDay int) error {
 	firstChargeDate := defaultFirstChargeDate(startDate, defaultDueDay)
 	monthlyCents := int64(math.Round(d.Value * 100))
 	if monthlyCents <= 0 {
@@ -363,6 +430,7 @@ func (s *FinancialPreviewService) appendRentPreview(out *FinancialPreviewDTO, d 
 		return nil
 	}
 	charges, err := s.rentalConfigService.BuildChargesPreview(
+		ctx,
 		"preview-"+d.ID,
 		d.TenantID,
 		d.CustomerID,

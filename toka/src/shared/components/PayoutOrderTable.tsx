@@ -1,3 +1,6 @@
+import { listAllPayouts } from "../services/financialLists";
+import { useFinancialRead } from "../hooks/useFinancialRead";
+import { FinanceLoadError } from "./finance/FinanceLoadError";
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Group } from 'lucide-react';
 import { toast } from 'sonner';
@@ -9,10 +12,12 @@ import {
 import { formatMoneyBR } from '../utils/format';
 import { Button } from '../ui/button';
 import { PayoutOrderDetailModal } from './PayoutOrderDetailModal';
+import { ConfirmDialog } from './ConfirmDialog';
+import { useCan } from '../permissions/usePermission';
 
 const STATUS_FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
   { value: '', label: 'Todos' },
-  { value: 'DRAFT', label: 'Aguardando aluguéis' },
+  { value: 'DRAFT', label: 'Aguardando recursos' },
   { value: 'PENDING_REVIEW', label: 'Aguardando revisão' },
   { value: 'APPROVED', label: 'Aprovados' },
   { value: 'PAID', label: 'Pagos' },
@@ -20,7 +25,7 @@ const STATUS_FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
 ];
 
 const STATUS_LABEL: Record<PayoutStatus, string> = {
-  DRAFT: 'Aguardando aluguéis',
+  DRAFT: 'Aguardando recursos',
   PENDING_REVIEW: 'Aguardando revisão',
   APPROVED: 'Aprovado',
   PAID: 'Pago',
@@ -34,27 +39,19 @@ const STATUS_LABEL: Record<PayoutStatus, string> = {
 // Grouping (creates a group_id consolidating several payouts) and bulk
 // Approve. Individual rows expose details + MarkPaid via the slide-over.
 export function PayoutOrderTable() {
-  const [items, setItems] = useState<PayoutOrder[]>([]);
-  const [loading, setLoading] = useState(false);
+  const can = useCan();
+  const canGroup = can('finance:write');
+  const canApprove = can('finance:approve_transfer');
   const [status, setStatus] = useState<PayoutStatus | ''>('PENDING_REVIEW');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [detailOrder, setDetailOrder] = useState<PayoutOrder | null>(null);
+  const [bulkAction, setBulkAction] = useState<'group' | 'approve' | null>(null);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      const { items } = await payoutOrderService.list({ status, limit: 100 });
-      setItems(items);
-    } catch {
-      toast.error('Falha ao carregar repasses.');
-    } finally {
-      setLoading(false);
-    }
-  }, [status]);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
+  const load = useCallback(() => listAllPayouts({ status: status }), [status]);
+  const read = useFinancialRead(`payouts/${status}`, load);
+  const items = read.data ?? [];
+  const loading = read.loading;
+  const refresh = read.retry;
 
   const toggleSelect = (id: string) => {
     setSelected((prev) => {
@@ -69,31 +66,36 @@ export function PayoutOrderTable() {
     () => items.filter((i) => selected.has(i.id)),
     [items, selected]
   );
+  const approvalEligibleItems = useMemo(
+    () => selectedItems.filter((order) => {
+      const outstanding = Math.max(0, (order.funding_required_cents ?? 0) - (order.funded_amount_cents ?? 0));
+      return order.status === 'PENDING_REVIEW' && outstanding === 0;
+    }),
+    [selectedItems],
+  );
 
   const handleGroup = async () => {
-    if (selected.size < 2) {
+    if (selectedItems.length < 2) {
       toast.info('Selecione pelo menos 2 ordens para agrupar.');
       return;
     }
     try {
-      const result = await payoutOrderService.group(Array.from(selected));
+      const result = await payoutOrderService.group(selectedItems.map((order) => order.id));
       toast.success(`${result.updated.length} ordens agrupadas (${result.group_id.slice(0, 8)}).`);
       setSelected(new Set());
-      refresh();
-    } catch {
+      setBulkAction(null);
+      await refresh();
+    } catch (error) {
       toast.error('Falha ao agrupar.');
+      throw error;
     }
   };
 
   const handleBulkApprove = async () => {
-    if (selected.size === 0) return;
+    if (approvalEligibleItems.length === 0) return;
     let ok = 0;
     let fail = 0;
-    for (const order of selectedItems) {
-      const outstanding = Math.max(0, (order.funding_required_cents ?? 0) - (order.funded_amount_cents ?? 0));
-      if (order.status !== 'PENDING_REVIEW' || outstanding > 0) {
-        continue;
-      }
+    for (const order of approvalEligibleItems) {
       try {
         await payoutOrderService.approve(order.id);
         ok++;
@@ -103,8 +105,12 @@ export function PayoutOrderTable() {
     }
     toast.success(`${ok} aprovados${fail ? `, ${fail} falharam` : ''}.`);
     setSelected(new Set());
-    refresh();
+    setBulkAction(null);
+    await refresh();
   };
+
+  if (read.error) return <FinanceLoadError message={read.error} onRetry={refresh} />;
+  if (loading) return <p role="status">Carregando ordens de pagamento…</p>;
 
   return (
     <div className="space-y-4">
@@ -114,21 +120,28 @@ export function PayoutOrderTable() {
             key={opt.value || 'all'}
             size="sm"
             variant={status === opt.value ? 'secondary' : 'outline'}
-            onClick={() => setStatus(opt.value as any)}
+            onClick={() => {
+              setStatus(opt.value as PayoutStatus | '');
+              setSelected(new Set());
+            }}
           >
             {opt.label}
           </Button>
         ))}
         <div className="flex-1" />
-        {selected.size > 0 && (
+        {selectedItems.length > 0 && (
           <>
-            <span className="text-sm text-muted-foreground">{selected.size} selecionado(s)</span>
-            <Button size="sm" variant="outline" onClick={handleGroup} disabled={selected.size < 2}>
-              <Group className="w-4 h-4 mr-1" /> Agrupar selecionadas
-            </Button>
-            <Button size="sm" onClick={handleBulkApprove}>
-              <Check className="w-4 h-4 mr-1" /> Aprovar selecionadas
-            </Button>
+            <span className="text-sm text-muted-foreground">{selectedItems.length} selecionado(s)</span>
+            {canGroup && (
+              <Button size="sm" variant="outline" onClick={() => setBulkAction('group')} disabled={selectedItems.length < 2}>
+                <Group className="w-4 h-4 mr-1" /> Agrupar selecionadas
+              </Button>
+            )}
+            {canApprove && (
+              <Button size="sm" onClick={() => setBulkAction('approve')} disabled={approvalEligibleItems.length === 0}>
+                <Check className="w-4 h-4 mr-1" /> Aprovar {approvalEligibleItems.length || ''} elegível(is)
+              </Button>
+            )}
           </>
         )}
       </div>
@@ -156,7 +169,7 @@ export function PayoutOrderTable() {
             ) : items.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-3 py-6 text-center text-muted-foreground italic">
-                  Nenhum repasse {status ? `em ${status}` : 'cadastrado'}.
+                  Nenhuma ordem {status ? `em ${(STATUS_LABEL[status] || status).toLowerCase()}` : 'cadastrada'}.
                 </td>
               </tr>
             ) : (
@@ -164,7 +177,10 @@ export function PayoutOrderTable() {
                 const fundingRequired = order.funding_required_cents ?? 0;
                 const fundingAmount = order.funded_amount_cents ?? 0;
                 const fundingOutstanding = Math.max(0, fundingRequired - fundingAmount);
-                const selectable = order.status !== 'DRAFT' && fundingOutstanding === 0;
+                const selectable = fundingOutstanding === 0 && (
+                  (order.status === 'PENDING_REVIEW' && (canGroup || canApprove)) ||
+                  (order.status === 'APPROVED' && canGroup)
+                );
                 return (
                 <tr key={order.id} className="border-t border-border hover:bg-muted/20">
                   <td className="px-3 py-2">
@@ -173,7 +189,7 @@ export function PayoutOrderTable() {
                       checked={selected.has(order.id)}
                       onChange={() => toggleSelect(order.id)}
                       disabled={!selectable}
-                      aria-label={selectable ? `Selecionar ordem de ${order.recipient_label || order.recipient_id || 'pagamento'}` : 'Ordem aguardando cobertura por aluguéis'}
+                      aria-label={selectable ? `Selecionar ordem de ${order.recipient_label || order.recipient_id || 'pagamento'}` : fundingOutstanding > 0 ? 'Ordem aguardando cobertura por aluguéis' : 'Ordem encerrada ou indisponível para ação em lote'}
                     />
                   </td>
                   <td className="px-3 py-2 font-medium">
@@ -239,6 +255,18 @@ export function PayoutOrderTable() {
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={bulkAction !== null}
+        title={bulkAction === 'group' ? 'Agrupar ordens selecionadas' : 'Aprovar ordens elegíveis'}
+        description={bulkAction === 'group'
+          ? `${selectedItems.length} ordens receberão o mesmo grupo de consolidação. Os registros individuais continuarão preservados.`
+          : `${approvalEligibleItems.length} ordens cobertas serão aprovadas. Nenhum pagamento será marcado como realizado.`}
+        confirmLabel={bulkAction === 'group' ? 'Confirmar agrupamento' : 'Confirmar aprovação'}
+        variant="default"
+        onConfirm={bulkAction === 'group' ? handleGroup : handleBulkApprove}
+        onCancel={() => setBulkAction(null)}
+      />
     </div>
   );
 }

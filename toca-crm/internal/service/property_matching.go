@@ -216,6 +216,7 @@ func splitLocationTerms(raw string) []string {
 // mock em testes.
 type propertyLookup interface {
 	SearchProperties(ctx context.Context, filter clients.PropertyFilterDTO) ([]clients.PropertyDTO, error)
+	GetPropertyByID(ctx context.Context, id string) (*clients.PropertyDTO, error)
 }
 
 // ErrLeadHasNoPreferences sinaliza que o lead não tem property_interest

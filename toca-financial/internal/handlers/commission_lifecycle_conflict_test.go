@@ -113,7 +113,10 @@ func TestCommissionLifecycleConflictsMapToHTTP409(t *testing.T) {
 			tt.wire(router, handler)
 
 			responseRecorder := httptest.NewRecorder()
-			request := httptest.NewRequest(http.MethodPost, tt.path, strings.NewReader("{}"))
+			// /pay é baixa manual e exige comprovante pela política do tenant;
+			// sem ele o guard responde 400 e o conflito testado não é alcançado.
+			request := httptest.NewRequest(http.MethodPost, tt.path,
+				strings.NewReader(`{"proof_url":"https://files.example/comissao.pdf"}`))
 			request.Header.Set("Content-Type", "application/json")
 			router.ServeHTTP(responseRecorder, request)
 

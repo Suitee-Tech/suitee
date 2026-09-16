@@ -354,6 +354,9 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 			switch allocation.AllocationType {
 			case charge.AllocationTypeRevenue:
 				agencyRevenueCents += allocation.AmountCents
+				if c.Type == charge.TypeSale && allocation.Purpose == charge.AllocationPurposeSaleCommissionBroker {
+					commissionFundedCents += allocation.AmountCents
+				}
 			case charge.AllocationTypeCommissionPayable:
 				commissionPayableCents += allocation.AmountCents
 			case charge.AllocationTypePartnerPayable, charge.AllocationTypeRoyaltyPayable, charge.AllocationTypeTaxWithheld:
@@ -404,7 +407,7 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 	}
 	agencyRetainedCents := baseRevenueCents + intermediationAgencyCents
 	if c.Type == charge.TypeSale {
-		agencyRetainedCents = agencyRevenueCents
+		agencyRetainedCents = agencyRevenueCents - commissionFundedCents
 	}
 	return paidChargeTransferComposition{
 		grossRentCents:             grossCents,
@@ -653,7 +656,7 @@ func (s *TransferService) EnsureForManualSaleReceipt(ctx context.Context, receip
 		GrossCents:             b.GrossCents,
 		OwnerPayableCents:      b.OwnerPayableCents,
 		AvailableCents:         b.OwnerPayableCents,
-		AgencyRevenueCents:     b.AgencyRetainedCents,
+		AgencyRevenueCents:     b.AgencyRetainedCents + b.CommissionPayableCents,
 		CommissionPayableCents: b.CommissionPayableCents,
 		PartnerPayableCents:    b.PartnerPayableCents,
 		AgencyRetainedCents:    b.AgencyRetainedCents,
@@ -673,6 +676,123 @@ func (s *TransferService) EnsureForManualSaleReceipt(ctx context.Context, receip
 		return nil, false, err
 	}
 	return item, true, nil
+}
+
+// EnsureForManualReceipt dispatches a settled manual receipt to the correct
+// owner-obligation materializer according to its economic flow.
+func (s *TransferService) EnsureForManualReceipt(ctx context.Context, receipt *transaction.Transaction, ownerID, propertyID string) (*transfer.OwnerTransfer, bool, error) {
+	if receipt == nil || receipt.EconomicBreakdown == nil {
+		return nil, false, errors.New("manual receipt breakdown is required")
+	}
+	switch receipt.EconomicBreakdown.Flow {
+	case "sale":
+		return s.EnsureForManualSaleReceipt(ctx, receipt, ownerID, propertyID)
+	case "rent":
+		return s.EnsureForManualRentReceipt(ctx, receipt, ownerID, propertyID)
+	default:
+		return nil, false, errors.New("manual receipt has an unsupported economic flow")
+	}
+}
+
+// EnsureForManualRentReceipt materializes the owner obligation released by an
+// operator-posted rental receipt. It mirrors the sale path but carries the
+// recurring administration fee and a "rent" settlement type.
+func (s *TransferService) EnsureForManualRentReceipt(ctx context.Context, receipt *transaction.Transaction, ownerID, propertyID string) (*transfer.OwnerTransfer, bool, error) {
+	if receipt == nil || receipt.EconomicBreakdown == nil || receipt.EconomicBreakdown.Flow != "rent" {
+		return nil, false, errors.New("manual rent receipt breakdown is required")
+	}
+	if transaction.CanonicalStatus(receipt.Status) != transaction.StatusPaid {
+		return nil, false, errors.New("manual rent receipt must be paid before owner transfer")
+	}
+	if strings.TrimSpace(ownerID) == "" || strings.TrimSpace(propertyID) == "" || strings.TrimSpace(receipt.ContractID) == "" {
+		return nil, false, errors.New("manual rent receipt is missing owner, property or contract")
+	}
+	b := receipt.EconomicBreakdown
+	if b.OwnerPayableCents < 0 || b.GrossCents <= 0 || b.AdminFeeCents < 0 ||
+		b.CommissionPoolCents != b.CommissionPayableCents+b.PartnerPayableCents+b.AgencyRetainedCents ||
+		b.GrossCents-b.DiscountCents != b.OwnerPayableCents+b.CommissionPoolCents+b.AdminFeeCents {
+		return nil, false, errors.New("manual rent receipt economic breakdown does not close")
+	}
+	identityRepo, ok := s.repo.(transferTransactionIdentityRepository)
+	if !ok {
+		return nil, false, errors.New("transfer repository cannot identify manual receipt transfers")
+	}
+	existing, err := identityRepo.GetBySourceTransactionID(ctx, receipt.TenantID, receipt.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	if existing != nil {
+		if !sameManualRentTransfer(existing, receipt, ownerID, propertyID) {
+			return nil, false, errors.New("manual receipt transfer exists with another economic composition")
+		}
+		return existing, false, nil
+	}
+	referenceDate := receipt.Date
+	if receipt.PaymentDate != nil {
+		referenceDate = *receipt.PaymentDate
+	}
+	item := transfer.New(receipt.ContractID, ownerID, propertyID, receipt.TenantID, referenceDate.Format("2006-01"), float64(b.GrossCents)/100, 0, 0, 0, nil,
+		fmt.Sprintf("Repasse da locação liberado pelo recebimento manual %s", receipt.ID))
+	item.ID = events.DeriveNotificationID("manual-rent-receipt-transfer", receipt.TenantID, receipt.ID)
+	item.SourceTransactionID = receipt.ID
+	item.SettlementType = "rent"
+	balance, err := transfer.NewOwnerBalance(b.OwnerPayableCents, 0, 0)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := item.SetAllocatedOwnerBalance(balance, b.AdminFeeCents); err != nil {
+		return nil, false, err
+	}
+	item.GrossRent = float64(b.GrossCents) / 100
+	item.EconomicBreakdown = &transfer.EconomicBreakdown{
+		Flow:                       "rent",
+		GrossCents:                 b.GrossCents,
+		OwnerPayableCents:          b.OwnerPayableCents,
+		AvailableCents:             b.OwnerPayableCents,
+		AgencyRevenueCents:         b.AgencyRetainedCents + b.CommissionPayableCents + b.AdminFeeCents,
+		IntermediationRevenueCents: b.CommissionPoolCents,
+		CommissionFundedCents:      b.CommissionFundedCents,
+		AdminFeeCents:              b.AdminFeeCents,
+		CommissionPayableCents:     b.CommissionPayableCents,
+		PartnerPayableCents:        b.PartnerPayableCents,
+		AgencyRetainedCents:        b.AgencyRetainedCents,
+		DiscountCents:              b.DiscountCents,
+	}
+	item.Calculate()
+	if err := s.repo.Create(ctx, item); err != nil {
+		if errors.Is(err, transfer.ErrTransferAlreadyExists) {
+			existing, lookupErr := identityRepo.GetBySourceTransactionID(ctx, receipt.TenantID, receipt.ID)
+			if lookupErr != nil {
+				return nil, false, lookupErr
+			}
+			if existing != nil && sameManualRentTransfer(existing, receipt, ownerID, propertyID) {
+				return existing, false, nil
+			}
+		}
+		return nil, false, err
+	}
+	return item, true, nil
+}
+
+func sameManualRentTransfer(item *transfer.OwnerTransfer, receipt *transaction.Transaction, ownerID, propertyID string) bool {
+	if item == nil || receipt == nil || receipt.EconomicBreakdown == nil || item.EconomicBreakdown == nil || item.OwnerBalance == nil {
+		return false
+	}
+	b := receipt.EconomicBreakdown
+	// Older manual rent transfers stored the entire intermediation as retained.
+	// Accept that exact historical representation on retry without rewriting a
+	// processed transfer or creating a second owner obligation.
+	stored := item.EconomicBreakdown
+	sameSplit := stored.CommissionPayableCents == b.CommissionPayableCents && stored.AgencyRetainedCents == b.AgencyRetainedCents && stored.CommissionFundedCents == b.CommissionFundedCents
+	legacySplit := stored.CommissionPayableCents == 0 && stored.CommissionFundedCents == 0 && stored.IntermediationRevenueCents == 0 && stored.AgencyRetainedCents == b.CommissionPoolCents && b.PartnerPayableCents == 0
+	return item.SourceTransactionID == receipt.ID && item.SourceChargeID == "" && item.TenantID == receipt.TenantID &&
+		item.ContractID == receipt.ContractID && item.OwnerID == ownerID && item.PropertyID == propertyID &&
+		item.SettlementType == "rent" && item.OwnerBalance.TotalCents == b.OwnerPayableCents &&
+		item.EconomicBreakdown.GrossCents == b.GrossCents && item.EconomicBreakdown.OwnerPayableCents == b.OwnerPayableCents &&
+		item.EconomicBreakdown.AdminFeeCents == b.AdminFeeCents &&
+		(sameSplit || legacySplit) &&
+		item.EconomicBreakdown.PartnerPayableCents == b.PartnerPayableCents &&
+		item.EconomicBreakdown.DiscountCents == b.DiscountCents
 }
 
 func sameManualSaleTransfer(item *transfer.OwnerTransfer, receipt *transaction.Transaction, ownerID, propertyID string) bool {
@@ -880,10 +1000,39 @@ func (s *TransferService) Approve(ctx context.Context, tenantID, id, actor, acto
 	return updateTransferIfCurrent(ctx, s.repo, t, expectedVersion)
 }
 
+// Cancel cancela um repasse ainda não processado (PENDING/APPROVED). Um
+// repasse PROCESSED já movimentou caixa e não é cancelável por este caminho —
+// exige estorno explícito da baixa do proprietário. Idempotente.
+func (s *TransferService) Cancel(ctx context.Context, tenantID, id, actor, actorLabel, reason string) error {
+	t, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if t == nil {
+		return fmt.Errorf("transfer not found")
+	}
+	if t.Status == transfer.StatusCancelled {
+		return nil
+	}
+	expectedVersion := t.UpdatedAt
+	if err := t.Cancel(actor, actorLabel, reason); err != nil {
+		return err
+	}
+	return updateTransferIfCurrent(ctx, s.repo, t, expectedVersion)
+}
+
 // Process marca o repasse como processed (banco confirmou crédito ao
 // owner). Publica transfer.processed para que toca-comm notifique o
 // owner via portal/email e o frontend atualize Meus Repasses (#461).
+// Process marks the transfer as PROCESSED (backward-compatible, sem evidência).
 func (s *TransferService) Process(ctx context.Context, tenantID, id, actor, actorLabel string) error {
+	return s.ProcessWithEvidence(ctx, tenantID, id, actor, actorLabel, "", "")
+}
+
+// ProcessWithEvidence marks a transfer as PROCESSED. Quando o repasse depende
+// de fluxo externo (banco), o operador pode efetivá-lo manualmente anexando um
+// comprovante (proofURL) e/ou observação (note), registrados no repasse e no audit.
+func (s *TransferService) ProcessWithEvidence(ctx context.Context, tenantID, id, actor, actorLabel, proofURL, note string) error {
 	if s.journalService != nil && s.db == nil && database.TxFromCtx(ctx) == nil {
 		return ErrTransferSettlementTransactionRequired
 	}
@@ -904,7 +1053,7 @@ func (s *TransferService) Process(ctx context.Context, tenantID, id, actor, acto
 		}
 		beforeStatus := t.Status
 		expectedVersion := t.UpdatedAt
-		if err := t.Process(actor, actorLabel); err != nil {
+		if err := t.ProcessWithProof(actor, actorLabel, proofURL, note); err != nil {
 			return err
 		}
 
@@ -959,6 +1108,8 @@ func (s *TransferService) Process(ctx context.Context, tenantID, id, actor, acto
 				"processed_by":                 actor,
 				"net_amount":                   t.NetAmount,
 				"settlement_journal_source_id": t.SettlementJournalSourceID,
+				"proof_url":                    t.ProofURL,
+				"notes":                        t.Notes,
 			},
 			Metadata: map[string]any{
 				"actor_label":     actorLabel,

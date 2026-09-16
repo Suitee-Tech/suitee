@@ -72,13 +72,13 @@ export interface CreateCommissionBatchInput {
 class CommissionService {
   private readonly baseUrl = "/commissions";
 
-  async list(limit = 50, offset = 0): Promise<{ data: Commission[]; total: number }> {
+  async list(limit = 50, offset = 0): Promise<{ data: Commission[]; total?: number }> {
     const response = await api.get<{ data: Commission[]; meta: { total: number } }>(this.baseUrl, {
       params: { limit, offset },
     });
     return {
       data: response.data?.data || [],
-      total: response.data?.meta?.total || 0,
+      total: response.data?.meta?.total,
     };
   }
 
@@ -104,12 +104,12 @@ class CommissionService {
     return res.data?.data || [];
   }
 
-  async listByBroker(brokerId: string, limit = 50, offset = 0): Promise<{ data: Commission[]; total: number }> {
+  async listByBroker(brokerId: string, limit = 50, offset = 0): Promise<{ data: Commission[]; total?: number }> {
     const res = await api.get<{ data: Commission[]; meta: { total: number } }>(
       `${this.baseUrl}/by-broker/${brokerId}`,
       { params: { limit, offset } },
     );
-    return { data: res.data?.data || [], total: res.data?.meta?.total || 0 };
+    return { data: res.data?.data || [], total: res.data?.meta?.total };
   }
 
   async approve(id: string): Promise<Commission> {

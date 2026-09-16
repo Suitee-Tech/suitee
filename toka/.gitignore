@@ -121,6 +121,7 @@ dist-ssr
 
 # Playwright
 playwright-report/
+playwright-cariri-report/
 test-results/
 blob-report/
 .playwright/

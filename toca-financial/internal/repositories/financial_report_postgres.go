@@ -133,15 +133,15 @@ func paymentAllocationsArraySQL(alias string) string {
 
 // paymentRevenueCentsSQL is the DRE boundary between cash received and own
 // revenue. Once a payment has explicit allocations, only slices classified as
-// revenue belong in the result. Missing or empty allocations identify legacy
-// payments and retain the historical gross-receipt fallback.
+// revenue belong in the result. Missing allocations remain explicitly
+// unclassified in the report; gross receipt amounts are not agency revenue.
 func paymentRevenueCentsSQL(alias string) string {
 	allocations := paymentAllocationsArraySQL(alias)
 	return `CASE WHEN jsonb_array_length(` + allocations + `) > 0
 		THEN (SELECT COALESCE(SUM(ABS(COALESCE(NULLIF(allocation->>'amount_cents', '')::bigint, 0))), 0)::bigint
 		      FROM jsonb_array_elements(` + allocations + `) AS allocation
 		      WHERE LOWER(BTRIM(COALESCE(allocation->>'allocation_type', ''))) = 'revenue')
-		ELSE ABS(COALESCE(NULLIF(` + alias + `->>'amount_cents', '')::bigint, 0)) END`
+		ELSE 0::bigint END`
 }
 
 // chargeRevenuePaidAmountCentsSQL returns the revenue portion accumulated by a
@@ -151,12 +151,12 @@ func chargeRevenuePaidAmountCentsSQL(alias string) string {
 	return `CASE WHEN jsonb_array_length(` + payments + `) > 0
 		THEN (SELECT COALESCE(SUM(` + paymentRevenueCentsSQL("revenue_payment") + `), 0)::bigint
 		      FROM jsonb_array_elements(` + payments + `) AS revenue_payment)
-		ELSE ` + chargePaidAmountCentsSQL(alias) + ` END`
+		ELSE 0::bigint END`
 }
 
 // chargeRevenueLateralSQL emits DRE revenue events. Allocation-aware payments
-// contribute only their own-revenue slices, while old payments/charges keep
-// the gross fallback. Cash flow intentionally continues to use
+// contribute only their own-revenue slices; unallocated receipts are reported
+// separately as unclassified. Cash flow intentionally continues to use
 // chargeReceiptLateralSQL and therefore remains a gross-receipt view.
 func chargeRevenueLateralSQL(alias string) string {
 	payments := chargePaymentsArraySQL(alias)
@@ -170,11 +170,6 @@ func chargeRevenueLateralSQL(alias string) string {
 				FROM jsonb_array_elements(` + payments + `) AS payment
 			) AS payment_revenue
 			WHERE payment_revenue.cents > 0
-			UNION ALL
-			SELECT ` + chargePaidAmountCentsSQL(alias) + ` AS cents,
-			       NULLIF(` + alias + `.metadata->>'paid_at', '')::timestamptz AS paid_at
-			WHERE jsonb_array_length(` + payments + `) = 0
-			  AND ` + chargePaidAmountCentsSQL(alias) + ` > 0
 			UNION ALL
 			SELECT -` + chargeRevenuePaidAmountCentsSQL(alias) + ` AS cents,
 			       COALESCE(NULLIF(` + alias + `.metadata->>'updated_at', '')::timestamptz,
@@ -207,41 +202,92 @@ func transactionEconomicBreakdownSQL(alias string) string {
 		THEN ` + alias + `.metadata->'economic_breakdown' ELSE '{}'::jsonb END`
 }
 
+// UnclassifiedReceiptTotal exposes collected cash whose economic allocation
+// is unknown. It remains outside own revenue instead of silently recognizing
+// rents, deposits or seller funds as agency income.
+func (r *financialReportPostgresRepository) UnclassifiedReceiptTotal(ctx context.Context, tenantID string, from, to time.Time) (int64, error) {
+	payments := chargePaymentsArraySQL("c")
+	unknownTotal := `CASE WHEN jsonb_array_length(` + payments + `) = 0
+		THEN ` + chargePaidAmountCentsSQL("c") + ` ELSE
+		(SELECT COALESCE(SUM(ABS((p->>'amount_cents')::bigint)), 0)
+		 FROM jsonb_array_elements(` + payments + `) p
+		 WHERE jsonb_array_length(` + paymentAllocationsArraySQL("p") + `) = 0) END`
+	query := `SELECT COALESCE(SUM(unknown_receipt.cents), 0)::bigint
+		FROM financial.charges c CROSS JOIN LATERAL (
+		 SELECT ABS((p->>'amount_cents')::bigint) AS cents, (p->>'paid_at')::timestamptz AS paid_at
+		 FROM jsonb_array_elements(` + payments + `) p
+		 WHERE jsonb_array_length(` + paymentAllocationsArraySQL("p") + `) = 0
+		 UNION ALL
+		 SELECT ` + chargePaidAmountCentsSQL("c") + `, NULLIF(c.metadata->>'paid_at', '')::timestamptz
+		 WHERE jsonb_array_length(` + payments + `) = 0
+		 UNION ALL
+		 SELECT -(` + unknownTotal + `), COALESCE(NULLIF(c.metadata->>'updated_at', '')::timestamptz, c.updated_at, c.created_at)
+		 WHERE ` + canonicalFinancialStatusSQL("c") + ` = 'REVERSED'
+		) unknown_receipt
+		WHERE c.tenant_id = $1 AND c.deleted_at IS NULL
+		 AND ` + canonicalFinancialStatusSQL("c") + ` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
+		 AND unknown_receipt.paid_at BETWEEN $2 AND $3`
+	var cents int64
+	err := r.db.QueryRow(ctx, query, tenantID, from, to).Scan(&cents)
+	return cents, err
+}
+
+// Receipt journals freeze whether a commission was recognized gross or net.
+// Use only the original entry explicitly linked to this receipt, preserving
+// historical net postings and keeping compensating reversals separate.
+func manualReceiptJournalRevenueSQL(alias string) string {
+	return `(SELECT SUM(CASE WHEN leg->>'direction' = 'credit' THEN 1 ELSE -1 END
+		* COALESCE(NULLIF(leg->>'amount_cents', '')::bigint, 0))::bigint
+		FROM financial.journal_entries receipt_journal
+		CROSS JOIN LATERAL jsonb_array_elements(receipt_journal.metadata->'legs') leg
+		WHERE receipt_journal.tenant_id = ` + alias + `.tenant_id
+		  AND receipt_journal.deleted_at IS NULL
+		  AND receipt_journal.metadata->>'operation_id' = ` + alias + `.id::text
+		  AND NULLIF(receipt_journal.metadata->>'reversal_of', '') IS NULL
+		  AND leg->>'account' = 'revenue')`
+}
+
 // transactionOwnRevenueCentsSQL keeps manual distributed receipts aligned
 // with the same ownership boundary used by charge allocations. A sale receipt
-// contributes only the agency-retained slice to DRE; its gross value remains
-// available to the cash-flow report. Rows without a frozen economic breakdown
-// preserve the legacy gross fallback.
+// uses its posted revenue credit; third-party liabilities never enter DRE.
+// Legacy rows retain their original net model when no journal proves otherwise.
 func transactionOwnRevenueCentsSQL(alias string) string {
 	breakdown := transactionEconomicBreakdownSQL(alias)
-	return `CASE WHEN LOWER(BTRIM(COALESCE(` + breakdown + `->>'flow', ''))) IN ('sale', 'rent')
+	return `COALESCE(` + manualReceiptJournalRevenueSQL(alias) + `, CASE WHEN LOWER(BTRIM(COALESCE(` + breakdown + `->>'flow', ''))) IN ('sale', 'rent')
 		AND NULLIF(` + breakdown + `->>'agency_retained_cents', '') IS NOT NULL
 		THEN GREATEST(COALESCE(NULLIF(` + breakdown + `->>'agency_retained_cents', '')::bigint, 0), 0)
-		ELSE ABS(ROUND(COALESCE(NULLIF(` + alias + `.metadata->>'value', '')::numeric, 0) * 100))::bigint END`
+		   + CASE WHEN LOWER(BTRIM(COALESCE(` + breakdown + `->>'flow', ''))) = 'rent'
+		          THEN GREATEST(COALESCE(NULLIF(` + breakdown + `->>'admin_fee_cents', '')::bigint, 0), 0)
+		          ELSE 0 END
+		ELSE ABS(ROUND(COALESCE(NULLIF(` + alias + `.metadata->>'value', '')::numeric, 0) * 100))::bigint END)`
 }
 
 func transactionOwnRevenueCategorySQL(alias string) string {
 	breakdown := transactionEconomicBreakdownSQL(alias)
 	return `CASE LOWER(BTRIM(COALESCE(` + breakdown + `->>'flow', '')))
-		WHEN 'sale' THEN 'SALE_AGENCY_RETAINED'
-		WHEN 'rent' THEN 'RENT_AGENCY_RETAINED'
+		WHEN 'sale' THEN CASE WHEN ` + manualReceiptJournalRevenueSQL(alias) + ` IS NOT NULL THEN 'SALE_INTERMEDIATION' ELSE 'SALE_AGENCY_RETAINED' END
+		WHEN 'rent' THEN CASE WHEN ` + manualReceiptJournalRevenueSQL(alias) + ` IS NOT NULL THEN 'RENT_INTERMEDIATION' ELSE 'RENT_AGENCY_RETAINED' END
 		ELSE COALESCE(NULLIF(` + alias + `.metadata->>'category', ''), 'RECEITA MANUAL') END`
 }
 
-// transactionThirdPartyDistributionPredicate identifies settlement lines that
-// belong to the frozen waterfall of a distributed receipt. Broker commissions
-// and owner transfers remain cash outflows, but they are not expenses again
-// when the DRE already recognizes only the agency-retained residual.
-func transactionThirdPartyDistributionPredicate(alias string) string {
+// A distributed commission is excluded only when its receipt actually used a
+// net model. Gross recognition must retain the broker expense. No description
+// or coincidental amount links operations across tenants.
+func legacyNetCommissionPredicate(alias string) string {
+	breakdown := transactionEconomicBreakdownSQL("economic_receipt")
 	return `EXISTS (
-		SELECT 1
-		FROM financial.transactions economic_receipt
+		SELECT 1 FROM financial.transactions economic_receipt
 		WHERE economic_receipt.tenant_id = ` + alias + `.tenant_id
 		  AND economic_receipt.deleted_at IS NULL
 		  AND ` + canonicalTransactionTypeSQL("economic_receipt") + ` = 'receita'
 		  AND NULLIF(` + alias + `.metadata->>'operation_id', '') IS NOT NULL
 		  AND economic_receipt.metadata->>'operation_id' = ` + alias + `.metadata->>'operation_id'
-		  AND LOWER(BTRIM(COALESCE(` + transactionEconomicBreakdownSQL("economic_receipt") + `->>'flow', ''))) IN ('sale', 'rent')
+		  AND LOWER(BTRIM(COALESCE(` + breakdown + `->>'flow', ''))) IN ('sale', 'rent')
+		  AND (` + manualReceiptJournalRevenueSQL("economic_receipt") + ` IS NULL
+		       OR ` + manualReceiptJournalRevenueSQL("economic_receipt") + ` <
+		          COALESCE(NULLIF(` + breakdown + `->>'agency_retained_cents', '')::bigint, 0)
+		          + COALESCE(NULLIF(` + breakdown + `->>'commission_payable_cents', '')::bigint, 0)
+		          + COALESCE(NULLIF(` + breakdown + `->>'admin_fee_cents', '')::bigint, 0))
 	)`
 }
 
@@ -506,8 +552,7 @@ func scanStatusBuckets(ctx context.Context, db *database.PostgresDB, query strin
 
 // RevenueByType agrega a receita própria realizada de charges PAID +
 // PARTIALLY_PAID por type. PaymentEntries com allocations consideram apenas
-// allocation_type=revenue; registros sem allocations preservam o recebimento
-// bruto como fallback legado. Cada evento usa sua própria data de pagamento.
+// allocation_type=revenue; registros sem allocations ficam a classificar. Cada evento usa sua própria data de pagamento.
 func (r *financialReportPostgresRepository) RevenueByType(ctx context.Context, tenantID string, from, to time.Time) ([]report.CategoryBucket, error) {
 	query := `
 		SELECT type, COUNT(*)::bigint, COALESCE(SUM(cents), 0)::bigint
@@ -519,8 +564,8 @@ func (r *financialReportPostgresRepository) RevenueByType(ctx context.Context, t
 	return scanCategoryBuckets(ctx, r.db, query, []any{tenantID, from, to})
 }
 
-// ExpenseByCategory agrega transactions de saída (despesa, comissao,
-// repasse) por category. Apenas saídas liquidadas entram no realizado, pela
+// ExpenseByCategory aggregates agency expenses and broker commissions.
+// Owner/partner transfers clear third-party liabilities and are never expenses. Apenas saídas liquidadas entram no realizado, pela
 // payment_date (created_at é fallback para registros legados).
 func (r *financialReportPostgresRepository) ExpenseByCategory(ctx context.Context, tenantID string, from, to time.Time) ([]report.CategoryBucket, error) {
 	query := `
@@ -531,11 +576,11 @@ func (r *financialReportPostgresRepository) ExpenseByCategory(ctx context.Contex
 			FROM financial.transactions expense_tx
 			WHERE expense_tx.tenant_id = $1
 			  AND expense_tx.deleted_at IS NULL
-			  AND ` + canonicalTransactionTypeSQL("expense_tx") + ` IN ('despesa', 'comissao', 'repasse')
+			  AND ` + canonicalTransactionTypeSQL("expense_tx") + ` IN ('despesa', 'comissao')
 			  AND ` + canonicalFinancialStatusSQL("expense_tx") + ` IN ('PAID', 'REVERSED')
 			  AND ` + transactionCashDateSQL("expense_tx") + ` BETWEEN $2 AND $3
-			  AND NOT (` + canonicalTransactionTypeSQL("expense_tx") + ` IN ('comissao', 'repasse')
-			    AND ` + transactionThirdPartyDistributionPredicate("expense_tx") + `)
+			  AND NOT (` + canonicalTransactionTypeSQL("expense_tx") + ` = 'comissao'
+			    AND ` + legacyNetCommissionPredicate("expense_tx") + `)
 			UNION ALL
 			SELECT COALESCE(NULLIF(original_tx.metadata->>'category', ''), 'OUTROS') AS category,
 			       -ABS(ROUND(COALESCE(NULLIF(reversal_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
@@ -548,15 +593,36 @@ func (r *financialReportPostgresRepository) ExpenseByCategory(ctx context.Contex
 			  AND reversal_tx.deleted_at IS NULL
 			  AND ` + canonicalTransactionTypeSQL("reversal_tx") + ` = 'estorno'
 			  AND ` + canonicalFinancialStatusSQL("reversal_tx") + ` = 'PAID'
-			  AND ` + canonicalTransactionTypeSQL("original_tx") + ` IN ('despesa', 'comissao', 'repasse')
+			  AND ` + canonicalTransactionTypeSQL("original_tx") + ` IN ('despesa', 'comissao')
 			  AND ` + transactionCashDateSQL("reversal_tx") + ` BETWEEN $2 AND $3
-			  AND NOT (` + canonicalTransactionTypeSQL("original_tx") + ` IN ('comissao', 'repasse')
-			    AND ` + transactionThirdPartyDistributionPredicate("original_tx") + `)
+			  AND NOT (` + canonicalTransactionTypeSQL("original_tx") + ` = 'comissao'
+			    AND ` + legacyNetCommissionPredicate("original_tx") + `)
 		) expense_events
 		GROUP BY category
 		ORDER BY category
 	`
 	return scanCategoryBuckets(ctx, r.db, query, []any{tenantID, from, to})
+}
+
+// Commission cash settlement can be smaller than the expense when taxes or
+// other deductions remain payable. Resolve it through the immutable ledger
+// link and original settlement journal, never a broker/amount coincidence.
+func transactionCashOutflowCentsSQL(alias string) string {
+	return `COALESCE((SELECT SUM(CASE WHEN leg->>'account' = 'cash'
+		THEN CASE WHEN leg->>'direction' = 'credit' THEN 1 ELSE -1 END
+		     * COALESCE(NULLIF(leg->>'amount_cents', '')::bigint, 0) ELSE 0 END)::bigint
+		FROM financial.commissions cash_commission
+		JOIN financial.journal_entries settlement
+		  ON settlement.tenant_id = cash_commission.tenant_id
+		 AND settlement.metadata->>'operation_id' = cash_commission.id::text
+		CROSS JOIN LATERAL jsonb_array_elements(settlement.metadata->'legs') leg
+		WHERE cash_commission.tenant_id = ` + alias + `.tenant_id
+		  AND cash_commission.deleted_at IS NULL AND settlement.deleted_at IS NULL
+		  AND cash_commission.metadata->>'ledger_transaction_id' = ` + alias + `.id::text
+		  AND NULLIF(settlement.metadata->>'reversal_of', '') IS NULL
+		  AND ` + canonicalTransactionTypeSQL(alias) + ` = 'comissao'
+		HAVING COUNT(*) > 0),
+		ABS(ROUND(COALESCE(NULLIF(` + alias + `.metadata->>'value', '')::numeric, 0) * 100))::bigint)`
 }
 
 // CashFlowByDay devolve buckets diários (UTC) com inflow (charges PAID)
@@ -613,7 +679,7 @@ func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, t
 		),
 		inflow_reversals AS (
 			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("reversal_tx") + `) AS day,
-			       -ABS(ROUND(COALESCE(NULLIF(reversal_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			       -` + transactionCashOutflowCentsSQL("original_tx") + ` AS cents
 			FROM financial.transactions reversal_tx
 			JOIN financial.transactions original_tx
 			  ON original_tx.tenant_id = reversal_tx.tenant_id
@@ -629,7 +695,7 @@ func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, t
 		),
 		outflows_manual AS (
 			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("expense_tx") + `) AS day,
-			       ABS(ROUND(COALESCE(NULLIF(expense_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			       ` + transactionCashOutflowCentsSQL("expense_tx") + ` AS cents
 			FROM financial.transactions expense_tx
 			WHERE expense_tx.tenant_id::text = $1::text
 			  AND expense_tx.deleted_at IS NULL
@@ -639,7 +705,7 @@ func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, t
 		),
 		outflow_reversals AS (
 			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("reversal_tx") + `) AS day,
-			       -ABS(ROUND(COALESCE(NULLIF(reversal_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			       -` + transactionCashOutflowCentsSQL("original_tx") + ` AS cents
 			FROM financial.transactions reversal_tx
 			JOIN financial.transactions original_tx
 			  ON original_tx.tenant_id = reversal_tx.tenant_id

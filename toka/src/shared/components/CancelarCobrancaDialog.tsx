@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { ShieldAlert } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { CheckCircle2, ShieldAlert } from "lucide-react";
 
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
@@ -11,11 +11,20 @@ interface CancelarCobrancaDialogProps {
   contextLine?: string;
   confirmLabel?: string;
   loadingText?: string;
+  /** Painel de efeitos financeiros/contábeis (ex.: <SettlementEffects />). */
+  effects?: ReactNode;
+  /** Se falso, não exige motivo (usado em baixas/aprovações simples). */
+  requireReason?: boolean;
+  minReasonLength?: number;
+  /** "destructive" (cancela/estorna) ou "default" (baixa/aprova/processa). */
+  variant?: "destructive" | "default";
+  /** Alarga o diálogo para acomodar o painel de efeitos. */
+  wide?: boolean;
   onConfirm: (reason: string) => Promise<void>;
   onCancel: () => void;
 }
 
-const MIN_REASON_LENGTH = 5;
+const DEFAULT_MIN_REASON = 5;
 
 export function CancelarCobrancaDialog({
   open,
@@ -24,6 +33,11 @@ export function CancelarCobrancaDialog({
   contextLine,
   confirmLabel = "Cancelar Cobrança",
   loadingText = "Cancelando...",
+  effects,
+  requireReason = true,
+  minReasonLength = DEFAULT_MIN_REASON,
+  variant = "destructive",
+  wide = false,
   onConfirm,
   onCancel,
 }: CancelarCobrancaDialogProps) {
@@ -40,16 +54,19 @@ export function CancelarCobrancaDialog({
   }, [open]);
 
   const trimmed = reason.trim();
-  const tooShort = trimmed.length < MIN_REASON_LENGTH;
-  const showError = touched && tooShort;
+  const tooShort = trimmed.length < minReasonLength;
+  const showError = requireReason && touched && tooShort;
+  const destructive = variant === "destructive";
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setTouched(true);
-    if (tooShort) return;
+    if (requireReason) {
+      setTouched(true);
+      if (tooShort) return;
+    }
     setSubmitting(true);
     try {
-      await onConfirm(trimmed);
+      await onConfirm(requireReason ? trimmed : "");
     } finally {
       setSubmitting(false);
     }
@@ -62,47 +79,61 @@ export function CancelarCobrancaDialog({
         if (!next && !submitting) onCancel();
       }}
     >
-      <AlertDialogContent className="gap-4">
+      <AlertDialogContent className={wide ? "gap-4 sm:max-w-lg" : "gap-4"}>
         <div className="flex items-start gap-4">
-          <div className="p-3 rounded-xl shrink-0 bg-status-critical-soft">
-            <ShieldAlert className="w-6 h-6 text-status-critical" />
+          <div className={destructive ? "shrink-0 rounded-xl bg-status-critical-soft p-3" : "shrink-0 rounded-xl bg-status-ok-soft p-3"}>
+            {destructive ? <ShieldAlert className="h-6 w-6 text-status-critical" /> : <CheckCircle2 className="h-6 w-6 text-status-ok" />}
           </div>
-          <div className="flex-1 min-w-0">
+          <div className="min-w-0 flex-1">
             <AlertDialogTitle className="text-lg font-bold text-foreground">{title}</AlertDialogTitle>
-            {contextLine && <p className="mt-1 text-sm font-medium text-foreground/80 truncate">{contextLine}</p>}
-            <AlertDialogDescription className="mt-2">{description}</AlertDialogDescription>
+            {contextLine && <p className="mt-1 truncate text-sm font-medium text-foreground/80">{contextLine}</p>}
+            {description && <AlertDialogDescription className="mt-2">{description}</AlertDialogDescription>}
           </div>
         </div>
 
+        {effects && <div className="mt-1">{effects}</div>}
+
         <form onSubmit={handleSubmit} className="space-y-2">
-          <label htmlFor="cancel-reason" className="block text-sm font-bold text-foreground">
-            Motivo *
-          </label>
-          <textarea
-            id="cancel-reason"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            onBlur={() => setTouched(true)}
-            rows={3}
-            placeholder="Ex: erro de digitação no valor, renegociação acordada, duplicado…"
-            className={`w-full resize-y px-3 py-2 rounded-xl border bg-muted focus:bg-card transition-all outline-none text-sm ${
-              showError ? "border-status-critical focus:ring-2 focus:ring-status-critical/20" : "border-border focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
-            }`}
-            autoFocus
-            disabled={submitting}
-          />
-          {showError ? (
-            <p className="text-xs text-status-critical">Descreva o motivo (mínimo {MIN_REASON_LENGTH} caracteres) — ele entra no histórico de auditoria.</p>
-          ) : (
-            <p className="text-xs text-muted-foreground">O motivo é registrado no audit trail e fica visível a operadores futuros.</p>
+          {requireReason && (
+            <>
+              <label htmlFor="cancel-reason" className="block text-sm font-bold text-foreground">
+                Motivo *
+              </label>
+              <textarea
+                id="cancel-reason"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                onBlur={() => setTouched(true)}
+                rows={3}
+                placeholder="Ex: erro de digitação no valor, renegociação acordada, duplicado…"
+                className={`w-full resize-y rounded-xl border bg-muted px-3 py-2 text-sm outline-none transition-all focus:bg-card ${
+                  showError
+                    ? "border-status-critical focus:ring-2 focus:ring-status-critical/20"
+                    : "border-border focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"
+                }`}
+                autoFocus
+                disabled={submitting}
+              />
+              {showError ? (
+                <p className="text-xs text-status-critical">Descreva o motivo (mínimo {minReasonLength} caracteres) — ele entra no histórico de auditoria.</p>
+              ) : (
+                <p className="text-xs text-muted-foreground">O motivo é registrado no audit trail e fica visível a operadores futuros.</p>
+              )}
+            </>
           )}
 
           <AlertDialogFooter className="pt-2">
             <Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>
               Voltar
             </Button>
-            <Button type="submit" variant="destructive" loading={submitting} loadingText={loadingText} disabled={tooShort && touched}>
-              <ShieldAlert className="w-4 h-4" /> {confirmLabel}
+            <Button
+              type="submit"
+              variant={destructive ? "destructive" : "success"}
+              loading={submitting}
+              loadingText={loadingText}
+              disabled={requireReason && tooShort && touched}
+            >
+              {destructive && <ShieldAlert className="h-4 w-4" />} {confirmLabel}
             </Button>
           </AlertDialogFooter>
         </form>

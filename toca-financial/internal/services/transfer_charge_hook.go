@@ -60,6 +60,13 @@ func (h *TransferChargeHook) EnsureMonthlyForChargePaid(ctx context.Context, c *
 	if c.Type != charge.TypeRent && c.Type != charge.TypeSale {
 		return nil
 	}
+	// A charge without an owner (e.g. a manual charge not linked to a property)
+	// has no repasse to release. The payment itself still succeeds; the owner
+	// obligation is simply skipped instead of failing the whole reconcile.
+	if strings.TrimSpace(c.OwnerID) == "" {
+		slog.Warn("transfer hook: skipping owner transfer for charge without owner", "charge_id", c.ID, "contract_id", c.ContractID)
+		return nil
+	}
 	var adminFeePct float64
 	if h.tenantSettings != nil {
 		ts, err := h.tenantSettings.Get(ctx, c.TenantID)

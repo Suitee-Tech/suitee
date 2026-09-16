@@ -78,12 +78,128 @@ func makeGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string
 		return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", resp.StatusCode, string(respBody))), nil
 	}
 
+	// Sanitiza ANTES de formatar: o que o modelo recebe define quanto ele demora
+	// para responder.
+	respBody = sanitizarRespostaParaModelo(respBody)
+
 	var prettyJSON bytes.Buffer
 	if err := json.Indent(&prettyJSON, respBody, "", "  "); err == nil {
 		return mcp.NewToolResultText(prettyJSON.String()), nil
 	}
 
 	return mcp.NewToolResultText(string(respBody)), nil
+}
+
+// camposDeDocumento são os campos que carregam o ARQUIVO em si (base64), e não
+// dados sobre ele. Medido: `get_contracts` devolvia 40.053 caracteres quase
+// inteiramente de base64 do DOCX de cada contrato — o documento completo dentro
+// da resposta da lista.
+//
+// O modelo não lê DOCX: para raciocinar sobre contratos ele precisa de id,
+// status, datas, valores e partes. Carregar o arquivo só infla o prompt e faz a
+// inferência demorar — era essa a causa das respostas de 10 a 36 segundos, que
+// estouravam o watchdog do cliente e faziam a resposta nunca ser persistida.
+//
+// A troca preserva o campo como marcador legível, para o modelo saber que o
+// documento existe e cujo tamanho, sem carregar o conteúdo.
+var camposDeDocumento = map[string]bool{
+	"content":      true, // contrato/documento renderizado
+	"file_content": true,
+	"base64":       true,
+	"signed_file":  true,
+	"pdf_base64":   true,
+}
+
+// limiarDeDocumento evita mexer em campos pequenos que por acaso tenham esses
+// nomes: só trata como arquivo o que é grande o bastante para ser um.
+const limiarDeDocumento = 2000
+
+// limiarDeURLAssinada: URLs pré-assinadas de storage (S3 e afins) carregam
+// credenciais TEMPORÁRIAS na query string. Medido num `signed_document_url`:
+// 1.870 caracteres, dos quais 1.316 são o `X-Amz-Security-Token` — credencial
+// da AWS, ao lado de `X-Amz-Credential` e `X-Amz-Signature`.
+//
+// Enviar isso ao modelo significa (a) gastar contexto com credenciais que não
+// respondem nada, e (b) gravar segredo no histórico da conversa, nos logs e no
+// prompt do provedor. O modelo não precisa do token para nada: para raciocinar
+// basta saber QUE o documento existe. A query é removida e o caminho fica.
+const limiarDeURLAssinada = 300
+
+// parametrosDeAssinatura identificam URL pré-assinada. Só removemos a query
+// quando ela tem cara de credencial — URL comum com filtros continua inteira.
+var parametrosDeAssinatura = []string{
+	"X-Amz-Signature", "X-Amz-Credential", "X-Amz-Security-Token",
+	"X-Goog-Signature", "X-Goog-Credential", "sig=", "se=", "sp=", "sv=",
+	"token=", "access_token=",
+}
+
+func ehURLAssinada(s string) bool {
+	if len(s) < limiarDeURLAssinada || !strings.Contains(s, "://") {
+		return false
+	}
+	for _, p := range parametrosDeAssinatura {
+		if strings.Contains(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func podarURLCredenciada(s string) (string, bool) {
+	if !ehURLAssinada(s) {
+		return s, false
+	}
+	if i := strings.IndexByte(s, '?'); i > 0 {
+		return s[:i] + "?[credenciais da URL removidas do contexto]", true
+	}
+	return s, false
+}
+
+func sanitizarRespostaParaModelo(raw []byte) []byte {
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return raw // não é JSON: devolve como veio
+	}
+	limpo := podarCamposDeDocumento(doc)
+	out, err := json.Marshal(limpo)
+	if err != nil {
+		return raw
+	}
+	if len(out) > 0 && len(out) < len(raw) {
+		logger.Info("resposta sanitizada para o modelo",
+			"antes_bytes", len(raw), "depois_bytes", len(out))
+		return out
+	}
+	return raw
+}
+
+func podarCamposDeDocumento(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, val := range t {
+			if s, ok := val.(string); ok {
+				if camposDeDocumento[k] && len(s) >= limiarDeDocumento {
+					t[k] = fmt.Sprintf("[documento omitido do contexto: %d caracteres]", len(s))
+					continue
+				}
+				// URL com credencial é podada em QUALQUER campo: o segredo não
+				// pode ir para o prompt nem para o histórico da conversa.
+				if podada, mudou := podarURLCredenciada(s); mudou {
+					t[k] = podada
+					continue
+				}
+			}
+			t[k] = podarCamposDeDocumento(val)
+		}
+		return t
+	case []any:
+		for i := range t {
+			t[i] = podarCamposDeDocumento(t[i])
+		}
+		return t
+	default:
+		return v
+	}
 }
 
 func doGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string, body []byte) (int, []byte, error) {
@@ -199,6 +315,26 @@ func decodeJWTClaims(authHeader string) (string, string) {
 		}
 	}
 	return role, perm
+}
+
+// instrumentarFerramenta registra o ciclo de cada chamada de ferramenta.
+//
+// Quando o cliente reporta "timeout waiting for SSE response", há duas causas
+// possíveis e indistinguíveis sem log: a ferramenta não rodou, ou rodou e a
+// resposta não chegou ao stream SSE. Este log separa as duas.
+func instrumentarFerramenta(nome string, h server.ToolHandlerFunc) server.ToolHandlerFunc {
+	return func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		inicio := time.Now()
+		logger.Info("ferramenta iniciando", "tool", nome)
+		res, err := h(ctx, req)
+		duracao := time.Since(inicio)
+		if err != nil {
+			logger.Error("ferramenta falhou", "tool", nome, "ms", duracao.Milliseconds(), "erro", err.Error())
+			return res, err
+		}
+		logger.Info("ferramenta concluiu", "tool", nome, "ms", duracao.Milliseconds())
+		return res, nil
+	}
 }
 
 func toolWithMeta(t mcp.Tool, domain, minRole string, readOnly bool, destructive bool) mcp.Tool {
@@ -1887,6 +2023,24 @@ func main() {
 		},
 	)
 
+	// Instrumenta TODAS as ferramentas registradas de uma vez.
+	//
+	// Feito aqui, e não em cada um dos 56 registros, para não poluir o código e
+	// para que ferramentas adicionadas depois também sejam cobertas. Quando o
+	// cliente reporta "timeout waiting for SSE response", há duas causas
+	// possíveis e indistinguíveis sem log: a ferramenta não rodou, ou rodou e a
+	// resposta não voltou pelo stream SSE.
+	ferramentasRegistradas := s.ListTools()
+	logger.Info("instrumentando ferramentas", "total", len(ferramentasRegistradas))
+	for nome, st := range ferramentasRegistradas {
+		handlerOriginal := st.Handler
+		nome := nome
+		s.AddTools(server.ServerTool{
+			Tool:    st.Tool,
+			Handler: instrumentarFerramenta(nome, handlerOriginal),
+		})
+	}
+
 	// Create the SSE server using Context Interception for headers
 	sse := server.NewSSEServer(
 		s,
@@ -1964,8 +2118,53 @@ func main() {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-mcp"})
 	})
 
-	router.GET("/mcp/sse", gin.WrapH(sse.SSEHandler()))
-	router.POST("/mcp/messages", gin.WrapH(sse.MessageHandler()))
+	// Instrumentação do ciclo de sessão SSE.
+	//
+	// O SDK remove a sessão do mapa quando o handler do stream SSE retorna, e
+	// qualquer POST posterior passa a receber 400 "Invalid session ID". Sem
+	// registrar abertura e fechamento do stream, uma sessão que morre cedo é
+	// indistinguível de um cliente que usa a sessão errada.
+	sseHandler := sse.SSEHandler()
+	router.GET("/mcp/sse", func(c *gin.Context) {
+		sessao := c.Query("sessionId")
+		inicio := time.Now()
+		logger.Info("sse stream abrindo", "session_id", sessao)
+		defer func() {
+			logger.Info("sse stream fechou",
+				"session_id", sessao,
+				"ms", time.Since(inicio).Milliseconds(),
+			)
+		}()
+		sseHandler.ServeHTTP(c.Writer, c.Request)
+	})
+
+	mensagensHandler := sse.MessageHandler()
+	router.POST("/mcp/messages", func(c *gin.Context) {
+		// Lê o corpo para registrar o método JSON-RPC e o nome da ferramenta, e
+		// devolve o corpo ao request para o handler do SDK não ver um stream
+		// vazio. É o que responde a pergunta que faltava: o cliente chega a
+		// enviar `tools/call`, e com que nome?
+		corpo, _ := io.ReadAll(c.Request.Body)
+		c.Request.Body = io.NopCloser(bytes.NewReader(corpo))
+
+		var envelope struct {
+			ID     any    `json:"id"`
+			Method string `json:"method"`
+			Params struct {
+				Name string `json:"name"`
+			} `json:"params"`
+		}
+		_ = json.Unmarshal(corpo, &envelope)
+
+		logger.Info("post de mensagem",
+			"session_id", c.Query("sessionId"),
+			"metodo", envelope.Method,
+			"tool", envelope.Params.Name,
+			"tem_id", envelope.ID != nil,
+			"bytes", len(corpo),
+		)
+		mensagensHandler.ServeHTTP(c.Writer, c.Request)
+	})
 
 	srv := &http.Server{
 		Addr:    ":" + port,

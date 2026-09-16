@@ -3,6 +3,19 @@ export const formatCurrencyBRL = (value: number | null | undefined): string => {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(n);
 };
 
+// Meses abreviados em pt-BR para formatar competência ("2026-09" -> "set/2026").
+const COMPETENCIA_MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+
+/** Converte uma competência ISO "YYYY-MM" para o padrão brasileiro "mmm/aaaa". */
+export const formatCompetencia = (referenceMonth: string | null | undefined): string => {
+  if (!referenceMonth) return '—';
+  const match = /^(\d{4})-(\d{1,2})$/.exec(referenceMonth.trim());
+  if (!match) return referenceMonth;
+  const [, year, m] = match;
+  const label = COMPETENCIA_MONTHS[Number(m) - 1] ?? m;
+  return `${label}/${year}`;
+};
+
 export const formatMoneyBR = (
   value: number | null | undefined,
   options?: { withSymbol?: boolean; fractionDigits?: 0 | 2 },
@@ -64,6 +77,13 @@ export const formatISODateBR = (date: string | null | undefined): string => {
   const d = date ? toUTCDate(date) : null;
   if (!d) return '';
   return new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(d);
+};
+
+/** Data + hora em pt-BR com timeZone UTC (evita deslocamento de dia no Brasil). */
+export const formatDateTimeBR = (date: string | null | undefined): string => {
+  const d = date ? toUTCDate(date) : null;
+  if (!d) return '';
+  return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' }).format(d);
 };
 
 export const getDayFromISODate = (date: string | null | undefined): string => {

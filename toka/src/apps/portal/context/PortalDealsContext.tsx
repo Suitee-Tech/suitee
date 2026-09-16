@@ -62,6 +62,11 @@ export function PortalDealsProvider({ children }: { children: React.ReactNode })
     queryKey: portalKeys.deals(),
     queryFn: fetchPortalDeals,
     enabled: isAuthenticated,
+    // Refresca periodicamente para o cliente acompanhar a transição de
+    // "pré-negociação" para o negócio assim que ele for aberto na Esteira
+    // (sem depender de recarregar a página).
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
   const deals = useMemo(() => dealsQuery.data ?? [], [dealsQuery.data]);

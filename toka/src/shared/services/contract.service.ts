@@ -87,6 +87,15 @@ export const contractService = {
     return unwrapApiData<Contract>(response);
   },
 
+  regenerate: async (id: string, data: {
+    content: string;
+    signatories: Contract["signatories"];
+    expected_updated_at: string;
+  }): Promise<Contract> => {
+    const response = await api.post<any>(`/contracts/${id}/regenerate`, data);
+    return unwrapApiData<Contract>(response);
+  },
+
   getSignedFileUrl: async (id: string): Promise<SignedFileResponse | null> => {
     try {
       const response = await api.get<any>(`/contracts/${id}/signed-file`);

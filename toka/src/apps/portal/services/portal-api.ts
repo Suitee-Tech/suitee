@@ -19,7 +19,7 @@ const PORTAL_TOKEN_STORAGE_KEY = 'portal_access_token';
 let portalAccessToken: string | null = null;
 if (typeof window !== 'undefined') {
   try {
-    portalAccessToken = window.sessionStorage.getItem(PORTAL_TOKEN_STORAGE_KEY);
+    portalAccessToken = window.localStorage.getItem(PORTAL_TOKEN_STORAGE_KEY);
   } catch {
     portalAccessToken = null;
   }
@@ -30,9 +30,9 @@ export const setPortalAccessToken = (token: string | null) => {
   if (typeof window !== 'undefined') {
     try {
       if (token) {
-        window.sessionStorage.setItem(PORTAL_TOKEN_STORAGE_KEY, token);
+        window.localStorage.setItem(PORTAL_TOKEN_STORAGE_KEY, token);
       } else {
-        window.sessionStorage.removeItem(PORTAL_TOKEN_STORAGE_KEY);
+        window.localStorage.removeItem(PORTAL_TOKEN_STORAGE_KEY);
       }
     } catch {}
   }

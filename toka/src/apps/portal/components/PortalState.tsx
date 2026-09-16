@@ -1,5 +1,5 @@
 import { ReactNode } from "react";
-import { AlertCircle, Loader2, LucideIcon } from "lucide-react";
+import { AlertCircle, RefreshCw, LucideIcon } from "lucide-react";
 import { Skeleton } from "../../../shared/ui/skeleton";
 
 interface PortalLoadingProps {
@@ -10,7 +10,8 @@ interface PortalLoadingProps {
 
 export function PortalLoading({ rows = 3, header = true, className = "" }: PortalLoadingProps) {
   return (
-    <div className={`px-4 pt-4 pb-24 space-y-3 ${className}`} aria-busy="true" aria-live="polite">
+    <div className={`space-y-3 px-5 pb-24 pt-8 ${className}`} aria-busy="true" aria-live="polite" role="status">
+      <span className="sr-only">Carregando conteúdo</span>
       {header && (
         <div className="space-y-2">
           <Skeleton className="h-5 w-40" />
@@ -76,9 +77,9 @@ export function PortalError({
         <button
           type="button"
           onClick={onRetry}
-          className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-foreground text-background text-label font-semibold hover:bg-foreground/90 transition-colors"
+          className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl bg-foreground px-4 py-2 text-label font-semibold text-background transition-colors hover:bg-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
-          <Loader2 className="w-3.5 h-3.5" aria-hidden="true" />
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           {retryLabel}
         </button>
       )}
@@ -110,4 +111,3 @@ export function PortalSection({ title, subtitle, action, children, className = "
     </section>
   );
 }
-

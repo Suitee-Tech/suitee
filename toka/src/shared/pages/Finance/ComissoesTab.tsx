@@ -1,3 +1,5 @@
+import { listAllCommissions } from "../../services/financialLists";
+import { FinanceLoadError } from "../../components/finance/FinanceLoadError";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   Search,
@@ -13,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { commissionService, Commission, CommissionStatus } from "../../services/commission.service";
+import { formatMoneyBR, formatISODateBR } from "../../utils/format";
 import { CommissionDetailDrawer, CommissionDrawerAction } from "../../components/CommissionDetailDrawer";
 import { MarkPaidCommissionModal } from "../../components/MarkPaidCommissionModal";
 import { CancelarCobrancaDialog } from "../../components/CancelarCobrancaDialog";
@@ -26,6 +29,7 @@ import {
 } from "../../ui/dropdown-menu";
 import { clsx } from "clsx";
 import { useDealsContext } from "../../context/DealsContext";
+import { useAgentsContext } from "../../context/AgentsContext";
 
 const STATUS_OPTIONS: { value: CommissionStatus | "ALL"; label: string }[] = [
   { value: "ALL", label: "Todos status" },
@@ -53,18 +57,22 @@ const STATUS_PILL: Record<CommissionStatus, string> = {
   CANCELLED: "bg-muted text-muted-foreground border-border",
 };
 
+const STATUS_LABEL: Record<CommissionStatus, string> = {
+  PENDING: "Pendente",
+  APPROVED: "Aprovada",
+  PAID: "Paga",
+  REVERSED: "Estornada",
+  CANCELLED: "Cancelada",
+};
+
 const formatBRL = (v?: number) => {
   if (v === undefined || v === null || isNaN(v)) return "—";
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return formatMoneyBR(v);
 };
 
 const formatDate = (iso?: string) => {
   if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
-  } catch {
-    return iso.split("T")[0];
-  }
+  return formatISODateBR(iso) || "—";
 };
 
 const isRentalDealType = (value?: string) => {
@@ -74,8 +82,10 @@ const isRentalDealType = (value?: string) => {
 
 export function ComissoesTab() {
   const { dealDTOs } = useDealsContext();
+  const { agents } = useAgentsContext();
   const [items, setItems] = useState<Commission[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [brokerOptions, setBrokerOptions] = useState<Array<{ id: string; label: string }>>([]);
 
   // Filtros — controlados no client. O backend `list` ainda não aceita
@@ -93,15 +103,17 @@ export function ComissoesTab() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [reversingId, setReversingId] = useState<string | null>(null);
 
   const refetch = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
+    setItems([]);
     try {
-      // Buscamos um lote grande para o filtro client-side. Quando crescer,
-      // migrar para paginação no backend.
-      const result = await commissionService.list(500, 0);
-      setItems(result.data || []);
+      // Publica os indicadores somente depois de carregar todas as páginas.
+      setItems(await listAllCommissions());
     } catch {
+      setLoadError(true);
       toast.error("Não foi possível carregar as comissões.");
     } finally {
       setLoading(false);
@@ -112,12 +124,22 @@ export function ComissoesTab() {
     refetch();
   }, [refetch]);
 
+  // Resolve broker_id → nome do agente (corretor) para exibir rótulo legível.
+  const brokerName = useCallback(
+    (brokerId?: string) => {
+      if (!brokerId) return "—";
+      const agent = agents.find((x) => x.id === brokerId);
+      return agent?.name ?? brokerId;
+    },
+    [agents],
+  );
+
   // Derive broker options from the loaded set. Mostra apenas brokers que
   // de fato têm comissões — evita poluir o dropdown com nomes sem registro.
   useEffect(() => {
     const ids = Array.from(new Set(items.map((c) => c.broker_id))).filter(Boolean);
-    setBrokerOptions(ids.map((id) => ({ id, label: id })));
-  }, [items]);
+    setBrokerOptions(ids.map((id) => ({ id, label: brokerName(id) })));
+  }, [items, brokerName]);
 
   // Map deal_id → contract label para mostrar algo legível na coluna Contrato.
   const dealLabel = useCallback(
@@ -150,27 +172,27 @@ export function ComissoesTab() {
       }
       if (dateTo) {
         const cd = new Date(c.created_at);
-        if (cd > new Date(`${dateTo}T23:59:59`)) return false;
+        if (cd > new Date(`${dateTo}T23:59:59.999`)) return false;
       }
       if (q) {
-        const hay = `${c.id} ${c.broker_id} ${c.deal_id} ${c.contract_id || ""} ${c.role || ""}`.toLowerCase();
+        const hay = `${c.id} ${brokerName(c.broker_id)} ${dealLabel(c.deal_id)} ${c.broker_id} ${c.deal_id} ${c.contract_id || ""} ${c.role || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [items, search, statusFilter, brokerFilter, contractFilter, dateFrom, dateTo]);
+  }, [items, search, statusFilter, brokerFilter, contractFilter, dateFrom, dateTo, brokerName, dealLabel]);
 
   const kpis = useMemo(() => {
-    const pendingGross = items
+    const pendingGross = filtered
       .filter((c) => c.status === "PENDING")
       .reduce((sum, c) => sum + (c.gross_amount ?? c.amount), 0);
-    const approvedNet = items
+    const approvedNet = filtered
       .filter((c) => c.status === "APPROVED")
       .reduce((sum, c) => sum + (c.net_amount ?? c.gross_amount ?? c.amount), 0);
-    const paidNet = items
+    const paidNet = filtered
       .filter((c) => c.status === "PAID")
       .reduce((sum, c) => sum + (c.net_amount ?? c.gross_amount ?? c.amount), 0);
-    const byStatus = items.reduce(
+    const byStatus = filtered.reduce(
       (acc, c) => {
         acc[c.status] = (acc[c.status] || 0) + 1;
         return acc;
@@ -178,7 +200,7 @@ export function ComissoesTab() {
       {} as Record<string, number>
     );
     return { pendingGross, approvedNet, paidNet, byStatus };
-  }, [items]);
+  }, [filtered]);
 
   // Update local item após ação (evita refetch full a cada toggle).
   const applyUpdate = (updated: Commission) => {
@@ -196,6 +218,8 @@ export function ComissoesTab() {
           setPayingId(commission.id);
         } else if (action === "cancel") {
           setCancellingId(commission.id);
+        } else if (action === "reverse") {
+          setReversingId(commission.id);
         }
       } catch (err) {
         console.error(err);
@@ -208,9 +232,14 @@ export function ComissoesTab() {
   const selectedCommission = selectedId ? items.find((c) => c.id === selectedId) || null : null;
   const payingCommission = payingId ? items.find((c) => c.id === payingId) : null;
   const cancellingCommission = cancellingId ? items.find((c) => c.id === cancellingId) : null;
+  const reversingCommission = reversingId ? items.find((c) => c.id === reversingId) : null;
+
+  if (loadError) return <FinanceLoadError message="Não foi possível carregar todas as comissões." onRetry={() => void refetch()} />;
+  if (loading) return <p role="status">Carregando comissões…</p>;
 
   return (
     <div className="space-y-6">
+      <p className="text-xs text-muted-foreground">Totais da seleção atual. O período filtra a data de criação da comissão.</p>
       {/* KPIs */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <KpiCard
@@ -343,7 +372,7 @@ export function ComissoesTab() {
                   return (
                     <tr key={c.id} className="hover:bg-muted/30 transition-colors">
                       <td className="px-4 py-3 font-medium text-foreground">{dealLabel(c.deal_id)}</td>
-                      <td className="px-4 py-3 text-foreground">{c.broker_id}</td>
+                      <td className="px-4 py-3 text-foreground">{brokerName(c.broker_id)}</td>
                       <td className="px-4 py-3 text-muted-foreground">{c.role ? ROLE_LABEL[c.role] || c.role : "—"}</td>
                       <td className="px-4 py-3 text-right font-mono text-foreground">{formatBRL(gross)}</td>
                       <td className="px-4 py-3 text-right font-mono font-bold text-status-ok">{formatBRL(net)}</td>
@@ -352,13 +381,20 @@ export function ComissoesTab() {
                       </td>
                       <td className="px-4 py-3">
                         <span className={clsx("inline-flex px-2 py-0.5 rounded-full text-xs font-bold border", meta)}>
-                          {c.status}
+                          {STATUS_LABEL[c.status] || c.status}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <Button variant="ghost" size="sm" onClick={() => setSelectedId(c.id)} title="Ver detalhe">
-                            <Eye className="w-4 h-4" />
+                          {/* Nome acessível próprio: o `title` não é lido por
+                              leitor de tela e não aparece no foco do teclado. */}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setSelectedId(c.id)}
+                            aria-label={`Ver detalhe da comissão ${c.id}`}
+                          >
+                            <Eye className="w-4 h-4" aria-hidden="true" />
                           </Button>
                           {!c.payout_order_id && (c.status === "PENDING" || c.status === "APPROVED") && (
                             <DropdownMenu>
@@ -404,7 +440,7 @@ export function ComissoesTab() {
       {/* Drawer detalhe */}
       <CommissionDetailDrawer
         commission={selectedCommission}
-        brokerLabel={selectedCommission?.broker_id}
+        brokerLabel={brokerName(selectedCommission?.broker_id)}
         contractLabel={selectedCommission ? dealLabel(selectedCommission.deal_id) : undefined}
         rentalOrigin={isRentalCommission(selectedCommission)}
         onClose={() => setSelectedId(null)}
@@ -419,7 +455,7 @@ export function ComissoesTab() {
       {payingCommission && (
         <MarkPaidCommissionModal
           commissionId={payingCommission.id}
-          brokerLabel={payingCommission.broker_id}
+          brokerLabel={brokerName(payingCommission.broker_id)}
           netAmount={payingCommission.net_amount ?? payingCommission.gross_amount ?? payingCommission.amount}
           onClose={() => setPayingId(null)}
           onSave={async (id, data) => {
@@ -442,7 +478,7 @@ export function ComissoesTab() {
           open={!!cancellingId}
           title="Cancelar Comissão"
           description="A comissão será marcada como CANCELADA. O motivo entra no audit trail."
-          contextLine={`${cancellingCommission.broker_id} · ${dealLabel(cancellingCommission.deal_id)}`}
+          contextLine={`${brokerName(cancellingCommission.broker_id)} · ${dealLabel(cancellingCommission.deal_id)}`}
           onCancel={() => setCancellingId(null)}
           onConfirm={async (reason) => {
             try {
@@ -453,6 +489,30 @@ export function ComissoesTab() {
             } catch (err) {
               console.error(err);
               toast.error("Não foi possível cancelar.");
+            }
+          }}
+        />
+      )}
+
+      {/* Reverse dialog */}
+      {reversingCommission && (
+        <CancelarCobrancaDialog
+          open={!!reversingId}
+          title="Estornar comissão"
+          description="O estorno preserva a comissão original no histórico e reverte o lançamento de caixa vinculado. Depois, recrie a comissão com a composição correta."
+          contextLine={`${brokerName(reversingCommission.broker_id)} · ${dealLabel(reversingCommission.deal_id)}`}
+          confirmLabel="Confirmar estorno"
+          loadingText="Estornando..."
+          onCancel={() => setReversingId(null)}
+          onConfirm={async (reason) => {
+            try {
+              const updated = await commissionService.reverse(reversingCommission.id, reason);
+              applyUpdate(updated);
+              setReversingId(null);
+              toast.success("Comissão estornada");
+            } catch (err) {
+              console.error(err);
+              toast.error("Não foi possível estornar.");
             }
           }}
         />

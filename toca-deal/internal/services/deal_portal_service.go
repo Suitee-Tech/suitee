@@ -718,6 +718,96 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 	return appt, nil
 }
 
+// SetRecommendedProperty registra o imóvel recomendado pelo corretor ao cliente.
+func (s *DealService) SetRecommendedProperty(ctx context.Context, tenantID, dealID, propertyID, brokerID string) error {
+	d, err := s.GetByID(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return err
+	}
+	if d == nil {
+		return errors.New("deal not found")
+	}
+	d.RecommendedPropertyID = propertyID
+	d.UpdatedAt = time.Now()
+	return s.repo.Update(ctx, d)
+}
+
+// CreateDealAppointment agenda uma visita pelo operador/corretor para um
+// negócio (o cliente acompanha no portal). Reusa o agendamento de calendário.
+func (s *DealService) CreateDealAppointment(ctx context.Context, tenantID, dealID string, req portal.CreateAppointmentRequest) (*clients.Appointment, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, errors.New("deal not found")
+	}
+	if strings.TrimSpace(req.Date) == "" || strings.TrimSpace(req.Time) == "" || strings.TrimSpace(req.EndTime) == "" {
+		return nil, errors.New("date, time and end_time are required")
+	}
+	normalizeType := func(raw string) string {
+		switch strings.ToUpper(strings.TrimSpace(raw)) {
+		case "VISIT", "VISITA":
+			return "Visita"
+		case "MEETING", "REUNIAO", "REUNIÃO":
+			return "Reuniao"
+		case "INSPECTION", "VISTORIA":
+			return "Vistoria"
+		case "SIGNATURE", "ASSINATURA":
+			return "Assinatura"
+		case "CALL", "LIGACAO", "LIGAÇÃO":
+			return "Ligacao"
+		default:
+			return "Outro"
+		}
+	}
+	tid, err := domain.NewTenantID(d.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("deal %s has invalid tenant_id: %w", d.ID, err)
+	}
+	propertyLabel := ""
+	if s.propertyRepo != nil && d.PropertyID != "" {
+		if summary, perr := s.propertyRepo.GetSummaryByID(ctx, d.TenantID, d.PropertyID, d.Type); perr == nil && summary != nil {
+			propertyLabel = fmt.Sprintf("%s · %s", summary.Title, summary.Address)
+		}
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = "Visita"
+	}
+	apptType := normalizeType(req.Type)
+	if apptType == "Outro" && title != "" {
+		apptType = title
+	}
+	// Resolve o nome do cliente (comprador/inquilino) a partir das partes do negócio.
+	customerName := ""
+	for _, p := range d.Parties {
+		if p.Role == deal.PartyRoleBuyer || p.Role == deal.PartyRoleTenant {
+			customerName = p.Name
+			break
+		}
+	}
+	clientReq := clients.CreateAppointmentRequest{
+		TenantID:          tid,
+		Title:             title,
+		Date:              strings.TrimSpace(req.Date),
+		Time:              strings.TrimSpace(req.Time),
+		EndTime:           strings.TrimSpace(req.EndTime),
+		Type:              apptType,
+		Priority:          "Media",
+		Client:            customerName,
+		LeadID:            d.CustomerID,
+		DealID:            d.ID,
+		PropertyID:        d.PropertyID,
+		Property:          propertyLabel,
+		Agent:             "Operador",
+		AgentID:           d.BrokerID,
+		Status:            "Agendado",
+		Description:       strings.TrimSpace(req.Description),
+	}
+	return s.calendarClient.CreateAppointment(ctx, clientReq)
+}
+
 func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, email, name, dealID, itemID, filename, contentType string, size int64, content io.Reader) (*deal.Deal, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {

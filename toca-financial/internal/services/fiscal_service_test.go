@@ -31,6 +31,14 @@ type fiscalRepoStub struct {
 	existingInformes []*fiscal.Informe
 	createdInformes  []*fiscal.Informe
 	updatedInformes  []*fiscal.Informe
+
+	// countChargesErr injeta falha de agregação por tipo ("RENT"/"SALE").
+	// countChargesByType devolve contagem/valor por tipo.
+	countChargesErr    map[string]error
+	countChargesByType map[string]struct {
+		count  int
+		amount float64
+	}
 }
 
 func (f *fiscalRepoStub) CreateDimob(ctx context.Context, d *fiscal.DimobReport) error {
@@ -106,6 +114,14 @@ func (f *fiscalRepoStub) GetReportByID(ctx context.Context, tenantID, id string)
 	return f.reportByID, nil
 }
 func (f *fiscalRepoStub) CountChargesByYear(ctx context.Context, tenantID string, year int, t string) (int, float64, error) {
+	// Injeção de falha por tipo: sem isso o caminho de erro de
+	// GetDimobStatus/GenerateDimob é inalcançável em teste.
+	if err, ok := f.countChargesErr[t]; ok && err != nil {
+		return 0, 0, err
+	}
+	if agg, ok := f.countChargesByType[t]; ok {
+		return agg.count, agg.amount, nil
+	}
 	return 0, 0, nil
 }
 
@@ -356,6 +372,107 @@ func TestGenerateDimob_NewReportPersistsViaCreate(t *testing.T) {
 	}
 	if repo.updatedDimob != nil {
 		t.Error("relatório novo não deveria chamar UpdateDimob")
+	}
+}
+
+// ── FIN-02: falha de agregação não pode virar DIMOB vazia publicada como pronta ──
+
+func TestGenerateDimob_RentalAggregationFailureAborts(t *testing.T) {
+	repo := &fiscalRepoStub{
+		countChargesErr: map[string]error{"RENT": errors.New("postgres indisponível")},
+	}
+	svc := NewFiscalService(repo)
+
+	report, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "11.222.333/0001-81", "Imob")
+	if err == nil {
+		t.Fatal("falha ao contar locação deveria interromper a geração")
+	}
+	if report != nil {
+		t.Errorf("nenhum relatório deveria ser devolvido, veio %+v", report)
+	}
+	if repo.createdDimob != nil {
+		t.Error("nada pode ser persistido quando a agregação falha")
+	}
+	if repo.updatedDimob != nil {
+		t.Error("nada pode ser atualizado quando a agregação falha")
+	}
+}
+
+func TestGenerateDimob_SaleAggregationFailureAborts(t *testing.T) {
+	repo := &fiscalRepoStub{
+		countChargesErr: map[string]error{"SALE": errors.New("timeout")},
+	}
+	svc := NewFiscalService(repo)
+
+	if _, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "11.222.333/0001-81", "Imob"); err == nil {
+		t.Fatal("falha ao contar venda deveria interromper a geração")
+	}
+	if repo.createdDimob != nil {
+		t.Error("nada pode ser persistido quando a agregação falha")
+	}
+}
+
+func TestGenerateDimob_AggregationFailureDoesNotOverwriteExisting(t *testing.T) {
+	// Regressão do defeito: a regeração sobrescrevia um relatório já pronto
+	// com totais zerados e status READY quando a consulta falhava.
+	existing := newDimobReportWithDeclarante(2025)
+	existing.Status = fiscal.DimobStatusReady
+	existing.TotalAmount = 987654.32
+	repo := &fiscalRepoStub{
+		dimobByYear:     existing,
+		countChargesErr: map[string]error{"RENT": errors.New("postgres indisponível")},
+	}
+	svc := NewFiscalService(repo)
+
+	if _, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "", ""); err == nil {
+		t.Fatal("falha de agregação deveria interromper a regeração")
+	}
+	if repo.updatedDimob != nil {
+		t.Error("relatório existente não pode ser sobrescrito com totais incompletos")
+	}
+	if existing.TotalAmount != 987654.32 {
+		t.Errorf("total existente foi corrompido: %v", existing.TotalAmount)
+	}
+}
+
+func TestGetDimobStatus_AggregationFailureReturnsError(t *testing.T) {
+	// Sem relatório persistido o status é sintetizado das agregações. Falha
+	// ali devolvia 200 com total zerado, indistinguível de "sem operações".
+	repo := &fiscalRepoStub{
+		countChargesErr: map[string]error{"SALE": errors.New("postgres indisponível")},
+	}
+	svc := NewFiscalService(repo)
+
+	report, err := svc.GetDimobStatus(context.Background(), "tenant-1", 2025)
+	if err == nil {
+		t.Fatal("falha de agregação deveria ser propagada, não devolver total zerado")
+	}
+	if report != nil {
+		t.Errorf("nenhum relatório deveria ser devolvido, veio %+v", report)
+	}
+}
+
+func TestDimobAggregates_SumsRentalsAndSales(t *testing.T) {
+	repo := &fiscalRepoStub{
+		countChargesByType: map[string]struct {
+			count  int
+			amount float64
+		}{
+			"RENT": {count: 3, amount: 1000.50},
+			"SALE": {count: 1, amount: 250000},
+		},
+	}
+	svc := NewFiscalService(repo)
+
+	report, err := svc.GetDimobStatus(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("GetDimobStatus: %v", err)
+	}
+	if report.TotalRentals != 3 || report.TotalSales != 1 {
+		t.Errorf("contagens = %d/%d, want 3/1", report.TotalRentals, report.TotalSales)
+	}
+	if report.TotalAmount != 251000.50 {
+		t.Errorf("TotalAmount = %v, want 251000.50", report.TotalAmount)
 	}
 }
 

@@ -450,7 +450,7 @@ function EsteiraBoard() {
  </div>
  </td>
  <td className="px-6 py-4">
- <div className="font-bold text-foreground">{formatCurrency(deal.value)}</div>
+ <div className="font-bold text-foreground">{deal.type === 'Locação' ? `${formatCurrency(deal.value)}/mês` : formatCurrency(deal.value)}</div>
  </td>
  <td className="px-6 py-4 text-right">
  <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
@@ -835,7 +835,7 @@ function DraggableCard({ deal, formatCurrency, isMoving, onClick, onEdit, onDele
  )}>
  {deal.type}
  </span>
- <div className="font-bold text-foreground text-sm mt-1">{formatCurrency(deal.value)}</div>
+ <div className="font-bold text-foreground text-sm mt-1">{deal.type === 'Locação' ? `${formatCurrency(deal.value)}/mês` : formatCurrency(deal.value)}</div>
  </div>
  <div className="flex items-center text-muted-foreground text-xs font-medium bg-muted px-2 py-1 rounded-md">
  <Clock className="w-3 h-3 mr-1" /> {deal.date}

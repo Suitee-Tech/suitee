@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -422,4 +423,33 @@ func TestOwnerTransfer_PaymentAttemptMovementSequencesFailClosed(t *testing.T) {
 			Type: OwnerBalanceMovementConsumeReserved, AmountCents: 30000,
 		})
 	})
+}
+
+func TestOwnerBalanceMarshalJSONExposesAvailableCents(t *testing.T) {
+	b, err := NewOwnerBalance(106220000, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["total_cents"] != 106220000 || got["reserved_cents"] != 0 || got["blocked_cents"] != 0 {
+		t.Fatalf("buckets drifted in JSON: %s", data)
+	}
+	if got["available_cents"] != 106220000 {
+		t.Fatalf("available_cents must be exposed (derived), got %s", data)
+	}
+
+	// Reservado+bloqueado reduz o disponível; never negative.
+	reserved, _ := NewOwnerBalance(50000, 30000, 10000)
+	data, _ = json.Marshal(reserved)
+	_ = json.Unmarshal(data, &got)
+	if got["available_cents"] != 10000 {
+		t.Fatalf("available_cents must respect reserved+blocked, got %s", data)
+	}
 }

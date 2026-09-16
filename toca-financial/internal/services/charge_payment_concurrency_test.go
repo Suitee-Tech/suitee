@@ -191,8 +191,8 @@ func TestMarkPaidIdempotentReturnsConcurrentModificationAfterRetryBudget(t *test
 	if !errors.Is(err, charge.ErrConcurrentModification) {
 		t.Fatalf("expected ErrConcurrentModification, got %v", err)
 	}
-	if repo.casCalls != 4 {
-		t.Fatalf("expected four bounded CAS attempts, got %d", repo.casCalls)
+	if repo.casCalls != 8 {
+		t.Fatalf("expected eight bounded CAS attempts, got %d", repo.casCalls)
 	}
 	if len(repo.stored.Payments) != 0 || repo.stored.PaidAmount != nil || repo.stored.Status != charge.StatusPending {
 		t.Fatalf("failed CAS leaked mutation into persisted state: %+v", repo.stored)
