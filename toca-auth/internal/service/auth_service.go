@@ -735,12 +735,18 @@ func (s *AuthService) EnsureClientAccount(ctx context.Context, email, name, phon
 	}
 
 	// If not exists, create Account
+	nameParts := strings.Fields(name)
+	firstName, lastName := "", ""
+	if len(nameParts) > 0 {
+		firstName = nameParts[0]
+		lastName = strings.Join(nameParts[1:], " ")
+	}
 	acc := &account.Account{
 		Type: account.AccountTypeIndividual,
 		Individual: &user.User{
-			FirstName: name,
-			LastName:  "",
-			FullName:  name,
+			FirstName: firstName,
+			LastName:  lastName,
+			FullName:  strings.Join(nameParts, " "),
 			Email:     email,
 			Phone:     normalizePhone(phone),
 			Role:      "user",

@@ -1400,8 +1400,8 @@
     "semantic_hash": ""
   },
   "toca-auth/internal/service/auth_service.go": {
-    "mtime": 1788655234.7969844,
-    "ast_hash": "de0e61f19095037d2388befd038fd031",
+    "mtime": 1789589749.870011,
+    "ast_hash": "3258429c068b8c0cbd7b71f56a6632fc",
     "semantic_hash": ""
   },
   "toca-auth/internal/service/auth_service_test.go": {
@@ -6025,9 +6025,9 @@
     "semantic_hash": "d1c2be1a11b885536549988f7b71fba8"
   },
   "toka/src/app/services/__tests__/portal-user.test.ts": {
-    "mtime": 1780359775.6062841,
-    "ast_hash": "9f44b50231d8cc5fa03f15888c01124c",
-    "semantic_hash": "9f44b50231d8cc5fa03f15888c01124c"
+    "mtime": 1789589730.0228198,
+    "ast_hash": "7a713fb06f9c489372e7e9c9a0cfbc33",
+    "semantic_hash": ""
   },
   "toka/src/app/services/ai.service.ts": {
     "mtime": 1780322765.1329257,
@@ -6790,8 +6790,8 @@
     "semantic_hash": "12cec2fc94e1b3b4eb85e91ed885dfc1"
   },
   "toka/src/apps/portal/pages/PortalProfile.tsx": {
-    "mtime": 1787786826.8051925,
-    "ast_hash": "1867f6040cd58ccb07c303f4c886482f",
+    "mtime": 1789589816.236111,
+    "ast_hash": "b5698c30fba81361ff224840356ef311",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalRentalDetails.tsx": {
@@ -6830,8 +6830,8 @@
     "semantic_hash": "87b28eac3ce2ce3081fde7b67843d362"
   },
   "toka/src/apps/portal/services/portal.service.ts": {
-    "mtime": 1788659468.3682942,
-    "ast_hash": "37193ea5e191049259c9e1b4de652be5",
+    "mtime": 1789589749.7173736,
+    "ast_hash": "94efbc3e865568d222ae740a74996853",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/shell/PortalBottomNav.tsx": {
@@ -12597,6 +12597,16 @@
   "toka/src/shared/services/message.service.test.ts": {
     "mtime": 1789582312.3593206,
     "ast_hash": "bb3f61b18fde5f086d7ea44fb49e0c94",
+    "semantic_hash": ""
+  },
+  "toca-auth/internal/service/client_account_name_test.go": {
+    "mtime": 1789589875.244257,
+    "ast_hash": "3b877d6a8c2579a0f6545900fe5feb3b",
+    "semantic_hash": ""
+  },
+  "toka/src/apps/portal/pages/PortalProfile.test.tsx": {
+    "mtime": 1789589842.3441997,
+    "ast_hash": "e2249f3d333ce575d94245835fad3607",
     "semantic_hash": ""
   }
 }

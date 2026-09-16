@@ -48,6 +48,47 @@ describe("portalService.getCurrentUser normalization", () => {
     expect(u.name).toBe("Ana Souza");
   });
 
+  it("splits legacy client accounts with the full name in firstname", async () => {
+    const u = await callMe({
+      id: "legacy",
+      firstname: "  Lucas   Mendes Barros  ",
+      lastname: "",
+      fullname: "Lucas Mendes Barros",
+    });
+    expect(u.firstname).toBe("Lucas");
+    expect(u.lastname).toBe("Mendes Barros");
+    expect(u.name).toBe("Lucas Mendes Barros");
+  });
+
+  it("removes an overlapping surname from legacy firstname", async () => {
+    const u = await callMe({
+      id: "overlap",
+      firstname: "Lucas Mendes Barros",
+      lastname: "Mendes Barros",
+    });
+    expect(u.firstname).toBe("Lucas");
+    expect(u.lastname).toBe("Mendes Barros");
+    expect(u.name).toBe("Lucas Mendes Barros");
+  });
+
+  it("preserves explicitly separated compound names", async () => {
+    const u = await callMe({ id: "compound", firstname: "Maria Clara", lastname: "de Souza" });
+    expect(u.firstname).toBe("Maria Clara");
+    expect(u.lastname).toBe("de Souza");
+  });
+
+  it("derives editable fields from fullname when separate fields are missing", async () => {
+    const u = await callMe({ id: "full", fullname: "Lucas Mendes Barros" });
+    expect(u.firstname).toBe("Lucas");
+    expect(u.lastname).toBe("Mendes Barros");
+  });
+
+  it("does not invent a surname for a single name", async () => {
+    const u = await callMe({ id: "single", firstname: "Lucas" });
+    expect(u.firstname).toBe("Lucas");
+    expect(u.lastname).toBeUndefined();
+  });
+
   it("maps functional_role to a Portuguese label for display", async () => {
     const u = await callMe({
       id: "u3",
