@@ -80,7 +80,9 @@ services:
       - toca-network
 
   minio:
-    image: minio/minio:latest
+    # The Docker Hub repository is unavailable; use the official Quay image.
+    # Pin the multi-architecture release so ARM64 and AMD64 use the same version.
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
     command: server /data --console-address ":9001"
     ports:
       - "${MINIO_PORT:-9000}:9000"
@@ -209,6 +211,8 @@ services:
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:${FRONTEND_PORT:-3000}}
       - REDIS_URI=${REDIS_URI}
+      - RATE_LIMIT_RPS=${RATE_LIMIT_RPS:-200}
+      - RATE_LIMIT_BURST=${RATE_LIMIT_BURST:-500}
       # Refresh-token cookie attributes. In prod with frontend on a different
       # subdomain than the API, set REFRESH_COOKIE_SAMESITE=none and
       # REFRESH_COOKIE_DOMAIN=.suitee.com.br so the cookie is sent on
@@ -352,6 +356,8 @@ services:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - CORE_SERVICE_URL=http://toca-core:8082
+      - CALENDAR_SERVICE_URL=http://toca-calendar:8088
+      - COMM_SERVICE_URL=http://toca-comm:8086
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
       rabbitmq:
@@ -473,7 +479,21 @@ services:
     command:
       - "gotenberg"
       - "--api-port=3000"
-      - "--api-timeout=60s"
+      # Recicla o navegador entre lotes: um processo degradado não contamina as
+      # próximas renderizações.
+      - "--chromium-restart-after=25"
+      # Nesta máquina o Chromium leva mais de 20s (o padrão) para subir: o log
+      # registra "websocket url timeout reached; if Chromium is slow to start,
+      # raise --chromium-start-timeout (currently 20s)" e a conversão vira 500.
+      - "--chromium-start-timeout=120s"
+      - "--api-timeout=180s"
+    # O Chromium depende de /dev/shm e o Docker entrega 64MB por padrão. Com
+    # pouca memória compartilhada o navegador trava no meio da renderização: os
+    # logs mostram "browser health check failed: context deadline exceeded" e
+    # "browser start already in progress", e a conversão do contrato ia de 12s a
+    # 55s até virar status 500 — o gargalo real do envio para assinatura, não o
+    # Clicksign (que responde em menos de 2s).
+    shm_size: "1gb"
     healthcheck:
       test: [ "CMD", "curl", "-f", "http://localhost:3000/health" ]
       interval: 10s

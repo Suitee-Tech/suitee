@@ -10,7 +10,7 @@ import {
   ReceiptText,
   RefreshCw,
   RotateCcw,
-  Scale,
+  Scale, Upload,
 } from "lucide-react";
 
 import {
@@ -21,8 +21,10 @@ import {
   type ManagedBillStatus,
 } from "../../services/managedBill.service";
 import { usePermissionsContext } from "../../context/PermissionsContext";
+import { useOptionalAuth } from "../../context/AuthContext";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
+import { proofService } from "../../services/proof.service";
 import {
   Dialog,
   DialogContent,
@@ -147,6 +149,17 @@ const formatDateTime = (value: string): string => {
 const availableCents = (balance: ManagedBillOwnerBalance): number =>
   balance.available_cents;
 
+/**
+ * Conflito de escrita devolvido pelo backend com o motivo discriminado:
+ * `stale_version` (o registro mudou) ou `already_paid` (o pagamento já existe).
+ * Distinguir importa porque a recuperação é diferente — recarregar resolve o
+ * primeiro, e só o estorno resolve o segundo.
+ */
+const conflictReason = (error: unknown): string | null => {
+  const candidate = error as { response?: { data?: { data?: { reason?: string } } } };
+  return candidate.response?.data?.data?.reason ?? null;
+};
+
 const errorMessage = (error: unknown): string => {
   const candidate = error as { response?: { data?: { message?: string } }; message?: string };
   return candidate.response?.data?.message || candidate.message || "Não foi possível concluir a ação.";
@@ -156,6 +169,7 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
   const { can } = usePermissionsContext();
   const canApprove = can("finance:approve_transfer");
   const canWrite = can("finance:write");
+  const currentUserId = useOptionalAuth()?.user?.id ?? null;
   const [bills, setBills] = useState<ManagedBill[]>([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState<ManagedBillsPagination>({
@@ -170,6 +184,7 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
   const [actionError, setActionError] = useState<string | null>(null);
   const [paymentReference, setPaymentReference] = useState("");
   const [proofUrl, setProofUrl] = useState("");
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const [reconciliationReference, setReconciliationReference] = useState("");
   const [reversalReference, setReversalReference] = useState("");
   const [reversalReason, setReversalReason] = useState("");
@@ -224,12 +239,30 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
     };
   }, [loadBills]);
 
+  // Segregação de funções: quem aprova não paga — EXCETO quando responde pela
+  // operação financeira da imobiliária. O administrador precisa concluir os dois
+  // passos quando é o único operador, e é o backend quem decide isso pelo papel
+  // autenticado; aqui a interface só evita oferecer uma ação que seria recusada.
+  //
+  // O critério é a mesma permissão de aprovação que já governa a autorização das
+  // rotas: quem pode aprovar tem autoridade financeira, quem não pode continua
+  // sujeito à regra de dois operadores.
+  const isOwnApproval = useCallback(
+    (bill: ManagedBill) => Boolean(currentUserId && bill.approved_by && bill.approved_by === currentUserId),
+    [currentUserId],
+  );
+
   const permittedActions = useCallback(
-    (status: ManagedBillStatus) =>
-      getManagedBillActions(status).filter((action) =>
-        action === "approve" || action === "reverse" ? canApprove : canWrite,
-      ),
-    [canApprove, canWrite],
+    (bill: ManagedBill) =>
+      getManagedBillActions(bill.status).filter((action) => {
+        const allowed = action === "approve" || action === "reverse" ? canApprove : canWrite;
+        if (!allowed) return false;
+        // Só bloqueia quem NÃO tem autoridade para aprovar: para esse, a
+        // segregação continua valendo e o backend recusaria com 409.
+        if (action === "pay" && isOwnApproval(bill) && !canApprove) return false;
+        return true;
+      }),
+    [canApprove, canWrite, isOwnApproval],
   );
 
   const beginAction = (action: ManagedBillAction, bill: ManagedBill) => {
@@ -295,10 +328,16 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
       if (action === "approve") {
         result = await managedBillService.approve(bill.id, { expected_version: expectedVersion });
       } else if (action === "pay") {
+        let proofUrlFinal = cleanProofUrl || undefined;
+        if (proofFile) {
+          const uploaded = await proofService.upload(proofFile, "payout");
+          proofUrlFinal = uploaded.url;
+          setProofFile(null);
+        }
         result = await managedBillService.pay(bill.id, {
           expected_version: expectedVersion,
           payment_reference: cleanPaymentReference,
-          proof_url: cleanProofUrl || undefined,
+          proof_url: proofUrlFinal,
         });
       } else if (action === "reconcile") {
         result = await managedBillService.reconcile(bill.id, {
@@ -306,11 +345,17 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
           reconciliation_reference: cleanReconciliationReference,
         });
       } else if (action === "reverse") {
+        let proofUrlFinal = cleanProofUrl || undefined;
+        if (proofFile) {
+          const uploaded = await proofService.upload(proofFile, "payout");
+          proofUrlFinal = uploaded.url;
+          setProofFile(null);
+        }
         result = await managedBillService.reversePayment(bill.id, {
           expected_version: expectedVersion,
           reversal_reference: cleanReversalReference,
           reason: cleanReversalReason,
-          proof_url: cleanProofUrl || undefined,
+          proof_url: proofUrlFinal,
         });
       } else {
         result = await managedBillService.cancel(bill.id, {
@@ -323,6 +368,12 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
       setLastMutation(result);
       setOpenAction(null);
     } catch (error) {
+      // Conflito de versão: o estado em mãos está defasado. Recarregar a lista
+      // é o que devolve a operação ao trilho — sem isso o operador repetiria a
+      // mesma tentativa com a mesma versão e receberia o mesmo 409.
+      if (conflictReason(error)) {
+        await loadBills();
+      }
       setActionError(errorMessage(error));
     } finally {
       setPendingBillId(null);
@@ -392,7 +443,8 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
               {bills.map((bill) => {
                 const status = STATUS_PRESENTATION[bill.status];
                 const lifecycleActions = getManagedBillActions(bill.status);
-                const actions = permittedActions(bill.status);
+                const actions = permittedActions(bill);
+                const blockedBySegregation = isOwnApproval(bill) && !canApprove && lifecycleActions.includes("pay");
                 const isPending = pendingBillId === bill.id;
                 return (
                   <tr key={bill.id} className="align-top hover:bg-muted/20">
@@ -430,7 +482,16 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
                         ))}
                         {actions.length === 0 && (
                           <span className="py-2 text-xs text-muted-foreground">
-                            {lifecycleActions.length > 0 ? "Sem permissão para agir" : "Sem ações pendentes"}
+                            {blockedBySegregation
+                              ? "Aprovada por você — o pagamento deve ser registrado por outro operador"
+                              : lifecycleActions.length > 0
+                                ? "Sem permissão para agir"
+                                : "Sem ações pendentes"}
+                          </span>
+                        )}
+                        {blockedBySegregation && actions.length > 0 && (
+                          <span className="py-2 text-xs text-muted-foreground">
+                            Pagamento por outro operador
                           </span>
                         )}
                       </div>
@@ -487,6 +548,8 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
         cancelReason={cancelReason}
         onPaymentReferenceChange={setPaymentReference}
         onProofUrlChange={setProofUrl}
+        proofFile={proofFile}
+        onProofFileChange={setProofFile}
         onReconciliationReferenceChange={setReconciliationReference}
         onReversalReferenceChange={setReversalReference}
         onReversalReasonChange={setReversalReason}
@@ -496,6 +559,16 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
       />
     </section>
   );
+}
+
+const HISTORY_ACTION_TONES: Record<string, { dot: string }> = {
+  cancelled: { dot: "bg-gray-400" },
+  payment_reversed: { dot: "bg-red-500" },
+  reconciled: { dot: "bg-blue-500" },
+  paid: { dot: "bg-emerald-500" },
+};
+function historyTone(action: string) {
+  return HISTORY_ACTION_TONES[action] ?? { dot: "bg-amber-500" };
 }
 
 const HISTORY_ACTION_LABELS: Record<string, string> = {
@@ -524,13 +597,16 @@ function ManagedBillAuditDetails({ bill }: { bill: ManagedBill }) {
             <p className="font-bold text-foreground">Histórico</p>
             <ol className="mt-1 space-y-2" aria-label="Histórico da conta administrada">
               {history.map((entry, index) => (
-                <li key={`${entry.version}-${entry.action}-${index}`} className="border-l-2 border-primary-200 pl-2 text-muted-foreground">
-                  <p className="font-medium text-foreground">
-                    {HISTORY_ACTION_LABELS[entry.action] ?? entry.action} · v{entry.version}
-                  </p>
-                  <p>{entry.actor || "Ator não informado"} · {formatDateTime(entry.at)}</p>
-                  {entry.reference && <p className="break-all">Referência: {entry.reference}</p>}
-                  {entry.reason && <p className="break-words">Motivo: {entry.reason}</p>}
+                <li key={`${entry.version}-${entry.action}-${index}`} className="relative flex gap-2.5 pl-1">
+                  <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${historyTone(entry.action).dot}`} />
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-foreground">
+                      {HISTORY_ACTION_LABELS[entry.action] ?? entry.action} · v{entry.version}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">{entry.actor || "Ator não informado"} · {formatDateTime(entry.at)}</p>
+                    {entry.reference && <p className="break-all text-[11px] text-muted-foreground">Ref: {entry.reference}</p>}
+                    {entry.reason && <p className="break-words text-[11px] text-muted-foreground">Motivo: {entry.reason}</p>}
+                  </div>
                 </li>
               ))}
             </ol>
@@ -598,6 +674,8 @@ function ActionDialog({
   cancelReason,
   onPaymentReferenceChange,
   onProofUrlChange,
+  proofFile,
+  onProofFileChange,
   onReconciliationReferenceChange,
   onReversalReferenceChange,
   onReversalReasonChange,
@@ -616,6 +694,8 @@ function ActionDialog({
   cancelReason: string;
   onPaymentReferenceChange: (value: string) => void;
   onProofUrlChange: (value: string) => void;
+  proofFile: File | null;
+  onProofFileChange: (file: File | null) => void;
   onReconciliationReferenceChange: (value: string) => void;
   onReversalReferenceChange: (value: string) => void;
   onReversalReasonChange: (value: string) => void;
@@ -659,7 +739,20 @@ function ActionDialog({
                   autoFocus
                 />
               </Field>
-              <Field label="URL do comprovante (opcional)" htmlFor="managed-bill-proof-url">
+              <Field label="Comprovante (opcional)" htmlFor="managed-bill-proof-file">
+                <label className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-card px-3 text-sm text-muted-foreground transition-colors hover:border-primary-500 hover:text-foreground">
+                  <Upload className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{proofFile ? proofFile.name : "Anexar PDF, JPG ou PNG"}</span>
+                  <input
+                    id="managed-bill-proof-file"
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    className="sr-only"
+                    onChange={(event) => onProofFileChange(event.target.files?.[0] ?? null)}
+                  />
+                </label>
+              </Field>
+              <Field label="ou informe o link do comprovante (opcional)" htmlFor="managed-bill-proof-url">
                 <input
                   id="managed-bill-proof-url"
                   type="url"

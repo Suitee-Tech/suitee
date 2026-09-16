@@ -123,6 +123,9 @@ export type DraftAction =
     baseValue?: number;
     commissionPercent?: number;
     participants?: Participant[];
+    paymentPlanLabel?: string;
+    firstDueDate?: string;
+    discountSummary?: string;
   }
   | { type: "SET_BENEFICIARY"; beneficiaryId: string; beneficiaryName: string }
   | { type: "SET_BASE_VALUE"; value: number }
@@ -135,7 +138,17 @@ export type DraftAction =
   | { type: "CLEAR"; commissionPercent: number }
   | { type: "RESTORE"; draft: LancamentoDraft }
   | { type: "SET_COMMISSION_LOADING"; loading: boolean }
-  | { type: "SET_COMMISSION_DATA"; participants: Participant[]; baseValue: number; commissionPercent: number }
+  | {
+    type: "SET_COMMISSION_DATA";
+    participants: Participant[];
+    baseValue: number;
+    commissionPercent: number;
+    paymentPlanLabel?: string;
+    firstDueDate?: string;
+    discountSummary?: string;
+  }
+  | { type: "SET_PAYMENT_PLAN"; label: string }
+  | { type: "SET_FIRST_DUE_DATE"; value: string }
   | { type: "SET_COMMISSION_ERROR"; error: string };
 
 export function lancamentoDraftReducer(
@@ -165,6 +178,9 @@ export function lancamentoDraftReducer(
           selectedBeneficiaryName: "",
           baseValue: 0,
           participants: [],
+          paymentPlanLabel: undefined,
+          firstDueDate: undefined,
+          discountSummary: undefined,
         };
       }
       return {
@@ -176,6 +192,9 @@ export function lancamentoDraftReducer(
         commissionPercent:
           action.commissionPercent ?? state.commissionPercent,
         participants: action.participants ?? state.participants,
+        paymentPlanLabel: action.paymentPlanLabel ?? state.paymentPlanLabel,
+        firstDueDate: action.firstDueDate ?? state.firstDueDate,
+        discountSummary: action.discountSummary ?? state.discountSummary,
       };
     }
     case "SET_BASE_VALUE":
@@ -237,7 +256,14 @@ export function lancamentoDraftReducer(
         participants: action.participants,
         baseValue: action.baseValue,
         commissionPercent: action.commissionPercent,
+        paymentPlanLabel: action.paymentPlanLabel ?? state.paymentPlanLabel,
+        firstDueDate: action.firstDueDate ?? state.firstDueDate,
+        discountSummary: action.discountSummary ?? state.discountSummary,
       };
+    case "SET_PAYMENT_PLAN":
+      return { ...state, paymentPlanLabel: action.label };
+    case "SET_FIRST_DUE_DATE":
+      return { ...state, firstDueDate: action.value };
     case "SET_COMMISSION_ERROR":
       return {
         ...state,

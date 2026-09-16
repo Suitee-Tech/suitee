@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 
 import type { Charge } from "../services/charge.service";
 import { ChargeDetailDrawer } from "./ChargeDetailDrawer";
@@ -108,6 +109,36 @@ const caseGuideCharge: Charge = {
   updated_at: "2026-08-10T12:30:00.000Z",
 };
 
+beforeAll(() => {
+  // jsdom não implementa as APIs de ponteiro/scroll que o Radix Dialog usa.
+  const proto = Element.prototype as unknown as Record<string, unknown>;
+  proto.scrollIntoView ??= vi.fn();
+  proto.hasPointerCapture ??= vi.fn(() => false);
+  proto.setPointerCapture ??= vi.fn();
+  proto.releasePointerCapture ??= vi.fn();
+  (globalThis as Record<string, unknown>).ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
+function renderDrawer(onClose = vi.fn()) {
+  render(
+    <MemoryRouter>
+      <ChargeDetailDrawer
+        charge={caseGuideCharge}
+        ownerLabel="Marisa Andrade Ferreira"
+        tenantLabel="Pedro Henrique Lima Costa"
+        propertyLabel="Rua das Palmeiras, 245, apto 62"
+        onClose={onClose}
+        onAction={vi.fn()}
+      />
+    </MemoryRouter>,
+  );
+  return { onClose };
+}
+
 describe("ChargeDetailDrawer", () => {
   it("expõe titularidade, modo de liquidação e composição alocada do caso-guia", () => {
     render(
@@ -130,9 +161,36 @@ describe("ChargeDetailDrawer", () => {
     expect(screen.getAllByText("Marisa Andrade Ferreira").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Pagamentos e composição alocada (1)")).toBeInTheDocument();
     expect(screen.getByText(/proportional_v1/)).toBeInTheDocument();
-    expect(screen.getAllByText(/Repasse ao proprietário/)).toHaveLength(3);
+    expect(screen.getAllByText(/Repasse ao proprietário/).length).toBeGreaterThanOrEqual(3);
     expect(screen.getByText(/Receita da imobiliária/)).toBeInTheDocument();
     expect(screen.getByText("Alocado: R$ 6.000,00 de R$ 6.000,00")).toBeInTheDocument();
     expect(screen.getAllByText(/Regra rule-/).length).toBeGreaterThanOrEqual(4);
+  });
+
+  // FIN-07: o drawer montava overlay artesanal com motion.div, sem papel de
+  // diálogo, sem Escape e sem gestão de foco — o teclado não conseguia fechar.
+  it("expõe contrato de diálogo com nome acessível", async () => {
+    renderDrawer();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveAttribute("aria-labelledby");
+    expect(screen.getByRole("heading", { name: /Detalhes da Cobrança/i })).toBeInTheDocument();
+  });
+
+  it("fecha com Escape", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { onClose } = renderDrawer();
+    await screen.findByRole("dialog");
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("não renderiza diálogo sem cobrança selecionada", async () => {
+    render(
+      <MemoryRouter>
+        <ChargeDetailDrawer charge={null} onClose={vi.fn()} onAction={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

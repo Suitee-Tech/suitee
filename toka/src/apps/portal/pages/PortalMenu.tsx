@@ -130,7 +130,7 @@ export function PortalMenu() {
     {
       title: "SUPORTE",
       items: [
-        { label: "Chat com a IA Suitee", icon: MessageSquare, onClick: () => navigate("/portal/mensagens") },
+        { label: "Chat com meu corretor", icon: MessageSquare, onClick: () => navigate("/portal/mensagens") },
         { label: "Falar com o corretor", icon: Phone, onClick: () => navigate("/portal/suporte") },
         { label: "Central de ajuda", icon: HelpCircle, onClick: () => navigate("/portal/suporte") },
         { label: "Avaliar o app", icon: Star, disabled: true },

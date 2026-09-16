@@ -45,8 +45,10 @@ func TestNewManualSaleReceiptJournalEntryClosesEconomicOwnership(t *testing.T) {
 
 	assertJournalLeg(t, entry, journal.AccountCash, journal.Debit, 98_000_000, "")
 	assertJournalLeg(t, entry, journal.AccountOwnerPayable, journal.Credit, 92_120_000, "owner-1")
-	assertJournalLeg(t, entry, journal.AccountCommissionPayable, journal.Credit, 3_528_000, "")
-	assertJournalLeg(t, entry, journal.AccountRevenue, journal.Credit, 2_352_000, "tenant-1")
+	// GROSS revenue: broker share (3_528_000) + agency retention (2_352_000).
+	// The broker share is expensed separately via the accrual entry, so it is
+	// no longer credited to commission_payable here.
+	assertJournalLeg(t, entry, journal.AccountRevenue, journal.Credit, 5_880_000, "tenant-1")
 }
 
 func TestNewManualCommissionSettlementJournalEntryConsumesPayableAndSeparatesDeductions(t *testing.T) {
@@ -73,7 +75,7 @@ func TestNewManualCommissionSettlementJournalEntryConsumesPayableAndSeparatesDed
 		},
 	}
 
-	entry, err := newManualCommissionSettlementJournalEntry(ledger, c, true)
+	entry, err := newManualCommissionSettlementJournalEntry(ledger, c)
 	if err != nil {
 		t.Fatalf("new manual commission settlement journal: %v", err)
 	}

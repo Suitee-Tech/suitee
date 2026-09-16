@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 
@@ -77,6 +78,7 @@ func (h *MessageHandler) CreateChannel(c *gin.Context) {
 type EnsureChannelRequest struct {
 	TenantID     string   `json:"tenant_id"`
 	DealID       string   `json:"deal_id"`
+	Name         string   `json:"name"`
 	Participants []string `json:"participants"`
 }
 
@@ -92,6 +94,21 @@ func (h *MessageHandler) EnsureChannelForDeal(c *gin.Context) {
 		return
 	}
 
+	response.Success(c, "Channel ensured successfully", ch)
+}
+
+// EnsureDirectChannel godoc
+// @Router       /channels/direct [post]
+func (h *MessageHandler) EnsureDirectChannel(c *gin.Context) {
+	var req EnsureChannelRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	ch, err := h.service.EnsureDirectChannel(c.Request.Context(), req.TenantID, req.Name, req.Participants)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
 	response.Success(c, "Channel ensured successfully", ch)
 }
 
@@ -632,11 +649,16 @@ func (h *MessageHandler) UploadAttachment(c *gin.Context) {
 
 	multiFile := io.MultiReader(bytes.NewReader(head[:n]), file)
 	filename := fmt.Sprintf("%s%s", uuid.NewString(), ext)
+	displayName := path.Base(strings.ReplaceAll(header.Filename, "\\", "/"))
+	if displayName == "." || displayName == "/" || strings.TrimSpace(displayName) == "" {
+		displayName = "Arquivo"
+	}
 
 	attachment, err := h.service.UploadAttachment(
 		c.Request.Context(),
 		channelID,
 		filename,
+		displayName,
 		contentType,
 		header.Size,
 		multiFile,

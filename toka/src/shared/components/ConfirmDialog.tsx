@@ -10,6 +10,13 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 
+export interface ConfirmDialogInput {
+  label: string;
+  placeholder?: string;
+  required?: boolean;
+  minLength?: number;
+}
+
 interface ConfirmDialogProps {
   open: boolean;
   title: string;
@@ -19,8 +26,10 @@ interface ConfirmDialogProps {
   variant?: "danger" | "warning" | "default";
   doubleConfirm?: boolean;
   doubleConfirmLabel?: string;
-  onConfirm: () => void | Promise<void>;
+  onConfirm: (value?: string) => void | Promise<void>;
   onCancel: () => void;
+  /** Campo opcional de entrada (ex.: referência da conciliação), validado inline. */
+  input?: ConfirmDialogInput;
 }
 
 export function ConfirmDialog({
@@ -34,19 +43,32 @@ export function ConfirmDialog({
   doubleConfirmLabel,
   onConfirm,
   onCancel,
+  input,
 }: ConfirmDialogProps) {
   const [step, setStep] = useState(0);
   const [isPending, setIsPending] = useState(false);
+  const [inputValue, setInputValue] = useState("");
+  const [inputTouched, setInputTouched] = useState(false);
+
+  const inputTrimmed = inputValue.trim();
+  const inputMin = input?.minLength ?? 3;
+  const inputInvalid = input
+    ? (input.required !== false && !inputTrimmed) || (inputTrimmed.length > 0 && inputTrimmed.length < inputMin)
+    : false;
 
   const handleConfirm = async () => {
     if (isPending) return;
+    if (input && inputInvalid) {
+      setInputTouched(true);
+      return;
+    }
     if (doubleConfirm && step === 0) {
       setStep(1);
       return;
     }
     setIsPending(true);
     try {
-      await onConfirm();
+      await onConfirm(input ? inputTrimmed : undefined);
       setStep(0);
     } catch {
       // The action owner is responsible for user-facing error feedback.
@@ -66,6 +88,8 @@ export function ConfirmDialog({
     if (!open) {
       setStep(0);
       setIsPending(false);
+      setInputValue("");
+      setInputTouched(false);
     }
   }, [open]);
 
@@ -106,6 +130,30 @@ export function ConfirmDialog({
           </div>
         </div>
 
+        {input && (
+          <div className="space-y-1.5">
+            <label className="block text-sm font-bold text-foreground">{input.label}</label>
+            <input
+              type="text"
+              value={inputValue}
+              onChange={(e) => { setInputValue(e.target.value); setInputTouched(false); }}
+              onBlur={() => setInputTouched(true)}
+              placeholder={input.placeholder}
+              disabled={isPending}
+              className={`w-full rounded-xl border bg-muted px-3 py-2 text-sm outline-none transition-all focus:bg-card ${
+                inputInvalid && inputTouched
+                  ? "border-status-critical focus:ring-2 focus:ring-status-critical/20"
+                  : "border-border focus:border-primary-500 focus:ring-2 focus:ring-primary-500/20"
+              }`}
+            />
+            {inputInvalid && inputTouched && (
+              <p className="text-xs text-status-critical">
+                {input.required !== false && !inputTrimmed ? "Campo obrigatório." : `Informe no mínimo ${inputMin} caracteres.`}
+              </p>
+            )}
+          </div>
+        )}
+
         {doubleConfirm && step === 1 && (
           <div className="p-4 bg-status-critical-soft border border-status-critical/30 rounded-xl">
             <div className="flex items-start gap-3">
@@ -131,6 +179,7 @@ export function ConfirmDialog({
             onClick={handleConfirm}
             loading={isPending}
             loadingText="Processando..."
+            disabled={isPending || (!!input && inputInvalid)}
           >
             {step === 1 ? (
               <>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"strconv"
 	"strings"
@@ -202,7 +203,7 @@ func (s *RentalChargeConfigService) RegenerateChargesFrom(ctx context.Context, c
 		return 0, err
 	}
 
-	rebuilt, err := s.buildCharges(cfg)
+	rebuilt, err := s.buildCharges(ctx, cfg)
 	if err != nil {
 		return 0, err
 	}
@@ -306,6 +307,7 @@ func (s *RentalChargeConfigService) GetByContractID(ctx context.Context, tenantI
 // materialization 1:1 — useful for tests and for the UI to display a
 // stable identifier per row across re-renders.
 func (s *RentalChargeConfigService) BuildChargesPreview(
+	ctx context.Context,
 	contractID, tenantID, tenantPartyID, ownerID, propertyID string,
 	startDate, endDate time.Time,
 	firstChargeDate time.Time,
@@ -330,7 +332,7 @@ func (s *RentalChargeConfigService) BuildChargesPreview(
 		MonthlyAmount:   monthlyCents,
 		BundledItems:    bundledItems,
 	}
-	return s.buildCharges(cfg)
+	return s.buildCharges(ctx, cfg)
 }
 
 func (s *RentalChargeConfigService) GenerateChargesByID(ctx context.Context, tenantID, configID string) (int, error) {
@@ -389,7 +391,7 @@ func (s *RentalChargeConfigService) createAndGenerate(
 		logger.FromContext(ctx).Warn("contract/config mismatch", "error", err, "contract_id", contractID)
 	}
 
-	charges, err := s.buildCharges(cfg)
+	charges, err := s.buildCharges(ctx, cfg)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -410,7 +412,18 @@ func (s *RentalChargeConfigService) createAndGenerate(
 	return cfg, created, nil
 }
 
-func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.RentalChargeConfig) ([]*charge.Charge, error) {
+func (s *RentalChargeConfigService) buildCharges(ctx context.Context, cfg *rental_charge_config.RentalChargeConfig) ([]*charge.Charge, error) {
+	// Taxa de administração da imobiliária: usa a congelada na config; se a
+	// config (legada) não a tem, resolve do tenant settings para que as LINHAS
+	// da cobrança já reflitam a fatia da imobiliária — consistente com a
+	// alocação do pagamento e com o repasse ao proprietário.
+	adminFeePct := cfg.AdminFeePercent
+	if adminFeePct <= 0 && s.tenantSettings != nil {
+		if ts, err := s.tenantSettings.Get(ctx, cfg.TenantID); err == nil && ts != nil {
+			adminFeePct = ts.AdminFeePct
+		}
+	}
+
 	firstMonthly := cfg.TotalMonthlyCentsFor(cfg.StartDate)
 	firstAmount, err := rental_charge_config.CalculateFirstChargeAmount(cfg.StartDate, cfg.EndDate, firstMonthly, cfg.FirstChargeType, cfg.ProRataPolicy)
 	if err != nil {
@@ -424,7 +437,7 @@ func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.Renta
 	}
 
 	desc := "Aluguel + Encargos"
-	firstLineItems := buildBundledLineItems(cfg, firstAmount, firstMonthly)
+	firstLineItems := buildBundledLineItems(cfg, firstAmount, firstMonthly, adminFeePct)
 	firstCharge, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(firstRefMonth), centsToFloat(firstAmount), cfg.FirstChargeDate, firstLineItems)
 	if err != nil {
 		return nil, err
@@ -443,7 +456,7 @@ func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.Renta
 		if sameMonth(m, cfg.EndDate) {
 			chargeAmount = rental_charge_config.CalculateLastMonthAmount(cfg.EndDate, totalMonthly, cfg.ProRataPolicy)
 		}
-		monthlyLineItems := buildBundledLineItems(cfg, chargeAmount, totalMonthly)
+		monthlyLineItems := buildBundledLineItems(cfg, chargeAmount, totalMonthly, adminFeePct)
 		ch, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(m), centsToFloat(chargeAmount), due, monthlyLineItems)
 		if err != nil {
 			return nil, err
@@ -461,13 +474,18 @@ func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.Renta
 // allocation, DRE and owner balance to derive the same result. chargeCents is
 // the actual charge total (it may differ from monthlyTotal in a pro-rata
 // month); the rounding residual is absorbed by the base item.
-func buildBundledLineItems(cfg *rental_charge_config.RentalChargeConfig, chargeCents, monthlyTotal int64) []charge.LineItem {
+//
+// adminFeePct (>0) divide o aluguel em [repasse ao proprietário] + [taxa de
+// administração da imobiliária (revenue)] — MESMA fatia que a alocação do
+// pagamento e o repasse aplicam, então o valor da imobiliária aparece já na
+// composição da cobrança (e não só após a baixa). O total cobrado não muda.
+func buildBundledLineItems(cfg *rental_charge_config.RentalChargeConfig, chargeCents, monthlyTotal int64, adminFeePct float64) []charge.LineItem {
 	enabled := cfg.EnabledBundledItems()
 	if monthlyTotal == 0 {
 		return nil
 	}
 	ruleVersionID := rentalChargeRuleVersionID(cfg)
-	items := make([]charge.LineItem, 0, len(enabled)+1)
+	items := make([]charge.LineItem, 0, len(enabled)+2)
 	var allocated int64
 	// Each bundled item scales with the charge/monthly ratio so a half-month
 	// pro-rata first charge ends up with half-condomínio and half-rent.
@@ -492,16 +510,52 @@ func buildBundledLineItems(cfg *rental_charge_config.RentalChargeConfig, chargeC
 	if baseAmount <= 0 {
 		baseAmount = 0
 	}
-	// Prepend the base rent so the customer always sees "Aluguel" first.
-	return append([]charge.LineItem{{
+
+	// Fatiamento da taxa de administração (se configurada e sem item fixo
+	// admin_fee explícito no bundle).
+	hasExplicitAdmin := false
+	for _, it := range enabled {
+		if strings.EqualFold(strings.TrimSpace(it.Key), "admin_fee") {
+			hasExplicitAdmin = true
+			break
+		}
+	}
+	adminCents := int64(0)
+	if adminFeePct > 0 && !hasExplicitAdmin {
+		adminCents = int64(math.Round(float64(baseAmount) * adminFeePct / 100))
+		if adminCents < 0 {
+			adminCents = 0
+		}
+		if adminCents > baseAmount {
+			adminCents = baseAmount
+		}
+	}
+	ownerRentCents := baseAmount - adminCents
+
+	baseItems := make([]charge.LineItem, 0, 2)
+	baseItems = append(baseItems, charge.LineItem{
 		Description:     "Aluguel",
-		AmountCents:     baseAmount,
+		AmountCents:     ownerRentCents,
 		SourceType:      "rental_base",
 		SourceID:        cfg.ID,
 		EconomicOwnerID: cfg.OwnerID,
 		SettlementMode:  charge.SettlementModeCollection,
 		RuleVersionID:   ruleVersionID,
-	}}, items...)
+	})
+	if adminCents > 0 {
+		baseItems = append(baseItems, charge.LineItem{
+			Description:     "Taxa de administração",
+			AmountCents:     adminCents,
+			SourceType:      "rental_bundled_item",
+			SourceID:        "admin_fee",
+			EconomicOwnerID: cfg.TenantID,
+			SettlementMode:  charge.SettlementModeCollection,
+			AllocationType:  charge.AllocationTypeRevenue,
+			RuleVersionID:   ruleVersionID,
+		})
+	}
+	// Prepend the base rent so the customer always sees "Aluguel" first.
+	return append(baseItems, items...)
 }
 
 func rentalChargeRuleVersionID(cfg *rental_charge_config.RentalChargeConfig) string {

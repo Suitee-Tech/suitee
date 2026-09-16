@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { FinanceLoadError } from "./FinanceLoadError";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileText, Loader2, RefreshCw, Wallet } from "lucide-react";
 import { toast } from "sonner";
 
@@ -7,7 +8,7 @@ import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { SearchableSelect } from "../../ui/searchable-select";
 import type { Lead } from "../../data";
-import { formatMoneyBR } from "../../utils/format";
+import { formatMoneyBR, formatCompetencia, formatISODateBR } from "../../utils/format";
 import {
   ownerStatementService,
   type MonthlyStatement,
@@ -34,9 +35,29 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [loading, setLoading] = useState(false);
-  const [statement, setStatement] = useState<MonthlyStatement | null>(null);
+  const [result, setResult] = useState<{ key: string; data: MonthlyStatement } | null>(null);
+  const selectionKey = `${ownerLeadId.trim()}/${year}/${month}`;
+  const selectionRef = useRef(selectionKey);
+  selectionRef.current = selectionKey;
+  const requestRef = useRef(0);
+  const balanceRequestRef = useRef(0);
+  const statement = result?.key === selectionKey ? result.data : null;
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [balanceError, setBalanceError] = useState<string | null>(null);
   const [balance, setBalance] = useState<OwnerBalanceSummary | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(false);
+
+  useEffect(() => {
+    requestRef.current++;
+    balanceRequestRef.current++;
+    setResult(null);
+    setBalance(null);
+    setLoadError(null);
+    setBalanceError(null);
+    setLoading(false);
+    setBalanceLoading(false);
+    return () => { requestRef.current++; balanceRequestRef.current++; };
+  }, [selectionKey]);
 
   const ownerBalanceSummary = useMemo(() => {
     if (!statement) return null;
@@ -89,15 +110,20 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
   );
 
   const loadBalance = async (leadId: string) => {
+    const key = selectionKey;
+    const request = ++balanceRequestRef.current;
+    const current = () => key === selectionRef.current && request === balanceRequestRef.current;
+    setBalance(null);
+    setBalanceError(null);
     setBalanceLoading(true);
     try {
       const b = await ownerStatementService.getBalance(leadId);
-      setBalance(b);
+      if (current()) setBalance(b);
     } catch (err) {
       console.error(err);
-      toast.error("Não foi possível carregar o saldo do proprietário.");
+      if (current()) setBalanceError("Não foi possível carregar o saldo do proprietário.");
     } finally {
-      setBalanceLoading(false);
+      if (current()) setBalanceLoading(false);
     }
   };
 
@@ -107,23 +133,34 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
       toast.error("Selecione ou informe o proprietário.");
       return;
     }
+    if (!Number.isInteger(year) || year < 1900 || year > 9999) {
+      setLoadError("Informe um ano válido.");
+      return;
+    }
+    const request = ++requestRef.current;
+    const key = selectionKey;
+    const current = () => request === requestRef.current && key === selectionRef.current;
     setLoading(true);
-    setStatement(null);
+    setLoadError(null);
+    setResult(null);
+    setBalance(null);
+    setBalanceError(null);
     try {
       const s = await ownerStatementService.getAdmin(leadId, year, month);
-      setStatement(s);
+      if (!current()) return;
+      setResult({ key, data: s });
       void loadBalance(leadId);
       if (!s || (s.transfers?.length ?? 0) === 0) toast.info("Nenhum repasse no período.");
     } catch (err) {
       console.error(err);
-      toast.error("Não foi possível gerar o extrato.");
+      if (current()) setLoadError("Não foi possível gerar o extrato.");
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   };
 
   const downloadPdf = async () => {
-    if (!ownerLeadId.trim()) return;
+    if (!statement || result?.key !== selectionKey) return;
     try {
       const blob = await ownerStatementService.downloadAdminPdf(ownerLeadId.trim(), year, month);
       const url = URL.createObjectURL(blob);
@@ -213,8 +250,10 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
         )}
       </div>
 
+      {loadError && <FinanceLoadError message={loadError} onRetry={() => void generate()} />}
       {statement && (
         <div className="space-y-3">
+          {balanceError && <FinanceLoadError message={balanceError} onRetry={() => void loadBalance(ownerLeadId.trim())} />}
           {(balanceLoading || balance) && (
             <div data-testid="owner-balance-widget" className="rounded-xl border border-primary-200 bg-primary-50/40 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -222,7 +261,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                   <Wallet className="h-4 w-4 text-primary-600" />
                   <p className="text-sm font-bold text-foreground">Saldo atual do proprietário</p>
                   {balance?.has_balance && balance.reference_month && (
-                    <span className="text-xs text-muted-foreground">(competência {balance.reference_month})</span>
+                    <span className="text-xs text-muted-foreground">(competência {formatCompetencia(balance.reference_month)})</span>
                   )}
                 </div>
                 <Button
@@ -319,7 +358,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                         <td className="px-3 py-2 text-muted-foreground">{bill.description || "—"}</td>
                         <td className="px-3 py-2 text-right">{formatMoneyBR(bill.amount, { withSymbol: true })}</td>
                         <td className="px-3 py-2 text-right">
-                          {bill.due_date ? new Date(bill.due_date).toLocaleDateString("pt-BR") : "—"}
+                          {bill.due_date ? (formatISODateBR(bill.due_date) || "—") : "—"}
                         </td>
                         <td className="px-3 py-2">{MANAGED_BILL_STATUS_LABELS[bill.status] ?? bill.status}</td>
                       </tr>
@@ -361,7 +400,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                 <tbody>
                   {statement.transfers.map((t) => (
                     <tr key={t.id} className="border-t border-border">
-                      <td className="px-3 py-2">{t.reference_month}</td>
+                      <td className="px-3 py-2">{formatCompetencia(t.reference_month)}</td>
                       <td className="px-3 py-2 text-right">{formatMoneyBR(t.gross_rent, { withSymbol: true })}</td>
                       <td className="px-3 py-2 text-right">{formatMoneyBR(t.admin_fee_amount, { withSymbol: true })}</td>
                       <td className="px-3 py-2 text-right">{formatMoneyBR(t.net_amount, { withSymbol: true })}</td>

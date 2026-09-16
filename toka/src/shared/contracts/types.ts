@@ -93,6 +93,12 @@ export interface Contract {
   sent_for_signature_at?: string;
   signature_locked_at?: string;
   signed_document_url?: string;
+  draft_revisions?: {
+    content: string;
+    signatories: Signatory[];
+    replaced_at: string;
+    replaced_by: string;
+  }[];
 }
 
 export type SignatureEnvelopeStatus =
@@ -180,4 +186,3 @@ export interface SignContractRequest {
   signatory_id: string;
   signature: string;
 }
-

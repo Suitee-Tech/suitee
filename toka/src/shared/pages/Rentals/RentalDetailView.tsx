@@ -68,9 +68,24 @@ type RentalPermissions = {
 
 type ChargeSort = "date_desc" | "date_asc" | "value_desc" | "value_asc";
 type ChargePeriod = "all" | "this_month" | "last_3" | "last_6";
-type RepasseStatus = "Todos" | "Pendente" | "Processado";
+type RepasseStatus = "Todos" | "Pendente" | "Aprovado" | "Processado" | "Cancelado" | "A apurar";
 type RepasseSort = "month_desc" | "month_asc" | "value_desc" | "value_asc";
 type RepassePeriod = "all" | "last_3" | "last_6" | "last_12";
+
+const chargeStatusTone = (status: string) => {
+ if (status === "Pago") return "bg-status-ok-soft text-status-ok border-status-ok/30";
+ if (status === "A Vencer") return "bg-status-info-soft text-status-info border-status-info/30";
+ if (status === "Em Atraso") return "bg-status-critical-soft text-status-critical border-status-critical/30";
+ if (status === "Parcial") return "bg-status-warning-soft text-status-warning border-status-warning/30";
+ return "bg-muted text-muted-foreground border-border";
+};
+
+const repasseStatusTone = (status: string) => {
+ if (status === "Processado") return "bg-status-ok-soft text-status-ok border-status-ok/30";
+ if (status === "Aprovado") return "bg-status-info-soft text-status-info border-status-info/30";
+ if (status === "Pendente") return "bg-status-warning-soft text-status-warning border-status-warning/30";
+ return "bg-muted text-muted-foreground border-border";
+};
 
 export interface RentalDetailViewProps {
  selectedContract: any;
@@ -126,6 +141,7 @@ export interface RentalDetailViewProps {
  setChargePeriod: Dispatch<SetStateAction<ChargePeriod>>;
  setAuditChargeId: Dispatch<SetStateAction<string | null>>;
  handleMarkAsPaid: (chargeId: string) => void | Promise<void>;
+ handleViewChargeReceipt: (chargeId: string) => void;
  handleSendChargeReminder: (chargeId: string, options?: { skipConfirm?: boolean }) => void;
  realTransfers: any[];
  repasses: any[];
@@ -151,7 +167,8 @@ export interface RentalDetailViewProps {
  toggleTransferSelected: (id: string) => void;
  toggleSelectAllTransfers: () => void;
  clearTransferSelection: () => void;
- handleBulkProcessRepasses: () => void;
+ handleBulkApproveRepasses: () => void;
+ handleApproveRepasse: (repasseId: string) => void | Promise<boolean>;
  handleProcessRepasse: (repasseId: string) => void;
 }
 
@@ -203,6 +220,7 @@ export function RentalDetailView({
  setChargePeriod,
  setAuditChargeId,
  handleMarkAsPaid,
+ handleViewChargeReceipt,
  handleSendChargeReminder,
  realTransfers,
  repasses,
@@ -228,7 +246,8 @@ export function RentalDetailView({
  toggleTransferSelected,
  toggleSelectAllTransfers,
  clearTransferSelection,
- handleBulkProcessRepasses,
+ handleBulkApproveRepasses,
+ handleApproveRepasse,
  handleProcessRepasse,
 }: RentalDetailViewProps) {
  const renderTabGeral = () => (
@@ -356,7 +375,6 @@ export function RentalDetailView({
  <div className="bg-card rounded-2xl border border-border p-6 shadow-sm">
  <div className="flex items-center justify-between mb-6">
  <h3 className="text-base font-bold text-foreground flex items-center gap-2"><BarChart3 className="w-5 h-5 text-primary-600" /> Fluxo Financeiro - Últimos 6 meses</h3>
- <Button variant="outline" size="sm"><Download className="w-3.5 h-3.5" /> Exportar</Button>
  </div>
  <RC height={280}>
  <BarChart data={financialHistory} barGap={4}>
@@ -547,6 +565,13 @@ export function RentalDetailView({
  </div>
  </div>
 
+ {charges.some((charge) => charge._includedInTotals === false) && (
+ <div className="flex items-start gap-2 rounded-xl border border-status-info/30 bg-status-info-soft/50 px-4 py-3 text-sm text-muted-foreground" role="status">
+ <AlertCircle className="mt-0.5 size-4 shrink-0 text-status-info" />
+ <p>Documentos sem vínculo canônico aparecem como <strong className="text-foreground">A apurar</strong> e ficam fora dos totais até a composição ser conferida.</p>
+ </div>
+ )}
+
  {/* Stats Bar */}
  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
  <div className="rounded-xl p-3 border bg-muted border-border">
@@ -569,12 +594,12 @@ export function RentalDetailView({
 
  {/* Filter Pills + Search + Period + Sort */}
  <div className="flex flex-wrap items-center gap-2">
- {['Todos', 'Pago', 'A Vencer', 'Em Atraso'].map(filter => (
+ {['Todos', 'Pago', 'Parcial', 'A Vencer', 'Em Atraso', 'Encerrada', 'A apurar'].map(filter => (
  <button key={filter} onClick={() => setChargeFilter(filter)} className={clsx(
  "px-3 py-1.5 text-xs font-bold rounded-lg transition-all border",
  chargeFilter === filter ? "bg-primary-600 text-white border-primary-600" : "bg-card text-muted-foreground border-border hover:bg-muted"
  )}>
- {filter} {filter !== 'Todos' && `(${charges.filter(c => c.status === filter).length})`}
+ {filter} {filter !== 'Todos' && `(${charges.filter(c => c.filterStatus === filter).length})`}
  </button>
  ))}
  <div className="flex-1" />
@@ -625,20 +650,22 @@ export function RentalDetailView({
  {selectedChargeIds.size} cobrança(s) selecionada(s)
  </div>
  <div className="flex items-center gap-2">
- {perms.chargesWrite && (
- <>
+ {perms.financeWrite && (
  <Button
  variant="outline"
  size="sm"
  onClick={handleBulkMarkPaid}
+ disabled={selectedChargeIds.size !== 1}
+ title={selectedChargeIds.size !== 1 ? "A baixa exige conferir uma cobrança por vez" : "Registrar pagamento da cobrança selecionada"}
  className="text-status-ok hover:text-status-ok bg-status-ok-soft hover:bg-status-ok/20 border-status-ok/30"
- ><CheckCircle2 className="w-3.5 h-3.5" /> Dar Baixa</Button>
+ ><CheckCircle2 className="w-3.5 h-3.5" /> Baixar selecionada</Button>
+ )}
+ {perms.chargesWrite && (
  <Button
  variant="outline"
  size="sm"
  onClick={handleBulkNotify}
  ><Send className="w-3.5 h-3.5" /> Enviar Lembrete</Button>
- </>
  )}
  <Button
  variant="ghost"
@@ -683,7 +710,11 @@ export function RentalDetailView({
  type="checkbox"
  checked={selectedChargeIds.has(charge.id)}
  onChange={() => toggleChargeSelected(charge.id)}
- disabled={charge._source !== 'charge'}
+ disabled={
+   charge._source !== 'charge' ||
+   (!charge._canMarkPaid && !charge._canNotify) ||
+   (!perms.financeWrite && !perms.chargesWrite)
+ }
  aria-label={`Selecionar cobrança ${charge.id}`}
  className="rounded border-border focus:ring-2 focus:ring-primary-600/20 disabled:opacity-40"
  />
@@ -710,34 +741,27 @@ export function RentalDetailView({
  <td className="px-6 py-4">
  <span className={clsx(
  "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-[11px] font-bold border uppercase tracking-wider",
- charge.status === 'Pago' ? "bg-status-ok-soft text-status-ok border-status-ok/30" :
- charge.status === 'A Vencer' ? "bg-status-info-soft text-status-info border-status-info/30" :
- "bg-status-critical-soft text-status-critical border-status-critical/30"
+ chargeStatusTone(charge.status)
  )}>
  {charge.status === 'Pago' && <CheckCircle2 className="w-3 h-3" />}
- {charge.status === 'A Vencer' && <Clock className="w-3 h-3" />}
+ {(charge.status === 'A Vencer' || charge.status === 'Parcial') && <Clock className="w-3 h-3" />}
  {charge.status === 'Em Atraso' && <AlertCircle className="w-3 h-3" />}
  {charge.status}
  </span>
  </td>
  <td className="px-6 py-4 text-right">
  <div className="flex items-center justify-end gap-1.5">
- {charge.status === 'Pago' ? (
- <Button variant="link" size="sm" className="h-auto p-0 text-xs">Ver Recibo</Button>
- ) : charge.status === 'Em Atraso' ? (
- perms.chargesWrite ? (
- <>
- <Button variant="ghost" size="sm" onClick={() => handleMarkAsPaid(charge.id)} className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"><CheckCircle2 className="w-3 h-3" /> Dar Baixa</Button>
+ {charge._source === 'charge' && (charge.status === 'Pago' || charge.status === 'Parcial') && (
+ <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => handleViewChargeReceipt(charge.id)}>Ver recibo</Button>
+ )}
+ {perms.financeWrite && charge._canMarkPaid && (
+ <Button variant="ghost" size="sm" onClick={() => handleMarkAsPaid(charge.id)} className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"><CheckCircle2 className="w-3 h-3" /> Dar baixa</Button>
+ )}
+ {perms.chargesWrite && charge._canNotify && (
  <Button variant="ghost" size="sm" onClick={() => handleSendChargeReminder(charge.id)} className="text-muted-foreground hover:text-foreground"><Send className="w-3 h-3" /> Notificar</Button>
- </>
- ) : null
- ) : (
- perms.chargesWrite ? (
- <>
- <Button variant="link" size="sm" className="h-auto p-0 text-xs">Gerar Boleto</Button>
- <Button variant="ghost" size="sm" onClick={() => handleMarkAsPaid(charge.id)} className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"><CheckCircle2 className="w-3 h-3" /> Dar Baixa</Button>
- </>
- ) : null
+ )}
+ {charge._source !== 'charge' && (
+ <Link to="/financeiro/lancamentos" className="text-xs font-bold text-primary-600 hover:text-primary-800">Revisar vínculo</Link>
  )}
  </div>
  </td>
@@ -775,7 +799,7 @@ export function RentalDetailView({
 
  // ====== TAB: REPASSES ======
  const renderTabRepasses = () => {
- const nextRepasse = repasses.find(r => r.status === 'Pendente');
+ const nextRepasse = repasses.find(r => r.action === 'process') ?? repasses.find(r => r.action === 'approve');
  return (
  <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="space-y-6">
  {/* Header */}
@@ -785,17 +809,23 @@ export function RentalDetailView({
  <p className="text-sm text-muted-foreground mt-1">O repasse normal nasce após o recebimento e considera administração, contas e demais deduções.</p>
  </div>
  <div className="flex items-center gap-3">
- <Button variant="outline"><Download className="w-4 h-4" /> Exportar Extrato</Button>
- <Button onClick={() => setActiveModal('novoRepasse')}><Plus className="w-4 h-4" /> Repasse manual</Button>
+ <Button variant="outline" onClick={() => setDetailTab('cobrancas')}><Receipt className="w-4 h-4" /> Ver recebimentos</Button>
  </div>
  </div>
+
+ {repasses.some((repasse) => repasse.status === 'A apurar') && (
+ <div className="flex items-start gap-2 rounded-xl border border-status-info/30 bg-status-info-soft/50 px-4 py-3 text-sm text-muted-foreground" role="status">
+ <AlertCircle className="mt-0.5 size-4 shrink-0 text-status-info" />
+ <p>Repasses sem origem e saldo econômico compatíveis ficam <strong className="text-foreground">A apurar</strong>. Eles não podem ser aprovados ou processados por atalho.</p>
+ </div>
+ )}
 
  {/* Next Repasse Card */}
  {nextRepasse && (
  <div className="bg-linear-to-r from-primary-600 to-primary-700 rounded-2xl p-6 text-white shadow-lg">
  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
  <div>
- <p className="text-primary-200 text-xs font-medium mb-1">Próximo Repasse - {nextRepasse.month}</p>
+ <p className="text-primary-200 text-xs font-medium mb-1">Próximo passo - {nextRepasse.month}</p>
  <p className="text-3xl font-bold">{formatCurrency(nextRepasse.netRepasse)}</p>
  <div className="flex flex-wrap gap-4 mt-3 text-xs text-primary-200">
  <span>Aluguel Bruto: {formatCurrency(nextRepasse.grossRent)}</span>
@@ -809,9 +839,16 @@ export function RentalDetailView({
  onClick={() => handleDownloadRepasseReceipt(nextRepasse.id)}
  className="bg-primary-700/40 text-white hover:bg-primary-700/60 hover:text-white"
  ><Download className="w-4 h-4" /> Baixar PDF</Button>
- <Button variant="secondary" onClick={() => handleProcessRepasse(nextRepasse.id)}>
- <Banknote className="w-5 h-5" /> Processar Repasse
+ {perms.financeApproveTransfer && nextRepasse.action === 'approve' && (
+ <Button variant="secondary" onClick={() => handleApproveRepasse(nextRepasse.id)} disabled={approveTransferMutation.isPending}>
+ <CheckCircle2 className="w-5 h-5" /> Aprovar repasse
  </Button>
+ )}
+ {perms.financeApproveTransfer && nextRepasse.action === 'process' && (
+ <Button variant="secondary" onClick={() => handleProcessRepasse(nextRepasse.id)} disabled={processTransferMutation.isPending}>
+ <Banknote className="w-5 h-5" /> Processar com comprovante
+ </Button>
+ )}
  </div>
  </div>
  </div>
@@ -840,7 +877,7 @@ export function RentalDetailView({
  <div className="text-[11px] text-muted-foreground font-medium">{filteredRepasses.length} de {repasses.length}</div>
  </div>
  <div className="flex flex-wrap items-center gap-2">
- {(['Todos', 'Pendente', 'Processado'] as const).map((opt) => (
+ {(['Todos', 'Pendente', 'Aprovado', 'Processado', 'Cancelado', 'A apurar'] as const).map((opt) => (
  <button
  key={opt}
  onClick={() => setRepasseStatusFilter(opt)}
@@ -889,7 +926,7 @@ export function RentalDetailView({
  </div>
 
  {/* Bulk action bar for repasses */}
- {selectedTransferIds.size > 0 && (
+ {perms.financeApproveTransfer && selectedTransferIds.size > 0 && (
  <div className="flex items-center justify-between gap-3 px-4 py-3 bg-primary-50 border-y border-primary-200">
  <div className="flex items-center gap-2 text-xs font-bold text-primary-700">
  <Banknote className="w-4 h-4" />
@@ -899,10 +936,10 @@ export function RentalDetailView({
  <Button
  variant="outline"
  size="sm"
- onClick={handleBulkProcessRepasses}
- disabled={approveTransferMutation.isPending || processTransferMutation.isPending}
+ onClick={handleBulkApproveRepasses}
+ disabled={approveTransferMutation.isPending}
  className="text-status-ok hover:text-status-ok bg-status-ok-soft hover:bg-status-ok/20 border-status-ok/30"
- ><Banknote className="w-3.5 h-3.5" /> Processar em Lote</Button>
+ ><CheckCircle2 className="w-3.5 h-3.5" /> Aprovar selecionados</Button>
  <Button
  variant="ghost"
  size="sm"
@@ -922,8 +959,8 @@ export function RentalDetailView({
  type="checkbox"
  checked={allVisibleTransfersSelected}
  onChange={toggleSelectAllTransfers}
- disabled={selectableTransferIds.length === 0}
- aria-label="Selecionar todos os repasses pendentes"
+ disabled={selectableTransferIds.length === 0 || !perms.financeApproveTransfer}
+ aria-label="Selecionar todos os repasses prontos para aprovação"
  className="rounded border-border focus:ring-2 focus:ring-primary-600/20 disabled:opacity-40"
  />
  </th>
@@ -947,7 +984,7 @@ export function RentalDetailView({
  type="checkbox"
  checked={selectedTransferIds.has(rep.id)}
  onChange={() => toggleTransferSelected(rep.id)}
- disabled={!isSelectable}
+ disabled={!isSelectable || !perms.financeApproveTransfer}
  aria-label={`Selecionar repasse ${rep.month}`}
  className="rounded border-border focus:ring-2 focus:ring-primary-600/20 disabled:opacity-40"
  />
@@ -981,7 +1018,7 @@ export function RentalDetailView({
  <td className="px-6 py-4">
  <span className={clsx(
  "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-[11px] font-bold border uppercase tracking-wider",
- rep.status === 'Processado' ? "bg-status-ok-soft text-status-ok border-status-ok/30" : "bg-status-warning-soft text-status-warning border-status-warning/30"
+ repasseStatusTone(rep.status)
  )}>
  {rep.status === 'Processado' ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
  {rep.status}
@@ -995,15 +1032,9 @@ export function RentalDetailView({
  size="sm"
  onClick={() => handleDownloadRepasseReceipt(rep.id)}
  className="text-primary-600 hover:text-primary-800 hover:bg-primary-50"
- ><FileText className="w-3 h-3" /> Comprovante</Button>
- <Button
- variant="ghost"
- size="sm"
- onClick={() => handleDownloadRepasseReceipt(rep.id)}
- className="text-muted-foreground hover:text-foreground"
- ><Download className="w-3 h-3" /> PDF</Button>
+ ><FileText className="w-3 h-3" /> Comprovante PDF</Button>
  </div>
- ) : (
+ ) : rep.action ? (
  <div className="flex items-center justify-end gap-1.5">
  <Button
  variant="ghost"
@@ -1012,8 +1043,17 @@ export function RentalDetailView({
  className="text-muted-foreground hover:text-foreground"
  title="Demonstrativo prévio"
  ><Download className="w-3 h-3" /> Demonstrativo</Button>
-                                                                                                                                                                                                                                                                            <Button variant="ghost" size="sm" onClick={() => handleProcessRepasse(rep.id)} className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"><Banknote className="w-3 h-3" /> Processar</Button>
+ {perms.financeApproveTransfer && rep.action === 'approve' && (
+ <Button variant="ghost" size="sm" onClick={() => handleApproveRepasse(rep.id)} disabled={approveTransferMutation.isPending} className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"><CheckCircle2 className="w-3 h-3" /> Aprovar</Button>
+ )}
+ {perms.financeApproveTransfer && rep.action === 'process' && (
+ <Button variant="ghost" size="sm" onClick={() => handleProcessRepasse(rep.id)} disabled={processTransferMutation.isPending} className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"><Banknote className="w-3 h-3" /> Processar</Button>
+ )}
  </div>
+ ) : rep.status === 'A apurar' ? (
+ <Link to="/financeiro/repasses" className="text-xs font-bold text-primary-600 hover:text-primary-800">Revisar composição</Link>
+ ) : (
+ <span className="text-xs text-muted-foreground">Sem ações</span>
  )}
  </td>
  </tr>

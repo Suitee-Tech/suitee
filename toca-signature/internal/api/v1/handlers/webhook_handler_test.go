@@ -114,6 +114,9 @@ func (f *fakeRepo) GetByDocumentKey(_ context.Context, key string) (*envelope.Si
 	}
 	return nil, nil
 }
+func (f *fakeRepo) ListStaleActive(_ context.Context, _ time.Time, _ int) ([]*envelope.SignatureEnvelope, error) {
+	return nil, nil
+}
 func (f *fakeRepo) ListByTenant(_ context.Context, _ string, _ *envelope.Status) ([]*envelope.SignatureEnvelope, error) {
 	return nil, nil
 }

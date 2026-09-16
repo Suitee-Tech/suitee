@@ -119,7 +119,79 @@ describe("lancamentos presentation", () => {
       gross: 980000,
       ownerPayable: 921200,
       commissionPayable: 35280,
-      agencyRevenue: 23520,
+      agencyRevenue: 58800,
+      agencyNet: 23520,
+    });
+  });
+
+  it.each([['PAID', 'allocated', 3000], ['PENDING', 'projected', 0]] as const)(
+    "preserva administração e intermediação no recebimento manual de locação %s sem supor a margem",
+    (status, allocationState, receivedTotal) => {
+      const receipt: TransactionDTO = {
+        ...transaction,
+        contract_id: rentalContract.id,
+        deal_id: rentalContract.deal_id!,
+        value: 3000,
+        status,
+        economic_breakdown: {
+          flow: 'rent', gross_cents: 300000, commission_pool_cents: 120000,
+          commission_payable_cents: 0, partner_payable_cents: 0, agency_retained_cents: 120000,
+          owner_payable_cents: 150000, discount_cents: 0, admin_fee_cents: 30000,
+        },
+      };
+      const operations = groupEconomicOperations(enrichLancamentos(
+        mapLancamentos({ transactions: [receipt] }),
+        { contracts: [rentalContract], properties: [rentalProperty] },
+      ));
+
+      expect(operations).toHaveLength(1);
+      expect(operations[0].breakdown?.rental).toMatchObject({
+        allocationState, receivedTotal, chargedTotal: 3000, adminFee: 300,
+        agencyRevenue: 1500, ownerPayable: 1500, availableToOwner: 1500,
+      });
+      expect(operations[0].breakdown?.rental?.agencyExpenses).toBeUndefined();
+      expect(operations[0].breakdown?.rental?.agencyNet).toBeUndefined();
+      expect(operations[0].primary.kind === 'transaction' && operations[0].primary.kind_data.economic_breakdown?.admin_fee_cents).toBe(30000);
+    },
+  );
+
+  it("exibe administração e margem comprovada em aluguel manual sem intermediação", () => {
+    const receipt: TransactionDTO = {
+      ...transaction, contract_id: rentalContract.id, value: 3000,
+      economic_breakdown: {
+        flow: 'rent', gross_cents: 300000, commission_pool_cents: 0,
+        commission_payable_cents: 0, partner_payable_cents: 0, agency_retained_cents: 0,
+        owner_payable_cents: 265000, discount_cents: 5000, admin_fee_cents: 30000,
+      },
+    };
+    const [operation] = groupEconomicOperations(enrichLancamentos(
+      mapLancamentos({ transactions: [receipt] }), { contracts: [rentalContract] },
+    ));
+
+    expect(operation.breakdown?.rental).toMatchObject({
+      allocationState: 'allocated', adminFee: 300, agencyRevenue: 300,
+      agencyExpenses: 0, agencyNet: 300, ownerPayable: 2650,
+    });
+    expect(operation.breakdown?.discounts).toBe(50);
+  });
+
+  it("separa a comissão coberta da retenção da imobiliária sem usar o saldo de outros meses", () => {
+    const receipt: TransactionDTO = {
+      ...transaction, contract_id: rentalContract.id, value: 3000,
+      economic_breakdown: {
+        flow: 'rent', gross_cents: 300000, commission_pool_cents: 120000,
+        commission_payable_cents: 90000, commission_funded_cents: 90000, commission_funding_known: true,
+        partner_payable_cents: 0, agency_retained_cents: 30000,
+        owner_payable_cents: 150000, discount_cents: 0, admin_fee_cents: 30000,
+      },
+    };
+    const [operation] = groupEconomicOperations(enrichLancamentos(
+      mapLancamentos({ transactions: [receipt] }), { contracts: [rentalContract] },
+    ));
+    expect(operation.breakdown).toMatchObject({ commissionPayable: 900, ownerPayable: 1500 });
+    expect(operation.breakdown?.rental).toMatchObject({
+      agencyRevenue: 1500, agencyExpenses: 900, agencyNet: 600,
+      intermediationFunded: 900, availableToOwner: 1500,
     });
   });
 
@@ -132,6 +204,19 @@ describe("lancamentos presentation", () => {
       ],
     });
     expect(sortLancamentosForOperations(rows).map((item) => item.id)).toEqual(["late", "pending", "paid"]);
+  });
+
+  it("ordena por prioridade granular de status (pendente > aprovado > processado)", () => {
+    const rows = mapLancamentos({
+      transfers: [
+        { ...transfer, id: "t-processado", status: "PROCESSED", net_amount: 1 },
+        { ...transfer, id: "t-pendente", status: "PENDING", net_amount: 1 },
+        { ...transfer, id: "t-aprovado", status: "APPROVED", net_amount: 1 },
+      ],
+    });
+    expect(sortLancamentosForOperations(rows).map((item) => item.id)).toEqual([
+      "t-pendente", "t-aprovado", "t-processado",
+    ]);
   });
 
   it("reúne a comissão manual com a entrada de locação sem repetir seu espelho contábil", () => {

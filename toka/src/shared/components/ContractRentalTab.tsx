@@ -36,6 +36,8 @@ import { InspectionDiffDialog } from "./inspection/InspectionDiffDialog";
 import { maintenanceService, type MaintenanceTicket } from "../services/maintenance.service";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { formatCompetencia } from "../utils/format";
+import { mapChargeStatus } from "../utils/charge";
 import { MoneyInput } from "../ui/money-input";
 
 interface ContractRentalTabProps {
@@ -92,6 +94,7 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
   const [inspections, setInspections] = useState<Inspection[]>([]);
   const [maintenance, setMaintenance] = useState<MaintenanceTicket[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -114,8 +117,15 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
             )
           : [],
       );
+      const anyFailed = [chargesRes, utils, insps, maints].some((r) => r.status === "rejected");
+      setLoadError(
+        anyFailed
+          ? "Não foi possível carregar todos os dados da locação. Algumas informações podem estar ausentes."
+          : null,
+      );
     } catch (err) {
       console.error(err);
+      setLoadError("Não foi possível carregar os dados da locação.");
       toast.error("Erro ao carregar dados da locação.");
     } finally {
       setLoading(false);
@@ -164,6 +174,12 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
 
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+      {loadError && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-status-critical/30 bg-status-critical-soft px-4 py-3 text-sm text-status-critical">
+          <span className="flex items-center gap-2">{loadError}</span>
+          <Button variant="outline" size="sm" onClick={reload}>Tentar novamente</Button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {sections.map((s) => {
           const active = section === s.id;
@@ -239,6 +255,7 @@ function PrevisibilidadeSection({
 
   return (
     <div className="space-y-6">
+
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <SummaryCard
           label="Valor mensal"
@@ -298,7 +315,7 @@ function PrevisibilidadeSection({
                     allPaid ? "bg-green-50 border-green-200" : anyOverdue ? "bg-status-critical-soft border-status-critical/30" : "bg-muted border-border",
                   )}
                 >
-                  <p className="text-xs text-muted-foreground uppercase tracking-wider">{m.month}</p>
+                  <p className="text-xs text-muted-foreground">{formatCompetencia(m.month)}</p>
                   <p className="text-sm font-bold text-foreground">{formatCurrency(m.total)}</p>
                   <p className="text-xs text-muted-foreground mt-1">{m.charges.length} cobrança(s)</p>
                 </div>
@@ -332,11 +349,11 @@ function PrevisibilidadeSection({
               <div key={c.id} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-muted/40">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-foreground truncate">{c.description || c.type}</p>
-                  <p className="text-xs text-muted-foreground">Vencimento: {formatDate(c.due_date)} · Ref.: {c.reference_month}</p>
+                  <p className="text-xs text-muted-foreground">Vencimento: {formatDate(c.due_date)} · Ref.: {formatCompetencia(c.reference_month)}</p>
                 </div>
                 <p className="text-sm font-bold text-foreground">{formatCurrency(c.total_amount || c.amount)}</p>
                 <span className={clsx("px-2 py-0.5 text-xs font-semibold rounded-full border whitespace-nowrap", CHARGE_STATUS_STYLES[c.status] || CHARGE_STATUS_STYLES.PENDING)}>
-                  {c.overdue && c.status !== "OVERDUE" ? "Vencida" : c.status}
+                  {c.overdue && c.status !== "OVERDUE" ? "Em Atraso" : mapChargeStatus(c.status)}
                 </span>
               </div>
             ))}

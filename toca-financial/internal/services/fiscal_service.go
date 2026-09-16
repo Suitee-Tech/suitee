@@ -109,6 +109,24 @@ func (s *FiscalService) GetCalendar(ctx context.Context, tenantID string, year i
 
 // ── DIMOB ──
 
+// dimobAggregates reúne as contagens e os valores de locação e venda do ano.
+//
+// As duas consultas são a única fonte dos totais da declaração. Uma falha aqui
+// não pode ser tratada como "não houve operações": os contadores voltam zerados,
+// e publicar esse zero como READY produz uma DIMOB plausível e vazia. Por isso
+// o erro é propagado e interrompe a geração.
+func (s *FiscalService) dimobAggregates(ctx context.Context, tenantID string, year int) (rentals, sales int, amount float64, err error) {
+	rentalCount, rentalAmount, err := s.repo.CountChargesByYear(ctx, tenantID, year, "RENT")
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("contar cobranças de locação de %d: %w", year, err)
+	}
+	saleCount, saleAmount, err := s.repo.CountChargesByYear(ctx, tenantID, year, "SALE")
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("contar cobranças de venda de %d: %w", year, err)
+	}
+	return rentalCount, saleCount, rentalAmount + saleAmount, nil
+}
+
 func (s *FiscalService) GetDimobStatus(ctx context.Context, tenantID string, year int) (*fiscal.DimobReport, error) {
 	report, err := s.repo.GetDimobByYear(ctx, tenantID, year)
 	if err != nil {
@@ -118,12 +136,14 @@ func (s *FiscalService) GetDimobStatus(ctx context.Context, tenantID string, yea
 		// Return a pending report with aggregated data
 		report = fiscal.NewDimobReport(tenantID, year)
 
-		rentalCount, rentalAmount, _ := s.repo.CountChargesByYear(ctx, tenantID, year, "RENT")
-		saleCount, saleAmount, _ := s.repo.CountChargesByYear(ctx, tenantID, year, "SALE")
+		rentals, sales, amount, err := s.dimobAggregates(ctx, tenantID, year)
+		if err != nil {
+			return nil, err
+		}
 
-		report.TotalRentals = rentalCount
-		report.TotalSales = saleCount
-		report.TotalAmount = rentalAmount + saleAmount
+		report.TotalRentals = rentals
+		report.TotalSales = sales
+		report.TotalAmount = amount
 	}
 	return report, nil
 }
@@ -135,18 +155,21 @@ func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year
 		return nil, err
 	}
 
-	rentalCount, rentalAmount, _ := s.repo.CountChargesByYear(ctx, tenantID, year, "RENT")
-	saleCount, saleAmount, _ := s.repo.CountChargesByYear(ctx, tenantID, year, "SALE")
+	// Falha de agregação interrompe antes de qualquer escrita: nenhum status
+	// READY é persistido com totais que não vieram de consulta bem-sucedida.
+	rentals, sales, amount, err := s.dimobAggregates(ctx, tenantID, year)
+	if err != nil {
+		return nil, err
+	}
 
 	// Dados da declarante (a imobiliária) para o registro R01 do TXT.
 	cnpj := strings.TrimSpace(companyCNPJ)
 	name := strings.TrimSpace(companyName)
 
 	if existing != nil {
-		existing.Status = fiscal.DimobStatusGenerating
-		existing.TotalRentals = rentalCount
-		existing.TotalSales = saleCount
-		existing.TotalAmount = rentalAmount + saleAmount
+		existing.TotalRentals = rentals
+		existing.TotalSales = sales
+		existing.TotalAmount = amount
 		// Só sobrescreve a declarante quando o caller informa um valor —
 		// regerar a DIMOB sem reenviar o CNPJ preserva o que já está salvo.
 		if cnpj != "" {
@@ -170,9 +193,9 @@ func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year
 	}
 
 	report := fiscal.NewDimobReport(tenantID, year)
-	report.TotalRentals = rentalCount
-	report.TotalSales = saleCount
-	report.TotalAmount = rentalAmount + saleAmount
+	report.TotalRentals = rentals
+	report.TotalSales = sales
+	report.TotalAmount = amount
 	report.DeclaranteCNPJ = cnpj
 	report.DeclaranteNome = name
 	now := time.Now()

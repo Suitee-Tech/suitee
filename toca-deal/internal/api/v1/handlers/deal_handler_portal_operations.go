@@ -406,3 +406,59 @@ func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
 	}
 	response.Success(c, "Appointment created successfully", appt)
 }
+// CreateDealAppointment agenda (operador/corretor) uma visita para um
+// negócio. O cliente acompanha no portal (GET /client-portal/deals/:id/appointments).
+func (h *DealHandler) CreateDealAppointment(c *gin.Context) {
+	id := c.Param("id")
+	var req portal.CreateAppointmentRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	appt, err := h.service.CreateDealAppointment(c.Request.Context(), tenantID, id, req)
+	if err != nil {
+		if err.Error() == "deal not found" {
+			response.NotFound(c, "negócio não encontrado")
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Created(c, "Visita agendada com sucesso", appt)
+}
+
+// SetRecommendedProperty registra o imóvel recomendado pelo corretor ao cliente
+// (o cliente vê como "Sugestão do seu corretor" no portal).
+func (h *DealHandler) SetRecommendedProperty(c *gin.Context) {
+	id := c.Param("id")
+	var req struct {
+		PropertyID string `json:"property_id" binding:"required"`
+	}
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, _, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	if err := h.service.SetRecommendedProperty(c.Request.Context(), tenantID, id, req.PropertyID, brokerID); err != nil {
+		if err.Error() == "deal not found" {
+			response.NotFound(c, "negócio não encontrado")
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Imóvel recomendado com sucesso", nil)
+}
+

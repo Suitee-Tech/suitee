@@ -1,4 +1,5 @@
 import type { Contract } from "../../contracts/types";
+import { formatCompetencia } from "../../utils/format";
 import type { Lead, Property } from "../../data";
 import type { Agent } from "../../types/agent";
 import type { Charge } from "../../services/charge.service";
@@ -6,7 +7,7 @@ import type { Commission } from "../../services/commission.service";
 import type { OwnerTransfer } from "../../services/transfer.service";
 import type { TransactionDTO } from "../../services/transaction.service";
 
-import type { Lancamento, LancamentoStatus } from "./types";
+import type { Lancamento, LancamentoKind, LancamentoStatus } from "./types";
 
 export interface LancamentoPresentationContext {
   contracts?: Contract[];
@@ -22,6 +23,7 @@ export interface EconomicOperationBreakdown {
   commissionPayable: number;
   partnerPayable: number;
   agencyRevenue: number;
+  agencyNet?: number;
   discounts: number;
   availableToOwner?: number;
   rental?: RentalEconomicSummary;
@@ -214,7 +216,7 @@ export function enrichLancamentos(
     const referenceMonth = referenceMonthOf(lancamento);
     const flow = flowOf(lancamento, contract);
     const contractLabel = shortContract(contract, contractId);
-    const subtitle = [contractLabel ? `Contrato ${contractLabel}` : undefined, clean(contract?.client), referenceMonth ? `Competência ${referenceMonth}` : undefined]
+    const subtitle = [contractLabel ? `Contrato ${contractLabel}` : undefined, clean(contract?.client), referenceMonth ? `Competência ${formatCompetencia(referenceMonth)}` : undefined]
       .filter(Boolean)
       .join(" · ") || undefined;
 
@@ -254,7 +256,7 @@ export function enrichLancamentos(
     const originLabel = flow === "sale"
       ? `Venda${propertyTitle ? ` · ${propertyTitle}` : ""}`
       : flow === "rent"
-        ? `Locação${propertyTitle ? ` · ${propertyTitle}` : ""}${referenceMonth ? ` · ${referenceMonth}` : ""}`
+        ? `Locação${propertyTitle ? ` · ${propertyTitle}` : ""}${referenceMonth ? ` · ${formatCompetencia(referenceMonth)}` : ""}`
         : propertyTitle
           ? `${propertyTitle}${contractLabel ? ` · Contrato ${contractLabel}` : ""}`
           : lancamento.origin.label;
@@ -282,10 +284,14 @@ function safeTime(value?: string): number {
 }
 
 function statusPriority(status: LancamentoStatus): number {
-  if (status === "vencido") return 0;
-  if (status === "pendente" || status === "parcial") return 1;
-  if (status === "aprovado") return 2;
-  return 3;
+  if (status === "vencido") return 0;               // em atraso — mais urgente
+  if (status === "pendente") return 1;              // a vencer / aguardando
+  if (status === "parcial") return 2;               // pago parcialmente
+  if (status === "aprovado") return 3;              // aprovado — aguarda processamento
+  if (status === "processado") return 4;
+  if (status === "pago") return 5;                  // concluído
+  if (status === "revertido") return 6;
+  return 7;                                          // cancelado
 }
 
 /** Ordenação operacional: urgências primeiro; histórico recente depois. */
@@ -296,6 +302,9 @@ export function sortLancamentosForOperations(lancamentos: Lancamento[]): Lancame
     const leftOpen = OPEN_STATUSES.has(left.status);
     const rightOpen = OPEN_STATUSES.has(right.status);
     if (leftOpen || rightOpen) {
+      // Itens em aberto: o mais próximo do vencimento (futuro) sobe primeiro;
+      // itens sem vencimento (transferências, comissões) vêm em seguida, por
+      // recência — mantém o "agora" no topo e separa o histórico.
       const leftDue = left.due_at ? safeTime(left.due_at) : Number.POSITIVE_INFINITY;
       const rightDue = right.due_at ? safeTime(right.due_at) : Number.POSITIVE_INFINITY;
       const due = leftDue - rightDue;
@@ -381,6 +390,8 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
       })),
   ];
   const transferBreakdown = transfers.find((transfer) => transfer.economic_breakdown)?.economic_breakdown;
+  const economicReceipt = transactions.find((item) => item.kind_data.direction === "entrada" && item.kind_data.economic_breakdown?.flow === "rent");
+  const transactionBreakdown = economicReceipt?.kind_data.economic_breakdown;
 
   const listedChargeCents = charges.length > 0
     ? charges.reduce((sum, charge) => sum + Math.round((charge.total_amount ?? charge.amount) * 100), 0)
@@ -403,6 +414,7 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
   let allocatedOwnerCents = 0;
   let allocatedAgencyCents = 0;
   let allocatedCommissionCents = 0;
+  let allocatedCommissionFundedCents = 0;
   let allocatedPartnerCents = 0;
   let allocatedReservedCents = 0;
   let allocationCount = 0;
@@ -416,6 +428,7 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
           if (lineItem?.settlement_mode === "liquidacao_direta") allocatedReservedCents += allocation.amount_cents;
         } else if (allocation.allocation_type === "revenue") {
           allocatedAgencyCents += allocation.amount_cents;
+          if (allocation.purpose === "rental_intermediation_broker") allocatedCommissionFundedCents += allocation.amount_cents;
         } else if (allocation.allocation_type === "commission_payable") {
           allocatedCommissionCents += allocation.amount_cents;
         } else if (allocation.allocation_type === "partner_payable" || allocation.allocation_type === "royalty_payable") {
@@ -455,6 +468,12 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
     availableToOwnerCents = transferBreakdown.available_cents;
     reservedCents = transferBreakdown.reserved_cents;
     agencyRevenueCents = transferBreakdown.agency_revenue_cents || transferBreakdown.agency_retained_cents;
+  } else if (transactionBreakdown) {
+    allocationState = economicReceipt?.status === "pago" || economicReceipt?.status === "processado" ? "allocated" : "projected";
+    ownerPayableCents = transactionBreakdown.owner_payable_cents;
+    availableToOwnerCents = transactionBreakdown.owner_payable_cents;
+    reservedCents = 0;
+    agencyRevenueCents = transactionBreakdown.agency_retained_cents + transactionBreakdown.commission_payable_cents + (transactionBreakdown.admin_fee_cents ?? 0);
   } else if (allocationCount > 0) {
     allocationState = "allocated";
     ownerPayableCents = allocatedOwnerCents;
@@ -484,7 +503,9 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
     return sum + (item.kind_data.funded_amount_cents ?? 0);
   }, 0);
   const intermediationFundedCents = Math.max(
+    transactionBreakdown?.commission_funded_cents ?? 0,
     transferBreakdown?.commission_funded_cents ?? 0,
+    allocatedCommissionFundedCents,
     allocatedCommissionCents,
     fundedByCommissionCents,
   );
@@ -493,13 +514,22 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
   const componentAdminFeeCents = Math.round(components
     .filter((component) => component.sourceId === "admin_fee")
     .reduce((sum, component) => sum + component.amount, 0) * 100);
-  const hasAdminFeeEvidence = transferBreakdown?.admin_fee_cents !== undefined || componentAdminFeeCents > 0 || legacySource?.admin_fee !== undefined;
+  const hasAdminFeeEvidence = transferBreakdown?.admin_fee_cents !== undefined || transactionBreakdown?.admin_fee_cents !== undefined || componentAdminFeeCents > 0 || legacySource?.admin_fee !== undefined;
   const adminFeeCents = transferBreakdown?.admin_fee_cents
+    ?? transactionBreakdown?.admin_fee_cents
     ?? (componentAdminFeeCents > 0 ? componentAdminFeeCents : legacyAdminCents);
   const ownerExpenseCents = Math.max(projectedReservedCents, legacyExpenseCents, reservedCents ?? 0);
-  const agencyExpenseCents = Math.round(components
+  const ownExpenseCents = Math.round(components
     .filter((component) => component.billing === "agency_expense")
     .reduce((sum, component) => sum + component.amount, 0) * 100);
+  // Only the broker funding attributed to this receipt belongs in its margin.
+  // Contract-wide funded balances can include later rents and must not be
+  // subtracted from every month again. Legacy unknown splits remain explicit.
+  const receiptBrokerExpenseCents = transactionBreakdown?.commission_funding_known
+    ? transactionBreakdown.commission_funded_cents ?? 0
+    : transferBreakdown?.commission_funded_cents ?? allocatedCommissionFundedCents;
+  const agencyExpenseCents = ownExpenseCents + receiptBrokerExpenseCents;
+  const unknownBrokerExpense = !!transactionBreakdown && transactionBreakdown.commission_pool_cents > 0 && !transactionBreakdown.commission_funding_known;
   const baseRentCents = Math.round(components.filter((component) => component.isBaseRent).reduce((sum, component) => sum + component.amount, 0) * 100);
   const includedChargesCents = Math.round(components.filter((component) => component.billing === "included" && !component.isBaseRent).reduce((sum, component) => sum + component.amount, 0) * 100);
   const separateChargesCents = Math.round(components.filter((component) => component.billing === "separate").reduce((sum, component) => sum + component.amount, 0) * 100);
@@ -516,8 +546,8 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
     availableToOwner: availableToOwnerCents === undefined ? undefined : availableToOwnerCents / 100,
     reservedForExpenses: reservedCents === undefined ? undefined : reservedCents / 100,
     agencyRevenue: agencyRevenueCents === undefined ? undefined : agencyRevenueCents / 100,
-    agencyExpenses: allocationState === "unlinked" && agencyExpenseCents === 0 ? undefined : agencyExpenseCents / 100,
-    agencyNet: agencyRevenueCents === undefined ? undefined : (agencyRevenueCents - agencyExpenseCents) / 100,
+    agencyExpenses: unknownBrokerExpense || (allocationState === "unlinked" && agencyExpenseCents === 0) ? undefined : agencyExpenseCents / 100,
+    agencyNet: unknownBrokerExpense || agencyRevenueCents === undefined ? undefined : (agencyRevenueCents - agencyExpenseCents) / 100,
     adminFee: hasAdminFeeEvidence ? adminFeeCents / 100 : undefined,
     ownerExpenses: ownerExpenseCents / 100,
     intermediationRequired: intermediationRequiredCents / 100,
@@ -530,10 +560,12 @@ function rentalBreakdownOf(items: Lancamento[]): EconomicOperationBreakdown {
     flow: "rent",
     gross: rental.chargedTotal,
     ownerPayable: rental.ownerPayable ?? 0,
-    commissionPayable: (transferBreakdown?.commission_payable_cents ?? Math.max(allocatedCommissionCents, intermediationRequiredCents)) / 100,
+    commissionPayable: (transactionBreakdown?.commission_funding_known
+      ? Math.max(transactionBreakdown.commission_payable_cents, intermediationRequiredCents)
+      : transferBreakdown?.commission_payable_cents ?? Math.max(allocatedCommissionCents, intermediationRequiredCents)) / 100,
     partnerPayable: (transferBreakdown?.partner_payable_cents ?? allocatedPartnerCents) / 100,
     agencyRevenue: rental.agencyRevenue ?? 0,
-    discounts: charges.reduce((sum, charge) => sum + (charge.discount || 0), 0),
+    discounts: transactionBreakdown ? transactionBreakdown.discount_cents / 100 : charges.reduce((sum, charge) => sum + (charge.discount || 0), 0),
     availableToOwner: rental.availableToOwner,
     rental,
   };
@@ -555,7 +587,8 @@ function breakdownOf(items: Lancamento[]): EconomicOperationBreakdown | undefine
       ownerPayable: value.owner_payable_cents / 100,
       commissionPayable: value.commission_payable_cents / 100,
       partnerPayable: value.partner_payable_cents / 100,
-      agencyRevenue: value.agency_retained_cents / 100,
+      agencyRevenue: (value.agency_retained_cents + value.commission_payable_cents) / 100,
+      agencyNet: value.agency_retained_cents / 100,
       discounts: value.discount_cents / 100,
     };
   }
@@ -569,7 +602,8 @@ function breakdownOf(items: Lancamento[]): EconomicOperationBreakdown | undefine
       ownerPayable: value.owner_payable_cents / 100,
       commissionPayable: value.commission_payable_cents / 100,
       partnerPayable: value.partner_payable_cents / 100,
-      agencyRevenue: (value.agency_revenue_cents || value.agency_retained_cents) / 100,
+      agencyRevenue: (value.agency_retained_cents + value.commission_payable_cents) / 100,
+      agencyNet: value.agency_retained_cents / 100,
       discounts: value.discount_cents / 100,
       availableToOwner: value.available_cents / 100,
     };
@@ -611,3 +645,108 @@ export function groupEconomicOperations(lancamentos: Lancamento[]): EconomicOper
     return leftUrgent - rightUrgent || safeTime(right.latestAt) - safeTime(left.latestAt) || left.key.localeCompare(right.key);
   });
 }
+
+export interface MonthlyBucket {
+  month: string;
+  label: string;
+  entrada: number;
+  saida: number;
+  saldo: number;
+  receber: number;
+  pagar: number;
+  vencidos: number;
+  count: number;
+  /** Soma por tipo de evento econômico no mês. */
+  byKind: Record<LancamentoKind, number>;
+  /** Valores ainda em aberto por tipo (obrigações não quitadas). */
+  open: Record<LancamentoKind, number>;
+}
+
+const MONTH_LABELS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+
+const monthOf = (l: Lancamento): string => {
+  const ref = l.presentation?.reference_month;
+  if (ref && ref.length >= 7) return ref.slice(0, 7);
+  const date = l.settled_at || l.due_at || l.created_at;
+  if (!date) return "sem-data";
+  try {
+    const d = new Date(date);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  } catch {
+    return "sem-data";
+  }
+};
+
+const monthLabel = (month: string): string => {
+  if (month === "sem-data") return "Sem competência";
+  const [year, m] = month.split("-");
+  return `${MONTH_LABELS[Number(m) - 1] ?? m}/${year}`;
+};
+
+const isSaida = (l: Lancamento): boolean => {
+  if (l.kind === "commission" || l.kind === "transfer" || l.kind === "royalty") return true;
+  if (l.kind === "transaction") return l.kind_data.direction === "saida";
+  return false;
+};
+
+// groupByMonth agrega os lançamentos por competência (mês) — visão mensal
+// resumida: entradas (aluguel/caixa recebido) × saídas (comissão/repasse/etc.)
+// e o saldo do mês, com o que ainda está em aberto.
+export function groupByMonth(lancamentos: Lancamento[]): MonthlyBucket[] {
+  const groups = new Map<string, Lancamento[]>();
+  for (const l of lancamentos) {
+    const key = monthOf(l);
+    const list = groups.get(key) ?? [];
+    list.push(l);
+    groups.set(key, list);
+  }
+
+  const emptyKind = (): Record<LancamentoKind, number> => ({
+    charge: 0,
+    commission: 0,
+    transfer: 0,
+    royalty: 0,
+    transaction: 0,
+  });
+
+  return Array.from(groups, ([month, items]) => {
+    const byKind = emptyKind();
+    const open = emptyKind();
+    let entrada = 0;
+    let saida = 0;
+    let receber = 0;
+    let pagar = 0;
+    let vencidos = 0;
+    for (const l of items) {
+      const value = l.net_amount ?? l.amount ?? 0;
+      const openish = OPEN_STATUSES.has(l.status);
+      byKind[l.kind] += value;
+      if (openish) open[l.kind] += value;
+      if (isSaida(l)) {
+        saida += value;
+        if (openish) pagar += value;
+      } else {
+        entrada += value;
+        if (openish) receber += value;
+      }
+      if (l.status === "vencido") vencidos += value;
+    }
+    return {
+      month,
+      label: monthLabel(month),
+      entrada,
+      saida,
+      saldo: entrada - saida,
+      receber,
+      pagar,
+      vencidos,
+      count: items.length,
+      byKind,
+      open,
+    };
+  }).sort((a, b) => (a.month === "sem-data" ? 1 : b.month === "sem-data" ? -1 : b.month.localeCompare(a.month)));
+}
+
+// lancamentoMonth expõe o mês de competência de um lançamento (para os
+// filtros da visão mensal).
+export const lancamentoMonth = monthOf;

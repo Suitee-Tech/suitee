@@ -22,6 +22,7 @@ import {
   fetchContractTransfers,
   fetchContractsList,
 } from "../contracts/queries";
+import { lancamentosKeys } from "../queries/lancamentos";
 import type { Contract } from "../contracts/types";
 import type { CreateRentalChargeConfigDTO, UpdateRentalChargeConfigDTO } from "../rentals/types";
 
@@ -86,8 +87,14 @@ export function useMarkChargePaidMutation(contractId: string | null | undefined)
   return useMutation({
     mutationFn: ({ chargeId, data }: { chargeId: string; data: MarkPaidDTO }) => chargeService.markPaid(chargeId, data),
     onSuccess: () => {
-      if (contractId) qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId) });
-      toast.success("Cobrança marcada como paga");
+      if (contractId) {
+        qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId) });
+        qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId) });
+      }
+      qc.invalidateQueries({ queryKey: lancamentosKeys.charges() });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers() });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.commissions() });
+      toast.success("Pagamento registrado");
     },
     onError: (error: any) => {
       toast.error(error?.response?.data?.message ?? "Não foi possível dar baixa nesta cobrança");
@@ -115,6 +122,7 @@ export function useCreateTransferMutation() {
     mutationFn: (data: CreateTransferDTO) => transferService.create(data),
     onSuccess: (_res, vars) => {
       qc.invalidateQueries({ queryKey: contractsKeys.transfers(vars.contract_id) });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers() });
       toast.success("Repasse gerado com sucesso");
     },
     onError: (error: any) => {
@@ -129,6 +137,7 @@ export function useApproveTransferMutation(contractId: string | null | undefined
     mutationFn: (transferId: string) => transferService.approve(transferId),
     onSuccess: () => {
       if (contractId) qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId) });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers() });
       toast.success("Repasse aprovado");
     },
     onError: (error: any) => {
@@ -140,9 +149,21 @@ export function useApproveTransferMutation(contractId: string | null | undefined
 export function useProcessTransferMutation(contractId: string | null | undefined) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (transferId: string) => transferService.process(transferId),
+    mutationFn: (
+      input:
+        | string
+        | {
+            transferId: string;
+            evidence?: { proof_url?: string; note?: string };
+          },
+    ) => {
+      const transferId = typeof input === "string" ? input : input.transferId;
+      const evidence = typeof input === "string" ? undefined : input.evidence;
+      return transferService.process(transferId, evidence);
+    },
     onSuccess: () => {
       if (contractId) qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId) });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers() });
       toast.success("Repasse processado");
     },
     onError: (error: any) => {

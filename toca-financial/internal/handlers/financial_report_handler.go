@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/report"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
@@ -21,6 +22,23 @@ type FinancialReportHandler struct {
 
 func NewFinancialReportHandler(svc *service.FinancialReportService) *FinancialReportHandler {
 	return &FinancialReportHandler{service: svc}
+}
+
+// ChartOfAccounts godoc
+// @Summary      Plano de contas de vendas e locações
+// @Description  Read-only catalogue of ledger accounts and automatic economic classifications.
+// @Tags         reports
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} response.Response{data=journal.ChartOfAccounts}
+// @Failure      403 {object} response.Response
+// @Router       /reports/financial/chart-of-accounts [get]
+func (h *FinancialReportHandler) ChartOfAccounts(c *gin.Context) {
+	if _, err := context.GetTenantID(c.Request.Context()); err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	response.Success(c, "Chart of accounts retrieved", journal.GetChartOfAccounts())
 }
 
 // Summary godoc
@@ -41,17 +59,17 @@ func (h *FinancialReportHandler) Summary(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	from, err := parseReportDate(c.Query("from"))
+	// Mesmo parser do DRE e do CashFlow, deliberadamente: com parseReportDate
+	// direto, um `to` em data-only virava 00:00:00Z e o último dia do período
+	// era silenciosamente descartado aqui, embora fosse incluído nos outros
+	// relatórios. O mesmo intervalo visível precisa significar a mesma coisa em
+	// todos os endpoints.
+	from, to, err := reportRange(c.Query("from"), c.Query("to"))
 	if err != nil {
-		response.ValidationError(c, "invalid 'from' date")
+		response.ValidationError(c, err.Error())
 		return
 	}
-	to, err := parseReportDate(c.Query("to"))
-	if err != nil {
-		response.ValidationError(c, "invalid 'to' date")
-		return
-	}
-	summary, err := h.service.Summary(c.Request.Context(), tenantID, from, to)
+	summary, err := h.service.Summary(c.Request.Context(), tenantID, &from, &to)
 	if err != nil {
 		respondInternalError(c, err)
 		return
@@ -89,7 +107,7 @@ func (h *FinancialReportHandler) DRE(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	from, to, err := parseReportRange(c.Query("from"), c.Query("to"))
+	from, to, err := reportRange(c.Query("from"), c.Query("to"))
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -118,7 +136,7 @@ func (h *FinancialReportHandler) CashFlow(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	from, to, err := parseReportRange(c.Query("from"), c.Query("to"))
+	from, to, err := reportRange(c.Query("from"), c.Query("to"))
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -159,25 +177,17 @@ func (h *FinancialReportHandler) KPIs(c *gin.Context) {
 	response.Success(c, "KPIs retrieved successfully", out)
 }
 
-// parseReportRange aplica defaults sensatos quando os params estão vazios:
-// from=início do mês corrente, to=now. UI sempre passa explicitamente,
-// mas mantemos os defaults para chamadas exploratórias via swagger.
+// parseReportRange interpreta from/to no dia civil UTC.
+//
+// Mantida porque é a convenção documentada até aqui e porque os testes de
+// intervalo a exercitam diretamente. Os handlers usam reportRange, que aplica o
+// fuso da empresa (FIN-11) sobre a mesma forma de entrada.
 func parseReportRange(fromStr, toStr string) (time.Time, time.Time, error) {
-	now := time.Now().UTC()
-	from := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	to := now
-	if p, err := parseReportDate(fromStr); err != nil {
-		return from, to, err
-	} else if p != nil {
-		from = *p
-	}
-	if p, err := parseReportDate(toStr); err != nil {
-		return from, to, err
-	} else if p != nil {
-		to = *p
-	}
-	if to.Before(from) {
-		return from, to, errors.New("'to' must be >= 'from'")
-	}
-	return from, to, nil
+	return resolveFinancialRange(fromStr, toStr, time.UTC)
+}
+
+// reportRange é o intervalo usado pelos relatórios: mesma entrada, mas o dia
+// civil é o do fuso da empresa, não UTC.
+func reportRange(fromStr, toStr string) (time.Time, time.Time, error) {
+	return resolveFinancialRange(fromStr, toStr, FinancialDayLocation())
 }

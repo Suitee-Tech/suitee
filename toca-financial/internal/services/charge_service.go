@@ -70,6 +70,19 @@ type chargePaymentAllocationResolver interface {
 	) (charge.AllocationMethod, []charge.Allocation, error)
 }
 
+// chargePaymentAllocationRebuilder is the repair variant of the resolver:
+// it derives allocations for a payment whose charge originally had no
+// economic composition (historical unclassified cash) without the safety
+// guard that blocks mixing old unallocated cash with a new policy.
+type chargePaymentAllocationRebuilder interface {
+	RebuildPaymentAllocations(
+		ctx context.Context,
+		c *charge.Charge,
+		paymentID string,
+		paymentCents int64,
+	) (charge.AllocationMethod, []charge.Allocation, error)
+}
+
 type chargeTransactionalOutbox interface {
 	EnqueueOutboxInTx(ctx context.Context, tx *sqlx.Tx, event events.Event) (string, error)
 }
@@ -100,12 +113,35 @@ type ChargeService struct {
 	collectionResolver  chargeCollectionResolver
 	allocationResolver  chargePaymentAllocationResolver
 	paymentJournal      *JournalService
+	saleFunding         *SaleCommissionFundingService
 	invoiceReservations chargeInvoiceReservationLookup
 	db                  *database.PostgresDB
 	paymentTx           chargePaymentTxRunner
 	// paymentAudit is injectable only to make commit/rollback semantics
 	// observable in unit tests. Production falls back to audit.Record.
 	paymentAudit func(context.Context, audit.Entry)
+	// salePlanResolver (opcional) resolves o plano de comissão canônico de um
+	// deal para aplicar a composição econômica de venda na baixa de uma charge
+	// criada sem line items (ex.: plano criado antes da assinatura).
+	salePlanResolver saleCommissionPlanResolver
+	// salePlanMaterializer (opcional) materializa o snapshot congelado de
+	// comissões (Commissions + payout orders + ledger + journal) de um deal
+	// de venda criado pelo wizard ANTES da assinatura, para que a baixa
+	// (FundAllocations) encontre as obrigações congeladas com o mesmo
+	// plan hash. Nil-safe: sem ele, só a composição econômica é aplicada.
+	salePlanMaterializer saleCommissionPlanMaterializer
+}
+
+// saleCommissionPlanResolver resolves the canonical commission plan for a deal
+// (same resolution as the preview and contract.signed).
+type saleCommissionPlanResolver interface {
+	ResolvePlanForDeal(ctx context.Context, tenantID, dealID string) (*ResolvedCommissionPlan, error)
+}
+
+// saleCommissionPlanMaterializer converges the frozen commission snapshot of a
+// SALE deal so charge payment can fund it.
+type saleCommissionPlanMaterializer interface {
+	EnsureMaterialized(ctx context.Context, tenantID, contractID, dealID string) error
 }
 
 // chargeNotifier and chargePartyLookup are narrow surfaces of the comm and
@@ -122,6 +158,27 @@ type chargePartyLookup interface {
 
 func NewChargeService(repo charge.RepositoryInterface, rentalConfigRepo rental_charge_config.Repository) *ChargeService {
 	return &ChargeService{repo: repo, rentalConfigRepo: rentalConfigRepo}
+}
+
+// WithSaleCommissionFunding connects signed-sale obligations to collected cash.
+func (s *ChargeService) WithSaleCommissionFunding(funding *SaleCommissionFundingService) *ChargeService {
+	s.saleFunding = funding
+	return s
+}
+
+// WithSalePlanResolver wires the commission plan resolver used to apply the
+// sale economic composition on the fly when a charge is paid without line items.
+func (s *ChargeService) WithSalePlanResolver(resolver saleCommissionPlanResolver) *ChargeService {
+	s.salePlanResolver = resolver
+	return s
+}
+
+// WithSalePlanMaterializer wires the sale commission snapshot materializer so
+// a charge created by the wizard before signing can be paid without a prior
+// deal.contract.signed delivery.
+func (s *ChargeService) WithSalePlanMaterializer(materializer saleCommissionPlanMaterializer) *ChargeService {
+	s.salePlanMaterializer = materializer
+	return s
 }
 
 // SetCommClient wires the messaging service used by Notify. Nil-safe: when
@@ -591,10 +648,11 @@ func (s *ChargeService) ApplySaleEconomicComposition(
 				Description: description, SourceType: sourceType, SourceID: sourceID,
 				AmountCents: amount, EconomicOwnerID: economicOwnerID,
 				SettlementMode: charge.SettlementModeCollection, AllocationType: allocationType,
+				RuleVersionID: plan.PlanHash,
 			})
 		}
 		appendItem("Saldo do proprietário", "sale_owner_proceeds", "owner_proceeds", ownerByCharge[i], c.OwnerID, charge.AllocationTypeOwnerPayable)
-		appendItem("Comissões a corretores", "sale_commission_payable", "broker_commissions", brokerByCharge[i], c.TenantID, charge.AllocationTypeCommissionPayable)
+		appendItem("Comissões a corretores", "sale_commission_payable", "broker_commissions", brokerByCharge[i], c.TenantID, charge.AllocationTypeRevenue)
 		appendItem("Comissão da empresa captadora", "sale_partner_payable", "owner_company_commission", partnerByCharge[i], partnerID, charge.AllocationTypePartnerPayable)
 		appendItem("Royalty de franquia", "sale_royalty_payable", "franchise_royalty", royaltyByCharge[i], royaltyPayeeID, charge.AllocationTypeRoyaltyPayable)
 		appendItem("Retenção da imobiliária", "sale_agency_retained", "agency_retained", retainedByCharge[i], c.TenantID, charge.AllocationTypeRevenue)
@@ -602,6 +660,18 @@ func (s *ChargeService) ApplySaleEconomicComposition(
 			return fmt.Errorf("sale charge %s produced an empty economic composition", c.ID)
 		}
 		if len(c.Payments) > 0 || c.Status == charge.StatusPaid || c.Status == charge.StatusPartiallyPaid {
+			if len(c.LineItems) == 0 {
+				// Reparo: cobrança paga antes da composição econômica existir
+				// (plano criado antes da assinatura, sem deal_id no passado).
+				// Aplica a composição agora; a baixa retry re-aloca o pagamento.
+				if err := c.SetLineItems(items); err != nil {
+					return fmt.Errorf("build economic composition for sale charge %s: %w", c.ID, err)
+				}
+				if err := s.Update(ctx, c); err != nil {
+					return fmt.Errorf("persist economic composition for sale charge %s: %w", c.ID, err)
+				}
+				continue
+			}
 			if err := ensureSaleCompositionMatches(c, items); err != nil {
 				return fmt.Errorf("sale charge %s was already paid with another composition: %w", c.ID, err)
 			}
@@ -615,6 +685,136 @@ func (s *ChargeService) ApplySaleEconomicComposition(
 		}
 	}
 	return nil
+}
+
+// ensureSaleCompositionBeforePayment aplica a composição econômica de venda a
+// uma charge SALE sem line items (ex.: plano/cobrança criados antes da
+// assinatura ou via wizard commit sem deal_id no passado). Com o resolver
+// configurado, o plano canônico do deal é re-resolvido e a charge passa a ter
+// owner/proprietário e comissões na alocação.
+func (s *ChargeService) ensureSaleCompositionBeforePayment(ctx context.Context, tenantID, id string) error {
+	c, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if c == nil || c.Type != charge.TypeSale || len(c.LineItems) > 0 {
+		return nil
+	}
+	if strings.TrimSpace(c.DealID) == "" || s.salePlanResolver == nil {
+		return nil
+	}
+	// Snapshot congelado de comissões primeiro: a baixa precisa encontrar as
+	// obrigações (Commission + payout_order) com o MESMO plan hash para
+	// financiar o pool. Deal/plano criados pelo wizard antes da assinatura
+	// nunca passaram pelo deal.contract.signed — sem isso o FundAllocations
+	// rejeitaria o recebimento.
+	if s.salePlanMaterializer != nil {
+		if err := s.salePlanMaterializer.EnsureMaterialized(ctx, tenantID, c.ContractID, c.DealID); err != nil {
+			return fmt.Errorf("ensure sale commission snapshot: %w", err)
+		}
+	}
+	plan, err := s.salePlanResolver.ResolvePlanForDeal(ctx, tenantID, c.DealID)
+	if err != nil {
+		return fmt.Errorf("resolve sale commission plan: %w", err)
+	}
+	if plan == nil || plan.TotalAmountCents <= 0 {
+		return nil
+	}
+	if err := s.ApplySaleEconomicComposition(ctx, tenantID, c.ContractID, *plan, 0, "", 0, ""); err != nil {
+		return fmt.Errorf("apply sale economic composition: %w", err)
+	}
+	return nil
+}
+
+// rebuildAllocationsForPayment re-derives the economic allocations of an
+// existing zero-allocation payment now that the charge carries line items.
+// It uses the force-rebuild resolver when available (the regular builder
+// refuses to mix allocations when the charge history has unclassified cash)
+// and applies the sale commission funding so the frozen pool is financed.
+func (s *ChargeService) rebuildAllocationsForPayment(ctx context.Context, current *charge.Charge, payment *charge.PaymentEntry) (charge.AllocationMethod, []charge.Allocation, error) {
+	if s == nil || s.allocationResolver == nil || payment == nil {
+		return "", nil, nil
+	}
+	allocationMethod, allocations, err := s.buildPaymentAllocationsForRepair(ctx, current, payment.ID, payment.AmountCents)
+	if err != nil {
+		return "", nil, err
+	}
+	if current.Type == charge.TypeSale && hasSaleCommissionPool(current) && len(allocations) > 0 {
+		if s.saleFunding == nil {
+			if s.db != nil {
+				return "", nil, errors.New("sale commission funding service is required for a signed sale receipt")
+			}
+			return allocationMethod, allocations, nil
+		}
+		allocations, err = s.saleFunding.FundAllocations(ctx, current, payment.ID, payment.PaidAt, allocations)
+		if err != nil {
+			return "", nil, fmt.Errorf("fund sale commissions: %w", err)
+		}
+	}
+	return allocationMethod, allocations, nil
+}
+
+// buildPaymentAllocationsForRepair prefers the force-rebuild resolver
+// (chargePaymentAllocationRebuilder) over the regular builder so historical
+// unallocated payments do not block the repair with an empty result.
+func (s *ChargeService) buildPaymentAllocationsForRepair(ctx context.Context, current *charge.Charge, paymentID string, paymentCents int64) (charge.AllocationMethod, []charge.Allocation, error) {
+	if rebuilder, ok := s.allocationResolver.(chargePaymentAllocationRebuilder); ok {
+		return rebuilder.RebuildPaymentAllocations(ctx, current, paymentID, paymentCents)
+	}
+	return s.allocationResolver.BuildPaymentAllocations(ctx, current, paymentID, paymentCents)
+}
+
+// repairUnallocatedPayments re-derives allocations for every zero-allocation
+// payment of an already-paid charge and persists the repaired snapshot once.
+func (s *ChargeService) repairUnallocatedPayments(ctx context.Context, current *charge.Charge, expectedVersion time.Time, versioned chargeVersionedRepository, supportsCAS bool) (bool, error) {
+	rebuilt := false
+	for i := range current.Payments {
+		payment := &current.Payments[i]
+		if payment.AmountCents <= 0 || len(payment.Allocations) > 0 {
+			continue
+		}
+		allocMethod, allocations, err := s.rebuildAllocationsForPayment(ctx, current, payment)
+		if err != nil {
+			return false, err
+		}
+		if len(allocations) == 0 {
+			continue
+		}
+		payment.Allocations = allocations
+		payment.AllocationMethod = allocMethod
+		rebuilt = true
+	}
+	if !rebuilt {
+		return false, nil
+	}
+	if supportsCAS {
+		updated, err := versioned.UpdateIfVersion(ctx, current, expectedVersion)
+		if err != nil {
+			return false, err
+		}
+		if !updated {
+			return false, charge.ErrConcurrentModification
+		}
+	} else if err := s.repo.Update(ctx, current); err != nil {
+		return false, err
+	}
+	// O pagamento original nunca teve journal (não tinha alocação quando foi
+	// lançado). O reparo grava agora o lançamento alocado — idempotente por
+	// source_event_id, então qualquer retry colapsa no mesmo entry.
+	repairedPayments := make([]*charge.PaymentEntry, 0, len(current.Payments))
+	for i := range current.Payments {
+		if current.Payments[i].AmountCents > 0 && len(current.Payments[i].Allocations) > 0 {
+			repairedPayments = append(repairedPayments, &current.Payments[i])
+		}
+	}
+	if s.paymentJournal != nil {
+		for _, payment := range repairedPayments {
+			if err := s.postAllocatedPaymentJournal(ctx, current, payment); err != nil {
+				return false, fmt.Errorf("post repaired payment journal: %w", err)
+			}
+		}
+	}
+	return true, nil
 }
 
 type proportionalChargeRemainder struct {
@@ -804,6 +1004,13 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 		paidAt = time.Now()
 	}
 
+	// Cobranças de venda criadas sem composição econômica (ex.: plano criado
+	// antes da assinatura) recebem a composição na baixa, para que a alocação,
+	// o repasse e a comissão nasçam automaticamente.
+	if err := s.ensureSaleCompositionBeforePayment(ctx, tenantID, id); err != nil {
+		return nil, err
+	}
+
 	var (
 		c            *charge.Charge
 		beforeStatus charge.Status
@@ -811,7 +1018,7 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 		completed    bool
 	)
 	versioned, supportsCAS := s.repo.(chargeVersionedRepository)
-	for attempt := 0; attempt < 4; attempt++ {
+	for attempt := 0; attempt < 8; attempt++ {
 		var current *charge.Charge
 		var err error
 		if attempt == 0 && database.TxFromCtx(ctx) != nil {
@@ -841,10 +1048,58 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 			if existingPayment.AmountCents != paymentCents || existingPayment.Method != strings.TrimSpace(paymentMethod) {
 				return nil, fmt.Errorf("cannot apply payment: payment id was already used with different data: %w", charge.ErrInvalidState)
 			}
+			// Reparo: pagamento existente sem alocação porque a charge não tinha
+			// composição econômica na época (plano criado antes da assinatura).
+			// Re-executa a alocação e roda o downstream (repasse/comissão/journal).
+			if len(existingPayment.Allocations) == 0 && len(current.LineItems) > 0 && s.allocationResolver != nil {
+				allocationMethod, allocations, allocErr := s.rebuildAllocationsForPayment(ctx, current, existingPayment)
+				if allocErr != nil {
+					return nil, fmt.Errorf("rebuild payment allocations: %w", allocErr)
+				}
+				if len(allocations) > 0 {
+					existingPayment.Allocations = allocations
+					existingPayment.AllocationMethod = allocationMethod
+					if supportsCAS {
+						updated, casErr := versioned.UpdateIfVersion(ctx, current, expectedVersion)
+						if casErr != nil {
+							return nil, casErr
+						}
+						if !updated {
+							return nil, charge.ErrConcurrentModification
+						}
+					} else if updateErr := s.repo.Update(ctx, current); updateErr != nil {
+						return nil, updateErr
+					}
+					changed = true
+				}
+			}
 			c = current
-			changed = false
 			completed = true
 			break
+		}
+		// Reparo: cobrança já quitada cujo pagamento foi registrado sem alocação
+		// porque a composição econômica não existia na época (plano/wizard sem
+		// deal_id no passado). O retry do reconcile chega com outro paymentID
+		// (a UI gera uma chave de idempotência nova por clique); detectamos a
+		// charge paga com pagamentos desalocados e re-executamos a alocação
+		// do(s) pagamento(s) existente(s) antes de seguir para o downstream.
+		if len(current.LineItems) > 0 && current.Status == charge.StatusPaid && current.TotalAmount.Cents() > 0 {
+			paidCents := int64(0)
+			if current.PaidAmount != nil {
+				paidCents = current.PaidAmount.Cents()
+			}
+			if paidCents >= current.TotalAmount.Cents() {
+				repaired, repairErr := s.repairUnallocatedPayments(ctx, current, expectedVersion, versioned, supportsCAS)
+				if repairErr != nil {
+					return nil, repairErr
+				}
+				if repaired {
+					c = current
+					changed = true
+					completed = true
+					break
+				}
+			}
 		}
 		if s.db != nil {
 			if s.invoiceReservations == nil {
@@ -876,6 +1131,18 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 				return nil, fmt.Errorf("build payment allocations: %w", err)
 			}
 		}
+		if current.Type == charge.TypeSale && hasSaleCommissionPool(current) {
+			if s.saleFunding == nil {
+				if s.db != nil {
+					return nil, errors.New("sale commission funding service is required for a signed sale receipt")
+				}
+			} else {
+				allocations, err = s.saleFunding.FundAllocations(ctx, current, paymentID, paidAt, allocations)
+				if err != nil {
+					return nil, fmt.Errorf("fund sale commissions: %w", err)
+				}
+			}
+		}
 		applied, err := current.ApplyPaymentWithAllocations(paymentID, paidAmount, paymentMethod, paidAt, allocationMethod, allocations)
 		if err != nil {
 			return nil, fmt.Errorf("cannot apply payment: %w: %w", err, charge.ErrInvalidState)
@@ -895,6 +1162,14 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 				return nil, err
 			}
 			if !updated {
+				// Conflito de CAS: a charge foi atualizada concorrentemente
+				// (ex.: DelinquencyEngine marcando OVERDUE). Aguarda um backoff
+				// curto e re-lê para acumular em vez de estourar 409 pro cliente.
+				select {
+				case <-time.After(time.Duration(attempt+1) * 40 * time.Millisecond):
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
 				continue
 			}
 		} else if err := s.repo.Update(ctx, current); err != nil {
@@ -1039,8 +1314,9 @@ func newAllocatedPaymentJournalEntry(c *charge.Charge, payment *charge.PaymentEn
 	if err := charge.ValidateAllocations(payment.Allocations, payment.AmountCents); err != nil {
 		return nil, err
 	}
+	flow := chargeFlow(c.Type)
 	legs := make([]journal.Leg, 0, len(payment.Allocations)+1)
-	legs = append(legs, journal.Leg{Account: journal.AccountCash, Direction: journal.Debit, AmountCents: payment.AmountCents})
+	legs = append(legs, journal.Leg{Account: journal.AccountCash, Direction: journal.Debit, AmountCents: payment.AmountCents, Flow: flow})
 	for _, allocation := range payment.Allocations {
 		account, err := journalAccountForAllocation(allocation.AllocationType)
 		if err != nil {
@@ -1056,6 +1332,7 @@ func newAllocatedPaymentJournalEntry(c *charge.Charge, payment *charge.PaymentEn
 			RuleVersionID:      allocation.RuleVersionID,
 			AllocationPurpose:  string(allocation.Purpose),
 			RelatedEntityID:    allocation.RelatedEntityID,
+			Flow:               flow,
 		})
 	}
 	entry, err := journal.New(c.TenantID, c.ContractID, "Recebimento alocado da cobrança "+c.ID, payment.PaidAt, legs)
@@ -1082,6 +1359,19 @@ func journalAccountForAllocation(allocationType charge.AllocationType) (journal.
 		return journal.AccountTaxWithheld, nil
 	default:
 		return "", fmt.Errorf("unsupported allocation type %q", allocationType)
+	}
+}
+
+// chargeFlow maps a charge type to the economic modality tag written on the
+// journal legs so the plano de contas can break revenue down by sale vs rent.
+func chargeFlow(t charge.ChargeType) string {
+	switch t {
+	case charge.TypeSale:
+		return "sale"
+	case charge.TypeRent:
+		return "rent"
+	default:
+		return ""
 	}
 }
 

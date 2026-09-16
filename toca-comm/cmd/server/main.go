@@ -149,12 +149,13 @@ func main() {
 			_ = eventBus.SubscribeWithQueue("toca-comm.roulette.config_updated", "roulette.config_updated", commEventHandler.HandleRouletteConfigUpdated)
 
 			// Auth Events
-			authEventHandler := service.NewAuthEventHandler(emailService)
+			authEventHandler := service.NewAuthEventHandler(emailService, inAppService)
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.user.registered", "auth.user.registered", authEventHandler.HandleUserRegistered)
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.password_reset.requested", "auth.password_reset.requested", authEventHandler.HandlePasswordResetRequested)
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.invitation.created", "auth.invitation.created", authEventHandler.HandleInvitationCreated)
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.otp.requested", "auth.otp.requested", authEventHandler.HandleOTPRequested)
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.client.invited", "auth.client.invited", authEventHandler.HandleClientInvited)
+			_ = eventBus.SubscribeWithQueue("toca-comm.client.visit.requested", "client.visit.requested", authEventHandler.HandleClientVisitRequested)
 
 			eventConsumer := service.NewEventConsumer(eventBus, msgService, inAppService).
 				WithSentExternalsRepo(sentExternalsRepo).

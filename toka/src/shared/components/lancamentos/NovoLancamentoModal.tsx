@@ -1,8 +1,8 @@
-import { ArrowDownCircle, ArrowUpCircle, Briefcase, DollarSign, Home } from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, Briefcase, DollarSign, Info } from "lucide-react";
 
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../ui/sheet";
 
-export type NovoLancamentoKind = "charge" | "commission" | "transfer" | "entrada" | "saida";
+export type NovoLancamentoKind = "charge" | "commission" | "entrada" | "saida";
 
 interface NovoLancamentoModalProps {
   onClose: () => void;
@@ -12,7 +12,6 @@ interface NovoLancamentoModalProps {
 const CHOICES: { kind: NovoLancamentoKind; label: string; description: string; icon: typeof DollarSign }[] = [
   { kind: "charge", label: "Cobrança", description: "Cobrança manual vinculada a um contrato.", icon: DollarSign },
   { kind: "commission", label: "Comissão", description: "Distribuição da comissão entre os participantes de um negócio.", icon: Briefcase },
-  { kind: "transfer", label: "Repasse mensal", description: "Obrigação de aluguel ao proprietário, já descontadas as deduções.", icon: Home },
   { kind: "entrada", label: "Entrada (caixa)", description: "Recebimento manual, com vínculo ao contrato quando aplicável.", icon: ArrowDownCircle },
   { kind: "saida", label: "Saída (caixa)", description: "Pagamento manual, operacional ou administrativo.", icon: ArrowUpCircle },
 ];
@@ -46,6 +45,14 @@ export function NovoLancamentoModal({ onClose, onSelect }: NovoLancamentoModalPr
               </button>
             );
           })}
+
+          <div className="mt-4 flex gap-3 rounded-xl border border-primary-200 bg-primary-50/60 px-4 py-3 text-xs text-muted-foreground">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary-600" />
+            <p className="leading-relaxed">
+              <strong className="text-foreground">Repasses não são lançados manualmente.</strong>{" "}
+              A obrigação ao proprietário nasce da baixa da cobrança ou do recebimento vinculado e segue para aprovação em Repasses.
+            </p>
+          </div>
         </div>
       </SheetContent>
     </Sheet>

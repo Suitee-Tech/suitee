@@ -74,6 +74,14 @@ func (m *mockDealRepo) Search(ctx context.Context, tenantID string, filter deal.
 
 type mockContractRepo struct {
 	c *contract.Contract
+	// Reproduz a falha de gravação quando o contexto está cancelado.
+	failUpdateWhenCanceled bool
+	// Chamado depois de um GetByID bem-sucedido: permite cancelar o contexto no
+	// meio da operação, como acontece num timeout de provedor.
+	afterGet func()
+	// Último estado efetivamente gravado com sucesso.
+	ultimoPersistido contract.Status
+	ultimoLock       *time.Time
 }
 
 func (m *mockContractRepo) Create(ctx context.Context, c *contract.Contract) error {
@@ -81,13 +89,26 @@ func (m *mockContractRepo) Create(ctx context.Context, c *contract.Contract) err
 	return nil
 }
 func (m *mockContractRepo) GetByID(ctx context.Context, tenantID, id string) (*contract.Contract, error) {
+	if m.afterGet != nil {
+		defer m.afterGet()
+	}
 	return m.c, nil
 }
 func (m *mockContractRepo) GetByDealID(ctx context.Context, tenantID, dealID string) ([]*contract.Contract, error) {
 	return nil, nil
 }
 func (m *mockContractRepo) Update(ctx context.Context, c *contract.Contract) error {
+	// O repositório real falha com contexto cancelado. Sem isso o mock gravava
+	// sempre, e o teste de recuperação passava mesmo com o defeito presente.
+	if m.failUpdateWhenCanceled && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	m.c = c
+	// Guarda o que foi de fato PERSISTIDO. `m.c` é o mesmo ponteiro que o
+	// serviço muta antes de gravar, então ele reflete a intenção mesmo quando a
+	// gravação é recusada — usar `m.c` numa asserção dava falso positivo.
+	m.ultimoPersistido = c.Status
+	m.ultimoLock = c.SignatureLockedAt
 	return nil
 }
 func (m *mockContractRepo) UpdateInTx(ctx context.Context, _ *sqlx.Tx, c *contract.Contract) error {
@@ -296,4 +317,13 @@ func TestBackfillContract_NilSafe(t *testing.T) {
 	if changed := service.BackfillContract(c, nil); changed {
 		t.Errorf("nil deal should return false")
 	}
+}
+
+func (m *mockContractRepo) UpdateIfUnchanged(ctx context.Context, c *contract.Contract, _ time.Time) error {
+	// Reproduz o comportamento real do repositório: uma gravação com contexto
+	// cancelado falha, que foi o que impediu a recuperação do contrato.
+	if m.failUpdateWhenCanceled && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return m.Update(ctx, c)
 }

@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,7 +96,14 @@ func TestTransferLifecycleConflictMapsToHTTP409(t *testing.T) {
 			tt.wire(router, handler)
 
 			responseRecorder := httptest.NewRecorder()
-			request := httptest.NewRequest(http.MethodPost, tt.path, nil)
+			// /process exige comprovante (política do tenant): sem ele o guard
+			// responde 400 antes de alcançar o conflito que este teste cobre.
+			// /approve não é baixa manual e segue sem corpo.
+			var body io.Reader
+			if strings.HasSuffix(tt.path, "/process") {
+				body = strings.NewReader(`{"proof_url":"https://files.example/repasse.pdf"}`)
+			}
+			request := httptest.NewRequest(http.MethodPost, tt.path, body)
 			router.ServeHTTP(responseRecorder, request)
 
 			if responseRecorder.Code != http.StatusConflict {
@@ -173,7 +182,10 @@ func TestTransferSettlementValidationMapsToHTTP(t *testing.T) {
 			router.POST("/transfers/:id/process", handler.Process)
 
 			responseRecorder := httptest.NewRecorder()
-			request := httptest.NewRequest(http.MethodPost, "/transfers/transfer-coverage/process", nil)
+			// Comprovante presente: o objetivo é a validação de liquidação, não o
+			// guard de comprovante, que responderia 400 e mascararia o caso.
+			request := httptest.NewRequest(http.MethodPost, "/transfers/transfer-coverage/process",
+				strings.NewReader(`{"proof_url":"https://files.example/repasse.pdf"}`))
 			router.ServeHTTP(responseRecorder, request)
 
 			if responseRecorder.Code != tc.want {

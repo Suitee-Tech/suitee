@@ -28,6 +28,8 @@ type fakeRepo struct {
 	updateCalls   int32
 	createErr     error
 	updateErr     error
+	// staleActive alimenta ListStaleActive — a varredura de reconciliação.
+	staleActive []*envelope.SignatureEnvelope
 }
 
 func newFakeRepo() *fakeRepo {
@@ -83,6 +85,9 @@ func (f *fakeRepo) GetByDocumentKey(_ context.Context, _ string) (*envelope.Sign
 	return nil, nil
 }
 
+func (f *fakeRepo) ListStaleActive(_ context.Context, _ time.Time, _ int) ([]*envelope.SignatureEnvelope, error) {
+	return f.staleActive, nil
+}
 func (f *fakeRepo) ListByTenant(_ context.Context, _ string, _ *envelope.Status) ([]*envelope.SignatureEnvelope, error) {
 	return nil, nil
 }
@@ -289,6 +294,7 @@ func sampleContract() *clients.ContractDTO {
 	return &clients.ContractDTO{
 		ID:        "contract-1",
 		DisplayID: "CONT-001",
+		Status:    "PENDING_SIGNATURE",
 		DealID:    "deal-1",
 		Type:      "locacao",
 		Content:   "%PDF-fake",
@@ -386,6 +392,37 @@ func TestCreateForContract_AllowsRetryAfterError(t *testing.T) {
 	}
 	if cs.createCalls == 0 {
 		t.Errorf("clicksign should have been called for retry")
+	}
+}
+
+func TestCreateForContract_DoesNotDuplicateFailedExternalEnvelope(t *testing.T) {
+	repo := newFakeRepo()
+	previous := mustNewEnvelope(t, "tenant-1", "contract-1", []envelope.Signer{{SignerID: "x", Name: "Test Name", Email: "x@x", Role: envelope.SignerRoleSign, Auth: []envelope.AuthMethod{envelope.AuthEmailToken}}})
+	previous.MarkError("notification failed")
+	previous.ExternalEnvelopeID = "already-created"
+	repo.byContract["contract-1"] = previous
+	cs := &fakeClicksign{}
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
+	if _, err := svc.CreateForContract(context.Background(), "tenant-1", "contract-1", service.CreateOptions{}); err == nil {
+		t.Fatal("expected external envelope conflict")
+	}
+	if cs.createCalls != 0 {
+		t.Fatal("duplicate external envelope created")
+	}
+}
+
+func TestCreateForContract_DoesNotSendRegeneratedDraft(t *testing.T) {
+	c := sampleContract()
+	c.Status = "DRAFT"
+	cs := &fakeClicksign{}
+	repo := newFakeRepo()
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: c}, &stubPDF{}, nil)
+	_, err := svc.CreateForContract(context.Background(), "tenant-1", "contract-1", service.CreateOptions{})
+	if !errors.Is(err, service.ErrContractNotReadyForSignature) {
+		t.Fatalf("expected draft guard, got %v", err)
+	}
+	if cs.createCalls != 0 {
+		t.Fatal("draft sent automatically")
 	}
 }
 

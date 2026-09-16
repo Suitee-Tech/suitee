@@ -1,11 +1,11 @@
-import type { Contract } from "../../../../shared/contracts/types";
-import type { FirstChargeType } from "../../../../shared/rentals/types";
-import type { ApiLead } from "../../../../shared/services/lead.service";
-import type { BrokerDTO } from "../../../../shared/services/broker.service";
-import type { DealDTO, Proposal, Signer } from "../../../../shared/services/deal.service";
-import type { PropertyDTO } from "../../../../shared/services/property.service";
-import { buildRoleLegacy as buildRoleLegacyUtil, toPartyLoopItem as toPartyLoopItemUtil } from "../../../../shared/utils/contractParties";
-import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../../../../shared/utils/format";
+import type { Contract } from "../contracts/types";
+import type { FirstChargeType } from "../rentals/types";
+import type { ApiLead } from "../services/lead.service";
+import type { BrokerDTO } from "../services/broker.service";
+import type { DealDTO, Proposal, Signer } from "../services/deal.service";
+import type { PropertyDTO } from "../services/property.service";
+import { buildRoleLegacy as buildRoleLegacyUtil, toPartyLoopItem as toPartyLoopItemUtil } from "../utils/contractParties";
+import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../utils/format";
 
 interface ContractVariableDataArgs {
   dealDetails: DealDTO | null;
@@ -97,14 +97,35 @@ export function buildContractVariableData({
   const firstChargeTypeLabel = firstChargeType === "same_month_pro_rata" ? "Mesmo mês (pro rata)" : "Próximo mês (acumulado)";
 
   const rentalEndBase = rentalEndDate || computedEndDate;
-  const contractStartIso = isRentalDeal ? new Date(`${rentalStartDate}T00:00:00Z`).toISOString() : new Date().toISOString();
-  const contractEndIso = isRentalDeal && rentalEndBase ? new Date(`${rentalEndBase}T00:00:00Z`).toISOString() : "";
 
-  const firstChargeIso = isRentalDeal ? new Date(`${firstChargeDate}T00:00:00Z`).toISOString() : "";
+  /**
+   * ISO de uma data `YYYY-MM-DD`, ou vazio quando não há data.
+   *
+   * `new Date("T00:00:00Z")` é uma data inválida e `.toISOString()` lança
+   * `RangeError: Invalid time value` — que derrubava a página inteira do
+   * contrato quando qualquer uma dessas datas chegava vazia (contrato de locação
+   * sem data de primeira cobrança, por exemplo). Sem data, a variável fica
+   * vazia em vez de a tela quebrar.
+   */
+  const safeIso = (value?: string | null): string => {
+    if (!value) return "";
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
+  };
+
+  const contractStartIso = isRentalDeal ? safeIso(rentalStartDate) : new Date().toISOString();
+  const contractEndIso = isRentalDeal ? safeIso(rentalEndBase) : "";
+
+  const firstChargeIso = isRentalDeal ? safeIso(firstChargeDate) : "";
 
   const computeNextDueDate = (baseDate: string, dueDay: number): string => {
     const base = new Date(baseDate);
     if (Number.isNaN(base.getTime())) return "";
+    // Dia fora de 1..31 não é dia de vencimento. `setUTCDate` aceita 0 e valores
+    // negativos e transborda para o mês anterior — gerava uma data plausível e
+    // errada (0 → dia 1º do mês seguinte, -1 → último dia do mês anterior) em
+    // vez de ficar em branco. Sem dia válido não há data a afirmar.
+    if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) return "";
     const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), 1));
     d.setUTCDate(dueDay);
     if (d <= base) d.setUTCMonth(d.getUTCMonth() + 1);

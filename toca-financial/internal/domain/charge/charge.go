@@ -130,6 +130,7 @@ func IsValidAllocationType(t AllocationType) bool {
 type AllocationPurpose string
 
 const (
+	AllocationPurposeSaleCommissionBroker       AllocationPurpose = "sale_commission_broker"
 	AllocationPurposeAdminFee                   AllocationPurpose = "rental_admin_fee"
 	AllocationPurposeRentalIntermediationBroker AllocationPurpose = "rental_intermediation_broker"
 	AllocationPurposeRentalIntermediationAgency AllocationPurpose = "rental_intermediation_agency"
@@ -138,7 +139,7 @@ const (
 
 func IsValidAllocationPurpose(p AllocationPurpose) bool {
 	switch p {
-	case "", AllocationPurposeAdminFee, AllocationPurposeRentalIntermediationBroker,
+	case "", AllocationPurposeSaleCommissionBroker, AllocationPurposeAdminFee, AllocationPurposeRentalIntermediationBroker,
 		AllocationPurposeRentalIntermediationAgency, AllocationPurposeOwnerRent:
 		return true
 	default:
@@ -469,10 +470,10 @@ func NewAllocationWithPurpose(paymentID, chargeItemID, beneficiaryPartyID string
 		return nil, fmt.Errorf("invalid allocation purpose %q", purpose)
 	}
 	relatedEntityID = strings.TrimSpace(relatedEntityID)
-	if purpose == AllocationPurposeRentalIntermediationBroker && relatedEntityID == "" {
+	if (purpose == AllocationPurposeRentalIntermediationBroker || purpose == AllocationPurposeSaleCommissionBroker) && relatedEntityID == "" {
 		return nil, errors.New("broker intermediation allocation requires related_entity_id")
 	}
-	if purpose != AllocationPurposeRentalIntermediationBroker && relatedEntityID != "" {
+	if purpose != AllocationPurposeRentalIntermediationBroker && purpose != AllocationPurposeSaleCommissionBroker && relatedEntityID != "" {
 		return nil, errors.New("related_entity_id is only valid for broker intermediation")
 	}
 	allocationID := uuid.NewSHA1(uuid.NameSpaceURL, []byte(strings.Join([]string{
@@ -526,10 +527,10 @@ func ValidateAllocations(allocations []Allocation, paymentCents int64) error {
 		if !IsValidAllocationPurpose(a.Purpose) {
 			return fmt.Errorf("allocations[%d]: invalid purpose %q", i, a.Purpose)
 		}
-		if a.Purpose == AllocationPurposeRentalIntermediationBroker && strings.TrimSpace(a.RelatedEntityID) == "" {
+		if (a.Purpose == AllocationPurposeRentalIntermediationBroker || a.Purpose == AllocationPurposeSaleCommissionBroker) && strings.TrimSpace(a.RelatedEntityID) == "" {
 			return fmt.Errorf("allocations[%d]: broker intermediation requires related_entity_id", i)
 		}
-		if a.Purpose != AllocationPurposeRentalIntermediationBroker && strings.TrimSpace(a.RelatedEntityID) != "" {
+		if a.Purpose != AllocationPurposeRentalIntermediationBroker && a.Purpose != AllocationPurposeSaleCommissionBroker && strings.TrimSpace(a.RelatedEntityID) != "" {
 			return fmt.Errorf("allocations[%d]: related_entity_id is not valid for purpose %q", i, a.Purpose)
 		}
 		sum += a.AmountCents

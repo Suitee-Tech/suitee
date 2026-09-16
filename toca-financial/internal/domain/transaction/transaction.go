@@ -123,10 +123,18 @@ type EconomicBreakdown struct {
 	GrossCents             int64  `json:"gross_cents" bson:"gross_cents"`
 	CommissionPoolCents    int64  `json:"commission_pool_cents" bson:"commission_pool_cents"`
 	CommissionPayableCents int64  `json:"commission_payable_cents" bson:"commission_payable_cents"`
-	PartnerPayableCents    int64  `json:"partner_payable_cents" bson:"partner_payable_cents"`
-	AgencyRetainedCents    int64  `json:"agency_retained_cents" bson:"agency_retained_cents"`
-	OwnerPayableCents      int64  `json:"owner_payable_cents" bson:"owner_payable_cents"`
-	DiscountCents          int64  `json:"discount_cents" bson:"discount_cents"`
+	// Funding is a receipt-specific subset of the existing broker obligation,
+	// never a second payable. The flag distinguishes known zero from legacy data.
+	CommissionFundedCents  int64 `json:"commission_funded_cents" bson:"commission_funded_cents"`
+	CommissionFundingKnown bool  `json:"commission_funding_known,omitempty" bson:"commission_funding_known,omitempty"`
+	PartnerPayableCents    int64 `json:"partner_payable_cents" bson:"partner_payable_cents"`
+	AgencyRetainedCents    int64 `json:"agency_retained_cents" bson:"agency_retained_cents"`
+	OwnerPayableCents      int64 `json:"owner_payable_cents" bson:"owner_payable_cents"`
+	DiscountCents          int64 `json:"discount_cents" bson:"discount_cents"`
+	// AdminFeeCents is the recurring administration fee (taxa de administração)
+	// retained by the agency on RENT receipts. It is zero for SALE receipts and
+	// for legacy rows predating rental manual receipts.
+	AdminFeeCents int64 `json:"admin_fee_cents" bson:"admin_fee_cents"`
 }
 
 type Transaction struct {
@@ -148,6 +156,16 @@ type Transaction struct {
 	AdminFee              *float64   `json:"admin_fee,omitempty" bson:"admin_fee,omitempty"`
 	MaintenanceDeductions *float64   `json:"maintenance_deductions,omitempty" bson:"maintenance_deductions,omitempty"`
 	UtilityDeductions     *float64   `json:"utility_deductions,omitempty" bson:"utility_deductions,omitempty"`
+	// PaymentPlan carries the payment plan programmed in the pipeline when the
+	// operator posted a manual receipt (ex.: "Entrada + 11x de R$ 8.333,33").
+	// It is informational provenance and does not affect the posting math.
+	PaymentPlan string `json:"payment_plan,omitempty" bson:"payment_plan,omitempty"`
+	// ProofURL é o comprovante (foto/PDF/link) anexado na baixa do lançamento.
+	// Padronizado com o fluxo de cobranças/comissões/repasse: qualquer baixa
+	// aceita documento e o guarda no lançamento para o recibo e auditoria.
+	ProofURL string `json:"proof_url,omitempty" bson:"proof_url,omitempty"`
+	// Note é a observação do operador na baixa (ex.: "TED 14:30, conferido").
+	Note string `json:"note,omitempty" bson:"note,omitempty"`
 	// OperationID groups every posting created by the same manual action. It is
 	// deliberately distinct from SourceEventID, which identifies one line for
 	// idempotency, and from ID/PostingID, which identifies the persisted entry.
@@ -243,6 +261,11 @@ func (t *Transaction) Validate() error {
 	}
 	if strings.TrimSpace(t.Description) == "" && strings.TrimSpace(t.Category) == "" && t.ContractID == "" {
 		return fmt.Errorf("a manual transaction requires a description or category when contract_id is empty")
+	}
+	// PaymentPlan é proveniência informacional; um limite evita abuso no
+	// JSONB sem perder nenhum valor legítimo de plano de pagamento.
+	if len(t.PaymentPlan) > 512 {
+		return fmt.Errorf("payment_plan must be at most 512 characters")
 	}
 	return nil
 }

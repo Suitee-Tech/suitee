@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"fmt"
 	"math"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -15,11 +18,20 @@ import (
 )
 
 type SaleBillingPlanHandler struct {
-	service *service.SaleBillingPlanService
+	service    *service.SaleBillingPlanService
+	dealClient *clients.DealClient
 }
 
 func NewSaleBillingPlanHandler(s *service.SaleBillingPlanService) *SaleBillingPlanHandler {
 	return &SaleBillingPlanHandler{service: s}
+}
+
+// WithDealClient abre a derivação de owner/property/buyer do negócio
+// vinculado quando o wizard não enviou esses campos — a composição
+// econômica da venda (repasse + comissões) precisa deles nas cobranças.
+func (h *SaleBillingPlanHandler) WithDealClient(c *clients.DealClient) *SaleBillingPlanHandler {
+	h.dealClient = c
+	return h
 }
 
 // CreateSaleBillingPlanRequest is the JSON body of POST
@@ -67,6 +79,28 @@ func (h *SaleBillingPlanHandler) Create(c *gin.Context) {
 	var req CreateSaleBillingPlanRequest
 	if !validation.BindJSON(c, &req) {
 		return
+	}
+	// Deriva owner/property/buyer do negócio vinculado quando o wizard
+	// enviou apenas deal_id (composição econômica da venda precisa das
+	// três identidades para congelar repasse + comissões nas cobranças).
+	if strings.TrimSpace(req.DealID) != "" && h.dealClient != nil &&
+		(strings.TrimSpace(req.OwnerID) == "" || strings.TrimSpace(req.PropertyID) == "" || strings.TrimSpace(req.BuyerPartyID) == "") {
+		deal, dealErr := h.dealClient.GetDeal(ctx, tenantID, req.DealID)
+		if dealErr != nil {
+			response.ValidationError(c, fmt.Sprintf("deal lookup failed: %v", dealErr))
+			return
+		}
+		if deal != nil {
+			if strings.TrimSpace(req.OwnerID) == "" {
+				req.OwnerID = deal.OwnerID
+			}
+			if strings.TrimSpace(req.PropertyID) == "" {
+				req.PropertyID = deal.PropertyID
+			}
+			if strings.TrimSpace(req.BuyerPartyID) == "" {
+				req.BuyerPartyID = deal.CustomerID
+			}
+		}
 	}
 	composite := sale_billing_plan.CompositeInput{
 		DacaoAmountCents: int64(math.Round(req.DacaoAmount * 100)),

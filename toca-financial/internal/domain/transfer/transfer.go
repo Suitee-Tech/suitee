@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -100,6 +101,9 @@ type OwnerTransfer struct {
 	SettlementJournalSourceID     string                 `json:"settlement_journal_source_id,omitempty" bson:"settlement_journal_source_id,omitempty"`
 	BankAccount                   string                 `json:"bank_account,omitempty" bson:"bank_account,omitempty"`
 	Notes                         string                 `json:"notes,omitempty" bson:"notes,omitempty"`
+	// ProofURL é o comprovante anexado pelo operador ao efetivar o repasse
+	// manualmente (fluxo externo/banco). Registrado no PROCESSED para auditoria.
+	ProofURL string `json:"proof_url,omitempty" bson:"proof_url,omitempty"`
 	// History is the append-only audit trail of state transitions
 	// (created → approved → processed) plus any future cancel/reopen. UI
 	// surfaces this on the repasse detail so operators can see who did what
@@ -189,6 +193,13 @@ func (t *OwnerTransfer) Approve(actor, actorLabel string) error {
 
 // Process marks the transfer as PROCESSED (banked) and records the actor.
 func (t *OwnerTransfer) Process(actor, actorLabel string) error {
+	return t.ProcessWithProof(actor, actorLabel, "", "")
+}
+
+// ProcessWithProof marks the transfer as PROCESSED (banked), recording the
+// actor and, quando o repasse é efetivado manualmente (fluxo externo/banco),
+// o comprovante (proofURL) e/ou uma observação (note).
+func (t *OwnerTransfer) ProcessWithProof(actor, actorLabel, proofURL, note string) error {
 	if t.Status != StatusApproved {
 		return ErrCannotProcess
 	}
@@ -196,8 +207,32 @@ func (t *OwnerTransfer) Process(actor, actorLabel string) error {
 	t.Status = StatusProcessed
 	t.ProcessedAt = &now
 	t.ProcessedBy = actor
+	if proofURL != "" {
+		t.ProofURL = proofURL
+	}
+	if note != "" {
+		t.Notes = note
+	}
 	t.UpdatedAt = now
 	t.History = append(t.History, HistoryEntry{At: now, Action: "processed", Actor: actor, ActorLabel: actorLabel})
+	return nil
+}
+
+// Cancel voids an unbanked transfer (PENDING or APPROVED). A PROCESSED
+// transfer is a cash movement already completed and cannot be cancelled
+// here — it requires an explicit estorno of the owner settlement.
+func (t *OwnerTransfer) Cancel(actor, actorLabel, reason string) error {
+	if t.Status == StatusCancelled {
+		return nil
+	}
+	if t.Status != StatusPending && t.Status != StatusApproved {
+		return fmt.Errorf("only PENDING or APPROVED transfers can be cancelled (current: %s)", t.Status)
+	}
+	now := time.Now()
+	t.Status = StatusCancelled
+	t.UpdatedAt = now
+	note := strings.TrimSpace(reason)
+	t.History = append(t.History, HistoryEntry{At: now, Action: "cancelled", Actor: actor, ActorLabel: actorLabel, Note: note})
 	return nil
 }
 
@@ -516,6 +551,21 @@ func (b OwnerBalance) AvailableCents() int64 {
 		return 0
 	}
 	return available
+}
+
+// MarshalJSON expõe available_cents (derivado) no payload de API/UI. O valor
+// nunca é persistido — é sempre computado a partir dos buckets para que
+// reserva e disponível não divirjam — mas o frontend/consumo usa o campo para
+// decidir se o repasse tem cobertura econômica exata.
+func (b OwnerBalance) MarshalJSON() ([]byte, error) {
+	type balanceAlias OwnerBalance
+	return json.Marshal(&struct {
+		AvailableCents int64 `json:"available_cents"`
+		balanceAlias
+	}{
+		AvailableCents: b.AvailableCents(),
+		balanceAlias:   balanceAlias(b),
+	})
 }
 
 // NewOwnerBalance monta o subledger validando que os bolsões não são negativos

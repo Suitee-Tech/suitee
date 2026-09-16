@@ -20,6 +20,7 @@ type PayoutOrderService struct {
 	repo                  payout_order.Repository
 	commissionService     *CommissionService
 	partnerRoyaltyService *PartnerRoyaltyService
+	proofPolicy           proofPolicySettings
 }
 
 func NewPayoutOrderService(repo payout_order.Repository) *PayoutOrderService {
@@ -32,6 +33,13 @@ func (s *PayoutOrderService) SetCommissionService(service *CommissionService) {
 
 func (s *PayoutOrderService) SetPartnerRoyaltyService(service *PartnerRoyaltyService) {
 	s.partnerRoyaltyService = service
+}
+
+// SetProofPolicy conecta a política de comprovante do tenant. Antes a exigência
+// era incondicional no domínio, então o setting payout_proof_required não
+// governava nada. Sem isso vale o default do domínio, que exige.
+func (s *PayoutOrderService) SetProofPolicy(settings proofPolicySettings) {
+	s.proofPolicy = settings
 }
 
 func (s *PayoutOrderService) Create(ctx context.Context, order *payout_order.PayoutOrder) error {
@@ -391,7 +399,7 @@ func (s *PayoutOrderService) MarkPaid(ctx context.Context, tenantID, id, actor s
 	}
 	expected := order.Status
 	expectedUpdatedAt := order.UpdatedAt
-	if err := order.MarkPaid(actor, in.Method, in.ProofURL, in.ProofFilename, in.Note); err != nil {
+	if err := order.MarkPaid(actor, in.Method, in.ProofURL, in.ProofFilename, in.Note, resolveManualProofRequired(ctx, s.proofPolicy, tenantID)); err != nil {
 		return nil, err
 	}
 	if err := s.persistTransitionAndCascade(ctx, order, expected, expectedUpdatedAt, func(txCtx context.Context) error {
@@ -420,7 +428,7 @@ func (s *PayoutOrderService) MarkPaidIdempotent(ctx context.Context, tenantID, i
 	}
 	expected := order.Status
 	expectedUpdatedAt := order.UpdatedAt
-	if err := order.MarkPaid(actor, in.Method, in.ProofURL, in.ProofFilename, in.Note); err != nil {
+	if err := order.MarkPaid(actor, in.Method, in.ProofURL, in.ProofFilename, in.Note, resolveManualProofRequired(ctx, s.proofPolicy, tenantID)); err != nil {
 		return nil, err
 	}
 	if err := s.persistTransitionAndCascade(ctx, order, expected, expectedUpdatedAt, func(txCtx context.Context) error {

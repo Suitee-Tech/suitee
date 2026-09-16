@@ -193,7 +193,7 @@ func (h *ContractHandler) Update(c *gin.Context) {
 			response.NotFound(c, err.Error())
 		case err.Error() == "unauthorized":
 			response.Unauthorized(c, err.Error())
-		case errors.Is(err, service.ErrContractLockedForSignature):
+		case errors.Is(err, service.ErrContractLockedForSignature), errors.Is(err, contract.ErrConcurrentModification):
 			response.Conflict(c, err.Error())
 		default:
 			response.InternalServerError(c, err.Error())
@@ -202,6 +202,34 @@ func (h *ContractHandler) Update(c *gin.Context) {
 	}
 
 	response.Success(c, "Contract updated successfully", updated)
+}
+
+// Regenerate replaces the unsigned draft while retaining its previous version.
+func (h *ContractHandler) Regenerate(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req service.RegenerateContractRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	updated, err := h.service.RegenerateContract(c.Request.Context(), tenantID, c.Param("id"), req)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrContractCannotRegenerate), errors.Is(err, contract.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
+		case errors.Is(err, service.ErrInvalidRegeneration), contract.IsValidationError(err):
+			response.ValidationError(c, err.Error())
+		case err.Error() == "contract not found":
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+	response.Success(c, "Contrato regerado. Revise e envie para assinatura.", updated)
 }
 
 // Delete godoc
@@ -331,7 +359,7 @@ func (h *ContractHandler) SendForSignature(c *gin.Context) {
 		switch {
 		case err.Error() == "contract not found":
 			response.NotFound(c, err.Error())
-		case errors.Is(err, service.ErrContractLockedForSignature):
+		case errors.Is(err, service.ErrContractLockedForSignature), errors.Is(err, contract.ErrConcurrentModification):
 			response.Conflict(c, err.Error())
 		default:
 			response.InternalServerError(c, err.Error())

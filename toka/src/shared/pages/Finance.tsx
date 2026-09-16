@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useState, useEffect, useRef, useCallback, useMemo, type SetStateAction } from "react";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   DRAFT_TTL_MS,
   LANCAMENTO_DRAFT_VERSION,
@@ -18,8 +18,6 @@ import {
   Search,
   Eye,
   X,
-  Maximize2,
-  Minimize2,
   Calendar,
   FileText,
   Plus,
@@ -30,7 +28,6 @@ import {
   Inbox,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { PayoutOrderTable } from "../components/PayoutOrderTable";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import type { Transaction } from "../types/transaction";
 import { useFinanceContext } from "../context/FinanceContext";
@@ -43,7 +40,6 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { TransactionEditModal } from "../components/TransactionEditModal";
 import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
-import { NovoRepasseModal } from "../components/NovoRepasseModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
 import { ChargeDetailDrawer } from "../components/ChargeDetailDrawer";
 import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
@@ -51,12 +47,17 @@ import { ComissoesTab } from "./Finance/ComissoesTab";
 import { ExportReportModal, ExportConfig } from "../components/ExportReportModal";
 import { AuditTrailPanel as SharedAuditTrailPanel } from "../components/AuditTrailPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ProcessRepasseModal } from "../components/ProcessRepasseModal";
+import { useFinancialModals } from "../hooks/useFinancialModals";
+import { TransactionDetailSlideover } from "./Finance/TransactionDetailSlideover";
 import { invoiceService } from "../services/invoice.service";
 import { brokerService } from "../services/broker.service";
 import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
 import { commissionRulesService } from "../services/commissionRules.service";
 import type { CreateTransactionBatchItem, ManualCommissionBatchItem } from "../services/transaction.service";
-import { financialPreviewService } from "../services/financialPreview.service";
+import { financialPreviewService, type FinancialPreview } from "../services/financialPreview.service";
+import { saleBillingPlanService } from "../services/saleBillingPlan.service";
+import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
 import { Charge } from "../services/charge.service";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
@@ -82,34 +83,36 @@ import { CobrancasSection } from "./Finance/CobrancasSection";
 import { RepassesSection } from "./Finance/RepassesSection";
 import { ContasSection } from "./Finance/ContasSection";
 import { ConciliacaoSection } from "./Finance/ConciliacaoSection";
+import { SettleLancamentoModal, type SettleLancamentoTarget } from "../components/lancamentos/SettleLancamentoModal";
 import FinanceDashboard from "./FinanceDashboard";
+import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
 
-type FinancePrimaryModule =
-  | "overview"
-  | "generation"
-  | "receivables"
-  | "payables"
-  | "accounts"
-  | "reconciliation";
-
-const PRIMARY_FINANCE_MODULES: Array<{
-  id: FinancePrimaryModule;
-  label: string;
-  module: FinanceModule;
-}> = [
-  { id: "overview", label: "Visão geral", module: "overview" },
-  { id: "generation", label: "Geração por contrato", module: "lancamentos" },
-  { id: "receivables", label: "Recebimentos", module: "cobrancas" },
-  { id: "payables", label: "Pagamentos", module: "comissoes" },
-  { id: "accounts", label: "Contas", module: "contas" },
-  { id: "reconciliation", label: "Conciliação", module: "conciliacao" },
+/**
+ * Áreas do Financeiro — cada uma em rota própria (Fase 1 de separação).
+ * O módulo ativo é dirigido pela rota (`/financeiro/:area`); `?module=`
+ * continua aceito como deep-link legado. "Ordens de pagamento" vive em
+ * `/financeiro/payouts` (página própria), então `split_payouts` não ganhou
+ * rota própria e segue acessível via `?module=split_payouts`.
+ */
+export const FINANCE_AREA_TABS: Array<{ id: FinanceModule; label: string; path: string }> = [
+  { id: "overview", label: "Visão geral", path: "/financeiro" },
+  { id: "lancamentos", label: "Operações", path: "/financeiro/lancamentos" },
+  { id: "cobrancas", label: "Recebimentos", path: "/financeiro/cobrancas" },
+  { id: "comissoes", label: "Comissões", path: "/financeiro/comissoes" },
+  { id: "repasses", label: "Repasses", path: "/financeiro/repasses" },
+  { id: "contas", label: "Contas", path: "/financeiro/contas" },
+  { id: "conciliacao", label: "Conferência", path: "/financeiro/conciliacao" },
 ];
 
-const PAYABLE_MODULES: Array<{ id: FinanceModule; label: string }> = [
-  { id: "comissoes", label: "Comissões" },
-  { id: "repasses", label: "Repasses" },
-  { id: "split_payouts", label: "Ordens de pagamento" },
-];
+// Mapa rota(slug) -> módulo.
+const FINANCE_AREA_BY_PATH: Record<string, FinanceModule> = {
+  geracao: "lancamentos",
+  cobrancas: "cobrancas",
+  comissoes: "comissoes",
+  repasses: "repasses",
+  contas: "contas",
+  conciliacao: "conciliacao",
+};
 
 const FINANCE_MODULE_IDS = new Set<FinanceModule>([
   "overview",
@@ -126,15 +129,6 @@ function isFinanceModule(value: string | null): value is FinanceModule {
   return Boolean(value && FINANCE_MODULE_IDS.has(value as FinanceModule));
 }
 
-function primaryModuleFor(module: FinanceModule): FinancePrimaryModule {
-  if (module === "lancamentos") return "generation";
-  if (module === "cobrancas") return "receivables";
-  if (module === "comissoes" || module === "repasses" || module === "split_payouts") return "payables";
-  if (module === "contas") return "accounts";
-  if (module === "conciliacao") return "reconciliation";
-  return "overview";
-}
-
 const COMMISSION_BROKER_ROLE_OPTIONS = [
   { value: 'captador', label: 'Captador' },
   { value: 'co_captador', label: 'Co-captador' },
@@ -142,6 +136,54 @@ const COMMISSION_BROKER_ROLE_OPTIONS = [
   { value: 'atendente', label: 'Atendente' },
   { value: 'fechamento', label: 'Fechamento' },
 ] as const;
+
+// Resumo do plano de pagamentos programado na esteira, derivado das cobranças
+// projetadas pelo financial preview. Usado para preencher automaticamente o
+// campo "Parcelas / Recorrência" do formulário de operações.
+function paymentPlanLabelFromPreview(preview: FinancialPreview): string {
+  const charges = preview.charges ?? [];
+  const dealType = (preview.deal_type ?? '').toLowerCase();
+  const isSale = dealType === 'sale' || dealType === 'venda';
+  if (!isSale) {
+    // Locação é sempre recorrente mensal; mesmo sem cobranças geradas ainda,
+    // o contrato tem a configuração recorrente programada na esteira.
+    return 'Mensal (recorrente)';
+  }
+  if (charges.length === 0) return '';
+  const installments = charges.filter((c) =>
+    (c.description ?? '').toLowerCase().includes('parcela'),
+  ).length;
+  if (installments === 0) {
+    return 'À vista (1x)';
+  }
+  const firstInstallment = charges.find((c) =>
+    (c.description ?? '').toLowerCase().includes('parcela'),
+  );
+  const amountLabel = firstInstallment
+    ? ` de ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(firstInstallment.amount_cents / 100)}`
+    : '';
+  return `Entrada + ${installments}x${amountLabel}`;
+}
+
+// Resumo dos descontos/abatimentos programados no plano de venda (dação,
+// troca e saldo) — exibidos como "descontos aplicáveis" no formulário.
+function discountSummaryFromSalePlan(plan: {
+  dacao_amount_cents?: number;
+  troca_amount_cents?: number;
+  saldo_amount_cents?: number;
+}): string | undefined {
+  const parts: string[] = [];
+  if (plan.dacao_amount_cents && plan.dacao_amount_cents > 0) {
+    parts.push(`Dação: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(plan.dacao_amount_cents / 100)}`);
+  }
+  if (plan.troca_amount_cents && plan.troca_amount_cents > 0) {
+    parts.push(`Troca: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(plan.troca_amount_cents / 100)}`);
+  }
+  if (plan.saldo_amount_cents && plan.saldo_amount_cents > 0) {
+    parts.push(`Saldo: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(plan.saldo_amount_cents / 100)}`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}
 
 export function Finance() {
   const { user } = useAuth();
@@ -154,6 +196,7 @@ export function Finance() {
     addTransactionBatch,
     transactions: contextTransactions,
     updateTransaction: contextUpdateTx,
+    refetchTransactions,
     charges,
     addCharge,
     markChargePaid,
@@ -161,11 +204,22 @@ export function Finance() {
     cancelCharge,
     notifyCharge,
     transfers,
-    addTransfer,
     approveTransfer,
     processTransfer,
   } = useFinanceContext();
   const { focusMode } = useFocusMode();
+  // Estado centralizado dos modais do Financeiro (hook compartilhado).
+  const {
+    state: modalState,
+    confirm: confirmDialog,
+    openConfirm,
+    closeConfirm,
+    openExport: openExportModal,
+    openAudit: openAuditModal,
+    openProcessRepasse,
+    openReceipt: openReceiptModal,
+    close: closeAnyModal,
+  } = useFinancialModals();
   const navigate = useNavigate();
   const [financeSearchParams] = useSearchParams();
   const { getAuditLog, appendAuditLogEntry } = useAuditLogContext();
@@ -175,7 +229,7 @@ export function Finance() {
   //  - tenantDefaults: % padrão de comissão SALE/RENT (substitui 6/100 chumbado)
   const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
   const [commissionRulesByRole, setCommissionRulesByRole] = useState<Record<string, number>>({});
-  const [tenantDefaults, setTenantDefaults] = useState<{ rent: number; sale: number }>({ rent: 100, sale: 6 });
+  const [tenantDefaults, setTenantDefaults] = useState<{ rent: number; sale: number; adminFeePct: number }>({ rent: 100, sale: 6, adminFeePct: 0 });
 
   useEffect(() => {
     (async () => {
@@ -198,6 +252,7 @@ export function Finance() {
           setTenantDefaults({
             rent: settings.default_commission_pct_rent,
             sale: settings.default_commission_pct_sale,
+            adminFeePct: settings.admin_fee_pct ?? 0,
           });
         }
       } catch (err) {
@@ -265,16 +320,19 @@ export function Finance() {
   // em um reducer único (state.ts). Reduz o churn de re-renders e elimina
   // bugs de "filtro X não limpa quando filtro Y muda".
   const [filters, filtersDispatch] = useFinanceFilters();
-  const activeModule = filters.module;
+  const financeParams = useParams();
   const requestedFinanceModule = financeSearchParams.get("module");
+  // Módulo ativo: rota tem prioridade; senão `?module=`; senão overview.
+  const routeModule = FINANCE_AREA_BY_PATH[financeParams?.module ?? ""];
+  const activeModule: FinanceModule =
+    routeModule ?? (isFinanceModule(requestedFinanceModule) ? requestedFinanceModule : "overview");
 
   useEffect(() => {
-    if (isFinanceModule(requestedFinanceModule) && requestedFinanceModule !== activeModule) {
+    if (isFinanceModule(requestedFinanceModule) && requestedFinanceModule !== filters.module) {
       filtersDispatch({ type: "SET_MODULE", module: requestedFinanceModule });
     }
-  }, [activeModule, filtersDispatch, requestedFinanceModule]);
+  }, [filters.module, filtersDispatch, requestedFinanceModule]);
 
-  const activePrimaryModule = primaryModuleFor(activeModule);
   const activeTab = filters.cobrancaSubTab;
   const cobrancaSearch = filters.cobranca.search;
   const cobrancaStatusFilter = filters.cobranca.status;
@@ -291,22 +349,27 @@ export function Finance() {
 
   // Selection / modal state
   const [selectedTransaction, setSelectedTransaction] = useState<any>(null);
+  // Baixa padronizada de lançamento manual (método + data + comprovante).
+  const [settleLancamento, setSettleLancamento] = useState<SettleLancamentoTarget | null>(null);
   // Charge receipt modal — opens the cupom-fiscal-style receipt for a
   // generated charge. The id lookup against the live `charges` array
   // keeps the receipt in sync with any status change (e.g. PAID).
-  const [receiptChargeId, setReceiptChargeId] = useState<string | null>(null);
+  // Charge receipt modal — estado centralizado no useFinancialModals.
+  const receiptChargeId = modalState.modal === "receipt" ? modalState.chargeId : null;
+  const setReceiptChargeId = useCallback((next: string | null) => {
+    if (next) openReceiptModal(next);
+    else closeAnyModal();
+  }, [openReceiptModal, closeAnyModal]);
 
   // Edit Modal — tx + mode são sempre setados/limpos juntos.
   const [editing, setEditing] = useState<{ tx: Transaction; mode: 'cobranca' | 'repasse' } | null>(null);
 
-  // Modal toggles — drafts dos forms são gerenciados internamente pelos
-  // próprios modais (NovaCobrancaModal/NovoRepasseModal mantêm useState
-  // local). Manter o draft aqui só duplicava state sem ser lido.
+  // Modal de nova cobrança. O repasse não possui criação avulsa: ele nasce da
+  // liquidação canônica de cobrança/recebimento.
   const [showNovaCobranca, setShowNovaCobranca] = useState(false);
-  const [showNovoRepasse, setShowNovoRepasse] = useState(false);
 
   // Mark Charge Paid Modal — id + form sempre abertos juntos.
-  const [markingPaid, setMarkingPaid] = useState<{ chargeId: string; defaultAmount: number } | null>(null);
+  const [markingPaid, setMarkingPaid] = useState<{ chargeId: string; defaultAmount: number; charge?: Charge } | null>(null);
 
   // Novos: drawer/edit/cancel/QR dirigidos por id contra a lista live de
   // charges. Manter id (não objeto) evita estado obsoleto após optimistic
@@ -315,15 +378,28 @@ export function Finance() {
   const [editingChargeId, setEditingChargeId] = useState<string | null>(null);
   const [cancellingChargeId, setCancellingChargeId] = useState<string | null>(null);
 
-  // Export Modal
-  const [exportConfig, setExportConfig] = useState<ExportConfig | null>(null);
+  // Export Modal — estado centralizado no useFinancialModals (mantém nome/assinatura).
+  const exportConfig = modalState.modal === "export" ? modalState.config : null;
+  const setExportConfig = useCallback((next: SetStateAction<ExportConfig | null>) => {
+    const config = typeof next === "function" ? null : next;
+    if (config) openExportModal(config);
+    else closeAnyModal();
+  }, [openExportModal, closeAnyModal]);
 
   // Audit Trail — entityId + label sempre setados/limpos juntos.
-  const [audit, setAudit] = useState<{ entityId: string; label: string } | null>(null);
+  const audit = modalState.modal === "audit" ? { entityId: modalState.entityId, label: modalState.label } : null;
+  const setAudit = useCallback((next: SetStateAction<{ entityId: string; label: string } | null>) => {
+    const value = typeof next === "function" ? null : next;
+    if (value) openAuditModal(value.entityId, value.label);
+    else closeAnyModal();
+  }, [openAuditModal, closeAnyModal]);
 
   // Draft do Lançamento — formulário da aba Lançamentos & Comissões.
   // Reducer único valida shape via LancamentoSchema (Zod) no restore.
   const [draft, draftDispatch] = useLancamentoDraft(tenantDefaults.sale);
+  // Seq incremental para descartar respostas de auto-fill obsoletas quando o
+  // operador troca de contrato/negócio rapidamente.
+  const contractFetchSeq = useRef(0);
   const lancamentoTipo = draft.lancamentoTipo;
   const lancamentoOrigem = draft.lancamentoOrigem;
   const selectedContractId = draft.selectedContractId;
@@ -333,6 +409,9 @@ export function Finance() {
   const commissionPercent = draft.commissionPercent;
   const distributeCommission = draft.distributeCommission;
   const participants = draft.participants;
+  const paymentPlanLabel = draft.paymentPlanLabel ?? '';
+  const firstDueDate = draft.firstDueDate ?? '';
+  const discountSummary = draft.discountSummary ?? '';
   // A imobiliária é o residual econômico automático da distribuição. Mesmo
   // que um preview/draft legado traga uma linha explícita, ela nunca deve ser
   // exibida nem enviada como contraparte de corretor.
@@ -362,23 +441,6 @@ export function Finance() {
     setManualPostingSaving(false);
   }, [activeTenantID]);
 
-  // Confirm dialog state
-  const [confirmDialog, setConfirmDialog] = useState<{
-    open: boolean;
-    title: string;
-    description: string;
-    confirmLabel?: string;
-    variant?: 'danger' | 'warning' | 'default';
-    doubleConfirm?: boolean;
-    doubleConfirmLabel?: string;
-    onConfirm: () => void | Promise<void>;
-  }>({
-    open: false,
-    title: '',
-    description: '',
-    onConfirm: () => { },
-  });
-
   // Despachante central de ações sobre uma cobrança. Compartilhado entre row
   // actions, drawer e atalhos de tecla — fonte única evita divergência (e.g.
   // um lugar mostrar "Cancelar" para PAID e outro não). availableChargeActions
@@ -390,7 +452,10 @@ export function Finance() {
         // → markingPaid { chargeId, defaultAmount }) sem atualizar este handler.
         // O MarkPaidModal gerencia o próprio form internamente; só precisamos
         // passar o chargeId e o defaultAmount inicial.
-        setMarkingPaid({ chargeId: charge.id, defaultAmount: charge.total_amount });
+        {
+          const amounts = chargeReceivableAmounts(charge);
+          setMarkingPaid({ chargeId: charge.id, defaultAmount: amounts.pending + amounts.overdue, charge });
+        }
         break;
       case 'edit':
         setEditingChargeId(charge.id);
@@ -485,11 +550,6 @@ export function Finance() {
 
   const markTouched = (field: string) => setFormTouched(prev => ({ ...prev, [field]: true }));
 
-  const openConfirm = (opts: Omit<typeof confirmDialog, 'open'>) => {
-    setConfirmDialog({ ...opts, open: true });
-  };
-  const closeConfirm = () => setConfirmDialog(prev => ({ ...prev, open: false }));
-
   const getFormErrors = () => {
     const errors: Record<string, string> = {};
     if (!selectedContractId) errors.contractId = 'Selecione um contrato';
@@ -541,6 +601,7 @@ export function Finance() {
 
   const handleContractChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const cId = e.target.value;
+    const fetchSeq = ++contractFetchSeq.current;
     setShowPreview(false);
     markTouched('contractId');
     if (!cId) {
@@ -550,7 +611,14 @@ export function Finance() {
     }
 
     const contract = contracts.find(c => c.id === cId);
-    if (!contract) {
+    // Busca o deal associado via contract.deal_id — não pelo contract.id,
+    // que é diferente do deal.id. Sem isso, brokerParticipations nunca
+    // é encontrado e os splits da esteira são ignorados. Seleção direta de
+    // um [Negócio] também é suportada (contract fica undefined e o deal é o cId).
+    const matchingDeal = contract?.deal_id
+      ? deals.find((d) => d.id === contract.deal_id)
+      : deals.find((d) => d.id === cId);
+    if (!contract && !matchingDeal) {
       draftDispatch({ type: 'SET_CONTRACT', contractId: cId });
       return;
     }
@@ -563,12 +631,7 @@ export function Finance() {
       return b?.name || '';
     };
     const pickPct = (role: string): number => commissionRulesByRole[role] ?? 0;
-    // Busca o deal associado via contract.deal_id — não pelo contract.id,
-    // que é diferente do deal.id. Sem isso, brokerParticipations nunca
-    // é encontrado e os splits da esteira são ignorados.
-    const matchingDeal = contract.deal_id
-      ? deals.find((d) => d.id === contract.deal_id)
-      : undefined;
+    const effectiveType = (contract?.type || matchingDeal?.type || '').toLowerCase();
     const bps: Array<{ broker_id?: string; role?: string; percentage?: number }> =
       matchingDeal?.brokerParticipations || [];
     let newParticipants;
@@ -581,7 +644,7 @@ export function Finance() {
         percent: bp.percentage ?? pickPct(String(bp.role || '').toLowerCase()),
         brokerId: bp.broker_id,
       }));
-    } else if (contract.type === 'venda') {
+    } else if (effectiveType === 'venda') {
       newParticipants = [
         { id: 1, role: 'captador', name: '', percent: pickPct('captador'), brokerId: undefined },
         { id: 2, role: 'fechamento', name: '', percent: pickPct('fechamento'), brokerId: undefined },
@@ -595,143 +658,193 @@ export function Finance() {
     draftDispatch({
       type: 'SET_CONTRACT',
       contractId: cId,
-      baseValue: contract.value || matchingDeal?.value || 0,
-      commissionPercent: contract.commission_pct ?? matchingDeal?.commission ?? 0,
+      baseValue: contract?.value || matchingDeal?.value || 0,
+      commissionPercent: contract?.commission_pct ?? matchingDeal?.commission ?? 0,
       participants: newParticipants,
     });
 
-    // === NOVO: Busca automática de dados de comissionamento via API ===
-    // Quando "distribuir comissionamento" está ativo, busca os dados
-    // completos de comissionamento do contrato em tempo real.
-    if (distributeCommission) {
-      draftDispatch({ type: 'SET_COMMISSION_LOADING', loading: true });
+    // === Busca automática dos dados programados na esteira via API ===
+    // Preenche: valor do lançamento, plano de pagamentos, primeiro vencimento,
+    // descontos aplicáveis (dação/troca/saldo) e distribuição de comissão.
+    // Tudo permanece editável — o preenchimento é apenas a sugestão inicial.
+    draftDispatch({ type: 'SET_COMMISSION_LOADING', loading: true });
 
+    try {
+      // Tenta primeiro por contract, fallback por deal
+      let preview: FinancialPreview;
       try {
-        // Tenta primeiro por contract, fallback por deal
-        let preview;
-        try {
-          preview = await financialPreviewService.getByContract(cId);
-        } catch {
-          // Fallback: tenta buscar pelo deal associado ao contrato
-          if (contract.deal_id) {
-            preview = await financialPreviewService.getByDeal(contract.deal_id);
-          } else {
-            throw new Error('Sem deal_id no contrato para fallback');
-          }
-        }
-
-        const hasCommissions = preview.commissions && preview.commissions.length > 0;
-
-        if (!hasCommissions) {
-          // Contrato sem dados de comissionamento — alerta o usuário
-          draftDispatch({
-            type: 'SET_COMMISSION_ERROR',
-            error: 'Este contrato não possui dados de comissionamento cadastrados. Verifique as regras de comissão e as participações de corretores no negócio.',
-          });
-          toast.warning('Sem dados de comissionamento', {
-            description: 'O contrato selecionado não possui regras de comissionamento configuradas. Os participantes foram carregados com valores padrão.',
-            duration: 6000,
-          });
-
-          // Audit: registro de busca sem dados de comissionamento
-          appendAuditLogEntry({
-            id: `comm-lookup-${Date.now()}`,
-            entityType: 'contract',
-            entityId: cId,
-            action: 'edicao',
-            changes: [{
-              field: 'commission_distribution',
-              oldValue: 'unloaded',
-              newValue: 'empty',
-            }],
-            timestamp: new Date().toISOString(),
-            user: 'sistema',
-          });
+        preview = await financialPreviewService.getByContract(cId);
+      } catch {
+        // Fallback: tenta buscar pelo deal associado ao contrato
+        // (ou pelo próprio negócio selecionado diretamente).
+        if (matchingDeal?.id) {
+          preview = await financialPreviewService.getByDeal(matchingDeal.id);
         } else {
-          // Mapeia as comissões da API para participantes do formulário
-          const apiParticipants = payableBrokerCommissionEntries(preview.commissions)
-            .map((comm, idx) => ({
-              id: idx + 1,
-              role: comm.role || 'Participante',
-              name: pickName(comm.broker_id),
-              percent: comm.percentage,
-              brokerId: comm.broker_id || undefined,
-              amount: comm.amount_cents / 100,
-              commissionType: comm.role,
-            }));
-
-          // Se houver participantes da API, usa-os; senão mantém os do contexto local
-          if (apiParticipants.length > 0) {
-            const totalCommissionCents = preview.total_commission_cents;
-            const totalCommissionValue = totalCommissionCents / 100;
-            // Recalcula o commissionPercent com base no baseValue.
-            // Quando o preview não tem total (CommissionPct ainda não
-            // configurado no deal), usa o fallback do deal/contract.
-            const effectiveBaseValue = contract.value && contract.value > 0
-              ? contract.value
-              : (matchingDeal as any)?.value || 0;
-            const effectiveCommissionPct = effectiveBaseValue > 0 && totalCommissionCents > 0
-              ? (totalCommissionValue / effectiveBaseValue) * 100
-              : matchingDeal?.commission ?? contract.commission_pct ?? 0;
-
-            draftDispatch({
-              type: 'SET_COMMISSION_DATA',
-              participants: apiParticipants,
-              baseValue: effectiveBaseValue || contract.value || 0,
-              commissionPercent: Math.round(effectiveCommissionPct * 100) / 100,
-            });
-
-            toast.success('Comissionamento carregado', {
-              description: `${apiParticipants.length} participante(s) carregado(s) do contrato. Total: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalCommissionValue)}`,
-              duration: 4000,
-            });
-          }
-
-          // Audit: registro de carregamento bem-sucedido dos dados de comissionamento
-          appendAuditLogEntry({
-            id: `comm-load-${Date.now()}`,
-            entityType: 'contract',
-            entityId: cId,
-            action: 'edicao',
-            changes: [{
-              field: 'commission_distribution',
-              oldValue: 'unloaded',
-              newValue: `loaded_${preview.commissions.length}_participants`,
-            }],
-            timestamp: new Date().toISOString(),
-            user: 'sistema',
-          });
+          throw new Error('Sem deal_id no contrato para fallback');
         }
-      } catch (err: any) {
-        // Tratamento de exceção: API indisponível ou erro de rede
-        console.warn('Finance: failed to load commission distribution', err);
-        const errorMsg = err?.response?.data?.message || err?.message || 'Erro ao buscar dados de comissionamento';
+      }
 
+      // Plano de pagamentos + primeiro vencimento derivados das cobranças projetadas.
+      const planLabel = paymentPlanLabelFromPreview(preview);
+      let firstDue = preview.charges?.[0]?.due_date
+        ? preview.charges[0].due_date.slice(0, 10)
+        : undefined;
+
+      // Descontos aplicáveis: dação/troca/saldo do plano de venda.
+      let discountSummary: string | undefined;
+      if (contract && effectiveType === 'venda') {
+        try {
+          const salePlan = await saleBillingPlanService.getByContractId(cId);
+          if (salePlan) {
+            discountSummary = discountSummaryFromSalePlan(salePlan);
+          }
+        } catch {
+          // Plano de venda opcional — segue sem resumo de descontos.
+        }
+      } else if (contract && firstDue === undefined) {
+        // Locação: fallback do primeiro vencimento na configuração recorrente.
+        try {
+          const rentConfig = await rentalChargeConfigService.getByContractId(cId);
+          if (rentConfig?.first_charge_date) {
+            firstDue = rentConfig.first_charge_date.slice(0, 10);
+          }
+        } catch {
+          // Configuração opcional — segue sem primeiro vencimento.
+        }
+      }
+
+      // Troca de contrato/negócio durante a busca: descarta a resposta obsoleta.
+      if (fetchSeq !== contractFetchSeq.current) return;
+
+      const hasCommissions = preview.commissions && preview.commissions.length > 0;
+
+      if (!hasCommissions) {
+        // Contrato sem dados de comissionamento — alerta o usuário
         draftDispatch({
           type: 'SET_COMMISSION_ERROR',
-          error: `Falha ao carregar dados de comissionamento: ${errorMsg}. Os participantes foram carregados com valores do contexto local.`,
+          error: 'Este contrato não possui dados de comissionamento cadastrados. Verifique as regras de comissão e as participações de corretores no negócio.',
+        });
+        draftDispatch({
+          type: 'SET_CONTRACT',
+          contractId: cId,
+          paymentPlanLabel: planLabel,
+          firstDueDate: firstDue,
+          discountSummary,
+        });
+        toast.warning('Sem dados de comissionamento', {
+          description: 'O contrato selecionado não possui regras de comissionamento configuradas. Os participantes foram carregados com valores padrão.',
+          duration: 6000,
         });
 
-        toast.error('Erro ao buscar comissionamento', {
-          description: 'Não foi possível carregar os dados de comissionamento do contrato. Usando dados disponíveis localmente.',
-          duration: 5000,
-        });
-
-        // Audit: registro de falha na busca
+        // Audit: registro de busca sem dados de comissionamento
         appendAuditLogEntry({
-          id: `comm-error-${Date.now()}`,
+          id: `comm-lookup-${Date.now()}`,
           entityType: 'contract',
           entityId: cId,
           action: 'edicao',
           changes: [{
             field: 'commission_distribution',
             oldValue: 'unloaded',
-            newValue: `error_${errorMsg.substring(0, 50)}`,
+            newValue: 'empty',
+          }],
+          timestamp: new Date().toISOString(),
+          user: 'sistema',
+        });
+      } else {
+        // Mapeia as comissões da API para participantes do formulário
+        const apiParticipants = payableBrokerCommissionEntries(preview.commissions)
+          .map((comm, idx) => ({
+            id: idx + 1,
+            role: comm.role || 'Participante',
+            name: pickName(comm.broker_id),
+            percent: comm.percentage,
+            brokerId: comm.broker_id || undefined,
+            amount: comm.amount_cents / 100,
+            commissionType: comm.role,
+          }));
+
+        // Se houver participantes da API, usa-os; senão mantém os do contexto local
+        if (apiParticipants.length > 0) {
+          const totalCommissionCents = preview.total_commission_cents;
+          const totalCommissionValue = totalCommissionCents / 100;
+          // Recalcula o commissionPercent com base no baseValue.
+          // Quando o preview não tem total (CommissionPct ainda não
+          // configurado no deal), usa o fallback do deal/contract.
+          const effectiveBaseValue = contract?.value && contract.value > 0
+            ? contract.value
+            : matchingDeal?.value || 0;
+          const effectiveCommissionPct = effectiveBaseValue > 0 && totalCommissionCents > 0
+            ? (totalCommissionValue / effectiveBaseValue) * 100
+            : matchingDeal?.commission ?? contract?.commission_pct ?? 0;
+
+          draftDispatch({
+            type: 'SET_COMMISSION_DATA',
+            participants: apiParticipants,
+            baseValue: effectiveBaseValue || contract?.value || 0,
+            commissionPercent: Math.round(effectiveCommissionPct * 100) / 100,
+            paymentPlanLabel: planLabel,
+            firstDueDate: firstDue,
+            discountSummary,
+          });
+
+          toast.success('Comissionamento carregado', {
+            description: `${apiParticipants.length} participante(s) carregado(s) do contrato. Total: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalCommissionValue)}`,
+            duration: 4000,
+          });
+        } else {
+          draftDispatch({
+            type: 'SET_CONTRACT',
+            contractId: cId,
+            paymentPlanLabel: planLabel,
+            firstDueDate: firstDue,
+            discountSummary,
+          });
+        }
+
+        // Audit: registro de carregamento bem-sucedido dos dados de comissionamento
+        appendAuditLogEntry({
+          id: `comm-load-${Date.now()}`,
+          entityType: 'contract',
+          entityId: cId,
+          action: 'edicao',
+          changes: [{
+            field: 'commission_distribution',
+            oldValue: 'unloaded',
+            newValue: `loaded_${preview.commissions.length}_participants`,
           }],
           timestamp: new Date().toISOString(),
           user: 'sistema',
         });
       }
+    } catch (err: any) {
+      // Tratamento de exceção: API indisponível ou erro de rede
+      console.warn('Finance: failed to load commission distribution', err);
+      const errorMsg = err?.response?.data?.message || err?.message || 'Erro ao buscar dados de comissionamento';
+
+      draftDispatch({
+        type: 'SET_COMMISSION_ERROR',
+        error: `Falha ao carregar dados de comissionamento: ${errorMsg}. Os participantes foram carregados com valores do contexto local.`,
+      });
+
+      toast.error('Erro ao buscar comissionamento', {
+        description: 'Não foi possível carregar os dados de comissionamento do contrato. Usando dados disponíveis localmente.',
+        duration: 5000,
+      });
+
+      // Audit: registro de falha na busca
+      appendAuditLogEntry({
+        id: `comm-error-${Date.now()}`,
+        entityType: 'contract',
+        entityId: cId,
+        action: 'edicao',
+        changes: [{
+          field: 'commission_distribution',
+          oldValue: 'unloaded',
+          newValue: `error_${errorMsg.substring(0, 50)}`,
+        }],
+        timestamp: new Date().toISOString(),
+        user: 'sistema',
+      });
     }
   };
 
@@ -860,6 +973,14 @@ export function Finance() {
       distributeCommission ? payableCommissionParticipants.map((participant) => participant.percent) : [],
     );
   const ownerSalePreviewCents = Math.max(0, Math.round(baseValue * 100) - totalCommissionPreviewCents);
+  const baseCentsForPreview = Math.round(baseValue * 100);
+  const isRentReceipt = lancamentoTipo === 'recebimento' && lancamentoOrigem === 'locacao';
+  const adminFeePreviewCents = isRentReceipt
+    ? Math.round(baseCentsForPreview * (tenantDefaults.adminFeePct / 100))
+    : 0;
+  // A corretagem da locação é congelada na assinatura e financiada automaticamente
+  // na baixa; o repasse exibido aqui é o valor antes da intermediação.
+  const ownerRentPreviewCents = Math.max(0, baseCentsForPreview - adminFeePreviewCents);
 
   const ParticipantRow = ({ id, role, name, brokerId, percent, totalVal }: { id: number, role: string, name: string, brokerId?: string, percent: number, totalVal: number }) => {
     const calculatedValue = totalVal * (percent / 100);
@@ -1179,24 +1300,36 @@ export function Finance() {
                       <label className="block text-sm font-medium text-foreground mb-1.5">
                         {lancamentoOrigem === 'venda' ? 'Parcelas' : 'Recorrencia'}
                       </label>
-                      <select className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all">
+                      <select
+                        value={paymentPlanLabel}
+                        onChange={(e) => draftDispatch({ type: 'SET_PAYMENT_PLAN', label: e.target.value })}
+                        className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                      >
+                        {paymentPlanLabel && (
+                          <option value={paymentPlanLabel}>{paymentPlanLabel} (da esteira)</option>
+                        )}
                         {lancamentoOrigem === 'venda' ? (
                           <>
-                            <option>A vista (1x)</option>
-                            <option>Entrada + 12x</option>
-                            <option>Entrada + 24x</option>
+                            <option value="A vista (1x)">A vista (1x)</option>
+                            <option value="Entrada + 12x">Entrada + 12x</option>
+                            <option value="Entrada + 24x">Entrada + 24x</option>
                           </>
                         ) : (
                           <>
-                            <option>Mensal</option>
-                            <option>Anual</option>
+                            <option value="Mensal">Mensal</option>
+                            <option value="Anual">Anual</option>
                           </>
                         )}
                       </select>
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-foreground mb-1.5">1o Vencimento</label>
-                      <input type="date" className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all" />
+                      <input
+                        type="date"
+                        value={firstDueDate}
+                        onChange={(e) => draftDispatch({ type: 'SET_FIRST_DUE_DATE', value: e.target.value })}
+                        className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                      />
                     </div>
                   </div>
 
@@ -1208,6 +1341,13 @@ export function Finance() {
                       <option>Taxas Administrativas</option>
                     </select>
                   </div>
+
+                  {discountSummary && (
+                    <div className="flex items-start gap-2 rounded-xl border border-primary-200 bg-primary-50/60 px-3 py-2.5 text-xs">
+                      <span className="font-semibold text-primary-700 shrink-0">Descontos aplicáveis (da esteira):</span>
+                      <span className="text-muted-foreground">{discountSummary}</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Commission Distribution Section */}
@@ -1654,7 +1794,7 @@ export function Finance() {
                       <div className="bg-card rounded-xl border border-border overflow-hidden">
                         <div className="px-4 py-3 bg-muted border-b border-border flex items-center justify-between gap-3">
                           <div>
-                            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Destino do recebimento</p>
+                            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Destinos do valor</p>
                             <p className="text-xs text-muted-foreground mt-0.5">A baixa criará a obrigação de repasse ao proprietário.</p>
                           </div>
                           <span className="text-xs font-bold text-primary-700 bg-primary-50 border border-primary-200 rounded-full px-2.5 py-1">Venda</span>
@@ -1686,8 +1826,39 @@ export function Finance() {
                       </div>
                     )}
 
+                    {isRentReceipt && (
+                      <div className="bg-card rounded-xl border border-border overflow-hidden">
+                        <div className="px-4 py-3 bg-muted border-b border-border flex items-center justify-between gap-3">
+                          <div>
+                            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Destinos do valor</p>
+                            <p className="text-xs text-muted-foreground mt-0.5">A baixa criará a obrigação de repasse ao proprietário.</p>
+                          </div>
+                          <span className="text-xs font-bold text-primary-700 bg-primary-50 border border-primary-200 rounded-full px-2.5 py-1">Locação</span>
+                        </div>
+                        <div className="divide-y divide-border">
+                          <div className="flex items-center justify-between px-4 py-2.5 gap-4">
+                            <span className="text-sm text-muted-foreground">Valor recebido</span>
+                            <span className="text-sm font-bold text-foreground tabular-nums">{formatCurrency(baseValue)}</span>
+                          </div>
+                          {adminFeePreviewCents > 0 && (
+                            <div className="flex items-center justify-between px-4 py-2.5 gap-4">
+                              <span className="text-sm text-muted-foreground">Taxa de administração ({tenantDefaults.adminFeePct}%)</span>
+                              <span className="text-sm font-bold text-status-critical tabular-nums">−{formatCurrency(adminFeePreviewCents / 100)}</span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between px-4 py-3 gap-4 bg-status-ok-soft/50">
+                            <div>
+                              <p className="text-sm font-bold text-foreground">Obrigação ao proprietário</p>
+                              <p className="text-xs text-muted-foreground mt-0.5">A corretagem (intermediação) é financiada automaticamente na baixa.</p>
+                            </div>
+                            <span className="text-base font-bold text-status-ok tabular-nums">{formatCurrency(ownerRentPreviewCents / 100)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     {/* Commission split preview */}
-                    {lancamentoTipo === 'recebimento' && distributeCommission && payableCommissionParticipants.length > 0 && (
+                    {lancamentoTipo === 'recebimento' && lancamentoOrigem === 'venda' && distributeCommission && payableCommissionParticipants.length > 0 && (
                       <div className="bg-card rounded-xl border border-border overflow-hidden">
                         <div className="px-4 py-3 bg-muted border-b border-border">
                           <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Distribuição da Comissão</p>
@@ -1805,9 +1976,16 @@ export function Finance() {
                             value: effectiveValue,
                             date: postingDate,
                             ...(lancamentoTipo === 'recebimento' ? { flow: lancamentoOrigem === 'venda' ? 'sale' as const : 'rent' as const } : {}),
+                            // Proveniência programada na esteira: primeiro vencimento e plano.
+                            // Aplicada apenas ao recebimento — comissão avulsa não carrega plano.
+                            ...(lancamentoTipo === 'recebimento' && firstDueDate ? { due_date: firstDueDate } : {}),
+                            ...(lancamentoTipo === 'recebimento' && paymentPlanLabel ? { payment_plan: paymentPlanLabel } : {}),
                           }];
 
-                          const eligibleParticipants = lancamentoTipo === 'recebimento' && distributeCommission
+                          // Locação não distribui comissão no recebimento: a
+                          // corretagem é congelada na assinatura e o recebimento
+                          // financia o plano de intermediação automaticamente.
+                          const eligibleParticipants = lancamentoTipo === 'recebimento' && distributeCommission && lancamentoOrigem === 'venda'
                             ? payableCommissionParticipants
                             : [];
                           const sourceDealID = foundContract?.deal_id || foundDeal?.id || '';
@@ -1816,7 +1994,7 @@ export function Finance() {
                             ? deals.find((deal) => deal.id === foundContract.deal_id)
                             : foundDeal;
                           const isSaleReceipt = lancamentoTipo === 'recebimento' && lancamentoOrigem === 'venda';
-                          const requiresCommission = lancamentoTipo === 'comissao' || eligibleParticipants.length > 0 || isSaleReceipt;
+                          const requiresCommission = lancamentoTipo === 'comissao' || eligibleParticipants.length > 0 || isSaleReceipt || isRentReceipt;
                           if (requiresCommission && !sourceDealID) {
                             toast.error('O contrato selecionado não possui um negócio de origem válido.');
                             return;
@@ -1829,7 +2007,7 @@ export function Finance() {
                             toast.error('Informe uma comissão total entre 0% e 100% para fechar o destino do recebimento.');
                             return;
                           }
-                          if (isSaleReceipt) {
+                          if (lancamentoTipo === 'recebimento') {
                             batchItems[0].deal_id = sourceDealID;
                           }
                           const unresolvedParticipant = eligibleParticipants.find((p) => {
@@ -1873,7 +2051,7 @@ export function Finance() {
                             : totalCommissionCents;
                           const commissionRetention =
                             lancamentoTipo === 'recebimento' &&
-                            (isSaleReceipt || distributeCommission) &&
+                            isSaleReceipt &&
                             agencyRetentionPercentage > 0
                               ? {
                                 percentage: agencyRetentionPercentage,
@@ -2048,7 +2226,7 @@ export function Finance() {
               <Button
                 variant="link"
                 size="sm"
-                onClick={() => filtersDispatch({ type: 'SET_MODULE', module: 'cobrancas' })}
+                onClick={() => navigate('/financeiro/cobrancas')}
               >
                 Ver todos
               </Button>
@@ -2119,13 +2297,13 @@ export function Finance() {
           </Button>
         </div>
         <div className="flex bg-muted p-1 rounded-xl border border-border overflow-x-auto max-w-full w-fit">
-          {PRIMARY_FINANCE_MODULES.map(tab => (
+          {FINANCE_AREA_TABS.map(tab => (
               <button
                 key={tab.id}
-                onClick={() => filtersDispatch({ type: 'SET_MODULE', module: tab.module })}
+                onClick={() => navigate(tab.path)}
                 className={clsx(
                   "px-4 py-2 text-sm font-bold rounded-lg transition-all whitespace-nowrap",
-                  activePrimaryModule === tab.id
+                  activeModule === tab.id
                     ? "bg-card text-primary-700 shadow-sm"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
                 )}
@@ -2137,25 +2315,6 @@ export function Finance() {
       </div>
 
       <div className="flex-1 p-5 lg:p-6 space-y-4">
-        {activePrimaryModule === 'payables' && (
-          <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-card p-1" aria-label="Tipos de pagamento">
-            {PAYABLE_MODULES.map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => filtersDispatch({ type: 'SET_MODULE', module: tab.id })}
-                className={clsx(
-                  "px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors",
-                  activeModule === tab.id
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        )}
         <AnimatePresence mode="wait">
           <motion.div
             key={activeModule}
@@ -2215,28 +2374,15 @@ export function Finance() {
                 repasseStatusOpen={repasseStatusOpen}
                 filtersDispatch={filtersDispatch}
                 approveTransfer={approveTransfer}
-                processTransfer={processTransfer}
-                updateTransaction={updateTransaction}
+                openProcessRepasse={openProcessRepasse}
                 setSelectedTransaction={setSelectedTransaction}
-                setEditing={setEditing}
-                setShowNovoRepasse={setShowNovoRepasse}
                 setExportConfig={setExportConfig}
                 setAudit={setAudit}
                 openConfirm={openConfirm}
                 closeConfirm={closeConfirm}
               />
             )}
-            {activeModule === 'split_payouts' && (
-              <div className="space-y-2">
-                <div>
-                  <h2 className="text-xl font-bold text-foreground">Ordens de pagamento</h2>
-                  <p className="text-sm text-muted-foreground">
-                    Ordens de pagamento geradas automaticamente quando uma cobrança é paga. Revise, agrupe e marque como pago após efetuar o PIX/TED.
-                  </p>
-                </div>
-                <PayoutOrderTable />
-              </div>
-            )}
+            {activeModule === 'split_payouts' && <Navigate to="/financeiro/payouts" replace />}
             {activeModule === 'contas' && (
               <ContasSection
                 contracts={contracts}
@@ -2250,179 +2396,88 @@ export function Finance() {
             {activeModule === 'conciliacao' && (
               <ConciliacaoSection
                 contracts={contracts}
-                transactions={transactions}
+                transactions={contextTransactions}
+                charges={charges}
+                transfers={transfers}
                 focusMode={focusMode}
                 conciliacaoSearch={conciliacaoSearch}
                 conciliacaoStatusFilter={conciliacaoStatusFilter}
                 conciliacaoStatusOpen={conciliacaoStatusOpen}
                 filtersDispatch={filtersDispatch}
-                updateTransaction={updateTransaction}
                 setExportConfig={setExportConfig}
-                openConfirm={openConfirm}
-                closeConfirm={closeConfirm}
               />
             )}
           </motion.div>
         </AnimatePresence>
       </div>
 
-      {/* Slide-over Detail Modal for Cobranças */}
-      <AnimatePresence>
-        {selectedTransaction && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setSelectedTransaction(null)}
-              className="fixed inset-0 bg-foreground/50 backdrop-blur-sm z-40"
-            />
-            <motion.div
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: "spring", damping: 25, stiffness: 200 }}
-              className={clsx(
-                "fixed inset-y-0 right-0 bg-card shadow-2xl z-50 flex flex-col border-l border-border transition-[max-width] duration-300 ease-in-out",
-                isExpanded ? "w-full max-w-full" : "w-full max-w-lg"
-              )}
-            >
-              <div className="px-6 py-4 border-b border-border flex items-start justify-between">
-                <div>
-                  <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-                    <FileText className="w-5 h-5 text-primary-600" />
-                    Detalhes da Cobrança
-                  </h2>
-                  <p className="text-xs text-muted-foreground mt-1">Código: 8df9c0e0-6a32-424e-8f8b-3e6b41ff0589</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={toggleExpand}
-                    className={clsx(
-                      isExpanded && "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100 hover:text-primary-600"
-                    )}
-                    title={isExpanded ? "Recolher painel" : "Expandir painel"}
-                  >
-                    {isExpanded ? (
-                      <Minimize2 className="w-4 h-4" />
-                    ) : (
-                      <Maximize2 className="w-4 h-4" />
-                    )}
-                    <span className="hidden sm:inline">
-                      {isExpanded ? "Recolher" : "Expandir"}
-                    </span>
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setSelectedTransaction(null)}
-                  >
-                    <X className="w-5 h-5" />
-                  </Button>
-                </div>
-              </div>
+		{/* Slide-over Detail Modal for Cobranças */}
+		<TransactionDetailSlideover
+			transaction={selectedTransaction}
+			isExpanded={isExpanded}
+			onToggleExpand={toggleExpand}
+			onClose={() => setSelectedTransaction(null)}
+			title={activeModule === 'repasses' ? 'Detalhes do repasse' : 'Detalhes da movimentação'}
+			canRegisterPayment={activeModule === 'repasses' ? false : undefined}
+			operationalNotice={activeModule === 'repasses'
+				? 'A apurar: este registro legado não possui vínculo econômico confiável e permanece somente leitura até a conciliação da origem.'
+				: undefined}
+			onRegisterPayment={(tx) => {
+				const txId = tx.id;
+				const txDesc = tx.desc || tx.description || txId;
+				const txVal = tx.valor || tx.value;
+				if (activeModule === 'repasses') {
+					toast.warning('Registros a apurar são somente leitura. Concilie a origem antes de movimentar valores.');
+					return;
+				}
+				if (tx._source === 'charge') {
+					setMarkingPaid({ chargeId: tx._chargeId, defaultAmount: txVal });
+					setSelectedTransaction(null);
+					return;
+				}
+				if (tx._source === 'invoice') {
+					openConfirm({
+						title: 'Registrar Pagamento',
+						description: `Deseja registrar o pagamento de ${formatCurrency(txVal)} referente a "${txDesc}"?`,
+						confirmLabel: 'Registrar Pagamento',
+						variant: 'warning',
+						doubleConfirm: true,
+						doubleConfirmLabel: 'Confirme que o pagamento foi efetivamente recebido ou realizado.',
+						onConfirm: async () => {
+							const updated = await updateTransaction(txId, { status: 'Pago' });
+							if (!updated) return;
+							closeConfirm();
+							setSelectedTransaction(null);
+							toast.success('Pagamento registrado e baixado', {
+								description: `${txDesc} - ${formatCurrency(txVal)}`,
+							});
+						},
+					});
+					return;
+				}
+				// Lançamento manual: baixa padronizada — método + data +
+				// comprovante (upload/link) + observação.
+				setSettleLancamento({
+					id: txId,
+					type: tx.kind_data?.transaction_type ?? 'receita',
+					description: txDesc,
+					value: txVal,
+				});
+			}}
+		/>
 
-              <div className="flex-1 overflow-y-auto p-6 space-y-8">
-                <div className="flex justify-end">
-                  <StatusBadge status={selectedTransaction.status} />
-                </div>
-
-                <div className="grid grid-cols-2 gap-6">
-                  <div>
-                    <p className="text-xs font-bold text-muted-foreground mb-1">Tipo de Cobrança / Transação</p>
-                    <div className="flex items-center gap-2 font-bold text-foreground text-sm">
-                      <FileText className="w-4 h-4 text-primary-600" /> {selectedTransaction.categoria || (selectedTransaction.type === 'despesa' ? 'Despesa' : 'Receita')}
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-muted-foreground mb-1">Contrato</p>
-                    <div className="flex items-center gap-2 font-bold text-foreground text-sm">
-                      <FileText className="w-4 h-4 text-primary-600" /> {selectedTransaction.contractId || 'Avulso'}
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-muted-foreground mb-1">Data</p>
-                    <div className="flex items-center gap-2 font-bold text-foreground text-sm">
-                      <Calendar className="w-4 h-4" /> {selectedTransaction.data || selectedTransaction.date}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-muted rounded-xl p-5 border border-border space-y-4">
-                  <div className="flex justify-between items-center text-sm">
-                    <span className="text-muted-foreground">Valor Original</span>
-                    <span className="font-bold text-foreground">{formatCurrency(selectedTransaction.valor || selectedTransaction.value)}</span>
-                  </div>
-                  <div className="h-px bg-muted w-full" />
-                  <div className="flex justify-between items-center">
-                    <span className="font-bold text-foreground text-base">Valor Total</span>
-                    <span className="font-bold text-primary-600 text-xl">{formatCurrency(selectedTransaction.valor || selectedTransaction.value)}</span>
-                  </div>
-                </div>
-
-                <div>
-                  <h3 className="text-sm font-bold text-foreground mb-2">Descrição</h3>
-                  <p className="text-sm text-muted-foreground leading-relaxed">
-                    {selectedTransaction.desc || selectedTransaction.description}
-                  </p>
-                </div>
-              </div>
-
-              <div className="px-6 py-4 border-t border-border bg-muted flex justify-end gap-3">
-                <Button
-                  variant="outline"
-                  onClick={() => setSelectedTransaction(null)}
-                >
-                  Fechar
-                </Button>
-                {selectedTransaction.status !== 'Pago' && selectedTransaction.status !== 'Concluído' && (
-                  <Button
-                    onClick={() => {
-                      const txId = selectedTransaction.id;
-                      const txDesc = selectedTransaction.desc || selectedTransaction.description || txId;
-                      const txVal = selectedTransaction.valor || selectedTransaction.value;
-
-                      if (selectedTransaction._source === 'charge') {
-                        setMarkingPaid({ chargeId: selectedTransaction._chargeId, defaultAmount: txVal });
-                        setSelectedTransaction(null);
-                        return;
-                      }
-
-                      openConfirm({
-                        title: 'Registrar Pagamento',
-                        description: `Deseja registrar o pagamento de ${formatCurrency(txVal)} referente a "${txDesc}"?`,
-                        confirmLabel: 'Registrar Pagamento',
-                        variant: 'warning',
-                        doubleConfirm: true,
-                        doubleConfirmLabel: 'Confirme que o pagamento foi efetivamente recebido ou realizado.',
-                        onConfirm: async () => {
-                          await updateTransaction(txId, { status: 'Pago' });
-                          closeConfirm();
-                          setSelectedTransaction(null);
-                          toast.success('Pagamento registrado e baixado', {
-                            description: `${txDesc} - ${formatCurrency(txVal)}`,
-                            action: {
-                              label: 'Desfazer',
-                              onClick: () => {
-                                updateTransaction(txId, { status: 'Pendente' });
-                                toast.info('Pagamento revertido para Pendente');
-                              },
-                            },
-                          });
-                        },
-                      });
-                    }}
-                  >
-                    <DollarSign className="w-4 h-4" /> Registrar Pagamento
-                  </Button>
-                )}
-              </div>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+      {settleLancamento && (
+        <SettleLancamentoModal
+          lancamento={settleLancamento}
+          onClose={() => setSettleLancamento(null)}
+          onSaved={() => {
+            setSettleLancamento(null);
+            setSelectedTransaction(null);
+            void refetchTransactions();
+            void loadInvoices();
+          }}
+        />
+      )}
 
       {/* Edit Transaction Modal */}
       {editing && (
@@ -2462,24 +2517,12 @@ export function Finance() {
         />
       )}
 
-      {/* Novo Repasse Modal */}
-      {showNovoRepasse && (
-        <NovoRepasseModal
-          contracts={contracts}
-          properties={properties}
-          onClose={() => setShowNovoRepasse(false)}
-          onSave={async (data) => {
-            await addTransfer(data as any);
-            toast.success('Repasse agendado com sucesso');
-          }}
-        />
-      )}
-
       {/* Mark Paid Modal */}
       {markingPaid && (
         <MarkPaidModal
           chargeId={markingPaid.chargeId}
           defaultAmount={markingPaid.defaultAmount || 0}
+          charge={markingPaid.charge}
           onClose={() => setMarkingPaid(null)}
           onSave={async (chargeId, data) => {
             await markChargePaid(chargeId, data);
@@ -2605,16 +2648,30 @@ export function Finance() {
 
       {/* Confirm Dialog */}
       <ConfirmDialog
-        open={confirmDialog.open}
-        title={confirmDialog.title}
-        description={confirmDialog.description}
-        confirmLabel={confirmDialog.confirmLabel}
-        variant={confirmDialog.variant}
-        doubleConfirm={confirmDialog.doubleConfirm}
-        doubleConfirmLabel={confirmDialog.doubleConfirmLabel}
-        onConfirm={confirmDialog.onConfirm}
+        open={!!confirmDialog}
+        title={confirmDialog?.title ?? ""}
+        description={confirmDialog?.description ?? ""}
+        confirmLabel={confirmDialog?.confirmLabel}
+        variant={confirmDialog?.variant}
+        doubleConfirm={confirmDialog?.doubleConfirm}
+        doubleConfirmLabel={confirmDialog?.doubleConfirmLabel}
+        onConfirm={confirmDialog?.onConfirm ?? (() => {})}
         onCancel={closeConfirm}
       />
+
+      {/* Processar repasse (com upload de comprovante — fluxo externo) */}
+      {modalState.modal === "processRepasse" && (
+        <ProcessRepasseModal
+          transferId={modalState.transferId}
+          transfer={modalState.transfer}
+          onClose={closeAnyModal}
+          onProcess={async (transferId, evidence) => {
+            await processTransfer(transferId, evidence);
+            closeAnyModal();
+            toast.success("Repasse processado", { description: "Comprovante registrado no audit trail." });
+          }}
+        />
+      )}
     </div>
   );
 }

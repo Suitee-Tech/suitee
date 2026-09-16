@@ -331,6 +331,24 @@ export function Calendar() {
     setShowCreatePanel(true);
   };
 
+  // Abre o painel de compromisso quando chega por ?compromisso={id} (ex. da
+  // notificação de visita do cliente no portal).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const aptId = params.get("compromisso");
+    if (!aptId) return;
+    const apt = appointments.find((a) => a.id === aptId);
+    if (apt) {
+      openEdit(apt);
+    } else {
+      toast.error("Este compromisso não existe mais (foi cancelado ou removido).");
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.delete("compromisso");
+    window.history.replaceState({}, "", url.toString());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appointments]);
+
   const handleSave = () => {
     const errors: string[] = [];
     if (!form.title.trim()) errors.push("Título");
@@ -631,13 +649,16 @@ export function Calendar() {
           </div>
         )}
       >
-        <EventForm
-          form={form}
-          updateField={updateField}
-          agents={agents}
-          properties={properties}
-          leads={leads}
-        />
+        {/* Corpo rolável — o rodapé com os botões de ação fica sempre visível */}
+        <div className="flex-1 overflow-y-auto min-h-0 px-6 py-5 space-y-4">
+          <EventForm
+            form={form}
+            updateField={updateField}
+            agents={agents}
+            properties={properties}
+            leads={leads}
+          />
+        </div>
         <div className="px-6 py-4 border-t border-border flex items-center justify-end gap-2 flex-shrink-0">
           <Button variant="outline" onClick={() => setShowCreatePanel(false)}>
             Cancelar

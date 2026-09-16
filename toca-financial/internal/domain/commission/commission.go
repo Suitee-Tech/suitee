@@ -106,9 +106,8 @@ type Commission struct {
 	// and reconciliation unambiguous, including when plan_hash is absent.
 	LedgerTransactionID string `json:"ledger_transaction_id,omitempty"`
 	PlanHash            string `json:"plan_hash,omitempty"` // FIN-COM-04: links commission to its resolved plan
-	// FundingRequiredCents is populated for rental intermediation. Sale and
-	// legacy commissions keep zero and remain immediately eligible for the
-	// existing payout lifecycle.
+	// FundingRequiredCents gates automatic sale and rental commissions on
+	// collected receipts. Explicit manual obligations may keep zero.
 	FundingRequiredCents int64          `json:"funding_required_cents,omitempty"`
 	FundedAmountCents    int64          `json:"funded_amount_cents,omitempty"`
 	FundingEntries       []FundingEntry `json:"funding_entries,omitempty"`
@@ -140,6 +139,11 @@ func (c *Commission) FundingOutstandingCents() int64 {
 // approved/paid rows: without a receipt trail there is no safe way to infer
 // whether that historical obligation was already funded.
 func (c *Commission) EnableRentalFundingGate(requiredCents int64) (bool, error) {
+	return c.EnableFundingGate(requiredCents)
+}
+
+// EnableFundingGate freezes the receipt coverage required before settlement.
+func (c *Commission) EnableFundingGate(requiredCents int64) (bool, error) {
 	if c == nil || requiredCents <= 0 {
 		return false, fmt.Errorf("%w: funding requirement must be positive", ErrFundingGateConflict)
 	}
@@ -180,7 +184,9 @@ func (c *Commission) RecordFunding(entry FundingEntry) (bool, error) {
 	if c.FundingRequiredCents <= 0 {
 		return false, errors.New("commission is not funding-gated")
 	}
-	if entry.PaymentID == "" || entry.ChargeID == "" || entry.AmountCents <= 0 || entry.FundedAt.IsZero() {
+	// ChargeID is provenance for charge payments; a manual receipt may leave it
+	// empty and still fund the obligation via its payment ID.
+	if entry.PaymentID == "" || entry.AmountCents <= 0 || entry.FundedAt.IsZero() {
 		return false, errors.New("commission funding entry is invalid")
 	}
 	for _, existing := range c.FundingEntries {

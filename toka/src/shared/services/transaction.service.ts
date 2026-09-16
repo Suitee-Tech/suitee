@@ -22,10 +22,14 @@ export interface TransactionEconomicBreakdown {
   gross_cents: number;
   commission_pool_cents: number;
   commission_payable_cents: number;
+  commission_funded_cents?: number;
+  commission_funding_known?: boolean;
   partner_payable_cents: number;
   agency_retained_cents: number;
   owner_payable_cents: number;
   discount_cents: number;
+  /** Recurring administration revenue, separate from rental intermediation. */
+  admin_fee_cents?: number;
 }
 
 export interface TransactionDTO {
@@ -47,6 +51,12 @@ export interface TransactionDTO {
  admin_fee?: number;
  maintenance_deductions?: number;
  utility_deductions?: number;
+ /** Plano de pagamentos programado na esteira (proveniência informacional). */
+ payment_plan?: string;
+ /** Comprovante da baixa (upload ou link) — mesmo padrão dos demais fluxos. */
+ proof_url?: string | null;
+ /** Observação do operador registrada na baixa. */
+ note?: string | null;
  tenant_id: string;
  created_at: string;
  updated_at: string;
@@ -123,6 +133,10 @@ export interface CreateTransactionBatchItem {
   broker_id?: string;
   role?: string;
   flow?: 'sale' | 'rent';
+  /** Primeiro vencimento programado na esteira (YYYY-MM-DD). */
+  due_date?: string;
+  /** Plano de pagamentos programado na esteira (ex.: "Entrada + 11x de R$ 8.333,33"). */
+  payment_plan?: string;
 }
 
 export interface CreateTransactionBatchResult {
@@ -149,7 +163,7 @@ class TransactionService {
  private readonly baseUrl = '/transactions';
 
  async getAll(params?: { contract_id?: string; limit?: number; offset?: number }) {
- const response = await api.get<{ data: TransactionDTO[]; total?: number }>(this.baseUrl, { params });
+ const response = await api.get<{ data: TransactionDTO[]; total?: number; meta?: { total?: number; limit?: number } }>(this.baseUrl, { params });
  return response.data;
  }
 
@@ -186,8 +200,22 @@ class TransactionService {
  return response.data;
  }
 
- async settle(id: string, data?: { payment_date?: string; payment_method?: string }) {
+ async settle(id: string, data?: { payment_date?: string; payment_method?: string; proof_url?: string; note?: string }) {
  const response = await api.post<{ data: TransactionDTO }>(`${this.baseUrl}/${id}/settle`, data ?? {});
+ return response.data;
+ }
+
+ /** Cancela um lançamento ainda não pago (PENDING/OVERDUE). */
+ async cancel(id: string, reason?: string) {
+ const response = await api.post<{ data: TransactionDTO }>(`${this.baseUrl}/${id}/cancel`, {
+  reason: reason ?? "Cancelamento manual",
+ });
+ return response.data;
+ }
+
+ /** Estorna (reverte) um lançamento pago. */
+ async reverse(id: string, reason: string) {
+ const response = await api.post<{ data: TransactionDTO }>(`${this.baseUrl}/${id}/reverse`, { reason });
  return response.data;
  }
 

@@ -106,6 +106,7 @@ func (r *fakeAccountRepo) GetCompanyByTaxIDOrEmail(ctx context.Context, taxID, e
 
 type fakeSupabase struct {
 	mu           sync.Mutex
+	recoveryLink string
 	sent         []struct{ email, phone, channel string }
 	generated    []struct{ email string }
 	emailOTP     string
@@ -158,7 +159,11 @@ func (f *fakeSupabase) GenerateEmailOTP(ctx context.Context, email string) (stri
 }
 
 func (f *fakeSupabase) GenerateRecoveryLink(ctx context.Context, email string, redirectTo string) (string, error) {
-	return redirectTo + "#access_token=access&refresh_token=refresh&type=recovery", nil
+	f.mu.Lock()
+	f.recoveryLink = redirectTo + "#access_token=access&refresh_token=refresh&type=recovery"
+	link := f.recoveryLink
+	f.mu.Unlock()
+	return link, nil
 }
 
 func (f *fakeSupabase) SendOTP(ctx context.Context, email, phone, channel string) error {

@@ -30,6 +30,7 @@ import { documentService, DocumentDTO, CreateDocumentDTO, DocumentCategory } fro
 import { unwrapApiData } from "../services/api";
 import { ContractStatus, type Contract, type SignatureEnvelope, type SignatureSignerStatus } from "../contracts/types";
 import { SendForSignatureModal } from "../components/signature/SendForSignatureModal";
+import { ContractSignaturePanel } from "../components/signature/ContractSignaturePanel";
 import { SuperDocEditor } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { base64ToFile } from "../utils/docx";
@@ -41,7 +42,9 @@ import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { useFocusMode } from "../context/FocusModeContext";
-import { TerminateContractModal, ReadjustContractModal, AmendContractModal } from "../components/ContractLifecycleModals";
+import { TerminateContractModal } from "../components/ContractLifecycleModals";
+import { ReadjustContractPanel } from "../components/ReadjustContractPanel";
+import { AmendDocumentPanel } from "../components/AmendDocumentPanel";
 import { ContractRentalTab } from "../components/ContractRentalTab";
 import { BillingPlanWizard } from "../components/BillingPlanWizard";
 
@@ -55,7 +58,7 @@ export function ContractDetails() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [documents, setDocuments] = useState<DocumentDTO[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"geral" | "locacao" | "financeiro" | "documentos">("geral");
+  const [activeTab, setActiveTab] = useState<"geral" | "locacao" | "financeiro" | "assinatura" | "documentos">("geral");
   const [showBillingPlanWizard, setShowBillingPlanWizard] = useState(false);
   const [showAddDoc, setShowAddDoc] = useState(false);
   const [addingDoc, setAddingDoc] = useState(false);
@@ -70,6 +73,7 @@ export function ContractDetails() {
   const [signedFileUrl, setSignedFileUrl] = useState<string | null>(null);
   const [showTerminate, setShowTerminate] = useState(false);
   const [showReadjust, setShowReadjust] = useState(false);
+  const [showEditDocument, setShowEditDocument] = useState(false);
   const [showAmend, setShowAmend] = useState(false);
 
   useEffect(() => {
@@ -208,9 +212,27 @@ export function ContractDetails() {
       });
       await contractService.update(contract.id, { signatories: updatedSignatories } as any);
     }
-    await contractService.sendForSignature(contract.id, req as any);
-    toast.success("Contrato enviado para Clicksign — aguardando assinaturas.");
-    loadContract(contract.id);
+    try {
+      await contractService.sendForSignature(contract.id, req as any);
+      toast.success("Contrato enviado para Clicksign — aguardando assinaturas.");
+      loadContract(contract.id);
+    } catch (err: unknown) {
+      // O envio é recusado com 409 quando o contrato já foi enviado
+      // (`signature_locked_at` preenchido) ou saiu de rascunho. Antes a promise
+      // rejeitava sem tratamento e o operador só via "409 (Conflict)" no
+      // console, sem saber que o contrato já estava em assinatura.
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      if (status === 409) {
+        toast.error(
+          message || "Este contrato já foi enviado para assinatura. Cancele o envelope antes de enviar novamente.",
+        );
+        // Recarrega para a tela refletir o estado real (envelope em andamento).
+        loadContract(contract.id);
+      } else {
+        toast.error(message || "Não foi possível enviar para assinatura.");
+      }
+    }
   };
 
   if (loading) {
@@ -452,6 +474,7 @@ export function ContractDetails() {
             { id: "geral", label: "Visão Geral", icon: Eye },
             { id: "locacao", label: "Locação", icon: Building2 },
             { id: "financeiro", label: "Financeiro", icon: DollarSign },
+            { id: "assinatura", label: "Assinatura", icon: FileSignature },
             { id: "documentos", label: "Documentos", icon: FileText },
           ]
             .filter((tab) => tab.id !== "locacao" || isRentalContract)
@@ -481,6 +504,11 @@ export function ContractDetails() {
                     <FileText className="w-5 h-5 text-primary-600" />
                     Conteúdo do Contrato
                   </h3>
+                  {contract.status === ContractStatus.DRAFT && !contract.signature_locked_at && (
+                    <Button variant="outline" className="mb-4" onClick={() => setShowEditDocument(true)}>
+                      <PenTool className="w-4 h-4" /> Editar documento
+                    </Button>
+                  )}
                   <div className="border border-border rounded-lg overflow-auto h-[520px]">
                     {signedFileUrl ? (
                       <iframe src={signedFileUrl} title="Contrato assinado" className="w-full h-full" />
@@ -490,6 +518,7 @@ export function ContractDetails() {
                         user={{ name: "Operador", email: "operador@suitee.com" }}
                         isInternal
                         hideToolbar
+                        documentMode="viewing"
                       />
                     ) : (
                       <p className="p-4 text-sm text-muted-foreground">Conteúdo do contrato indisponível.</p>
@@ -509,7 +538,14 @@ export function ContractDetails() {
                         <span className="ml-2 text-primary-800">Status do envelope: {envelope.status}</span>
                         {envelope.last_error && <span className="ml-2 text-red-700">· {envelope.last_error}</span>}
                       </div>
-                      {envelope.signed_document_url || contract.signed_document_url ? (
+                      {/*
+                        Só oferece o PDF assinado quando a assinatura terminou. O
+                        campo do contrato pode estar preenchido por estado anterior
+                        (regeneração, tentativa encerrada) e oferecer o download num
+                        envelope em andamento contradiz o status exibido ao lado.
+                      */}
+                      {envelope.status === "FINISHED" &&
+                      (envelope.signed_document_url || contract.signed_document_url) ? (
                         <a
                           href={envelope.signed_document_url || contract.signed_document_url}
                           target="_blank"
@@ -724,6 +760,16 @@ export function ContractDetails() {
             </motion.div>
           )}
 
+          {activeTab === "assinatura" && contract && (
+            <ContractSignaturePanel
+              contract={contract}
+              envelope={envelope}
+              onEnvelopeChange={setEnvelope}
+              onContractChange={setContract}
+              onRefresh={() => loadContract(contract.id)}
+            />
+          )}
+
           {activeTab === "documentos" && (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
               <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
@@ -899,13 +945,38 @@ export function ContractDetails() {
         <TerminateContractModal open={showTerminate} onClose={() => setShowTerminate(false)} contract={contract} onCompleted={(updated) => setContract(updated)} />
       )}
       {contract && (
-        <ReadjustContractModal open={showReadjust} onClose={() => setShowReadjust(false)} contract={contract} onCompleted={(updated) => setContract(updated)} />
+        <ReadjustContractPanel
+          open={showReadjust}
+          onClose={() => setShowReadjust(false)}
+          contract={contract}
+          onCompleted={(updated) => setContract(updated)}
+        />
       )}
-      {contract && <AmendContractModal open={showAmend} onClose={() => setShowAmend(false)} contract={contract} />}
+      {contract && (
+        <AmendDocumentPanel
+          key={`${contract.id}-${showEditDocument ? "edit" : "create"}`}
+          mode={showEditDocument ? "edit" : "create"}
+          open={showAmend || showEditDocument}
+          onClose={() => { setShowAmend(false); setShowEditDocument(false); }}
+          contract={contract}
+          onCompleted={(updated, reviewSignature) => {
+            setContract(updated);
+            setEnvelope(null);
+            setSignedFileUrl(null);
+            if (reviewSignature) {
+              setActiveTab("assinatura");
+              setShowSendModal(true);
+            }
+          }}
+        />
+      )}
       {contract && showBillingPlanWizard && (
         <BillingPlanWizard
           contractId={contract.id}
           contractType={isRentalContract ? "RENT" : "SALE"}
+          // O negócio vinculado alimenta a composição econômica da venda
+          // (repasse ao proprietário + comissões) nas cobranças geradas.
+          dealId={contract.deal_id || undefined}
           defaultMonthlyAmount={isRentalContract ? contract.value : undefined}
           defaultTotalAmount={!isRentalContract ? contract.value : undefined}
           onClose={() => setShowBillingPlanWizard(false)}

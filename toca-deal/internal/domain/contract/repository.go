@@ -2,10 +2,13 @@ package contract
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jmoiron/sqlx"
 )
+
+var ErrConcurrentModification = errors.New("O contrato foi alterado. Atualize a página antes de tentar novamente.")
 
 type Repository interface {
 	Create(ctx context.Context, contract *Contract) error
@@ -18,6 +21,7 @@ type Repository interface {
 	// service pool (BYPASSRLS).
 	ListByPropertyID(ctx context.Context, propertyID string) ([]*Contract, error)
 	Update(ctx context.Context, contract *Contract) error
+	UpdateIfUnchanged(ctx context.Context, contract *Contract, expectedUpdatedAt time.Time) error
 	// UpdateInTx mirrors Update but joins the caller's transaction so
 	// the contract Update + outbox event INSERT land or roll back as a
 	// unit (audit P0.1 follow-up).

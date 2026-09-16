@@ -151,9 +151,24 @@ max_indexes = 5
 enabled = true
 # The base URL of your website. Used as an allow-list for redirects and for constructing URLs used
 # in emails.
-site_url = "http://127.0.0.1:3000"
+site_url = "http://localhost:3000"
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["https://127.0.0.1:3000"]
+#
+# O fluxo de recuperação de senha manda o usuário para /reset-password: o
+# Supabase anexa a sessão de recuperação no fragmento da URL dessa página, e a
+# tela lê esse fragmento. Sem o caminho nesta lista o Supabase DESCARTA o
+# redirect_to e cai no site_url — o usuário chegava na raiz/login com os tokens
+# no fragmento, sem tela para redefinir. O convite tem o mesmo requisito.
+additional_redirect_urls = [
+  "http://localhost:3000",
+  "http://localhost:3000/login",
+  "http://localhost:3000/reset-password",
+  "http://localhost:3000/invite",
+  "http://127.0.0.1:3000",
+  "http://127.0.0.1:3000/login",
+  "http://127.0.0.1:3000/reset-password",
+  "http://127.0.0.1:3000/invite",
+]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to the local API URL (http://127.0.0.1:<port>/auth/v1).
@@ -376,7 +391,7 @@ deno_version = 2
 # secret_key = "env(SECRET_VALUE)"
 
 [analytics]
-enabled = true
+enabled = false
 port = 54327
 # Configure one of the supported backends: `postgres`, `bigquery`.
 backend = "postgres"

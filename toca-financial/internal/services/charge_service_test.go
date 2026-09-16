@@ -187,8 +187,8 @@ func TestChargeServiceFreezesSaleEconomicComposition(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, int64(92120000), sumSaleLineItemsByType([]*charge.Charge{first, second}, charge.AllocationTypeOwnerPayable))
-	assert.Equal(t, int64(3528000), sumSaleLineItemsByType([]*charge.Charge{first, second}, charge.AllocationTypeCommissionPayable))
-	assert.Equal(t, int64(2352000), sumSaleLineItemsByType([]*charge.Charge{first, second}, charge.AllocationTypeRevenue))
+	assert.Zero(t, sumSaleLineItemsByType([]*charge.Charge{first, second}, charge.AllocationTypeCommissionPayable), "signing already accrued the broker obligation")
+	assert.Equal(t, int64(5880000), sumSaleLineItemsByType([]*charge.Charge{first, second}, charge.AllocationTypeRevenue))
 	for _, saleCharge := range []*charge.Charge{first, second} {
 		assert.NoError(t, charge.ValidateLineItems(saleCharge.LineItems, saleCharge.Amount.Cents()))
 	}
@@ -219,10 +219,10 @@ func TestChargeServiceKeepsFranchiseRoyaltyInsideCommissionPool(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, int64(92120000), sumSaleLineItemsByType([]*charge.Charge{sale}, charge.AllocationTypeOwnerPayable))
-	assert.Equal(t, int64(1764000), sumSaleLineItemsByType([]*charge.Charge{sale}, charge.AllocationTypeCommissionPayable))
+	assert.Zero(t, sumSaleLineItemsByType([]*charge.Charge{sale}, charge.AllocationTypeCommissionPayable))
 	assert.Equal(t, int64(1764000), sumSaleLineItemsByType([]*charge.Charge{sale}, charge.AllocationTypePartnerPayable))
 	assert.Equal(t, int64(588000), sumSaleLineItemsByType([]*charge.Charge{sale}, charge.AllocationTypeRoyaltyPayable))
-	assert.Equal(t, int64(1764000), sumSaleLineItemsByType([]*charge.Charge{sale}, charge.AllocationTypeRevenue))
+	assert.Equal(t, int64(3528000), sumSaleLineItemsByType([]*charge.Charge{sale}, charge.AllocationTypeRevenue))
 	assert.NoError(t, charge.ValidateLineItems(sale.LineItems, sale.Amount.Cents()))
 }
 

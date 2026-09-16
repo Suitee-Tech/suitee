@@ -27,10 +27,18 @@ func respondPayoutOrderLifecycleError(c *gin.Context, err error) {
 type PayoutOrderHandler struct {
 	service       *service.PayoutOrderService
 	orchestration *service.PayoutOrchestrationService
+	proofPolicy   proofPolicySettings
 }
 
 func NewPayoutOrderHandler(s *service.PayoutOrderService, orch *service.PayoutOrchestrationService) *PayoutOrderHandler {
 	return &PayoutOrderHandler{service: s, orchestration: orch}
+}
+
+// SetProofPolicy conecta a política de comprovante do tenant. A exigência era
+// incondicional no domínio, então o setting payout_proof_required não governava
+// nada: desligá-lo não tinha efeito. Agora é ele quem decide.
+func (h *PayoutOrderHandler) SetProofPolicy(settings proofPolicySettings) {
+	h.proofPolicy = settings
 }
 
 func getPayoutOrderIdempotencyKey(c *gin.Context) string {
@@ -147,12 +155,15 @@ func (h *PayoutOrderHandler) Approve(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": order})
 }
 
-// MarkPaidRequest captures the off-platform settlement details. ProofURL
-// is required — the file upload itself is handled separately (the front
-// uploads to storage and the URL lands here).
+// MarkPaidRequest captures the off-platform settlement details. The file
+// upload itself is handled separately (the front uploads to storage and the URL
+// lands here).
+//
+// ProofURL não tem `binding:"required"` porque a exigência é configurável por
+// tenant: quem decide é requireManualProof, consultando a política.
 type MarkPaidRequest struct {
 	Method        string `json:"method" binding:"required,oneof=MANUAL_PIX MANUAL_TED OTHER"`
-	ProofURL      string `json:"proof_url" binding:"required"`
+	ProofURL      string `json:"proof_url"`
 	ProofFilename string `json:"proof_filename"`
 	Note          string `json:"note"`
 }
@@ -166,6 +177,12 @@ func (h *PayoutOrderHandler) MarkPaid(c *gin.Context) {
 	}
 	var req MarkPaidRequest
 	if !validation.BindJSON(c, &req) {
+		return
+	}
+	// Confirmação manual: registra um pagamento feito fora do sistema, então a
+	// evidência é o que separa "paguei" de "pretendo pagar".
+	if err := requireManualProof(ctx, h.proofPolicy, tenantID, req.ProofURL); err != nil {
+		response.ValidationError(c, err.Error())
 		return
 	}
 	actor, _ := context.GetAccountID(ctx)

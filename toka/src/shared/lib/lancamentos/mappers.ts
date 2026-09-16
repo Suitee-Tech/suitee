@@ -255,10 +255,13 @@ export function transactionToLancamento(tx: TransactionDTO): TransactionLancamen
       category: tx.category,
       payment_method: tx.payment_method ?? undefined,
       payment_date: tx.payment_date ?? undefined,
+      payment_plan: tx.payment_plan || undefined,
       contract_id: tx.contract_id || undefined,
       deal_id: tx.deal_id,
       economic_breakdown: tx.economic_breakdown,
       manual,
+      proof_url: tx.proof_url ?? undefined,
+      note: tx.note ?? undefined,
     },
     source: tx,
   };

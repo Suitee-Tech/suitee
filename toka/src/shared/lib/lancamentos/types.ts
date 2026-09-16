@@ -140,13 +140,18 @@ export interface TransactionKindData {
   category?: string;
   payment_method?: string;
   payment_date?: string;
+  /** Plano de pagamentos programado na esteira (proveniência informacional). */
+  payment_plan?: string;
   contract_id?: string;
   deal_id?: string;
   economic_breakdown?: {
     flow: string;
     gross_cents: number;
     commission_pool_cents: number;
+    admin_fee_cents?: number;
     commission_payable_cents: number;
+    commission_funded_cents?: number;
+    commission_funding_known?: boolean;
     partner_payable_cents: number;
     agency_retained_cents: number;
     owner_payable_cents: number;
@@ -154,6 +159,10 @@ export interface TransactionKindData {
   };
   /** True when this is an ad-hoc entry not tied to a contract. */
   manual: boolean;
+  /** Comprovante da baixa (upload ou link) — padrão dos demais fluxos. */
+  proof_url?: string;
+  /** Observação do operador registrada na baixa. */
+  note?: string;
 }
 
 export type ChargeLancamento = LancamentoBase<"charge", ChargeKindData>;

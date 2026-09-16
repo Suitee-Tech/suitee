@@ -9,7 +9,6 @@ import {
   Download,
   CheckCircle2,
   FileCode,
-  ArrowRight,
   Loader2,
   RefreshCw,
 } from "lucide-react";
@@ -276,12 +275,12 @@ export function FiscalReports() {
                       </div>
                     </div>
                     <span className="px-2 py-1 bg-muted text-muted-foreground text-micro font-bold rounded uppercase tracking-wider">
-                      Disponível
+                      Em breve
                     </span>
                   </div>
                   <p className="text-sm text-muted-foreground flex-1">
-                    Emitir nota fiscal dos serviços de administração de imóveis prestados aos proprietários conforme
-                    legislação municipal.
+                    Emissão de nota fiscal dos serviços de administração de imóveis prestados aos proprietários,
+                    conforme legislação municipal.
                   </p>
                   <div className="mt-6 flex items-center gap-4 text-xs font-medium text-muted-foreground">
                     <span className="flex items-center gap-1.5">
@@ -289,16 +288,19 @@ export function FiscalReports() {
                     </span>
                   </div>
                 </div>
-                <div className="p-4 bg-muted /50 border-t border-border ">
-                  <Can permission="fiscal:generate">
-                    <Button
-                      variant="outline"
-                      onClick={() => toast.info("Redirecionando para emissão de NFS-e...")}
-                      className="w-full border-status-ok/30 text-status-ok hover:bg-status-ok-soft hover:text-status-ok"
-                    >
-                      <ArrowRight className="w-4 h-4" /> Ir para Emissão
-                    </Button>
-                  </Can>
+                <div className="p-4 bg-muted/50 border-t border-border">
+                  {/* NFS-e não é emitida: não há integração com emissor municipal.
+                      O registro interno não é nota autorizada, então a área não
+                      oferece ação de emissão até a integração existir. */}
+                  <div
+                    role="note"
+                    className="flex items-start gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2.5 text-xs text-muted-foreground"
+                  >
+                    <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Emissão indisponível nesta versão. Depende da integração com o emissor municipal de NFS-e.
+                    </span>
+                  </div>
                 </div>
               </div>
 

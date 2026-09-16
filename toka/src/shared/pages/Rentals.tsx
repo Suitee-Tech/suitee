@@ -15,7 +15,11 @@ import {
 import { clsx } from "clsx";
 import { Button } from "../ui/button";
 import { Contract, ContractStatus } from "../contracts/types";
-import { NovaCobrancaModal, NovoRepasseModal } from "../components/RentalCreateModals";
+import { NovaCobrancaModal } from "../components/RentalCreateModals";
+import { MarkPaidModal } from "../components/MarkPaidModal";
+import { ProcessRepasseModal } from "../components/ProcessRepasseModal";
+import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AuditTrailPanel as SharedAuditTrailPanel } from "../components/AuditTrailPanel";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { useFocusMode } from "../context/FocusModeContext";
@@ -65,11 +69,20 @@ import {
   type RentalHeaderAction,
 } from "./Rentals/RentalContractActionLauncher";
 import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
+import { availableChargeActions, mapChargeStatus } from "../utils/charge";
+import {
+  chargeReceivableAmounts,
+  reconcileReceivableTransactions,
+  reconcileTransferTransactions,
+  transactionReceivableAmounts,
+} from "../lib/finance/economicRecords";
+import { normalizeStatus } from "../lib/lancamentos/status";
+import { getOwnerTransferPresentation } from "../lib/finance/ownerTransferFlow";
 
 export function Rentals() {
  const { leads } = useLeadsContext();
  const { properties, fetchProperties } = usePropertiesContext();
- const { transactions, updateTransaction } = useFinanceContext();
+ const { transactions } = useFinanceContext();
  const { agents } = useAgentsContext();
  const { focusMode } = useFocusMode();
  const isMobile = useIsMobile();
@@ -212,6 +225,10 @@ export function Rentals() {
  const [headerAction, setHeaderAction] = useState<RentalHeaderAction | null>(null);
  const [showRentalComposition, setShowRentalComposition] = useState(false);
  const [utilityChargeAccountId, setUtilityChargeAccountId] = useState<string | null>(null);
+ const [markingPaidChargeId, setMarkingPaidChargeId] = useState<string | null>(null);
+ const [receiptChargeId, setReceiptChargeId] = useState<string | null>(null);
+ const [processingTransferId, setProcessingTransferId] = useState<string | null>(null);
+ const [bulkApprovalOpen, setBulkApprovalOpen] = useState(false);
  const handledDeepLinkRef = useRef<string | null>(null);
 
  useEffect(() => {
@@ -242,13 +259,14 @@ export function Rentals() {
  // Query. The CRMContext path stayed too out-of-sync after pagamentos and
  // novas cobranças (it needed a manual refetch), so we go to the API.
  const { data: realCharges = [] } = useContractChargesQuery(selectedContract?.id);
-
- const mapChargeStatus = (status: string): 'Pago' | 'Em Atraso' | 'A Vencer' => {
-   const normalized = status?.toUpperCase?.() ?? '';
-   if (normalized === 'PAID' || status === 'paid') return 'Pago';
-   if (normalized === 'OVERDUE' || status === 'overdue') return 'Em Atraso';
-   return 'A Vencer';
- };
+ const contractTransactions = useMemo(
+   () => transactions.filter((transaction) => transaction.contractId === selectedContract?.id),
+   [selectedContract?.id, transactions],
+ );
+ const receivableReconciliation = useMemo(
+   () => reconcileReceivableTransactions(realCharges, contractTransactions),
+   [contractTransactions, realCharges],
+ );
 
  // --- Derive charges from React Query + legacy CRMContext transactions ---
  const charges = useMemo(() => {
@@ -257,6 +275,9 @@ export function Rentals() {
    const apiCharges = realCharges.map((c) => {
      const reminders = c.reminders_sent ?? [];
      const lastReminder = reminders.length > 0 ? reminders[reminders.length - 1] : null;
+     const mappedStatus = mapChargeStatus(c.status);
+     const displayStatus = mappedStatus === 'Pendente' ? 'A Vencer' : mappedStatus;
+     const amounts = chargeReceivableAmounts(c);
      return {
        id: c.id,
        description: c.description || `Cobrança ${c.reference_month}`,
@@ -264,43 +285,86 @@ export function Rentals() {
        value: c.total_amount,
        dueDate: c.due_date ? c.due_date.split('T')[0] : '',
        paymentDate: c.paid_at ? c.paid_at.split('T')[0] : null,
-       status: mapChargeStatus(c.status),
+       status: displayStatus,
+       filterStatus: mappedStatus === 'Cancelada' || mappedStatus === 'Reversada' ? 'Encerrada' : displayStatus,
        method: c.payment_method || null,
        remindersCount: reminders.length,
        lastReminderAt: lastReminder?.sent_at ?? null,
        remindersSent: reminders,
        referenceMonth: c.reference_month,
        _source: 'charge' as const,
+       _charge: c,
+       _canMarkPaid: availableChargeActions(c.status).includes('pay') && amounts.pending + amounts.overdue > 0,
+       _canNotify: availableChargeActions(c.status).includes('notify'),
+       _remainingAmount: amounts.pending + amounts.overdue,
+       _includedInTotals: true,
+       _paidAmount: amounts.paid,
+       _pendingAmount: amounts.pending,
+       _lateAmount: amounts.overdue,
      };
    });
 
-   const txCharges = transactions
-     .filter((t) => t.contractId === selectedContract.id && t.type === 'receita' && t.dueDate)
-     .map((t) => ({
+   const unresolvedProjectionIDs = new Set(receivableReconciliation.unresolvedProjectionIDs);
+   const txCharges = receivableReconciliation.transactions
+     .filter((t) => t.dueDate)
+     .map((t) => {
+       const unresolved = unresolvedProjectionIDs.has(t.id);
+       const canonicalStatus = normalizeStatus('transaction', t.status);
+       const status = unresolved
+         ? 'A apurar'
+         : canonicalStatus === 'pago'
+           ? 'Pago'
+           : canonicalStatus === 'vencido'
+             ? 'Em Atraso'
+             : canonicalStatus === 'parcial'
+               ? 'Parcial'
+               : canonicalStatus === 'cancelado' || canonicalStatus === 'revertido'
+                 ? 'Encerrada'
+                 : 'A Vencer';
+       const amounts = unresolved
+         ? { paid: 0, pending: 0, overdue: 0 }
+         : transactionReceivableAmounts(t);
+       return {
        id: t.id,
        description: t.description,
        type: t.category || 'Outros',
        value: t.value,
        dueDate: t.dueDate!,
        paymentDate: t.paymentDate || null,
-       status: t.status === 'Pendente' ? 'A Vencer' : t.status,
+       status,
+       filterStatus: status,
        method: t.paymentMethod || null,
        remindersCount: 0,
        lastReminderAt: null,
        remindersSent: [] as { sent_at: string; channels: string[]; recipient?: string; sent_by?: string; sent_by_label?: string }[],
        referenceMonth: t.month ?? '',
        _source: 'transaction' as const,
-     }));
+       _charge: undefined,
+       _canMarkPaid: false,
+       _canNotify: false,
+       _remainingAmount: 0,
+       _includedInTotals: !unresolved,
+       _paidAmount: amounts.paid,
+       _pendingAmount: amounts.pending,
+       _lateAmount: amounts.overdue,
+     };
+   });
 
    return [...apiCharges, ...txCharges].sort((a, b) => b.dueDate.localeCompare(a.dueDate));
- }, [selectedContract, transactions, realCharges]);
+ }, [realCharges, receivableReconciliation, selectedContract]);
 
  // --- Repasses for the selected contract: /transfers via React Query ---
  const { data: realTransfers = [] } = useContractTransfersQuery(selectedContract?.id);
+ const transferReconciliation = useMemo(
+   () => reconcileTransferTransactions(realTransfers, contractTransactions),
+   [contractTransactions, realTransfers],
+ );
 
  const repasses = useMemo(() => {
    if (!selectedContract) return [];
-   const apiRepasses = realTransfers.map((t) => ({
+   const apiRepasses = realTransfers.map((t) => {
+     const presentation = getOwnerTransferPresentation(t);
+     return {
      id: t.id,
      month: t.reference_month || '',
      grossRent: t.gross_rent || 0,
@@ -308,7 +372,9 @@ export function Rentals() {
      maintenanceDeductions: t.maintenance_deductions || 0,
      utilityDeductions: 0,
      netRepasse: t.net_amount || 0,
-     status: t.status === 'PROCESSED' || t.status === 'processed' ? 'Processado' : 'Pendente',
+     status: presentation.status,
+     action: presentation.action,
+     settlementReady: presentation.settlementReady,
      paymentDate: t.processed_at ? t.processed_at.split('T')[0] : null,
      approvedAt: t.approved_at ?? null,
      approvedBy: t.approved_by ?? null,
@@ -317,9 +383,11 @@ export function Rentals() {
      processedBy: t.processed_by ?? null,
      processedLabel: t.history?.find((h) => h.action === 'processed')?.actor_label ?? null,
      history: t.history ?? [],
-   }));
-   const txRepasses = transactions
-     .filter((t) => t.contractId === selectedContract.id && t.type === 'repasse')
+     _source: 'transfer' as const,
+     _transfer: t,
+   };
+   });
+   const txRepasses = transferReconciliation.transactions
      .map((t) => ({
        id: t.id,
        month: t.month || '',
@@ -328,7 +396,9 @@ export function Rentals() {
        maintenanceDeductions: t.maintenanceDeductions || 0,
        utilityDeductions: t.utilityDeductions || 0,
        netRepasse: t.value,
-       status: t.status === 'Pago' ? 'Processado' : 'Pendente',
+       status: 'A apurar' as const,
+       action: null,
+       settlementReady: false,
        paymentDate: t.paymentDate || null,
        approvedAt: null,
        approvedBy: null,
@@ -337,9 +407,11 @@ export function Rentals() {
        processedBy: null,
        processedLabel: null,
        history: [] as { at: string; action: string; actor?: string; actor_label?: string; note?: string }[],
+       _source: 'transaction' as const,
+       _transfer: undefined,
      }));
    return [...apiRepasses, ...txRepasses];
- }, [selectedContract, transactions, realTransfers]);
+ }, [realTransfers, selectedContract, transferReconciliation]);
 
  // --- Derive financial history from real charges + transfers (last 6 months) ---
  const financialHistory = useMemo(() => {
@@ -358,7 +430,8 @@ export function Rentals() {
  const monthMap: Record<string, { receita: number; despesa: number; repasse: number }> = {};
  window.forEach((w) => { monthMap[w.key] = { receita: 0, despesa: 0, repasse: 0 }; });
 
- // Receita = cobranças pagas no mês de referência
+ // Recebimentos brutos: inclui a parcela efetivamente paga de uma cobrança
+ // parcial e exclui estados cancelados/reversados.
  realCharges.forEach((c) => {
  if (!c.reference_month) return;
  // reference_month comes from the backend either as YYYY-MM or MM/YYYY
@@ -366,35 +439,38 @@ export function Rentals() {
  ? c.reference_month.split('/').reverse().join('-')
  : c.reference_month;
  if (!monthMap[ref]) return;
- if (c.status === 'PAID' || (c.status as any) === 'paid') {
- monthMap[ref].receita += c.total_amount || 0;
- }
+ monthMap[ref].receita += chargeReceivableAmounts(c).paid;
  });
 
- // Repasse = transfers processados/agendados no mês
+ // Repasse e deduções só entram no histórico realizado após processamento.
  realTransfers.forEach((t) => {
+ if (normalizeStatus('transfer', t.status) !== 'processado') return;
  const ref = t.reference_month;
  if (!ref || !monthMap[ref]) return;
  monthMap[ref].repasse += t.net_amount || 0;
  monthMap[ref].despesa += (t.admin_fee_amount || 0) + (t.maintenance_deductions || 0) + (t.other_deductions || 0);
  });
 
- // Legacy CRMContext transactions are layered on top for tenants that
- // haven't fully migrated yet.
- transactions
- .filter((tx) => tx.contractId === selectedContract.id)
- .forEach((tx) => {
+ // Projeções ligadas a charges/transfers já foram contabilizadas acima. Um
+ // repasse legado sem vínculo continua visível como "A apurar", mas não entra
+ // no gráfico realizado até haver identidade econômica confiável.
+ const consolidatedTransactionIDs = new Set([
+   ...receivableReconciliation.consolidatedTransactionIDs,
+   ...transferReconciliation.consolidatedTransactionIDs,
+ ]);
+ const unresolvedProjectionIDs = new Set(receivableReconciliation.unresolvedProjectionIDs);
+ contractTransactions.forEach((tx) => {
+ if (consolidatedTransactionIDs.has(tx.id) || unresolvedProjectionIDs.has(tx.id) || tx.type === 'repasse') return;
  const monthNum = tx.date.split('-')[1];
  const year = tx.date.split('-')[0];
  const key = year && monthNum ? `${year}-${monthNum}` : null;
  if (!key || !monthMap[key]) return;
- if (tx.type === 'receita' && tx.status === 'Pago') monthMap[key].receita += tx.value;
- else if (tx.type === 'despesa') monthMap[key].despesa += tx.value;
- else if (tx.type === 'repasse' && tx.status === 'Pago') monthMap[key].repasse += tx.value;
+ if (tx.type === 'receita') monthMap[key].receita += transactionReceivableAmounts(tx).paid;
+ else if (tx.type === 'despesa' && normalizeStatus('transaction', tx.status) === 'pago') monthMap[key].despesa += tx.value;
  });
 
  return window.map((w) => ({ month: w.label, ...monthMap[w.key] }));
- }, [selectedContract, transactions, realCharges, realTransfers]);
+ }, [contractTransactions, realCharges, realTransfers, receivableReconciliation, selectedContract, transferReconciliation]);
 
  const openModal = (type: ModalState, contract: any) => {
  setSelectedContract(contract);
@@ -506,7 +582,9 @@ export function Rentals() {
  );
 
  // --- Repasses filters (mirrors charges) ---
- const [repasseStatusFilter, setRepasseStatusFilter] = useState<'Todos' | 'Pendente' | 'Processado'>('Todos');
+ const [repasseStatusFilter, setRepasseStatusFilter] = useState<
+   'Todos' | 'Pendente' | 'Aprovado' | 'Processado' | 'Cancelado' | 'A apurar'
+ >('Todos');
  const [repasseSearch, setRepasseSearch] = useState<string>('');
  const deferredRepasseSearch = useDeferredValue(repasseSearch);
  const [repasseSortBy, setRepasseSortBy] = useState<'month_desc' | 'month_asc' | 'value_desc' | 'value_asc'>('month_desc');
@@ -571,12 +649,12 @@ export function Rentals() {
 
  // --- Repasses bulk selection (mirrors charges flow) ---
  const [selectedTransferIds, setSelectedTransferIds] = useState<Set<string>>(new Set());
- // Selectable = only API-backed repasses currently visible AND in a state
- // where bulk action makes sense (Pendente). Processed entries are terminal;
+ // Selectable = only API-backed repasses currently visible AND ready for
+ // approval. Processing stays individual because it requires evidence.
  // hidden ones can't be acted on without the operator seeing them first.
  const selectableTransferIds = useMemo(
-   () => filteredRepasses.filter((r) => r.status === 'Pendente' && realTransfers.some((t) => t.id === r.id)).map((r) => r.id),
-   [filteredRepasses, realTransfers]
+   () => filteredRepasses.filter((r) => r.action === 'approve').map((r) => r.id),
+   [filteredRepasses]
  );
 
  // Auto-prune when the visible repasse list changes (filter applied, query
@@ -619,15 +697,9 @@ export function Rentals() {
 
  const clearTransferSelection = () => setSelectedTransferIds(new Set());
 
- const handleBulkProcessRepasses = () => {
-   const ids = Array.from(selectedTransferIds);
-   if (ids.length === 0) return;
-   const ok = typeof window !== 'undefined'
-     ? window.confirm(`Aprovar + processar ${ids.length} repasse(s)?`)
-     : true;
-   if (!ok) return;
-   ids.forEach((id) => handleProcessRepasse(id));
-   clearTransferSelection();
+ const handleBulkApproveRepasses = () => {
+   if (selectedTransferIds.size === 0) return;
+   setBulkApprovalOpen(true);
  };
  // Local draft for the recurring payment-method inline editor in the
  // Contas tab. Keyed by account id so each card has its own
@@ -906,28 +978,18 @@ export function Rentals() {
    return leads.find((l) => l.id === ownerId);
  }, [propertyForContract, leads]);
 
- // --- Dar Baixa: prefer the real API (charge), fall back to local
- // transactions for legacy data that lives only in CRMContext. ---
- const handleMarkAsPaid = async (chargeId: string) => {
- const charge = charges.find(c => c.id === chargeId);
- if (!charge) return;
-
- if (charge._source === 'charge') {
- markChargePaidMutation.mutate({
- chargeId,
- data: {
- paid_amount: charge.value,
- payment_method: 'Manual',
- paid_at: new Date().toISOString().split('T')[0],
- },
- });
- } else {
- updateTransaction(chargeId, {
- status: 'Pago',
- paymentDate: new Date().toISOString().split('T')[0],
- paymentMethod: 'Manual',
- });
- }
+ // A baixa financeira é individual: o modal preserva pagamento parcial,
+ // método, data RFC3339, observação e comprovante. Registros legados não são
+ // alterados por ID nesta visão, pois não provam vínculo com a cobrança.
+ const handleMarkAsPaid = (chargeId: string) => {
+   const charge = charges.find((item) => item.id === chargeId);
+   if (!charge) return;
+   if (charge._source !== 'charge' || !charge._canMarkPaid) {
+     toast.warning('Este registro precisa ser revisado em Lançamentos antes da baixa.');
+     navigate('/financeiro/lancamentos');
+     return;
+   }
+   setMarkingPaidChargeId(chargeId);
  };
 
  const handleHeaderRegistrarConta = () => {
@@ -963,7 +1025,9 @@ export function Rentals() {
    } else if (action === 'account') {
      setActiveModal('vincularConta');
    } else {
-     setActiveModal('novoRepasse');
+     setView('detail');
+     setDetailTab('cobrancas');
+     toast.info('O repasse é gerado pela quitação integral da cobrança e sua composição financeira.');
    }
  };
 
@@ -1020,34 +1084,32 @@ export function Rentals() {
    );
  };
 
- // --- Processar Repasse ---
- // Repasses created via /transfers go through two states: PENDING → APPROVED
- // (after manager approval) → PROCESSED (after the bank transfer completes).
- // Both endpoints sit behind finance:approve_transfer. Legacy CRMContext
- // transactions still update via the old path.
- const handleProcessRepasse = (repasseId: string) => {
-   const repasse = repasses.find((r) => r.id === repasseId);
-   if (!repasse) return;
-   const isApiTransfer = realTransfers.some((t) => t.id === repasseId);
-   if (isApiTransfer) {
-     const transferStatus = realTransfers.find((t) => t.id === repasseId)?.status;
-     const upper = (transferStatus ?? "").toUpperCase();
-     if (upper === "PENDING" || upper === "") {
-       approveTransferMutation.mutate(repasseId, {
-         onSuccess: () => {
-           processTransferMutation.mutate(repasseId);
-         },
-       });
-     } else {
-       processTransferMutation.mutate(repasseId);
-     }
-   } else {
-     updateTransaction(repasseId, {
-       status: 'Pago',
-       paymentDate: new Date().toISOString().split('T')[0],
-     });
-     toast.success("Repasse marcado como processado");
+ const handleApproveRepasse = async (repasseId: string) => {
+   const repasse = repasses.find((item) => item.id === repasseId);
+   if (!repasse || repasse.action !== 'approve') {
+     toast.warning('Este repasse não está pronto para aprovação. Revise a composição financeira.');
+     return false;
    }
+   try {
+     await approveTransferMutation.mutateAsync(repasseId);
+     setSelectedTransferIds((current) => {
+       const next = new Set(current);
+       next.delete(repasseId);
+       return next;
+     });
+     return true;
+   } catch {
+     return false;
+   }
+ };
+
+ const handleProcessRepasse = (repasseId: string) => {
+   const repasse = repasses.find((item) => item.id === repasseId);
+   if (!repasse || repasse.action !== 'process' || !repasse._transfer) {
+     toast.warning('Apenas repasses aprovados e com cobertura canônica podem ser processados.');
+     return;
+   }
+   setProcessingTransferId(repasseId);
  };
 
  // --- Encerrar contrato ---
@@ -1142,7 +1204,7 @@ export function Rentals() {
    const term = deferredChargeSearch.trim().toLowerCase();
    let out = charges;
    if (chargeFilter !== 'Todos') {
-     out = out.filter((c) => c.status === chargeFilter);
+     out = out.filter((c) => c.filterStatus === chargeFilter);
    }
    if (periodCutoffISO) {
      out = out.filter((c) => !c.dueDate || c.dueDate >= periodCutoffISO);
@@ -1198,7 +1260,7 @@ export function Rentals() {
  }, [filteredCharges]);
 
  const visibleSelectableIds = useMemo(
-   () => filteredCharges.filter((c) => c._source === 'charge').map((c) => c.id),
+   () => filteredCharges.filter((c) => c._source === 'charge' && c._canMarkPaid).map((c) => c.id),
    [filteredCharges]
  );
 
@@ -1229,21 +1291,17 @@ export function Rentals() {
 
  const clearChargeSelection = () => setSelectedChargeIds(new Set());
 
- // Bulk handlers: fire-and-forget sequential dispatch so the operator sees
- // each request hit the API and the toast feedback piles up naturally. For
- // very large batches a Promise.all would be faster, but sequential keeps
- // the UI calmer and avoids hammering the comm service.
- const handleBulkMarkPaid = async () => {
+ // Pagamento exige conferência individual de valor, método e evidência. A
+ // seleção múltipla continua útil para lembretes, mas nunca dispara baixas em
+ // massa com dados presumidos.
+ const handleBulkMarkPaid = () => {
    const ids = Array.from(selectedChargeIds);
    if (ids.length === 0) return;
-   const ok = typeof window !== 'undefined'
-     ? window.confirm(`Marcar ${ids.length} cobrança(s) como paga(s)?`)
-     : true;
-   if (!ok) return;
-   for (const id of ids) {
-     await handleMarkAsPaid(id);
+   if (ids.length !== 1) {
+     toast.info('A baixa exige conferência individual. Selecione uma cobrança por vez.');
+     return;
    }
-   clearChargeSelection();
+   handleMarkAsPaid(ids[0]);
  };
 
  const handleBulkNotify = async () => {
@@ -1265,12 +1323,26 @@ export function Rentals() {
    clearChargeSelection();
  };
 
- const chargeStats = {
- total: charges.reduce((s, c) => s + c.value, 0),
- paid: charges.filter(c => c.status === 'Pago').reduce((s, c) => s + c.value, 0),
- overdue: charges.filter(c => c.status === 'Em Atraso').reduce((s, c) => s + c.value, 0),
- pending: charges.filter(c => c.status === 'A Vencer').reduce((s, c) => s + c.value, 0),
- };
+ const chargeStats = charges.reduce(
+   (stats, charge) => {
+     if (charge._includedInTotals === false) return stats;
+     stats.paid += charge._paidAmount;
+     stats.overdue += charge._lateAmount;
+     stats.pending += charge._pendingAmount;
+     stats.total += charge._paidAmount + charge._lateAmount + charge._pendingAmount;
+     return stats;
+   },
+   { total: 0, paid: 0, overdue: 0, pending: 0 },
+ );
+ const markingPaidCharge = markingPaidChargeId
+   ? realCharges.find((charge) => charge.id === markingPaidChargeId) ?? null
+   : null;
+ const receiptCharge = receiptChargeId
+   ? realCharges.find((charge) => charge.id === receiptChargeId) ?? null
+   : null;
+ const processingTransfer = processingTransferId
+   ? realTransfers.find((transfer) => transfer.id === processingTransferId) ?? null
+   : null;
 
  // ====== SIDE PANEL (Cobrancas config / Reajuste) ======
  // ====== TAB: VISAO GERAL ======
@@ -1339,12 +1411,58 @@ export function Rentals() {
  onClose={() => setActiveModal('none')}
  />
  )}
- {activeModal === 'novoRepasse' && selectedContract && (
- <NovoRepasseModal
- contract={selectedContract}
- onClose={() => setActiveModal('none')}
+ {markingPaidCharge && (
+ <MarkPaidModal
+ chargeId={markingPaidCharge.id}
+ defaultAmount={chargeReceivableAmounts(markingPaidCharge).pending + chargeReceivableAmounts(markingPaidCharge).overdue}
+ charge={markingPaidCharge}
+ onClose={() => setMarkingPaidChargeId(null)}
+ onSave={async (chargeId, data) => {
+   await markChargePaidMutation.mutateAsync({ chargeId, data });
+   setSelectedChargeIds((current) => {
+     const next = new Set(current);
+     next.delete(chargeId);
+     return next;
+   });
+ }}
  />
  )}
+ {receiptCharge && selectedContract && (
+ <ChargeReceiptModal
+ charge={receiptCharge}
+ payerName={selectedContract.client}
+ contractDisplayID={selectedContract.display_id ?? selectedContract.id}
+ onClose={() => setReceiptChargeId(null)}
+ />
+ )}
+ {processingTransfer && (
+ <ProcessRepasseModal
+ transferId={processingTransfer.id}
+ transfer={processingTransfer}
+ onClose={() => setProcessingTransferId(null)}
+ onProcess={async (transferId, evidence) => {
+   await processTransferMutation.mutateAsync({ transferId, evidence });
+ }}
+ />
+ )}
+ <ConfirmDialog
+ open={bulkApprovalOpen}
+ title="Aprovar repasses selecionados"
+ description={`Aprovar ${selectedTransferIds.size} repasse(s) com composição financeira conferida? O processamento bancário continuará individual e exigirá comprovante.`}
+ confirmLabel="Aprovar selecionados"
+ variant="warning"
+ onCancel={() => setBulkApprovalOpen(false)}
+ onConfirm={async () => {
+   const ids = Array.from(selectedTransferIds).filter((id) =>
+     repasses.some((repasse) => repasse.id === id && repasse.action === 'approve'),
+   );
+   for (const id of ids) {
+     await approveTransferMutation.mutateAsync(id);
+   }
+   clearTransferSelection();
+   setBulkApprovalOpen(false);
+ }}
+ />
  {activeModal === 'vincularConta' && selectedContract && (
  <UtilityAccountModal
  contract={selectedContract}
@@ -1427,7 +1545,13 @@ export function Rentals() {
  <p className="text-[10px] text-muted-foreground uppercase tracking-wider mb-1">Status</p>
  <span className={clsx(
  "inline-flex items-center gap-1.5 py-0.5 px-2 rounded-full text-[10px] font-bold border uppercase tracking-wider",
- auditTransfer.status === 'Processado' ? "bg-status-ok-soft text-status-ok border-status-ok/30" : "bg-status-warning-soft text-status-warning border-status-warning/30"
+ auditTransfer.status === 'Processado'
+   ? "bg-status-ok-soft text-status-ok border-status-ok/30"
+   : auditTransfer.status === 'Aprovado'
+     ? "bg-status-info-soft text-status-info border-status-info/30"
+     : auditTransfer.status === 'Pendente'
+       ? "bg-status-warning-soft text-status-warning border-status-warning/30"
+       : "bg-muted text-muted-foreground border-border"
  )}>{auditTransfer.status}</span>
  </div>
  </div>
@@ -1439,14 +1563,28 @@ export function Rentals() {
  size="sm"
  onClick={() => handleDownloadRepasseReceipt(auditTransfer.id)}
  ><Download className="w-3.5 h-3.5" /> Baixar PDF</Button>
- {auditTransfer.status === 'Pendente' && (
+ {perms.financeApproveTransfer && auditTransfer.action === 'approve' && (
  <Button
  variant="outline"
  size="sm"
- onClick={() => handleProcessRepasse(auditTransfer.id)}
- disabled={approveTransferMutation.isPending || processTransferMutation.isPending}
+ onClick={async () => {
+   if (await handleApproveRepasse(auditTransfer.id)) setAuditTransferId(null);
+ }}
+ disabled={approveTransferMutation.isPending}
  className="text-status-ok hover:text-status-ok bg-status-ok-soft hover:bg-status-ok/20 border-status-ok/30"
- ><Banknote className="w-3.5 h-3.5" /> Aprovar e Processar</Button>
+ ><CheckCircle2 className="w-3.5 h-3.5" /> Aprovar</Button>
+ )}
+ {perms.financeApproveTransfer && auditTransfer.action === 'process' && (
+ <Button
+ variant="outline"
+ size="sm"
+ onClick={() => {
+   setAuditTransferId(null);
+   handleProcessRepasse(auditTransfer.id);
+ }}
+ disabled={processTransferMutation.isPending}
+ className="text-status-ok hover:text-status-ok bg-status-ok-soft hover:bg-status-ok/20 border-status-ok/30"
+ ><Banknote className="w-3.5 h-3.5" /> Processar com comprovante</Button>
  )}
  </div>
 
@@ -1543,7 +1681,9 @@ export function Rentals() {
  "inline-flex items-center gap-1.5 py-0.5 px-2 rounded-full text-[10px] font-bold border uppercase tracking-wider",
  auditCharge.status === 'Pago' ? "bg-status-ok-soft text-status-ok border-status-ok/30" :
  auditCharge.status === 'A Vencer' ? "bg-status-info-soft text-status-info border-status-info/30" :
- "bg-status-critical-soft text-status-critical border-status-critical/30"
+ auditCharge.status === 'Em Atraso' ? "bg-status-critical-soft text-status-critical border-status-critical/30" :
+ auditCharge.status === 'Parcial' ? "bg-status-warning-soft text-status-warning border-status-warning/30" :
+ "bg-muted text-muted-foreground border-border"
  )}>{auditCharge.status}</span>
  </div>
  <div>
@@ -1554,8 +1694,9 @@ export function Rentals() {
 
  {/* Ações disponíveis no painel */}
  <div className="flex flex-wrap gap-2">
- {auditCharge.status !== 'Pago' && auditCharge._source === 'charge' && (
+ {auditCharge._source === 'charge' && (
  <>
+ {perms.chargesWrite && auditCharge._canNotify && (
  <Button
  variant="outline"
  size="sm"
@@ -1563,12 +1704,15 @@ export function Rentals() {
  loading={notifyChargeMutation.isPending}
  loadingText="Enviando…"
  ><Send className="w-3.5 h-3.5" /> Enviar Lembrete Agora</Button>
+ )}
+ {perms.financeWrite && auditCharge._canMarkPaid && (
  <Button
  variant="outline"
  size="sm"
  onClick={() => handleMarkAsPaid(auditCharge.id)}
  className="text-status-ok hover:text-status-ok bg-status-ok-soft hover:bg-status-ok/20 border-status-ok/30"
  ><CheckCircle2 className="w-3.5 h-3.5" /> Dar Baixa</Button>
+ )}
  </>
  )}
  </div>
@@ -1679,6 +1823,7 @@ export function Rentals() {
  setChargePeriod={setChargePeriod}
  setAuditChargeId={setAuditChargeId}
  handleMarkAsPaid={handleMarkAsPaid}
+ handleViewChargeReceipt={setReceiptChargeId}
  handleSendChargeReminder={handleSendChargeReminder}
  realTransfers={realTransfers}
  repasses={repasses}
@@ -1704,7 +1849,8 @@ export function Rentals() {
  toggleTransferSelected={toggleTransferSelected}
  toggleSelectAllTransfers={toggleSelectAllTransfers}
  clearTransferSelection={clearTransferSelection}
- handleBulkProcessRepasses={handleBulkProcessRepasses}
+ handleBulkApproveRepasses={handleBulkApproveRepasses}
+ handleApproveRepasse={handleApproveRepasse}
  handleProcessRepasse={handleProcessRepasse}
  />
  ) : (

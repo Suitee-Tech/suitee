@@ -121,9 +121,11 @@ describe("FinanceContext.updateTransaction", () => {
     mocks.toastError.mockReset();
     mocks.can.mockClear();
 
-    mocks.transactionGetAll.mockResolvedValue({ data: [transactionDto()] });
+    // Envelope paginado como o backend devolve (response.Paginated): sem
+    // `meta.limit` a listagem não tem como provar que veio completa.
+    mocks.transactionGetAll.mockResolvedValue({ data: [transactionDto()], meta: { total: 1, limit: 100, page: 1, total_pages: 1 } });
     mocks.transactionDelete.mockResolvedValue(undefined);
-    mocks.transferGetAll.mockResolvedValue({ data: [] });
+    mocks.transferGetAll.mockResolvedValue({ data: [], meta: { total: 0, limit: 100, page: 1, total_pages: 0 } });
   });
 
   it("reconcilia o estado otimista com a resposta persistida", async () => {
@@ -163,7 +165,9 @@ describe("FinanceContext.updateTransaction", () => {
         transactionDto({ id: "tx-paid", status: "PAID" }),
         transactionDto({ id: "tx-overdue", status: "OVERDUE" }),
         transactionDto({ id: "tx-reversed", status: "REVERSED" }),
+        transactionDto({ id: "tx-cancelled", status: "CANCELLED" }),
       ],
+      meta: { total: 5, limit: 100, page: 1, total_pages: 1 },
     });
 
     render(
@@ -172,12 +176,13 @@ describe("FinanceContext.updateTransaction", () => {
       </FinanceProvider>,
     );
 
-    await waitFor(() => expect(finance.transactions).toHaveLength(4));
+    await waitFor(() => expect(finance.transactions).toHaveLength(5));
     expect(finance.transactions.map((tx) => tx.status)).toEqual([
       "Pendente",
       "Pago",
       "Em Atraso",
-      "Pago",
+      "Estornado",
+      "Cancelado",
     ]);
   });
 
@@ -310,7 +315,7 @@ describe("FinanceContext.updateTransaction", () => {
   });
 
   it("recarrega o repasse quando uma API legada responde data nula ao aprovar", async () => {
-    mocks.transferGetAll.mockResolvedValue({ data: [ownerTransfer()] });
+    mocks.transferGetAll.mockResolvedValue({ data: [ownerTransfer()], meta: { total: 1, limit: 100, page: 1, total_pages: 1 } });
     mocks.transferApprove.mockResolvedValue({ data: null });
     mocks.transferGetById.mockResolvedValue({
       data: ownerTransfer({ status: "APPROVED", approved_by: "operator-1" }),

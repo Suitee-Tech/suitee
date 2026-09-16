@@ -174,6 +174,9 @@ type Deal struct {
 	// deal is later transferred between leads (rare).
 	LeadID   string `json:"lead_id,omitempty" bson:"lead_id,omitempty"`
 	BrokerID string `json:"broker_id" bson:"broker_id" validate:"required"` // Primary responsible broker
+	// RecommendedPropertyID é o imóvel que o corretor recomenda explicitamente
+	// ao cliente (exibido no portal como "Sugestão do seu corretor").
+	RecommendedPropertyID string `json:"recommended_property_id,omitempty" bson:"recommended_property_id,omitempty"`
 
 	Value      float64 `json:"value" bson:"value" validate:"gt=0"`
 	Commission float64 `json:"commission" bson:"commission"`

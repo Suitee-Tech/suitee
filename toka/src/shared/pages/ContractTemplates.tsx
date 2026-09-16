@@ -19,6 +19,7 @@ import {
   inspectDocxTemplate,
   replaceDocxText,
   replaceDocxVariable,
+  fileToBase64,
 } from "../utils/docx";
 
 const EDITOR_USER = { name: "Admin", email: "admin@suitee.com" };
@@ -54,14 +55,6 @@ const base64ToFile = (base64: string, filename: string): File => {
   }
 };
 
-const fileToBase64 = (file: File | Blob): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = (error) => reject(error);
-  });
-};
 
 /**
  * Lê o texto renderizado nas coordenadas (x, y) usando caretRangeFromPoint.

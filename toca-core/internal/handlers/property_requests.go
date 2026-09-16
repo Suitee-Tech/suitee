@@ -15,7 +15,7 @@ type CreatePropertyRequest struct {
 	PublicationStatus property.PublicationStatus `json:"publication_status" binding:"required,oneof=draft published"`
 
 	PropertyType property.PropertyType      `json:"property_type" binding:"required,oneof=apartment house land commercial"`
-	ListingType  property.ListingType       `json:"listing_type" binding:"required,oneof=sale rent"`
+	ListingType  property.ListingType       `json:"listing_type" binding:"required,oneof=sale rent exchange"`
 	Condition    property.PropertyCondition `json:"condition" binding:"required,oneof=new used under_construction"`
 
 	Address address.Address `json:"address"`

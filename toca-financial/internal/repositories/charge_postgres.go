@@ -138,15 +138,23 @@ func (r *chargePostgresRepository) UpdateIfVersion(ctx context.Context, c *charg
 	if err != nil {
 		return false, fmt.Errorf("encode charge metadata: %w", err)
 	}
+	// Passa o versão esperada como string UTC RFC3339 (em vez de time.Time)
+	// para eliminar a ambiguidade de encoding do driver em comparação
+	// `timestamptz = $param` — o mesmo instante pode ser serializado com
+	// offset de fuso diferente e nunca casar, gerando "modified concurrently".
+	expectedStr := ""
+	if !expected.IsZero() {
+		expectedStr = expected.UTC().Format(time.RFC3339Nano)
+	}
 	result, err := r.db.Exec(ctx, `UPDATE financial.charges
 		SET metadata = $1
 		WHERE id = $2
 		  AND tenant_id = $3
 		  AND deleted_at IS NULL
 		  AND (
-			NULLIF(metadata->>'updated_at', '')::timestamptz = $4
+			NULLIF(metadata->>'updated_at', '')::timestamptz = NULLIF($4, '')::timestamptz
 			OR ($5 AND NOT (metadata ? 'updated_at'))
-		  )`, string(metadata), c.ID, c.TenantID, expected, expected.IsZero())
+		  )`, string(metadata), c.ID, c.TenantID, expectedStr, expected.IsZero())
 	if err != nil {
 		return false, err
 	}
@@ -192,7 +200,7 @@ func (r *chargePostgresRepository) List(ctx context.Context, tenantID, contractI
 	}
 
 	args = append(args, limit, offset)
-	query := fmt.Sprintf("SELECT metadata FROM financial.charges %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	query := fmt.Sprintf("SELECT metadata FROM financial.charges %s ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
@@ -251,7 +259,7 @@ func (r *chargePostgresRepository) ListByPartyIDs(ctx context.Context, tenantID 
 	}
 
 	args = append(args, limit, offset)
-	query := fmt.Sprintf("SELECT metadata FROM financial.charges %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	query := fmt.Sprintf("SELECT metadata FROM financial.charges %s ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
@@ -454,7 +462,7 @@ func (r *chargePostgresRepository) Search(ctx context.Context, tenantID string, 
 	}
 
 	args = append(args, limit, offset)
-	query := fmt.Sprintf("SELECT metadata FROM financial.charges %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	query := fmt.Sprintf("SELECT metadata FROM financial.charges %s ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err

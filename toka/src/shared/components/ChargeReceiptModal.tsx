@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { Printer, X, Download } from "lucide-react";
 import { Charge } from "../services/charge.service";
-import { formatMoneyBR } from "../utils/format";
+import { formatMoneyBR, formatCompetencia, formatISODateBR, formatDateTimeBR as _formatDateTimeBR } from "../utils/format";
 import { Button } from "../ui/button";
 
 interface ChargeReceiptModalProps {
@@ -53,30 +53,12 @@ const TYPE_LABEL: Record<string, string> = {
 
 function formatDateBR(iso?: string): string {
   if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleDateString("pt-BR", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
-  } catch {
-    return iso;
-  }
+  return formatISODateBR(iso) || "—";
 }
 
 function formatDateTimeBR(iso?: string): string {
   if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleString("pt-BR", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return iso;
-  }
+  return _formatDateTimeBR(iso) || "—";
 }
 
 // ChargeReceiptModal renders the charge as a thermal-printer-style fiscal
@@ -208,7 +190,7 @@ export function ChargeReceiptModal({
             <KeyValue label="N° da cobrança" value={charge.id.slice(0, 8).toUpperCase()} />
             {contractDisplayID && <KeyValue label="Contrato" value={contractDisplayID} />}
             <KeyValue label="Tipo" value={typeLabel} />
-            <KeyValue label="Referência" value={charge.reference_month || "—"} />
+            <KeyValue label="Referência" value={formatCompetencia(charge.reference_month)} />
             <KeyValue label="Emitido em" value={formatDateTimeBR(charge.created_at)} />
             <KeyValue label="Vencimento" value={formatDateBR(charge.due_date)} bold />
           </div>

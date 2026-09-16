@@ -52,7 +52,7 @@ func (s *stubMessageRepo) GetMessage(ctx context.Context, id, tenantID, accountI
 func (s *stubMessageRepo) GetMessages(ctx context.Context, channelID, tenantID string, limit, offset int) ([]*message.Message, int, error) {
 	return nil, 0, nil
 }
-func (s *stubMessageRepo) SearchMessages(ctx context.Context, tenantID, accountID string, channelIDs []string, query, tag string, limit, offset int) ([]*message.Message, int, error) {
+func (s *stubMessageRepo) SearchMessages(ctx context.Context, tenantID, accountID string, channelIDs []string, query, hashtag, mention string, limit, offset int) ([]*message.Message, int, error) {
 	return nil, 0, nil
 }
 func (s *stubMessageRepo) UpdateMessageContent(ctx context.Context, id, tenantID, accountID, content string) error {
@@ -71,6 +71,12 @@ func (s *stubMessageRepo) SaveMessage(ctx context.Context, msg *message.Message)
 
 func (s *stubMessageRepo) GetChannel(ctx context.Context, id, tenantID string) (*message.Channel, error) {
 	return nil, nil
+}
+func (s *stubMessageRepo) GetChannelByID(ctx context.Context, id string) (*message.Channel, error) {
+	return nil, errors.New("not found")
+}
+func (s *stubMessageRepo) FindDirectChannel(ctx context.Context, participants []string) (*message.Channel, error) {
+	return nil, errors.New("not found")
 }
 func (s *stubMessageRepo) ListChannels(ctx context.Context, tenantID, accountID, role string) ([]*message.Channel, error) {
 	return nil, nil
