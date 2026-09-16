@@ -153,6 +153,13 @@ interface AIChatProps {
   user?: AIChatUser;
 }
 
+// WATCHDOG_SILENCIO_MS é o tempo sem NENHUM evento antes de considerar o stream
+// morto. Não é o tempo máximo de uma resposta: com stream já iniciado, silêncio
+// é o modelo inferindo, e abortar aí descarta a resposta (o backend cancela a
+// geração e nada é persistido). O valor cobre com folga os piores casos medidos
+// (10 a 36 segundos antes da correção de payload).
+const WATCHDOG_SILENCIO_MS = 180_000;
+
 export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AIChatProps) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -182,6 +189,9 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   const automaticRetryRef = useRef(false);
   const lastEventAtRef = useRef(0);
   const watchdogAbortedRef = useRef(false);
+  // Qualquer evento SSE conta como sinal de vida — inclusive `tool_start`, que
+  // chega antes do texto.
+  const recebeuEventoRef = useRef(false);
   // O stream pode fechar sem `done` nem `error` — o backend perde a conexão no
   // meio (ferramenta MCP falhando, por exemplo) e o `chatStream` resolve como se
   // tivesse acabado. Sem esta marca, o `finally` não distingue "terminou" de
@@ -710,6 +720,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     abortRef.current?.abort();
     gotAssistantMessageRef.current = false;
     watchdogAbortedRef.current = false;
+    recebeuEventoRef.current = false;
     conclusaoRecebidaRef.current = false;
     erroRecebidoRef.current = false;
     ultimaBolhaRef.current = null;
@@ -737,7 +748,22 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     let watchdog: number | undefined;
     try {
       watchdog = window.setInterval(() => {
-        if (Date.now() - lastEventAtRef.current > 45_000) {
+        const silencio = Date.now() - lastEventAtRef.current;
+        // Silêncio só significa problema se NENHUM evento chegou.
+        //
+        // O modelo fica quieto enquanto infere — e com volume grande de dados
+        // isso levava dezenas de segundos. O watchdog antigo (45s) abortava
+        // nesse silêncio normal, o backend recebia o cancelamento e PARAVA de
+        // gerar, e a resposta nunca era persistida. Era um watchdog que
+        // transformava lentidão em resposta perdida.
+        //
+        // Com stream já iniciado, o silêncio é inferência em andamento: esperar
+        // é o comportamento correto, e a recuperação da resposta persistida
+        // cobre a queda real. O watchdog fica como rede para o caso de o stream
+        // nunca ter produzido nada.
+        const recebeuAlgo = gotAssistantMessageRef.current || recebeuEventoRef.current;
+        if (silencio > WATCHDOG_SILENCIO_MS && !recebeuAlgo) {
+          console.warn(`[Suitee Intelligence] nenhum evento em ${Math.round(silencio / 1000)}s; abortando`);
           watchdogAbortedRef.current = true;
           abortRef.current?.abort();
         }
@@ -748,6 +774,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         screenContext,
         (evt) => {
           lastEventAtRef.current = Date.now();
+          recebeuEventoRef.current = true;
           // Debug: loga eventos SSE para diagnosticar falhas silenciosas
           if (import.meta.env.DEV) {
             const preview = evt.type === "message_delta"
