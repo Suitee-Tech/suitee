@@ -1,0 +1,59 @@
+package services
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
+)
+
+type portalVisitDeals struct {
+	*inMemoryDealRepo
+	selected *deal.Deal
+}
+
+func (r portalVisitDeals) FindBySignerIdentity(context.Context, string, string) ([]*deal.Deal, error) {
+	return []*deal.Deal{r.selected}, nil
+}
+
+type portalVisitProperties struct {
+	PropertyRepository
+	tenant, id string
+}
+
+func (r *portalVisitProperties) GetSummaryByID(_ context.Context, tenant, id string, _ deal.Type) (*portal.PropertySummary, error) {
+	r.tenant, r.id = tenant, id
+	return &portal.PropertySummary{ID: id, Title: "Imóvel escolhido"}, nil
+}
+
+type portalVisitTransport func(*http.Request) (*http.Response, error)
+
+func (f portalVisitTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestPortalDealVisitUsesChosenPropertyAndPendingStatus(t *testing.T) {
+	d := &deal.Deal{ID: "deal", TenantID: "11111111-1111-4111-8111-111111111111", PropertyID: "original", BrokerID: "broker", CustomerID: "lead"}
+	properties := &portalVisitProperties{}
+	base := clients.NewBaseClient("http://calendar.test")
+	base.InternalAPIKey = "test-key"
+	var payload clients.CreateAppointmentRequest
+	base.HTTPClient.Transport = portalVisitTransport(func(r *http.Request) (*http.Response, error) {
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader(`{"data":{"id":"visit"}}`)), Header: http.Header{}}, nil
+	})
+	svc := &DealService{repo: portalVisitDeals{newInMemoryDealRepo(d), d}, propertyRepo: properties, calendarClient: &clients.CalendarClient{BaseClient: base}}
+	_, err := svc.CreateMyDealAppointment(context.Background(), "client", "client@example.test", "Lucas", "deal", portal.CreateAppointmentRequest{PropertyID: "selected", Date: "2099-10-20", Time: "14:00", EndTime: "15:30", Description: "Garagem"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload.PropertyID != "selected" || properties.tenant != d.TenantID || properties.id != "selected" || payload.Status != "Pendente" || payload.EndTime != "15:30" || payload.Description != "Garagem" || payload.CustomerAccountID != "client" || payload.DealID != d.ID {
+		t.Fatalf("incorrect portal appointment: %#v", payload)
+	}
+}

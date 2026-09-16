@@ -192,6 +192,8 @@ export interface Appointment {
  propertyId?: string;
  contractId?: string;
  leadId?: string;
+ requestedByClient?: boolean;
+ customerAccountId?: string;
  isAllDay?: boolean;
  reminder?: number; // minutes before
  createdAt: string;

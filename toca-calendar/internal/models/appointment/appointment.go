@@ -9,6 +9,8 @@ import (
 type Status string
 
 const (
+	StatusPendente    Status = "Pendente"
+	StatusReagendado  Status = "Reagendado"
 	StatusAgendado    Status = "Agendado"
 	StatusConfirmado  Status = "Confirmado"
 	StatusEmAndamento Status = "Em Andamento"

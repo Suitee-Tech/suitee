@@ -8,6 +8,9 @@ type AppointmentUpdatedEventPayload struct {
 	TenantID          string `json:"tenant_id"`
 	Status            string `json:"status"`
 	Date              string `json:"date"`
+	Time              string `json:"time,omitempty"`
+	EndTime           string `json:"end_time,omitempty"`
+	LeadID            string `json:"lead_id,omitempty"`
 	CustomerAccountID string `json:"customer_account_id"`
 }
 

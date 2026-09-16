@@ -1,7 +1,6 @@
 package service
 
 import (
-	"strings"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -14,15 +13,15 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/clients"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/domain"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/metrics"
 	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
-	"github.com/oginoino/toca/pkg/clients"
-	"github.com/oginoino/toca/pkg/domain"
-	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 	"github.com/oginoino/toca/toca-crm/internal/repository"
 )
@@ -75,7 +74,7 @@ type LeadService struct {
 	// matched-properties responde "lookup client not configured" e a
 	// rota continua respondendo 500 com mensagem clara.
 	propertyClient propertyLookup
-	calendarClient *clients.CalendarClient
+	calendarClient visitCalendar
 	commClient     *clients.CommClient
 
 	// crossRepo reads core.partnerships to resolve which partner companies
@@ -111,7 +110,7 @@ func (s *LeadService) WithPropertyClient(c propertyLookup) *LeadService {
 
 // WithCalendarClient wires the calendar service client used to sync the
 // lead visit as a real event in the broker's agenda.
-func (s *LeadService) WithCalendarClient(c *clients.CalendarClient) *LeadService {
+func (s *LeadService) WithCalendarClient(c visitCalendar) *LeadService {
 	s.calendarClient = c
 	return s
 }
@@ -970,20 +969,23 @@ type ClientVisitRequestedEvent struct {
 	AppointmentID string `json:"appointment_id"`
 }
 
-func (e ClientVisitRequestedEvent) EventID() string { return fmt.Sprintf("%s-%s-%s", e.Name(), e.LeadID, e.Date+ " "+ e.Time) }
+func (e ClientVisitRequestedEvent) EventID() string {
+	return fmt.Sprintf("%s-%s-%s", e.Name(), e.LeadID, e.Date+" "+e.Time)
+}
 func (e ClientVisitRequestedEvent) Name() string         { return "client.visit.requested" }
 func (e ClientVisitRequestedEvent) Payload() interface{} { return e }
 
 // ClientVisitConfirmedEvent é publicado quando o corretor confirma a visita.
 type ClientVisitConfirmedEvent struct {
-	LeadID     string `json:"lead_id"`
-	BrokerID   string `json:"broker_id"`
-	TenantID   string `json:"tenant_id"`
+	LeadID      string `json:"lead_id"`
+	BrokerID    string `json:"broker_id"`
+	TenantID    string `json:"tenant_id"`
 	ClientEmail string `json:"client_email"`
-	Date       string `json:"date"`
-	Time       string `json:"time"`
+	Date        string `json:"date"`
+	Time        string `json:"time"`
 }
-func (e ClientVisitConfirmedEvent) EventID() string { return fmt.Sprintf("%s-%s", e.Name(), e.LeadID) }
+
+func (e ClientVisitConfirmedEvent) EventID() string      { return fmt.Sprintf("%s-%s", e.Name(), e.LeadID) }
 func (e ClientVisitConfirmedEvent) Name() string         { return "client.visit.confirmed" }
 func (e ClientVisitConfirmedEvent) Payload() interface{} { return e }
 
@@ -1087,122 +1089,19 @@ func (s *LeadService) InviteClient(ctx context.Context, id string) error {
 // Para um cliente convidado (account_id), devolve o(s) lead(s) ligado(s) e,
 // quando houver preferências de busca, os imóveis recomendados (match #415).
 type ClientPortalOverviewLead struct {
-	ID                    string             `json:"id"`
-	Name                  string             `json:"name"`
-	Email                 string             `json:"email"`
-	Phone                 string             `json:"phone"`
-	Interest              *lead.LeadProperty `json:"interest,omitempty"`
-	HasPreferences        bool               `json:"has_preferences"`
-	RecommendedPropertyID string             `json:"recommended_property_id,omitempty"`
+	ID                    string               `json:"id"`
+	Name                  string               `json:"name"`
+	Email                 string               `json:"email"`
+	Phone                 string               `json:"phone"`
+	Interest              *lead.LeadProperty   `json:"interest,omitempty"`
+	HasPreferences        bool                 `json:"has_preferences"`
+	RecommendedPropertyID string               `json:"recommended_property_id,omitempty"`
 	RecommendedProperty   *clients.PropertyDTO `json:"recommended_property,omitempty"`
-	BrokerName            string             `json:"broker_name,omitempty"`
-	BrokerEmail           string             `json:"broker_email,omitempty"`
-	BrokerAvatar          string             `json:"broker_avatar,omitempty"`
-	VisitRequest          *lead.VisitRequest `json:"visit_request,omitempty"`
-	MatchedProperties     []MatchedProperty  `json:"matched_properties"`
-}
-
-
-// SetRecommendedProperty registra o imóvel recomendado pelo corretor ao lead/cliente.
-// RequestLeadVisit registra a solicitação de visita do cliente para o imóvel
-// recomendado (lead-scoped; não depende de negócio).
-func (s *LeadService) RequestLeadVisit(ctx context.Context, leadID, propertyID, date, time string) error {
-	l, err := s.repo.GetByID(ctx, leadID)
-	if err != nil {
-		return err
-	}
-	if l == nil {
-		return fmt.Errorf("lead not found")
-	}
-	l.VisitRequest = &lead.VisitRequest{PropertyID: propertyID, Date: date, Time: time, Status: "Aguardando"}
-	// Cria o evento de agenda do corretor (toca-calendar), quando disponível.
-	if s.calendarClient != nil {
-		if appt, aerr := s.calendarClient.CreateAppointment(ctx, s.buildCalendarVisit(l, propertyID, date, time, "Agendado")); aerr == nil && appt != nil {
-			l.VisitRequest.AppointmentID = appt.ID
-		}
-	}
-	if err := s.repo.Update(ctx, l); err != nil {
-		return err
-	}
-	// Notifica o corretor da visita solicitada pelo cliente.
-	s.publishAsync(ctx, ClientVisitRequestedEvent{
-		LeadID: l.ID, BrokerID: l.AssignedBrokerID, TenantID: l.TenantID,
-		ClientName: l.Name, ClientEmail: l.Email, PropertyID: propertyID,
-		Date: date, Time: time, AppointmentID: l.VisitRequest.AppointmentID,
-	})
-	return nil
-}
-
-// buildCalendarVisit monta o request de appointment da visita no calendário.
-func (s *LeadService) buildCalendarVisit(l *lead.Lead, propertyID, date, time, status string) clients.CreateAppointmentRequest {
-	endTime := ""
-	if t := strings.Split(time, ":"); len(t) == 2 {
-		var h int
-		fmt.Sscanf(t[0], "%d", &h)
-		endTime = fmt.Sprintf("%02d:%s", (h+1)%24, t[1])
-	}
-	tid, _ := domain.NewTenantID(l.TenantID)
-	return clients.CreateAppointmentRequest{
-		TenantID: tid, Title: "Visita", Date: date, Time: time, EndTime: endTime,
-		Type: "Visita", Priority: "Media", Client: l.Name, LeadID: l.ID,
-		PropertyID: propertyID, Agent: "Portal do Cliente", AgentID: l.AssignedBrokerID,
-		Status: status, DealID: "",
-	}
-}
-
-// UpdateLeadVisit atualiza a data/hora da visita solicitada pelo cliente.
-func (s *LeadService) UpdateLeadVisit(ctx context.Context, leadID, date, time string) error {
-	l, err := s.repo.GetByID(ctx, leadID)
-	if err != nil { return err }
-	if l == nil { return fmt.Errorf("lead not found") }
-	if l.VisitRequest == nil { return fmt.Errorf("no visit requested") }
-	l.VisitRequest.Date = date
-	l.VisitRequest.Time = time
-	l.VisitRequest.Status = "Aguardando"
-	if s.calendarClient != nil && l.VisitRequest.AppointmentID != "" {
-		req := s.buildCalendarVisit(l, l.VisitRequest.PropertyID, date, time, "Agendado")
-		if _, uerr := s.calendarClient.UpdateAppointment(ctx, l.VisitRequest.AppointmentID, clients.UpdateAppointmentRequest{
-			Date: date, Time: time, EndTime: req.EndTime, Status: "Agendado", Title: "Visita", Type: "Visita", Client: l.Name, LeadID: l.ID, AgentID: l.AssignedBrokerID, PropertyID: l.VisitRequest.PropertyID,
-		}); uerr != nil {
-			log.Printf("WARN: failed to update visit appointment: %v", uerr)
-		}
-	}
-	return s.repo.Update(ctx, l)
-}
-
-// CancelLeadVisit cancela a visita solicitada pelo cliente.
-func (s *LeadService) CancelLeadVisit(ctx context.Context, leadID string) error {
-	l, err := s.repo.GetByID(ctx, leadID)
-	if err != nil { return err }
-	if l == nil { return fmt.Errorf("lead not found") }
-	if l.VisitRequest == nil { return fmt.Errorf("no visit requested") }
-	l.VisitRequest.Status = "Cancelado"
-	if s.calendarClient != nil && l.VisitRequest.AppointmentID != "" {
-		_ = s.calendarClient.DeleteAppointment(ctx, l.VisitRequest.AppointmentID)
-	}
-	return s.repo.Update(ctx, l)
-}
-
-// ConfirmLeadVisit confirma a visita (corretor) e notifica o cliente.
-func (s *LeadService) ConfirmLeadVisit(ctx context.Context, leadID string) error {
-	l, err := s.repo.GetByID(ctx, leadID)
-	if err != nil { return err }
-	if l == nil { return fmt.Errorf("lead not found") }
-	if l.VisitRequest == nil { return fmt.Errorf("no visit requested") }
-	l.VisitRequest.Status = "Confirmado"
-	if s.calendarClient != nil && l.VisitRequest.AppointmentID != "" {
-		if _, uerr := s.calendarClient.UpdateAppointment(ctx, l.VisitRequest.AppointmentID, clients.UpdateAppointmentRequest{
-			Date: l.VisitRequest.Date, Time: l.VisitRequest.Time, Status: "Confirmado", Title: "Visita", Type: "Visita", Client: l.Name, LeadID: l.ID, AgentID: l.AssignedBrokerID, PropertyID: l.VisitRequest.PropertyID,
-		}); uerr != nil {
-			log.Printf("WARN: failed to confirm visit appointment: %v", uerr)
-		}
-	}
-	if err := s.repo.Update(ctx, l); err != nil { return err }
-	s.publishAsync(ctx, ClientVisitConfirmedEvent{
-		LeadID: l.ID, BrokerID: l.AssignedBrokerID, TenantID: l.TenantID,
-		ClientEmail: l.Email, Date: l.VisitRequest.Date, Time: l.VisitRequest.Time,
-	})
-	return nil
+	BrokerName            string               `json:"broker_name,omitempty"`
+	BrokerEmail           string               `json:"broker_email,omitempty"`
+	BrokerAvatar          string               `json:"broker_avatar,omitempty"`
+	VisitRequest          *lead.VisitRequest   `json:"visit_request,omitempty"`
+	MatchedProperties     []MatchedProperty    `json:"matched_properties"`
 }
 
 func (s *LeadService) SetRecommendedProperty(ctx context.Context, leadID, propertyID string) error {
@@ -1248,6 +1147,9 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 	}
 	out := make([]ClientPortalOverviewLead, 0, len(leads))
 	for _, l := range leads {
+		if err := s.refreshVisitFromAgenda(ctx, l); err != nil {
+			return nil, err
+		}
 		item := ClientPortalOverviewLead{
 			ID: l.ID, Name: l.Name, Email: l.Email, Phone: l.Phone,
 			Interest:              l.PropertyInterest,
@@ -1270,7 +1172,7 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 					State: l.RecommendedPropertySnapshot.State, SalePrice: l.RecommendedPropertySnapshot.SalePrice,
 					RentPrice: l.RecommendedPropertySnapshot.RentPrice, ListingType: l.RecommendedPropertySnapshot.ListingType,
 					ThumbnailURL: l.RecommendedPropertySnapshot.ThumbnailURL,
-					MediaImages: l.RecommendedPropertySnapshot.MediaImages,
+					MediaImages:  l.RecommendedPropertySnapshot.MediaImages,
 				}
 				// Recomendações antigas podem não ter media_images no snapshot —
 				// completa com as fotos do match (se o imóvel estiver entre eles).

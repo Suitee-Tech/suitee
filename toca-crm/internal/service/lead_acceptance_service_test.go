@@ -222,3 +222,24 @@ func TestRejectAssignment_WrongBroker(t *testing.T) {
 		t.Errorf("expected guard violation, got %v", err)
 	}
 }
+
+func (r *inMemoryAcceptLeadRepo) FindByAccountID(_ context.Context, accountID string, _ int64) ([]*lead.Lead, error) {
+	out := []*lead.Lead{}
+	for _, l := range r.leads {
+		if l.AccountID == accountID {
+			copy := *l
+			out = append(out, &copy)
+		}
+	}
+	return out, nil
+}
+func (r *inMemoryAcceptLeadRepo) FindByEmailGlobal(_ context.Context, email string, _ int64) ([]*lead.Lead, error) {
+	out := []*lead.Lead{}
+	for _, l := range r.leads {
+		if l.Email == email {
+			copy := *l
+			out = append(out, &copy)
+		}
+	}
+	return out, nil
+}
