@@ -114,6 +114,47 @@ var camposDeDocumento = map[string]bool{
 // nomes: só trata como arquivo o que é grande o bastante para ser um.
 const limiarDeDocumento = 2000
 
+// limiarDeURLAssinada: URLs pré-assinadas de storage (S3 e afins) carregam
+// credenciais TEMPORÁRIAS na query string. Medido num `signed_document_url`:
+// 1.870 caracteres, dos quais 1.316 são o `X-Amz-Security-Token` — credencial
+// da AWS, ao lado de `X-Amz-Credential` e `X-Amz-Signature`.
+//
+// Enviar isso ao modelo significa (a) gastar contexto com credenciais que não
+// respondem nada, e (b) gravar segredo no histórico da conversa, nos logs e no
+// prompt do provedor. O modelo não precisa do token para nada: para raciocinar
+// basta saber QUE o documento existe. A query é removida e o caminho fica.
+const limiarDeURLAssinada = 300
+
+// parametrosDeAssinatura identificam URL pré-assinada. Só removemos a query
+// quando ela tem cara de credencial — URL comum com filtros continua inteira.
+var parametrosDeAssinatura = []string{
+	"X-Amz-Signature", "X-Amz-Credential", "X-Amz-Security-Token",
+	"X-Goog-Signature", "X-Goog-Credential", "sig=", "se=", "sp=", "sv=",
+	"token=", "access_token=",
+}
+
+func ehURLAssinada(s string) bool {
+	if len(s) < limiarDeURLAssinada || !strings.Contains(s, "://") {
+		return false
+	}
+	for _, p := range parametrosDeAssinatura {
+		if strings.Contains(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func podarURLCredenciada(s string) (string, bool) {
+	if !ehURLAssinada(s) {
+		return s, false
+	}
+	if i := strings.IndexByte(s, '?'); i > 0 {
+		return s[:i] + "?[credenciais da URL removidas do contexto]", true
+	}
+	return s, false
+}
+
 func sanitizarRespostaParaModelo(raw []byte) []byte {
 	var doc any
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -136,9 +177,15 @@ func podarCamposDeDocumento(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, val := range t {
-			if camposDeDocumento[k] {
-				if s, ok := val.(string); ok && len(s) >= limiarDeDocumento {
+			if s, ok := val.(string); ok {
+				if camposDeDocumento[k] && len(s) >= limiarDeDocumento {
 					t[k] = fmt.Sprintf("[documento omitido do contexto: %d caracteres]", len(s))
+					continue
+				}
+				// URL com credencial é podada em QUALQUER campo: o segredo não
+				// pode ir para o prompt nem para o histórico da conversa.
+				if podada, mudou := podarURLCredenciada(s); mudou {
+					t[k] = podada
 					continue
 				}
 			}
