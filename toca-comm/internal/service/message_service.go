@@ -245,7 +245,12 @@ func (s *MessageService) EnsureDirectChannel(ctx context.Context, tenantID strin
 }
 
 func (s *MessageService) ListChannelsByParticipant(ctx context.Context, accountID string) ([]*message.Channel, error) {
-	return s.repo.ListChannelsByParticipant(ctx, accountID)
+	channels, err := s.repo.ListChannelsByParticipant(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	s.enrichChannels(ctx, channels)
+	return channels, nil
 }
 
 func (s *MessageService) checkParticipant(ctx context.Context, ch *message.Channel) error {
@@ -294,6 +299,7 @@ func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*mes
 		}()
 	}
 
+	s.enrichChannels(ctx, []*message.Channel{ch})
 	return ch, nil
 }
 
@@ -328,6 +334,7 @@ func (s *MessageService) ListChannels(ctx context.Context, entityID string) ([]*
 		}
 	}
 
+	s.enrichChannels(ctx, channels)
 	return channels, nil
 }
 
@@ -510,6 +517,7 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 		msg.SenderAvatarURL = avatarURL
 	}
 
+	applySenderProfile(msg, s.participantProfiles(ctx, ch.TenantID, []string{senderID}))
 	// Add support for replying
 	if replyToID, ok := ctx.Value(CtxReplyToID).(string); ok && replyToID != "" {
 		msg.ReplyToID = replyToID
@@ -626,7 +634,9 @@ func (s *MessageService) GetMessages(ctx context.Context, channelID string, limi
 		msgs[i], msgs[j] = msgs[j], msgs[i]
 	}
 
+	profiles := s.participantProfiles(ctx, ch.TenantID, ch.Participants)
 	for _, msg := range msgs {
+		applySenderProfile(msg, profiles)
 		for i := range msg.Attachments {
 			msg.Attachments[i].URL = attachmentDownloadPath(channelID, msg.Attachments[i].ID)
 		}

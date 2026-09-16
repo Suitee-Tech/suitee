@@ -10,6 +10,7 @@ import {
   buildPortalMessageTimeline,
   filterPortalMessages,
   getPortalChannelName,
+  getPortalChannelAvatar,
   getPortalInitials,
   getPortalMessageSender,
 } from './PortalMessages.presentation';
@@ -157,4 +158,19 @@ describe('portal channel and reaction state', () => {
     expect(added[0].reactions?.[0].user_ids).toEqual(['operator-1', 'portal-client']);
     expect(removed[0].reactions?.[0].user_ids).toEqual(['operator-1']);
   });
+});
+
+describe('channel participant profiles', () => {
+ it('resolves broker identity in the list, header and historical messages by account ID', () => {
+  const conversation = channel({ participant_profiles: [
+   { id: 'portal-client', name: 'Lucas Cliente', avatar_url: '/lucas.png' },
+   { id: 'operator-1', name: 'Juliana Cabral', avatar_url: '/juliana.png' },
+  ] });
+  expect(getPortalChannelName(conversation, 'portal-client', 'Outro corretor')).toBe('Juliana Cabral');
+  expect(getPortalChannelAvatar(conversation, 'portal-client')).toBe('/juliana.png');
+  expect(getPortalMessageSender(message({ sender_name: 'operator-1' }), conversation, 'portal-client')).toEqual({
+   isMe: false, name: 'Juliana Cabral', avatar: '/juliana.png',
+  });
+  expect(getPortalMessageSender(message({ sender_id: 'other-client', sender_name: 'other-client' }), conversation, 'portal-client').name).toBe('Participante da conversa');
+ });
 });

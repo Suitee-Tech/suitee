@@ -47,23 +47,30 @@ type ChannelInfo struct {
 	Sections []ChannelInfoSection `json:"sections,omitempty"`
 }
 
+type ParticipantProfile struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatar_url,omitempty"`
+}
+
 // Channel represents a messaging channel (group/room)
 type Channel struct {
-	ID           string        `json:"id" bson:"id"`
-	TenantID     string        `json:"tenant_id" bson:"tenantid"`
-	Name         string        `json:"name" bson:"name"`
-	Type         ChannelType   `json:"type" bson:"type"`
-	Status       ChannelStatus `json:"status" bson:"status"`
-	Participants []string      `json:"participants" bson:"participants"`                  // Account IDs
-	EntityID     string        `json:"entity_id,omitempty" bson:"entityid,omitempty"`     // Optional: linked lead/deal ID
-	EntityType   string        `json:"entity_type,omitempty" bson:"entitytype,omitempty"` // "lead", "deal", "contract"
-	CreatedBy    string        `json:"created_by" bson:"createdby"`
-	PinnedBy     []string      `json:"pinned_by,omitempty" bson:"pinnedby,omitempty"` // User IDs who pinned this channel
-	MutedBy      []string      `json:"muted_by,omitempty" bson:"mutedby,omitempty"`   // User IDs who muted this channel
-	Info         *ChannelInfo  `json:"info,omitempty" bson:"info,omitempty"`          // Structured info panel data
-	CreatedAt    time.Time     `json:"created_at" bson:"createdat"`
-	UpdatedAt    time.Time     `json:"updated_at" bson:"updatedat"`
-	LastMessage  *Message      `json:"last_message,omitempty" bson:"lastmessage,omitempty"`
+	ParticipantProfiles []ParticipantProfile `json:"participant_profiles,omitempty"`
+	ID                  string               `json:"id" bson:"id"`
+	TenantID            string               `json:"tenant_id" bson:"tenantid"`
+	Name                string               `json:"name" bson:"name"`
+	Type                ChannelType          `json:"type" bson:"type"`
+	Status              ChannelStatus        `json:"status" bson:"status"`
+	Participants        []string             `json:"participants" bson:"participants"`                  // Account IDs
+	EntityID            string               `json:"entity_id,omitempty" bson:"entityid,omitempty"`     // Optional: linked lead/deal ID
+	EntityType          string               `json:"entity_type,omitempty" bson:"entitytype,omitempty"` // "lead", "deal", "contract"
+	CreatedBy           string               `json:"created_by" bson:"createdby"`
+	PinnedBy            []string             `json:"pinned_by,omitempty" bson:"pinnedby,omitempty"` // User IDs who pinned this channel
+	MutedBy             []string             `json:"muted_by,omitempty" bson:"mutedby,omitempty"`   // User IDs who muted this channel
+	Info                *ChannelInfo         `json:"info,omitempty" bson:"info,omitempty"`          // Structured info panel data
+	CreatedAt           time.Time            `json:"created_at" bson:"createdat"`
+	UpdatedAt           time.Time            `json:"updated_at" bson:"updatedat"`
+	LastMessage         *Message             `json:"last_message,omitempty" bson:"lastmessage,omitempty"`
 }
 
 // NewChannel creates a new Channel with generated ID and timestamps

@@ -1,4 +1,5 @@
 import type { Channel, UIMessage } from '../hooks/usePortalChannels';
+import { getPortalParticipants } from '../utils/channelParticipants';
 
 export type PortalMessageTimelineItem =
   | { type: 'date'; id: string; date: string }
@@ -14,8 +15,8 @@ export function getPortalMessageSender(
   const isMe = message.sender_id === accountId || message.sender_id === 'me';
   if (isMe) return { isMe, name: 'Você' };
 
-  const participant = channel?.participants
-    ?.find((candidate) => typeof candidate !== 'string' && candidate.id === message.sender_id);
+  const participant = channel && getPortalParticipants(channel)
+    ?.find((candidate) => candidate.id === message.sender_id);
   const profile = typeof participant === 'object' ? participant : undefined;
   const name = [profile?.name, message.sender_name]
     .map((value) => value?.trim())
@@ -37,8 +38,7 @@ export function getPortalChannelName(
 ): string {
   if (!channel) return 'Mensagens';
 
-  const otherParticipant = channel.participants
-    ?.map((participant) => (typeof participant === 'string' ? { id: participant } : participant))
+  const otherParticipant = getPortalParticipants(channel)
     .find((participant) => participant.id !== accountId);
   if (channel.type === 'direct') {
     if (otherParticipant?.name && otherParticipant.name !== otherParticipant.id) return otherParticipant.name;
@@ -122,4 +122,10 @@ export function filterPortalMessages(messages: UIMessage[], query: string): UIMe
       .filter(Boolean)
       .some((value) => String(value).toLocaleLowerCase('pt-BR').includes(normalizedQuery)),
   );
+}
+
+export function getPortalChannelAvatar(channel: Channel, accountId: string | null): string | undefined {
+ if (channel.type !== 'direct') return undefined;
+ const other = getPortalParticipants(channel).find((p) => p.id !== accountId);
+ return typeof other === 'object' ? other.avatar_url : undefined;
 }
