@@ -38,7 +38,7 @@ import {
   ToolEvent,
 } from "../../services/ai.service";
 import { MessageContent } from "./MessageContent";
-import { decidirDesfechoDoStream } from "../../utils/chatStreamOutcome";
+import { decidirDesfechoDoStream, escolherRespostaRecuperada } from "../../utils/chatStreamOutcome";
 import { ToolCallBadge } from "./ToolCallBadge";
 import { ActionCard, type SuiteeAction } from "./ActionCard";
 import { ResultCards, type SuiteeCardsBlock } from "./ResultCards";
@@ -633,7 +633,15 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
 
   // Substitui a última bolha do assistente em vez de empilhar outra: evita a
   // bolha órfã ("Analisando...") ficar acima da mensagem de erro.
+  // Guarda o texto que está na tela quando o stream cai, para comparar com a
+  // resposta persistida e não substituir por igual.
+  const ultimaBolhaRef = useRef<string | null>(null);
+  // Texto do último envio, para a reconexão poder repetir sem depender do
+  // closure do `finally`.
+  const ultimoTextoEnviadoRef = useRef<string | null>(null);
+
   const substituirUltimaBolha = (content: string) => {
+    ultimaBolhaRef.current = content;
     setMessages((prev) => {
       const last = prev[prev.length - 1];
       if (last && last.role === "assistant") {
@@ -641,6 +649,57 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       }
       return [...prev, { id: Date.now().toString(), role: "assistant", content, timestamp: new Date(), streaming: false }];
     });
+  };
+
+  // Busca a resposta que ficou no servidor quando o stream caiu.
+  //
+  // O backend continua processando depois que o cliente desconecta: a resposta
+  // é gerada e persistida mesmo sem ninguém lendo. Então a recuperação certa não
+  // é pedir para o usuário enviar de novo (o que refaz a pergunta e duplica a
+  // bolha) — é buscar o que já foi produzido.
+  //
+  // Isso também cobre a troca de tela com o chat aberto, que é o caso comum: a
+  // conexão cai na navegação, a resposta termina de ser gerada no servidor, e ao
+  // voltar o texto já está lá.
+  const recuperarRespostaPersistida = async (
+    conversationId: string | null,
+    opts?: { tentativas?: number; intervaloMs?: number },
+  ): Promise<string | null> => {
+    if (!conversationId) return null;
+    const tentativas = opts?.tentativas ?? 4;
+    const intervalo = opts?.intervaloMs ?? 1500;
+
+    for (let i = 0; i < tentativas; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, intervalo));
+      try {
+        const msgs = (await listMessages(conversationId, 20)) as AIMessage[];
+        // A decisão vive em `escolherRespostaRecuperada` (pura e testada): ela
+        // distingue "o backend concluiu" de "só o preâmbulo existe e a síntese
+        // ainda vem", o que a leitura ingênua da última mensagem não fazia.
+        const texto = escolherRespostaRecuperada(msgs);
+        if (texto) return texto;
+      } catch {
+        // Falha de rede na recuperação não é fatal: tenta de novo no próximo ciclo.
+      }
+    }
+    return null;
+  };
+
+  // Caminho quando a resposta NÃO está no servidor: reconecta uma vez (o
+  // backend é resiliente a reconexões; o problema é a queda do stream no meio).
+  // A reconexão é silenciosa de propósito — ela costuma dar certo, e anunciar
+  // uma falha que o usuário não vai precisar resolver só gera ruído. Se a
+  // segunda tentativa também falhar, aí sim vem a mensagem.
+  const continuarSemRespostaPersistida = async () => {
+    if (!automaticRetryRef.current) {
+      automaticRetryRef.current = true;
+      console.warn("[Suitee Intelligence] stream caiu sem conclusão; reconectando uma vez");
+      void sendMessage(ultimoTextoEnviadoRef.current ?? "", { retry: true });
+      return;
+    }
+    automaticRetryRef.current = false;
+    substituirUltimaBolha("A resposta não chegou — a conexão pode ter sido interrompida. Tente novamente.");
+    setShowSuggestions(true);
   };
 
   const sendMessage = async (text: string, opts?: { retry?: boolean }) => {
@@ -653,6 +712,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     watchdogAbortedRef.current = false;
     conclusaoRecebidaRef.current = false;
     erroRecebidoRef.current = false;
+    ultimaBolhaRef.current = null;
+    ultimoTextoEnviadoRef.current = text;
     lastEventAtRef.current = Date.now();
     hasUserInteractedRef.current = true;
     setSlashOpen(false);
@@ -710,6 +771,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             if (isToolingRef.current) return;
             const delta = evt.data.content || "";
             if (!delta) return;
+            ultimaBolhaRef.current = (ultimaBolhaRef.current ?? "") + delta;
             gotAssistantMessageRef.current = true;
             setMessages((prev) => {
               const last = prev[prev.length - 1];
@@ -918,46 +980,66 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       });
 
       if (desfecho === "reconectar") {
-        // Sem conteúdo nenhum: reconecta UMA vez (o backend é resiliente a
-        // reconexões; o problema é a queda do stream no meio).
-        if (!automaticRetryRef.current) {
-          automaticRetryRef.current = true;
-          // A reconexão é silenciosa de propósito: ela costuma dar certo, e
-          // anunciar uma falha que o usuário não vai precisar resolver só gera
-          // ruído e faz parecer que a Suitee é instável. Se a segunda tentativa
-          // também falhar, aí sim vem a mensagem — que é quando o usuário
-          // precisa saber.
-          console.warn("[Suitee Intelligence] stream caiu sem conclusão; reconectando uma vez");
-          void sendMessage(text, { retry: true });
-        } else {
-          automaticRetryRef.current = false;
-          substituirUltimaBolha(
-            "A resposta não chegou — a conexão pode ter sido interrompida. Tente novamente.",
-          );
-          setShowSuggestions(true);
-        }
+        // Sem conteúdo nenhum. Antes de reenviar a pergunta, confere se o
+        // servidor já concluiu: quando a queda é só do lado do cliente, a
+        // resposta existe e reenviar duplicaria o pedido.
+        void (async () => {
+          const completa = await recuperarRespostaPersistida(currentConversationIdRef.current, {
+            tentativas: 2,
+            intervaloMs: 1200,
+          });
+          if (completa) {
+            // O texto do assistente pode não existir na tela ainda (o stream caiu
+            // antes do preâmbulo). Garante a bolha e encerra sem reenviar nada.
+            substituirUltimaBolha(completa);
+            setIsConnected(true);
+            gotAssistantMessageRef.current = true;
+            return;
+          }
+          await continuarSemRespostaPersistida();
+        })();
       } else if (desfecho === "resposta-incompleta") {
-        // Conteúdo parcial + conexão caída: o que está na tela parece uma
-        // resposta completa, então precisa dizer que não é. Ao reconectar, o
-        // texto pela metade seria confundido com a resposta final.
+        // Conteúdo parcial + conexão caída. Antes isto pedia "envie de novo",
+        // o que refazia a pergunta e duplicava a bolha — e ignorava o fato de o
+        // backend continuar gerando depois da desconexão.
+        //
+        // Agora busca a resposta que ficou no servidor. É o caso comum de trocar
+        // de tela com o chat aberto: a conexão cai na navegação, a resposta
+        // termina de ser gerada, e ao voltar o texto completo já está lá.
         automaticRetryRef.current = false;
         console.warn("[Suitee Intelligence] stream encerrado sem conclusão, com conteúdo parcial");
-        toast.error("A resposta foi interrompida no meio. Tente novamente.");
-        setMessages((prev) => {
-          const last = prev[prev.length - 1];
-          if (last && last.role === "assistant") {
-            return [
-              ...prev.slice(0, -1),
-              {
-                ...last,
-                streaming: false,
-                content: `${last.content ?? ""}\n\n_(resposta interrompida — a conexão caiu no meio; envie de novo para completar)_`,
-              },
-            ];
+
+        const parcial = ultimaBolhaRef.current;
+        void (async () => {
+          const completa = await recuperarRespostaPersistida(currentConversationIdRef.current);
+          if (completa && completa !== parcial) {
+            // O backend concluiu: substitui o texto pela metade pela resposta
+            // inteira, sem avisar o usuário de nada — para ele a resposta
+            // simplesmente chegou.
+            substituirUltimaBolha(completa);
+            setIsConnected(true);
+            return;
           }
-          return prev;
-        });
-        setShowSuggestions(true);
+
+          // O servidor não concluiu dentro da janela: aí sim o usuário precisa
+          // saber, e o texto na tela parece completo demais para ficar assim.
+          toast.error("A resposta foi interrompida no meio.");
+          setMessages((prev) => {
+            const last = prev[prev.length - 1];
+            if (last && last.role === "assistant") {
+              return [
+                ...prev.slice(0, -1),
+                {
+                  ...last,
+                  streaming: false,
+                  content: `${last.content ?? ""}\n\n_(resposta interrompida — a conexão caiu no meio; envie de novo para completar)_`,
+                },
+              ];
+            }
+            return prev;
+          });
+          setShowSuggestions(true);
+        })();
       }
     }
   };

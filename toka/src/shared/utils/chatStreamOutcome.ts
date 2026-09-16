@@ -50,3 +50,61 @@ export function decidirDesfechoDoStream(estado: ChatStreamState): ChatStreamOutc
 
   return temConteudo ? "resposta-incompleta" : "reconectar";
 }
+
+// ── Recuperação da resposta persistida ───────────────────────────────
+//
+// O backend continua processando depois que o cliente desconecta: a resposta é
+// gerada e persistida mesmo sem ninguém lendo. Quando o stream cai no meio, a
+// recuperação certa é BUSCAR o que já foi produzido — não pedir para o usuário
+// enviar de novo, o que refaz a pergunta e duplica a bolha.
+//
+// Cobre o caso comum de trocar de tela com o chat aberto: a conexão cai na
+// navegação, a resposta termina de ser gerada no servidor, e ao voltar o texto
+// completo já está lá.
+
+export interface MensagemPersistida {
+  role: string;
+  content?: string | null;
+}
+
+export interface RecuperacaoOpts {
+  /** O stream fechou sem evento de conclusão. */
+  streamCaiu?: boolean;
+  /** Texto que já está na tela, para comparação. */
+  parcial?: string | null;
+}
+
+export function escolherRespostaRecuperada(
+  mensagens: MensagemPersistida[] | null | undefined,
+  opts: RecuperacaoOpts = {},
+): string | null {
+  if (!mensagens || mensagens.length === 0) return null;
+
+  // Precisa saber se houve ferramenta DEPOIS da última mensagem do assistente:
+  // isso é o que distingue "o modelo só mandou o preâmbulo e ainda vai
+  // sintetizar" de "essa mensagem é a resposta final".
+  let ultimoAssistant = -1;
+  for (let i = mensagens.length - 1; i >= 0; i--) {
+    const role = mensagens[i]?.role;
+    if (role === "assistant") {
+      ultimoAssistant = i;
+      break;
+    }
+    if (role === "user") return null; // pedido atual ainda não produziu resposta
+  }
+  if (ultimoAssistant < 0) return null;
+
+  const texto = (mensagens[ultimoAssistant].content ?? "").trim();
+  if (!texto) return null;
+
+  const houveFerramentaDepois = mensagens
+    .slice(ultimoAssistant + 1)
+    .some((m) => m?.role === "tool");
+
+  // Ferramenta depois do preâmbulo => o modelo ainda vai escrever a resposta
+  // com os dados. Devolver o preâmbulo aqui marcaria como pronta uma resposta
+  // que ainda não existe.
+  if (houveFerramentaDepois) return null;
+
+  return texto;
+}
