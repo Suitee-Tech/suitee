@@ -72,9 +72,19 @@ const FUNCTIONAL_ROLE_LABELS: Record<string, string> = {
 };
 
 function normalizePortalUser(raw: any): PortalUser {
-  const firstname = (raw?.firstname ?? "").trim();
-  const lastname = (raw?.lastname ?? "").trim();
-  const fullname = (raw?.fullname ?? "").trim();
+  const normalizeName = (value: string) => value.trim().replace(/\s+/g, " ");
+  const fullname = normalizeName(raw?.fullname ?? "");
+  let firstname = normalizeName(raw?.firstname ?? "") || fullname;
+  let lastname = normalizeName(raw?.lastname ?? "");
+  // Older passwordless client accounts stored the full name in firstname.
+  // Preserve explicitly separated compound names; split only the legacy shape.
+  if (!lastname) {
+    const parts = firstname.split(" ");
+    firstname = parts[0];
+    lastname = parts.slice(1).join(" ");
+  } else if (firstname.endsWith(` ${lastname}`)) {
+    firstname = firstname.slice(0, -(lastname.length + 1));
+  }
   const composed = [firstname, lastname].filter(Boolean).join(" ").trim();
   const name = fullname || composed;
   const functional = (raw?.functional_role ?? "").trim();
