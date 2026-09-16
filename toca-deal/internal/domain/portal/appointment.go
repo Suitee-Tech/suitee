@@ -16,6 +16,7 @@ type Appointment struct {
 }
 
 type CreateAppointmentRequest struct {
+	PropertyID  string `json:"property_id,omitempty"`
 	Title       string `json:"title"`
 	Date        string `json:"date"`
 	Time        string `json:"time"`

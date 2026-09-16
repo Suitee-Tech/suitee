@@ -259,6 +259,25 @@ export interface CreateAppointmentRequest {
   end_time: string;
   type?: string;
   description?: string;
+  property_id?: string;
+}
+
+export interface PortalVisitRequest {
+  property_id?: string;
+  appointment_id?: string;
+  date?: string;
+  time?: string;
+  end_time?: string;
+  note?: string;
+  status?: string;
+}
+
+export interface RequestLeadVisit {
+  property_id?: string;
+  date: string;
+  time: string;
+  end_time?: string;
+  note?: string;
 }
 
 export interface PropertySearchParams {
@@ -389,7 +408,7 @@ export interface PortalOverviewLead {
   broker_name?: string;
   broker_email?: string;
   broker_avatar?: string;
-  visit_request?: { property_id?: string; date?: string; time?: string; status?: string };
+  visit_request?: PortalVisitRequest;
   matched_properties: Array<{ property: PortalMatchedProperty; score: number }>;
 }
 
@@ -420,11 +439,11 @@ export const portalService = {
     const response = await portalApi.get('/client-portal/overview');
     return unwrapPortalData<PortalOverviewLead[]>(response);
   },
-  requestLeadVisit: async (leadId: string, req: { property_id?: string; date: string; time: string }) => {
+  requestLeadVisit: async (leadId: string, req: RequestLeadVisit) => {
     const response = await portalApi.post(`/client-portal/leads/${leadId}/visit-request`, req);
     return unwrapPortalData(response);
   },
-  updateLeadVisit: async (leadId: string, req: { date: string; time: string }) => {
+  updateLeadVisit: async (leadId: string, req: Omit<RequestLeadVisit, "property_id">) => {
     const response = await portalApi.put(`/client-portal/leads/${leadId}/visit`, req);
     return unwrapPortalData(response);
   },

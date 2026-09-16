@@ -210,3 +210,72 @@ func TestAppointmentService_Delete_RemovesOwnTenantAppt(t *testing.T) {
 		t.Error("appointment should be deleted")
 	}
 }
+
+func TestAppointmentService_IdempotentPortalCreation(t *testing.T) {
+	repo := newFakeApptRepo()
+	svc := NewAppointmentService(repo, nil)
+	first := newAppointment("same-request", "agency", "broker", "2099-10-20", "14:00", "15:00")
+	first.LeadID = "lead"
+	first.CustomerAccountID = "client"
+	first.Status = appointment.StatusPendente
+	if err := svc.CreateIdempotent(context.Background(), first); err != nil {
+		t.Fatal(err)
+	}
+	first.Status = appointment.StatusConfirmado
+	retry := *first
+	retry.Status = appointment.StatusPendente
+	if err := svc.CreateIdempotent(context.Background(), &retry); err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.items) != 1 || retry.Status != appointment.StatusConfirmado {
+		t.Fatal("replay duplicated or reset the confirmed appointment")
+	}
+	stranger := retry
+	stranger.TenantID = "other-agency"
+	if err := svc.CreateIdempotent(context.Background(), &stranger); err == nil {
+		t.Fatal("idempotency key crossed tenant boundaries")
+	}
+}
+
+func TestAppointmentService_PortalReschedulingNeedsNewConfirmation(t *testing.T) {
+	repo := newFakeApptRepo()
+	original := newAppointment("visit", "agency", "broker", "2099-10-20", "14:00", "15:00")
+	original.CustomerAccountID = "client"
+	original.LeadID = "lead"
+	original.DealID = "deal"
+	original.Status = appointment.StatusConfirmado
+	repo.items[original.ID] = original
+	svc := NewAppointmentService(repo, nil)
+	changed := *original
+	changed.Date = "2099-10-21"
+	changed.CustomerAccountID = ""
+	changed.LeadID = "another-lead"
+	changed.DealID = ""
+	if err := svc.Update(context.Background(), &changed); err != nil {
+		t.Fatal(err)
+	}
+	if changed.Status != appointment.StatusReagendado || changed.CustomerAccountID != "client" || changed.LeadID != "lead" || changed.DealID != "deal" {
+		t.Fatalf("reschedule lost confirmation or identity: %#v", changed)
+	}
+}
+
+func TestAppointmentService_CancelDoesNotCheckSchedulingConflicts(t *testing.T) {
+	repo := newFakeApptRepo()
+	original := newAppointment("visit", "agency", "broker", "2099-10-20", "14:00", "15:00")
+	repo.items[original.ID] = original
+	repo.conflictMatch = func(_, _, _, _, _, _ string) []*appointment.Appointment {
+		return []*appointment.Appointment{{ID: "conflict"}}
+	}
+	svc := NewAppointmentService(repo, nil)
+	cancelled := *original
+	cancelled.Status = appointment.StatusCancelado
+	cancelled.Time = "14:30"
+	if err := svc.Update(context.Background(), &cancelled); err != nil {
+		t.Fatalf("cancellation failed due to scheduling conflict: %v", err)
+	}
+	reactivated := cancelled
+	reactivated.Status = appointment.StatusConfirmado
+	if err := svc.Update(context.Background(), &reactivated); !errors.Is(err, ErrConflict) {
+		t.Fatalf("reactivated visit bypassed conflict check: %v", err)
+	}
+}

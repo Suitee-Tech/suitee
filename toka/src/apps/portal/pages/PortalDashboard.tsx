@@ -1,3 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { usePortalOverview } from "../hooks/usePortalOverview";
+import { portalKeys } from "../hooks/queryKeys";
+import { isVisitClosed, visitStatusLabel } from "./portalVisitPresentation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
@@ -149,10 +153,14 @@ export function PortalDashboard() {
   const [isRecommendationsLoading, setIsRecommendationsLoading] = useState(false);
   const [propertyError, setPropertyError] = useState(false);
   const [recommendationsError, setRecommendationsError] = useState(false);
+  const queryClient = useQueryClient();
   const [overviewReload, setOverviewReload] = useState(0);
-  const [overview, setOverview] = useState<PortalOverviewLead[]>([]);
-  const [overviewLoading, setOverviewLoading] = useState(false);
-  const [overviewError, setOverviewError] = useState(false);
+  const overviewQuery = usePortalOverview(!isLoading && !activeDeal);
+  const overview = overviewQuery.data ?? [];
+  const overviewLoading = overviewQuery.isPending;
+  const overviewError = overviewQuery.isError;
+  const setOverview = (update: (current: PortalOverviewLead[]) => PortalOverviewLead[]) =>
+    queryClient.setQueryData<PortalOverviewLead[]>(portalKeys.overview(), (current) => update(current ?? []));
   const [visitOpen, setVisitOpen] = useState(false);
   const [visitLeadId, setVisitLeadId] = useState<string | null>(null);
   const [activeOverviewLeadId, setActiveOverviewLeadId] = useState<string | null>(null);
@@ -173,9 +181,11 @@ export function PortalDashboard() {
     const request = {
       date: format(values.date, "yyyy-MM-dd"),
       time: values.startTime,
+      end_time: values.endTime,
+      note: values.note?.trim(),
     };
     try {
-      const updating = Boolean(visitLead.visit_request && visitLead.visit_request.status !== "Cancelado");
+      const updating = Boolean(visitLead.visit_request && !isVisitClosed(visitLead.visit_request));
       if (updating) {
         await portalService.updateLeadVisit(visitLead.id, request);
       } else {
@@ -195,7 +205,7 @@ export function PortalDashboard() {
             ? {
                 ...lead,
                 visit_request: {
-                  property_id: lead.recommended_property_id,
+                  property_id: updating ? lead.visit_request?.property_id : lead.recommended_property_id,
                   ...request,
                   status: "Aguardando",
                 },
@@ -203,6 +213,7 @@ export function PortalDashboard() {
             : lead,
         ),
       );
+      void queryClient.invalidateQueries({ queryKey: portalKeys.overview() });
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Não foi possível solicitar esse horário.");
       throw err;
@@ -227,40 +238,12 @@ export function PortalDashboard() {
       await portalService.cancelLeadVisit(le.id);
       toast.success("Visita cancelada.");
       setOverview((prev) => prev.map((o) => o.id === le.id ? { ...o, visit_request: { ...(o.visit_request!), status: "Cancelado" } } : o));
+      void queryClient.invalidateQueries({ queryKey: portalKeys.overview() });
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Não foi possível cancelar a visita.");
     } finally { setCancelLoading(null); }
   };
   const checklistHashRef = useRef<Record<string, string>>({});
-  useEffect(() => {
-    if (activeDeal) return;
-    let ignore = false;
-    setOverviewLoading(true);
-    setOverviewError(false);
-    portalService
-      .getOverview()
-      .then((data) => {
-        if (!ignore) {
-          const next = data ?? [];
-          setOverview(next);
-          setActiveOverviewLeadId((current) =>
-            current && next.some((lead) => lead.id === current) ? current : next[0]?.id ?? null,
-          );
-        }
-      })
-      .catch(() => {
-        if (!ignore) {
-          setOverview([]);
-          setOverviewError(true);
-        }
-      })
-      .finally(() => {
-        if (!ignore) setOverviewLoading(false);
-      });
-    return () => {
-      ignore = true;
-    };
-  }, [activeDeal, overviewReload]);
   const favoritesQuery = usePortalDealFavorites(activeDeal?.id);
   const toggleFavoriteMutation = useToggleDealFavorite(activeDeal?.id);
   const favoriteIds = useMemo(() => new Set(favoritesQuery.data ?? []), [favoritesQuery.data]);
@@ -435,7 +418,7 @@ export function PortalDashboard() {
             <PortalError
               title="Não foi possível carregar sua busca"
               description="Você ainda pode explorar os imóveis ou tentar novamente."
-              onRetry={() => setOverviewReload((value) => value + 1)}
+              onRetry={() => void overviewQuery.refetch()}
               className="py-8"
             />
           )}
@@ -530,15 +513,15 @@ export function PortalDashboard() {
                     {lead?.visit_request?.status ? (
                       <div className="w-full flex flex-wrap items-center gap-2 mt-1">
                         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-status-ok">
-                          {lead.visit_request.status === "Cancelado" ? "Visita cancelada" : `Visita ${lead.visit_request.status === "Confirmado" ? "confirmada" : "solicitada"} · ${formatBRDate(lead.visit_request.date)} ${lead.visit_request.time}`}
+                          {`${visitStatusLabel(lead.visit_request)} · ${formatBRDate(lead.visit_request.date)} ${lead.visit_request.time}${lead.visit_request.end_time ? `–${lead.visit_request.end_time}` : ""}`}
                         </span>
-                        {lead.visit_request.status !== "Cancelado" && (
+                        {!isVisitClosed(lead.visit_request) && (
                           <>
                             <button type="button" onClick={() => openVisitPicker(lead)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Alterar horário</button>
                             <button type="button" onClick={() => handleCancelVisit(lead)} disabled={cancelLoading === lead.id} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-status-critical hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60">{cancelLoading === lead.id ? "Cancelando…" : "Cancelar visita"}</button>
                           </>
                         )}
-                        {lead.visit_request.status === "Cancelado" && (
+                        {isVisitClosed(lead.visit_request) && (
                           <button type="button" onClick={() => openVisitPicker(lead)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Agendar novamente</button>
                         )}
                       </div>

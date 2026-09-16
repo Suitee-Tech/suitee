@@ -657,9 +657,20 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		return nil, fmt.Errorf("deal %s has invalid tenant_id: %w", foundDeal.ID, err)
 	}
 
+	propertyID := foundDeal.PropertyID
+	if req.PropertyID != "" {
+		propertyID = req.PropertyID
+	}
 	propertyLabel := ""
-	if s.propertyRepo != nil && foundDeal.PropertyID != "" {
-		if summary, err := s.propertyRepo.GetSummaryByID(ctx, foundDeal.TenantID, foundDeal.PropertyID, foundDeal.Type); err == nil && summary != nil {
+	if req.PropertyID != "" && req.PropertyID != foundDeal.PropertyID && s.propertyRepo == nil {
+		return nil, errors.New("property lookup unavailable")
+	}
+	if s.propertyRepo != nil && propertyID != "" {
+		summary, err := s.propertyRepo.GetSummaryByID(ctx, foundDeal.TenantID, propertyID, foundDeal.Type)
+		if req.PropertyID != "" && req.PropertyID != foundDeal.PropertyID && (err != nil || summary == nil) {
+			return nil, errors.New("property not found")
+		}
+		if err == nil && summary != nil {
 			propertyLabel = formatPropertyLabel(summary)
 		}
 	}
@@ -676,11 +687,11 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		LeadID:            foundDeal.CustomerID,
 		CustomerAccountID: accountID,
 		DealID:            foundDeal.ID,
-		PropertyID:        foundDeal.PropertyID,
+		PropertyID:        propertyID,
 		Property:          propertyLabel,
 		Agent:             "Portal",
 		AgentID:           foundDeal.BrokerID,
-		Status:            "Agendado",
+		Status:            "Pendente",
 		Description:       strings.TrimSpace(req.Description),
 	}
 
@@ -705,7 +716,7 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 			DealID:            foundDeal.ID,
 			TenantID:          foundDeal.TenantID,
 			Date:              clientReq.Date,
-			PropertyID:        foundDeal.PropertyID,
+			PropertyID:        propertyID,
 			CustomerAccountID: accountID,
 			BrokerID:          foundDeal.BrokerID,
 			Timestamp:         time.Now(),

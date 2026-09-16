@@ -242,6 +242,8 @@ type VisitRequest struct {
 	PropertyID    string `bson:"property_id,omitempty" json:"property_id,omitempty"`
 	Date          string `bson:"date,omitempty" json:"date,omitempty"`
 	Time          string `bson:"time,omitempty" json:"time,omitempty"`
+	EndTime       string `bson:"end_time,omitempty" json:"end_time,omitempty"`
+	Note          string `bson:"note,omitempty" json:"note,omitempty"`
 	Status        string `bson:"status,omitempty" json:"status,omitempty"`
 	AppointmentID string `bson:"appointment_id,omitempty" json:"appointment_id,omitempty"`
 }

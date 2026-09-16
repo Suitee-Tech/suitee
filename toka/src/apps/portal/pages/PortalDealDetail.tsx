@@ -204,6 +204,9 @@ export function PortalDealDetail() {
           setSignatureRealtimeNonce((n) => n + 1);
         }
       }
+      if (type === "appointment_update" && payload?.deal_id === id) {
+        setReloadNonce((n) => n + 1);
+      }
     });
     return unsubscribe;
   }, [onMessage, id, invalidateDeal]);
@@ -264,6 +267,28 @@ export function PortalDealDetail() {
       if (loadRequestRef.current === requestId) loadRequestRef.current += 1;
     };
   }, [fetchDeal, id, reloadNonce, updateDeal]);
+
+  useEffect(() => {
+    if (!id || loading) return;
+    let disposed = false;
+    let requestVersion = 0;
+    const refresh = async () => {
+      if (document.visibilityState === "hidden") return;
+      const version = ++requestVersion;
+      try {
+        const next = await portalService.getDealAppointments(id);
+        if (disposed || version !== requestVersion) return;
+        setAppointments(Array.isArray(next) ? next : []);
+        setResourceErrors((current) => ({ ...current, appointments: false }));
+      } catch {
+        if (!disposed && version === requestVersion) setResourceErrors((current) => ({ ...current, appointments: true }));
+      }
+    };
+    const onFocus = () => void refresh();
+    const interval = window.setInterval(onFocus, 30_000);
+    window.addEventListener("focus", onFocus);
+    return () => { disposed = true; window.clearInterval(interval); window.removeEventListener("focus", onFocus); };
+  }, [id, loading]);
 
   useEffect(() => {
     if (deal) {
@@ -902,7 +927,7 @@ function StageDetails({
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold text-foreground">{appt.title || "Visita Agendada"}</p>
                   <p className="text-xs text-muted-foreground">
-                    {appt.date} · {appt.time}
+                    {appt.date} · {appt.time}{appt.end_time ? `–${appt.end_time}` : ""}
                   </p>
                   {(appt.property || appointmentPropertyLabel) && (
                     <p className="text-xs text-muted-foreground mt-1 truncate">{appt.property || appointmentPropertyLabel}</p>
@@ -914,7 +939,7 @@ function StageDetails({
                     statusConfig[appt.status] || "bg-muted text-muted-foreground",
                   )}
                 >
-                  {appt.status}
+                  {appt.status === "Pendente" ? "Aguardando confirmação" : appt.status}
                 </span>
               </div>
             ))}

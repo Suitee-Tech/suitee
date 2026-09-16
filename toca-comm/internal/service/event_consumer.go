@@ -720,6 +720,9 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			TenantID          string `json:"tenant_id"`
 			Status            string `json:"status"`
 			Date              string `json:"date"`
+			Time              string `json:"time"`
+			EndTime           string `json:"end_time"`
+			LeadID            string `json:"lead_id"`
 			CustomerAccountID string `json:"customer_account_id"`
 		}
 		b, _ := json.Marshal(evt.Payload())
@@ -729,9 +732,9 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		if payload.CustomerAccountID == "" {
 			return nil
 		}
-		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID}
+		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID, "lead_id": payload.LeadID}
 		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "appointment_updated", payload.AppointmentID, payload.Status)
-		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Atualizado", fmt.Sprintf("Status: %s", payload.Status), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Atualizado", fmt.Sprintf("Status: %s · %s %s–%s", payload.Status, payload.Date, payload.Time, payload.EndTime), appointmentPortalLink(payload.DealID), data)
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "appointment_update", payload)
 		}
@@ -759,7 +762,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID}
 		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "appointment_cancelled", payload.AppointmentID)
-		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Cancelado", "Um agendamento foi cancelado", fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Cancelado", "Um agendamento foi cancelado", appointmentPortalLink(payload.DealID), data)
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "appointment_update", payload)
 		}
@@ -1487,3 +1490,10 @@ type LeadSupervisorRequiredEvent struct {
 func (e LeadSupervisorRequiredEvent) EventID() string      { return e.LeadID }
 func (e LeadSupervisorRequiredEvent) Name() string         { return "lead.supervisor_required" }
 func (e LeadSupervisorRequiredEvent) Payload() interface{} { return e }
+
+func appointmentPortalLink(dealID string) string {
+	if dealID == "" {
+		return "/portal"
+	}
+	return fmt.Sprintf("/portal/deals/%s", dealID)
+}
