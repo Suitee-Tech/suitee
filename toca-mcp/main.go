@@ -78,12 +78,81 @@ func makeGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string
 		return mcp.NewToolResultError(fmt.Sprintf("API Error (%d): %s", resp.StatusCode, string(respBody))), nil
 	}
 
+	// Sanitiza ANTES de formatar: o que o modelo recebe define quanto ele demora
+	// para responder.
+	respBody = sanitizarRespostaParaModelo(respBody)
+
 	var prettyJSON bytes.Buffer
 	if err := json.Indent(&prettyJSON, respBody, "", "  "); err == nil {
 		return mcp.NewToolResultText(prettyJSON.String()), nil
 	}
 
 	return mcp.NewToolResultText(string(respBody)), nil
+}
+
+// camposDeDocumento são os campos que carregam o ARQUIVO em si (base64), e não
+// dados sobre ele. Medido: `get_contracts` devolvia 40.053 caracteres quase
+// inteiramente de base64 do DOCX de cada contrato — o documento completo dentro
+// da resposta da lista.
+//
+// O modelo não lê DOCX: para raciocinar sobre contratos ele precisa de id,
+// status, datas, valores e partes. Carregar o arquivo só infla o prompt e faz a
+// inferência demorar — era essa a causa das respostas de 10 a 36 segundos, que
+// estouravam o watchdog do cliente e faziam a resposta nunca ser persistida.
+//
+// A troca preserva o campo como marcador legível, para o modelo saber que o
+// documento existe e cujo tamanho, sem carregar o conteúdo.
+var camposDeDocumento = map[string]bool{
+	"content":      true, // contrato/documento renderizado
+	"file_content": true,
+	"base64":       true,
+	"signed_file":  true,
+	"pdf_base64":   true,
+}
+
+// limiarDeDocumento evita mexer em campos pequenos que por acaso tenham esses
+// nomes: só trata como arquivo o que é grande o bastante para ser um.
+const limiarDeDocumento = 2000
+
+func sanitizarRespostaParaModelo(raw []byte) []byte {
+	var doc any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return raw // não é JSON: devolve como veio
+	}
+	limpo := podarCamposDeDocumento(doc)
+	out, err := json.Marshal(limpo)
+	if err != nil {
+		return raw
+	}
+	if len(out) > 0 && len(out) < len(raw) {
+		logger.Info("resposta sanitizada para o modelo",
+			"antes_bytes", len(raw), "depois_bytes", len(out))
+		return out
+	}
+	return raw
+}
+
+func podarCamposDeDocumento(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, val := range t {
+			if camposDeDocumento[k] {
+				if s, ok := val.(string); ok && len(s) >= limiarDeDocumento {
+					t[k] = fmt.Sprintf("[documento omitido do contexto: %d caracteres]", len(s))
+					continue
+				}
+			}
+			t[k] = podarCamposDeDocumento(val)
+		}
+		return t
+	case []any:
+		for i := range t {
+			t[i] = podarCamposDeDocumento(t[i])
+		}
+		return t
+	default:
+		return v
+	}
 }
 
 func doGatewayRequest(ctx context.Context, gatewayURL, method, endpoint string, body []byte) (int, []byte, error) {
