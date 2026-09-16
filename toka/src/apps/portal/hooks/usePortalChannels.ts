@@ -1,3 +1,4 @@
+import { getPortalParticipants } from '../utils/channelParticipants';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { usePortalAuth } from '../context/PortalAuthContext';
 import portalApi, { unwrapPortalData } from '../services/portal-api';
@@ -30,6 +31,7 @@ export interface Channel {
   type: string;
   status?: 'open' | 'archived' | 'closed';
   participants: Array<string | PortalParticipant>;
+  participant_profiles?: PortalParticipant[];
   entity_id?: string;
   entity_type?: string;
   updated_at?: string;
@@ -89,7 +91,7 @@ function channelIdOf(payload: any): string {
 export function normalizePortalChannel(channel: Channel, accountId: string | null): Channel {
   return {
     ...channel,
-    participants: Array.isArray(channel.participants) ? channel.participants : [],
+    participants: getPortalParticipants(channel),
     is_pinned: Boolean(accountId && channel.pinned_by?.includes(accountId)),
     is_muted: Boolean(accountId && channel.muted_by?.includes(accountId)),
   };
@@ -405,6 +407,7 @@ export function usePortalChannels() {
       }
 
       if (type === 'channel_created' && payload?.id) {
+        void loadChannels().catch(() => {});
         setChannels((current) => {
           if (current.some((channel) => channel.id === payload.id)) return current;
           return sortPortalChannels([normalizePortalChannel(payload as Channel, myAccountId), ...current]);
@@ -431,7 +434,7 @@ export function usePortalChannels() {
         }
       }
     });
-  }, [markChannelRead, myAccountId, onMessage, setActiveChannel]);
+  }, [loadChannels, markChannelRead, myAccountId, onMessage, setActiveChannel]);
 
   const updateChannelPreview = useCallback((channelId: string, message: Message) => {
     setChannels((current) =>
