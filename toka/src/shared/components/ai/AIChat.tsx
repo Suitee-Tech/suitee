@@ -922,7 +922,12 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         // reconexões; o problema é a queda do stream no meio).
         if (!automaticRetryRef.current) {
           automaticRetryRef.current = true;
-          toast.info("A resposta não chegou. Tentando novamente…");
+          // A reconexão é silenciosa de propósito: ela costuma dar certo, e
+          // anunciar uma falha que o usuário não vai precisar resolver só gera
+          // ruído e faz parecer que a Suitee é instável. Se a segunda tentativa
+          // também falhar, aí sim vem a mensagem — que é quando o usuário
+          // precisa saber.
+          console.warn("[Suitee Intelligence] stream caiu sem conclusão; reconectando uma vez");
           void sendMessage(text, { retry: true });
         } else {
           automaticRetryRef.current = false;
