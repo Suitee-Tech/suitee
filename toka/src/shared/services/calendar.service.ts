@@ -16,6 +16,8 @@ interface ApiAppointmentRaw {
   property_id?: string;
   agent?: string;
   agent_id?: string;
+  customer_account_id?: string;
+  deal_id?: string;
   status: string;
   description?: string;
   created_at?: string;
@@ -37,6 +39,9 @@ export interface ApiAppointment {
   propertyId?: string;
   agent?: string;
   agentId?: string;
+  customerAccountId?: string;
+  dealId?: string;
+  requestedByClient?: boolean;
   priority?: string;
   status: "Agendado" | "Concluído" | "Concluido" | "Cancelado" | "Pendente" | "Confirmado" | "Reagendado";
   description?: string;
@@ -95,6 +100,9 @@ function fromApi(raw: ApiAppointmentRaw): ApiAppointment {
     propertyId: raw.property_id,
     agent: raw.agent,
     agentId: raw.agent_id,
+    customerAccountId: raw.customer_account_id,
+    dealId: raw.deal_id,
+    requestedByClient: Boolean(raw.customer_account_id || (raw.lead_id && /^Portal/i.test(raw.agent ?? ""))),
     status: raw.status as ApiAppointment["status"],
     description: raw.description,
     createdAt: raw.created_at,
@@ -129,12 +137,32 @@ class CalendarService {
     if (params?.startDate) snakeParams.start_date = params.startDate;
     if (params?.endDate) snakeParams.end_date = params.endDate;
     if (params?.agentId) snakeParams.agent_id = params.agentId;
-    const response = await api.get<{ data: ApiAppointmentRaw[]; meta: any }>(this.baseUrl, { params: snakeParams });
-    const raw = response.data;
-    return {
-      ...raw,
-      data: Array.isArray(raw.data) ? raw.data.map(fromApi) : raw.data,
-    };
+    const items: ApiAppointment[] = [];
+    const seen = new Set<string>();
+    const limit = 100;
+    let offset = 0;
+    let meta: any;
+    while (true) {
+      const response = await api.get<{ data: ApiAppointmentRaw[]; meta: any }>(this.baseUrl, {
+        params: { ...snakeParams, limit, offset },
+      });
+      const raw = response.data;
+      if (!Array.isArray(raw.data)) throw new Error("Resposta inválida da agenda.");
+      meta = raw.meta;
+      const before = items.length;
+      for (const appointment of raw.data) {
+        if (!seen.has(appointment.id)) {
+          seen.add(appointment.id);
+          items.push(fromApi(appointment));
+        }
+      }
+      offset += raw.data.length;
+      const total = Number(meta?.total);
+      const hasTotal = meta?.total != null && Number.isFinite(total);
+      if (hasTotal ? items.length >= total : raw.data.length < limit) break;
+      if (items.length === before) throw new Error("A agenda retornou uma lista incompleta.");
+    }
+    return { data: items, meta };
   }
 
   async getById(id: string) {

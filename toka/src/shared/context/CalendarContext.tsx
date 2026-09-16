@@ -34,9 +34,12 @@ import type { Agent } from "../types/agent";
 
 type CalendarContextValue = {
   appointments: Appointment[];
-  addAppointment: (apt: Omit<Appointment, "id" | "createdAt">) => Promise<void>;
-  updateAppointment: (id: string, updates: Partial<Appointment>) => Promise<void>;
-  deleteAppointment: (id: string) => Promise<void>;
+  isLoading: boolean;
+  error: string | null;
+  refreshAppointments: () => Promise<void>;
+  addAppointment: (apt: Omit<Appointment, "id" | "createdAt">) => Promise<Appointment | null>;
+  updateAppointment: (id: string, updates: Partial<Appointment>) => Promise<Appointment | null>;
+  deleteAppointment: (id: string) => Promise<boolean>;
 };
 
 const CalendarContext = createContext<CalendarContextValue | null>(null);
@@ -61,6 +64,8 @@ export function CalendarProvider({
   setLeads: Dispatch<SetStateAction<Lead[]>>;
 }) {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
 
   // WS reconciliation protection for optimistic updates
@@ -94,7 +99,7 @@ export function CalendarProvider({
         ? (apiApt.type as AppointmentType)
         : fallback?.type || "Outro";
 
-      const rawStatus = apiApt.status === "Concluído" ? "Concluido" : apiApt.status;
+      const rawStatus = apiApt.status === "Concluído" ? "Concluido" : apiApt.requestedByClient && apiApt.status === "Agendado" ? "Pendente" : apiApt.status;
       const status: AppointmentStatus = appointmentStatuses.includes(rawStatus as AppointmentStatus)
         ? (rawStatus as AppointmentStatus)
         : fallback?.status || "Agendado";
@@ -117,8 +122,10 @@ export function CalendarProvider({
         notes: fallback?.notes,
         agentId: apiApt.agentId || fallback?.agentId,
         propertyId: apiApt.propertyId || fallback?.propertyId,
-        contractId: fallback?.contractId,
+        contractId: apiApt.dealId || fallback?.contractId,
         leadId: apiApt.leadId || fallback?.leadId,
+        requestedByClient: apiApt.requestedByClient ?? fallback?.requestedByClient,
+        customerAccountId: apiApt.customerAccountId || fallback?.customerAccountId,
         isAllDay: fallback?.isAllDay,
         reminder: fallback?.reminder,
         createdAt: apiApt.createdAt || fallback?.createdAt || new Date().toISOString(),
@@ -177,12 +184,16 @@ export function CalendarProvider({
 
       if (Array.isArray(appointmentsData)) {
         setAppointments(appointmentsData.map((a) => normalizeAppointment(a)));
+        setError(null);
       } else {
         setAppointments([]);
       }
     } catch (error: any) {
       if (!isCurrent()) return;
       console.error("Erro ao buscar agendamentos:", error.response?.data || error);
+      setError("Não foi possível atualizar a agenda. Os compromissos podem estar desatualizados.");
+    } finally {
+      if (isCurrent()) setIsLoading(false);
     }
   }, [beginScopedRequest, normalizeAppointment]);
 
@@ -193,9 +204,12 @@ export function CalendarProvider({
   useEffect(() => {
     if (!isAuthenticated || !companyId || permissionsLoading) {
       setAppointments([]);
+      setIsLoading(false);
+      setError(null);
       return;
     }
     setAppointments([]);
+    setIsLoading(true);
     fetchAppointments().catch(() => {});
   }, [companyId, fetchAppointments, isAuthenticated, permissionsLoading]);
 
@@ -205,7 +219,7 @@ export function CalendarProvider({
       prev.map((lead) => {
         if (lead.status === "Qualificado") {
           const hasVisit = appointments.some(
-            (a) => a.leadId === lead.id && a.type === "Visita" && a.status !== "Cancelado" && a.status !== "Concluido",
+            (a) => a.leadId === lead.id && a.type === "Visita" && (a.status === "Confirmado" || (!a.requestedByClient && a.status === "Agendado")),
           );
           if (hasVisit) return { ...lead, status: "Visita Agendada" as LeadStatus };
         }
@@ -243,19 +257,21 @@ export function CalendarProvider({
 
         const response = await calendarService.create(dto);
         const apiApt = unwrapApiData<ApiAppointment>(response);
-        if (!isCurrent()) return;
+        if (!isCurrent()) return null;
         const newApt = normalizeAppointment(apiApt, apt);
 
         setAppointments((prev) => [newApt, ...prev]);
         toast.success("Agendamento criado!");
+        return newApt;
       } catch (error: any) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) return null;
         console.error("Erro ao criar agendamento:", error);
         if (error.response?.status === 409) {
           toast.error("Conflito de horário: já existe um agendamento nesse período para este corretor.");
         } else {
           toast.error("Erro ao criar agendamento.");
         }
+        return null;
       }
     },
     [agents, beginScopedRequest, normalizeAppointment, properties],
@@ -264,6 +280,7 @@ export function CalendarProvider({
   const updateAppointment = useCallback(
     async (id: string, updates: Partial<Appointment>) => {
       const isCurrent = beginScopedRequest();
+      const previous = appointments.find((appointment) => appointment.id === id);
 
       // Block WS reconciliation before optimistic update
       let releasePlaceholder: () => void = () => {};
@@ -278,11 +295,14 @@ export function CalendarProvider({
           const response = await calendarService.update(id, dto);
           const apiApt = unwrapApiData<ApiAppointment>(response);
           if (apiApt?.id && isCurrent()) {
-            setAppointments((prev) => prev.map((a) => (a.id === id ? normalizeAppointment(apiApt, a) : a)));
+            const saved = normalizeAppointment(apiApt, previous);
+            setAppointments((prev) => prev.map((a) => (a.id === id ? saved : a)));
             calendarCooldownUntilRef.current = Date.now() + 2000;
+            return saved;
           }
+          return null;
         } catch (error: any) {
-          if (!isCurrent()) return;
+          if (!isCurrent()) return null;
           ++calendarVersionRef.current;
           console.error("Erro ao atualizar agendamento:", error);
           const status = error?.response?.status;
@@ -292,6 +312,7 @@ export function CalendarProvider({
             setAppointments((prev) => prev.filter((a) => a.id !== id));
             toast.error("Este compromisso não existe mais (foi cancelado/removido).");
           } else {
+            if (previous) setAppointments((prev) => prev.map((a) => a.id === id ? previous : a));
             // Fetch authoritative state on failure
             try {
               const response = await calendarService.getAll();
@@ -300,10 +321,11 @@ export function CalendarProvider({
                 setAppointments(data.map((a) => normalizeAppointment(a)));
               }
             } catch {
-              // Refetch failed — keep optimistic state
+              setError("Não foi possível atualizar a agenda. Tente novamente.");
             }
-            toast.error("Erro ao atualizar agendamento.");
+            toast.error(status === 409 ? "Conflito de horário: escolha outro horário para este corretor." : "Erro ao atualizar agendamento.");
           }
+          return null;
         }
       })();
 
@@ -314,8 +336,9 @@ export function CalendarProvider({
           calendarMutationRef.current = null;
         }
       });
+      return mutationPromise;
     },
-    [beginScopedRequest, normalizeAppointment, toUpdateAppointmentDTO],
+    [appointments, beginScopedRequest, normalizeAppointment, toUpdateAppointmentDTO],
   );
 
   const deleteAppointment = useCallback(
@@ -323,13 +346,15 @@ export function CalendarProvider({
       const isCurrent = beginScopedRequest();
       try {
         await calendarService.delete(id);
-        if (!isCurrent()) return;
+        if (!isCurrent()) return false;
         setAppointments((prev) => prev.filter((a) => a.id !== id));
         toast.success("Agendamento removido.");
+        return true;
       } catch (error) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) return false;
         console.error("Erro ao remover agendamento:", error);
         toast.error("Erro ao remover agendamento.");
+        return false;
       }
     },
     [beginScopedRequest],
@@ -338,11 +363,14 @@ export function CalendarProvider({
   const value = useMemo<CalendarContextValue>(
     () => ({
       appointments,
+      isLoading,
+      error,
+      refreshAppointments: fetchAppointments,
       addAppointment,
       updateAppointment,
       deleteAppointment,
     }),
-    [addAppointment, appointments, deleteAppointment, updateAppointment],
+    [addAppointment, appointments, deleteAppointment, updateAppointment, error, isLoading, fetchAppointments],
   );
 
   return <CalendarContext.Provider value={value}>{children}</CalendarContext.Provider>;

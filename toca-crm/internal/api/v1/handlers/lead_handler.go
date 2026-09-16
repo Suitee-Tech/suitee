@@ -3,12 +3,15 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
@@ -1464,11 +1467,12 @@ func (h *LeadHandler) GetClientPortalOverview(c *gin.Context) {
 	email, _ := context.GetEmail(c.Request.Context())
 	leads, err := h.service.ClientPortalOverview(c.Request.Context(), accountID, email)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondVisitError(c, err)
 		return
 	}
 	response.Success(c, "Client portal overview retrieved", leads)
 }
+
 // SetRecommendedProperty godoc
 // @Router       /leads/{id}/recommended-property [put]
 // UpdateLeadVisit godoc @Router /client-portal/leads/{id}/visit [put]
@@ -1478,7 +1482,10 @@ func (h *LeadHandler) OpenDirectChannel(c *gin.Context) {
 	id := c.Param("id")
 	channelID, err := h.service.EnsureDirectChannel(c.Request.Context(), id)
 	if err != nil {
-		if err.Error() == "lead not found" { response.NotFound(c, "lead não encontrado"); return }
+		if err.Error() == "lead not found" {
+			response.NotFound(c, "lead não encontrado")
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -1490,10 +1497,14 @@ func (h *LeadHandler) UpdateLeadVisit(c *gin.Context) {
 	var req struct {
 		Date string `json:"date" binding:"required"`
 		Time string `json:"time" binding:"required"`
+		service.VisitDetails
 	}
-	if !validation.BindJSON(c, &req) { return }
-	if err := h.service.UpdateLeadVisit(c.Request.Context(), id, req.Date, req.Time); err != nil {
-		response.InternalServerError(c, err.Error()); return
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if err := h.service.UpdateLeadVisit(c.Request.Context(), id, req.Date, req.Time, req.VisitDetails); err != nil {
+		respondVisitError(c, err)
+		return
 	}
 	response.Success(c, "Visita atualizada", nil)
 }
@@ -1502,7 +1513,8 @@ func (h *LeadHandler) UpdateLeadVisit(c *gin.Context) {
 func (h *LeadHandler) CancelLeadVisit(c *gin.Context) {
 	id := c.Param("id")
 	if err := h.service.CancelLeadVisit(c.Request.Context(), id); err != nil {
-		response.InternalServerError(c, err.Error()); return
+		respondVisitError(c, err)
+		return
 	}
 	response.Success(c, "Visita cancelada", nil)
 }
@@ -1511,8 +1523,8 @@ func (h *LeadHandler) CancelLeadVisit(c *gin.Context) {
 func (h *LeadHandler) ConfirmLeadVisit(c *gin.Context) {
 	id := c.Param("id")
 	if err := h.service.ConfirmLeadVisit(c.Request.Context(), id); err != nil {
-		if err.Error() == "lead not found" { response.NotFound(c, "lead não encontrado"); return }
-		response.InternalServerError(c, err.Error()); return
+		respondVisitError(c, err)
+		return
 	}
 	response.Success(c, "Visita confirmada", nil)
 }
@@ -1544,18 +1556,32 @@ func (h *LeadHandler) RequestLeadVisit(c *gin.Context) {
 		PropertyID string `json:"property_id"`
 		Date       string `json:"date" binding:"required"`
 		Time       string `json:"time" binding:"required"`
+		service.VisitDetails
 	}
 	if !validation.BindJSON(c, &req) {
 		return
 	}
-	if err := h.service.RequestLeadVisit(c.Request.Context(), id, req.PropertyID, req.Date, req.Time); err != nil {
-		if err.Error() == "lead not found" {
-			response.NotFound(c, "lead não encontrado")
-			return
-		}
-		response.InternalServerError(c, err.Error())
+	if err := h.service.RequestLeadVisit(c.Request.Context(), id, req.PropertyID, req.Date, req.Time, req.VisitDetails); err != nil {
+		respondVisitError(c, err)
 		return
 	}
 	response.Success(c, "Visita solicitada com sucesso", nil)
 }
 
+func respondVisitError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrVisitForbidden):
+		response.Forbidden(c, err.Error())
+	case errors.Is(err, service.ErrVisitNotFound):
+		response.NotFound(c, err.Error())
+	case errors.Is(err, service.ErrVisitInvalid):
+		response.ValidationError(c, err.Error())
+	case errors.Is(err, service.ErrVisitClosed), errors.Is(err, clients.ErrCalendarConflict):
+		response.Error(c, http.StatusConflict, err.Error())
+	case errors.Is(err, clients.ErrCalendarUnavailable):
+		response.Error(c, http.StatusServiceUnavailable, clients.ErrCalendarUnavailable.Error())
+	default:
+		logger.Error("Failed to save or synchronize portal visit", "path", c.Request.URL.Path, "error", err.Error())
+		response.InternalServerError(c, "Não foi possível salvar a visita. Tente novamente.")
+	}
+}
