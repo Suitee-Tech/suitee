@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Briefcase, ChevronLeft, ChevronRight, Crown, FileText, Home, Wallet } from "lucide-react";
 import { clsx } from "clsx";
 
-import { formatMoneyBR } from "../../utils/format";
+import { formatMoneyBR, formatISODateBR } from "../../utils/format";
+import { groupFinanceList, groupHeaderCell } from "../../pages/Finance/listGroups";
 import { computeDivergence, describeDivergence, divergenceReasonLabel } from "../../lib/lancamentos/divergence";
 import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
 import type { Lancamento, LancamentoKind } from "../../lib/lancamentos/types";
+import { TooltipText } from "../../ui/TooltipText";
 
 interface LancamentosTableProps {
   lancamentos: Lancamento[];
@@ -27,11 +29,7 @@ const KIND_META: Record<LancamentoKind, { label: string; icon: typeof FileText; 
 
 const formatDate = (iso?: string) => {
   if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
-  } catch {
-    return iso.split("T")[0];
-  }
+  return formatISODateBR(iso) || "—";
 };
 
 export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionColumn }: LancamentosTableProps) {
@@ -42,6 +40,7 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
     () => lancamentos.slice((page - 1) * pageSize, page * pageSize),
     [lancamentos, page, pageSize],
   );
+  const groupedPage = useMemo(() => groupFinanceList(pageItems, (l) => l.status), [pageItems]);
 
   useEffect(() => {
     setPage(1);
@@ -79,17 +78,28 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
             </tr>
           </thead>
           <tbody>
-            {pageItems.map((l) => (
-              <Row key={`${l.kind}-${l.id}`} l={l} onSelect={onSelect} extension={extensionColumn?.render(l)} />
+            {groupedPage.map((group) => (
+              <Fragment key={group.key}>
+                <tr className="bg-muted/40">{groupHeaderCell(group.label, group.items.length, 7 + (extensionColumn ? 1 : 0))}</tr>
+                {group.items.map((l) => (
+                  <Row key={`${l.kind}-${l.id}`} l={l} onSelect={onSelect} extension={extensionColumn?.render(l)} />
+                ))}
+              </Fragment>
             ))}
           </tbody>
         </table>
       </div>
 
       <ul className="md:hidden divide-y divide-border">
-        {pageItems.map((l) => {
-          const kind = KIND_META[l.kind];
-          const variant = statusBadgeVariant(l.status);
+        {groupedPage.map((group) => (
+          <Fragment key={group.key}>
+            <li className="bg-muted/50 px-4 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-2">
+              <span className="size-1.5 rounded-full bg-current" />{group.label}
+              <span className="text-muted-foreground font-medium normal-case tracking-normal">({group.items.length})</span>
+            </li>
+            {group.items.map((l) => {
+              const kind = KIND_META[l.kind];
+              const variant = statusBadgeVariant(l.status);
           return (
             <li key={`${l.kind}-${l.id}`}>
               <button type="button" onClick={() => onSelect(l)} className="w-full text-left p-4 hover:bg-muted/30 transition-colors">
@@ -113,7 +123,9 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
               </button>
             </li>
           );
-        })}
+            })}
+          </Fragment>
+        ))}
       </ul>
 
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
@@ -178,14 +190,17 @@ function Row({ l, onSelect, extension }: { l: Lancamento; onSelect: (l: Lancamen
         <KindBadge kind={l.kind} />
       </td>
       <td className="px-4 py-3 max-w-[220px]">
-        <div className="font-bold text-foreground truncate" title={l.counterparty.label}>
+        {/* Contraparte e origem são truncadas na célula: o texto completo
+            precisa continuar alcançável por teclado e toque, não só por
+            hover (o `title` nativo não aparece no foco). */}
+        <TooltipText text={l.counterparty.label} className="block font-bold text-foreground truncate">
           {l.counterparty.label}
-        </div>
+        </TooltipText>
       </td>
       <td className="px-4 py-3 max-w-[220px]">
-        <div className="text-muted-foreground truncate" title={l.origin.label ?? ""}>
+        <TooltipText text={l.origin.label ?? ""} className="block text-muted-foreground truncate">
           {l.origin.label ?? "—"}
-        </div>
+        </TooltipText>
       </td>
       <td className="px-4 py-3 text-right font-bold tabular-nums text-foreground">{formatMoneyBR(l.amount, { withSymbol: true })}</td>
       <td className="px-4 py-3 text-muted-foreground tabular-nums">

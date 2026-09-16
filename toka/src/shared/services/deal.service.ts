@@ -221,6 +221,8 @@ export interface DealDTO {
   status: DealStatus;
   property_id: string;
   owner_id: string;
+  /** Imóvel que o corretor recomenda ao cliente (Sugestão do seu corretor). */
+  recommended_property_id?: string;
   /** Lead/Client ID — buyer or tenant */
   customer_id: string;
   /** Explicit lead reference (preserved through lead→client conversion) */
@@ -422,6 +424,19 @@ class DealService {
 
   async getById(id: string) {
     return api.get<{ data: DealDTO }>(`${this.baseUrl}/${id}`);
+  }
+
+  /** Corretor agenda uma visita para o cliente (persistida no calendário). */
+  async createAppointment(id: string, req: { date: string; time: string; end_time: string; type?: string; title?: string; description?: string }) {
+    return api.post<{ data: unknown }>(`${this.baseUrl}/${id}/appointments`, {
+      date: req.date, time: req.time, end_time: req.end_time,
+      type: req.type || "Visita", title: req.title || "Visita", description: req.description,
+    });
+  }
+
+  /** Corretor recomenda um imóvel ao cliente (sugestão exibida no portal). */
+  async setRecommendedProperty(id: string, propertyId: string) {
+    return api.put<{ data: unknown }>(`${this.baseUrl}/${id}/recommended-property`, { property_id: propertyId });
   }
 
   /**

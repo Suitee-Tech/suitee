@@ -819,34 +819,17 @@ export function Maintenance() {
  <span className="px-3 py-1 bg-muted text-muted-foreground text-micro font-bold rounded-full uppercase tracking-wider">Histórico de Mensagens</span>
  </div>
 
- {/* Chat Bubbles */}
- <div className="flex flex-col gap-4">
- <div className="flex items-start gap-3">
- <div className="w-8 h-8 rounded-full bg-primary-100 flex items-center justify-center shrink-0">
- <User className="w-4 h-4 text-primary-600" />
- </div>
- <div className="bg-card border border-border p-3 rounded-2xl rounded-tl-none shadow-sm max-w-[85%]">
- <p className="text-sm text-foreground">Olá, percebi uma infiltração no teto do banheiro social. Está pingando bastante.</p>
- <span className="text-micro text-muted-foreground mt-2 block">10/03/2026 09:15 • {selectedItem.requester}</span>
- </div>
- </div>
-
- <div className="flex items-start gap-3 flex-row-reverse">
- <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0">
- <span className="text-xs font-bold text-primary-foreground">TK</span>
- </div>
- <div className="bg-primary-600 text-white p-3 rounded-2xl rounded-tr-none shadow-sm max-w-[85%]">
- <p className="text-sm">Bom dia! Recebemos sua solicitação. Vamos abrir um ticket de manutenção ({selectedItem.id}) e enviar um técnico para avaliação. Qual o melhor horário?</p>
- <span className="text-micro text-primary-200 mt-2 block">10/03/2026 09:22 • Você</span>
- </div>
- </div>
-
- {/* System Log */}
- <div className="flex items-center justify-center my-2">
- <span className="px-3 py-1 bg-status-warning-soft border border-status-warning/30 text-status-warning text-micro font-bold rounded-full flex items-center gap-1.5">
- <Wrench className="w-3 h-3" /> Status alterado para: Em Análise
- </span>
- </div>
+  {/* Atendimento — sem mensagens registradas (sem conversa simulada) */}
+  <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border bg-card p-8 text-center">
+  <MessageSquare className="h-8 w-8 text-muted-foreground" />
+  <p className="text-sm font-bold text-foreground">Nenhuma mensagem registrada</p>
+  <p className="text-xs text-muted-foreground">Este atendimento ainda não possui histórico de conversas. Acompanhe o status e os anexos da solicitação.</p>
+  {selectedItem.status && (
+  <span className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-status-warning-soft border border-status-warning/30 px-3 py-1 text-micro font-bold text-status-warning">
+  <Wrench className="w-3 h-3" /> Status: {selectedItem.status}
+  </span>
+  )}
+  </div>
 
  {selectedItem.attachments && selectedItem.attachments.length > 0 && (
  <div className="rounded-2xl border border-border bg-card p-4">
@@ -867,7 +850,6 @@ export function Maintenance() {
  </div>
  </div>
  )}
- </div>
  </div>
 
  {/* Chat Input */}

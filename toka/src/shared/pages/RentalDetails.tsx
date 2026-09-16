@@ -43,6 +43,7 @@ import {
   useUtilityAccountsQuery,
   useDeleteUtilityAccountMutation,
   useContractTransfersQuery,
+  useMarkChargePaidMutation,
   useApproveTransferMutation,
   useProcessTransferMutation,
   useReminderRulesQuery,
@@ -52,10 +53,16 @@ import {
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { UtilityAccountModal } from "../components/UtilityAccountModal";
 import { ReminderRuleModal } from "../components/ReminderRuleModal";
+import { MarkPaidModal } from "../components/MarkPaidModal";
+import { ProcessRepasseModal } from "../components/ProcessRepasseModal";
+import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
 import type { Contract } from "../contracts/types";
-import { formatCurrencyBRL, formatCurrencyBRL0 } from "../utils/format";
+import { formatCurrencyBRL, formatCurrencyBRL0, formatCompetencia } from "../utils/format";
+import { availableChargeActions, mapChargeStatus } from "../utils/charge";
+import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
+import { getOwnerTransferPresentation } from "../lib/finance/ownerTransferFlow";
 
 export function RentalDetails() {
   const { id } = useParams<{ id: string }>();
@@ -65,11 +72,15 @@ export function RentalDetails() {
   const { can } = usePermissionsContext();
 
   const canWrite = can("rentals:write");
-  const canApproveTransfer = can("transfers:approve");
+  const canSettleCharges = can("finance:write");
+  const canApproveTransfer = can("finance:approve_transfer");
 
   const [utilityModalOpen, setUtilityModalOpen] = useState(false);
   const [reminderModalOpen, setReminderModalOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<ReminderRule | null>(null);
+  const [markingPaidChargeId, setMarkingPaidChargeId] = useState<string | null>(null);
+  const [receiptChargeId, setReceiptChargeId] = useState<string | null>(null);
+  const [processingTransferId, setProcessingTransferId] = useState<string | null>(null);
 
   const rentalQuery = useQuery({
     queryKey: rentalQueryKey(id ?? ""),
@@ -118,6 +129,7 @@ export function RentalDetails() {
   const reminderRulesQuery = useReminderRulesQuery();
 
   const deleteUtility = useDeleteUtilityAccountMutation(rental?.contract_id ?? null);
+  const markChargePaid = useMarkChargePaidMutation(rental?.contract_id ?? null);
   const approveTransfer = useApproveTransferMutation(rental?.contract_id ?? null);
   const processTransfer = useProcessTransferMutation(rental?.contract_id ?? null);
   const deleteRule = useDeleteReminderRuleMutation();
@@ -175,6 +187,11 @@ export function RentalDetails() {
   const utilityAccounts = utilityQuery.data ?? [];
   const transfers = transfersQuery.data ?? [];
   const reminderRules = reminderRulesQuery.data ?? [];
+  const markingPaidCharge = markingPaidChargeId ? charges.find((charge) => charge.id === markingPaidChargeId) ?? null : null;
+  const receiptCharge = receiptChargeId ? charges.find((charge) => charge.id === receiptChargeId) ?? null : null;
+  const processingTransfer = processingTransferId
+    ? transfers.find((transfer) => transfer.id === processingTransferId) ?? null
+    : null;
 
   const monthlyValue = (rental.monthly_value_cents || 0) / 100;
   const startFmt = rental.start_date ? new Date(rental.start_date).toLocaleDateString("pt-BR") : "—";
@@ -206,6 +223,28 @@ export function RentalDetails() {
     } catch (error: any) {
       toast.error(error?.response?.data?.message ?? "Falha ao baixar o comprovante");
     }
+  };
+
+  const handleApproveTransfer = async (transferId: string) => {
+    const transfer = transfers.find((item) => item.id === transferId);
+    if (!transfer || getOwnerTransferPresentation(transfer).action !== "approve") {
+      toast.warning("Este repasse não está pronto para aprovação. Revise a composição financeira.");
+      return;
+    }
+    try {
+      await approveTransfer.mutateAsync(transferId);
+    } catch {
+      // O hook apresenta o erro e mantém a ação disponível para nova tentativa.
+    }
+  };
+
+  const handleOpenProcessTransfer = (transferId: string) => {
+    const transfer = transfers.find((item) => item.id === transferId);
+    if (!transfer || getOwnerTransferPresentation(transfer).action !== "process") {
+      toast.warning("Apenas repasses aprovados e com cobertura canônica podem ser processados.");
+      return;
+    }
+    setProcessingTransferId(transferId);
   };
 
   return (
@@ -290,38 +329,51 @@ export function RentalDetails() {
                 <EmptyState icon={Wallet} message="Sem cobranças geradas ainda." />
               ) : (
                 <ul className="space-y-2 max-h-[420px] overflow-y-auto">
-                  {charges.map((c) => (
-                    <li key={c.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-foreground truncate">{c.description || c.type}</p>
-                        <p className="text-xs text-muted-foreground">
-                          Vence: {c.due_date ? new Date(c.due_date).toLocaleDateString("pt-BR") : "—"}
-                        </p>
-                      </div>
-                      <span
-                        className={clsx(
-                          "px-2 py-0.5 text-xs font-bold rounded-full shrink-0",
-                          c.status === "PAID"
-                            ? "bg-status-ok-soft text-status-ok"
-                            : c.status === "OVERDUE"
-                              ? "bg-status-critical-soft text-status-critical"
-                              : c.status === "CANCELLED"
-                                ? "bg-muted text-muted-foreground"
-                                : "bg-status-warning-soft text-status-warning",
-                        )}
-                      >
-                        {c.status === "PAID"
-                          ? "Pago"
-                          : c.status === "OVERDUE"
-                            ? "Vencido"
-                            : c.status === "CANCELLED"
-                              ? "Cancelado"
-                              : c.status === "PARTIALLY_PAID"
-                                ? "Parcial"
-                                : "Pendente"}
-                      </span>
-                    </li>
-                  ))}
+                  {charges.map((charge) => {
+                    const status = mapChargeStatus(charge.status);
+                    const actions = availableChargeActions(charge.status);
+                    return (
+                      <li key={charge.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-foreground truncate">{charge.description || charge.type}</p>
+                          <p className="text-xs text-muted-foreground">
+                            Vence: {charge.due_date ? new Date(charge.due_date).toLocaleDateString("pt-BR") : "—"}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={clsx(
+                              "px-2 py-0.5 text-xs font-bold rounded-full",
+                              status === "Pago"
+                                ? "bg-status-ok-soft text-status-ok"
+                                : status === "Em Atraso"
+                                  ? "bg-status-critical-soft text-status-critical"
+                                  : status === "Cancelada" || status === "Reversada"
+                                    ? "bg-muted text-muted-foreground"
+                                    : "bg-status-warning-soft text-status-warning",
+                            )}
+                          >
+                            {status}
+                          </span>
+                          {actions.includes("receipt") && (
+                            <Button variant="ghost" size="sm" onClick={() => setReceiptChargeId(charge.id)}>
+                              <Receipt className="w-3 h-3" /> Recibo
+                            </Button>
+                          )}
+                          {canSettleCharges && actions.includes("pay") && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setMarkingPaidChargeId(charge.id)}
+                              className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
+                            >
+                              <CheckCircle2 className="w-3 h-3" /> Dar baixa
+                            </Button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -428,41 +480,46 @@ export function RentalDetails() {
               ) : (
                 <ul className="space-y-2 max-h-[420px] overflow-y-auto">
                   {transfers.map((transfer) => {
-                    const badge = transferStatusBadge(transfer.status);
-                    const status = (transfer.status || "").toUpperCase();
+                    const presentation = getOwnerTransferPresentation(transfer);
+                    const badge = transferStatusBadge(presentation.status);
                     return (
                       <li key={transfer.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50">
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold text-foreground truncate">{transfer.reference_month || "—"}</p>
+                          <p className="text-sm font-semibold text-foreground truncate">{formatCompetencia(transfer.reference_month)}</p>
                           <p className="text-xs text-muted-foreground">Líquido: {formatCurrencyBRL(transfer.net_amount || 0)}</p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <span className={clsx("px-2 py-0.5 text-xs font-bold rounded-full", badge.cls)}>{badge.label}</span>
-                          {status === "PENDING" && canApproveTransfer && (
+                          {presentation.action === "approve" && canApproveTransfer && (
                             <Button
                               variant="ghost"
                               size="sm"
-                              onClick={() => approveTransfer.mutate(transfer.id)}
+                              onClick={() => handleApproveTransfer(transfer.id)}
                               disabled={approveTransfer.isPending}
                               className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
                             >
                               <CheckCircle2 className="w-3 h-3" /> Aprovar
                             </Button>
                           )}
-                          {status === "APPROVED" && canApproveTransfer && (
+                          {presentation.action === "process" && canApproveTransfer && (
                             <Button
                               variant="ghost"
                               size="sm"
-                              onClick={() => processTransfer.mutate(transfer.id)}
+                              onClick={() => handleOpenProcessTransfer(transfer.id)}
                               disabled={processTransfer.isPending}
                             >
-                              <Banknote className="w-3 h-3" /> Processar
+                              <Banknote className="w-3 h-3" /> Processar com comprovante
                             </Button>
                           )}
-                          {status === "PROCESSED" && (
+                          {presentation.status === "Processado" && (
                             <Button variant="ghost" size="sm" onClick={() => handleDownloadReceipt(transfer.id)}>
                               <Download className="w-3 h-3" /> Comprovante
                             </Button>
+                          )}
+                          {presentation.status === "A apurar" && (
+                            <Link to="/financeiro/repasses" className="text-xs font-bold text-primary-600 hover:text-primary-800">
+                              Revisar composição
+                            </Link>
                           )}
                         </div>
                       </li>
@@ -575,6 +632,42 @@ export function RentalDetails() {
       {reminderModalOpen && (
         <ReminderRuleModal rule={editingRule} onClose={() => { setReminderModalOpen(false); setEditingRule(null); }} />
       )}
+
+      {markingPaidCharge && (
+        <MarkPaidModal
+          chargeId={markingPaidCharge.id}
+          defaultAmount={
+            chargeReceivableAmounts(markingPaidCharge).pending +
+            chargeReceivableAmounts(markingPaidCharge).overdue
+          }
+          charge={markingPaidCharge}
+          onClose={() => setMarkingPaidChargeId(null)}
+          onSave={async (chargeId, data) => {
+            await markChargePaid.mutateAsync({ chargeId, data });
+            await chargesQuery.refetch();
+          }}
+        />
+      )}
+
+      {receiptCharge && (
+        <ChargeReceiptModal
+          charge={receiptCharge}
+          payerName={tenantLead?.name}
+          contractDisplayID={rental.contract_id}
+          onClose={() => setReceiptChargeId(null)}
+        />
+      )}
+
+      {processingTransfer && (
+        <ProcessRepasseModal
+          transferId={processingTransfer.id}
+          transfer={processingTransfer}
+          onClose={() => setProcessingTransferId(null)}
+          onProcess={async (transferId, evidence) => {
+            await processTransfer.mutateAsync({ transferId, evidence });
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -674,9 +767,10 @@ function utilityTypeIcon(type: UtilityAccountType): ReactNode {
 
 function transferStatusBadge(status: string): { label: string; cls: string } {
   const normalized = (status || "").toUpperCase();
-  if (normalized === "PROCESSED") return { label: "Processado", cls: "bg-status-ok-soft text-status-ok" };
-  if (normalized === "APPROVED") return { label: "Aprovado", cls: "bg-status-info-soft text-status-info" };
-  if (normalized === "CANCELLED") return { label: "Cancelado", cls: "bg-muted text-muted-foreground" };
+  if (normalized === "PROCESSED" || normalized === "PROCESSADO") return { label: "Processado", cls: "bg-status-ok-soft text-status-ok" };
+  if (normalized === "APPROVED" || normalized === "APROVADO") return { label: "Aprovado", cls: "bg-status-info-soft text-status-info" };
+  if (normalized === "CANCELLED" || normalized === "CANCELADO") return { label: "Cancelado", cls: "bg-muted text-muted-foreground" };
+  if (normalized === "A APURAR") return { label: "A apurar", cls: "bg-muted text-muted-foreground" };
   return { label: "Pendente", cls: "bg-status-warning-soft text-status-warning" };
 }
 

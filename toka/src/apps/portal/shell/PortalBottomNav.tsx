@@ -1,27 +1,32 @@
 import { useLocation, Link } from "react-router";
 import { clsx } from "clsx";
-import { PORTAL_BOTTOM_NAV_ITEMS } from "../navigation";
+import { isPortalNavigationItemActive, PORTAL_BOTTOM_NAV_ITEMS } from "../navigation";
 
 export function PortalBottomNav() {
   const { pathname } = useLocation();
 
   return (
-    <nav className="fixed bottom-0 inset-x-0 bg-card border-t border-border z-30 pb-[env(safe-area-inset-bottom)]">
-      <div className="flex items-center justify-around h-14 max-w-lg mx-auto">
+    <nav
+      aria-label="Navegação principal do portal"
+      className="fixed bottom-0 inset-x-0 z-30 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_30px_rgba(15,23,42,0.06)] backdrop-blur-lg"
+    >
+      <div className="mx-auto flex h-16 max-w-2xl items-stretch justify-around px-2">
         {PORTAL_BOTTOM_NAV_ITEMS.map((item) => {
-          const isActive = item.exact ? pathname === item.path : pathname.startsWith(item.path);
+          const isActive = isPortalNavigationItemActive(pathname, item);
           const Icon = item.icon;
           return (
             <Link
               key={item.path}
               to={item.path}
+              aria-current={isActive ? "page" : undefined}
               className={clsx(
-                "flex flex-col items-center gap-0.5 px-4 py-1.5 rounded-lg transition-colors",
-                isActive ? "text-primary-600" : "text-muted-foreground",
+                "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-2 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
+                isActive ? "text-primary" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <Icon className="w-5 h-5" strokeWidth={isActive ? 2.5 : 2} />
-              <span className="text-[10px] font-medium">{item.label}</span>
+              {isActive && <span className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-primary" aria-hidden="true" />}
+              <Icon className="h-5 w-5" strokeWidth={isActive ? 2.5 : 2} aria-hidden="true" />
+              <span className="max-w-full truncate text-[11px] font-semibold">{item.label}</span>
             </Link>
           );
         })}

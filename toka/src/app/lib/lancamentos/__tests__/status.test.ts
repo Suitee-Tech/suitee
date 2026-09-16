@@ -28,6 +28,8 @@ describe("normalizeStatus — charge", () => {
     expect(normalizeStatus("charge", "Pago")).toBe("pago");
     expect(normalizeStatus("charge", "Em Atraso")).toBe("vencido");
     expect(normalizeStatus("charge", "Concluído")).toBe("pago");
+    expect(normalizeStatus("charge", "Estornado")).toBe("revertido");
+    expect(normalizeStatus("charge", "Reversada")).toBe("revertido");
   });
 
   it("returns null when raw is unknown or empty", () => {

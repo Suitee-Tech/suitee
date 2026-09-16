@@ -182,9 +182,20 @@ type Contract struct {
 	// MarkSignedExternally from the SignatureEnvelopeFinishedEvent.
 	SignedDocumentURL string `json:"signed_document_url,omitempty" bson:"signed_document_url,omitempty"`
 
+	// DraftRevisions preserves the document replaced by each regeneration.
+	// Signature attempts remain linked to this same contract.
+	DraftRevisions []DraftRevision `json:"draft_revisions,omitempty" bson:"draft_revisions,omitempty"`
+
 	CreatedAt time.Time `json:"created_at" bson:"created_at"`
 	UpdatedAt time.Time `json:"updated_at" bson:"updated_at"`
 	TenantID  string    `json:"tenant_id" bson:"tenant_id"`
+}
+
+type DraftRevision struct {
+	Content     string      `json:"content"`
+	Signatories []Signatory `json:"signatories"`
+	ReplacedAt  time.Time   `json:"replaced_at"`
+	ReplacedBy  string      `json:"replaced_by"`
 }
 
 type CreateContractRequest struct {

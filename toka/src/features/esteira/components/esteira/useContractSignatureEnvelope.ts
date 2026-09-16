@@ -10,7 +10,7 @@ import { signatureService } from "../../../../shared/services/signature.service"
 import type { SignerFormValues } from "../../../../shared/components/signature/SignerFormModal";
 import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 
-const ENVELOPE_FLOW_STATUSES = ["PENDING_SIGNATURE", "PARTIALLY_SIGNED"];
+const ENVELOPE_FLOW_STATUSES = ["DRAFT", "PENDING_SIGNATURE", "PARTIALLY_SIGNED"];
 
 interface UseContractSignatureEnvelopeArgs {
   contract: Contract | null;
@@ -22,6 +22,8 @@ interface UseContractSignatureEnvelopeArgs {
 
 export interface ContractSignatureEnvelopeController {
   envelope: SignatureEnvelope | null;
+  envelopeLoading: boolean;
+  envelopeLoadFailed: boolean;
   reconcileBusy: boolean;
   cancelBusy: boolean;
   cancelConfirmOpen: boolean;
@@ -48,6 +50,8 @@ export function useContractSignatureEnvelope({
   onRefresh,
 }: UseContractSignatureEnvelopeArgs): ContractSignatureEnvelopeController {
   const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
+  const [envelopeLoading, setEnvelopeLoading] = useState(false);
+  const [envelopeLoadFailed, setEnvelopeLoadFailed] = useState(false);
   const [reconcileBusy, setReconcileBusy] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
@@ -70,15 +74,21 @@ export function useContractSignatureEnvelope({
   }, [contract?.id, contract?.status, dealHasPendingSigners]);
 
   useEffect(() => {
+    let active = true;
+    setEnvelope(null);
+    setEnvelopeLoadFailed(false);
     if (!shouldLoadEnvelope) {
-      setEnvelope(null);
+      setEnvelopeLoading(false);
       return;
     }
+    setEnvelopeLoading(true);
     signatureService
       .getByContract(contract!.id)
-      .then(setEnvelope)
-      .catch(() => setEnvelope(null));
-  }, [shouldLoadEnvelope, contract?.id]);
+      .then((next) => { if (active) setEnvelope(next); })
+      .catch(() => { if (active) setEnvelopeLoadFailed(true); })
+      .finally(() => { if (active) setEnvelopeLoading(false); });
+    return () => { active = false; };
+  }, [shouldLoadEnvelope, contract?.id, contract?.updated_at]);
 
   const handleReconcile = async () => {
     if (!envelope?.id || reconcileBusy) return;
@@ -207,6 +217,8 @@ export function useContractSignatureEnvelope({
 
   return {
     envelope,
+    envelopeLoading,
+    envelopeLoadFailed,
     reconcileBusy,
     cancelBusy,
     cancelConfirmOpen,

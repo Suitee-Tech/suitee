@@ -1,11 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { clsx } from "clsx";
-import { Heart, Search as SearchIcon } from "lucide-react";
+import {
+  Bath,
+  BedDouble,
+  Building2,
+  CalendarDays,
+  CarFront,
+  Heart,
+  Home,
+  MapPin,
+  MessageSquareText,
+  Ruler,
+  Search as SearchIcon,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { format as formatDateFns } from "date-fns";
 import { useQuery } from "@tanstack/react-query";
-import { portalService, type PortalPropertySummary } from "../services/portal.service";
+import { portalService, type PortalOverviewLead, type PortalPropertySummary } from "../services/portal.service";
 import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
 import { AppointmentPickerDialog } from "../components/AppointmentPickerDialog";
 import { Skeleton } from "../../../shared/ui/skeleton";
@@ -18,33 +32,62 @@ import { usePortalDeals } from "../context/PortalDealsContext";
 import { portalKeys } from "../hooks/queryKeys";
 import { PortalError } from "../components/PortalState";
 import { useDebouncedValue } from "../../../shared/hooks/useDebouncedValue";
+import { formatCurrencyBRL0 } from "../../../shared/utils/format";
+import {
+  collectLeadProperties,
+  filterLeadProperties,
+  propertyLocation,
+  propertyMatchLabel,
+  summaryToPropertyView,
+  type LeadPropertyEntry,
+  type PortalPropertyView,
+} from "./portalPropertyPresentation";
 
-function formatCurrencyBRL(value: number) {
-  if (!Number.isFinite(value)) return "—";
-  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-}
+type SearchPropertyEntry = {
+  property: PortalPropertyView;
+  leadId?: string;
+  recommended?: boolean;
+};
 
-function buildPropertyTitle(p: PortalPropertySummary) {
-  const parts: string[] = [];
-  if (p.title) parts.push(p.title);
-  const meta: string[] = [];
-  if (p.bedrooms) meta.push(`${p.bedrooms} quartos`);
-  if (p.total_area_m2) meta.push(`${Math.round(p.total_area_m2)}m²`);
-  if (meta.length > 0) parts.push(meta.join(" • "));
-  return parts.join(" • ");
+function PropertyFacts({ property }: { property: PortalPropertyView }) {
+  const facts = [
+    property.bedrooms ? { icon: BedDouble, label: `${property.bedrooms} ${property.bedrooms === 1 ? "quarto" : "quartos"}` } : null,
+    property.bathrooms ? { icon: Bath, label: `${property.bathrooms} ${property.bathrooms === 1 ? "banheiro" : "banheiros"}` } : null,
+    property.parkingSpaces ? { icon: CarFront, label: `${property.parkingSpaces} ${property.parkingSpaces === 1 ? "vaga" : "vagas"}` } : null,
+    property.totalAreaM2 ? { icon: Ruler, label: `${Math.round(property.totalAreaM2)} m²` } : null,
+  ].filter((fact): fact is { icon: typeof BedDouble; label: string } => fact != null);
+
+  if (facts.length === 0) return null;
+
+  return (
+    <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground" aria-label="Características do imóvel">
+      {facts.map(({ icon: Icon, label }) => (
+        <li key={label} className="inline-flex items-center gap-1.5">
+          <Icon className="size-3.5" aria-hidden="true" />
+          {label}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function PortalBuscar() {
   const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
-  const createAppointment = useCreateDealAppointment(activeDeal?.id);
-  const toggleFavoriteMutation = useToggleDealFavorite(activeDeal?.id);
+  const dealId = activeDeal?.id;
+  const createAppointment = useCreateDealAppointment(dealId);
+  const toggleFavoriteMutation = useToggleDealFavorite(dealId);
   const [listingType, setListingType] = useState<"rent" | "sale">("rent");
   const [query, setQuery] = useState("");
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
-  const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
-  const dealId = activeDeal?.id;
+  const [selectedProperty, setSelectedProperty] = useState<SearchPropertyEntry | null>(null);
   const normalizedQuery = useDebouncedValue(query.trim(), 300);
+
+  useEffect(() => {
+    if (!activeDeal?.type) return;
+    setListingType(activeDeal.type === "SALE" ? "sale" : "rent");
+  }, [activeDeal?.id, activeDeal?.type]);
+
   const searchQuery = useQuery<PortalPropertySummary[]>({
     queryKey: dealId
       ? portalKeys.dealPropertySearch(dealId, listingType, normalizedQuery)
@@ -59,207 +102,343 @@ export function PortalBuscar() {
     },
     enabled: Boolean(dealId),
   });
+
+  const leadOverviewQuery = useQuery<PortalOverviewLead[]>({
+    queryKey: [...portalKeys.all(), "lead-overview"],
+    queryFn: async () => {
+      const overview = await portalService.getOverview();
+      return Array.isArray(overview) ? overview : [];
+    },
+    enabled: !isLoading && !dealId,
+  });
+
   const favoritesQuery = usePortalDealFavorites(dealId);
   const favoriteIds = useMemo(() => new Set(favoritesQuery.data ?? []), [favoritesQuery.data]);
   const isTogglingFavorite = toggleFavoriteMutation.isPending
     ? toggleFavoriteMutation.variables?.propertyId ?? null
     : null;
 
-  const handleScheduleClick = (propertyId: string) => {
-    setSelectedPropertyId(propertyId);
+  const results = useMemo<SearchPropertyEntry[]>(() => {
+    if (dealId) {
+      return (Array.isArray(searchQuery.data) ? searchQuery.data : []).map((property) => ({
+        property: summaryToPropertyView(property),
+      }));
+    }
+
+    const leadEntries: LeadPropertyEntry[] = collectLeadProperties(leadOverviewQuery.data ?? []);
+    return filterLeadProperties(leadEntries, query);
+  }, [dealId, leadOverviewQuery.data, query, searchQuery.data]);
+
+  const isResultsLoading = dealId ? searchQuery.isPending : leadOverviewQuery.isPending;
+  const isResultsFetching = dealId ? searchQuery.isFetching : leadOverviewQuery.isFetching;
+  const isResultsError = dealId ? searchQuery.isError : leadOverviewQuery.isError;
+
+  const retryResults = () => {
+    if (dealId) void searchQuery.refetch();
+    else void leadOverviewQuery.refetch();
+  };
+
+  const handleScheduleClick = (entry: SearchPropertyEntry) => {
+    setSelectedProperty(entry);
     setScheduleModalOpen(true);
   };
 
   const handleScheduleSubmit = async (data: { date: Date; startTime: string; endTime: string; note?: string }) => {
-    if (!activeDeal?.id || !selectedPropertyId) return;
-    try {
-      setIsScheduling(true);
-      const dateStr = formatDateFns(data.date, "yyyy-MM-dd");
+    if (!selectedProperty) return;
 
-      await createAppointment.mutateAsync({
-        date: dateStr,
-        time: data.startTime,
-        end_time: data.endTime,
-        type: "VISIT",
-        title: "Visita ao imóvel",
-        description: data.note || "Agendado via portal (Busca)",
-      });
-      toast.success("Visita agendada com sucesso! O corretor entrará em contato.");
-    } catch {
-      toast.error("Erro ao agendar visita. Tente novamente.");
+    setIsScheduling(true);
+    try {
+      const date = formatDateFns(data.date, "yyyy-MM-dd");
+      if (dealId) {
+        const context = `Imóvel: ${selectedProperty.property.title} (${selectedProperty.property.id})`;
+        await createAppointment.mutateAsync({
+          date,
+          time: data.startTime,
+          end_time: data.endTime,
+          type: "VISIT",
+          title: `Visita · ${selectedProperty.property.title}`,
+          description: [context, data.note?.trim()].filter(Boolean).join("\n"),
+        });
+      } else if (selectedProperty.leadId) {
+        await portalService.requestLeadVisit(selectedProperty.leadId, {
+          property_id: selectedProperty.property.id,
+          date,
+          time: data.startTime,
+        });
+      } else {
+        throw new Error("Não foi possível identificar a oportunidade desta visita.");
+      }
+
+      toast.success("Visita solicitada. A imobiliária confirmará o horário com você.");
+    } catch (error) {
+      toast.error("Não foi possível solicitar a visita. Tente novamente.");
+      throw error;
     } finally {
       setIsScheduling(false);
     }
   };
 
-  useEffect(() => {
-    if (!searchQuery.isError) return;
-    toast.error("Erro ao buscar imóveis.");
-  }, [searchQuery.error, searchQuery.isError]);
-
   const toggleFavorite = async (propertyId: string) => {
     if (!dealId || toggleFavoriteMutation.isPending) return;
-    const isFav = favoriteIds.has(propertyId);
+    const isFavorite = favoriteIds.has(propertyId);
     try {
-      await toggleFavoriteMutation.mutateAsync({ propertyId, favorite: !isFav });
+      await toggleFavoriteMutation.mutateAsync({ propertyId, favorite: !isFavorite });
+      toast.success(isFavorite ? "Imóvel removido dos favoritos." : "Imóvel salvo nos favoritos.");
     } catch {
-      toast.error("Não foi possível atualizar favoritos.");
+      toast.error("Não foi possível atualizar seus favoritos.");
     }
   };
 
-  const normalizedResults = useMemo(
-    () => (Array.isArray(searchQuery.data) ? searchQuery.data : []),
-    [searchQuery.data],
-  );
-
   if (isLoading) {
     return (
-      <div className="flex flex-col gap-3 p-5 min-h-screen bg-[#fafafa]">
-        <Skeleton className="h-24 w-full rounded-2xl" />
-        <Skeleton className="h-16 w-full rounded-xl" />
-        <Skeleton className="h-16 w-full rounded-xl" />
-      </div>
-    );
-  }
-
-  if (!activeDeal) {
-    return (
-      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
-        <h1 className="text-section font-bold text-foreground tracking-tight">Buscar</h1>
-        <div className="mt-8">
-          <EmptyState icon={SearchIcon} title="Nenhum negócio encontrado" message="Nenhum negócio encontrado para esta conta." />
+      <main className="mx-auto min-h-screen max-w-6xl bg-muted px-5 py-6 overflow-x-hidden" aria-busy="true" aria-label="Carregando busca de imóveis">
+        <Skeleton className="h-20 w-full rounded-2xl" />
+        <Skeleton className="mt-5 h-12 w-full rounded-2xl" />
+        <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-96 rounded-3xl" />)}
         </div>
-      </div>
+      </main>
     );
   }
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
-      <div className="px-5 pt-6">
+    <main className="mx-auto min-h-screen max-w-6xl bg-muted pb-24 overflow-x-hidden">
+      <section className="px-5 pt-6 sm:px-6 sm:pt-8">
         {deals.length > 1 && (
-          <div className="mb-4">
-            <DealSwitcher deals={deals} activeDealId={activeDealId} onSelect={setActiveDealId} title="Selecionar transação (buscar)" />
+          <div className="mb-5 max-w-xl">
+            <DealSwitcher
+              deals={deals}
+              activeDealId={activeDealId}
+              onSelect={setActiveDealId}
+              title="Escolha a negociação para pesquisar"
+            />
           </div>
         )}
-        <div className="relative">
-          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground/70" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por bairro, cidade..."
-            className="w-full h-12 pl-11 pr-4 rounded-2xl border border-border bg-card text-sm outline-none"
-          />
+
+        <div className="max-w-2xl">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary-600">
+            {dealId ? <Building2 className="size-3.5" aria-hidden="true" /> : <Sparkles className="size-3.5" aria-hidden="true" />}
+            {dealId ? "Sua busca" : "Seleções para você"}
+          </span>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">Encontre seu próximo imóvel</h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground sm:text-base">
+            {dealId
+              ? "Explore as opções da imobiliária, salve seus favoritos e solicite uma visita."
+              : "Veja os imóveis selecionados a partir das suas preferências e avance com seu corretor."}
+          </p>
         </div>
 
-        <div className="flex items-center gap-2 mt-4">
-          <button
-            onClick={() => setListingType("rent")}
-            className={clsx(
-              "px-4 py-2 rounded-full text-sm font-semibold transition-colors",
-              listingType === "rent" ? "bg-foreground text-white" : "bg-card border border-border text-muted-foreground",
+        <div className="mt-5 max-w-2xl">
+          <label htmlFor="portal-property-search" className="sr-only">Buscar imóveis</label>
+          <div className="relative">
+            <SearchIcon className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <input
+              id="portal-property-search"
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={dealId ? "Buscar pelo nome do imóvel" : "Buscar por imóvel, bairro ou cidade"}
+              autoComplete="off"
+              className="h-12 w-full rounded-2xl border border-border bg-card pl-11 pr-11 text-sm text-foreground shadow-sm outline-none transition focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="absolute right-2 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                aria-label="Limpar busca"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
             )}
-          >
-            Aluguel
-          </button>
-          <button
-            onClick={() => setListingType("sale")}
-            className={clsx(
-              "px-4 py-2 rounded-full text-sm font-semibold transition-colors",
-              listingType === "sale" ? "bg-foreground text-white" : "bg-card border border-border text-muted-foreground",
-            )}
-          >
-            Compra
-          </button>
+          </div>
         </div>
-      </div>
 
-      <div className="px-5 mt-5 space-y-4">
-        {(searchQuery.isPending || searchQuery.isFetching) &&
-          Array.from({ length: 3 }).map((_, index) => (
-            <div key={index} className="bg-card border border-border rounded-3xl shadow-sm overflow-hidden" aria-hidden="true">
-              <Skeleton className="h-40 w-full rounded-none" />
-              <div className="p-5 space-y-3">
-                <Skeleton className="h-3 w-32" />
-                <Skeleton className="h-5 w-4/5" />
-                <Skeleton className="h-6 w-28" />
-                <Skeleton className="h-11 w-full rounded-xl" />
-              </div>
-            </div>
-          ))}
-
-        {searchQuery.isError && (
-          <PortalError
-            title="Não foi possível buscar imóveis"
-            description="Revise sua conexão e tente novamente."
-            onRetry={() => {
-              void searchQuery.refetch();
-            }}
-          />
-        )}
-
-        {!searchQuery.isPending && !searchQuery.isFetching && !searchQuery.isError && normalizedResults.map((prop) => {
-          const cityLine = `${prop.neighborhood || ""}${prop.neighborhood ? " · " : ""}${prop.city || ""}`;
-          return (
-            <div key={prop.id} className="bg-card border border-border rounded-3xl shadow-sm overflow-hidden">
-              <div className="relative h-40 bg-border">
-                {(prop as any)?.media?.images?.length || prop.image_url ? (
-                  <PropertyMediaCarousel
-                    images={(prop as any)?.media?.images}
-                    fallbackUrl={prop.image_url}
-                    alt={prop.title || "Imóvel"}
-                    className="w-full h-full"
-                    imgClassName="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
+        {dealId && (
+          <div className="mt-4 inline-flex rounded-full border border-border bg-card p-1 shadow-sm" role="group" aria-label="Finalidade do imóvel">
+            {([{"value":"rent","label":"Para alugar"},{"value":"sale","label":"Para comprar"}] as const).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setListingType(option.value)}
+                aria-pressed={listingType === option.value}
+                className={clsx(
+                  "rounded-full px-4 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500",
+                  listingType === option.value
+                    ? "bg-foreground text-background shadow-sm"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
                 )}
-                <button
-                  onClick={() => toggleFavorite(prop.id)}
-                  disabled={isTogglingFavorite === prop.id}
-                  className="absolute top-3 right-3 w-9 h-9 bg-card/90 rounded-full flex items-center justify-center disabled:opacity-60"
-                >
-                  <Heart
-                    className={clsx(
-                      "w-4 h-4",
-                      favoriteIds.has(prop.id) ? "text-status-ok fill-emerald-600" : "text-muted-foreground/70",
-                    )}
-                  />
-                </button>
-              </div>
-              <div className="p-5">
-                <p className="text-xs text-muted-foreground mb-1">{cityLine}</p>
-                <h3 className="text-[16px] font-bold text-foreground tracking-tight">{buildPropertyTitle(prop)}</h3>
-                <p className="text-[18px] font-bold text-foreground mt-2">
-                  {formatCurrencyBRL(prop.price)}{" "}
-                  {prop.listing_type === "rent" && <span className="text-caption font-normal text-muted-foreground">/mês</span>}
-                </p>
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
 
-                <div className="flex gap-3 mt-5">
-                  <Button
-                    variant="outline"
-                    onClick={() => handleScheduleClick(prop.id)}
-                    disabled={isScheduling && selectedPropertyId === prop.id}
-                    className="flex-1 h-11 rounded-xl font-semibold text-sm"
-                  >
-                    {isScheduling && selectedPropertyId === prop.id ? "Agendando..." : "Agendar visita"}
-                  </Button>
-                  <Button asChild className="flex-1 h-11 rounded-xl bg-foreground text-white font-semibold text-sm">
-                    <Link to={`/portal/deals/${activeDeal.id}`}>Ver detalhes</Link>
-                  </Button>
+      <section className="px-5 pt-6 sm:px-6" aria-labelledby="property-results-heading" aria-busy={isResultsLoading || isResultsFetching}>
+        <div className="mb-4 flex min-h-6 items-center justify-between gap-3">
+          <h2 id="property-results-heading" className="text-sm font-bold text-foreground">
+            {isResultsLoading ? "Buscando imóveis…" : `${results.length} ${results.length === 1 ? "imóvel encontrado" : "imóveis encontrados"}`}
+          </h2>
+          {isResultsFetching && !isResultsLoading && <span className="text-xs text-muted-foreground" role="status">Atualizando…</span>}
+        </div>
+
+        {isResultsLoading && (
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+            {Array.from({ length: 3 }).map((_, index) => (
+              <div key={index} className="overflow-hidden rounded-3xl border border-border bg-card">
+                <Skeleton className="h-48 w-full rounded-none" />
+                <div className="space-y-3 p-5">
+                  <Skeleton className="h-3 w-32" />
+                  <Skeleton className="h-5 w-4/5" />
+                  <Skeleton className="h-6 w-28" />
+                  <Skeleton className="h-11 w-full rounded-xl" />
                 </div>
               </div>
-            </div>
-          );
-        })}
-
-        {!searchQuery.isPending && !searchQuery.isFetching && !searchQuery.isError && normalizedResults.length === 0 && (
-          <div className="mt-10">
-            <EmptyState icon={SearchIcon} title="Nenhum imóvel" message="Nenhum imóvel encontrado para esta busca." />
+            ))}
           </div>
         )}
-      </div>
 
-      <AppointmentPickerDialog open={scheduleModalOpen} onOpenChange={setScheduleModalOpen} onSubmit={handleScheduleSubmit} />
-    </div>
+        {isResultsError && (
+          <PortalError
+            title="Não foi possível carregar os imóveis"
+            description="Verifique sua conexão e tente novamente. Sua busca foi preservada."
+            onRetry={retryResults}
+          />
+        )}
+
+        {!isResultsLoading && !isResultsError && results.length > 0 && (
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {results.map((entry) => {
+              const { property } = entry;
+              const isFavorite = favoriteIds.has(property.id);
+              const detailState = { property, leadId: entry.leadId, dealId };
+
+              return (
+                <article key={property.id} className="group overflow-hidden rounded-3xl border border-border bg-card shadow-sm transition hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md">
+                  <div className="relative h-48 overflow-hidden bg-muted">
+                    <Link to={`/portal/imoveis/${property.id}`} state={detailState} className="block h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500" aria-label={`Ver detalhes de ${property.title}`}>
+                      {property.images.length > 0 || property.imageUrl ? (
+                        <PropertyMediaCarousel
+                          images={property.images}
+                          fallbackUrl={property.imageUrl}
+                          alt={property.title}
+                          className="h-full w-full"
+                          imgClassName="h-full w-full object-cover transition duration-300 group-hover:scale-[1.02]"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 text-muted-foreground">
+                          <Home className="size-8" aria-hidden="true" />
+                          <span className="sr-only">Imagem indisponível</span>
+                        </div>
+                      )}
+                    </Link>
+
+                    {entry.recommended && (
+                      <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-primary-600/95 px-2.5 py-1 text-[11px] font-bold text-white shadow-sm">
+                        <Sparkles className="size-3" aria-hidden="true" /> Sugestão do corretor
+                      </span>
+                    )}
+
+                    {dealId && (
+                      <button
+                        type="button"
+                        onClick={() => void toggleFavorite(property.id)}
+                        disabled={isTogglingFavorite === property.id}
+                        aria-label={isFavorite ? `Remover ${property.title} dos favoritos` : `Salvar ${property.title} nos favoritos`}
+                        aria-pressed={isFavorite}
+                        className="absolute right-3 top-3 inline-flex size-10 items-center justify-center rounded-full bg-card/95 text-muted-foreground shadow-sm backdrop-blur transition hover:scale-105 hover:text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:opacity-60"
+                      >
+                        <Heart className={clsx("size-4", isFavorite && "fill-primary-600 text-primary-600")} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="p-5">
+                    {propertyLocation(property) && (
+                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{propertyLocation(property)}</span>
+                      </p>
+                    )}
+                    <h3 className="mt-1.5 text-base font-bold leading-6 text-foreground">
+                      <Link to={`/portal/imoveis/${property.id}`} state={detailState} className="rounded-sm hover:text-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
+                        {property.title}
+                      </Link>
+                    </h3>
+                    <p className="mt-2 text-lg font-bold tabular-nums text-foreground">
+                      {property.price > 0 ? formatCurrencyBRL0(property.price) : "Preço sob consulta"}
+                      {property.listingType === "rent" && property.price > 0 && <span className="ml-1 text-xs font-normal text-muted-foreground">/mês</span>}
+                    </p>
+
+                    <PropertyFacts property={property} />
+
+                    {typeof property.matchScore === "number" && (
+                      <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-status-ok-soft px-2.5 py-1 text-xs font-bold text-status-ok">
+                        <Sparkles className="size-3" aria-hidden="true" />
+                        {Math.round(property.matchScore)}% · {propertyMatchLabel(property.matchScore)}
+                      </p>
+                    )}
+
+                    <div className="mt-5 grid grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => handleScheduleClick(entry)}
+                        disabled={isScheduling && selectedProperty?.property.id === property.id}
+                        className="h-11 rounded-xl px-3 text-sm font-semibold"
+                      >
+                        <CalendarDays className="mr-1.5 size-4" aria-hidden="true" />
+                        Agendar
+                      </Button>
+                      <Button asChild className="h-11 rounded-xl px-3 text-sm font-semibold">
+                        <Link to={`/portal/imoveis/${property.id}`} state={detailState}>Ver detalhes</Link>
+                      </Button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {!isResultsLoading && !isResultsError && results.length === 0 && (
+          <div className="rounded-3xl border border-dashed border-border bg-card px-5 py-10">
+            <EmptyState
+              icon={query ? SearchIcon : Sparkles}
+              title={query ? "Nenhum imóvel para esta busca" : dealId ? "Nenhum imóvel disponível agora" : "Novas sugestões a caminho"}
+              message={query
+                ? "Tente outro nome ou limpe a busca para ver todas as opções."
+                : dealId
+                  ? "A imobiliária ainda não publicou opções para este perfil. Tente novamente mais tarde."
+                  : "Seu corretor ainda está preparando uma seleção com base nas suas preferências."}
+              action={query ? (
+                <Button type="button" variant="outline" onClick={() => setQuery("")}>
+                  Limpar busca
+                </Button>
+              ) : undefined}
+            />
+            {!query && !dealId && (
+              <div className="mt-4 flex justify-center">
+                <Button asChild variant="outline" className="rounded-xl">
+                  <Link to="/portal/mensagens"><MessageSquareText className="mr-2 size-4" aria-hidden="true" /> Falar com meu corretor</Link>
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      <AppointmentPickerDialog
+        open={scheduleModalOpen}
+        onOpenChange={(open) => {
+          setScheduleModalOpen(open);
+          if (!open && !isScheduling) setSelectedProperty(null);
+        }}
+        onSubmit={handleScheduleSubmit}
+        propertyLabel={selectedProperty?.property.title}
+      />
+    </main>
   );
 }

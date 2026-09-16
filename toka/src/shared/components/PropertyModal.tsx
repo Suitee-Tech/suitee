@@ -32,6 +32,7 @@ import { PropertyMediaSection } from "./PropertyMediaSection";
 import { MapPinPicker } from "./MapPinPicker";
 import { propertyService, type PropertyDTO } from "../services/property.service";
 import { stateCodeFromName, stateNameFromCode } from "../utils/uf";
+import { lookupCep } from "../services/cep.service";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import {
   propertiesListQueryKey,
@@ -144,6 +145,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
     watch,
     setValue,
     getValues,
+    trigger,
   } = useForm<PropertyFormData>({
     defaultValues: property
       ? {
@@ -256,6 +258,32 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
       return `CEP incompleto (${digits.length}/8 dígitos) — ex.: 01310-100`;
     },
   });
+  const [cepLoading, setCepLoading] = useState(false);
+  const handleCepLookup = async () => {
+    const cep = String(watch("address.postalCode") || "").replace(/\D/g, "");
+    if (cep.length !== 8) return;
+    setCepLoading(true);
+    let filled = false;
+    try {
+      const result = await lookupCep(cep);
+      if (result) {
+        // Preenche sem validar para não "acender" erro enquanto carrega.
+        if (result.street) setValue("address.street", result.street, { shouldDirty: true, shouldValidate: false });
+        if (result.neighborhood) setValue("address.neighborhood", result.neighborhood, { shouldDirty: true, shouldValidate: false });
+        if (result.city) setValue("address.city", result.city, { shouldDirty: true, shouldValidate: false });
+        if (result.state) setValue("address.state", result.state, { shouldDirty: true, shouldValidate: false });
+        if (result.stateCode) setValue("address.stateCode", result.stateCode, { shouldDirty: true, shouldValidate: false });
+        filled = true;
+      }
+    } finally {
+      setCepLoading(false);
+      // Só depois da consulta valida os campos preenchidos (evita erro durante o load).
+      if (filled) {
+        trigger(["address.street", "address.neighborhood", "address.city", "address.state", "address.stateCode"]).catch(() => {});
+      }
+    }
+  };
+
   if (!isOpen) return null;
 
   const onSubmit = async (data: PropertyFormData) => {
@@ -505,69 +533,14 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   <MapPin className="w-4 h-4 text-muted-foreground" /> Endereço
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
-                  <div className="sm:col-span-4">
-                    <input
-                      {...register("address.street", { required: "Rua é obrigatória" })}
-                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
-                      placeholder="Rua / Avenida"
-                    />
-                    {errors.address?.street && (
-                      <span className="text-xs text-status-critical mt-1">{errors.address.street.message}</span>
-                    )}
-                  </div>
                   <div className="sm:col-span-2">
-                    <input
-                      {...register("address.number", { required: "Número é obrigatório" })}
-                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
-                      placeholder="Número"
-                    />
-                    {errors.address?.number && (
-                      <span className="text-xs text-status-critical mt-1">{errors.address.number.message}</span>
-                    )}
-                  </div>
-                  <div className="sm:col-span-3">
-                    <input
-                      {...register("address.complement")}
-                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
-                      placeholder="Complemento (Apto, Bloco...)"
-                    />
-                  </div>
-                  <div className="sm:col-span-3">
-                    <input
-                      {...register("address.neighborhood", { required: "Bairro é obrigatório" })}
-                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
-                      placeholder="Bairro"
-                    />
-                    {errors.address?.neighborhood && (
-                      <span className="text-xs text-status-critical mt-1">{errors.address.neighborhood.message}</span>
-                    )}
-                  </div>
-                  <div className="sm:col-span-3">
-                    <input
-                      {...register("address.city", { required: "Cidade é obrigatória" })}
-                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
-                      placeholder="Cidade"
-                    />
-                    {errors.address?.city && (
-                      <span className="text-xs text-status-critical mt-1">{errors.address.city.message}</span>
-                    )}
-                  </div>
-                  <div className="col-span-1">
-                    <input
-                      {...register("address.stateCode", { required: "UF é obrigatória" })}
-                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium uppercase"
-                      placeholder="UF"
-                      maxLength={2}
-                    />
-                    {errors.address?.stateCode && (
-                      <span className="text-xs text-status-critical mt-1">{errors.address.stateCode.message}</span>
-                    )}
-                  </div>
-                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-foreground mb-1.5">CEP</label>
                     <input
                       {...postalCodeField}
                       value={formatCep(postalCode || "")}
                       inputMode="numeric"
+                      disabled={cepLoading}
+                      onBlur={handleCepLookup}
                       onChange={(e) =>
                         setValue("address.postalCode", parseCep(e.target.value), {
                           shouldDirty: true,
@@ -575,10 +548,74 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                         })
                       }
                       className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
-                      placeholder="CEP"
+                      placeholder="00000-000"
                     />
                     {errors.address?.postalCode && (
                       <span className="text-xs text-status-critical mt-1">{errors.address.postalCode.message}</span>
+                    )}
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-xs font-bold text-foreground mb-1.5">Rua / Avenida</label>
+                    <input
+                      {...register("address.street", { required: "Rua é obrigatória" })}
+                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                      placeholder="Ex: Rua das Flores"
+                    />
+                    {errors.address?.street && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.street.message}</span>
+                    )}
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-foreground mb-1.5">Número</label>
+                    <input
+                      {...register("address.number", { required: "Número é obrigatório" })}
+                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                      placeholder="Ex: 100"
+                    />
+                    {errors.address?.number && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.number.message}</span>
+                    )}
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="block text-xs font-bold text-foreground mb-1.5">Complemento</label>
+                    <input
+                      {...register("address.complement")}
+                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                      placeholder="Apto, bloco…"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-xs font-bold text-foreground mb-1.5">Bairro</label>
+                    <input
+                      {...register("address.neighborhood", { required: "Bairro é obrigatório" })}
+                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                      placeholder="Ex: Centro"
+                    />
+                    {errors.address?.neighborhood && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.neighborhood.message}</span>
+                    )}
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-xs font-bold text-foreground mb-1.5">Cidade</label>
+                    <input
+                      {...register("address.city", { required: "Cidade é obrigatória" })}
+                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                      placeholder="Ex: São Paulo"
+                    />
+                    {errors.address?.city && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.city.message}</span>
+                    )}
+                  </div>
+                  <div className="col-span-1">
+                    <label className="block text-xs font-bold text-foreground mb-1.5">UF</label>
+                    <input
+                      {...register("address.stateCode", { required: "UF é obrigatória" })}
+                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium uppercase"
+                      placeholder="SP"
+                      maxLength={2}
+                    />
+                    {errors.address?.stateCode && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.stateCode.message}</span>
                     )}
                   </div>
                 </div>
@@ -840,6 +877,15 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       className="rounded border-border bg-card text-primary-600 focus:ring-primary-500"
                     />
                     <span className="text-sm text-foreground ">Locação</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      value="exchange"
+                      {...register("availableFor")}
+                      className="rounded border-border bg-card text-primary-600 focus:ring-primary-500"
+                    />
+                    <span className="text-sm text-foreground ">Permuta</span>
                   </label>
                 </div>
               </div>

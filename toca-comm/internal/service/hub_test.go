@@ -46,7 +46,7 @@ func TestHub_BroadcastEvent_DeliversToRegisteredClient(t *testing.T) {
 	}
 }
 
-func TestHub_BroadcastEvent_UnknownTenantIsSafe(t *testing.T) {
+func TestHub_BroadcastEvent_DeliversExplicitParticipantAcrossTenantBoundary(t *testing.T) {
 	hub := NewHub()
 
 	client := &Client{
@@ -63,8 +63,31 @@ func TestHub_BroadcastEvent_UnknownTenantIsSafe(t *testing.T) {
 	hub.BroadcastEvent("tenant-OTHER", []string{"user-1"}, "x", "y")
 
 	select {
+	case data := <-client.Send:
+		var got WSEvent
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatalf("malformed WSEvent: %v", err)
+		}
+		if got.Type != "x" {
+			t.Fatalf("event type = %q, want x", got.Type)
+		}
+	default:
+		t.Fatal("explicit participant should receive the event even when the portal token uses another tenant")
+	}
+}
+
+func TestHub_BroadcastEvent_DoesNotDeliverCrossTenantToUnlistedParticipant(t *testing.T) {
+	hub := NewHub()
+	client := &Client{Send: make(chan []byte, 1), TenantID: "tenant-1", UserID: "user-1"}
+	hub.clients["tenant-1"] = map[string]map[*Client]bool{
+		"user-1": {client: true},
+	}
+
+	hub.BroadcastEvent("tenant-OTHER", []string{"another-user"}, "x", "y")
+
+	select {
 	case <-client.Send:
-		t.Fatal("client of tenant-1 should not have received event for tenant-OTHER")
+		t.Fatal("unlisted participant received a cross-tenant event")
 	default:
 	}
 }

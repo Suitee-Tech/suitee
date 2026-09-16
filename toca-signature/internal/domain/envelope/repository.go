@@ -47,6 +47,17 @@ type Repository interface {
 
 	ListByTenant(ctx context.Context, tenantID string, status *Status) ([]*SignatureEnvelope, error)
 
+	// ListStaleActive returns envelopes still in a non-terminal state whose last
+	// update is older than `olderThan`. Service-scope (no tenant filter): the
+	// reconciliation sweeper runs across every tenant.
+	//
+	// Existe como rede de segurança dos webhooks. A entrega do provedor pode
+	// atrasar ou se perder — quando isso acontece o envelope fica preso em
+	// RUNNING, o contrato nunca sai de PENDING_SIGNATURE e o operador só
+	// descobre quando o signatário reclama. Foi exatamente o que ocorreu em
+	// produção, com `signature.webhook_events` vazio.
+	ListStaleActive(ctx context.Context, olderThan time.Time, limit int) ([]*SignatureEnvelope, error)
+
 	// AppendWebhookEvent grava o webhook bruto para auditoria. Retorna o ID do
 	// registro criado para que MarkWebhookProcessed possa ser chamado depois.
 	AppendWebhookEvent(ctx context.Context, externalEnvelopeID, eventType, deliveryID string, body []byte, sigHeader, sourceIP string) (string, error)

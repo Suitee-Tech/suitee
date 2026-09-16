@@ -209,9 +209,11 @@ func (c *AuthClient) GenerateRecoveryLink(ctx context.Context, email string, red
 		"email": email,
 	}
 	if redirectTo != "" {
-		payload["options"] = map[string]interface{}{
-			"redirect_to": redirectTo,
-		}
+		// O admin generate_link do GoTrue lê `redirect_to` no TOPO do payload.
+		// Dentro de `options` ele é ignorado em silêncio: o link sai apontando
+		// para o site_url, e o usuário cai na raiz com a sessão de recuperação no
+		// fragmento, sem tela para redefinir. (Verificado contra o serviço local.)
+		payload["redirect_to"] = redirectTo
 	}
 
 	var resp map[string]interface{}

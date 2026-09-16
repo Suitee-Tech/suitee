@@ -28,6 +28,7 @@ func SetupRouter(
 	pgDB *database.PostgresDB,
 	eventBus events.EventBus,
 	delinquencyService *service.DelinquencyService,
+	planMaterializer *service.SalePlanMaterializationService,
 ) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
@@ -144,9 +145,9 @@ func SetupRouter(
 		WithDB(pgDB).
 		WithJournalService(journalService).
 		WithEventBus(eventBus)
-	txService.WithManualReceiptSettlement(
-		service.NewManualReceiptSettlementService(transferService, clients.NewDealClient()).WithJournalService(journalService),
-	)
+	manualReceiptSettlement := service.NewManualReceiptSettlementService(transferService, clients.NewDealClient()).
+		WithJournalService(journalService)
+	txService.WithManualReceiptSettlement(manualReceiptSettlement)
 	transferHandler := NewTransferHandler(transferService)
 	// Reuses the same deal-client used by the delinquency engine to enrich
 	// the receipt PDF with contract metadata. CRM client adds the owner
@@ -183,15 +184,23 @@ func SetupRouter(
 	saleBillingPlanDraftRepo := repository.NewSaleBillingPlanDraftPostgresRepository(pgDB)
 	saleBillingPlanService := service.NewSaleBillingPlanService(saleBillingPlanRepo, chargeService).
 		WithDraftRepo(saleBillingPlanDraftRepo)
-	saleBillingPlanHandler := NewSaleBillingPlanHandler(saleBillingPlanService)
+	saleBillingPlanHandler := NewSaleBillingPlanHandler(saleBillingPlanService).
+		WithDealClient(clients.NewDealClient())
 
 	payoutOrderRepo := repository.NewPayoutOrderPostgresRepository(pgDB)
+	chargeService.WithSaleCommissionFunding(
+		service.NewSaleCommissionFundingService(commService, payoutOrderRepo).RequirePaymentTransaction(),
+	)
 	payoutOrderService := service.NewPayoutOrderService(payoutOrderRepo)
 	payoutOrchestration := service.NewPayoutOrchestrationService(payoutOrderRepo, chargeRepo, clients.NewDealClient())
 	payoutOrderService.SetCommissionService(commService)
 	partnerRoyaltyRepo := repository.NewPartnerRoyaltyPostgresRepository(pgDB)
 	payoutOrderService.SetPartnerRoyaltyService(service.NewPartnerRoyaltyService(partnerRoyaltyRepo))
 	payoutOrchestration.SetCommissionService(commService)
+	rentalIntermediationService := service.NewRentalIntermediationService(rentalConfigRepo, commService, payoutOrderRepo).
+		RequirePaymentTransaction()
+	payoutOrchestration.SetRentalIntermediation(rentalIntermediationService)
+	manualReceiptSettlement.WithRentalIntermediation(rentalIntermediationService)
 	payoutOrderHandler := NewPayoutOrderHandler(payoutOrderService, payoutOrchestration)
 
 	reminderRuleRepo := repository.NewReminderRulePostgresRepository(pgDB)
@@ -211,7 +220,20 @@ func SetupRouter(
 	tenantSettingsRepo := repository.NewTenantFinancialSettingsPostgresRepository(pgDB)
 	tenantSettingsService := service.NewTenantFinancialSettingsService(tenantSettingsRepo)
 	tenantSettingsHandler := NewTenantFinancialSettingsHandler(tenantSettingsService)
-	chargeService.SetPaymentAllocationResolver(service.NewEconomicAllocationService(tenantSettingsService))
+	txService.WithManualReceiptSettings(tenantSettingsService)
+	// Política de comprovante das baixas manuais. Vale para os quatro caminhos
+	// que confirmam dinheiro movido fora do sistema — comissão, repasse, baixa
+	// de lançamento e ordem de pagamento — na borda HTTP, que é por onde a
+	// confirmação do operador entra.
+	commHandler.SetProofPolicy(tenantSettingsService)
+	transferHandler.SetProofPolicy(tenantSettingsService)
+	txHandler.SetProofPolicy(tenantSettingsService)
+	payoutOrderHandler.SetProofPolicy(tenantSettingsService)
+	rentalConfigService.SetTenantSettings(tenantSettingsService)
+	chargeService.SetPaymentAllocationResolver(
+		service.NewEconomicAllocationService(tenantSettingsService).
+			WithRentalIntermediation(rentalIntermediationService),
+	)
 
 	// FASE D — TransferChargeHook: cada charge marcada paga dispara
 	// a criação do OwnerTransfer mensal idempotente em
@@ -243,6 +265,13 @@ func SetupRouter(
 		tenantSettingsService,
 	)
 	financialPreviewService.SetCrossCompanyLookup(crossRepo)
+	// Permite que a baixa de uma charge de venda sem composição econômica
+	// (plano criado antes da assinatura) aplique a composição automaticamente.
+	chargeService.WithSalePlanResolver(financialPreviewService)
+	// Materializa o snapshot congelado de comissões do deal de venda na baixa
+	// (obrigações Commission + payout orders com o mesmo plan hash) quando o
+	// plano foi criado pelo wizard antes do contract.signed. Nil-safe.
+	chargeService.WithSalePlanMaterializer(planMaterializer)
 	financialPreviewHandler := NewFinancialPreviewHandler(financialPreviewService)
 
 	// O provedor de comprovantes acompanha STORAGE_PROVIDER em cada ambiente
@@ -385,6 +414,7 @@ func SetupRouter(
 		// Phase 6 — dashboard (DRE + cashflow + KPIs)
 		reports.GET("/financial/dre", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.DRE)
 		reports.GET("/financial/cashflow", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.CashFlow)
+		reports.GET("/financial/chart-of-accounts", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.ChartOfAccounts)
 		reports.GET("/financial/kpis", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.KPIs)
 		// FIN-COM-14: reconciliation dry-run report
 		reports.GET("/financial/reconciliation", auth.RequirePermission(permissionProvider, "finance:read"), reconciliationHandler.Run)
@@ -406,6 +436,7 @@ func SetupRouter(
 		transactions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.GetByID)
 		transactions.PUT("/:id", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Update)
 		transactions.POST("/:id/settle", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Settle)
+		transactions.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Cancel)
 		transactions.POST("/:id/reverse", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Reverse)
 		transactions.DELETE("/:id", auth.RequirePermission(permissionProvider, "finance:delete"), txHandler.Delete)
 	}

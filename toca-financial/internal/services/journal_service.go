@@ -286,3 +286,14 @@ func (s *JournalService) List(ctx context.Context, tenantID, contractID string, 
 func (s *JournalService) AccountBalance(ctx context.Context, tenantID string, account journal.Account) (int64, error) {
 	return s.repo.AccountBalance(ctx, tenantID, account)
 }
+
+// AccountBalanceByFlow expõe o saldo de uma conta agrupado por modalidade
+// econômica (sale/rent/vazio). Retorna um mapa vazio quando o repositório não
+// implementa o desdobramento por flow.
+func (s *JournalService) AccountBalanceByFlow(ctx context.Context, tenantID string, account journal.Account) (map[string]int64, error) {
+	repo, ok := s.repo.(journal.FlowBalanceRepository)
+	if !ok {
+		return map[string]int64{}, nil
+	}
+	return repo.AccountBalanceByFlow(ctx, tenantID, account)
+}

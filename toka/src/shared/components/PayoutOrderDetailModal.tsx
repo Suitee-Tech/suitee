@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { AlertTriangle, FileText, UserRound, WalletCards } from 'lucide-react';
+import { AlertTriangle, FileText, Paperclip, UserRound, WalletCards } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   Sheet,
@@ -9,14 +9,18 @@ import {
   SheetTitle,
 } from '../ui/sheet';
 import { Button } from '../ui/button';
+import { useProofUpload } from '../hooks/useProofUpload';
+import { isLikelyProofURL, proofErrorStageMessage } from '../utils/proof';
 import { FinancialProofCard } from './lancamentos/FinancialProofCard';
 import { RentalFundingProgressCard } from './lancamentos/RentalFundingProgressCard';
+import { ConfirmDialog } from './ConfirmDialog';
+import { useCan } from '../permissions/usePermission';
 import {
   PayoutOrder,
   PayoutSettlementMethod,
   payoutOrderService,
 } from '../services/payoutOrder.service';
-import { formatMoneyBR } from '../utils/format';
+import { formatMoneyBR, formatCompetencia } from '../utils/format';
 
 interface PayoutOrderDetailModalProps {
   order: PayoutOrder;
@@ -35,18 +39,35 @@ const STATUS_LABEL: Record<PayoutOrder['status'], string> = {
 
 // Detail slide-over showing source/recipient/amount/history and exposing
 // the operator actions for the order's current status: Approve, MarkPaid
-// (with proof URL + filename), Cancel.
+// (with proof evidence), Cancel.
 //
-// The proof URL is captured as a free-form text input today — the front
-// office can paste a Drive/Dropbox link of the receipt. A later iteration
-// can swap it for a multipart upload that lands the file in the project's
-// existing storage and pre-fills the URL.
+// O comprovante aceita ARQUIVO (enviado para o armazenamento do projeto) ou
+// link. Antes só havia o campo de URL livre: um link do Drive/Dropbox não é
+// exibível dentro do sistema, então a evidência existia e não podia ser
+// conferida — o visualizador não consegue determinar o formato de um documento
+// externo. Com o upload, o comprovante fica no armazenamento do tenant e é
+// sempre visualizável.
 export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrderDetailModalProps) {
+  const can = useCan();
   const [saving, setSaving] = useState(false);
   const [method, setMethod] = useState<PayoutSettlementMethod>('MANUAL_PIX');
-  const [proofURL, setProofURL] = useState('');
-  const [proofFilename, setProofFilename] = useState('');
+  const [typedProofURL, setTypedProofURL] = useState('');
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // Máquina de estado compartilhada do comprovante (N-06): reaproveita o arquivo
+  // já enviado entre tentativas e sinaliza falha de armazenamento separadamente
+  // da falha de gravação.
+  const proof = useProofUpload({
+    purpose: 'payout',
+    onFileAccepted: () => {
+      // Com arquivo anexado, o link deixa de ser a fonte.
+      setTypedProofURL('');
+      setSubmitError(null);
+    },
+    onFileCleared: () => setSubmitError(null),
+  });
   const [note, setNote] = useState('');
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const fundingRequiredCents = order.funding_required_cents ?? 0;
   const fundedAmountCents = order.funded_amount_cents ?? 0;
   const fundingOutstandingCents = Math.max(0, fundingRequiredCents - fundedAmountCents);
@@ -67,46 +88,75 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
 
   const handleMarkPaid = async (e: FormEvent) => {
     e.preventDefault();
-    if (!proofURL) {
-      toast.error('Comprovante (URL) é obrigatório.');
+    const typed = typedProofURL.trim();
+    if (!proof.file && !typed) {
+      const message = 'Anexe o arquivo do comprovante ou informe o link antes de marcar como pago.';
+      setSubmitError(message);
+      toast.error(message);
       return;
     }
+    if (typed && !isLikelyProofURL(typed)) {
+      const message = 'O link do comprovante deve começar com http:// ou https://.';
+      setSubmitError(message);
+      toast.error(message);
+      return;
+    }
+
     setSaving(true);
+    setSubmitError(null);
     try {
+      // Etapa 1 — envio do arquivo.
+      let proofURL = typed || undefined;
+      let filename = '';
+      if (proof.file) {
+        proofURL = await proof.resolveProofURL();
+        // O nome vem do próprio upload: era digitado à mão, o que deixava a
+        // evidência sem identificação confiável.
+        filename = proof.file.name;
+      }
+
       await payoutOrderService.markPaid(order.id, {
         method,
-        proof_url: proofURL,
-        proof_filename: proofFilename,
+        proof_url: proofURL ?? '',
+        proof_filename: filename,
         note,
       });
       toast.success('Marcado como pago.');
       onUpdated();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message ?? 'Falha ao marcar como pago.');
+    } catch (err) {
+      const message = proofErrorStageMessage(
+        err,
+        proof.file ? 'upload' : 'mutation',
+        (err as any)?.response?.data?.message ?? 'Falha ao marcar como pago.',
+      );
+      setSubmitError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
     }
   };
 
   const handleCancel = async () => {
-    if (!window.confirm('Cancelar este repasse?')) return;
     setSaving(true);
     try {
       await payoutOrderService.cancel(order.id);
-      toast.success('Cancelado.');
+      setCancelConfirmOpen(false);
+      toast.success('Ordem de pagamento cancelada.');
       onUpdated();
     } catch (err: any) {
       toast.error(err?.response?.data?.message ?? 'Falha ao cancelar.');
+      throw err;
     } finally {
       setSaving(false);
     }
   };
 
-  const canApprove = order.status === 'PENDING_REVIEW' && !fundingBlocked;
-  const canMarkPaid = order.status === 'APPROVED';
-  const canCancel = order.status === 'DRAFT' || order.status === 'PENDING_REVIEW' || order.status === 'APPROVED';
+  const canApprove = can('finance:approve_transfer') && order.status === 'PENDING_REVIEW' && !fundingBlocked;
+  const canMarkPaid = can('finance:approve_transfer') && order.status === 'APPROVED';
+  const canCancel = can('finance:write') && (order.status === 'DRAFT' || order.status === 'PENDING_REVIEW' || order.status === 'APPROVED');
 
   return (
+    <>
     <Sheet open onOpenChange={(next) => { if (!next) onClose(); }}>
       <SheetContent side="right" expandable className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <div className="border-b border-border bg-muted/50 px-6 py-4 pr-12">
@@ -174,7 +224,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
               <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {order.contract_id && <SourceFact label="Contrato" value={order.contract_id} />}
                 {typeof order.source_ref.deal_id === 'string' && <SourceFact label="Negócio" value={order.source_ref.deal_id} />}
-                {typeof order.source_ref.reference_month === 'string' && <SourceFact label="Competência" value={order.source_ref.reference_month} />}
+                {typeof order.source_ref.reference_month === 'string' && <SourceFact label="Competência" value={formatCompetencia(order.source_ref.reference_month)} />}
                 {typeof order.source_ref.split_pct === 'number' && <SourceFact label="Participação" value={`${order.source_ref.split_pct}%`} />}
               </dl>
             </div>
@@ -212,24 +262,49 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
                 </select>
               </div>
               <div>
-                <label className="block text-xs mb-1">URL do comprovante *</label>
-                <input
-                  type="url"
-                  required
-                  value={proofURL}
-                  onChange={(e) => setProofURL(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full rounded-md border border-border bg-background px-2 py-1.5"
-                />
+                <label className="block text-xs mb-1">Comprovante *</label>
+                {/* Upload primeiro: um arquivo no armazenamento do tenant é
+                    sempre exibível dentro do sistema, enquanto um link externo
+                    depende de o provedor permitir a leitura. */}
+                <label className="flex cursor-pointer items-center gap-2 rounded-md border border-dashed border-border bg-background px-2 py-2 text-xs hover:border-primary-600">
+                  <Paperclip className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {proof.file ? proof.file.name : 'Anexar arquivo (PDF, JPG ou PNG, até 20 MB)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png"
+                    className="sr-only"
+                    onChange={proof.handleFileChange}
+                  />
+                </label>
+                {proof.file && (
+                  <button
+                    type="button"
+                    onClick={proof.clearFile}
+                    className="mt-1 text-xs text-muted-foreground underline hover:text-foreground"
+                  >
+                    Remover arquivo
+                  </button>
+                )}
               </div>
               <div>
-                <label className="block text-xs mb-1">Nome do arquivo</label>
+                <label className="block text-xs mb-1" htmlFor="payout-proof-link">
+                  ou link do comprovante
+                </label>
                 <input
-                  type="text"
-                  value={proofFilename}
-                  onChange={(e) => setProofFilename(e.target.value)}
-                  className="w-full rounded-md border border-border bg-background px-2 py-1.5"
+                  id="payout-proof-link"
+                  type="url"
+                  value={typedProofURL}
+                  onChange={(e) => setTypedProofURL(e.target.value)}
+                  placeholder="https://..."
+                  disabled={Boolean(proof.file)}
+                  className="w-full rounded-md border border-border bg-background px-2 py-1.5 disabled:opacity-50"
                 />
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Link externo fica sob controle do provedor e pode não abrir dentro do sistema. Prefira anexar o
+                  arquivo.
+                </p>
               </div>
               <div>
                 <label className="block text-xs mb-1">Observação</label>
@@ -240,7 +315,12 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
                   className="w-full rounded-md border border-border bg-background px-2 py-1.5"
                 />
               </div>
-              <Button type="submit" size="sm" disabled={saving} className="w-full">
+              {submitError && (
+                <div role="alert" className="rounded-md border border-status-critical/30 bg-status-critical-soft p-2 text-xs text-status-critical">
+                  {submitError}
+                </div>
+              )}
+              <Button type="submit" size="sm" loading={saving} loadingText="Salvando..." className="w-full">
                 Marcar como pago
               </Button>
             </form>
@@ -257,7 +337,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
           </Button>
           <div className="flex items-center gap-2">
             {canCancel && (
-              <Button variant="outline" onClick={handleCancel} disabled={saving}>
+              <Button variant="outline" onClick={() => setCancelConfirmOpen(true)} disabled={saving}>
                 Cancelar ordem
               </Button>
             )}
@@ -275,6 +355,16 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
         </SheetFooter>
       </SheetContent>
     </Sheet>
+    <ConfirmDialog
+      open={cancelConfirmOpen}
+      title="Cancelar ordem de pagamento"
+      description={`A ordem para ${order.recipient_label || order.recipient_id || 'o destinatário informado'} será encerrada sem registrar pagamento.`}
+      confirmLabel="Cancelar ordem"
+      variant="warning"
+      onConfirm={handleCancel}
+      onCancel={() => setCancelConfirmOpen(false)}
+    />
+    </>
   );
 }
 

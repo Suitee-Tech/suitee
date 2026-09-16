@@ -140,8 +140,8 @@ var (
 	ErrInvalidSource       = errors.New("invalid source_type")
 	ErrInvalidSettlement   = errors.New("invalid settlement_method")
 	ErrProofRequired       = errors.New("proof is required when marking the order paid")
-	ErrFundingIncomplete   = errors.New("payout is waiting for collected rental funds")
-	ErrFundingGateConflict = errors.New("rental payout funding gate conflicts with existing payout state")
+	ErrFundingIncomplete   = errors.New("payout is waiting for collected funds")
+	ErrFundingGateConflict = errors.New("payout funding gate conflicts with existing payout state")
 )
 
 // New builds a payout order in PENDING_REVIEW state — the default starting
@@ -230,6 +230,11 @@ func (p *PayoutOrder) FundingOutstandingCents() int64 {
 // that are still awaiting review. Advanced historical states require explicit
 // reconciliation because their funding source cannot be inferred.
 func (p *PayoutOrder) EnableRentalFundingGate(requiredCents int64) (bool, error) {
+	return p.EnableFundingGate(requiredCents)
+}
+
+// EnableFundingGate holds automatic obligations until collected cash covers them.
+func (p *PayoutOrder) EnableFundingGate(requiredCents int64) (bool, error) {
 	if p == nil || requiredCents <= 0 {
 		return false, ErrFundingGateConflict
 	}
@@ -269,19 +274,19 @@ func (p *PayoutOrder) EnableRentalFundingGate(requiredCents int64) (bool, error)
 		changed = true
 	}
 	if changed {
-		p.addHistory("funding_gate_enabled", "system", "Pagamento condicionado à cobertura por aluguéis recebidos")
+		p.addHistory("funding_gate_enabled", "system", "Pagamento condicionado à cobertura por recebimentos")
 	}
 	return changed, nil
 }
 
-func (p *PayoutOrder) requiresRentalFundingReconciliation() bool {
+func (p *PayoutOrder) requiresFundingReconciliation() bool {
 	if p == nil || p.RecipientType != RecipientBroker || p.FundingRequiredCents > 0 {
 		return false
 	}
 	for _, key := range []string{"charge_type", "deal_type"} {
 		value, _ := p.SourceRef[key].(string)
 		normalized := strings.ToLower(strings.TrimSpace(value))
-		if normalized == "rent" || normalized == "rental" || normalized == "locacao" || normalized == "locação" {
+		if normalized == "sale" || normalized == "venda" || normalized == "rent" || normalized == "rental" || normalized == "locacao" || normalized == "locação" {
 			return true
 		}
 	}
@@ -301,7 +306,9 @@ func (p *PayoutOrder) RecordFunding(entry FundingEntry) (bool, error) {
 	if p.Status != StatusDraft && p.Status != StatusPendingReview {
 		return false, ErrInvalidStatus
 	}
-	if entry.PaymentID == "" || entry.ChargeID == "" || entry.AmountCents <= 0 || entry.FundedAt.IsZero() {
+	// ChargeID is provenance for charge payments; a manual receipt may leave it
+	// empty and still fund the order via its payment ID.
+	if entry.PaymentID == "" || entry.AmountCents <= 0 || entry.FundedAt.IsZero() {
 		return false, errors.New("payout funding entry is invalid")
 	}
 	for _, existing := range p.FundingEntries {
@@ -321,9 +328,9 @@ func (p *PayoutOrder) RecordFunding(entry FundingEntry) (bool, error) {
 	p.UpdatedAt = time.Now()
 	if p.FundingOutstandingCents() == 0 && p.Status == StatusDraft {
 		p.Status = StatusPendingReview
-		p.addHistory("funded", "system", "Comissão integralmente coberta por aluguéis recebidos")
+		p.addHistory("funded", "system", "Comissão integralmente coberta por recebimentos")
 	} else {
-		p.addHistory("funding_received", "system", "Financiamento parcial por aluguel recebido")
+		p.addHistory("funding_received", "system", "Cobertura parcial por recebimento")
 	}
 	return true, nil
 }
@@ -335,7 +342,7 @@ func (p *PayoutOrder) Approve(actor string) error {
 	if p.Status != StatusPendingReview && p.Status != StatusDraft {
 		return ErrInvalidStatus
 	}
-	if p.requiresRentalFundingReconciliation() {
+	if p.requiresFundingReconciliation() {
 		return ErrFundingGateConflict
 	}
 	if p.FundingOutstandingCents() > 0 {
@@ -349,20 +356,28 @@ func (p *PayoutOrder) Approve(actor string) error {
 	return nil
 }
 
-// MarkPaid records that the operator settled the payout off-platform. A
-// proofURL is required because that's our audit trail — the actual money
-// movement happened outside our system.
-func (p *PayoutOrder) MarkPaid(actor, method, proofURL, proofFilename, note string) error {
+// MarkPaid records that the operator settled the payout off-platform. The
+// actual money movement happened outside our system, so the proof is our audit
+// trail.
+//
+// `requireProof` é decidido pelo serviço, que conhece a configuração do
+// tenant. Antes a exigência era incondicional aqui, e por isso o setting
+// payout_proof_required não conseguia governá-la: desligá-lo não tinha efeito
+// algum. A entidade valida a invariante; a política é do chamador.
+func (p *PayoutOrder) MarkPaid(actor, method, proofURL, proofFilename, note string, requireProof bool) error {
 	if p.Status != StatusApproved {
 		return ErrInvalidStatus
 	}
-	if p.requiresRentalFundingReconciliation() {
+	if p.requiresFundingReconciliation() {
 		return ErrFundingGateConflict
+	}
+	if p.FundingOutstandingCents() > 0 {
+		return ErrFundingIncomplete
 	}
 	if err := ValidateSettlementMethod(SettlementMethod(method)); err != nil {
 		return err
 	}
-	if proofURL == "" {
+	if requireProof && proofURL == "" {
 		return ErrProofRequired
 	}
 	now := time.Now()

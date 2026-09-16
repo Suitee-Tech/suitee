@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
 import {
   AlertTriangle,
   Building2,
@@ -11,8 +10,6 @@ import {
   History as HistoryIcon,
   Home,
   ListTree,
-  Maximize2,
-  Minimize2,
   Pencil,
   Receipt,
   Send,
@@ -25,6 +22,9 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router";
 
 import { Button } from "../ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../ui/sheet";
+import { TooltipText } from "../ui/TooltipText";
+import { formatCompetencia, formatISODateBR, formatDateTimeBR } from "../utils/format";
 import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
 import { chargeToLancamento } from "../lib/lancamentos/mappers";
 import type { Charge } from "../services/charge.service";
@@ -54,22 +54,14 @@ const formatBRL = (cents: number | undefined) => {
 
 const formatDate = (iso?: string) => {
   if (!iso) return "—";
-  try {
-    const d = new Date(iso);
-    return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
-  } catch {
-    return iso.split("T")[0];
-  }
+  const out = formatISODateBR(iso);
+  return out || "—";
 };
 
 const formatDateTime = (iso?: string) => {
   if (!iso) return "—";
-  try {
-    const d = new Date(iso);
-    return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-  } catch {
-    return iso;
-  }
+  const out = formatDateTimeBR(iso);
+  return out || "—";
 };
 
 const CHARGE_TYPE_LABEL: Record<string, string> = {
@@ -91,6 +83,7 @@ const SETTLEMENT_MODE_LABEL: Record<string, string> = {
 };
 
 const ALLOCATION_TYPE_LABEL: Record<string, string> = {
+  accounts_receivable: "Contas a receber",
   revenue: "Receita da imobiliária",
   owner_payable: "Repasse ao proprietário",
   commission_payable: "Comissão a pagar",
@@ -105,6 +98,98 @@ const partyLabel = (partyId: string | undefined, charge: Charge, ownerLabel?: st
   if (partyId === charge.tenant_id) return "Imobiliária";
   return partyId;
 };
+
+// Raio econômico da cobrança de locação: quanto do valor colecionado vai para
+// cada dono econômico. Prefere os ALLOCATIONS realizados (por pagamento, já
+// com allocation_type); sem pagamentos, usa os LineItems como projeção.
+export type EconomicBreakdown = {
+  valor: number;
+  desconto: number;
+  total: number;
+  pago: number;
+  aReceber: number;
+  imobiliaria: number;
+  corretor: number;
+  proprietario: number;
+  parceiro: number;
+  tributario: number;
+  outros: number;
+};
+
+const isImobiliariaItem = (item: { allocation_type?: string; economic_owner_id?: string; settlement_mode?: string }) =>
+  item.allocation_type === "revenue" || item.settlement_mode === "arrecadacao";
+
+const classifyByAllocationType = (t: string | undefined): keyof EconomicBreakdown => {
+  switch (t) {
+    case "revenue":
+      return "imobiliaria";
+    case "owner_payable":
+      return "proprietario";
+    case "commission_payable":
+      return "corretor";
+    case "partner_payable":
+      return "parceiro";
+    case "tax_withheld":
+      return "tributario";
+    default:
+      return "outros";
+  }
+};
+
+export function computeEconomicBreakdown(charge: Charge): EconomicBreakdown {
+  const valor = charge.amount ?? 0;
+  const desconto = charge.discount ?? 0;
+  const total = charge.total_amount ?? valor;
+  const paid = charge.payments?.length
+    ? charge.payments.reduce((sum, p) => sum + (p.amount_cents ?? 0), 0) / 100
+    : (charge.paid_amount ?? 0);
+
+  const buckets: EconomicBreakdown = {
+    valor,
+    desconto,
+    total,
+    pago: paid,
+    aReceber: Math.max(total - paid, 0),
+    imobiliaria: 0,
+    corretor: 0,
+    proprietario: 0,
+    parceiro: 0,
+    tributario: 0,
+    outros: 0,
+  };
+
+  // Allocations realizados (fonte da verdade após a baixa).
+  const allocs = (charge.payments ?? []).flatMap((p) => p.allocations ?? []);
+  if (allocs.length > 0) {
+    for (const a of allocs) {
+      const key = classifyByAllocationType(a.allocation_type);
+      buckets[key] = (buckets[key] ?? 0) + (a.amount_cents ?? 0) / 100;
+    }
+    return buckets;
+  }
+
+  // Sem pagamento ainda: projeção pelos LineItems (composição econômica).
+  const items = charge.line_items ?? [];
+  if (items.length === 0) return buckets;
+  for (const li of items) {
+    const cents = (li.amount_cents ?? 0) / 100;
+    if (li.allocation_type) {
+      const key = classifyByAllocationType(li.allocation_type);
+      buckets[key] = (buckets[key] ?? 0) + cents;
+    } else if (li.economic_owner_id && li.economic_owner_id === charge.tenant_id) {
+      // A imobiliária é o dono econômico (ex.: taxa de administração).
+      buckets.imobiliaria += cents;
+    } else if (li.economic_owner_id && li.economic_owner_id === charge.owner_id) {
+      // O aluguel base e encargos do proprietário vão para o repasse.
+      buckets.proprietario += cents;
+    } else if (isImobiliariaItem(li)) {
+      buckets.imobiliaria += cents;
+    } else {
+      buckets.outros += cents;
+    }
+  }
+  return buckets;
+}
 
 const StatusPill = ({ status }: { status: string }) => {
   const label = mapChargeStatus(status);
@@ -137,7 +222,6 @@ const ACTION_META: Record<ChargeAction, { label: string; icon: typeof DollarSign
 };
 
 export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, propertyLabel, onClose, onAction, onResolveDivergence }: ChargeDetailDrawerProps) {
-  const [isExpanded, setIsExpanded] = useState(false);
   const navigate = useNavigate();
 
   const copyId = () => {
@@ -147,59 +231,39 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
 
   const actions = charge ? availableChargeActions(charge.status) : [];
   const lancamento = charge ? chargeToLancamento(charge) : null;
+  const breakdown = useMemo(() => (charge ? computeEconomicBreakdown(charge) : null), [charge]);
 
   return (
-    <AnimatePresence>
-      {charge && (
-        <>
-          <motion.div
-            key="charge-drawer-overlay"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-foreground/50 backdrop-blur-sm z-40"
-          />
-          <motion.div
-            key="charge-drawer-panel"
-            initial={{ x: "100%" }}
-            animate={{ x: 0 }}
-            exit={{ x: "100%" }}
-            transition={{ type: "spring", damping: 25, stiffness: 200 }}
-            className={clsx(
-              "fixed inset-y-0 right-0 bg-card shadow-2xl z-50 flex flex-col border-l border-border transition-[max-width] duration-300 ease-in-out",
-              isExpanded ? "w-full max-w-full" : "w-full max-w-lg",
-            )}
-          >
-            <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-3">
+    // Primitiva compartilhada (Radix Dialog via Sheet): papel de diálogo,
+    // título associado, portal, contenção de foco, Escape e retorno do foco ao
+    // gatilho. O overlay artesanal com motion.div não tinha nenhum disso.
+    <Sheet open={Boolean(charge)} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <SheetContent
+        side="right"
+        expandable
+        className="w-full gap-0 overflow-hidden p-0 sm:max-w-lg"
+        data-testid="charge-detail-drawer"
+      >
+        {charge && (
+          <>
+            <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-3 pr-20">
               <div className="min-w-0">
-                <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+                <SheetTitle className="text-xl font-bold text-foreground flex items-center gap-2">
                   <FileText className="w-5 h-5 text-primary-600" />
                   Detalhes da Cobrança
-                </h2>
+                </SheetTitle>
+                <SheetDescription className="sr-only">
+                  Composição, titularidade e ações da cobrança selecionada.
+                </SheetDescription>
                 <button
                   type="button"
                   onClick={copyId}
                   className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors group"
-                  title="Copiar ID"
+                  aria-label={`Copiar ID da cobrança ${charge.id}`}
                 >
                   <span className="font-mono truncate max-w-[260px]">{charge.id}</span>
-                  <Copy className="w-3 h-3 opacity-50 group-hover:opacity-100" />
+                  <Copy className="w-3 h-3 opacity-50 group-hover:opacity-100" aria-hidden="true" />
                 </button>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setIsExpanded((v) => !v)}
-                  title={isExpanded ? "Recolher painel" : "Expandir painel"}
-                >
-                  {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-                  <span className="hidden sm:inline">{isExpanded ? "Recolher" : "Expandir"}</span>
-                </Button>
-                <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar">
-                  <X className="w-5 h-5" />
-                </Button>
               </div>
             </div>
 
@@ -224,7 +288,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                 <FactCell icon={ListTree} label="Tipo" value={CHARGE_TYPE_LABEL[charge.type] || charge.type} />
                 <FactCell icon={FileText} label="Contrato" value={contract?.property_title || charge.contract_id || "Avulso"} />
                 <FactCell icon={Calendar} label="Vencimento" value={formatDate(charge.due_date)} />
-                <FactCell icon={Calendar} label="Mês de Referência" value={charge.reference_month || "—"} />
+                <FactCell icon={Calendar} label="Mês de Referência" value={formatCompetencia(charge.reference_month)} />
                 {charge.paid_at && <FactCell icon={CheckCircle2} label="Data do Pagamento" value={formatDateTime(charge.paid_at)} accent="ok" />}
                 {charge.payment_method && <FactCell icon={DollarSign} label="Método" value={charge.payment_method.toUpperCase()} />}
               </div>
@@ -258,6 +322,31 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                 <FactCell icon={Building2} label="Proprietário" value={ownerLabel || charge.owner_id} />
               </Section>
 
+              {breakdown && (
+                <Section title="Destinos do valor">
+                  <div className="col-span-2 rounded-xl border border-border overflow-hidden">
+                    <BreakdownRow label="Valor da cobrança" value={breakdown.valor} />
+                    {breakdown.desconto > 0 && <BreakdownRow label="Descontos incidentes" value={-breakdown.desconto} negative />}
+                    <BreakdownRow label="Total" value={breakdown.total} bold />
+                    <BreakdownRow label="Baixa (pago)" value={breakdown.pago} tone={breakdown.pago > 0 ? "ok" : "muted"} />
+                    <BreakdownRow label="Para a imobiliária (taxa adm.)" value={breakdown.imobiliaria} prefix="→" tone="primary" />
+                    <BreakdownRow label="Para o corretor (intermediação)" value={breakdown.corretor} prefix="→" tone="primary" />
+                    <BreakdownRow label="Repasse ao proprietário" value={breakdown.proprietario} prefix="→" tone="ok" />
+                    {breakdown.parceiro > 0 && <BreakdownRow label="Repasse ao parceiro" value={breakdown.parceiro} prefix="→" />}
+                    {breakdown.tributario > 0 && <BreakdownRow label="Tributo retido" value={breakdown.tributario} prefix="→" />}
+                    {breakdown.outros > 0 && <BreakdownRow label="Outros destinos" value={breakdown.outros} prefix="→" tone="muted" />}
+                    {breakdown.aReceber > 0 && (
+                      <BreakdownRow label="A receber (saldo)" value={breakdown.aReceber} tone="warning" />
+                    )}
+                  </div>
+                  {breakdown.total - breakdown.pago <= 0 && (breakdown.imobiliaria + breakdown.corretor + breakdown.proprietario) < breakdown.pago - 0.01 && (
+                    <p className="col-span-2 text-xs text-status-warning">
+                      Parte do valor pago ainda não foi alocada a um destino econômico — verifique a composição abaixo.
+                    </p>
+                  )}
+                </Section>
+              )}
+
               {charge.line_items && charge.line_items.length > 0 && (
                 <Section title="Composição econômica">
                   <div className="col-span-2 rounded-xl border border-border overflow-hidden">
@@ -284,11 +373,14 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                           </span>
                         </div>
                         {(li.id || li.rule_version_id) && (
-                          <p className="mt-2 truncate font-mono text-[11px] text-muted-foreground" title={[li.id && `Item ${li.id}`, li.rule_version_id && `Regra ${li.rule_version_id}`].filter(Boolean).join(" · ")}>
+                          <TooltipText
+                            text={[li.id && `Item ${li.id}`, li.rule_version_id && `Regra ${li.rule_version_id}`].filter(Boolean).join(" · ")}
+                            className="mt-2 block truncate font-mono text-[11px] text-muted-foreground"
+                          >
                             {li.id && `Item ${li.id}`}
                             {li.id && li.rule_version_id && " · "}
                             {li.rule_version_id && `Regra ${li.rule_version_id}`}
-                          </p>
+                          </TooltipText>
                         )}
                       </div>
                     ))}
@@ -336,9 +428,12 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                                         {" · "}Beneficiário: {partyLabel(allocation.beneficiary_party_id, charge, ownerLabel)}
                                       </p>
                                       {allocation.rule_version_id && (
-                                        <p className="truncate font-mono text-[11px] text-muted-foreground" title={allocation.rule_version_id}>
+                                        <TooltipText
+                                          text={allocation.rule_version_id}
+                                          className="block truncate font-mono text-[11px] text-muted-foreground"
+                                        >
                                           Regra {allocation.rule_version_id}
-                                        </p>
+                                        </TooltipText>
                                       )}
                                     </div>
                                     <span className="shrink-0 font-mono text-xs font-bold text-foreground">
@@ -409,10 +504,10 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                 )}
               </div>
             </div>
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -473,6 +568,44 @@ function Section({ title, children }: { title: string; children: React.ReactNode
     <div>
       <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">{title}</h3>
       <div className="grid grid-cols-2 gap-4">{children}</div>
+    </div>
+  );
+}
+
+function BreakdownRow({
+  label,
+  value,
+  negative,
+  prefix,
+  tone,
+  bold,
+}: {
+  label: string;
+  value: number;
+  negative?: boolean;
+  prefix?: string;
+  tone?: "ok" | "primary" | "warning" | "muted";
+  bold?: boolean;
+}) {
+  const color =
+    tone === "ok"
+      ? "text-status-ok"
+      : tone === "primary"
+        ? "text-primary-700"
+        : tone === "warning"
+          ? "text-status-warning"
+          : tone === "muted"
+            ? "text-muted-foreground"
+            : "text-foreground";
+  const abs = Math.abs(value);
+  const sign = negative ? "− " : prefix ? `${prefix} ` : "";
+  return (
+    <div className={clsx("flex items-start justify-between gap-3 px-3 py-2 text-sm border-t border-border first:border-t-0")}>
+      <span className="min-w-0 text-muted-foreground">{label}</span>
+      <span className={clsx("shrink-0 font-mono font-bold tabular-nums", color, bold && "text-base")}>
+        {sign}
+        {abs.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+      </span>
     </div>
   );
 }

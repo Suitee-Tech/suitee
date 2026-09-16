@@ -64,8 +64,8 @@ describe("PreContractFinancialSetup", () => {
 
     expect(screen.getByText("Plano financeiro antes do contrato")).toBeInTheDocument();
     expect(screen.getByText("A proposta não substitui o plano operacional")).toBeInTheDocument();
-    expect(screen.getByText("accounts_receivable")).toBeInTheDocument();
-    expect(screen.getByText("owner_payable")).toBeInTheDocument();
+    expect(screen.getByText("Contas a receber")).toBeInTheDocument();
+    expect(screen.getByText("Repasse ao proprietário")).toBeInTheDocument();
     expect(screen.queryByText(/será gerada 1 cobrança à vista/i)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /definir recebimento/i }));

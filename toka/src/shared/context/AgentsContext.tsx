@@ -40,6 +40,7 @@ export function AgentsProvider({
   canReadBrokers,
   listCompanyMembers,
   getPermissions,
+  me,
 }: {
   children: ReactNode;
   isAuthenticated: boolean;
@@ -48,6 +49,7 @@ export function AgentsProvider({
   canReadBrokers: boolean;
   listCompanyMembers?: (companyId: string) => Promise<CompanyMemberLike[]>;
   getPermissions?: () => Promise<unknown>;
+  me?: { id?: string; name?: string; avatar_url?: string; role?: string };
 }) {
   const [agents, setAgents] = useState<Agent[]>([]);
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
@@ -276,12 +278,30 @@ export function AgentsProvider({
     enabled: isAuthenticated && Boolean(companyId) && !permissionsLoading && canReadBrokers,
   });
 
+  // Garante que o próprio usuário logado esteja sempre resolvível como
+  // corretor/captador, mesmo quando o usuário não tem a permissão
+  // brokers:read (ex. perfil corretor), em que agents vem vazio — assim o
+  // nome/foto do próprio corretor aparece em vez de um id cru.
+  const agentsWithMe = useMemo<Agent[]>(() => {
+    if (!me?.id) return agents;
+    if (agents.some((a) => a.id === me.id)) return agents;
+    return [
+      {
+        id: me.id,
+        name: me.name || "Você",
+        role: me.role || "corretor",
+        avatar: me.avatar_url ? getAvatarThumbUrl(me.avatar_url, 64) : undefined,
+      },
+      ...agents,
+    ];
+  }, [agents, me]);
+
   const value = useMemo<AgentsContextValue>(
     () => ({
-      agents,
+      agents: agentsWithMe,
       refreshBrokers,
     }),
-    [agents, refreshBrokers],
+    [agentsWithMe, refreshBrokers],
   );
 
   return <AgentsContext.Provider value={value}>{children}</AgentsContext.Provider>;

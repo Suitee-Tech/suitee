@@ -18,7 +18,14 @@ import (
 )
 
 type TransactionHandler struct {
-	service *service.TransactionService
+	service     *service.TransactionService
+	proofPolicy proofPolicySettings
+}
+
+// SetProofPolicy conecta a política de comprovante do tenant para a baixa
+// manual de lançamentos. Sem isso vale o default do domínio, que exige.
+func (h *TransactionHandler) SetProofPolicy(settings proofPolicySettings) {
+	h.proofPolicy = settings
 }
 
 func NewTransactionHandler(svc *service.TransactionService) *TransactionHandler {
@@ -68,6 +75,9 @@ type CreateTransactionRequest struct {
 	// transações event-driven (contract.signed → UUID derivado) de
 	// transações manuais (Finance.tsx → crypto.randomUUID).
 	SourceEventID string `json:"source_event_id"`
+	// PaymentPlan é a proveniência informacional do plano de pagamentos
+	// programado na esteira (ex.: "Entrada + 11x de R$ 8.333,33").
+	PaymentPlan string `json:"payment_plan,omitempty"`
 }
 
 type UpdateTransactionRequest struct {
@@ -87,6 +97,8 @@ type UpdateTransactionRequest struct {
 	AdminFee              *float64           `json:"admin_fee,omitempty"`
 	MaintenanceDeductions *float64           `json:"maintenance_deductions,omitempty"`
 	UtilityDeductions     *float64           `json:"utility_deductions,omitempty"`
+	// PaymentPlan é a proveniência informacional do plano de pagamentos.
+	PaymentPlan string `json:"payment_plan,omitempty"`
 }
 
 func (h *TransactionHandler) Create(c *gin.Context) {
@@ -121,6 +133,7 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 	t.AdminFee = req.AdminFee
 	t.MaintenanceDeductions = req.MaintenanceDeductions
 	t.UtilityDeductions = req.UtilityDeductions
+	t.PaymentPlan = strings.TrimSpace(req.PaymentPlan)
 
 	// FIN-COM-12: validação cruzada — se gross_value está presente,
 	// a soma de admin_fee + maintenance_deductions + utility_deductions
@@ -261,6 +274,9 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	existing.AdminFee = req.AdminFee
 	existing.MaintenanceDeductions = req.MaintenanceDeductions
 	existing.UtilityDeductions = req.UtilityDeductions
+	if req.PaymentPlan != "" {
+		existing.PaymentPlan = req.PaymentPlan
+	}
 	if err := existing.Validate(); err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -277,6 +293,11 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 type SettleTransactionRequest struct {
 	PaymentDate   *time.Time `json:"payment_date,omitempty"`
 	PaymentMethod string     `json:"payment_method,omitempty"`
+	// ProofURL e Note padronizam o comprovante da baixa com o restante do
+	// fluxo financeiro: qualquer lançamento pode anexar documento e
+	// observação ao ser marcado como pago.
+	ProofURL string `json:"proof_url,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
 // Settle records a manual baixa (recebimento/pagamento) on a transaction:
@@ -294,7 +315,11 @@ func (h *TransactionHandler) Settle(c *gin.Context) {
 		return
 	}
 
-	t, err := h.service.Settle(c.Request.Context(), id, tenantID, req.PaymentDate, req.PaymentMethod)
+	if err := requireManualProof(c.Request.Context(), h.proofPolicy, tenantID, req.ProofURL); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	t, err := h.service.SettleWithProof(c.Request.Context(), id, tenantID, req.PaymentDate, req.PaymentMethod, req.ProofURL, req.Note)
 	if err != nil {
 		respondTransactionLifecycleError(c, err)
 		return
@@ -345,6 +370,31 @@ func (h *TransactionHandler) Reverse(c *gin.Context) {
 	}
 
 	response.Success(c, "Transaction reversed successfully", reversed)
+}
+
+// Cancel cancela um lançamento manual ainda não pago (PENDING/OVERDUE), com
+// cascade para as comissões vinculadas. Depois do cancelamento o operador pode
+// fazer um novo lançamento.
+func (h *TransactionHandler) Cancel(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req ReverseTransactionRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	cancelled, err := h.service.Cancel(c.Request.Context(), id, tenantID, req.Reason)
+	if err != nil {
+		respondTransactionLifecycleError(c, err)
+		return
+	}
+
+	response.Success(c, "Transaction cancelled successfully", cancelled)
 }
 
 func (h *TransactionHandler) List(c *gin.Context) {

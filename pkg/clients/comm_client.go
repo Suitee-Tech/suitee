@@ -23,12 +23,61 @@ func NewCommClient() *CommClient {
 type EnsureChannelRequest struct {
 	TenantID     domain.TenantID `json:"tenant_id"`
 	DealID       string          `json:"deal_id"`
+	Name         string          `json:"name"`
 	Participants []string        `json:"participants"`
 }
 
+type ParticipantProfile struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatar_url,omitempty"`
+}
+
 type ChannelResponse struct {
-	ID           string   `json:"id"`
-	Participants []string `json:"participants"`
+	ParticipantProfiles []ParticipantProfile `json:"participant_profiles,omitempty"`
+	ID                  string               `json:"id"`
+	Name                string               `json:"name,omitempty"`
+	Description         string               `json:"description,omitempty"`
+	Type                string               `json:"type,omitempty"`
+	Status              string               `json:"status,omitempty"`
+	Participants        []string             `json:"participants"`
+	EntityID            string               `json:"entity_id,omitempty"`
+	EntityType          string               `json:"entity_type,omitempty"`
+	PinnedBy            []string             `json:"pinned_by,omitempty"`
+	MutedBy             []string             `json:"muted_by,omitempty"`
+	UpdatedAt           string               `json:"updated_at,omitempty"`
+	LastMessage         *MessageParticipant  `json:"last_message,omitempty"`
+}
+
+// MessageParticipant é um resumo da última mensagem de um canal.
+type MessageParticipant struct {
+	ID              string `json:"id,omitempty"`
+	Content         string `json:"content,omitempty"`
+	SenderID        string `json:"sender_id,omitempty"`
+	SenderName      string `json:"sender_name,omitempty"`
+	SenderAvatarURL string `json:"sender_avatar_url,omitempty"`
+	SentAt          string `json:"sent_at,omitempty"`
+	ChannelID       string `json:"channel_id,omitempty"`
+}
+
+// EnsureDirectChannel acha ou cria um canal direto (1-a-1) entre participantes.
+func (c *CommClient) EnsureDirectChannel(ctx context.Context, req EnsureChannelRequest) (*ChannelResponse, error) {
+	path := "/api/v1/comm/internal/channels/direct"
+	resp, err := c.BaseClient.Do(ctx, http.MethodPost, path, req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return nil, fmt.Errorf("comm service returned status: %d", resp.StatusCode)
+	}
+	var response struct {
+		Data *ChannelResponse `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, err
+	}
+	return response.Data, nil
 }
 
 // EnsureChannelForDeal creates or gets a channel for a deal

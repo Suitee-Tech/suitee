@@ -1,3 +1,4 @@
+import { getOtherChannelParticipant } from "../../services/message.service";
 import { ActivitySquare, BellOff, CheckCheck, Loader2, MessageSquare, Pin, Plus, Search, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { clsx } from "clsx";
@@ -249,6 +250,11 @@ export function ChannelSidebar({
             filteredChannels.map((channel) => {
               const typeMeta = CHANNEL_TYPE_META[channel.type] || CHANNEL_TYPE_META.group;
               const TypeIcon = typeMeta.icon;
+              const otherParticipant = getOtherChannelParticipant(channel, userId);
+              const displayName = channel.type === 'direct' && otherParticipant
+                ? resolveParticipantName(otherParticipant.id, otherParticipant.name) : channel.name;
+              const displayAvatar = channel.type === 'direct' && otherParticipant
+                ? resolveParticipantAvatar(otherParticipant.id, otherParticipant.avatar_url) : channel.avatar_url;
               const isActive = activeChannelId === channel.id;
               const hasUnread = (channel.unread_count || 0) > 0;
 
@@ -264,11 +270,11 @@ export function ChannelSidebar({
                   <div className="relative flex-shrink-0">
                     {channel.type === "direct" ? (
                       <Avatar className="w-12 h-12">
-                        {resolveParticipantAvatar(channel.name, channel.avatar_url) && (
-                          <AvatarImage src={getMediaUrl(resolveParticipantAvatar(channel.name, channel.avatar_url)!)} alt="Avatar" />
+                        {displayAvatar && (
+                          <AvatarImage src={getMediaUrl(displayAvatar!)} alt="Avatar" />
                         )}
                         <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(channel.id))}>
-                          {getInitials(channel.type === "direct" ? resolveParticipantName(channel.name, channel.name) : channel.name)}
+                          {getInitials(displayName)}
                         </AvatarFallback>
                       </Avatar>
                     ) : (
@@ -286,7 +292,7 @@ export function ChannelSidebar({
                   <div className="flex-1 min-w-0">
                     <div className="flex justify-between items-baseline mb-0.5">
                       <h3 className={clsx("text-sm truncate pr-2", hasUnread ? "font-bold text-foreground dark:text-white" : "font-semibold text-foreground ")}>
-                        {channel.type === "direct" ? resolveParticipantName(channel.name, channel.name) : channel.name}
+                        {displayName}
                       </h3>
                       <span
                         className={clsx(

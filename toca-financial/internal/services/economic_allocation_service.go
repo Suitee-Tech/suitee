@@ -64,6 +64,29 @@ func (s *EconomicAllocationService) BuildPaymentAllocations(
 	paymentID string,
 	paymentCents int64,
 ) (charge.AllocationMethod, []charge.Allocation, error) {
+	return s.buildPaymentAllocations(ctx, c, paymentID, paymentCents, false)
+}
+
+// RebuildPaymentAllocations is the repair variant used when a charge now
+// carries its economic composition but an existing payment was recorded
+// before it existed (zero allocations). It tolerates historical unclassified
+// cash so the repair can derive the destination split for that same payment.
+func (s *EconomicAllocationService) RebuildPaymentAllocations(
+	ctx context.Context,
+	c *charge.Charge,
+	paymentID string,
+	paymentCents int64,
+) (charge.AllocationMethod, []charge.Allocation, error) {
+	return s.buildPaymentAllocations(ctx, c, paymentID, paymentCents, true)
+}
+
+func (s *EconomicAllocationService) buildPaymentAllocations(
+	ctx context.Context,
+	c *charge.Charge,
+	paymentID string,
+	paymentCents int64,
+	tolerateUnallocatedHistory bool,
+) (charge.AllocationMethod, []charge.Allocation, error) {
 	if c == nil {
 		return "", nil, errors.New("charge is nil")
 	}
@@ -90,7 +113,7 @@ func (s *EconomicAllocationService) BuildPaymentAllocations(
 	usedByItem := make(map[string]int64, len(c.LineItems))
 	adminRevenueByItem := make(map[string]int64, len(c.LineItems))
 	for paymentIndex, payment := range c.Payments {
-		if payment.AmountCents > 0 && len(payment.Allocations) == 0 {
+		if !tolerateUnallocatedHistory && payment.AmountCents > 0 && len(payment.Allocations) == 0 {
 			// Do not mix historical unclassified cash with a new allocation
 			// policy: a backfill needs an explicit operator decision.
 			return "", nil, nil

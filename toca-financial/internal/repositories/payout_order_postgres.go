@@ -129,7 +129,7 @@ func (r *payoutOrderPostgresRepository) List(ctx context.Context, tenantID strin
 	}
 
 	args = append(args, limit, offset)
-	query := fmt.Sprintf("SELECT metadata FROM financial.payout_orders %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, len(args)-1, len(args))
+	query := fmt.Sprintf("SELECT metadata FROM financial.payout_orders %s ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", whereSQL, len(args)-1, len(args))
 	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
@@ -175,6 +175,7 @@ func buildPayoutOrderWhere(tenantID string, filter payout_order.ListFilter) (str
 	addEq("source_type", filter.SourceType)
 	addEq("source_id", filter.SourceID)
 	addEq("contract_id", filter.ContractID)
+	addEq("deal_id", filter.DealID)
 	addEq("recipient_type", filter.RecipientType)
 	addEq("recipient_id", filter.RecipientID)
 	addEq("group_id", filter.GroupID)

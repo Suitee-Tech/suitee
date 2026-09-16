@@ -113,6 +113,8 @@ export interface Property {
  description?: string;
  address: PropertyAddress;
  price: number;
+ salePrice?: number;
+ rentPrice?: number;
  condominiumFee?: number;
  propertyTax?: number;
  type: string;

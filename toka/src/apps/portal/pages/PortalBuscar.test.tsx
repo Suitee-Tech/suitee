@@ -119,7 +119,7 @@ describe("PortalBuscar request state", () => {
     render(<PortalBuscar />, { wrapper });
 
     expect(screen.queryByText("Nenhum imóvel")).not.toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText("Buscar por bairro, cidade..."), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Buscar imóveis" }), {
       target: { value: "novo" },
     });
 

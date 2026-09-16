@@ -44,12 +44,15 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       try {
         if (
           typeof window !== "undefined" &&
-          window.location.pathname === "/portal/login" &&
-          new URLSearchParams(window.location.search).has("email")
+          window.location.pathname === "/portal/login"
         ) {
-          try {
-            await portalService.logout();
-          } catch {}
+          if (new URLSearchParams(window.location.search).has("email")) {
+            try {
+              await portalService.logout();
+            } catch {}
+          }
+          // Na tela de login não há sessão para restaurar — evita o
+          // GET /auth/me com token obsoleto (404 ruído no console).
           setPortalAccessToken(null);
           setUser(null);
           setIsAuthenticated(false);

@@ -398,6 +398,21 @@ func TestTransferChargeHookCreatesExactlyOnceOnlyAfterFullSettlement(t *testing.
 	}
 }
 
+func TestTransferChargeHookSkipsChargeWithoutOwner(t *testing.T) {
+	repo := &paymentGateTransferRepo{}
+	hook := NewTransferChargeHook(NewTransferService(repo), nil)
+
+	fullyPaid := newTransferGateCharge(t, charge.StatusPaid, centsPtr(10000))
+	fullyPaid.OwnerID = ""
+
+	if err := hook.EnsureMonthlyForChargePaid(context.Background(), fullyPaid); err != nil {
+		t.Fatalf("charge without owner must not fail the payment: %v", err)
+	}
+	if repo.createCalls != 0 || repo.lookupCalls != 0 {
+		t.Fatalf("charge without owner must skip the transfer: creates=%d lookups=%d", repo.createCalls, repo.lookupCalls)
+	}
+}
+
 func TestTransferServiceBuildsOwnerBalanceFromAccumulatedAllocations(t *testing.T) {
 	items := []charge.LineItem{
 		{

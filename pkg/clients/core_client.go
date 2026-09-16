@@ -138,6 +138,7 @@ type PropertyDTO struct {
 	// Media — só a thumbnail principal. O frontend pode pedir mais
 	// fotos via GET /properties/:id quando o usuário clicar no card.
 	ThumbnailURL string `json:"thumbnail_url,omitempty"`
+	MediaImages  []string `json:"media_images,omitempty"`
 }
 
 // PropertyFilterDTO espelha os query params do GET /api/v1/properties
@@ -234,6 +235,44 @@ func (c *CoreClient) SearchProperties(ctx context.Context, filter PropertyFilter
 	return out, nil
 }
 
+
+// GetPropertyByID busca um imóvel por id (GET /api/v1/properties/:id).
+func (c *CoreClient) GetPropertyByID(ctx context.Context, id string) (*PropertyDTO, error) {
+	if c.BaseURL == "" {
+		return nil, fmt.Errorf("CORE_SERVICE_URL is not set")
+	}
+	token, err := appCtx.GetAuthToken(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("auth token required: %w", err)
+	}
+	endpoint := fmt.Sprintf("%s/api/v1/properties/%s", c.BaseURL, url.PathEscape(id))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("core get property: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("core /properties/%s returned status %d", id, resp.StatusCode)
+	}
+	var raw struct {
+		Data *rawProperty `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return nil, fmt.Errorf("decode core /properties/%s: %w", id, err)
+	}
+	if raw.Data == nil {
+		return nil, fmt.Errorf("core /properties/%s returned no data", id)
+	}
+	dto := raw.Data.toDTO()
+	return &dto, nil
+}
+
 // rawProperty espelha o JSON do core.Property só o suficiente pra
 // extrair o que o DTO precisa. Internal type — não exportado.
 type rawProperty struct {
@@ -316,6 +355,14 @@ func (r rawProperty) toDTO() PropertyDTO {
 		dto.ThumbnailURL = r.Media.ThumbnailURL
 	} else if len(r.Media.Images) > 0 {
 		dto.ThumbnailURL = r.Media.Images[0].URL
+	}
+	for _, img := range r.Media.Images {
+		if img.URL != "" {
+			dto.MediaImages = append(dto.MediaImages, img.URL)
+		}
+	}
+	if len(dto.MediaImages) == 0 && dto.ThumbnailURL != "" {
+		dto.MediaImages = []string{dto.ThumbnailURL}
 	}
 	return dto
 }

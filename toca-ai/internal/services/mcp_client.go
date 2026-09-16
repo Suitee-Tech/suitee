@@ -7,15 +7,55 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/oginoino/toca/pkg/logger"
 )
 
 type MCPSession struct {
 	c *client.Client
+
+	// callMu serializa as chamadas de ferramenta nesta sessão.
+	//
+	// A sessão é um único `SSEMCPClient`, que correlaciona cada resposta pelo
+	// id da requisição no mesmo canal. Fan-out paralelo do modelo (o loop de
+	// chat despacha N tool calls em goroutines) faz várias chamadas concorrentes
+	// disputarem esse canal, e o transporte morre no meio: em produção, 13 de 28
+	// chamadas (46%) voltaram como "transport error: context canceled" ou
+	// "failed to send request", e o stream do chat fechava sem evento de
+	// conclusão — a Suitee Intelligence ficava em "Analisando..." e a resposta
+	// saía incompleta, porque as ferramentas que falharam simplesmente não
+	// entravam no contexto do modelo.
+	//
+	// O paralelismo não é o que dá o ganho aqui: o custo real é a ida ao banco
+	// dentro do MCP, e as chamadas já têm timeout individual de 60s. Serializar
+	// troca um ganho marginal de latência por chamadas que de fato completam.
+	callMu sync.Mutex
+
+	// Instrumentação: id curto para correlacionar com os logs do servidor MCP e
+	// contador de chamadas, para saber se uma falha é da primeira chamada da
+	// sessão ou de uma que veio depois do transporte já ter morrido.
+	id      string
+	callSeq int
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func isErrorTexto(isErr bool) string {
+	if isErr {
+		return "tool_is_error=true"
+	}
+	return ""
 }
 
 func NewMCPClient(serverURL string) *MCPClient {
@@ -80,6 +120,25 @@ func (c *MCPClient) Connect(ctx context.Context, tenantID, authToken string) (*M
 		"Authorization": "Bearer " + authToken,
 	}
 
+	// O stream SSE da sessão NÃO pode herdar o ciclo de vida do request HTTP.
+	//
+	// `Start(ctx)` amarra o stream ao contexto recebido: quando o request
+	// termina — ou o cliente desconecta — o Go cancela esse contexto, o stream
+	// SSE cai e a sessão é removida do mapa do servidor. Qualquer chamada de
+	// ferramenta que chegue depois recebe 400 "Invalid session ID", e a que
+	// estava em voo espera os 60s de timeout.
+	//
+	// Medido: com 3 ferramentas em um ciclo, as duas primeiras completavam
+	// (37ms e 47ms) e a terceira falhava porque o stream fechou 0,7ms antes de
+	// ela chegar. O hook de perda de conexão registrou `context canceled` — o
+	// cancelamento do request, não uma queda de rede.
+	//
+	// `WithoutCancel` preserva tenant e token (que o servidor MCP lê dos
+	// headers e do contexto) e solta só o cancelamento. A sessão passa a viver
+	// até o handler fechá-la explicitamente (`defer session.Close()`), que é o
+	// dono do ciclo.
+	sessionCtx := context.WithoutCancel(ctx)
+
 	// Retry com backoff: conexões simultâneas (listTools + chat) podem colidir
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -102,13 +161,21 @@ func (c *MCPClient) Connect(ctx context.Context, tenantID, authToken string) (*M
 			continue
 		}
 
-		if err := mcpClient.Start(ctx); err != nil {
+		// O hook de perda de conexão é a única forma de saber que o stream SSE
+		// caiu. Sem ele, uma sessão que morre no meio de um ciclo de ferramentas
+		// é indistinguível de um cliente usando sessão errada — o sintoma dos
+		// dois é o mesmo timeout de 60s no CallTool.
+		mcpClient.OnConnectionLost(func(err error) {
+			logger.Error("mcp stream sse caiu", "endpoint", endpoint, "erro", errString(err))
+		})
+
+		if err := mcpClient.Start(sessionCtx); err != nil {
 			_ = mcpClient.Close()
 			lastErr = err
 			continue
 		}
 
-		ctxInit, cancel := context.WithTimeout(ctx, 15*time.Second)
+		ctxInit, cancel := context.WithTimeout(sessionCtx, 15*time.Second)
 		initReq := mcp.InitializeRequest{
 			Params: mcp.InitializeParams{
 				ClientInfo: mcp.Implementation{
@@ -126,7 +193,7 @@ func (c *MCPClient) Connect(ctx context.Context, tenantID, authToken string) (*M
 			continue
 		}
 
-		return &MCPSession{c: mcpClient}, nil
+		return &MCPSession{c: mcpClient, id: uuid.NewString()[:8]}, nil
 	}
 
 	return nil, fmt.Errorf("mcp connect failed after 3 attempts: %w", lastErr)
@@ -189,15 +256,49 @@ func (c *MCPClient) CallTool(ctx context.Context, session *MCPSession, name stri
 		return "mcp session not available", true, nil
 	}
 
+	session.callMu.Lock()
+	defer session.callMu.Unlock()
+
+	session.callSeq++
+	seq := session.callSeq
+	inicio := time.Now()
+	ctxErrAntes := ctx.Err()
+	logger.Info("mcp tool call iniciando",
+		"tool", name, "seq", seq,
+		"ctx_err", errString(ctxErrAntes),
+		"session_id", session.id,
+	)
+
 	res, err := session.c.CallTool(ctx, mcp.CallToolRequest{
 		Params: mcp.CallToolParams{
 			Name:      name,
 			Arguments: args,
 		},
 	})
+	duracao := time.Since(inicio)
+
 	if err != nil {
+		// Diagnóstico da queda do transporte: o que importa é separar
+		// "o chamador cancelou" de "o transporte MCP morreu sozinho". O ctx
+		// carrega a resposta para o primeiro caso; o erro do SDK, para o
+		// segundo. Sem esses dois campos lado a lado, os dois cenários ficam
+		// indistinguíveis no log.
+		logger.Error("mcp tool call falhou",
+			"tool", name, "seq", seq,
+			"ms", duracao.Milliseconds(),
+			"ctx_err_durante", errString(ctx.Err()),
+			"session_id", session.id,
+			"erro", err.Error(),
+		)
 		return err.Error(), true, nil
 	}
+
+	logger.Info("mcp tool call ok",
+		"tool", name, "seq", seq,
+		"ms", duracao.Milliseconds(),
+		"session_id", session.id,
+		isErrorTexto(res.IsError),
+	)
 
 	var b strings.Builder
 	for _, c := range res.Content {

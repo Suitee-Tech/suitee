@@ -25,6 +25,7 @@ import { PropertyPicker } from "./PropertyPicker";
 import { LeadPicker } from "./LeadPicker";
 import { DeferredMediaSection } from "./DeferredMediaSection";
 import { useAgentsContext } from "../context/AgentsContext";
+import { useAuth } from "../context/AuthContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import {
@@ -44,6 +45,7 @@ import { formatCurrencyBRL0 } from "../utils/format";
 import { MoneyInput } from "../ui/money-input";
 import { Form } from "../ui/form";
 import { CepField, PercentField, SelectField, TextareaField, TextField } from "../ui/fields";
+import { lookupCep } from "../services/cep.service";
 import { formatCep, onlyDigits } from "../utils/masks";
 import { stateNameFromCode } from "../utils/uf";
 
@@ -202,8 +204,26 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
   const navigate = useNavigate();
   const { leads, updateLeadStatus } = useLeadsContext();
   const { agents } = useAgentsContext();
+  const { user: authUser } = useAuth();
   const { properties, fetchProperties } = usePropertiesContext();
-  const [step, setStep] = useState<Step>(1);
+    const handleCepEnrich = async (cep: string) => {
+    try {
+      const result = await lookupCep(cep);
+      if (result) {
+        let filled = false;
+        if (result.street) { form.setValue("address_street", result.street, { shouldValidate: false }); filled = true; }
+        if (result.neighborhood) { form.setValue("address_neighborhood", result.neighborhood, { shouldValidate: false }); filled = true; }
+        if (result.city) { form.setValue("address_city", result.city, { shouldValidate: false }); filled = true; }
+        if (result.stateCode) { form.setValue("address_state_code", result.stateCode, { shouldValidate: false }); filled = true; }
+        // Só depois da consulta valida os campos preenchidos (evita erro durante o load).
+        if (filled) {
+          form.trigger(["address_street", "address_neighborhood", "address_city", "address_state_code"]).catch(() => {});
+        }
+      }
+    } catch { /* silencioso — mantém preenchimento manual */ }
+  };
+
+const [step, setStep] = useState<Step>(1);
   const [submitting, setSubmitting] = useState(false);
   const [fetchedOwners, setFetchedOwners] = useState<Lead[]>([]);
   const [ownersLoading, setOwnersLoading] = useState(false);
@@ -217,7 +237,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
       listing_type: "sale",
       condition: "used",
       value_cents: 0,
-      capturing_brokers: [{ broker_id: "", brokerage_type: "captacao", commission_pct: 100, creci: "" }],
+      capturing_brokers: [{ broker_id: authUser?.id ?? "", brokerage_type: "captacao", commission_pct: 100, creci: "" }],
       address_state_code: "",
       images: [],
     },
@@ -318,13 +338,13 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
         listing_type: "sale",
         condition: "used",
         value_cents: 0,
-        capturing_brokers: [{ broker_id: "", brokerage_type: "captacao", commission_pct: 100, creci: "" }],
+        capturing_brokers: [{ broker_id: authUser?.id ?? "", brokerage_type: "captacao", commission_pct: 100, creci: "" }],
         address_state_code: "",
         images: [],
       });
       setStep(1);
     }
-  }, [open, initialOwnerLeadId, form]);
+  }, [open, initialOwnerLeadId, form, authUser?.id]);
 
   // On open, fetch owner leads fresh (server-side role filter) so the latest
   // captação leads show even when the in-memory context list is stale or the
@@ -694,7 +714,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
                 subtitle="Necessário para captação. Para autocomplete via CEP, edite depois em PropertyDetails."
               />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <CepField control={form.control} name="address_postal_code" label="CEP" />
+                <CepField control={form.control} name="address_postal_code" label="CEP" onCep={handleCepEnrich} />
                 <TextField
                   control={form.control}
                   name="address_street"

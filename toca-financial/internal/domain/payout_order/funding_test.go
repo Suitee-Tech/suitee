@@ -81,7 +81,7 @@ func TestLegacyRentalPayoutRequiresReconciliationBeforeApprovalOrPayment(t *test
 	}
 
 	order.Status = StatusApproved
-	if err := order.MarkPaid("operator-1", string(SettlementManualPIX), "proof.pdf", "proof.pdf", ""); !errors.Is(err, ErrFundingGateConflict) {
+	if err := order.MarkPaid("operator-1", string(SettlementManualPIX), "proof.pdf", "proof.pdf", "", true); !errors.Is(err, ErrFundingGateConflict) {
 		t.Fatalf("MarkPaid legacy rental payout = %v, want ErrFundingGateConflict", err)
 	}
 	if order.Status != StatusApproved {
@@ -89,7 +89,7 @@ func TestLegacyRentalPayoutRequiresReconciliationBeforeApprovalOrPayment(t *test
 	}
 }
 
-func TestLegacySalePayoutKeepsExistingLifecycle(t *testing.T) {
+func TestLegacySalePayoutRequiresFundingReconciliation(t *testing.T) {
 	t.Parallel()
 
 	order, err := New("tenant-legacy-sale", SourceManual, "contract-legacy-sale", RecipientBroker, "broker-legacy-sale", "Corretor", 320000, "system")
@@ -98,10 +98,17 @@ func TestLegacySalePayoutKeepsExistingLifecycle(t *testing.T) {
 	}
 	order.SourceRef = map[string]any{"charge_type": "SALE"}
 
-	if err := order.Approve("operator-1"); err != nil {
-		t.Fatalf("Approve legacy sale payout = %v", err)
+	if err := order.Approve("operator-1"); !errors.Is(err, ErrFundingGateConflict) {
+		t.Fatalf("Approve legacy sale payout = %v, want ErrFundingGateConflict", err)
+	}
+	if order.Status != StatusPendingReview {
+		t.Fatalf("status = %s, want PENDING_REVIEW", order.Status)
+	}
+	order.Status = StatusApproved
+	if err := order.MarkPaid("operator-1", string(SettlementManualPIX), "proof.pdf", "proof.pdf", "", true); !errors.Is(err, ErrFundingGateConflict) {
+		t.Fatalf("MarkPaid legacy sale payout = %v, want ErrFundingGateConflict", err)
 	}
 	if order.Status != StatusApproved {
-		t.Fatalf("status = %s, want APPROVED", order.Status)
+		t.Fatalf("status after blocked payment = %s, want APPROVED", order.Status)
 	}
 }

@@ -82,7 +82,7 @@ export interface MarkPaidInput {
 export const payoutOrderService = {
   list: async (
     filter: PayoutListFilter = {},
-  ): Promise<{ items: PayoutOrder[]; total: number }> => {
+  ): Promise<{ items: PayoutOrder[]; total?: number }> => {
     const params = new URLSearchParams();
     Object.entries(filter).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '') params.append(k, String(v));
@@ -92,7 +92,7 @@ export const payoutOrderService = {
     const body = response.data ?? response;
     return {
       items: body?.data ?? [],
-      total: body?.total ?? 0,
+      total: body?.meta?.total ?? body?.total,
     };
   },
 

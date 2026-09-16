@@ -10,6 +10,12 @@ import {
   type ManagedBillMutationResult,
 } from "../../services/managedBill.service";
 import { PermissionsContext } from "../../context/PermissionsContext";
+
+vi.mock("../../context/AuthContext", () => ({
+  useOptionalAuth: () => ({
+    user: authState.userId ? { id: authState.userId, email: "operador@example.com" } : null,
+  }),
+}));
 import { getManagedBillActions, ManagedBillsPanel } from "./ManagedBillsPanel";
 
 const approvedBill: ManagedBill = {
@@ -131,6 +137,19 @@ const reservedBill: ManagedBill = {
 };
 
 const allManagedBillPermissions = ["finance:approve_transfer", "finance:write"];
+
+/** Usuário atual visto pelo painel; trocado por teste para exercitar a
+ * segregação de funções. */
+const authState: { userId: string | null } = { userId: null };
+
+const panelAsUser = (
+  userId: string,
+  props: ComponentProps<typeof ManagedBillsPanel>,
+  permissions: string[] = allManagedBillPermissions,
+) => {
+  authState.userId = userId;
+  return panelWithPermissions(props, permissions);
+};
 
 const panelWithPermissions = (
   props: ComponentProps<typeof ManagedBillsPanel>,
@@ -448,5 +467,106 @@ describe("managedBillService", () => {
     ]);
 
     expect(post.mock.calls.every((call) => call.length === 2)).toBe(true);
+  });
+});
+
+describe("ManagedBillsPanel · conflito ao registrar pagamento", () => {
+  it("recarrega a lista e explica o conflito de versão, em vez de só exibir o 409", async () => {
+    const list = vi.spyOn(managedBillService, "list").mockResolvedValue({
+      data: [approvedBill],
+      meta: { total: 1, limit: 25, page: 1, totalPages: 1 },
+    });
+    // 409 com o motivo discriminado, como o backend passou a responder.
+    vi.spyOn(managedBillService, "pay").mockRejectedValue({
+      response: {
+        status: 409,
+        data: {
+          message:
+            "esta conta foi alterada por outra operação (versão enviada 2, versão atual 4, situação APPROVED): recarregue a lista antes de registrar o pagamento",
+          data: { reason: "stale_version", current_version: 4, current_status: "APPROVED" },
+        },
+      },
+    });
+    const user = userEvent.setup();
+
+    render(panelWithPermissions({ contractId: "ctr-palmeiras" }));
+
+    expect(await screen.findByText("Condomínio Palmeiras")).toBeInTheDocument();
+    const listCallsBefore = list.mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "Registrar pagamento" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Referência do pagamento/i), "PIX-DEFASADA");
+    await user.click(within(dialog).getByRole("button", { name: "Registrar pagamento" }));
+
+    // A mensagem diz o que fazer...
+    expect(await screen.findByText(/recarregue a lista antes de registrar o pagamento/i)).toBeInTheDocument();
+    // ...e a lista foi efetivamente recarregada, para a próxima tentativa usar o
+    // estado atual em vez de repetir a mesma versão defasada.
+    expect(list.mock.calls.length).toBeGreaterThan(listCallsBefore);
+  });
+
+  it("conta já paga com outra referência não sugere nova tentativa de pagamento", async () => {
+    vi.spyOn(managedBillService, "list").mockResolvedValue({
+      data: [approvedBill],
+      meta: { total: 1, limit: 25, page: 1, totalPages: 1 },
+    });
+    vi.spyOn(managedBillService, "pay").mockRejectedValue({
+      response: {
+        status: 409,
+        data: {
+          message:
+            "esta conta já está paga com outra referência de pagamento (situação PAID): confira a referência registrada ou estorne o pagamento para corrigir",
+          data: { reason: "already_paid", current_status: "PAID", payment_reference: "PIX-ORIGINAL" },
+        },
+      },
+    });
+    const user = userEvent.setup();
+
+    render(panelWithPermissions({ contractId: "ctr-palmeiras" }));
+
+    expect(await screen.findByText("Condomínio Palmeiras")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Registrar pagamento" }));
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Referência do pagamento/i), "PIX-OUTRA");
+    await user.click(within(dialog).getByRole("button", { name: "Registrar pagamento" }));
+
+    expect(await screen.findByText(/já está paga com outra referência/i)).toBeInTheDocument();
+    expect(screen.getByText(/estorne o pagamento para corrigir/i)).toBeInTheDocument();
+  });
+});
+
+describe("ManagedBillsPanel · administrador aprova e paga", () => {
+  // Política nova: o administrador da imobiliária conclui os dois passos
+  // sozinho quando é o único operador. O hook de permissões é o mesmo que
+  // governa as rotas, então quem aprova é quem tem autoridade financeira.
+  const billApprovedByBruno: ManagedBill = { ...approvedBill, approved_by: "bruno-id" };
+
+  it("oferece o pagamento ao administrador que aprovou a conta", async () => {
+    vi.spyOn(managedBillService, "list").mockResolvedValue({
+      data: [billApprovedByBruno],
+      meta: { total: 1, limit: 25, page: 1, totalPages: 1 },
+    });
+
+    // allManagedBillPermissions inclui finance:approve_transfer.
+    render(panelAsUser("bruno-id", { contractId: "ctr-palmeiras" }));
+
+    expect(await screen.findByText("Condomínio Palmeiras")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Registrar pagamento" })).toBeInTheDocument();
+    expect(screen.queryByText(/pagamento por outro operador/i)).not.toBeInTheDocument();
+  });
+
+  it("mantém a regra de dois operadores para quem não tem autoridade de aprovação", async () => {
+    vi.spyOn(managedBillService, "list").mockResolvedValue({
+      data: [billApprovedByBruno],
+      meta: { total: 1, limit: 25, page: 1, totalPages: 1 },
+    });
+
+    // Sem finance:approve_transfer o usuário não tem autoridade financeira; se
+    // ele aprovou (por override ou mudança de papel), não paga.
+    render(panelAsUser("bruno-id", { contractId: "ctr-palmeiras" }, ["finance:write", "finance:read"]));
+
+    expect(await screen.findByText("Condomínio Palmeiras")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Registrar pagamento" })).not.toBeInTheDocument();
+    expect(screen.getByText(/pagamento por outro operador/i)).toBeInTheDocument();
   });
 });

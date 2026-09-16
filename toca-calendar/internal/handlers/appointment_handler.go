@@ -308,3 +308,63 @@ func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
 
 	response.Success(c, "Appointments retrieved successfully", appointments)
 }
+// InternalUpdate atualiza um appointment via rota interna (admin key) — sem
+// check de tenant de operador. Usado pelo toca-crm para refletir edição/
+// confirmação da visita do lead na agenda do corretor.
+func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
+	id := c.Param("id")
+	var req UpdateAppointmentRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	existing, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	if req.Title != "" {
+		existing.Title = req.Title
+	}
+	if req.Date != "" {
+		existing.Date = req.Date
+	}
+	if req.Time != "" {
+		existing.Time = req.Time
+	}
+	if req.EndTime != "" {
+		existing.EndTime = req.EndTime
+	}
+	if req.Description != "" {
+		existing.Description = req.Description
+	}
+	if req.Status != "" {
+		existing.Status = appointment.Status(req.Status)
+	}
+	if req.Type != "" {
+		existing.Type = appointment.Type(req.Type)
+	}
+	if req.Priority != "" {
+		existing.Priority = appointment.Priority(req.Priority)
+	}
+	if err := h.service.Update(c.Request.Context(), existing); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Appointment updated", existing)
+}
+
+// InternalDelete remove um appointment via rota interna (admin key).
+func (h *AppointmentHandler) InternalDelete(c *gin.Context) {
+	id := c.Param("id")
+	existing, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	if err := h.service.Delete(c.Request.Context(), id, existing.TenantID); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Appointment deleted", nil)
+}
+

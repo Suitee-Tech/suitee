@@ -3,7 +3,7 @@ import * as z from "zod";
 // Versão do envelope persistido em localStorage. Bump quando qualquer
 // campo de Lancamento mudar de shape — drafts antigos serão descartados
 // no restore em vez de aplicados parcialmente.
-export const LANCAMENTO_DRAFT_VERSION = 2 as const;
+export const LANCAMENTO_DRAFT_VERSION = 3 as const;
 
 export const STORAGE_KEY = "finance_lancamento_draft";
 
@@ -47,6 +47,12 @@ export const LancamentoSchema = z.object({
   loadingCommission: z.boolean().optional(),
   commissionDataLoaded: z.boolean().optional(),
   commissionDataError: z.string().optional(),
+  /** Resumo do plano de pagamentos programado na esteira (ex.: "Entrada + 11x"). */
+  paymentPlanLabel: z.string().optional(),
+  /** Primeiro vencimento programado na esteira (YYYY-MM-DD). */
+  firstDueDate: z.string().optional(),
+  /** Resumo dos descontos/abatimentos aplicáveis programados na esteira. */
+  discountSummary: z.string().optional(),
 });
 
 export type LancamentoDraft = z.infer<typeof LancamentoSchema>;
@@ -75,4 +81,7 @@ export const initialLancamentoDraft = (defaultCommissionPercent: number): Lancam
   loadingCommission: false,
   commissionDataLoaded: false,
   commissionDataError: undefined,
+  paymentPlanLabel: undefined,
+  firstDueDate: undefined,
+  discountSummary: undefined,
 });

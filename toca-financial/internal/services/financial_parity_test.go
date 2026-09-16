@@ -3,9 +3,14 @@ package services
 import (
 	"context"
 	"testing"
+	"time"
 
+	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
 	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
@@ -315,7 +320,12 @@ func (m *fullStackTxRepo) CreateBatch(_ context.Context, txs []*transaction.Tran
 	m.created = append(m.created, txs...)
 	return nil
 }
-func (m *fullStackTxRepo) GetByID(_ context.Context, _, _ string) (*transaction.Transaction, error) {
+func (m *fullStackTxRepo) GetByID(_ context.Context, _ string, id string) (*transaction.Transaction, error) {
+	for _, tx := range m.created {
+		if tx.ID == id {
+			return tx, nil
+		}
+	}
 	return nil, nil
 }
 func (m *fullStackTxRepo) GetBySourceEventID(_ context.Context, _, _ string) (*transaction.Transaction, error) {
@@ -449,6 +459,8 @@ func TestParity_FullStack_CommissionLifecycle(t *testing.T) {
 	}
 	settings := tenant_financial_settings.New("tenant-1")
 	settings.DefaultCommissionPctSale = 6.0
+	previewRules, err := NewCommissionRulesService(&fullStackRulesRepo{rules: rules}).Get(context.Background(), "tenant-1")
+	require.NoError(t, err)
 
 	dealValue := 500000.0
 	participants := []contracts.BrokerParticipation{
@@ -462,7 +474,7 @@ func TestParity_FullStack_CommissionLifecycle(t *testing.T) {
 		DealValue:            dealValue,
 		CommissionPct:        6.0,
 		BrokerParticipations: participants,
-		Rules:                rules,
+		Rules:                previewRules,
 		TenantSettings:       settings,
 	})
 	require.NoError(t, err)
@@ -486,7 +498,7 @@ func TestParity_FullStack_CommissionLifecycle(t *testing.T) {
 	payoutRepo := &fullStackPayoutRepo{}
 
 	txService := NewTransactionService(txRepo)
-	commService := NewCommissionService(commRepo)
+	commService := NewCommissionService(commRepo).WithManualTransactionService(txService)
 	rulesService := NewCommissionRulesService(&fullStackRulesRepo{rules: rules})
 	settingsService := NewTenantFinancialSettingsService(&fullStackSettingsRepo{settings: settings})
 	payoutService := NewPayoutOrchestrationService(payoutRepo, nil, nil)
@@ -541,9 +553,11 @@ func TestParity_FullStack_CommissionLifecycle(t *testing.T) {
 	// participation are not payables.
 	require.Len(t, commRepo.created, 2, "should create 2 commission entities (captador + fechamento)")
 
-	// Verify PlanHash is embedded in every Commission.
+	// Verify PlanHash and LedgerTransactionID are embedded in every Commission.
 	for _, c := range commRepo.created {
 		assert.NotEmpty(t, c.PlanHash, "every commission must carry the plan hash")
+		require.Equal(t, previewPlan.PlanHash, c.PlanHash, "preview and signature must freeze the same plan")
+		assert.NotEmpty(t, c.LedgerTransactionID, "every commission must link to its ledger transaction")
 		assert.Equal(t, commission.StatusPending, c.Status)
 		assert.Equal(t, "deal-fullstack", c.DealID)
 		assert.Equal(t, "cont-fullstack", c.ContractID)
@@ -590,14 +604,50 @@ func TestParity_FullStack_CommissionLifecycle(t *testing.T) {
 
 	payoutOrderService := NewPayoutOrderService(payoutRepo)
 	payoutOrderService.commissionService = commService
+	_, err = payoutOrderService.Approve(context.Background(), "tenant-1", payoutRepo.created[0].ID, "operator-1")
+	require.ErrorIs(t, err, payout_order.ErrFundingIncomplete)
+
+	// Receiving the sale funds the existing obligations and creates the owner
+	// transfer from the same frozen composition, without another payable.
+	paidAt := time.Now().UTC().Truncate(time.Microsecond)
+	saleCharge, err := charge.New("cont-fullstack", "cust-fs", "owner-fs", "prop-fs", "tenant-1", charge.TypeSale, "Venda", paidAt.Format("2006-01"), dealValue, paidAt)
+	require.NoError(t, err)
+	saleCharge.DealID = "deal-fullstack"
+	chargeRepo := &mockChargeRepo{ch: saleCharge, charges: []*charge.Charge{saleCharge}, total: 1}
+	chargeService := NewChargeService(chargeRepo, nil).
+		WithSaleCommissionFunding(NewSaleCommissionFundingService(commService, payoutRepo))
+	chargeService.SetPaymentAllocationResolver(NewEconomicAllocationService(settingsService))
+	journalRepo := newFakeJournalRepo()
+	chargeService.SetPaymentJournal(NewJournalService(journalRepo))
+	transferRepo := &chargeIdentityTransferRepo{}
+	chargeService.SetTransferHook(NewTransferChargeHook(NewTransferService(transferRepo), settingsService))
+	require.NoError(t, chargeService.ApplySaleEconomicComposition(context.Background(), "tenant-1", "cont-fullstack", previewPlan, 0, "", 0, ""))
+	_, err = chargeService.MarkPaidIdempotent(context.Background(), "tenant-1", saleCharge.ID, "PIX", dealValue, "sale-payment", paidAt)
+	require.NoError(t, err)
+	_, err = chargeService.MarkPaidIdempotent(context.Background(), "tenant-1", saleCharge.ID, "PIX", dealValue, "sale-payment", paidAt)
+	require.NoError(t, err)
+	require.Len(t, journalRepo.byID, 1)
+	require.Len(t, transferRepo.items, 1)
+	assert.Equal(t, 470000.0, transferRepo.items[0].NetAmount)
+	assert.Equal(t, int64(3000000), transferRepo.items[0].EconomicBreakdown.CommissionFundedCents)
+	assert.Zero(t, transferRepo.items[0].EconomicBreakdown.AgencyRetainedCents)
+	for _, entry := range journalRepo.byID {
+		assert.True(t, entry.Balanced())
+		for _, leg := range entry.Legs {
+			assert.NotEqual(t, journal.AccountCommissionPayable, leg.Account, "the payment must not accrue commissions again")
+		}
+	}
 
 	// Approve → mark paid → verify cascade.
+	// The baixa now settles the linked ledger transaction (LedgerTransactionID),
+	// which requires a database transaction context in the DB-less unit test.
+	txCtx := database.WithTx(context.Background(), &sqlx.Tx{})
 	for i, po := range payoutRepo.created {
-		approved, err := payoutOrderService.Approve(context.Background(), po.TenantID, po.ID, "operator-1")
+		approved, err := payoutOrderService.Approve(txCtx, po.TenantID, po.ID, "operator-1")
 		require.NoError(t, err)
 		assert.Equal(t, payout_order.StatusApproved, approved.Status)
 
-		paid, err := payoutOrderService.MarkPaid(context.Background(), po.TenantID, po.ID, "operator-1", MarkPaidInput{
+		paid, err := payoutOrderService.MarkPaid(txCtx, po.TenantID, po.ID, "operator-1", MarkPaidInput{
 			Method:   "MANUAL_TED",
 			ProofURL: "https://proof.example.com/receipt-" + po.ID + ".pdf",
 		})

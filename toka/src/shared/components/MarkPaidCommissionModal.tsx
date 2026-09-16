@@ -4,7 +4,9 @@ import { toast } from "sonner";
 
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetTitle } from "../ui/sheet";
 import { Button } from "../ui/button";
-import { proofService } from "../services/proof.service";
+import { useProofUpload } from "../hooks/useProofUpload";
+import { useProofPolicy } from "../hooks/useProofPolicy";
+import { isLikelyProofURL, proofErrorStageMessage } from "../utils/proof";
 
 interface MarkPaidCommissionPayload {
   proof_url?: string;
@@ -12,7 +14,6 @@ interface MarkPaidCommissionPayload {
 }
 
 export type MarkPaidCommissionMode = "mark-paid" | "attach-proof";
-const MAX_PROOF_SIZE_BYTES = 20 * 1024 * 1024;
 
 interface MarkPaidCommissionModalProps {
   mode?: MarkPaidCommissionMode;
@@ -22,16 +23,6 @@ interface MarkPaidCommissionModalProps {
   onClose: () => void;
   onSave: (commissionId: string, data: MarkPaidCommissionPayload) => Promise<void>;
 }
-
-const isLikelyURL = (value: string) => {
-  if (!value) return true;
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
-};
 
 export function MarkPaidCommissionModal({
   mode = "mark-paid",
@@ -43,25 +34,44 @@ export function MarkPaidCommissionModal({
 }: MarkPaidCommissionModalProps) {
   const attachingProof = mode === "attach-proof";
   const [form, setForm] = useState<{ proof_url: string; note: string }>({ proof_url: "", note: "" });
-  const [file, setFile] = useState<File | null>(null);
-  const [uploadedProof, setUploadedProof] = useState<{ file: File; url: string } | null>(null);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const proofInvalid = Boolean(touched.proof_url && !isLikelyURL(form.proof_url));
-  const proofMissing = Boolean(attachingProof && touched.proof_url && !file && !form.proof_url.trim());
+
+  // Estado e envio do comprovante vêm do hook compartilhado (N-06): ele guarda
+  // o arquivo, reaproveita o envio anterior entre tentativas e só sinaliza a
+  // falha de armazenamento para quem chamou.
+  const proof = useProofUpload({
+    purpose: "commission",
+    onFileAccepted: () => {
+      setSubmitError(null);
+      setTouched((previous) => ({ ...previous, proof_url: true }));
+    },
+    onFileCleared: () => setSubmitError(null),
+  });
+
+  const proofInvalid = Boolean(touched.proof_url && !isLikelyProofURL(form.proof_url));
+  // A política do tenant decide se o comprovante é obrigatório (o backend
+  // aplica a mesma regra). Antes, só o modo attach-proof exigia: confirmar sem
+  // evidência era permitido no modo normal, e o servidor passou a recusar.
+  const { proofRequired } = useProofPolicy();
+  const requiringProof = attachingProof || proofRequired;
+  const proofMissing = Boolean(requiringProof && touched.proof_url && !proof.file && !form.proof_url.trim());
+  // FIN-06: fechar durante o envio do arquivo OU durante a gravação descarta o
+  // contexto de uma operação em curso. O guard cobre as duas etapas e o mesmo
+  // estado desabilita "Cancelar".
+  const submitting = saving || proof.uploading;
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const typedProofURL = form.proof_url.trim();
 
-    if (typedProofURL && !isLikelyURL(typedProofURL)) {
+    if (typedProofURL && !isLikelyProofURL(typedProofURL)) {
       setTouched((previous) => ({ ...previous, proof_url: true }));
       toast.error("URL de comprovante inválida.");
       return;
     }
-    if (attachingProof && !file && !typedProofURL) {
+    if (requiringProof && !proof.file && !typedProofURL) {
       setTouched((previous) => ({ ...previous, proof_url: true }));
       toast.error("Anexe um arquivo ou informe a URL do comprovante.");
       return;
@@ -69,41 +79,54 @@ export function MarkPaidCommissionModal({
 
     setSaving(true);
     setSubmitError(null);
+
+    // Etapa 1 — envio do arquivo. Uma falha aqui é do armazenamento e o arquivo
+    // selecionado permanece para nova tentativa.
+    let proofURL: string | undefined;
     try {
-      let proofURL = typedProofURL || undefined;
-      if (file) {
-        if (uploadedProof?.file === file) {
-          proofURL = uploadedProof.url;
-        } else {
-          setUploading(true);
-          const uploaded = await proofService.upload(file, "commission");
-          proofURL = uploaded.url;
-          setUploadedProof({ file, url: uploaded.url });
-        }
-      }
+      proofURL = await proof.resolveProofURL(typedProofURL);
+    } catch (err) {
+      const message = proofErrorStageMessage(
+        err,
+        "upload",
+        attachingProof
+          ? "Não foi possível anexar o comprovante. O arquivo selecionado foi mantido; tente novamente."
+          : "Não foi possível confirmar o pagamento. Revise os dados e tente novamente.",
+      );
+      setSubmitError(message);
+      toast.error(message);
+      console.error(err);
+      setSaving(false);
+      return;
+    }
+
+    // Etapa 2 — gravação financeira. Não é falha de armazenamento: o
+    // comprovante já está guardado e o resultado do registro é incerto, então a
+    // orientação é verificar antes de repetir (a mutação não é idempotente).
+    try {
       await onSave(commissionId, {
         proof_url: proofURL,
         note: form.note.trim() || undefined,
       });
       onClose();
-    } catch (error) {
-      const status = (error as { response?: { status?: number } })?.response?.status;
-      const message =
-        status && status >= 500
-          ? "O armazenamento de comprovantes está temporariamente indisponível. O arquivo selecionado foi mantido; tente novamente."
-          : attachingProof
-            ? "Não foi possível anexar o comprovante. O arquivo selecionado foi mantido; tente novamente."
-            : "Não foi possível confirmar o pagamento. Revise os dados e tente novamente.";
+    } catch (err) {
+      const message = proofErrorStageMessage(
+        err,
+        "mutation",
+        attachingProof
+          ? "Não foi possível anexar o comprovante. Revise os dados e tente novamente."
+          : "Não foi possível confirmar o pagamento. Revise os dados e tente novamente.",
+      );
       setSubmitError(message);
       toast.error(message);
+      console.error(err);
     } finally {
-      setUploading(false);
       setSaving(false);
     }
   };
 
   return (
-    <Sheet open onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
+    <Sheet open onOpenChange={(next) => { if (!next && !submitting) onClose(); }}>
       <SheetContent side="right" expandable className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <div className="flex items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-20">
           <div className="rounded-xl bg-status-ok-soft p-2">
@@ -137,33 +160,26 @@ export function MarkPaidCommissionModal({
               </label>
               <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/30 px-4 py-4 text-center transition-colors hover:border-primary-500 hover:bg-muted/50">
                 <Paperclip className="mb-2 h-5 w-5 text-primary-600" />
-                <span className="text-sm font-bold text-foreground">{file ? file.name : "Selecionar PDF, JPG ou PNG"}</span>
+                <span className="text-sm font-bold text-foreground">{proof.file ? proof.file.name : "Selecionar PDF, JPG ou PNG"}</span>
                 <span className="mt-1 text-xs text-muted-foreground">Máximo de 20 MB</span>
                 <input
                   id="commission-proof-file"
                   type="file"
                   accept=".pdf,.jpg,.jpeg,.png"
                   className="sr-only"
-                  onChange={(event) => {
-                    const selected = event.target.files?.[0] ?? null;
-                    if (selected && selected.size > MAX_PROOF_SIZE_BYTES) {
-                      toast.error("O comprovante deve ter no máximo 20 MB.");
-                      event.target.value = "";
-                      setFile(null);
-                      setUploadedProof(null);
-                      return;
-                    }
-                    setFile(selected);
-                    setUploadedProof(null);
-                    setSubmitError(null);
-                    setTouched((previous) => ({ ...previous, proof_url: true }));
-                  }}
+                  onChange={proof.handleFileChange}
                 />
               </label>
               {!attachingProof && (
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  Se você concluir sem comprovante, a comissão ficará em “Valor sob revisão” até a evidência ser anexada.
-                </p>
+                proofRequired ? (
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    O comprovante é obrigatório para confirmar esta baixa manual.
+                  </p>
+                ) : (
+                  <p className="mt-1.5 text-xs text-muted-foreground">
+                    Se você concluir sem comprovante, a comissão ficará em “Valor sob revisão” até a evidência ser anexada.
+                  </p>
+                )
               )}
             </div>
 
@@ -222,10 +238,10 @@ export function MarkPaidCommissionModal({
           </div>
 
           <SheetFooter className="mt-auto flex-row justify-end gap-2 border-t border-border bg-background px-6 py-4">
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+            <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
               Cancelar
             </Button>
-            <Button type="submit" variant="success" loading={saving} loadingText={uploading ? "Enviando..." : "Salvando..."}>
+            <Button type="submit" variant="success" loading={submitting} loadingText={proof.uploading ? "Enviando..." : "Salvando..."}>
               {attachingProof ? "Anexar e resolver" : "Confirmar pagamento"}
             </Button>
           </SheetFooter>

@@ -1,15 +1,44 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 
 import { proofService } from "../services/proof.service";
 import { MarkPaidCommissionModal } from "./MarkPaidCommissionModal";
+
+// A política de comprovante vem do backend via React Query; aqui é fixada para
+// o teste não precisar de QueryClientProvider e para deixar explícito o cenário
+// (exigir comprovante) que a maioria dos casos deste arquivo assume.
+vi.mock("../hooks/useProofPolicy", () => ({
+  useProofPolicy: () => ({ proofRequired: true, loading: false }),
+}));
 
 vi.mock("../services/proof.service", () => ({
   proofService: {
     upload: vi.fn(),
   },
 }));
+
+/**
+ * Captura o contrato de fechamento do sheet. Escape, clique fora e o X passam
+ * todos por `onOpenChange`; interceptá-lo exercita o guard exatamente onde ele é
+ * decidido, sem depender de foco sintético que o jsdom não reproduz.
+ */
+const sheetCapture: { onOpenChange?: (next: boolean) => void } = {};
+
+vi.mock("../ui/sheet", async () => {
+  const actual = await vi.importActual<typeof import("../ui/sheet")>("../ui/sheet");
+  return {
+    ...actual,
+    // Mantém o Sheet real (o Content depende do provider do Radix) e apenas
+    // registra o onOpenChange para exercitar o guard de fechamento.
+    Sheet: (props: { onOpenChange?: (next: boolean) => void } & Record<string, unknown>) => {
+      sheetCapture.onOpenChange = props.onOpenChange;
+      const RealSheet = actual.Sheet as unknown as (p: Record<string, unknown>) => ReactNode;
+      return RealSheet(props);
+    },
+  };
+});
 
 beforeAll(() => {
   const proto = Element.prototype as unknown as Record<string, unknown>;
@@ -116,6 +145,99 @@ describe("MarkPaidCommissionModal", () => {
       expect(onSave).toHaveBeenCalledWith("commission-retry", {
         proof_url: "https://files.example/commission-proof.pdf",
         note: undefined,
+      });
+    });
+  });
+
+  // ── FIN-05/N-04: a confirmação precisa mostrar os centavos ──
+  it("mostra o líquido da comissão com duas casas decimais", () => {
+    render(
+      <MarkPaidCommissionModal
+        commissionId="commission-cents"
+        brokerLabel="Bruno"
+        netAmount={100.49}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+
+    // R$ 100,49 não pode virar "R$ 100" na linha de líquido.
+    expect(screen.getByText(/R\$ 100,49/)).toBeInTheDocument();
+  });
+
+  // ── FIN-08: falha da gravação não é falha do armazenamento ──
+  it("atribui a falha da gravação à etapa financeira, não ao armazenamento", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onSave = vi.fn().mockRejectedValue({ response: { status: 500 } });
+    vi.mocked(proofService.upload).mockResolvedValue({
+      url: "https://files.example/commission-proof.pdf",
+      filename: "commission-proof.pdf",
+      size_bytes: 1024,
+      expires_at: "2027-08-29T00:00:00Z",
+    });
+
+    render(
+      <MarkPaidCommissionModal
+        mode="attach-proof"
+        commissionId="commission-mutation"
+        onClose={vi.fn()}
+        onSave={onSave}
+      />,
+    );
+
+    const file = new File(["proof"], "commission-proof.pdf", { type: "application/pdf" });
+    await user.upload(screen.getByLabelText(/arquivo do comprovante/i), file);
+    await user.click(screen.getByRole("button", { name: /anexar e resolver/i }));
+
+    // O upload concluiu: um 500 da mutação não é indisponibilidade do storage.
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/registro financeiro não pôde ser concluído/i);
+    expect(alert).not.toHaveTextContent(/armazenamento de comprovantes/i);
+  });
+
+  // ── FIN-06: não descartar o modal durante o envio ──
+  it("não fecha pelo sheet enquanto o envio do comprovante está em curso", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    let resolveUpload:
+      | ((value: { url: string; filename: string; size_bytes: number; expires_at: string }) => void)
+      | undefined;
+    vi.mocked(proofService.upload).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+
+    render(
+      <MarkPaidCommissionModal
+        mode="attach-proof"
+        commissionId="commission-guard"
+        onClose={onClose}
+        onSave={onSave}
+      />,
+    );
+
+    const file = new File(["proof"], "commission-proof.pdf", { type: "application/pdf" });
+    await user.upload(screen.getByLabelText(/arquivo do comprovante/i), file);
+    await user.click(screen.getByRole("button", { name: /anexar e resolver/i }));
+
+    // Envio em andamento: o guard tem de cobrir a etapa de upload, não só a
+    // gravação — senão Escape/clique fora/X descartam a operação em curso.
+    await waitFor(() => expect(proofService.upload).toHaveBeenCalledTimes(1));
+    act(() => { sheetCapture.onOpenChange?.(false); });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("Resolver: comprovante ausente")).toBeInTheDocument();
+
+    // Conclui o envio para não deixar promessa pendente ao fim do teste.
+    await act(async () => {
+      resolveUpload?.({
+        url: "https://files.example/commission-proof.pdf",
+        filename: "commission-proof.pdf",
+        size_bytes: 1024,
+        expires_at: "2027-08-29T00:00:00Z",
       });
     });
   });

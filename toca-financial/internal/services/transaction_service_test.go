@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
 
@@ -171,9 +172,11 @@ func (r *storingManualCommissionRepo) Delete(_ context.Context, id, _ string) er
 }
 
 type recordingManualReceiptSettlement struct {
-	calls   int
-	receipt *transaction.Transaction
-	err     error
+	calls            int
+	cancelCalls      int
+	receipt          *transaction.Transaction
+	cancelledReceipt *transaction.Transaction
+	err              error
 }
 
 func (r *recordingManualReceiptSettlement) EnsureForSettledReceipt(_ context.Context, receipt *transaction.Transaction) error {
@@ -185,6 +188,19 @@ func (r *recordingManualReceiptSettlement) EnsureForSettledReceipt(_ context.Con
 			copy.EconomicBreakdown = &breakdown
 		}
 		r.receipt = &copy
+	}
+	return r.err
+}
+
+func (r *recordingManualReceiptSettlement) CancelForReceipt(_ context.Context, receipt *transaction.Transaction) error {
+	r.cancelCalls++
+	if receipt != nil {
+		copy := *receipt
+		if receipt.EconomicBreakdown != nil {
+			breakdown := *receipt.EconomicBreakdown
+			copy.EconomicBreakdown = &breakdown
+		}
+		r.cancelledReceipt = &copy
 	}
 	return r.err
 }
@@ -1123,5 +1139,64 @@ func TestTransactionDelete_AllowsUnsettledUnsourcedManualRow(t *testing.T) {
 	}
 	if repo.byID[entry.ID] != nil {
 		t.Fatal("manual pending transaction was not deleted")
+	}
+}
+
+func TestSettlePlainEntradaSaidaRecordsCashJournalAndProof(t *testing.T) {
+	txRepo := newStoringTxRepo()
+	journalRepo := &recordingManualJournalRepo{}
+	svc := NewTransactionService(txRepo).WithJournalService(NewJournalService(journalRepo))
+
+	// Entrada avulsa (sem breakdown/link): a baixa registra caixa D / receita C.
+	receipt := transaction.New("contract-1", transaction.TypeReceita, "Entrada manual", 10_000, time.Now(), "tenant-1")
+	if err := svc.Create(context.Background(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	pd := time.Now()
+	got, err := svc.SettleWithProof(context.Background(), receipt.ID, "tenant-1", &pd, "PIX", "https://files.example/entrada.pdf", "TED recebido 14:30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ProofURL != "https://files.example/entrada.pdf" || got.Note != "TED recebido 14:30" {
+		t.Fatalf("settlement proof not persisted: %q %q", got.ProofURL, got.Note)
+	}
+	if len(journalRepo.entries) != 1 {
+		t.Fatalf("plain entrada must post exactly one cash journal entry, got %d", len(journalRepo.entries))
+	}
+	entry := journalRepo.entries[0]
+	if len(entry.Legs) != 2 || entry.Legs[0].Account != journal.AccountCash || entry.Legs[0].Direction != journal.Debit ||
+		entry.Legs[1].Account != journal.AccountRevenue || entry.Legs[1].Direction != journal.Credit ||
+		entry.Legs[0].AmountCents != 1_000_000 || entry.Legs[1].AmountCents != 1_000_000 {
+		t.Fatalf("unexpected cash journal legs for entrada: %+v", entry.Legs)
+	}
+
+	// Saída avulsa: a baixa registra despesa D / caixa C.
+	expense := transaction.New("contract-1", transaction.TypeDespesa, "Pagamento IPTU", 2_500, time.Now(), "tenant-1")
+	if err := svc.Create(context.Background(), expense); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Settle(context.Background(), expense.ID, "tenant-1", &pd, "TED"); err != nil {
+		t.Fatal(err)
+	}
+	if len(journalRepo.entries) != 2 {
+		t.Fatalf("plain saída must post exactly one cash journal entry, got %d total", len(journalRepo.entries))
+	}
+	expenseEntry := journalRepo.entries[1]
+	if expenseEntry.Legs[0].Account != journal.AccountExpense || expenseEntry.Legs[0].Direction != journal.Debit ||
+		expenseEntry.Legs[1].Account != journal.AccountCash || expenseEntry.Legs[1].Direction != journal.Credit ||
+		expenseEntry.Legs[0].AmountCents != 250_000 {
+		t.Fatalf("unexpected cash journal legs for saída: %+v", expenseEntry.Legs)
+	}
+
+	// Comprovante anexado depois da baixa (retry idempotente com proof).
+	attached, err := svc.SettleWithProof(context.Background(), expense.ID, "tenant-1", nil, "", "https://files.example/iptu.pdf", "boleto conferido")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if attached.ProofURL != "https://files.example/iptu.pdf" {
+		t.Fatalf("late proof attach failed: %q", attached.ProofURL)
+	}
+	if len(journalRepo.entries) != 2 {
+		t.Fatalf("late proof attach must not duplicate the journal, got %d entries", len(journalRepo.entries))
 	}
 }

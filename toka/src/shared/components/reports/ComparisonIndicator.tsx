@@ -19,8 +19,12 @@ export function ComparisonIndicator({
   previousLabel = "Anterior",
   compact = false,
 }: ComparisonIndicatorProps) {
-  const diff = previousValue !== 0 ? ((currentValue - previousValue) / previousValue) * 100 : 0;
-  const trend = diff > 0 ? "up" : diff < 0 ? "down" : "neutral";
+  // Sem base de comparação não há variação a exibir. Antes o cálculo devolvia 0
+  // e a interface anunciava "0.0%" — que parece "ficou igual" quando na verdade
+  // não houve o que comparar (período anterior zerado).
+  const hasBaseline = previousValue !== 0;
+  const diff = hasBaseline ? ((currentValue - previousValue) / previousValue) * 100 : null;
+  const trend = diff === null ? "none" : diff > 0 ? "up" : diff < 0 ? "down" : "neutral";
   const { resolvedMode } = useTheme();
   const isDark = resolvedMode === "dark";
 
@@ -39,9 +43,8 @@ export function ComparisonIndicator({
         >
           {trend === "up" && <TrendingUp className="w-2.5 h-2.5" />}
           {trend === "down" && <TrendingDown className="w-2.5 h-2.5" />}
-          {trend === "neutral" && <Minus className="w-2.5 h-2.5" />}
-          {diff > 0 ? "+" : ""}
-          {diff.toFixed(1)}%
+          {(trend === "neutral" || trend === "none") && <Minus className="w-2.5 h-2.5" />}
+          {diff === null ? "—" : `${diff > 0 ? "+" : ""}${diff.toFixed(1)}%`}
         </span>
       </div>
     );
@@ -49,36 +52,40 @@ export function ComparisonIndicator({
 
   return (
     <div className={clsx("rounded-xl border shadow-sm p-4", "bg-card border-border")}>
-      <div className="flex items-center justify-between gap-4">
-        <div className="text-center flex-1">
+      {/*
+        Empilhado por padrão e lado a lado a partir de sm. Os dois valores com o
+        selo no meio não cabiam em coluna estreita: valores longos como
+        "R$ 1.063.606,30" estouravam o cartão e cortavam o texto.
+      */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <div className="min-w-0 text-center sm:flex-1">
           <p className={clsx("text-micro font-bold uppercase tracking-wider mb-1", "text-muted-foreground")}>{previousLabel}</p>
-          <p className={clsx("text-lg font-bold", "text-muted-foreground")}>{format(previousValue)}</p>
+          <p className={clsx("truncate text-lg font-bold", "text-muted-foreground")} title={format(previousValue)}>{format(previousValue)}</p>
         </div>
 
         <div className="flex flex-col items-center gap-1">
-          <ArrowRight className="w-4 h-4 text-muted-foreground/60" />
+          <ArrowRight className="w-4 h-4 rotate-90 text-muted-foreground/60 sm:rotate-0" />
           <span
             className={clsx(
               "inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold",
               trend === "up" && "bg-status-ok-soft text-status-ok border border-status-ok/20",
               trend === "down" && "bg-status-critical-soft text-status-critical border border-status-critical/20",
-              trend === "neutral" && "bg-muted text-muted-foreground border border-border",
+              (trend === "neutral" || trend === "none") && "bg-muted text-muted-foreground border border-border",
             )}
           >
             {trend === "up" && <TrendingUp className="w-3 h-3" />}
             {trend === "down" && <TrendingDown className="w-3 h-3" />}
-            {trend === "neutral" && <Minus className="w-3 h-3" />}
-            {diff > 0 ? "+" : ""}
-            {diff.toFixed(1)}%
+            {(trend === "neutral" || trend === "none") && <Minus className="w-3 h-3" />}
+            {diff === null ? "—" : `${diff > 0 ? "+" : ""}${diff.toFixed(1)}%`}
           </span>
         </div>
 
-        <div className="text-center flex-1">
+        <div className="min-w-0 text-center sm:flex-1">
           <p className={clsx("text-micro font-bold uppercase tracking-wider mb-1", "text-muted-foreground")}>{label}</p>
-          <p className={clsx("text-lg font-bold", "text-foreground")}>{format(currentValue)}</p>
+          <p className={clsx("truncate text-lg font-bold", "text-foreground")} title={format(currentValue)}>{format(currentValue)}</p>
         </div>
       </div>
-      {label && (
+      {label && hasBaseline && (
         <div className={clsx("mt-3 h-1.5 rounded-full overflow-hidden relative", "bg-muted")}>
           <div
             className={clsx(
@@ -90,7 +97,7 @@ export function ComparisonIndicator({
                   : "bg-muted-foreground/30",
             )}
             style={{
-              width: `${Math.min(previousValue > 0 ? (currentValue / previousValue) * 50 : 50, 100)}%`,
+              width: `${Math.min((currentValue / previousValue) * 50, 100)}%`,
             }}
           />
         </div>

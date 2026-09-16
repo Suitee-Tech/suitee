@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, CreditCard, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, Send, User, UserPlus, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, CreditCard, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, RefreshCw, Send, User, UserPlus, X } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { logger } from "../../../../lib/logger";
@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../../../../shared/ui/p
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../../../../shared/ui/command";
 import { PreviewVariableForm } from "../../../../shared/components/contract-editor/PreviewVariableForm";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
+import { useAuthUser } from "../../../../shared/context/AuthUserContext";
 import { useDealContractMutationsContext } from "../../../../shared/context/DealContractMutationsContext";
 import { useDealChecklistsContext } from "../../../../shared/context/DealChecklistsContext";
 import { dealService, DealDTO } from "../../../../shared/services/deal.service";
@@ -41,7 +42,7 @@ import { flags } from "../../../../shared/config/flags";
 import { Button } from "../../../../shared/ui/button";
 import { RequirementCard } from "./RequirementCard";
 import { ContractSignatureSection } from "./ContractSignatureSection";
-import { buildContractVariableData } from "./contractVariableData";
+import { buildContractVariableData } from "../../../../shared/utils/contractVariableData";
 import { useContractSignatureEnvelope } from "./useContractSignatureEnvelope";
 import { isRentalPreContractPlanReady, PreContractFinancialSetup } from "./PreContractFinancialSetup";
 
@@ -107,6 +108,7 @@ export function ContractTab({
   const [buyerLead, setBuyerLead] = useState<ApiLead | null>(null);
   const [sellerLead, setSellerLead] = useState<ApiLead | null>(null);
   const [brokersById, setBrokersById] = useState<Record<string, BrokerDTO>>({});
+  const { user: me } = useAuthUser();
   const [ownerLeadsById, setOwnerLeadsById] = useState<Record<string, ApiLead>>({});
 
   const [contract, setContract] = useState<Contract | null>(null);
@@ -281,8 +283,35 @@ export function ContractTab({
     );
   }, [dealDetails?.id, property?.id, property?.capturing_brokers?.length, dealDetails?.broker_participations?.length, brokersById]);
 
+  // Garante que o próprio corretor logado esteja sempre em brokersById, mesmo
+  // sem permissão de leitura (brokers:read), para o template de contrato
+  // resolver o nome do captador/visitador/fechamento quando for o próprio.
+  useEffect(() => {
+    const mid = me?.id;
+    if (!mid) return;
+    setBrokersById((prev) => {
+      if (prev[mid]) return prev;
+      return {
+        ...prev,
+        [mid]: {
+          id: mid,
+          name: me.fullname || me.email || "Você",
+          role: me.role || "corretor",
+          avatar: me.avatar_url || "",
+          active: true,
+          tenant_id: "",
+          created_at: "",
+          updated_at: "",
+        },
+      };
+    });
+  }, [me?.id, me?.fullname, me?.avatar_url]);
+
   const [loadingContract, setLoadingContract] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [preparingRegeneration, setPreparingRegeneration] = useState(false);
+  const generationBusy = useRef(false);
   const [templates, setTemplates] = useState<ContractTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
   const [showPreview, setShowPreview] = useState(false);
@@ -376,7 +405,46 @@ export function ContractTab({
     onContractChange: setContract,
     onRefresh,
   });
-  const { envelope } = signatureEnvelope;
+  const { envelope, envelopeLoading, envelopeLoadFailed } = signatureEnvelope;
+  const failedBeforeEnvelope = envelope?.status === "ERROR" && !envelope.external_envelope_id;
+  const canRegenerate = Boolean(contract)
+    && !envelopeLoading && !envelopeLoadFailed
+    && !contract?.external_envelope_id && !contract?.signed_document_url
+    && !contract?.signatories.some((signer) => signer.signed_at || signer.signature)
+    && (contract?.status === "DRAFT" || contract?.status === "PENDING_SIGNATURE")
+    && (failedBeforeEnvelope || (!envelope && contract?.status === "DRAFT" && !contract.signature_locked_at && !contract.sent_for_signature_at));
+  const canSend = contract?.status === "DRAFT" && !contract.signature_locked_at
+    && !envelopeLoading && !envelopeLoadFailed
+    && (!envelope || failedBeforeEnvelope);
+
+  const beginRegeneration = async () => {
+    if (!contract || !canRegenerate || preparingRegeneration) return;
+    setPreparingRegeneration(true);
+    try {
+      if (dealDetails?.type === "RENT") {
+        const config = await rentalChargeConfigService.getByContractId(contract.id);
+        rentalEndUserEdited.current = true;
+        firstChargeDateUserEdited.current = true;
+        dueDayUserEdited.current = true;
+        setRentalStartDate(contract.start_date.slice(0, 10));
+        setRentalEndDate(contract.end_date?.slice(0, 10) || "");
+        if (config) {
+          setFirstChargeDate(config.first_charge_date.slice(0, 10));
+          setFirstChargeType(config.first_charge_type);
+          setDefaultDueDay(config.default_due_day);
+        }
+      }
+      setShowPreview(false);
+      setPreviewFile(null);
+      setShowVariableForm(false);
+      setIsFullScreen(false);
+      setRegenerating(true);
+    } catch (error) {
+      notifyApiError(error, { context: "Carregar dados do contrato" });
+    } finally {
+      setPreparingRegeneration(false);
+    }
+  };
 
   // A signed contract's legal artifact is the Clicksign PDF, not the editable
   // DOCX draft.
@@ -473,8 +541,8 @@ export function ContractTab({
   };
 
   const handleGenerateContract = async () => {
-    if (!dealDetails) return;
-    if (!financialReady) {
+    if (!dealDetails || generationBusy.current) return;
+    if (!regenerating && !financialReady) {
       toast.error(
         dealDetails.type === "SALE"
           ? "Defina uma forma de recebimento compatível com o valor da venda antes de gerar a minuta."
@@ -491,6 +559,7 @@ export function ContractTab({
       handlePreviewContract();
       return;
     }
+    generationBusy.current = true;
     setGenerating(true);
     try {
       let finalContent = "";
@@ -557,9 +626,15 @@ export function ContractTab({
         property_title: property?.title || "",
       };
 
-      const created = await createContractFromDeal(dealDetails.id, req);
+      const created = regenerating && contract
+        ? await contractService.regenerate(contract.id, {
+            content: finalContent,
+            signatories,
+            expected_updated_at: contract.updated_at,
+          })
+        : await createContractFromDeal(dealDetails.id, req);
       if (created) {
-        if (isRentalDeal) {
+        if (isRentalDeal && !regenerating) {
           try {
             await rentalChargeConfigService.create({
               contract_id: created.id,
@@ -583,11 +658,15 @@ export function ContractTab({
         }
         setContract(created);
         setShowPreview(false);
-        toast.success("Contrato gerado com sucesso!");
+        setIsFullScreen(false);
+        setRegenerating(false);
+        toast.success(regenerating ? "Contrato regerado. Revise e envie para assinatura." : "Contrato gerado com sucesso!");
+        onRefresh();
       }
     } catch (error: any) {
       notifyApiError(error, { context: "Gerar contrato" });
     } finally {
+      generationBusy.current = false;
       setGenerating(false);
     }
   };
@@ -625,6 +704,8 @@ export function ContractTab({
       const message =
         error?.response?.data?.message || error?.response?.data?.error || "Erro ao enviar para assinatura.";
       toast.error(message);
+      // Refresh the failed attempt and the server's unlocked draft too.
+      try { setContract(await contractService.getById(contract.id)); } catch { /* Keep the saved draft on network failure. */ }
       // Re-throw so the modal can show the error inline and stay open if
       // there's still work for the operator to fix.
       throw new Error(message);
@@ -774,15 +855,16 @@ export function ContractTab({
         </div>
       )}
 
-      {!contract ? (
+      {!contract || regenerating ? (
         <div className="bg-card p-6 rounded-2xl border border-border shadow-sm">
           <div className="flex items-start gap-4 mb-5">
             <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center flex-shrink-0">
               <FileText className="w-7 h-7 text-primary" />
             </div>
             <div>
-              <h3 className="font-bold text-foreground text-lg">Gerar Contrato</h3>
+              <h3 className="font-bold text-foreground text-lg">{regenerating ? "Regerar contrato" : "Gerar Contrato"}</h3>
               <p className="text-sm text-muted-foreground mt-1">Selecione o template e gere o contrato automaticamente com os dados da esteira.</p>
+              {regenerating && <p className="text-sm text-muted-foreground mt-2">Revise a nova minuta antes de salvar. A versão anterior ficará no histórico do mesmo contrato. A vigência e o plano financeiro serão preservados.</p>}
             </div>
           </div>
 
@@ -846,7 +928,7 @@ export function ContractTab({
             )}
           </div>
 
-          {dealDetails && (
+          {dealDetails && !regenerating && (
             <PreContractFinancialSetup
               deal={dealDetails}
               latestProposal={latestProposal}
@@ -906,6 +988,11 @@ export function ContractTab({
             <div className="p-4 bg-status-warning-soft border border-status-warning/30 rounded-xl text-sm text-status-warning">É necessário o aceite das partes primárias para gerar o contrato.</div>
           )}
           <div className="flex gap-3">
+            {regenerating && (
+              <Button variant="outline" disabled={generating} onClick={() => {
+                setRegenerating(false); setShowPreview(false); setPreviewFile(null); setShowVariableForm(false); setIsFullScreen(false);
+              }}>Cancelar</Button>
+            )}
             {!showPreview ? (
               <Button
                 variant="outline"
@@ -922,11 +1009,11 @@ export function ContractTab({
                 onClick={handleGenerateContract}
                 loading={generating}
                 loadingText="Gerando contrato..."
-                disabled={!financialReady}
+                disabled={regenerating ? !canRegenerate : !financialReady}
                 className="flex-1 font-bold"
-                title={!financialReady ? "Conclua o plano financeiro antes de gerar a minuta" : undefined}
+                title={!regenerating && !financialReady ? "Conclua o plano financeiro antes de gerar a minuta" : undefined}
               >
-                <FileText className="w-4 h-4" /> Finalizar e Gerar Contrato
+                <FileText className="w-4 h-4" /> {regenerating ? "Salvar nova minuta" : "Finalizar e Gerar Contrato"}
               </Button>
             )}
           </div>
@@ -941,11 +1028,18 @@ export function ContractTab({
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-3 mb-1">
                 <h3 className="font-bold text-foreground text-lg">Minuta Gerada</h3>
-                <SignatureStatusBadge kind="contract" status={envelope?.status ?? contract.status} hideIcon />
+                <SignatureStatusBadge kind="contract" status={contract.status === "DRAFT" && !contract.sent_for_signature_at ? contract.status : envelope?.status ?? contract.status} hideIcon />
               </div>
               <p className="text-sm text-muted-foreground">
                 Contrato gerado em {new Date(contract.created_at).toLocaleDateString("pt-BR")} usando template com dados validados na esteira.
               </p>
+              {envelope?.status === "ERROR" && (
+                <div role="alert" className="mt-3 rounded-lg border border-status-critical/30 bg-status-critical-soft p-3 text-sm text-status-critical break-words">
+                  <p className="font-semibold">Falha no envio para assinatura</p>
+                  <p>{envelope.last_error || "O envio não foi concluído."}</p>
+                  {failedBeforeEnvelope && <p className="mt-2">Corrija a configuração indicada. Você pode regerar a minuta e enviar novamente.</p>}
+                </div>
+              )}
               <div className="mt-3">
                 <Button
                   variant="outline"
@@ -1004,7 +1098,12 @@ export function ContractTab({
                     {billingDraft ? "Revisar recebimento" : "Configurar recebimento"}
                   </Button>
                 )}
-                {contract.status === "DRAFT" && (
+                {canRegenerate && (
+                  <Button variant="outline" size="sm" loading={preparingRegeneration} disabled={sendingForSignature} onClick={beginRegeneration} className="gap-1.5 text-xs font-bold">
+                    <RefreshCw className="w-3.5 h-3.5" /> Regerar contrato
+                  </Button>
+                )}
+                {canSend && (
                   <Button
                     variant="success"
                     size="sm"
@@ -1020,6 +1119,25 @@ export function ContractTab({
                   </Button>
                 )}
               </div>
+              )}
+              {Boolean(contract.draft_revisions?.length) && (
+                <details className="mt-3 text-sm">
+                  <summary className="cursor-pointer font-semibold">Versões anteriores da minuta ({contract.draft_revisions!.length})</summary>
+                  <ul className="mt-2 space-y-2">
+                    {contract.draft_revisions!.map((revision, index) => (
+                      <li key={`${revision.replaced_at}:${index}`}>
+                        <Button variant="outline" size="sm" onClick={() => {
+                          const file = base64ToFile(revision.content, `Contrato_${contract.id}_versao_${index + 1}.docx`);
+                          const url = URL.createObjectURL(file);
+                          const link = document.createElement("a");
+                          link.href = url; link.download = file.name; link.click(); URL.revokeObjectURL(url);
+                        }}>
+                          <Download className="w-3.5 h-3.5" /> Versão {index + 1} · substituída em {new Date(revision.replaced_at).toLocaleString("pt-BR")}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
               {contract.status === "DRAFT" && dealDetails?.type === "SALE" && !billingDraft && (
                 <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-xs text-status-warning">

@@ -129,25 +129,51 @@ func (h *Hub) BroadcastMessage(tenantID string, userIDs []string, msg *message.M
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	tenantClients, ok := h.clients[tenantID]
-	if !ok {
-		return
+	send := func(client *Client) bool {
+		select {
+		case client.Send <- data:
+			return true
+		default:
+			close(client.Send)
+			return false
+		}
 	}
 
-	for _, userID := range userIDs {
-		if userClients, ok := tenantClients[userID]; ok && len(userClients) > 0 {
-			for client := range userClients {
-				select {
-				case client.Send <- data:
-				default:
-					close(client.Send)
-					delete(userClients, client)
-				}
+	seen := make(map[*Client]bool)
+	deliver := func(userClients map[*Client]bool) {
+		for client := range userClients {
+			if seen[client] {
+				continue
 			}
-		} else {
-			// User is offline, trigger push notification
-			h.triggerWebhook(tenantID, userID, msg)
+			seen[client] = true
+			if !send(client) {
+				delete(userClients, client)
+			}
 		}
+	}
+
+	// 1) Entrega pelo tenant do canal (caminho padrão).
+	if tenantClients, ok := h.clients[tenantID]; ok {
+		for _, userID := range userIDs {
+			if userClients, ok := tenantClients[userID]; ok {
+				deliver(userClients)
+			}
+		}
+	}
+
+	// 2) Fallback: entrega por userID em QUALQUER tenant (cliente OTP com
+	// tenant do token divergente do canal — sem isso o tempo real não chega).
+	for _, userID := range userIDs {
+		for _, tenantClients := range h.clients {
+			if userClients, ok := tenantClients[userID]; ok {
+				deliver(userClients)
+			}
+		}
+	}
+
+	// Push notification para participantes sem conexão (mantém o webhook).
+	for _, userID := range userIDs {
+		h.triggerWebhook(tenantID, userID, msg)
 	}
 }
 
@@ -166,20 +192,45 @@ func (h *Hub) BroadcastEvent(tenantID string, userIDs []string, eventType string
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	tenantClients, ok := h.clients[tenantID]
-	if !ok {
-		return
+	send := func(client *Client) bool {
+		select {
+		case client.Send <- data:
+			return true
+		default:
+			close(client.Send)
+			return false
+		}
 	}
 
+	seen := make(map[*Client]bool)
+	deliver := func(userClients map[*Client]bool) {
+		for client := range userClients {
+			if seen[client] {
+				continue
+			}
+			seen[client] = true
+			if !send(client) {
+				delete(userClients, client)
+			}
+		}
+	}
+
+	// 1) Entrega pelo tenant do canal (caminho padrão).
+	if tenantClients, ok := h.clients[tenantID]; ok {
+		for _, userID := range userIDs {
+			if userClients, ok := tenantClients[userID]; ok {
+				deliver(userClients)
+			}
+		}
+	}
+
+	// 2) Fallback: entrega por userID em QUALQUER tenant (cliente do portal
+	// pode ter tenant do token divergente do canal — sem isso ele não recebe
+	// mensagens em tempo real).
 	for _, userID := range userIDs {
-		if userClients, ok := tenantClients[userID]; ok {
-			for client := range userClients {
-				select {
-				case client.Send <- data:
-				default:
-					close(client.Send)
-					delete(userClients, client)
-				}
+		for _, tenantClients := range h.clients {
+			if userClients, ok := tenantClients[userID]; ok {
+				deliver(userClients)
 			}
 		}
 	}

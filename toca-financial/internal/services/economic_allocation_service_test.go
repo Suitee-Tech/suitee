@@ -283,6 +283,53 @@ func TestEconomicAllocationServiceHonorsExplicitSaleDestinations(t *testing.T) {
 	}
 }
 
+func TestEconomicAllocationServiceRebuildPaymentAllocationsToleratesUnallocatedHistory(t *testing.T) {
+	sale, err := charge.NewWithLineItems(
+		"sale-contract", "buyer-1", "owner-1", "property-1", "tenant-1", charge.TypeSale,
+		"Venda", "2026-08", 980000, time.Now(),
+		[]charge.LineItem{
+			{Description: "Saldo do proprietário", AmountCents: 92120000, SourceType: "sale_owner_proceeds", EconomicOwnerID: "owner-1", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeOwnerPayable},
+			{Description: "Comissões", AmountCents: 3528000, SourceType: "sale_commission_payable", EconomicOwnerID: "tenant-1", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeCommissionPayable},
+			{Description: "Retenção", AmountCents: 2352000, SourceType: "sale_agency_retained", EconomicOwnerID: "tenant-1", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeRevenue},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pagamento histórico lançado antes da composição econômica existir.
+	sale.Payments = append(sale.Payments, charge.PaymentEntry{
+		ID: "legacy-payment", AmountCents: 98000000, Method: "manual", PaidAt: time.Now(),
+	})
+	svc := NewEconomicAllocationService(nil)
+
+	// O builder normal recusa misturar caixa antigo não classificado…
+	_, allocations, err := svc.BuildPaymentAllocations(context.Background(), sale, "new-payment", 98000000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allocations) != 0 {
+		t.Fatalf("regular builder must refuse to mix unallocated history, got %d allocations", len(allocations))
+	}
+
+	// …mas a variante de reparo deriva a divisão do pagamento desalocado.
+	_, allocations, err = svc.RebuildPaymentAllocations(context.Background(), sale, "legacy-payment", 98000000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[charge.AllocationType]int64{}
+	for _, allocation := range allocations {
+		got[allocation.AllocationType] += allocation.AmountCents
+	}
+	if got[charge.AllocationTypeOwnerPayable] != 92120000 ||
+		got[charge.AllocationTypeCommissionPayable] != 3528000 ||
+		got[charge.AllocationTypeRevenue] != 2352000 {
+		t.Fatalf("rebuild misallocated the legacy payment: %+v", got)
+	}
+	if allocations[0].PaymentID != "legacy-payment" {
+		t.Fatalf("rebuild must bind allocations to the legacy payment, got %s", allocations[0].PaymentID)
+	}
+}
+
 func TestEconomicAllocationServiceRejectsUndefinedPositiveAdjustment(t *testing.T) {
 	c := canonicalAllocatedRentCharge(t)
 	c.TotalAmount = c.TotalAmount.Add(valueobjects.NewMoney(100))

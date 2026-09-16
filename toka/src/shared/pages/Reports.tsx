@@ -60,6 +60,7 @@ import { useCalendarContext } from "../context/CalendarContext";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { ContractStatus } from "../contracts/types";
 import { formatPropertyAddress, resolvePropertyDisplay } from "../data";
+import { propertyStatusFromBackend } from "../lib/properties/mappers";
 import { ReportKPICard } from "../components/reports/ReportKPICard";
 import { ChartCard } from "../components/reports/ChartCard";
 import { ExportReportModal, type ExportConfig } from "../components/ExportReportModal";
@@ -68,6 +69,22 @@ import { DrillDownPanel, type DrillDownData } from "../components/reports/DrillD
 import { ComparisonIndicator } from "../components/reports/ComparisonIndicator";
 import { MediaImage } from "../components/MediaImage";
 import { Button } from "../ui/button";
+import { financialReportService } from "../services/financialReport.service";
+import { useFinancialRead } from "../hooks/useFinancialRead";
+import { applyFinanceFilters } from "../lib/reports/financeFilters";
+import {
+  chargeEconomicDate,
+  chargeReceivableStatus,
+  commissionEconomicDate,
+  commissionPaidValue,
+  computeFinanceTotals,
+  computeFinanceMonthly,
+  monthLabelOf,
+  transferEconomicDate,
+  type FinancePeriodTotals,
+  type FinanceMonthlyBucket,
+} from "../lib/reports/financeTotals";
+import { listAllCommissions } from "../services/financialLists";
 
 type ReportTab = "overview" | "sales" | "leads" | "finance" | "performance";
 
@@ -86,6 +103,37 @@ const PERIODS = [
   { value: "12m", label: "12 meses" },
   { value: "ytd", label: "Ano atual" },
 ];
+
+/**
+ * Janela do relatório. O fuso é o do operador (fuso da empresa): o backend
+ * resolve data-only no fuso da imobiliária, então enviamos datas simples.
+ */
+function resolveReportWindow(filters: ReportFilterState, period: string): { from: Date; to: Date } {
+  const now = new Date();
+  const to = filters.dateTo
+    ? new Date(`${filters.dateTo}T23:59:59.999`)
+    : now;
+  let from: Date;
+  if (filters.dateFrom) {
+    from = new Date(`${filters.dateFrom}T00:00:00`);
+  } else {
+    const days: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90, "12m": 365, ytd: 365 };
+    const span = days[period] ?? 365;
+    const base = period === "ytd" ? new Date(now.getFullYear(), 0, 1) : new Date(to.getTime() - span * 86400000);
+    from = base;
+  }
+  return { from, to };
+}
+
+/** Filtros que os agregados do servidor não sabem aplicar. */
+function hasFinanceDimensionFilters(filters: ReportFilterState): boolean {
+  return filters.propertyTypes.length > 0 || filters.agentIds.length > 0;
+}
+
+function dateOnly(value: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+}
 
 const propertyTypeLabel = (raw: string): string => {
   const v = String(raw || "").trim();
@@ -114,6 +162,99 @@ const PIE_COLORS = [COLORS.primary, COLORS.emerald, COLORS.amber, COLORS.rose, C
 
 function currency(v: number): string {
   return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 0 });
+}
+
+/**
+ * Donut em SVG próprio.
+ *
+ * Duas pizzas da aba Vendas & Locações não geravam geometria com o Recharts —
+ * mesmo dado e mesmo componente renderizam em outras abas, e não foi a medição,
+ * a animação, os Cells nem o conteúdo dos dados (tudo verificado no navegador).
+ * Em vez de continuar contornando a biblioteca, estes dois cards usam um donut
+ * próprio: o desenho é determinístico e não depende de estado interno dela.
+ */
+function Donut({
+  data,
+  colors,
+  size = 190,
+  thickness = 34,
+  centerLabel,
+  centerValue,
+  onSliceClick,
+}: {
+  data: { name: string; value: number }[];
+  colors: string[];
+  size?: number;
+  thickness?: number;
+  centerLabel?: string;
+  centerValue?: string;
+  onSliceClick?: (name: string) => void;
+}) {
+  const total = data.reduce((sum, item) => sum + (Number(item.value) || 0), 0);
+  const radius = (size - thickness) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const center = size / 2;
+
+  if (total <= 0) {
+    return (
+      <div className="flex items-center justify-center text-sm text-muted-foreground" style={{ height: size }}>
+        Sem dados no período
+      </div>
+    );
+  }
+
+  let offset = 0;
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-6">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Distribuição">
+        <g transform={`rotate(-90 ${center} ${center})`}>
+          {data.map((item, index) => {
+            const value = Number(item.value) || 0;
+            const fraction = value / total;
+            const dash = fraction * circumference;
+            const slice = (
+              <circle
+                key={item.name}
+                cx={center}
+                cy={center}
+                r={radius}
+                fill="none"
+                stroke={colors[index % colors.length]}
+                strokeWidth={thickness}
+                strokeDasharray={`${dash} ${circumference - dash}`}
+                strokeDashoffset={-offset}
+                className={onSliceClick ? "cursor-pointer" : undefined}
+                onClick={onSliceClick ? () => onSliceClick(item.name) : undefined}
+              />
+            );
+            offset += dash;
+            return slice;
+          })}
+        </g>
+        {(centerValue || centerLabel) && (
+          <>
+            <text x={center} y={center} textAnchor="middle" dominantBaseline="middle" className="fill-foreground text-lg font-bold">
+              {centerValue ?? ""}
+            </text>
+            <text x={center} y={center + 18} textAnchor="middle" dominantBaseline="middle" className="fill-muted-foreground text-[10px]">
+              {centerLabel ?? ""}
+            </text>
+          </>
+        )}
+      </svg>
+      <ul className="space-y-1.5">
+        {data.map((item, index) => (
+          <li key={item.name} className="flex items-center gap-2 text-xs">
+            <span className="inline-block h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: colors[index % colors.length] }} />
+            <span className="text-muted-foreground">{item.name}</span>
+            <span className="font-bold text-foreground">
+              {total > 0 ? `${Math.round(((Number(item.value) || 0) / total) * 100)}%` : "—"}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function RC({ height, children }: { height: number; children: React.ReactElement<Record<string, unknown>> }) {
@@ -155,16 +296,68 @@ function RC({ height, children }: { height: number; children: React.ReactElement
   );
 }
 
-function pct(v: number): string {
+/**
+ * Percentual formatado. `null` significa "sem base de cálculo" (por exemplo,
+ * corretor sem leads): mostrar 0% afirmaria "nenhuma conversão" e 100% afirmaria
+ * "converteu tudo", ambas falsas. N/D é a resposta honesta.
+ */
+function pct(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "N/D";
   return `${v.toFixed(1)}%`;
 }
+
+const chargeStatusLabel = (charge: import("../services/charge.service").Charge): string => {
+  const status = chargeReceivableStatus(charge);
+  return status === "pago" ? "Pago" : status === "vencido" ? "Em Atraso" : "Pendente";
+};
 
 export function Reports() {
   const [activeTab, setActiveTab] = useState<ReportTab>("overview");
   const [period, setPeriod] = useState("12m");
+  const [filters, setFilters] = useState<ReportFilterState>(EMPTY_FILTERS);
+  const reportWindow = useMemo(() => resolveReportWindow(filters, period), [filters, period]);
+  const prevWindow = useMemo(() => {
+    const duration = reportWindow.to.getTime() - reportWindow.from.getTime();
+    const prevTo = new Date(reportWindow.from.getTime() - 1);
+    return { from: new Date(prevTo.getTime() - duration), to: prevTo };
+  }, [reportWindow]);
+
+  // Totais autoritativos vêm do servidor (DRE usa a fronteira econômica);
+  // a granularidade local usa as mesmas listas que a Conferência.
+  const rangeKey = `${dateOnly(reportWindow.from)}/${dateOnly(reportWindow.to)}`;
+  // Só busca o agregado do servidor quando o filtro ativo é o que ele entende
+  // (período). Com imóvel ou corretor selecionado, o agregado do servidor
+  // ignoraria o filtro e o cartão divergiria dos gráficos.
+  const serverAggregateApplies = !hasFinanceDimensionFilters(filters);
+  const periodRead = useFinancialRead(
+    `reports.finance.${rangeKey}`,
+    useCallback(
+      () =>
+        Promise.all([
+          financialReportService.dre({ from: dateOnly(reportWindow.from), to: dateOnly(reportWindow.to) }),
+          financialReportService.cashflow({ from: dateOnly(reportWindow.from), to: dateOnly(reportWindow.to) }, "month"),
+        ]).then(([dre, cashflow]) => ({ dre, cashflow })),
+      [rangeKey],
+    ),
+    serverAggregateApplies,
+  );
+  const dre = serverAggregateApplies ? periodRead.data?.dre : undefined;
+  const cashflow = periodRead.data?.cashflow;
+
+  // Janela anterior, para a comparação "vs. período anterior" usar a MESMA
+  // fronteira econômica do servidor, não uma aproximação local.
+  const prevRangeKey = `${dateOnly(prevWindow.from)}/${dateOnly(prevWindow.to)}`;
+  const prevPeriodRead = useFinancialRead(
+    `reports.finance.prev.${prevRangeKey}`,
+    useCallback(
+      () => financialReportService.dre({ from: dateOnly(prevWindow.from), to: dateOnly(prevWindow.to) }),
+      [prevRangeKey],
+    ),
+    serverAggregateApplies,
+  );
+  const prevDre = serverAggregateApplies ? prevPeriodRead.data : undefined;
   const [showPeriod, setShowPeriod] = useState(false);
   const [exportConfig, setExportConfig] = useState<ExportConfig | null>(null);
-  const [filters, setFilters] = useState<ReportFilterState>(EMPTY_FILTERS);
   const [drillDown, setDrillDown] = useState<DrillDownData | null>(null);
   const [showComparison, setShowComparison] = useState(false);
 
@@ -172,8 +365,14 @@ export function Reports() {
   const { contracts } = useContractsContext();
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
-  const { transactions } = useFinanceContext();
+  const { transactions, charges, transfers } = useFinanceContext();
   const { deals } = useEsteiraDeals();
+  const commissionsRead = useFinancialRead(
+    "reports.commissions",
+    () => listAllCommissions(),
+    activeTab === "finance" || activeTab === "sales" || activeTab === "performance",
+  );
+  const commissions = commissionsRead.data ?? [];
   const { tickets } = useMaintenanceContext();
   const { appointments } = useCalendarContext();
 
@@ -219,6 +418,29 @@ export function Reports() {
 
   const availablePropertyTypes = useMemo(() => [...new Set(properties.map((p) => propertyTypeLabel(p.type)))].sort(), [properties]);
 
+  // ── Finanças: fonte econômica correta ─────────────────────────────────────
+  // Receita é a PARCELA PRÓPRIA da imobiliária (taxa/intermediação), não o valor
+  // arrecadado de terceiros. Os endpoints do servidor aceitam só período, então
+  // imóvel e corretor são aplicados aqui — sem isso o cartão exibiria o total da
+  // carteira como se fosse do filtro selecionado.
+  const financeLists = useMemo(
+    () => applyFinanceFilters(charges, transfers, commissions, properties, contracts, filters),
+    [charges, transfers, commissions, properties, contracts, filters],
+  );
+
+  const financeCurrent = useMemo<FinancePeriodTotals>(
+    () => computeFinanceTotals(financeLists.charges, financeLists.transfers, financeLists.commissions, reportWindow),
+    [financeLists, reportWindow],
+  );
+  const financePrevious = useMemo<FinancePeriodTotals>(
+    () => computeFinanceTotals(financeLists.charges, financeLists.transfers, financeLists.commissions, prevWindow),
+    [financeLists, prevWindow],
+  );
+  const financeMonthly = useMemo<FinanceMonthlyBucket[]>(
+    () => computeFinanceMonthly(financeLists.charges, financeLists.commissions, reportWindow),
+    [financeLists, reportWindow],
+  );
+
   const computeAnalytics = useCallback(
     (
       props: typeof properties,
@@ -226,14 +448,24 @@ export function Reports() {
       lds: typeof leads,
       txns: typeof transactions,
       dls: typeof deals,
+      kms: typeof commissions,
+      finance: FinancePeriodTotals,
     ) => {
       const totalProperties = props.length;
+      // O status chega CRU da API ("rented"/"sold") e precisa do rótulo do
+      // domínio ("Alugado"/"Vendido"): sem isso o gráfico mostra a chave interna,
+      // que não é o que o operador lê no resto do sistema.
       const propertiesByStatus = props.reduce<Record<string, number>>((acc, p) => {
-        acc[p.status] = (acc[p.status] || 0) + 1;
+        const raw = String(p.status ?? "").trim();
+        const label = propertyStatusFromBackend[raw] ?? raw ?? "";
+        const key = label || "Sem status";
+        acc[key] = (acc[key] || 0) + 1;
         return acc;
       }, {});
       const propertiesByType = props.reduce<Record<string, number>>((acc, p) => {
-        const key = propertyTypeLabel(p.type);
+        // `propertyTypeLabel` devolve string vazia quando o tipo não vem; um
+        // balde com chave vazia não é legível e vira um setor sem nome.
+        const key = propertyTypeLabel(p.type) || "Não informado";
         acc[key] = (acc[key] || 0) + 1;
         return acc;
       }, {});
@@ -245,7 +477,12 @@ export function Reports() {
       const rentalContracts = contr.filter((c) => c.type === "locacao");
       const totalSalesValue = salesContracts.reduce((s, c) => s + (c.value || 0), 0);
       const totalRentalValue = rentalContracts.reduce((s, c) => s + (c.value || 0), 0);
-      const totalCommissions = contr.reduce((s, c) => s + ((c.value || 0) * (c.commission_pct || 0)) / 100, 0);
+      // Comissão gerada vem do registro de COMISSÕES — a entidade que carrega o
+      // valor. As duas tentativas anteriores liam campos que chegam nulos
+      // (`contract.commission_pct`) ou vazios (`deal.commission`), e o cartão
+      // exibia R$ 0 com comissões registradas no sistema.
+      const totalCommissions = kms.reduce((sum, c) => sum + commissionPaidValue(c), 0);
+      const commissionCount = kms.length;
 
       const totalLeads = lds.length;
       const leadsByStatus = lds.reduce<Record<string, number>>((acc, l) => {
@@ -256,15 +493,15 @@ export function Reports() {
       const lostLeads = leadsByStatus["Perdido"] || 0;
       const conversionRate = totalLeads > 0 ? (convertedLeads / totalLeads) * 100 : 0;
 
-      const revenue = txns.filter((t) => t.type === "receita");
-      const expenses = txns.filter((t) => t.type === "despesa");
-      const repasses = txns.filter((t) => t.type === "repasse");
-      const totalRevenue = revenue.reduce((s, t) => s + t.value, 0);
-      const totalExpenses = expenses.reduce((s, t) => s + t.value, 0);
-      const totalRepasses = repasses.reduce((s, t) => s + t.value, 0);
-      const paidRevenue = revenue.filter((t) => t.status === "Pago").reduce((s, t) => s + t.value, 0);
-      const pendingRevenue = revenue.filter((t) => t.status === "Pendente").reduce((s, t) => s + t.value, 0);
-      const overdueRevenue = revenue.filter((t) => t.status === "Em Atraso").reduce((s, t) => s + t.value, 0);
+      // Fronteira econômica (não arrecadação): os valores vêm dos totais
+      // financeiros computados sobre charges/transfers/comissões — recursos de
+      // proprietários e corretores não são receita da imobiliária.
+      const totalRevenue = finance.revenue;
+      const totalExpenses = finance.commissionExpense;
+      const totalRepasses = finance.transfers;
+      const paidRevenue = finance.received;
+      const pendingRevenue = finance.pending;
+      const overdueRevenue = finance.overdue;
 
       const totalDeals = dls.length;
       const pipelineValue = dls.reduce((s, d) => s + d.value, 0);
@@ -282,9 +519,15 @@ export function Reports() {
       const completedAppointments = appointments.filter((a) => a.status === "Concluido").length;
       const cancelledAppointments = appointments.filter((a) => a.status === "Cancelado").length;
 
+      // Vínculo REAL, não rodízio. A distribuição por índice (i % agentes) dava a
+      // todo corretor a mesma fatia da carteira: todos apareciam com 1 lead e
+      // 100% de conversão, inclusive quem não tinha lead nenhum. Negócio tem
+      // broker_id e lead tem agentId — usar os dois é o que torna a métrica
+      // verificável.
       const agentPerformance = agents.map((agent) => {
-        const agentDeals = dls.filter((_, i) => i % agents.length === agents.indexOf(agent));
-        const agentLeads = lds.filter((_, i) => i % agents.length === agents.indexOf(agent));
+        const agentDeals = dls.filter((d) => d.brokerId === agent.id);
+        const agentLeads = lds.filter((l) => l.agentId === agent.id);
+        const convertedLeads = agentLeads.filter((l) => l.status === "Convertido").length;
         const agentAppointments = appointments.filter((a) => a.agentId === agent.id);
         return {
           id: agent.id,
@@ -293,12 +536,17 @@ export function Reports() {
           avatar: agent.avatar,
           deals: agentDeals.length,
           dealsValue: agentDeals.reduce((s, d) => s + d.value, 0),
+          // Comissão dos negócios do corretor: campo próprio do negócio, que o
+          // contrato não carrega (commission_pct vem nulo).
+          dealsCommission: agentDeals.reduce((s, d) => s + (d.commission || 0), 0),
           leads: agentLeads.length,
-          convertedLeads: agentLeads.filter((l) => l.status === "Convertido").length,
+          convertedLeads,
           appointments: agentAppointments.length,
           completedAppointments: agentAppointments.filter((a) => a.status === "Concluido").length,
-          conversionRate:
-            agentLeads.length > 0 ? (agentLeads.filter((l) => l.status === "Convertido").length / agentLeads.length) * 100 : 0,
+          // Sem lead não há taxa: 0% afirmaria "nenhuma conversão" e 100%
+          // afirmaria "converteu tudo". `null` é a resposta honesta e a interface
+          // mostra N/D.
+          conversionRate: agentLeads.length > 0 ? (convertedLeads / agentLeads.length) * 100 : null,
           avgResponseTime: null as number | null,
           satisfaction: null as string | null,
         };
@@ -316,6 +564,7 @@ export function Reports() {
         totalSalesValue,
         totalRentalValue,
         totalCommissions,
+        commissionCount,
         totalLeads,
         leadsByStatus,
         convertedLeads,
@@ -342,8 +591,8 @@ export function Reports() {
   );
 
   const analytics = useMemo(
-    () => computeAnalytics(filteredData.properties, filteredData.contracts, filteredData.leads, filteredData.transactions, filteredData.deals),
-    [filteredData, computeAnalytics],
+    () => computeAnalytics(filteredData.properties, filteredData.contracts, filteredData.leads, filteredData.transactions, filteredData.deals, commissions, financeCurrent),
+    [filteredData, computeAnalytics, commissions, financeCurrent],
   );
 
   const prevAnalytics = useMemo(() => {
@@ -387,7 +636,7 @@ export function Reports() {
       return dt >= prevFrom && dt <= prevTo;
     });
 
-    const prev = computeAnalytics(prevProps, prevContracts, prevLeads, prevTxns, prevDeals);
+    const prev = computeAnalytics(prevProps, prevContracts, prevLeads, prevTxns, prevDeals, commissions, financePrevious);
     return {
       portfolioValue: prev.portfolioValue,
       totalRevenue: prev.totalRevenue,
@@ -398,6 +647,7 @@ export function Reports() {
       totalSalesValue: prev.totalSalesValue,
       totalRentalValue: prev.totalRentalValue,
       totalCommissions: prev.totalCommissions,
+      commissionCount: prev.commissionCount,
       paidRevenue: prev.paidRevenue,
       pendingRevenue: prev.pendingRevenue,
       overdueRevenue: prev.overdueRevenue,
@@ -406,27 +656,20 @@ export function Reports() {
       lostLeads: prev.lostLeads,
       totalDeals: prev.totalDeals,
     };
-  }, [properties, contracts, leads, transactions, deals, filters, period, computeAnalytics]);
+  }, [properties, contracts, leads, transactions, deals, filters, period, computeAnalytics, financePrevious]);
 
-  const monthlyRevenueData = useMemo(() => {
-    const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-    const grouped: Record<string, { receita: number; despesa: number }> = {};
-
-    for (const t of filteredData.transactions) {
-      const d = new Date(t.date);
-      const key = months[d.getMonth()];
-      if (!grouped[key]) grouped[key] = { receita: 0, despesa: 0 };
-      if (t.type === "receita") grouped[key].receita += t.value;
-      if (t.type === "despesa") grouped[key].despesa += t.value;
-    }
-
-    return months.map((m) => ({
-      month: m,
-      receita: grouped[m]?.receita || 0,
-      despesa: grouped[m]?.despesa || 0,
-      lucro: (grouped[m]?.receita || 0) - (grouped[m]?.despesa || 0),
-    }));
-  }, [filteredData.transactions]);
+  // Série mensal da fronteira econômica (receita própria × comissões pagas),
+  // com o mês no rótulo brasileiro que os gráficos esperam.
+  const monthlyRevenueData = useMemo(
+    () =>
+      financeMonthly.map((bucket) => ({
+        month: monthLabelOf(bucket.month),
+        receita: bucket.revenue,
+        despesa: bucket.expense,
+        lucro: bucket.revenue - bucket.expense,
+      })),
+    [financeMonthly],
+  );
 
   const leadFunnelData = useMemo(() => {
     const stages = [
@@ -451,20 +694,27 @@ export function Reports() {
     return stages;
   }, [analytics.dealsByStage]);
 
-  const propertyTypeData = useMemo(() => Object.entries(analytics.propertiesByType).map(([name, value]) => ({ name, value })), [analytics.propertiesByType]);
+  // Valor numérico garantido e entradas vazias fora: o Recharts desenha um setor
+  // sem geometria quando o valor não é um número válido, e o gráfico fica em
+  // branco com a legenda presente.
+  const toPieData = (buckets: Record<string, number>) =>
+    Object.entries(buckets)
+      .map(([name, value]) => ({ name: name || "Não informado", value: Number(value) || 0 }))
+      .filter((item) => item.value > 0);
 
-  const propertyStatusData = useMemo(
-    () => Object.entries(analytics.propertiesByStatus).map(([name, value]) => ({ name, value })),
-    [analytics.propertiesByStatus],
-  );
+  const propertyTypeData = useMemo(() => toPieData(analytics.propertiesByType), [analytics.propertiesByType]);
 
+  const propertyStatusData = useMemo(() => toPieData(analytics.propertiesByStatus), [analytics.propertiesByStatus]);
+
+  // O gráfico é da CARTEIRA DE COBRANÇAS: valores brutos arrecadados, a
+  // receber e vencidos — não a fronteira econômica da agência.
   const revenueByStatusData = useMemo(
     () => [
-      { name: "Pago", value: analytics.paidRevenue, fill: COLORS.emerald },
-      { name: "Pendente", value: analytics.pendingRevenue, fill: COLORS.amber },
-      { name: "Em Atraso", value: analytics.overdueRevenue, fill: COLORS.rose },
+      { name: "Pago", value: financeCurrent.grossReceived, fill: COLORS.emerald },
+      { name: "Pendente", value: financeCurrent.pending, fill: COLORS.amber },
+      { name: "Em Atraso", value: financeCurrent.overdue, fill: COLORS.rose },
     ],
-    [analytics],
+    [financeCurrent],
   );
 
   const agentRadarData = useMemo(
@@ -517,25 +767,18 @@ export function Reports() {
       .sort((a, b) => b.value - a.value);
   }, [filteredData.leads]);
 
-  const cashFlowData = useMemo(() => {
-    const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-    const grouped: Record<string, { entradas: number; saidas: number }> = {};
-
-    for (const t of filteredData.transactions) {
-      const d = new Date(t.date);
-      const key = months[d.getMonth()];
-      if (!grouped[key]) grouped[key] = { entradas: 0, saidas: 0 };
-      if (t.type === "receita") grouped[key].entradas += t.value;
-      if (t.type === "despesa") grouped[key].saidas += t.value;
-    }
-
-    return months.map((m) => ({
-      month: m,
-      entradas: grouped[m]?.entradas || 0,
-      saidas: grouped[m]?.saidas || 0,
-      saldo: (grouped[m]?.entradas || 0) - (grouped[m]?.saidas || 0),
-    }));
-  }, [filteredData.transactions]);
+  // Fluxo de caixa vem do servidor (entradas e saídas reais do journal), não
+  // de lançamentos de tipo: a fronteira de caixa é a mesma da Conferência.
+  const cashFlowData = useMemo(
+    () =>
+      (cashflow?.entries ?? []).map((entry) => ({
+        month: monthLabelOf(entry.period),
+        entradas: entry.inflow_cents / 100,
+        saidas: entry.outflow_cents / 100,
+        saldo: entry.net_cents / 100,
+      })),
+    [cashflow],
+  );
 
   const handleDrillDownLeadStatus = useCallback(
     (status: string) => {
@@ -608,30 +851,33 @@ export function Reports() {
 
   const handleDrillDownRevenueStatus = useCallback(
     (status: string) => {
-      const matched = filteredData.transactions.filter((t) => t.type === "receita" && t.status === status);
+      // Drill-down sobre a MESMA carteira do gráfico (já filtrada por imóvel e
+      // corretor): abrir um painel com cobranças fora do filtro contradiria o
+      // número clicado.
+      const matched = financeLists.charges.filter((c) => chargeStatusLabel(c) === status);
       setDrillDown({
-        title: `Receitas: ${status}`,
-        subtitle: `${matched.length} transacao(oes)`,
+        title: `Cobranças: ${status}`,
+        subtitle: `${matched.length} cobrança(s)`,
         summary: [
           { label: "Quantidade", value: String(matched.length) },
-          { label: "Valor Total", value: currency(matched.reduce((s, t) => s + t.value, 0)) },
+          { label: "Valor Total", value: currency(matched.reduce((sum, c) => sum + (c.total_amount || c.amount || 0), 0)) },
         ],
-        records: matched.map((t) => ({
-          id: t.id,
-          label: t.description,
-          sublabel: `${t.date} - Contrato ${t.contractId}`,
-          value: currency(t.value),
-          status: t.status,
+        records: matched.map((c) => ({
+          id: c.id,
+          label: c.description || "Cobrança",
+          sublabel: `${chargeEconomicDate(c)} - Contrato ${c.contract_id}`,
+          value: currency(c.total_amount || c.amount || 0),
+          status: chargeStatusLabel(c),
           statusColor:
-            t.status === "Pago"
+            chargeStatusLabel(c) === "Pago"
               ? "bg-status-ok-soft text-status-ok border-status-ok/30"
-              : t.status === "Em Atraso"
+              : chargeStatusLabel(c) === "Em Atraso"
                 ? "bg-status-critical-soft text-status-critical border-status-critical/30"
                 : "bg-status-warning-soft text-status-warning border-status-warning/30",
         })),
       });
     },
-    [filteredData.transactions],
+    [financeLists],
   );
 
   const handleExportOverview = useCallback(() => {
@@ -684,17 +930,42 @@ export function Reports() {
         { key: "status", label: "Status" },
         { key: "date", label: "Data" },
       ],
-      data: transactions.map((t) => ({
-        id: t.id,
-        description: t.description,
-        type: t.type === "receita" ? "Receita" : t.type === "despesa" ? "Despesa" : t.type === "repasse" ? "Repasse" : "Comissão",
-        value: t.value,
-        status: t.status,
-        date: t.date,
-      })),
+      // Exportação das três fontes econômicas: cobranças (carteira), repasses
+      // (proprietários) e comissões pagas. Lançamentos do ledger ficam fora:
+      // são espelho contábil, não fato econômico primário.
+      data: [
+        ...charges.map((c) => ({
+          id: c.id,
+          description: c.description || "Cobrança",
+          type: c.type === "RENT" ? "Locação" : c.type === "SALE" ? "Venda" : "Cobrança",
+          value: c.total_amount || c.amount || 0,
+          status: chargeStatusLabel(c),
+          date: chargeEconomicDate(c),
+        })),
+        ...transfers
+          .filter((t) => String(t.status).toUpperCase() === "PROCESSED")
+          .map((t) => ({
+            id: t.id,
+            description: `Repasse ao proprietário`,
+            type: "Repasse",
+            value: t.net_amount || 0,
+            status: "Processado",
+            date: transferEconomicDate(t),
+          })),
+        ...commissions
+          .filter((c) => String(c.status).toUpperCase() === "PAID")
+          .map((c) => ({
+            id: c.id,
+            description: `Comissão ${c.role ? `- ${c.role}` : ""}`,
+            type: "Comissão",
+            value: commissionPaidValue(c),
+            status: "Paga",
+            date: commissionEconomicDate(c),
+          })),
+      ],
       dateKey: "date",
     });
-  }, [transactions]);
+  }, [charges, transfers, commissions]);
 
   const handleExportAgents = useCallback(() => {
     setExportConfig({
@@ -841,6 +1112,7 @@ export function Reports() {
                 onDrillDownLeadStatus={handleDrillDownLeadStatus}
                 onDrillDownDealStage={handleDrillDownDealStage}
                 onDrillDownPropertyType={handleDrillDownPropertyType}
+                dre={dre}
               />
             )}
             {activeTab === "sales" && (
@@ -874,6 +1146,10 @@ export function Reports() {
                 revenueByStatusData={revenueByStatusData}
                 cashFlowData={cashFlowData}
                 onDrillDownRevenueStatus={handleDrillDownRevenueStatus}
+                dre={dre}
+                prevDre={prevDre}
+                financeCurrent={financeCurrent}
+                dimensionFilterActive={!serverAggregateApplies}
               />
             )}
             {activeTab === "performance" && <PerformanceTab analytics={analytics} agentRadarData={agentRadarData} />}
@@ -899,7 +1175,13 @@ function OverviewTab({
   onDrillDownLeadStatus,
   onDrillDownDealStage,
   onDrillDownPropertyType,
+  dre,
 }: any) {
+  // Receita = soma dos buckets de receita da DRE. net_cents é receita −
+  // despesa e não cabe no cartão de receita (a despesa tem cartão próprio).
+  const revenueTotal = dre
+    ? dre.revenue.reduce((sum: number, bucket: { total_cents: number }) => sum + bucket.total_cents, 0) / 100
+    : analytics.totalRevenue;
   const compChange = (cur: number, prev: number) => (prev !== 0 ? ((cur - prev) / prev) * 100 : 0);
   const { focusMode } = useFocusMode();
 
@@ -927,8 +1209,8 @@ function OverviewTab({
               />
               <ReportKPICard
                 label="Receita Total"
-                value={currency(analytics.totalRevenue)}
-                change={compChange(analytics.totalRevenue, prevAnalytics.totalRevenue)}
+                value={currency(revenueTotal)}
+                change={compChange(revenueTotal, prevAnalytics.totalRevenue)}
                 changeLabel="vs. periodo anterior"
                 icon={DollarSign}
                 iconBg="bg-status-ok-soft"
@@ -971,7 +1253,7 @@ function OverviewTab({
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
         >
           <ComparisonIndicator currentValue={analytics.portfolioValue} previousValue={prevAnalytics.portfolioValue} format={currency} label="Atual" previousLabel="Anterior" />
-          <ComparisonIndicator currentValue={analytics.totalRevenue} previousValue={prevAnalytics.totalRevenue} format={currency} label="Receita Atual" previousLabel="Receita Ant." />
+          <ComparisonIndicator currentValue={revenueTotal} previousValue={prevAnalytics.totalRevenue} format={currency} label="Receita Atual" previousLabel="Receita Ant." />
           <ComparisonIndicator currentValue={analytics.totalLeads} previousValue={prevAnalytics.totalLeads} format={(v) => String(v)} label="Leads Atual" previousLabel="Leads Ant." />
           <ComparisonIndicator currentValue={analytics.pipelineValue} previousValue={prevAnalytics.pipelineValue} format={currency} label="Pipeline Atual" previousLabel="Pipeline Ant." />
         </motion.div>
@@ -986,8 +1268,8 @@ function OverviewTab({
               <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(value) => currency(Number(value))} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="receita" name="Receita" fill={COLORS.primary} radius={[4, 4, 0, 0]} className="cursor-pointer" />
-              <Bar dataKey="despesa" name="Despesa" fill={COLORS.rose} radius={[4, 4, 0, 0]} className="cursor-pointer" />
+              <Bar dataKey="receita" name="Receita" fill={COLORS.primary} radius={[4, 4, 0, 0]} className="cursor-pointer"  isAnimationActive={false} />
+              <Bar dataKey="despesa" name="Despesa" fill={COLORS.rose} radius={[4, 4, 0, 0]} className="cursor-pointer"  isAnimationActive={false} />
             </BarChart>
           </RC>
         </ChartCard>
@@ -1005,7 +1287,7 @@ function OverviewTab({
                 dataKey="value"
                 onClick={(entry: any) => onDrillDownPropertyType(entry.name)}
                 className="cursor-pointer"
-              >
+ isAnimationActive={false}>
                 {propertyTypeData.map((_: any, i: number) => (
                   <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                 ))}
@@ -1037,7 +1319,7 @@ function OverviewTab({
                 contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
                 formatter={(value, name) => [name === "valor" ? currency(Number(value)) : value, name === "valor" ? "Valor" : "Quantidade"]}
               />
-              <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]} />
+              <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]}  isAnimationActive={false} />
             </BarChart>
           </RC>
         </ChartCard>
@@ -1197,24 +1479,16 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
               <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Area type="monotone" dataKey="vendas" name="Vendas" stroke={COLORS.primary} fill="url(#gradVendas)" strokeWidth={2} />
-              <Area type="monotone" dataKey="locacoes" name="Locações" stroke={COLORS.emerald} fill="url(#gradLocacoes)" strokeWidth={2} />
+              <Area type="monotone" dataKey="vendas" name="Vendas" stroke={COLORS.primary} fill="url(#gradVendas)" strokeWidth={2}  isAnimationActive={false} />
+              <Area type="monotone" dataKey="locacoes" name="Locações" stroke={COLORS.emerald} fill="url(#gradLocacoes)" strokeWidth={2}  isAnimationActive={false} />
             </AreaChart>
           </RC>
         </ChartCard>
 
         <ChartCard title="Imóveis por Status" subtitle="Distribuição do portfolio" delay={0.15}>
-          <RC height={300}>
-            <RechartsPie>
-              <Pie data={propertyStatusData} cx="50%" cy="50%" innerRadius={50} outerRadius={85} paddingAngle={2} dataKey="value">
-                {propertyStatusData.map((_: any, i: number) => (
-                  <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
-              <Legend wrapperStyle={{ fontSize: 10 }} />
-            </RechartsPie>
-          </RC>
+          <div className="flex h-[300px] items-center justify-center">
+            <Donut data={propertyStatusData} colors={PIE_COLORS} />
+          </div>
         </ChartCard>
       </div>
 
@@ -1226,8 +1500,8 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
             <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`} />
             <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar dataKey="valorVendas" name="Volume Vendas" fill={COLORS.primary} radius={[4, 4, 0, 0]} />
-            <Bar dataKey="valorLocacoes" name="Volume Locações" fill={COLORS.teal} radius={[4, 4, 0, 0]} />
+            <Bar dataKey="valorVendas" name="Volume Vendas" fill={COLORS.primary} radius={[4, 4, 0, 0]}  isAnimationActive={false} />
+            <Bar dataKey="valorLocacoes" name="Volume Locações" fill={COLORS.teal} radius={[4, 4, 0, 0]}  isAnimationActive={false} />
           </BarChart>
         </RC>
       </ChartCard>
@@ -1239,27 +1513,18 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground">Comissões Geradas</h3>
-            <p className="text-caption text-muted-foreground">Total de comissoes sobre contratos ativos</p>
+            <p className="text-caption text-muted-foreground">
+              {"Soma das comissões registradas"}{analytics.commissionCount > 0 ? ` (${analytics.commissionCount})` : ""}
+            </p>
           </div>
         </div>
         <p className="text-3xl font-bold text-foreground">{currency(analytics.totalCommissions)}</p>
-        <div className="mt-3 h-2 bg-muted rounded-full overflow-hidden">
-          <div className="h-full bg-gradient-to-r from-violet-500 to-primary-500 rounded-full" style={{ width: "72%" }} />
-        </div>
-        <p className="text-xs text-muted-foreground mt-2">72% da meta trimestral atingida</p>
       </div>
 
       <ChartCard title="Distribuição por Tipo de Imóvel" subtitle="Segmentação do portfólio" delay={0.25}>
-        <RC height={280}>
-          <RechartsPie>
-            <Pie data={propertyTypeData} cx="50%" cy="50%" innerRadius={60} outerRadius={95} paddingAngle={3} dataKey="value">
-              {propertyTypeData.map((_: any, i: number) => (
-                <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-              ))}
-            </Pie>
-            <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
-          </RechartsPie>
-        </RC>
+        <div className="flex h-[280px] items-center justify-center">
+          <Donut data={propertyTypeData} colors={PIE_COLORS} />
+        </div>
       </ChartCard>
     </div>
   );
@@ -1374,7 +1639,7 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
                 paddingAngle={3}
                 dataKey="value"
                 label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
-              >
+ isAnimationActive={false}>
                 {leadSourceData.map((_: any, i: number) => (
                   <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                 ))}
@@ -1405,8 +1670,8 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
               formatter={(v, name) => [name === "valor" ? currency(Number(v)) : v, name === "valor" ? "Valor" : "Quantidade"]}
             />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]} />
-            <Bar dataKey="valor" name="Valor" fill={COLORS.emerald} radius={[0, 4, 4, 0]} />
+            <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]}  isAnimationActive={false} />
+            <Bar dataKey="valor" name="Valor" fill={COLORS.emerald} radius={[0, 4, 4, 0]}  isAnimationActive={false} />
           </BarChart>
         </RC>
       </ChartCard>
@@ -1449,7 +1714,25 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
   );
 }
 
-function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueData, revenueByStatusData, cashFlowData, onDrillDownRevenueStatus }: any) {
+function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueData, revenueByStatusData, cashFlowData, onDrillDownRevenueStatus, dre, prevDre, financeCurrent, dimensionFilterActive }: any) {
+  // Procedência dos números. O agregado do servidor (DRE) é autoritativo, mas
+  // não sabe filtrar por imóvel nem corretor; com esses filtros ativos o total
+  // passa a ser calculado localmente sobre as listas já filtradas.
+  const origem = dimensionFilterActive ? "filtro de imóvel/corretor aplicado" : "consolidado do período";
+  // Totais autoritativos do servidor quando presentes; a fronteira local é o
+  // fallback para antes da resposta chegar.
+  // Receita = soma dos buckets de receita da DRE. net_cents é receita −
+  // despesa e não cabe no cartão de receita (a despesa tem cartão próprio).
+  const revenueTotal = dre
+    ? dre.revenue.reduce((sum: number, bucket: { total_cents: number }) => sum + bucket.total_cents, 0) / 100
+    : analytics.totalRevenue;
+  const expensesTotal = dre ? dre.expense.reduce((sum: number, b: { total_cents: number }) => sum + b.total_cents, 0) / 100 : analytics.totalExpenses;
+  const prevRevenueTotal = prevDre
+    ? prevDre.revenue.reduce((sum: number, b: { total_cents: number }) => sum + b.total_cents, 0) / 100
+    : prevAnalytics.totalRevenue;
+  const prevExpensesTotal = prevDre
+    ? prevDre.expense.reduce((sum: number, b: { total_cents: number }) => sum + b.total_cents, 0) / 100
+    : prevAnalytics.totalExpenses;
   const compChange = (cur: number, prev: number) => (prev !== 0 ? ((cur - prev) / prev) * 100 : 0);
   const { focusMode } = useFocusMode();
 
@@ -1466,8 +1749,8 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <ReportKPICard
                 label="Receita Total"
-                value={currency(analytics.totalRevenue)}
-                change={compChange(analytics.totalRevenue, prevAnalytics.totalRevenue)}
+                value={currency(revenueTotal)}
+                change={compChange(revenueTotal, prevAnalytics.totalRevenue)}
                 icon={ArrowUpRight}
                 iconBg="bg-status-ok-soft"
                 iconColor="text-status-ok"
@@ -1476,8 +1759,8 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
               />
               <ReportKPICard
                 label="Despesas Totais"
-                value={currency(analytics.totalExpenses)}
-                change={compChange(analytics.totalExpenses, prevAnalytics.totalExpenses)}
+                value={currency(expensesTotal)}
+                change={compChange(expensesTotal, prevAnalytics.totalExpenses)}
                 icon={ArrowDownRight}
                 iconBg="bg-status-critical-soft"
                 iconColor="text-status-critical"
@@ -1503,6 +1786,11 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
                 delay={0.15}
               />
             </div>
+            {/* Sem isto, o operador não saberia se o número é o consolidado
+                do período ou o recorte por imóvel/corretor. */}
+            <p className="mt-3 text-xs text-muted-foreground">
+              Origem dos totais: {origem}.
+            </p>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1514,8 +1802,8 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
           exit={{ opacity: 0, height: 0 }}
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
         >
-          <ComparisonIndicator currentValue={analytics.totalRevenue} previousValue={prevAnalytics.totalRevenue} format={currency} label="Receita Atual" previousLabel="Receita Ant." />
-          <ComparisonIndicator currentValue={analytics.totalExpenses} previousValue={prevAnalytics.totalExpenses} format={currency} label="Despesas Atual" previousLabel="Despesas Ant." />
+          <ComparisonIndicator currentValue={revenueTotal} previousValue={prevRevenueTotal} format={currency} label="Receita Atual" previousLabel="Receita Ant." />
+          <ComparisonIndicator currentValue={expensesTotal} previousValue={prevExpensesTotal} format={currency} label="Despesas Atual" previousLabel="Despesas Ant." />
           <ComparisonIndicator currentValue={analytics.paidRevenue} previousValue={prevAnalytics.paidRevenue} format={currency} label="Recebido" previousLabel="Receb. Ant." />
           <ComparisonIndicator currentValue={analytics.overdueRevenue} previousValue={prevAnalytics.overdueRevenue} format={currency} label="Inadimplencia" previousLabel="Inadimp. Ant." />
         </motion.div>
@@ -1540,14 +1828,14 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
               <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Area type="monotone" dataKey="entradas" name="Entradas" stroke={COLORS.emerald} fill="url(#gradEntrada)" strokeWidth={2} />
-              <Area type="monotone" dataKey="saidas" name="Saidas" stroke={COLORS.rose} fill="url(#gradSaida)" strokeWidth={2} />
-              <Line type="monotone" dataKey="saldo" name="Saldo" stroke={COLORS.primary} strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 3, fill: COLORS.primary }} />
+              <Area type="monotone" dataKey="entradas" name="Entradas" stroke={COLORS.emerald} fill="url(#gradEntrada)" strokeWidth={2}  isAnimationActive={false} />
+              <Area type="monotone" dataKey="saidas" name="Saidas" stroke={COLORS.rose} fill="url(#gradSaida)" strokeWidth={2}  isAnimationActive={false} />
+              <Line type="monotone" dataKey="saldo" name="Saldo" stroke={COLORS.primary} strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 3, fill: COLORS.primary }}  isAnimationActive={false} />
             </AreaChart>
           </RC>
         </ChartCard>
 
-        <ChartCard title="Receitas por Status" subtitle="Clique para detalhes" delay={0.15}>
+        <ChartCard title="Cobranças por Status" subtitle="Carteira arrecadada, pendente e vencida -- clique para detalhes" delay={0.15}>
           <RC height={300}>
             <RechartsPie>
               <Pie
@@ -1561,7 +1849,7 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
                 label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
                 onClick={(entry: any) => onDrillDownRevenueStatus(entry.name)}
                 className="cursor-pointer"
-              >
+ isAnimationActive={false}>
                 {revenueByStatusData.map((entry: any, i: number) => (
                   <Cell key={i} fill={entry.fill} />
                 ))}
@@ -1580,9 +1868,9 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
             <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
             <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Line type="monotone" dataKey="receita" name="Receita" stroke={COLORS.emerald} strokeWidth={2.5} dot={{ r: 3 }} />
-            <Line type="monotone" dataKey="despesa" name="Despesa" stroke={COLORS.rose} strokeWidth={2.5} dot={{ r: 3 }} />
-            <Line type="monotone" dataKey="lucro" name="Lucro" stroke={COLORS.primary} strokeWidth={2.5} dot={{ r: 3 }} />
+            <Line type="monotone" dataKey="receita" name="Receita" stroke={COLORS.emerald} strokeWidth={2.5} dot={{ r: 3 }}  isAnimationActive={false} />
+            <Line type="monotone" dataKey="despesa" name="Despesa" stroke={COLORS.rose} strokeWidth={2.5} dot={{ r: 3 }}  isAnimationActive={false} />
+            <Line type="monotone" dataKey="lucro" name="Lucro" stroke={COLORS.primary} strokeWidth={2.5} dot={{ r: 3 }}  isAnimationActive={false} />
           </LineChart>
         </RC>
       </ChartCard>
@@ -1593,9 +1881,9 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
         </div>
         <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-6">
           {[
-            { label: "Receita Recebida", value: analytics.paidRevenue, color: "text-status-ok", bg: "bg-status-ok-soft", icon: CheckCircle2 },
-            { label: "A Receber (Pendente)", value: analytics.pendingRevenue, color: "text-status-warning", bg: "bg-status-warning-soft", icon: Clock },
-            { label: "Em Atraso", value: analytics.overdueRevenue, color: "text-status-critical", bg: "bg-status-critical-soft", icon: AlertCircle },
+            { label: "Receita Recebida", value: financeCurrent.received, color: "text-status-ok", bg: "bg-status-ok-soft", icon: CheckCircle2 },
+            { label: "A Receber (Pendente)", value: financeCurrent.pending, color: "text-status-warning", bg: "bg-status-warning-soft", icon: Clock },
+            { label: "Em Atraso", value: financeCurrent.overdue, color: "text-status-critical", bg: "bg-status-critical-soft", icon: AlertCircle },
           ].map((item) => (
             <div key={item.label} className="flex items-center gap-4">
               <div className={clsx("w-12 h-12 rounded-xl flex items-center justify-center", item.bg)}>
