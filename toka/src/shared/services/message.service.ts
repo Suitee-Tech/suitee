@@ -36,6 +36,7 @@ export interface Message {
   sender_id: string;
   sender_name: string;
   sender_avatar?: string;
+  sender_avatar_url?: string;
   content: string;
   content_type: ContentType;
   attachments?: Attachment[];
@@ -86,6 +87,7 @@ export interface Channel {
   type: ChannelType;
   status: ChannelStatus;
   participants: Participant[];
+  participant_profiles?: Pick<Participant, "id" | "name" | "avatar_url">[];
   entity_id?: string;
   entity_type?: string;
   created_by: string;
@@ -141,6 +143,21 @@ export interface MessageTemplate {
   created_at: string;
 }
 
+export function normalizeMessageChannel(channel: Channel): Channel {
+ const profiles = new Map((channel.participant_profiles || []).map((profile) => [profile.id, profile]));
+ return {
+  ...channel,
+  participants: (channel.participants || []).map((participant) => {
+   const base = typeof participant === 'string' ? { id: participant, name: participant, role: 'member' as const, joined_at: '' } : participant;
+   return { ...base, ...profiles.get(base.id) };
+  }),
+ };
+}
+
+export function getOtherChannelParticipant(channel: Channel, accountId: string): Participant | undefined {
+ return normalizeMessageChannel(channel).participants.find((participant) => participant.id !== accountId);
+}
+
 class MessageService {
   private readonly baseUrl = "/channels";
 
@@ -153,12 +170,12 @@ class MessageService {
     const params: Record<string, string> = {};
     if (entityId) params.entity_id = entityId;
     const response = await api.get<{ data: Channel[] }>(this.baseUrl, { params });
-    return response.data?.data || [];
+    return (response.data?.data || []).map(normalizeMessageChannel);
   }
 
   async getChannel(id: string): Promise<Channel> {
     const response = await api.get<{ data: Channel }>(`${this.baseUrl}/${id}`);
-    return response.data?.data;
+    return normalizeMessageChannel(response.data?.data);
   }
 
   async createChannel(data: CreateChannelDTO): Promise<Channel> {

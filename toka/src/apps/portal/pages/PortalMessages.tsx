@@ -1,3 +1,4 @@
+import { getMediaUrl } from '../../../shared/media';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -44,6 +45,7 @@ import {
   formatPortalConversationTime,
   formatPortalMessageDate,
   getPortalChannelName,
+  getPortalChannelAvatar,
   getPortalChannelSubtitle,
   getPortalInitials,
   getPortalMessageSender,
@@ -386,6 +388,7 @@ export function PortalMessages() {
         ) : (
           filteredChannels.map((channel) => {
             const name = getPortalChannelName(channel, myAccountId, brokerInfo?.name);
+            const avatar = getPortalChannelAvatar(channel, myAccountId);
             const isActive = activeChannel?.id === channel.id;
             const unreadCount = channel.unread_count || 0;
             return (
@@ -399,8 +402,8 @@ export function PortalMessages() {
                 )}
               >
                 <div className="relative mt-0.5 flex size-11 shrink-0 items-center justify-center rounded-full bg-primary-100 font-bold text-primary-700">
-                  {brokerInfo?.avatar && channel.type === 'direct' ? (
-                    <img src={brokerInfo.avatar} alt="" className="size-11 rounded-full object-cover" />
+                  {avatar ? (
+                    <img src={getMediaUrl(avatar)} alt="" className="size-11 rounded-full object-cover" />
                   ) : getPortalInitials(name)}
                   {channel.is_pinned && (
                     <span className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-status-warning text-white">
@@ -467,8 +470,8 @@ export function PortalMessages() {
                   <Menu className="size-5" />
                 </Button>
                 <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-100 font-bold text-primary-700">
-                  {brokerInfo?.avatar && activeChannel.type === 'direct' ? (
-                    <img src={brokerInfo.avatar} alt="" className="size-full object-cover" />
+                  {getPortalChannelAvatar(activeChannel, myAccountId) ? (
+                    <img src={getMediaUrl(getPortalChannelAvatar(activeChannel, myAccountId)!)} alt="" className="size-full object-cover" />
                   ) : getPortalInitials(channelName)}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -609,7 +612,7 @@ export function PortalMessages() {
                     <div key={item.id} className={clsx('group mb-3 flex items-end gap-2', isMe ? 'justify-end' : 'justify-start')}>
                       {!isMe && (
                         <div className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-100 text-[10px] font-bold text-primary-700">
-                          {senderAvatar ? <img src={senderAvatar} alt="" className="size-full object-cover" /> : getPortalInitials(senderName)}
+                          {senderAvatar ? <img src={getMediaUrl(senderAvatar)} alt="" className="size-full object-cover" /> : getPortalInitials(senderName)}
                         </div>
                       )}
                       <div className={clsx('relative min-w-0 max-w-[82%] md:max-w-[70%]', isMe && 'order-first')}>

@@ -43,6 +43,8 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import {
   messageService,
+  normalizeMessageChannel,
+  getOtherChannelParticipant,
   type Channel,
   type Message,
   type ChannelType,
@@ -142,24 +144,25 @@ export function Messages() {
 
     channels.forEach((c) => {
       c.participants?.forEach((p) => {
-        const participant = typeof p === "string" ? { id: p, name: p } : p;
-        if (!map.has(participant.id) || map.get(participant.id)?.name === participant.id) {
-          if (participant.name && participant.name !== participant.id) {
-            map.set(participant.id, { name: participant.name, avatar: (participant as any).avatar_url });
-          }
+        const participant = typeof p === "string" ? { id: p, name: p, avatar_url: undefined } : p;
+        const known = map.get(participant.id);
+        if (participant.name && participant.name !== participant.id) {
+          map.set(participant.id, { name: participant.name, avatar: participant.avatar_url || known?.avatar });
+        } else if (participant.avatar_url && known) {
+          map.set(participant.id, { ...known, avatar: participant.avatar_url });
         }
       });
 
       if (c.last_message) {
         if (!map.has(c.last_message.sender_id) || map.get(c.last_message.sender_id)?.name === c.last_message.sender_id) {
-          map.set(c.last_message.sender_id, { name: c.last_message.sender_name, avatar: c.last_message.sender_avatar });
+          map.set(c.last_message.sender_id, { name: c.last_message.sender_name, avatar: c.last_message.sender_avatar_url || c.last_message.sender_avatar });
         }
       }
     });
 
     messages.forEach((m) => {
       if (!map.has(m.sender_id) || map.get(m.sender_id)?.name === m.sender_id) {
-        map.set(m.sender_id, { name: m.sender_name, avatar: m.sender_avatar });
+        map.set(m.sender_id, { name: m.sender_name, avatar: m.sender_avatar_url || m.sender_avatar });
       }
     });
 
@@ -259,6 +262,11 @@ export function Messages() {
     });
   }, [activeChannel?.participants, knownUsersMap]);
 
+  const activeChannelParticipant = activeChannel ? getOtherChannelParticipant(activeChannel, userId) : undefined;
+  const activeChannelAvatar = activeChannelParticipant
+    ? resolveParticipantAvatar(activeChannelParticipant.id, activeChannelParticipant.avatar_url)
+    : activeChannel?.avatar_url;
+
   const [typingUsers, setTypingUsers] = useState<Record<string, { userId: string; senderName: string; timeoutId: NodeJS.Timeout }>>({});
 
   const activeChannelIdRef = useRef(activeChannelId);
@@ -287,8 +295,8 @@ export function Messages() {
   const channelDisplayName = useMemo(() => {
     if (!activeChannel) return "";
     if (activeChannel.type !== "direct") return activeChannel.name || "Conversa";
-    const other = (activeChannel.participants || []).find((p) => String(p) !== String(userId));
-    if (other) return resolveParticipantName(String(other), "Conversa");
+    const other = getOtherChannelParticipant(activeChannel, userId);
+    if (other) return resolveParticipantName(other.id, other.name);
     return activeChannel.name || "Conversa";
   }, [activeChannel, userId, resolveParticipantName]);
 
@@ -421,13 +429,16 @@ export function Messages() {
           );
         }
       } else if (event.type === "channel_created") {
-        const ch = event.payload as Channel;
+        const ch = normalizeMessageChannel(event.payload as Channel);
         setChannels((prev) => {
           if (!prev.find((c) => c.id === ch.id)) {
             return [ch, ...prev];
           }
           return prev;
         });
+        void messageService.getChannel(ch.id).then((channel) => {
+          setChannels((current) => current.map((item) => item.id === channel.id ? { ...item, participants: channel.participants, participant_profiles: channel.participant_profiles } : item));
+        }).catch(() => {});
       } else if (event.type === "message_edited") {
         const { channel_id, message_id, content } = event.payload;
         if (channel_id === currentChannelId) {
@@ -454,8 +465,8 @@ export function Messages() {
         const { channel_id, participant_id } = event.payload;
         setChannels((prev) =>
           prev.map((c) => {
-            if (c.id === channel_id && !c.participants.includes(participant_id)) {
-              return { ...c, participants: [...c.participants, participant_id] };
+            if (c.id === channel_id && !c.participants.some((p) => (typeof p === "string" ? p : p.id) === participant_id)) {
+              return { ...c, participants: [...c.participants, { id: participant_id, name: participant_id, role: "member" as const, joined_at: "" }] };
             }
             return c;
           }),
@@ -465,7 +476,7 @@ export function Messages() {
         setChannels((prev) =>
           prev.map((c) => {
             if (c.id === channel_id) {
-              return { ...c, participants: c.participants.filter((p) => p !== participant_id) };
+              return { ...c, participants: c.participants.filter((p) => (typeof p === "string" ? p : p.id) !== participant_id) };
             }
             return c;
           }),
@@ -490,14 +501,14 @@ export function Messages() {
 
     if (channelSearch.trim()) {
       const q = channelSearch.toLowerCase();
-      list = list.filter((c) => c.name.toLowerCase().includes(q) || c.last_message?.content.toLowerCase().includes(q));
+      list = list.filter((c) => c.name.toLowerCase().includes(q) || c.participants.some((p) => resolveParticipantName(typeof p === "string" ? p : p.id, typeof p === "string" ? p : p.name).toLowerCase().includes(q)) || c.last_message?.content.toLowerCase().includes(q));
     }
     return [...list].sort((a, b) => {
       if (a.is_pinned && !b.is_pinned) return -1;
       if (!a.is_pinned && b.is_pinned) return 1;
       return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
     });
-  }, [channels, channelFilter, channelSearch]);
+  }, [channels, channelFilter, channelSearch, resolveParticipantName]);
 
   const messagesWithDates = useMemo(() => {
     const result: Array<{ type: "date"; date: string } | { type: "message"; msg: Message }> = [];
@@ -1176,8 +1187,8 @@ export function Messages() {
               </Button>
               {activeChannel.type === "direct" ? (
                 <Avatar className="w-10 h-10 flex-shrink-0">
-                  {resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url) && (
-                    <AvatarImage src={getMediaUrl(resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url)!)} alt="Avatar" />
+                  {activeChannelAvatar && (
+                    <AvatarImage src={getMediaUrl(activeChannelAvatar!)} alt="Avatar" />
                   )}
                   <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(activeChannel.id))}>
                     {getInitials(channelDisplayName)}
@@ -1345,8 +1356,8 @@ export function Messages() {
                     <div className={clsx("flex items-end gap-1.5 sm:gap-2 max-w-[85%] sm:max-w-[75%] lg:max-w-[65%]", isMe ? "flex-row-reverse" : "")}>
                       {!isMe && (
                         <Avatar className="w-6 h-6 sm:w-8 sm:h-8 flex-shrink-0 mb-1" title={resolveParticipantName(msg.sender_id, msg.sender_name)}>
-                          {resolveParticipantAvatar(msg.sender_id, (msg as any).sender_avatar_url) && (
-                            <AvatarImage src={getMediaUrl(resolveParticipantAvatar(msg.sender_id, (msg as any).sender_avatar_url)!)} alt="Avatar" />
+                          {resolveParticipantAvatar(msg.sender_id, msg.sender_avatar_url || msg.sender_avatar) && (
+                            <AvatarImage src={getMediaUrl(resolveParticipantAvatar(msg.sender_id, msg.sender_avatar_url || msg.sender_avatar)!)} alt="Avatar" />
                           )}
                           <AvatarFallback className={clsx("text-white text-[11px] font-bold", avatarColor(msg.sender_id))}>{getInitials(resolveParticipantName(msg.sender_id, msg.sender_name))}</AvatarFallback>
                         </Avatar>
@@ -1789,9 +1800,9 @@ export function Messages() {
               <div className="px-5 py-6 flex flex-col items-center text-center border-b border-border ">
                 <div className={clsx("w-20 h-20 rounded-2xl flex items-center justify-center text-white font-bold text-2xl mb-3", avatarColor(activeChannel.id))}>
                   {activeChannel.type === "direct" ? (
-                    resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url) ? (
+                    activeChannelAvatar ? (
                       <img
-                        src={getMediaUrl(resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url)!)}
+                        src={getMediaUrl(activeChannelAvatar!)}
                         alt="Avatar"
                         className="w-full h-full object-cover rounded-full shrink-0"
                       />

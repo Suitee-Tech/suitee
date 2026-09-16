@@ -190,8 +190,8 @@
     "semantic_hash": "e1b7e5e296034c43d8bf628972cde788"
   },
   "pkg/clients/comm_client.go": {
-    "mtime": 1788726780.7810812,
-    "ast_hash": "5ec960e2228c0d89533fae10f57386b6",
+    "mtime": 1789581931.6428957,
+    "ast_hash": "1229318c350966054c66307aef3c37d6",
     "semantic_hash": ""
   },
   "pkg/clients/core_client.go": {
@@ -1595,8 +1595,8 @@
     "semantic_hash": ""
   },
   "toca-comm/internal/domain/message/message.go": {
-    "mtime": 1785458079.0473063,
-    "ast_hash": "4ee94660fe0d36dbb3993f41b41d7a0e",
+    "mtime": 1789581931.6480973,
+    "ast_hash": "a3bc95b2dfa3602f3b795160837cca5c",
     "semantic_hash": ""
   },
   "toca-comm/internal/domain/notification/inapp.go": {
@@ -1685,8 +1685,8 @@
     "semantic_hash": "da0935a3142346ddf326da872cb40c97"
   },
   "toca-comm/internal/service/message_service.go": {
-    "mtime": 1788726753.2218554,
-    "ast_hash": "40120181910f8c1b4e94bb34a38efaed",
+    "mtime": 1789581931.6425414,
+    "ast_hash": "2f30c1eca393f3f61036b17f103d6245",
     "semantic_hash": ""
   },
   "toca-comm/internal/service/message_service_participant.go": {
@@ -6710,8 +6710,8 @@
     "semantic_hash": "528af37b33e75546621abcd4a0be4165"
   },
   "toka/src/apps/portal/hooks/usePortalChannels.ts": {
-    "mtime": 1788955145.5140934,
-    "ast_hash": "514a3bb36dba168a547d0099ba19cf35",
+    "mtime": 1789582265.7106564,
+    "ast_hash": "1f23b2db83e11683d282e393df576efd",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/hooks/usePortalRealtimeSync.ts": {
@@ -6780,8 +6780,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMessages.tsx": {
-    "mtime": 1788954889.5353072,
-    "ast_hash": "cff424ac0872acbcb329f91d777e84d1",
+    "mtime": 1789582265.7129817,
+    "ast_hash": "76b58a37dd9c176cda09db4e56e459f1",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalNotifications.tsx": {
@@ -8025,8 +8025,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Messages.tsx": {
-    "mtime": 1788726714.1735706,
-    "ast_hash": "a266200ad04900d3aaf95e3de4581216",
+    "mtime": 1789582265.707458,
+    "ast_hash": "ffe62850e8a39de6ee466571c25154ab",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Notifications.tsx": {
@@ -8325,8 +8325,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/services/message.service.ts": {
-    "mtime": 1785447297.0286987,
-    "ast_hash": "ad20aa8975ee4b2551274c68d90aad6e",
+    "mtime": 1789582312.3399818,
+    "ast_hash": "ec47747155b29d32076d52d4ef92a7f8",
     "semantic_hash": ""
   },
   "toka/src/shared/services/notification.service.ts": {
@@ -8915,8 +8915,8 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1785358393.1246994,
-    "ast_hash": "7586bb07f9d698c3c7beffa6a9891fca",
+    "mtime": 1789577612.3889973,
+    "ast_hash": "59b0159c45e4dba1313ecef63fa44f0f",
     "semantic_hash": ""
   },
   "docker-compose.local-db.yml": {
@@ -10170,8 +10170,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Messages/ChannelSidebar.tsx": {
-    "mtime": 1784339973.6702802,
-    "ast_hash": "c07c424d216036845fd83d42c80dd666",
+    "mtime": 1789581992.1864805,
+    "ast_hash": "532278e0b83381dec8d1e6f2c4d843cd",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Messages/StatusPanels.tsx": {
@@ -11890,13 +11890,13 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMessages.presentation.test.ts": {
-    "mtime": 1788954889.6007152,
-    "ast_hash": "a7f40d7961d9db7d20333898f2848cc0",
+    "mtime": 1789582127.08854,
+    "ast_hash": "11b59d54439811f03b03427f5be7065e",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMessages.presentation.ts": {
-    "mtime": 1788954889.469121,
-    "ast_hash": "ecb4f9070cc23d1541cb19bdfcdebba1",
+    "mtime": 1789582265.7114303,
+    "ast_hash": "1d41a0db002185aba78367556725acf0",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMessages.test.tsx": {
@@ -12572,6 +12572,31 @@
   "toka/src/shared/utils/chatStreamRecovery.test.ts": {
     "mtime": 1789565446.456967,
     "ast_hash": "f0dcfbb3578f8ddc4775c2aa646c1d37",
+    "semantic_hash": ""
+  },
+  "toca-comm/internal/repository/participant_profiles.go": {
+    "mtime": 1789582058.0776794,
+    "ast_hash": "01ec7a1983432642aef2a60089957b74",
+    "semantic_hash": ""
+  },
+  "toca-comm/internal/service/participant_profiles.go": {
+    "mtime": 1789581931.6424973,
+    "ast_hash": "58874e1d9a6437752c988d2da1b4bdaf",
+    "semantic_hash": ""
+  },
+  "toca-comm/internal/service/participant_profiles_test.go": {
+    "mtime": 1789582127.083018,
+    "ast_hash": "fd192425bd3b7f2cd46801f142752e97",
+    "semantic_hash": ""
+  },
+  "toka/src/apps/portal/utils/channelParticipants.ts": {
+    "mtime": 1789582265.7091522,
+    "ast_hash": "63c4f923220b43adad5094567cd19b55",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/services/message.service.test.ts": {
+    "mtime": 1789582312.3593206,
+    "ast_hash": "bb3f61b18fde5f086d7ea44fb49e0c94",
     "semantic_hash": ""
   }
 }
