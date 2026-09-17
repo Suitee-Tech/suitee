@@ -32,7 +32,7 @@ func (h *DealHandler) GetMyDealAppointments(c *gin.Context) {
 			response.Forbidden(c, "access denied")
 			return
 		}
-		response.Success(c, "Appointments temporarily unavailable", []*portal.Appointment{})
+		response.Error(c, http.StatusServiceUnavailable, clients.ErrCalendarUnavailable.Error())
 		return
 	}
 	out := make([]*portal.Appointment, 0, len(appts))
@@ -41,6 +41,8 @@ func (h *DealHandler) GetMyDealAppointments(c *gin.Context) {
 			continue
 		}
 		out = append(out, &portal.Appointment{
+			CanManage:   a.CanManage,
+			UpdatedAt:   a.UpdatedAt,
 			ID:          a.ID,
 			Title:       a.Title,
 			Date:        a.Date,

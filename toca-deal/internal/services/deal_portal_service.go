@@ -161,8 +161,55 @@ func (s *DealService) GetMyDealAppointments(ctx context.Context, accountID, emai
 		return nil, err
 	}
 
-	// Use internal client without forcing tenant logic if calendar supports it
-	return s.calendarClient.ListAppointmentsByDeal(ctx, foundDeal.ID)
+	if s.calendarClient == nil {
+		return nil, clients.ErrCalendarUnavailable
+	}
+	appointments, err := s.calendarClient.ListAppointmentsByDeal(ctx, foundDeal.ID, clients.DealAppointmentScope{
+		TenantID: foundDeal.TenantID,
+		LeadIDs:  portalAppointmentLeadIDs(foundDeal, accountID, email),
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range appointments {
+		if a != nil {
+			a.CanManage = portalAppointmentOwned(foundDeal, a, accountID, email) && portalAppointmentEditable(a)
+		}
+	}
+	return appointments, nil
+}
+
+// Preserve pre-negotiation visits for the authenticated client's own leads.
+func portalAppointmentLeadIDs(d *deal.Deal, accountID, email string) []string {
+	ids := []string{}
+	seen := map[string]bool{}
+	add := func(id string) {
+		if id != "" && !seen[id] {
+			ids = append(ids, id)
+			seen[id] = true
+		}
+	}
+	matches := func(account, address string) bool {
+		return (accountID != "" && account == accountID) || (email != "" && strings.EqualFold(strings.TrimSpace(address), strings.TrimSpace(email)))
+	}
+	for _, party := range d.Parties {
+		if matches(party.AccountID, party.Email) {
+			add(party.LeadID)
+		}
+	}
+	// Legacy deals may have signers without the newer party/lead linkage.
+	if len(ids) == 0 {
+		for _, signer := range d.Signers {
+			if matches(signer.AccountID, signer.Email) && (signer.Role == deal.SignatoryRoleLocatario || signer.Role == deal.SignatoryRoleInquilino || signer.Role == deal.SignatoryRoleComprador) {
+				if d.LeadID != "" {
+					add(d.LeadID)
+				} else {
+					add(d.CustomerID)
+				}
+			}
+		}
+	}
+	return ids
 }
 
 func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, dealID string) ([]*clients.Charge, error) {

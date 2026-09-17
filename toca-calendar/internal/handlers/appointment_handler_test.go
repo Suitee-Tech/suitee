@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -209,6 +210,101 @@ func TestCalendarExplicitClearAndDealLink(t *testing.T) {
 		}
 		if portal && (saved.DealID != "original" || saved.LeadID != "lead" || saved.CustomerAccountID != "client") {
 			t.Fatal("portal identity links changed")
+		}
+	}
+}
+
+type portalAppointmentListRepo struct {
+	appointment.Repository
+	items   []*appointment.Appointment
+	calls   []appointment.ListFilters
+	tenants []string
+	err     error
+}
+
+func (r *portalAppointmentListRepo) List(_ context.Context, tenant string, filter appointment.ListFilters) ([]*appointment.Appointment, int64, error) {
+	r.calls = append(r.calls, filter)
+	r.tenants = append(r.tenants, tenant)
+	if r.err != nil {
+		return nil, 0, r.err
+	}
+	matches := []*appointment.Appointment{}
+	for _, a := range r.items {
+		if a.TenantID != tenant || (filter.DealID != "" && a.DealID != filter.DealID) || (filter.LeadID != "" && a.LeadID != filter.LeadID) {
+			continue
+		}
+		matches = append(matches, a)
+	}
+	end := filter.Offset + filter.Limit
+	if end > int64(len(matches)) {
+		end = int64(len(matches))
+	}
+	return matches[filter.Offset:end], int64(len(matches)), nil
+}
+
+func TestInternalDealAppointmentsPreserveLeadVisitsAndTenant(t *testing.T) {
+	repo := &portalAppointmentListRepo{items: []*appointment.Appointment{
+		{ID: "deal-visit", TenantID: "agency", DealID: "deal", LeadID: "client-lead"},
+		{ID: "lead-visit", TenantID: "agency", LeadID: "client-lead"},
+		{ID: "other-deal", TenantID: "agency", DealID: "another-deal", LeadID: "client-lead"},
+		{ID: "another-client", TenantID: "agency", LeadID: "other-lead"},
+		{ID: "another-agency", TenantID: "other-agency", DealID: "deal", LeadID: "client-lead"},
+	}}
+	// Exercise more than one agenda page, preserving every pre-deal appointment.
+	for i := 0; i < 101; i++ {
+		repo.items = append(repo.items, &appointment.Appointment{ID: fmt.Sprintf("historical-%03d", i), TenantID: "agency", LeadID: "client-lead"})
+	}
+	h := NewAppointmentHandler(services.NewAppointmentService(repo, nil))
+	r := gin.New()
+	r.GET("/deals/:id/appointments", h.ListByDeal)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/deals/deal/appointments?tenant_id=agency&lead_id=client-lead&lead_id=client-lead", nil))
+	if w.Code != 200 {
+		t.Fatalf("%d: %s", w.Code, w.Body.String())
+	}
+	var body struct {
+		Data []*appointment.Appointment `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Data) != 103 {
+		t.Fatalf("missing or duplicated visits: %d", len(body.Data))
+	}
+	ids := map[string]bool{}
+	for _, a := range body.Data {
+		if ids[a.ID] || a.TenantID != "agency" || a.ID == "other-deal" || a.ID == "another-client" {
+			t.Fatalf("leaked or duplicated visit: %+v", a)
+		}
+		ids[a.ID] = true
+	}
+	if !ids["lead-visit"] || !ids["deal-visit"] || len(repo.calls) != 3 {
+		t.Fatalf("visits=%v calls=%+v", ids, repo.calls)
+	}
+	for _, tenant := range repo.tenants {
+		if tenant != "agency" {
+			t.Fatal("lost tenant scope")
+		}
+	}
+}
+
+func TestInternalDealAppointmentsRejectMissingTenantAndReportAgendaFailure(t *testing.T) {
+	for _, tc := range []struct {
+		query   string
+		status  int
+		failure error
+	}{
+		{"", http.StatusForbidden, nil},
+		{"?tenant_id=agency", http.StatusInternalServerError, errors.New("agenda unavailable")},
+	} {
+		repo := &portalAppointmentListRepo{err: tc.failure}
+		h := NewAppointmentHandler(services.NewAppointmentService(repo, nil))
+		r := gin.New()
+		r.GET("/deals/:id/appointments", h.ListByDeal)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", "/deals/deal/appointments"+tc.query, nil))
+		if w.Code != tc.status {
+			t.Fatalf("agenda failure hidden: %d %s", w.Code, w.Body.String())
 		}
 	}
 }
