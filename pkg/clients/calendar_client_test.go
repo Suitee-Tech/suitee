@@ -44,3 +44,25 @@ func TestCalendarVisitErrorsAndScopedRead(t *testing.T) {
 		t.Fatalf("cross-tenant response accepted: %v", err)
 	}
 }
+
+func TestCalendarDealAppointmentsRejectUnscopedAndCrossTenantLists(t *testing.T) {
+	base := NewBaseClient("http://calendar.test")
+	base.InternalAPIKey = "test-key"
+	calls := 0
+	base.HTTPClient.Transport = visitTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.Query().Get("tenant_id") != "agency" || r.Header.Get("X-Internal-Key") != "test-key" {
+			t.Fatal("lost internal tenant scope")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"visit","tenant_id":"other"}]}`)), Header: http.Header{}}, nil
+	})
+	client := &CalendarClient{BaseClient: base}
+	_, err := client.ListAppointmentsByDeal(context.Background(), "deal", DealAppointmentScope{})
+	if !errors.Is(err, ErrCalendarInvalid) || calls != 0 {
+		t.Fatal("unscoped list reached agenda")
+	}
+	_, err = client.ListAppointmentsByDeal(context.Background(), "deal", DealAppointmentScope{TenantID: "agency"})
+	if !errors.Is(err, ErrCalendarUnavailable) {
+		t.Fatalf("cross-tenant list accepted: %v", err)
+	}
+}

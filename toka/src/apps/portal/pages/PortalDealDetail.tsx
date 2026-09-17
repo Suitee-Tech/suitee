@@ -1,3 +1,5 @@
+import { isAxiosError } from "axios";
+import { ConfirmDialog } from "../../../shared/components/ConfirmDialog";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router";
 import {
@@ -174,6 +176,14 @@ export function PortalDealDetail() {
 
   const [property, setProperty] = useState<PortalPropertySummary | null>(null);
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
+  const [editingAppointment, setEditingAppointment] = useState<PortalAppointment | null>(null);
+  const [cancellingAppointment, setCancellingAppointment] = useState<PortalAppointment | null>(null);
+  const [busyAppointmentId, setBusyAppointmentId] = useState<string | null>(null);
+  const editingAppointmentValues = useMemo(() => editingAppointment ? {
+    date: new Date(`${editingAppointment.date}T12:00:00`),
+    startTime: editingAppointment.time, endTime: editingAppointment.end_time,
+    note: editingAppointment.description || "",
+  } : undefined, [editingAppointment]);
   const [appointments, setAppointments] = useState<PortalAppointment[]>([]);
   const [loading, setLoading] = useState(true);
   const [reloadNonce, setReloadNonce] = useState(0);
@@ -204,12 +214,16 @@ export function PortalDealDetail() {
           setSignatureRealtimeNonce((n) => n + 1);
         }
       }
-      if (type === "appointment_update" && payload?.deal_id === id) {
+      if (type === "appointment_update" && (
+        payload?.deal_id === id ||
+        (user?.id && deal?.tenant_id && !payload?.deal_id && payload?.tenant_id === deal.tenant_id && payload?.customer_account_id === user?.id) ||
+        appointments.some((appointment) => appointment.id === payload?.appointment_id)
+      )) {
         setReloadNonce((n) => n + 1);
       }
     });
     return unsubscribe;
-  }, [onMessage, id, invalidateDeal]);
+  }, [onMessage, id, invalidateDeal, deal?.tenant_id, user?.id, appointments]);
 
   useEffect(() => {
     if (!id) {
@@ -441,30 +455,59 @@ export function PortalDealDetail() {
     }
   };
 
-  const handleScheduleSubmit = useCallback(
-    async (data: { date: Date; startTime: string; endTime: string; note?: string }) => {
-      if (!id) return;
-      try {
-        const dateStr = formatDateFns(data.date, "yyyy-MM-dd");
-        await portalService.createDealAppointment(id, {
-          title: "Visita",
-          type: "Visita",
-          date: dateStr,
-          time: data.startTime,
-          end_time: data.endTime,
-          description: data.note || "Agendado via portal",
-        });
-        toast.success("Visita solicitada!");
-        const a = await portalService.getDealAppointments(id);
-        setAppointments(Array.isArray(a) ? a : []);
-        setScheduleModalOpen(false);
-        await invalidateDeal(id);
-      } catch {
-        toast.error("Não foi possível agendar a visita.");
-      }
-    },
-    [id, invalidateDeal],
-  );
+  const refreshAppointmentsAfterAction = useCallback(async () => {
+    if (!id) return;
+    try {
+      const next = await portalService.getDealAppointments(id);
+      setAppointments(Array.isArray(next) ? next : []);
+      setResourceErrors((current) => ({ ...current, appointments: false }));
+    } catch {
+      setResourceErrors((current) => ({ ...current, appointments: true }));
+    }
+  }, [id]);
+
+  const visitActionError = (err: unknown, fallback: string) => {
+    const message = isAxiosError<{ message?: string }>(err) && (err.response?.status ?? 500) < 500
+      ? err.response?.data?.message : undefined;
+    return message || fallback;
+  };
+
+  const handleScheduleSubmit = async (data: { date: Date; startTime: string; endTime: string; note?: string }) => {
+    if (!id) return;
+    const editing = editingAppointment;
+    setBusyAppointmentId(editing?.id || null);
+    try {
+      const payload = { date: formatDateFns(data.date, "yyyy-MM-dd"), time: data.startTime,
+        end_time: data.endTime, description: data.note || "" };
+      const updated = editing
+        ? await portalService.updateDealAppointment(id, editing.id, { ...payload, expected_updated_at: editing.updated_at! })
+        : await portalService.createDealAppointment(id, { ...payload, title: "Visita", type: "Visita" });
+      setAppointments((current) => editing ? current.map((a) => a.id === updated.id ? updated : a) : [...current, updated]);
+      toast.success(editing ? "Horário da visita alterado!" : "Visita solicitada!");
+      setScheduleModalOpen(false);
+      setEditingAppointment(null);
+      void refreshAppointmentsAfterAction();
+    } catch (err) {
+      const message = visitActionError(err, editing ? "Não foi possível alterar o horário da visita." : "Não foi possível agendar a visita.");
+      toast.error(message);
+      throw new Error(message);
+    } finally { setBusyAppointmentId(null); }
+  };
+
+  const handleCancelAppointment = async () => {
+    if (!id || !cancellingAppointment) return;
+    setBusyAppointmentId(cancellingAppointment.id);
+    try {
+      const updated = await portalService.cancelDealAppointment(id, cancellingAppointment.id, cancellingAppointment.updated_at!);
+      setAppointments((current) => current.map((a) => a.id === updated.id ? updated : a));
+      toast.success("Visita cancelada.");
+      setCancellingAppointment(null);
+      void refreshAppointmentsAfterAction();
+    } catch (err) {
+      toast.error(visitActionError(err, "Não foi possível cancelar a visita."));
+      throw err;
+    } finally { setBusyAppointmentId(null); }
+  };
 
   const [chatLoadingDeal, setChatLoadingDeal] = useState(false);
   const handleOpenChatDeal = async () => {
@@ -653,6 +696,10 @@ export function PortalDealDetail() {
                   {chatLoadingDeal ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />}
                   Falar com a imobiliária
                 </Button>
+                <Button variant="outline" onClick={() => scrollToStage("NEGOTIATION")} className="h-11 justify-start rounded-xl">
+                  <CalendarDays className="h-4 w-4" aria-hidden="true" />
+                  Ver agendamentos{appointments.length > 0 ? ` (${appointments.length})` : ""}
+                </Button>
                 {deal.status !== "CANCELLED" && deal.status !== "CONVERTED" && (
                   <Button variant="outline" onClick={() => setScheduleModalOpen(true)} className="h-11 justify-start rounded-xl">
                     <CalendarDays className="h-4 w-4" aria-hidden="true" />
@@ -761,7 +808,10 @@ export function PortalDealDetail() {
                               onRetry={retryLoad}
                               onUpload={handleUpload}
                               onUpdatePartyFields={updateChecklistPartyFields}
-                              onCreateAppointment={() => setScheduleModalOpen(true)}
+                              onCreateAppointment={() => { setEditingAppointment(null); setScheduleModalOpen(true); }}
+                              onRescheduleAppointment={(a) => { setEditingAppointment(a); setScheduleModalOpen(true); }}
+                              onCancelAppointment={setCancellingAppointment}
+                              busyAppointmentId={busyAppointmentId}
                               onOpenChat={handleOpenChatDeal}
                               isChatLoading={chatLoadingDeal}
                               onAcceptProposal={handleAcceptProposal}
@@ -794,10 +844,19 @@ export function PortalDealDetail() {
 
       <AppointmentPickerDialog
         open={scheduleModalOpen}
-        onOpenChange={setScheduleModalOpen}
+        onOpenChange={(open) => { setScheduleModalOpen(open); if (!open) setEditingAppointment(null); }}
+        mode={editingAppointment ? "reschedule" : "create"}
+        defaultValues={editingAppointmentValues}
         onSubmit={handleScheduleSubmit}
-        propertyLabel={property?.title || property?.address}
+        propertyLabel={editingAppointment?.property || property?.title || property?.address}
       />
+
+      <ConfirmDialog open={Boolean(cancellingAppointment)} title="Cancelar visita?" variant="warning"
+        description={<>{cancellingAppointment?.property || property?.title}<br />
+          {cancellingAppointment && formatAppointmentDate(cancellingAppointment.date)} · {cancellingAppointment?.time}
+          <br />A visita será cancelada também na agenda da imobiliária. Para mudar o horário, use “Alterar horário”.</>}
+        confirmLabel="Cancelar visita" cancelLabel="Manter visita"
+        onCancel={() => setCancellingAppointment(null)} onConfirm={handleCancelAppointment} />
 
       <Dialog open={rejectModalOpen} onOpenChange={setRejectModalOpen}>
         <DialogContent>
@@ -849,6 +908,9 @@ function StageDetails({
   onUpload,
   onUpdatePartyFields,
   onCreateAppointment,
+  onRescheduleAppointment,
+  onCancelAppointment,
+  busyAppointmentId,
   onOpenChat,
   isChatLoading,
   onAcceptProposal,
@@ -869,6 +931,9 @@ function StageDetails({
   onUpload: (id: string, file: File) => void;
   onUpdatePartyFields: (id: string, req: PortalPartyFieldsUpdateRequest) => Promise<void>;
   onCreateAppointment: () => void;
+  onRescheduleAppointment: (a: PortalAppointment) => void;
+  onCancelAppointment: (a: PortalAppointment) => void;
+  busyAppointmentId: string | null;
   onOpenChat: () => void;
   isChatLoading: boolean;
   onAcceptProposal: (id: string) => void;
@@ -919,7 +984,7 @@ function StageDetails({
           </div>
         ) : appointments && appointments.length > 0 ? (
           <div className="space-y-2">
-            {appointments.map((appt) => (
+            {sortAppointments(appointments).map((appt) => (
               <div key={appt.id} className="flex items-start gap-3 p-3 bg-card border border-border rounded-xl shadow-sm">
                 <div className="w-10 h-10 rounded-full bg-status-ok-soft flex items-center justify-center text-status-ok flex-shrink-0">
                   <Clock className="w-5 h-5" />
@@ -927,10 +992,18 @@ function StageDetails({
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold text-foreground">{appt.title || "Visita Agendada"}</p>
                   <p className="text-xs text-muted-foreground">
-                    {appt.date} · {appt.time}{appt.end_time ? `–${appt.end_time}` : ""}
+                    {formatAppointmentDate(appt.date)} · {appt.time}{appt.end_time ? `–${appt.end_time}` : ""}
                   </p>
                   {(appt.property || appointmentPropertyLabel) && (
                     <p className="text-xs text-muted-foreground mt-1 truncate">{appt.property || appointmentPropertyLabel}</p>
+                  )}
+                  {appt.can_manage && appt.updated_at && !["Cancelado", "Concluido", "Concluído", "Em Andamento"].includes(appt.status) && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAppointmentId)} onClick={() => onRescheduleAppointment(appt)}>Alterar horário</Button>
+                      <Button type="button" size="sm" variant="outline" className="text-status-critical" disabled={Boolean(busyAppointmentId)} onClick={() => onCancelAppointment(appt)}>
+                        {busyAppointmentId === appt.id ? "Cancelando…" : "Cancelar visita"}
+                      </Button>
+                    </div>
                   )}
                 </div>
                 <span

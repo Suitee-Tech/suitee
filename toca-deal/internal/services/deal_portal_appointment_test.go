@@ -71,3 +71,46 @@ func TestPortalDealVisitUsesChosenPropertyAndPendingStatus(t *testing.T) {
 		t.Fatalf("incorrect portal appointment: %#v", payload)
 	}
 }
+
+func TestPortalDealAppointmentsScopeUsesAuthenticatedClientLead(t *testing.T) {
+	d := &deal.Deal{ID: "deal", TenantID: "agency", CustomerID: "buyer-lead", LeadID: "buyer-lead", Parties: []deal.Party{
+		{AccountID: "client", LeadID: "buyer-lead", Role: deal.PartyRoleBuyer},
+		{AccountID: "owner", LeadID: "owner-lead", Role: deal.PartyRoleOwner},
+	}}
+	base := clients.NewBaseClient("http://calendar.test")
+	base.InternalAPIKey = "test-key"
+	calls := 0
+	base.HTTPClient.Transport = portalVisitTransport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.Path != "/api/v1/calendar/internal/deals/deal/appointments" || r.URL.Query().Get("tenant_id") != "agency" || strings.Join(r.URL.Query()["lead_id"], ",") != "buyer-lead" {
+			t.Fatalf("unscoped appointment query: %s", r.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"pre-deal-visit","tenant_id":"agency","lead_id":"buyer-lead"}]}`)), Header: http.Header{}}, nil
+	})
+	svc := &DealService{repo: portalVisitDeals{newInMemoryDealRepo(d), d}, calendarClient: &clients.CalendarClient{BaseClient: base}}
+	appointments, err := svc.GetMyDealAppointments(context.Background(), "client", "client@example.test", "deal")
+	if err != nil || len(appointments) != 1 || appointments[0].ID != "pre-deal-visit" {
+		t.Fatalf("appointments=%+v err=%v", appointments, err)
+	}
+	_, err = svc.GetMyDealAppointments(context.Background(), "client", "client@example.test", "other-deal")
+	if err == nil || calls != 1 {
+		t.Fatal("agenda called without deal access")
+	}
+}
+
+func TestPortalAppointmentLeadScopeDoesNotExposeOtherParticipants(t *testing.T) {
+	d := &deal.Deal{LeadID: "buyer-lead", CustomerID: "buyer-lead", Signers: []deal.Signer{
+		{AccountID: "client", Email: "client@example.test", Role: deal.SignatoryRoleComprador},
+		{AccountID: "owner", Email: "owner@example.test", Role: deal.SignatoryRoleVendedor},
+	}}
+	if ids := portalAppointmentLeadIDs(d, "client", ""); len(ids) != 1 || ids[0] != "buyer-lead" {
+		t.Fatalf("legacy buyer scope: %v", ids)
+	}
+	if ids := portalAppointmentLeadIDs(d, "owner", "owner@example.test"); len(ids) != 0 {
+		t.Fatalf("owner saw buyer's lead visits: %v", ids)
+	}
+	d.Parties = []deal.Party{{Email: "client@example.test", LeadID: "specific-lead"}, {AccountID: "owner", LeadID: "owner-lead"}}
+	if ids := portalAppointmentLeadIDs(d, "", "CLIENT@example.test"); len(ids) != 1 || ids[0] != "specific-lead" {
+		t.Fatalf("email scope: %v", ids)
+	}
+}
