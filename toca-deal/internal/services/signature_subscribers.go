@@ -83,7 +83,7 @@ func NewSignerSignedHandler(svc *ContractService) events.EventHandler {
 		ctx = pkgctx.WithTenantID(ctx, tenantID)
 		signedAt := parseRFC3339(stringField(payload, "signed_at"))
 		evidence := stringField(payload, "evidence_url")
-		if err := svc.MarkSignerSignedExternally(ctx, tenantID, contractID, signerID, signedAt, evidence); err != nil {
+		if err := svc.MarkSignerSignedExternally(ctx, tenantID, contractID, signerID, signedAt, evidence, stringField(payload, "external_envelope_id")); err != nil {
 			return fmt.Errorf("mark signer signed for %s/%s: %w", contractID, signerID, err)
 		}
 		return nil
@@ -135,7 +135,7 @@ func NewSignatureRefusedHandler(svc *ContractService) events.EventHandler {
 		ctx = pkgctx.WithTenantID(ctx, tenantID)
 		signerID := stringField(payload, "signer_id")
 		reason := stringField(payload, "reason")
-		if err := svc.HandleSignatureRefused(ctx, tenantID, contractID, signerID, reason); err != nil {
+		if err := svc.HandleSignatureRefused(ctx, tenantID, contractID, stringField(payload, "external_envelope_id"), signerID, reason); err != nil {
 			return fmt.Errorf("handle refusal for %s: %w", contractID, err)
 		}
 		return nil
@@ -160,7 +160,7 @@ func NewSignatureExpiredHandler(svc *ContractService) events.EventHandler {
 			return nil
 		}
 		ctx = pkgctx.WithTenantID(ctx, tenantID)
-		if err := svc.HandleSignatureRefused(ctx, tenantID, contractID, "", "envelope expired (deadline)"); err != nil {
+		if err := svc.HandleSignatureRefused(ctx, tenantID, contractID, stringField(payload, "external_envelope_id"), "", "envelope expired (deadline)"); err != nil {
 			return fmt.Errorf("handle expiration for %s: %w", contractID, err)
 		}
 		return nil

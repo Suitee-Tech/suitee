@@ -1,4 +1,5 @@
 import React from "react";
+import { reportClientError } from "../lib/errorDiagnostics";
 import { ErrorFallback } from "../ui/ErrorFallback";
 
 interface ErrorBoundaryProps {
@@ -23,7 +24,8 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-    console.error("[ErrorBoundary]", error, errorInfo);
+    reportClientError(error, "render");
+    this.setState({ error });
     this.props.onError?.(error, errorInfo);
   }
 

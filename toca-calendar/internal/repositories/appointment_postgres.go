@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-calendar/internal/models/appointment"
 )
@@ -25,9 +26,12 @@ func (r *appointmentPostgresRepository) Create(ctx context.Context, appt *appoin
 		appt.ID = uuid.NewString()
 	}
 	appt.CreatedAt = time.Now()
+	appt.UpdatedAt = appt.CreatedAt
 	metadata, _ := json.Marshal(appt)
 	query := `INSERT INTO calendar.appointments (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, appt.ID, appt.TenantID, string(metadata)).Scan(&appt.CreatedAt)
+	return r.reserveSlot(ctx, appt, "", func(tx *sqlx.Tx) error {
+		return tx.QueryRowContext(ctx, query, appt.ID, appt.TenantID, string(metadata)).Scan(&appt.CreatedAt)
+	})
 }
 
 func (r *appointmentPostgresRepository) GetByID(ctx context.Context, id string) (*appointment.Appointment, error) {
@@ -42,10 +46,51 @@ func (r *appointmentPostgresRepository) GetByID(ctx context.Context, id string) 
 }
 
 func (r *appointmentPostgresRepository) Update(ctx context.Context, appt *appointment.Appointment) error {
+	expected := appt.UpdatedAt
 	appt.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(appt)
-	_, err := r.db.ExecContext(ctx, "UPDATE calendar.appointments SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), appt.ID, appt.TenantID)
+	err := r.reserveSlot(ctx, appt, appt.ID, func(tx *sqlx.Tx) error {
+		result, err := tx.ExecContext(ctx, "UPDATE calendar.appointments SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL AND COALESCE(metadata->>'updated_at', '0001-01-01T00:00:00Z') = $4", string(metadata), appt.ID, appt.TenantID, expected.Format(time.RFC3339Nano))
+		if err != nil {
+			return err
+		}
+		rows, err := result.RowsAffected()
+		if err == nil && rows == 0 {
+			return appointment.ErrConcurrentModification
+		}
+		return err
+	})
+	if err != nil {
+		appt.UpdatedAt = expected
+	}
 	return err
+}
+
+// Lock and conflict check must use the same transaction as the write.
+// The transaction-scoped lock coordinates every calendar instance for the
+// agency/agent/day, and is released on commit/rollback without a lease.
+func (r *appointmentPostgresRepository) reserveSlot(ctx context.Context, appt *appointment.Appointment, excludeID string, write func(*sqlx.Tx) error) error {
+	return r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		if appt.AgentID != "" && appt.Status != appointment.StatusCancelado {
+			key := appt.TenantID + "/" + appt.AgentID + "/" + appt.Date
+			if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", key); err != nil {
+				return err
+			}
+			var occupied bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT 1 FROM calendar.appointments WHERE tenant_id = $1 AND deleted_at IS NULL
+				AND metadata->>'agent_id' = $2 AND metadata->>'date' = $3
+				AND COALESCE(metadata->>'status', '') <> 'Cancelado'
+				AND metadata->>'time' < $5 AND metadata->>'end_time' > $4
+				AND ($6 = '' OR id::text <> $6))`, appt.TenantID, appt.AgentID, appt.Date, appt.Time, appt.EndTime, excludeID).Scan(&occupied); err != nil {
+				return err
+			}
+			if occupied {
+				return appointment.ErrConflict
+			}
+		}
+		return write(tx)
+	})
 }
 
 func (r *appointmentPostgresRepository) Delete(ctx context.Context, id string) error {
@@ -140,7 +185,7 @@ func (r *appointmentPostgresRepository) List(ctx context.Context, tenantID strin
 	}
 
 	args = append(args, limit, offset)
-	query := fmt.Sprintf("SELECT metadata FROM calendar.appointments %s ORDER BY (metadata->>'date') DESC, (metadata->>'time') DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	query := fmt.Sprintf("SELECT metadata FROM calendar.appointments %s ORDER BY (metadata->>'date') DESC, (metadata->>'time') DESC, id DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err

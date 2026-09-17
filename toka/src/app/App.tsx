@@ -13,7 +13,7 @@ export default function App() {
  <RouterProvider router={router} />
  </ThemeProvider>
  </ReactQueryProvider>
- <Toaster position="bottom-right" richColors closeButton />
+ <Toaster position="bottom-right" richColors closeButton mobileOffset={{ bottom: "calc(4rem + env(safe-area-inset-bottom) + 16px)" }} />
  </ErrorBoundary>
  );
 }

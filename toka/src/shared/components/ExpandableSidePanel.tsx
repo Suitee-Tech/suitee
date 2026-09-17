@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useState, useRef, type ReactNode } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { motion } from "motion/react";
 import { Maximize2, Minimize2, X } from "lucide-react";
 import { clsx } from "clsx";
 
@@ -34,6 +34,7 @@ interface ExpandableSidePanelProps {
     closeButton: ReactNode;
   }) => ReactNode;
   zIndex?: number;
+  ariaLabel?: string;
 }
 
 export function ExpandableSidePanel({
@@ -47,8 +48,10 @@ export function ExpandableSidePanel({
   header,
   renderHeader,
   zIndex = 50,
+  ariaLabel = "Detalhes",
 }: ExpandableSidePanelProps) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
 
   const resolvedBg = bgClass === "bg-card" ? "bg-card dark:bg-foreground/90" : bgClass;
 
@@ -63,27 +66,11 @@ export function ExpandableSidePanel({
     }
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (isExpanded) {
-          setIsExpanded(false);
-        } else {
-          onClose();
-        }
-      }
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "E") {
-        e.preventDefault();
-        toggleExpand();
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [open, isExpanded, onClose, toggleExpand]);
-
   const expandButton = (
     <button
+      type="button"
+      aria-label={isExpanded ? "Recolher painel" : "Expandir painel"}
+      aria-pressed={isExpanded}
       onClick={toggleExpand}
       className={clsx(
         "p-2 rounded-lg border transition-all flex items-center gap-2 text-sm font-medium",
@@ -100,6 +87,8 @@ export function ExpandableSidePanel({
 
   const closeButton = (
     <button
+      type="button"
+      aria-label="Fechar painel"
       onClick={onClose}
       className="p-2 rounded-lg transition-colors text-muted-foreground hover:text-foreground hover:bg-muted dark:hover:text-foreground/90 dark:hover:bg-foreground/85"
       title="Fechar (Esc)"
@@ -110,48 +99,52 @@ export function ExpandableSidePanel({
 
   const sizeClass = isExpanded ? SIZE_CLASSES[expandedSize] : SIZE_CLASSES[defaultSize];
 
-  if (!open) return null;
-
-  const node = (
-    <AnimatePresence>
-      <div className="fixed inset-0 flex justify-end" style={{ zIndex }}>
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="absolute inset-0 bg-foreground/40 backdrop-blur-sm"
-        />
-        <motion.div
-          initial={{ x: "100%" }}
-          animate={{ x: 0 }}
-          exit={{ x: "100%" }}
-          transition={{ type: "spring", damping: 28, stiffness: 260 }}
-          className={clsx(
-            "relative w-full h-full shadow-2xl flex flex-col overflow-hidden transition-[max-width] duration-300 ease-in-out",
-            sizeClass,
-            resolvedBg,
-            "dark:border-l dark:border-foreground/30",
-            className,
-          )}
+  return (
+    <Dialog.Root open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay asChild>
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+            className="fixed inset-0 bg-foreground/40 backdrop-blur-sm"
+            style={{ zIndex }}
+          />
+        </Dialog.Overlay>
+        <Dialog.Content
+          asChild
+          aria-describedby={undefined}
+          onOpenAutoFocus={() => { opener.current = document.activeElement as HTMLElement | null; }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (opener.current?.isConnected) opener.current.focus();
+          }}
+          onEscapeKeyDown={(event) => {
+            if (isExpanded) { event.preventDefault(); setIsExpanded(false); }
+          }}
+          onKeyDown={(event) => {
+            if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "e") {
+              event.preventDefault(); event.stopPropagation(); toggleExpand();
+            }
+          }}
         >
-          {renderHeader
-            ? renderHeader({
-                isExpanded,
-                onToggleExpand: toggleExpand,
-                onClose,
-                expandButton,
-                closeButton,
-              })
-            : header ?? null}
-          {children}
-        </motion.div>
-      </div>
-    </AnimatePresence>
+          <motion.div
+            initial={{ x: "100%" }} animate={{ x: 0 }}
+            transition={{ type: "spring", damping: 28, stiffness: 260 }}
+            style={{ zIndex }}
+            className={clsx(
+              "fixed right-0 top-0 w-full h-full shadow-2xl flex flex-col overflow-hidden transition-[max-width] duration-300 ease-in-out",
+              sizeClass, resolvedBg, "dark:border-l dark:border-foreground/30", className,
+            )}
+          >
+            <Dialog.Title className="sr-only">{ariaLabel}</Dialog.Title>
+            {renderHeader
+              ? renderHeader({ isExpanded, onToggleExpand: toggleExpand, onClose, expandButton, closeButton })
+              : header ?? null}
+            {children}
+          </motion.div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
-
-  if (typeof document === "undefined") return null;
-  return createPortal(node, document.body);
 }
 
 export function useSidePanelState(initialOpen = false) {

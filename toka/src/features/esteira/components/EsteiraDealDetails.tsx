@@ -7,10 +7,10 @@ import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, UploadC
 import { clsx } from "clsx";
 import type { EsteiraDeal } from "../../../shared/deals/types";
 import { useDealChecklistsContext } from "../../../shared/context/DealChecklistsContext";
-import { useDealsContext } from "../../../shared/context/DealsContext";
 import { useAuth } from "../../../shared/context/AuthContext";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
 import { dealService, type DealDTO } from "../../../shared/services/deal.service";
+import { shareDealRevision } from "../../../shared/deals/revisions";
 import { flags } from "../../../shared/config/flags";
 import { getActiveCompanyId } from "../../../shared/utils/tenant";
 import { PartiesPanel } from "./PartiesPanel";
@@ -41,7 +41,6 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const [visita, setVisita] = useState({ date: "", time: "" });
   const [visitaLoading, setVisitaLoading] = useState(false);
   const { dealChecklists, updateChecklistFromDeal } = useDealChecklistsContext();
-  const { latestDeals } = useDealsContext();
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const tenantId = getActiveCompanyId(user);
@@ -54,13 +53,11 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const dealQuery = useQuery<DealDTO>({
     queryKey: dealQueryKey(contract.id, tenantId),
     queryFn: () => fetchDeal(contract.id),
+    structuralSharing: shareDealRevision,
     enabled: Boolean(isPersistedDeal && tenantId),
   });
-  // Authoritative source: the last CONFIRMED mutation response for this deal
-  // (React state, updates reliably regardless of cache keys). Falls back to
-  // the query cache for the initial load and full refreshes.
-  const dealDetails =
-    (contract.id ? latestDeals[contract.id] : undefined) ?? dealQuery.data ?? null;
+  // Mutations and refetches update the same query observed by every tab.
+  const dealDetails = dealQuery.data ?? null;
   const loading = dealQuery.isFetching;
   const fetchError = dealQuery.isError ? (dealQuery.error as Error) : null;
 

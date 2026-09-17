@@ -1,20 +1,28 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("./api", () => ({ default: { get: vi.fn() } }));
-import api from "./api";
-import { calendarService } from "./calendar.service";
-function raw(index: number) { return { id: `appointment-${index}`, title: "Visita", date: "2099-10-20", time: "14:00", end_time: "15:30", type: "Visita", client: "Lucas", status: "Pendente", lead_id: "lead", agent_id: "broker", customer_account_id: "client", deal_id: "deal" }; }
-describe("calendarService portal visit listing", () => {
-  beforeEach(() => vi.mocked(api.get).mockReset());
-  it("loads requests beyond the first page and preserves their portal identity", async () => {
-    vi.mocked(api.get).mockResolvedValueOnce({ data: { data: Array.from({ length: 100 }, (_, i) => raw(i)), meta: { total: 120 } } });
-    vi.mocked(api.get).mockResolvedValueOnce({ data: { data: Array.from({ length: 20 }, (_, i) => raw(i + 100)), meta: { total: 120 } } });
-    const result = await calendarService.getAll({ agentId: "broker" });
-    expect(result.data).toHaveLength(120);
-    expect(result.data[119]).toMatchObject({ id: "appointment-119", customerAccountId: "client", requestedByClient: true, dealId: "deal", endTime: "15:30" });
-    expect(api.get).toHaveBeenLastCalledWith("/appointments", { params: { agent_id: "broker", limit: 100, offset: 100 } });
-  });
-  it("surfaces incomplete paging instead of silently dropping visits", async () => {
-    vi.mocked(api.get).mockResolvedValue({ data: { data: [raw(1)], meta: { total: 3 } } });
-    await expect(calendarService.getAll()).rejects.toThrow("lista incompleta");
-  });
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import api from './api';
+import { calendarService } from './calendar.service';
+vi.mock('./api', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
+const raw = (id: number) => ({ id: String(id), title: 'Visita', date: '2099-10-20', time: '14:00', end_time: '15:00', type: 'Visita', client: 'Lucas', status: 'Pendente' });
+describe('calendar API completeness and editing', () => {
+ beforeEach(() => vi.clearAllMocks());
+ it('collects every page with stable totals', async () => {
+  vi.mocked(api.get).mockResolvedValueOnce({ data: { data: Array.from({ length: 100 }, (_, i) => raw(i)), meta: { total: 101 } } } as never).mockResolvedValueOnce({ data: { data: [raw(100)], meta: { total: 101 } } } as never);
+  expect((await calendarService.getAll()).data).toHaveLength(101);
+  expect(api.get).toHaveBeenLastCalledWith('/appointments', { params: { limit: 100, offset: 100 }, signal: undefined });
+ });
+ it('rejects a shrinking total instead of publishing a partial list', async () => {
+  vi.mocked(api.get).mockResolvedValueOnce({ data: { data: Array.from({ length: 100 }, (_, i) => raw(i)), meta: { total: 200 } } } as never).mockResolvedValueOnce({ data: { data: [raw(199)], meta: { total: 101 } } } as never);
+  await expect(calendarService.getAll()).rejects.toThrow('mudou durante');
+ });
+ it('cancels collection before starting the next page', async () => {
+  const controller = new AbortController();
+  vi.mocked(api.get).mockImplementationOnce(async () => { controller.abort(); return { data: { data: Array.from({ length: 100 }, (_, i) => raw(i)), meta: { total: 200 } } } as never; });
+  await expect(calendarService.getAll(undefined, { signal: controller.signal })).rejects.toThrow('cancelada');
+  expect(api.get).toHaveBeenCalledTimes(1);
+ });
+ it('sends selected deal, explicit property clear and the observed revision', async () => {
+  vi.mocked(api.put).mockResolvedValue({ data: { data: raw(1) } } as never);
+  await calendarService.update('1', { dealId: 'deal', propertyId: '', property: '', expectedUpdatedAt: '2026-09-17T10:00:00Z' });
+  expect(api.put).toHaveBeenCalledWith('/appointments/1', { deal_id: 'deal', property_id: '', property: '', expected_updated_at: '2026-09-17T10:00:00Z' });
+ });
 });

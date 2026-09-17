@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { dealQueryKey, dealsListQueryKey } from "../../../../shared/deals/queries";
+import { dealQueryKey, dealsScopeQueryKey } from "../../../../shared/deals/queries";
 import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import type { WSEvent } from "../../../../shared/ws/wsManager";
 import { useCurrentUser } from "../../../../shared/context/CurrentUserContext";
@@ -48,7 +48,7 @@ export function useEsteiraRealtimeSync() {
       if (dealId) {
         queryClient.invalidateQueries({ queryKey: dealQueryKey(dealId, tenantId) });
       }
-      queryClient.invalidateQueries({ queryKey: dealsListQueryKey(100, 0, tenantId) });
+      queryClient.invalidateQueries({ queryKey: dealsScopeQueryKey(tenantId) });
     },
     [beginScopedRequest, queryClient, tenantId],
   );
@@ -57,7 +57,7 @@ export function useEsteiraRealtimeSync() {
     (_event: WSEvent) => {
       const isCurrent = beginScopedRequest();
       if (!isCurrent()) return;
-      queryClient.invalidateQueries({ queryKey: dealsListQueryKey(100, 0, tenantId) });
+      queryClient.invalidateQueries({ queryKey: dealsScopeQueryKey(tenantId) });
     },
     [beginScopedRequest, queryClient, tenantId],
   );

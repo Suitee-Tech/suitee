@@ -77,6 +77,8 @@ func newAppointment(id, tenantID, agentID, date, time, endTime string) *appointm
 		Time:     time,
 		EndTime:  endTime,
 		Status:   appointment.StatusAgendado,
+		Type:     appointment.TypeVisita,
+		Priority: appointment.PriorityMedia,
 	}
 }
 
@@ -125,6 +127,9 @@ func TestAppointmentService_Create_SkipsConflictCheckWhenIncomplete(t *testing.T
 		Date:     "2026-05-20",
 		Time:     "14:00",
 		EndTime:  "15:00",
+		Type:     appointment.TypeVisita,
+		Priority: appointment.PriorityMedia,
+		Status:   appointment.StatusAgendado,
 	}
 	if err := svc.Create(context.Background(), appt); err != nil {
 		t.Fatalf("Create error: %v", err)

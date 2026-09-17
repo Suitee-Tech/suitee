@@ -35,9 +35,12 @@ describe("Agenda integration with portal visits", () => {
   it("keeps editing open and does not report success when saving fails", async () => {
     mocks.update.mockResolvedValue(null);
     render(page());
-    fireEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+    const title = await screen.findByDisplayValue(visit.title);
+    fireEvent.change(title, { target: { value: "Título que deve ser preservado" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(mocks.update).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled());
+    expect(screen.getByDisplayValue("Título que deve ser preservado")).toBeInTheDocument();
     expect(mocks.success).not.toHaveBeenCalled();
   });
   it("lets the agency confirm a pending portal visit directly from its details", async () => {

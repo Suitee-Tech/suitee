@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -12,6 +13,19 @@ import (
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 )
+
+func TestPortalDealVisitRejectsPastAndInvalidDatesBeforeCalendar(t *testing.T) {
+	d := &deal.Deal{ID: "deal", TenantID: "11111111-1111-4111-8111-111111111111", PropertyID: "property"}
+	svc := &DealService{repo: portalVisitDeals{newInMemoryDealRepo(d), d}}
+	for _, date := range []string{"2000-01-01", "2099-02-30", "invalid"} {
+		t.Run(date, func(t *testing.T) {
+			_, err := svc.CreateMyDealAppointment(context.Background(), "client", "client@example.test", "Cliente", "deal", portal.CreateAppointmentRequest{Date: date, Time: "10:00", EndTime: "11:00"})
+			if !errors.Is(err, clients.ErrCalendarInvalid) {
+				t.Fatalf("expected invalid slot, got %v", err)
+			}
+		})
+	}
+}
 
 type portalVisitDeals struct {
 	*inMemoryDealRepo

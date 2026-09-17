@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ShieldAlert } from "lucide-react";
 import { clsx } from "clsx";
 import {
@@ -45,6 +45,7 @@ export function ConfirmDialog({
   onCancel,
   input,
 }: ConfirmDialogProps) {
+  const opener = useRef<HTMLElement | null>(null);
   const [step, setStep] = useState(0);
   const [isPending, setIsPending] = useState(false);
   const [inputValue, setInputValue] = useState("");
@@ -119,7 +120,16 @@ export function ConfirmDialog({
         if (!next && !isPending) handleCancel();
       }}
     >
-      <AlertDialogContent className="gap-4">
+      <AlertDialogContent
+        className="gap-4"
+        onOpenAutoFocus={() => { opener.current = document.activeElement as HTMLElement | null; }}
+        onCloseAutoFocus={(event) => {
+          if (opener.current?.isConnected) {
+            event.preventDefault();
+            opener.current.focus();
+          }
+        }}
+      >
         <div className="flex items-start gap-4">
           <div className={clsx("p-3 rounded-xl shrink-0", iconBg)}>
             <Icon className={clsx("w-6 h-6", iconColor)} />

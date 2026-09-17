@@ -23,7 +23,8 @@ func SetupCORS(cfg config.CORSConfig) gin.HandlerFunc {
 	c := cors.DefaultConfig()
 	c.AllowOrigins = cfg.AllowedOrigins
 	c.AllowMethods = cfg.AllowedMethods
-	c.AllowHeaders = cfg.AllowedHeaders
+	c.AllowHeaders = append(append([]string(nil), cfg.AllowedHeaders...), RequestIDHeader)
+	c.ExposeHeaders = []string{RequestIDHeader}
 	c.AllowCredentials = cfg.AllowCredentials
 	c.MaxAge = 12 * time.Hour
 

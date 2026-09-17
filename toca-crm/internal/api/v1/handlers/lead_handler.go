@@ -1482,7 +1482,11 @@ func (h *LeadHandler) OpenDirectChannel(c *gin.Context) {
 	id := c.Param("id")
 	channelID, err := h.service.EnsureDirectChannel(c.Request.Context(), id)
 	if err != nil {
-		if err.Error() == "lead not found" {
+		if errors.Is(err, service.ErrVisitForbidden) {
+			response.Forbidden(c, err.Error())
+			return
+		}
+		if errors.Is(err, service.ErrVisitNotFound) {
 			response.NotFound(c, "lead não encontrado")
 			return
 		}
@@ -1574,9 +1578,9 @@ func respondVisitError(c *gin.Context, err error) {
 		response.Forbidden(c, err.Error())
 	case errors.Is(err, service.ErrVisitNotFound):
 		response.NotFound(c, err.Error())
-	case errors.Is(err, service.ErrVisitInvalid):
+	case errors.Is(err, service.ErrVisitInvalid), errors.Is(err, clients.ErrCalendarInvalid):
 		response.ValidationError(c, err.Error())
-	case errors.Is(err, service.ErrVisitClosed), errors.Is(err, clients.ErrCalendarConflict):
+	case errors.Is(err, service.ErrVisitClosed), errors.Is(err, service.ErrVisitConflict), errors.Is(err, clients.ErrCalendarConflict), errors.Is(err, clients.ErrCalendarChanged):
 		response.Error(c, http.StatusConflict, err.Error())
 	case errors.Is(err, clients.ErrCalendarUnavailable):
 		response.Error(c, http.StatusServiceUnavailable, clients.ErrCalendarUnavailable.Error())

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
@@ -54,12 +55,27 @@ func (r *leadPostgresRepository) Create(ctx context.Context, l *lead.Lead) error
 
 func (r *leadPostgresRepository) GetByID(ctx context.Context, id string) (*lead.Lead, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM crm.leads WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	var updatedAt time.Time
+	var updatedSeq int64
+	var err error
+	if !r.updateSeqMissing.Load() {
+		err = r.db.QueryRowContext(ctx, "SELECT metadata, updated_at, updated_seq FROM crm.leads WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata, &updatedAt, &updatedSeq)
+		if isMissingUpdatedSeq(err) {
+			r.updateSeqMissing.Store(true)
+		}
+	}
+	if r.updateSeqMissing.Load() {
+		err = r.db.QueryRowContext(ctx, "SELECT metadata, updated_at FROM crm.leads WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata, &updatedAt)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("lead not found: %w", err)
 	}
 	var l lead.Lead
-	_ = json.Unmarshal(metadata, &l)
+	if err := json.Unmarshal(metadata, &l); err != nil {
+		return nil, err
+	}
+	// SQL version columns are authoritative; metadata can predate the bump.
+	l.UpdatedAt, l.UpdatedSeq = updatedAt, updatedSeq
 	return &l, nil
 }
 
@@ -226,7 +242,7 @@ func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error
 	if !r.updateSeqMissing.Load() {
 		var newSeq int64
 		err := r.db.QueryRowContext(ctx,
-			"UPDATE crm.leads SET metadata = $1, updated_at = NOW(), updated_seq = updated_seq + 1 WHERE id = $2 AND deleted_at IS NULL RETURNING updated_seq",
+			"UPDATE crm.leads SET metadata = ($1::jsonb - 'visit_operation' - 'visit_request') || jsonb_build_object('visit_operation', metadata->'visit_operation', 'visit_request', metadata->'visit_request'), updated_at = NOW(), updated_seq = updated_seq + 1 WHERE id = $2 AND deleted_at IS NULL RETURNING updated_seq",
 			string(metadata), l.ID,
 		).Scan(&newSeq)
 		if err == nil {
@@ -249,7 +265,7 @@ func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error
 
 	// Fallback: schema pré-Wave-1.6 sem updated_seq.
 	_, err := r.db.ExecContext(ctx,
-		"UPDATE crm.leads SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL",
+		"UPDATE crm.leads SET metadata = ($1::jsonb - 'visit_operation' - 'visit_request') || jsonb_build_object('visit_operation', metadata->'visit_operation', 'visit_request', metadata->'visit_request'), updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL",
 		string(metadata), l.ID,
 	)
 	return err
@@ -315,10 +331,11 @@ func (r *leadPostgresRepository) patchWithSeq(ctx context.Context, leadID, tenan
 
 	var metadata []byte
 	var newSeq int64
+	var persistedAt time.Time
 	err := r.db.QueryRowContext(ctx,
-		"UPDATE crm.leads SET metadata = "+expr+", updated_at = NOW(), updated_seq = updated_seq + 1 "+where+" RETURNING metadata, updated_seq",
+		"UPDATE crm.leads SET metadata = "+expr+", updated_at = NOW(), updated_seq = updated_seq + 1 "+where+" RETURNING metadata, updated_seq, updated_at",
 		args...,
-	).Scan(&metadata, &newSeq)
+	).Scan(&metadata, &newSeq, &persistedAt)
 	if err == sql.ErrNoRows {
 		return nil, false, nil
 	}
@@ -330,7 +347,7 @@ func (r *leadPostgresRepository) patchWithSeq(ctx context.Context, leadID, tenan
 	if err := json.Unmarshal(metadata, &l); err != nil {
 		return nil, false, err
 	}
-	l.UpdatedAt = now
+	l.UpdatedAt = persistedAt
 	l.UpdatedSeq = newSeq
 	return &l, true, nil
 }
@@ -353,10 +370,11 @@ func (r *leadPostgresRepository) patchWithoutSeq(ctx context.Context, leadID, te
 	}
 
 	var metadata []byte
+	var persistedAt time.Time
 	err := r.db.QueryRowContext(ctx,
-		"UPDATE crm.leads SET metadata = "+expr+", updated_at = NOW() "+where+" RETURNING metadata",
+		"UPDATE crm.leads SET metadata = "+expr+", updated_at = NOW() "+where+" RETURNING metadata, updated_at",
 		args...,
-	).Scan(&metadata)
+	).Scan(&metadata, &persistedAt)
 	if err == sql.ErrNoRows {
 		return nil, false, nil
 	}
@@ -367,7 +385,7 @@ func (r *leadPostgresRepository) patchWithoutSeq(ctx context.Context, leadID, te
 	if err := json.Unmarshal(metadata, &l); err != nil {
 		return nil, false, err
 	}
-	l.UpdatedAt = now
+	l.UpdatedAt = persistedAt
 	return &l, true, nil
 }
 
@@ -1033,4 +1051,39 @@ func (r *leadPostgresRepository) ListUnassigned(ctx context.Context, tenantID st
 		return nil, err
 	}
 	return out, nil
+}
+
+// Worker-only cross-tenant scan; each operation is then scoped to its tenant.
+func (r *leadPostgresRepository) ListPendingVisitOperations(ctx context.Context, limit int) ([]*lead.Lead, error) {
+	rows, err := r.db.QueryServiceRows(ctx, `SELECT id, tenant_id FROM crm.leads WHERE deleted_at IS NULL
+ AND metadata->'visit_operation' IS NOT NULL AND metadata->'visit_operation' <> 'null'::jsonb
+ AND COALESCE((metadata->'visit_operation'->>'lease_until')::timestamptz,'epoch'::timestamptz)<=NOW()
+ ORDER BY updated_at, id LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	type scopedID struct{ id, tenant string }
+	var ids []scopedID
+	for rows.Next() {
+		var id scopedID
+		if err := rows.Scan(&id.id, &id.tenant); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	result := make([]*lead.Lead, 0, len(ids))
+	for _, id := range ids {
+		l, err := r.GetByID(pkgcontext.WithTenantID(ctx, id.tenant), id.id)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, l)
+	}
+	return result, nil
 }

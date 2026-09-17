@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { useState, useId, useMemo, useCallback, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import {
   ChevronLeft,
@@ -85,6 +85,7 @@ const TYPE_CONFIG: Record<
   AppointmentType,
   { color: string; bg: string; border: string; icon: any; label: string }
 > = {
+  Entrega: { color: "text-foreground", bg: "bg-muted", border: "border-border", icon: Home, label: "Entrega" },
   Visita: {
     color: "text-stage-contract",
     bg: "bg-stage-contract/15",
@@ -152,6 +153,7 @@ const DEFAULT_TYPE_CONFIG = {
 };
 
 const STATUS_CONFIG: Record<AppointmentStatus, { color: string; bg: string; label: string }> = {
+  "Em Andamento": { color: "text-status-info", bg: "bg-status-info-soft", label: "Em andamento" },
   Pendente: { color: "text-muted-foreground", bg: "bg-muted", label: "Pendente" },
   Confirmado: { color: "text-status-ok", bg: "bg-status-ok-soft", label: "Confirmado" },
   Concluido: { color: "text-status-info", bg: "bg-status-info-soft", label: "Concluído" },
@@ -180,6 +182,7 @@ const PRIORITY_CONFIG: Record<AppointmentPriority, { color: string; bg: string; 
   };
 
 const ALL_TYPES: AppointmentType[] = [
+  "Entrega",
   "Visita",
   "Reuniao",
   "Reunião",
@@ -216,7 +219,7 @@ export function Calendar() {
   const { agents } = useAgentsContext();
   const { properties } = usePropertiesContext();
   const { leads } = useLeadsContext();
-  const { deals } = useEsteiraDeals();
+  const { deals, dealsError, refreshDeals } = useEsteiraDeals();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -229,7 +232,7 @@ export function Calendar() {
   const [search, setSearch] = useState("");
   const [activeTypes, setActiveTypes] = useState<Set<AppointmentType>>(new Set(ALL_TYPES));
   const [activeStatuses, setActiveStatuses] = useState<Set<AppointmentStatus>>(
-    new Set(["Pendente", "Confirmado", "Concluido", "Cancelado", "Reagendado", "Agendado"]),
+    new Set(Object.keys(STATUS_CONFIG) as AppointmentStatus[]),
   );
   const [showFilters, setShowFilters] = useState(false);
 
@@ -262,8 +265,8 @@ export function Calendar() {
   const filteredAppointments = useMemo(() => {
     return appointments.filter((a) => {
       if (visitsOnly && !pendingVisits.some((visit) => visit.id === a.id)) return false;
-      if (!activeTypes.has(a.type)) return false;
-      if (!activeStatuses.has(a.status)) return false;
+      if (ALL_TYPES.includes(a.type) && !activeTypes.has(a.type)) return false;
+      if (a.status in STATUS_CONFIG && !activeStatuses.has(a.status)) return false;
       if (search) {
         const q = search.toLowerCase();
         return (
@@ -381,7 +384,7 @@ export function Calendar() {
     setSaving(true);
     try {
       const saved = editMode && detailApt
-        ? await updateAppointment(detailApt.id, form)
+        ? await updateAppointment(detailApt.id, Object.fromEntries(Object.entries(form).filter(([key, value]) => value !== detailApt[key as keyof Appointment])) as Partial<Appointment>)
         : await addAppointment(form);
       if (!saved) return;
       if (editMode) toast.success("Compromisso atualizado");
@@ -452,6 +455,9 @@ export function Calendar() {
 
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
+      {dealsError && <div role="alert" className="mx-6 mt-4 rounded-xl border border-destructive/30 bg-card p-4 flex items-center justify-between gap-4 text-sm">
+        <p>{dealsError}</p><Button variant="outline" onClick={() => void refreshDeals()}>Tentar novamente</Button>
+      </div>}
       {error && <div role="alert" className="mx-6 mt-4 rounded-xl border border-destructive/30 bg-card p-4 flex items-center justify-between gap-4 text-sm">
         <p>{error}</p><Button variant="outline" onClick={() => void refreshAppointments()}>Tentar novamente</Button>
       </div>}
@@ -636,7 +642,8 @@ export function Calendar() {
       </div>
 
       <ExpandableSidePanel
-        open={!!detailApt}
+        ariaLabel="Detalhes do compromisso"
+        open={!!detailApt && !showCreatePanel}
         onClose={() => {
           setDetailApt(null);
           setEditMode(false);
@@ -668,6 +675,7 @@ export function Calendar() {
       </ExpandableSidePanel>
 
       <ExpandableSidePanel
+        ariaLabel={editMode ? "Editar compromisso" : "Novo compromisso"}
         open={showCreatePanel}
         onClose={() => {
           setShowCreatePanel(false);
@@ -772,7 +780,7 @@ function MonthView({
             </div>
             <div className="mt-1 space-y-1">
               {dayApts.slice(0, 3).map((apt) => {
-                const cfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
+                const cfg = TYPE_CONFIG[apt.type] ?? { ...DEFAULT_TYPE_CONFIG, label: apt.type || "Tipo desconhecido" };
                 return (
                   <button
                     key={apt.id}
@@ -860,7 +868,7 @@ function WeekView({
                     onDoubleClick={() => onOpenCreate(d)}
                   >
                     {slots.map((apt) => {
-                      const cfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
+                      const cfg = TYPE_CONFIG[apt.type] ?? { ...DEFAULT_TYPE_CONFIG, label: apt.type || "Tipo desconhecido" };
                       return (
                         <button
                           key={apt.id}
@@ -927,7 +935,7 @@ function DayView({
                 ) : (
                   <div className="space-y-2">
                     {slots.map((apt) => {
-                      const cfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
+                      const cfg = TYPE_CONFIG[apt.type] ?? { ...DEFAULT_TYPE_CONFIG, label: apt.type || "Tipo desconhecido" };
                       return (
                         <button
                           key={apt.id}
@@ -977,8 +985,8 @@ function ListView({
           .slice()
           .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`))
           .map((apt) => {
-            const cfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
-            const statusCfg = STATUS_CONFIG[apt.status] ?? STATUS_CONFIG.Pendente;
+            const cfg = TYPE_CONFIG[apt.type] ?? { ...DEFAULT_TYPE_CONFIG, label: apt.type || "Tipo desconhecido" };
+            const statusCfg = STATUS_CONFIG[apt.status] ?? { ...STATUS_CONFIG.Pendente, label: apt.status || "Status desconhecido" };
             return (
               <button
                 key={apt.id}
@@ -1050,8 +1058,8 @@ function EventDetail({
   onCancel: () => void;
   saving: boolean;
 }) {
-  const typeCfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
-  const statusCfg = STATUS_CONFIG[apt.status] ?? STATUS_CONFIG.Pendente;
+  const typeCfg = TYPE_CONFIG[apt.type] ?? { ...DEFAULT_TYPE_CONFIG, label: apt.type || "Tipo desconhecido" };
+  const statusCfg = STATUS_CONFIG[apt.status] ?? { ...STATUS_CONFIG.Pendente, label: apt.status || "Status desconhecido" };
   const prioCfg = PRIORITY_CONFIG[apt.priority];
 
   const agent = agents?.find((a: any) => a.id === apt.agentId);
@@ -1191,6 +1199,7 @@ function EventForm({
   const [searchingLeads, setSearchingLeads] = useState(false);
   const [manualEntryMode, setManualEntryMode] = useState(false);
   const [selectedLead, setSelectedLead] = useState<ApiLead | any | null>(null);
+  const fieldId = useId();
   const [leadComboOpen, setLeadComboOpen] = useState(false);
 
   const [selectedProperty, setSelectedProperty] = useState<PropertyDTO | null>(null);
@@ -1372,10 +1381,11 @@ function EventForm({
     <div className="px-6 py-5 space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="sm:col-span-2">
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-title`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Título *
           </label>
           <input
+            id={`${fieldId}-title`}
             value={form.title}
             onChange={(e) => updateField("title", e.target.value)}
             className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
@@ -1384,10 +1394,11 @@ function EventForm({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-date`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Data *
           </label>
           <input
+            id={`${fieldId}-date`}
             type="date"
             value={form.date}
             onChange={(e) => updateField("date", e.target.value)}
@@ -1397,10 +1408,11 @@ function EventForm({
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            <label htmlFor={`${fieldId}-time`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
               Início *
             </label>
             <input
+              id={`${fieldId}-time`}
               type="time"
               value={form.time}
               onChange={(e) => {
@@ -1417,10 +1429,11 @@ function EventForm({
             />
           </div>
           <div>
-            <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            <label htmlFor={`${fieldId}-endTime`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
               Fim
             </label>
             <input
+              id={`${fieldId}-endTime`}
               type="time"
               value={form.endTime}
               onChange={(e) => updateField("endTime", e.target.value)}
@@ -1434,13 +1447,14 @@ function EventForm({
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-client`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Cliente *
           </label>
           <div className="space-y-2">
             <Popover open={leadComboOpen} onOpenChange={setLeadComboOpen}>
               <PopoverTrigger asChild>
                 <button
+                  id={`${fieldId}-client`}
                   type="button"
                   className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm flex items-center justify-between focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
                 >
@@ -1508,6 +1522,7 @@ function EventForm({
 
             {manualEntryMode ? (
               <input
+                aria-label="Nome do cliente (entrada manual)"
                 value={form.client}
                 onChange={(e) => updateField("client", e.target.value)}
                 className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
@@ -1518,14 +1533,16 @@ function EventForm({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-type`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Tipo
           </label>
           <select
+            id={`${fieldId}-type`}
             value={form.type}
             onChange={(e) => updateField("type", e.target.value)}
             className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
           >
+            {!ALL_TYPES.includes(form.type) && <option value={form.type}>{form.type}</option>}
             {ALL_TYPES.map((t) => (
               <option key={t} value={t}>
                 {TYPE_CONFIG[t]?.label ?? t}
@@ -1535,14 +1552,16 @@ function EventForm({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-status`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Status
           </label>
           <select
+            id={`${fieldId}-status`}
             value={form.status}
             onChange={(e) => updateField("status", e.target.value)}
             className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
           >
+            {!(form.status in STATUS_CONFIG) && <option value={form.status}>{form.status}</option>}
             {Object.keys(STATUS_CONFIG).map((s) => (
               <option key={s} value={s}>
                 {STATUS_CONFIG[s as AppointmentStatus].label}
@@ -1552,12 +1571,13 @@ function EventForm({
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-agent`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Corretor
           </label>
           <Popover>
             <PopoverTrigger asChild>
               <button
+                id={`${fieldId}-agent`}
                 type="button"
                 className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm flex items-center justify-between focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
               >
@@ -1593,12 +1613,13 @@ function EventForm({
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-property`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Imóvel (opcional)
           </label>
           <div className="flex items-center gap-2">
             <div className="flex-1">
               <PropertyPicker
+                id={`${fieldId}-property`}
                 properties={propertyOptions}
                 value={form.propertyId}
                 includeNone
@@ -1610,6 +1631,7 @@ function EventForm({
             {selectedPropertyLabel ? (
               <button
                 type="button"
+                aria-label="Remover imóvel vinculado"
                 onClick={handleClearProperty}
                 className="p-2 rounded-lg border border-border bg-card text-muted-foreground hover:bg-muted"
               >
@@ -1620,12 +1642,13 @@ function EventForm({
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-deal`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Negócio (opcional)
           </label>
           <Popover open={dealComboOpen} onOpenChange={setDealComboOpen}>
             <PopoverTrigger asChild>
               <button
+                id={`${fieldId}-deal`}
                 type="button"
                 className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm flex items-center justify-between focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
               >
