@@ -41,7 +41,7 @@ fake_docker_main() {
     image)
       [[ "${2:-}" == inspect ]] || return 99
       if [[ "$(cat "$FAKE_CLI_IMAGE_IDENTITY_FILE")" == current ]]; then
-        printf '2.107.0|%s\n' "$(runtime_recipe_digest)"
+        printf '2.110.0|%s\n' "$(runtime_recipe_digest)"
       fi
       return 0
       ;;
@@ -50,7 +50,7 @@ fake_docker_main() {
         "$FAKE_RUNTIME_DIR/supabase-cli.Dockerfile" || return 90
       grep -Fq 'npm ci --omit=dev --ignore-scripts' \
         "$FAKE_RUNTIME_DIR/supabase-cli.Dockerfile" || return 90
-      grep -Fq 'sha512-qYAbm3D//buhnY5v4L//IrBQhowN2Jd2kx16hNyOfu0+TVuWVIR1L5WsS/YOk+UJh3Ch5ABmqKebWpwn1p0ysg==' \
+      grep -Fq 'sha512-63QKsdLSVOFKTqABIAeOpg12daBZb9WYqc1NeMNimDP+gFGY8YsIh7VOJawUENXhIWWRlWNprHCOmafCc3LD7Q==' \
         "$FAKE_RUNTIME_DIR/supabase-cli/package-lock.json" || return 90
       [[ "$all_args" == *" --build-arg RUNTIME_RECIPE_SHA256=$(runtime_recipe_digest) "* ]] || return 90
       printf '%s\n' current > "$FAKE_CLI_IMAGE_IDENTITY_FILE"
@@ -126,7 +126,7 @@ fake_docker_main() {
     fi
   fi
 
-  if [[ "$all_args" == *" suitee/supabase-cli:2.107.0 "* ]]; then
+  if [[ "$all_args" == *" suitee/supabase-cli:2.110.0 "* ]]; then
     [[ "$all_args" != *"npx"* && "$all_args" == *"/opt/supabase-cli/node_modules/.bin/supabase"* ]] || {
       printf 'fake docker: runtime Supabase CLI nao esta preconstruido/pinado\n' >&2
       return 90

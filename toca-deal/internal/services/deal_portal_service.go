@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
@@ -597,6 +598,14 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 	if strings.TrimSpace(req.Date) == "" || strings.TrimSpace(req.Time) == "" || strings.TrimSpace(req.EndTime) == "" {
 		return nil, errors.New("date, time and end_time are required")
 	}
+	location, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		return nil, err
+	}
+	start, err := time.ParseInLocation("2006-01-02 15:04", req.Date+" "+req.Time, location)
+	if err != nil || !start.After(time.Now()) {
+		return nil, clients.ErrCalendarInvalid
+	}
 
 	normalizeAppointmentType := func(raw string) string {
 		v := strings.TrimSpace(raw)
@@ -799,22 +808,22 @@ func (s *DealService) CreateDealAppointment(ctx context.Context, tenantID, dealI
 		}
 	}
 	clientReq := clients.CreateAppointmentRequest{
-		TenantID:          tid,
-		Title:             title,
-		Date:              strings.TrimSpace(req.Date),
-		Time:              strings.TrimSpace(req.Time),
-		EndTime:           strings.TrimSpace(req.EndTime),
-		Type:              apptType,
-		Priority:          "Media",
-		Client:            customerName,
-		LeadID:            d.CustomerID,
-		DealID:            d.ID,
-		PropertyID:        d.PropertyID,
-		Property:          propertyLabel,
-		Agent:             "Operador",
-		AgentID:           d.BrokerID,
-		Status:            "Agendado",
-		Description:       strings.TrimSpace(req.Description),
+		TenantID:    tid,
+		Title:       title,
+		Date:        strings.TrimSpace(req.Date),
+		Time:        strings.TrimSpace(req.Time),
+		EndTime:     strings.TrimSpace(req.EndTime),
+		Type:        apptType,
+		Priority:    "Media",
+		Client:      customerName,
+		LeadID:      d.CustomerID,
+		DealID:      d.ID,
+		PropertyID:  d.PropertyID,
+		Property:    propertyLabel,
+		Agent:       "Operador",
+		AgentID:     d.BrokerID,
+		Status:      "Agendado",
+		Description: strings.TrimSpace(req.Description),
 	}
 	return s.calendarClient.CreateAppointment(ctx, clientReq)
 }

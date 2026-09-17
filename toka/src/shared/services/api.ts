@@ -1,3 +1,4 @@
+import { reportClientError } from '../lib/errorDiagnostics';
 import { getEnv } from '../../lib/runtime-env';
 import { publishApiMutation } from '../lib/dataSync';
 import { normalizeStorageUrl } from '../media';
@@ -215,7 +216,7 @@ api.interceptors.response.use(
     const url = String(error?.response?.config?.url ?? "");
     const shouldLog = !(status === 400 && /\/auth\/refresh\b/i.test(url));
     if (shouldLog && typeof status === "number" && status >= 400 && status !== 401) {
-      console.error("API Error:", status, url);
+      reportClientError(error);
     }
 
     return Promise.reject(error);

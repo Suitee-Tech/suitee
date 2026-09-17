@@ -27,6 +27,7 @@ export interface SharedFrom {
 }
 
 export interface Lead {
+ document?: string;
  id: string;
  displayId?: string;
  name: string;
@@ -171,8 +172,8 @@ export interface Conversation {
  propertyInterest: string;
 }
 
-export type AppointmentType = 'Visita' | 'Reuniao' | 'Reunião' | 'Ligacao' | 'Assinatura' | 'Vistoria' | 'Lembrete' | 'Outro';
-export type AppointmentStatus = 'Pendente' | 'Confirmado' | 'Concluido' | 'Cancelado' | 'Reagendado' | 'Agendado';
+export type AppointmentType = 'Visita' | 'Reuniao' | 'Reunião' | 'Ligacao' | 'Assinatura' | 'Vistoria' | 'Lembrete' | 'Outro' | 'Entrega';
+export type AppointmentStatus = 'Pendente' | 'Confirmado' | 'Concluido' | 'Cancelado' | 'Reagendado' | 'Agendado' | 'Em Andamento';
 export type AppointmentPriority = 'Alta' | 'Media' | 'Baixa';
 
 export interface Appointment {
@@ -197,6 +198,7 @@ export interface Appointment {
  isAllDay?: boolean;
  reminder?: number; // minutes before
  createdAt: string;
+ updatedAt?: string;
 }
 
 // ── Document Checklist Types ──────────────────────────────────────

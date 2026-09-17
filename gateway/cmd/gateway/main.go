@@ -62,7 +62,7 @@ func main() {
 
 	r.Use(pkgmw.SetupCORS(pkgconfig.CORSConfig{
 		AllowedOrigins:   origins,
-		AllowedHeaders:   []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version", "X-Tenant-Id", "X-Idempotency-Key"},
+		AllowedHeaders:   []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version", "X-Tenant-Id", "X-Idempotency-Key", "X-Request-ID"},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowCredentials: true,
 	}))
@@ -76,6 +76,7 @@ func main() {
 
 	pxy := proxy.New()
 
+	handlers.RegisterClientErrors(r)
 	handlers.RegisterInfra(r)
 	handlers.RegisterFrontend(r, cfg, pxy)
 	handlers.RegisterAuth(r, cfg, pxy)

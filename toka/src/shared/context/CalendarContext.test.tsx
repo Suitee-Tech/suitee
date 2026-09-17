@@ -13,6 +13,21 @@ const appointment: ApiAppointment = { id: "visit", title: "Visita", type: "Visit
 describe("CalendarContext mutation results", () => {
   beforeEach(() => { vi.clearAllMocks(); vi.mocked(calendarService.getAll).mockResolvedValue({ data: [appointment], meta: {} }); vi.spyOn(console, "error").mockImplementation(() => {}); });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+  it.each([
+    { type: "Entrega", status: "Em Andamento" },
+    { type: "Tipo legado", status: "Status legado" },
+    { type: "Visita", status: "Agendado" },
+  ])("preserves $type/$status while editing the title", async ({ type, status }) => {
+    const stored = { ...appointment, type, status } as ApiAppointment;
+    vi.mocked(calendarService.getAll).mockResolvedValue({ data: [stored], meta: {} });
+    vi.mocked(calendarService.update).mockResolvedValue({ data: { ...stored, title: "Título atualizado" } });
+    render(page());
+    await screen.findByText(status);
+    expect(calendar.appointments[0]).toMatchObject({ type, status });
+    await act(async () => { await calendar.updateAppointment("visit", { title: "Título atualizado" }); });
+    expect(calendarService.update).toHaveBeenCalledWith("visit", { title: "Título atualizado" });
+    expect(calendar.appointments[0]).toMatchObject({ type, status, title: "Título atualizado" });
+  });
   it("waits for the API and returns the saved appointment", async () => {
     render(page());
     await screen.findByText("Pendente");
@@ -36,4 +51,19 @@ describe("CalendarContext mutation results", () => {
     await waitFor(() => expect(screen.getByText("Pendente")).toBeInTheDocument());
     expect(screen.getByRole("alert")).toBeInTheDocument();
   });
+  it("keeps cleared links cleared after a successful save", async () => {
+    const stored = { ...appointment, propertyId: "property", property: "Imóvel", dealId: "old", updatedAt: "2026-09-17T10:00:00Z" };
+    vi.mocked(calendarService.getAll).mockResolvedValue({ data: [stored], meta: {} });
+    vi.mocked(calendarService.update).mockResolvedValue({ data: { ...stored, propertyId: undefined, property: "", dealId: "selected", updatedAt: "2026-09-17T10:01:00Z" } });
+    render(page()); await screen.findByText("Pendente");
+    await act(async () => { await calendar.updateAppointment("visit", { propertyId: "", contractId: "selected" }); });
+    expect(calendarService.update).toHaveBeenCalledWith("visit", { propertyId: "", dealId: "selected", expectedUpdatedAt: stored.updatedAt });
+    expect(calendar.appointments[0]).toMatchObject({ propertyId: undefined, location: "", contractId: "selected" });
+  });
+  it("aborts a collection when its scope unmounts", async () => {
+    const view = render(page()); await screen.findByText("Pendente");
+    const signal = vi.mocked(calendarService.getAll).mock.calls[0][1]?.signal;
+    expect(signal?.aborted).toBe(false); view.unmount(); expect(signal?.aborted).toBe(true);
+  });
+
 });

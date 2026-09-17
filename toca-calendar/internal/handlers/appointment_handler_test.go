@@ -3,20 +3,64 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-calendar/internal/models/appointment"
 	"github.com/oginoino/toca/toca-calendar/internal/services"
 )
+
+func TestInvalidAppointmentWritesReturnBadRequest(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, internal := range []bool{false, true} {
+		for _, method := range []string{http.MethodPost, http.MethodPut} {
+			t.Run(method+" internal="+fmt.Sprint(internal), func(t *testing.T) {
+				repo := &visitHandlerRepo{items: map[string]*appointment.Appointment{"appointment": appointment.New("agency", "Entrega", "2099-10-20", "09:00", "10:00", appointment.TypeEntrega, appointment.PriorityMedia, "Cliente", "Corretor")}}
+				repo.items["appointment"].ID = "appointment"
+				h := NewAppointmentHandler(services.NewAppointmentService(repo, nil))
+				r := gin.New()
+				r.Use(func(c *gin.Context) {
+					c.Request = c.Request.WithContext(pkgcontext.WithTenantID(c.Request.Context(), "agency"))
+					c.Next()
+				})
+				if internal {
+					r.POST("/appointments", h.InternalCreate)
+					r.PUT("/appointments/:id", h.InternalUpdate)
+				} else {
+					r.POST("/appointments", h.Create)
+					r.PUT("/appointments/:id", h.Update)
+				}
+				path := "/appointments"
+				if method == http.MethodPut {
+					path += "/appointment"
+				}
+				req := httptest.NewRequest(method, path, strings.NewReader(`{"tenant_id":"agency","title":"Entrega","date":"2099-02-30","time":"09:00","end_time":"10:00","type":"Entrega","client":"Cliente","agent":"Corretor"}`))
+				req.Header.Set("Content-Type", "application/json")
+				w := httptest.NewRecorder()
+				r.ServeHTTP(w, req)
+				if w.Code != http.StatusBadRequest {
+					t.Fatalf("got %d: %s", w.Code, w.Body.String())
+				}
+				if len(repo.items) != 1 || repo.items["appointment"].Date != "2099-10-20" {
+					t.Fatal("invalid write changed records")
+				}
+			})
+		}
+	}
+}
 
 type visitHandlerRepo struct {
 	appointment.Repository
 	items    map[string]*appointment.Appointment
 	conflict bool
+	reads    int
+	onRead   func(int)
 }
 
 func (r *visitHandlerRepo) Create(_ context.Context, a *appointment.Appointment) error {
@@ -25,6 +69,10 @@ func (r *visitHandlerRepo) Create(_ context.Context, a *appointment.Appointment)
 	return nil
 }
 func (r *visitHandlerRepo) GetByID(_ context.Context, id string) (*appointment.Appointment, error) {
+	r.reads++
+	if r.onRead != nil {
+		r.onRead(r.reads)
+	}
 	if a := r.items[id]; a != nil {
 		copy := *a
 		return &copy, nil
@@ -97,5 +145,70 @@ func TestInternalVisitEndpointsPreserveStatusDurationAndIdentity(t *testing.T) {
 	request(http.MethodPut, "/appointments/"+id, `{"status":"Cancelado"}`, http.StatusOK)
 	if repo.items[id].Status != appointment.StatusCancelado {
 		t.Fatal("cancellation lost visit history")
+	}
+}
+
+func TestCalendarConcurrentStatusPatchDoesNotOverwriteTitle(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	a := appointment.New("agency", "Original", "2099-10-20", "09:00", "10:00", appointment.TypeVisita, appointment.PriorityMedia, "Cliente", "Corretor")
+	a.ID = "appointment"
+	repo := &visitHandlerRepo{items: map[string]*appointment.Appointment{a.ID: a}}
+	repo.onRead = func(n int) {
+		if n == 2 {
+			repo.items[a.ID].Title = "Editado por outro usuário"
+			repo.items[a.ID].UpdatedAt = a.UpdatedAt.Add(time.Second)
+		}
+	}
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Request = c.Request.WithContext(pkgcontext.WithTenantID(c.Request.Context(), "agency"))
+		c.Next()
+	})
+	router.PUT("/appointments/:id", NewAppointmentHandler(services.NewAppointmentService(repo, nil)).Update)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("PUT", "/appointments/appointment", strings.NewReader(`{"status":"Confirmado"}`))
+	r.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(w, r)
+	if w.Code != 409 || repo.items[a.ID].Title != "Editado por outro usuário" || repo.items[a.ID].Status == appointment.StatusConfirmado {
+		t.Fatalf("concurrent edit overwritten: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestCalendarExplicitClearAndDealLink(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, portal := range []bool{false, true} {
+		a := appointment.New("agency", "Visita", "2099-10-20", "09:00", "10:00", appointment.TypeVisita, appointment.PriorityMedia, "Cliente", "Corretor")
+		a.ID = "appointment"
+		a.PropertyID = "property"
+		a.Property = "Imóvel"
+		a.DealID = "original"
+		if portal {
+			a.CustomerAccountID = "client"
+			a.LeadID = "lead"
+		}
+		repo := &visitHandlerRepo{items: map[string]*appointment.Appointment{a.ID: a}}
+		router := gin.New()
+		router.Use(func(c *gin.Context) {
+			c.Request = c.Request.WithContext(pkgcontext.WithTenantID(c.Request.Context(), "agency"))
+			c.Next()
+		})
+		router.PUT("/appointments/:id", NewAppointmentHandler(services.NewAppointmentService(repo, nil)).Update)
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("PUT", "/appointments/appointment", strings.NewReader(`{"property_id":"","property":"","deal_id":"selected","lead_id":"other"}`))
+		r.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(w, r)
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body.String())
+		}
+		saved := repo.items[a.ID]
+		if saved.PropertyID != "" || saved.Property != "" {
+			t.Fatal("explicit clear ignored")
+		}
+		if !portal && saved.DealID != "selected" {
+			t.Fatal("selected deal was not persisted")
+		}
+		if portal && (saved.DealID != "original" || saved.LeadID != "lead" || saved.CustomerAccountID != "client") {
+			t.Fatal("portal identity links changed")
+		}
 	}
 }

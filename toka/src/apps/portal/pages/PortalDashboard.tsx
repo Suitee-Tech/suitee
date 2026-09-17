@@ -1,17 +1,14 @@
+import { PortalVisitActions } from "../components/PortalVisitActions";
+import { supportErrorMessage } from "../../../shared/lib/errorDiagnostics";
+import { isAxiosError } from "axios";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePortalOverview } from "../hooks/usePortalOverview";
 import { portalKeys } from "../hooks/queryKeys";
-import { isVisitClosed, visitStatusLabel } from "./portalVisitPresentation";
+import { isVisitClosed } from "./portalVisitPresentation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
 
-function formatBRDate(iso?: string): string {
-  if (!iso) return "";
-  const [y, m, d] = iso.split("-");
-  if (!y || !m || !d) return iso;
-  return `${d}/${m}/${y}`;
-}
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { portalService, PortalPropertySummary, type PortalOverviewLead } from "../services/portal.service";
 import { DealStatus, ChecklistItemDTO } from "../../../shared/services/deal.service";
@@ -214,8 +211,9 @@ export function PortalDashboard() {
         ),
       );
       void queryClient.invalidateQueries({ queryKey: portalKeys.overview() });
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível solicitar esse horário.");
+    } catch (err: unknown) {
+      const message = isAxiosError<{ message?: string }>(err) && (err.response?.status ?? 500) < 500 ? err.response?.data?.message : undefined;
+      toast.error(supportErrorMessage(err, message || "Não foi possível solicitar esse horário."));
       throw err;
     }
   };
@@ -239,8 +237,9 @@ export function PortalDashboard() {
       toast.success("Visita cancelada.");
       setOverview((prev) => prev.map((o) => o.id === le.id ? { ...o, visit_request: { ...(o.visit_request!), status: "Cancelado" } } : o));
       void queryClient.invalidateQueries({ queryKey: portalKeys.overview() });
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível cancelar a visita.");
+    } catch (err: unknown) {
+      toast.error(supportErrorMessage(err, "Não foi possível cancelar a visita."));
+      throw err;
     } finally { setCancelLoading(null); }
   };
   const checklistHashRef = useRef<Record<string, string>>({});
@@ -511,20 +510,8 @@ export function PortalDashboard() {
                       <Eye className="w-4 h-4 text-muted-foreground" /> Ver imóvel
                     </Link>
                     {lead?.visit_request?.status ? (
-                      <div className="w-full flex flex-wrap items-center gap-2 mt-1">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-status-ok">
-                          {`${visitStatusLabel(lead.visit_request)} · ${formatBRDate(lead.visit_request.date)} ${lead.visit_request.time}${lead.visit_request.end_time ? `–${lead.visit_request.end_time}` : ""}`}
-                        </span>
-                        {!isVisitClosed(lead.visit_request) && (
-                          <>
-                            <button type="button" onClick={() => openVisitPicker(lead)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Alterar horário</button>
-                            <button type="button" onClick={() => handleCancelVisit(lead)} disabled={cancelLoading === lead.id} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-status-critical hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60">{cancelLoading === lead.id ? "Cancelando…" : "Cancelar visita"}</button>
-                          </>
-                        )}
-                        {isVisitClosed(lead.visit_request) && (
-                          <button type="button" onClick={() => openVisitPicker(lead)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Agendar novamente</button>
-                        )}
-                      </div>
+                      <PortalVisitActions lead={lead} cancelLoading={cancelLoading === lead.id}
+                        onReschedule={openVisitPicker} onCancel={handleCancelVisit} />
                     ) : (
                       <button
                         type="button"

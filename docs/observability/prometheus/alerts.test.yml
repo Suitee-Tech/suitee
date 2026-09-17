@@ -1,0 +1,210 @@
+{
+  "rule_files": [
+    "alerts.yml"
+  ],
+  "evaluation_interval": "1m",
+  "tests": [
+    {
+      "name": "low",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "http_requests_total{job=\"low\",status=\"200\"}",
+          "values": "0+1x130"
+        },
+        {
+          "series": "http_requests_total{job=\"low\",status=\"500\"}",
+          "values": "0+1x130"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "10m",
+          "alertname": "SuiteeHTTPErrorBudgetFastBurn",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "low",
+                "severity": "critical",
+                "slo": "availability"
+              },
+              "exp_annotations": {
+                "summary": "Fast error-budget burn on low",
+                "description": "5xx ratio is above 1.44% (14.4x the 99.9% monthly error budget)."
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "70m",
+          "alertname": "SuiteeHTTPErrorBudgetSlowBurn",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "low",
+                "severity": "warning",
+                "slo": "availability"
+              },
+              "exp_annotations": {
+                "summary": "Sustained error-budget burn on low",
+                "description": "5xx ratio has remained above the 99.9% objective for one hour."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "high",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "http_requests_total{job=\"high\",status=\"200\"}",
+          "values": "0+5880x130"
+        },
+        {
+          "series": "http_requests_total{job=\"high\",status=\"500\"}",
+          "values": "0+120x130"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "10m",
+          "alertname": "SuiteeHTTPErrorBudgetFastBurn",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "high",
+                "severity": "critical",
+                "slo": "availability"
+              },
+              "exp_annotations": {
+                "summary": "Fast error-budget burn on high",
+                "description": "5xx ratio is above 1.44% (14.4x the 99.9% monthly error budget)."
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "70m",
+          "alertname": "SuiteeHTTPErrorBudgetSlowBurn",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "high",
+                "severity": "warning",
+                "slo": "availability"
+              },
+              "exp_annotations": {
+                "summary": "Sustained error-budget burn on high",
+                "description": "5xx ratio has remained above the 99.9% objective for one hour."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "total-failure",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "http_requests_total{job=\"total-failure\",status=\"200\"}",
+          "values": "0+0x130"
+        },
+        {
+          "series": "http_requests_total{job=\"total-failure\",status=\"500\"}",
+          "values": "0+1x130"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "10m",
+          "alertname": "SuiteeHTTPErrorBudgetFastBurn",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "total-failure",
+                "severity": "critical",
+                "slo": "availability"
+              },
+              "exp_annotations": {
+                "summary": "Fast error-budget burn on total-failure",
+                "description": "5xx ratio is above 1.44% (14.4x the 99.9% monthly error budget)."
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "70m",
+          "alertname": "SuiteeHTTPErrorBudgetSlowBurn",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "total-failure",
+                "severity": "warning",
+                "slo": "availability"
+              },
+              "exp_annotations": {
+                "summary": "Sustained error-budget burn on total-failure",
+                "description": "5xx ratio has remained above the 99.9% objective for one hour."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "healthy",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "http_requests_total{job=\"healthy\",status=\"200\"}",
+          "values": "0+6000x130"
+        },
+        {
+          "series": "http_requests_total{job=\"healthy\",status=\"500\"}",
+          "values": "0+0x130"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "10m",
+          "alertname": "SuiteeHTTPErrorBudgetFastBurn",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "70m",
+          "alertname": "SuiteeHTTPErrorBudgetSlowBurn",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "idle",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "http_requests_total{job=\"idle\",status=\"200\"}",
+          "values": "0+0x130"
+        },
+        {
+          "series": "http_requests_total{job=\"idle\",status=\"500\"}",
+          "values": "0+0x130"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "10m",
+          "alertname": "SuiteeHTTPErrorBudgetFastBurn",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "70m",
+          "alertname": "SuiteeHTTPErrorBudgetSlowBurn",
+          "exp_alerts": []
+        }
+      ]
+    }
+  ]
+}

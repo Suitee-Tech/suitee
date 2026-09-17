@@ -100,6 +100,26 @@ func (r *contractPostgresRepository) UpdateIfUnchanged(ctx context.Context, c *c
 	return err
 }
 
+// UpdateIfUnchangedInTx keeps signature transitions and their outbox atomic.
+func (r *contractPostgresRepository) UpdateIfUnchangedInTx(ctx context.Context, tx *sqlx.Tx, c *contract.Contract, expected time.Time) error {
+	c.UpdatedAt = time.Now()
+	metadata, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE deal.contracts SET metadata=$1
+ WHERE id=$2 AND tenant_id=$3 AND deleted_at IS NULL
+ AND COALESCE(metadata->>'updated_at', '0001-01-01T00:00:00Z')=$4`, string(metadata), c.ID, c.TenantID, expected.Format(time.RFC3339Nano))
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n != 1 {
+		return contract.ErrConcurrentModification
+	}
+	return err
+}
+
 // UpdateInTx mirrors Update but executes against the caller-supplied
 // transaction, so the contract row update can be batched with an
 // EnqueueOutboxInTx call in the same RunInTx callback (audit P0.1).

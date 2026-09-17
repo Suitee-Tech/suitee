@@ -15,3 +15,15 @@ export function visitStatusLabel(visit: PortalVisitRequest) {
     default: return "Visita aguardando confirmação";
   }
 }
+
+export function visitStatusClass(visit: PortalVisitRequest): string {
+  switch (visit.status) {
+    case "Confirmado": return "bg-status-ok-soft text-status-ok";
+    case "Reagendado":
+    case "Em Andamento": return "bg-primary/10 text-primary";
+    case "Concluido":
+    case "Concluído": return "bg-muted text-muted-foreground";
+    case "Cancelado": return "bg-status-critical-soft text-status-critical";
+    default: return "bg-status-warning-soft text-status-warning";
+  }
+}

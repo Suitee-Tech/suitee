@@ -800,12 +800,14 @@ services:
       dockerfile: Dockerfile
       args:
         # Usar URL relativa evita CORS e funciona com proxy do Nginx
+        - VITE_APP_VERSION=${VITE_APP_VERSION:-unknown}
         - VITE_API_URL=/api/v1
         - VITE_IMGPROXY_URL=${VITE_IMGPROXY_URL:-}
         - VITE_MULTI_PARTY_UI=${VITE_MULTI_PARTY_UI:-true}
         # O mesmo default rápido e previsível é usado em local, CI e release.
         - BUILD_MINIFY=${BUILD_MINIFY:-esbuild}
     environment:
+      - VITE_APP_VERSION=${VITE_APP_VERSION:-unknown}
       - VITE_SUPABASE_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}
       - VITE_SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - VITE_MULTI_PARTY_UI=${VITE_MULTI_PARTY_UI:-true}

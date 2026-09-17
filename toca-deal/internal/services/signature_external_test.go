@@ -286,11 +286,12 @@ func TestUpdateContract_LockedRejected(t *testing.T) {
 func TestMarkSignerSignedExternally_StampsSigner(t *testing.T) {
 	c := sampleSignedContract()
 	c.Status = contract.StatusPending
+	c.ExternalEnvelopeID = "ext-env-123"
 	bus := &recordingBus{}
 	svc, repo := newSvc(t, c, bus)
 
 	signed := time.Date(2026, 5, 10, 18, 30, 0, 0, time.UTC)
-	if err := svc.MarkSignerSignedExternally(context.Background(), "tenant-1", "contract-1", "sig-1", signed, "https://evidence/abc"); err != nil {
+	if err := svc.MarkSignerSignedExternally(context.Background(), "tenant-1", "contract-1", "sig-1", signed, "https://evidence/abc", "ext-env-123"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	got := repo.c.Signatories[0]
@@ -308,6 +309,7 @@ func TestMarkSignerSignedExternally_StampsSigner(t *testing.T) {
 func TestMarkSignedExternally_FlipsAndPublishesContractSigned(t *testing.T) {
 	c := sampleSignedContract()
 	c.Status = contract.StatusPending
+	c.ExternalEnvelopeID = "ext-env-123"
 	bus := &recordingBus{}
 	svc, repo := newSvc(t, c, bus)
 
@@ -365,12 +367,13 @@ func TestMarkSignedExternally_Idempotent(t *testing.T) {
 func TestHandleSignatureRefused_UnlocksContract(t *testing.T) {
 	c := sampleSignedContract()
 	c.Status = contract.StatusPending
+	c.ExternalEnvelopeID = "ext-env-123"
 	now := time.Now()
 	c.SignatureLockedAt = &now
 	bus := &recordingBus{}
 	svc, repo := newSvc(t, c, bus)
 
-	if err := svc.HandleSignatureRefused(context.Background(), "tenant-1", "contract-1", "sig-1", "wrong document"); err != nil {
+	if err := svc.HandleSignatureRefused(context.Background(), "tenant-1", "contract-1", "ext-env-123", "sig-1", "wrong document"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if repo.c.Status != contract.StatusDraft {
@@ -384,6 +387,7 @@ func TestHandleSignatureRefused_UnlocksContract(t *testing.T) {
 func TestNewSignatureExpiredHandler_UnlocksContract(t *testing.T) {
 	c := sampleSignedContract()
 	c.Status = contract.StatusPending
+	c.ExternalEnvelopeID = "ext-env-123"
 	now := time.Now()
 	c.SignatureLockedAt = &now
 	bus := &recordingBus{}
