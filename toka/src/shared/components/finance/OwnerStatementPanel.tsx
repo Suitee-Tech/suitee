@@ -13,6 +13,8 @@ import {
   ownerStatementService,
   type MonthlyStatement,
   type OwnerBalanceSummary,
+  type StatementFlow,
+  type StatementFlowSummary,
 } from "../../services/ownerStatement.service";
 
 const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
@@ -24,6 +26,43 @@ const MANAGED_BILL_STATUS_LABELS: Record<string, string> = {
   RECONCILED: "Conciliada",
   CANCELLED: "Cancelada",
 };
+
+const FLOW_LABELS: Record<StatementFlow, string> = { sale: "Vendas", rent: "Aluguéis", unknown: "Modalidade a apurar" };
+const LINE_FLOW_LABELS: Record<StatementFlow, string> = { sale: "Venda", rent: "Locação", unknown: "A apurar" };
+
+function transferFlow(t: MonthlyStatement["transfers"][number]): StatementFlow {
+  if (t.statement_flow) return t.statement_flow;
+  for (const value of [t.settlement_type, t.economic_breakdown?.flow]) {
+    const flow = value?.trim().toLowerCase();
+    if (flow === "sale" || flow === "rent") return flow;
+  }
+  return "unknown";
+}
+
+function brokerageAmount(t: MonthlyStatement["transfers"][number]): number | null {
+  if (t.brokerage_amount != null) return t.brokerage_amount;
+  const breakdown = t.economic_breakdown;
+  if (transferFlow(t) === "sale" && breakdown?.flow.trim().toLowerCase() === "sale") {
+    return (breakdown.agency_retained_cents + breakdown.commission_payable_cents) / 100;
+  }
+  return null;
+}
+
+// Rolling deployment: classify only transfers carrying authoritative modality.
+function flowSummaries(statement: MonthlyStatement): StatementFlowSummary[] {
+  if (statement.flow_summaries) return statement.flow_summaries;
+  return (["sale", "rent", "unknown"] as const).flatMap((flow) => {
+    const transfers = statement.transfers.filter((t) => transferFlow(t) === flow);
+    if (!transfers.length) return [];
+    const sum = (field: "gross_rent" | "admin_fee_amount" | "net_amount") => transfers.reduce((total, t) => total + t[field], 0);
+    const brokerages = transfers.map(brokerageAmount);
+    return [{ flow, transfer_count: transfers.length, gross_amount: sum("gross_rent"), admin_fee_amount: sum("admin_fee_amount"),
+      brokerage_amount: flow === "sale" && brokerages.every((value) => value != null) ? brokerages.reduce<number>((sum, value) => sum + (value ?? 0), 0) : null,
+      maintenance_deductions: transfers.reduce((sum, t) => sum + (t.maintenance_deductions ?? 0), 0),
+      other_deductions: transfers.reduce((sum, t) => sum + (t.other_deductions ?? 0), 0),
+      discount_amount: transfers.reduce((sum, t) => sum + (t.economic_breakdown?.discount_cents ?? 0) / 100, 0), net_amount: sum("net_amount") }];
+  });
+}
 
 const MANUAL_OWNER = "__manual_owner__";
 const NO_OWNER = "__no_owner__";
@@ -96,6 +135,8 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
       totalTransfers: transfers.length,
     };
   }, [statement]);
+
+  const summaries = useMemo(() => statement ? flowSummaries(statement) : [], [statement]);
 
   const managedBills = useMemo(() => statement?.managed_bills ?? [], [statement]);
   const ownerOptions = useMemo(
@@ -297,13 +338,32 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            <Stat label="Aluguel bruto" value={statement.gross_rent} />
-            <Stat label="Taxa admin" value={statement.admin_fee_amount} negative />
-            <Stat label="Manutenção" value={statement.maintenance_deductions} negative />
-            <Stat label="Outras deduções" value={statement.other_deductions} negative />
-            <Stat label="Líquido" value={statement.net_amount} accent />
+          <div className="grid grid-cols-2 gap-3">
+            <Stat label="Total bruto" value={statement.gross_rent} />
+            <Stat label="Total líquido dos repasses" value={statement.net_amount} accent />
           </div>
+
+          {summaries.map((summary) => (
+            <section key={summary.flow} aria-label={FLOW_LABELS[summary.flow]} className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-bold text-foreground">{FLOW_LABELS[summary.flow]}</h4>
+                <span className="text-xs text-muted-foreground">{summary.transfer_count} repasse(s)</span>
+              </div>
+              {summary.flow === "unknown" && <p className="text-xs text-status-warning">Registros sem modalidade confirmada; valores separados até a identificação da origem.</p>}
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+                <Stat label={summary.flow === "sale" ? "Venda bruta" : summary.flow === "rent" ? "Aluguel bruto" : "Bruto a apurar"} value={summary.gross_amount} />
+                {summary.flow === "sale" ? (
+                  summary.brokerage_amount != null ? <Stat label="Corretagem" value={summary.brokerage_amount} negative /> :
+                    <div className="rounded-xl border border-border bg-card p-3"><p className="text-xs text-muted-foreground">Corretagem</p><p className="text-sm font-bold text-status-warning">A apurar</p></div>
+                ) : <Stat label={summary.flow === "rent" ? "Taxa de administração" : "Taxas registradas"} value={summary.admin_fee_amount} negative />}
+                {summary.flow === "sale" && summary.admin_fee_amount !== 0 && <Stat label="Taxa registrada" value={summary.admin_fee_amount} negative />}
+                <Stat label="Manutenção" value={summary.maintenance_deductions} negative />
+                <Stat label="Outras deduções" value={summary.other_deductions} negative />
+                {summary.discount_amount > 0 && <Stat label="Descontos" value={summary.discount_amount} negative />}
+                <Stat label="Líquido do segmento" value={summary.net_amount} accent />
+              </div>
+            </section>
+          ))}
 
           {ownerBalanceSummary && (
             <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
@@ -390,9 +450,10 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-xs text-muted-foreground">
                   <tr>
+                    <th className="px-3 py-2 text-left font-bold">Modalidade</th>
                     <th className="px-3 py-2 text-left font-bold">Mês ref.</th>
                     <th className="px-3 py-2 text-right font-bold">Bruto</th>
-                    <th className="px-3 py-2 text-right font-bold">Taxa</th>
+                    <th className="px-3 py-2 text-right font-bold">Taxa / corretagem</th>
                     <th className="px-3 py-2 text-right font-bold">Líquido</th>
                     <th className="px-3 py-2 text-left font-bold">Status</th>
                   </tr>
@@ -400,9 +461,10 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                 <tbody>
                   {statement.transfers.map((t) => (
                     <tr key={t.id} className="border-t border-border">
+                      <td className="px-3 py-2 font-bold">{LINE_FLOW_LABELS[transferFlow(t)]}</td>
                       <td className="px-3 py-2">{formatCompetencia(t.reference_month)}</td>
                       <td className="px-3 py-2 text-right">{formatMoneyBR(t.gross_rent, { withSymbol: true })}</td>
-                      <td className="px-3 py-2 text-right">{formatMoneyBR(t.admin_fee_amount, { withSymbol: true })}</td>
+                      <td className="px-3 py-2 text-right">{transferFlow(t) === "sale" ? (brokerageAmount(t) != null ? formatMoneyBR(brokerageAmount(t)!, { withSymbol: true }) : "A apurar") : formatMoneyBR(t.admin_fee_amount, { withSymbol: true })}</td>
                       <td className="px-3 py-2 text-right">{formatMoneyBR(t.net_amount, { withSymbol: true })}</td>
                       <td className="px-3 py-2 text-muted-foreground">{t.status}</td>
                     </tr>
