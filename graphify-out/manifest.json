@@ -3025,8 +3025,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/owner_statement_handler.go": {
-    "mtime": 1787767882.5796154,
-    "ast_hash": "2efaa851706ffe2f332b06742b070c71",
+    "mtime": 1789655114.6826293,
+    "ast_hash": "2e7029e250fdbca2ef671fb330be8a9e",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/paging.go": {
@@ -3100,8 +3100,8 @@
     "semantic_hash": "f73838a15e050728acf9ab162e4ab635"
   },
   "toca-financial/internal/handlers/router.go": {
-    "mtime": 1789046149.793108,
-    "ast_hash": "4c1a460b390ea34c52c69a72902c685a",
+    "mtime": 1789655040.6886113,
+    "ast_hash": "b2c515770f97f20a0153692ee5398764",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/sale_billing_plan_handler.go": {
@@ -3420,13 +3420,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/owner_statement_pdf.go": {
-    "mtime": 1787267898.2958443,
-    "ast_hash": "c23c918bdd8b5a77da0909032bff5099",
+    "mtime": 1789662453.0216725,
+    "ast_hash": "4294efcc9dfe3e557b9cfeae7d7e4a93",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/owner_statement_service.go": {
-    "mtime": 1787767450.4968715,
-    "ast_hash": "641fb3d3a283081d3fc857e8190cacb8",
+    "mtime": 1789655246.2275796,
+    "ast_hash": "ad858fb4c72c97403228518aaa5bd4f3",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/owner_transfer_handler.go": {
@@ -7435,8 +7435,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/OwnerStatementPanel.tsx": {
-    "mtime": 1788978677.7728336,
-    "ast_hash": "bf60a5f5cea98efd68ce832e551292e1",
+    "mtime": 1789662453.0025485,
+    "ast_hash": "6d093a0c3a1f746011a8956dbc2d6968",
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/SkeletonRow.tsx": {
@@ -8335,8 +8335,8 @@
     "semantic_hash": "9145ec4998fdcde0d65d8639f5ed0df6"
   },
   "toka/src/shared/services/ownerStatement.service.ts": {
-    "mtime": 1787767599.3677695,
-    "ast_hash": "8fda33817313ec4f0fabda3e8b7492fb",
+    "mtime": 1789655147.7524812,
+    "ast_hash": "b4566b4be17168ff31b50d7268722b19",
     "semantic_hash": ""
   },
   "toka/src/shared/services/partnership.service.ts": {
@@ -10245,7 +10245,7 @@
     "semantic_hash": ""
   },
   "docs/architecture/generated/routes-events.md": {
-    "mtime": 1789651614.239262,
+    "mtime": 1789651948.1959872,
     "ast_hash": "da181fa91b141b24946e406a5e8e62ce",
     "semantic_hash": ""
   },
@@ -11240,13 +11240,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/owner_statement_service_test.go": {
-    "mtime": 1787767524.6543446,
-    "ast_hash": "9ebcc7345b3d7f3086fcb0235d433678",
+    "mtime": 1789655246.228346,
+    "ast_hash": "da357c6f2f0f8e983c5f6e9ed5853859",
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/OwnerStatementPanel.test.tsx": {
-    "mtime": 1788730817.9030538,
-    "ast_hash": "cb8f6acd4b47fd310642c2be2b50fd25",
+    "mtime": 1789655147.7532642,
+    "ast_hash": "9e52120156f5a8dd3714f1f70aa68abe",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260820_231540_corrigir_a_dre_para_reconhecer_apenas_payment_allo.md": {
@@ -12860,8 +12860,8 @@
     "semantic_hash": ""
   },
   "docs/reviews/2026-09-17-preparacao-local-release.md": {
-    "mtime": 1789651287.767863,
-    "ast_hash": "17acd474abcc7624a901253ca04a1381",
+    "mtime": 1789651947.6362083,
+    "ast_hash": "060e8a610c85a2f0322c845c698040df",
     "semantic_hash": ""
   },
   "toca-crm/internal/service/lead_visit_operations.go": {
@@ -12880,8 +12880,8 @@
     "semantic_hash": ""
   },
   "docs/reviews/2026-09-17-novo-diagnostico.md": {
-    "mtime": 1789651612.8461587,
-    "ast_hash": "806ec95e3170a90a737482c26ba44585",
+    "mtime": 1789651947.63568,
+    "ast_hash": "6da8a392b3f66a260fd26833910e7e1f",
     "semantic_hash": ""
   },
   "docs/reviews/evidence/2026-09-17-diagnostic-probes.txt": {
@@ -12890,8 +12890,13 @@
     "semantic_hash": ""
   },
   "docs/reviews/2026-09-17-correcao-novo-diagnostico.md": {
-    "mtime": 1789651612.8452327,
-    "ast_hash": "fd9642b3ead64a90c9aeb9e859744423",
+    "mtime": 1789651947.6349785,
+    "ast_hash": "e065005e324c8cdcdd8128003cd7db6d",
+    "semantic_hash": ""
+  },
+  "docs/reviews/evidence/2026-09-17-correcao-diagnostico.txt": {
+    "mtime": 1789651947.6370513,
+    "ast_hash": "e6bfbd1a9f5feb65548e75021f8e1da2",
     "semantic_hash": ""
   }
 }
