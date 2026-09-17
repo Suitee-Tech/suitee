@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
@@ -21,12 +21,14 @@ import {
   type UpdateSignerDTO,
   type UpdateSignerStatusDTO,
 } from "../services/deal.service";
-import { dealQueryKey, dealsListQueryKey, fetchDeal, fetchDealsList } from "../deals/queries";
+import { dealQueryKey, allDealsQueryKey, fetchDeal, fetchAllDeals } from "../deals/queries";
+import { newestDeal, shareDealRevision, shareDealsRevisions } from "../deals/revisions";
 
 type DealsContextValue = {
   dealDTOs: DealDTO[];
-  /** Authoritative per-deal snapshot of the LAST CONFIRMED mutation response. */
-  latestDeals: Record<string, DealDTO>;
+  dealsLoading: boolean;
+  dealsError: string | null;
+  refreshDeals: () => Promise<void>;
   fetchDealById: (id: string) => Promise<DealDTO>;
   createDeal: (dto: CreateDealDTO) => Promise<DealDTO>;
   deleteDeal: (id: string) => Promise<void>;
@@ -81,26 +83,24 @@ export function DealsProvider({
 }) {
   const queryClient = useQueryClient();
 
-  // Authoritative per-deal snapshot, updated on every CONFIRMED mutation.
-  // Consumers (deal side panel, tabs, badges) read this directly — it is
-  // React state, so it updates reliably regardless of cache keys, optimistic
-  // windows or refetch races. Values here are always the last persisted
-  // mutation response.
-  const [latestDeals, setLatestDeals] = useState<Record<string, DealDTO>>({});
-
   const dealsQuery = useQuery({
-    queryKey: dealsListQueryKey(100, 0, companyId),
-    queryFn: () => fetchDealsList(),
+    queryKey: allDealsQueryKey(companyId),
+    queryFn: ({ signal }) => fetchAllDeals(signal),
+    structuralSharing: shareDealsRevisions,
     enabled: isAuthenticated && !!companyId && !permissionsLoading && canReadDeals,
   });
 
   const dealDTOs = useMemo(() => dealsQuery.data ?? [], [dealsQuery.data]);
+  const dealsLoading = dealsQuery.isLoading;
+  const dealsError = dealsQuery.isError ? "Não foi possível carregar todos os negócios. A lista pode estar incompleta ou desatualizada." : null;
+  const refreshDeals = useCallback(async () => { await dealsQuery.refetch(); }, [dealsQuery.refetch]);
 
   const fetchDealById = useCallback(
     async (id: string) => {
       return queryClient.fetchQuery({
         queryKey: dealQueryKey(id, companyId),
         queryFn: () => fetchDeal(id),
+        structuralSharing: shareDealRevision,
       });
     },
     [companyId, queryClient],
@@ -118,7 +118,6 @@ export function DealsProvider({
     if (prev && companyId && prev !== companyId) {
       queryClient.removeQueries({ queryKey: ["deals"] });
       queryClient.removeQueries({ queryKey: ["deal"] });
-      setLatestDeals({});
     }
     previousCompanyId.current = companyId;
   }, [companyId, queryClient]);
@@ -127,22 +126,26 @@ export function DealsProvider({
     if (isAuthenticated) return;
     queryClient.removeQueries({ queryKey: ["deals"] });
     queryClient.removeQueries({ queryKey: ["deal"] });
-    setLatestDeals({});
   }, [isAuthenticated, queryClient]);
 
   const upsertDeal = useCallback(
-    (next: DealDTO) => {
-      queryClient.setQueryData<DealDTO>(dealQueryKey(next.id, companyId), next);
+    async (next: DealDTO) => {
+      const detailKey = dealQueryKey(next.id, companyId);
+      const listPrefix = ["deals", companyId ?? "no-tenant"];
+      // A read started before the mutation ACK must not replace its response.
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: detailKey, exact: true }),
+        queryClient.cancelQueries({ queryKey: listPrefix }),
+      ]);
+      queryClient.setQueryData<DealDTO>(detailKey, (previous) => newestDeal(previous, next));
       queryClient.setQueriesData<DealDTO[]>({ queryKey: ["deals", companyId ?? "no-tenant"] }, (prev) => {
         if (!Array.isArray(prev)) return prev;
         const idx = prev.findIndex((d) => d.id === next.id);
         if (idx === -1) return [next, ...prev];
         const copy = prev.slice();
-        copy[idx] = next;
+        copy[idx] = newestDeal(copy[idx], next);
         return copy;
       });
-      // Keep the authoritative snapshot in sync — this is what consumers read.
-      setLatestDeals((prev) => ({ ...prev, [next.id]: next }));
     },
     [companyId, queryClient],
   );
@@ -151,7 +154,7 @@ export function DealsProvider({
     async (dto: CreateDealDTO) => {
       const res = await dealService.create(dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -173,7 +176,7 @@ export function DealsProvider({
     async (id: string, dto: UpdateDealStatusDTO) => {
       const res = await dealService.updateStatus(id, dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -183,7 +186,7 @@ export function DealsProvider({
     async (dealId: string, dto: AddProposalDTO) => {
       const res = await dealService.addProposal(dealId, dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -193,7 +196,7 @@ export function DealsProvider({
     async (dealId: string, proposalId: string) => {
       const res = await dealService.acceptCounterOffer(dealId, proposalId);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -203,7 +206,7 @@ export function DealsProvider({
     async (dealId: string, dto: UpdateDueDiligenceDTO) => {
       const res = await dealService.updateDueDiligence(dealId, dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -213,7 +216,7 @@ export function DealsProvider({
     async (dealId: string, partyId: string, dto: UpdateDueDiligenceDTO) => {
       const res = await dealService.updatePartyDueDiligence(dealId, partyId, dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -223,7 +226,7 @@ export function DealsProvider({
     async (dealId: string, dto: AddSignerDTO) => {
       const res = await dealService.addSigner(dealId, dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -233,7 +236,7 @@ export function DealsProvider({
     async (dealId: string, signerId: string, dto: UpdateSignerStatusDTO) => {
       const res = await dealService.updateSignerStatus(dealId, signerId, dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -243,7 +246,7 @@ export function DealsProvider({
     async (dealId: string, signerId: string, dto: UpdateSignerDTO) => {
       const res = await dealService.updateSigner(dealId, signerId, dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -257,7 +260,7 @@ export function DealsProvider({
     async (dealId: string, dto: CreatePartyDTO) => {
       const res = await dealService.addParty(dealId, dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -267,7 +270,7 @@ export function DealsProvider({
     async (dealId: string, partyId: string) => {
       const res = await dealService.removeParty(dealId, partyId);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -277,7 +280,7 @@ export function DealsProvider({
     async (dealId: string, partyId: string) => {
       const res = await dealService.setPartyPrimary(dealId, partyId);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -287,7 +290,7 @@ export function DealsProvider({
     async (dealId: string, partyId: string, role: PartyRole) => {
       const res = await dealService.updatePartyRole(dealId, partyId, { role });
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -297,7 +300,7 @@ export function DealsProvider({
     async (dealId: string, partyId: string, dto: UpdatePartyDTO) => {
       const res = await dealService.updateParty(dealId, partyId, dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -315,7 +318,7 @@ export function DealsProvider({
         commissionPct,
       );
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -328,7 +331,7 @@ export function DealsProvider({
     ) => {
       const res = await dealService.initChecklist(dealId, dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -338,7 +341,7 @@ export function DealsProvider({
     async (dealId: string, dto: AddChecklistItemDTO) => {
       const res = await dealService.addChecklistItem(dealId, dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -348,7 +351,7 @@ export function DealsProvider({
     async (dealId: string, itemId: string) => {
       const res = await dealService.removeChecklistItem(dealId, itemId);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -358,7 +361,7 @@ export function DealsProvider({
     async (dealId: string, itemId: string, dto: UpdateChecklistItemStatusDTO) => {
       const res = await dealService.updateChecklistItemStatus(dealId, itemId, dto);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -368,7 +371,7 @@ export function DealsProvider({
     async (dealId: string, itemId: string, partyId?: string, requestedFields?: ChecklistRequestedFieldDTO[]) => {
       const res = await dealService.solicitChecklistItem(dealId, itemId, partyId, requestedFields);
       const deal = unwrapApiData<DealDTO>(res);
-      upsertDeal(deal);
+      await upsertDeal(deal);
       return deal;
     },
     [upsertDeal],
@@ -377,7 +380,9 @@ export function DealsProvider({
   const value = useMemo<DealsContextValue>(
     () => ({
       dealDTOs,
-      latestDeals,
+      dealsLoading,
+      dealsError,
+      refreshDeals,
       fetchDealById,
       createDeal,
       deleteDeal,
@@ -410,10 +415,12 @@ export function DealsProvider({
       addSigner,
       createDeal,
       dealDTOs,
+      dealsLoading,
+      dealsError,
+      refreshDeals,
       deleteDeal,
       fetchDealById,
       initChecklist,
-      latestDeals,
       removeChecklistItem,
       removeParty,
       setPartyPrimary,

@@ -1,5 +1,4 @@
 import { Outlet } from "react-router";
-import { Toaster } from "sonner";
 import { TermsAcceptanceModal } from "../../../shared/components/TermsAcceptanceModal";
 import { portalService } from "../services/portal.service";
 import { usePortalAuth } from "../context/PortalAuthContext";
@@ -20,7 +19,6 @@ export function PortalLayout() {
       </main>
       <PortalBottomNav />
       <TermsAcceptanceModal policyPath="/portal/privacy" onLogout={logout} settings={portalService} />
-      <Toaster position="top-center" richColors />
     </div>
   );
 }

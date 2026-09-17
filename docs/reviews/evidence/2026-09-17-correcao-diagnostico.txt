@@ -1,0 +1,99 @@
+Correções do diagnóstico - 17/09/2026
+Escopo: código local e ambientes de QA descartáveis; sem publicação.
+
+Frontend completo (relatório JSON):
+{"success": true, "files": 154, "passed": 983, "failed": 0, "pending": 0}
+
+Regressão Go (inclui subtestes):
+{"pass": 562, "skip": 3}
+Os três testes PostgreSQL condicionais foram executados separadamente, sem skip, nos bancos de QA.
+
+PostgreSQL - reserva, revisão e rollback
+=== RUN   TestAppointmentPostgresAtomicReservation
+--- PASS: TestAppointmentPostgresAtomicReservation (0.27s)
+PASS
+ok  	github.com/oginoino/toca/toca-calendar/internal/repositories	0.629s
+=== RUN   TestLeadPostgresVisitCAS
+=== RUN   TestLeadPostgresVisitCAS/sequence
+=== RUN   TestLeadPostgresVisitCAS/legacy_timestamp
+--- PASS: TestLeadPostgresVisitCAS (0.07s)
+    --- PASS: TestLeadPostgresVisitCAS/sequence (0.03s)
+    --- PASS: TestLeadPostgresVisitCAS/legacy_timestamp (0.02s)
+PASS
+ok  	github.com/oginoino/toca/toca-crm/internal/repository	0.443s
+=== RUN   TestContractRegenerationPostgres
+--- PASS: TestContractRegenerationPostgres (0.05s)
+PASS
+ok  	github.com/oginoino/toca/toca-deal/internal/repositories	0.455s
+
+
+PostgreSQL - intenção durável e consulta do worker
+=== RUN   TestLeadPostgresVisitCAS
+=== RUN   TestLeadPostgresVisitCAS/sequence
+{"time":"2026-09-17T10:16:55.35643-03:00","level":"INFO","msg":"Successfully connected to Postgres Database","!BADKEY":{"max_conns":2,"min_conns":2}}
+=== RUN   TestLeadPostgresVisitCAS/legacy_timestamp
+{"time":"2026-09-17T10:16:55.681031-03:00","level":"INFO","msg":"Successfully connected to Postgres Database","!BADKEY":{"max_conns":2,"min_conns":2}}
+--- PASS: TestLeadPostgresVisitCAS (1.42s)
+    --- PASS: TestLeadPostgresVisitCAS/sequence (0.63s)
+    --- PASS: TestLeadPostgresVisitCAS/legacy_timestamp (0.29s)
+PASS
+ok  	github.com/oginoino/toca/toca-crm/internal/repository	2.087s
+
+
+Chromium desktop/mobile - APIs sintéticas
+[WebServer] (node:87026) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (vite.e2e.config.ts:2:24). Add the file extension
+[WebServer]   - `__dirname` (vite.config.ts:49:25). Use `import.meta.dirname` instead
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] Found 1 warning while optimizing generated CSS:
+[WebServer] 
+[WebServer] │   }
+[WebServer] │ }
+[WebServer] │ gray-*/indigo-*/bg-white override was removed after `grep` confirmed 0 occurrences in src/app. ============================================================= */ .dark input:not([type="color"]):not([type="range"]):not([type="checkbox"]), .dark textarea, .dark select {
+[WebServer] ┆      ^-- Unexpected token Delim('*')
+[WebServer] ┆
+[WebServer] │   background-color: var(--color-slate-700) !important;
+[WebServer] │   border-color: var(--color-slate-600) !important;
+[WebServer] 
+[WebServer] [plugin builtin:vite-reporter] 
+[WebServer] (!) Some chunks are larger than 500 kB after minification. Consider:
+[WebServer] - Using dynamic import() to code-split the application
+[WebServer] - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+[WebServer] - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[WebServer] (node:87065) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (vite.e2e.config.ts:2:24). Add the file extension
+[WebServer]   - `__dirname` (vite.config.ts:49:25). Use `import.meta.dirname` instead
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (node:87067) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 6 tests using 1 worker
+
+(node:87073) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [chromium] › e2e/calendar-portal-ux.spec.ts:70:5 › desktop › agenda: teclado, foco contido, popover e Escape em camadas (2.5s)
+  ✓  2 [chromium] › e2e/calendar-portal-ux.spec.ts:102:5 › desktop › agenda: erro 500 preserva edição e permite tentar novamente (2.2s)
+  ✓  3 [chromium] › e2e/calendar-portal-ux.spec.ts:134:5 › desktop › portal: cancelar visita confirmada mostra contexto, mantém visita e recupera falha (2.6s)
+  ✓  4 [chromium] › e2e/calendar-portal-ux.spec.ts:70:5 › mobile › agenda: teclado, foco contido, popover e Escape em camadas (1.7s)
+  ✓  5 [chromium] › e2e/calendar-portal-ux.spec.ts:102:5 › mobile › agenda: erro 500 preserva edição e permite tentar novamente (2.1s)
+  ✓  6 [chromium] › e2e/calendar-portal-ux.spec.ts:134:5 › mobile › portal: cancelar visita confirmada mostra contexto, mantém visita e recupera falha (2.6s)
+
+  6 passed (26.4s)
+
+
+Graphify AST atualizado: 21084 nós, 49861 arestas, 1125 comunidades.
+Sem chamadas a modelos externos. HTML omitido pelo limite de 5000 nós.
+Stack Docker efêmera final:
+[test-stack] OK gateway http://127.0.0.1:18080/health
+[test-stack] OK core-via-gateway http://127.0.0.1:18080/api/v1/health
+[test-stack] OK frontend http://127.0.0.1:13000/
+[test-stack] OK gateway-via-frontend http://127.0.0.1:13000/api/v1/health
+[test-stack] PASS stale calendar revision rejected; concurrent title preserved
+[test-stack] PASS portal -> agenda -> portal; retry, identity, agency isolation, confirmation, reschedule and cancellation
+[test-stack] PASS persisted visit after CRM/calendar restart
+[test-stack] readiness e jornada de visitas concluidas
+Runner terminou com status 0 e cleanup concluído. PostgreSQL isolado adicional removido.

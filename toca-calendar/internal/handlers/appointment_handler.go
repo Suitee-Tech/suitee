@@ -5,6 +5,7 @@ import (
 	"github.com/google/uuid"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
@@ -54,11 +55,13 @@ type UpdateAppointmentRequest struct {
 	Priority          appointment.Priority `json:"priority"`
 	Client            string               `json:"client"`
 	LeadID            string               `json:"lead_id,omitempty"`
-	Property          string               `json:"property"`
-	PropertyID        string               `json:"property_id,omitempty"`
+	Property          *string              `json:"property"`
+	PropertyID        *string              `json:"property_id,omitempty"`
 	Agent             string               `json:"agent"`
 	AgentID           string               `json:"agent_id,omitempty"`
 	Status            appointment.Status   `json:"status"`
+	DealID            *string              `json:"deal_id,omitempty"`
+	ExpectedUpdatedAt *time.Time           `json:"expected_updated_at,omitempty"`
 	Description       *string              `json:"description,omitempty"`
 }
 
@@ -119,7 +122,11 @@ func (h *AppointmentHandler) create(c *gin.Context, internal bool) {
 		createErr = h.service.Create(c.Request.Context(), appt)
 	}
 	if err := createErr; err != nil {
-		if errors.Is(err, services.ErrConflict) {
+		if errors.Is(err, appointment.ErrInvalid) {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		if errors.Is(err, services.ErrConflict) || errors.Is(err, appointment.ErrConcurrentModification) {
 			response.Error(c, http.StatusConflict, err.Error())
 			return
 		}
@@ -199,6 +206,10 @@ func (h *AppointmentHandler) Update(c *gin.Context) {
 		return
 	}
 
+	if req.ExpectedUpdatedAt != nil && !req.ExpectedUpdatedAt.Equal(existing.UpdatedAt) {
+		response.Error(c, http.StatusConflict, appointment.ErrConcurrentModification.Error())
+		return
+	}
 	copy := *existing
 	existing = &copy
 	if req.Title != "" {
@@ -225,11 +236,17 @@ func (h *AppointmentHandler) Update(c *gin.Context) {
 	if req.LeadID != "" {
 		existing.LeadID = req.LeadID
 	}
-	if req.Property != "" {
-		existing.Property = req.Property
+	if req.PropertyID != nil {
+		if existing.PropertyID != *req.PropertyID {
+			existing.Property = ""
+		}
+		existing.PropertyID = *req.PropertyID
 	}
-	if req.PropertyID != "" {
-		existing.PropertyID = req.PropertyID
+	if req.Property != nil {
+		existing.Property = *req.Property
+	}
+	if req.DealID != nil {
+		existing.DealID = *req.DealID
 	}
 	if req.Agent != "" {
 		existing.Agent = req.Agent
@@ -245,7 +262,11 @@ func (h *AppointmentHandler) Update(c *gin.Context) {
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		if errors.Is(err, services.ErrConflict) {
+		if errors.Is(err, appointment.ErrInvalid) {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		if errors.Is(err, services.ErrConflict) || errors.Is(err, appointment.ErrConcurrentModification) {
 			response.Error(c, http.StatusConflict, err.Error())
 			return
 		}
@@ -393,6 +414,10 @@ func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
 		response.Forbidden(c, "access denied")
 		return
 	}
+	if req.ExpectedUpdatedAt != nil && !req.ExpectedUpdatedAt.Equal(existing.UpdatedAt) {
+		response.Error(c, http.StatusConflict, appointment.ErrConcurrentModification.Error())
+		return
+	}
 	copy := *existing
 	existing = &copy
 	if existing.CustomerAccountID == "" {
@@ -410,14 +435,14 @@ func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
 	if req.EndTime != "" {
 		existing.EndTime = req.EndTime
 	}
-	if req.PropertyID != "" {
-		if existing.PropertyID != req.PropertyID {
+	if req.PropertyID != nil {
+		if existing.PropertyID != *req.PropertyID {
 			existing.Property = ""
 		}
-		existing.PropertyID = req.PropertyID
+		existing.PropertyID = *req.PropertyID
 	}
-	if req.Property != "" {
-		existing.Property = req.Property
+	if req.Property != nil {
+		existing.Property = *req.Property
 	}
 	if req.Description != nil {
 		existing.Description = *req.Description
@@ -432,7 +457,11 @@ func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
 		existing.Priority = appointment.Priority(req.Priority)
 	}
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		if errors.Is(err, services.ErrConflict) {
+		if errors.Is(err, appointment.ErrInvalid) {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		if errors.Is(err, services.ErrConflict) || errors.Is(err, appointment.ErrConcurrentModification) {
 			response.Error(c, http.StatusConflict, err.Error())
 			return
 		}

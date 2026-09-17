@@ -92,6 +92,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 
 	// Worker de SLA (redirecionamentos automáticos). Vinculado ao workerCtx
 	// para que o graceful shutdown encerre a goroutine em vez de vazar.
+	go leadService.RunVisitRecoveryWorker(workerCtx)
 	go slaService.RunSLAWorker(workerCtx)
 
 	// Worker de SLA Primeiro Contato (#427). Goroutine independente

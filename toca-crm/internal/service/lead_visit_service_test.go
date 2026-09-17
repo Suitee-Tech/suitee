@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
@@ -11,10 +12,11 @@ import (
 )
 
 type visitCalendarFake struct {
-	items            map[string]*clients.Appointment
-	creates, updates int
-	fail             error
-	lastRequest      clients.CreateAppointmentRequest
+	items              map[string]*clients.Appointment
+	creates, updates   int
+	fail               error
+	lastRequest        clients.CreateAppointmentRequest
+	onCreate, onUpdate func()
 }
 
 func (f *visitCalendarFake) CreateAppointment(_ context.Context, r clients.CreateAppointmentRequest) (*clients.Appointment, error) {
@@ -26,7 +28,10 @@ func (f *visitCalendarFake) CreateAppointment(_ context.Context, r clients.Creat
 	if existing := f.items[r.ID]; existing != nil {
 		return existing, nil
 	}
-	appt := &clients.Appointment{ID: r.ID, TenantID: r.TenantID.String(), LeadID: r.LeadID, PropertyID: r.PropertyID, Date: r.Date, Time: r.Time, EndTime: r.EndTime, Status: r.Status, Description: r.Description}
+	if f.onCreate != nil {
+		f.onCreate()
+	}
+	appt := &clients.Appointment{ID: r.ID, TenantID: r.TenantID.String(), LeadID: r.LeadID, AgentID: r.AgentID, CustomerAccountID: r.CustomerAccountID, PropertyID: r.PropertyID, Date: r.Date, Time: r.Time, EndTime: r.EndTime, Status: r.Status, Description: r.Description, UpdatedAt: time.Now()}
 	f.items[r.ID] = appt
 	return appt, nil
 }
@@ -39,7 +44,11 @@ func (f *visitCalendarFake) UpdateAppointment(_ context.Context, id string, r cl
 	if appt == nil {
 		return nil, clients.ErrCalendarNotFound
 	}
+	if r.ExpectedUpdatedAt != nil && !r.ExpectedUpdatedAt.Equal(appt.UpdatedAt) {
+		return nil, clients.ErrCalendarChanged
+	}
 	copy := *appt
+	copy.UpdatedAt = time.Now()
 	if r.Date != "" {
 		copy.Date = r.Date
 	}
@@ -59,6 +68,9 @@ func (f *visitCalendarFake) UpdateAppointment(_ context.Context, id string, r cl
 		copy.Description = *r.Description
 	}
 	f.items[id] = &copy
+	if f.onUpdate != nil {
+		f.onUpdate()
+	}
 	return &copy, nil
 }
 func (f *visitCalendarFake) GetAppointment(_ context.Context, id, tenantID string) (*clients.Appointment, error) {
@@ -193,11 +205,11 @@ type visitSaveFailureRepo struct {
 	fail bool
 }
 
-func (r *visitSaveFailureRepo) Update(ctx context.Context, l *lead.Lead) error {
+func (r *visitSaveFailureRepo) Patch(ctx context.Context, id, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}) (*lead.Lead, bool, error) {
 	if r.fail {
-		return errors.New("CRM temporarily unavailable")
+		return nil, false, errors.New("CRM temporarily unavailable")
 	}
-	return r.inMemoryAcceptLeadRepo.Update(ctx, l)
+	return r.inMemoryAcceptLeadRepo.Patch(ctx, id, tenantID, expected, updates)
 }
 func TestLeadVisitRetryRecoversCalendarCreationAfterCRMFailure(t *testing.T) {
 	svc, original, calendar, ctx := visitFixture()

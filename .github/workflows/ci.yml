@@ -8,6 +8,89 @@ permissions:
   contents: read
 
 jobs:
+  migrated-financial-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: pkg/go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Install pinned Supabase CLI
+        run: npm ci --prefix scripts/deployment/supabase-cli
+      - name: Require migrated PostgreSQL financial journeys and RLS
+        run: bash scripts/test-migrated-financial.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: financial-postgres-integration
+          path: financial-postgres-tests.jsonl
+          if-no-files-found: error
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - database: toca_review_qa_ci
+            package: ./toca-crm/internal/repository
+            test: TestLeadPostgresVisitCAS
+          - database: toca_contract_regen_qa_ci
+            package: ./toca-deal/internal/repositories
+            test: TestContractRegenerationPostgres
+          - database: toca_calendar_review_qa_ci
+            package: ./toca-calendar/internal/repositories
+            test: TestAppointmentPostgresAtomicReservation
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: integration-test-only
+          POSTGRES_DB: ${{ matrix.database }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      CRM_REVIEW_TEST_DATABASE_URL: postgres://postgres:integration-test-only@127.0.0.1:5432/${{ matrix.database }}?sslmode=disable
+      CONTRACT_REGEN_TEST_DATABASE_URL: postgres://postgres:integration-test-only@127.0.0.1:5432/${{ matrix.database }}?sslmode=disable
+      CALENDAR_REVIEW_TEST_DATABASE_URL: postgres://postgres:integration-test-only@127.0.0.1:5432/${{ matrix.database }}?sslmode=disable
+      EXPECTED_INTEGRATION_TEST: ${{ matrix.test }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: pkg/go.mod
+          cache: true
+      - name: Test real PostgreSQL persistence
+        run: go test -count=1 -json "${{ matrix.package }}" -run '^${{ matrix.test }}$' | tee postgres-tests.jsonl
+      - name: Require execution without skipped tests
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          events = [json.loads(line) for line in Path("postgres-tests.jsonl").read_text().splitlines()]
+          expected = os.environ["EXPECTED_INTEGRATION_TEST"]
+          assert not any(e.get("Action") == "skip" for e in events), "Mandatory PostgreSQL tests were skipped"
+          assert any(e.get("Action") == "pass" and e.get("Test") == expected for e in events), f"Expected test did not execute: {expected}"
+          print(f"Verified mandatory PostgreSQL test: {expected}")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: postgres-integration-${{ matrix.test }}
+          path: postgres-tests.jsonl
+          if-no-files-found: error
+
   backend:
     runs-on: ubuntu-latest
     strategy:
@@ -116,6 +199,10 @@ jobs:
             -v "$PWD/docs/observability/prometheus:/etc/prometheus:ro" \
             prom/prometheus:v2.55.0 \
             check config /etc/prometheus/prometheus.yml
+          docker run --rm --entrypoint /bin/promtool \
+            -v "$PWD/docs/observability/prometheus:/etc/prometheus:ro" \
+            prom/prometheus:v2.55.0 \
+            test rules /etc/prometheus/alerts.test.yml
 
   frontend:
     runs-on: ubuntu-latest

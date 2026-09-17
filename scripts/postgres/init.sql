@@ -378,7 +378,9 @@ CREATE TABLE IF NOT EXISTS financial.invoices (
   id UUID PRIMARY KEY,
   tenant_id UUID NOT NULL,
   metadata JSONB NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_financial_invoices_tenant_id ON financial.invoices(tenant_id);

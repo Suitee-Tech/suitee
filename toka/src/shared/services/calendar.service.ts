@@ -1,4 +1,5 @@
 import api from "./api";
+import { collectPages } from "./collectPages";
 
 interface ApiAppointmentRaw {
   id: string;
@@ -31,7 +32,7 @@ export interface ApiAppointment {
   date: string;
   time: string;
   endTime: string;
-  type: "Visita" | "Reunião" | "Reuniao" | "Vistoria" | "Outro" | "Ligacao" | "Assinatura" | "Lembrete";
+  type: "Visita" | "Reunião" | "Reuniao" | "Vistoria" | "Outro" | "Ligacao" | "Assinatura" | "Lembrete" | "Entrega";
   client: string;
   clientId?: string;
   leadId?: string;
@@ -43,7 +44,7 @@ export interface ApiAppointment {
   dealId?: string;
   requestedByClient?: boolean;
   priority?: string;
-  status: "Agendado" | "Concluído" | "Concluido" | "Cancelado" | "Pendente" | "Confirmado" | "Reagendado";
+  status: "Agendado" | "Concluído" | "Concluido" | "Cancelado" | "Pendente" | "Confirmado" | "Reagendado" | "Em Andamento";
   description?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -61,6 +62,8 @@ export interface CreateAppointmentDTO {
   property?: string;
   propertyId?: string;
   leadId?: string;
+  dealId?: string;
+  expectedUpdatedAt?: string;
   priority?: string;
   description?: string;
   status?: string;
@@ -78,6 +81,8 @@ export interface UpdateAppointmentDTO {
   property?: string;
   propertyId?: string;
   leadId?: string;
+  dealId?: string;
+  expectedUpdatedAt?: string;
   priority?: string;
   description?: string;
   status?: string;
@@ -123,6 +128,8 @@ function toApiPayload(data: CreateAppointmentDTO | UpdateAppointmentDTO): Record
   if (data.agentId !== undefined) payload.agent_id = data.agentId;
   if (data.property !== undefined) payload.property = data.property;
   if (data.propertyId !== undefined) payload.property_id = data.propertyId;
+  if (data.dealId !== undefined) payload.deal_id = data.dealId;
+  if (data.expectedUpdatedAt !== undefined) payload.expected_updated_at = data.expectedUpdatedAt;
   if (data.leadId !== undefined) payload.lead_id = data.leadId;
   if (data.description !== undefined) payload.description = data.description;
   if ((data as UpdateAppointmentDTO).status !== undefined) payload.status = (data as UpdateAppointmentDTO).status;
@@ -132,37 +139,18 @@ function toApiPayload(data: CreateAppointmentDTO | UpdateAppointmentDTO): Record
 class CalendarService {
   private readonly baseUrl = "/appointments";
 
-  async getAll(params?: { startDate?: string; endDate?: string; agentId?: string }) {
+  async getAll(params?: { startDate?: string; endDate?: string; agentId?: string }, options: { signal?: AbortSignal } = {}) {
     const snakeParams: Record<string, string> = {};
     if (params?.startDate) snakeParams.start_date = params.startDate;
     if (params?.endDate) snakeParams.end_date = params.endDate;
     if (params?.agentId) snakeParams.agent_id = params.agentId;
-    const items: ApiAppointment[] = [];
-    const seen = new Set<string>();
-    const limit = 100;
-    let offset = 0;
-    let meta: any;
-    while (true) {
-      const response = await api.get<{ data: ApiAppointmentRaw[]; meta: any }>(this.baseUrl, {
-        params: { ...snakeParams, limit, offset },
+    const items = await collectPages<ApiAppointmentRaw>(async (paging) => {
+      const response = await api.get<{ data: ApiAppointmentRaw[]; meta?: { total?: number; limit?: number } }>(this.baseUrl, {
+        params: { ...snakeParams, ...paging }, signal: options.signal,
       });
-      const raw = response.data;
-      if (!Array.isArray(raw.data)) throw new Error("Resposta inválida da agenda.");
-      meta = raw.meta;
-      const before = items.length;
-      for (const appointment of raw.data) {
-        if (!seen.has(appointment.id)) {
-          seen.add(appointment.id);
-          items.push(fromApi(appointment));
-        }
-      }
-      offset += raw.data.length;
-      const total = Number(meta?.total);
-      const hasTotal = meta?.total != null && Number.isFinite(total);
-      if (hasTotal ? items.length >= total : raw.data.length < limit) break;
-      if (items.length === before) throw new Error("A agenda retornou uma lista incompleta.");
-    }
-    return { data: items, meta };
+      return response.data;
+    }, options);
+    return { data: items.map(fromApi), meta: { total: items.length } as { total?: number; limit?: number } };
   }
 
   async getById(id: string) {

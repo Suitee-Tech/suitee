@@ -1,3 +1,4 @@
+import { supportCode } from "../lib/errorDiagnostics";
 import { AlertTriangle, RefreshCw, Home, Bug } from "lucide-react";
 import { clsx } from "clsx";
 
@@ -25,6 +26,7 @@ export function ErrorFallback({
         </div>
         <h4 className="text-sm font-semibold text-foreground mb-1">Algo deu errado</h4>
         <p className="text-xs text-muted-foreground max-w-xs mb-4">Nao foi possivel carregar este conteudo.</p>
+        {supportCode(error) && <p className="text-xs text-muted-foreground mb-4">Código de suporte: {supportCode(error)}</p>}
         {resetError && (
           <button
             onClick={resetError}
@@ -49,7 +51,8 @@ export function ErrorFallback({
           Ocorreu um erro inesperado ao carregar esta pagina. Tente recarregar ou voltar para o inicio.
         </p>
 
-        {error && (
+        {supportCode(error) && <p className="text-xs text-muted-foreground mb-4">Código de suporte: {supportCode(error)}</p>}
+        {error && import.meta.env.DEV && (
           <details className="w-full mb-6 text-left">
             <summary className="text-xs font-medium text-muted-foreground cursor-pointer hover:text-muted-foreground transition-colors flex items-center gap-1.5">
               <Bug className="w-3 h-3" />

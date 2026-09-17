@@ -1,0 +1,107 @@
+Diagnostic evidence - 2026-09-17
+
+The temporary probes assert OBSERVED FAULTY behavior. PASS confirms reproduction, not correctness.
+Repositories and HTTP responses were synthetic; no production data or remote providers were used.
+Temporary probe files were removed after execution.
+
+Signature diagnostic probes
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/previous_attempt
+{"time":"2026-09-17T08:49:39.08633-03:00","level":"INFO","msg":"ignored obsolete signature refusal/expiration for contract contract-1"}
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/missing_correlation
+{"time":"2026-09-17T08:49:39.087215-03:00","level":"INFO","msg":"ignored uncorrelated signature event for contract contract-1"}
+{"time":"2026-09-17T08:49:39.087222-03:00","level":"INFO","msg":"ignored obsolete signature refusal/expiration for contract contract-1"}
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/unknown_signer
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/signed
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/active
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/terminated
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/expired_contract
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/previous_attempt
+{"time":"2026-09-17T08:49:39.08764-03:00","level":"INFO","msg":"ignored obsolete signature refusal/expiration for contract contract-1"}
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/missing_correlation
+{"time":"2026-09-17T08:49:39.087739-03:00","level":"INFO","msg":"ignored uncorrelated signature event for contract contract-1"}
+{"time":"2026-09-17T08:49:39.087768-03:00","level":"INFO","msg":"ignored obsolete signature refusal/expiration for contract contract-1"}
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/unknown_signer
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/signed
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/active
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/terminated
+=== RUN   TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/expired_contract
+--- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/previous_attempt (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/missing_correlation (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/unknown_signer (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/signed (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/active (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/terminated (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.refused/expired_contract (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/previous_attempt (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/missing_correlation (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/unknown_signer (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/signed (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/active (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/terminated (0.00s)
+    --- PASS: TestSignatureFailureEventsDoNotRegressOtherAttemptsOrFinalStates/signature.expired/expired_contract (0.00s)
+=== RUN   TestDiagnosticOldFinishedEnvelopeOverwritesCurrentAttempt
+    zz_diagnostic_20260917_test.go:19: REPRO: previous envelope replaced current envelope, marked SIGNED and published ContractSignedEvent
+--- PASS: TestDiagnosticOldFinishedEnvelopeOverwritesCurrentAttempt (0.00s)
+=== RUN   TestDiagnosticFinishedEnvelopeRegressesTerminalStates
+=== RUN   TestDiagnosticFinishedEnvelopeRegressesTerminalStates/ACTIVE
+    zz_diagnostic_20260917_test.go:29: REPRO: ACTIVE -> SIGNED; new ContractSignedEvent
+=== RUN   TestDiagnosticFinishedEnvelopeRegressesTerminalStates/TERMINATED
+    zz_diagnostic_20260917_test.go:29: REPRO: TERMINATED -> SIGNED; new ContractSignedEvent
+=== RUN   TestDiagnosticFinishedEnvelopeRegressesTerminalStates/EXPIRED
+    zz_diagnostic_20260917_test.go:29: REPRO: EXPIRED -> SIGNED; new ContractSignedEvent
+--- PASS: TestDiagnosticFinishedEnvelopeRegressesTerminalStates (0.00s)
+    --- PASS: TestDiagnosticFinishedEnvelopeRegressesTerminalStates/ACTIVE (0.00s)
+    --- PASS: TestDiagnosticFinishedEnvelopeRegressesTerminalStates/TERMINATED (0.00s)
+    --- PASS: TestDiagnosticFinishedEnvelopeRegressesTerminalStates/EXPIRED (0.00s)
+=== RUN   TestDiagnosticOldSignerEventIgnoresEnvelopeCorrelation
+    zz_diagnostic_20260917_test.go:42: REPRO: old signer event marked current signer signed and current contract PARTIALLY_SIGNED
+--- PASS: TestDiagnosticOldSignerEventIgnoresEnvelopeCorrelation (0.00s)
+PASS
+ok  	github.com/oginoino/toca/toca-deal/internal/services	0.821s
+
+CRM diagnostic probes
+=== RUN   TestDiagnosticCalendarWriteSurvivesCRMPersistenceConflict
+    zz_diagnostic_20260917_test.go:11: REPRO: request returned conflict; calendar retained one appointment while CRM had no visit link
+    zz_diagnostic_20260917_test.go:18: REPRO: retry returned success but CRM end=16:00, agenda end=15:00; note payload also diverged
+--- PASS: TestDiagnosticCalendarWriteSurvivesCRMPersistenceConflict (0.00s)
+PASS
+ok  	github.com/oginoino/toca/toca-crm/internal/service	0.403s
+
+Calendar HTTP diagnostic probes
+=== RUN   TestInvalidAppointmentWritesReturnBadRequest
+=== RUN   TestInvalidAppointmentWritesReturnBadRequest/POST_internal=false
+=== RUN   TestInvalidAppointmentWritesReturnBadRequest/PUT_internal=false
+=== RUN   TestInvalidAppointmentWritesReturnBadRequest/POST_internal=true
+=== RUN   TestInvalidAppointmentWritesReturnBadRequest/PUT_internal=true
+--- PASS: TestInvalidAppointmentWritesReturnBadRequest (0.00s)
+    --- PASS: TestInvalidAppointmentWritesReturnBadRequest/POST_internal=false (0.00s)
+    --- PASS: TestInvalidAppointmentWritesReturnBadRequest/PUT_internal=false (0.00s)
+    --- PASS: TestInvalidAppointmentWritesReturnBadRequest/POST_internal=true (0.00s)
+    --- PASS: TestInvalidAppointmentWritesReturnBadRequest/PUT_internal=true (0.00s)
+=== RUN   TestDiagnosticClearingPropertyIsIgnoredByUpdate
+    zz_diagnostic_20260917_test.go:34: REPRO: clearing property returned HTTP 200 but retained old property_id and property label
+--- PASS: TestDiagnosticClearingPropertyIsIgnoredByUpdate (0.00s)
+=== RUN   TestDiagnosticStatusOnlyUpdateOverwritesConcurrentTitle
+    zz_diagnostic_20260917_test.go:41: REPRO: status-only update returned HTTP 200 and erased an intervening edit to title
+--- PASS: TestDiagnosticStatusOnlyUpdateOverwritesConcurrentTitle (0.00s)
+PASS
+ok  	github.com/oginoino/toca/toca-calendar/internal/handlers	0.471s
+
+Pagination diagnostic probe
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - `__dirname` (vite.config.ts:49:25). Use `import.meta.dirname` instead
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+ RUN  v4.1.10 /Users/macbookair/toca/toka
+
+ ✓ src/shared/services/calendar.service.test.ts > calendarService portal visit listing > loads requests beyond the first page and preserves their portal identity 2ms
+ ✓ src/shared/services/calendar.service.test.ts > calendarService portal visit listing > surfaces incomplete paging instead of silently dropping visits 1ms
+ ✓ src/shared/services/zz_diagnostic_20260917.test.ts > REPRO: total 200 -> 101 aceita registros removidos e omite registros atuais 2ms
+
+ Test Files  2 passed (2)
+      Tests  3 passed (3)
+   Start at  08:52:43
+   Duration  1.46s (transform 37ms, setup 189ms, import 27ms, tests 6ms, environment 956ms)
+

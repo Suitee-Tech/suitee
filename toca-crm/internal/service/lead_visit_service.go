@@ -10,7 +10,6 @@ import (
 	_ "time/tzdata" // Keep visit validation working in minimal containers without zoneinfo.
 	"unicode/utf8"
 
-	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/clients"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/domain"
@@ -118,6 +117,7 @@ func (s *LeadService) refreshVisitFromAgenda(ctx context.Context, l *lead.Lead) 
 	v := *l.VisitRequest
 	v.Date, v.Time, v.EndTime = appt.Date, appt.Time, appt.EndTime
 	v.PropertyID = appt.PropertyID
+	v.Note = appt.Description
 	v.Status = appt.Status
 	if v.Status == "Pendente" || v.Status == "Agendado" {
 		v.Status = "Aguardando"
@@ -155,6 +155,7 @@ func (s *LeadService) RequestLeadVisit(ctx context.Context, leadID, propertyID, 
 	if err != nil {
 		return err
 	}
+	before := visitSnapshot(l) // Preserve persisted visit/version before hydrating agenda state.
 	details, err := visitDetails(date, start, extras)
 	if err != nil {
 		return err
@@ -171,55 +172,23 @@ func (s *LeadService) RequestLeadVisit(ctx context.Context, leadID, propertyID, 
 	if err := s.refreshVisitFromAgenda(ctx, l); err != nil {
 		return err
 	}
-	req, err := s.buildCalendarVisit(ctx, l, propertyID, date, start, details)
-	if err != nil {
-		return err
-	}
-	if req.CustomerAccountID == "" {
-		req.CustomerAccountID, _ = pkgcontext.GetAccountID(ctx)
-	}
-	var appt *clients.Appointment
-	if l.VisitRequest != nil && l.VisitRequest.AppointmentID != "" && !visitClosed(l.VisitRequest) {
-		// Reuse the same commitment for a new requested slot or property.
-		if l.VisitRequest.PropertyID == propertyID && l.VisitRequest.Date == date && l.VisitRequest.Time == start && l.VisitRequest.EndTime == details.EndTime && l.VisitRequest.Note == details.Note {
+	create := l.VisitRequest == nil || l.VisitRequest.AppointmentID == "" || visitClosed(l.VisitRequest)
+	id := ""
+	if !create {
+		id = l.VisitRequest.AppointmentID
+		if l.VisitRequest.PropertyID == propertyID && l.VisitRequest.Date == date && l.VisitRequest.Time == start && l.VisitRequest.EndTime == details.EndTime && l.VisitRequest.Note == details.Note && before.VisitOperation == nil {
 			return nil
 		}
-		appt, err = s.calendarClient.UpdateAppointment(ctx, l.VisitRequest.AppointmentID, visitUpdate(req))
-	} else {
-		// A stable UUID recovers a response lost between calendar creation and CRM save.
-		previous := ""
-		if l.VisitRequest != nil {
-			previous = l.VisitRequest.AppointmentID
-		}
-		req.ID = uuid.NewSHA1(uuid.NameSpaceURL, []byte(l.TenantID+"/"+l.ID+"/"+propertyID+"/"+date+"/"+start+"/"+previous)).String()
-		appt, err = s.calendarClient.CreateAppointment(ctx, req)
 	}
-	if err != nil {
-		return visitAgendaError(err)
-	}
-	if appt == nil || appt.ID == "" {
-		return clients.ErrCalendarUnavailable
-	}
-	l.VisitRequest = &lead.VisitRequest{PropertyID: propertyID, Date: date, Time: start, EndTime: details.EndTime, Note: details.Note, Status: "Aguardando", AppointmentID: appt.ID}
-	if err := s.repo.Update(ctx, l); err != nil {
-		return err
-	}
-	s.publishAsync(ctx, ClientVisitRequestedEvent{
-		LeadID: l.ID, BrokerID: l.AssignedBrokerID, TenantID: l.TenantID, ClientName: l.Name, ClientEmail: l.Email,
-		PropertyID: propertyID, Date: date, Time: start, AppointmentID: appt.ID,
-	})
-	return nil
+	next := &lead.VisitRequest{PropertyID: propertyID, Date: date, Time: start, EndTime: details.EndTime, Note: details.Note, Status: "Aguardando", AppointmentID: id}
+	return s.beginVisitOperation(ctx, before, next, create)
 }
 
 func visitAgendaError(err error) error {
-	if errors.Is(err, clients.ErrCalendarConflict) {
+	if errors.Is(err, clients.ErrCalendarConflict) || errors.Is(err, clients.ErrCalendarChanged) {
 		return err
 	}
 	return fmt.Errorf("%w: %v", clients.ErrCalendarUnavailable, err)
-}
-
-func visitUpdate(req clients.CreateAppointmentRequest) clients.UpdateAppointmentRequest {
-	return clients.UpdateAppointmentRequest{TenantID: req.TenantID.String(), Date: req.Date, Time: req.Time, EndTime: req.EndTime, Status: req.Status, PropertyID: req.PropertyID, Property: req.Property, Description: &req.Description, CustomerAccountID: req.CustomerAccountID}
 }
 
 func (s *LeadService) UpdateLeadVisit(ctx context.Context, id, date, start string, extras ...VisitDetails) error {
@@ -247,6 +216,7 @@ func (s *LeadService) CancelLeadVisit(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	before := visitSnapshot(l)
 	if err := s.refreshVisitFromAgenda(ctx, l); err != nil {
 		return err
 	}
@@ -259,13 +229,8 @@ func (s *LeadService) CancelLeadVisit(ctx context.Context, id string) error {
 	if visitClosed(l.VisitRequest) {
 		return ErrVisitClosed
 	}
-	if l.VisitRequest.AppointmentID != "" {
-		if _, err := s.calendarClient.UpdateAppointment(ctx, l.VisitRequest.AppointmentID, clients.UpdateAppointmentRequest{TenantID: l.TenantID, Status: "Cancelado"}); err != nil {
-			return visitAgendaError(err)
-		}
-	}
 	l.VisitRequest.Status = "Cancelado"
-	return s.repo.Update(ctx, l)
+	return s.beginVisitOperation(ctx, before, l.VisitRequest, false)
 }
 
 func (s *LeadService) ConfirmLeadVisit(ctx context.Context, id string) error {
@@ -273,6 +238,7 @@ func (s *LeadService) ConfirmLeadVisit(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	before := visitSnapshot(l)
 	if err := s.refreshVisitFromAgenda(ctx, l); err != nil {
 		return err
 	}
@@ -285,13 +251,6 @@ func (s *LeadService) ConfirmLeadVisit(ctx context.Context, id string) error {
 	if l.VisitRequest.AppointmentID == "" {
 		return clients.ErrCalendarUnavailable
 	}
-	if _, err := s.calendarClient.UpdateAppointment(ctx, l.VisitRequest.AppointmentID, clients.UpdateAppointmentRequest{TenantID: l.TenantID, Status: "Confirmado"}); err != nil {
-		return visitAgendaError(err)
-	}
 	l.VisitRequest.Status = "Confirmado"
-	if err := s.repo.Update(ctx, l); err != nil {
-		return err
-	}
-	s.publishAsync(ctx, ClientVisitConfirmedEvent{LeadID: l.ID, BrokerID: l.AssignedBrokerID, TenantID: l.TenantID, ClientEmail: l.Email, Date: l.VisitRequest.Date, Time: l.VisitRequest.Time})
-	return nil
+	return s.beginVisitOperation(ctx, before, l.VisitRequest, false)
 }

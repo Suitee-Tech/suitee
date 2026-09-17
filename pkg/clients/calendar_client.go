@@ -8,26 +8,29 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/domain"
 )
 
 type Appointment struct {
-	ID          string    `json:"id"`
-	TenantID    string    `json:"tenant_id"`
-	LeadID      string    `json:"lead_id"`
-	PropertyID  string    `json:"property_id"`
-	AgentID     string    `json:"agent_id"`
-	Title       string    `json:"title"`
-	Date        string    `json:"date"`
-	Time        string    `json:"time"`
-	EndTime     string    `json:"end_time"`
-	Type        string    `json:"type"`
-	Status      string    `json:"status"`
-	Description string    `json:"description,omitempty"`
-	Property    string    `json:"property,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
+	CustomerAccountID string    `json:"customer_account_id"`
+	ID                string    `json:"id"`
+	TenantID          string    `json:"tenant_id"`
+	LeadID            string    `json:"lead_id"`
+	PropertyID        string    `json:"property_id"`
+	AgentID           string    `json:"agent_id"`
+	Title             string    `json:"title"`
+	Date              string    `json:"date"`
+	Time              string    `json:"time"`
+	EndTime           string    `json:"end_time"`
+	Type              string    `json:"type"`
+	Status            string    `json:"status"`
+	Description       string    `json:"description,omitempty"`
+	Property          string    `json:"property,omitempty"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 type CalendarClient struct {
@@ -78,7 +81,7 @@ func (c *CalendarClient) CreateAppointment(ctx context.Context, req CreateAppoin
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-		return nil, calendarStatusError(resp.StatusCode)
+		return nil, calendarResponseError(resp)
 	}
 
 	var response struct {
@@ -98,23 +101,24 @@ func (c *CalendarClient) CreateAppointment(ctx context.Context, req CreateAppoin
 
 // UpdateAppointmentRequest is the payload to update an appointment.
 type UpdateAppointmentRequest struct {
-	TenantID          string  `json:"tenant_id"`
-	CustomerAccountID string  `json:"customer_account_id,omitempty"`
-	Title             string  `json:"title"`
-	Date              string  `json:"date"`
-	Time              string  `json:"time"`
-	EndTime           string  `json:"end_time"`
-	Type              string  `json:"type"`
-	Priority          string  `json:"priority"`
-	Client            string  `json:"client"`
-	LeadID            string  `json:"lead_id,omitempty"`
-	Property          string  `json:"property"`
-	PropertyID        string  `json:"property_id,omitempty"`
-	Agent             string  `json:"agent"`
-	AgentID           string  `json:"agent_id,omitempty"`
-	DealID            string  `json:"deal_id,omitempty"`
-	Status            string  `json:"status"`
-	Description       *string `json:"description,omitempty"`
+	ExpectedUpdatedAt *time.Time `json:"expected_updated_at,omitempty"`
+	TenantID          string     `json:"tenant_id"`
+	CustomerAccountID string     `json:"customer_account_id,omitempty"`
+	Title             string     `json:"title"`
+	Date              string     `json:"date"`
+	Time              string     `json:"time"`
+	EndTime           string     `json:"end_time"`
+	Type              string     `json:"type"`
+	Priority          string     `json:"priority"`
+	Client            string     `json:"client"`
+	LeadID            string     `json:"lead_id,omitempty"`
+	Property          string     `json:"property,omitempty"`
+	PropertyID        string     `json:"property_id,omitempty"`
+	Agent             string     `json:"agent"`
+	AgentID           string     `json:"agent_id,omitempty"`
+	DealID            string     `json:"deal_id,omitempty"`
+	Status            string     `json:"status"`
+	Description       *string    `json:"description,omitempty"`
 }
 
 // UpdateAppointment atualiza um appointment (data/hora/status) no calendar service.
@@ -126,7 +130,7 @@ func (c *CalendarClient) UpdateAppointment(ctx context.Context, id string, req U
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, calendarStatusError(resp.StatusCode)
+		return nil, calendarResponseError(resp)
 	}
 	var response struct {
 		Data *Appointment `json:"data"`
@@ -140,11 +144,17 @@ func (c *CalendarClient) UpdateAppointment(ctx context.Context, id string, req U
 	return response.Data, nil
 }
 
+var ErrCalendarChanged = errors.New("A agenda foi alterada. Atualize a página antes de tentar novamente.")
+
 var ErrCalendarConflict = errors.New("O corretor já possui um compromisso nesse horário. Escolha outro horário.")
 var ErrCalendarNotFound = errors.New("appointment not found")
+var ErrCalendarInvalid = errors.New("Informe dados válidos para o compromisso.")
 var ErrCalendarUnavailable = errors.New("Não foi possível sincronizar a visita com a agenda. Tente novamente.")
 
 func calendarStatusError(status int) error {
+	if status == http.StatusBadRequest || status == http.StatusUnprocessableEntity {
+		return ErrCalendarInvalid
+	}
 	if status == http.StatusConflict {
 		return ErrCalendarConflict
 	}
@@ -163,7 +173,7 @@ func (c *CalendarClient) GetAppointment(ctx context.Context, id, tenantID string
 	}
 	defer drainAndClose(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		return nil, calendarStatusError(resp.StatusCode)
+		return nil, calendarResponseError(resp)
 	}
 	var result struct {
 		Data *Appointment `json:"data"`
@@ -211,4 +221,16 @@ func (c *CalendarClient) ListAppointmentsByDeal(ctx context.Context, dealID stri
 	}
 
 	return response.Data, nil
+}
+
+func calendarResponseError(resp *http.Response) error {
+	if resp.StatusCode == http.StatusConflict {
+		var body struct {
+			Message string `json:"message"`
+		}
+		if json.NewDecoder(resp.Body).Decode(&body) == nil && strings.Contains(body.Message, "agenda foi alterada") {
+			return ErrCalendarChanged
+		}
+	}
+	return calendarStatusError(resp.StatusCode)
 }

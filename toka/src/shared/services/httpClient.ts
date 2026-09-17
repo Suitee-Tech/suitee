@@ -1,3 +1,4 @@
+import { createRequestId } from "../lib/requestId";
 import axios, { type AxiosError, type AxiosInstance, type AxiosRequestConfig } from "axios";
 
 export type RetryableAxiosRequestConfig = AxiosRequestConfig & {
@@ -71,6 +72,7 @@ export function createHttpClient(options: {
       }
     }
 
+    if (!config.headers.has("X-Request-ID")) config.headers.set("X-Request-ID", createRequestId());
     return config;
   });
 

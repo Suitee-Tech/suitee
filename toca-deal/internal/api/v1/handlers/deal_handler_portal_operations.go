@@ -397,6 +397,10 @@ func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
 			response.Error(c, http.StatusConflict, clients.ErrCalendarConflict.Error())
 			return
 		}
+		if errors.Is(err, clients.ErrCalendarInvalid) {
+			response.ValidationError(c, err.Error())
+			return
+		}
 		if errors.Is(err, clients.ErrCalendarUnavailable) || err.Error() == "property lookup unavailable" {
 			response.Error(c, http.StatusServiceUnavailable, clients.ErrCalendarUnavailable.Error())
 			return

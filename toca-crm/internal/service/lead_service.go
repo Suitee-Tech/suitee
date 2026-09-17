@@ -125,12 +125,11 @@ func (s *LeadService) WithCommClient(c *clients.CommClient) *LeadService {
 // EnsureDirectChannel abre (acha ou cria) um canal direto de chat entre o
 // cliente e o corretor do lead. Retorna o id do canal.
 func (s *LeadService) EnsureDirectChannel(ctx context.Context, leadID string) (string, error) {
-	l, err := s.repo.GetByID(ctx, leadID)
+	// A client role or tenant membership does not authorize access to every
+	// lead. Share the ownership check used by portal visits before contacting comm.
+	l, err := s.visitLead(ctx, leadID, true)
 	if err != nil {
 		return "", err
-	}
-	if l == nil {
-		return "", fmt.Errorf("lead not found")
 	}
 	if s.commClient == nil {
 		return "", fmt.Errorf("messaging not configured")
