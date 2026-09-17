@@ -6770,8 +6770,8 @@
     "semantic_hash": "114ed4eafef5fe4b34d5a5e3aa5f149f"
   },
   "toka/src/apps/portal/pages/PortalLogin.tsx": {
-    "mtime": 1785617722.8832695,
-    "ast_hash": "88114190e30e63fbea1aaefa5e71ca69",
+    "mtime": 1789667401.404613,
+    "ast_hash": "1e877ada445d27a03df65bf7b26f462b",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMenu.tsx": {
@@ -12922,6 +12922,11 @@
   "toca-deal/internal/services/deal_portal_visit_actions_test.go": {
     "mtime": 1789665217.0742416,
     "ast_hash": "6da093c196930298efe212c173453b60",
+    "semantic_hash": ""
+  },
+  "toka/src/apps/portal/pages/PortalLogin.test.tsx": {
+    "mtime": 1789667434.4903786,
+    "ast_hash": "d2356124ad07dcefcb50cf26043e68c2",
     "semantic_hash": ""
   }
 }
