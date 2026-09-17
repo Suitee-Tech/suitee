@@ -240,6 +240,8 @@ export interface CreateMaintenanceTicketRequest {
 }
 
 export interface PortalAppointment {
+  can_manage?: boolean;
+  updated_at?: string;
   id: string;
   title: string;
   date: string;
@@ -512,6 +514,20 @@ export const portalService = {
 
   createDealAppointment: async (id: string, req: CreateAppointmentRequest): Promise<PortalAppointment> => {
     const response = await portalApi.post(`/client-portal/deals/${id}/appointments`, req);
+    return unwrapPortalData<PortalAppointment>(response);
+  },
+
+  updateDealAppointment: async (id: string, appointmentId: string, req: {
+    date: string; time: string; end_time: string; description?: string; expected_updated_at: string;
+  }): Promise<PortalAppointment> => {
+    const response = await portalApi.put(`/client-portal/deals/${id}/appointments/${appointmentId}`, req);
+    return unwrapPortalData<PortalAppointment>(response);
+  },
+
+  cancelDealAppointment: async (id: string, appointmentId: string, expectedUpdatedAt: string): Promise<PortalAppointment> => {
+    const response = await portalApi.delete(`/client-portal/deals/${id}/appointments/${appointmentId}`, {
+      data: { expected_updated_at: expectedUpdatedAt },
+    });
     return unwrapPortalData<PortalAppointment>(response);
   },
 

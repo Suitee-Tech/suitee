@@ -4,7 +4,9 @@ import (
 	"errors"
 	"github.com/google/uuid"
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -363,28 +365,70 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 	response.Paginated(c, "Appointments retrieved successfully", appointments, page, int(limit), total)
 }
 
+// ListByDeal combines negotiation appointments with the client's earlier lead visits.
+// Only the internally authenticated deal service supplies the authorized lead scope.
 func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
 	dealID := c.Param("id")
-
-	tenantID, _ := context.GetTenantID(c.Request.Context())
-
-	filters := appointment.ListFilters{
-		Limit:  100,
-		Offset: 0,
-		DealID: dealID,
-	}
-
-	appointments, _, err := h.service.List(c.Request.Context(), tenantID, filters)
-	if err != nil {
-		if isNotImplemented(err) {
-			response.Success(c, "Appointments retrieved successfully", []*appointment.Appointment{})
-			return
-		}
-		response.InternalServerError(c, err.Error())
+	tenantID := strings.TrimSpace(c.Query("tenant_id"))
+	if tenantID == "" {
+		response.Forbidden(c, "tenant context required")
 		return
 	}
-
-	response.Success(c, "Appointments retrieved successfully", appointments)
+	if currentTenant, _ := context.GetTenantID(c.Request.Context()); currentTenant != "" && currentTenant != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+	filters := []appointment.ListFilters{{DealID: dealID}}
+	leadIDs := map[string]bool{}
+	for _, id := range c.QueryArray("lead_id") {
+		id = strings.TrimSpace(id)
+		if id != "" && !leadIDs[id] {
+			filters = append(filters, appointment.ListFilters{LeadID: id})
+			leadIDs[id] = true
+		}
+	}
+	out := []*appointment.Appointment{}
+	seen := map[string]bool{}
+	for _, filter := range filters {
+		filter.Limit = 100
+		for {
+			appointments, total, err := h.service.List(c.Request.Context(), tenantID, filter)
+			if err != nil {
+				response.InternalServerError(c, err.Error())
+				return
+			}
+			for _, a := range appointments {
+				if a == nil || seen[a.ID] {
+					continue
+				}
+				// A lead can participate in several deals. Only bring unassigned earlier visits.
+				if filter.LeadID != "" && a.DealID != "" {
+					continue
+				}
+				out = append(out, a)
+				seen[a.ID] = true
+			}
+			filter.Offset += int64(len(appointments))
+			if filter.Offset >= total {
+				break
+			}
+			if len(appointments) == 0 {
+				response.InternalServerError(c, "incomplete appointment list")
+				return
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		left, right := out[i], out[j]
+		if left.Date != right.Date {
+			return left.Date > right.Date
+		}
+		if left.Time != right.Time {
+			return left.Time > right.Time
+		}
+		return left.ID > right.ID
+	})
+	response.Success(c, "Appointments retrieved successfully", out)
 }
 
 // InternalUpdate atualiza um appointment via rota interna (admin key) — sem

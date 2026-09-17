@@ -7,7 +7,7 @@ export function isVisitClosed(visit?: PortalVisitRequest) {
 export function visitStatusLabel(visit: PortalVisitRequest) {
   switch (visit.status) {
     case "Confirmado": return "Visita confirmada";
-    case "Reagendado": return "Visita reagendada pela imobiliária";
+    case "Reagendado": return "Visita reagendada";
     case "Em Andamento": return "Visita em andamento";
     case "Concluido":
     case "Concluído": return "Visita concluída";

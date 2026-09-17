@@ -15,7 +15,9 @@ import (
 )
 
 type Appointment struct {
+	CanManage         bool      `json:"-"`
 	CustomerAccountID string    `json:"customer_account_id"`
+	DealID            string    `json:"deal_id"`
 	ID                string    `json:"id"`
 	TenantID          string    `json:"tenant_id"`
 	LeadID            string    `json:"lead_id"`
@@ -96,8 +98,6 @@ func (c *CalendarClient) CreateAppointment(ctx context.Context, req CreateAppoin
 
 	return response.Data, nil
 }
-
-// ListAppointmentsByDeal lists appointments by deal id
 
 // UpdateAppointmentRequest is the payload to update an appointment.
 type UpdateAppointmentRequest struct {
@@ -201,25 +201,46 @@ func (c *CalendarClient) DeleteAppointment(ctx context.Context, id string) error
 	return nil
 }
 
-func (c *CalendarClient) ListAppointmentsByDeal(ctx context.Context, dealID string) ([]*Appointment, error) {
-	path := fmt.Sprintf("/api/v1/calendar/internal/deals/%s/appointments", dealID)
+// DealAppointmentScope is derived by the deal service after authorizing the client.
+// LeadIDs belong to that client, not to every participant in the negotiation.
+type DealAppointmentScope struct {
+	TenantID string
+	LeadIDs  []string
+}
+
+func (c *CalendarClient) ListAppointmentsByDeal(ctx context.Context, dealID string, scope DealAppointmentScope) ([]*Appointment, error) {
+	if strings.TrimSpace(scope.TenantID) == "" {
+		return nil, ErrCalendarInvalid
+	}
+	params := url.Values{"tenant_id": {scope.TenantID}}
+	for _, leadID := range scope.LeadIDs {
+		if leadID != "" {
+			params.Add("lead_id", leadID)
+		}
+	}
+	path := fmt.Sprintf("/api/v1/calendar/internal/deals/%s/appointments?%s", url.PathEscape(dealID), params.Encode())
 	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrCalendarUnavailable, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("calendar service returned status: %d", resp.StatusCode)
+		return nil, calendarResponseError(resp)
 	}
 
 	var response struct {
 		Data []*Appointment `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrCalendarUnavailable, err)
 	}
 
+	for _, appointment := range response.Data {
+		if appointment != nil && appointment.TenantID != scope.TenantID {
+			return nil, ErrCalendarUnavailable
+		}
+	}
 	return response.Data, nil
 }
 
