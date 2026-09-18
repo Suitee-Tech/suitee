@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { applyFilters, groupByKind } from "../lancamentos";
+import { enrichLancamentos } from "../../../shared/lib/lancamentos/presentation";
 import {
   chargeToLancamento,
   commissionToLancamento,
@@ -157,6 +158,38 @@ describe("applyFilters", () => {
     });
 
     expect(out.map((item) => item.id)).toEqual(["paid-in-august"]);
+  });
+
+  it("filters by competence, including the bucket without competence", () => {
+    // A competência vem do enriquecimento (reference_month da origem), como na
+    // página: filtrar antes de enriquecer cairia na data-chave.
+    const enriched = enrichLancamentos(
+      [
+        chargeToLancamento(makeCharge({ id: "ch-set", reference_month: "2026-09" })),
+        chargeToLancamento(makeCharge({ id: "ch-ago", reference_month: "2026-08" })),
+        commissionToLancamento(makeCommission({ id: "co-sem-data", created_at: "", updated_at: "" })),
+      ],
+      {},
+    );
+
+    expect(applyFilters(enriched, { competence: "2026-09" }).map((l) => l.id)).toEqual(["ch-set"]);
+    expect(applyFilters(enriched, { competence: "none" }).map((l) => l.id)).toEqual(["co-sem-data"]);
+  });
+
+  it("filters by due month and separates what has no open due date", () => {
+    const dueSeptember = chargeToLancamento(makeCharge({ id: "ch-due-set", due_date: "2026-09-10", status: "PENDING" }));
+    const dueOctober = chargeToLancamento(makeCharge({ id: "ch-due-out", due_date: "2026-10-10", status: "PENDING" }));
+    const withoutDue = commissionToLancamento(makeCommission({ id: "co-sem-vencimento", status: "APPROVED" }));
+
+    expect(applyFilters([dueSeptember, dueOctober, withoutDue], { dueMonth: "2026-09" }).map((l) => l.id)).toEqual(["ch-due-set"]);
+    expect(applyFilters([dueSeptember, dueOctober, withoutDue], { dueMonth: "none" }).map((l) => l.id)).toEqual(["co-sem-vencimento"]);
+  });
+
+  it("keeps only overdue items with the overdue shortcut", () => {
+    const overdue = chargeToLancamento(makeCharge({ id: "ch-vencido", status: "OVERDUE" }));
+    const pending = chargeToLancamento(makeCharge({ id: "ch-pendente", status: "PENDING" }));
+
+    expect(applyFilters([overdue, pending], { overdueOnly: true }).map((l) => l.id)).toEqual(["ch-vencido"]);
   });
 
   it("returns empty when no item matches", () => {

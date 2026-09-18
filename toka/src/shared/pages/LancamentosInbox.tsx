@@ -10,7 +10,7 @@ import { Button } from "../ui/button";
 import { LancamentosKpis, type LancamentosKpiView } from "../components/lancamentos/LancamentosKpis";
 import { LancamentosFilters } from "../components/lancamentos/LancamentosFilters";
 import { LancamentosTable } from "../components/lancamentos/LancamentosTable";
-import { EconomicOperationsTable } from "../components/lancamentos/EconomicOperationsTable";
+import { OperationsExplorer, type OperationViewMode } from "../components/lancamentos/OperationsExplorer";
 import { LancamentoSimpleDrawer } from "../components/lancamentos/LancamentoSimpleDrawer";
 import { MonthlySummaryView } from "../components/lancamentos/MonthlySummaryView";
 import { NovoLancamentoModal, type NovoLancamentoKind } from "../components/lancamentos/NovoLancamentoModal";
@@ -33,6 +33,7 @@ import { FinanceAreaNav } from "../components/finance/FinanceAreaNav";
 import { applyFilters, groupByKind, useLancamentosList, type LancamentosFilters as FiltersState } from "../queries/lancamentos";
 import type { Lancamento, LancamentoKind, LancamentoStatus } from "../lib/lancamentos/types";
 import { enrichLancamentos, groupEconomicOperations, groupByMonth, lancamentoMonth } from "../lib/lancamentos/presentation";
+import type { OperationGroupId, OperationSortId } from "../lib/lancamentos/operationsView";
 import { deriveSettlementEffects, settlementContextLabel } from "../lib/lancamentos/settlement";
 import { getOwnerTransferPresentation } from "../lib/finance/ownerTransferFlow";
 
@@ -85,6 +86,21 @@ function parseKindTab(v: string | null): ActiveTab {
   return "all";
 }
 
+const OPERATION_GROUP_IDS: OperationGroupId[] = ["competence", "due", "origin", "kind", "status", "counterparty", "none"];
+const OPERATION_SORT_IDS: OperationSortId[] = ["focus", "due", "recent", "amount"];
+
+function parseOperationView(value: string | null): OperationViewMode {
+  return value === "sheet" ? "sheet" : "cards";
+}
+
+function parseOperationGroup(value: string | null): OperationGroupId {
+  return OPERATION_GROUP_IDS.includes(value as OperationGroupId) ? (value as OperationGroupId) : "competence";
+}
+
+function parseOperationSort(value: string | null): OperationSortId {
+  return OPERATION_SORT_IDS.includes(value as OperationSortId) ? (value as OperationSortId) : "focus";
+}
+
 function kindLabel(kind: ActiveTab) {
   switch (kind) {
     case "charge":
@@ -131,8 +147,17 @@ export function LancamentosInbox() {
       flow: flow === "receber" || flow === "pagar" ? flow : undefined,
       dateBasis: dateBasis === "settled" || dateBasis === "created" ? dateBasis : "operational",
       counterparty: counterparty_id ? { id: counterparty_id, kind: (counterparty_kind as any) || undefined } : undefined,
+      competence: searchParams.get("competence") || undefined,
+      dueMonth: searchParams.get("due_month") || undefined,
+      overdueOnly: searchParams.get("overdue") === "1" || undefined,
     };
   });
+
+  // Recorte e leitura da aba de operações ficam na URL: o link compartilhado
+  // reabre exatamente o mês, o agrupamento e a visão que o operador estava usando.
+  const [operationView, setOperationView] = useState<OperationViewMode>(() => parseOperationView(searchParams.get("view")));
+  const [operationGroup, setOperationGroup] = useState<OperationGroupId>(() => parseOperationGroup(searchParams.get("group")));
+  const [operationSort, setOperationSort] = useState<OperationSortId>(() => parseOperationSort(searchParams.get("sort")));
 
   const { can } = usePermissionsContext();
   const canWrite = can("finance:write");
@@ -151,6 +176,12 @@ export function LancamentosInbox() {
   const lancamentos = useMemo(() => applyFilters(allLancamentos, filters), [allLancamentos, filters]);
   const grouped = useMemo(() => groupByKind(lancamentos), [lancamentos]);
   const operations = useMemo(() => groupEconomicOperations(lancamentos), [lancamentos]);
+  // Facetas dos atalhos: aplicam os filtros do painel, mas não os atalhos de
+  // estado — assim a contagem não pisca ao ligar/desligar "Em atraso".
+  const operationFacets = useMemo(
+    () => groupEconomicOperations(applyFilters(allLancamentos, { ...filters, overdueOnly: undefined, flow: undefined, divergentOnly: undefined, statuses: [] })),
+    [allLancamentos, filters],
+  );
   const monthly = useMemo(() => groupByMonth(lancamentos), [lancamentos]);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const monthlyItems = useMemo(
@@ -194,6 +225,9 @@ export function LancamentosInbox() {
   useEffect(() => {
     const next = parseKindTab(searchParams.get("kind"));
     setActiveTab(next);
+    setOperationView(parseOperationView(searchParams.get("view")));
+    setOperationGroup(parseOperationGroup(searchParams.get("group")));
+    setOperationSort(parseOperationSort(searchParams.get("sort")));
   }, [searchParams]);
 
   const updateUrl = useCallback(
@@ -214,11 +248,16 @@ export function LancamentosInbox() {
   };
 
   const handleKpiSelect = (view: LancamentosKpiView) => {
+    // Atalho de KPI é um recorte de estado: zera competência/vencimento e os
+    // demais recortes para não misturar dois contextos na mesma tela.
     const next: FiltersState = {
       ...filters,
       statuses: view === "receber" || view === "pagar" ? [...OPEN_STATUSES] : view === "vencidos" ? ["vencido"] : [],
       flow: view === "receber" || view === "pagar" ? view : undefined,
       divergentOnly: view === "divergencias" ? true : undefined,
+      overdueOnly: undefined,
+      competence: undefined,
+      dueMonth: undefined,
       from: undefined,
       to: undefined,
       dateBasis: "operational",
@@ -233,8 +272,30 @@ export function LancamentosInbox() {
       from: null,
       to: null,
       date_basis: null,
+      competence: null,
+      due_month: null,
+      overdue: null,
     });
   };
+
+  const handleFiltersChange = useCallback(
+    (next: FiltersState) => {
+      setFilters(next);
+      updateUrl({
+        q: next.search || null,
+        divergent: next.divergentOnly ? "1" : null,
+        flow: next.flow,
+        status: next.statuses?.join(",") || null,
+        from: next.from,
+        to: next.to,
+        date_basis: next.dateBasis && next.dateBasis !== "operational" ? next.dateBasis : null,
+        competence: next.competence,
+        due_month: next.dueMonth,
+        overdue: next.overdueOnly ? "1" : null,
+      });
+    },
+    [updateUrl],
+  );
 
   const handleSelect = (l: Lancamento) => {
     setSelectedLancamento(l);
@@ -665,7 +726,9 @@ export function LancamentosInbox() {
   if (isLoading) return <div className="p-6 space-y-4"><FinanceAreaNav /><p role="status">Carregando todas as operações…</p></div>;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4 p-6">
+    // A carteira é lida em planilha: a página usa a largura disponível em vez
+    // de prender a tabela em 1280px.
+    <div className="mx-auto max-w-[1600px] space-y-4 p-6">
       <FinanceAreaNav />
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
@@ -709,7 +772,7 @@ export function LancamentosInbox() {
           </button>
         </div>
 
-        <LancamentosFilters value={filters} onChange={(next) => { setFilters(next); updateUrl({ q: next.search || null, divergent: next.divergentOnly ? "1" : null, flow: next.flow, status: next.statuses?.join(",") || null, from: next.from, to: next.to, date_basis: next.dateBasis && next.dateBasis !== "operational" ? next.dateBasis : null }); }} />
+        <LancamentosFilters value={filters} onChange={handleFiltersChange} />
 
         <TabsContent value={activeTab}>
           {activeTab === "pagadores" ? (
@@ -727,8 +790,26 @@ export function LancamentosInbox() {
               )}
             </div>
           ) : activeTab === "all" ? (
-            <EconomicOperationsTable
+            <OperationsExplorer
               operations={operations}
+              facetSource={operationFacets}
+              filters={filters}
+              onFiltersChange={handleFiltersChange}
+              view={operationView}
+              onViewChange={(next) => {
+                setOperationView(next);
+                updateUrl({ view: next === "cards" ? null : next });
+              }}
+              groupBy={operationGroup}
+              onGroupChange={(next) => {
+                setOperationGroup(next);
+                updateUrl({ group: next === "competence" ? null : next });
+              }}
+              sort={operationSort}
+              onSortChange={(next) => {
+                setOperationSort(next);
+                updateUrl({ sort: next === "focus" ? null : next });
+              }}
               isLoading={isLoading}
               onSelect={tableSelect}
               onOpenRentalPlan={(contractId) => navigate(`/locacao/${contractId}`)}

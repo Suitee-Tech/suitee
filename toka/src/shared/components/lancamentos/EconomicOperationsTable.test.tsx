@@ -90,6 +90,45 @@ const operation: EconomicOperation = {
   },
 };
 
+/** Cenário do filtro "a pagar": a comissão é a única linha e nada foi recebido. */
+const firstInstallmentOperation: EconomicOperation = {
+  key: "batch:rent-first",
+  title: "Locação · Apartamento dos Ipês",
+  subtitle: "Contrato #contract-rent · Vanessa Rodrigues Melo",
+  items: [commission],
+  primary: commission,
+  latestAt: commission.updated_at,
+  amount: 0,
+  openCount: 1,
+  divergenceCount: 0,
+  breakdown: {
+    flow: "rent",
+    gross: 0,
+    ownerPayable: 0,
+    commissionPayable: 3200,
+    partnerPayable: 0,
+    agencyRevenue: 0,
+    discounts: 0,
+    rental: {
+      allocationState: "unlinked",
+      chargedTotal: 0,
+      receivedTotal: 0,
+      openTotal: 0,
+      baseRent: 0,
+      includedCharges: 0,
+      separateCharges: 0,
+      adminFee: undefined,
+      agencyExpenses: undefined,
+      agencyNet: undefined,
+      ownerExpenses: 0,
+      intermediationRequired: 3200,
+      intermediationFunded: 0,
+      intermediationOutstanding: 3200,
+      components: [],
+    },
+  },
+};
+
 describe("EconomicOperationsTable rental UX", () => {
   it("separa valor informado, obrigação de intermediação e saldos ainda não apurados", () => {
     const onOpenRentalPlan = vi.fn();
@@ -111,5 +150,53 @@ describe("EconomicOperationsTable rental UX", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Revisar plano da locação/ }));
     expect(onOpenRentalPlan).toHaveBeenCalledWith("contract-rent");
+  });
+
+  it("explica a comissão sem recebimento em vez de deixar um valor zerado solto", () => {
+    render(<EconomicOperationsTable operations={[firstInstallmentOperation]} onSelect={vi.fn()} />);
+
+    // O cartão não pode resumir a operação a R$ 0,00 quando há R$ 3.200,00
+    // de comissão contratada aguardando os aluguéis.
+    expect(screen.getByText("Sem aluguel nesta competência")).toBeInTheDocument();
+    expect(screen.getByText("+ R$ 3.200,00 de comissão a liberar")).toBeInTheDocument();
+
+    // A cobertura da comissão vive em um bloco próprio, com o motivo do zero.
+    expect(screen.getByText("Cobertura pelos aluguéis recebidos")).toBeInTheDocument();
+    expect(screen.getByText("Nada a pagar ainda")).toBeInTheDocument();
+    expect(screen.getByText(/Nenhum aluguel recebido até agora/)).toBeInTheDocument();
+    expect(screen.getByText("Comissão contratual")).toBeInTheDocument();
+    expect(screen.getByText("Coberta por recebimentos")).toBeInTheDocument();
+    expect(screen.getByText("Nenhum aluguel recebido")).toBeInTheDocument();
+
+    // Nenhum aluguel cobrado/recebido: sem três zeros sem explicação.
+    expect(screen.getByText("Nenhum aluguel cobrado ou recebido nesta competência")).toBeInTheDocument();
+    expect(screen.queryByText("Valor lançado")).not.toBeInTheDocument();
+    expect(screen.queryByText("Recebido")).not.toBeInTheDocument();
+
+    // A obrigação que trouxe a operação para o filtro "a pagar" fica visível.
+    expect(screen.getByText("Obrigações desta operação")).toBeInTheDocument();
+    expect(screen.getByText("Tiago Santini")).toBeInTheDocument();
+    expect(screen.getByText("Nada liberado ainda · depende dos aluguéis recebidos")).toBeInTheDocument();
+
+    // "Intermediação coberta" saiu da grade de destinos do aluguel.
+    expect(screen.queryByText("Intermediação coberta")).not.toBeInTheDocument();
+  });
+
+  it("não mostra cobertura de comissão quando a operação não tem intermediação", () => {
+    const operationWithoutCommission: EconomicOperation = {
+      ...operation,
+      items: [receipt],
+      openCount: 0,
+      breakdown: {
+        ...operation.breakdown!,
+        rental: { ...operation.breakdown!.rental!, intermediationRequired: 0, intermediationFunded: 0, intermediationOutstanding: 0 },
+      },
+    };
+
+    render(<EconomicOperationsTable operations={[operationWithoutCommission]} onSelect={vi.fn()} />);
+
+    expect(screen.queryByText("Cobertura pelos aluguéis recebidos")).not.toBeInTheDocument();
+    expect(screen.queryByText("Obrigações desta operação")).not.toBeInTheDocument();
+    expect(screen.queryByText(/comissão a liberar/)).not.toBeInTheDocument();
   });
 });
