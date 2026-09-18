@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PortalVisitActions } from "../components/PortalVisitActions";
+import { supportErrorMessage } from "../../../shared/lib/errorDiagnostics";
+import { isAxiosError } from "axios";
+import { useQueryClient } from "@tanstack/react-query";
+import { usePortalOverview } from "../hooks/usePortalOverview";
+import { portalKeys } from "../hooks/queryKeys";
+import { isVisitClosed } from "./portalVisitPresentation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
 
-function formatBRDate(iso?: string): string {
-  if (!iso) return "";
-  const [y, m, d] = iso.split("-");
-  if (!y || !m || !d) return iso;
-  return `${d}/${m}/${y}`;
-}
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { portalService, PortalPropertySummary, type PortalOverviewLead } from "../services/portal.service";
-import { DealStatus, ChecklistItemDTO } from "../../../shared/services/deal.service";
+import { DealStatus } from "../../../shared/services/deal.service";
 import {
   Briefcase,
   Clock,
@@ -38,7 +39,7 @@ import { DealStageStepper } from "../components/DealStageStepper";
 import { AppointmentPickerDialog, type AppointmentPickerValues } from "../components/AppointmentPickerDialog";
 import { Button } from "../../../shared/ui/button";
 import { Skeleton } from "../../../shared/ui/skeleton";
-import { usePortalDealFavorites } from "../hooks/useDealResources";
+import { usePortalDealFavorites, usePortalDealProperty, usePortalDealChecklist, usePortalDealRecommendations } from "../hooks/useDealResources";
 import { useToggleDealFavorite } from "../hooks/useDealMutations";
 import { getStageMeta } from "../../../shared/deals/dealStages";
 import { format } from "date-fns";
@@ -141,18 +142,24 @@ export function PortalDashboard() {
   const { user } = usePortalAuth();
   const navigate = useNavigate();
   const { deals, activeDeal, activeDealId, isLoading, error, retry, setActiveDealId, updateDeal } = usePortalDeals();
-  const [activeProperty, setActiveProperty] = useState<PortalPropertySummary | null>(null);
-  const [recommendations, setRecommendations] = useState<PortalPropertySummary[]>([]);
-  const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
-  const [isChecklistLoading, setIsChecklistLoading] = useState(false);
-  const [isPropertyLoading, setIsPropertyLoading] = useState(false);
-  const [isRecommendationsLoading, setIsRecommendationsLoading] = useState(false);
-  const [propertyError, setPropertyError] = useState(false);
-  const [recommendationsError, setRecommendationsError] = useState(false);
-  const [overviewReload, setOverviewReload] = useState(0);
-  const [overview, setOverview] = useState<PortalOverviewLead[]>([]);
-  const [overviewLoading, setOverviewLoading] = useState(false);
-  const [overviewError, setOverviewError] = useState(false);
+  const propertyQuery = usePortalDealProperty(activeDeal?.id);
+  const recommendationsQuery = usePortalDealRecommendations(activeDeal?.id);
+  const checklistQuery = usePortalDealChecklist(activeDeal?.id);
+  const activeProperty = propertyQuery.data ?? null;
+  const recommendations = recommendationsQuery.data ?? [];
+  const checklist = checklistQuery.data ?? [];
+  const isChecklistLoading = checklistQuery.isPending;
+  const isPropertyLoading = propertyQuery.isPending;
+  const isRecommendationsLoading = recommendationsQuery.isPending;
+  const propertyError = propertyQuery.isError && !propertyQuery.data;
+  const recommendationsError = recommendationsQuery.isError && !recommendationsQuery.data;
+  const queryClient = useQueryClient();
+  const overviewQuery = usePortalOverview(!isLoading && !activeDeal);
+  const overview = overviewQuery.data ?? [];
+  const overviewLoading = overviewQuery.isPending;
+  const overviewError = overviewQuery.isError;
+  const setOverview = (update: (current: PortalOverviewLead[]) => PortalOverviewLead[]) =>
+    queryClient.setQueryData<PortalOverviewLead[]>(portalKeys.overview(), (current) => update(current ?? []));
   const [visitOpen, setVisitOpen] = useState(false);
   const [visitLeadId, setVisitLeadId] = useState<string | null>(null);
   const [activeOverviewLeadId, setActiveOverviewLeadId] = useState<string | null>(null);
@@ -173,9 +180,11 @@ export function PortalDashboard() {
     const request = {
       date: format(values.date, "yyyy-MM-dd"),
       time: values.startTime,
+      end_time: values.endTime,
+      note: values.note?.trim(),
     };
     try {
-      const updating = Boolean(visitLead.visit_request && visitLead.visit_request.status !== "Cancelado");
+      const updating = Boolean(visitLead.visit_request && !isVisitClosed(visitLead.visit_request));
       if (updating) {
         await portalService.updateLeadVisit(visitLead.id, request);
       } else {
@@ -195,7 +204,7 @@ export function PortalDashboard() {
             ? {
                 ...lead,
                 visit_request: {
-                  property_id: lead.recommended_property_id,
+                  property_id: updating ? lead.visit_request?.property_id : lead.recommended_property_id,
                   ...request,
                   status: "Aguardando",
                 },
@@ -203,8 +212,10 @@ export function PortalDashboard() {
             : lead,
         ),
       );
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível solicitar esse horário.");
+      void queryClient.invalidateQueries({ queryKey: portalKeys.overview() });
+    } catch (err: unknown) {
+      const message = isAxiosError<{ message?: string }>(err) && (err.response?.status ?? 500) < 500 ? err.response?.data?.message : undefined;
+      toast.error(supportErrorMessage(err, message || "Não foi possível solicitar esse horário."));
       throw err;
     }
   };
@@ -227,133 +238,25 @@ export function PortalDashboard() {
       await portalService.cancelLeadVisit(le.id);
       toast.success("Visita cancelada.");
       setOverview((prev) => prev.map((o) => o.id === le.id ? { ...o, visit_request: { ...(o.visit_request!), status: "Cancelado" } } : o));
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível cancelar a visita.");
+      void queryClient.invalidateQueries({ queryKey: portalKeys.overview() });
+    } catch (err: unknown) {
+      toast.error(supportErrorMessage(err, "Não foi possível cancelar a visita."));
+      throw err;
     } finally { setCancelLoading(null); }
   };
-  const checklistHashRef = useRef<Record<string, string>>({});
-  useEffect(() => {
-    if (activeDeal) return;
-    let ignore = false;
-    setOverviewLoading(true);
-    setOverviewError(false);
-    portalService
-      .getOverview()
-      .then((data) => {
-        if (!ignore) {
-          const next = data ?? [];
-          setOverview(next);
-          setActiveOverviewLeadId((current) =>
-            current && next.some((lead) => lead.id === current) ? current : next[0]?.id ?? null,
-          );
-        }
-      })
-      .catch(() => {
-        if (!ignore) {
-          setOverview([]);
-          setOverviewError(true);
-        }
-      })
-      .finally(() => {
-        if (!ignore) setOverviewLoading(false);
-      });
-    return () => {
-      ignore = true;
-    };
-  }, [activeDeal, overviewReload]);
   const favoritesQuery = usePortalDealFavorites(activeDeal?.id);
   const toggleFavoriteMutation = useToggleDealFavorite(activeDeal?.id);
   const favoriteIds = useMemo(() => new Set(favoritesQuery.data ?? []), [favoritesQuery.data]);
 
-  const hashChecklist = (items: ChecklistItemDTO[]) => {
-    return (items || [])
-      .slice()
-      .sort((a, b) => (a.id || "").localeCompare(b.id || ""))
-      .map((i) =>
-        [
-          i.id,
-          i.status,
-          i.required ? "1" : "0",
-          i.file_name || "",
-          i.storage_key || "",
-          i.rejection_reason || "",
-          i.uploaded_at || "",
-          i.reviewed_at || "",
-        ].join(":"),
-      )
-      .join("|");
-  };
-
-  const refreshChecklist = useCallback(
-    async (dealId: string, cachedChecklist?: ChecklistItemDTO[], options?: { force?: boolean }) => {
-      if (!dealId) return;
-
-      if (!options?.force && Array.isArray(cachedChecklist) && cachedChecklist.length > 0) {
-        setChecklist(cachedChecklist);
-        checklistHashRef.current[dealId] = hashChecklist(cachedChecklist);
-        return;
-      }
-
-      setIsChecklistLoading(true);
-      try {
-        const c = await portalService.getDealChecklist(dealId);
-        const list = Array.isArray(c) ? c : [];
-        const hash = hashChecklist(list);
-        setChecklist(list);
-
-        if (checklistHashRef.current[dealId] !== hash) {
-          checklistHashRef.current[dealId] = hash;
-          updateDeal(dealId, (prev) => ({ ...prev, checklist: list }));
-        }
-      } catch {
-        toast.error("Erro ao carregar checklist.");
-        setChecklist([]);
-      } finally {
-        setIsChecklistLoading(false);
-      }
-    },
-    [updateDeal],
-  );
+  const refreshChecklist = useCallback(async (dealId: string) => {
+    await queryClient.invalidateQueries({ queryKey: portalKeys.dealChecklist(dealId) });
+  }, [queryClient]);
 
   useEffect(() => {
-    if (!activeDeal?.id) return;
-    const dealId = activeDeal.id;
-    let cancelled = false;
-    setActiveProperty(null);
-    setRecommendations([]);
-    setChecklist([]);
-    setPropertyError(false);
-    setRecommendationsError(false);
-    setIsPropertyLoading(true);
-    setIsRecommendationsLoading(true);
-
-    portalService
-      .getDealProperty(dealId)
-      .then((property) => {
-        if (!cancelled) setActiveProperty(property);
-      })
-      .catch(() => {
-        if (!cancelled) setPropertyError(true);
-      })
-      .finally(() => {
-        if (!cancelled) setIsPropertyLoading(false);
-      });
-    portalService
-      .getDealRecommendations(dealId)
-      .then((r) => {
-        if (!cancelled) setRecommendations(Array.isArray(r) ? r : []);
-      })
-      .catch(() => {
-        if (!cancelled) setRecommendationsError(true);
-      })
-      .finally(() => {
-        if (!cancelled) setIsRecommendationsLoading(false);
-      });
-    refreshChecklist(dealId, activeDeal.checklist).catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [activeDeal?.id, overviewReload, refreshChecklist]);
+    if (activeDeal?.id && checklistQuery.data && checklistQuery.data !== activeDeal.checklist) {
+      updateDeal(activeDeal.id, (previous) => ({ ...previous, checklist: checklistQuery.data }));
+    }
+  }, [activeDeal?.id, checklistQuery.data, updateDeal]);
 
   const firstName = user?.firstname || user?.name?.split(" ")[0] || "";
   const greeting = firstName ? `Olá ${firstName}` : "Olá";
@@ -435,7 +338,7 @@ export function PortalDashboard() {
             <PortalError
               title="Não foi possível carregar sua busca"
               description="Você ainda pode explorar os imóveis ou tentar novamente."
-              onRetry={() => setOverviewReload((value) => value + 1)}
+              onRetry={() => void overviewQuery.refetch()}
               className="py-8"
             />
           )}
@@ -528,20 +431,8 @@ export function PortalDashboard() {
                       <Eye className="w-4 h-4 text-muted-foreground" /> Ver imóvel
                     </Link>
                     {lead?.visit_request?.status ? (
-                      <div className="w-full flex flex-wrap items-center gap-2 mt-1">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-status-ok">
-                          {lead.visit_request.status === "Cancelado" ? "Visita cancelada" : `Visita ${lead.visit_request.status === "Confirmado" ? "confirmada" : "solicitada"} · ${formatBRDate(lead.visit_request.date)} ${lead.visit_request.time}`}
-                        </span>
-                        {lead.visit_request.status !== "Cancelado" && (
-                          <>
-                            <button type="button" onClick={() => openVisitPicker(lead)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Alterar horário</button>
-                            <button type="button" onClick={() => handleCancelVisit(lead)} disabled={cancelLoading === lead.id} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-status-critical hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60">{cancelLoading === lead.id ? "Cancelando…" : "Cancelar visita"}</button>
-                          </>
-                        )}
-                        {lead.visit_request.status === "Cancelado" && (
-                          <button type="button" onClick={() => openVisitPicker(lead)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Agendar novamente</button>
-                        )}
-                      </div>
+                      <PortalVisitActions lead={lead} cancelLoading={cancelLoading === lead.id}
+                        onReschedule={openVisitPicker} onCancel={handleCancelVisit} />
                     ) : (
                       <button
                         type="button"
@@ -610,7 +501,9 @@ export function PortalDashboard() {
     ? `${activeProperty.neighborhood || ""}${activeProperty.neighborhood ? ", " : ""}${activeProperty.city || ""}${activeProperty.city ? ", " : ""}${activeProperty.state || ""}`
     : "";
 
-  const retryOverview = () => setOverviewReload((value) => value + 1);
+  const retryOverview = () => {
+    if (activeDeal?.id) void queryClient.invalidateQueries({ queryKey: portalKeys.deal(activeDeal.id) });
+  };
 
   const toggleFavorite = async (propertyId: string) => {
     if (!activeDeal?.id || toggleFavoriteMutation.isPending) return;
@@ -643,6 +536,13 @@ export function PortalDashboard() {
       {deals.length > 1 && (
         <div className="-mt-2 mb-4 px-5 sm:px-8">
           <DealSwitcher deals={deals} activeDealId={activeDealId} onSelect={setActiveDealId} />
+        </div>
+      )}
+
+      {(propertyQuery.isError || recommendationsQuery.isError || checklistQuery.isError) && (
+        <div role="status" className="mx-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-warning/25 bg-status-warning-soft/60 p-4 sm:mx-8">
+          <p className="text-sm text-muted-foreground">Algumas informações não foram atualizadas. Tente novamente.</p>
+          <Button type="button" variant="outline" size="sm" onClick={retryOverview}>Tentar novamente</Button>
         </div>
       )}
 
@@ -740,7 +640,7 @@ export function PortalDashboard() {
               size="sm"
               onClick={() => {
                 if (!activeDeal?.id) return;
-                refreshChecklist(activeDeal.id, activeDeal.checklist, { force: true }).catch(() => {});
+                refreshChecklist(activeDeal.id).catch(() => {});
               }}
               disabled={isChecklistLoading}
               className="text-xs font-semibold text-muted-foreground"

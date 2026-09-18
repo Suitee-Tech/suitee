@@ -38,7 +38,8 @@ func SetupRouter(cfg config.BaseConfig, appointmentService *services.Appointment
 	internalGroup := v1.Group("/calendar/internal")
 	internalGroup.Use(auth.RequireInternalKey())
 	{
-		internalGroup.POST("/appointments", appointmentHandler.Create)
+		internalGroup.POST("/appointments", appointmentHandler.InternalCreate)
+		internalGroup.GET("/appointments/:id", appointmentHandler.InternalGetByID)
 		internalGroup.PUT("/appointments/:id", appointmentHandler.InternalUpdate)
 		internalGroup.DELETE("/appointments/:id", appointmentHandler.InternalDelete)
 		internalGroup.GET("/deals/:id/appointments", appointmentHandler.ListByDeal)

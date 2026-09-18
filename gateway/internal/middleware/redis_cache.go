@@ -44,6 +44,15 @@ func RedisCache(rdb *redis.Client) gin.HandlerFunc {
 		if authHeader == "" {
 			authHeader = c.Query("token")
 		}
+		// Mutable authenticated state must reach its owning service on each
+		// read: a token-specific cache cannot observe another actor's write or
+		// re-evaluate authorization. Internal-key responses must never seed a
+		// public cache entry either.
+		if authHeader != "" || c.GetHeader("X-Internal-Key") != "" {
+			c.Header("Cache-Control", "private, no-store")
+			c.Next()
+			return
+		}
 
 		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/auth") {
 			c.Next()

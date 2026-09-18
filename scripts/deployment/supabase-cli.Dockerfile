@@ -6,6 +6,6 @@ COPY supabase-cli/package.json supabase-cli/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
     && npm cache clean --force
 
-LABEL com.suitee.supabase-cli.version="2.107.0" \
+LABEL com.suitee.supabase-cli.version="2.110.0" \
       com.suitee.supabase-cli.recipe-sha256="$RUNTIME_RECIPE_SHA256"
 ENTRYPOINT ["/opt/supabase-cli/node_modules/.bin/supabase"]

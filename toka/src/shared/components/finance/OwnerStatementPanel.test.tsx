@@ -23,6 +23,7 @@ const statement: MonthlyStatement = {
   transfers: [
     {
       id: "transfer-aware",
+      settlement_type: "rent",
       contract_id: "ctr-palmeiras",
       property_id: "property-palmeiras",
       reference_month: "2026-08",
@@ -38,6 +39,7 @@ const statement: MonthlyStatement = {
     },
     {
       id: "transfer-legacy",
+      settlement_type: "rent",
       contract_id: "ctr-legacy",
       property_id: "property-legacy",
       reference_month: "2026-08",
@@ -85,6 +87,49 @@ beforeEach(() => {
 });
 
 describe("OwnerStatementPanel", () => {
+  it("separa venda e aluguel e identifica a modalidade nas linhas", async () => {
+    vi.spyOn(ownerStatementService, "getAdmin").mockResolvedValue({
+      ...statement,
+      gross_rent: 1135000,
+      net_amount: 1066800,
+      flow_summaries: [
+        { flow: "sale", transfer_count: 1, gross_amount: 1130000, admin_fee_amount: 0, brokerage_amount: 67800, maintenance_deductions: 0, other_deductions: 0, discount_amount: 0, net_amount: 1062200 },
+        { flow: "rent", transfer_count: 1, gross_amount: 5000, admin_fee_amount: 400, brokerage_amount: null, maintenance_deductions: 0, other_deductions: 0, discount_amount: 0, net_amount: 4600 },
+      ],
+      transfers: [statement.transfers[0], { ...statement.transfers[1], statement_flow: "sale", settlement_type: "sale", gross_rent: 1130000, brokerage_amount: 67800, net_amount: 1062200 }],
+    });
+    const user = userEvent.setup();
+    render(<OwnerStatementPanel />);
+    await user.type(screen.getByLabelText(/ID do proprietário/i), "lead-marisa");
+    await user.click(screen.getByRole("button", { name: /gerar extrato/i }));
+    const sales = await screen.findByRole("region", { name: "Vendas" });
+    const rentals = screen.getByRole("region", { name: "Aluguéis" });
+    expect(within(sales).getByText("Venda bruta").parentElement).toHaveTextContent("R$ 1.130.000,00");
+    expect(within(sales).getByText("Corretagem").parentElement).toHaveTextContent("R$ 67.800,00");
+    expect(within(sales).getByText("Líquido do segmento").parentElement).toHaveTextContent("R$ 1.062.200,00");
+    expect(within(sales).queryByText("Aluguel bruto")).not.toBeInTheDocument();
+    expect(within(rentals).getByText("Aluguel bruto").parentElement).toHaveTextContent("R$ 5.000,00");
+    expect(screen.getByRole("cell", { name: "Venda" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Locação" })).toBeInTheDocument();
+  });
+
+  it("mantém modalidade e corretagem sem evidência como a apurar", async () => {
+    vi.spyOn(ownerStatementService, "getAdmin").mockResolvedValue({ ...statement,
+      transfers: [
+        { ...statement.transfers[0], settlement_type: undefined },
+        { ...statement.transfers[1], settlement_type: "sale", gross_rent: 1000, net_amount: 940 },
+      ],
+    });
+    const user = userEvent.setup();
+    render(<OwnerStatementPanel />);
+    await user.type(screen.getByLabelText(/ID do proprietário/i), "lead-marisa");
+    await user.click(screen.getByRole("button", { name: /gerar extrato/i }));
+    const unknown = await screen.findByRole("region", { name: "Modalidade a apurar" });
+    expect(within(unknown).getByText("Bruto a apurar").parentElement).toHaveTextContent("R$ 5.000,00");
+    expect(within(screen.getByRole("region", { name: "Vendas" })).getByText("Corretagem").parentElement).toHaveTextContent("A apurar");
+    expect(screen.queryByText("Aluguel bruto")).not.toBeInTheDocument();
+  });
+
   it("seleciona o proprietário pelo cadastro sem exigir UUID manual", async () => {
     vi.spyOn(ownerStatementService, "getAdmin").mockResolvedValue(statement);
     const user = userEvent.setup({ pointerEventsCheck: 0 });

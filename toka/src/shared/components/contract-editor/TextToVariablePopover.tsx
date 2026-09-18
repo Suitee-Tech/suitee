@@ -8,6 +8,7 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
+  SheetDescription,
   SheetTrigger,
 } from "../../ui/sheet";
 import {
@@ -17,6 +18,7 @@ import {
 } from "../../contracts/contractVariables";
 import { ScrollArea } from "../../ui/scroll-area";
 import { Button } from "../../ui/button";
+import { AdvancedDateVariableBuilder } from "./AdvancedDateVariableBuilder";
 
 interface TextToVariablePopoverProps {
   onCreateVariable: (
@@ -30,7 +32,7 @@ interface TextToVariablePopoverProps {
 export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVariablePopoverProps) {
   const [open, setOpen] = useState(false);
   const [selectedText, setSelectedText] = useState("");
-  const [mode, setMode] = useState<"choose" | "existing" | "custom">("choose");
+  const [mode, setMode] = useState<"choose" | "existing" | "custom" | "date">("choose");
   const [customKey, setCustomKey] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
@@ -122,6 +124,7 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
               <Button
                 variant="ghost"
                 size="icon"
+                aria-label="Voltar às opções de variável"
                 onClick={() => setMode("choose")}
                 className="-ml-1.5 size-8 text-muted-foreground"
               >
@@ -133,9 +136,12 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
                 ? "Nova Variável"
                 : mode === "existing"
                   ? "Mapear para Existente"
-                  : "Variável Customizada"}
+                  : mode === "date"
+                    ? "Variável de Data"
+                    : "Variável Customizada"}
             </SheetTitle>
           </div>
+          <SheetDescription className="sr-only">Substitua o texto selecionado por uma variável existente, uma data calculada ou uma variável customizada.</SheetDescription>
         </SheetHeader>
 
         {mode === "choose" && (
@@ -172,6 +178,18 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
                   </span>
                 </div>
                 <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-primary-500 transition-colors" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMode("date")}
+                className="w-full flex items-center justify-between p-4 text-sm font-medium rounded-xl border border-border bg-card hover:border-primary-300 hover:shadow-md transition-all group"
+              >
+                <div className="flex flex-col items-start gap-1">
+                  <span className="text-foreground group-hover:text-primary-700">Calcular data ou vencimento</span>
+                  <span className="text-xs text-muted-foreground font-normal">Data de referência mais ou menos um prazo</span>
+                </div>
+                <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-primary-500" />
               </button>
 
               <button
@@ -216,7 +234,8 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
                     return (
                       v.category === cat &&
                       (v.key.toLowerCase().includes(searchLower) ||
-                        v.label.toLowerCase().includes(searchLower))
+                        v.label.toLowerCase().includes(searchLower) ||
+                        v.description?.toLowerCase().includes(searchLower))
                     );
                   });
                   if (vars.length === 0) return null;
@@ -236,12 +255,13 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
                             className="w-full flex items-center justify-between px-3 py-2.5 bg-card hover:bg-primary-50 shadow-sm hover:shadow-md border border-border hover:border-primary-200 transition-all text-left rounded-xl group"
                           >
                             <div className="flex flex-col gap-1 min-w-0">
-                              <span className="font-mono text-xs text-primary-700 font-semibold group-hover:text-primary-800">
+                              <span className="break-all font-mono text-xs text-primary-700 font-semibold group-hover:text-primary-800">
                                 {`{{${v.key}}}`}
                               </span>
-                              <span className="text-xs text-muted-foreground truncate group-hover:text-muted-foreground">
+                              <span className="text-xs text-muted-foreground group-hover:text-muted-foreground">
                                 {v.label}
                               </span>
+                              {v.description && <span className="text-[11px] text-muted-foreground leading-relaxed">{v.description}</span>}
                             </div>
                             <div className="opacity-0 group-hover:opacity-100 px-2 py-1 bg-card border border-border rounded text-[10px] font-semibold text-muted-foreground shadow-sm transition-opacity ml-2 shrink-0">
                               Selecionar
@@ -257,6 +277,14 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
           </div>
         )}
 
+        {mode === "date" && (
+          <ScrollArea className="flex-1 min-h-0">
+            <div className="p-5">
+              <AdvancedDateVariableBuilder onSelect={handleSelectExisting} actionLabel="Substituir seleção pela data" />
+            </div>
+          </ScrollArea>
+        )}
+
         {mode === "custom" && (
           <div className="p-5 space-y-6 bg-card flex-1">
             <div>
@@ -264,7 +292,7 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
                 Nome da variável
               </label>
               <p className="text-xs text-muted-foreground mb-3">
-                Escolha um nome único sem espaços ou caracteres especiais.
+                Escolha um nome em inglês, único, sem espaços ou caracteres especiais.
               </p>
               <div className="flex items-center gap-2 bg-muted border border-border rounded-xl px-3 py-2.5 focus-within:ring-2 focus-within:ring-primary-100 focus-within:border-primary-300 transition-colors shadow-inner">
                 <span className="text-sm text-muted-foreground font-mono font-bold">
@@ -279,7 +307,7 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
                     )
                   }
                   className="flex-1 bg-transparent text-sm font-mono text-foreground focus:outline-none placeholder:text-muted-foreground/60"
-                  placeholder="nome_variavel"
+                  placeholder="variable_name"
                   autoFocus
                 />
                 <span className="text-sm text-muted-foreground font-mono font-bold">

@@ -10,6 +10,7 @@ import (
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 	"github.com/stretchr/testify/assert"
@@ -785,6 +786,7 @@ func TestTransferServiceExplicitTenantAdminFeeDoesNotDoubleRetain(t *testing.T) 
 		allocatedSlice("a-explicit-fee", "admin", 40000, charge.AllocationTypeRevenue, "tenant-transfer"),
 	}
 	c := newAllocatedPaidRentCharge(t, "charge-explicit-admin", 540000, items, allocations)
+	c.SourceEventID = "rental.config-extra.month.2026-08.r0"
 
 	created, _, err := NewTransferService(&paymentGateTransferRepo{}).EnsureMonthlyForChargePaid(context.Background(), c, 8)
 	if err != nil {
@@ -795,6 +797,69 @@ func TestTransferServiceExplicitTenantAdminFeeDoesNotDoubleRetain(t *testing.T) 
 	}
 	if created.OwnerBalance == nil || created.OwnerBalance.TotalCents != 500000 || created.OwnerBalance.AvailableCents() != 500000 {
 		t.Fatalf("wrong explicit-fee owner balance: %+v", created.OwnerBalance)
+	}
+}
+
+func TestTransferServiceExplainsIncludedAdministrationFromGeneratedRentalCharge(t *testing.T) {
+	for _, intermediation := range []bool{false, true} {
+		t.Run(fmt.Sprintf("intermediation_%t", intermediation), func(t *testing.T) {
+			cfg := &rental_charge_config.RentalChargeConfig{
+				ID: "config-included-admin", TenantID: "tenant-transfer", OwnerID: "owner-transfer",
+				MonthlyAmount: 320000, AdminFeePercent: 10,
+				BundledItems: []rental_charge_config.BundledItem{
+					{Key: "condominio", Description: "Condomínio", AmountCents: 65000, Enabled: true},
+					{Key: "iptu", Description: "IPTU", AmountCents: 18000, Enabled: true},
+					{Key: "seguro_fianca", Description: "Seguro fiança", AmountCents: 9800, Enabled: true},
+				},
+			}
+			c, err := charge.NewWithLineItems("contract-transfer", "payer-transfer", cfg.OwnerID, "property-transfer", cfg.TenantID,
+				charge.TypeRent, "Aluguel + Encargos", "2026-10", 4128, time.Date(2026, time.October, 10, 0, 0, 0, 0, time.UTC),
+				buildBundledLineItems(cfg, 412800, 412800, cfg.AdminFeePercent))
+			require.NoError(t, err)
+			c.SourceEventID = "rental.config-included-admin.month.2026-10.r0"
+			method, allocations, err := NewEconomicAllocationService(nil).BuildPaymentAllocations(context.Background(), c, "payment-allocated", 412800)
+			require.NoError(t, err)
+			fundedCents, retainedIntermediationCents := int64(0), int64(0)
+			if intermediation {
+				fundedCents, retainedIntermediationCents = 100000, 20000
+				baseID := c.LineItems[0].ID
+				for i := range allocations {
+					if allocations[i].ChargeItemID == baseID {
+						allocations[i].AmountCents -= fundedCents + retainedIntermediationCents
+					}
+				}
+				broker := allocatedSlice("included-broker", baseID, fundedCents, charge.AllocationTypeRevenue, cfg.TenantID)
+				broker.Purpose, broker.RelatedEntityID = charge.AllocationPurposeRentalIntermediationBroker, "commission-included"
+				agency := allocatedSlice("included-agency", baseID, retainedIntermediationCents, charge.AllocationTypeRevenue, cfg.TenantID)
+				agency.Purpose = charge.AllocationPurposeRentalIntermediationAgency
+				allocations = append(allocations, broker, agency)
+			}
+			_, err = c.ApplyPaymentWithAllocations("payment-allocated", 4128, "PIX", time.Now(), method, allocations)
+			require.NoError(t, err)
+			repo := &paymentGateTransferRepo{}
+			svc := NewTransferService(repo)
+			created, wasCreated, err := svc.EnsureMonthlyForChargePaid(context.Background(), c, 10)
+			require.NoError(t, err)
+			require.True(t, wasCreated)
+			require.NotNil(t, created.OwnerBalance)
+			require.NotNil(t, created.EconomicBreakdown)
+			assert.Equal(t, float64(3200), created.GrossRent)
+			assert.Equal(t, float64(10), created.AdminFeePercent)
+			assert.Equal(t, float64(320), created.AdminFeeAmount)
+			assert.Equal(t, int64(320000), created.EconomicBreakdown.GrossCents)
+			assert.Equal(t, int64(32000), created.EconomicBreakdown.AdminFeeCents)
+			assert.Equal(t, int64(32000)+retainedIntermediationCents, created.EconomicBreakdown.AgencyRetainedCents)
+			assert.Equal(t, fundedCents, created.EconomicBreakdown.CommissionFundedCents)
+			assert.Equal(t, int64(32000)+fundedCents+retainedIntermediationCents, created.EconomicBreakdown.AgencyRevenueCents)
+			assert.Equal(t, int64(380800)-fundedCents-retainedIntermediationCents, created.OwnerBalance.TotalCents)
+			assert.Equal(t, int64(83000), created.OwnerBalance.ReservedCents)
+			assert.Equal(t, int64(297800)-fundedCents-retainedIntermediationCents, created.OwnerBalance.AvailableCents())
+			retry, wasCreated, err := svc.EnsureMonthlyForChargePaid(context.Background(), c, 10)
+			require.NoError(t, err)
+			assert.False(t, wasCreated)
+			assert.Equal(t, created.ID, retry.ID)
+			assert.Equal(t, 1, repo.createCalls)
+		})
 	}
 }
 

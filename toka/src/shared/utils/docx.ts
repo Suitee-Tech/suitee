@@ -1,5 +1,6 @@
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
+import { resolveContractDateVariable } from '../contracts/contractDateVariables';
 
 // ── Tipos ──────────────────────────────────────────────────────────
 
@@ -113,7 +114,7 @@ export function formatDocxTemplateIssue(issue: DocxTemplateIssue): string {
   }
 }
 
-/** Resolve primeiro uma chave literal e depois um caminho pontuado. */
+/** Resolve uma chave literal, uma data calculada e então um caminho pontuado. */
 export function resolveTemplateValue(source: unknown, key: string): unknown {
   if (source === null || source === undefined || !key) return undefined;
   if (key === '.') return source;
@@ -124,6 +125,9 @@ export function resolveTemplateValue(source: unknown, key: string): unknown {
   ) {
     return (source as Record<string, unknown>)[key];
   }
+
+  const dateValue = resolveContractDateVariable(source, key);
+  if (dateValue !== undefined) return dateValue;
 
   let current: unknown = source;
   for (const segment of key.split('.')) {

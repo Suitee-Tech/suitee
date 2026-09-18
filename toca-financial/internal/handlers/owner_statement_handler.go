@@ -130,6 +130,11 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 		first.MaintenanceDeductions += extra.MaintenanceDeductions
 		first.OtherDeductions += extra.OtherDeductions
 		first.NetAmount += extra.NetAmount
+		first.OwnerBalanceTotal += extra.OwnerBalanceTotal
+		first.ReservedAmount += extra.ReservedAmount
+		first.BlockedAmount += extra.BlockedAmount
+		first.AvailableAmount += extra.AvailableAmount
+		first.BalanceCoveredCount += extra.BalanceCoveredCount
 		first.ManagedBillsTotal += extra.ManagedBillsTotal
 		first.ManagedBills = append(first.ManagedBills, extra.ManagedBills...)
 		first.JournalTotals.Revenue += extra.JournalTotals.Revenue
@@ -138,6 +143,7 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 		first.JournalTotals.Cash += extra.JournalTotals.Cash
 		first.Transfers = append(first.Transfers, extra.Transfers...)
 	}
+	first.RebuildFlowSummaries()
 	// OwnerLeadID na resposta agregada vira o do account (não há um
 	// único lead "primário"); para o PDF, mostramos a soma e citamos
 	// "Account ID" no header.

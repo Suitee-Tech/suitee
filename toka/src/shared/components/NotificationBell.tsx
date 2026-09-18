@@ -211,9 +211,11 @@ export function NotificationBell({ userId }: NotificationBellProps) {
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
         <button
+          type="button"
+          aria-label={unreadCount > 0 ? `Notificações: ${unreadCount} não lidas` : "Notificações"}
           className={clsx("relative p-2 rounded-full transition-colors", "text-muted-foreground hover:bg-muted")}
         >
-          <Bell className="w-5 h-5" />
+          <Bell aria-hidden="true" className="w-5 h-5" />
           {unreadCount > 0 && (
             <span className="absolute top-1 right-1 flex items-center justify-center w-4 h-4 bg-destructive text-[10px] text-destructive-foreground font-bold rounded-full border-2 border-background">
               {unreadCount > 99 ? "99+" : unreadCount}
@@ -229,6 +231,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
               variant="ghost"
               size="sm"
               className={clsx("text-xs h-auto py-1 px-2 shrink-0", filter === "all" ? "bg-muted" : "")}
+              aria-pressed={filter === "all"}
               onClick={() => setFilter("all")}
             >
               Todas
@@ -237,6 +240,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
               variant="ghost"
               size="sm"
               className={clsx("text-xs h-auto py-1 px-2 shrink-0", filter === "unread" ? "bg-muted" : "")}
+              aria-pressed={filter === "unread"}
               onClick={() => setFilter("unread")}
             >
               Não lidas

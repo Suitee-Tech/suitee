@@ -80,23 +80,28 @@ describe("getStatusMeta", () => {
 
 describe("getCategoryLabel", () => {
   it("returns Portuguese label for known categories", () => {
-    expect(getCategoryLabel("identidade")).toBe("Identidade");
+    // Rótulos descrevem o que o operador encontra na pasta (RG/CPF/CNH, notas
+    // fiscais), não o nome técnico do enum.
+    expect(getCategoryLabel("identidade")).toBe("Documento pessoal");
+    expect(getCategoryLabel("fiscal")).toBe("Documento fiscal");
     expect(getCategoryLabel("financeiro")).toBe("Financeiro");
     expect(getCategoryLabel("contrato")).toBe("Contrato");
   });
 });
 
 describe("normalizeBackendStatus", () => {
-  it("maps legacy 'pendente' onto 'pendente_assinatura'", () => {
-    expect(normalizeBackendStatus("pendente")).toBe("pendente_assinatura");
+  it("preserva 'pendente' — não é sinônimo de aguardando assinatura", () => {
+    // O backend grava `pendente` em todo upload genérico (document.New).
+    // `pendente_assinatura` só aparece quando o documento entrou em um fluxo
+    // de assinatura; colapsar os dois fazia foto e comprovante aparecerem
+    // como pendências de assinatura.
+    expect(normalizeBackendStatus("pendente")).toBe("pendente");
+    expect(normalizeBackendStatus("pendente_assinatura")).toBe("pendente_assinatura");
+    expect(normalizeBackendStatus("pendente")).not.toBe("pendente_assinatura");
   });
 
-  it("passes through canonical statuses unchanged (except legacy 'pendente')", () => {
-    // 'pendente' is intentionally collapsed onto 'pendente_assinatura'
-    // by normalize — see the dedicated test above. Every other
-    // canonical value should round-trip.
+  it("passes through canonical statuses unchanged", () => {
     for (const status of DOCUMENT_STATUSES) {
-      if (status === "pendente") continue;
       expect(normalizeBackendStatus(status)).toBe(status);
     }
   });

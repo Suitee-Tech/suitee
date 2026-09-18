@@ -24,7 +24,7 @@ func TestContractRegenerationPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { _ = db.Close() })
 	var name string
 	if err := db.Get(&name, "SELECT current_database()"); err != nil {
 		t.Fatal(err)
@@ -37,6 +37,11 @@ func TestContractRegenerationPostgres(t *testing.T) {
 		metadata jsonb NOT NULL, created_at timestamptz DEFAULT now(), deleted_at timestamptz)`); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if _, err := db.Exec("DROP SCHEMA deal CASCADE"); err != nil {
+			t.Errorf("cleanup QA schema: %v", err)
+		}
+	})
 	repo := NewContractPostgresRepository(&database.PostgresDB{DB: db})
 	ctx := context.Background()
 	// Nine fractional digits catch accidental nanosecond/microsecond truncation.
@@ -66,6 +71,49 @@ func TestContractRegenerationPostgres(t *testing.T) {
 		t.Fatalf("tenant filter failed: %v", err)
 	}
 	c.TenantID = loaded.TenantID
+
+	guarded := repo.(interface {
+		UpdateIfUnchangedInTx(context.Context, *sqlx.Tx, *contract.Contract, time.Time) error
+	})
+	pg := &database.PostgresDB{DB: db}
+	if _, err := db.Exec("CREATE TABLE deal.signature_outbox_probe (contract_id text)"); err != nil {
+		t.Fatal(err)
+	}
+	rollback := errors.New("rollback after event write")
+	c.Status = contract.StatusSigned
+	err = pg.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		if err := guarded.UpdateIfUnchangedInTx(ctx, tx, c, loaded.UpdatedAt); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("INSERT INTO deal.signature_outbox_probe VALUES ($1)", c.ID); err != nil {
+			return err
+		}
+		return rollback
+	})
+	if !errors.Is(err, rollback) {
+		t.Fatal(err)
+	}
+	unchanged, err := repo.GetByID(ctx, c.TenantID, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.Get(&count, "SELECT count(*) FROM deal.signature_outbox_probe"); err != nil {
+		t.Fatal(err)
+	}
+	if unchanged.Status == contract.StatusSigned || count != 0 {
+		t.Fatal("contract/event did not roll back together")
+	}
+	if err := pg.RunInTx(ctx, func(tx *sqlx.Tx) error { return guarded.UpdateIfUnchangedInTx(ctx, tx, c, loaded.UpdatedAt) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.RunInTx(ctx, func(tx *sqlx.Tx) error { return guarded.UpdateIfUnchangedInTx(ctx, tx, c, loaded.UpdatedAt) }); !errors.Is(err, contract.ErrConcurrentModification) {
+		t.Fatalf("transactional stale revision accepted: %v", err)
+	}
+	loaded, err = repo.GetByID(ctx, c.TenantID, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec("UPDATE deal.contracts SET deleted_at=now() WHERE id=$1", c.ID); err != nil {
 		t.Fatal(err)
 	}

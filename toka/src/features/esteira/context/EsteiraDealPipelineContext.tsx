@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { dealQueryKey, dealsListQueryKey } from "../../../shared/deals/queries";
+import { dealQueryKey, allDealsQueryKey } from "../../../shared/deals/queries";
 import { useDealsContext } from "../../../shared/context/DealsContext";
 import { useAuth } from "../../../shared/context/AuthContext";
 import { getActiveCompanyId } from "../../../shared/utils/tenant";
@@ -47,7 +47,7 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
       if (!status) return;
 
       const detailKey = dealQueryKey(id, tenantId);
-      const listKey = dealsListQueryKey(100, 0, tenantId);
+      const listKey = allDealsQueryKey(tenantId);
       const currentDeal =
         queryClient.getQueryData<DealDTO>(detailKey) ??
         queryClient.getQueryData<DealDTO[]>(listKey)?.find((deal) => deal.id === id);

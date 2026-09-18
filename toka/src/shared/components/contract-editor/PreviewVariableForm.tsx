@@ -3,6 +3,12 @@ import { AlertTriangle, CheckCircle, FileText, Users, Hash, Type, List } from "l
 import { Button } from "../../ui/button";
 import { getVariableByKey } from "../../contracts/contractVariables";
 import {
+  formatContractDateValue,
+  parseContractDateVariable,
+  resolveContractDateVariable,
+  type ContractDateFormat,
+} from "../../contracts/contractDateVariables";
+import {
   classifyVariableValue,
   DOCX_SCALAR_OVERRIDES_KEY,
   formatTemplateScalarValue,
@@ -42,7 +48,7 @@ function TypeIcon({ type }: { type: VariableMeta['type'] }) {
   }
 }
 
-function TypeBadge({ type }: { type: VariableMeta['type'] }) {
+function TypeBadge({ type, isDate = false }: { type: VariableMeta['type']; isDate?: boolean }) {
   const label: Record<string, string> = {
     string: 'Texto',
     number: 'Número',
@@ -53,7 +59,7 @@ function TypeBadge({ type }: { type: VariableMeta['type'] }) {
   };
   return (
     <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
-      {label[type] || type}
+      {isDate ? 'Data' : label[type] || type}
     </span>
   );
 }
@@ -66,24 +72,24 @@ export function PreviewVariableForm({
   emptyValue = PLACEHOLDER,
 }: PreviewVariableFormProps) {
   const variableKeys = useMemo(
-    () => Array.from(new Set(templateVariables.map((key) => key.trim()).filter(Boolean))),
+    () => {
+      const keys = templateVariables.map((key) => key.trim()).filter(Boolean);
+      // Expose the source dates even when only a calculated deadline is in
+      // the document, so missing bases can be filled during review.
+      const bases = keys.flatMap((key) => {
+        const date = parseContractDateVariable(key);
+        return date && key !== date.baseKey ? [date.baseKey] : [];
+      });
+      return Array.from(new Set([...bases, ...keys]));
+    },
     [templateVariables],
   );
-
-  const varMeta = useMemo(() => {
-    const result: Record<string, VariableMeta> = {};
-    for (const key of variableKeys) {
-      const { type, preview } = classifyVariableValue(resolveTemplateValue(autoFilledData, key));
-      result[key] = { key, type, preview };
-    }
-    return result;
-  }, [autoFilledData, variableKeys]);
 
   const [formData, setFormData] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
     for (const key of variableKeys) {
-      const meta = varMeta[key];
       const value = resolveTemplateValue(autoFilledData, key);
+      const meta = classifyVariableValue(value);
       if (meta?.type === 'string' || meta?.type === 'number' || meta?.type === 'boolean') {
         initial[key] = value === PLACEHOLDER || value === null || value === undefined
           ? ''
@@ -96,6 +102,73 @@ export function PreviewVariableForm({
     }
     return initial;
   });
+  const [editedKeys, setEditedKeys] = useState<Set<string>>(() => new Set());
+  const [dateFormats, setDateFormats] = useState<Record<string, ContractDateFormat>>({});
+
+  const reviewedData = useMemo(() => {
+    const context = { ...autoFilledData };
+    for (const key of variableKeys) {
+      const date = parseContractDateVariable(key);
+      if (date && !Object.prototype.hasOwnProperty.call(context, date.baseKey)) {
+        const base = resolveTemplateValue(autoFilledData, date.baseKey);
+        if (base !== undefined) context[date.baseKey] = base;
+      }
+    }
+    for (const key of editedKeys) {
+      const original = resolveTemplateValue(autoFilledData, key);
+      if (Array.isArray(original) || (original && typeof original === 'object')) continue;
+      const value = formData[key]?.trim();
+      if (value && typeof original === 'number' && !Number.isNaN(Number(value))) {
+        context[key] = Number(value);
+      } else if (value && typeof original === 'boolean') {
+        const normalized = value.toLocaleLowerCase('pt-BR');
+        context[key] = ['true', 'sim', '1'].includes(normalized) ? true
+          : ['false', 'não', 'nao', '0'].includes(normalized) ? false : value;
+      } else {
+        context[key] = value || emptyValue;
+      }
+    }
+    // Automatic date aliases and offsets must follow the reviewed source,
+    // including aliases already present in the automatic context.
+    for (const key of variableKeys) {
+      const date = parseContractDateVariable(key);
+      if (date && key !== date.baseKey && !editedKeys.has(key)) delete context[key];
+    }
+    return context;
+  }, [autoFilledData, formData, editedKeys, emptyValue, variableKeys]);
+
+  const varMeta = useMemo(() => {
+    const result: Record<string, VariableMeta> = {};
+    for (const key of variableKeys) {
+      const { type, preview } = classifyVariableValue(resolveTemplateValue(reviewedData, key));
+      result[key] = { key, type, preview };
+    }
+    return result;
+  }, [reviewedData, variableKeys]);
+
+  const fieldValue = (key: string): string => {
+    if (!editedKeys.has(key)) {
+      const value = resolveTemplateValue(reviewedData, key);
+      if (value === null || value === undefined || value === PLACEHOLDER || typeof value === 'object') return '';
+      return typeof value === 'boolean' ? (value ? 'Sim' : 'Não') : String(value);
+    }
+    return formData[key] || '';
+  };
+
+  const dateOutputValue = (key: string, format: ContractDateFormat): string => {
+    const value = fieldValue(key);
+    const formatted = formatContractDateValue(value, format);
+    if (formatted !== undefined) return formatted;
+    // Automatic written dates can be formatted again from their canonical
+    // source. Explicit text overrides remain exactly as the user entered them.
+    if (!editedKeys.has(key)) {
+      const isoKey = `${key.replace(/_(iso|written)$/, '')}_iso`;
+      const isoValue = resolveContractDateVariable(reviewedData, isoKey);
+      const automaticDate = formatContractDateValue(isoValue, format);
+      if (automaticDate !== undefined) return automaticDate;
+    }
+    return value;
+  };
 
   const { filledCount, missingCount, groupedVars } = useMemo(() => {
     let filled = 0;
@@ -106,8 +179,8 @@ export function PreviewVariableForm({
       const systemVar = getVariableByKey(key);
       const category = systemVar?.category || "Outros";
       const meta = varMeta[key];
-      const value = resolveTemplateValue(autoFilledData, key);
-      const manualValue = formData[key]?.trim();
+      const value = resolveTemplateValue(reviewedData, key);
+      const manualValue = editedKeys.has(key) ? formData[key]?.trim() : undefined;
 
       // Considera preenchido se: array tem itens, objeto tem name, string não é placeholder
       let isFilled: boolean;
@@ -137,20 +210,27 @@ export function PreviewVariableForm({
     }
 
     return { filledCount: filled, missingCount: missing, groupedVars: grouped };
-  }, [variableKeys, autoFilledData, formData, varMeta]);
+  }, [variableKeys, reviewedData, formData, editedKeys, varMeta]);
 
   const handleChange = (key: string, value: string) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
+    setEditedKeys((prev) => new Set([...prev, key]));
   };
 
   const handleSubmit = () => {
     // Mantém todo o contexto. A lista de metadados pode estar incompleta em
     // templates legados, e loops/caminhos pontuados precisam dos objetos raiz.
-    const finalData: Record<string, any> = { ...autoFilledData };
-    for (const key of variableKeys) {
+    const finalData: Record<string, any> = { ...reviewedData };
+    const calculatedKeys = variableKeys.filter((key) => {
+      const date = parseContractDateVariable(key);
+      return date && date.baseKey !== key;
+    });
+    // Apply source dates before their calculated deadlines, independently of
+    // the order of tags in the original document.
+    for (const key of [...variableKeys.filter((key) => !calculatedKeys.includes(key)), ...calculatedKeys]) {
       const meta = varMeta[key];
-      const autoValue = resolveTemplateValue(autoFilledData, key);
-      const val = formData[key]?.trim();
+      const autoValue = resolveTemplateValue(finalData, key);
+      const val = editedKeys.has(key) ? formData[key]?.trim() : undefined;
 
       // Objetos e arrays permanecem intactos para loops; um override separado
       // pode corrigir apenas a representação escalar de {{variavel}}.
@@ -181,11 +261,19 @@ export function PreviewVariableForm({
         } else {
           finalData[key] = val;
         }
+      } else if (editedKeys.has(key)) {
+        finalData[key] = emptyValue;
       } else {
         finalData[key] = autoValue !== null && autoValue !== undefined && autoValue !== ''
           ? autoValue
           : emptyValue;
       }
+    }
+    // Format output only after all date calculations are materialized, keeping
+    // the canonical source intact while the user reviews dependent deadlines.
+    for (const key of variableKeys) {
+      const date = parseContractDateVariable(key);
+      if (date) finalData[key] = dateOutputValue(key, dateFormats[key] || date.format) || emptyValue;
     }
     onConfirm(finalData);
   };
@@ -229,9 +317,11 @@ export function PreviewVariableForm({
               </h4>
               <div className="space-y-3">
                 {vars.map(({ key, label, isFilled, meta }) => {
-                  const currentValue = formData[key] || "";
+                  const currentValue = fieldValue(key);
                   const isNonScalar = meta?.type === 'object' || meta?.type === 'array';
-                  const autoValue = resolveTemplateValue(autoFilledData, key);
+                  const autoValue = resolveTemplateValue(reviewedData, key);
+                  const date = parseContractDateVariable(key);
+                  const isCalculated = !!date && key !== date.baseKey;
                   const automaticScalarValue = formatTemplateScalarValue(autoValue);
                   const hasAutomaticScalarValue = automaticScalarValue !== null &&
                     automaticScalarValue !== undefined &&
@@ -242,13 +332,18 @@ export function PreviewVariableForm({
 
                   return (
                     <div key={key} className="space-y-1">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <label htmlFor={`contract-variable-${key}`} className="text-xs font-medium text-foreground flex items-center gap-1.5">
                           {label}
-                          {meta && <TypeBadge type={meta.type} />}
+                          {meta && <TypeBadge type={meta.type} isDate={!!date} />}
                         </label>
-                        <code className="text-[10px] font-mono text-muted-foreground">{`{{${key}}}`}</code>
+                        <code className="text-xs font-mono text-foreground break-all">{`{{${key}}}`}</code>
                       </div>
+                      {isCalculated && (
+                        <p className="text-[11px] text-muted-foreground">
+                          Calculada a partir de <code>{`{{${date.baseKey}}}`}</code>. Você pode editar o resultado.
+                        </p>
+                      )}
 
                       {isNonScalar ? (
                         <div className="space-y-2">
@@ -263,6 +358,7 @@ export function PreviewVariableForm({
                           </div>
                           {!hasAutomaticScalarValue && (
                             <input
+                              id={`contract-variable-${key}`}
                               type="text"
                               value={currentValue}
                               onChange={(e) => handleChange(key, e.target.value)}
@@ -276,10 +372,11 @@ export function PreviewVariableForm({
                       ) : (
                         <div className="relative">
                           <input
+                            id={`contract-variable-${key}`}
                             type="text"
                             value={currentValue}
                             onChange={(e) => handleChange(key, e.target.value)}
-                            placeholder={isPlaceholder ? "Preencher valor..." : undefined}
+                            placeholder={isPlaceholder ? (date ? "DD/MM/AAAA ou AAAA-MM-DD" : "Preencher valor...") : undefined}
                             className={`w-full px-3 py-2 text-sm border rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300 ${
                               isPlaceholder
                                 ? "border-status-warning/30 bg-status-warning-soft placeholder:text-status-warning text-status-warning"
@@ -291,6 +388,28 @@ export function PreviewVariableForm({
                               Auto
                             </span>
                           )}
+                        </div>
+                      )}
+                      {date && !isNonScalar && (
+                        <div className="space-y-1.5 pt-1">
+                          <label htmlFor={`contract-variable-format-${key}`} className="block text-[11px] font-medium text-muted-foreground">
+                            Formato da data no contrato
+                          </label>
+                          <select
+                            id={`contract-variable-format-${key}`}
+                            aria-label={`Formato da data no contrato: ${key}`}
+                            value={dateFormats[key] || date.format}
+                            onChange={(event) => setDateFormats((previous) => ({ ...previous, [key]: event.target.value as ContractDateFormat }))}
+                            className="w-full rounded-lg border border-border bg-card px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300"
+                          >
+                            <option value="br">Português brasileiro — DD/MM/AAAA</option>
+                            <option value="written">Português brasileiro — por extenso</option>
+                            <option value="iso">ISO — AAAA-MM-DD</option>
+                          </select>
+                          <p className="text-[11px] text-muted-foreground">
+                            No contrato: <output aria-label={`Data no contrato: ${key}`} className="font-medium text-foreground">{dateOutputValue(key, dateFormats[key] || date.format) || 'A preencher'}</output>
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">Para editar a data, use DD/MM/AAAA ou AAAA-MM-DD.</p>
                         </div>
                       )}
                     </div>

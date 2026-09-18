@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import PizZip from "pizzip";
 import { ContractStatus, type Contract, type SignatureEnvelope } from "../../../../shared/contracts/types";
 import type { DealDTO } from "../../../../shared/services/deal.service";
 import { ContractTab } from "./ContractTab";
@@ -10,6 +11,7 @@ import { ContractTab } from "./ContractTab";
 const mocks = vi.hoisted(() => ({
   list: vi.fn(), regenerate: vi.fn(), create: vi.fn(), send: vi.fn(), envelope: vi.fn(),
   notify: vi.fn(), success: vi.fn(), configCreate: vi.fn(),
+  useRealTemplatePipeline: false, templateContent: "template",
 }));
 vi.mock("../../../../shared/context/DealContractMutationsContext", () => ({ useDealContractMutationsContext: () => ({ createContractFromDeal: mocks.create }) }));
 vi.mock("../../../../shared/context/DealsContext", () => ({ useDealsContext: () => ({ inviteSigner: vi.fn() }) }));
@@ -22,8 +24,8 @@ vi.mock("../../../../shared/services/deal.service", () => ({ dealService: {} }))
 vi.mock("../../../../shared/services/lead.service", () => ({ leadService: {} }));
 vi.mock("../../../../shared/services/property.service", () => ({ propertyService: {} }));
 vi.mock("../../../../shared/services/broker.service", () => ({ brokerService: {} }));
-vi.mock("../../../../shared/services/template.service", () => ({ templateService: { list: async () => [{ id: "template-1", name: "Modelo de venda", content: "template", variables: [] }] } }));
-vi.mock("../../../../shared/services/saleBillingPlan.service", () => ({ saleBillingPlanService: { getDraft: async () => ({ total_amount_cents: 100000, mode: "CASH" }) } }));
+vi.mock("../../../../shared/services/template.service", () => ({ templateService: { list: async () => [{ id: "template-1", name: "Modelo de venda", content: mocks.templateContent, variables: [] }] } }));
+vi.mock("../../../../shared/services/saleBillingPlan.service", () => ({ saleBillingPlanService: { getDraft: async () => ({ total_amount_cents: 100000, mode: "CASH", first_due_date: "2026-09-17", down_payment_cents: 0 }) } }));
 vi.mock("../../../../shared/services/rentalChargeConfig.service", () => ({ rentalChargeConfigService: { create: mocks.configCreate } }));
 vi.mock("../../../../shared/services/tenantFinancialSettings.service", () => ({ tenantFinancialSettingsService: {} }));
 vi.mock("../../../../shared/services/errorToast", () => ({ notifyApiError: mocks.notify }));
@@ -33,18 +35,35 @@ vi.mock("sonner", () => ({ toast: { success: mocks.success, error: vi.fn(), warn
 vi.mock("@superdoc-dev/react", () => ({ SuperDocEditor: () => <div>Editor da nova minuta</div> }));
 vi.mock("../../../../shared/components/BillingPlanWizard", () => ({ BillingPlanWizard: () => null }));
 vi.mock("./ContractSignatureSection", () => ({ ContractSignatureSection: () => null }));
-vi.mock("../../../../shared/utils/contractVariableData", () => ({ buildContractVariableData: () => ({ buyer: "Cliente Teste" }) }));
+vi.mock("../../../../shared/utils/contractVariableData", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../shared/utils/contractVariableData")>();
+  return {
+    ...actual,
+    buildContractVariableData: (...args: Parameters<typeof actual.buildContractVariableData>) =>
+      mocks.useRealTemplatePipeline ? actual.buildContractVariableData(...args) : { buyer: "Cliente Teste" },
+  };
+});
 vi.mock("../../../../shared/components/signature/SignedDocumentsSection", () => ({ SignedDocumentsSection: () => null }));
 vi.mock("../../../../shared/components/signature/SendForSignatureModal", () => ({
   SendForSignatureModal: ({ open, onSubmit }: { open: boolean; onSubmit: (a: object, b: object) => void }) => open ? <button onClick={() => onSubmit({}, {})}>Confirmar envio</button> : null,
 }));
-vi.mock("../../../../shared/components/contract-editor/PreviewVariableForm", () => ({
-  PreviewVariableForm: ({ autoFilledData, onConfirm }: { autoFilledData: object; onConfirm: (v: object) => void }) => <button onClick={() => onConfirm(autoFilledData)}>Confirmar dados</button>,
-}));
-vi.mock("../../../../shared/utils/docx", () => ({
-  extractDocxTemplateVariables: () => [], fillDocxTemplate: () => "bmV3LWRvY3g=",
-  base64ToFile: () => new File(["new-docx"], "contrato.docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }),
-}));
+vi.mock("../../../../shared/components/contract-editor/PreviewVariableForm", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../shared/components/contract-editor/PreviewVariableForm")>();
+  return {
+    PreviewVariableForm: (props: React.ComponentProps<typeof actual.PreviewVariableForm>) => mocks.useRealTemplatePipeline
+      ? <actual.PreviewVariableForm {...props} />
+      : <button onClick={() => props.onConfirm(props.autoFilledData)}>Confirmar dados</button>,
+  };
+});
+vi.mock("../../../../shared/utils/docx", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../shared/utils/docx")>();
+  return {
+    ...actual,
+    extractDocxTemplateVariables: (...args: Parameters<typeof actual.extractDocxTemplateVariables>) => mocks.useRealTemplatePipeline ? actual.extractDocxTemplateVariables(...args) : [],
+    fillDocxTemplate: (...args: Parameters<typeof actual.fillDocxTemplate>) => mocks.useRealTemplatePipeline ? actual.fillDocxTemplate(...args) : "bmV3LWRvY3g=",
+    base64ToFile: (...args: Parameters<typeof actual.base64ToFile>) => mocks.useRealTemplatePipeline ? actual.base64ToFile(...args) : new File(["new-docx"], "contrato.docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }),
+  };
+});
 
 const draft: Contract = {
   id: "contract-1", deal_id: "deal-1", status: ContractStatus.PENDING_SIGNATURE,
@@ -61,9 +80,9 @@ const deal = {
   signers: [{ id: "buyer-1", name: "Cliente Teste", email: "cliente@example.com", role: "comprador", status: "PENDING" }],
 } as unknown as DealDTO;
 
-function mount() {
+function mount(dealDetails: DealDTO = deal) {
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <MemoryRouter><ContractTab dealDetails={deal} onRefresh={vi.fn()} onGoToTab={vi.fn()} /></MemoryRouter>
+    <MemoryRouter><ContractTab dealDetails={dealDetails} onRefresh={vi.fn()} onGoToTab={vi.fn()} /></MemoryRouter>
   </QueryClientProvider>);
 }
 
@@ -76,10 +95,100 @@ async function prepare(user: ReturnType<typeof userEvent.setup>) {
 describe("ContractTab regeneration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.useRealTemplatePipeline = false;
+    mocks.templateContent = "template";
     mocks.list.mockResolvedValue([draft]);
     mocks.envelope.mockResolvedValue(failed);
     mocks.regenerate.mockResolvedValue({ ...draft, status: ContractStatus.DRAFT, signature_locked_at: undefined, updated_at: "2026-09-09T02:00:00Z" });
     mocks.send.mockResolvedValue({ ...draft, updated_at: "2026-09-09T03:00:00Z" });
+  });
+
+  it("reviews actual template variables and saves a sale DOCX with a recalculated deadline without sending", async () => {
+    const templateZip = new PizZip();
+    templateZip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    templateZip.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    templateZip.file("word/document.xml", '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{{buyer_name}} — {{buyer.nationality}}. Vencimento: {{current_date_plus_30_days}}</w:t></w:r></w:p><w:sectPr/></w:body></w:document>');
+    mocks.useRealTemplatePipeline = true;
+    mocks.templateContent = templateZip.generate({ type: "base64" });
+    mocks.list.mockResolvedValue([]);
+    mocks.envelope.mockResolvedValue(null);
+    mocks.create.mockResolvedValue({ ...draft, status: ContractStatus.DRAFT, signature_locked_at: undefined });
+    const qualifiedDeal = {
+      ...deal,
+      parties: [{ id: "buyer-1", role: "buyer", is_primary: true, name: "Cliente Teste", document: "12345678900", email: "cliente@example.com", custom_fields: { nationality: "brasileira" } }],
+    } as unknown as DealDTO;
+    const user = userEvent.setup();
+    mount(qualifiedDeal);
+
+    await user.click(await screen.findByRole("button", { name: "Pré-visualizar Contrato" }));
+    expect(screen.getByText("{{buyer.nationality}}")).toBeInTheDocument();
+    expect(screen.getByText("{{current_date_plus_30_days}}")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("brasileira")).toBeInTheDocument();
+    const sourceDate = screen.getByRole("textbox", { name: /^Data Atual \(DD\/MM\/AAAA\)/ });
+    await user.clear(sourceDate);
+    await user.type(sourceDate, "31/01/2026");
+    expect(screen.getByDisplayValue("02/03/2026")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Gerar Preview" }));
+    await user.click(screen.getByRole("button", { name: "Finalizar e Gerar Contrato" }));
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
+    const [dealId, request] = mocks.create.mock.calls[0];
+    expect(dealId).toBe(qualifiedDeal.id);
+    expect(request.type).toBe("venda");
+    const savedZip = new PizZip(request.content.split(",").at(-1), { base64: true });
+    const savedXml = savedZip.file("word/document.xml")!.asText();
+    expect(savedXml).toContain("Cliente Teste");
+    expect(savedXml).toContain("brasileira");
+    expect(savedXml).toContain("02/03/2026");
+    expect(savedXml).not.toContain("{{");
+    expect(savedXml).not.toContain("}}");
+    expect(mocks.regenerate).not.toHaveBeenCalled();
+    expect(mocks.configCreate).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("saves Portuguese date formats selected for ISO tags through the actual review form", async () => {
+    const templateZip = new PizZip();
+    templateZip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    templateZip.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    templateZip.file("word/document.xml", '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{{buyer_name}}. Término: {{contract_end_date_iso}}. Prazo: {{contract_end_date_plus_5_days_iso}}</w:t></w:r></w:p><w:sectPr/></w:body></w:document>');
+    mocks.useRealTemplatePipeline = true;
+    mocks.templateContent = templateZip.generate({ type: "base64" });
+    mocks.list.mockResolvedValue([{ ...draft, end_date: "2029-03-14T00:00:00Z" }]);
+    const user = userEvent.setup();
+    mount();
+
+    await user.click(await screen.findByRole("button", { name: "Regerar contrato" }));
+    await user.click(screen.getByRole("button", { name: "Pré-visualizar Contrato" }));
+    expect(screen.getByDisplayValue("2029-03-14")).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Formato da data no contrato: contract_end_date_iso" }), "br");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Formato da data no contrato: contract_end_date_plus_5_days_iso" }), "written");
+    expect(screen.getByLabelText("Data no contrato: contract_end_date_iso")).toHaveTextContent("14/03/2029");
+    expect(screen.getByLabelText("Data no contrato: contract_end_date_plus_5_days_iso")).toHaveTextContent("19 de março de 2029");
+
+    const sourceDate = screen.getByRole("textbox", { name: /^Data de Término do Contrato/ });
+    await user.clear(sourceDate);
+    await user.type(sourceDate, "15/03/2029");
+    expect(screen.getByDisplayValue("2029-03-15")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("2029-03-20")).toBeInTheDocument();
+    expect(screen.getByLabelText("Data no contrato: contract_end_date_iso")).toHaveTextContent("15/03/2029");
+    expect(screen.getByLabelText("Data no contrato: contract_end_date_plus_5_days_iso")).toHaveTextContent("20 de março de 2029");
+    await user.click(screen.getByRole("button", { name: "Gerar Preview" }));
+    await user.click(screen.getByRole("button", { name: "Salvar nova minuta" }));
+
+    await waitFor(() => expect(mocks.regenerate).toHaveBeenCalledOnce());
+    const [contractId, request] = mocks.regenerate.mock.calls[0];
+    expect(contractId).toBe(draft.id);
+    const savedZip = new PizZip(request.content.split(",").at(-1), { base64: true });
+    const savedXml = savedZip.file("word/document.xml")!.asText();
+    expect(savedXml).toContain("15/03/2029");
+    expect(savedXml).toContain("20 de março de 2029");
+    expect(savedXml).not.toContain("2029-03-15");
+    expect(savedXml).not.toContain("2029-03-20");
+    expect(savedXml).not.toContain("{{");
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.configCreate).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
   });
 
   it("revises the existing contract and requires an explicit new send", async () => {

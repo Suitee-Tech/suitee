@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -30,7 +32,7 @@ func (h *DealHandler) GetMyDealAppointments(c *gin.Context) {
 			response.Forbidden(c, "access denied")
 			return
 		}
-		response.Success(c, "Appointments temporarily unavailable", []*portal.Appointment{})
+		response.Error(c, http.StatusServiceUnavailable, clients.ErrCalendarUnavailable.Error())
 		return
 	}
 	out := make([]*portal.Appointment, 0, len(appts))
@@ -39,6 +41,8 @@ func (h *DealHandler) GetMyDealAppointments(c *gin.Context) {
 			continue
 		}
 		out = append(out, &portal.Appointment{
+			CanManage:   a.CanManage,
+			UpdatedAt:   a.UpdatedAt,
 			ID:          a.ID,
 			Title:       a.Title,
 			Date:        a.Date,
@@ -391,14 +395,20 @@ func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
 			response.ValidationError(c, err.Error())
 			return
 		}
-		if strings.Contains(err.Error(), "calendar service returned status: 409") {
-			response.Error(c, http.StatusConflict, "horário indisponível")
+		if errors.Is(err, clients.ErrCalendarConflict) {
+			response.Error(c, http.StatusConflict, clients.ErrCalendarConflict.Error())
 			return
 		}
-		if strings.Contains(err.Error(), "INTERNAL_API_KEY") ||
-			strings.Contains(err.Error(), "CALENDAR_SERVICE_URL") ||
-			strings.Contains(err.Error(), "calendar service returned status") {
-			response.Error(c, http.StatusBadGateway, "calendar integration unavailable")
+		if errors.Is(err, clients.ErrCalendarInvalid) {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		if errors.Is(err, clients.ErrCalendarUnavailable) || err.Error() == "property lookup unavailable" {
+			response.Error(c, http.StatusServiceUnavailable, clients.ErrCalendarUnavailable.Error())
+			return
+		}
+		if err.Error() == "property not found" {
+			response.NotFound(c, "Imóvel não encontrado.")
 			return
 		}
 		response.InternalServerError(c, "failed to create appointment")
@@ -406,6 +416,7 @@ func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
 	}
 	response.Success(c, "Appointment created successfully", appt)
 }
+
 // CreateDealAppointment agenda (operador/corretor) uma visita para um
 // negócio. O cliente acompanha no portal (GET /client-portal/deals/:id/appointments).
 func (h *DealHandler) CreateDealAppointment(c *gin.Context) {
@@ -461,4 +472,3 @@ func (h *DealHandler) SetRecommendedProperty(c *gin.Context) {
 	}
 	response.Success(c, "Imóvel recomendado com sucesso", nil)
 }
-

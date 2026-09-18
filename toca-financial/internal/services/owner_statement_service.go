@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
@@ -22,10 +24,87 @@ type OwnerStatementService struct {
 	transferRepo    transfer.RepositoryInterface
 	managedBillRepo managed_bill.Repository
 	journalRepo     journal.Repository
+	contractLookup  ownerStatementContractLookup
 }
 
 func NewOwnerStatementService(transferRepo transfer.RepositoryInterface, managedBillRepo managed_bill.Repository, journalRepo journal.Repository) *OwnerStatementService {
 	return &OwnerStatementService{transferRepo: transferRepo, managedBillRepo: managedBillRepo, journalRepo: journalRepo}
+}
+
+// Contract lookup is only needed for legacy transfers without frozen modality.
+type ownerStatementContractLookup interface {
+	GetContract(context.Context, string, string) (*clients.ContractDTO, error)
+}
+
+func (s *OwnerStatementService) WithContractLookup(lookup ownerStatementContractLookup) *OwnerStatementService {
+	s.contractLookup = lookup
+	return s
+}
+
+// StatementTransfer adds presentation metadata without changing the stored transfer.
+type StatementTransfer struct {
+	*transfer.OwnerTransfer
+	StatementFlow   string   `json:"statement_flow"`
+	BrokerageAmount *float64 `json:"brokerage_amount"`
+}
+
+type StatementFlowSummary struct {
+	Flow                  string   `json:"flow"`
+	TransferCount         int      `json:"transfer_count"`
+	GrossAmount           float64  `json:"gross_amount"`
+	AdminFeeAmount        float64  `json:"admin_fee_amount"`
+	BrokerageAmount       *float64 `json:"brokerage_amount"`
+	MaintenanceDeductions float64  `json:"maintenance_deductions"`
+	OtherDeductions       float64  `json:"other_deductions"`
+	DiscountAmount        float64  `json:"discount_amount"`
+	NetAmount             float64  `json:"net_amount"`
+}
+
+func statementFlow(values ...string) string {
+	for _, value := range values {
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "sale":
+			return "sale"
+		case "rent":
+			return "rent"
+		}
+	}
+	return "unknown"
+}
+
+// RebuildFlowSummaries is also used after combining multiple portal owner leads.
+func (st *MonthlyStatement) RebuildFlowSummaries() {
+	st.FlowSummaries = []StatementFlowSummary{}
+	for _, flow := range []string{"sale", "rent", "unknown"} {
+		summary := StatementFlowSummary{Flow: flow}
+		brokerage := 0.0
+		completeBrokerage := true
+		for _, t := range st.Transfers {
+			if t.StatementFlow != flow {
+				continue
+			}
+			summary.TransferCount++
+			summary.GrossAmount += t.GrossRent
+			summary.AdminFeeAmount += t.AdminFeeAmount
+			summary.MaintenanceDeductions += t.MaintenanceDeductions
+			summary.OtherDeductions += t.OtherDeductions
+			summary.NetAmount += t.NetAmount
+			if t.BrokerageAmount == nil {
+				completeBrokerage = false
+			} else {
+				brokerage += *t.BrokerageAmount
+			}
+			if t.EconomicBreakdown != nil {
+				summary.DiscountAmount += float64(t.EconomicBreakdown.DiscountCents) / 100
+			}
+		}
+		if flow == "sale" && completeBrokerage {
+			summary.BrokerageAmount = &brokerage
+		}
+		if summary.TransferCount > 0 {
+			st.FlowSummaries = append(st.FlowSummaries, summary)
+		}
+	}
 }
 
 // ManagedBillLine é a linha de conta administrada incorporada ao
@@ -44,36 +123,37 @@ type ManagedBillLine struct {
 // contrato do proprietário no período — permitem conferir o demonstrativo
 // contra a contabilização real.
 type JournalTotals struct {
-	Revenue           float64 `json:"revenue"`
-	OwnerPayable      float64 `json:"owner_payable"`
+	Revenue            float64 `json:"revenue"`
+	OwnerPayable       float64 `json:"owner_payable"`
 	AccountsReceivable float64 `json:"accounts_receivable"`
-	Cash              float64 `json:"cash"`
+	Cash               float64 `json:"cash"`
 }
 
 // MonthlyStatement é o agregado consumido pelo PDF renderer e pela
 // resposta JSON do handler. Soma todos os Transfers do owner em um mês,
 // preservando os Transfer individuais para a lista detalhada do PDF.
 type MonthlyStatement struct {
-	TenantID              string                    `json:"tenant_id"`
-	OwnerLeadID           string                    `json:"owner_lead_id"`
-	Year                  int                       `json:"year"`
-	Month                 int                       `json:"month"`
-	ReferenceMonth        string                    `json:"reference_month"`
-	GrossRent             float64                   `json:"gross_rent"`
-	AdminFeeAmount        float64                   `json:"admin_fee_amount"`
-	MaintenanceDeductions float64                   `json:"maintenance_deductions"`
-	OtherDeductions       float64                   `json:"other_deductions"`
-	NetAmount             float64                   `json:"net_amount"`
-	OwnerBalanceTotal     float64                   `json:"owner_balance_total"`
-	ReservedAmount        float64                   `json:"reserved_amount"`
-	BlockedAmount         float64                   `json:"blocked_amount"`
-	AvailableAmount       float64                   `json:"available_amount"`
-	BalanceCoveredCount   int                       `json:"balance_covered_count"`
-	ManagedBills          []ManagedBillLine         `json:"managed_bills"`
-	ManagedBillsTotal     float64                   `json:"managed_bills_total"`
-	JournalTotals         JournalTotals             `json:"journal_totals"`
-	Transfers             []*transfer.OwnerTransfer `json:"transfers"`
-	GeneratedAt           time.Time                 `json:"generated_at"`
+	TenantID              string                 `json:"tenant_id"`
+	OwnerLeadID           string                 `json:"owner_lead_id"`
+	Year                  int                    `json:"year"`
+	Month                 int                    `json:"month"`
+	ReferenceMonth        string                 `json:"reference_month"`
+	GrossRent             float64                `json:"gross_rent"`
+	AdminFeeAmount        float64                `json:"admin_fee_amount"`
+	MaintenanceDeductions float64                `json:"maintenance_deductions"`
+	OtherDeductions       float64                `json:"other_deductions"`
+	NetAmount             float64                `json:"net_amount"`
+	OwnerBalanceTotal     float64                `json:"owner_balance_total"`
+	ReservedAmount        float64                `json:"reserved_amount"`
+	BlockedAmount         float64                `json:"blocked_amount"`
+	AvailableAmount       float64                `json:"available_amount"`
+	BalanceCoveredCount   int                    `json:"balance_covered_count"`
+	ManagedBills          []ManagedBillLine      `json:"managed_bills"`
+	ManagedBillsTotal     float64                `json:"managed_bills_total"`
+	JournalTotals         JournalTotals          `json:"journal_totals"`
+	FlowSummaries         []StatementFlowSummary `json:"flow_summaries"`
+	Transfers             []*StatementTransfer   `json:"transfers"`
+	GeneratedAt           time.Time              `json:"generated_at"`
 }
 
 // GenerateMonthly busca todos os Transfers do owner cujo reference_month
@@ -108,10 +188,39 @@ func (s *OwnerStatementService) GenerateMonthly(ctx context.Context, tenantID, o
 		Year:           year,
 		Month:          month,
 		ReferenceMonth: refMonth,
-		Transfers:      transfers,
+		Transfers:      []*StatementTransfer{},
 		GeneratedAt:    time.Now().UTC(),
 	}
+	contractFlows := make(map[string]string)
 	for _, t := range transfers {
+		if t == nil {
+			continue
+		}
+		breakdownFlow := ""
+		if t.EconomicBreakdown != nil {
+			breakdownFlow = t.EconomicBreakdown.Flow
+		}
+		flow := statementFlow(t.SettlementType, breakdownFlow)
+		if flow == "unknown" && t.ContractID != "" && s.contractLookup != nil {
+			cached, ok := contractFlows[t.ContractID]
+			if !ok {
+				cached = "unknown"
+				// Failure to enrich must not fabricate rental income or prevent a statement.
+				contract, lookupErr := s.contractLookup.GetContract(ctx, tenantID, t.ContractID)
+				if lookupErr == nil && contract != nil {
+					cached = statementFlow(contract.Type)
+				}
+				contractFlows[t.ContractID] = cached
+			}
+			flow = cached
+		}
+		line := &StatementTransfer{OwnerTransfer: t, StatementFlow: flow}
+		if flow == "sale" && t.EconomicBreakdown != nil && statementFlow(t.EconomicBreakdown.Flow) == "sale" {
+			// Retained agency revenue + broker obligation avoids double-counting funded commissions.
+			brokerage := float64(t.EconomicBreakdown.AgencyRetainedCents+t.EconomicBreakdown.CommissionPayableCents) / 100
+			line.BrokerageAmount = &brokerage
+		}
+		stmt.Transfers = append(stmt.Transfers, line)
 		stmt.GrossRent += t.GrossRent
 		stmt.AdminFeeAmount += t.AdminFeeAmount
 		stmt.MaintenanceDeductions += t.MaintenanceDeductions
@@ -126,12 +235,14 @@ func (s *OwnerStatementService) GenerateMonthly(ctx context.Context, tenantID, o
 		}
 	}
 
+	stmt.RebuildFlowSummaries()
+
 	// Contas administradas do período (consumo do reservado do proprietário,
 	// compêndio §21) e totais derivados do ledger (append-only, §10.1.3).
 	// Ambos são agrupados por contrato: o demonstrativo de um owner cobre os
 	// contratos que geraram repasse no mês.
 	contractIDs := make(map[string]struct{})
-	for _, t := range transfers {
+	for _, t := range stmt.Transfers {
 		if t.ContractID != "" {
 			contractIDs[t.ContractID] = struct{}{}
 		}

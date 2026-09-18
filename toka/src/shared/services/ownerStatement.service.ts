@@ -1,4 +1,19 @@
 import api from "./api";
+import type { EconomicBreakdown } from "./transfer.service";
+
+export type StatementFlow = "sale" | "rent" | "unknown";
+
+export interface StatementFlowSummary {
+  flow: StatementFlow;
+  transfer_count: number;
+  gross_amount: number;
+  admin_fee_amount: number;
+  brokerage_amount: number | null;
+  maintenance_deductions: number;
+  other_deductions: number;
+  discount_amount: number;
+  net_amount: number;
+}
 
 export interface OwnerBalanceBuckets {
   total_cents: number;
@@ -29,7 +44,9 @@ export interface MonthlyStatement {
   year: number;
   month: number;
   reference_month: string;
+  /** Historical API field: combined gross of all modalities. */
   gross_rent: number;
+  flow_summaries?: StatementFlowSummary[];
   admin_fee_amount: number;
   maintenance_deductions: number;
   other_deductions: number;
@@ -47,8 +64,14 @@ export interface MonthlyStatement {
     contract_id: string;
     property_id: string;
     reference_month: string;
+    statement_flow?: StatementFlow;
+    settlement_type?: string;
+    economic_breakdown?: EconomicBreakdown;
+    brokerage_amount?: number | null;
     gross_rent: number;
     admin_fee_amount: number;
+    maintenance_deductions?: number;
+    other_deductions?: number;
     net_amount: number;
     status: string;
     owner_balance?: OwnerBalanceBuckets;
