@@ -120,7 +120,23 @@ func RenderChargeReceiptPDF(ctx ChargeReceiptContext) ([]byte, error) {
 		pdf.CellFormat(0, 7, text, "", 1, "R", false, 0, "")
 	}
 
-	row("Valor da Cobrança", c.Amount.Float(), false)
+	items, rentalSplit := chargeReceiptComposition(c)
+	if len(items) == 0 {
+		row("Valor da Cobrança", c.Amount.Float(), false)
+	} else {
+		for _, item := range items {
+			row(item.Description, float64(item.AmountCents)/100, false)
+		}
+		if rentalSplit != nil {
+			pdf.Ln(2)
+			pdf.SetFont("Arial", "", 9)
+			pdf.MultiCell(0, 5, "Administração deduzida do aluguel, incluída no valor acima:", "", "L", false)
+			row("Taxa de administração", float64(rentalSplit.AdministrationCents)/100, false)
+			row("Aluguel líquido do proprietário", float64(rentalSplit.OwnerRentCents)/100, false)
+		}
+		pdf.Ln(2)
+		row("Subtotal da cobrança", c.Amount.Float(), false)
+	}
 	if c.LateFee.Float() > 0 {
 		row("Multa", c.LateFee.Float(), false)
 	}
@@ -150,7 +166,7 @@ func RenderChargeReceiptPDF(ctx ChargeReceiptContext) ([]byte, error) {
 	pdf.SetY(-25)
 	pdf.SetFont("Arial", "I", 8)
 	pdf.SetTextColor(148, 163, 184)
-	pdf.MultiCell(0, 4, "Documento emitido eletronicamente como comprovante do pagamento desta cobrança. Conserve para fins fiscais.", "", "L", false)
+	pdf.MultiCell(0, 4, "Documento de uso interno, sem valor fiscal. Comprovante de pagamento registrado no sistema.", "", "L", false)
 	pdf.CellFormat(0, 4, fmt.Sprintf("Recibo ID: %s", c.ID), "", 1, "L", false, 0, "")
 
 	var buf bytes.Buffer
@@ -158,4 +174,64 @@ func RenderChargeReceiptPDF(ctx ChargeReceiptContext) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+type chargeReceiptItem struct {
+	Description string
+	AmountCents int64
+}
+
+type chargeReceiptRentalSplit struct {
+	GrossRentCents      int64
+	AdministrationCents int64
+	OwnerRentCents      int64
+}
+
+// Generated recurring rental items describe economic destinations. Only the
+// generated revenue/admin_fee is included in rental_base; an explicit bundle
+// administration item is an additional charge and does not carry this marker.
+func chargeReceiptComposition(c *charge.Charge) ([]chargeReceiptItem, *chargeReceiptRentalSplit) {
+	items := make([]chargeReceiptItem, len(c.LineItems))
+	for i, item := range c.LineItems {
+		items[i] = chargeReceiptItem{Description: item.Description, AmountCents: item.AmountCents}
+	}
+	if c.Type != charge.TypeRent || !strings.HasPrefix(c.SourceEventID, "rental.") || c.TenantID == "" || c.OwnerID == "" || c.TenantID == c.OwnerID {
+		return items, nil
+	}
+	ownerIndex, administrationIndex := -1, -1
+	ownerCount, administrationCount := 0, 0
+	for i, item := range c.LineItems {
+		if item.SourceType == "rental_base" && item.EconomicOwnerID == c.OwnerID && item.SettlementMode == charge.SettlementModeCollection && item.AmountCents >= 0 {
+			ownerIndex = i
+			ownerCount++
+		}
+		if item.SourceType == "rental_bundled_item" && item.SourceID == "admin_fee" && item.AllocationType == charge.AllocationTypeRevenue && item.EconomicOwnerID == c.TenantID && item.SettlementMode == charge.SettlementModeCollection && item.AmountCents > 0 {
+			administrationIndex = i
+			administrationCount++
+		}
+	}
+	if ownerCount != 1 || administrationCount != 1 {
+		return items, nil
+	}
+	owner, administration := c.LineItems[ownerIndex], c.LineItems[administrationIndex]
+	if owner.RuleVersionID == "" || owner.RuleVersionID != administration.RuleVersionID {
+		return items, nil
+	}
+	split := &chargeReceiptRentalSplit{
+		GrossRentCents:      owner.AmountCents + administration.AmountCents,
+		AdministrationCents: administration.AmountCents,
+		OwnerRentCents:      owner.AmountCents,
+	}
+	composition := make([]chargeReceiptItem, 0, len(items)-1)
+	for i, item := range items {
+		if i == administrationIndex {
+			continue
+		}
+		if i == ownerIndex {
+			item.Description = "Aluguel"
+			item.AmountCents = split.GrossRentCents
+		}
+		composition = append(composition, item)
+	}
+	return composition, split
 }

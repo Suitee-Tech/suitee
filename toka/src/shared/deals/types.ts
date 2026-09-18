@@ -33,6 +33,7 @@ export interface EsteiraDeal {
   stage: DealStage;
   date: string;
   created_at?: string;
+  updated_at?: string;
   alerts?: string[];
   avatarUrl: string;
   brokerId?: string;
@@ -40,4 +41,3 @@ export interface EsteiraDeal {
   latestCounterValue?: number;
   latestCounterProposalId?: string;
 }
-

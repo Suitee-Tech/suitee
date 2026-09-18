@@ -1,3 +1,4 @@
+import { reportClientError } from "../../../shared/lib/errorDiagnostics";
 import axios from 'axios';
 import { getEnv } from '../../../lib/runtime-env';
 import { publishApiMutation } from '../../../shared/lib/dataSync';
@@ -76,6 +77,9 @@ const portalApi = createHttpClient({
 portalApi.interceptors.response.use((response) => {
   publishApiMutation(response.config.method, response.config.url);
   return response;
+}, (error) => {
+  if (error.response?.status >= 400 && error.response?.status !== 401) reportClientError(error);
+  return Promise.reject(error);
 });
 
 export const unwrapPortalData = unwrapData;

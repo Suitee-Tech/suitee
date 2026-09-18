@@ -414,6 +414,7 @@ export function Maintenance() {
  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
  <input
  type="text"
+ aria-label="Buscar manutenção por ID, imóvel ou solicitante"
  placeholder="Buscar por ID, imóvel ou solicitante..."
  value={searchTerm}
  onChange={(e) => setSearchTerm(e.target.value)}

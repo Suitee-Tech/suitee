@@ -473,6 +473,7 @@ export function ContractTab({
       firstChargeType,
       defaultDueDay,
       contract,
+      preferContractDates: !!contract && !regenerating,
     });
 
   const fingerprintVariableData = (data: Record<string, any>): string => {

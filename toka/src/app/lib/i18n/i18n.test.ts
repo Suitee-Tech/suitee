@@ -4,7 +4,7 @@ import { t, DICT_PT_BR } from "./index";
 describe("t()", () => {
   it("returns the dictionary value for a known key", () => {
     expect(t("documents.status.assinado")).toBe("Assinado");
-    expect(t("documents.category.identidade")).toBe("Identidade");
+    expect(t("documents.category.identidade")).toBe("Documento pessoal");
   });
 
   it("returns the key itself for an unknown key (caller stays alive in prod)", () => {

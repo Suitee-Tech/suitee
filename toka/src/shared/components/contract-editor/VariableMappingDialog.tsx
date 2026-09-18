@@ -13,6 +13,7 @@ import { CONTRACT_VARIABLE_CATEGORIES, CONTRACT_VARIABLES } from "../../contract
 import { ScrollArea } from "../../ui/scroll-area";
 import { Button } from "../../ui/button";
 import type { DocxVariableMarker } from "../../utils/docx";
+import { AdvancedDateVariableBuilder } from "./AdvancedDateVariableBuilder";
 
 interface VariableMappingDialogProps {
   open: boolean;
@@ -46,7 +47,7 @@ export function VariableMappingDialog({
   onSelect,
 }: VariableMappingDialogProps) {
   const [search, setSearch] = useState("");
-  const [view, setView] = useState<"choose" | "existing" | "custom">("choose");
+  const [view, setView] = useState<"choose" | "existing" | "custom" | "date">("choose");
   const [customKey, setCustomKey] = useState("");
 
   const searchLower = search.toLowerCase();
@@ -106,6 +107,7 @@ export function VariableMappingDialog({
               <Button
                 variant="ghost"
                 size="icon"
+                aria-label="Voltar às opções de variável"
                 onClick={() => setView("choose")}
                 className="-ml-1.5 size-8 text-muted-foreground"
               >
@@ -119,19 +121,22 @@ export function VariableMappingDialog({
                   : "Alterar variável"
                 : view === "existing"
                   ? "Mapear para Existente"
-                  : "Criar Customizada"}
+                  : view === "date"
+                    ? "Variável de Data"
+                    : "Criar Customizada"}
             </SheetTitle>
           </div>
           {view === "choose" && (
             <SheetDescription asChild>
-              <div className="flex items-center gap-2 mt-2">
+              <div className="flex flex-wrap items-center gap-2 mt-2">
                 <span className="text-xs text-muted-foreground">Variável no documento:</span>
-                <code className="px-2 py-1 bg-status-warning-soft border border-status-warning/30 rounded-md text-status-warning font-mono text-xs font-semibold">
+                <code className="break-all px-2 py-1 bg-status-warning-soft border border-status-warning/30 rounded-md text-status-warning font-mono text-xs font-semibold">
                   {`{{${variableKey}}}`}
                 </code>
               </div>
             </SheetDescription>
           )}
+          {view !== "choose" && <SheetDescription className="sr-only">Escolha a variável que substituirá {`{{${variableKey}}}`} no documento.</SheetDescription>}
         </SheetHeader>
 
         {view === "choose" && (
@@ -159,6 +164,18 @@ export function VariableMappingDialog({
                   </span>
                 </div>
                 <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-primary-500 transition-colors" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setView("date")}
+                className="w-full flex items-center justify-between p-4 text-sm font-medium rounded-xl border border-border bg-card hover:border-primary-300 hover:shadow-md transition-all group"
+              >
+                <div className="flex flex-col items-start gap-1">
+                  <span className="text-foreground group-hover:text-primary-700">Calcular data ou vencimento</span>
+                  <span className="text-xs text-muted-foreground font-normal">Data de referência mais ou menos um prazo</span>
+                </div>
+                <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-primary-500" />
               </button>
 
               <button
@@ -204,7 +221,8 @@ export function VariableMappingDialog({
                     return (
                       v.category === cat &&
                       (v.key.toLowerCase().includes(searchLower) ||
-                        v.label.toLowerCase().includes(searchLower))
+                        v.label.toLowerCase().includes(searchLower) ||
+                        v.description?.toLowerCase().includes(searchLower))
                     );
                   });
                   if (vars.length === 0) return null;
@@ -224,12 +242,13 @@ export function VariableMappingDialog({
                             className="w-full flex items-center justify-between px-3 py-2.5 bg-card hover:bg-primary-50 shadow-sm hover:shadow-md border border-border hover:border-primary-200 transition-all text-left rounded-xl group"
                           >
                             <div className="flex flex-col gap-1 min-w-0">
-                              <span className="font-mono text-xs text-primary-700 font-semibold group-hover:text-primary-800">
+                              <span className="break-all font-mono text-xs text-primary-700 font-semibold group-hover:text-primary-800">
                                 {`{{${v.key}}}`}
                               </span>
-                              <span className="text-xs text-muted-foreground truncate group-hover:text-muted-foreground">
+                              <span className="text-xs text-muted-foreground group-hover:text-muted-foreground">
                                 {v.label}
                               </span>
+                              {v.description && <span className="text-[11px] text-muted-foreground leading-relaxed">{v.description}</span>}
                             </div>
                             {v.key === variableKey ? (
                               <CheckCircle className="w-4 h-4 text-status-ok shrink-0 ml-2" />
@@ -248,7 +267,8 @@ export function VariableMappingDialog({
                   CONTRACT_VARIABLES.filter(
                     (v) =>
                       v.key.toLowerCase().includes(searchLower) ||
-                      v.label.toLowerCase().includes(searchLower),
+                      v.label.toLowerCase().includes(searchLower) ||
+                      v.description?.toLowerCase().includes(searchLower),
                   ).length === 0 && (
                     <div className="flex flex-col items-center justify-center py-12 text-center">
                       <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-4">
@@ -267,6 +287,14 @@ export function VariableMappingDialog({
           </div>
         )}
 
+        {view === "date" && (
+          <ScrollArea className="flex-1 min-h-0">
+            <div className="p-5">
+              <AdvancedDateVariableBuilder onSelect={handleSelect} actionLabel="Usar variável de data" />
+            </div>
+          </ScrollArea>
+        )}
+
         {view === "custom" && (
           <div className="p-5 space-y-6 bg-card flex-1">
             <div>
@@ -274,7 +302,7 @@ export function VariableMappingDialog({
                 Nome da variável
               </label>
               <p className="text-xs text-muted-foreground mb-3">
-                Você pode manter o nome original ou alterá-lo para registrar no sistema.
+                Você pode manter o nome original ou usar um nome em inglês para registrar no sistema.
               </p>
               <div className="flex items-center gap-2 bg-muted border border-border rounded-xl px-3 py-2.5 focus-within:ring-2 focus-within:ring-primary-100 focus-within:border-primary-300 transition-colors shadow-inner">
                 <span className="text-sm text-muted-foreground font-mono font-bold">
@@ -289,7 +317,7 @@ export function VariableMappingDialog({
                     )
                   }
                   className="flex-1 bg-transparent text-sm font-mono text-foreground focus:outline-none placeholder:text-muted-foreground/60"
-                  placeholder="nome_variavel"
+                  placeholder="variable_name"
                   autoFocus
                 />
                 <span className="text-sm text-muted-foreground font-mono font-bold">

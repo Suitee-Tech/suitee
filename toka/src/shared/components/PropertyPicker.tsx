@@ -12,6 +12,7 @@ type PropertyOption = {
 };
 
 export function PropertyPicker({
+  id,
   properties,
   value,
   onChange,
@@ -23,6 +24,7 @@ export function PropertyPicker({
   contentClassName,
   inputPlaceholder = "Buscar imóvel...",
 }: {
+  id?: string;
   properties: PropertyOption[];
   value?: string;
   onChange: (next: string) => void;
@@ -53,6 +55,7 @@ export function PropertyPicker({
     <Popover open={open} onOpenChange={(v) => !disabled && setOpen(v)}>
       <PopoverTrigger asChild>
         <button
+          id={id}
           type="button"
           role="combobox"
           aria-expanded={open}

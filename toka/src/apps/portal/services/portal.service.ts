@@ -72,9 +72,19 @@ const FUNCTIONAL_ROLE_LABELS: Record<string, string> = {
 };
 
 function normalizePortalUser(raw: any): PortalUser {
-  const firstname = (raw?.firstname ?? "").trim();
-  const lastname = (raw?.lastname ?? "").trim();
-  const fullname = (raw?.fullname ?? "").trim();
+  const normalizeName = (value: string) => value.trim().replace(/\s+/g, " ");
+  const fullname = normalizeName(raw?.fullname ?? "");
+  let firstname = normalizeName(raw?.firstname ?? "") || fullname;
+  let lastname = normalizeName(raw?.lastname ?? "");
+  // Older passwordless client accounts stored the full name in firstname.
+  // Preserve explicitly separated compound names; split only the legacy shape.
+  if (!lastname) {
+    const parts = firstname.split(" ");
+    firstname = parts[0];
+    lastname = parts.slice(1).join(" ");
+  } else if (firstname.endsWith(` ${lastname}`)) {
+    firstname = firstname.slice(0, -(lastname.length + 1));
+  }
   const composed = [firstname, lastname].filter(Boolean).join(" ").trim();
   const name = fullname || composed;
   const functional = (raw?.functional_role ?? "").trim();
@@ -230,6 +240,8 @@ export interface CreateMaintenanceTicketRequest {
 }
 
 export interface PortalAppointment {
+  can_manage?: boolean;
+  updated_at?: string;
   id: string;
   title: string;
   date: string;
@@ -249,6 +261,25 @@ export interface CreateAppointmentRequest {
   end_time: string;
   type?: string;
   description?: string;
+  property_id?: string;
+}
+
+export interface PortalVisitRequest {
+  property_id?: string;
+  appointment_id?: string;
+  date?: string;
+  time?: string;
+  end_time?: string;
+  note?: string;
+  status?: string;
+}
+
+export interface RequestLeadVisit {
+  property_id?: string;
+  date: string;
+  time: string;
+  end_time?: string;
+  note?: string;
 }
 
 export interface PropertySearchParams {
@@ -379,7 +410,7 @@ export interface PortalOverviewLead {
   broker_name?: string;
   broker_email?: string;
   broker_avatar?: string;
-  visit_request?: { property_id?: string; date?: string; time?: string; status?: string };
+  visit_request?: PortalVisitRequest;
   matched_properties: Array<{ property: PortalMatchedProperty; score: number }>;
 }
 
@@ -402,19 +433,19 @@ export const portalService = {
     return normalizePortalUser(unwrapPortalData<any>(response));
   },
 
-  getDeals: async () => {
-    const response = await portalApi.get('/client-portal/deals');
+  getDeals: async (options?: { signal?: AbortSignal }) => {
+    const response = await portalApi.get('/client-portal/deals', { signal: options?.signal });
     return unwrapPortalData(response);
   },
   getOverview: async (): Promise<PortalOverviewLead[]> => {
     const response = await portalApi.get('/client-portal/overview');
     return unwrapPortalData<PortalOverviewLead[]>(response);
   },
-  requestLeadVisit: async (leadId: string, req: { property_id?: string; date: string; time: string }) => {
+  requestLeadVisit: async (leadId: string, req: RequestLeadVisit) => {
     const response = await portalApi.post(`/client-portal/leads/${leadId}/visit-request`, req);
     return unwrapPortalData(response);
   },
-  updateLeadVisit: async (leadId: string, req: { date: string; time: string }) => {
+  updateLeadVisit: async (leadId: string, req: Omit<RequestLeadVisit, "property_id">) => {
     const response = await portalApi.put(`/client-portal/leads/${leadId}/visit`, req);
     return unwrapPortalData(response);
   },
@@ -441,13 +472,13 @@ export const portalService = {
     return unwrapPortalData<PortalRentalDTO[]>(response);
   },
 
-  getDealById: async (id: string) => {
-    const response = await portalApi.get(`/client-portal/deals/${id}`);
+  getDealById: async (id: string, options?: { signal?: AbortSignal }) => {
+    const response = await portalApi.get(`/client-portal/deals/${id}`, { signal: options?.signal });
     return unwrapPortalData(response);
   },
 
-  getDealProperty: async (id: string): Promise<PortalPropertySummary> => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/property`);
+  getDealProperty: async (id: string, options?: { signal?: AbortSignal }): Promise<PortalPropertySummary> => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/property`, { signal: options?.signal });
     return unwrapPortalData<PortalPropertySummary>(response);
   },
 
@@ -461,13 +492,13 @@ export const portalService = {
     }
   },
 
-  getDealRecommendations: async (id: string): Promise<PortalPropertySummary[]> => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/recommendations`);
+  getDealRecommendations: async (id: string, options?: { signal?: AbortSignal }): Promise<PortalPropertySummary[]> => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/recommendations`, { signal: options?.signal });
     return unwrapPortalData<PortalPropertySummary[]>(response);
   },
 
-  getDealChecklist: async (id: string) => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/checklist`);
+  getDealChecklist: async (id: string, options?: { signal?: AbortSignal }) => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/checklist`, { signal: options?.signal });
     return unwrapPortalData(response);
   },
 
@@ -476,13 +507,27 @@ export const portalService = {
     return unwrapPortalData<DealDTO>(response);
   },
 
-  getDealAppointments: async (id: string) => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/appointments`);
+  getDealAppointments: async (id: string, options?: { signal?: AbortSignal }) => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/appointments`, { signal: options?.signal });
     return unwrapPortalData<PortalAppointment[]>(response);
   },
 
   createDealAppointment: async (id: string, req: CreateAppointmentRequest): Promise<PortalAppointment> => {
     const response = await portalApi.post(`/client-portal/deals/${id}/appointments`, req);
+    return unwrapPortalData<PortalAppointment>(response);
+  },
+
+  updateDealAppointment: async (id: string, appointmentId: string, req: {
+    date: string; time: string; end_time: string; description?: string; expected_updated_at: string;
+  }): Promise<PortalAppointment> => {
+    const response = await portalApi.put(`/client-portal/deals/${id}/appointments/${appointmentId}`, req);
+    return unwrapPortalData<PortalAppointment>(response);
+  },
+
+  cancelDealAppointment: async (id: string, appointmentId: string, expectedUpdatedAt: string): Promise<PortalAppointment> => {
+    const response = await portalApi.delete(`/client-portal/deals/${id}/appointments/${appointmentId}`, {
+      data: { expected_updated_at: expectedUpdatedAt },
+    });
     return unwrapPortalData<PortalAppointment>(response);
   },
 

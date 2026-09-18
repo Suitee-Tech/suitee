@@ -7,6 +7,9 @@ import type { PortalPropertySummary } from "../services/portal.service";
 import { PortalBuscar } from "./PortalBuscar";
 
 const mocks = vi.hoisted(() => ({
+  deal: { id: "deal-a", status: "NEGOTIATION" } as any,
+  getOverview: vi.fn(),
+  requestLeadVisit: vi.fn(),
   searchProperties: vi.fn(),
   createAppointment: vi.fn(),
   toggleFavorite: vi.fn(),
@@ -16,14 +19,16 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../services/portal.service", () => ({
   portalService: {
     searchProperties: mocks.searchProperties,
+    getOverview: mocks.getOverview,
+    requestLeadVisit: mocks.requestLeadVisit,
   },
 }));
 
 vi.mock("../context/PortalDealsContext", () => ({
   usePortalDeals: () => ({
-    deals: [{ id: "deal-a", status: "NEGOTIATION" }],
-    activeDeal: { id: "deal-a", status: "NEGOTIATION" },
-    activeDealId: "deal-a",
+    deals: mocks.deal ? [mocks.deal] : [],
+    activeDeal: mocks.deal,
+    activeDealId: mocks.deal?.id,
     isLoading: false,
     setActiveDealId: vi.fn(),
   }),
@@ -45,7 +50,7 @@ vi.mock("../hooks/useDealResources", () => ({
 }));
 
 vi.mock("../components/AppointmentPickerDialog", () => ({
-  AppointmentPickerDialog: () => null,
+  AppointmentPickerDialog: ({ open, onSubmit }: any) => open ? <button onClick={() => void onSubmit({ date: new Date("2099-10-20T00:00:00"), startTime: "14:00", endTime: "15:30", note: " Acesso à garagem " })}>Enviar horário da visita</button> : null,
 }));
 
 vi.mock("../components/DealSwitcher", () => ({
@@ -94,6 +99,9 @@ describe("PortalBuscar request state", () => {
         mutations: { retry: false },
       },
     });
+    mocks.deal = { id: "deal-a", status: "NEGOTIATION" };
+    mocks.getOverview.mockReset();
+    mocks.requestLeadVisit.mockReset().mockResolvedValue({});
     mocks.searchProperties.mockReset();
     mocks.createAppointment.mockReset();
     mocks.toggleFavorite.mockReset();
@@ -139,4 +147,23 @@ describe("PortalBuscar request state", () => {
     expect(screen.getByText("Imóvel Novo")).toBeInTheDocument();
     expect(screen.queryByText("Imóvel Antigo")).not.toBeInTheDocument();
   });
+  it("sends the selected property, duration and note for a deal visit", async () => {
+    mocks.searchProperties.mockResolvedValue([property("selected", "Imóvel escolhido")]);
+    mocks.createAppointment.mockResolvedValue({});
+    render(<PortalBuscar />, { wrapper });
+    await screen.findByText("Imóvel escolhido");
+    fireEvent.click(screen.getByRole("button", { name: "Agendar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enviar horário da visita" }));
+    await waitFor(() => expect(mocks.createAppointment).toHaveBeenCalledWith(expect.objectContaining({ property_id: "selected", time: "14:00", end_time: "15:30", description: expect.stringContaining("Acesso à garagem") })));
+  });
+  it("sends duration and note for a lead visit without a deal", async () => {
+    mocks.deal = null;
+    mocks.getOverview.mockResolvedValue([{ id: "lead", name: "Lucas", has_preferences: false, recommended_property_id: "selected", recommended_property: { id: "selected", title: "Imóvel escolhido" }, matched_properties: [] }]);
+    render(<PortalBuscar />, { wrapper });
+    await screen.findByText("Imóvel escolhido");
+    fireEvent.click(screen.getByRole("button", { name: "Agendar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enviar horário da visita" }));
+    await waitFor(() => expect(mocks.requestLeadVisit).toHaveBeenCalledWith("lead", { property_id: "selected", date: "2099-10-20", time: "14:00", end_time: "15:30", note: "Acesso à garagem" }));
+  });
+
 });

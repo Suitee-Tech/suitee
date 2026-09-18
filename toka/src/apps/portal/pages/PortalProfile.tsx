@@ -132,40 +132,41 @@ export function PortalProfile() {
     }
   };
 
+  const defaultValues: ProfileFormValues = {
+    firstname: user?.firstname || "",
+    lastname: user?.lastname || "",
+    phone: parsePhoneBR(user?.phone || ""),
+    address: {
+      street: user?.address?.street || "",
+      number: user?.address?.number || "",
+      complement: user?.address?.complement || "",
+      district: user?.address?.district || "",
+      city: user?.address?.city || "",
+      state: user?.address?.state || "",
+      zip_code: parseCep(user?.address?.zip_code || ""),
+    },
+    notifications: {
+      email: user?.notifications?.email ?? true,
+      sms: user?.notifications?.sms ?? false,
+      push: user?.notifications?.push ?? false,
+    },
+    banking: {
+      bank_code: user?.banking?.bank_code || "",
+      bank_name: user?.banking?.bank_name || "",
+      agency: user?.banking?.agency || "",
+      agency_digit: user?.banking?.agency_digit || "",
+      account: user?.banking?.account || "",
+      account_digit: user?.banking?.account_digit || "",
+      account_type: user?.banking?.account_type || "",
+      pix_key_type: user?.banking?.pix_key_type || "",
+      pix_key: user?.banking?.pix_key || "",
+      holder_name: user?.banking?.holder_name || "",
+      holder_document: user?.banking?.holder_document || "",
+    },
+  };
   const form = useForm<ProfileFormValues>({
     resolver: zodResolver(profileSchema),
-    defaultValues: {
-      firstname: user?.firstname || user?.name?.split(" ")[0] || "",
-      lastname: user?.lastname || user?.name?.split(" ").slice(1).join(" ") || "",
-      phone: parsePhoneBR(user?.phone || ""),
-      address: {
-        street: user?.address?.street || "",
-        number: user?.address?.number || "",
-        complement: user?.address?.complement || "",
-        district: user?.address?.district || "",
-        city: user?.address?.city || "",
-        state: user?.address?.state || "",
-        zip_code: parseCep(user?.address?.zip_code || ""),
-      },
-      notifications: {
-        email: user?.notifications?.email ?? true,
-        sms: user?.notifications?.sms ?? false,
-        push: user?.notifications?.push ?? false,
-      },
-      banking: {
-        bank_code: user?.banking?.bank_code || "",
-        bank_name: user?.banking?.bank_name || "",
-        agency: user?.banking?.agency || "",
-        agency_digit: user?.banking?.agency_digit || "",
-        account: user?.banking?.account || "",
-        account_digit: user?.banking?.account_digit || "",
-        account_type: user?.banking?.account_type || "",
-        pix_key_type: user?.banking?.pix_key_type || "",
-        pix_key: user?.banking?.pix_key || "",
-        holder_name: user?.banking?.holder_name || "",
-        holder_document: user?.banking?.holder_document || "",
-      },
-    },
+    defaultValues,
   });
   const pixKeyType = form.watch("banking.pix_key_type");
   const pixPlaceholder =
@@ -515,7 +516,13 @@ export function PortalProfile() {
             </div>
           )}
 
-          <Button onClick={() => setIsEditing(true)} className="w-full h-12 rounded-xl text-base font-bold">
+          <Button
+            onClick={() => {
+              form.reset(defaultValues);
+              setIsEditing(true);
+            }}
+            className="w-full h-12 rounded-xl text-base font-bold"
+          >
             Editar dados
           </Button>
 

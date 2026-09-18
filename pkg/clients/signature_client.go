@@ -29,6 +29,7 @@ type SignatureEnvelopeDTO struct {
 	ContractID         string                       `json:"contract_id"`
 	DealID             string                       `json:"deal_id,omitempty"`
 	ExternalEnvelopeID string                       `json:"external_envelope_id,omitempty"`
+	CreatedAt          time.Time                    `json:"created_at"`
 	Environment        string                       `json:"environment"`
 	Status             string                       `json:"status"`
 	Signers            []SignatureEnvelopeSignerDTO `json:"signers,omitempty"`
@@ -36,12 +37,12 @@ type SignatureEnvelopeDTO struct {
 }
 
 type CreateSignatureEnvelopeRequest struct {
-	SignerAuth        map[string][]string             `json:"signer_auth,omitempty"`
-	SignerGroups      map[string]int                  `json:"signer_groups,omitempty"`
-	AttachmentDocIDs  []string                        `json:"attachment_document_ids,omitempty"`
+	SignerAuth        map[string][]string               `json:"signer_auth,omitempty"`
+	SignerGroups      map[string]int                    `json:"signer_groups,omitempty"`
+	AttachmentDocIDs  []string                          `json:"attachment_document_ids,omitempty"`
 	InlineAttachments []CreateSignatureInlineAttachment `json:"inline_attachments,omitempty"`
-	Locale            string                          `json:"locale,omitempty"`
-	Deadline          string                          `json:"deadline,omitempty"`
+	Locale            string                            `json:"locale,omitempty"`
+	Deadline          string                            `json:"deadline,omitempty"`
 }
 
 // CreateSignatureInlineAttachment carries a one-off PDF the operator

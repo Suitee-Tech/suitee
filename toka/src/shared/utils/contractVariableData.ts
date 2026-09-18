@@ -1,3 +1,5 @@
+import { CONTRACT_DATE_BASE_KEYS, resolveContractDateVariable } from "../contracts/contractDateVariables";
+import { PARTY_QUALIFICATION_FIELDS, type PartyLike } from "./contractParties";
 import type { Contract } from "../contracts/types";
 import type { FirstChargeType } from "../rentals/types";
 import type { ApiLead } from "../services/lead.service";
@@ -5,7 +7,7 @@ import type { BrokerDTO } from "../services/broker.service";
 import type { DealDTO, Proposal, Signer } from "../services/deal.service";
 import type { PropertyDTO } from "../services/property.service";
 import { buildRoleLegacy as buildRoleLegacyUtil, toPartyLoopItem as toPartyLoopItemUtil } from "../utils/contractParties";
-import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../utils/format";
+import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL } from "../utils/format";
 
 interface ContractVariableDataArgs {
   dealDetails: DealDTO | null;
@@ -22,6 +24,7 @@ interface ContractVariableDataArgs {
   firstChargeType: FirstChargeType;
   defaultDueDay: number;
   contract: Contract | null;
+  preferContractDates?: boolean;
 }
 
 export function buildContractVariableData({
@@ -39,20 +42,44 @@ export function buildContractVariableData({
   firstChargeType,
   defaultDueDay,
   contract,
+  preferContractDates = false,
 }: ContractVariableDataArgs): Record<string, any> {
   if (!dealDetails) return {};
 
   const PLACEHOLDER = "______________________";
   const isRentalDeal = dealDetails.type === "RENT";
+  const now = new Date();
+  const currentDateIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
-  let formattedAddress = "N/A";
+  let formattedAddress = "";
   if (property?.address) {
     const { street, number, complement, neighborhood, city, state } = property.address;
     const postal = (property.address as any).postalCode ?? (property.address as any).postal_code ?? "";
-    formattedAddress = `${street}, ${number}${complement ? " - " + complement : ""}, ${neighborhood}, ${city} - ${state}, CEP ${postal}`;
+    formattedAddress = property.address.formatted_address || [[street, number].filter(Boolean).join(", "), complement, neighborhood, [city, state].filter(Boolean).join(" - "), postal ? `CEP ${postal}` : ""].filter(Boolean).join(", ");
   }
 
-  const parties = dealDetails.parties || [];
+  const sourceParties = dealDetails.parties || [];
+  const parties = sourceParties.map((party) => {
+    const spouse = sourceParties.find((other) => other.role === "spouse" && other.spouse_of_party_id === party.id)
+      || sourceParties.find((other) => other.id === party.spouse_of_party_id);
+    const representative = sourceParties.find((other) => other.id === party.representation?.representative_party_id);
+    const represented = sourceParties.filter((other) => other.representation?.representative_party_id === party.id);
+    const lead = party.lead_id ? ownerLeadsById[party.lead_id]
+      || (buyerLead?.id === party.lead_id ? buyerLead : null)
+      || (sellerLead?.id === party.lead_id ? sellerLead : null) : null;
+    return {
+      ...party,
+      ...toPartyLoopItemUtil({ ...party, qualification: lead?.qualification,
+        spouse_name: spouse?.name || "", spouse_document: spouse?.document || "", spouse_email: spouse?.email || "",
+        representative_name: representative?.name || "", representative_document: representative?.document || "", representative_email: representative?.email || "",
+        represented_party_names_list: represented.map((item) => item.name).filter(Boolean).join("; "),
+      }, PLACEHOLDER),
+      name: party.name || lead?.name || "",
+      email: party.email || lead?.email || "",
+      phone: party.phone || lead?.phone || "",
+      document: party.document || lead?.document || "",
+    };
+  });
   const tenants = parties.filter((p) => p.role === "tenant");
   const buyers = parties.filter((p) => p.role === "buyer");
   const owners = parties.filter((p) => p.role === "owner");
@@ -98,41 +125,43 @@ export function buildContractVariableData({
 
   const rentalEndBase = rentalEndDate || computedEndDate;
 
-  /**
-   * ISO de uma data `YYYY-MM-DD`, ou vazio quando não há data.
-   *
-   * `new Date("T00:00:00Z")` é uma data inválida e `.toISOString()` lança
-   * `RangeError: Invalid time value` — que derrubava a página inteira do
-   * contrato quando qualquer uma dessas datas chegava vazia (contrato de locação
-   * sem data de primeira cobrança, por exemplo). Sem data, a variável fica
-   * vazia em vez de a tela quebrar.
-   */
-  const safeIso = (value?: string | null): string => {
-    if (!value) return "";
-    const parsed = new Date(`${value}T00:00:00Z`);
-    return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
-  };
+  const safeIso = (value?: string | null): string =>
+    resolveContractDateVariable({ current_date: value }, "current_date_iso") || "";
+  const dateBR = (value?: string | null): string =>
+    resolveContractDateVariable({ current_date: value }, "current_date") || "";
 
-  const contractStartIso = isRentalDeal ? safeIso(rentalStartDate) : new Date().toISOString();
-  const contractEndIso = isRentalDeal ? safeIso(rentalEndBase) : "";
-
+  const draftStart = rentalStartDate;
+  const draftEnd = rentalEndBase;
+  const contractStartIso = isRentalDeal
+    ? safeIso(preferContractDates && contract ? contract.start_date : draftStart)
+    : safeIso(contract?.start_date) || currentDateIso;
+  const contractEndIso = isRentalDeal
+    ? safeIso(preferContractDates && contract ? contract.end_date : draftEnd)
+    : safeIso(contract?.end_date);
   const firstChargeIso = isRentalDeal ? safeIso(firstChargeDate) : "";
 
   const computeNextDueDate = (baseDate: string, dueDay: number): string => {
-    const base = new Date(baseDate);
-    if (Number.isNaN(base.getTime())) return "";
-    // Dia fora de 1..31 não é dia de vencimento. `setUTCDate` aceita 0 e valores
-    // negativos e transborda para o mês anterior — gerava uma data plausível e
-    // errada (0 → dia 1º do mês seguinte, -1 → último dia do mês anterior) em
-    // vez de ficar em branco. Sem dia válido não há data a afirmar.
-    if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) return "";
-    const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), 1));
-    d.setUTCDate(dueDay);
-    if (d <= base) d.setUTCMonth(d.getUTCMonth() + 1);
-    return d.toISOString();
+    if (!baseDate || !Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) return "";
+    const base = new Date(`${baseDate}T00:00:00Z`);
+    const candidate = (monthOffset: number) => {
+      const year = base.getUTCFullYear();
+      const month = base.getUTCMonth() + monthOffset;
+      const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+      return new Date(Date.UTC(year, month, Math.min(dueDay, lastDay)));
+    };
+    const next = candidate(0) > base ? candidate(0) : candidate(1);
+    return next.toISOString().slice(0, 10);
   };
-
   const standardDueIso = isRentalDeal && firstChargeIso ? computeNextDueDate(firstChargeIso, defaultDueDay) : "";
+  const contractTermMonths = (() => {
+    if (!contractStartIso || !contractEndIso || contractEndIso < contractStartIso) return "";
+    const start = new Date(`${contractStartIso}T00:00:00Z`);
+    const end = new Date(`${contractEndIso}T00:00:00Z`);
+    let months = (end.getUTCFullYear() - start.getUTCFullYear()) * 12 + end.getUTCMonth() - start.getUTCMonth();
+    const anniversary = resolveContractDateVariable({ contract_start_date: contractStartIso }, `contract_start_date_plus_${months}_months_iso`);
+    if (anniversary && anniversary > contractEndIso) months--;
+    return String(Math.max(0, months));
+  })();
 
   const propertyTypeLabel =
     property?.property_type === "apartment"
@@ -179,7 +208,7 @@ export function buildContractVariableData({
       .filter(Boolean)
       .join(" | ") || PLACEHOLDER;
 
-  const propertyOwners = property?.owners || [];
+  const propertyOwners = property?.owners?.length ? property.owners : property?.owner ? [property.owner] : [];
   const propertyOwnerIds = propertyOwners.map((o) => o.id).filter(Boolean);
   const propertyOwnerNames =
     propertyOwners
@@ -202,42 +231,34 @@ export function buildContractVariableData({
       })
       .join(" | ") || PLACEHOLDER;
 
-  const buyerObj = {
-    id: buyerParty?.id || "",
-    name: buyerName,
-    email: buyerEmail,
-    phone: buyerPhone,
-    document: buyerDocument,
-    address: PLACEHOLDER,
-  };
-
-  const sellerObj = {
-    id: sellerParty?.id || "",
-    name: sellerName,
-    email: sellerEmail,
-    phone: sellerPhone,
-    document: sellerDocument,
-    address: PLACEHOLDER,
-  };
-
-  const tenantObj = isRentalDeal ? buyerObj : { id: "", name: PLACEHOLDER, email: PLACEHOLDER, phone: PLACEHOLDER, document: PLACEHOLDER, address: PLACEHOLDER };
-  const landlordObj = isRentalDeal ? sellerObj : { id: "", name: PLACEHOLDER, email: PLACEHOLDER, phone: PLACEHOLDER, document: PLACEHOLDER, address: PLACEHOLDER };
-
-  const partiesArray = parties.map((p) => ({
-    id: p.id,
-    lead_id: p.lead_id,
-    account_id: p.account_id,
-    name: p.name,
-    email: p.email,
-    phone: p.phone,
-    document: p.document,
-    role: p.role,
-    is_primary: p.is_primary,
-    share_pct: p.share_pct,
+  const buyerObj = toPartyLoopItemUtil({
+    ...buyerParty,
+    qualification: !buyerParty?.lead_id || buyerParty.lead_id === buyerLead?.id ? buyerLead?.qualification : undefined,
+    id: buyerParty?.id || buyerLead?.id || "",
+    name: buyerName, email: buyerEmail, phone: buyerPhone, document: buyerDocument,
+  }, PLACEHOLDER);
+  const sellerObj = toPartyLoopItemUtil({
+    ...sellerParty,
+    qualification: !sellerParty?.lead_id || sellerParty.lead_id === sellerLead?.id ? sellerLead?.qualification : undefined,
+    id: sellerParty?.id || sellerLead?.id || "",
+    name: sellerName, email: sellerEmail, phone: sellerPhone, document: sellerDocument,
+  }, PLACEHOLDER);
+  const tenantObj = isRentalDeal ? buyerObj : toPartyLoopItemUtil({}, PLACEHOLDER);
+  const landlordObj = isRentalDeal ? sellerObj : toPartyLoopItemUtil({}, PLACEHOLDER);
+  const partiesArray = parties.map((party) => toPartyLoopItemUtil(party, PLACEHOLDER));
+  const scalarQualifications = (prefix: string, party: typeof buyerObj) => Object.fromEntries(
+    PARTY_QUALIFICATION_FIELDS.map((field) => [`${prefix}_${field}`, party[field]]),
+  );
+  const brokerRoleAliases = Object.fromEntries([
+    ["listing", captador], ["visiting", visitador], ["closing", fechamento],
+  ].flatMap(([role, participation]) => {
+    const p = participation as typeof captador;
+    const broker = p ? brokersById[p.broker_id] : undefined;
+    return [[`broker_${role}_id`, p?.broker_id || ""], [`broker_${role}_name`, broker?.name || p?.broker_id || ""], [`broker_${role}_email`, broker?.email || ""]];
   }));
 
-  const toPartyLoopItem = (p: any) => toPartyLoopItemUtil(p, PLACEHOLDER);
-  const buildRoleLegacy = (singular: string, plural: string, arr: any[], primary: any) =>
+  const toPartyLoopItem = (p: PartyLike) => toPartyLoopItemUtil(p, PLACEHOLDER);
+  const buildRoleLegacy = (singular: string, plural: string, arr: PartyLike[], primary: PartyLike | undefined) =>
     buildRoleLegacyUtil(singular, plural, arr, primary, PLACEHOLDER);
 
   const tenantsLegacy = buildRoleLegacy("tenant", "tenants", tenants, primaryTenant);
@@ -251,30 +272,22 @@ export function buildContractVariableData({
   const guardiansLegacy = buildRoleLegacy("guardian", "guardians", guardians, guardians.find((p) => p.is_primary) || guardians[0]);
   const curatorsLegacy = buildRoleLegacy("curator", "curators", curators, curators.find((p) => p.is_primary) || curators[0]);
 
-  return {
-    buyer_name: buyerName,
-    buyer_email: buyerEmail,
-    buyer_document: buyerDocument,
-    buyer_phone: buyerPhone,
-    buyer_address: PLACEHOLDER,
+  const data: Record<string, unknown> = {
+    buyer_address: buyerObj.address,
 
-    tenant_name: isRentalDeal ? buyerName : PLACEHOLDER,
-    tenant_email: isRentalDeal ? buyerEmail : PLACEHOLDER,
-    tenant_document: isRentalDeal ? buyerDocument : PLACEHOLDER,
-    tenant_phone: isRentalDeal ? buyerPhone : PLACEHOLDER,
-    tenant_address: PLACEHOLDER,
+    tenant_address: tenantObj.address,
 
     seller_name: sellerName,
     seller_email: sellerEmail,
     seller_document: sellerDocument,
     seller_phone: sellerPhone,
-    seller_address: PLACEHOLDER,
+    seller_address: sellerObj.address,
 
     landlord_name: isRentalDeal ? sellerName : PLACEHOLDER,
     landlord_email: isRentalDeal ? sellerEmail : PLACEHOLDER,
     landlord_document: isRentalDeal ? sellerDocument : PLACEHOLDER,
     landlord_phone: isRentalDeal ? sellerPhone : PLACEHOLDER,
-    landlord_address: PLACEHOLDER,
+    landlord_address: landlordObj.address,
 
     buyer: buyerObj,
     seller: sellerObj,
@@ -302,7 +315,34 @@ export function buildContractVariableData({
     ...legalRepsLegacy,
     ...guardiansLegacy,
     ...curatorsLegacy,
+    ...scalarQualifications("buyer", buyerObj),
+    ...scalarQualifications("seller", sellerObj),
+    ...scalarQualifications("tenant", tenantObj),
+    ...scalarQualifications("landlord", landlordObj),
+    // Canonical singular aliases follow the selected principal; indexed slots
+    // keep their original array order for compatibility with existing models.
+    buyer_name: buyerObj.name, buyer_email: buyerObj.email, buyer_phone: buyerObj.phone, buyer_document: buyerObj.document,
+    tenant_name: tenantObj.name, tenant_email: tenantObj.email, tenant_phone: tenantObj.phone, tenant_document: tenantObj.document,
 
+
+    property_id: property?.id || "",
+    property_description: property?.description || "",
+    property_status: property?.status || "",
+    property_condition: property?.condition || "",
+    property_country: property?.address?.country || "",
+    property_state_code: property?.address?.state_code || property?.address?.stateCode || "",
+    property_postal_code: property?.address?.postal_code || property?.address?.postalCode || "",
+    property_total_area: property?.areas?.total_area_m2 !== undefined ? String(property.areas.total_area_m2) : "",
+    property_usable_area: property?.areas?.usable_area_m2 !== undefined ? String(property.areas.usable_area_m2) : "",
+    property_land_area: property?.areas?.land_area_m2 !== undefined ? String(property.areas.land_area_m2) : "",
+    property_built_area: property?.areas?.built_area_m2 !== undefined ? String(property.areas.built_area_m2) : "",
+    property_bedrooms: property?.features?.bedrooms !== undefined ? String(property.features.bedrooms) : "",
+    property_bathrooms: property?.features?.bathrooms !== undefined ? String(property.features.bathrooms) : "",
+    property_suites: property?.features?.suites !== undefined ? String(property.features.suites) : "",
+    property_parking_spaces: property?.features?.parking_spaces !== undefined ? String(property.features.parking_spaces) : "",
+    property_amenities_list: property?.amenities?.join("; ") || "",
+    property_capture_exclusivity: property?.capture_exclusivity || "",
+    property_intermediation_contract_id: property?.intermediation_contract_id || "",
     property_title: property?.title || "",
     property_display_id: property?.display_id || "",
     property_address: formattedAddress,
@@ -339,6 +379,18 @@ export function buildContractVariableData({
     commission_pct: String(commissionPct),
     payment_method: proposal?.payment_method || "À Vista",
 
+    deal_property_id: dealDetails.property_id || "",
+    deal_customer_id: dealDetails.customer_id || "",
+    deal_owner_id: dealDetails.owner_id || "",
+    deal_created_at: dateBR(dealDetails.created_at),
+    deal_updated_at: dateBR(dealDetails.updated_at),
+    proposal_id: proposal?.id || "",
+    proposal_status: proposal?.status || "",
+    proposal_counter_value: proposal?.counter_value !== undefined ? formatCurrencyBRL(proposal.counter_value) : "",
+    proposal_notes: proposal?.notes || "",
+    proposal_created_at: dateBR(proposal?.created_at),
+    broker_primary_registration: property?.capturing_brokers?.find((item) => item.id === dealDetails.broker_id)?.creci || (property?.broker?.id === dealDetails.broker_id ? property?.broker?.creci : "") || "",
+    ...brokerRoleAliases,
     deal_id: dealDetails.id,
     deal_display_id: dealDetails.display_id || "",
     deal_type: dealDetails.type,
@@ -362,7 +414,7 @@ export function buildContractVariableData({
     due_diligence_score_serasa: typeof dd?.score_serasa === "number" ? String(dd.score_serasa) : PLACEHOLDER,
     due_diligence_cnd_status: dd?.cnd_status || PLACEHOLDER,
     due_diligence_legal_opinion: dd?.legal_opinion || PLACEHOLDER,
-    due_diligence_updated_at: dd?.updated_at ? formatISODateBR(dd.updated_at) : PLACEHOLDER,
+    due_diligence_updated_at: dd?.updated_at ? dateBR(dd.updated_at) : PLACEHOLDER,
     checklist_total: String(checklist.length),
     checklist_pending: String(checklistPending),
     checklist_approved: String(checklistApproved),
@@ -372,30 +424,48 @@ export function buildContractVariableData({
     rent_monthly_amount: isRentalDeal ? formatCurrencyBRL(dealValue) : PLACEHOLDER,
     rent_monthly_amount_written: isRentalDeal ? currencyToWordsBRL(dealValue) : PLACEHOLDER,
     rent_default_due_day: isRentalDeal ? String(defaultDueDay) : PLACEHOLDER,
-    rent_first_charge_date: isRentalDeal ? formatISODateBR(firstChargeIso) : PLACEHOLDER,
+    rent_first_charge_date: isRentalDeal ? dateBR(firstChargeIso) : PLACEHOLDER,
     rent_first_charge_type: isRentalDeal ? firstChargeType : PLACEHOLDER,
     rent_first_charge_type_label: isRentalDeal ? firstChargeTypeLabel : PLACEHOLDER,
-    rent_standard_due_date: isRentalDeal ? formatISODateBR(standardDueIso) : PLACEHOLDER,
+    rent_standard_due_date: isRentalDeal ? dateBR(standardDueIso) : PLACEHOLDER,
 
+    contract_type: contract?.type || "",
+    contract_value_written: contract?.value !== undefined ? currencyToWordsBRL(contract.value) : "",
+    contract_late_fee_pct: contract?.late_fee_pct !== undefined ? String(contract.late_fee_pct) : "",
+    contract_monthly_interest_pct: contract?.monthly_interest_pct !== undefined ? String(contract.monthly_interest_pct) : "",
+    contract_security_deposit: contract?.security_deposit !== undefined ? formatCurrencyBRL(contract.security_deposit) : "",
+    contract_security_deposit_written: contract?.security_deposit !== undefined ? currencyToWordsBRL(contract.security_deposit) : "",
+    contract_created_at: dateBR(contract?.created_at),
+    contract_updated_at: dateBR(contract?.updated_at),
+    contract_signatories_count: contract ? String(contract.signatories?.length || 0) : "",
+    contract_signature_provider: contract?.signature_provider || "",
     contract_id: contract?.id || PLACEHOLDER,
     contract_display_id: contract?.display_id || PLACEHOLDER,
     contract_status: contract?.status || PLACEHOLDER,
     contract_value: contract?.value !== undefined ? formatCurrencyBRL(contract.value) : PLACEHOLDER,
     contract_commission_pct: contract?.commission_pct !== undefined ? String(contract.commission_pct) : PLACEHOLDER,
-    contract_adjust_index: contract?.index || PLACEHOLDER,
-    contract_auto_adjust: contract?.autoIndex !== undefined ? (contract.autoIndex ? "Sim" : "Não") : PLACEHOLDER,
-    contract_next_adjustment: contract?.nextAdjustment ? formatISODateBR(contract.nextAdjustment) : PLACEHOLDER,
-    contract_start_date: formatISODateBR(contractStartIso),
-    contract_end_date: contractEndIso ? formatISODateBR(contractEndIso) : PLACEHOLDER,
+    contract_adjust_index: contract?.adjust_index || contract?.index || PLACEHOLDER,
+    contract_auto_adjust: (contract?.auto_adjust ?? contract?.autoIndex) !== undefined ? ((contract?.auto_adjust ?? contract?.autoIndex) ? "Sim" : "Não") : PLACEHOLDER,
+    contract_next_adjustment: dateBR(contract?.next_adjustment || contract?.nextAdjustment),
+    contract_start_date: dateBR(contractStartIso),
+    contract_end_date: contractEndIso ? dateBR(contractEndIso) : PLACEHOLDER,
     contract_start_date_iso: contractStartIso,
     contract_end_date_iso: contractEndIso || PLACEHOLDER,
-    contract_term_months: isRentalDeal ? "30" : "",
+    contract_term_months: contractTermMonths,
 
-    current_date: new Date().toLocaleDateString("pt-BR"),
-    current_day: new Date().getDate().toString(),
-    current_month: capitalizeFirst(new Date().toLocaleString("pt-BR", { month: "long" })),
-    current_year: new Date().getFullYear().toString(),
-    city_date: property?.address?.city ? `${property.address.city}, ${new Date().toLocaleDateString("pt-BR")}` : new Date().toLocaleDateString("pt-BR"),
+    current_date: dateBR(currentDateIso),
+    current_date_iso: currentDateIso,
+    current_day: String(now.getDate()),
+    current_month: capitalizeFirst(now.toLocaleString("pt-BR", { month: "long" })),
+    current_month_name: capitalizeFirst(now.toLocaleString("pt-BR", { month: "long" })),
+    current_month_number: String(now.getMonth() + 1).padStart(2, "0"),
+    current_year: String(now.getFullYear()),
+    city_date: property?.address?.city ? `${property.address.city}, ${dateBR(currentDateIso)}` : dateBR(currentDateIso),
   };
+  for (const baseKey of CONTRACT_DATE_BASE_KEYS) {
+    for (const format of ["iso", "written"] as const) {
+      data[`${baseKey}_${format}`] = resolveContractDateVariable(data, `${baseKey}_${format}`) || "";
+    }
+  }
+  return data;
 }
-

@@ -38,7 +38,7 @@ migration_dir="${MIGRATION_DIR:-supabase/migrations}"
 migration_state_root="${MIGRATION_STATE_DIR:-}"
 docker_bin="${DOCKER_BIN:-docker}"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-supabase_cli_image="suitee/supabase-cli:2.107.0"
+supabase_cli_image="suitee/supabase-cli:2.110.0"
 supabase_cli_dockerfile="$script_dir/supabase-cli.Dockerfile"
 supabase_cli_package_json="$script_dir/supabase-cli/package.json"
 supabase_cli_package_lock="$script_dir/supabase-cli/package-lock.json"
@@ -809,18 +809,18 @@ ensure_supabase_cli_image() {
   } | sha256_stream)"
   [[ "$recipe_digest" =~ ^[0-9a-f]{64}$ ]] || die "digest invalido da receita Supabase CLI"
   installed_identity="$("$docker_bin" image inspect --format '{{ index .Config.Labels "com.suitee.supabase-cli.version" }}|{{ index .Config.Labels "com.suitee.supabase-cli.recipe-sha256" }}' "$supabase_cli_image" 2>/dev/null || true)"
-  if [[ "$installed_identity" == "2.107.0|$recipe_digest" ]]; then
+  if [[ "$installed_identity" == "2.110.0|$recipe_digest" ]]; then
     return 0
   fi
 
-  log "construindo runtime Supabase CLI 2.107.0 por receita travada, sem acesso a segredos"
+  log "construindo runtime Supabase CLI 2.110.0 por receita travada, sem acesso a segredos"
   "$docker_bin" build \
     --build-arg "RUNTIME_RECIPE_SHA256=$recipe_digest" \
     -f "$supabase_cli_dockerfile" \
     -t "$supabase_cli_image" \
     "$script_dir"
   installed_identity="$("$docker_bin" image inspect --format '{{ index .Config.Labels "com.suitee.supabase-cli.version" }}|{{ index .Config.Labels "com.suitee.supabase-cli.recipe-sha256" }}' "$supabase_cli_image")"
-  [[ "$installed_identity" == "2.107.0|$recipe_digest" ]] || \
+  [[ "$installed_identity" == "2.110.0|$recipe_digest" ]] || \
     die "runtime Supabase CLI nao possui identidade de receita esperada"
 }
 

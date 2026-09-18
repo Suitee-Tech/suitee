@@ -1,4 +1,11 @@
-import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { portalKeys } from "../hooks/queryKeys";
+import { newestDeal } from "../../../shared/deals/revisions";
+import { usePortalDealQuery } from "../hooks/useDeals";
+import { usePortalDealProperty, usePortalDealChecklist, usePortalDealAppointments } from "../hooks/useDealResources";
+import { isAxiosError } from "axios";
+import { ConfirmDialog } from "../../../shared/components/ConfirmDialog";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router";
 import {
   portalService,
@@ -172,98 +179,65 @@ export function PortalDealDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
-  const [property, setProperty] = useState<PortalPropertySummary | null>(null);
-  const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
-  const [appointments, setAppointments] = useState<PortalAppointment[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [reloadNonce, setReloadNonce] = useState(0);
-  const [resourceErrors, setResourceErrors] = useState({
-    deal: false,
-    property: false,
-    checklist: false,
-    appointments: false,
-  });
+  const queryClient = useQueryClient();
+  const dealQuery = usePortalDealQuery(id);
+  const propertyQuery = usePortalDealProperty(id);
+  const checklistQuery = usePortalDealChecklist(id);
+  const appointmentsQuery = usePortalDealAppointments(id);
+  const property = propertyQuery.data ?? null;
+  const checklist = checklistQuery.data ?? [];
+  const appointments = appointmentsQuery.data ?? [];
+  const setChecklist = useCallback((update: ChecklistItemDTO[] | ((current: ChecklistItemDTO[]) => ChecklistItemDTO[])) => {
+    if (id) queryClient.setQueryData<ChecklistItemDTO[]>(portalKeys.dealChecklist(id), (current) => typeof update === "function" ? update(current ?? []) : update);
+  }, [id, queryClient]);
+  const setAppointments = useCallback((update: PortalAppointment[] | ((current: PortalAppointment[]) => PortalAppointment[])) => {
+    if (id) queryClient.setQueryData<PortalAppointment[]>(portalKeys.dealAppointments(id), (current) => typeof update === "function" ? update(current ?? []) : update);
+  }, [id, queryClient]);
+  const loading = Boolean(id) && [dealQuery, propertyQuery, checklistQuery, appointmentsQuery].some((q) => q.isPending);
+  const resourceErrors = { deal: dealQuery.isError, property: propertyQuery.isError,
+    checklist: checklistQuery.isError, appointments: appointmentsQuery.isError };
+  const [editingAppointment, setEditingAppointment] = useState<PortalAppointment | null>(null);
+  const [cancellingAppointment, setCancellingAppointment] = useState<PortalAppointment | null>(null);
+  const [busyAppointmentId, setBusyAppointmentId] = useState<string | null>(null);
+  const editingAppointmentValues = useMemo(() => editingAppointment ? {
+    date: new Date(`${editingAppointment.date}T12:00:00`),
+    startTime: editingAppointment.time, endTime: editingAppointment.end_time,
+    note: editingAppointment.description || "",
+  } : undefined, [editingAppointment]);
   const [expandedStage, setExpandedStage] = useState<number | null>(null);
   const { user } = usePortalAuth();
-  const { getDeal, fetchDeal, invalidateDeal, updateDeal } = usePortalDeals();
-  const deal = useMemo(() => (id ? getDeal(id) : null), [getDeal, id]);
+  const { getDeal, invalidateDeal, updateDeal } = usePortalDeals();
+  const cachedDeal = id ? getDeal(id) : null;
+  const deal = cachedDeal && dealQuery.data ? newestDeal(dealQuery.data, cachedDeal) : dealQuery.data ?? cachedDeal;
   const { onMessage } = usePortalWebSocket();
   const [signatureRealtimeNonce, setSignatureRealtimeNonce] = useState(0);
   const [signatureView, setSignatureView] = useState<PortalSignatureView | null>(null);
-  const loadRequestRef = useRef(0);
+
 
   useEffect(() => {
     if (!id) return;
     const unsubscribe = onMessage((type, payload) => {
-      if (type === "proposal_update" && payload?.deal_id === id) {
-        invalidateDeal(id);
-        return;
-      }
       if (type === "signature_update") {
         if (!payload?.deal_id || payload.deal_id === id) {
           setSignatureRealtimeNonce((n) => n + 1);
         }
       }
+      if (type === "appointment_update" && (
+        payload?.deal_id === id ||
+        (user?.id && deal?.tenant_id && !payload?.deal_id && payload?.tenant_id === deal.tenant_id && payload?.customer_account_id === user?.id) ||
+        appointments.some((appointment) => appointment.id === payload?.appointment_id)
+      )) {
+        void queryClient.invalidateQueries({ queryKey: portalKeys.dealAppointments(id) });
+      }
     });
     return unsubscribe;
-  }, [onMessage, id, invalidateDeal]);
+  }, [onMessage, id, queryClient, deal?.tenant_id, user?.id, appointments]);
 
   useEffect(() => {
-    if (!id) {
-      setLoading(false);
-      setResourceErrors((current) => ({ ...current, deal: true }));
-      return;
-    }
-    const requestId = ++loadRequestRef.current;
-    setLoading(true);
-    setProperty(null);
-    setChecklist([]);
-    setAppointments([]);
-    setResourceErrors({ deal: false, property: false, checklist: false, appointments: false });
-    (async () => {
-      try {
-        const [dealRes, propRes, checklistRes, apptRes] = await Promise.allSettled([
-          fetchDeal(id),
-          portalService.getDealProperty(id),
-          portalService.getDealChecklist(id),
-          portalService.getDealAppointments(id),
-        ]);
-
-        if (requestId !== loadRequestRef.current) return;
-
-        const nextErrors = {
-          deal: dealRes.status === "rejected",
-          property: propRes.status === "rejected",
-          checklist: checklistRes.status === "rejected",
-          appointments: apptRes.status === "rejected",
-        };
-        setResourceErrors(nextErrors);
-
-        if (propRes.status === "fulfilled") {
-          setProperty(propRes.value);
-        } else {
-          setProperty(null);
-        }
-
-        if (checklistRes.status === "fulfilled") {
-          const checklistList = Array.isArray(checklistRes.value) ? checklistRes.value : [];
-          setChecklist(checklistList);
-          updateDeal(id, (prev) => ({ ...prev, checklist: checklistList }));
-        }
-
-        if (apptRes.status === "fulfilled") {
-          setAppointments(Array.isArray(apptRes.value) ? apptRes.value : []);
-        } else {
-          setAppointments([]);
-        }
-      } finally {
-        if (requestId === loadRequestRef.current) setLoading(false);
-      }
-    })();
-    return () => {
-      if (loadRequestRef.current === requestId) loadRequestRef.current += 1;
-    };
-  }, [fetchDeal, id, reloadNonce, updateDeal]);
+    setEditingAppointment(null);
+    setCancellingAppointment(null);
+    setScheduleModalOpen(false);
+  }, [id]);
 
   useEffect(() => {
     if (deal) {
@@ -416,30 +390,54 @@ export function PortalDealDetail() {
     }
   };
 
-  const handleScheduleSubmit = useCallback(
-    async (data: { date: Date; startTime: string; endTime: string; note?: string }) => {
-      if (!id) return;
-      try {
-        const dateStr = formatDateFns(data.date, "yyyy-MM-dd");
-        await portalService.createDealAppointment(id, {
-          title: "Visita",
-          type: "Visita",
-          date: dateStr,
-          time: data.startTime,
-          end_time: data.endTime,
-          description: data.note || "Agendado via portal",
-        });
-        toast.success("Visita solicitada!");
-        const a = await portalService.getDealAppointments(id);
-        setAppointments(Array.isArray(a) ? a : []);
-        setScheduleModalOpen(false);
-        await invalidateDeal(id);
-      } catch {
-        toast.error("Não foi possível agendar a visita.");
-      }
-    },
-    [id, invalidateDeal],
-  );
+  const refreshAppointmentsAfterAction = useCallback(async () => {
+    if (id) await queryClient.invalidateQueries({ queryKey: portalKeys.dealAppointments(id) });
+  }, [id, queryClient]);
+
+  const visitActionError = (err: unknown, fallback: string) => {
+    const message = isAxiosError<{ message?: string }>(err) && (err.response?.status ?? 500) < 500
+      ? err.response?.data?.message : undefined;
+    return message || fallback;
+  };
+
+  const handleScheduleSubmit = async (data: { date: Date; startTime: string; endTime: string; note?: string }) => {
+    if (!id) return;
+    const editing = editingAppointment;
+    setBusyAppointmentId(editing?.id || null);
+    try {
+      const payload = { date: formatDateFns(data.date, "yyyy-MM-dd"), time: data.startTime,
+        end_time: data.endTime, description: data.note || "" };
+      const updated = editing
+        ? await portalService.updateDealAppointment(id, editing.id, { ...payload, expected_updated_at: editing.updated_at! })
+        : await portalService.createDealAppointment(id, { ...payload, title: "Visita", type: "Visita" });
+      await queryClient.cancelQueries({ queryKey: portalKeys.dealAppointments(id), exact: true });
+      setAppointments((current) => editing ? current.map((a) => a.id === updated.id ? updated : a) : [...current, updated]);
+      toast.success(editing ? "Horário da visita alterado!" : "Visita solicitada!");
+      setScheduleModalOpen(false);
+      setEditingAppointment(null);
+      void refreshAppointmentsAfterAction();
+    } catch (err) {
+      const message = visitActionError(err, editing ? "Não foi possível alterar o horário da visita." : "Não foi possível agendar a visita.");
+      toast.error(message);
+      throw new Error(message);
+    } finally { setBusyAppointmentId(null); }
+  };
+
+  const handleCancelAppointment = async () => {
+    if (!id || !cancellingAppointment) return;
+    setBusyAppointmentId(cancellingAppointment.id);
+    try {
+      const updated = await portalService.cancelDealAppointment(id, cancellingAppointment.id, cancellingAppointment.updated_at!);
+      await queryClient.cancelQueries({ queryKey: portalKeys.dealAppointments(id), exact: true });
+      setAppointments((current) => current.map((a) => a.id === updated.id ? updated : a));
+      toast.success("Visita cancelada.");
+      setCancellingAppointment(null);
+      void refreshAppointmentsAfterAction();
+    } catch (err) {
+      toast.error(visitActionError(err, "Não foi possível cancelar a visita."));
+      throw err;
+    } finally { setBusyAppointmentId(null); }
+  };
 
   const [chatLoadingDeal, setChatLoadingDeal] = useState(false);
   const handleOpenChatDeal = async () => {
@@ -478,7 +476,9 @@ export function PortalDealDetail() {
     }
   }, []);
 
-  const retryLoad = useCallback(() => setReloadNonce((value) => value + 1), []);
+  const retryLoad = useCallback(() => {
+    if (id) void queryClient.invalidateQueries({ queryKey: portalKeys.deal(id) });
+  }, [id, queryClient]);
 
   if (loading) {
     return <PortalLoading rows={5} className="mx-auto max-w-6xl sm:px-6 lg:px-8" />;
@@ -537,7 +537,7 @@ export function PortalDealDetail() {
     signature: signatureView,
   });
   const checklistProgress = getChecklistProgress(checklist);
-  const partialErrorCount = [resourceErrors.property, resourceErrors.checklist, resourceErrors.appointments].filter(Boolean).length;
+  const partialErrorCount = [resourceErrors.deal, resourceErrors.property, resourceErrors.checklist, resourceErrors.appointments].filter(Boolean).length;
   const handleNextAction = () => {
     if (nextAction.action === "schedule") {
       setScheduleModalOpen(true);
@@ -628,6 +628,10 @@ export function PortalDealDetail() {
                   {chatLoadingDeal ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />}
                   Falar com a imobiliária
                 </Button>
+                <Button variant="outline" onClick={() => scrollToStage("NEGOTIATION")} className="h-11 justify-start rounded-xl">
+                  <CalendarDays className="h-4 w-4" aria-hidden="true" />
+                  Ver agendamentos{appointments.length > 0 ? ` (${appointments.length})` : ""}
+                </Button>
                 {deal.status !== "CANCELLED" && deal.status !== "CONVERTED" && (
                   <Button variant="outline" onClick={() => setScheduleModalOpen(true)} className="h-11 justify-start rounded-xl">
                     <CalendarDays className="h-4 w-4" aria-hidden="true" />
@@ -666,7 +670,7 @@ export function PortalDealDetail() {
           <main className="space-y-6 min-w-0 lg:col-start-1 lg:row-start-1">
             <PropertyJourneyCard
               property={property}
-              error={resourceErrors.property}
+              error={resourceErrors.property && !property}
               displayTitle={displayTitle}
               cityLine={cityLine}
               onRetry={retryLoad}
@@ -731,12 +735,15 @@ export function PortalDealDetail() {
                               deal={deal}
                               checklist={checklist}
                               appointments={appointments}
-                              checklistError={resourceErrors.checklist}
-                              appointmentsError={resourceErrors.appointments}
+                              checklistError={resourceErrors.checklist && !checklistQuery.data}
+                              appointmentsError={resourceErrors.appointments && !appointmentsQuery.data}
                               onRetry={retryLoad}
                               onUpload={handleUpload}
                               onUpdatePartyFields={updateChecklistPartyFields}
-                              onCreateAppointment={() => setScheduleModalOpen(true)}
+                              onCreateAppointment={() => { setEditingAppointment(null); setScheduleModalOpen(true); }}
+                              onRescheduleAppointment={(a) => { setEditingAppointment(a); setScheduleModalOpen(true); }}
+                              onCancelAppointment={setCancellingAppointment}
+                              busyAppointmentId={busyAppointmentId}
                               onOpenChat={handleOpenChatDeal}
                               isChatLoading={chatLoadingDeal}
                               onAcceptProposal={handleAcceptProposal}
@@ -769,10 +776,19 @@ export function PortalDealDetail() {
 
       <AppointmentPickerDialog
         open={scheduleModalOpen}
-        onOpenChange={setScheduleModalOpen}
+        onOpenChange={(open) => { setScheduleModalOpen(open); if (!open) setEditingAppointment(null); }}
+        mode={editingAppointment ? "reschedule" : "create"}
+        defaultValues={editingAppointmentValues}
         onSubmit={handleScheduleSubmit}
-        propertyLabel={property?.title || property?.address}
+        propertyLabel={editingAppointment?.property || property?.title || property?.address}
       />
+
+      <ConfirmDialog open={Boolean(cancellingAppointment)} title="Cancelar visita?" variant="warning"
+        description={<>{cancellingAppointment?.property || property?.title}<br />
+          {cancellingAppointment && formatAppointmentDate(cancellingAppointment.date)} · {cancellingAppointment?.time}
+          <br />A visita será cancelada também na agenda da imobiliária. Para mudar o horário, use “Alterar horário”.</>}
+        confirmLabel="Cancelar visita" cancelLabel="Manter visita"
+        onCancel={() => setCancellingAppointment(null)} onConfirm={handleCancelAppointment} />
 
       <Dialog open={rejectModalOpen} onOpenChange={setRejectModalOpen}>
         <DialogContent>
@@ -824,6 +840,9 @@ function StageDetails({
   onUpload,
   onUpdatePartyFields,
   onCreateAppointment,
+  onRescheduleAppointment,
+  onCancelAppointment,
+  busyAppointmentId,
   onOpenChat,
   isChatLoading,
   onAcceptProposal,
@@ -844,6 +863,9 @@ function StageDetails({
   onUpload: (id: string, file: File) => void;
   onUpdatePartyFields: (id: string, req: PortalPartyFieldsUpdateRequest) => Promise<void>;
   onCreateAppointment: () => void;
+  onRescheduleAppointment: (a: PortalAppointment) => void;
+  onCancelAppointment: (a: PortalAppointment) => void;
+  busyAppointmentId: string | null;
   onOpenChat: () => void;
   isChatLoading: boolean;
   onAcceptProposal: (id: string) => void;
@@ -867,7 +889,7 @@ function StageDetails({
     return (
       <div className="mt-3 p-4 bg-muted/50 border border-border rounded-2xl">
         <p className="text-label text-muted-foreground mb-3">Sua transação iniciou. Abaixo você pode conferir as visitas agendadas.</p>
-        <div className="grid grid-cols-2 gap-2 mb-3">
+        <div className="grid grid-cols-1 gap-2 mb-3 sm:grid-cols-2">
           <Button
             onClick={onCreateAppointment}
             className="h-10 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white font-semibold text-sm"
@@ -894,28 +916,37 @@ function StageDetails({
           </div>
         ) : appointments && appointments.length > 0 ? (
           <div className="space-y-2">
-            {appointments.map((appt) => (
-              <div key={appt.id} className="flex items-start gap-3 p-3 bg-card border border-border rounded-xl shadow-sm">
+            {sortAppointments(appointments).map((appt) => (
+              <div key={appt.id} className="grid grid-cols-[2.5rem_minmax(0,1fr)] items-start gap-3 p-3 bg-card border border-border rounded-xl shadow-sm sm:grid-cols-[2.5rem_minmax(0,1fr)_auto]">
                 <div className="w-10 h-10 rounded-full bg-status-ok-soft flex items-center justify-center text-status-ok flex-shrink-0">
                   <Clock className="w-5 h-5" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold text-foreground">{appt.title || "Visita Agendada"}</p>
                   <p className="text-xs text-muted-foreground">
-                    {appt.date} · {appt.time}
+                    {formatAppointmentDate(appt.date)} · {appt.time}{appt.end_time ? `–${appt.end_time}` : ""}
                   </p>
                   {(appt.property || appointmentPropertyLabel) && (
                     <p className="text-xs text-muted-foreground mt-1 truncate">{appt.property || appointmentPropertyLabel}</p>
                   )}
+
                 </div>
                 <span
                   className={clsx(
-                    "px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap",
+                    "col-start-2 justify-self-start px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap sm:col-start-3 sm:row-start-1",
                     statusConfig[appt.status] || "bg-muted text-muted-foreground",
                   )}
                 >
-                  {appt.status}
+                  {appt.status === "Pendente" ? "Aguardando confirmação" : appt.status}
                 </span>
+                  {appt.can_manage && appt.updated_at && !["Cancelado", "Concluido", "Concluído", "Em Andamento"].includes(appt.status) && (
+                    <div className="col-span-2 flex flex-wrap gap-2 sm:col-span-1 sm:col-start-2">
+                      <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAppointmentId)} onClick={() => onRescheduleAppointment(appt)}>Alterar horário</Button>
+                      <Button type="button" size="sm" variant="outline" className="text-status-critical" disabled={Boolean(busyAppointmentId)} onClick={() => onCancelAppointment(appt)}>
+                        {busyAppointmentId === appt.id ? "Cancelando…" : "Cancelar visita"}
+                      </Button>
+                    </div>
+                  )}
               </div>
             ))}
           </div>

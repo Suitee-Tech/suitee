@@ -1,5 +1,6 @@
 export const portalKeys = {
   all: () => ["portal"] as const,
+  overview: () => ["portal", "lead-overview"] as const,
   deals: () => ["portal", "deals"] as const,
   deal: (dealId: string) => ["portal", "deal", dealId] as const,
   dealProperty: (dealId: string) => ["portal", "deal", dealId, "property"] as const,

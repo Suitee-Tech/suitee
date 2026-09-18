@@ -224,10 +224,26 @@ func (s *ContractService) syncAllDealSignersFromContractWithTx(ctx context.Conte
 // helper keeps SignContract / MarkSignedExternally / HandleSignatureRefused
 // honest about the new pattern without duplicating the tx scaffolding.
 func (s *ContractService) saveContractWithEvents(ctx context.Context, c *contract.Contract, syncDealSigners bool, evts ...events.Event) error {
+	return s.saveContractRevisionWithEvents(ctx, c, syncDealSigners, nil, evts...)
+}
+
+func (s *ContractService) saveContractRevisionWithEvents(ctx context.Context, c *contract.Contract, syncDealSigners bool, expected *time.Time, evts ...events.Event) error {
 	if s.db != nil {
 		if rb, ok := s.eventBus.(*events.RabbitMQEventBus); ok && rb != nil {
 			return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-				if err := s.contractRepo.UpdateInTx(ctx, tx, c); err != nil {
+				var err error
+				if expected != nil {
+					guarded, ok := s.contractRepo.(interface {
+						UpdateIfUnchangedInTx(context.Context, *sqlx.Tx, *contract.Contract, time.Time) error
+					})
+					if !ok {
+						return errors.New("contract repository does not support transactional revisions")
+					}
+					err = guarded.UpdateIfUnchangedInTx(ctx, tx, c, *expected)
+				} else {
+					err = s.contractRepo.UpdateInTx(ctx, tx, c)
+				}
+				if err != nil {
 					return err
 				}
 				if syncDealSigners {
@@ -244,7 +260,13 @@ func (s *ContractService) saveContractWithEvents(ctx context.Context, c *contrac
 			})
 		}
 	}
-	if err := s.contractRepo.Update(ctx, c); err != nil {
+	var err error
+	if expected != nil {
+		err = s.contractRepo.UpdateIfUnchanged(ctx, c, *expected)
+	} else {
+		err = s.contractRepo.Update(ctx, c)
+	}
+	if err != nil {
 		return err
 	}
 	if syncDealSigners {
@@ -974,6 +996,7 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 	now := time.Now()
 	c.Status = contract.StatusPending
 	c.SignatureProvider = "clicksign"
+	c.ExternalEnvelopeID = "" // The next send must not inherit the previous attempt.
 	c.SentForSignatureAt = &now
 	c.SignatureLockedAt = &now
 	c.UpdatedAt = now
@@ -1040,7 +1063,7 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 // signer's Status/SignedAt/Signature/EvidenceURL and promotes the contract
 // to PARTIALLY_SIGNED if there are still pending signers. MarkSignedExternally
 // handles the final FINISHED transition on auto_close.
-func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenantID, contractID, signerID string, signedAt time.Time, evidenceURL string) error {
+func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenantID, contractID, signerID string, signedAt time.Time, evidenceURL string, externalEnvelopeID string) error {
 	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
 	if err != nil {
 		return err
@@ -1048,15 +1071,37 @@ func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenant
 	if c == nil {
 		return errors.New("contract not found")
 	}
+	matches, err := s.signatureAttemptMatches(ctx, c, externalEnvelopeID)
+	if err != nil {
+		return err
+	}
+	if !matches || (c.Status != contract.StatusPending && c.Status != contract.StatusPartiallySigned) {
+		return nil
+	}
+	expected := c.UpdatedAt
+	copy := *c
+	copy.Signatories = append([]contract.Signatory(nil), c.Signatories...)
+	c = &copy
 	found := false
+	needsSave := false
 	for i := range c.Signatories {
 		if c.Signatories[i].ID == signerID {
-			ts := signedAt
-			c.Signatories[i].SignedAt = &ts
-			c.Signatories[i].Status = contract.SignatoryStatusSigned
-			c.Signatories[i].Signature = "external:" + signerID
-			if evidenceURL != "" {
+			if c.Signatories[i].SignedAt == nil {
+				ts := signedAt
+				c.Signatories[i].SignedAt = &ts
+				needsSave = true
+			}
+			if c.Signatories[i].Status != contract.SignatoryStatusSigned {
+				c.Signatories[i].Status = contract.SignatoryStatusSigned
+				needsSave = true
+			}
+			if c.Signatories[i].Signature == "" {
+				c.Signatories[i].Signature = "external:" + signerID
+				needsSave = true
+			}
+			if evidenceURL != "" && c.Signatories[i].EvidenceURL == "" {
 				c.Signatories[i].EvidenceURL = evidenceURL
+				needsSave = true
 			}
 			found = true
 			break
@@ -1065,13 +1110,13 @@ func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenant
 	if !found {
 		// Signer might be a witness we don't track, or a stale event for
 		// a contract whose signatories list was rewritten. Don't error
-		// (would re-queue) — just log via UpdatedAt bump.
+		// (would re-queue); ignore it without changing the revision.
 		return nil
 	}
 	// Promote to PARTIALLY_SIGNED if not all signers have signed yet. Don't
 	// regress from SIGNED/ACTIVE if a stale signer event arrives after the
 	// envelope_finished has already landed.
-	if c.Status == contract.StatusDraft || c.Status == contract.StatusPending {
+	if c.Status == contract.StatusPending {
 		allSigned := true
 		for _, sig := range c.Signatories {
 			if sig.SignedAt == nil {
@@ -1081,11 +1126,18 @@ func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenant
 		}
 		if !allSigned {
 			c.Status = contract.StatusPartiallySigned
+			needsSave = true
 		}
 	}
-	c.UpdatedAt = time.Now()
-	if err := s.contractRepo.Update(ctx, c); err != nil {
-		return err
+	if c.ExternalEnvelopeID == "" {
+		c.ExternalEnvelopeID = externalEnvelopeID
+		needsSave = true
+	}
+	if needsSave {
+		c.UpdatedAt = time.Now()
+		if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expected); err != nil {
+			return err
+		}
 	}
 	s.syncDocuments(ctx, c)
 	// Resolve the signer's email from the contract signatory so the deal-side
@@ -1237,10 +1289,8 @@ func (s *ContractService) GetPortalSignatureView(ctx context.Context, tenantID, 
 }
 
 // MarkEnvelopeStartedExternally is invoked by the signature.envelope_started
-// subscriber when the envelope transitions to RUNNING on Clicksign (signers
-// are receiving the first notifications). Moves the contract out of DRAFT so
-// the UI/portal can reflect "Aguardando assinatura" without waiting for the
-// first signer to actually sign.
+// subscriber when the envelope transitions to RUNNING on Clicksign. Records
+// the envelope for the pending send without reopening a draft or final state.
 func (s *ContractService) MarkEnvelopeStartedExternally(ctx context.Context, tenantID, contractID, externalEnvelopeID string) error {
 	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
 	if err != nil {
@@ -1249,16 +1299,24 @@ func (s *ContractService) MarkEnvelopeStartedExternally(ctx context.Context, ten
 	if c == nil {
 		return errors.New("contract not found")
 	}
-	// Idempotent: don't overwrite later states like PARTIALLY_SIGNED/SIGNED.
-	if c.Status != contract.StatusDraft {
+	// SendForSignature has already moved the contract to PENDING_SIGNATURE.
+	// Record the envelope without reopening a refused draft or a final state.
+	if c.Status != contract.StatusPending && c.Status != contract.StatusPartiallySigned {
 		return nil
 	}
-	c.Status = contract.StatusPending
-	if externalEnvelopeID != "" {
-		c.ExternalEnvelopeID = externalEnvelopeID
+	matches, err := s.signatureAttemptMatches(ctx, c, externalEnvelopeID)
+	if err != nil || !matches {
+		return err
 	}
+	if c.ExternalEnvelopeID == externalEnvelopeID {
+		return nil
+	}
+	expectedUpdatedAt := c.UpdatedAt
+	copyContract := *c
+	c = &copyContract
+	c.ExternalEnvelopeID = externalEnvelopeID
 	c.UpdatedAt = time.Now()
-	if err := s.contractRepo.Update(ctx, c); err != nil {
+	if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expectedUpdatedAt); err != nil {
 		return err
 	}
 	s.syncDocuments(ctx, c)
@@ -1326,18 +1384,32 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 	if c == nil {
 		return nil, errors.New("contract not found")
 	}
+	matches, err := s.signatureAttemptMatches(ctx, c, externalEnvelopeID)
+	if err != nil {
+		return nil, err
+	}
+	if !matches {
+		return c, nil
+	}
+	if c.Status != contract.StatusPending && c.Status != contract.StatusPartiallySigned && c.Status != contract.StatusSigned {
+		return c, nil
+	}
+	expected := c.UpdatedAt
 	// Idempotent on the contract update + event republish: if already signed
 	// for this envelope, skip both. We still re-run the deal sync though —
 	// a prior delivery might have failed there and left dealDetails.signers
 	// stale ("Pendente" while the contract is SIGNED). This makes redelivery
 	// of envelope_finished a free recovery path for the projection.
-	if c.Status == contract.StatusSigned && c.ExternalEnvelopeID == externalEnvelopeID {
+	if c.Status == contract.StatusSigned {
 		if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
 			return nil, err
 		}
 		return c, nil
 	}
 
+	copy := *c
+	copy.Signatories = append([]contract.Signatory(nil), c.Signatories...)
+	c = &copy
 	now := time.Now()
 	for i := range c.Signatories {
 		// envelope_finished is the terminal event — every signer either
@@ -1373,7 +1445,7 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 	// for the event payload is a pre-tx read — fine, it doesn't write.
 	d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
 	evt := buildContractSignedEvent(c, d, now)
-	if err := s.saveContractWithEvents(ctx, c, true, evt); err != nil {
+	if err := s.saveContractRevisionWithEvents(ctx, c, true, &expected, evt); err != nil {
 		// Terminal transition — without successful propagation, the
 		// contract would go SIGNED but the deal's Signers[]/Parties[]
 		// stay PENDING and the admin "Esteira" sidebar gets permanently
@@ -1399,7 +1471,7 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 // HandleSignatureRefused is invoked by the signature.refused subscriber. The
 // contract goes back to DRAFT with the lock cleared so the operator can fix
 // it (wrong signer, wrong document, etc.) and resend.
-func (s *ContractService) HandleSignatureRefused(ctx context.Context, tenantID, contractID, signerID, reason string) error {
+func (s *ContractService) HandleSignatureRefused(ctx context.Context, tenantID, contractID, externalEnvelopeID, signerID, reason string) error {
 	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
 	if err != nil {
 		return err
@@ -1407,6 +1479,38 @@ func (s *ContractService) HandleSignatureRefused(ctx context.Context, tenantID, 
 	if c == nil {
 		return errors.New("contract not found")
 	}
+	// Redelivery may be recovering a failed projection after the refusal
+	// already committed. Mirror the same attempt without writing the contract.
+	if c.Status == contract.StatusDraft && c.SignatureLockedAt == nil && externalEnvelopeID != "" && c.ExternalEnvelopeID == externalEnvelopeID {
+		return s.syncSignatureRefusal(ctx, c, signerID)
+	}
+	if c.Status != contract.StatusPending && c.Status != contract.StatusPartiallySigned {
+		return nil
+	}
+	matches, err := s.signatureAttemptMatches(ctx, c, externalEnvelopeID)
+	if err != nil || !matches {
+		if err == nil {
+			log.Printf("ignored obsolete signature refusal/expiration for contract %s", contractID)
+		}
+		return err
+	}
+	if signerID != "" {
+		found := false
+		for _, signer := range c.Signatories {
+			if signer.ID == signerID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil
+		}
+	}
+	expectedUpdatedAt := c.UpdatedAt
+	copyContract := *c
+	copyContract.Signatories = append([]contract.Signatory(nil), c.Signatories...)
+	c = &copyContract
+	c.ExternalEnvelopeID = externalEnvelopeID
 	// Mirror the refusal onto the specific signatory so the admin sidebar
 	// shows "Recusou" instead of staying pending.
 	if signerID != "" {
@@ -1420,22 +1524,10 @@ func (s *ContractService) HandleSignatureRefused(ctx context.Context, tenantID, 
 	c.Status = contract.StatusDraft
 	c.SignatureLockedAt = nil
 	c.UpdatedAt = time.Now()
-	if err := s.contractRepo.Update(ctx, c); err != nil {
+	if err := s.contractRepo.UpdateIfUnchanged(ctx, c, expectedUpdatedAt); err != nil {
 		return err
 	}
-	s.syncDocuments(ctx, c)
-	if signerID != "" {
-		if err := s.syncDealSignerStatus(ctx, tenantID, c.DealID, signerID, deal.SignerStatusRejected); err != nil {
-			return err
-		}
-	} else {
-		// Envelope-level cancel/refuse without a specific signer — bulk
-		// sync everyone so the admin sidebar reflects the wipe.
-		if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.syncSignatureRefusal(ctx, c, signerID)
 }
 
 // buildSignatureRequestedEvent maps a Contract + send options into the event

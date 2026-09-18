@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { matchesDealDate } from "../utils/dealDateFilter";
 import { getMediaUrl } from "../../../shared/media";
 import {
  FileCheck,
@@ -68,7 +69,7 @@ const ITEM_TYPE = 'CONTRACT_CARD';
 
 function EsteiraBoard() {
  const { moveDeal, deleteDeal, movingDealIds } = useEsteiraDealPipelineContext();
- const { deals } = useEsteiraDeals();
+ const { deals, dealsLoading, dealsError, refreshDeals } = useEsteiraDeals();
  const isAtLeastMd = useIsAtLeastMd();
  const wsConnected = useWsConnectionState();
  useEsteiraRealtimeSync();
@@ -118,12 +119,7 @@ function EsteiraBoard() {
  c.id.toLowerCase().includes(searchQuery.toLowerCase());
  const matchType = filterType === 'Todos' || c.type === filterType;
  
- let matchDate = true;
- if (dateFilter === 'today') {
- matchDate = c.date === 'Hoje';
- } else if (dateFilter === 'week') {
- matchDate = c.date === 'Hoje' || c.date === 'Ontem' || c.date.includes('dias');
- }
+ const matchDate = matchesDealDate(c.updated_at, dateFilter);
 
  return matchSearch && matchType && matchDate;
  });
@@ -150,7 +146,11 @@ function EsteiraBoard() {
  };
 
  return (
- <div className="flex flex-col h-full bg-muted overflow-hidden relative">
+ <div className="flex flex-col h-full bg-muted overflow-hidden relative" aria-busy={dealsLoading}>
+ {dealsError && <div role="alert" className="px-6 py-3 bg-card border-b border-destructive/30 flex items-center justify-between gap-3 text-sm">
+ <p>{dealsError}</p><button type="button" onClick={() => void refreshDeals()} className="font-semibold underline">Tentar novamente</button>
+ </div>}
+ {dealsLoading && <p role="status" className="px-6 py-3 text-sm text-muted-foreground">Carregando negócios…</p>}
  <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card z-10">
  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
  <div>

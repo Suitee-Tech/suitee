@@ -2,9 +2,13 @@ package services
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"os"
 	"testing"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
@@ -93,8 +97,8 @@ func (r *ownerStatementManagedBillRepo) List(_ context.Context, _ string, filter
 }
 
 type ownerStatementJournalRepo struct {
-	items       []*journal.Entry
-	listFilter  struct {
+	items      []*journal.Entry
+	listFilter struct {
 		TenantID   string
 		ContractID string
 	}
@@ -198,5 +202,112 @@ func TestOwnerStatementLatestBalanceWithoutSubledger(t *testing.T) {
 	}
 	if summary.TotalCents != 0 || summary.AvailableCents != 0 {
 		t.Fatalf("expected zero balance, got %+v", summary)
+	}
+}
+
+type statementContractLookupStub struct {
+	calls    int
+	tenantID string
+	err      error
+}
+
+func (s *statementContractLookupStub) GetContract(_ context.Context, tenantID, _ string) (*clients.ContractDTO, error) {
+	s.calls++
+	s.tenantID = tenantID
+	return &clients.ContractDTO{Type: "SALE"}, s.err
+}
+
+func TestOwnerStatementSegmentsSaleRentalAndUnknown(t *testing.T) {
+	repo := &ownerStatementTransferRepo{items: []*transfer.OwnerTransfer{
+		{ID: "sale-1", SettlementType: "sale", GrossRent: 1130000, NetAmount: 1062200,
+			EconomicBreakdown: &transfer.EconomicBreakdown{Flow: "sale", AgencyRevenueCents: 6780000, AgencyRetainedCents: 2712000, CommissionPayableCents: 4068000, CommissionFundedCents: 4068000}},
+		{ID: "rent-1", EconomicBreakdown: &transfer.EconomicBreakdown{Flow: "rent"}, GrossRent: 5000, AdminFeeAmount: 400, MaintenanceDeductions: 100, NetAmount: 4500},
+		{ID: "legacy-1", ContractID: "legacy-sale", GrossRent: 2000, NetAmount: 1900},
+		{ID: "legacy-2", ContractID: "legacy-sale", GrossRent: 3000, NetAmount: 2800},
+		{ID: "unknown-1", GrossRent: 1000, NetAmount: 900},
+	}}
+	lookup := &statementContractLookupStub{}
+	stmt, err := NewOwnerStatementService(repo, nil, nil).WithContractLookup(lookup).GenerateMonthly(context.Background(), "tenant-1", "owner-1", 2026, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lookup.calls != 1 || lookup.tenantID != "tenant-1" {
+		t.Fatalf("lookup = %+v", lookup)
+	}
+	if len(stmt.FlowSummaries) != 3 {
+		t.Fatalf("summaries = %+v", stmt.FlowSummaries)
+	}
+	sale, rent, unknown := stmt.FlowSummaries[0], stmt.FlowSummaries[1], stmt.FlowSummaries[2]
+	if sale.Flow != "sale" || sale.TransferCount != 3 || sale.GrossAmount != 1135000 || sale.NetAmount != 1066900 || sale.BrokerageAmount != nil {
+		t.Fatalf("sale = %+v", sale)
+	}
+	if rent.Flow != "rent" || rent.GrossAmount != 5000 || rent.AdminFeeAmount != 400 || rent.MaintenanceDeductions != 100 || rent.NetAmount != 4500 {
+		t.Fatalf("rent = %+v", rent)
+	}
+	if unknown.Flow != "unknown" || unknown.GrossAmount != 1000 || unknown.NetAmount != 900 {
+		t.Fatalf("unknown = %+v", unknown)
+	}
+	if stmt.Transfers[0].BrokerageAmount == nil || *stmt.Transfers[0].BrokerageAmount != 67800 {
+		t.Fatalf("funded brokerage counted twice: %+v", stmt.Transfers[0])
+	}
+	if repo.items[2].SettlementType != "" {
+		t.Fatal("statement enrichment mutated stored transfer")
+	}
+	if sale.GrossAmount+rent.GrossAmount+unknown.GrossAmount != stmt.GrossRent || sale.NetAmount+rent.NetAmount+unknown.NetAmount != stmt.NetAmount {
+		t.Fatal("segments do not reconcile with totals")
+	}
+	payload, err := json.Marshal(stmt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		Transfers []struct {
+			ID   string `json:"id"`
+			Flow string `json:"statement_flow"`
+		} `json:"transfers"`
+	}
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Transfers[0].ID != "sale-1" || decoded.Transfers[0].Flow != "sale" {
+		t.Fatalf("embedded transfer contract lost: %s", payload)
+	}
+}
+
+func TestOwnerStatementFailedLegacyLookupDoesNotInventRental(t *testing.T) {
+	lookup := &statementContractLookupStub{err: errors.New("deal unavailable")}
+	repo := &ownerStatementTransferRepo{items: []*transfer.OwnerTransfer{{ContractID: "legacy", GrossRent: 2000, NetAmount: 1900}}}
+	stmt, err := NewOwnerStatementService(repo, nil, nil).WithContractLookup(lookup).GenerateMonthly(context.Background(), "tenant-1", "owner-1", 2026, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stmt.FlowSummaries[0].Flow != "unknown" {
+		t.Fatal("failed lookup fabricated rental")
+	}
+}
+
+func TestOwnerStatementPDFMixedFlows(t *testing.T) {
+	repo := &ownerStatementTransferRepo{items: []*transfer.OwnerTransfer{
+		{ID: "sale", ContractID: "contrato-venda", SettlementType: "sale", GrossRent: 1130000, NetAmount: 1062200, Status: transfer.StatusPending,
+			EconomicBreakdown: &transfer.EconomicBreakdown{Flow: "sale", AgencyRetainedCents: 2712000, CommissionPayableCents: 4068000}},
+		{ID: "rent", ContractID: "contrato-locacao", SettlementType: "rent", GrossRent: 5000, AdminFeeAmount: 400, NetAmount: 4600, Status: transfer.StatusProcessed},
+		{ID: "legacy", ContractID: "contrato-legado", GrossRent: 2000, NetAmount: 1900, Status: transfer.StatusPending},
+	}}
+	stmt, err := NewOwnerStatementService(repo, nil, nil).GenerateMonthly(context.Background(), "tenant-1", "owner-1", 2026, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := RenderMonthlyOwnerStatementPDF(OwnerStatementPDFContext{Statement: stmt, OwnerName: "Márcia Gonçalves"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) < 1000 {
+		t.Fatal("empty PDF")
+	}
+	// Optional output used for visual QA, not a production write.
+	if path := os.Getenv("OWNER_STATEMENT_QA_PDF"); path != "" {
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

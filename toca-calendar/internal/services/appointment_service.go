@@ -2,9 +2,10 @@ package services
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log"
-	"time"
 
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -32,6 +33,9 @@ func NewAppointmentService(repo appointment.Repository, eventBus events.EventBus
 }
 
 func (s *AppointmentService) Create(ctx context.Context, appt *appointment.Appointment) error {
+	if err := appt.Validate(nil); err != nil {
+		return err
+	}
 	if appt.AgentID != "" && appt.Date != "" && appt.Time != "" && appt.EndTime != "" {
 		conflicts, err := s.repo.FindConflicts(ctx, appt.TenantID, appt.AgentID, appt.Date, appt.Time, appt.EndTime, "")
 		if err != nil {
@@ -53,12 +57,52 @@ func (s *AppointmentService) Create(ctx context.Context, appt *appointment.Appoi
 func (s *AppointmentService) GetByID(ctx context.Context, id string) (*appointment.Appointment, error) {
 	appt, err := s.repo.GetByID(ctx, id)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	if appt == nil {
-		return nil, fmt.Errorf("appointment not found")
+		return nil, ErrNotFound
 	}
 	return appt, nil
+}
+
+// CreateIdempotent lets internal callers recover a lost response without duplicating visits.
+func (s *AppointmentService) CreateIdempotent(ctx context.Context, appt *appointment.Appointment) error {
+	if err := appt.Validate(nil); err != nil {
+		return err
+	}
+	reuse := func() (bool, error) {
+		existing, err := s.GetByID(ctx, appt.ID)
+		if errors.Is(err, ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if existing.TenantID != appt.TenantID || existing.LeadID != appt.LeadID || existing.CustomerAccountID != appt.CustomerAccountID {
+			return false, fmt.Errorf("appointment identity mismatch")
+		}
+		if existing.Date != appt.Date || existing.Time != appt.Time || existing.EndTime != appt.EndTime || existing.PropertyID != appt.PropertyID || existing.Description != appt.Description || existing.AgentID != appt.AgentID {
+			return false, appointment.ErrConcurrentModification
+		}
+		*appt = *existing
+		return true, nil
+	}
+	if found, err := reuse(); found || err != nil {
+		return err
+	}
+	if err := s.Create(ctx, appt); err != nil {
+		// A parallel retry may have inserted the same UUID in the meantime.
+		if found, reuseErr := reuse(); reuseErr != nil {
+			return reuseErr
+		} else if found {
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *AppointmentService) Update(ctx context.Context, appt *appointment.Appointment) error {
@@ -69,16 +113,33 @@ func (s *AppointmentService) Update(ctx context.Context, appt *appointment.Appoi
 	if existing == nil {
 		return fmt.Errorf("appointment not found")
 	}
+	if !appt.UpdatedAt.Equal(existing.UpdatedAt) {
+		return appointment.ErrConcurrentModification
+	}
+	if err := appt.Validate(existing); err != nil {
+		return err
+	}
 
 	appt.TenantID = existing.TenantID
 	appt.CreatedAt = existing.CreatedAt
-	appt.UpdatedAt = time.Now()
+	if existing.CustomerAccountID != "" {
+		appt.CustomerAccountID = existing.CustomerAccountID
+	}
+	if existing.CustomerAccountID != "" {
+		appt.DealID = existing.DealID
+	}
+	if existing.CustomerAccountID != "" {
+		appt.LeadID = existing.LeadID
+	}
 
 	agentChanged := appt.AgentID != existing.AgentID
 	dateChanged := appt.Date != existing.Date
 	timeChanged := appt.Time != existing.Time || appt.EndTime != existing.EndTime
+	if existing.CustomerAccountID != "" && (dateChanged || timeChanged) && appt.Status == appointment.StatusConfirmado && existing.Status == appointment.StatusConfirmado {
+		appt.Status = appointment.StatusReagendado
+	}
 
-	if (agentChanged || dateChanged || timeChanged) && appt.AgentID != "" && appt.Date != "" && appt.Time != "" && appt.EndTime != "" {
+	if appt.Status != appointment.StatusCancelado && (agentChanged || dateChanged || timeChanged || existing.Status == appointment.StatusCancelado) && appt.AgentID != "" && appt.Date != "" && appt.Time != "" && appt.EndTime != "" {
 		conflicts, err := s.repo.FindConflicts(ctx, appt.TenantID, appt.AgentID, appt.Date, appt.Time, appt.EndTime, appt.ID)
 		if err != nil {
 			return fmt.Errorf("failed to check conflicts: %w", err)
@@ -102,6 +163,9 @@ func (s *AppointmentService) Update(ctx context.Context, appt *appointment.Appoi
 				TenantID:          appt.TenantID,
 				Status:            string(appt.Status),
 				Date:              appt.Date,
+				Time:              appt.Time,
+				EndTime:           appt.EndTime,
+				LeadID:            appt.LeadID,
 				CustomerAccountID: appt.CustomerAccountID,
 			},
 		}
@@ -167,7 +231,8 @@ func (s *AppointmentService) publishEvent(ctx context.Context, name string, payl
 	}
 }
 
-var ErrConflict = fmt.Errorf("scheduling conflict: agent already has an appointment at this time")
+var ErrConflict = appointment.ErrConflict
+var ErrNotFound = errors.New("appointment not found")
 
 func (e *appointmentEvent) EventID() string {
 	return ""

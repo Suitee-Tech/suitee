@@ -310,6 +310,9 @@ export function Layout() {
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
+                    type="button"
+                    aria-label="Assistente de inteligência artificial"
+                    aria-expanded={isAIPanelOpen}
                     onClick={handleAIToggle}
                     disabled={isScanning}
                     className={clsx(
