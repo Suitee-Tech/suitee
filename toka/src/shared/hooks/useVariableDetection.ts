@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { SuperDocRef } from "@superdoc-dev/react";
-import { CONTRACT_VARIABLES, type ContractVariable } from "../contracts/contractVariables";
+import { getVariableByKey, type ContractVariable } from "../contracts/contractVariables";
 
 export interface VariableDetectionState {
   allFoundKeys: string[];
@@ -21,6 +21,16 @@ function hashTextContent(value: string): string {
     hash = Math.imul(hash, 16777619);
   }
   return `${value.length}:${hash >>> 0}`;
+}
+
+/** Word may split a visible tag between formatting spans. Keep paragraph
+ * boundaries while removing inline markup so those tags are still detected. */
+function getLogicalEditorText(html: string): string {
+  const parsed = new DOMParser().parseFromString(html, 'text/html');
+  parsed.querySelectorAll('p, div, li, tr, td, th, br').forEach((element) => {
+    element.appendChild(parsed.createTextNode('\n'));
+  });
+  return parsed.body.textContent || '';
 }
 
 export function useVariableDetection(
@@ -45,7 +55,8 @@ export function useVariableDetection(
     let textContent = "";
     try {
       const htmls = superdoc.getHTML();
-      textContent = htmls.join(" ");
+      textContent = htmls.map((html) => getLogicalEditorText(String(html ?? ''))).join("\n");
+      if (!textContent) textContent = optionsRef.current?.getDomText?.() || '';
     } catch {
       // v2 fallback: extrai texto do DOM do editor
       const getDomText = optionsRef.current?.getDomText;
@@ -90,7 +101,7 @@ export function useVariableDetection(
         continue;
       }
 
-      if (loopStack.length > 0) {
+      if (loopStack.length > 0 && !getVariableByKey(token)) {
         continue;
       }
 
@@ -103,19 +114,10 @@ export function useVariableDetection(
     const unidentifiedKeys: string[] = [];
 
     for (const key of allFoundKeys) {
-      const systemVar = CONTRACT_VARIABLES.find((v) => v.key === key);
+      const systemVar = getVariableByKey(key);
       if (systemVar) {
         identifiedVars.push(systemVar);
         continue;
-      }
-
-      if (key.includes(".")) {
-        const root = key.split(".")[0];
-        const rootVar = CONTRACT_VARIABLES.find((v) => v.key === root);
-        if (rootVar) {
-          identifiedVars.push({ ...rootVar, key, label: `${rootVar.label} · ${key}` });
-          continue;
-        }
       }
 
       unidentifiedKeys.push(key);

@@ -1,8 +1,21 @@
+import { isContractDateVariable, parseContractDateVariable } from "./contractDateVariables";
+import { MAX_PARTIES_PER_ROLE, PARTY_QUALIFICATION_FIELDS } from "../utils/contractParties";
+
+export interface ContractVariableField {
+ key: string;
+ label: string;
+ kind: "text" | "number" | "boolean";
+}
+
 export interface ContractVariable {
  key: string;
  label: string;
  category: 'Pessoas' | 'Partes' | 'Imóvel' | 'Negócio' | 'Negociação' | 'Financeiro' | 'Contrato' | 'Data';
  description?: string;
+ kind?: "text" | "number" | "boolean" | "object" | "list";
+ fields?: ContractVariableField[];
+ example?: string;
+ legacyAliasFor?: string;
 }
 
 export const CONTRACT_VARIABLE_CATEGORIES = [
@@ -16,7 +29,7 @@ export const CONTRACT_VARIABLE_CATEGORIES = [
  'Data',
 ] as const satisfies readonly ContractVariable['category'][];
 
-export const CONTRACT_VARIABLES: ContractVariable[] = [
+const BASE_CONTRACT_VARIABLES: ContractVariable[] = [
  // Pessoas - Comprador
  { key: 'buyer_name', label: 'Nome do Comprador', category: 'Pessoas' },
  { key: 'buyer_document', label: 'CPF/CNPJ do Comprador', category: 'Pessoas' },
@@ -250,9 +263,125 @@ export const CONTRACT_VARIABLES: ContractVariable[] = [
  { key: 'city_date', label: 'Cidade, Data', category: 'Data' },
 ];
 
-export const getVariableByKey = (key: string) => CONTRACT_VARIABLES.find(v => v.key === key);
+const PARTY_FIELD_LABELS: Record<string, string> = {
+ id: "ID da parte", lead_id: "ID do cliente", account_id: "ID da conta", name: "Nome", document: "CPF/CNPJ",
+ email: "Email", phone: "Telefone", role: "Papel", kind: "Pessoa física/jurídica", is_primary: "Parte principal",
+ share_pct: "Participação (%)", signature_required: "Assinatura obrigatória", birth_date: "Data de nascimento",
+ birth_date_iso: "Nascimento (ISO)", identity_document: "RG", nationality: "Nacionalidade", marital_status: "Estado civil",
+ occupation: "Profissão", address: "Endereço completo", address_street: "Logradouro", address_number: "Número",
+ address_complement: "Complemento", address_neighborhood: "Bairro", address_city: "Cidade", address_state: "UF",
+ address_postal_code: "CEP", company_legal_name: "Razão social", company_trade_name: "Nome fantasia",
+ company_state_registration: "Inscrição estadual", spouse_name: "Nome do cônjuge", spouse_document: "Documento do cônjuge",
+ spouse_email: "Email do cônjuge", spouse_of_party_id: "ID da parte vinculada ao cônjuge", no_spouse_declared: "Sem cônjuge declarado",
+ representation_type: "Tipo de representação", representative_party_id: "ID do representante",
+ representative_name: "Nome do representante", representative_document: "Documento do representante",
+ representative_email: "Email do representante", represented_party_names_list: "Nomes das partes representadas",
+ requires_principal_signature: "Exige assinatura do representado", allow_representative_proposal: "Representante pode propor",
+};
 
-export const isSystemVariable = (key: string): boolean => CONTRACT_VARIABLES.some(v => v.key === key);
+export const CONTRACT_PARTY_FIELDS: ContractVariableField[] = Object.entries(PARTY_FIELD_LABELS).map(([key, label]) => ({
+ key,
+ label,
+ kind: key === "share_pct" ? "number" : ["is_primary", "signature_required", "no_spouse_declared", "requires_principal_signature", "allow_representative_proposal"].includes(key) ? "boolean" : "text",
+}));
+
+const PARTY_ROLES = [
+ ["buyer", "buyers", "Comprador"], ["tenant", "tenants", "Inquilino"], ["owner", "owners", "Proprietário"],
+ ["guarantor", "guarantors", "Fiador"], ["witness", "witnesses", "Testemunha"], ["spouse", "spouses", "Cônjuge"],
+ ["attorney", "attorneys", "Procurador"], ["legal_representative", "legal_representatives", "Representante legal"],
+ ["guardian", "guardians", "Tutor"], ["curator", "curators", "Curador"],
+] as const;
+
+const additionalVariables: ContractVariable[] = [
+ ...PARTY_ROLES.flatMap(([singular, plural, label]): ContractVariable[] => [
+  { key: plural, label: `${label} (Lista)`, category: "Pessoas", kind: "list", fields: CONTRACT_PARTY_FIELDS,
+    description: "Repete o trecho para cada parte cadastrada, sem limite de quantidade. Campos opcionais sem informação ficam vazios.",
+    example: `{{#${plural}}}{{name}} — {{document}}, {{occupation}}, {{address}}{{/${plural}}}` },
+  ...["count", "primary_name", "names_list", "documents_list"].map((field): ContractVariable => ({
+   key: `${plural}_${field}`, label: `${label} (${field})`, category: "Partes", kind: field === "count" ? "number" : "text",
+  })),
+  ...PARTY_QUALIFICATION_FIELDS.map((field): ContractVariable => ({
+   key: `${singular}_${field}`, label: `${label}: ${PARTY_FIELD_LABELS[field]}`, category: "Partes",
+   description: "Dados da parte principal cadastrada e dos vínculos explícitos de cônjuge/representação. Sem informação, fica vazio.",
+  })),
+  ...Array.from({ length: MAX_PARTIES_PER_ROLE }, (_, i) => ["name", "document", "email", "phone"].map((field): ContractVariable => ({
+   key: `${singular}${i ? `_${i + 1}` : ""}_${field}`, label: `${label} ${i + 1}: ${PARTY_FIELD_LABELS[field]}`, category: "Partes",
+  }))).flat(),
+ ]),
+ ...["buyer", "seller", "tenant", "landlord"].flatMap((role): ContractVariable[] => [
+  { key: role, label: `${role} (Objeto)`, category: "Pessoas", kind: "object", fields: CONTRACT_PARTY_FIELDS,
+    description: "Acesse os campos da parte principal com ponto.", example: `{{${role}.name}} — {{${role}.document}}, {{${role}.address}}` },
+  ...PARTY_QUALIFICATION_FIELDS.map((field): ContractVariable => ({ key: `${role}_${field}`, label: `${role}: ${PARTY_FIELD_LABELS[field]}`, category: "Partes" })),
+ ]),
+ { key: "parties", label: "Todas as partes (Lista)", category: "Pessoas", kind: "list", fields: CONTRACT_PARTY_FIELDS,
+   description: "Inclui todas as partes cadastradas e suas qualificações.", example: "{{#parties}}{{name}} — {{role}} — {{document}}{{/parties}}" },
+ ...[
+  ["property_id", "ID do imóvel"], ["property_description", "Descrição do imóvel"], ["property_status", "Status do imóvel"],
+  ["property_condition", "Condição do imóvel"], ["property_country", "País do imóvel"], ["property_state_code", "UF do imóvel"],
+  ["property_postal_code", "CEP do imóvel"], ["property_total_area", "Área total (m²)"], ["property_usable_area", "Área útil (m²)"],
+  ["property_land_area", "Área do terreno (m²)"], ["property_built_area", "Área construída (m²)"],
+  ["property_bedrooms", "Quartos"], ["property_bathrooms", "Banheiros"], ["property_suites", "Suítes"],
+  ["property_parking_spaces", "Vagas de garagem"], ["property_amenities_list", "Comodidades do imóvel"],
+  ["property_capture_exclusivity", "Exclusividade da captação"], ["property_intermediation_contract_id", "ID do contrato de intermediação"],
+ ].map(([key, label]): ContractVariable => ({ key, label, category: "Imóvel" })),
+ ...[
+  ["deal_property_id", "ID do imóvel da negociação"], ["deal_customer_id", "ID do cliente da negociação"],
+  ["deal_owner_id", "ID do proprietário da negociação"], ["deal_created_at", "Data de criação da negociação"],
+  ["deal_updated_at", "Data de atualização da negociação"], ["proposal_id", "ID da proposta"], ["proposal_status", "Status da proposta"],
+  ["proposal_counter_value", "Valor da contraproposta"], ["proposal_notes", "Observações da proposta"], ["proposal_created_at", "Data da proposta"],
+  ["broker_primary_registration", "CRECI do corretor responsável (captação)"],
+ ].map(([key, label]): ContractVariable => ({ key, label, category: "Negociação" })),
+ ...["listing", "visiting", "closing"].flatMap((role) => ["id", "name", "email"].map((field): ContractVariable => ({
+  key: `broker_${role}_${field}`, label: `Corretor ${role}: ${field}`, category: "Negociação",
+ }))),
+ ...[
+  ["contract_type", "Tipo do contrato"], ["contract_value_written", "Valor do contrato por extenso"],
+  ["contract_late_fee_pct", "Multa por atraso (%)"], ["contract_monthly_interest_pct", "Juros mensais (%)"],
+  ["contract_security_deposit", "Caução"], ["contract_security_deposit_written", "Caução por extenso"],
+  ["contract_created_at", "Data de criação do contrato"], ["contract_updated_at", "Data de atualização do contrato"],
+  ["contract_signatories_count", "Quantidade de signatários do contrato"], ["contract_signature_provider", "Provedor de assinatura"],
+ ].map(([key, label]): ContractVariable => ({ key, label, category: "Contrato" })),
+ ...["current_date", "contract_start_date", "contract_end_date", "rent_first_charge_date", "rent_standard_due_date", "contract_next_adjustment", "due_diligence_updated_at"].flatMap((base) => ["iso", "written"].map((format): ContractVariable => ({
+  key: `${base}_${format}`, label: `${base} (${format === "iso" ? "AAAA-MM-DD" : "por extenso"})`, category: "Data",
+ }))),
+ { key: "current_month_name", label: "Nome do mês atual", category: "Data" },
+ { key: "current_month_number", label: "Número do mês atual", category: "Data" },
+ { key: "current_date_plus_30_days", label: "Data atual + 30 dias", category: "Data", description: "Troque 30 pelo prazo desejado. Aceita days, business_days (exclui apenas sábados e domingos; feriados são contados), months e years; plus ou minus; sufixos _iso ou _written.", example: "{{current_date_plus_30_days}}" },
+ { key: "current_date_plus_5_business_days", label: "Data atual + 5 dias úteis", category: "Data", description: "Dias úteis excluem apenas sábados e domingos; feriados são contados.", example: "{{current_date_plus_5_business_days}}" },
+ { key: "contract_start_date_plus_12_months", label: "Início do contrato + 12 meses", category: "Data", description: "Calcula a partir da data de início efetivamente preenchida. Sem data base, fica vazio.", example: "{{contract_start_date_plus_12_months_written}}" },
+];
+
+const variableMap = new Map(BASE_CONTRACT_VARIABLES.map((variable) => [variable.key, variable]));
+for (const variable of additionalVariables) {
+ const existing = variableMap.get(variable.key);
+ variableMap.set(variable.key, existing ? { ...existing, ...variable, label: existing.label } : variable);
+}
+for (const [legacy, canonical] of [["captador", "listing"], ["visitador", "visiting"], ["fechamento", "closing"]]) {
+ const key = `broker_${legacy}_name`;
+ const variable = variableMap.get(key);
+ if (variable) variableMap.set(key, { ...variable, legacyAliasFor: `broker_${canonical}_name`, description: `Compatibilidade com modelos existentes. Prefira {{broker_${canonical}_name}}.` });
+}
+const registration = variableMap.get("property_registration");
+if (registration) variableMap.set(registration.key, { ...registration, description: "Matrícula ainda não disponível no cadastro retornado do imóvel. Preencha na revisão do contrato." });
+
+export const CONTRACT_VARIABLES: ContractVariable[] = [...variableMap.values()];
+
+export const getVariableByKey = (key: string): ContractVariable | undefined => {
+ const exact = variableMap.get(key);
+ if (exact) return exact;
+ const [root, fieldKey, ...rest] = key.split(".");
+ const parent = variableMap.get(root);
+ const indexedListField = parent?.kind === "list" && rest.length === 1
+  && /^(0|[1-9]\d*)$/.test(fieldKey) && Number.isSafeInteger(Number(fieldKey));
+ const resolvedFieldKey = !rest.length ? fieldKey : indexedListField ? rest[0] : undefined;
+ const field = parent?.fields?.find((item) => item.key === resolvedFieldKey);
+ if (field && parent) return { key, label: `${parent.label}: ${field.label}`, category: parent.category, kind: field.kind };
+ const date = parseContractDateVariable(key);
+ if (date) return { key, label: key, category: "Data", description: "Data calculada a partir da data base preenchida. Dias úteis excluem apenas sábados e domingos; feriados são contados.", example: `{{${key}}}` };
+ return undefined;
+};
+
+export const isSystemVariable = (key: string): boolean => !!getVariableByKey(key) || isContractDateVariable(key);
 
 export const slugifyVariableName = (text: string): string => {
  return text

@@ -3,6 +3,7 @@ import { RefreshCw, Search, CheckCircle, AlertTriangle, FileCode2 } from "lucide
 
 import { CONTRACT_VARIABLE_CATEGORIES, CONTRACT_VARIABLES } from "../../contracts/contractVariables";
 import { VariableChip } from "./VariableChip";
+import { AdvancedDateVariableBuilder } from "./AdvancedDateVariableBuilder";
 import type { VariableDetectionState } from "../../hooks/useVariableDetection";
 import { cn } from "../../ui/utils";
 import { ScrollArea } from "../../ui/scroll-area";
@@ -35,7 +36,8 @@ export function VariableSidebar({
     return CONTRACT_VARIABLES.filter(
       (v) =>
         v.key.toLowerCase().includes(searchLower) ||
-        v.label.toLowerCase().includes(searchLower),
+        v.label.toLowerCase().includes(searchLower) ||
+        v.description?.toLowerCase().includes(searchLower),
     );
   }, [search, searchLower]);
 
@@ -51,7 +53,8 @@ export function VariableSidebar({
     return detection.identifiedVars.filter(
       (v) =>
         v.key.toLowerCase().includes(searchLower) ||
-        v.label.toLowerCase().includes(searchLower),
+        v.label.toLowerCase().includes(searchLower) ||
+        v.description?.toLowerCase().includes(searchLower),
     );
   }, [search, searchLower, detection.identifiedVars]);
 
@@ -69,6 +72,7 @@ export function VariableSidebar({
               detection.isScanning && "animate-spin text-primary-600",
             )}
             title="Re-scan variáveis"
+            aria-label="Reexaminar variáveis do documento"
           >
             <RefreshCw className="w-4 h-4" />
           </Button>
@@ -150,9 +154,17 @@ export function VariableSidebar({
           {activeTab === "sistema" && (
             <>
               <p className="text-xs text-muted-foreground leading-relaxed bg-muted border border-border rounded-lg p-3">
-                Clique para copiar ou arraste as variáveis para o documento.
+                As variáveis usam nomes em inglês. Clique para copiar o código completo ou arraste para o documento.
               </p>
+              <details className="rounded-xl border border-primary-200 bg-primary-50/30">
+                <summary className="cursor-pointer px-3 py-3 text-sm font-semibold text-foreground">
+                  Calcular data ou vencimento
+                  <code className="mt-1 block break-all text-[11px] font-normal text-primary-700">{'{{current_date_plus_30_days}}'}</code>
+                </summary>
+                <div className="px-2 pb-2"><AdvancedDateVariableBuilder onSelect={onInsertVariable} /></div>
+              </details>
               <div className="space-y-5">
+                {filteredSystemVars.length === 0 && <p className="text-xs text-muted-foreground">Nenhuma variável encontrada. Busque pelo código em inglês ou pela descrição.</p>}
                 {CONTRACT_VARIABLE_CATEGORIES.map((cat) => {
                   const vars = filteredSystemVars.filter((v) => v.category === cat);
                   if (vars.length === 0) return null;
@@ -171,6 +183,7 @@ export function VariableSidebar({
                             description={v.description}
                             status="system"
                             category={v.category}
+                            variable={v}
                             inDocument={documentIdentifiedKeys.has(v.key)}
                             onInsert={onInsertVariable}
                           />
@@ -201,6 +214,7 @@ export function VariableSidebar({
                         description={v.description}
                         status="identified"
                         category={v.category}
+                        variable={v}
                         onRemap={onRemapVariable}
                       />
                     ))}
@@ -240,7 +254,7 @@ export function VariableSidebar({
                   <p className="text-xs text-muted-foreground mt-1.5 max-w-[200px] leading-relaxed">
                     Use o formato{" "}
                     <code className="px-1 py-0.5 bg-muted rounded text-muted-foreground font-mono">
-                      {"{{nome_variavel}}"}
+                      {"{{variable_name}}"}
                     </code>{" "}
                     no texto do documento.
                   </p>
