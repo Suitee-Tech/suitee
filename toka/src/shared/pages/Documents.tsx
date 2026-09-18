@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import {
-  AlertTriangle,
+  BadgeCheck,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -12,12 +12,14 @@ import {
   FileText,
   FolderOpen,
   History,
+  Hourglass,
   LayoutGrid,
   List as ListIcon,
   Search,
   SlidersHorizontal,
   Trash2,
   X,
+  XCircle,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
@@ -25,7 +27,7 @@ import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "../ui/button";
 import type { ContractDocument, DocumentCategory, DocumentStatus } from "../types/contractDocument";
-import { CATEGORY_OPTIONS, getCategoryMeta, getSafeDocumentFallbackUrl, getStatusMeta, normalizeBackendStatus } from "../lib/documents";
+import { CATEGORY_OPTIONS, getCategoryMeta, getSafeDocumentFallbackUrl, normalizeBackendStatus } from "../lib/documents";
 import { useContractsContext } from "../context/ContractsContext";
 import { useDocumentsContext } from "../context/DocumentsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
@@ -64,6 +66,7 @@ import {
   type DriveEntry,
 } from "../documents/drive";
 import { getDocumentOrigin, type DocumentOriginId } from "../documents/origins";
+import { describeSignatureProgress, getSignatureStateMeta, resolveSignatureState } from "../documents/signature";
 import { createDocumentReferenceResolver } from "../documents/references";
 import { toGatewayUrl } from "../services/api";
 
@@ -148,6 +151,12 @@ const DEFAULT_VIEW_PREFS: DocumentsViewPreferences = {
 };
 
 const DEFAULT_FOLDER: DocumentFolderKey = { kind: "collection", id: "all" };
+
+const SIGNER_STATUS_LABELS: Record<string, string> = {
+  pendente: "aguardando",
+  assinado: "assinou",
+  recusado: "recusou",
+};
 
 export function Documents() {
   const { deleteDocument: deleteDocFromCrm } = useDocumentsContext();
@@ -315,8 +324,9 @@ export function Documents() {
     () => ({
       total: facets.counts.total,
       signed: facets.counts.collections.signed,
-      waiting: facets.counts.collections.waiting,
-      unassigned: facets.counts.origins.unassigned ?? 0,
+      // "Enviados e não concluídos" + "exige assinatura e nem foi enviado".
+      signaturePending: facets.counts.collections.awaiting + facets.counts.collections.not_started,
+      notRequired: facets.counts.collections.not_required,
     }),
     [facets.counts],
   );
@@ -523,18 +533,29 @@ export function Documents() {
                 transition={{ duration: 0.25 }}
               >
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  <StatCard icon={<FolderOpen className="w-4 h-4 text-primary-600" />} label="Documentos" value={stats.total} />
-                  <StatCard icon={<CheckCircle2 className="w-4 h-4 text-status-ok" />} label="Assinados" value={stats.signed} />
                   <StatCard
-                    icon={<AlertTriangle className="w-4 h-4 text-status-warning" />}
-                    label="Aguardando assinatura"
-                    value={stats.waiting}
+                    icon={<FolderOpen className="w-4 h-4 text-primary-600" />}
+                    label="Documentos"
+                    value={stats.total}
+                    hint="Tudo que está na central, com ou sem assinatura"
+                  />
+                  <StatCard
+                    icon={<BadgeCheck className="w-4 h-4 text-status-ok" />}
+                    label="Assinados"
+                    value={stats.signed}
+                    hint="Assinatura concluída por todos os signatários"
+                  />
+                  <StatCard
+                    icon={<Hourglass className="w-4 h-4 text-status-warning" />}
+                    label="Com assinatura pendente"
+                    value={stats.signaturePending}
+                    hint="Enviados aguardando assinatura, parcialmente assinados e contratos não enviados"
                   />
                   <StatCard
                     icon={<FileText className="w-4 h-4 text-muted-foreground" />}
-                    label="Sem vínculo"
-                    value={stats.unassigned}
-                    hint="Arquivos sem contrato, imóvel ou cliente"
+                    label="Não exige assinatura"
+                    value={stats.notRequired}
+                    hint="Fotos, comprovantes, matrículas e arquivos de apoio"
                   />
                 </div>
               </motion.div>
@@ -677,9 +698,12 @@ function DocumentListItem({
   deleting: boolean;
   deleteDisabled: boolean;
 }) {
-  const { doc, actor, reference } = entry;
+  const { doc, actor, reference, signatureState } = entry;
   const categoryMeta = getCategoryMeta(doc.category);
-  const statusMeta = getStatusMeta(doc.status);
+  const signatureMeta = getSignatureStateMeta(signatureState);
+  const SignatureIcon = signatureMeta.icon;
+  const progress = describeSignatureProgress(doc);
+  const isSigned = signatureState === "signed";
 
   return (
     <motion.div
@@ -692,10 +716,10 @@ function DocumentListItem({
       <div
         className={clsx(
           "w-12 h-12 rounded-lg flex items-center justify-center border-2 shrink-0",
-          doc.status === "assinado" ? "bg-status-ok-soft border-status-ok/20" : "bg-muted border-border",
+          isSigned ? "bg-status-ok-soft border-status-ok/20" : "bg-muted border-border",
         )}
       >
-        <FileText className={clsx("w-6 h-6", doc.status === "assinado" ? "text-status-ok" : "text-muted-foreground")} />
+        <FileText className={clsx("w-6 h-6", isSigned ? "text-status-ok" : "text-muted-foreground")} />
       </div>
 
       <div className="flex-1 min-w-0">
@@ -713,8 +737,15 @@ function DocumentListItem({
             <span className={clsx("text-micro font-bold px-2 py-1 rounded-full border", categoryMeta.badgeClass)}>
               {categoryMeta.label}
             </span>
-            <span className={clsx("text-micro font-bold px-2 py-1 rounded-full border", statusMeta.badgeClass)}>
-              {statusMeta.label}
+            <span
+              title={signatureMeta.description}
+              className={clsx(
+                "inline-flex items-center gap-1 text-micro font-bold px-2 py-1 rounded-full border",
+                signatureMeta.badgeClass,
+              )}
+            >
+              <SignatureIcon className="w-3 h-3" />
+              {signatureMeta.label}
             </span>
           </div>
         </div>
@@ -728,6 +759,14 @@ function DocumentListItem({
             <span className="truncate max-w-[220px]" title={actor.detail ?? actor.label}>
               Enviado por {actor.label}
             </span>
+            {progress && !isSigned && (
+              <>
+                <span>•</span>
+                <span className="truncate" title={progress.label}>
+                  {progress.label}
+                </span>
+              </>
+            )}
             {(doc.tags ?? []).slice(0, 3).map((tag) => (
               <span
                 key={tag}
@@ -977,8 +1016,12 @@ function DocumentDetailDrawer({
     }
   }, [doc.id, doc.name, doc.notes, doc.tags, doc.category, localSnapshot, serverSnapshot]);
 
-  const statusMeta = getStatusMeta(doc.status);
-  const StatusIcon = statusMeta.icon;
+  // A classificação usa a categoria do rascunho: ao trocar o tipo do
+  // documento, o rótulo de assinatura acompanha antes mesmo de salvar.
+  const signatureState = resolveSignatureState({ ...doc, category });
+  const signatureMeta = getSignatureStateMeta(signatureState);
+  const SignatureIcon = signatureMeta.icon;
+  const signatureProgress = describeSignatureProgress(doc);
 
   return (
     <ExpandableSidePanel
@@ -1015,16 +1058,50 @@ function DocumentDetailDrawer({
           />
           <div className="flex items-center gap-2 flex-wrap">
             <span
+              title={signatureMeta.description}
               className={clsx(
                 "inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-caption font-bold border",
-                statusMeta.badgeClass,
+                signatureMeta.badgeClass,
               )}
             >
-              <StatusIcon className="w-3 h-3" />
-              {statusMeta.label}
+              <SignatureIcon className="w-3 h-3" />
+              {signatureMeta.label}
             </span>
             <OriginBadge entry={entry} />
           </div>
+        </div>
+
+        <div className="bg-muted p-4 rounded-xl space-y-2">
+          <div className="flex items-start gap-3">
+            <div className="p-2 bg-card rounded-lg border border-border shrink-0">
+              <SignatureIcon className="w-4 h-4 text-muted-foreground" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider">Assinatura</p>
+              <p className="text-sm font-bold text-foreground">{signatureMeta.label}</p>
+              <p className="text-caption text-muted-foreground">
+                {signatureMeta.description}
+                {signatureProgress ? ` · ${signatureProgress.label}` : ""}
+              </p>
+            </div>
+          </div>
+          {doc.signers.length > 0 && (
+            <ul className="space-y-1 pt-1">
+              {doc.signers.map((signer) => (
+                <li key={signer.id} className="flex items-center gap-2 text-caption">
+                  {signer.status === "assinado" ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-status-ok shrink-0" />
+                  ) : signer.status === "recusado" ? (
+                    <XCircle className="w-3.5 h-3.5 text-status-critical shrink-0" />
+                  ) : (
+                    <Clock className="w-3.5 h-3.5 text-status-warning shrink-0" />
+                  )}
+                  <span className="text-foreground truncate">{signer.name || signer.email || "Signatário"}</span>
+                  <span className="text-muted-foreground">{SIGNER_STATUS_LABELS[signer.status] ?? signer.status}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div className="bg-muted p-4 rounded-xl space-y-3">
