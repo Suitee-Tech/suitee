@@ -35,8 +35,8 @@ const PORTAL_PATHS_BY_TYPE: Record<string, (data: Record<string, unknown>) => Po
   "proposal.responded": dealLink,
   "signer.invited": dealLink,
   "checklist.solicited": dealLink,
-  "appointment.updated": dealLink,
-  "appointment.cancelled": dealLink,
+  "appointment.updated": (data) => dealLink(data) ?? { pathname: "/portal" },
+  "appointment.cancelled": (data) => dealLink(data) ?? { pathname: "/portal" },
   "invoice.paid": (data) => {
     const chargeId = typeof data.charge_id === "string" ? data.charge_id : null;
     return chargeId
@@ -125,4 +125,3 @@ export const portalNotificationService = {
     await portalApi.put("/notifications/inapp/read-all");
   },
 };
-

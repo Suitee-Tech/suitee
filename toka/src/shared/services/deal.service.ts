@@ -407,8 +407,8 @@ export interface DealAuditLogEntry {
 class DealService {
   private readonly baseUrl = '/deals';
 
-  async getAll(limit = 100, offset = 0) {
-    return api.get<{ data: DealDTO[], meta: any }>(`${this.baseUrl}?limit=${limit}&offset=${offset}`);
+  async getAll(limit = 100, offset = 0, signal?: AbortSignal) {
+    return api.get<{ data: DealDTO[], meta: { total: number; page: number; limit: number; totalPages: number } }>(`${this.baseUrl}?limit=${limit}&offset=${offset}`, { signal });
   }
 
   /**

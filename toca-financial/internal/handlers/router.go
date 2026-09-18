@@ -250,7 +250,7 @@ func SetupRouter(
 	commissionRulesService := service.NewCommissionRulesService(commissionRulesRepo)
 	commissionRulesHandler := NewCommissionRulesHandler(commissionRulesService)
 
-	ownerStatementService := service.NewOwnerStatementService(transferRepo, managedBillRepo, journalRepo)
+	ownerStatementService := service.NewOwnerStatementService(transferRepo, managedBillRepo, journalRepo).WithContractLookup(clients.NewDealClient())
 	ownerStatementHandler := NewOwnerStatementHandler(ownerStatementService, crossRepo)
 
 	// Financial preview engine — read-only, projeta o ciclo financeiro

@@ -3,6 +3,7 @@ import { Printer, X, Download } from "lucide-react";
 import { Charge } from "../services/charge.service";
 import { formatMoneyBR, formatCompetencia, formatISODateBR, formatDateTimeBR as _formatDateTimeBR } from "../utils/format";
 import { Button } from "../ui/button";
+import { getChargeComposition } from "../utils/chargeComposition";
 
 interface ChargeReceiptModalProps {
   charge: Charge;
@@ -103,7 +104,7 @@ export function ChargeReceiptModal({
     window.print();
   }, []);
 
-  const lineItems = charge.line_items ?? [];
+  const { items: lineItems, rentalSplit } = getChargeComposition(charge);
   const hasLineItems = lineItems.length > 0;
 
   const statusLabel = STATUS_LABEL[charge.status] ?? charge.status;
@@ -217,17 +218,25 @@ export function ChargeReceiptModal({
           </div>
           <div className="mt-2 space-y-1 text-[12px]">
             {hasLineItems ? (
-              lineItems.map((item, idx) => (
+              lineItems.map((item) => (
                 <ItemLine
-                  key={`${item.source_id ?? "item"}-${idx}`}
+                  key={item.key}
                   label={item.description}
-                  value={formatMoneyBR(item.amount_cents / 100)}
+                  value={formatMoneyBR(item.amountCents / 100)}
                 />
               ))
             ) : (
               <ItemLine label={charge.description || "Cobrança"} value={formatMoneyBR(charge.amount)} />
             )}
           </div>
+
+          {rentalSplit && (
+            <div className="mt-3 border-t border-dashed border-zinc-300 pt-2 text-[11px] text-zinc-600">
+              <p className="mb-1">Administração deduzida do aluguel, incluída no valor acima:</p>
+              <ItemLine label="Taxa de administração" value={formatMoneyBR(rentalSplit.administrationCents / 100)} />
+              <ItemLine label="Aluguel líquido do proprietário" value={formatMoneyBR(rentalSplit.ownerRentCents / 100)} />
+            </div>
+          )}
 
           <DashedRule />
 

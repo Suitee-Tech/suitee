@@ -524,3 +524,16 @@ func (f *fakeMatchRepo) GetByID(_ context.Context, _ string) (*lead.Lead, error)
 	}
 	return f.lead, nil
 }
+
+func (s *stubPropertyLookup) GetPropertyByID(_ context.Context, id string) (*clients.PropertyDTO, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	for _, property := range s.returned {
+		if property.ID == id {
+			copy := property
+			return &copy, nil
+		}
+	}
+	return nil, nil
+}

@@ -68,11 +68,15 @@ export function AppointmentPickerDialog({
   onOpenChange,
   onSubmit,
   propertyLabel,
+  defaultValues,
+  mode = "create",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (values: AppointmentPickerValues) => void | Promise<void>;
   propertyLabel?: string;
+  defaultValues?: AppointmentPickerValues;
+  mode?: "create" | "reschedule";
 }) {
   const initialValues = useMemo(() => buildDefaultAppointmentValues(), []);
   const [referenceNow, setReferenceNow] = useState(() => new Date());
@@ -106,13 +110,13 @@ export function AppointmentPickerDialog({
 
     const now = new Date();
     setReferenceNow(now);
-    reset(buildDefaultAppointmentValues(now));
+    reset(defaultValues ?? buildDefaultAppointmentValues(now));
     setSubmissionState("editing");
     setSubmissionError(null);
     setSubmittedValues(null);
     submissionLockRef.current = false;
     endTimeWasEditedRef.current = false;
-  }, [open, reset]);
+  }, [open, reset, defaultValues]);
 
   const quickDates = useMemo(() => {
     const today = startOfDay(referenceNow);
@@ -197,8 +201,10 @@ export function AppointmentPickerDialog({
       await onSubmit(normalizedValues);
       setSubmittedValues(normalizedValues);
       setSubmissionState("success");
-    } catch {
-      setSubmissionError("Não foi possível enviar sua solicitação. Confira sua conexão e tente novamente.");
+    } catch (err) {
+      setSubmissionError(err instanceof Error ? err.message : mode === "reschedule"
+        ? "Não foi possível alterar o horário. Tente novamente."
+        : "Não foi possível enviar sua solicitação. Confira sua conexão e tente novamente.");
     } finally {
       submissionLockRef.current = false;
     }
@@ -231,9 +237,9 @@ export function AppointmentPickerDialog({
               <div className="mx-auto mb-2 flex size-12 items-center justify-center rounded-full bg-status-ok/10 text-status-ok">
                 <CheckCircle2 className="size-6" aria-hidden="true" />
               </div>
-              <DialogTitle>Solicitação enviada</DialogTitle>
+              <DialogTitle>{mode === "reschedule" ? "Horário alterado" : "Solicitação enviada"}</DialogTitle>
               <DialogDescription>
-                O corretor recebeu sua preferência e entrará em contato para confirmar a visita.
+                {mode === "reschedule" ? "O novo horário foi atualizado na agenda da imobiliária. Acompanhe o status da visita no portal." : "O corretor recebeu sua preferência e entrará em contato para confirmar a visita."}
               </DialogDescription>
             </DialogHeader>
 
@@ -276,9 +282,9 @@ export function AppointmentPickerDialog({
                   <CalendarDays className="size-5" aria-hidden="true" />
                 </div>
                 <div className="min-w-0">
-                  <DialogTitle>Solicitar uma visita</DialogTitle>
+                  <DialogTitle>{mode === "reschedule" ? "Alterar horário da visita" : "Solicitar uma visita"}</DialogTitle>
                   <DialogDescription className="mt-1 leading-relaxed">
-                    Informe sua preferência. O horário será confirmado pelo corretor.
+                    {mode === "reschedule" ? "Escolha um novo horário para esta visita." : "Informe sua preferência. O horário será confirmado pelo corretor."}
                   </DialogDescription>
                 </div>
               </div>
@@ -326,6 +332,7 @@ export function AppointmentPickerDialog({
                     <Calendar
                       mode="single"
                       locale={ptBR}
+                      defaultMonth={defaultValues?.date}
                       selected={date}
                       onSelect={(selectedDate) => {
                         if (selectedDate) selectDate(selectedDate);
@@ -470,7 +477,7 @@ export function AppointmentPickerDialog({
                 Cancelar
               </Button>
               <Button type="submit" loading={isSubmitting} loadingText="Enviando solicitação..." className="w-full sm:w-auto sm:min-w-48">
-                Solicitar visita
+                {mode === "reschedule" ? "Salvar novo horário" : "Solicitar visita"}
               </Button>
             </DialogFooter>
           </form>

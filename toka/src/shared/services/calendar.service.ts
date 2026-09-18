@@ -1,4 +1,5 @@
 import api from "./api";
+import { collectPages } from "./collectPages";
 
 interface ApiAppointmentRaw {
   id: string;
@@ -16,6 +17,8 @@ interface ApiAppointmentRaw {
   property_id?: string;
   agent?: string;
   agent_id?: string;
+  customer_account_id?: string;
+  deal_id?: string;
   status: string;
   description?: string;
   created_at?: string;
@@ -29,7 +32,7 @@ export interface ApiAppointment {
   date: string;
   time: string;
   endTime: string;
-  type: "Visita" | "Reunião" | "Reuniao" | "Vistoria" | "Outro" | "Ligacao" | "Assinatura" | "Lembrete";
+  type: "Visita" | "Reunião" | "Reuniao" | "Vistoria" | "Outro" | "Ligacao" | "Assinatura" | "Lembrete" | "Entrega";
   client: string;
   clientId?: string;
   leadId?: string;
@@ -37,8 +40,11 @@ export interface ApiAppointment {
   propertyId?: string;
   agent?: string;
   agentId?: string;
+  customerAccountId?: string;
+  dealId?: string;
+  requestedByClient?: boolean;
   priority?: string;
-  status: "Agendado" | "Concluído" | "Concluido" | "Cancelado" | "Pendente" | "Confirmado" | "Reagendado";
+  status: "Agendado" | "Concluído" | "Concluido" | "Cancelado" | "Pendente" | "Confirmado" | "Reagendado" | "Em Andamento";
   description?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -56,6 +62,8 @@ export interface CreateAppointmentDTO {
   property?: string;
   propertyId?: string;
   leadId?: string;
+  dealId?: string;
+  expectedUpdatedAt?: string;
   priority?: string;
   description?: string;
   status?: string;
@@ -73,6 +81,8 @@ export interface UpdateAppointmentDTO {
   property?: string;
   propertyId?: string;
   leadId?: string;
+  dealId?: string;
+  expectedUpdatedAt?: string;
   priority?: string;
   description?: string;
   status?: string;
@@ -95,6 +105,9 @@ function fromApi(raw: ApiAppointmentRaw): ApiAppointment {
     propertyId: raw.property_id,
     agent: raw.agent,
     agentId: raw.agent_id,
+    customerAccountId: raw.customer_account_id,
+    dealId: raw.deal_id,
+    requestedByClient: Boolean(raw.customer_account_id || (raw.lead_id && /^Portal/i.test(raw.agent ?? ""))),
     status: raw.status as ApiAppointment["status"],
     description: raw.description,
     createdAt: raw.created_at,
@@ -115,6 +128,8 @@ function toApiPayload(data: CreateAppointmentDTO | UpdateAppointmentDTO): Record
   if (data.agentId !== undefined) payload.agent_id = data.agentId;
   if (data.property !== undefined) payload.property = data.property;
   if (data.propertyId !== undefined) payload.property_id = data.propertyId;
+  if (data.dealId !== undefined) payload.deal_id = data.dealId;
+  if (data.expectedUpdatedAt !== undefined) payload.expected_updated_at = data.expectedUpdatedAt;
   if (data.leadId !== undefined) payload.lead_id = data.leadId;
   if (data.description !== undefined) payload.description = data.description;
   if ((data as UpdateAppointmentDTO).status !== undefined) payload.status = (data as UpdateAppointmentDTO).status;
@@ -124,17 +139,18 @@ function toApiPayload(data: CreateAppointmentDTO | UpdateAppointmentDTO): Record
 class CalendarService {
   private readonly baseUrl = "/appointments";
 
-  async getAll(params?: { startDate?: string; endDate?: string; agentId?: string }) {
+  async getAll(params?: { startDate?: string; endDate?: string; agentId?: string }, options: { signal?: AbortSignal } = {}) {
     const snakeParams: Record<string, string> = {};
     if (params?.startDate) snakeParams.start_date = params.startDate;
     if (params?.endDate) snakeParams.end_date = params.endDate;
     if (params?.agentId) snakeParams.agent_id = params.agentId;
-    const response = await api.get<{ data: ApiAppointmentRaw[]; meta: any }>(this.baseUrl, { params: snakeParams });
-    const raw = response.data;
-    return {
-      ...raw,
-      data: Array.isArray(raw.data) ? raw.data.map(fromApi) : raw.data,
-    };
+    const items = await collectPages<ApiAppointmentRaw>(async (paging) => {
+      const response = await api.get<{ data: ApiAppointmentRaw[]; meta?: { total?: number; limit?: number } }>(this.baseUrl, {
+        params: { ...snakeParams, ...paging }, signal: options.signal,
+      });
+      return response.data;
+    }, options);
+    return { data: items.map(fromApi), meta: { total: items.length } as { total?: number; limit?: number } };
   }
 
   async getById(id: string) {

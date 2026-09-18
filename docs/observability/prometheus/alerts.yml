@@ -16,8 +16,9 @@ groups:
           (
             sum by (job) (rate(http_requests_total{status=~"5.."}[5m]))
             /
-            clamp_min(sum by (job) (rate(http_requests_total[5m])), 1)
+            sum by (job) (rate(http_requests_total[5m]))
           ) > 0.0144
+          and on (job) sum by (job) (rate(http_requests_total[5m])) > 0
         for: 5m
         labels:
           severity: critical
@@ -31,8 +32,9 @@ groups:
           (
             sum by (job) (rate(http_requests_total{status=~"5.."}[1h]))
             /
-            clamp_min(sum by (job) (rate(http_requests_total[1h])), 1)
+            sum by (job) (rate(http_requests_total[1h]))
           ) > 0.001
+          and on (job) sum by (job) (rate(http_requests_total[1h])) > 0
         for: 1h
         labels:
           severity: warning

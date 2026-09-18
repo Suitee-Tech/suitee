@@ -34,6 +34,7 @@ export type EntityType =
   | "fiscal"
   | "checklist"
   | "analysis"
+  | "maintenance"
   | "general";
 
 export type DocumentSource =
@@ -46,6 +47,15 @@ export type DocumentSource =
   | "manual";
 
 export type DocumentPersistenceStatus = "pending" | "stored" | "failed";
+
+/**
+ * Critério da análise de crédito/due diligence ao qual o arquivo serve de
+ * evidência. Permite rotular o documento pelo que ele realmente comprova
+ * ("CND", "Score", "Parecer") em vez de um nome de arquivo cru.
+ */
+export type AnalysisCriterion = "score" | "cnd" | "legal_opinion";
+
+export const ANALYSIS_CRITERIA: readonly AnalysisCriterion[] = ["score", "cnd", "legal_opinion"] as const;
 
 export const DOCUMENT_CATEGORIES: readonly DocumentCategory[] = [
   "contrato",

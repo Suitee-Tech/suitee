@@ -88,6 +88,12 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 			endpointGroup = "ai"
 		}
 
+		if path == "/api/v1/client-errors" {
+			limit = 20
+			endpointGroup = "diagnostics"
+			tenantHeader = "" // untrusted headers cannot rotate diagnostic buckets
+		}
+
 		key := ip
 		if tenantHeader != "" {
 			key = key + "|" + tenantHeader
@@ -97,6 +103,10 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 			if tenantHeader != "" {
 				key = ip + "|" + tenantHeader + ":auth"
 			}
+		}
+
+		if endpointGroup == "diagnostics" {
+			key = ip + ":diagnostics"
 		}
 
 		l.mu.Lock()

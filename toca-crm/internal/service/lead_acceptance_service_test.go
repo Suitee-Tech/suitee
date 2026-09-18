@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -49,7 +50,35 @@ func (r *inMemoryAcceptLeadRepo) Update(ctx context.Context, l *lead.Lead) error
 	return nil
 }
 func (r *inMemoryAcceptLeadRepo) Patch(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}) (*lead.Lead, bool, error) {
-	return nil, false, nil
+	l := r.leads[leadID]
+	if l == nil || l.TenantID != tenantID {
+		return nil, false, nil
+	}
+	if expected != nil && ((expected.UpdatedSeq != nil && *expected.UpdatedSeq != l.UpdatedSeq) || (expected.UpdatedAt != nil && !expected.UpdatedAt.Equal(l.UpdatedAt))) {
+		return nil, false, nil
+	}
+	data, err := json.Marshal(l)
+	if err != nil {
+		return nil, false, err
+	}
+	var metadata map[string]interface{}
+	if err := json.Unmarshal(data, &metadata); err != nil {
+		return nil, false, err
+	}
+	for key, value := range updates {
+		metadata[key] = value
+	}
+	data, err = json.Marshal(metadata)
+	if err != nil {
+		return nil, false, err
+	}
+	var next lead.Lead
+	if err := json.Unmarshal(data, &next); err != nil {
+		return nil, false, err
+	}
+	next.UpdatedSeq, next.UpdatedAt = l.UpdatedSeq+1, time.Now()
+	r.leads[leadID] = &next
+	return &next, true, nil
 }
 func (r *inMemoryAcceptLeadRepo) AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error) {
 	return false, nil
@@ -221,4 +250,25 @@ func TestRejectAssignment_WrongBroker(t *testing.T) {
 	if err == nil || err.Error() != "lead is not assigned to caller" {
 		t.Errorf("expected guard violation, got %v", err)
 	}
+}
+
+func (r *inMemoryAcceptLeadRepo) FindByAccountID(_ context.Context, accountID string, _ int64) ([]*lead.Lead, error) {
+	out := []*lead.Lead{}
+	for _, l := range r.leads {
+		if l.AccountID == accountID {
+			copy := *l
+			out = append(out, &copy)
+		}
+	}
+	return out, nil
+}
+func (r *inMemoryAcceptLeadRepo) FindByEmailGlobal(_ context.Context, email string, _ int64) ([]*lead.Lead, error) {
+	out := []*lead.Lead{}
+	for _, l := range r.leads {
+		if l.Email == email {
+			copy := *l
+			out = append(out, &copy)
+		}
+	}
+	return out, nil
 }

@@ -2,8 +2,12 @@ package handlers
 
 import (
 	"errors"
+	"github.com/google/uuid"
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
@@ -22,6 +26,7 @@ func NewAppointmentHandler(svc *services.AppointmentService) *AppointmentHandler
 }
 
 type CreateAppointmentRequest struct {
+	ID                string               `json:"id,omitempty"`
 	TenantID          string               `json:"tenant_id,omitempty"`
 	Title             string               `json:"title" binding:"required"`
 	Date              string               `json:"date" binding:"required"`
@@ -38,26 +43,39 @@ type CreateAppointmentRequest struct {
 	DealID            string               `json:"deal_id,omitempty"`
 	CustomerAccountID string               `json:"customer_account_id,omitempty"`
 	Description       string               `json:"description,omitempty"`
+	Status            appointment.Status   `json:"status,omitempty"`
 }
 
 type UpdateAppointmentRequest struct {
-	Title       string               `json:"title"`
-	Date        string               `json:"date"`
-	Time        string               `json:"time"`
-	EndTime     string               `json:"end_time"`
-	Type        appointment.Type     `json:"type"`
-	Priority    appointment.Priority `json:"priority"`
-	Client      string               `json:"client"`
-	LeadID      string               `json:"lead_id,omitempty"`
-	Property    string               `json:"property"`
-	PropertyID  string               `json:"property_id,omitempty"`
-	Agent       string               `json:"agent"`
-	AgentID     string               `json:"agent_id,omitempty"`
-	Status      appointment.Status   `json:"status"`
-	Description string               `json:"description,omitempty"`
+	TenantID          string               `json:"tenant_id,omitempty"`
+	CustomerAccountID string               `json:"customer_account_id,omitempty"`
+	Title             string               `json:"title"`
+	Date              string               `json:"date"`
+	Time              string               `json:"time"`
+	EndTime           string               `json:"end_time"`
+	Type              appointment.Type     `json:"type"`
+	Priority          appointment.Priority `json:"priority"`
+	Client            string               `json:"client"`
+	LeadID            string               `json:"lead_id,omitempty"`
+	Property          *string              `json:"property"`
+	PropertyID        *string              `json:"property_id,omitempty"`
+	Agent             string               `json:"agent"`
+	AgentID           string               `json:"agent_id,omitempty"`
+	Status            appointment.Status   `json:"status"`
+	DealID            *string              `json:"deal_id,omitempty"`
+	ExpectedUpdatedAt *time.Time           `json:"expected_updated_at,omitempty"`
+	Description       *string              `json:"description,omitempty"`
 }
 
 func (h *AppointmentHandler) Create(c *gin.Context) {
+	h.create(c, false)
+}
+
+func (h *AppointmentHandler) InternalCreate(c *gin.Context) {
+	h.create(c, true)
+}
+
+func (h *AppointmentHandler) create(c *gin.Context, internal bool) {
 	var req CreateAppointmentRequest
 	if !validation.BindJSON(c, &req) {
 		return
@@ -70,6 +88,9 @@ func (h *AppointmentHandler) Create(c *gin.Context) {
 	if tenantID == "" {
 		response.Forbidden(c, "tenant context required")
 		return
+	}
+	if internal {
+		c.Request = c.Request.WithContext(context.WithTenantID(c.Request.Context(), tenantID))
 	}
 
 	priority := req.Priority
@@ -85,9 +106,29 @@ func (h *AppointmentHandler) Create(c *gin.Context) {
 	appt.DealID = req.DealID
 	appt.CustomerAccountID = req.CustomerAccountID
 	appt.Description = req.Description
+	if req.Status != "" {
+		appt.Status = req.Status
+	}
+	if internal && req.ID != "" {
+		if _, err := uuid.Parse(req.ID); err != nil {
+			response.ValidationError(c, "invalid appointment id")
+			return
+		}
+		appt.ID = req.ID
+	}
 
-	if err := h.service.Create(c.Request.Context(), appt); err != nil {
-		if errors.Is(err, services.ErrConflict) {
+	var createErr error
+	if internal && req.ID != "" {
+		createErr = h.service.CreateIdempotent(c.Request.Context(), appt)
+	} else {
+		createErr = h.service.Create(c.Request.Context(), appt)
+	}
+	if err := createErr; err != nil {
+		if errors.Is(err, appointment.ErrInvalid) {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		if errors.Is(err, services.ErrConflict) || errors.Is(err, appointment.ErrConcurrentModification) {
 			response.Error(c, http.StatusConflict, err.Error())
 			return
 		}
@@ -96,6 +137,29 @@ func (h *AppointmentHandler) Create(c *gin.Context) {
 	}
 
 	response.Created(c, "Appointment created successfully", appt)
+}
+
+func (h *AppointmentHandler) InternalGetByID(c *gin.Context) {
+	tenantID := c.Query("tenant_id")
+	if tenantID == "" {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	c.Request = c.Request.WithContext(context.WithTenantID(c.Request.Context(), tenantID))
+	appt, err := h.service.GetByID(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		if errors.Is(err, services.ErrNotFound) {
+			response.NotFound(c, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+	if appt.TenantID != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+	response.Success(c, "Appointment retrieved", appt)
 }
 
 func (h *AppointmentHandler) GetByID(c *gin.Context) {
@@ -144,6 +208,12 @@ func (h *AppointmentHandler) Update(c *gin.Context) {
 		return
 	}
 
+	if req.ExpectedUpdatedAt != nil && !req.ExpectedUpdatedAt.Equal(existing.UpdatedAt) {
+		response.Error(c, http.StatusConflict, appointment.ErrConcurrentModification.Error())
+		return
+	}
+	copy := *existing
+	existing = &copy
 	if req.Title != "" {
 		existing.Title = req.Title
 	}
@@ -168,11 +238,17 @@ func (h *AppointmentHandler) Update(c *gin.Context) {
 	if req.LeadID != "" {
 		existing.LeadID = req.LeadID
 	}
-	if req.Property != "" {
-		existing.Property = req.Property
+	if req.PropertyID != nil {
+		if existing.PropertyID != *req.PropertyID {
+			existing.Property = ""
+		}
+		existing.PropertyID = *req.PropertyID
 	}
-	if req.PropertyID != "" {
-		existing.PropertyID = req.PropertyID
+	if req.Property != nil {
+		existing.Property = *req.Property
+	}
+	if req.DealID != nil {
+		existing.DealID = *req.DealID
 	}
 	if req.Agent != "" {
 		existing.Agent = req.Agent
@@ -183,12 +259,16 @@ func (h *AppointmentHandler) Update(c *gin.Context) {
 	if req.Status != "" {
 		existing.Status = req.Status
 	}
-	if req.Description != "" {
-		existing.Description = req.Description
+	if req.Description != nil {
+		existing.Description = *req.Description
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		if errors.Is(err, services.ErrConflict) {
+		if errors.Is(err, appointment.ErrInvalid) {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		if errors.Is(err, services.ErrConflict) || errors.Is(err, appointment.ErrConcurrentModification) {
 			response.Error(c, http.StatusConflict, err.Error())
 			return
 		}
@@ -285,29 +365,72 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 	response.Paginated(c, "Appointments retrieved successfully", appointments, page, int(limit), total)
 }
 
+// ListByDeal combines negotiation appointments with the client's earlier lead visits.
+// Only the internally authenticated deal service supplies the authorized lead scope.
 func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
 	dealID := c.Param("id")
-
-	tenantID, _ := context.GetTenantID(c.Request.Context())
-
-	filters := appointment.ListFilters{
-		Limit:  100,
-		Offset: 0,
-		DealID: dealID,
-	}
-
-	appointments, _, err := h.service.List(c.Request.Context(), tenantID, filters)
-	if err != nil {
-		if isNotImplemented(err) {
-			response.Success(c, "Appointments retrieved successfully", []*appointment.Appointment{})
-			return
-		}
-		response.InternalServerError(c, err.Error())
+	tenantID := strings.TrimSpace(c.Query("tenant_id"))
+	if tenantID == "" {
+		response.Forbidden(c, "tenant context required")
 		return
 	}
-
-	response.Success(c, "Appointments retrieved successfully", appointments)
+	if currentTenant, _ := context.GetTenantID(c.Request.Context()); currentTenant != "" && currentTenant != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+	filters := []appointment.ListFilters{{DealID: dealID}}
+	leadIDs := map[string]bool{}
+	for _, id := range c.QueryArray("lead_id") {
+		id = strings.TrimSpace(id)
+		if id != "" && !leadIDs[id] {
+			filters = append(filters, appointment.ListFilters{LeadID: id})
+			leadIDs[id] = true
+		}
+	}
+	out := []*appointment.Appointment{}
+	seen := map[string]bool{}
+	for _, filter := range filters {
+		filter.Limit = 100
+		for {
+			appointments, total, err := h.service.List(c.Request.Context(), tenantID, filter)
+			if err != nil {
+				response.InternalServerError(c, err.Error())
+				return
+			}
+			for _, a := range appointments {
+				if a == nil || seen[a.ID] {
+					continue
+				}
+				// A lead can participate in several deals. Only bring unassigned earlier visits.
+				if filter.LeadID != "" && a.DealID != "" {
+					continue
+				}
+				out = append(out, a)
+				seen[a.ID] = true
+			}
+			filter.Offset += int64(len(appointments))
+			if filter.Offset >= total {
+				break
+			}
+			if len(appointments) == 0 {
+				response.InternalServerError(c, "incomplete appointment list")
+				return
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		left, right := out[i], out[j]
+		if left.Date != right.Date {
+			return left.Date > right.Date
+		}
+		if left.Time != right.Time {
+			return left.Time > right.Time
+		}
+		return left.ID > right.ID
+	})
+	response.Success(c, "Appointments retrieved successfully", out)
 }
+
 // InternalUpdate atualiza um appointment via rota interna (admin key) — sem
 // check de tenant de operador. Usado pelo toca-crm para refletir edição/
 // confirmação da visita do lead na agenda do corretor.
@@ -317,10 +440,32 @@ func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
+	if req.TenantID == "" {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	c.Request = c.Request.WithContext(context.WithTenantID(c.Request.Context(), req.TenantID))
 	existing, err := h.service.GetByID(c.Request.Context(), id)
 	if err != nil {
-		response.NotFound(c, err.Error())
+		if errors.Is(err, services.ErrNotFound) {
+			response.NotFound(c, err.Error())
+		} else {
+			response.InternalServerError(c, err.Error())
+		}
 		return
+	}
+	if existing.TenantID != req.TenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+	if req.ExpectedUpdatedAt != nil && !req.ExpectedUpdatedAt.Equal(existing.UpdatedAt) {
+		response.Error(c, http.StatusConflict, appointment.ErrConcurrentModification.Error())
+		return
+	}
+	copy := *existing
+	existing = &copy
+	if existing.CustomerAccountID == "" {
+		existing.CustomerAccountID = req.CustomerAccountID
 	}
 	if req.Title != "" {
 		existing.Title = req.Title
@@ -334,8 +479,17 @@ func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
 	if req.EndTime != "" {
 		existing.EndTime = req.EndTime
 	}
-	if req.Description != "" {
-		existing.Description = req.Description
+	if req.PropertyID != nil {
+		if existing.PropertyID != *req.PropertyID {
+			existing.Property = ""
+		}
+		existing.PropertyID = *req.PropertyID
+	}
+	if req.Property != nil {
+		existing.Property = *req.Property
+	}
+	if req.Description != nil {
+		existing.Description = *req.Description
 	}
 	if req.Status != "" {
 		existing.Status = appointment.Status(req.Status)
@@ -347,6 +501,14 @@ func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
 		existing.Priority = appointment.Priority(req.Priority)
 	}
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
+		if errors.Is(err, appointment.ErrInvalid) {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		if errors.Is(err, services.ErrConflict) || errors.Is(err, appointment.ErrConcurrentModification) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -367,4 +529,3 @@ func (h *AppointmentHandler) InternalDelete(c *gin.Context) {
 	}
 	response.Success(c, "Appointment deleted", nil)
 }
-

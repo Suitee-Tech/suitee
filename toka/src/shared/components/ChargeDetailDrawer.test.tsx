@@ -140,6 +140,25 @@ function renderDrawer(onClose = vi.fn()) {
 }
 
 describe("ChargeDetailDrawer", () => {
+  it("distingue aluguel bruto cobrado e líquido econômico quando a taxa está incluída", () => {
+    const charge: Charge = {
+      ...caseGuideCharge, amount: 4128, total_amount: 4128, payments: [], paid_amount: undefined, status: "PENDING",
+      source_event_id: "rental.cfg.month.2026-10.r1",
+      line_items: [
+        { ...caseGuideCharge.line_items![0], amount_cents: 288000, rule_version_id: "same-rule" },
+        { id: "admin", description: "Taxa de administração", amount_cents: 32000, source_type: "rental_bundled_item", source_id: "admin_fee", economic_owner_id: caseGuideCharge.tenant_id, settlement_mode: "arrecadacao", allocation_type: "revenue", rule_version_id: "same-rule" },
+        { ...caseGuideCharge.line_items![1], amount_cents: 65000 },
+        { ...caseGuideCharge.line_items![2], amount_cents: 18000 },
+        { description: "Seguro Fiança", amount_cents: 9800 },
+      ],
+    };
+    render(<MemoryRouter><ChargeDetailDrawer charge={charge} onClose={vi.fn()} onAction={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText("Composição da cobrança")).toBeInTheDocument();
+    expect(screen.getByText("R$ 3.200,00")).toBeInTheDocument();
+    expect(screen.getByText("Aluguel líquido do proprietário")).toBeInTheDocument();
+    expect(screen.getByText(/A taxa de administração de R\$ 320,00 está incluída no aluguel/)).toBeInTheDocument();
+  });
+
   it("expõe titularidade, modo de liquidação e composição alocada do caso-guia", () => {
     render(
       <MemoryRouter>

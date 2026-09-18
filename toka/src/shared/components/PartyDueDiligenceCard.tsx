@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { PartyDTO, UpdateDueDiligenceDTO } from "../services/deal.service";
 import type { AnalysisCriterion, DocumentDTO } from "../services/document.service";
+import { ANALYSIS_CRITERIA } from "../documents/types";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { notifyApiError } from "../services/errorToast";
 import { Button } from "../ui/button";
@@ -42,7 +43,8 @@ const STATUS_META = {
   },
 } as const;
 
-export const ANALYSIS_CRITERIA: readonly AnalysisCriterion[] = ["score", "cnd", "legal_opinion"];
+/** Fonte única da lista de critérios: `shared/documents/types`. */
+export { ANALYSIS_CRITERIA } from "../documents/types";
 
 const CRITERION_META: Record<
   AnalysisCriterion,

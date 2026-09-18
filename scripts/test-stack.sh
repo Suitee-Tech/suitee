@@ -8,6 +8,9 @@ gateway_url="${TEST_STACK_GATEWAY_URL:-http://127.0.0.1:18080}"
 frontend_url="${TEST_STACK_FRONTEND_URL:-http://127.0.0.1:13000}"
 test_project="${TEST_STACK_PROJECT_NAME:-suitee-test-$$}"
 export COMPOSE_PARALLEL_LIMIT="${COMPOSE_PARALLEL_LIMIT:-1}"
+# Authentication is isolated too: never consult the developer's Supabase.
+export SUPABASE_URL="http://test-auth:9000"
+export SUPABASE_JWKS_URL="http://test-auth:9000/auth/v1/.well-known/jwks.json"
 
 [[ -f "$env_file" ]] || {
   printf '[test-stack] arquivo de ambiente ausente: %s\n' "$env_file" >&2
@@ -29,6 +32,7 @@ compose=(
   --profile frontend
 )
 infra_services=(
+  test-auth
   postgres
   redis
   rabbitmq
@@ -143,11 +147,27 @@ printf '[test-stack] iniciando aplicacao e aguardando readiness (timeout=%ss)\n'
 printf '[test-stack] containers prontos\n'
 "${compose[@]}" ps
 
-# This smoke is deliberately read-only. Authentication journeys belong to the
-# deterministic Playwright suite and must not depend on an external Supabase.
 probe gateway "${gateway_url%/}/health"
 probe core-via-gateway "${gateway_url%/}/api/v1/health"
 probe frontend "${frontend_url%/}/"
 probe gateway-via-frontend "${frontend_url%/}/api/v1/health"
 
-printf '[test-stack] smoke de readiness concluido\n'
+printf '[test-stack] preparando fixture no banco descartavel\n'
+"${compose[@]}" exec --no-TTY postgres psql -U postgres -d toca_test \
+  -v ON_ERROR_STOP=1 < "$repo_dir/scripts/test-stack-fixture/seed.sql"
+
+printf '[test-stack] executando jornada com servicos reais\n'
+"${compose[@]}" exec --no-TTY test-auth /fixture-server run
+appointments_count="$("${compose[@]}" exec --no-TTY postgres psql -U postgres -d toca_test -tAc \
+  "SELECT count(*) FROM calendar.appointments WHERE metadata->>'lead_id' = '11111111-1111-4111-8111-111111111103'")"
+[[ "$appointments_count" == "1" ]] || {
+  printf '[test-stack] retry criou compromissos duplicados: %s\n' "$appointments_count" >&2
+  exit 1
+}
+
+printf '[test-stack] reiniciando CRM e calendario para verificar persistencia\n'
+"${compose[@]}" restart toca-crm toca-calendar
+"${compose[@]}" up --detach --no-build --wait --wait-timeout "$wait_timeout" toca-crm toca-calendar
+"${compose[@]}" exec --no-TTY test-auth /fixture-server verify-restart
+
+printf '[test-stack] readiness e jornada de visitas concluidas\n'

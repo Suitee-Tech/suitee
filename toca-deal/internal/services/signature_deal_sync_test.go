@@ -31,12 +31,13 @@ func TestMarkSignedExternally_SyncsDealSignersToSigned(t *testing.T) {
 
 	// Contract mirrors the signer.
 	c := &contract.Contract{
-		ID:        "contract-1",
-		DealID:    d.ID,
-		TenantID:  "tenant-1",
-		Status:    contract.StatusPending,
-		Type:      contract.TypeLocacao,
-		StartDate: time.Now(),
+		ID:                 "contract-1",
+		DealID:             d.ID,
+		TenantID:           "tenant-1",
+		Status:             contract.StatusPending,
+		ExternalEnvelopeID: "ext-env-123",
+		Type:               contract.TypeLocacao,
+		StartDate:          time.Now(),
 		Signatories: []contract.Signatory{
 			{ID: signerID, Name: "João Inquilino", Email: "joao@example.com", Role: contract.RoleLocatario},
 		},
@@ -47,12 +48,12 @@ func TestMarkSignedExternally_SyncsDealSignersToSigned(t *testing.T) {
 	svc := service.NewContractService(contractRepo, dealRepo, &recordingBus{}, nil)
 
 	finished := time.Date(2026, 5, 14, 18, 0, 0, 0, time.UTC)
-	if _, err := svc.MarkSignedExternally(context.Background(), "tenant-1", "contract-1", "ext-env-1", finished, ""); err != nil {
+	if _, err := svc.MarkSignedExternally(context.Background(), "tenant-1", "contract-1", "ext-env-123", finished, ""); err != nil {
 		t.Fatalf("MarkSignedExternally: %v", err)
 	}
 
-	if c.Status != contract.StatusSigned {
-		t.Errorf("contract.Status = %q, want %q", c.Status, contract.StatusSigned)
+	if contractRepo.c.Status != contract.StatusSigned {
+		t.Errorf("contract.Status = %q, want %q", contractRepo.c.Status, contract.StatusSigned)
 	}
 	if got := d.Signers[0].Status; got != deal.SignerStatusSigned {
 		t.Errorf("deal.Signers[0].Status = %q, want %q (this is the bug surface)", got, deal.SignerStatusSigned)
@@ -79,12 +80,13 @@ func TestMarkSignedExternally_SyncsTwoSigners(t *testing.T) {
 	idOwner := d.Signers[1].ID
 
 	c := &contract.Contract{
-		ID:        "contract-1",
-		DealID:    d.ID,
-		TenantID:  "tenant-1",
-		Status:    contract.StatusPending,
-		Type:      contract.TypeLocacao,
-		StartDate: time.Now(),
+		ID:                 "contract-1",
+		DealID:             d.ID,
+		TenantID:           "tenant-1",
+		Status:             contract.StatusPending,
+		ExternalEnvelopeID: "ext-env-123",
+		Type:               contract.TypeLocacao,
+		StartDate:          time.Now(),
 		Signatories: []contract.Signatory{
 			{ID: idTenant, Name: "João Inquilino", Email: "joao@example.com", Role: contract.RoleLocatario},
 			{ID: idOwner, Name: "Maria Locador", Email: "maria@example.com", Role: contract.RoleLocador},
@@ -92,7 +94,7 @@ func TestMarkSignedExternally_SyncsTwoSigners(t *testing.T) {
 	}
 
 	svc := service.NewContractService(&mockContractRepo{c: c}, &mockDealRepo{d: d}, &recordingBus{}, nil)
-	if _, err := svc.MarkSignedExternally(context.Background(), "tenant-1", "contract-1", "ext-env-1", time.Now(), ""); err != nil {
+	if _, err := svc.MarkSignedExternally(context.Background(), "tenant-1", "contract-1", "ext-env-123", time.Now(), ""); err != nil {
 		t.Fatalf("MarkSignedExternally: %v", err)
 	}
 
@@ -117,12 +119,13 @@ func TestMarkSignerSignedExternally_SyncsOneSigner(t *testing.T) {
 	idOwner := d.Signers[1].ID
 
 	c := &contract.Contract{
-		ID:        "contract-1",
-		DealID:    d.ID,
-		TenantID:  "tenant-1",
-		Status:    contract.StatusPending,
-		Type:      contract.TypeLocacao,
-		StartDate: time.Now(),
+		ID:                 "contract-1",
+		DealID:             d.ID,
+		TenantID:           "tenant-1",
+		Status:             contract.StatusPending,
+		ExternalEnvelopeID: "ext-env-123",
+		Type:               contract.TypeLocacao,
+		StartDate:          time.Now(),
 		Signatories: []contract.Signatory{
 			{ID: idTenant, Name: "João Inquilino", Email: "joao@example.com", Role: contract.RoleLocatario},
 			{ID: idOwner, Name: "Maria Locador", Email: "maria@example.com", Role: contract.RoleLocador},
@@ -130,7 +133,7 @@ func TestMarkSignerSignedExternally_SyncsOneSigner(t *testing.T) {
 	}
 
 	svc := service.NewContractService(&mockContractRepo{c: c}, &mockDealRepo{d: d}, &recordingBus{}, nil)
-	if err := svc.MarkSignerSignedExternally(context.Background(), "tenant-1", "contract-1", idTenant, time.Now(), ""); err != nil {
+	if err := svc.MarkSignerSignedExternally(context.Background(), "tenant-1", "contract-1", idTenant, time.Now(), "", "ext-env-123"); err != nil {
 		t.Fatalf("MarkSignerSignedExternally: %v", err)
 	}
 
@@ -163,19 +166,20 @@ func TestMarkSignedExternally_FallsBackToEmailWhenIDsDrift(t *testing.T) {
 	// This mirrors a real production state where the contract was re-created
 	// or the envelope was edited mid-flight.
 	c := &contract.Contract{
-		ID:        "contract-1",
-		DealID:    d.ID,
-		TenantID:  "tenant-1",
-		Status:    contract.StatusPending,
-		Type:      contract.TypeLocacao,
-		StartDate: time.Now(),
+		ID:                 "contract-1",
+		DealID:             d.ID,
+		TenantID:           "tenant-1",
+		Status:             contract.StatusPending,
+		ExternalEnvelopeID: "ext-env-123",
+		Type:               contract.TypeLocacao,
+		StartDate:          time.Now(),
 		Signatories: []contract.Signatory{
 			{ID: "different-id-xyz", Name: "João Inquilino", Email: "joao@example.com", Role: contract.RoleLocatario},
 		},
 	}
 
 	svc := service.NewContractService(&mockContractRepo{c: c}, &mockDealRepo{d: d}, &recordingBus{}, nil)
-	if _, err := svc.MarkSignedExternally(context.Background(), "tenant-1", "contract-1", "ext-env-1", time.Now(), ""); err != nil {
+	if _, err := svc.MarkSignedExternally(context.Background(), "tenant-1", "contract-1", "ext-env-123", time.Now(), ""); err != nil {
 		t.Fatalf("MarkSignedExternally: %v", err)
 	}
 
@@ -193,19 +197,20 @@ func TestMarkSignerSignedExternally_FallsBackToEmail(t *testing.T) {
 	_ = d.AddSigner("João Inquilino", "joao@example.com", deal.SignatoryRoleLocatario)
 
 	c := &contract.Contract{
-		ID:        "contract-1",
-		DealID:    d.ID,
-		TenantID:  "tenant-1",
-		Status:    contract.StatusPending,
-		Type:      contract.TypeLocacao,
-		StartDate: time.Now(),
+		ID:                 "contract-1",
+		DealID:             d.ID,
+		TenantID:           "tenant-1",
+		Status:             contract.StatusPending,
+		ExternalEnvelopeID: "ext-env-123",
+		Type:               contract.TypeLocacao,
+		StartDate:          time.Now(),
 		Signatories: []contract.Signatory{
 			{ID: "drift-id", Name: "João", Email: "joao@example.com", Role: contract.RoleLocatario},
 		},
 	}
 
 	svc := service.NewContractService(&mockContractRepo{c: c}, &mockDealRepo{d: d}, &recordingBus{}, nil)
-	if err := svc.MarkSignerSignedExternally(context.Background(), "tenant-1", "contract-1", "drift-id", time.Now(), ""); err != nil {
+	if err := svc.MarkSignerSignedExternally(context.Background(), "tenant-1", "contract-1", "drift-id", time.Now(), "", "ext-env-123"); err != nil {
 		t.Fatalf("MarkSignerSignedExternally: %v", err)
 	}
 
@@ -229,12 +234,13 @@ func TestSignContract_SyncsDealSignersWhenComplete(t *testing.T) {
 	signerID := d.Signers[0].ID
 
 	c := &contract.Contract{
-		ID:        "contract-1",
-		DealID:    d.ID,
-		TenantID:  "tenant-1",
-		Status:    contract.StatusPending,
-		Type:      contract.TypeLocacao,
-		StartDate: time.Now(),
+		ID:                 "contract-1",
+		DealID:             d.ID,
+		TenantID:           "tenant-1",
+		Status:             contract.StatusPending,
+		ExternalEnvelopeID: "ext-env-123",
+		Type:               contract.TypeLocacao,
+		StartDate:          time.Now(),
 		Signatories: []contract.Signatory{
 			{ID: signerID, Name: "João Inquilino", Email: "joao@example.com", Role: contract.RoleLocatario},
 		},
@@ -263,12 +269,13 @@ func TestSignContract_RetryAfterSignedDoesNotRepublishFinancialEvent(t *testing.
 	signerID := d.Signers[0].ID
 
 	c := &contract.Contract{
-		ID:        "contract-1",
-		DealID:    d.ID,
-		TenantID:  "tenant-1",
-		Status:    contract.StatusPending,
-		Type:      contract.TypeVenda,
-		StartDate: time.Now(),
+		ID:                 "contract-1",
+		DealID:             d.ID,
+		TenantID:           "tenant-1",
+		Status:             contract.StatusPending,
+		ExternalEnvelopeID: "ext-env-123",
+		Type:               contract.TypeVenda,
+		StartDate:          time.Now(),
 		Signatories: []contract.Signatory{
 			{ID: signerID, Name: "Maria Compradora", Email: "maria@example.com", Role: contract.RoleComprador},
 		},

@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { usePortalOverview } from "../hooks/usePortalOverview";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { clsx } from "clsx";
@@ -103,14 +105,8 @@ export function PortalBuscar() {
     enabled: Boolean(dealId),
   });
 
-  const leadOverviewQuery = useQuery<PortalOverviewLead[]>({
-    queryKey: [...portalKeys.all(), "lead-overview"],
-    queryFn: async () => {
-      const overview = await portalService.getOverview();
-      return Array.isArray(overview) ? overview : [];
-    },
-    enabled: !isLoading && !dealId,
-  });
+  const queryClient = useQueryClient();
+  const leadOverviewQuery = usePortalOverview(!isLoading && !dealId);
 
   const favoritesQuery = usePortalDealFavorites(dealId);
   const favoriteIds = useMemo(() => new Set(favoritesQuery.data ?? []), [favoritesQuery.data]);
@@ -156,6 +152,7 @@ export function PortalBuscar() {
           time: data.startTime,
           end_time: data.endTime,
           type: "VISIT",
+          property_id: selectedProperty.property.id,
           title: `Visita · ${selectedProperty.property.title}`,
           description: [context, data.note?.trim()].filter(Boolean).join("\n"),
         });
@@ -164,14 +161,17 @@ export function PortalBuscar() {
           property_id: selectedProperty.property.id,
           date,
           time: data.startTime,
+          end_time: data.endTime,
+          note: data.note?.trim(),
         });
+        void queryClient.invalidateQueries({ queryKey: portalKeys.overview() });
       } else {
         throw new Error("Não foi possível identificar a oportunidade desta visita.");
       }
 
       toast.success("Visita solicitada. A imobiliária confirmará o horário com você.");
-    } catch (error) {
-      toast.error("Não foi possível solicitar a visita. Tente novamente.");
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || "Não foi possível solicitar a visita. Tente novamente.");
       throw error;
     } finally {
       setIsScheduling(false);

@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { useState, useId, useMemo, useCallback, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import {
   ChevronLeft,
@@ -85,6 +85,7 @@ const TYPE_CONFIG: Record<
   AppointmentType,
   { color: string; bg: string; border: string; icon: any; label: string }
 > = {
+  Entrega: { color: "text-foreground", bg: "bg-muted", border: "border-border", icon: Home, label: "Entrega" },
   Visita: {
     color: "text-stage-contract",
     bg: "bg-stage-contract/15",
@@ -152,6 +153,7 @@ const DEFAULT_TYPE_CONFIG = {
 };
 
 const STATUS_CONFIG: Record<AppointmentStatus, { color: string; bg: string; label: string }> = {
+  "Em Andamento": { color: "text-status-info", bg: "bg-status-info-soft", label: "Em andamento" },
   Pendente: { color: "text-muted-foreground", bg: "bg-muted", label: "Pendente" },
   Confirmado: { color: "text-status-ok", bg: "bg-status-ok-soft", label: "Confirmado" },
   Concluido: { color: "text-status-info", bg: "bg-status-info-soft", label: "Concluído" },
@@ -180,6 +182,7 @@ const PRIORITY_CONFIG: Record<AppointmentPriority, { color: string; bg: string; 
   };
 
 const ALL_TYPES: AppointmentType[] = [
+  "Entrega",
   "Visita",
   "Reuniao",
   "Reunião",
@@ -212,11 +215,11 @@ const EMPTY_FORM = {
 };
 
 export function Calendar() {
-  const { appointments, addAppointment, updateAppointment, deleteAppointment } = useCalendarContext();
+  const { appointments, isLoading, error, refreshAppointments, addAppointment, updateAppointment, deleteAppointment } = useCalendarContext();
   const { agents } = useAgentsContext();
   const { properties } = usePropertiesContext();
   const { leads } = useLeadsContext();
-  const { deals } = useEsteiraDeals();
+  const { deals, dealsError, refreshDeals } = useEsteiraDeals();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -229,7 +232,7 @@ export function Calendar() {
   const [search, setSearch] = useState("");
   const [activeTypes, setActiveTypes] = useState<Set<AppointmentType>>(new Set(ALL_TYPES));
   const [activeStatuses, setActiveStatuses] = useState<Set<AppointmentStatus>>(
-    new Set(["Pendente", "Confirmado", "Concluido", "Cancelado", "Reagendado", "Agendado"]),
+    new Set(Object.keys(STATUS_CONFIG) as AppointmentStatus[]),
   );
   const [showFilters, setShowFilters] = useState(false);
 
@@ -238,24 +241,32 @@ export function Calendar() {
   const [showCreatePanel, setShowCreatePanel] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [visitsOnly, setVisitsOnly] = useState(false);
 
   useEffect(() => {
-    const aptId = searchParams.get("apt");
-    if (!aptId) return;
-    const target = appointments.find((a) => a.id === aptId);
-    if (target) {
-      setDetailApt(target);
-      setCurrentDate(new Date(`${target.date}T00:00:00`));
-      const next = new URLSearchParams(searchParams);
-      next.delete("apt");
-      setSearchParams(next, { replace: true });
-    }
-  }, [appointments]);
+    const refresh = () => { if (document.visibilityState !== "hidden") void refreshAppointments(); };
+    const interval = window.setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    return () => { window.clearInterval(interval); window.removeEventListener("focus", refresh); };
+  }, [refreshAppointments]);
+
+  useEffect(() => {
+    if (!detailApt || editMode || saving) return;
+    const current = appointments.find((appointment) => appointment.id === detailApt.id);
+    if (current) setDetailApt(current);
+  }, [appointments, editMode, saving]);
+
+  const pendingVisits = useMemo(() => appointments.filter((appointment) =>
+    appointment.requestedByClient && appointment.type === "Visita" &&
+    ["Pendente", "Agendado", "Reagendado"].includes(appointment.status),
+  ).sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)), [appointments]);
 
   const filteredAppointments = useMemo(() => {
     return appointments.filter((a) => {
-      if (!activeTypes.has(a.type)) return false;
-      if (!activeStatuses.has(a.status)) return false;
+      if (visitsOnly && !pendingVisits.some((visit) => visit.id === a.id)) return false;
+      if (ALL_TYPES.includes(a.type) && !activeTypes.has(a.type)) return false;
+      if (a.status in STATUS_CONFIG && !activeStatuses.has(a.status)) return false;
       if (search) {
         const q = search.toLowerCase();
         return (
@@ -266,11 +277,11 @@ export function Calendar() {
       }
       return true;
     });
-  }, [appointments, activeTypes, activeStatuses, search]);
+  }, [appointments, activeTypes, activeStatuses, search, visitsOnly, pendingVisits]);
 
   const getAppointmentsForDate = useCallback(
     (date: Date) => {
-      const ds = date.toISOString().split("T")[0];
+      const ds = format(date, "yyyy-MM-dd");
       return filteredAppointments
         .filter((a) => a.date === ds)
         .sort((a, b) => a.time.localeCompare(b.time));
@@ -302,12 +313,13 @@ export function Calendar() {
   };
 
   const openCreate = (date?: Date) => {
-    setForm({ ...EMPTY_FORM, date: (date || selectedDate).toISOString().split("T")[0] });
+    setForm({ ...EMPTY_FORM, date: format(date || selectedDate, "yyyy-MM-dd") });
     setEditMode(false);
     setShowCreatePanel(true);
   };
 
   const openEdit = (apt: Appointment) => {
+    setDetailApt(apt);
     setForm({
       title: apt.title,
       client: apt.client,
@@ -331,25 +343,25 @@ export function Calendar() {
     setShowCreatePanel(true);
   };
 
-  // Abre o painel de compromisso quando chega por ?compromisso={id} (ex. da
-  // notificação de visita do cliente no portal).
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const aptId = params.get("compromisso");
-    if (!aptId) return;
-    const apt = appointments.find((a) => a.id === aptId);
-    if (apt) {
-      openEdit(apt);
+    const aptId = searchParams.get("compromisso") || searchParams.get("apt");
+    if (!aptId || isLoading || error) return;
+    const appointment = appointments.find((item) => item.id === aptId);
+    if (appointment) {
+      setCurrentDate(parseISO(appointment.date));
+      setSelectedDate(parseISO(appointment.date));
+      setDetailApt(appointment);
+      if (searchParams.has("compromisso")) openEdit(appointment);
     } else {
-      toast.error("Este compromisso não existe mais (foi cancelado ou removido).");
+      toast.error("Este compromisso não existe mais.");
     }
-    const url = new URL(window.location.href);
-    url.searchParams.delete("compromisso");
-    window.history.replaceState({}, "", url.toString());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appointments]);
+    const next = new URLSearchParams(searchParams);
+    next.delete("compromisso"); next.delete("apt");
+    setSearchParams(next, { replace: true });
+  }, [appointments, isLoading, error, searchParams, setSearchParams]);
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (saving) return;
     const errors: string[] = [];
     if (!form.title.trim()) errors.push("Título");
     if (!form.client.trim()) errors.push("Cliente");
@@ -360,7 +372,7 @@ export function Calendar() {
     }
     if (form.date && form.time) {
       const scheduled = new Date(`${form.date}T${form.time}:00`);
-      if (scheduled <= new Date()) {
+      if (scheduled <= new Date() && (!editMode || form.date !== detailApt?.date || form.time !== detailApt?.time)) {
         errors.push("Não é possível agendar no passado");
       }
     }
@@ -369,31 +381,40 @@ export function Calendar() {
       return;
     }
 
-    const payload = {
-      ...form,
-      id: editMode && detailApt ? detailApt.id : `APT-${Math.floor(Math.random() * 10000).toString().padStart(4, "0")}`,
-    } as Appointment;
-
-    if (editMode && detailApt) {
-      updateAppointment(detailApt.id, payload);
-      toast.success("Compromisso atualizado");
-    } else {
-      addAppointment(payload);
-      toast.success("Compromisso criado");
+    setSaving(true);
+    try {
+      const saved = editMode && detailApt
+        ? await updateAppointment(detailApt.id, Object.fromEntries(Object.entries(form).filter(([key, value]) => value !== detailApt[key as keyof Appointment])) as Partial<Appointment>)
+        : await addAppointment(form);
+      if (!saved) return;
+      if (editMode) toast.success("Compromisso atualizado");
+      setShowCreatePanel(false);
+      setEditMode(false);
+      setDetailApt(saved);
+    } finally {
+      setSaving(false);
     }
-    setShowCreatePanel(false);
-    setEditMode(false);
-    setDetailApt(payload);
+  };
+
+  const handleVisitStatus = async (appointment: Appointment, status: "Confirmado" | "Cancelado") => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const saved = await updateAppointment(appointment.id, { status });
+      if (saved) {
+        setDetailApt(saved);
+        toast.success(status === "Confirmado" ? "Visita confirmada. O cliente acompanhará pelo portal." : "Visita cancelada. O cliente acompanhará pelo portal.");
+      }
+    } finally { setSaving(false); }
   };
 
   const handleDelete = (id: string) => {
     setConfirmDelete(id);
   };
 
-  const confirmDeleteNow = () => {
-    if (!confirmDelete) return;
-    deleteAppointment(confirmDelete);
-    toast.success("Compromisso removido");
+  const confirmDeleteNow = async () => {
+    if (!confirmDelete || saving) return;
+    if (!(await deleteAppointment(confirmDelete))) return;
     if (detailApt?.id === confirmDelete) setDetailApt(null);
     setConfirmDelete(null);
   };
@@ -434,6 +455,24 @@ export function Calendar() {
 
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
+      {dealsError && <div role="alert" className="mx-6 mt-4 rounded-xl border border-destructive/30 bg-card p-4 flex items-center justify-between gap-4 text-sm">
+        <p>{dealsError}</p><Button variant="outline" onClick={() => void refreshDeals()}>Tentar novamente</Button>
+      </div>}
+      {error && <div role="alert" className="mx-6 mt-4 rounded-xl border border-destructive/30 bg-card p-4 flex items-center justify-between gap-4 text-sm">
+        <p>{error}</p><Button variant="outline" onClick={() => void refreshAppointments()}>Tentar novamente</Button>
+      </div>}
+      {isLoading && <p role="status" className="px-6 py-3 text-sm text-muted-foreground">Carregando agenda…</p>}
+      {pendingVisits.length > 0 && <div className="mx-6 mt-4 rounded-xl border border-primary/20 bg-card p-4">
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <div><h2 className="text-sm font-bold">Solicitações de visita do portal ({pendingVisits.length})</h2><p className="text-xs text-muted-foreground">Confira o imóvel e o horário antes de confirmar com o cliente.</p></div>
+          <Button variant="outline" onClick={() => { setVisitsOnly(!visitsOnly); setViewMode("lista"); }}>{visitsOnly ? "Ver toda a agenda" : "Ver solicitações"}</Button>
+        </div>
+        <div className="flex flex-wrap gap-2">{pendingVisits.slice(0, 6).map((visit) => <button
+          key={visit.id} type="button" onClick={() => { setDetailApt(visit); setCurrentDate(parseISO(visit.date)); }}
+          aria-label={`Ver solicitação de ${visit.client}`}
+          className="rounded-lg border border-border p-3 text-left text-sm hover:bg-muted"
+        ><span className="block font-semibold">{visit.client}</span><span className="text-xs text-muted-foreground">{format(parseISO(visit.date), "dd/MM/yyyy")} · {visit.time}–{visit.endTime}</span></button>)}</div>
+      </div>}
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-10">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
@@ -603,7 +642,8 @@ export function Calendar() {
       </div>
 
       <ExpandableSidePanel
-        open={!!detailApt}
+        ariaLabel="Detalhes do compromisso"
+        open={!!detailApt && !showCreatePanel}
         onClose={() => {
           setDetailApt(null);
           setEditMode(false);
@@ -627,11 +667,15 @@ export function Calendar() {
             deals={deals}
             onEdit={() => openEdit(detailApt)}
             onDelete={() => handleDelete(detailApt.id)}
+            saving={saving}
+            onConfirm={() => void handleVisitStatus(detailApt, "Confirmado")}
+            onCancel={() => void handleVisitStatus(detailApt, "Cancelado")}
           />
         ) : null}
       </ExpandableSidePanel>
 
       <ExpandableSidePanel
+        ariaLabel={editMode ? "Editar compromisso" : "Novo compromisso"}
         open={showCreatePanel}
         onClose={() => {
           setShowCreatePanel(false);
@@ -663,8 +707,8 @@ export function Calendar() {
           <Button variant="outline" onClick={() => setShowCreatePanel(false)}>
             Cancelar
           </Button>
-          <Button onClick={handleSave}>
-            <CheckCircle2 className="w-4 h-4" /> Salvar
+          <Button onClick={handleSave} disabled={saving}>
+            <CheckCircle2 className="w-4 h-4" /> {saving ? "Salvando…" : "Salvar"}
           </Button>
         </div>
       </ExpandableSidePanel>
@@ -736,7 +780,7 @@ function MonthView({
             </div>
             <div className="mt-1 space-y-1">
               {dayApts.slice(0, 3).map((apt) => {
-                const cfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
+                const cfg = TYPE_CONFIG[apt.type] ?? { ...DEFAULT_TYPE_CONFIG, label: apt.type || "Tipo desconhecido" };
                 return (
                   <button
                     key={apt.id}
@@ -824,7 +868,7 @@ function WeekView({
                     onDoubleClick={() => onOpenCreate(d)}
                   >
                     {slots.map((apt) => {
-                      const cfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
+                      const cfg = TYPE_CONFIG[apt.type] ?? { ...DEFAULT_TYPE_CONFIG, label: apt.type || "Tipo desconhecido" };
                       return (
                         <button
                           key={apt.id}
@@ -891,7 +935,7 @@ function DayView({
                 ) : (
                   <div className="space-y-2">
                     {slots.map((apt) => {
-                      const cfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
+                      const cfg = TYPE_CONFIG[apt.type] ?? { ...DEFAULT_TYPE_CONFIG, label: apt.type || "Tipo desconhecido" };
                       return (
                         <button
                           key={apt.id}
@@ -941,8 +985,8 @@ function ListView({
           .slice()
           .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`))
           .map((apt) => {
-            const cfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
-            const statusCfg = STATUS_CONFIG[apt.status] ?? STATUS_CONFIG.Pendente;
+            const cfg = TYPE_CONFIG[apt.type] ?? { ...DEFAULT_TYPE_CONFIG, label: apt.type || "Tipo desconhecido" };
+            const statusCfg = STATUS_CONFIG[apt.status] ?? { ...STATUS_CONFIG.Pendente, label: apt.status || "Status desconhecido" };
             return (
               <button
                 key={apt.id}
@@ -999,6 +1043,9 @@ function EventDetail({
   deals,
   onEdit,
   onDelete,
+  onConfirm,
+  onCancel,
+  saving,
 }: {
   apt: Appointment;
   agents: any[];
@@ -1007,9 +1054,12 @@ function EventDetail({
   deals: any[];
   onEdit: () => void;
   onDelete: () => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+  saving: boolean;
 }) {
-  const typeCfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
-  const statusCfg = STATUS_CONFIG[apt.status] ?? STATUS_CONFIG.Pendente;
+  const typeCfg = TYPE_CONFIG[apt.type] ?? { ...DEFAULT_TYPE_CONFIG, label: apt.type || "Tipo desconhecido" };
+  const statusCfg = STATUS_CONFIG[apt.status] ?? { ...STATUS_CONFIG.Pendente, label: apt.status || "Status desconhecido" };
   const prioCfg = PRIORITY_CONFIG[apt.priority];
 
   const agent = agents?.find((a: any) => a.id === apt.agentId);
@@ -1104,6 +1154,16 @@ function EventDetail({
         ) : null}
       </div>
 
+      {apt.requestedByClient && apt.type === "Visita" && !["Cancelado", "Concluido"].includes(apt.status) && (
+        <div className="px-6 py-4 border-t border-border space-y-2">
+          <p className="text-xs text-muted-foreground">Solicitada pelo cliente no portal. Mudanças de horário e status aparecem na conta do cliente.</p>
+          <div className="flex flex-wrap gap-2">
+            {apt.status !== "Confirmado" && <Button onClick={onConfirm} disabled={saving}><CheckCircle2 className="w-4 h-4" /> Confirmar visita</Button>}
+            <Button variant="outline" onClick={onEdit} disabled={saving}>Ajustar horário</Button>
+            <Button variant="outline" onClick={onCancel} disabled={saving}>Cancelar visita</Button>
+          </div>
+        </div>
+      )}
       <div className="mt-auto px-6 py-4 border-t border-border flex items-center justify-end gap-2 flex-shrink-0">
         <Button
           variant="outline"
@@ -1139,6 +1199,7 @@ function EventForm({
   const [searchingLeads, setSearchingLeads] = useState(false);
   const [manualEntryMode, setManualEntryMode] = useState(false);
   const [selectedLead, setSelectedLead] = useState<ApiLead | any | null>(null);
+  const fieldId = useId();
   const [leadComboOpen, setLeadComboOpen] = useState(false);
 
   const [selectedProperty, setSelectedProperty] = useState<PropertyDTO | null>(null);
@@ -1320,10 +1381,11 @@ function EventForm({
     <div className="px-6 py-5 space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="sm:col-span-2">
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-title`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Título *
           </label>
           <input
+            id={`${fieldId}-title`}
             value={form.title}
             onChange={(e) => updateField("title", e.target.value)}
             className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
@@ -1332,10 +1394,11 @@ function EventForm({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-date`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Data *
           </label>
           <input
+            id={`${fieldId}-date`}
             type="date"
             value={form.date}
             onChange={(e) => updateField("date", e.target.value)}
@@ -1345,10 +1408,11 @@ function EventForm({
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            <label htmlFor={`${fieldId}-time`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
               Início *
             </label>
             <input
+              id={`${fieldId}-time`}
               type="time"
               value={form.time}
               onChange={(e) => {
@@ -1365,10 +1429,11 @@ function EventForm({
             />
           </div>
           <div>
-            <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            <label htmlFor={`${fieldId}-endTime`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
               Fim
             </label>
             <input
+              id={`${fieldId}-endTime`}
               type="time"
               value={form.endTime}
               onChange={(e) => updateField("endTime", e.target.value)}
@@ -1382,13 +1447,14 @@ function EventForm({
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-client`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Cliente *
           </label>
           <div className="space-y-2">
             <Popover open={leadComboOpen} onOpenChange={setLeadComboOpen}>
               <PopoverTrigger asChild>
                 <button
+                  id={`${fieldId}-client`}
                   type="button"
                   className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm flex items-center justify-between focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
                 >
@@ -1456,6 +1522,7 @@ function EventForm({
 
             {manualEntryMode ? (
               <input
+                aria-label="Nome do cliente (entrada manual)"
                 value={form.client}
                 onChange={(e) => updateField("client", e.target.value)}
                 className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
@@ -1466,14 +1533,16 @@ function EventForm({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-type`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Tipo
           </label>
           <select
+            id={`${fieldId}-type`}
             value={form.type}
             onChange={(e) => updateField("type", e.target.value)}
             className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
           >
+            {!ALL_TYPES.includes(form.type) && <option value={form.type}>{form.type}</option>}
             {ALL_TYPES.map((t) => (
               <option key={t} value={t}>
                 {TYPE_CONFIG[t]?.label ?? t}
@@ -1483,14 +1552,16 @@ function EventForm({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-status`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Status
           </label>
           <select
+            id={`${fieldId}-status`}
             value={form.status}
             onChange={(e) => updateField("status", e.target.value)}
             className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
           >
+            {!(form.status in STATUS_CONFIG) && <option value={form.status}>{form.status}</option>}
             {Object.keys(STATUS_CONFIG).map((s) => (
               <option key={s} value={s}>
                 {STATUS_CONFIG[s as AppointmentStatus].label}
@@ -1500,12 +1571,13 @@ function EventForm({
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-agent`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Corretor
           </label>
           <Popover>
             <PopoverTrigger asChild>
               <button
+                id={`${fieldId}-agent`}
                 type="button"
                 className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm flex items-center justify-between focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
               >
@@ -1541,12 +1613,13 @@ function EventForm({
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-property`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Imóvel (opcional)
           </label>
           <div className="flex items-center gap-2">
             <div className="flex-1">
               <PropertyPicker
+                id={`${fieldId}-property`}
                 properties={propertyOptions}
                 value={form.propertyId}
                 includeNone
@@ -1558,6 +1631,7 @@ function EventForm({
             {selectedPropertyLabel ? (
               <button
                 type="button"
+                aria-label="Remover imóvel vinculado"
                 onClick={handleClearProperty}
                 className="p-2 rounded-lg border border-border bg-card text-muted-foreground hover:bg-muted"
               >
@@ -1568,12 +1642,13 @@ function EventForm({
         </div>
 
         <div className="sm:col-span-2">
-          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+          <label htmlFor={`${fieldId}-deal`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Negócio (opcional)
           </label>
           <Popover open={dealComboOpen} onOpenChange={setDealComboOpen}>
             <PopoverTrigger asChild>
               <button
+                id={`${fieldId}-deal`}
                 type="button"
                 className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm flex items-center justify-between focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
               >

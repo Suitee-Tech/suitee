@@ -187,6 +187,8 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		clientPortal.PATCH("/deals/:id/checklist/:itemId/party-fields", dealHandler.UpdateMyChecklistPartyFields)
 		clientPortal.GET("/deals/:id/appointments", dealHandler.GetMyDealAppointments)
 		clientPortal.POST("/deals/:id/appointments", dealHandler.CreateMyDealAppointment)
+		clientPortal.PUT("/deals/:id/appointments/:appointmentId", dealHandler.UpdateMyDealAppointment)
+		clientPortal.DELETE("/deals/:id/appointments/:appointmentId", dealHandler.CancelMyDealAppointment)
 		clientPortal.GET("/deals/:id/charges", dealHandler.GetMyDealCharges)
 		clientPortal.GET("/deals/:id/maintenance", dealHandler.GetMyDealMaintenanceTickets)
 		clientPortal.POST("/deals/:id/maintenance", dealHandler.CreateMyDealMaintenanceTicket)

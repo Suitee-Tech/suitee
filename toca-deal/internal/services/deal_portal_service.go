@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
@@ -160,8 +161,55 @@ func (s *DealService) GetMyDealAppointments(ctx context.Context, accountID, emai
 		return nil, err
 	}
 
-	// Use internal client without forcing tenant logic if calendar supports it
-	return s.calendarClient.ListAppointmentsByDeal(ctx, foundDeal.ID)
+	if s.calendarClient == nil {
+		return nil, clients.ErrCalendarUnavailable
+	}
+	appointments, err := s.calendarClient.ListAppointmentsByDeal(ctx, foundDeal.ID, clients.DealAppointmentScope{
+		TenantID: foundDeal.TenantID,
+		LeadIDs:  portalAppointmentLeadIDs(foundDeal, accountID, email),
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range appointments {
+		if a != nil {
+			a.CanManage = portalAppointmentOwned(foundDeal, a, accountID, email) && portalAppointmentEditable(a)
+		}
+	}
+	return appointments, nil
+}
+
+// Preserve pre-negotiation visits for the authenticated client's own leads.
+func portalAppointmentLeadIDs(d *deal.Deal, accountID, email string) []string {
+	ids := []string{}
+	seen := map[string]bool{}
+	add := func(id string) {
+		if id != "" && !seen[id] {
+			ids = append(ids, id)
+			seen[id] = true
+		}
+	}
+	matches := func(account, address string) bool {
+		return (accountID != "" && account == accountID) || (email != "" && strings.EqualFold(strings.TrimSpace(address), strings.TrimSpace(email)))
+	}
+	for _, party := range d.Parties {
+		if matches(party.AccountID, party.Email) {
+			add(party.LeadID)
+		}
+	}
+	// Legacy deals may have signers without the newer party/lead linkage.
+	if len(ids) == 0 {
+		for _, signer := range d.Signers {
+			if matches(signer.AccountID, signer.Email) && (signer.Role == deal.SignatoryRoleLocatario || signer.Role == deal.SignatoryRoleInquilino || signer.Role == deal.SignatoryRoleComprador) {
+				if d.LeadID != "" {
+					add(d.LeadID)
+				} else {
+					add(d.CustomerID)
+				}
+			}
+		}
+	}
+	return ids
 }
 
 func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, dealID string) ([]*clients.Charge, error) {
@@ -597,6 +645,14 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 	if strings.TrimSpace(req.Date) == "" || strings.TrimSpace(req.Time) == "" || strings.TrimSpace(req.EndTime) == "" {
 		return nil, errors.New("date, time and end_time are required")
 	}
+	location, err := time.LoadLocation("America/Sao_Paulo")
+	if err != nil {
+		return nil, err
+	}
+	start, err := time.ParseInLocation("2006-01-02 15:04", req.Date+" "+req.Time, location)
+	if err != nil || !start.After(time.Now()) {
+		return nil, clients.ErrCalendarInvalid
+	}
 
 	normalizeAppointmentType := func(raw string) string {
 		v := strings.TrimSpace(raw)
@@ -657,9 +713,20 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		return nil, fmt.Errorf("deal %s has invalid tenant_id: %w", foundDeal.ID, err)
 	}
 
+	propertyID := foundDeal.PropertyID
+	if req.PropertyID != "" {
+		propertyID = req.PropertyID
+	}
 	propertyLabel := ""
-	if s.propertyRepo != nil && foundDeal.PropertyID != "" {
-		if summary, err := s.propertyRepo.GetSummaryByID(ctx, foundDeal.TenantID, foundDeal.PropertyID, foundDeal.Type); err == nil && summary != nil {
+	if req.PropertyID != "" && req.PropertyID != foundDeal.PropertyID && s.propertyRepo == nil {
+		return nil, errors.New("property lookup unavailable")
+	}
+	if s.propertyRepo != nil && propertyID != "" {
+		summary, err := s.propertyRepo.GetSummaryByID(ctx, foundDeal.TenantID, propertyID, foundDeal.Type)
+		if req.PropertyID != "" && req.PropertyID != foundDeal.PropertyID && (err != nil || summary == nil) {
+			return nil, errors.New("property not found")
+		}
+		if err == nil && summary != nil {
 			propertyLabel = formatPropertyLabel(summary)
 		}
 	}
@@ -676,11 +743,11 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		LeadID:            foundDeal.CustomerID,
 		CustomerAccountID: accountID,
 		DealID:            foundDeal.ID,
-		PropertyID:        foundDeal.PropertyID,
+		PropertyID:        propertyID,
 		Property:          propertyLabel,
 		Agent:             "Portal",
 		AgentID:           foundDeal.BrokerID,
-		Status:            "Agendado",
+		Status:            "Pendente",
 		Description:       strings.TrimSpace(req.Description),
 	}
 
@@ -705,7 +772,7 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 			DealID:            foundDeal.ID,
 			TenantID:          foundDeal.TenantID,
 			Date:              clientReq.Date,
-			PropertyID:        foundDeal.PropertyID,
+			PropertyID:        propertyID,
 			CustomerAccountID: accountID,
 			BrokerID:          foundDeal.BrokerID,
 			Timestamp:         time.Now(),
@@ -788,22 +855,22 @@ func (s *DealService) CreateDealAppointment(ctx context.Context, tenantID, dealI
 		}
 	}
 	clientReq := clients.CreateAppointmentRequest{
-		TenantID:          tid,
-		Title:             title,
-		Date:              strings.TrimSpace(req.Date),
-		Time:              strings.TrimSpace(req.Time),
-		EndTime:           strings.TrimSpace(req.EndTime),
-		Type:              apptType,
-		Priority:          "Media",
-		Client:            customerName,
-		LeadID:            d.CustomerID,
-		DealID:            d.ID,
-		PropertyID:        d.PropertyID,
-		Property:          propertyLabel,
-		Agent:             "Operador",
-		AgentID:           d.BrokerID,
-		Status:            "Agendado",
-		Description:       strings.TrimSpace(req.Description),
+		TenantID:    tid,
+		Title:       title,
+		Date:        strings.TrimSpace(req.Date),
+		Time:        strings.TrimSpace(req.Time),
+		EndTime:     strings.TrimSpace(req.EndTime),
+		Type:        apptType,
+		Priority:    "Media",
+		Client:      customerName,
+		LeadID:      d.CustomerID,
+		DealID:      d.ID,
+		PropertyID:  d.PropertyID,
+		Property:    propertyLabel,
+		Agent:       "Operador",
+		AgentID:     d.BrokerID,
+		Status:      "Agendado",
+		Description: strings.TrimSpace(req.Description),
 	}
 	return s.calendarClient.CreateAppointment(ctx, clientReq)
 }
