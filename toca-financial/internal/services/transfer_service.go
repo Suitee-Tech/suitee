@@ -301,6 +301,13 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 
 	lineItems := make(map[string]charge.LineItem, len(c.LineItems))
 	hasExplicitTenantAdminFee := false
+	baseRuleVersions := make(map[string]struct{})
+	for _, item := range c.LineItems {
+		if item.SourceType == "rental_base" && item.EconomicOwnerID == c.OwnerID && strings.TrimSpace(item.RuleVersionID) != "" {
+			baseRuleVersions[item.RuleVersionID] = struct{}{}
+		}
+	}
+	includedAdminItemIDs := make(map[string]struct{})
 	for _, item := range c.LineItems {
 		itemID := strings.TrimSpace(item.ID)
 		if itemID == "" {
@@ -313,11 +320,21 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 		if strings.EqualFold(strings.TrimSpace(item.SourceID), "admin_fee") &&
 			strings.TrimSpace(item.EconomicOwnerID) == strings.TrimSpace(c.TenantID) {
 			hasExplicitTenantAdminFee = true
+			// The recurring generator marks the administration slice already
+			// included in the contractual rent as revenue. An extra admin_fee
+			// bundled on top of rent has no such override. Keep that distinction
+			// so explaining the gross rent cannot deduct an extra fee twice.
+			if strings.HasPrefix(c.SourceEventID, "rental.") && item.SourceType == "rental_bundled_item" && item.AllocationType == charge.AllocationTypeRevenue {
+				if _, sameRule := baseRuleVersions[item.RuleVersionID]; sameRule {
+					includedAdminItemIDs[itemID] = struct{}{}
+				}
+			}
 		}
 	}
 
 	var baseRentCents int64
 	var baseRevenueCents int64
+	var includedAdminFeeCents int64
 	var intermediationRevenueCents int64
 	var intermediationAgencyCents int64
 	var commissionFundedCents int64
@@ -331,6 +348,12 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 			item, ok := lineItems[strings.TrimSpace(allocation.ChargeItemID)]
 			if !ok {
 				return paidChargeTransferComposition{}, fmt.Errorf("allocation %s references unknown charge item %s", allocation.ID, allocation.ChargeItemID)
+			}
+			if _, includedAdmin := includedAdminItemIDs[item.ID]; includedAdmin {
+				if allocation.AllocationType != charge.AllocationTypeRevenue || allocation.BeneficiaryPartyID != c.TenantID {
+					return paidChargeTransferComposition{}, fmt.Errorf("included administration item %s has a divergent economic allocation", item.ID)
+				}
+				includedAdminFeeCents += allocation.AmountCents
 			}
 
 			isRentalBase := strings.EqualFold(strings.TrimSpace(item.SourceType), "rental_base")
@@ -396,16 +419,16 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 	adminFeeCents := int64(0)
 	if c.Type != charge.TypeSale {
 		flow = "rent"
-		grossCents = baseRentCents
-		adminFeeCents = baseRevenueCents
+		grossCents = baseRentCents + includedAdminFeeCents
+		adminFeeCents = baseRevenueCents + includedAdminFeeCents
 	} else {
 		grossCents = c.Amount.Cents()
 		discountCents = c.Discount.Cents()
 	}
-	if c.Type != charge.TypeSale && baseRevenueCents > 0 {
-		adminFeePercent = float64(baseRevenueCents) * 100 / float64(baseRentCents)
+	if c.Type != charge.TypeSale && adminFeeCents > 0 {
+		adminFeePercent = float64(adminFeeCents) * 100 / float64(grossCents)
 	}
-	agencyRetainedCents := baseRevenueCents + intermediationAgencyCents
+	agencyRetainedCents := adminFeeCents + intermediationAgencyCents
 	if c.Type == charge.TypeSale {
 		agencyRetainedCents = agencyRevenueCents - commissionFundedCents
 	}
