@@ -29,6 +29,7 @@ import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard
 import { chargeToLancamento } from "../lib/lancamentos/mappers";
 import type { Charge } from "../services/charge.service";
 import { availableChargeActions, mapChargeStatus, type ChargeAction } from "../utils/charge";
+import { getChargeComposition } from "../utils/chargeComposition";
 
 export interface ChargeDetailContractInfo {
   id?: string;
@@ -232,6 +233,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
   const actions = charge ? availableChargeActions(charge.status) : [];
   const lancamento = charge ? chargeToLancamento(charge) : null;
   const breakdown = useMemo(() => (charge ? computeEconomicBreakdown(charge) : null), [charge]);
+  const composition = charge ? getChargeComposition(charge) : null;
 
   return (
     // Primitiva compartilhada (Radix Dialog via Sheet): papel de diálogo,
@@ -348,6 +350,21 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
               )}
 
               {charge.line_items && charge.line_items.length > 0 && (
+                <Section title="Composição da cobrança">
+                  <div className="col-span-2 rounded-xl border border-border overflow-hidden">
+                    {composition?.items.map((item) => (
+                      <BreakdownRow key={item.key} label={item.description} value={item.amountCents / 100} />
+                    ))}
+                  </div>
+                  {composition?.rentalSplit && (
+                    <p className="col-span-2 text-xs text-muted-foreground">
+                      A taxa de administração de {formatBRL(composition.rentalSplit.administrationCents / 100)} está incluída no aluguel e é deduzida da parcela do proprietário. O aluguel líquido do proprietário é {formatBRL(composition.rentalSplit.ownerRentCents / 100)}.
+                    </p>
+                  )}
+                </Section>
+              )}
+
+              {charge.line_items && charge.line_items.length > 0 && (
                 <Section title="Composição econômica">
                   <div className="col-span-2 rounded-xl border border-border overflow-hidden">
                     {charge.line_items.map((li, i) => (
@@ -356,7 +373,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                         className={clsx("px-3 py-3 text-sm", i !== 0 && "border-t border-border")}
                       >
                         <div className="flex items-start justify-between gap-3">
-                          <span className="font-bold text-foreground">{li.description}</span>
+                          <span className="font-bold text-foreground">{composition?.rentalSplit?.ownerItemIndex === i ? "Aluguel líquido do proprietário" : li.description}</span>
                           <span className="shrink-0 font-mono font-bold text-foreground">{formatBRL(li.amount_cents / 100)}</span>
                         </div>
                         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
