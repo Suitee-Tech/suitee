@@ -16,6 +16,12 @@ interface RentalFundingProgressCardProps {
   fundedCents?: number;
   entries?: RentalFundingEntryView[];
   compact?: boolean;
+  /**
+   * `false` quando nenhum aluguel foi recebido para esta competência. É o que
+   * distingue "ainda não há o que liberar" de "o recebimento entrou e não
+   * liberou nada" — sem isso, um R$ 0,00 de cobertura parece falta de valor.
+   */
+  hasReceivedRent?: boolean;
 }
 
 const competenceLabel = (referenceMonth: string) => {
@@ -28,6 +34,7 @@ export function RentalFundingProgressCard({
   fundedCents = 0,
   entries = [],
   compact = false,
+  hasReceivedRent,
 }: RentalFundingProgressCardProps) {
   if (requiredCents <= 0) return null;
 
@@ -35,6 +42,8 @@ export function RentalFundingProgressCard({
   const outstandingCents = Math.max(0, requiredCents - normalizedFunded);
   const completed = outstandingCents === 0;
   const percentage = Math.min(100, Math.round((normalizedFunded / requiredCents) * 100));
+  // Primeira parcela: nada recebido ainda, então nada pode ser liberado.
+  const awaitingFirstRent = !completed && normalizedFunded === 0 && hasReceivedRent === false;
 
   return (
     <section
@@ -55,11 +64,20 @@ export function RentalFundingProgressCard({
             )}
           </span>
           <div>
-            <h3 className="text-sm font-bold text-foreground">Cobertura pelos aluguéis recebidos</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-foreground">Cobertura pelos aluguéis recebidos</h3>
+              {awaitingFirstRent && (
+                <span className="rounded-full border border-border bg-background/80 px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
+                  Nada a pagar ainda
+                </span>
+              )}
+            </div>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               {completed
                 ? "Cobertura concluída. A obrigação pode seguir para revisão e pagamento."
-                : "A taxa de administração é apropriada primeiro. O saldo da comissão será coberto automaticamente pelos próximos aluguéis recebidos."}
+                : awaitingFirstRent
+                  ? "Nenhum aluguel recebido até agora. A comissão é liberada conforme os aluguéis entram, por isso a cobertura está em R$ 0,00 — não é ausência de valor contratado."
+                  : "A taxa de administração é apropriada primeiro. O saldo da comissão será coberto automaticamente pelos próximos aluguéis recebidos."}
             </p>
           </div>
         </div>
@@ -69,9 +87,19 @@ export function RentalFundingProgressCard({
       <Progress value={percentage} className="mt-4 h-2 bg-background/70" />
 
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <FundingMetric label="Comissão contratual" cents={requiredCents} />
-        <FundingMetric label="Coberta por recebimentos" cents={normalizedFunded} tone="ok" />
-        <FundingMetric label={completed ? "Saldo" : "Saldo para próximos meses"} cents={outstandingCents} tone={completed ? "ok" : "warning"} />
+        <FundingMetric label="Comissão contratual" cents={requiredCents} hint="Valor devido pelo contrato" />
+        <FundingMetric
+          label="Coberta por recebimentos"
+          cents={normalizedFunded}
+          tone="ok"
+          hint={awaitingFirstRent ? "Nenhum aluguel recebido" : undefined}
+        />
+        <FundingMetric
+          label={completed ? "Saldo" : "Saldo para próximos meses"}
+          cents={outstandingCents}
+          tone={completed ? "ok" : "warning"}
+          hint={awaitingFirstRent ? "Liberado a partir do 1º aluguel" : undefined}
+        />
       </div>
 
       {!compact && entries.length > 0 && (
@@ -94,7 +122,17 @@ export function RentalFundingProgressCard({
   );
 }
 
-function FundingMetric({ label, cents, tone }: { label: string; cents: number; tone?: "ok" | "warning" }) {
+function FundingMetric({
+  label,
+  cents,
+  tone,
+  hint,
+}: {
+  label: string;
+  cents: number;
+  tone?: "ok" | "warning";
+  hint?: string;
+}) {
   const Icon = tone === "warning" ? Clock3 : tone === "ok" ? CheckCircle2 : WalletCards;
   return (
     <div className="rounded-lg border border-border/60 bg-background/75 p-3">
@@ -102,6 +140,7 @@ function FundingMetric({ label, cents, tone }: { label: string; cents: number; t
         <Icon className="size-3.5" /> {label}
       </p>
       <p className="mt-1 font-mono text-sm font-bold text-foreground">{formatMoneyBR(cents / 100)}</p>
+      {hint && <p className="mt-0.5 text-[10px] font-semibold text-muted-foreground">{hint}</p>}
     </div>
   );
 }

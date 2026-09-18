@@ -19,13 +19,19 @@ import { clsx } from "clsx";
 import { formatMoneyBR } from "../../utils/format";
 import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
 import type { EconomicOperation, RentalChargeComponent, RentalEconomicSummary } from "../../lib/lancamentos/presentation";
-import type { Lancamento, LancamentoKind } from "../../lib/lancamentos/types";
+import type { Lancamento, LancamentoKind, LancamentoStatus } from "../../lib/lancamentos/types";
+import { RentalFundingProgressCard } from "./RentalFundingProgressCard";
+
+/** Mesmos estados "em aberto" da barra lateral de lançamentos. */
+const OPEN_STATUSES = new Set<LancamentoStatus>(["pendente", "aprovado", "parcial", "vencido"]);
 
 interface EconomicOperationsTableProps {
   operations: EconomicOperation[];
   onSelect: (lancamento: Lancamento) => void;
   onOpenRentalPlan?: (contractId: string) => void;
   isLoading?: boolean;
+  /** `false` quando a lista já está dentro de uma seção com cabeçalho próprio. */
+  showSummary?: boolean;
 }
 
 const KIND_META: Record<LancamentoKind, { label: string; icon: typeof FileText }> = {
@@ -36,7 +42,13 @@ const KIND_META: Record<LancamentoKind, { label: string; icon: typeof FileText }
   transaction: { label: "Caixa", icon: Wallet },
 };
 
-export function EconomicOperationsTable({ operations, onSelect, onOpenRentalPlan, isLoading }: EconomicOperationsTableProps) {
+export function EconomicOperationsTable({
+  operations,
+  onSelect,
+  onOpenRentalPlan,
+  isLoading,
+  showSummary = true,
+}: EconomicOperationsTableProps) {
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
   const itemCount = useMemo(() => operations.reduce((total, operation) => total + operation.items.length, 0), [operations]);
 
@@ -64,10 +76,12 @@ export function EconomicOperationsTable({ operations, onSelect, onOpenRentalPlan
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
-        <span>{operations.length} {operations.length === 1 ? "operação econômica" : "operações econômicas"}</span>
-        <span>{itemCount} linhas auditáveis · valores vinculados não devem ser somados entre si</span>
-      </div>
+      {showSummary && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
+          <span>{operations.length} {operations.length === 1 ? "operação econômica" : "operações econômicas"}</span>
+          <span>{itemCount} linhas auditáveis · valores vinculados não devem ser somados entre si</span>
+        </div>
+      )}
       {operations.map((operation) => {
         const expanded = operation.items.length === 1 || expandedKeys.has(operation.key);
         const hasOverdue = operation.items.some((item) => item.status === "vencido");
@@ -112,11 +126,18 @@ export function EconomicOperationsTable({ operations, onSelect, onOpenRentalPlan
                 <div className="flex shrink-0 items-center justify-between gap-4 lg:justify-end">
                   <div className="text-left lg:text-right">
                     <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                      {rental
-                        ? rental.receivedTotal > 0 ? "Recebido do inquilino" : "Valor lançado"
-                        : operation.breakdown ? "Valor da operação" : "Valor do lançamento"}
+                      {rental ? rentalAmountLabel(rental) : operation.breakdown ? "Valor da operação" : "Valor do lançamento"}
                     </p>
                     <p className="text-lg font-bold tabular-nums text-foreground">{formatMoneyBR(operation.amount, { withSymbol: true })}</p>
+                    {/* A comissão de intermediação não entra no valor do aluguel:
+                        ela é uma obrigação à parte, liberada pelos recebimentos.
+                        Sem esta linha o cartão some com o valor que o filtro
+                        "a pagar" acabou de trazer para a tela. */}
+                    {rental && rental.intermediationOutstanding > 0 && (
+                      <p className="mt-0.5 text-[11px] font-bold text-status-warning">
+                        + {formatMoneyBR(rental.intermediationOutstanding, { withSymbol: true })} de comissão a liberar
+                      </p>
+                    )}
                   </div>
                   {operation.items.length > 1 ? (
                     <ChevronDown className={clsx("h-5 w-5 text-muted-foreground transition-transform", expanded && "rotate-180")} aria-hidden="true" />
@@ -140,8 +161,10 @@ export function EconomicOperationsTable({ operations, onSelect, onOpenRentalPlan
             {rental && (
               <RentalOperationSummary
                 summary={rental}
+                items={operation.items}
                 contractId={operation.primary.presentation?.contract_id}
                 onOpenRentalPlan={onOpenRentalPlan}
+                onSelect={onSelect}
               />
             )}
 
@@ -199,6 +222,58 @@ function OperationLine({ item, onSelect }: { item: Lancamento; onSelect: (item: 
   );
 }
 
+/**
+ * Linha de obrigação dentro do cartão de locação. Não repete o texto genérico
+ * da lista de linhas vinculadas: aqui a informação útil é *quando* a obrigação
+ * pode ser paga, que é exatamente o que o valor zerado escondia.
+ */
+function RentalObligationRow({ item, onSelect }: { item: Lancamento; onSelect: (item: Lancamento) => void }) {
+  const kind = KIND_META[item.kind];
+  const Icon = kind.icon;
+  const variant = statusBadgeVariant(item.status);
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(item)}
+      className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/30 sm:grid-cols-[210px_minmax(0,1fr)_140px_130px_auto]"
+    >
+      <span className="min-w-0">
+        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+          <Icon className="h-3.5 w-3.5 text-primary-600" aria-hidden="true" /> {kind.label}
+        </span>
+      </span>
+      <span className="hidden min-w-0 truncate text-sm text-foreground sm:block" title={item.counterparty.label}>
+        {item.counterparty.label}
+        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{obligationPaymentCondition(item)}</span>
+      </span>
+      <span className="text-right text-sm font-bold tabular-nums text-foreground">{formatMoneyBR(item.amount, { withSymbol: true })}</span>
+      <span className={clsx("hidden justify-self-start rounded-md border px-2 py-0.5 text-xs font-semibold sm:inline-flex", variant.bg, variant.text, variant.border)}>
+        {statusLabel(item.status)}
+      </span>
+      <ChevronRight className="hidden h-4 w-4 text-muted-foreground sm:block" aria-hidden="true" />
+      <span className="col-span-2 truncate text-xs text-muted-foreground sm:hidden">
+        {item.counterparty.label} · {obligationPaymentCondition(item)} · {statusLabel(item.status)}
+      </span>
+    </button>
+  );
+}
+
+/** Condição de pagamento da obrigação, dita em uma linha. */
+function obligationPaymentCondition(item: Lancamento): string {
+  if (item.kind === "commission") {
+    const required = item.kind_data.funding_required_cents ?? Math.round(item.amount * 100);
+    const funded = Math.min(required, Math.max(0, item.kind_data.funded_amount_cents ?? 0));
+    if (required <= 0) return "Paga conforme o contrato";
+    if (funded >= required) return "Liberada para pagamento";
+    if (funded > 0) {
+      return `Liberado ${formatMoneyBR(funded / 100, { withSymbol: true })} de ${formatMoneyBR(required / 100, { withSymbol: true })} · segue com os aluguéis`;
+    }
+    return "Nada liberado ainda · depende dos aluguéis recebidos";
+  }
+  if (item.kind === "royalty") return "Obrigação financeira com parceiro";
+  return operationLineMeaning(item);
+}
+
 function operationLineMeaning(item: Lancamento): string {
   if (item.kind === "charge") return "Cobrança ao inquilino · compõe o total";
   if (item.kind === "commission") return "Obrigação contratual · não somar como nova saída";
@@ -209,18 +284,35 @@ function operationLineMeaning(item: Lancamento): string {
   return "Movimento financeiro · saída";
 }
 
+/** Rótulo do valor no cabeçalho, sempre ancorado no que o número representa. */
+function rentalAmountLabel(rental: RentalEconomicSummary): string {
+  if (rental.receivedTotal > 0) return "Recebido do inquilino";
+  if (rental.chargedTotal > 0) return "Valor lançado";
+  return "Sem aluguel nesta competência";
+}
+
 function RentalOperationSummary({
   summary,
+  items,
   contractId,
   onOpenRentalPlan,
+  onSelect,
 }: {
   summary: RentalEconomicSummary;
+  items: Lancamento[];
   contractId?: string;
   onOpenRentalPlan?: (contractId: string) => void;
+  onSelect: (lancamento: Lancamento) => void;
 }) {
   const hasComposition = summary.components.length > 0;
   const extraComponents = summary.components.filter((component) => !component.isBaseRent);
   const isUnlinked = summary.allocationState === "unlinked";
+  // A entrada de locação só existe quando há cobrança ou recebimento. Uma
+  // operação que reúne apenas a comissão vinculada mostraria três zeros sem
+  // dizer nada — melhor explicar por que o cartão está aqui.
+  const hasRentalMovement = summary.chargedTotal > 0 || summary.receivedTotal > 0;
+  const payableObligations = items.filter((item) => item.kind === "commission" || item.kind === "royalty");
+  const fundingEntries = items.flatMap((item) => (item.kind === "commission" ? item.kind_data.funding_entries ?? [] : []));
 
   return (
     <div className="border-t border-border bg-muted/10 p-4">
@@ -228,7 +320,9 @@ function RentalOperationSummary({
         <section className="rounded-xl border border-border bg-card p-3.5">
           <div className="flex items-center gap-2">
             <ReceiptText className="h-4 w-4 text-primary-600" aria-hidden="true" />
-            <h3 className="text-xs font-bold text-foreground">{hasComposition ? "Composição cobrada do inquilino" : "Entrada de locação"}</h3>
+            <h3 className="text-xs font-bold text-foreground">
+              {hasComposition ? "Composição cobrada do inquilino" : hasRentalMovement ? "Entrada de locação" : "Aluguel nesta competência"}
+            </h3>
           </div>
           {hasComposition ? (
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -237,11 +331,20 @@ function RentalOperationSummary({
               <SummaryValue label="Cobranças separadas" value={summary.separateCharges} />
               <SummaryValue label="Total desta competência" value={summary.chargedTotal} strong />
             </div>
-          ) : (
+          ) : hasRentalMovement ? (
             <div className="mt-3 grid grid-cols-3 gap-3">
               <SummaryValue label="Valor lançado" value={summary.chargedTotal} strong />
               <SummaryValue label="Recebido" value={summary.receivedTotal} />
               <SummaryValue label="Em aberto" value={summary.openTotal} />
+            </div>
+          ) : (
+            <div className="mt-3 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2.5">
+              <p className="text-xs font-bold text-foreground">Nenhum aluguel cobrado ou recebido nesta competência</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                {payableObligations.length > 0
+                  ? "Esta operação está na lista pela obrigação de intermediação vinculada ao contrato — não por uma cobrança ao inquilino."
+                  : "Ainda não há cobrança vinculada a esta operação."}
+              </p>
             </div>
           )}
         </section>
@@ -258,7 +361,6 @@ function RentalOperationSummary({
             <SummaryValue label="Repasse disponível" value={summary.availableToOwner} strong />
             <SummaryValue label="Reservado p/ despesas" value={summary.reservedForExpenses} />
             <SummaryValue label="Taxa de administração" value={summary.adminFee} />
-            <SummaryValue label="Intermediação coberta" value={summary.intermediationFunded} />
             <SummaryValue label="Receita reconhecida" value={summary.agencyRevenue} />
             <SummaryValue label="Despesas da imobiliária" value={summary.agencyExpenses} />
             <SummaryValue label="Saldo líquido imobiliária" value={summary.agencyNet} accent strong />
@@ -267,18 +369,38 @@ function RentalOperationSummary({
       </div>
 
       {summary.intermediationRequired > 0 && (
-        <div className="mt-3 flex flex-col gap-2 rounded-xl border border-status-info/30 bg-status-info-soft px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-start gap-2">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-status-info" aria-hidden="true" />
+        <div className="mt-3 space-y-2">
+          <div className="flex items-start gap-2">
+            <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-status-info" aria-hidden="true" />
             <div>
-              <p className="text-xs font-bold text-foreground">Intermediação é uma obrigação vinculada — não é uma segunda entrada</p>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">O valor integral permanece auditável; somente a parcela coberta por aluguéis recebidos pode seguir para pagamento.</p>
+              <p className="text-[11px] font-bold text-foreground">Intermediação é uma obrigação vinculada — não é uma segunda entrada</p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                O valor integral permanece auditável; somente a parcela coberta por aluguéis recebidos pode seguir para pagamento.
+              </p>
             </div>
           </div>
-          <div className="grid shrink-0 grid-cols-3 gap-4 text-right">
-            <MiniValue label="Contratual" value={summary.intermediationRequired} />
-            <MiniValue label="Coberto" value={summary.intermediationFunded} />
-            <MiniValue label="Pendente" value={summary.intermediationOutstanding} warning={summary.intermediationOutstanding > 0} />
+          <RentalFundingProgressCard
+            requiredCents={Math.round(summary.intermediationRequired * 100)}
+            fundedCents={Math.round(summary.intermediationFunded * 100)}
+            entries={fundingEntries}
+            hasReceivedRent={summary.receivedTotal > 0}
+          />
+        </div>
+      )}
+
+      {payableObligations.length > 0 && (
+        <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card">
+          <div className="flex items-center justify-between gap-3 border-b border-border px-3.5 py-2.5">
+            <p className="text-xs font-bold text-foreground">Obrigações desta operação</p>
+            <p className="text-[11px] text-muted-foreground">
+              {payableObligations.filter((item) => OPEN_STATUSES.has(item.status)).length} em aberto ·{" "}
+              {formatMoneyBR(payableObligations.reduce((sum, item) => sum + item.amount, 0), { withSymbol: true })}
+            </p>
+          </div>
+          <div className="divide-y divide-border">
+            {payableObligations.map((item) => (
+              <RentalObligationRow key={`${item.kind}:${item.id}`} item={item} onSelect={onSelect} />
+            ))}
           </div>
         </div>
       )}
@@ -326,15 +448,6 @@ function SummaryValue({ label, value, accent, strong }: { label: string; value?:
       <p className={clsx("mt-0.5 truncate text-sm tabular-nums", strong ? "font-extrabold" : "font-bold", accent ? "text-status-ok" : "text-foreground")}>
         {value === undefined ? "A apurar" : formatMoneyBR(value, { withSymbol: true })}
       </p>
-    </div>
-  );
-}
-
-function MiniValue({ label, value, warning }: { label: string; value: number; warning?: boolean }) {
-  return (
-    <div>
-      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className={clsx("text-xs font-extrabold tabular-nums", warning ? "text-status-warning" : "text-foreground")}>{formatMoneyBR(value, { withSymbol: true })}</p>
     </div>
   );
 }

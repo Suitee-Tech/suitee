@@ -4,7 +4,11 @@ import { useMemo } from "react";
 
 
 import { mapLancamentos } from "../lib/lancamentos/mappers";
-import { sortLancamentosForOperations } from "../lib/lancamentos/presentation";
+import { sortLancamentosForOperations, lancamentoMonth } from "../lib/lancamentos/presentation";
+import { monthKeyOf } from "../lib/lancamentos/operationsView";
+
+/** Valor dos seletores de competência/vencimento para "sem data". */
+export const NONE_KEY = "none";
 import type { CounterpartyKind, Lancamento, LancamentoKind, LancamentoStatus } from "../lib/lancamentos/types";
 
 const STALE_TIME = 30 * 1000;
@@ -31,6 +35,12 @@ export interface LancamentosFilters {
     id: string;
   };
   divergentOnly?: boolean;
+  /** Competência (AAAA-MM) ou `none` para lançamentos sem competência. */
+  competence?: string;
+  /** Mês de vencimento (AAAA-MM) ou `none` para lançamentos sem vencimento. */
+  dueMonth?: string;
+  /** Atalho de "Em atraso": mantém apenas linhas vencidas. */
+  overdueOnly?: boolean;
 }
 
 export interface UseLancamentosListResult {
@@ -109,7 +119,20 @@ export function useLancamentosList(filters: LancamentosFilters = {}): UseLancame
 }
 
 export function applyFilters(lancamentos: Lancamento[], filters: LancamentosFilters): Lancamento[] {
-  const { search, kinds, statuses, flow, from, to, dateBasis = "operational", counterparty, divergentOnly } = filters;
+  const {
+    search,
+    kinds,
+    statuses,
+    flow,
+    from,
+    to,
+    dateBasis = "operational",
+    counterparty,
+    divergentOnly,
+    competence,
+    dueMonth,
+    overdueOnly,
+  } = filters;
   const needle = search?.trim().toLowerCase();
   const kindSet = kinds && kinds.length > 0 ? new Set(kinds) : null;
   const statusSet = statuses && statuses.length > 0 ? new Set(statuses) : null;
@@ -129,6 +152,17 @@ export function applyFilters(lancamentos: Lancamento[], filters: LancamentosFilt
       if (!matchesFlow) return false;
     }
     if (divergentOnly && !l.timeline_summary.divergence_flag) return false;
+    if (overdueOnly && l.status !== "vencido") return false;
+    if (competence) {
+      const month = lancamentoMonth(l);
+      const matches = competence === NONE_KEY ? month === "sem-data" : month === competence;
+      if (!matches) return false;
+    }
+    if (dueMonth) {
+      const month = l.due_at ? monthKeyOf(l.due_at) : undefined;
+      const matches = dueMonth === NONE_KEY ? !month : month === dueMonth;
+      if (!matches) return false;
+    }
     if (counterparty?.id) {
       if (l.counterparty.id !== counterparty.id) return false;
       if (counterparty.kind && l.counterparty.kind !== counterparty.kind) return false;
