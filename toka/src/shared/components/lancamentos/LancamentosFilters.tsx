@@ -3,6 +3,7 @@ import { AlertOctagon, ChevronDown, Search, SlidersHorizontal, X } from "lucide-
 import { clsx } from "clsx";
 
 import { Button } from "../../ui/button";
+import { formatCompetencia } from "../../utils/format";
 import { statusLabel } from "../../lib/lancamentos/status";
 import type { LancamentoStatus } from "../../lib/lancamentos/types";
 import type { LancamentosFilters as FiltersState } from "../../queries/lancamentos";
@@ -29,7 +30,10 @@ export function LancamentosFilters({ value, onChange, availableStatuses = DEFAUL
     Number(Boolean(value.to)) +
     Number(Boolean(value.dateBasis && value.dateBasis !== "operational")) +
     Number(Boolean(value.divergentOnly)) +
-    Number(Boolean(value.flow));
+    Number(Boolean(value.flow)) +
+    Number(Boolean(value.competence)) +
+    Number(Boolean(value.dueMonth)) +
+    Number(Boolean(value.overdueOnly));
   const hasAny = Boolean(value.search) || advancedCount > 0;
 
   const update = (patch: Partial<FiltersState>) => {
@@ -51,6 +55,9 @@ export function LancamentosFilters({ value, onChange, availableStatuses = DEFAUL
       statuses: [],
       flow: undefined,
       divergentOnly: undefined,
+      competence: undefined,
+      dueMonth: undefined,
+      overdueOnly: undefined,
       kinds: value.kinds,
       counterparty: value.counterparty,
     });
@@ -99,14 +106,25 @@ export function LancamentosFilters({ value, onChange, availableStatuses = DEFAUL
       </div>
 
       {!showAdvanced && advancedCount > 0 && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          {value.flow === "receber" ? "Fluxo: a receber" : value.flow === "pagar" ? "Fluxo: a pagar" : ""}
-          {value.flow && (value.statuses?.length || value.from || value.to || value.divergentOnly) ? " · " : ""}
-          {value.statuses?.length ? `${value.statuses.length} status` : ""}
-          {value.statuses?.length && (value.from || value.to || value.divergentOnly) ? " · " : ""}
-          {value.from || value.to ? `Período por ${value.dateBasis === "settled" ? "liquidação" : value.dateBasis === "created" ? "criação" : "vencimento/criação"}` : ""}
-          {(value.from || value.to) && value.divergentOnly ? " · " : ""}
-          {value.divergentOnly ? "Somente divergências" : ""}
+        <p className="mt-2 flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
+          {[
+            value.flow === "receber" ? "Fluxo: a receber" : value.flow === "pagar" ? "Fluxo: a pagar" : "",
+            value.overdueOnly ? "Somente em atraso" : "",
+            value.competence ? `Competência: ${value.competence === "none" ? "sem competência" : formatCompetencia(value.competence)}` : "",
+            value.dueMonth ? `Vencimento: ${value.dueMonth === "none" ? "sem vencimento" : formatCompetencia(value.dueMonth)}` : "",
+            value.statuses?.length ? `${value.statuses.length} status` : "",
+            value.from || value.to
+              ? `Período por ${value.dateBasis === "settled" ? "liquidação" : value.dateBasis === "created" ? "criação" : "vencimento/criação"}`
+              : "",
+            value.divergentOnly ? "Somente divergências" : "",
+          ]
+            .filter(Boolean)
+            .map((chunk, index) => (
+              <span key={chunk} className="inline-flex items-center gap-1">
+                {index > 0 && <span aria-hidden="true">·</span>}
+                {chunk}
+              </span>
+            ))}
         </p>
       )}
 
