@@ -80,7 +80,10 @@ describe("getStatusMeta", () => {
 
 describe("getCategoryLabel", () => {
   it("returns Portuguese label for known categories", () => {
-    expect(getCategoryLabel("identidade")).toBe("Identidade");
+    // Rótulos descrevem o que o operador encontra na pasta (RG/CPF/CNH, notas
+    // fiscais), não o nome técnico do enum.
+    expect(getCategoryLabel("identidade")).toBe("Documento pessoal");
+    expect(getCategoryLabel("fiscal")).toBe("Documento fiscal");
     expect(getCategoryLabel("financeiro")).toBe("Financeiro");
     expect(getCategoryLabel("contrato")).toBe("Contrato");
   });

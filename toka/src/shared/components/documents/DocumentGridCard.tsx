@@ -40,10 +40,12 @@ function inferThumbKind(doc: ContractDocument): "pdf" | "image" | "docx" | "none
 interface Props {
   doc: ContractDocument;
   reference?: string;
+  /** Rótulo da origem (contrato, imóvel, cliente...) mostrado no rodapé. */
+  originLabel?: string;
   onClick: () => void;
 }
 
-export function DocumentGridCard({ doc, reference, onClick }: Props) {
+export function DocumentGridCard({ doc, reference, originLabel, onClick }: Props) {
   const cardRef = useRef<HTMLButtonElement | null>(null);
   const [visible, setVisible] = useState(false);
   const [preview, setPreview] = useState<{
@@ -182,6 +184,11 @@ export function DocumentGridCard({ doc, reference, onClick }: Props) {
           >
             {categoryMeta.label}
           </span>
+          {originLabel && (
+            <span className="inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-caption font-medium bg-muted text-muted-foreground border border-border">
+              {originLabel}
+            </span>
+          )}
           {(doc.tags ?? []).slice(0, 2).map((t) => (
             <span
               key={t}
