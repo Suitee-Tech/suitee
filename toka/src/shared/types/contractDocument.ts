@@ -1,4 +1,5 @@
 import type {
+  AnalysisCriterion,
   DocumentCategory,
   DocumentStatus,
   DocumentSource,
@@ -8,6 +9,7 @@ import type {
 } from "../documents/types";
 
 export type {
+  AnalysisCriterion,
   DocumentCategory,
   DocumentStatus,
   DocumentSource,
@@ -45,6 +47,9 @@ export interface ContractDocument {
   tenantId?: string;
   entityId?: string;
   entityType?: EntityType;
+  /** Escopo da análise de crédito/due diligence: parte e critério. */
+  analysisPartyId?: string;
+  analysisCriterion?: AnalysisCriterion;
   storageKey?: string;
   fileHash?: string;
   source?: DocumentSource;

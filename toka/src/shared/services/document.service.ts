@@ -1,9 +1,15 @@
 import api from "./api";
-import type { DocumentCategory, DocumentSource, DocumentStatus, EntityType, SignerStatus } from "../documents/types";
+import type {
+  AnalysisCriterion,
+  DocumentCategory,
+  DocumentSource,
+  DocumentStatus,
+  EntityType,
+  SignerStatus,
+} from "../documents/types";
 
 export type { DocumentCategory, DocumentSource, DocumentStatus, EntityType, SignerStatus } from "../documents/types";
-
-export type AnalysisCriterion = "score" | "cnd" | "legal_opinion";
+export type { AnalysisCriterion } from "../documents/types";
 
 export interface DocumentSignerDTO {
   id: string;

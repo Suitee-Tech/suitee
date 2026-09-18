@@ -54,6 +54,8 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
       tenantId: d.tenant_id,
       entityId: d.entity_id,
       entityType: d.entity_type,
+      analysisPartyId: d.analysis_party_id,
+      analysisCriterion: d.analysis_criterion,
       storageKey: d.storage_key,
       fileHash: d.file_hash,
       source: d.source,
