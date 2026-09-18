@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DealDTO } from "../../../shared/services/deal.service";
@@ -6,6 +7,7 @@ import type { PortalAppointment } from "../services/portal.service";
 import { PortalDealDetail } from "./PortalDealDetail";
 
 const mocks = vi.hoisted(() => ({
+  getDealById: vi.fn(),
   getDeal: vi.fn(), fetchDeal: vi.fn(), updateDeal: vi.fn(), invalidateDeal: vi.fn(),
   updateDealAppointment: vi.fn(), cancelDealAppointment: vi.fn(), createDealAppointment: vi.fn(),
   getDealAppointments: vi.fn(), getDealProperty: vi.fn(), getDealChecklist: vi.fn(), getDealSignature: vi.fn(),
@@ -13,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   onMessage: vi.fn(),
 }));
 vi.mock("../services/portal.service", () => ({ portalService: mocks }));
-vi.mock("../context/PortalAuthContext", () => ({ usePortalAuth: () => ({ user: { id: "client", email: "client@example.test" } }) }));
+vi.mock("../context/PortalAuthContext", () => ({ usePortalAuth: () => ({ isAuthenticated: true, user: { id: "client", email: "client@example.test" } }) }));
 vi.mock("../context/PortalDealsContext", () => ({ usePortalDeals: () => mocks }));
 vi.mock("../hooks/usePortalWebSocket", () => ({ usePortalWebSocket: () => ({ onMessage: mocks.onMessage }) }));
 
@@ -28,11 +30,12 @@ const visit: PortalAppointment = {
   type: "Visita", status: "Confirmado", property: "Alameda dos Ipês, 100", created_at: "2026-09-16T12:00:00Z",
 };
 function page() {
-  return <MemoryRouter initialEntries={["/portal/deals/active-deal"]}><Routes><Route path="/portal/deals/:id" element={<PortalDealDetail />} /></Routes></MemoryRouter>;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return <QueryClientProvider client={client}><MemoryRouter initialEntries={["/portal/deals/active-deal"]}><Routes><Route path="/portal/deals/:id" element={<PortalDealDetail />} /></Routes></MemoryRouter></QueryClientProvider>;
 }
 beforeEach(() => {
   vi.clearAllMocks(); mocks.listeners.clear();
-  mocks.getDeal.mockReturnValue(deal); mocks.fetchDeal.mockResolvedValue(deal);
+  mocks.getDealById.mockResolvedValue(deal); mocks.getDeal.mockReturnValue(deal); mocks.fetchDeal.mockResolvedValue(deal);
   mocks.getDealAppointments.mockResolvedValue([visit]); mocks.getDealChecklist.mockResolvedValue([]);
   mocks.getDealProperty.mockResolvedValue({ id: "property", title: "Imóvel da negociação" });
   mocks.getDealSignature.mockResolvedValue(null);
@@ -59,6 +62,35 @@ describe("agendamentos durante a jornada", () => {
     await waitFor(() => expect(mocks.getDealAppointments).toHaveBeenCalledTimes(2));
     fireEvent.click(await screen.findByRole("button", { name: "Ver agendamentos (1)" }));
     expect(await screen.findByText(visit.title)).toBeInTheDocument();
+  });
+  it("mantém a jornada e as visitas visíveis durante uma atualização da agenda", async () => {
+    render(page());
+    fireEvent.click(await screen.findByRole("button", { name: "Ver agendamentos (1)" }));
+    let resolve!: (appointments: PortalAppointment[]) => void;
+    mocks.getDealAppointments.mockImplementationOnce(() => new Promise<PortalAppointment[]>(r => { resolve = r; }));
+    await act(async () => { for (const listener of mocks.listeners) listener("appointment_update", { deal_id: deal.id }); });
+    await waitFor(() => expect(mocks.getDealAppointments).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(visit.title)).toBeInTheDocument();
+    expect(screen.getByText("Sua jornada")).toBeInTheDocument();
+    expect(screen.getByText("Confirmado")).toBeInTheDocument();
+    await act(async () => { resolve([{ ...visit, status: "Reagendado" }]); });
+    expect(await screen.findByText("Reagendado")).toBeInTheDocument();
+    expect(mocks.getDealProperty).toHaveBeenCalledTimes(1);
+    expect(mocks.getDealChecklist).toHaveBeenCalledTimes(1);
+    expect(mocks.getDealById).toHaveBeenCalledTimes(1);
+  });
+  it("preserva visitas já carregadas e avisa quando a atualização em segundo plano falha", async () => {
+    render(page());
+    fireEvent.click(await screen.findByRole("button", { name: "Ver agendamentos (1)" }));
+    mocks.getDealAppointments.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => { for (const listener of mocks.listeners) listener("appointment_update", { deal_id: deal.id }); });
+    expect(await screen.findByText("Algumas informações não foram atualizadas")).toBeInTheDocument();
+    expect(screen.getByText(visit.title)).toBeInTheDocument();
+    expect(screen.getByText("Confirmado")).toBeInTheDocument();
+    expect(screen.queryByText("Nenhuma visita agendada.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    await waitFor(() => expect(screen.queryByText("Algumas informações não foram atualizadas")).not.toBeInTheDocument());
+    expect(screen.getByText(visit.title)).toBeInTheDocument();
   });
   it("atualiza visitas do lead em tempo real mesmo sem vínculo ao negócio", async () => {
     render(page());

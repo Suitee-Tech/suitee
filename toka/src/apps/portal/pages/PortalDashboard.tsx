@@ -5,13 +5,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { usePortalOverview } from "../hooks/usePortalOverview";
 import { portalKeys } from "../hooks/queryKeys";
 import { isVisitClosed } from "./portalVisitPresentation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
 
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { portalService, PortalPropertySummary, type PortalOverviewLead } from "../services/portal.service";
-import { DealStatus, ChecklistItemDTO } from "../../../shared/services/deal.service";
+import { DealStatus } from "../../../shared/services/deal.service";
 import {
   Briefcase,
   Clock,
@@ -39,7 +39,7 @@ import { DealStageStepper } from "../components/DealStageStepper";
 import { AppointmentPickerDialog, type AppointmentPickerValues } from "../components/AppointmentPickerDialog";
 import { Button } from "../../../shared/ui/button";
 import { Skeleton } from "../../../shared/ui/skeleton";
-import { usePortalDealFavorites } from "../hooks/useDealResources";
+import { usePortalDealFavorites, usePortalDealProperty, usePortalDealChecklist, usePortalDealRecommendations } from "../hooks/useDealResources";
 import { useToggleDealFavorite } from "../hooks/useDealMutations";
 import { getStageMeta } from "../../../shared/deals/dealStages";
 import { format } from "date-fns";
@@ -142,16 +142,18 @@ export function PortalDashboard() {
   const { user } = usePortalAuth();
   const navigate = useNavigate();
   const { deals, activeDeal, activeDealId, isLoading, error, retry, setActiveDealId, updateDeal } = usePortalDeals();
-  const [activeProperty, setActiveProperty] = useState<PortalPropertySummary | null>(null);
-  const [recommendations, setRecommendations] = useState<PortalPropertySummary[]>([]);
-  const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
-  const [isChecklistLoading, setIsChecklistLoading] = useState(false);
-  const [isPropertyLoading, setIsPropertyLoading] = useState(false);
-  const [isRecommendationsLoading, setIsRecommendationsLoading] = useState(false);
-  const [propertyError, setPropertyError] = useState(false);
-  const [recommendationsError, setRecommendationsError] = useState(false);
+  const propertyQuery = usePortalDealProperty(activeDeal?.id);
+  const recommendationsQuery = usePortalDealRecommendations(activeDeal?.id);
+  const checklistQuery = usePortalDealChecklist(activeDeal?.id);
+  const activeProperty = propertyQuery.data ?? null;
+  const recommendations = recommendationsQuery.data ?? [];
+  const checklist = checklistQuery.data ?? [];
+  const isChecklistLoading = checklistQuery.isPending;
+  const isPropertyLoading = propertyQuery.isPending;
+  const isRecommendationsLoading = recommendationsQuery.isPending;
+  const propertyError = propertyQuery.isError && !propertyQuery.data;
+  const recommendationsError = recommendationsQuery.isError && !recommendationsQuery.data;
   const queryClient = useQueryClient();
-  const [overviewReload, setOverviewReload] = useState(0);
   const overviewQuery = usePortalOverview(!isLoading && !activeDeal);
   const overview = overviewQuery.data ?? [];
   const overviewLoading = overviewQuery.isPending;
@@ -242,100 +244,19 @@ export function PortalDashboard() {
       throw err;
     } finally { setCancelLoading(null); }
   };
-  const checklistHashRef = useRef<Record<string, string>>({});
   const favoritesQuery = usePortalDealFavorites(activeDeal?.id);
   const toggleFavoriteMutation = useToggleDealFavorite(activeDeal?.id);
   const favoriteIds = useMemo(() => new Set(favoritesQuery.data ?? []), [favoritesQuery.data]);
 
-  const hashChecklist = (items: ChecklistItemDTO[]) => {
-    return (items || [])
-      .slice()
-      .sort((a, b) => (a.id || "").localeCompare(b.id || ""))
-      .map((i) =>
-        [
-          i.id,
-          i.status,
-          i.required ? "1" : "0",
-          i.file_name || "",
-          i.storage_key || "",
-          i.rejection_reason || "",
-          i.uploaded_at || "",
-          i.reviewed_at || "",
-        ].join(":"),
-      )
-      .join("|");
-  };
-
-  const refreshChecklist = useCallback(
-    async (dealId: string, cachedChecklist?: ChecklistItemDTO[], options?: { force?: boolean }) => {
-      if (!dealId) return;
-
-      if (!options?.force && Array.isArray(cachedChecklist) && cachedChecklist.length > 0) {
-        setChecklist(cachedChecklist);
-        checklistHashRef.current[dealId] = hashChecklist(cachedChecklist);
-        return;
-      }
-
-      setIsChecklistLoading(true);
-      try {
-        const c = await portalService.getDealChecklist(dealId);
-        const list = Array.isArray(c) ? c : [];
-        const hash = hashChecklist(list);
-        setChecklist(list);
-
-        if (checklistHashRef.current[dealId] !== hash) {
-          checklistHashRef.current[dealId] = hash;
-          updateDeal(dealId, (prev) => ({ ...prev, checklist: list }));
-        }
-      } catch {
-        toast.error("Erro ao carregar checklist.");
-        setChecklist([]);
-      } finally {
-        setIsChecklistLoading(false);
-      }
-    },
-    [updateDeal],
-  );
+  const refreshChecklist = useCallback(async (dealId: string) => {
+    await queryClient.invalidateQueries({ queryKey: portalKeys.dealChecklist(dealId) });
+  }, [queryClient]);
 
   useEffect(() => {
-    if (!activeDeal?.id) return;
-    const dealId = activeDeal.id;
-    let cancelled = false;
-    setActiveProperty(null);
-    setRecommendations([]);
-    setChecklist([]);
-    setPropertyError(false);
-    setRecommendationsError(false);
-    setIsPropertyLoading(true);
-    setIsRecommendationsLoading(true);
-
-    portalService
-      .getDealProperty(dealId)
-      .then((property) => {
-        if (!cancelled) setActiveProperty(property);
-      })
-      .catch(() => {
-        if (!cancelled) setPropertyError(true);
-      })
-      .finally(() => {
-        if (!cancelled) setIsPropertyLoading(false);
-      });
-    portalService
-      .getDealRecommendations(dealId)
-      .then((r) => {
-        if (!cancelled) setRecommendations(Array.isArray(r) ? r : []);
-      })
-      .catch(() => {
-        if (!cancelled) setRecommendationsError(true);
-      })
-      .finally(() => {
-        if (!cancelled) setIsRecommendationsLoading(false);
-      });
-    refreshChecklist(dealId, activeDeal.checklist).catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [activeDeal?.id, overviewReload, refreshChecklist]);
+    if (activeDeal?.id && checklistQuery.data && checklistQuery.data !== activeDeal.checklist) {
+      updateDeal(activeDeal.id, (previous) => ({ ...previous, checklist: checklistQuery.data }));
+    }
+  }, [activeDeal?.id, checklistQuery.data, updateDeal]);
 
   const firstName = user?.firstname || user?.name?.split(" ")[0] || "";
   const greeting = firstName ? `Olá ${firstName}` : "Olá";
@@ -580,7 +501,9 @@ export function PortalDashboard() {
     ? `${activeProperty.neighborhood || ""}${activeProperty.neighborhood ? ", " : ""}${activeProperty.city || ""}${activeProperty.city ? ", " : ""}${activeProperty.state || ""}`
     : "";
 
-  const retryOverview = () => setOverviewReload((value) => value + 1);
+  const retryOverview = () => {
+    if (activeDeal?.id) void queryClient.invalidateQueries({ queryKey: portalKeys.deal(activeDeal.id) });
+  };
 
   const toggleFavorite = async (propertyId: string) => {
     if (!activeDeal?.id || toggleFavoriteMutation.isPending) return;
@@ -613,6 +536,13 @@ export function PortalDashboard() {
       {deals.length > 1 && (
         <div className="-mt-2 mb-4 px-5 sm:px-8">
           <DealSwitcher deals={deals} activeDealId={activeDealId} onSelect={setActiveDealId} />
+        </div>
+      )}
+
+      {(propertyQuery.isError || recommendationsQuery.isError || checklistQuery.isError) && (
+        <div role="status" className="mx-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-status-warning/25 bg-status-warning-soft/60 p-4 sm:mx-8">
+          <p className="text-sm text-muted-foreground">Algumas informações não foram atualizadas. Tente novamente.</p>
+          <Button type="button" variant="outline" size="sm" onClick={retryOverview}>Tentar novamente</Button>
         </div>
       )}
 
@@ -710,7 +640,7 @@ export function PortalDashboard() {
               size="sm"
               onClick={() => {
                 if (!activeDeal?.id) return;
-                refreshChecklist(activeDeal.id, activeDeal.checklist, { force: true }).catch(() => {});
+                refreshChecklist(activeDeal.id).catch(() => {});
               }}
               disabled={isChecklistLoading}
               className="text-xs font-semibold text-muted-foreground"

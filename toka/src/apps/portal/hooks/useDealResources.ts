@@ -9,26 +9,34 @@ import {
   type PortalTicket,
 } from "../services/portal.service";
 import type { ChecklistItemDTO } from "../../../shared/services/deal.service";
+import { usePortalAuth } from "../context/PortalAuthContext";
 import { portalKeys } from "./queryKeys";
 
 const enabled = (dealId: string | undefined): dealId is string => Boolean(dealId);
 
 export function usePortalDealProperty(dealId: string | undefined) {
+  const { isAuthenticated } = usePortalAuth();
   return useQuery<PortalPropertySummary>({
     queryKey: dealId ? portalKeys.dealProperty(dealId) : ["portal", "deal", "", "property"],
-    queryFn: () => portalService.getDealProperty(dealId!),
-    enabled: enabled(dealId),
+    queryFn: ({ signal }) => portalService.getDealProperty(dealId!, { signal }),
+    enabled: isAuthenticated && enabled(dealId),
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
   });
 }
 
 export function usePortalDealChecklist(dealId: string | undefined) {
+  const { isAuthenticated } = usePortalAuth();
   return useQuery<ChecklistItemDTO[]>({
     queryKey: dealId ? portalKeys.dealChecklist(dealId) : ["portal", "deal", "", "checklist"],
-    queryFn: async () => {
-      const data = await portalService.getDealChecklist(dealId!);
+    queryFn: async ({ signal }) => {
+      const data = await portalService.getDealChecklist(dealId!, { signal });
       return Array.isArray(data) ? (data as ChecklistItemDTO[]) : [];
     },
-    enabled: enabled(dealId),
+    enabled: isAuthenticated && enabled(dealId),
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
+    refetchInterval: 30_000,
   });
 }
 
@@ -57,10 +65,14 @@ export function usePortalDealMaintenance(dealId: string | undefined) {
 }
 
 export function usePortalDealAppointments(dealId: string | undefined) {
+  const { isAuthenticated } = usePortalAuth();
   return useQuery<PortalAppointment[]>({
     queryKey: dealId ? portalKeys.dealAppointments(dealId) : ["portal", "deal", "", "appointments"],
-    queryFn: () => portalService.getDealAppointments(dealId!),
-    enabled: enabled(dealId),
+    queryFn: ({ signal }) => portalService.getDealAppointments(dealId!, { signal }),
+    enabled: isAuthenticated && enabled(dealId),
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
+    refetchInterval: 30_000,
   });
 }
 
@@ -69,5 +81,18 @@ export function usePortalDealFavorites(dealId: string | undefined) {
     queryKey: dealId ? portalKeys.dealFavorites(dealId) : ["portal", "deal", "", "favorites"],
     queryFn: () => portalService.getDealFavorites(dealId!),
     enabled: enabled(dealId),
+  });
+}
+
+
+export function usePortalDealRecommendations(dealId: string | undefined) {
+  const { isAuthenticated } = usePortalAuth();
+  return useQuery<PortalPropertySummary[]>({
+    queryKey: portalKeys.dealRecommendations(dealId ?? ""),
+    queryFn: async ({ signal }) => {
+      const data = await portalService.getDealRecommendations(dealId!, { signal });
+      return Array.isArray(data) ? data : [];
+    },
+    enabled: isAuthenticated && enabled(dealId),
   });
 }
