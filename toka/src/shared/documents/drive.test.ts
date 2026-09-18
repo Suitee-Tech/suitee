@@ -222,8 +222,11 @@ describe("buildDocumentDrive — contagens", () => {
     expect(drive.counts.collections).toEqual({
       all: 4,
       recent: 1,
-      waiting: 1,
+      // Doc 2 tem status "pendente_assinatura": entrou mesmo em fluxo.
+      awaiting: 1,
+      not_started: 0,
       signed: 1,
+      not_required: 0,
       draft: 1,
       attention: 1,
     });
@@ -263,6 +266,121 @@ describe("buildDocumentDrive — contagens", () => {
   });
 });
 
+describe("classificação de assinatura", () => {
+  const states = (docs: ContractDocument[]) =>
+    buildDocumentDrive(docs, resolver, NOW).entries.map((entry) => entry.signatureState);
+
+  it("arquivo de apoio não vira pendência de assinatura", () => {
+    expect(
+      states([
+        makeDocument({ id: "foto", entityType: "property", entityId: "pr-1", category: "foto", status: "pendente" }),
+        makeDocument({ id: "matricula", entityType: "property", entityId: "pr-1", category: "juridico", status: "pendente" }),
+        makeDocument({ id: "comprovante", category: "comprovante", status: "pendente" }),
+        makeDocument({ id: "planilha", source: "manual", category: "outros", status: "pendente" }),
+      ]),
+    ).toEqual(["not_required", "not_required", "not_required", "not_required"]);
+  });
+
+  it("contrato exige assinatura mesmo sem envelope criado", () => {
+    const drive = buildDocumentDrive(
+      [makeDocument({ id: "contrato", contractId: "ct-1", category: "contrato", status: "pendente" })],
+      resolver,
+      NOW,
+    );
+
+    expect(drive.entries[0].signatureState).toBe("not_started");
+    expect(drive.entries[0].signatureLabel).toBe("Assinatura não iniciada");
+    expect(drive.counts.collections.not_started).toBe(1);
+    expect(drive.counts.collections.not_required).toBe(0);
+  });
+
+  it("aditivo e procuração também exigem assinatura por natureza", () => {
+    expect(
+      states([
+        makeDocument({ id: "aditivo", category: "aditivo", status: "pendente" }),
+        makeDocument({ id: "procuracao", category: "procuracao", status: "pendente" }),
+        makeDocument({ id: "notificacao", category: "notificacao", status: "pendente" }),
+      ]),
+    ).toEqual(["not_started", "not_started", "not_started"]);
+  });
+
+  it("signatários definem o estágio do fluxo", () => {
+    expect(
+      states([
+        makeDocument({
+          id: "aguardando",
+          category: "contrato",
+          status: "pendente",
+          signers: [{ id: "s1", name: "A", email: "a@x.com", role: "locador", status: "pendente" }],
+        }),
+        makeDocument({
+          id: "parcial",
+          category: "contrato",
+          status: "pendente",
+          signers: [
+            { id: "s1", name: "A", email: "a@x.com", role: "locador", status: "assinado" },
+            { id: "s2", name: "B", email: "b@x.com", role: "locatario", status: "pendente" },
+          ],
+        }),
+        makeDocument({
+          id: "concluido",
+          category: "contrato",
+          status: "pendente",
+          signers: [{ id: "s1", name: "A", email: "a@x.com", role: "locador", status: "assinado" }],
+        }),
+      ]),
+    ).toEqual(["awaiting", "partially_signed", "signed"]);
+  });
+
+  it("um comprovante com signatários passa a exigir assinatura", () => {
+    expect(
+      states([
+        makeDocument({
+          id: "comprovante-assinado",
+          category: "comprovante",
+          status: "pendente",
+          signers: [{ id: "s1", name: "A", email: "a@x.com", role: "testemunha", status: "pendente" }],
+        }),
+      ]),
+    ).toEqual(["awaiting"]);
+  });
+
+  it("status explícito de assinatura vence a categoria", () => {
+    expect(states([makeDocument({ id: "foto-assinada", category: "foto", status: "assinado" })])).toEqual(["signed"]);
+    expect(states([makeDocument({ id: "foto-pendente", category: "foto", status: "pendente_assinatura" })])).toEqual([
+      "awaiting",
+    ]);
+  });
+
+  it("rascunho, expirado e cancelado têm precedência sobre a assinatura", () => {
+    expect(
+      states([
+        makeDocument({ id: "rascunho", category: "contrato", status: "rascunho" }),
+        makeDocument({ id: "expirado", category: "contrato", status: "expirado" }),
+        makeDocument({ id: "cancelado", category: "contrato", status: "cancelado" }),
+      ]),
+    ).toEqual(["draft", "expired", "cancelled"]);
+  });
+
+  it("as coleções separam o que foi enviado do que nem foi enviado", () => {
+    const drive = buildDocumentDrive(
+      [
+        makeDocument({ id: "foto", category: "foto", status: "pendente" }),
+        makeDocument({ id: "enviado", category: "contrato", status: "pendente_assinatura" }),
+        makeDocument({ id: "nao-enviado", category: "contrato", status: "pendente" }),
+        makeDocument({ id: "assinado", category: "contrato", status: "assinado" }),
+      ],
+      resolver,
+      NOW,
+    );
+
+    expect(drive.counts.collections.awaiting).toBe(1);
+    expect(drive.counts.collections.not_started).toBe(1);
+    expect(drive.counts.collections.signed).toBe(1);
+    expect(drive.counts.collections.not_required).toBe(1);
+  });
+});
+
 describe("filtro por pasta", () => {
   const drive = buildDocumentDrive(
     [
@@ -299,11 +417,18 @@ describe("filtro por pasta", () => {
   });
 
   it("a coleção de recentes respeita a janela de 7 dias", () => {
-    const old = makeDocument({ id: "antigo", uploadDate: "2026-01-01T12:00:00Z" });
-    const fresh = makeDocument({ id: "novo", uploadDate: "2026-09-18T09:00:00Z" });
+    const recentDrive = buildDocumentDrive(
+      [
+        makeDocument({ id: "antigo", uploadDate: "2026-01-01T12:00:00Z" }),
+        makeDocument({ id: "novo", uploadDate: "2026-09-18T09:00:00Z" }),
+      ],
+      resolver,
+      NOW,
+    );
+    const [antigo, novo] = recentDrive.entries;
 
-    expect(matchesCollection(old, "recent", NOW)).toBe(false);
-    expect(matchesCollection(fresh, "recent", NOW)).toBe(true);
+    expect(matchesCollection(antigo, "recent", NOW)).toBe(false);
+    expect(matchesCollection(novo, "recent", NOW)).toBe(true);
   });
 });
 

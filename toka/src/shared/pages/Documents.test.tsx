@@ -128,6 +128,18 @@ const DOCUMENTS = [
     uploaded_by: "9feafe7e-cbc4-94f4-9b8f-cc7a9c1c3bcc",
     upload_date: "2026-08-01T12:00:00Z",
   }),
+  // Arquivo de apoio: o backend grava status "pendente" em todo upload, mas
+  // uma foto de fachada não passa por fluxo de assinatura nenhum.
+  makeDto({
+    id: "5",
+    name: "Fachada do imóvel.jpg",
+    category: "foto",
+    status: "pendente",
+    entity_id: "pr-1",
+    entity_type: "property",
+    uploaded_by: "bruno@imob.com",
+    upload_date: "2026-09-15T12:00:00Z",
+  }),
 ];
 
 function renderPage() {
@@ -165,7 +177,8 @@ describe("Central de Documentos — drive por origem", () => {
 
     expect(await screen.findByText("Contrato assinado — locação")).toBeInTheDocument();
     expect(screen.getByText("Vanessa Rodrigues Melo · Apartamento dos Ipê")).toBeInTheDocument();
-    expect(screen.getByText("Casa Rua Itapetinga")).toBeInTheDocument();
+    // Dois documentos (extrato + foto) apontam para o mesmo imóvel.
+    expect(screen.getAllByText("Casa Rua Itapetinga").length).toBe(2);
     expect(screen.getByText("Lucas Mendes Barros")).toBeInTheDocument();
 
     // Nunca expõe o id cru do responsável nem um separador vazio.
@@ -228,8 +241,9 @@ describe("Central de Documentos — drive por origem", () => {
     expect(screen.getAllByText("Contratos").length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText("Imóveis").length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText("Clientes").length).toBeGreaterThanOrEqual(2);
-    // Cada seção declara quantos documentos entrega (4 origens, 1 doc cada).
-    expect(screen.getAllByText("1 documento").length).toBe(4);
+    // Cada seção declara quantos documentos entrega (4 origens; Imóveis com 2).
+    expect(screen.getAllByText("1 documento").length).toBe(3);
+    expect(screen.getByText("2 documentos")).toBeInTheDocument();
     expect(screen.getAllByText("Sem vínculo").length).toBeGreaterThanOrEqual(2);
   });
 
@@ -243,6 +257,52 @@ describe("Central de Documentos — drive por origem", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /Limpar filtros/ })[0]);
 
     expect(await screen.findByText("Contrato assinado — locação")).toBeInTheDocument();
+  });
+
+  it("não rotula arquivo de apoio como aguardando assinatura", async () => {
+    renderPage();
+    await screen.findByText("Fachada do imóvel.jpg");
+
+    // A foto aparece com o rótulo correto e NÃO entra em "Aguardando assinatura".
+    const sidebar = screen.getByRole("navigation");
+    const notRequiredRow = within(sidebar).getByText("Não exige assinatura").closest("button") as HTMLElement;
+    expect(within(notRequiredRow).getByText("1")).toBeInTheDocument();
+
+    const awaitingRow = within(sidebar).getByText("Aguardando assinatura").closest("button") as HTMLElement;
+    expect(within(awaitingRow).getByText("2")).toBeInTheDocument();
+
+    fireEvent.click(within(sidebar).getByText("Não exige assinatura"));
+
+    await waitFor(() => {
+      expect(screen.getByText("Fachada do imóvel.jpg")).toBeInTheDocument();
+      expect(screen.queryByText("extrato-a8f46eb1.pdf")).not.toBeInTheDocument();
+      expect(screen.queryByText("Contrato assinado — locação")).not.toBeInTheDocument();
+    });
+  });
+
+  it("separa o contrato enviado para assinatura do contrato que ninguém enviou", async () => {
+    mocks.getAll.mockResolvedValue({
+      data: [
+        ...DOCUMENTS,
+        makeDto({ id: "6", name: "Contrato de venda (minuta).docx", category: "contrato", status: "pendente" }),
+      ],
+      meta: { total: DOCUMENTS.length + 1 },
+    });
+
+    renderPage();
+    await screen.findByText("Contrato de venda (minuta).docx");
+
+    const sidebar = screen.getByRole("navigation");
+    const notStartedRow = within(sidebar).getByText("Assinatura não iniciada").closest("button") as HTMLElement;
+    expect(within(notStartedRow).getByText("1")).toBeInTheDocument();
+
+    fireEvent.click(within(sidebar).getByText("Assinatura não iniciada"));
+
+    await waitFor(() => {
+      expect(screen.getByText("Contrato de venda (minuta).docx")).toBeInTheDocument();
+      expect(screen.queryByText("Contrato assinado — locação")).not.toBeInTheDocument();
+    });
+    expect(screen.getAllByText("Assinatura não iniciada").length).toBeGreaterThanOrEqual(2);
   });
 
   it("esconde pastas vazias e mantém a origem sempre com o vínculo explícito", async () => {
