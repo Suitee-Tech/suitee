@@ -123,7 +123,7 @@ describe("DocumentFolderTree", () => {
     const { onSelect } = renderTree();
 
     fireEvent.click(screen.getByText("Aguardando assinatura"));
-    expect(onSelect).toHaveBeenCalledWith({ kind: "collection", id: "waiting" });
+    expect(onSelect).toHaveBeenCalledWith({ kind: "collection", id: "awaiting" });
   });
 
   it("expande a origem e permite escolher o registro específico", () => {

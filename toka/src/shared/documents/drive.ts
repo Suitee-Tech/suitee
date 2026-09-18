@@ -1,8 +1,8 @@
 import type { LucideIcon } from "lucide-react";
-import { AlertTriangle, CheckCircle2, Clock, FileSignature, FolderOpen, Files } from "lucide-react";
+import { Ban, BadgeCheck, Clock, FileSignature, FileText, FolderOpen, Files, Hourglass } from "lucide-react";
 import { t } from "../lib/i18n";
-import { getCategoryMeta, getStatusMeta } from "../lib/documents";
-import type { ContractDocument, DocumentCategory, DocumentStatus } from "../types/contractDocument";
+import { getCategoryMeta } from "../lib/documents";
+import type { ContractDocument, DocumentCategory } from "../types/contractDocument";
 import {
   getDocumentOrigin,
   getDocumentOriginLabel,
@@ -11,16 +11,35 @@ import {
   type DocumentOriginId,
 } from "./origins";
 import type { DocumentActor, DocumentReference, DocumentReferenceResolver } from "./references";
+import {
+  getSignatureStateMeta,
+  isSignatureOpen,
+  resolveSignatureState,
+  type DocumentSignatureState,
+} from "./signature";
 
 /** Janela usada pela coleção "Adicionados recentemente". */
 export const RECENT_WINDOW_DAYS = 7;
 
 /**
- * Coleções inteligentes: recortes por estado do documento (assinatura,
- * vínculo pendente...). São o primeiro nível do drive porque respondem à
- * pergunta "o que precisa da minha atenção agora?".
+ * Coleções inteligentes: recortes por estado do documento. São o primeiro
+ * nível do drive porque respondem à pergunta "o que precisa da minha atenção
+ * agora?".
+ *
+ * As coleções de assinatura são separadas de propósito. "Aguardando
+ * assinatura" é só o que já foi enviado; "Assinatura não iniciada" é o
+ * contrato/aditivo que exige assinatura e ninguém enviou; "Não exige
+ * assinatura" é o arquivo de apoio que nunca passará por fluxo nenhum.
  */
-export type DocumentCollectionId = "all" | "recent" | "waiting" | "signed" | "draft" | "attention";
+export type DocumentCollectionId =
+  | "all"
+  | "recent"
+  | "awaiting"
+  | "not_started"
+  | "signed"
+  | "not_required"
+  | "draft"
+  | "attention";
 
 export interface DocumentCollectionDefinition {
   id: DocumentCollectionId;
@@ -32,17 +51,21 @@ export interface DocumentCollectionDefinition {
 const COLLECTION_ICONS: Record<DocumentCollectionId, LucideIcon> = {
   all: FolderOpen,
   recent: Clock,
-  waiting: AlertTriangle,
-  signed: CheckCircle2,
+  awaiting: Hourglass,
+  not_started: FileSignature,
+  signed: BadgeCheck,
+  not_required: FileText,
   draft: Files,
-  attention: FileSignature,
+  attention: Ban,
 };
 
 export const DOCUMENT_COLLECTION_IDS: readonly DocumentCollectionId[] = [
   "all",
   "recent",
-  "waiting",
+  "awaiting",
+  "not_started",
   "signed",
+  "not_required",
   "draft",
   "attention",
 ] as const;
@@ -111,8 +134,11 @@ export function documentFolderKeyToString(key: DocumentFolderKey): string {
 const LEGACY_FOLDER_KEY_ALIASES: Record<string, string> = {
   all: "collection:all",
   "smart:recent": "collection:recent",
-  "smart:waiting": "collection:waiting",
+  "smart:waiting": "collection:awaiting",
   "smart:rascunho": "collection:draft",
+  // Chaves gravadas pela primeira versão do drive, quando "Aguardando
+  // assinatura" ainda misturava documentos sem fluxo de assinatura.
+  "collection:waiting": "collection:awaiting",
 };
 
 export function normalizeFolderKeyString(key: string): string {
@@ -135,7 +161,9 @@ export interface DriveEntry {
   reference: DocumentReference;
   actor: DocumentActor;
   categoryLabel: string;
-  statusLabel: string;
+  /** Estado real de assinatura — não confundir com `doc.status` cru. */
+  signatureState: DocumentSignatureState;
+  signatureLabel: string;
   /** Texto normalizado usado pela busca livre. */
   searchText: string;
 }
@@ -168,8 +196,10 @@ export function summarizeDriveEntries(
   const collections: Record<DocumentCollectionId, number> = {
     all: 0,
     recent: 0,
-    waiting: 0,
+    awaiting: 0,
+    not_started: 0,
     signed: 0,
+    not_required: 0,
     draft: 0,
     attention: 0,
   };
@@ -181,7 +211,7 @@ export function summarizeDriveEntries(
 
   for (const entry of entries) {
     for (const collection of DOCUMENT_COLLECTION_IDS) {
-      if (matchesCollection(entry.doc, collection, now)) collections[collection] += 1;
+      if (matchesCollection(entry, collection, now)) collections[collection] += 1;
     }
     categories[entry.doc.category] = (categories[entry.doc.category] ?? 0) + 1;
     origins[entry.origin] = (origins[entry.origin] ?? 0) + 1;
@@ -215,18 +245,6 @@ export function summarizeDriveEntries(
   return { counts: { total: entries.length, collections, categories, origins, tags }, entitiesByOrigin };
 }
 
-function isStatusWaiting(status: DocumentStatus): boolean {
-  return status === "pendente_assinatura" || status === "parcialmente_assinado";
-}
-
-function isStatusDraft(status: DocumentStatus): boolean {
-  return status === "rascunho" || status === "pendente";
-}
-
-function isStatusAttention(status: DocumentStatus): boolean {
-  return status === "expirado" || status === "cancelado";
-}
-
 function uploadTimestamp(doc: ContractDocument): number {
   const raw = doc.uploadDate || doc.createdAt || "";
   const ts = Date.parse(raw);
@@ -239,20 +257,33 @@ export function isRecentlyAdded(doc: ContractDocument, now: number = Date.now())
   return now - ts <= RECENT_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 }
 
-export function matchesCollection(doc: ContractDocument, collection: DocumentCollectionId, now: number = Date.now()): boolean {
+/**
+ * A coleção é decidida pelo estado de assinatura, não pelo status cru: é isso
+ * que impede uma foto de fachada de aparecer como "aguardando assinatura".
+ */
+export function matchesCollection(
+  entry: DriveEntry,
+  collection: DocumentCollectionId,
+  now: number = Date.now(),
+): boolean {
+  const state = entry.signatureState;
   switch (collection) {
     case "all":
       return true;
     case "recent":
-      return isRecentlyAdded(doc, now);
-    case "waiting":
-      return isStatusWaiting(doc.status);
+      return isRecentlyAdded(entry.doc, now);
+    case "awaiting":
+      return isSignatureOpen(state);
+    case "not_started":
+      return state === "not_started";
     case "signed":
-      return doc.status === "assinado";
+      return state === "signed";
+    case "not_required":
+      return state === "not_required";
     case "draft":
-      return isStatusDraft(doc.status);
+      return state === "draft";
     case "attention":
-      return isStatusAttention(doc.status);
+      return state === "expired" || state === "cancelled";
     default:
       return true;
   }
@@ -273,7 +304,8 @@ function buildEntry(doc: ContractDocument, resolver: DocumentReferenceResolver):
   const origin = resolveDocumentOrigin(doc);
   const actor = resolver.resolveActor(doc.uploadedBy);
   const categoryLabel = getCategoryMeta(doc.category).label;
-  const statusLabel = getStatusMeta(doc.status).label;
+  const signatureState = resolveSignatureState(doc);
+  const signatureLabel = getSignatureStateMeta(signatureState).label;
 
   const searchText = normalizeSearchText(
     [
@@ -281,7 +313,7 @@ function buildEntry(doc: ContractDocument, resolver: DocumentReferenceResolver):
       doc.notes ?? "",
       doc.fileType,
       categoryLabel,
-      statusLabel,
+      signatureLabel,
       getDocumentOriginLabel(origin),
       reference.label,
       reference.detail,
@@ -296,7 +328,7 @@ function buildEntry(doc: ContractDocument, resolver: DocumentReferenceResolver):
       .join(" "),
   );
 
-  return { doc, origin, reference, actor, categoryLabel, statusLabel, searchText };
+  return { doc, origin, reference, actor, categoryLabel, signatureState, signatureLabel, searchText };
 }
 
 /** Constrói o índice do drive: entradas normalizadas + contagens exatas. */
@@ -313,7 +345,7 @@ export function buildDocumentDrive(
 export function matchesFolder(entry: DriveEntry, folder: DocumentFolderKey, now: number = Date.now()): boolean {
   switch (folder.kind) {
     case "collection":
-      return matchesCollection(entry.doc, folder.id, now);
+      return matchesCollection(entry, folder.id, now);
     case "category":
       return entry.doc.category === folder.category;
     case "origin":
@@ -409,8 +441,9 @@ export function groupDriveEntries(
         label = entry.categoryLabel;
         break;
       case "status":
-        key = entry.doc.status;
-        label = entry.statusLabel;
+        key = entry.signatureState;
+        label = entry.signatureLabel;
+        hint = getSignatureStateMeta(entry.signatureState).description;
         break;
       case "actor":
         key = entry.actor.label;

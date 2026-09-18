@@ -5480,8 +5480,8 @@
     "semantic_hash": "b18a6e49cc8072d5e14d51b686a411cc"
   },
   "toka/src/app/lib/documents.test.ts": {
-    "mtime": 1789737197.0158312,
-    "ast_hash": "4a0eabe86596569f4970985e4d161fce",
+    "mtime": 1789739604.3858416,
+    "ast_hash": "d197d93076874e65de37a57174152ba2",
     "semantic_hash": ""
   },
   "toka/src/app/lib/documents.ts": {
@@ -7415,8 +7415,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/documents/DocumentGridCard.tsx": {
-    "mtime": 1789737008.7412686,
-    "ast_hash": "a0eabc974647e420cce3f8d5be94dfb7",
+    "mtime": 1789738985.2994604,
+    "ast_hash": "c1c3eb30c534074212fb2b20cd0b2698",
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/CashflowChart.tsx": {
@@ -7805,8 +7805,8 @@
     "semantic_hash": "c8dc862b61b732991b3bdd08973a0170"
   },
   "toka/src/shared/lib/documents.ts": {
-    "mtime": 1785013864.0396411,
-    "ast_hash": "c79d32a353afebc67019f849695fbaa2",
+    "mtime": 1789738980.7219963,
+    "ast_hash": "984f9ff5418219944946ba5a609b3c18",
     "semantic_hash": ""
   },
   "toka/src/shared/lib/i18n/index.ts": {
@@ -7815,8 +7815,8 @@
     "semantic_hash": "9b78b0ac768887f1f7cf1232543286c8"
   },
   "toka/src/shared/lib/i18n/pt-BR.ts": {
-    "mtime": 1789736863.2521405,
-    "ast_hash": "b0e418a0e8027339e5a24266402aa876",
+    "mtime": 1789738874.9127078,
+    "ast_hash": "bbc165516b230c1a7b174ad4df86b175",
     "semantic_hash": ""
   },
   "toka/src/shared/lib/lancamentos/divergence.ts": {
@@ -7945,8 +7945,8 @@
     "semantic_hash": "2a928094bc54bde211924026bbacbc59"
   },
   "toka/src/shared/pages/Documents.tsx": {
-    "mtime": 1789737659.2380497,
-    "ast_hash": "4dceb1df37902a0642d9ad1249e31456",
+    "mtime": 1789740257.705103,
+    "ast_hash": "74aa358b1eca8eadf0a36bec68adf7fc",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Empresas.tsx": {
@@ -12990,18 +12990,18 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/documents/DocumentFolderTree.test.tsx": {
-    "mtime": 1789737731.2089114,
-    "ast_hash": "8031658fa8269b859bccd0c232b1db30",
+    "mtime": 1789739973.5318482,
+    "ast_hash": "c97dd491e6d56ce51b311376c8f3b59b",
     "semantic_hash": ""
   },
   "toka/src/shared/documents/drive.test.ts": {
-    "mtime": 1789737581.9921923,
-    "ast_hash": "9944f48b672fe6825fb6851170f90162",
+    "mtime": 1789739990.9739053,
+    "ast_hash": "884d40359db6b0b0aba04382e676641a",
     "semantic_hash": ""
   },
   "toka/src/shared/documents/drive.ts": {
-    "mtime": 1789737827.9817162,
-    "ast_hash": "d548a547a837973b64539b4322558d38",
+    "mtime": 1789738910.4666674,
+    "ast_hash": "54da22e865a6de634d1ec2f77fb3a00a",
     "semantic_hash": ""
   },
   "toka/src/shared/documents/origins.test.ts": {
@@ -13020,13 +13020,18 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Documents.test.tsx": {
-    "mtime": 1789737267.7847903,
-    "ast_hash": "7eca8486236b154eb5cb9f3356d19bdb",
+    "mtime": 1789740070.7245305,
+    "ast_hash": "8bfef3d8928b563e4c74294222dd924c",
     "semantic_hash": ""
   },
   "toka/src/shared/utils/chargeComposition.ts": {
     "mtime": 1789718328.1681533,
     "ast_hash": "fb56ce7a771ae489e9f43d663967659f",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/documents/signature.ts": {
+    "mtime": 1789738868.2542243,
+    "ast_hash": "65d46d924249eea55b6687367d15dadd",
     "semantic_hash": ""
   }
 }

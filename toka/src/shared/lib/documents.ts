@@ -119,9 +119,18 @@ export function getSafeDocumentFallbackUrl(fileUrl: string | null | undefined): 
   }
 }
 
+/**
+ * Normaliza o status vindo do backend para o vocabulário da UI.
+ *
+ * `pendente` **não** é convertido em `pendente_assinatura`: o backend grava
+ * `pendente` em todo upload genérico (`document.New`), enquanto
+ * `pendente_assinatura` só aparece quando o documento entrou de fato em um
+ * fluxo de assinatura. Colapsar os dois fazia foto, comprovante e planilha
+ * aparecerem como "aguardando assinatura". Quem decide se há assinatura
+ * pendente é `shared/documents/signature.ts`.
+ */
 export function normalizeBackendStatus(raw: string | undefined | null): DocumentStatus {
   if (!raw) return "rascunho";
-  if (raw === "pendente") return "pendente_assinatura";
   if ((DOCUMENT_STATUSES as readonly string[]).includes(raw)) return raw as DocumentStatus;
   return "rascunho";
 }
