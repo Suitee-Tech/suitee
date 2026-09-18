@@ -118,6 +118,41 @@ function bufferToBase64(buffer: ArrayBuffer): string {
 }
 
 describe('fillDocxTemplate', () => {
+  it('detects and renders computed dates from root and local loop bases', () => {
+    const template = createDocxBase64(
+      '<w:p><w:r><w:t>{{current_date_plus_30_days}} ' +
+      '{{#buyers}}{{name}}: {{current_date_plus_5_business_days}} ' +
+      '{{contract_start_date_plus_1_months_iso}}; {{/buyers}}</w:t></w:r></w:p>',
+    );
+    const data = {
+      current_date: '2026-09-17',
+      contract_start_date: '2026-01-31',
+      buyers: [{ name: 'Maria', contract_start_date: '2026-03-31' }, { name: 'João' }],
+    };
+
+    expect(extractDocxTemplateVariables(template, data)).toEqual([
+      'current_date_plus_30_days', 'buyers', 'current_date_plus_5_business_days',
+    ]);
+    const text = readDocumentText(fillDocxTemplate(template, data));
+    expect(text).toContain('17/10/2026');
+    expect(text).toContain('Maria: 24/09/2026 2026-04-30;');
+    expect(text).toContain('João: 24/09/2026 2026-02-28;');
+  });
+
+  it('preserves explicit computed-date overrides and unresolved tokens', () => {
+    const template = createDocxBase64(
+      '<w:p><w:r><w:t>{{current_date_plus_30_days}} ' +
+      '{{current_date_plus_1_days_iso}} {{contract_end_date_plus_1_days}}</w:t></w:r></w:p>',
+    );
+    const text = readDocumentText(fillDocxTemplate(template, {
+      current_date: '2026-09-17',
+      current_date_plus_30_days: 'Vencimento acordado',
+      [DOCX_SCALAR_OVERRIDES_KEY]: { current_date_plus_1_days_iso: 'Data revisada' },
+    }));
+
+    expect(text).toContain('Vencimento acordado Data revisada {{contract_end_date_plus_1_days}}');
+  });
+
   it('renders a variable immediately followed by document text', () => {
     const template = createDocxBase64(
       '<w:p><w:r><w:t>{{guarantee_partner}}</w:t></w:r><w:r><w:t>Para Parceiros de GarantiaAuto</w:t></w:r></w:p>',
@@ -750,6 +785,12 @@ describe('replaceDocxVariable', () => {
 });
 
 describe('resolveTemplateValue', () => {
+  it('calculates dates without replacing own properties or ordinary dotted variables', () => {
+    expect(resolveTemplateValue({ current_date: '2026-09-17' }, 'current_date_plus_30_days')).toBe('17/10/2026');
+    expect(resolveTemplateValue({ current_date: '2026-09-17', current_date_plus_30_days: '' }, 'current_date_plus_30_days')).toBe('');
+    expect(resolveTemplateValue({ current_date: '2026-09-17', current_date_plus_30_days: undefined }, 'current_date_plus_30_days')).toBeUndefined();
+  });
+
   it('prefers explicit dotted overrides and otherwise traverses objects', () => {
     expect(resolveTemplateValue({ buyer: { name: 'Maria' } }, 'buyer.name')).toBe('Maria');
     expect(resolveTemplateValue({ buyer: { name: 'Maria' }, 'buyer.name': 'Ana' }, 'buyer.name')).toBe('Ana');

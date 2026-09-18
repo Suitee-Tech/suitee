@@ -6685,8 +6685,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/context/PortalDealsContext.tsx": {
-    "mtime": 1788530494.2615533,
-    "ast_hash": "1d4c4cfdd266db1a124c4a2db6513e51",
+    "mtime": 1789670210.414745,
+    "ast_hash": "2bf2df6f5c0cfad6eebdcdcd1c3189af",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/hooks/queryKeys.ts": {
@@ -6700,14 +6700,14 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/hooks/useDealResources.ts": {
-    "mtime": 1780360462.7655962,
-    "ast_hash": "fe45ebfeb44585ec6e0ee9f135e24e6b",
-    "semantic_hash": "fe45ebfeb44585ec6e0ee9f135e24e6b"
+    "mtime": 1789669861.1357303,
+    "ast_hash": "0279ddd468de9d7598d1c21e8806f30e",
+    "semantic_hash": ""
   },
   "toka/src/apps/portal/hooks/useDeals.ts": {
-    "mtime": 1780360470.657075,
-    "ast_hash": "528af37b33e75546621abcd4a0be4165",
-    "semantic_hash": "528af37b33e75546621abcd4a0be4165"
+    "mtime": 1789669861.135299,
+    "ast_hash": "7135c62699302dfbdca1285a6af18142",
+    "semantic_hash": ""
   },
   "toka/src/apps/portal/hooks/usePortalChannels.ts": {
     "mtime": 1789582265.7106564,
@@ -6740,13 +6740,13 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDashboard.tsx": {
-    "mtime": 1789615529.3573785,
-    "ast_hash": "872faa6bd40595950ff7ae7077e13d8f",
+    "mtime": 1789670429.594532,
+    "ast_hash": "b1dd7ef81c49c34877d2dd267dad6780",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDealDetail.tsx": {
-    "mtime": 1789664929.5676813,
-    "ast_hash": "add4d40e355b30e5c2093857364ff50c",
+    "mtime": 1789670369.2991445,
+    "ast_hash": "237e33739074399851ab5074c9b03547",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalFinance.tsx": {
@@ -6830,8 +6830,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/services/portal.service.ts": {
-    "mtime": 1789664929.56264,
-    "ast_hash": "db7950d02d5feddddf22eca3e0d523fb",
+    "mtime": 1789669861.1346653,
+    "ast_hash": "353e7fac8b993993c468bc06a2e73ac7",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/shell/PortalBottomNav.tsx": {
@@ -6870,8 +6870,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/ContractTab.tsx": {
-    "mtime": 1789178780.7854533,
-    "ast_hash": "84062f2043c01cd59b82a6e919ed1588",
+    "mtime": 1789696482.7377331,
+    "ast_hash": "c70d8ed4899320b25aa07e5ccf55768b",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/DocumentationTab.tsx": {
@@ -7385,28 +7385,28 @@
     "semantic_hash": "4ba43e0072115bf39a5a4b04ba10316b"
   },
   "toka/src/shared/components/contract-editor/PreviewVariableForm.tsx": {
-    "mtime": 1789180730.2959526,
-    "ast_hash": "5c1c75a6578be1c13766387992d4ec79",
+    "mtime": 1789699351.1600409,
+    "ast_hash": "10fe8e34d358c0d2f09c851691c12042",
     "semantic_hash": ""
   },
   "toka/src/shared/components/contract-editor/TextToVariablePopover.tsx": {
-    "mtime": 1785981449.9676344,
-    "ast_hash": "3d94725c76e606cc881dc63c35a09956",
+    "mtime": 1789696316.7451677,
+    "ast_hash": "d65ff7be793b7463e9178c6c560fa61f",
     "semantic_hash": ""
   },
   "toka/src/shared/components/contract-editor/VariableChip.tsx": {
-    "mtime": 1785851488.1102214,
-    "ast_hash": "0a3e2b93382f3821fa12733989a02d68",
-    "semantic_hash": "0a3e2b93382f3821fa12733989a02d68"
+    "mtime": 1789696270.1114569,
+    "ast_hash": "722bfd7ed6abfd2e8e08cc43194fd77b",
+    "semantic_hash": ""
   },
   "toka/src/shared/components/contract-editor/VariableMappingDialog.tsx": {
-    "mtime": 1785981380.5080433,
-    "ast_hash": "d8021ca26c49231247c67633feb61fe4",
+    "mtime": 1789696316.828007,
+    "ast_hash": "9497e44db5fba37473c8fc5dad1cda7f",
     "semantic_hash": ""
   },
   "toka/src/shared/components/contract-editor/VariableSidebar.tsx": {
-    "mtime": 1785980280.952228,
-    "ast_hash": "a6b813c7af830acb033a37845940cb4f",
+    "mtime": 1789696585.7117841,
+    "ast_hash": "d3ce2cf6b5fc416287f8f1e6124a71cd",
     "semantic_hash": ""
   },
   "toka/src/shared/components/documents/DocumentFolderTree.tsx": {
@@ -7690,8 +7690,8 @@
     "semantic_hash": "614380a6c8c16d89bb4698695e47f2d2"
   },
   "toka/src/shared/contracts/contractVariables.ts": {
-    "mtime": 1785980280.7181811,
-    "ast_hash": "ecc7347743639b4accfb0deffa2cf3d7",
+    "mtime": 1789696813.116405,
+    "ast_hash": "33f06752cf33c8f59fe14d1952db29df",
     "semantic_hash": ""
   },
   "toka/src/shared/contracts/queries.ts": {
@@ -7780,8 +7780,8 @@
     "semantic_hash": "df30cd1fbec768d4652040e8751065c6"
   },
   "toka/src/shared/hooks/useVariableDetection.ts": {
-    "mtime": 1785980078.2449858,
-    "ast_hash": "8fd656292ded3f0b728c45cad9ac5204",
+    "mtime": 1789696367.9709926,
+    "ast_hash": "064ce24cbf8733b551cf8aa62e67dee9",
     "semantic_hash": ""
   },
   "toka/src/shared/imgproxy.ts": {
@@ -8805,13 +8805,13 @@
     "semantic_hash": "4acfabe54e8cc71c0e205ce16fb671e2"
   },
   "toka/src/shared/utils/contractParties.ts": {
-    "mtime": 1780232410.3377101,
-    "ast_hash": "f5138c29ae04d90a01e7085a24a6d2c8",
-    "semantic_hash": "f5138c29ae04d90a01e7085a24a6d2c8"
+    "mtime": 1789696420.9544399,
+    "ast_hash": "f958bdf8b6884732002fab5a0bb0e676",
+    "semantic_hash": ""
   },
   "toka/src/shared/utils/docx.ts": {
-    "mtime": 1789177433.806687,
-    "ast_hash": "142edf07b1139d31c8d4b31ee6e852fe",
+    "mtime": 1789696224.950222,
+    "ast_hash": "0bf93959865ac4281450dd0907acbad6",
     "semantic_hash": ""
   },
   "toka/src/shared/utils/format.ts": {
@@ -10690,8 +10690,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/contract-editor/PreviewVariableForm.test.tsx": {
-    "mtime": 1785982227.279822,
-    "ast_hash": "9da1d0f370273c721fb49c55d920ce9e",
+    "mtime": 1789699324.983939,
+    "ast_hash": "9bbe9e5da6ef28a786618a2d5141e21d",
     "semantic_hash": ""
   },
   "toka/src/shared/hooks/useDomVariableHighlight.ts": {
@@ -10715,8 +10715,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/utils/docx.test.ts": {
-    "mtime": 1785985790.8313432,
-    "ast_hash": "03c589fa00b6481268d267451ae48c73",
+    "mtime": 1789696277.8978043,
+    "ast_hash": "972007b918bcd2e10b86c0f8a4d4db08",
     "semantic_hash": ""
   },
   "docs/development/build-test-deploy.md": {
@@ -12275,8 +12275,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/ContractTab.test.tsx": {
-    "mtime": 1789178780.7863653,
-    "ast_hash": "5b591b9b837ab773dd8bbf776fd5c973",
+    "mtime": 1789699297.7766018,
+    "ast_hash": "b0150bc0b23e9cecd728e168ea87e3ba",
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/FinanceLoadError.tsx": {
@@ -12485,13 +12485,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/utils/contractVariableData.test.ts": {
-    "mtime": 1789225057.7729504,
-    "ast_hash": "83bb2c46dfb2cfa68ec1a7ece280a486",
+    "mtime": 1789696646.5070455,
+    "ast_hash": "dc1313d99330a95a07e664853c21e5aa",
     "semantic_hash": ""
   },
   "toka/src/shared/utils/contractVariableData.ts": {
-    "mtime": 1789225066.9699214,
-    "ast_hash": "5464368e7b820ee90750bd65ec8026c7",
+    "mtime": 1789696637.3631883,
+    "ast_hash": "0409f6a32495d9c6d6ff9329f3a901fa",
     "semantic_hash": ""
   },
   "toca-ai/internal/services/mcp_client_serialization_test.go": {
@@ -12905,8 +12905,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDealDetail.test.tsx": {
-    "mtime": 1789665217.0486076,
-    "ast_hash": "6821e09ca2f0e9309f622ecf924cbc96",
+    "mtime": 1789670458.3519187,
+    "ast_hash": "f91838457abb597b2e98659c791d7377",
     "semantic_hash": ""
   },
   "toca-deal/internal/api/v1/handlers/deal_handler_portal_visit_actions.go": {
@@ -12927,6 +12927,56 @@
   "toka/src/apps/portal/pages/PortalLogin.test.tsx": {
     "mtime": 1789667434.4903786,
     "ast_hash": "d2356124ad07dcefcb50cf26043e68c2",
+    "semantic_hash": ""
+  },
+  "toka/src/apps/portal/context/PortalDealsContext.test.tsx": {
+    "mtime": 1789670210.4144015,
+    "ast_hash": "dd3468ecddfaf359cda16afa83cb1e51",
+    "semantic_hash": ""
+  },
+  "toka/src/apps/portal/hooks/useDealResources.test.tsx": {
+    "mtime": 1789670238.4955015,
+    "ast_hash": "1276505db240c6352b263c675a317574",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/contract-editor/AdvancedDateVariableBuilder.test.tsx": {
+    "mtime": 1789696365.584527,
+    "ast_hash": "59a2af76a09ef838100482bd78189dd1",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/contract-editor/AdvancedDateVariableBuilder.tsx": {
+    "mtime": 1789696234.0404184,
+    "ast_hash": "c300ff4490e15a468a1140f70009bb40",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/contract-editor/VariableActions.test.tsx": {
+    "mtime": 1789696585.9464204,
+    "ast_hash": "b7f5582b303174c2c0ed3879bba8c245",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/contract-editor/VariableStructureHelp.tsx": {
+    "mtime": 1789696418.2978952,
+    "ast_hash": "b6ace9c5a41a0fbb3acff429747da21a",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/contracts/contractDateVariables.test.ts": {
+    "mtime": 1789699192.425968,
+    "ast_hash": "02e8880a49995db60b8e6472d4e00f3d",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/contracts/contractDateVariables.ts": {
+    "mtime": 1789699192.3525314,
+    "ast_hash": "4b7991768ab2b6689c22902407352ceb",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/contracts/contractVariables.test.ts": {
+    "mtime": 1789696813.1165564,
+    "ast_hash": "b3013278053e24bcd061ad023740bac0",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useVariableDetection.test.tsx": {
+    "mtime": 1789696317.0676992,
+    "ast_hash": "14d797279c47de6e23a8c01a8adbc3a3",
     "semantic_hash": ""
   }
 }

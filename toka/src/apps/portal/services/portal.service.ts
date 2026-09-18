@@ -433,8 +433,8 @@ export const portalService = {
     return normalizePortalUser(unwrapPortalData<any>(response));
   },
 
-  getDeals: async () => {
-    const response = await portalApi.get('/client-portal/deals');
+  getDeals: async (options?: { signal?: AbortSignal }) => {
+    const response = await portalApi.get('/client-portal/deals', { signal: options?.signal });
     return unwrapPortalData(response);
   },
   getOverview: async (): Promise<PortalOverviewLead[]> => {
@@ -472,13 +472,13 @@ export const portalService = {
     return unwrapPortalData<PortalRentalDTO[]>(response);
   },
 
-  getDealById: async (id: string) => {
-    const response = await portalApi.get(`/client-portal/deals/${id}`);
+  getDealById: async (id: string, options?: { signal?: AbortSignal }) => {
+    const response = await portalApi.get(`/client-portal/deals/${id}`, { signal: options?.signal });
     return unwrapPortalData(response);
   },
 
-  getDealProperty: async (id: string): Promise<PortalPropertySummary> => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/property`);
+  getDealProperty: async (id: string, options?: { signal?: AbortSignal }): Promise<PortalPropertySummary> => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/property`, { signal: options?.signal });
     return unwrapPortalData<PortalPropertySummary>(response);
   },
 
@@ -492,13 +492,13 @@ export const portalService = {
     }
   },
 
-  getDealRecommendations: async (id: string): Promise<PortalPropertySummary[]> => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/recommendations`);
+  getDealRecommendations: async (id: string, options?: { signal?: AbortSignal }): Promise<PortalPropertySummary[]> => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/recommendations`, { signal: options?.signal });
     return unwrapPortalData<PortalPropertySummary[]>(response);
   },
 
-  getDealChecklist: async (id: string) => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/checklist`);
+  getDealChecklist: async (id: string, options?: { signal?: AbortSignal }) => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/checklist`, { signal: options?.signal });
     return unwrapPortalData(response);
   },
 
@@ -507,8 +507,8 @@ export const portalService = {
     return unwrapPortalData<DealDTO>(response);
   },
 
-  getDealAppointments: async (id: string) => {
-    const response = await portalApi.get(`/client-portal/deals/${id}/appointments`);
+  getDealAppointments: async (id: string, options?: { signal?: AbortSignal }) => {
+    const response = await portalApi.get(`/client-portal/deals/${id}/appointments`, { signal: options?.signal });
     return unwrapPortalData<PortalAppointment[]>(response);
   },
 
