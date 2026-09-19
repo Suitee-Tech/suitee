@@ -265,7 +265,13 @@ func main() {
 			// Phase 3.2 — auto-charge for maintenance tickets per tenant
 			// policy. The handler is a no-op when payer_role is empty, so
 			// existing tenants without a configured policy keep working.
-			maintenanceHandler := service.NewMaintenanceRequestedEventHandler(chargeService, transferService)
+			// O custo da manutenção entra no próximo documento do responsável:
+			// na próxima cobrança em aberto do inquilino ou no próximo repasse
+			// pendente do proprietário.
+			maintenanceBilling := service.NewMaintenanceBillingService(chargeService, chargeRepo, transferRepo, transferService).
+				WithJournal(journalService).
+				WithTransactions(txService)
+			maintenanceHandler := service.NewMaintenanceRequestedEventHandler(maintenanceBilling)
 			if err := rb.SubscribeWithQueue("toca-financial.maintenance.requested", "maintenance.requested", maintenanceHandler); err != nil {
 				logger.Error("Failed to subscribe to maintenance.requested events", "error", err)
 			} else {
@@ -276,7 +282,7 @@ func main() {
 			// Creates an extra charge for overruns, applies a discount on the
 			// original PENDING charge for underruns, or registers a credit
 			// transaction when the original was already PAID.
-			maintenanceCompletedHandler := service.NewMaintenanceCompletedEventHandler(chargeService, chargeRepo, txService)
+			maintenanceCompletedHandler := service.NewMaintenanceCompletedEventHandler(chargeService, chargeRepo, txService, maintenanceBilling)
 			if err := rb.SubscribeWithQueue("toca-financial.maintenance.completed", "maintenance.completed", maintenanceCompletedHandler); err != nil {
 				logger.Error("Failed to subscribe to maintenance.completed events", "error", err)
 			} else {

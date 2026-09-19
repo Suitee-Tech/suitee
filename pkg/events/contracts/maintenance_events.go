@@ -25,7 +25,16 @@ type MaintenanceRequestedEventPayload struct {
 	// and may be empty if not configured (in which case toca-financial
 	// won't auto-charge).
 	PayerRole string `json:"payer_role,omitempty"`
-	Timestamp string `json:"timestamp"`
+	// BillingTarget escolhe ONDE o custo entra: "next_charge" (próxima
+	// cobrança em aberto do contrato), "next_transfer" (próximo repasse
+	// pendente do proprietário) ou "standalone" (cobrança avulsa). Vazio
+	// mantém o comportamento derivado do payer_role.
+	BillingTarget string `json:"billing_target,omitempty"`
+	// AdvancedBy diz quem pagou o fornecedor: "imobiliaria" (default),
+	// "proprietario" ou "inquilino". Define a natureza do valor — o custo é de
+	// terceiro, e a imobiliária só adianta e recebe de volta.
+	AdvancedBy string `json:"advanced_by,omitempty"`
+	Timestamp     string `json:"timestamp"`
 }
 
 type MaintenanceRequestedEvent struct {
@@ -60,8 +69,13 @@ type MaintenanceCompletedEventPayload struct {
 	RequesterLeadID string  `json:"requester_lead_id,omitempty"`
 	Category        string  `json:"category,omitempty"`
 	PayerRole       string  `json:"payer_role,omitempty"`
-	EstimatedCost   float64 `json:"estimated_cost,omitempty"`
-	ActualCost      float64 `json:"actual_cost"`
+	// BillingTarget espelha o destino escolhido na requisição (next_charge,
+	// next_transfer ou standalone).
+	BillingTarget string `json:"billing_target,omitempty"`
+	// AdvancedBy espelha quem pagou o fornecedor na requisição.
+	AdvancedBy string  `json:"advanced_by,omitempty"`
+	EstimatedCost float64 `json:"estimated_cost,omitempty"`
+	ActualCost    float64 `json:"actual_cost"`
 	CompletedAt     string  `json:"completed_at"`
 	Timestamp       string  `json:"timestamp"`
 }

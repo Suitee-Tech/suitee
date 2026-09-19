@@ -2,6 +2,7 @@ package transaction
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -206,6 +207,17 @@ func New(contractID string, txType Type, description string, value float64, date
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
+}
+
+// NewCreditNote registra uma nota de crédito: devolução de valor de terceiro
+// recebido a maior (ex.: manutenção cobrada acima do custo final). É o único
+// posting negativo fora do Reverse — a direção continua vindo do Type, e a
+// nota não é receita nem despesa: apenas desfaz o valor que não pertencia à
+// imobiliária.
+func NewCreditNote(contractID, description string, amount float64, date time.Time, tenantID string) *Transaction {
+	tx := New(contractID, TypeEstorno, description, -math.Abs(amount), date, tenantID)
+	tx.Status = StatusPending
+	return tx
 }
 
 // NewFromMoney creates a Transaction using a Money value object (cents

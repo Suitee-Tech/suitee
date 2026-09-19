@@ -193,6 +193,15 @@ func unlinkedManualRevenuePredicate(alias string) string {
 	)`
 }
 
+// cashFlowByDaySQL uniformiza as fontes de caixa em (day, inflow, outflow):
+// recebimentos de cobranças, repasses, saques, transações avulsas, notas de
+// crédito e — pelo marcador explícito — os movimentos que só existem no razão.
+// journalEntryDateSQL usa a data econômica do lançamento, com a data de
+// criação como fallback para entradas legadas.
+func journalEntryDateSQL(alias string) string {
+	return `COALESCE(NULLIF(` + alias + `.metadata->>'date', '')::timestamptz, ` + alias + `.created_at)`
+}
+
 func transactionCashDateSQL(alias string) string {
 	return `COALESCE(NULLIF(` + alias + `.metadata->>'payment_date', '')::timestamptz, ` + alias + `.created_at)`
 }
@@ -630,8 +639,33 @@ func transactionCashOutflowCentsSQL(alias string) string {
 // despesa/repasse/comissão liquidados). Granularidade
 // week/month é responsabilidade do service (ele reagrega a série diária).
 func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, tenantID string, from, to time.Time) ([]report.CashFlowEntry, error) {
-	// CTE-friendly: três fontes uniformizadas como (day, kind, cents).
-	query := `
+	rows, err := r.db.QueryContext(ctx, cashFlowByDaySQL(), tenantID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]report.CashFlowEntry, 0)
+	for rows.Next() {
+		var day time.Time
+		var inflow, outflow int64
+		if err := rows.Scan(&day, &inflow, &outflow); err != nil {
+			return nil, err
+		}
+		out = append(out, report.CashFlowEntry{
+			Period:       day.Format("2006-01-02"),
+			InflowCents:  inflow,
+			OutflowCents: outflow,
+			NetCents:     inflow - outflow,
+		})
+	}
+	return out, rows.Err()
+}
+
+// cashFlowByDaySQL uniformiza as fontes de caixa em (day, inflow, outflow):
+// recebimentos de cobranças, repasses, saques, transações avulsas, notas de
+// crédito e — pelo marcador explícito — os movimentos que só existem no razão.
+func cashFlowByDaySQL() string {
+	return `
 		WITH inflows AS (
 			SELECT DATE_TRUNC('day', receipt.paid_at) AS day,
 			       receipt.cents
@@ -668,7 +702,7 @@ func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, t
 		),
 		inflows_manual AS (
 			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("manual_tx") + `) AS day,
-			       ABS(ROUND(COALESCE(NULLIF(manual_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			       ROUND(COALESCE(NULLIF(manual_tx.metadata->>'value', '')::numeric, 0) * 100)::bigint AS cents
 			FROM financial.transactions manual_tx
 			WHERE manual_tx.tenant_id::text = $1::text
 			  AND manual_tx.deleted_at IS NULL
@@ -676,6 +710,55 @@ func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, t
 			  AND ` + canonicalFinancialStatusSQL("manual_tx") + ` IN ('PAID', 'REVERSED')
 			  AND ` + transactionCashDateSQL("manual_tx") + ` BETWEEN $2 AND $3
 			  AND ` + unlinkedManualRevenuePredicate("manual_tx") + `
+			  AND ROUND(COALESCE(NULLIF(manual_tx.metadata->>'value', '')::numeric, 0) * 100)::bigint > 0
+		),
+		-- Nota de crédito avulsa (estorno sem transação original): devolução de
+		-- valor de terceiro retido a maior, saída de caixa quando liquidada.
+		outflows_credit_notes AS (
+			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("credit_tx") + `) AS day,
+			       ABS(ROUND(COALESCE(NULLIF(credit_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			FROM financial.transactions credit_tx
+			WHERE credit_tx.tenant_id::text = $1::text
+			  AND credit_tx.deleted_at IS NULL
+			  AND ` + canonicalTransactionTypeSQL("credit_tx") + ` = 'estorno'
+			  AND ` + canonicalFinancialStatusSQL("credit_tx") + ` IN ('PAID', 'REVERSED')
+			  AND ` + transactionCashDateSQL("credit_tx") + ` BETWEEN $2 AND $3
+			  AND ` + transactionReversalOriginalIDSQL("credit_tx") + ` IS NULL
+		),
+		-- Movimentos de caixa que só existem no razão (ex.: adiantamento de
+		-- manutenção a reembolsar): entram pelo marcador explícito da entrada,
+		-- para não duplicar o que já vem de cobranças, repasses e transações.
+		inflows_ledger AS (
+			SELECT DATE_TRUNC('day', ` + journalEntryDateSQL("entry") + `) AS day,
+			       SUM(COALESCE(NULLIF(leg->>'amount_cents', '')::bigint, 0)) AS cents
+			FROM financial.journal_entries entry
+			CROSS JOIN LATERAL jsonb_array_elements(
+			  CASE WHEN jsonb_typeof(entry.metadata->'legs') = 'array'
+			    THEN entry.metadata->'legs' ELSE '[]'::jsonb END
+			) AS leg
+			WHERE entry.tenant_id::text = $1::text
+			  AND entry.deleted_at IS NULL
+			  AND NULLIF(entry.metadata->>'cash_flow_source', '') IS NOT NULL
+			  AND leg->>'account' = 'cash'
+			  AND leg->>'direction' = 'debit'
+			  AND ` + journalEntryDateSQL("entry") + ` BETWEEN $2 AND $3
+			GROUP BY 1
+		),
+		outflows_ledger AS (
+			SELECT DATE_TRUNC('day', ` + journalEntryDateSQL("entry") + `) AS day,
+			       SUM(COALESCE(NULLIF(leg->>'amount_cents', '')::bigint, 0)) AS cents
+			FROM financial.journal_entries entry
+			CROSS JOIN LATERAL jsonb_array_elements(
+			  CASE WHEN jsonb_typeof(entry.metadata->'legs') = 'array'
+			    THEN entry.metadata->'legs' ELSE '[]'::jsonb END
+			) AS leg
+			WHERE entry.tenant_id::text = $1::text
+			  AND entry.deleted_at IS NULL
+			  AND NULLIF(entry.metadata->>'cash_flow_source', '') IS NOT NULL
+			  AND leg->>'account' = 'cash'
+			  AND leg->>'direction' = 'credit'
+			  AND ` + journalEntryDateSQL("entry") + ` BETWEEN $2 AND $3
+			GROUP BY 1
 		),
 		inflow_reversals AS (
 			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("reversal_tx") + `) AS day,
@@ -732,32 +815,18 @@ func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, t
 			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflows_manual GROUP BY day
 			UNION ALL
 			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflow_reversals GROUP BY day
+			UNION ALL
+			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflows_credit_notes GROUP BY day
+			UNION ALL
+			SELECT day, SUM(cents)::bigint, 0::bigint FROM inflows_ledger GROUP BY day
+			UNION ALL
+			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflows_ledger GROUP BY day
 		)
 		SELECT day, SUM(inflow)::bigint, SUM(outflow)::bigint
 		FROM all_days
 		GROUP BY day
 		ORDER BY day
 	`
-	rows, err := r.db.QueryContext(ctx, query, tenantID, from, to)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := make([]report.CashFlowEntry, 0)
-	for rows.Next() {
-		var day time.Time
-		var inflow, outflow int64
-		if err := rows.Scan(&day, &inflow, &outflow); err != nil {
-			return nil, err
-		}
-		out = append(out, report.CashFlowEntry{
-			Period:       day.Format("2006-01-02"),
-			InflowCents:  inflow,
-			OutflowCents: outflow,
-			NetCents:     inflow - outflow,
-		})
-	}
-	return out, rows.Err()
 }
 
 // KpisSnapshot consolida a posição operacional e os indicadores realizados.

@@ -1,7 +1,9 @@
 import { useParams, useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import {
+  AlertCircle,
   ArrowLeft,
+  ChevronRight,
   FileText,
   User,
   Calendar,
@@ -22,7 +24,7 @@ import {
   Building2,
   FileSignature,
 } from "lucide-react";
-import { useState, useEffect } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { clsx } from "clsx";
 import { contractService } from "../services/contract.service";
 import { signatureService } from "../services/signature.service";
@@ -36,7 +38,11 @@ import "@superdoc-dev/react/style.css";
 import { base64ToFile } from "../utils/docx";
 import { toast } from "sonner";
 import { invoiceService } from "../services/invoice.service";
+import { chargeService, type Charge } from "../services/charge.service";
 import type { Invoice } from "../finance/types";
+import { formatISODateBR } from "../utils/format";
+import { normalizeChargeStatus } from "../utils/charge";
+import { buildContractPlanRows, summarizeContractPlan, type ContractPlanRow } from "../lib/finance/contractPlan";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
@@ -56,6 +62,8 @@ export function ContractDetails() {
   const [contract, setContract] = useState<Contract | null>(null);
   const [deal, setDeal] = useState<any>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [charges, setCharges] = useState<Charge[]>([]);
+  const [planLoading, setPlanLoading] = useState(false);
   const [documents, setDocuments] = useState<DocumentDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<"geral" | "locacao" | "financeiro" | "assinatura" | "documentos">("geral");
@@ -125,6 +133,24 @@ export function ContractDetails() {
         });
 
         invoiceService.list(undefined, data.deal_id as string).then(setInvoices).catch(console.error);
+      }
+
+      // Locação é cobrada por `charges` vinculadas ao contrato — não por
+      // invoices do negócio. Sem esta leitura o plano financeiro da locação
+      // aparecia vazio mesmo com cobranças emitidas e pagas.
+      const rental = (data.type || "").toLowerCase() === "locacao";
+      if (rental) {
+        setPlanLoading(true);
+        chargeService
+          .getAll({ contract_id: contractId, limit: 200 })
+          .then((res) => setCharges(((res as { data?: Charge[] })?.data ?? []) as Charge[]))
+          .catch((error) => {
+            console.error("Falha ao carregar as cobranças da locação", error);
+            setCharges([]);
+          })
+          .finally(() => setPlanLoading(false));
+      } else {
+        setCharges([]);
       }
 
       try {
@@ -235,6 +261,20 @@ export function ContractDetails() {
     }
   };
 
+  // Derivados do contrato precisam ficar antes dos returns condicionais:
+  // um hook depois de um `return` muda a ordem das chamadas entre renders.
+  const isRentalContract = (contract?.type || "").toLowerCase() === "locacao";
+  // Locação lê `charges` do contrato; venda lê `invoices` do negócio.
+  const planRows = useMemo<ContractPlanRow[]>(
+    () =>
+      buildContractPlanRows({
+        source: isRentalContract ? "rent" : "sale",
+        charges,
+        invoices,
+      }),
+    [isRentalContract, charges, invoices],
+  );
+
   if (loading) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 bg-muted">
@@ -269,7 +309,6 @@ export function ContractDetails() {
     contract.signatories.find((s) =>
       ["comprador", "inquilino", "locatario", "cliente", "client"].includes((s.role || "").toLowerCase()),
     )?.name || "Cliente";
-  const isRentalContract = (contract.type || "").toLowerCase() === "locacao";
 
   const handleExportPdf = async () => {
     try {
@@ -692,66 +731,68 @@ export function ContractDetails() {
                     </Button>
                   </div>
                 </div>
-                {invoices.length === 0 ? (
-                  <EmptyState
-                    icon={DollarSign}
-                    title={isRentalContract ? "Nenhuma cobrança emitida" : "Nenhuma parcela gerada"}
-                    message={isRentalContract
-                      ? "Configure calendário, primeiro aluguel e composição antes de emitir as cobranças da locação."
-                      : "Ainda não foram geradas parcelas para este contrato."}
-                    className="border-none bg-transparent my-6"
-                  />
+                {isRentalContract && charges.length > 0 && <RentalPlanSummary charges={charges} />}
+
+                {planRows.length === 0 ? (
+                  planLoading ? (
+                    <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+                      <Spinner className="w-4 h-4" /> Carregando o plano financeiro…
+                    </div>
+                  ) : (
+                    <EmptyState
+                      icon={DollarSign}
+                      title={isRentalContract ? "Nenhuma cobrança emitida" : "Nenhuma parcela gerada"}
+                      message={isRentalContract
+                        ? "Configure calendário, primeiro aluguel e composição antes de emitir as cobranças da locação."
+                        : "Ainda não foram geradas parcelas para este contrato."}
+                      className="border-none bg-transparent my-6"
+                    />
+                  )
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm whitespace-nowrap">
                       <thead className="bg-card text-muted-foreground border-b border-border">
                         <tr>
-                          <th className="px-6 py-4 font-medium">Parcela</th>
+                          <th className="px-6 py-4 font-medium">{isRentalContract ? "Competência" : "Parcela"}</th>
                           <th className="px-6 py-4 font-medium">Vencimento</th>
                           <th className="px-6 py-4 font-medium">Valor</th>
                           <th className="px-6 py-4 font-medium">Status</th>
-                          <th className="px-6 py-4 font-medium text-right">Ação</th>
+                          <th className="px-6 py-4 font-medium text-right">
+                            <span className="sr-only">Abrir</span>
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border bg-card">
-                        {invoices.map((inv, index) => (
-                          <tr key={inv.id} className="hover:bg-muted/50 transition-colors">
-                            <td className="px-6 py-4 font-medium text-foreground">
-                              {index + 1}/{invoices.length}
-                            </td>
-                            <td className="px-6 py-4 text-muted-foreground">
-                              {new Date(inv.due_date).toLocaleDateString("pt-BR")}
-                            </td>
-                            <td className="px-6 py-4 font-medium text-foreground">{formatCurrency(inv.amount)}</td>
-                            <td className="px-6 py-4">
-                              <span
-                                className={clsx(
-                                  "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium border",
-                                  inv.status === "PAID"
-                                    ? "bg-status-ok-soft text-status-ok border-status-ok/30"
-                                    : inv.status === "OVERDUE"
-                                      ? "bg-status-critical-soft text-status-critical border-status-critical/30"
-                                      : "bg-status-warning-soft text-status-warning border-status-warning/30",
-                                )}
-                              >
-                                {inv.status === "PAID" && <CheckCircle2 className="w-3 h-3" />}
-                                {(inv.status as any) === "PENDING" && <Clock className="w-3 h-3" />}
-                                {inv.status === "PAID" ? "Pago" : inv.status === "OVERDUE" ? "Atrasado" : "Pendente"}
-                              </span>
-                            </td>
-                            <td className="px-6 py-4 text-right">
-                              {inv.status === "PAID" ? (
-                                <Button variant="link" size="sm" className="h-auto p-0 text-xs">
-                                  Ver Recibo
-                                </Button>
-                              ) : (
-                                <Button variant="link" size="sm" className="h-auto p-0 text-xs">
-                                  Gerar Boleto
-                                </Button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
+                        {planRows.map((row) => {
+                          const meta = planStatusMeta(row.status);
+                          const StatusIcon = meta.icon;
+                          return (
+                            <tr
+                              key={row.id}
+                              onClick={() => navigate("/financeiro/cobrancas")}
+                              className="cursor-pointer hover:bg-muted/50 transition-colors"
+                              title="Abrir em Cobranças"
+                            >
+                              <td className="px-6 py-4 font-medium text-foreground">{row.label}</td>
+                              <td className="px-6 py-4 text-muted-foreground">{formatPlanDate(row.dueDate)}</td>
+                              <td className="px-6 py-4 font-medium text-foreground">{formatCurrency(row.amount)}</td>
+                              <td className="px-6 py-4">
+                                <span
+                                  className={clsx(
+                                    "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium border",
+                                    meta.className,
+                                  )}
+                                >
+                                  <StatusIcon className="w-3 h-3" />
+                                  {meta.label}
+                                </span>
+                              </td>
+                              <td className="px-6 py-4 text-right">
+                                <ChevronRight className="w-4 h-4 text-muted-foreground inline" aria-hidden="true" />
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -985,4 +1026,77 @@ export function ContractDetails() {
       )}
     </div>
   );
+}
+
+interface PlanStatusMeta {
+  label: string;
+  className: string;
+  icon: typeof CheckCircle2;
+}
+
+/** Vocabulário de cobrança (charge) e de parcela (invoice) em um só lugar. */
+function planStatusMeta(status: string): PlanStatusMeta {
+  switch (normalizeChargeStatus(status)) {
+    case "PAID":
+      return { label: "Pago", className: "bg-status-ok-soft text-status-ok border-status-ok/30", icon: CheckCircle2 };
+    case "PARTIALLY_PAID":
+      return { label: "Parcial", className: "bg-status-info-soft text-status-info border-status-info/30", icon: Clock };
+    case "OVERDUE":
+      return { label: "Em atraso", className: "bg-status-critical-soft text-status-critical border-status-critical/30", icon: AlertCircle };
+    case "CANCELLED":
+      return { label: "Cancelada", className: "bg-muted text-muted-foreground border-border", icon: X };
+    case "REVERSED":
+      return { label: "Reversada", className: "bg-muted text-muted-foreground border-border", icon: X };
+    default:
+      return { label: "Pendente", className: "bg-status-warning-soft text-status-warning border-status-warning/30", icon: Clock };
+  }
+}
+
+function formatPlanDate(iso?: string): string {
+  if (!iso) return "—";
+  return formatISODateBR(iso) || "—";
+}
+
+/**
+ * Resumo do plano emitido. Existe para que o painel nunca pareça vazio
+ * quando há cobranças: o número de emitidas e o que já entrou ficam visíveis
+ * acima da tabela.
+ */
+function RentalPlanSummary({ charges }: { charges: Charge[] }) {
+  const totals = useMemo(() => summarizeContractPlan(charges), [charges]);
+
+  if (totals.count === 0) return null;
+
+  const items = [
+    { label: "Cobranças emitidas", value: String(totals.count), tone: "text-foreground" },
+    { label: "Valor emitido", value: formatMoneyValue(totals.emitted), tone: "text-foreground" },
+    { label: "Recebido", value: formatMoneyValue(totals.received), tone: "text-status-ok" },
+    {
+      label: "Em aberto",
+      value: formatMoneyValue(totals.open),
+      tone: totals.open > 0 ? "text-status-warning" : "text-foreground",
+    },
+  ];
+
+  return (
+    <div className="border-b border-border bg-muted px-6 py-3">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-4">
+        {items.map((item) => (
+          <div key={item.label} className="min-w-0">
+            <dt className="truncate text-micro font-bold uppercase tracking-wide text-muted-foreground">{item.label}</dt>
+            <dd className={clsx("truncate text-sm font-bold tabular-nums", item.tone)}>{item.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {totals.overdue > 0 && (
+        <p className="mt-2 text-caption font-bold text-status-critical">
+          {formatMoneyValue(totals.overdue)} em atraso
+        </p>
+      )}
+    </div>
+  );
+}
+
+function formatMoneyValue(value: number): string {
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 }

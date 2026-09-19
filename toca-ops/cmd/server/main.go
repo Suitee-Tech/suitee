@@ -71,6 +71,8 @@ func main() {
 	// Services
 	maintenanceService := services.NewMaintenanceService(maintenanceRepo, eventBus)
 	keyService := services.NewKeyService(keyRepo)
+	supplierRepo := postgres.NewSupplierRepository(pgDB)
+	supplierService := services.NewSupplierService(supplierRepo)
 	inspectionService := services.NewInspectionService(inspectionRepo, eventBus)
 	ticketService := services.NewTicketService(ticketRepo, eventBus)
 	// Issue #440 — wire storage for inspection photo uploads. Quando o
@@ -110,7 +112,7 @@ func main() {
 	}
 
 	// Setup Router
-	r := handlers.SetupRouter(cfg, maintenanceService, keyService, inspectionService, ticketService)
+	r := handlers.SetupRouter(cfg, maintenanceService, keyService, inspectionService, ticketService, supplierService)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-ops"))
 	r.Use(pkgmw.RequestTimeout(0))
