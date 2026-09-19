@@ -185,12 +185,13 @@ func RenderMonthlyOwnerStatementPDF(ctx OwnerStatementPDFContext) ([]byte, error
 			pdf.SetFillColor(248, 250, 252)
 			pdf.SetFont("Arial", "B", 8)
 			pdf.SetTextColor(71, 85, 105)
-			cell(22, 7, "Modalidade", "", 0, "L", true, 0, "")
-			cell(43, 7, "Contrato/Imóvel", "", 0, "L", true, 0, "")
-			cell(30, 7, "Bruto", "", 0, "R", true, 0, "")
-			cell(32, 7, "Taxa/Corretagem", "", 0, "R", true, 0, "")
-			cell(30, 7, "Líquido", "", 0, "R", true, 0, "")
-			cell(23, 7, "Status", "", 1, "L", true, 0, "")
+			cell(20, 7, "Modalidade", "", 0, "L", true, 0, "")
+			cell(38, 7, "Contrato/Imóvel", "", 0, "L", true, 0, "")
+			cell(26, 7, "Bruto", "", 0, "R", true, 0, "")
+			cell(28, 7, "Taxa/Corretagem", "", 0, "R", true, 0, "")
+			cell(24, 7, "Deduções", "", 0, "R", true, 0, "")
+			cell(26, 7, "Líquido", "", 0, "R", true, 0, "")
+			cell(18, 7, "Status", "", 1, "L", true, 0, "")
 		}
 		if pdf.GetY() > 238 {
 			pdf.AddPage()
@@ -218,12 +219,49 @@ func RenderMonthlyOwnerStatementPDF(ctx OwnerStatementPDFContext) ([]byte, error
 			if t.StatementFlow == "rent" {
 				modality = "Locação"
 			}
-			cell(22, 6, modality, "", 0, "L", false, 0, "")
-			cell(43, 6, truncate(label, 24), "", 0, "L", false, 0, "")
-			cell(30, 6, formatBRL(t.GrossRent), "", 0, "R", false, 0, "")
-			cell(32, 6, fee, "", 0, "R", false, 0, "")
-			cell(30, 6, formatBRL(t.NetAmount), "", 0, "R", false, 0, "")
-			cell(23, 6, statementStatusLabel(string(t.Status)), "", 1, "L", false, 0, "")
+			deductions := t.MaintenanceDeductions + t.OtherDeductions
+			deductionsLabel := "—"
+			if deductions > 0 {
+				deductionsLabel = "- " + formatBRL(deductions)
+			}
+			cell(20, 6, modality, "", 0, "L", false, 0, "")
+			cell(38, 6, truncate(label, 22), "", 0, "L", false, 0, "")
+			cell(26, 6, formatBRL(t.GrossRent), "", 0, "R", false, 0, "")
+			cell(28, 6, fee, "", 0, "R", false, 0, "")
+			cell(24, 6, deductionsLabel, "", 0, "R", false, 0, "")
+			cell(26, 6, formatBRL(t.NetAmount), "", 0, "R", false, 0, "")
+			cell(18, 6, statementStatusLabel(string(t.Status)), "", 1, "L", false, 0, "")
+		}
+	}
+
+	// Deduções aplicadas ao repasse, com a origem (ex.: manutenção do chamado).
+	deductionLines := statementDeductions(st)
+	if len(deductionLines) > 0 {
+		if pdf.GetY() > 230 {
+			pdf.AddPage()
+		}
+		pdf.Ln(4)
+		pdf.SetFont("Arial", "B", 12)
+		pdf.SetTextColor(31, 41, 55)
+		cell(0, 8, "Deduções do Período", "", 1, "L", false, 0, "")
+		pdf.Ln(2)
+		pdf.SetFillColor(248, 250, 252)
+		pdf.SetFont("Arial", "B", 8)
+		pdf.SetTextColor(71, 85, 105)
+		cell(25, 7, "Competência", "", 0, "L", true, 0, "")
+		cell(30, 7, "Origem", "", 0, "L", true, 0, "")
+		cell(85, 7, "Descrição", "", 0, "L", true, 0, "")
+		cell(30, 7, "Valor", "", 1, "R", true, 0, "")
+		for _, line := range deductionLines {
+			if pdf.GetY() > 255 {
+				pdf.AddPage()
+			}
+			pdf.SetFont("Arial", "", 8)
+			pdf.SetTextColor(31, 41, 55)
+			cell(25, 6, line.ReferenceMonth, "", 0, "L", false, 0, "")
+			cell(30, 6, deductionTypeLabel(line.Type), "", 0, "L", false, 0, "")
+			cell(85, 6, truncate(line.Description, 52), "", 0, "L", false, 0, "")
+			cell(30, 6, "- "+formatBRL(line.Amount), "", 1, "R", false, 0, "")
 		}
 	}
 
@@ -232,6 +270,51 @@ func RenderMonthlyOwnerStatementPDF(ctx OwnerStatementPDFContext) ([]byte, error
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// StatementDeductionLine é uma dedução do repasse com a competência de origem.
+type StatementDeductionLine struct {
+	ReferenceMonth string
+	Description    string
+	Amount         float64
+	Type           string
+	ReferenceID    string
+}
+
+func statementDeductions(st *MonthlyStatement) []StatementDeductionLine {
+	var out []StatementDeductionLine
+	for _, t := range st.Transfers {
+		if t == nil {
+			continue
+		}
+		for _, deduction := range t.DeductionDetails {
+			out = append(out, StatementDeductionLine{
+				ReferenceMonth: t.ReferenceMonth,
+				Description:    deduction.Description,
+				Amount:         deduction.Amount,
+				Type:           deduction.Type,
+				ReferenceID:    deduction.ReferenceID,
+			})
+		}
+	}
+	return out
+}
+
+func deductionTypeLabel(kind string) string {
+	switch strings.ToUpper(strings.TrimSpace(kind)) {
+	case "MAINTENANCE":
+		return "Manutenção"
+	case "UTILITY":
+		return "Consumo"
+	case "FEE":
+		return "Taxa"
+	case "OTHER":
+		return "Outras"
+	case "":
+		return "—"
+	default:
+		return kind
+	}
 }
 
 func truncate(s string, max int) string {

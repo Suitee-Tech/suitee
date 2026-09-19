@@ -36,7 +36,7 @@ export interface RentalChargeComponent {
   description: string;
   amount: number;
   billing: "included" | "separate" | "withheld" | "agency_expense";
-  economicOwner: "owner" | "agency" | "tenant" | "broker" | "unknown";
+  economicOwner: "owner" | "agency" | "tenant" | "broker" | "reimbursement" | "unknown";
   settlementMode?: string;
   sourceType?: string;
   sourceId?: string;
@@ -322,6 +322,9 @@ function rentalComponentOwner(
   if (item.allocation_type === "revenue") return "agency";
   if (item.allocation_type === "commission_payable") return "broker";
   if (item.allocation_type === "owner_payable") return "owner";
+  // Custo de terceiro adiantado pela imobiliária: o valor não é do
+  // proprietário nem receita própria — é reembolso do que ela desembolsou.
+  if (item.allocation_type === "receivable") return "reimbursement";
   if (item.economic_owner_id && item.economic_owner_id === charge.owner_id) return "owner";
   if (item.economic_owner_id && item.economic_owner_id === charge.tenant_id) return "agency";
   if (item.economic_owner_id && item.economic_owner_id === charge.tenant_party_id) return "tenant";

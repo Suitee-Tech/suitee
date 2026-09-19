@@ -13,6 +13,7 @@ import {
   ownerStatementService,
   type MonthlyStatement,
   type OwnerBalanceSummary,
+  type StatementDeduction,
   type StatementFlow,
   type StatementFlowSummary,
 } from "../../services/ownerStatement.service";
@@ -28,6 +29,26 @@ const MANAGED_BILL_STATUS_LABELS: Record<string, string> = {
 };
 
 const FLOW_LABELS: Record<StatementFlow, string> = { sale: "Vendas", rent: "Aluguéis", unknown: "Modalidade a apurar" };
+const DEDUCTION_TYPE_LABELS: Record<string, string> = {
+  MAINTENANCE: "Manutenção",
+  UTILITY: "Consumo",
+  FEE: "Taxa",
+  OTHER: "Outras",
+};
+
+/** Deduções do período com a competência do repasse de origem. */
+interface StatementDeductionLine extends StatementDeduction {
+  referenceMonth: string;
+}
+
+function statementDeductions(statement: MonthlyStatement): StatementDeductionLine[] {
+  return statement.transfers.flatMap((transfer) =>
+    (transfer.deduction_details ?? []).map((deduction) => ({
+      ...deduction,
+      referenceMonth: transfer.reference_month,
+    })),
+  );
+}
 const LINE_FLOW_LABELS: Record<StatementFlow, string> = { sale: "Venda", rent: "Locação", unknown: "A apurar" };
 
 function transferFlow(t: MonthlyStatement["transfers"][number]): StatementFlow {
@@ -139,6 +160,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
   const summaries = useMemo(() => statement ? flowSummaries(statement) : [], [statement]);
 
   const managedBills = useMemo(() => statement?.managed_bills ?? [], [statement]);
+  const deductionLines = useMemo(() => (statement ? statementDeductions(statement) : []), [statement]);
   const ownerOptions = useMemo(
     () => [...owners]
       .sort((left, right) => left.name.localeCompare(right.name, "pt-BR"))
@@ -445,6 +467,46 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
             </div>
           )}
 
+          {deductionLines.length > 0 && (
+            <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-foreground">Deduções do período</p>
+                <p className="text-xs font-bold text-foreground">
+                  Total: − {formatMoneyBR(deductionLines.reduce((sum, line) => sum + line.amount, 0), { withSymbol: true })}
+                </p>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Cada desconto aplicado ao repasse, com a origem. Manutenções lançadas no chamado aparecem aqui com o serviço e a OS.
+              </p>
+              <div className="overflow-hidden rounded-xl border border-border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-xs text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-bold">Competência</th>
+                      <th className="px-3 py-2 text-left font-bold">Origem</th>
+                      <th className="px-3 py-2 text-left font-bold">Descrição</th>
+                      <th className="px-3 py-2 text-left font-bold">Referência</th>
+                      <th className="px-3 py-2 text-right font-bold">Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {deductionLines.map((line, index) => (
+                      <tr key={`${line.referenceMonth}-${line.reference_id ?? index}`} className="border-t border-border">
+                        <td className="px-3 py-2">{formatCompetencia(line.referenceMonth)}</td>
+                        <td className="px-3 py-2 font-bold">{DEDUCTION_TYPE_LABELS[line.type] ?? line.type}</td>
+                        <td className="px-3 py-2 text-muted-foreground">{line.description || "—"}</td>
+                        <td className="px-3 py-2 text-muted-foreground">{line.reference_id || "—"}</td>
+                        <td className="px-3 py-2 text-right text-status-critical">
+                          − {formatMoneyBR(line.amount, { withSymbol: true })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {(statement.transfers?.length ?? 0) > 0 && (
             <div className="overflow-hidden rounded-xl border border-border">
               <table className="w-full text-sm">
@@ -454,6 +516,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                     <th className="px-3 py-2 text-left font-bold">Mês ref.</th>
                     <th className="px-3 py-2 text-right font-bold">Bruto</th>
                     <th className="px-3 py-2 text-right font-bold">Taxa / corretagem</th>
+                    <th className="px-3 py-2 text-right font-bold">Deduções</th>
                     <th className="px-3 py-2 text-right font-bold">Líquido</th>
                     <th className="px-3 py-2 text-left font-bold">Status</th>
                   </tr>
@@ -465,6 +528,11 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                       <td className="px-3 py-2">{formatCompetencia(t.reference_month)}</td>
                       <td className="px-3 py-2 text-right">{formatMoneyBR(t.gross_rent, { withSymbol: true })}</td>
                       <td className="px-3 py-2 text-right">{transferFlow(t) === "sale" ? (brokerageAmount(t) != null ? formatMoneyBR(brokerageAmount(t)!, { withSymbol: true }) : "A apurar") : formatMoneyBR(t.admin_fee_amount, { withSymbol: true })}</td>
+                      <td className="px-3 py-2 text-right text-status-critical">
+                        {(t.maintenance_deductions ?? 0) + (t.other_deductions ?? 0) > 0
+                          ? `− ${formatMoneyBR((t.maintenance_deductions ?? 0) + (t.other_deductions ?? 0), { withSymbol: true })}`
+                          : "—"}
+                      </td>
                       <td className="px-3 py-2 text-right">{formatMoneyBR(t.net_amount, { withSymbol: true })}</td>
                       <td className="px-3 py-2 text-muted-foreground">{t.status}</td>
                     </tr>

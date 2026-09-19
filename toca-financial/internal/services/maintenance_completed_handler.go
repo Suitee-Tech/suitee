@@ -27,7 +27,18 @@ import (
 // All side effects are idempotent: the diff charge is keyed by
 // (ticket_id, "maintenance.completed.diff") and the discount/transaction
 // branches are no-ops on retry because they read the current state first.
-func NewMaintenanceCompletedEventHandler(chargeService *ChargeService, chargeRepo charge.RepositoryInterface, txService *TransactionService) events.EventHandler {
+//
+// O chamado também pode ter a política financeira definida **só na
+// conclusão** (tela "Integração Financeira"): nesse caso o evento
+// `maintenance.requested` saiu sem payer_role e nada foi criado. Por isso a
+// conclusão cria a cobrança quando ela ainda não existe, com as mesmas regras
+// do handler de requisição e com o custo final.
+func NewMaintenanceCompletedEventHandler(
+	chargeService *ChargeService,
+	chargeRepo charge.RepositoryInterface,
+	txService *TransactionService,
+	billing *MaintenanceBillingService,
+) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payload, err := decodeMaintenanceCompletedPayload(event)
 		if err != nil {
@@ -41,17 +52,45 @@ func NewMaintenanceCompletedEventHandler(chargeService *ChargeService, chargeRep
 			return nil
 		}
 
+		requestedID := events.DeriveNotificationID(payload.TicketID, "maintenance.requested")
+		existing, err := chargeRepo.GetBySourceEventID(ctx, payload.TenantID, requestedID)
+		if err != nil {
+			return fmt.Errorf("lookup billing for ticket %s: %w", payload.TicketID, err)
+		}
+		if existing == nil {
+			// Destinos que não criam cobrança própria no pedido: item somado
+			// na próxima cobrança do inquilino, desconto no repasse do
+			// proprietário, ou cobrança emitida só agora. O Reconcile ajusta
+			// o que já existe para o custo final e cria quando não existe.
+			amount := maintenanceBillingAmount(payload)
+			if amount <= 0 {
+				// Sem valor não há o que lançar; a tela exige o valor do serviço.
+				return nil
+			}
+			if billing == nil {
+				return fmt.Errorf("maintenance billing service is not configured")
+			}
+			_, err := billing.Reconcile(ctx, MaintenanceBillingInput{
+				TicketID:        payload.TicketID,
+				TenantID:        payload.TenantID,
+				ContractID:      payload.ContractID,
+				PropertyID:      payload.PropertyID,
+				RequesterLeadID: payload.RequesterLeadID,
+				Category:        payload.Category,
+				PayerRole:       payload.PayerRole,
+				Target:          payload.BillingTarget,
+				AdvancedBy:      payload.AdvancedBy,
+			}, amount, requestedID)
+			return err
+		}
+
 		diff := payload.ActualCost - payload.EstimatedCost
 		// Tolerância de R$ 0,01 para evitar gerar ajuste por arredondamento.
 		if diff > -0.01 && diff < 0.01 {
 			return nil
 		}
 
-		requestedID := events.DeriveNotificationID(payload.TicketID, "maintenance.requested")
-		original, err := chargeRepo.GetBySourceEventID(ctx, payload.TenantID, requestedID)
-		if err != nil {
-			return fmt.Errorf("lookup original charge for ticket %s: %w", payload.TicketID, err)
-		}
+		original := existing
 
 		if diff > 0 {
 			// Cobrança adicional pelo excesso de custo.
@@ -153,8 +192,13 @@ func creditViaTransaction(ctx context.Context, txService *TransactionService, p 
 		return nil
 	}
 	desc := fmt.Sprintf("Acerto manutenção (crédito): %s (#%s)", p.Category, p.TicketID)
-	tx := transaction.New(p.ContractID, transaction.TypeReceita, desc, amount, time.Now(), p.TenantID)
+	// Nota de crédito: devolve o que foi cobrado a mais, sem virar despesa nem
+	// receita — o valor nunca pertenceu à imobiliária.
+	tx := transaction.NewCreditNote(p.ContractID, desc, amount, time.Now(), p.TenantID)
 	tx.Category = "Manutenção"
+	// Mantém o crédito na competência do chamado, para aparecer junto do
+	// efeito econômico correspondente.
+	tx.Month = time.Now().Format("2006-01")
 	sourceEventID := events.DeriveNotificationID(p.TicketID, "maintenance.completed.credit")
 	if err := txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {
 		return fmt.Errorf("create credit transaction for ticket %s: %w", p.TicketID, err)
@@ -178,6 +222,8 @@ func decodeMaintenanceCompletedPayload(event events.Event) (contracts.Maintenanc
 			RequesterLeadID: getStr(raw, "requester_lead_id"),
 			Category:        getStr(raw, "category"),
 			PayerRole:       getStr(raw, "payer_role"),
+			BillingTarget:   getStr(raw, "billing_target"),
+			AdvancedBy:      getStr(raw, "advanced_by"),
 			EstimatedCost:   getFloat(raw, "estimated_cost"),
 			ActualCost:      getFloat(raw, "actual_cost"),
 			CompletedAt:     getStr(raw, "completed_at"),
