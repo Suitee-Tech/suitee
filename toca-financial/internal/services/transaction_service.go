@@ -1722,6 +1722,13 @@ func newPlainCashJournalEntry(t *transaction.Transaction) (*journal.Entry, error
 	if t.PaymentDate != nil {
 		date = *t.PaymentDate
 	}
+	// Valor negativo é nota de crédito: inverte as pernas em vez de gravar
+	// débito/crédito negativos. Sem isso o estorno de uma receita avulsa não
+	// teria representação contábil (o TypeEstorno só reverte transação paga).
+	flip := cents < 0
+	if flip {
+		cents = -cents
+	}
 	var legs []journal.Leg
 	switch t.Type {
 	case transaction.TypeReceita:
@@ -1744,8 +1751,24 @@ func newPlainCashJournalEntry(t *transaction.Transaction) (*journal.Entry, error
 			{Account: journal.AccountCommissionPayable, Direction: journal.Debit, AmountCents: cents, Flow: flow},
 			{Account: journal.AccountCash, Direction: journal.Credit, AmountCents: cents, Flow: flow},
 		}
+	case transaction.TypeEstorno:
+		// Nota de crédito avulsa: liquida a obrigação com o terceiro que
+		// recebeu a mais. Reversões de transação paga têm caminho próprio.
+		legs = []journal.Leg{
+			{Account: journal.AccountOtherPayable, Direction: journal.Debit, AmountCents: cents, Flow: flow},
+			{Account: journal.AccountCash, Direction: journal.Credit, AmountCents: cents, Flow: flow},
+		}
 	default:
 		return nil, fmt.Errorf("transaction %s has no plain cash journal mapping for type %s", t.ID, t.Type)
+	}
+	if flip {
+		for i := range legs {
+			if legs[i].Direction == journal.Debit {
+				legs[i].Direction = journal.Credit
+			} else {
+				legs[i].Direction = journal.Debit
+			}
+		}
 	}
 	return journal.New(t.TenantID, t.ContractID, fmt.Sprintf("Baixa - %s", t.Description), date, legs)
 }

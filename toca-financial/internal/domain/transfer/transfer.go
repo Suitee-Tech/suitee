@@ -25,6 +25,11 @@ type Deduction struct {
 	Amount      float64 `json:"amount" bson:"amount"`
 	Type        string  `json:"type" bson:"type"`
 	ReferenceID string  `json:"reference_id,omitempty" bson:"reference_id,omitempty"`
+	// LedgerAccount é a contrapartida da retenção no razão. A natureza do
+	// valor depende de quem adiantou o pagamento (direito a receber da
+	// imobiliária ou obrigação com terceiro), então quem aplica a dedução
+	// declara a conta; vazio cai no padrão do Type.
+	LedgerAccount string `json:"ledger_account,omitempty" bson:"ledger_account,omitempty"`
 }
 
 // EconomicBreakdown is the immutable, cent-precision explanation of where a
