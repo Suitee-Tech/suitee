@@ -24,18 +24,24 @@ import {
  Check
 } from "lucide-react";
 import { clsx } from "clsx";
+import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { useIsMobile } from "../ui/use-mobile";
 import { useContractsContext } from "../context/ContractsContext";
-import { useFinanceContext } from "../context/FinanceContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { useMaintenanceContext } from "../context/MaintenanceContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
-import type { MaintenanceTicket, PayerRole } from "../services/maintenance.service";
+import type { AdvancedBy, BillingTarget, MaintenanceTicket, PayerRole } from "../services/maintenance.service";
 import { maintenanceService } from "../services/maintenance.service";
+import { chargeService, type Charge } from "../services/charge.service";
+import { transferService, type OwnerTransfer } from "../services/transfer.service";
+import { SupplierPicker } from "../components/suppliers/SupplierPicker";
+import type { Supplier } from "../services/supplier.service";
+import { useQuery } from "@tanstack/react-query";
+import { formatCompetencia, formatISODateBR, formatMoneyBR } from "../utils/format";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../ui/command";
@@ -47,22 +53,68 @@ import { getMediaUrl } from "../media";
 
 type ModalState = 'none' | 'chat' | 'cobranca' | 'agendamento' | 'nova';
 
+/**
+ * Rascunho do painel aberto. Qualquer mutação na aplicação dispara o refresh
+ * global de dados, que remonta a árvore da rota e zera o estado local — o
+ * operador perdia o painel e o que já tinha preenchido. Guardar o rascunho na
+ * sessão devolve o painel como estava.
+ */
+const PANEL_DRAFT_KEY = 'maintenance:open-panel';
+
+interface PanelDraft {
+ activeModal: ModalState;
+ ticket: MaintenanceTicket | null;
+ schedule: { supplierId: string; date: string; time: string; instructions: string };
+}
+
+function readPanelDraft(): PanelDraft | null {
+ if (typeof window === 'undefined') return null;
+ try {
+  const raw = window.sessionStorage.getItem(PANEL_DRAFT_KEY);
+  if (!raw) return null;
+  const parsed = JSON.parse(raw) as PanelDraft;
+  if (!parsed || parsed.activeModal === 'none') return null;
+  return parsed;
+ } catch {
+  return null;
+ }
+}
+
+function writePanelDraft(draft: PanelDraft | null) {
+ if (typeof window === 'undefined') return;
+ try {
+  if (!draft) window.sessionStorage.removeItem(PANEL_DRAFT_KEY);
+  else window.sessionStorage.setItem(PANEL_DRAFT_KEY, JSON.stringify(draft));
+ } catch {
+  // Sessão indisponível (modo privado): o painel segue só em memória.
+ }
+}
+
+
+
 export function Maintenance() {
  const { tickets, isTicketsLoading, ticketsError, reloadTickets, addTicket, updateTicket } = useMaintenanceContext();
- const { addTransaction } = useFinanceContext();
  const { properties } = usePropertiesContext();
  const { contracts } = useContractsContext();
  const { leads } = useLeadsContext();
  const { focusMode } = useFocusMode();
  const isMobile = useIsMobile();
  const navigate = useNavigate();
- const [activeModal, setActiveModal] = useState<ModalState>('none');
- const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
- const selectedItem = useMemo(
-  () => tickets.find((ticket) => ticket.id === selectedItemId) ?? null,
-  [selectedItemId, tickets],
- );
- const setSelectedItem = (item: MaintenanceTicket | null) => setSelectedItemId(item?.id ?? null);
+ const [activeModal, setActiveModal] = useState<ModalState>(() => readPanelDraft()?.activeModal ?? 'none');
+ const [selectedItemId, setSelectedItemId] = useState<string | null>(() => readPanelDraft()?.ticket?.id ?? null);
+ // Qualquer mutação na aplicação recarrega a lista de chamados. Enquanto ela
+ // recarrega, o chamado some da lista e o painel aberto era desmontado no meio
+ // do preenchimento — então guardamos o último estado conhecido e usamos a
+ // lista só para atualizá-lo quando ela tem o registro.
+ const [selectedItemSnapshot, setSelectedItemSnapshot] = useState<MaintenanceTicket | null>(() => readPanelDraft()?.ticket ?? null);
+ const selectedItem = useMemo(() => {
+  if (!selectedItemId) return null;
+  return tickets.find((ticket) => ticket.id === selectedItemId) ?? selectedItemSnapshot;
+ }, [selectedItemId, selectedItemSnapshot, tickets]);
+ const setSelectedItem = (item: MaintenanceTicket | null) => {
+  setSelectedItemId(item?.id ?? null);
+  setSelectedItemSnapshot(item);
+ };
  const closeTimerRef = useRef<number | null>(null);
  const [activeTab, setActiveTab] = useState<'Todas' | 'Manutenção' | 'Vistoria'>('Todas');
  const [searchTerm, setSearchTerm] = useState('');
@@ -80,6 +132,72 @@ export function Maintenance() {
  const [requesterSearchOpen, setRequesterSearchOpen] = useState(false);
  const [newTicketSubmitting, setNewTicketSubmitting] = useState(false);
  const [schedulingTicketId, setSchedulingTicketId] = useState<string | null>(null);
+ const [requesterProfile, setRequesterProfile] = useState<string>('Inquilino');
+
+ // ── Cascata do formulário ────────────────────────────────────────────────
+ // Contrato define o imóvel e as partes; imóvel define os proprietários. Sem
+ // isso era possível abrir um chamado apontando para imóvel/parte de outro
+ // contrato — e o financeiro lançava a cobrança no lugar errado.
+ const selectedContract = useMemo(
+  () => contracts.find((item) => item.id === selectedContractId),
+  [contracts, selectedContractId],
+ );
+
+ const contractProperty = useMemo(() => {
+  const propertyId = selectedContract?.property_id;
+  return propertyId ? properties.find((item) => item.id === propertyId) : undefined;
+ }, [properties, selectedContract]);
+
+ const propertyOwners = useMemo(() => {
+  const property = properties.find((item) => item.id === selectedPropertyId);
+  if (!property) return [];
+  const ids = new Set<string>();
+  for (const owner of property.owners ?? []) if (owner.id) ids.add(owner.id);
+  if (property.ownerId) ids.add(property.ownerId);
+  return leads.filter((lead) => ids.has(lead.id));
+ }, [leads, properties, selectedPropertyId]);
+
+ const contractTenant = useMemo(() => {
+  if (!selectedContract) return undefined;
+  return (
+   leads.find((lead) => lead.id === selectedContract.customer_id) ??
+   leads.find((lead) => lead.name?.trim() === selectedContract.client?.trim())
+  );
+ }, [leads, selectedContract]);
+
+ /** Partes elegíveis: as do contrato quando ele existe, senão os clientes. */
+ const requesterOptions = useMemo(() => {
+  const fromContract = [contractTenant, ...propertyOwners].filter(
+   (lead): lead is NonNullable<typeof lead> => Boolean(lead),
+  );
+  const base = fromContract.length > 0 ? fromContract : leads.filter((lead) => lead.isClient);
+  const unique = base.filter((lead, index) => base.findIndex((other) => other.id === lead.id) === index);
+
+  if (requesterProfile === 'Proprietário') {
+   const owners = unique.filter((lead) => propertyOwners.some((owner) => owner.id === lead.id));
+   return owners.length > 0 ? owners : unique;
+  }
+  if (requesterProfile === 'Inquilino' && contractTenant) {
+   return [contractTenant];
+  }
+  return unique;
+ }, [contractTenant, leads, propertyOwners, requesterProfile]);
+
+ // Ao escolher o contrato, o imóvel e a parte passam a ser os dele.
+ useEffect(() => {
+  if (!selectedContract) return;
+  const contractPropertyId = selectedContract.property_id;
+  setSelectedPropertyId((current) =>
+   contractPropertyId && current !== contractPropertyId ? contractPropertyId : current,
+  );
+ }, [selectedContract]);
+
+ // Trocar de imóvel/parte invalida uma seleção que não pertence mais ao contexto.
+ useEffect(() => {
+  if (selectedRequesterId && !requesterOptions.some((lead) => lead.id === selectedRequesterId)) {
+   setSelectedRequesterId('');
+  }
+ }, [requesterOptions, selectedRequesterId]);
 
  // Form states for Cobrança
  const [cobrancaValor, setCobrancaValor] = useState<number | null>(null);
@@ -88,6 +206,15 @@ export function Maintenance() {
  // the radio pre-checked in the UI. "shared" is the avulsa flow — the
  // backend creates the charge but doesn't attach it to the rental boleto.
  const [cobrancaPayerRole, setCobrancaPayerRole] = useState<PayerRole>('tenant');
+ const [cobrancaTarget, setCobrancaTarget] = useState<BillingTarget>('next_charge');
+ const [cobrancaAdvancedBy, setCobrancaAdvancedBy] = useState<AdvancedBy>('imobiliaria');
+ // Agendamento com o prestador: o chamado guarda a referência do cadastro,
+ // não apenas o nome digitado.
+ const [scheduleSupplierId, setScheduleSupplierId] = useState(() => readPanelDraft()?.schedule.supplierId ?? '');
+ const [scheduleSupplier, setScheduleSupplier] = useState<Supplier | undefined>(undefined);
+ const [scheduleDate, setScheduleDate] = useState(() => readPanelDraft()?.schedule.date ?? '');
+ const [scheduleTime, setScheduleTime] = useState(() => readPanelDraft()?.schedule.time ?? '');
+ const [scheduleInstructions, setScheduleInstructions] = useState(() => readPanelDraft()?.schedule.instructions ?? '');
  const [cobrancaSubmitting, setCobrancaSubmitting] = useState(false);
  const modalMutationPending =
   newTicketSubmitting || cobrancaSubmitting || schedulingTicketId !== null;
@@ -99,15 +226,42 @@ export function Maintenance() {
  }
  if (item) setSelectedItem(item);
  if (type === 'nova') setSelectedItem(null);
+ if (type === 'agendamento') {
+  setScheduleSupplierId(item?.supplier_id ?? '');
+  setScheduleSupplier(undefined);
+  setScheduleDate(item?.scheduled_at ? item.scheduled_at.slice(0, 10) : '');
+  setScheduleTime(item?.scheduled_at ? item.scheduled_at.slice(11, 16) : '');
+  setScheduleInstructions(item?.instructions ?? '');
+ }
  if (type === 'cobranca') {
   setCobrancaValor(null);
   setCobrancaDesc('');
   setCobrancaPayerRole('tenant');
+  setCobrancaTarget('next_charge');
+  setCobrancaAdvancedBy('imobiliaria');
  }
  setActiveModal(type);
  };
 
+ useEffect(() => {
+  if (activeModal === 'none') {
+   writePanelDraft(null);
+   return;
+  }
+  writePanelDraft({
+   activeModal,
+   ticket: selectedItemSnapshot,
+   schedule: {
+    supplierId: scheduleSupplierId,
+    date: scheduleDate,
+    time: scheduleTime,
+    instructions: scheduleInstructions,
+   },
+  });
+ }, [activeModal, selectedItemSnapshot, scheduleSupplierId, scheduleDate, scheduleTime, scheduleInstructions]);
+
  const closeModal = () => {
+ writePanelDraft(null);
  setActiveModal('none');
  closeTimerRef.current = window.setTimeout(() => {
   setSelectedItem(null);
@@ -121,36 +275,237 @@ export function Maintenance() {
   };
  }, []);
 
+
+ // O chamado guarda o id do contrato; chamados antigos podem ter o display id.
+ const billingContractLabel = useMemo(() => {
+  if (!selectedItem) return '—';
+  const contract = contracts.find((item) => item.id === selectedItem.contract_id);
+  if (!contract) return selectedItem.contract_id || '—';
+  return contract.display_id || contract.id;
+ }, [contracts, selectedItem]);
+
+ const billingPartyLabel = useMemo(() => {
+  if (!selectedItem) return '—';
+  const lead =
+   leads.find((item) => item.id === selectedItem.requester_lead_id) ??
+   leads.find((item) => item.name?.trim() === selectedItem.requester?.trim());
+  return lead?.name || selectedItem.requester || 'não informada';
+ }, [leads, selectedItem]);
+
+ // Onde o custo vai entrar: próxima cobrança em aberto do contrato (inquilino)
+ // ou próximo repasse pendente (proprietário). Lido só quando a janela de
+ // lançamento está aberta, para o operador ver o destino antes de confirmar.
+ const billingDestinationQuery = useQuery({
+  queryKey: ["maintenance-billing-destination", selectedItem?.contract_id ?? "none"],
+  queryFn: async () => {
+   const contractId = selectedItem?.contract_id as string;
+   const [chargesResponse, transfersResponse] = await Promise.all([
+    chargeService.getAll({ contract_id: contractId, status: "PENDING", limit: 100 }),
+    transferService.getAll({ contract_id: contractId, status: "PENDING", limit: 100 }),
+   ]);
+   return {
+    charges: ((chargesResponse as { data?: Charge[] })?.data ?? []) as Charge[],
+    transfers: ((transfersResponse as { data?: OwnerTransfer[] })?.data ?? []) as OwnerTransfer[],
+   };
+  },
+  enabled: activeModal === 'cobranca' && Boolean(selectedItem?.contract_id),
+  staleTime: 30_000,
+ });
+
+ const nextOpenCharge = useMemo(() => {
+  const pending = [...(billingDestinationQuery.data?.charges ?? [])].sort((a, b) =>
+   (a.due_date ?? "").localeCompare(b.due_date ?? ""),
+  );
+  if (pending.length === 0) return undefined;
+  const today = new Date().toISOString().slice(0, 10);
+  return pending.find((charge) => (charge.due_date ?? "") >= today) ?? pending[0];
+ }, [billingDestinationQuery.data]);
+
+ const nextPendingTransfer = useMemo(() => {
+  const pending = [...(billingDestinationQuery.data?.transfers ?? [])].sort((a, b) =>
+   (a.reference_month ?? "").localeCompare(b.reference_month ?? ""),
+  );
+  if (pending.length === 0) return undefined;
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  return pending.find((transfer) => (transfer.reference_month ?? "") >= currentMonth) ?? pending[0];
+ }, [billingDestinationQuery.data]);
+
+ // A natureza do valor decide quanto do lançamento é receita da imobiliária:
+ // nada. Custo de terceiro é reembolso do que a imobiliária adiantou — e
+ // quando quem pagou o fornecedor é quem assume o custo, não há o que lançar.
+ const billingNature = useMemo(() => {
+  const advanced: string = cobrancaAdvancedBy;
+  // A responsabilidade financeira usa tenant/owner/agency; quem pagou usa
+  // inquilino/proprietário/imobiliária. Sem traduzir, a mesma parte apareceria
+  // como duas.
+  const bears: string =
+   cobrancaPayerRole === 'tenant'
+    ? 'inquilino'
+    : cobrancaPayerRole === 'owner' || cobrancaPayerRole === 'shared'
+      ? 'proprietario'
+      : 'imobiliaria';
+  if (advanced === bears) {
+   return {
+    movement: false,
+    message:
+     advanced === 'proprietario'
+      ? 'O proprietário pagou o serviço e assume o custo: nada é cobrado nem descontado.'
+      : 'O inquilino pagou o serviço e assume o custo: nada é cobrado nem descontado.',
+   };
+  }
+  if (advanced === 'imobiliaria') {
+   return {
+    movement: true,
+    message: 'A imobiliária adiantou o pagamento: o valor entra como reembolso do custo, sem virar receita própria.',
+   };
+  }
+  return {
+   movement: true,
+   message:
+    advanced === 'proprietario'
+     ? 'O proprietário adiantou: o reembolso pago pelo inquilino pertence a ele.'
+     : 'O inquilino adiantou: o reembolso pago pelo proprietário pertence a ele.',
+  };
+ }, [cobrancaAdvancedBy, cobrancaPayerRole]);
+
+ // O que o contrato permite hoje: sem cobrança em aberto não há onde somar;
+ // sem repasse pendente (locação encerrada, venda já repassada) não há onde
+ // descontar. Nesses casos a cobrança avulsa é o caminho válido.
+ // Só entra em cobrança que já tem composição: somar numa cobrança sem
+ // composição exigiria inventar o dono econômico do valor que já estava lá.
+ const nextOpenChargeIsComposed = (nextOpenCharge?.line_items?.length ?? 0) > 0;
+ const canUseNextCharge = Boolean(nextOpenCharge) && nextOpenChargeIsComposed;
+
+ // Quanto o repasse absorve antes de truncar: com subledger o desconto
+ // bloqueia o disponível, cujo teto é total − reservado; sem ele, o líquido.
+ const transferCapacity = useMemo(() => {
+  if (!nextPendingTransfer) return 0;
+  const balance = nextPendingTransfer.owner_balance;
+  if (balance) return Math.max(0, (balance.total_cents - balance.reserved_cents) / 100);
+  return Math.max(0, nextPendingTransfer.net_amount ?? 0);
+ }, [nextPendingTransfer]);
+
+ const transferAbsorbsValue = cobrancaValor === null || cobrancaValor <= transferCapacity;
+ const canUseNextTransfer = Boolean(nextPendingTransfer) && transferAbsorbsValue;
+ const destinationsLoading = billingDestinationQuery.isLoading;
+
+ /** Destinos oferecidos para a responsabilidade escolhida. */
+ const destinationOptions = useMemo(() => {
+  if (cobrancaPayerRole === 'owner') {
+   return [
+    {
+     id: 'next_transfer' as BillingTarget,
+     label: 'Descontar do próximo repasse',
+     available: canUseNextTransfer,
+     hint: !nextPendingTransfer
+      ? 'O contrato não tem repasse pendente — encerrado ou já repassado ao proprietário.'
+      : !transferAbsorbsValue
+       ? `O repasse de ${formatCompetencia(nextPendingTransfer.reference_month)} absorve até ${formatMoneyBR(transferCapacity, { withSymbol: true })}; o excedente não é retido. Use a cobrança avulsa.`
+       : `Abate no repasse de ${formatCompetencia(nextPendingTransfer.reference_month)} (até ${formatMoneyBR(transferCapacity, { withSymbol: true })}).`,
+    },
+    {
+     id: 'standalone' as BillingTarget,
+     label: 'Cobrança avulsa ao proprietário',
+     available: true,
+     hint: 'Cobrança de manutenção com vencimento em 30 dias, fora do repasse.',
+    },
+   ];
+  }
+  return [
+   {
+    id: 'next_charge' as BillingTarget,
+    label: 'Somar na próxima cobrança do inquilino',
+    available: canUseNextCharge,
+    hint: !nextOpenCharge
+     ? 'O contrato não tem cobrança em aberto para receber o valor.'
+     : !nextOpenChargeIsComposed
+      ? 'A cobrança em aberto não tem composição definida; use a cobrança avulsa.'
+      : `Entra na cobrança de ${formatISODateBR(nextOpenCharge.due_date)}.`,
+   },
+   {
+    id: 'standalone' as BillingTarget,
+    label: 'Cobrança avulsa ao inquilino',
+    available: true,
+    hint: 'Cobrança de manutenção com vencimento em 30 dias, fora do aluguel.',
+   },
+  ];
+ }, [
+  canUseNextCharge,
+  canUseNextTransfer,
+  cobrancaPayerRole,
+  nextOpenCharge,
+  nextOpenChargeIsComposed,
+  nextPendingTransfer,
+  transferAbsorbsValue,
+  transferCapacity,
+ ]);
+
+ // Escolha inválida (contrato encerrado, repasse já feito) cai para a avulsa
+ // em vez de deixar o operador tentar um lançamento que vai falhar.
+ useEffect(() => {
+  if (activeModal !== 'cobranca' || destinationsLoading) return;
+  const current = destinationOptions.find((option) => option.id === cobrancaTarget);
+  if (current?.available) return;
+  const fallback = destinationOptions.find((option) => option.available);
+  if (fallback) setCobrancaTarget(fallback.id);
+ }, [activeModal, cobrancaTarget, destinationOptions, destinationsLoading]);
+
+ const selectedDestination = destinationOptions.find((option) => option.id === cobrancaTarget);
+ const destinationBlocked = !destinationsLoading && selectedDestination !== undefined && !selectedDestination.available;
+
+ const billingPreview = useMemo(() => {
+  if (cobrancaValor === null) return null;
+  if (cobrancaTarget === 'standalone') {
+   return `Cobrança avulsa de ${formatMoneyBR(cobrancaValor, { withSymbol: true })} com vencimento em 30 dias.`;
+  }
+  if (cobrancaTarget === 'next_transfer') {
+   if (destinationsLoading) return 'Buscando o próximo repasse pendente…';
+   if (!nextPendingTransfer) return null;
+   return `Entra no repasse de ${formatCompetencia(nextPendingTransfer.reference_month)} como desconto de manutenção.`;
+  }
+  if (destinationsLoading) return 'Buscando a próxima cobrança em aberto…';
+  if (!nextOpenCharge) return null;
+  const current = nextOpenCharge.total_amount ?? nextOpenCharge.amount ?? 0;
+  const due = nextOpenCharge.due_date ? formatISODateBR(nextOpenCharge.due_date) : "sem vencimento";
+  return `Entra na cobrança de ${due}: ${formatMoneyBR(current, { withSymbol: true })} → ${formatMoneyBR(
+   current + cobrancaValor,
+   { withSymbol: true },
+  )} (item "Manutenção: ${selectedItem?.category ?? "serviço"}").`;
+ }, [cobrancaTarget, cobrancaValor, destinationsLoading, nextOpenCharge, nextPendingTransfer, selectedItem?.category]);
+
  const handleCreateCobranca = async () => {
  if (!selectedItem || cobrancaValor === null) return;
  setCobrancaSubmitting(true);
 
  try {
- // Backend pipeline: PUT /maintenance/:id propagates payer_role +
- // estimated_cost, then PATCH /maintenance/:id/status = Concluído fires
- // both maintenance.requested and maintenance.completed so toca-financial
- // creates the Charge. We mirror it locally via addTransaction for the
- // optimistic UI; the polling refresh will reconcile.
+ // PUT grava a política financeira (payor + custo) e PATCH conclui o
+ // chamado. A conclusão é o gatilho do toca-financial: ele cria a cobrança
+ // do inquilino ou aplica o desconto no repasse do proprietário. Não criar
+ // lançamento manual aqui — isso duplicaria o mesmo custo no financeiro.
  await maintenanceService.update(selectedItem.id, {
  payer_role: cobrancaPayerRole,
+ billing_target: cobrancaTarget,
+ advanced_by: cobrancaAdvancedBy,
  estimated_cost: cobrancaValor,
  actual_cost: cobrancaValor,
  });
  await maintenanceService.changeStatus(selectedItem.id, 'Concluído');
 
- addTransaction({
- id: `TR-${Math.floor(Math.random() * 10000).toString().padStart(4, '0')}`,
- contractId: selectedItem.contract_id,
- type: 'despesa',
- description: cobrancaDesc || `Serviço de ${selectedItem.category} - OS ${selectedItem.id}`,
- value: cobrancaValor,
- date: new Date().toISOString().split('T')[0],
- status: 'Pendente',
- });
  await reloadTickets();
+ toast.success(
+ cobrancaTarget === 'next_transfer'
+  ? 'Custo lançado: será descontado no próximo repasse ao proprietário.'
+  : cobrancaTarget === 'next_charge'
+   ? 'Custo somado na próxima cobrança do inquilino.'
+   : 'Cobrança avulsa de manutenção emitida no financeiro.',
+ );
  closeModal();
  } catch (err) {
  console.error('Failed to record maintenance billing', err);
+ const message =
+  (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+  'Não foi possível lançar o custo no financeiro.';
+ toast.error(message);
  } finally {
  setCobrancaSubmitting(false);
  }
@@ -167,19 +522,32 @@ export function Maintenance() {
     ? `${prop.displayId} - ${prop.title}`
     : prop.title
    : 'Imóvel não especificado';
-  const contract = contracts.find((item) => item.id === selectedContractId);
-  const contractDisplay = contract ? contract.display_id || contract.id : '';
   const requesterName =
    leads.find((item) => item.id === selectedRequesterId)?.name || 'Desconhecido';
+
+  if (!selectedPropertyId) {
+   toast.error('Selecione o imóvel do chamado.');
+   return;
+  }
+  if (!selectedRequesterId) {
+   toast.error('Selecione a parte responsável pelo chamado.');
+   return;
+  }
 
   setNewTicketSubmitting(true);
   try {
    const applied = await addTicket({
     type: fd.get('type') as string,
     category: fd.get('category') as string,
-    property_id: selectedPropertyId || 'P-XXX',
+    property_id: selectedPropertyId,
     property_title: propTitle,
-    contract_id: contractDisplay,
+    // O financeiro usa o id do contrato para vincular a cobrança e o repasse;
+    // o display id vai só no título legível.
+    contract_id: selectedContractId || undefined,
+    rental_id: selectedContract?.deal_id || undefined,
+    // `requester_lead_id` é a parte que paga: é ele que o toca-financial usa
+    // para criar a cobrança ou descontar do repasse.
+    requester_lead_id: selectedRequesterId || undefined,
     requester: requesterName,
     profile: fd.get('profile') as string,
     status: 'Em Análise',
@@ -191,6 +559,7 @@ export function Maintenance() {
    setSelectedPropertyId('');
    setSelectedContractId('');
    setSelectedRequesterId('');
+   setRequesterProfile('Inquilino');
    closeModal();
   } catch {
    // MaintenanceContext already surfaced the error; keep the form open for retry.
@@ -201,9 +570,29 @@ export function Maintenance() {
 
  const handleConfirmSchedule = async () => {
   if (!selectedItem || schedulingTicketId) return;
+  if (!scheduleSupplierId) {
+   toast.error('Selecione o profissional responsável pelo serviço.');
+   return;
+  }
+  if (!scheduleDate) {
+   toast.error('Informe a data agendada.');
+   return;
+  }
+
   setSchedulingTicketId(selectedItem.id);
   try {
-   const applied = await updateTicket(selectedItem.id, { status: 'Em Andamento' });
+   // O prestador vem do cadastro: o chamado guarda a referência e o nome
+   // usado até aqui, para o histórico continuar legível.
+   const scheduledAt = new Date(
+    `${scheduleDate}T${scheduleTime || '09:00'}:00`,
+   ).toISOString();
+   const applied = await updateTicket(selectedItem.id, {
+    status: 'Em Andamento',
+    supplier_id: scheduleSupplierId,
+    assigned_to: scheduleSupplier?.name ?? selectedItem.assigned_to,
+    instructions: scheduleInstructions,
+    scheduled_at: scheduledAt,
+   });
    if (applied) closeModal();
   } catch {
    // Keep the scheduling drawer open after rollback/reconciliation.
@@ -663,15 +1052,31 @@ export function Maintenance() {
 
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Imóvel Referência *</label>
- <PropertyPicker
-  properties={properties}
-  value={selectedPropertyId}
-  includeNone={false}
-  placeholder="Selecione um imóvel..."
-  inputPlaceholder="Buscar por código ou título..."
-  onChange={setSelectedPropertyId}
-  buttonClassName="px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
- />
+ {contractProperty ? (
+  <div className="px-4 py-2.5 bg-muted border border-border rounded-xl text-sm flex items-center justify-between gap-3">
+   <span className="truncate text-foreground">
+    {contractProperty.displayId ? `${contractProperty.displayId} - ${contractProperty.title}` : contractProperty.title}
+   </span>
+   <span className="shrink-0 text-micro font-bold uppercase tracking-wide text-muted-foreground">
+    do contrato
+   </span>
+  </div>
+ ) : (
+  <PropertyPicker
+   properties={properties}
+   value={selectedPropertyId}
+   includeNone={false}
+   placeholder="Selecione um imóvel..."
+   inputPlaceholder="Buscar por código ou título..."
+   onChange={setSelectedPropertyId}
+   buttonClassName="px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+  />
+ )}
+ {!contractProperty && propertyOwners.length > 0 && (
+  <p className="mt-1.5 text-caption text-muted-foreground">
+   Proprietário{propertyOwners.length > 1 ? "s" : ""}: {propertyOwners.map((owner) => owner.name).join(", ")}
+  </p>
+ )}
  </div>
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -724,7 +1129,13 @@ export function Maintenance() {
  </div>
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Perfil Solicitante *</label>
- <select name="profile" className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none" required>
+ <select
+ name="profile"
+ value={requesterProfile}
+ onChange={(event) => setRequesterProfile(event.target.value)}
+ className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none"
+ required
+ >
  <option value="Inquilino">Inquilino</option>
  <option value="Proprietário">Proprietário</option>
  <option value="Sistema">Sistema</option>
@@ -746,7 +1157,9 @@ export function Maintenance() {
  {leads.find(l => l.id === selectedRequesterId)?.name}
  </span>
  ) : (
- <span className="text-muted-foreground">Selecione um solicitante (Cliente)...</span>
+ <span className="text-muted-foreground">
+  {selectedContractId ? 'Selecione a parte do contrato...' : 'Selecione um solicitante (Cliente)...'}
+ </span>
  )}
  <ChevronDown className="w-4 h-4 text-muted-foreground" />
  </button>
@@ -755,9 +1168,11 @@ export function Maintenance() {
  <Command className="w-full">
  <CommandInput placeholder="Buscar por nome ou email..." className="h-10 text-sm border-b-0 focus:ring-0" />
  <CommandList className="max-h-[200px] overflow-y-auto">
- <CommandEmpty className="py-3 text-sm text-muted-foreground text-center">Nenhum cliente encontrado.</CommandEmpty>
+ <CommandEmpty className="py-3 text-sm text-muted-foreground text-center">
+  {selectedContractId ? 'Nenhuma parte vinculada a este contrato.' : 'Nenhum cliente encontrado.'}
+ </CommandEmpty>
  <CommandGroup>
- {leads.filter(l => l.isClient).map((lead) => (
+ {requesterOptions.map((lead) => (
  <CommandItem
  key={lead.id}
  value={lead.name}
@@ -896,6 +1311,21 @@ export function Maintenance() {
  </div>
  </div>
 
+ {/* Contexto do lançamento: contrato, imóvel e parte que o financeiro vai
+     usar. Evita lançar em outro lugar por engano. */}
+ <div className="rounded-xl border border-border bg-muted p-4 text-xs space-y-1">
+ <p className="text-micro font-bold uppercase tracking-wider text-muted-foreground">Destino do lançamento</p>
+ <p className="text-foreground">
+ <span className="font-bold">Contrato:</span> {billingContractLabel}
+ </p>
+ <p className="text-foreground">
+ <span className="font-bold">Imóvel:</span> {selectedItem.property_title || "não informado"}
+ </p>
+ <p className="text-foreground">
+ <span className="font-bold">Parte responsável:</span> {billingPartyLabel}
+ </p>
+ </div>
+
  <div className="space-y-3">
  <label className="block text-sm font-bold text-foreground mb-1.5">Responsabilidade Financeira *</label>
 
@@ -908,9 +1338,12 @@ export function Maintenance() {
  onChange={() => setCobrancaPayerRole('tenant')}
  className="mt-0.5 text-primary-600 focus:ring-primary-600 border-border"
  />
- <div>
+ <div className="min-w-0">
  <span className="block text-sm font-bold text-foreground group-hover:text-primary-700">Cobrar do Inquilino</span>
- <span className="block text-xs text-muted-foreground mt-1">Adicionar valor ao próximo boleto de aluguel (Contrato: {selectedItem.contract_id})</span>
+ <span className="block text-xs text-muted-foreground mt-1">
+ Soma o valor na próxima cobrança em aberto de {billingPartyLabel}, discriminado na composição.
+ </span>
+
  </div>
  </label>
 
@@ -923,26 +1356,97 @@ export function Maintenance() {
  onChange={() => setCobrancaPayerRole('owner')}
  className="mt-0.5 text-primary-600 focus:ring-primary-600 border-border"
  />
- <div>
+ <div className="min-w-0">
  <span className="block text-sm font-bold text-foreground group-hover:text-primary-700">Descontar do Proprietário</span>
- <span className="block text-xs text-muted-foreground mt-1">Deduzir valor no próximo repasse "Automático" do proprietário.</span>
- </div>
- </label>
+ <span className="block text-xs text-muted-foreground mt-1">
+ Abate o valor no próximo repasse pendente ao proprietário do imóvel. Não gera cobrança ao inquilino.
+ </span>
 
- <label className="flex items-start gap-3 p-4 bg-card border border-border rounded-xl cursor-pointer hover:border-primary-600 transition-colors group">
- <input
- type="radio"
- name="charge_target"
- value="shared"
- checked={cobrancaPayerRole === 'shared'}
- onChange={() => setCobrancaPayerRole('shared')}
- className="mt-0.5 text-primary-600 focus:ring-primary-600 border-border"
- />
- <div>
- <span className="block text-sm font-bold text-foreground group-hover:text-primary-700">Cobrança Avulsa</span>
- <span className="block text-xs text-muted-foreground mt-1">Gerar link de pagamento/Pix avulso não vinculado ao aluguel.</span>
  </div>
  </label>
+ </div>
+
+ <div className="space-y-3">
+ <label className="block text-sm font-bold text-foreground mb-1.5">Quem pagou o serviço *</label>
+ <div className="grid grid-cols-3 gap-2">
+ {([
+  { id: 'imobiliaria' as AdvancedBy, label: 'Imobiliária' },
+  { id: 'proprietario' as AdvancedBy, label: 'Proprietário' },
+  { id: 'inquilino' as AdvancedBy, label: 'Inquilino' },
+ ]).map((option) => (
+  <label
+   key={option.id}
+   className={clsx(
+    'flex cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 py-2 text-label transition-colors',
+    cobrancaAdvancedBy === option.id
+     ? 'border-primary-600 bg-primary-50 font-bold text-primary-700'
+     : 'border-border bg-card text-muted-foreground hover:border-primary-600',
+   )}
+  >
+   <input
+    type="radio"
+    name="advanced_by"
+    value={option.id}
+    checked={cobrancaAdvancedBy === option.id}
+    onChange={() => setCobrancaAdvancedBy(option.id)}
+    className="sr-only"
+   />
+   {option.label}
+  </label>
+ ))}
+ </div>
+ <p className={clsx('text-caption', billingNature.movement ? 'text-muted-foreground' : 'font-bold text-status-warning')}>
+  {billingNature.message}
+ </p>
+ </div>
+
+ {/* Onde o custo entra: só aparecem os destinos que o contrato permite. */}
+ <div className="space-y-3">
+ <label className="block text-sm font-bold text-foreground mb-1.5">Como lançar no financeiro *</label>
+ {destinationOptions.map((option) => {
+  const disabled = !option.available || destinationsLoading;
+  return (
+   <label
+    key={option.id}
+    aria-disabled={disabled}
+    className={clsx(
+     "flex items-start gap-3 p-4 bg-card border rounded-xl transition-colors",
+     disabled ? "border-border opacity-60 cursor-not-allowed" : "border-border cursor-pointer hover:border-primary-600 group",
+     !disabled && cobrancaTarget === option.id && "border-primary-600 ring-1 ring-primary-600/30",
+    )}
+   >
+    <input
+     type="radio"
+     name="billing_target"
+     value={option.id}
+     checked={cobrancaTarget === option.id}
+     disabled={disabled}
+     onChange={() => setCobrancaTarget(option.id)}
+     className="mt-0.5 text-primary-600 focus:ring-primary-600 border-border disabled:cursor-not-allowed"
+    />
+    <div className="min-w-0">
+     <span className={clsx("block text-sm font-bold", disabled ? "text-muted-foreground" : "text-foreground group-hover:text-primary-700")}>
+      {option.label}
+     </span>
+     <span className="block text-xs text-muted-foreground mt-1">{option.hint}</span>
+     {!disabled && cobrancaTarget === option.id && billingPreview && (
+      <span className="mt-1.5 block text-xs font-medium text-primary-700">{billingPreview}</span>
+     )}
+    </div>
+   </label>
+  );
+ })}
+ {destinationsLoading && <p className="text-caption text-muted-foreground">Verificando o que o contrato permite…</p>}
+ <p className="text-caption text-muted-foreground">
+  {cobrancaPayerRole === 'owner'
+   ? 'Se o custo final for menor que o retido, a diferença volta no próximo repasse pendente — sem repasse seguinte, é paga ao proprietário como crédito avulso.'
+   : 'Se o custo final for menor que o cobrado, a diferença vira desconto na próxima cobrança em aberto — sem cobrança seguinte, é devolvida ao inquilino como crédito avulso.'}
+ </p>
+ {destinationBlocked && (
+  <p className="text-caption font-bold text-status-warning">
+   O contrato não permite este lançamento agora. A cobrança avulsa continua válida.
+  </p>
+ )}
  </div>
 
  <div>
@@ -970,7 +1474,7 @@ export function Maintenance() {
  onClick={handleCreateCobranca}
  loading={cobrancaSubmitting}
  loadingText="Lançando..."
- disabled={cobrancaValor === null}
+ disabled={cobrancaValor === null || destinationBlocked}
  className="flex-2"
  >
  <DollarSign className="w-4 h-4" /> Lançar no Financeiro
@@ -1011,38 +1515,48 @@ export function Maintenance() {
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div className="col-span-2">
- <label className="block text-sm font-bold text-foreground mb-1.5">Profissional / Fornecedor *</label>
- <div className="relative">
- <select className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none">
- <option>Selecione um profissional cadastrado...</option>
- <option>Carlos Silva (Eletricista)</option>
- <option>João Santos (Encanador)</option>
- <option>Vistoriador Interno - Roberto</option>
- </select>
- <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+ <SupplierPicker
+ value={scheduleSupplierId}
+ onChange={setScheduleSupplierId}
+ onSupplierSelected={setScheduleSupplier}
+ required
+ />
  </div>
+
+ {/* Campos nativos: o indicador do próprio controle já é o ícone. Ícone
+     decorativo por cima duplicava a affordance. */}
+ <div>
+ <label htmlFor="schedule-date" className="block text-sm font-bold text-foreground mb-1.5">Data Agendada *</label>
+ <input
+ id="schedule-date"
+ type="date"
+ value={scheduleDate}
+ onChange={(event) => setScheduleDate(event.target.value)}
+ className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
+ />
  </div>
 
  <div>
- <label className="block text-sm font-bold text-foreground mb-1.5">Data Agendada *</label>
- <div className="relative">
- <input type="text" placeholder="dd/mm/aaaa" className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
- <Calendar className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
- </div>
- </div>
-
- <div>
- <label className="block text-sm font-bold text-foreground mb-1.5">Horário *</label>
- <div className="relative">
- <input type="text" placeholder="00:00" className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none" />
- <Clock className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
- </div>
+ <label htmlFor="schedule-time" className="block text-sm font-bold text-foreground mb-1.5">Horário *</label>
+ <input
+ id="schedule-time"
+ type="time"
+ value={scheduleTime}
+ onChange={(event) => setScheduleTime(event.target.value)}
+ className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
+ />
  </div>
  </div>
 
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Instruções para o Fornecedor/Vistoriador</label>
- <textarea rows={4} placeholder="Descreva os detalhes do serviço a ser realizado ou itens específicos para a vistoria..." className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"></textarea>
+ <textarea
+ rows={4}
+ value={scheduleInstructions}
+ onChange={(event) => setScheduleInstructions(event.target.value)}
+ placeholder="Descreva os detalhes do serviço a ser realizado ou itens específicos para a vistoria..."
+ className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none"
+ />
  </div>
 
  <div className="flex items-center gap-3 p-4 bg-status-ok-soft border border-status-ok/30 rounded-xl">

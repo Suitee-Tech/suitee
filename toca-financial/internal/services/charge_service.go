@@ -1357,6 +1357,10 @@ func journalAccountForAllocation(allocationType charge.AllocationType) (journal.
 		return journal.AccountRoyaltyPayable, nil
 	case charge.AllocationTypeTaxWithheld:
 		return journal.AccountTaxWithheld, nil
+	case charge.AllocationTypeReceivable:
+		// Custo de terceiro adiantado pela imobiliária: o recebimento baixa o
+		// direito a receber, sem passar por receita.
+		return journal.AccountAccountsReceivable, nil
 	default:
 		return "", fmt.Errorf("unsupported allocation type %q", allocationType)
 	}

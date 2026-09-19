@@ -152,8 +152,12 @@ func (s *MaintenanceService) withPresignedAttachments(ctx context.Context, ticke
 	return &view, nil
 }
 
+// validTransitions descreve o ciclo de vida do chamado. `Em Análise →
+// Concluído` é permitido de propósito: o serviço pode ser resolvido sem uma
+// passagem explícita por "Em Andamento" (era o 400 que impedia lançar o custo
+// no financeiro a partir da tela de manutenção).
 var validTransitions = map[string][]string{
-	maintenance.StatusEmAnalise:   {maintenance.StatusEmAndamento, maintenance.StatusCancelado},
+	maintenance.StatusEmAnalise:   {maintenance.StatusEmAndamento, maintenance.StatusConcluido, maintenance.StatusCancelado},
 	maintenance.StatusEmAndamento: {maintenance.StatusConcluido, maintenance.StatusCancelado},
 	maintenance.StatusConcluido:   {},
 	maintenance.StatusCancelado:   {},
@@ -220,6 +224,8 @@ func (s *MaintenanceService) publishRequested(ctx context.Context, t *maintenanc
 			Description:     t.Description,
 			EstimatedCost:   t.EstimatedCost,
 			PayerRole:       t.PayerRole,
+			BillingTarget:   t.BillingTarget,
+			AdvancedBy:      t.AdvancedBy,
 			Timestamp:       time.Now().UTC().Format(time.RFC3339),
 		},
 	}
@@ -247,6 +253,8 @@ func (s *MaintenanceService) publishCompleted(ctx context.Context, t *maintenanc
 			RequesterLeadID: t.RequesterLeadID,
 			Category:        t.Category,
 			PayerRole:       t.PayerRole,
+			BillingTarget:   t.BillingTarget,
+			AdvancedBy:      t.AdvancedBy,
 			EstimatedCost:   t.EstimatedCost,
 			ActualCost:      t.ActualCost,
 			CompletedAt:     completedAt,

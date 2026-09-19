@@ -32,9 +32,24 @@ type MaintenanceTicket struct {
 	Description     string     `json:"description" bson:"description"`
 	Attachments     []string   `json:"attachments,omitempty" bson:"attachments,omitempty"`
 	AssignedTo      string     `json:"assigned_to" bson:"assigned_to"`
+	// SupplierID aponta para o profissional/fornecedor cadastrado. Guardar a
+	// referência (e não só o nome) permite reutilizar o mesmo prestador e
+	// manter o histórico ligado ao cadastro.
+	SupplierID string `json:"supplier_id,omitempty" bson:"supplier_id,omitempty"`
+	// Instructions são as instruções passadas ao fornecedor/vistoriador.
+	Instructions string `json:"instructions,omitempty" bson:"instructions,omitempty"`
+	// ScheduledAt é a data e hora combinadas com o prestador.
+	ScheduledAt *time.Time `json:"scheduled_at,omitempty" bson:"scheduled_at,omitempty"`
 	EstimatedCost   float64    `json:"estimated_cost" bson:"estimated_cost"`
 	ActualCost      float64    `json:"actual_cost" bson:"actual_cost"`
 	PayerRole       string     `json:"payer_role,omitempty" bson:"payer_role,omitempty"`
+	// BillingTarget define onde o custo entra no financeiro: "next_charge",
+	// "next_transfer" ou "standalone". Vazio cai no padrão do payer_role.
+	BillingTarget string `json:"billing_target,omitempty" bson:"billing_target,omitempty"`
+	// AdvancedBy registra quem pagou o fornecedor: "imobiliaria" (default),
+	// "proprietario" ou "inquilino". É o dado que define a natureza do valor
+	// no financeiro — custo de terceiro adiantado, não receita da imobiliária.
+	AdvancedBy string `json:"advanced_by,omitempty" bson:"advanced_by,omitempty"`
 	CompletedAt     *time.Time `json:"completed_at,omitempty" bson:"completed_at,omitempty"`
 	CreatedAt       time.Time  `json:"created_at" bson:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at" bson:"updated_at"`

@@ -172,6 +172,69 @@ describe("OwnerStatementPanel", () => {
     expect(screen.getByText(/Composição disponível em 1 de 2 repasses/)).toBeInTheDocument();
   });
 
+  it("mostra a manutenção descontada do repasse, com a origem", async () => {
+    vi.spyOn(ownerStatementService, "getAdmin").mockResolvedValue({
+      ...statement,
+      maintenance_deductions: 130,
+      net_amount: 4470,
+      transfers: [
+        {
+          ...statement.transfers[0],
+          maintenance_deductions: 130,
+          net_amount: 4470,
+          deduction_details: [
+            {
+              description: "Manutenção: Elétrica (#os-1)",
+              amount: 130,
+              type: "MAINTENANCE",
+              reference_id: "os-1",
+            },
+          ],
+        },
+        statement.transfers[1],
+      ],
+    });
+    const user = userEvent.setup();
+    render(<OwnerStatementPanel />);
+
+    await user.type(screen.getByLabelText(/ID do proprietário/i), "lead-marisa");
+    await user.click(screen.getByRole("button", { name: /gerar extrato/i }));
+
+    const normalize = (value: string | null) => (value ?? "").replace(/\u00a0/g, " ");
+    await screen.findByText("Deduções do período");
+
+    const transferRow = screen
+      .getAllByRole("row")
+      .find((row) => normalize(row.textContent).includes("Locação") && normalize(row.textContent).includes("130,00"));
+    expect(transferRow).toBeDefined();
+    // Bruto − taxa − deduções = líquido, com a dedução visível na linha.
+    const rowText = normalize(transferRow?.textContent ?? "");
+    expect(rowText).toContain("R$ 130,00");
+    expect(rowText).toContain("R$ 4.470,00");
+
+
+    // Detalhe com serviço e OS de origem.
+    expect(screen.getByText("Manutenção: Elétrica (#os-1)")).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Manutenção" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "os-1" })).toBeInTheDocument();
+    const deductionRow = screen
+      .getAllByRole("row")
+      .find((row) => normalize(row.textContent).includes("Manutenção: Elétrica (#os-1)"));
+    expect(normalize(deductionRow?.textContent ?? "")).toContain("− R$ 130,00");
+  });
+
+  it("não renderiza o bloco de deduções quando o repasse não tem descontos", async () => {
+    vi.spyOn(ownerStatementService, "getAdmin").mockResolvedValue(statement);
+    const user = userEvent.setup();
+    render(<OwnerStatementPanel />);
+
+    await user.type(screen.getByLabelText(/ID do proprietário/i), "lead-marisa");
+    await user.click(screen.getByRole("button", { name: /gerar extrato/i }));
+
+    await waitFor(() => expect(screen.getByText("Aluguel bruto")).toBeInTheDocument());
+    expect(screen.queryByText("Deduções do período")).not.toBeInTheDocument();
+  });
+
   it("não fabrica bolsões para demonstrativos legados", async () => {
     vi.spyOn(ownerStatementService, "getAdmin").mockResolvedValue({
       ...statement,
