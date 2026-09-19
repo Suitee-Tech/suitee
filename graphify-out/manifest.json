@@ -13158,5 +13158,10 @@
     "mtime": 1789768929.5624623,
     "ast_hash": "fe834c990268148138b6cb0d9c775033",
     "semantic_hash": ""
+  },
+  "docs/reviews/2026-09-19-permissoes-acesso-review.md": {
+    "mtime": 1789785040.3921587,
+    "ast_hash": "7e4ac5267f399981eea91bbb5bcbec9a",
+    "semantic_hash": ""
   }
 }
