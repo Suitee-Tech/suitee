@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
@@ -16,6 +17,24 @@ var validPayerRoles = map[string]bool{
 	"tenant": true,
 	"owner":  true,
 	"shared": true,
+}
+
+// validAdvancedBy identifica quem pagou o fornecedor. Vazio assume a
+// imobiliária, que é o caso dominante na administração de locação.
+var validAdvancedBy = map[string]bool{
+	"":             true,
+	"imobiliaria":  true,
+	"proprietario": true,
+	"inquilino":    true,
+}
+
+// validBillingTargets define onde o custo entra no financeiro. Vazio mantém o
+// destino padrão do payer_role (compatível com chamados antigos).
+var validBillingTargets = map[string]bool{
+	"":              true,
+	"next_charge":   true,
+	"next_transfer": true,
+	"standalone":    true,
 }
 
 type MaintenanceHandler struct {
@@ -44,6 +63,11 @@ type CreateMaintenanceRequest struct {
 	AssignedTo      string   `json:"assigned_to"`
 	EstimatedCost   float64  `json:"estimated_cost"`
 	PayerRole       string   `json:"payer_role"`
+	BillingTarget   string   `json:"billing_target"`
+	AdvancedBy      string   `json:"advanced_by"`
+	SupplierID        string   `json:"supplier_id"`
+	Instructions    string   `json:"instructions"`
+	ScheduledAt     string   `json:"scheduled_at"`
 }
 
 type UpdateMaintenanceRequest struct {
@@ -56,6 +80,11 @@ type UpdateMaintenanceRequest struct {
 	EstimatedCost float64 `json:"estimated_cost"`
 	ActualCost    float64 `json:"actual_cost"`
 	PayerRole     string  `json:"payer_role"`
+	BillingTarget string  `json:"billing_target"`
+	AdvancedBy    string  `json:"advanced_by"`
+	SupplierID      string  `json:"supplier_id"`
+	Instructions  string  `json:"instructions"`
+	ScheduledAt   string  `json:"scheduled_at"`
 }
 
 type ChangeStatusRequest struct {
@@ -81,6 +110,14 @@ func (h *MaintenanceHandler) Create(c *gin.Context) {
 		response.ValidationError(c, "payer_role must be one of: tenant, owner, shared")
 		return
 	}
+	if !validBillingTargets[req.BillingTarget] {
+		response.ValidationError(c, "billing_target must be one of: next_charge, next_transfer, standalone")
+		return
+	}
+	if !validAdvancedBy[req.AdvancedBy] {
+		response.ValidationError(c, "advanced_by must be one of: imobiliaria, proprietario, inquilino")
+		return
+	}
 
 	ticket := maintenance.New(
 		req.Type, req.Category, req.PropertyID, req.ContractID,
@@ -97,6 +134,18 @@ func (h *MaintenanceHandler) Create(c *gin.Context) {
 	ticket.AssignedTo = req.AssignedTo
 	ticket.EstimatedCost = req.EstimatedCost
 	ticket.PayerRole = req.PayerRole
+	ticket.BillingTarget = req.BillingTarget
+	ticket.AdvancedBy = req.AdvancedBy
+	ticket.SupplierID = req.SupplierID
+	ticket.Instructions = req.Instructions
+	if req.ScheduledAt != "" {
+		scheduledAt, parseErr := time.Parse(time.RFC3339, req.ScheduledAt)
+		if parseErr != nil {
+			response.ValidationError(c, "scheduled_at must be RFC3339")
+			return
+		}
+		ticket.ScheduledAt = &scheduledAt
+	}
 	if len(req.Attachments) > 0 {
 		ticket.Attachments = req.Attachments
 	}
@@ -176,6 +225,34 @@ func (h *MaintenanceHandler) Update(c *gin.Context) {
 			return
 		}
 		existing.PayerRole = req.PayerRole
+	}
+	if req.BillingTarget != "" {
+		if !validBillingTargets[req.BillingTarget] {
+			response.ValidationError(c, "billing_target must be one of: next_charge, next_transfer, standalone")
+			return
+		}
+		existing.BillingTarget = req.BillingTarget
+	}
+	if req.AdvancedBy != "" {
+		if !validAdvancedBy[req.AdvancedBy] {
+			response.ValidationError(c, "advanced_by must be one of: imobiliaria, proprietario, inquilino")
+			return
+		}
+		existing.AdvancedBy = req.AdvancedBy
+	}
+	if req.SupplierID != "" {
+		existing.SupplierID = req.SupplierID
+	}
+	if req.Instructions != "" {
+		existing.Instructions = req.Instructions
+	}
+	if req.ScheduledAt != "" {
+		scheduledAt, parseErr := time.Parse(time.RFC3339, req.ScheduledAt)
+		if parseErr != nil {
+			response.ValidationError(c, "scheduled_at must be RFC3339")
+			return
+		}
+		existing.ScheduledAt = &scheduledAt
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {

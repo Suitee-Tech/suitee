@@ -9,7 +9,12 @@
 
 # Deps
 **/node_modules
-**/vendor
+# Só dependências vendorizadas (raiz de módulo Go). `**/vendor` sem âncora
+# excluía do contexto de build qualquer diretório-fonte com esse nome — foi o
+# que quebrou o build do toca-ops com "cannot find module providing package".
+/vendor
+/pkg/vendor
+/toca-*/vendor
 **/__pycache__
 
 # Build outputs

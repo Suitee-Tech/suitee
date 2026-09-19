@@ -38,6 +38,15 @@ export interface JournalTotals {
   cash: number;
 }
 
+export interface StatementDeduction {
+  description: string;
+  amount: number;
+  /** MAINTENANCE, OTHER... — de onde o desconto veio. */
+  type: string;
+  /** Identidade da origem (ex.: id do chamado de manutenção). */
+  reference_id?: string;
+}
+
 export interface MonthlyStatement {
   tenant_id: string;
   owner_lead_id: string;
@@ -62,6 +71,11 @@ export interface MonthlyStatement {
   transfers: Array<{
     id: string;
     contract_id: string;
+    /**
+     * Deduções aplicadas ao repasse (ex.: manutenção descontada do
+     * proprietário), com a descrição que veio do chamado.
+     */
+    deduction_details?: StatementDeduction[];
     property_id: string;
     reference_month: string;
     statement_flow?: StatementFlow;

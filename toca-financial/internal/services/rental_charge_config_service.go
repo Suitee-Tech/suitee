@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
@@ -220,23 +221,31 @@ func (s *RentalChargeConfigService) RegenerateChargesFrom(ctx context.Context, c
 		if next == nil {
 			continue
 		}
+		// Itens que não vêm do plano (ex.: manutenção somada na próxima
+		// cobrança do inquilino) precisam sobreviver à regravação — senão o
+		// reajuste apaga a obrigação do financeiro e o total volta ao valor
+		// do plano.
+		planItems, extraItems, extraCents := splitPlanAndExtraItems(current.LineItems, next.LineItems)
+		nextAmount := valueobjects.NewMoney(next.Amount.Cents() + extraCents)
+		nextLineItems := append(append([]charge.LineItem(nil), planItems...), extraItems...)
+
 		if current.Description == next.Description &&
-			current.Amount.Cents() == next.Amount.Cents() &&
+			current.Amount.Cents() == nextAmount.Cents() &&
 			current.TotalAmount.Cents() == next.TotalAmount.Cents() &&
 			current.DueDate.Equal(next.DueDate) &&
 			current.SourceEventID == next.SourceEventID &&
-			reflect.DeepEqual(current.LineItems, next.LineItems) {
+			reflect.DeepEqual(current.LineItems, nextLineItems) {
 			continue
 		}
 		current.Description = next.Description
-		current.Amount = next.Amount
+		current.Amount = nextAmount
 		current.LateFee = next.LateFee
 		current.Interest = next.Interest
 		current.Discount = next.Discount
-		current.TotalAmount = next.TotalAmount
 		current.DueDate = next.DueDate
-		current.LineItems = append([]charge.LineItem(nil), next.LineItems...)
+		current.LineItems = nextLineItems
 		current.SourceEventID = next.SourceEventID
+		current.CalculateTotal()
 		current.UpdatedAt = time.Now()
 		if err := s.chargeRepo.Update(ctx, current); err != nil {
 			return 0, err
@@ -244,6 +253,32 @@ func (s *RentalChargeConfigService) RegenerateChargesFrom(ctx context.Context, c
 		updated++
 	}
 	return updated, nil
+}
+
+// rentalPlanSourceTypes identifica os itens que o plano-base recria em cada
+// regravação. Item com SourceType fora desta lista (e não vazio) é obrigação
+// somada depois — manutenção, por exemplo — e é preservado.
+var rentalPlanSourceTypes = map[string]bool{
+	"rental_base":         true,
+	"rental_bundled_item": true,
+}
+
+// splitPlanAndExtraItems separa a composição regravada pelo plano dos itens
+// que não pertencem a ele. Devolve os itens do plano (na ordem do plano), os
+// extras preservados e a soma dos extras, para o total da cobrança fechar com
+// a soma dos itens (invariante validado por SetLineItems).
+func splitPlanAndExtraItems(current, plan []charge.LineItem) ([]charge.LineItem, []charge.LineItem, int64) {
+	planItems := append([]charge.LineItem(nil), plan...)
+	var extras []charge.LineItem
+	var extraCents int64
+	for _, item := range current {
+		if item.SourceType == "" || rentalPlanSourceTypes[item.SourceType] {
+			continue
+		}
+		extras = append(extras, item)
+		extraCents += item.AmountCents
+	}
+	return planItems, extras, extraCents
 }
 
 // ApplyReadjustment persists an ordered, idempotent schedule entry and

@@ -31,7 +31,10 @@ export type ChargeAllocationType =
   | "commission_payable"
   | "partner_payable"
   | "royalty_payable"
-  | "tax_withheld";
+  | "tax_withheld"
+  // Custo de terceiro adiantado pela imobiliária (manutenção/vistoria): o
+  // recebimento baixa o direito a receber, sem virar receita própria.
+  | "receivable";
 
 export interface ChargeAllocation {
   id: string;
