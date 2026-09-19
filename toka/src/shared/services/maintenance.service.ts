@@ -2,6 +2,22 @@ import api from "./api";
 
 export type PayerRole = "tenant" | "owner" | "shared" | "";
 
+/**
+ * Onde o custo entra no financeiro. `next_charge` soma na próxima cobrança em
+ * aberto do contrato, `next_transfer` desconta no próximo repasse pendente do
+ * proprietário e `standalone` emite uma cobrança avulsa — o caminho que
+ * continua válido quando o contrato não tem mais cobrança nem repasse
+ * programados (locação encerrada, venda já repassada).
+ */
+export type BillingTarget = "next_charge" | "next_transfer" | "standalone";
+
+/**
+ * Quem pagou o fornecedor do serviço. Define a natureza do valor: o custo é
+ * sempre de terceiro — a imobiliária só adianta e recebe de volta. Quando quem
+ * adianta é quem assume, o valor não passa pelo financeiro da imobiliária.
+ */
+export type AdvancedBy = "imobiliaria" | "proprietario" | "inquilino";
+
 export interface MaintenanceTicket {
   id: string;
   tenant_id: string;
@@ -20,9 +36,15 @@ export interface MaintenanceTicket {
   description?: string;
   attachments?: string[];
   assigned_to?: string;
+  /** Referência ao profissional/fornecedor cadastrado (reutilizável). */
+  supplier_id?: string;
+  instructions?: string;
+  scheduled_at?: string;
   estimated_cost?: number;
   actual_cost?: number;
   payer_role?: PayerRole;
+  billing_target?: BillingTarget;
+  advanced_by?: AdvancedBy;
   completed_at?: string;
   created_at: string;
   updated_at: string;
@@ -42,8 +64,13 @@ export interface CreateMaintenanceTicketDTO {
   priority: string;
   description?: string;
   assigned_to?: string;
+  supplier_id?: string;
+  instructions?: string;
+  scheduled_at?: string;
   estimated_cost?: number;
   payer_role?: PayerRole;
+  billing_target?: BillingTarget;
+  advanced_by?: AdvancedBy;
 }
 
 export interface UpdateMaintenanceTicketDTO extends Partial<CreateMaintenanceTicketDTO> {

@@ -75,16 +75,26 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
     async (ticket: Omit<MaintenanceTicket, "id" | "date">) => {
       const isCurrent = beginScopedRequest();
       try {
+        // Repassa o chamado inteiro: `requester_lead_id` é a parte que o
+        // financeiro cobra (ou desconta do repasse) e `contract_id` é o
+        // vínculo usado para lançar. Montar o DTO campo a campo já descartou
+        // esses dois e o lançamento saía sem contraparte.
         const dto: CreateMaintenanceTicketDTO = {
           type: ticket.type,
+          ticket_type: ticket.ticket_type,
           category: ticket.category,
           property_id: ticket.property_id,
           contract_id: ticket.contract_id,
+          rental_id: ticket.rental_id,
+          requester_lead_id: ticket.requester_lead_id,
           property_title: ticket.property_title,
           requester: ticket.requester,
           profile: ticket.profile,
           priority: ticket.priority,
           description: ticket.description,
+          assigned_to: ticket.assigned_to,
+          estimated_cost: ticket.estimated_cost,
+          payer_role: ticket.payer_role,
         };
 
         const response = await maintenanceService.create(dto);

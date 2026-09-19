@@ -234,3 +234,53 @@ func TestTransactionReversalOriginalIDSQLUsesStableReferenceSuffix(t *testing.T)
 		t.Fatalf("reversal reference SQL is not anchored to the stable suffix:\n%s", expr)
 	}
 }
+
+// O adiantamento de manutenção só existe no razão (não tem cobrança, repasse
+// ou transação): entra no fluxo de caixa pelo marcador explícito da entrada,
+// que também impede a duplicidade com as fontes operacionais.
+func TestCashFlowReadsLedgerOnlyMovementsByExplicitMarker(t *testing.T) {
+	t.Parallel()
+	query := cashFlowByDaySQL()
+	for _, want := range []string{
+		"NULLIF(entry.metadata->>'cash_flow_source', '') IS NOT NULL",
+		"leg->>'account' = 'cash'",
+		"leg->>'direction' = 'debit'",
+		"leg->>'direction' = 'credit'",
+	} {
+		if !strings.Contains(query, want) {
+			t.Fatalf("fluxo de caixa não lê movimentos do razão (%q ausente)", want)
+		}
+	}
+	// As fontes operacionais continuam presentes: o razão só soma o que não
+	// tem documento próprio, senão cobranças e repasses entrariam duas vezes.
+	for _, source := range []string{"inflows", "outflows_transfers", "outflows_withdrawals", "inflows_manual"} {
+		if !strings.Contains(query, source) {
+			t.Fatalf("fonte operacional %q sumiu do fluxo de caixa", source)
+		}
+	}
+}
+
+// A nota de crédito é saída de caixa quando liquidada e nunca receita própria.
+func TestCashFlowCountsCreditNotesAsOutflow(t *testing.T) {
+	t.Parallel()
+	query := cashFlowByDaySQL()
+	if !strings.Contains(query, "outflows_credit_notes") {
+		t.Fatal("nota de crédito precisa aparecer como saída de caixa")
+	}
+	if !strings.Contains(query, "'estorno'") {
+		t.Fatal("nota de crédito é estorno sem transação original")
+	}
+	// Estorno com transação original já tem caminho próprio (outflow_reversals):
+	// aqui só entram os avulsos, reconhecidos pela ausência do sufixo "(ref: )".
+	if !strings.Contains(query, "credit_tx.metadata->>'description'") {
+		t.Fatal("só estornos avulsos entram como nota de crédito")
+	}
+}
+
+func TestJournalEntryDateFallsBackToCreatedAt(t *testing.T) {
+	t.Parallel()
+	expr := journalEntryDateSQL("entry")
+	if !strings.Contains(expr, "entry.metadata->>'date'") || !strings.Contains(expr, "entry.created_at") {
+		t.Fatalf("data do lançamento sem fallback: %s", expr)
+	}
+}

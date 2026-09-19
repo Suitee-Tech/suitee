@@ -11,7 +11,7 @@ import (
 	"github.com/oginoino/toca/toca-ops/internal/services"
 )
 
-func SetupRouter(cfg config.BaseConfig, maintenanceService *services.MaintenanceService, keyService *services.KeyService, inspectionService *services.InspectionService, ticketService *services.TicketService) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, maintenanceService *services.MaintenanceService, keyService *services.KeyService, inspectionService *services.InspectionService, ticketService *services.TicketService, supplierService *services.SupplierService) *gin.Engine {
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
@@ -27,6 +27,7 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *services.Maintenance
 
 	maintenanceHandler := NewMaintenanceHandler(maintenanceService)
 	keyHandler := NewKeyHandler(keyService)
+	supplierHandler := NewSupplierHandler(supplierService)
 	inspectionHandler := NewInspectionHandler(inspectionService)
 	ticketHandler := NewTicketHandler(ticketService)
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
@@ -73,6 +74,18 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *services.Maintenance
 		keysGroup.DELETE("/:id", keyHandler.Delete)
 		keysGroup.POST("/:id/checkout", keyHandler.CheckOut)
 		keysGroup.POST("/:id/checkin", keyHandler.CheckIn)
+	}
+
+	// Cadastro de profissionais/fornecedores: reutilizado por manutenção e
+	// vistoria para acionar sempre o mesmo prestador.
+	suppliersGroup := secured.Group("/suppliers")
+	{
+		suppliersGroup.POST("", supplierHandler.Create)
+		suppliersGroup.GET("", supplierHandler.List)
+		suppliersGroup.GET("/service-types", supplierHandler.ServiceTypes)
+		suppliersGroup.GET("/:id", supplierHandler.GetByID)
+		suppliersGroup.PUT("/:id", supplierHandler.Update)
+		suppliersGroup.DELETE("/:id", supplierHandler.Delete)
 	}
 
 	inspectionsGroup := secured.Group("/inspections")

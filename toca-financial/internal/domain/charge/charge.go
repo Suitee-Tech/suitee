@@ -109,6 +109,12 @@ const (
 	AllocationTypeRoyaltyPayable AllocationType = "royalty_payable"
 	// AllocationTypeTaxWithheld: tributo retido na fonte.
 	AllocationTypeTaxWithheld AllocationType = "tax_withheld"
+	// AllocationTypeReceivable: direito a receber do responsável por um custo
+	// que a imobiliária adiantou (manutenção, vistoria). O valor não é receita
+	// própria nem despesa da imobiliária: ela apenas intermediou o pagamento e
+	// está sendo reembolsada. O recebimento baixa o adiantamento registrado em
+	// contas a receber.
+	AllocationTypeReceivable AllocationType = "receivable"
 )
 
 // IsValidAllocationType reports whether t is a known allocation type. The
@@ -116,7 +122,8 @@ const (
 func IsValidAllocationType(t AllocationType) bool {
 	switch t {
 	case AllocationTypeRevenue, AllocationTypeOwnerPayable, AllocationTypeCommissionPayable,
-		AllocationTypePartnerPayable, AllocationTypeRoyaltyPayable, AllocationTypeTaxWithheld:
+		AllocationTypePartnerPayable, AllocationTypeRoyaltyPayable, AllocationTypeTaxWithheld,
+		AllocationTypeReceivable:
 		return true
 	default:
 		return false

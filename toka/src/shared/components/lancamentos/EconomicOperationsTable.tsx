@@ -486,6 +486,7 @@ function economicOwnerLabel(owner: RentalChargeComponent["economicOwner"]): stri
   if (owner === "agency") return "imobiliária";
   if (owner === "tenant") return "inquilino";
   if (owner === "broker") return "corretor";
+  if (owner === "reimbursement") return "reembolso de custo adiantado";
   return "a confirmar";
 }
 

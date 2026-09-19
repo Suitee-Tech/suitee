@@ -9,7 +9,12 @@ toca-*/toca-*
 !**/cmd/server
 !**/cmd/server/**
 scripts/seed-mock-data/seed-mock-data
-vendor/
+# Dependências vendorizadas (raiz de módulo Go). O padrão `vendor/` sem âncora
+# engolia pacote-fonte com esse nome — um diretório `vendor` dentro de
+# internal/ ou src/ some do git sem avisar.
+/vendor/
+/pkg/vendor/
+/toca-*/vendor/
 go.work
 go.work.sum
 *.test

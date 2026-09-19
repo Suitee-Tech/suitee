@@ -923,6 +923,22 @@ func (s *TransferService) ApplyDeduction(
 	tenantID, contractID, referenceMonth, deductionType, description, referenceID string,
 	amount float64,
 ) error {
+	return s.ApplyDeductionDetailed(ctx, tenantID, contractID, referenceMonth, transfer.Deduction{
+		Description: description,
+		Amount:      amount,
+		Type:        deductionType,
+		ReferenceID: referenceID,
+	})
+}
+
+// ApplyDeductionDetailed é a variante que recebe a dedução completa — inclusive
+// a contrapartida no razão, quando quem aplica conhece a natureza do valor.
+func (s *TransferService) ApplyDeductionDetailed(
+	ctx context.Context,
+	tenantID, contractID, referenceMonth string,
+	detail transfer.Deduction,
+) error {
+	amount := detail.Amount
 	if amount <= 0 {
 		return nil
 	}
@@ -931,25 +947,26 @@ func (s *TransferService) ApplyDeduction(
 		return fmt.Errorf("deduction amount must be at least one cent")
 	}
 	amount = float64(amountCents) / 100
-	referenceID = strings.TrimSpace(referenceID)
-	if referenceID == "" {
+	detail.Amount = amount
+	detail.ReferenceID = strings.TrimSpace(detail.ReferenceID)
+	if detail.ReferenceID == "" {
 		return fmt.Errorf("deduction reference_id is required")
 	}
-	detail := transfer.Deduction{
-		Description: description,
-		Amount:      amount,
-		Type:        deductionType,
-		ReferenceID: referenceID,
-	}
+	referenceID := detail.ReferenceID
 	if atomicRepo, ok := s.repo.(transferDeductionRepository); ok {
-		canonical, _, err := atomicRepo.ApplyDeductionIdempotent(ctx, tenantID, contractID, referenceMonth, detail)
+		canonical, applied, err := atomicRepo.ApplyDeductionIdempotent(ctx, tenantID, contractID, referenceMonth, detail)
 		if err != nil {
 			return err
 		}
 		if canonical == nil {
 			return fmt.Errorf("pending owner transfer not found for contract %s month %s", contractID, referenceMonth)
 		}
-		return nil
+		if !applied {
+			// Dedução já registrada: a baixa contábil foi postada na primeira
+			// aplicação (o source_event é derivado da referência).
+			return nil
+		}
+		return s.postDeductionLedgerEntry(ctx, tenantID, contractID, canonical, detail)
 	}
 
 	// Compatibility for lightweight fakes/adapters. PostgreSQL implements the
@@ -972,7 +989,78 @@ func (s *TransferService) ApplyDeduction(
 	}
 	expectedVersion := t.UpdatedAt
 	applyTransferDeduction(t, detail)
-	return updateTransferIfCurrent(ctx, s.repo, t, expectedVersion)
+	if err := updateTransferIfCurrent(ctx, s.repo, t, expectedVersion); err != nil {
+		return err
+	}
+	return s.postDeductionLedgerEntry(ctx, tenantID, contractID, t, detail)
+}
+
+// postDeductionLedgerEntry baixa owner_payable no valor retido do proprietário
+// contra a conta que representa a natureza do valor. Sem isso o passivo fica
+// aberto no razão enquanto o proprietário já recebeu menos.
+//
+// A conta do crédito depende da origem: manutenção adiantada pela imobiliária
+// é recuperação de receita (mesmo tratamento da fatia cobrada do inquilino);
+// conta de consumo paga em nome do proprietário é estorno de despesa.
+//
+// Idempotente pelo source_event derivado da referência da dedução, então a
+// reentrega do evento não duplica o lançamento.
+func (s *TransferService) postDeductionLedgerEntry(
+	ctx context.Context,
+	tenantID, contractID string,
+	item *transfer.OwnerTransfer,
+	detail transfer.Deduction,
+) error {
+	if s.journalService == nil || item == nil || detail.Amount <= 0 {
+		return nil
+	}
+	cents := int64(math.Round(detail.Amount * 100))
+	if cents <= 0 {
+		return nil
+	}
+	entry, err := journal.New(
+		tenantID,
+		contractID,
+		"Dedução no repasse: "+detail.Description,
+		time.Now().UTC(),
+		[]journal.Leg{
+			{
+				Account: journal.AccountOwnerPayable, Direction: journal.Debit, AmountCents: cents,
+				TransferID: item.ID, BeneficiaryPartyID: item.OwnerID,
+			},
+			{
+				Account: deductionLedgerAccount(detail), Direction: journal.Credit, AmountCents: cents,
+				TransferID: item.ID, BeneficiaryPartyID: item.OwnerID,
+			},
+		},
+	)
+	if err != nil {
+		return fmt.Errorf("build deduction ledger entry for %s: %w", detail.ReferenceID, err)
+	}
+	entry.OperationID = item.ID
+	sourceEventID := "deduction." + strings.TrimSpace(detail.ReferenceID)
+	if err := s.journalService.CreateWithSourceEventID(ctx, sourceEventID, entry); err != nil {
+		return fmt.Errorf("post deduction ledger entry for %s: %w", detail.ReferenceID, err)
+	}
+	return nil
+}
+
+// deductionLedgerAccount escolhe a contrapartida da retenção. Quem aplica a
+// dedução pode declarar a conta (a natureza depende de quem adiantou o
+// pagamento); sem declaração, tipo desconhecido cai em despesa — leitura
+// conservadora, que não infla receita sem confirmação da origem.
+func deductionLedgerAccount(detail transfer.Deduction) journal.Account {
+	if account := journal.Account(strings.TrimSpace(detail.LedgerAccount)); account != "" && journal.ValidAccounts[account] {
+		return account
+	}
+	switch strings.ToUpper(strings.TrimSpace(detail.Type)) {
+	case "MAINTENANCE":
+		// A imobiliária adiantou o serviço: a retenção reembolsa um direito a
+		// receber, não gera receita própria.
+		return journal.AccountAccountsReceivable
+	default:
+		return journal.AccountExpense
+	}
 }
 
 func applyTransferDeduction(item *transfer.OwnerTransfer, detail transfer.Deduction) {
