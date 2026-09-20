@@ -31,6 +31,9 @@ func TestInvalidAppointmentWritesReturnBadRequest(t *testing.T) {
 					c.Next()
 				})
 				if internal {
+					// P1/A3: a rota interna resolve o tenant pela credencial
+					// (InternalOrUserMiddleware em produção).
+					r.Use(internalServiceIdentity())
 					r.POST("/appointments", h.InternalCreate)
 					r.PUT("/appointments/:id", h.InternalUpdate)
 				} else {
@@ -97,6 +100,9 @@ func TestInternalVisitEndpointsPreserveStatusDurationAndIdentity(t *testing.T) {
 	repo := &visitHandlerRepo{items: map[string]*appointment.Appointment{}}
 	handler := NewAppointmentHandler(services.NewAppointmentService(repo, nil))
 	router := gin.New()
+	// P1/A3: as rotas internas resolvem o tenant pela credencial; aqui injetamos
+	// a identidade de serviço que o InternalOrUserMiddleware deixaria no contexto.
+	router.Use(internalServiceIdentity())
 	router.POST("/appointments", handler.InternalCreate)
 	router.GET("/appointments/:id", handler.InternalGetByID)
 	router.PUT("/appointments/:id", handler.InternalUpdate)
@@ -137,7 +143,9 @@ func TestInternalVisitEndpointsPreserveStatusDurationAndIdentity(t *testing.T) {
 		t.Fatalf("invalid authoritative visit read: %v", err)
 	}
 	request(http.MethodGet, "/appointments/"+id+"?tenant_id=other", "", http.StatusForbidden)
-	request(http.MethodGet, "/appointments/"+id, "", http.StatusForbidden)
+	// Sem tenant explícito o resolver recusa como validação (400) — antes o
+	// handler devolvia 403 "tenant context required".
+	request(http.MethodGet, "/appointments/"+id, "", http.StatusBadRequest)
 	repo.conflict = true
 	request(http.MethodPut, "/appointments/"+id, `{"time":"18:00","end_time":"19:00"}`, http.StatusConflict)
 	if repo.items[id].Time != "16:00" {
@@ -256,6 +264,8 @@ func TestInternalDealAppointmentsPreserveLeadVisitsAndTenant(t *testing.T) {
 	}
 	h := NewAppointmentHandler(services.NewAppointmentService(repo, nil))
 	r := gin.New()
+	// P1/A3: a rota interna exige identidade (chave de serviço ou JWT).
+	r.Use(internalServiceIdentity())
 	r.GET("/deals/:id/appointments", h.ListByDeal)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/deals/deal/appointments?tenant_id=agency&lead_id=client-lead&lead_id=client-lead", nil))
@@ -293,13 +303,14 @@ func TestInternalDealAppointmentsRejectMissingTenantAndReportAgendaFailure(t *te
 		query   string
 		status  int
 		failure error
-	}{
-		{"", http.StatusForbidden, nil},
+	}{ // P1/A3: sem tenant explícito o resolver recusa como validação (400).
+		{"", http.StatusBadRequest, nil},
 		{"?tenant_id=agency", http.StatusInternalServerError, errors.New("agenda unavailable")},
 	} {
 		repo := &portalAppointmentListRepo{err: tc.failure}
 		h := NewAppointmentHandler(services.NewAppointmentService(repo, nil))
 		r := gin.New()
+		r.Use(internalServiceIdentity())
 		r.GET("/deals/:id/appointments", h.ListByDeal)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest("GET", "/deals/deal/appointments"+tc.query, nil))

@@ -1,0 +1,19 @@
+== item 36: predicado de tenant sai do soft delete de vistoria ==
+OK  item36 vistoria → check acusa
+      toca-ops/internal/repositories/postgres/inspection_repository.go:146: [item36] ops.inspections — UPDATE/DELETE de agregado sem predicado de tenant (use AND tenant_id = $n na própria escrita, não só um GetByID escopado antes)
+OK  item36 vistoria → check verde
+== item 36: predicado sai do update de corretor ==
+OK  item36 corretor → check acusa
+      toca-crm/internal/repository/broker_postgres.go:58: [item36] crm.brokers — UPDATE/DELETE de agregado sem predicado de tenant (use AND tenant_id = $n na própria escrita, não só um GetByID escopado antes)
+OK  item36 corretor → check verde
+== item 36: predicado sai da parceria (duas pontas) ==
+OK  item36 parceria → check acusa
+      toca-core/internal/repositories/partnership_postgres.go:145: [item36] core.partnerships — UPDATE/DELETE de agregado sem predicado de tenant (use AND tenant_id = $n na própria escrita, não só um GetByID escopado antes)
+OK  item36 parceria → check verde
+== item 36: predicado sai do grupo (company_id) ==
+OK  item36 grupo → check acusa
+      toca-auth/internal/repository/group_postgres.go:82: [item36] toca_auth.groups — UPDATE/DELETE de agregado sem predicado de tenant (use AND tenant_id = $n na própria escrita, não só um GetByID escopado antes)
+OK  item36 grupo → check verde
+
+total OK: 8
+total FALHOU: 0

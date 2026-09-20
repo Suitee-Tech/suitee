@@ -91,9 +91,15 @@ data leak.
 
 Acceptable reasons for allowlisting:
 
-- The table is the tenant directory itself (e.g. `auth.tenants`,
-  `toca_auth.accounts`) — RLS on it would create a chicken-and-egg
-  during login.
+- The table is the tenant directory itself (e.g. `auth.tenants`) — RLS on
+  it would create a chicken-and-egg during login. **Identidade do produto
+  (`toca_auth.*`) não entra mais aqui**: desde o P2/M1 as tabelas de
+  identidade têm RLS ligado e política vinculada ao JWT quando o pool de
+  aplicação as consulta (ver `scripts/check-migrations-rls`, lista
+  `identityTables`). Leituras pré-autenticação (login por e-mail, convite
+  por token) não têm claim e devem passar pelo pool de serviço — o
+  `pkg/database` reporta `database.rls_backstop_disabled` no boot enquanto
+  o role de aplicação ainda bypassar RLS.
 - The table is intentionally cross-tenant audit/observability and is
   only read by platform-admin tooling under a service role (e.g.
   `audit.*`). The service role must be documented and the table must
@@ -112,11 +118,33 @@ because the `tenants` table lives in the auth schema and the FK creates
 deployment ordering pain. Treat tenant_id as a logical FK — RLS plus
 application-side checks are the real isolation boundary.
 
+## Application role and the RLS backstop
+
+RLS only protects the services if the **application** pool connects with a role
+that does *not* have `BYPASSRLS`/`SUPERUSER`. `pkg/database` opens two pools:
+
+- `DATABASE_URI` — application/tenant-scoped pool, sets `request.jwt.claims`
+  per request. This is the one RLS is supposed to filter.
+- `DATABASE_URI_SERVICE` — cross-tenant pool. It **must** bypass RLS
+  (verified at boot, otherwise `ErrServiceRoleRequired`).
+
+Boot reports the state: `database.rls_backstop_active` when the application
+pool is subject to RLS, `database.rls_backstop_disabled` (ERROR in release)
+while it bypasses. `REQUIRE_RLS_BACKSTOP=true` turns that into a boot failure.
+When the application role is switched to a non-bypass one, pre-auth lookups
+(login by e-mail, invitation by token, password reset) and cross-tenant workers
+must move to the service pool — they have no JWT to scope a policy.
+
 ## What CI checks
 
 `scripts/check-migrations-rls` (also exposed as `make check-rls` /
 `go run ./scripts/check-migrations-rls/...`) runs on every PR that
-touches `supabase/migrations/**`. It will fail if:
+touches `supabase/migrations/**`. Besides every table with a `tenant_id`
+column, it enforces the identity class (`identityTables` in the checker):
+`toca_auth.{accounts,credentials,user_preferences,invitations,groups}`,
+`core.partnerships` (RLS + policy) and
+`toca_auth.password_resets`/`events.processed_events` (RLS only,
+deny-by-default). It will fail if:
 
 1. A `CREATE TABLE` declares `tenant_id` but the same migration (or any
    later migration referencing the table by `schema.table` name) never

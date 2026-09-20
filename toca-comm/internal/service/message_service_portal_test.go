@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	pkgcontext "github.com/oginoino/toca/pkg/context"
@@ -60,14 +61,24 @@ func (r *portalMessageMutationRepo) GetChannel(_ context.Context, id, tenantID s
 	if id == r.channel.ID && tenantID == r.channel.TenantID {
 		return r.channel, nil
 	}
-	return nil, errors.New("channel not found")
+	// Cinto do contrato do repositório real (achado A9): "não existe para este
+	// tenant" é o sentinel `message.ErrChannelNotFound`; qualquer outro erro é
+	// falha de infraestrutura e NÃO autoriza o fallback por participação.
+	return nil, fmt.Errorf("%w", message.ErrChannelNotFound)
 }
 
-func (r *portalMessageMutationRepo) GetChannelByID(_ context.Context, id string) (*message.Channel, error) {
-	if id == r.channel.ID {
-		return r.channel, nil
+// GetChannelForParticipant reproduz o WHERE com participação do repositório
+// real: só devolve o canal se o account estiver na lista.
+func (r *portalMessageMutationRepo) GetChannelForParticipant(_ context.Context, id, accountID string) (*message.Channel, error) {
+	if id != r.channel.ID || accountID == "" {
+		return nil, fmt.Errorf("%w", message.ErrChannelNotFound)
 	}
-	return nil, errors.New("channel not found")
+	for _, p := range r.channel.Participants {
+		if p == accountID {
+			return r.channel, nil
+		}
+	}
+	return nil, fmt.Errorf("%w", message.ErrChannelNotFound)
 }
 
 func (r *portalMessageMutationRepo) GetMessage(_ context.Context, id, tenantID, _ string) (*message.Message, error) {

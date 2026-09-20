@@ -30,9 +30,16 @@ func (r *documentPostgresRepository) Create(ctx context.Context, d *document.Doc
 	return r.db.QueryRowContext(ctx, query, d.ID, d.TenantID, string(metadata)).Scan(&d.CreatedAt)
 }
 
-func (r *documentPostgresRepository) GetByID(ctx context.Context, id string) (*document.Document, error) {
+// GetByID resolve o documento dentro do tenant informado.
+//
+// SECURITY (achado C11): a query filtra por `tenant_id` além do `id` e falha
+// fechado quando o tenant é vazio — não degrada para busca global.
+func (r *documentPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*document.Document, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, fmt.Errorf("document not found: tenant is required")
+	}
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM deal.documents WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM deal.documents WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("document not found: %w", err)
 	}
@@ -44,7 +51,7 @@ func (r *documentPostgresRepository) GetByID(ctx context.Context, id string) (*d
 func (r *documentPostgresRepository) Update(ctx context.Context, d *document.Document) error {
 	d.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(d)
-	_, err := r.db.ExecContext(ctx, "UPDATE deal.documents SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", string(metadata), d.ID)
+	_, err := r.db.ExecContext(ctx, "UPDATE deal.documents SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), d.ID, d.TenantID)
 	return err
 }
 

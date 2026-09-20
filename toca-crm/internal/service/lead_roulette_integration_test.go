@@ -66,7 +66,7 @@ func TestRoulette_StagePoolsSequentialOrder(t *testing.T) {
 			t.Fatalf("expected assigned=true, got false")
 		}
 
-		updated, err := leadRepo.GetByID(ctx, l.ID)
+		updated, err := leadRepo.GetByID(ctx, l.TenantID, l.ID)
 		if err != nil {
 			t.Fatalf("get lead: %v", err)
 		}
@@ -175,7 +175,7 @@ func TestRoulette_LoadBalanceRotatesOnTies(t *testing.T) {
 		if !ok {
 			t.Fatalf("expected assigned=true, got false")
 		}
-		updated, err := leadRepo.GetByID(ctx, l.ID)
+		updated, err := leadRepo.GetByID(ctx, l.TenantID, l.ID)
 		if err != nil {
 			t.Fatalf("get lead: %v", err)
 		}
@@ -236,7 +236,7 @@ func TestRoulette_StagePoolsNormalizesStatusCase(t *testing.T) {
 		t.Fatalf("expected assigned=true, got false")
 	}
 
-	updated, err := leadRepo.GetByID(ctx, l.ID)
+	updated, err := leadRepo.GetByID(ctx, l.TenantID, l.ID)
 	if err != nil {
 		t.Fatalf("get lead: %v", err)
 	}
@@ -471,7 +471,7 @@ func TestRoulette_SkipsPausedBrokerButKeepsOrder(t *testing.T) {
 		if !ok {
 			t.Fatalf("expected assigned=true, got false")
 		}
-		updated, err := leadRepo.GetByID(ctx, l.ID)
+		updated, err := leadRepo.GetByID(ctx, l.TenantID, l.ID)
 		if err != nil {
 			t.Fatalf("get lead: %v", err)
 		}
@@ -592,8 +592,8 @@ func TestRoulette_SeparatePointersPerStage(t *testing.T) {
 		t.Fatalf("assign contacted: ok=%v err=%v", ok, err)
 	}
 
-	updated1, _ := leadRepo.GetByID(ctx, l1.ID)
-	updated2, _ := leadRepo.GetByID(ctx, l2.ID)
+	updated1, _ := leadRepo.GetByID(ctx, l1.TenantID, l1.ID)
+	updated2, _ := leadRepo.GetByID(ctx, l2.TenantID, l2.ID)
 
 	if updated1.AssignedBrokerID != newPool[0] {
 		t.Fatalf("NEW expected %s, got %s", newPool[0], updated1.AssignedBrokerID)
@@ -708,7 +708,7 @@ func TestRoulette_UpdateConfigNormalizesStageKeys(t *testing.T) {
 	if ok, err := svc.AssignByRoulette(ctx, l, ""); err != nil || !ok {
 		t.Fatalf("assign: ok=%v err=%v", ok, err)
 	}
-	assigned, _ := leadRepo.GetByID(ctx, l.ID)
+	assigned, _ := leadRepo.GetByID(ctx, l.TenantID, l.ID)
 	if assigned.AssignedBrokerID != brokerIDs[2] {
 		// StageLastIndex começou em 1, então o próximo deve ser idx=2
 		t.Fatalf("expected assigned broker %s, got %s", brokerIDs[2], assigned.AssignedBrokerID)
@@ -779,7 +779,7 @@ func TestRoulette_UpdateConfigInitializesStageLastIndexEntries(t *testing.T) {
 	if ok, err := svc.AssignByRoulette(ctx, l1, ""); err != nil || !ok {
 		t.Fatalf("assign NEW: ok=%v err=%v", ok, err)
 	}
-	got1, _ := leadRepo.GetByID(ctx, l1.ID)
+	got1, _ := leadRepo.GetByID(ctx, l1.TenantID, l1.ID)
 	if got1.AssignedBrokerID != newPool[0] {
 		t.Fatalf("NEW first assignment expected %s, got %s", newPool[0], got1.AssignedBrokerID)
 	}
@@ -792,7 +792,7 @@ func TestRoulette_UpdateConfigInitializesStageLastIndexEntries(t *testing.T) {
 	if ok, err := svc.AssignByRoulette(ctx, l2, ""); err != nil || !ok {
 		t.Fatalf("assign CONTACTED: ok=%v err=%v", ok, err)
 	}
-	got2, _ := leadRepo.GetByID(ctx, l2.ID)
+	got2, _ := leadRepo.GetByID(ctx, l2.TenantID, l2.ID)
 	if got2.AssignedBrokerID != contactedPool[0] {
 		t.Fatalf("CONTACTED first assignment expected %s, got %s", contactedPool[0], got2.AssignedBrokerID)
 	}
@@ -969,7 +969,7 @@ func TestRoulette_QualificationRoutingRoutesToMatchingBroker(t *testing.T) {
 		t.Fatalf("expected assignment to succeed")
 	}
 
-	got, err := leadRepo.GetByID(ctx, l.ID)
+	got, err := leadRepo.GetByID(ctx, l.TenantID, l.ID)
 	if err != nil {
 		t.Fatalf("get lead: %v", err)
 	}
@@ -1068,7 +1068,7 @@ func TestRoulette_ConcurrentAssignmentsPreserveOrder(t *testing.T) {
 		brokerSet[id] = true
 	}
 	for _, l := range leads {
-		got, err := leadRepo.GetByID(ctx, l.ID)
+		got, err := leadRepo.GetByID(ctx, l.TenantID, l.ID)
 		if err != nil {
 			t.Fatalf("get lead %s: %v", l.ID, err)
 		}

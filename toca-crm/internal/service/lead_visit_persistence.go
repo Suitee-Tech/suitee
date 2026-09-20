@@ -35,7 +35,7 @@ func (s *LeadService) persistVisit(ctx context.Context, before *lead.Lead, next 
 		if saved {
 			return nil
 		}
-		current, err = s.repo.GetByID(ctx, before.ID)
+		current, err = s.repo.GetByID(ctx, before.TenantID, before.ID)
 		if err != nil {
 			return err
 		}

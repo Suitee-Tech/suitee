@@ -1,0 +1,6 @@
+gateway/internal/handlers/deal.go:25: [C10] a borda pública não pode registrar caminho /internal (tráfego interno usa *_SERVICE_URL direto no serviço)
+toca-deal/internal/api/v1/routes/routes.go:175: [A11] grupo de operador "/deals" (toca-deal) deve rejeitar o papel cliente (auth.RejectFunctionalRole("cliente"))
+
+check-route-guards: 2 violação(ões)
+exit status 1
+check-route-guards: ok

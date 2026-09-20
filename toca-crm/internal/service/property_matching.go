@@ -237,17 +237,17 @@ func (s *LeadService) MatchProperties(ctx context.Context, tenantID, leadID stri
 		limit = 10
 	}
 
-	l, err := s.repo.GetByID(ctx, leadID)
+	// SECURITY (achado C9): o repositório agora filtra por tenant — antes a
+	// validação abaixo era a ÚNICA barreira contra cross-tenant lookup (o
+	// comentário original registrava isso). Mantida como defesa em
+	// profundidade, agora redundante.
+	l, err := s.repo.GetByID(ctx, tenantID, leadID)
 	if err != nil {
 		return nil, fmt.Errorf("lead lookup: %w", err)
 	}
 	if l == nil {
 		return nil, errors.New("lead not found")
 	}
-	// O repo é tenant-agnostic na assinatura (legado); validamos
-	// manualmente aqui para impedir cross-tenant lookup. Sem isso, um
-	// admin de tenant A poderia pedir match-properties de um lead do
-	// tenant B passando o id.
 	if l.TenantID != "" && tenantID != "" && l.TenantID != tenantID {
 		return nil, errors.New("lead not found")
 	}

@@ -84,13 +84,18 @@ type NotificationSettings struct {
 }
 
 type WebhookEndpoint struct {
-	ID            interface{} `json:"id" bson:"_id,omitempty"`
-	TenantID      string      `json:"tenant_id" bson:"tenant_id"`
-	URL           string      `json:"url" bson:"url"`
-	Events        []string    `json:"events" bson:"events"`
-	Active        bool        `json:"active" bson:"active"`
-	Secret        string      `json:"secret" bson:"secret"`
-	LastTriggered time.Time   `json:"lastTriggered" bson:"last_triggered"`
+	ID       interface{} `json:"id" bson:"_id,omitempty"`
+	TenantID string      `json:"tenant_id" bson:"tenant_id"`
+	URL      string      `json:"url" bson:"url"`
+	Events   []string    `json:"events" bson:"events"`
+	Active   bool        `json:"active" bson:"active"`
+	// Secret é o signing secret (whsec_…). Write-only: nunca é serializado em
+	// resposta HTTP (P0/A1 — a listagem vazava o segredo para qualquer
+	// autenticado). Ele aparece UMA única vez, na resposta do POST de criação
+	// (handlers.WebhookEndpointCreated), e continua sendo PERSISTIDO em
+	// core.webhooks.metadata pela projeção explícita do repositório.
+	Secret        string    `json:"-" bson:"secret"`
+	LastTriggered time.Time `json:"lastTriggered" bson:"last_triggered"`
 }
 
 type APIKey struct {

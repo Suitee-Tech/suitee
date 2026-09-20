@@ -228,7 +228,7 @@ func TestTransactionService_BatchCreatePostingCommitsAndRollsBackAtomically(t *t
 	conflictCommissionSource := events.DeriveNotificationID(conflictKey, "manual_commission", tenantID, "0")
 	preexisting, err := commissionSvc.CreateWithRoleFromEvent(
 		tenantCtx, conflictCommissionSource, "deal-preexisting", "broker-preexisting", "contract-preexisting",
-		"captador", 11, 11, tenantID, "", "", "", "",
+		"captador", 11, 11, tenantID, "", "", "", "", "",
 	)
 	if err != nil {
 		t.Fatalf("seed exact idempotency conflict: %v", err)

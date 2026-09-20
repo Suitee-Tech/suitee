@@ -1,0 +1,49 @@
+== Verificação do incremento P2/M12+M18 (item 35, parte 3 — item fechado) — 2026-09-19 ==
+
+Entrega:
+  P2.18 (M12) flag de 2FA removida de ponta a ponta: fora do domínio, do patch de
+              preferências (chave legada descartada com log), do export LGPD, dos
+              tipos do cliente e da UI (linha informativa "não disponível", sem
+              controle); invariante de CI nova.
+  P2.19 (M18) access token do portal só em memória: localStorage guarda apenas o
+              hint booleano portal_has_session; bootstrap e shouldRefresh usam o
+              hint; refresh continua no cookie HttpOnly; invariante de CI nova.
+
+--- Suítes Go por módulo (GOWORK=off go test ./... -count=1) ---
+pkg              ok=23  fail=0
+gateway          ok=4   fail=0
+toca-auth        ok=6   fail=0
+toca-core        ok=5   fail=0
+toca-crm         ok=6   fail=0
+toca-deal        ok=6   fail=0
+toca-comm        ok=4   fail=0
+toca-financial   ok=17  fail=0
+toca-signature   ok=4   fail=0
+toca-ops         ok=4   fail=0
+toca-calendar    ok=3   fail=0
+toca-portal      ok=3   fail=0
+toca-ai          ok=2   fail=0
+toca-mcp         ok=1   fail=0
+total            88 pacotes ok, 0 falhas
+
+--- make check ---
+OK: 66 multi-tenant tables checked, 8 identity tables checked, 2 allowlisted, 1 dropped, 87 migration files scanned.
+check-route-guards: ok (regras M12 e M18 novas, somando 13 invariantes)
+gen-permission-catalog: catalog.generated.ts atualizado (65 permissões, 9 papéis)
+[stack] Compose válido em local, test, beta e prod
+[stack] sintaxe válida em 22 script(s) shell
+
+--- Testes novos ---
+toca-auth   2 (chave legada de 2FA não persistida; resposta não anuncia 2FA)
+frontend    5 (GeneralTab sem toggle/afirmação de 2FA; portal-api com token em
+               memória, hint booleano, limpeza de sessão e ausência de token no
+               localStorage)
+
+--- Prova por mutação ---
+3 mutações, 3 vermelhos comprovados (FE e/ou CI), 0 falhas
+docs/reviews/evidence/p2/M12-mutations.txt
+docs/reviews/evidence/p2/M18-mutations.txt
+
+--- Frontend ---
+tsc --build --noEmit: ok (exit 0)
+vitest run --maxWorkers=2: 182 arquivos / 1271 testes, 0 falhas

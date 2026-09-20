@@ -185,7 +185,24 @@ func (s *DealService) WithSignerSyncer(syncer DealSignerSyncer) *DealService {
 // POST /api/v1/deals/:id/reconcile-signers so the Esteira "Reconciliar"
 // button can force the sync without depending on event redelivery from
 // toca-signature. Idempotent.
-func (s *DealService) ReconcileSigners(ctx context.Context, tenantID, dealID string) error {
+// ErrDealNotInScope é devolvido quando o negócio existe no tenant mas não está
+// no escopo do chamador (P1/A25).
+var ErrDealNotInScope = errors.New("deal not in caller scope")
+
+// ReconcileSigners reprojeta os signatários do negócio.
+//
+// P1/A25: o handler só exigia `deals:write` (que o `corretor` tem) e o serviço
+// não aplicava escopo — um corretor forçava ressincronização de signatários de
+// negócio de OUTRO corretor. Agora o negócio é resolvido com o escopo do
+// chamador antes de qualquer efeito.
+func (s *DealService) ReconcileSigners(ctx context.Context, tenantID, dealID, brokerID string) error {
+	if _, err := s.getDealByScope(ctx, tenantID, dealID, brokerID); err != nil {
+		return ErrDealNotInScope
+	}
+	return s.reconcileSigners(ctx, tenantID, dealID)
+}
+
+func (s *DealService) reconcileSigners(ctx context.Context, tenantID, dealID string) error {
 	if s == nil {
 		return errors.New("deal service not configured")
 	}

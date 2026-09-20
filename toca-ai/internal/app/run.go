@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"log"
 	"net/http"
 	"os"
@@ -66,7 +68,10 @@ func Run() {
 	prompts := services.NewPromptBuilder()
 	repo := repositories.NewConversationPostgresRepository(pgDB)
 	toolInvRepo := repositories.NewToolInvocationPostgresRepository(pgDB)
-	chatSvc := services.NewChatService(deepseek, mcpClient, prompts, repo, toolInvRepo, maxIterations, 2048)
+	// P1/A8: tool de escrita do agente exige a permissão do domínio na matriz do
+	// tenant (a lista de rotas do MCP é grossa: lê/escreve).
+	chatSvc := services.NewChatService(deepseek, mcpClient, prompts, repo, toolInvRepo, maxIterations, 2048).
+		WithPermissionProvider(auth.NewCorePermissionProvider(clients.NewCoreClient()))
 
 	ocrClient := services.NewOCRClient(ocrServiceURL)
 	extractionSvc := services.NewExtractionService(ocrClient, deepseek, services.NewExtractionPromptBuilder(), deepseekModel)

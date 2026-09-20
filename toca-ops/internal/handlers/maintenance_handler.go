@@ -2,9 +2,11 @@ package handlers
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -38,11 +40,83 @@ var validBillingTargets = map[string]bool{
 }
 
 type MaintenanceHandler struct {
-	service *services.MaintenanceService
+	service            *services.MaintenanceService
+	permissionProvider auth.PermissionProvider
 }
 
 func NewMaintenanceHandler(svc *services.MaintenanceService) *MaintenanceHandler {
 	return &MaintenanceHandler{service: svc}
+}
+
+// WithPermissionProvider habilita o gate de efeito financeiro (achado A12).
+func (h *MaintenanceHandler) WithPermissionProvider(p auth.PermissionProvider) *MaintenanceHandler {
+	h.permissionProvider = p
+	return h
+}
+
+// Permissões que autorizam dar destino financeiro ao custo de uma manutenção:
+// `charges:write` (cobrança) ou `finance:write` (repasse/dedução). Ambas são de
+// admin/financeiro no catálogo — nenhum outro papel move dinheiro por aqui.
+const (
+	permChargesWrite = "charges:write"
+	permFinanceWrite = "finance:write"
+)
+
+// createHasBillingEffect informa se o corpo do cadastro introduz política de
+// cobrança/reembolso. O financeiro só reage a `payer_role` + custo
+// (`maintenance_event_handler.go`), mas `billing_target`/`advanced_by` também
+// definem PARA ONDE o dinheiro vai — por isso entram no gate.
+func createHasBillingEffect(req CreateMaintenanceRequest) bool {
+	return strings.TrimSpace(req.PayerRole) != "" ||
+		strings.TrimSpace(req.BillingTarget) != "" ||
+		strings.TrimSpace(req.AdvancedBy) != "" ||
+		req.EstimatedCost > 0
+}
+
+// updateHasBillingEffect informa se a edição mexe em valor ou destino do custo.
+func updateHasBillingEffect(req UpdateMaintenanceRequest) bool {
+	return strings.TrimSpace(req.PayerRole) != "" ||
+		strings.TrimSpace(req.BillingTarget) != "" ||
+		strings.TrimSpace(req.AdvancedBy) != "" ||
+		req.EstimatedCost > 0 || req.ActualCost > 0
+}
+
+// ticketHasBillingPolicy informa se o chamado já carrega custo a lançar: é o que
+// faz a conclusão disparar `maintenance.completed` e reconciliar a diferença
+// (crédito/desconto) no financeiro.
+func ticketHasBillingPolicy(t *maintenance.MaintenanceTicket) bool {
+	if t == nil || strings.TrimSpace(t.PayerRole) == "" {
+		return false
+	}
+	return t.EstimatedCost > 0 || t.ActualCost > 0
+}
+
+// isCompletedStatus reconhece a conclusão do chamado independentemente de
+// acento/caixa ("Concluído" é o valor do domínio; `concluido` aparece em
+// payloads legados e no portal). É o gatilho de `maintenance.completed`.
+func isCompletedStatus(status string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(status))
+	normalized = strings.NewReplacer("í", "i", "á", "a", "é", "e", "õ", "o").Replace(normalized)
+	return normalized == "concluido"
+}
+
+// requireBillingAuthority exige permissão financeira para o efeito de cobrança.
+//
+// SECURITY (achado A12 da revisão de permissões de 2026-09-19): criar/editar
+// manutenção aceitava `estimated/actual_cost`, `payer_role` e `billing_target` e
+// o toca-financial convertia isso em cobrança do inquilino ou dedução do repasse
+// do proprietário — sem nenhuma permissão financeira na rota. Quem edita
+// chamado (`tickets:write`: admin/gestor/operacoes) não é necessariamente quem
+// pode mover dinheiro (admin/financeiro); a partir daqui o efeito financeiro
+// exige a permissão financeira, e a negação é fail-closed: sem provider
+// configurado ou sem papel no mapa, nega.
+func (h *MaintenanceHandler) requireBillingAuthority(c *gin.Context) bool {
+	if auth.HasPermission(c, h.permissionProvider, permChargesWrite) ||
+		auth.HasPermission(c, h.permissionProvider, permFinanceWrite) {
+		return true
+	}
+	response.Forbidden(c, "billing a maintenance ticket requires a financial permission (charges:write or finance:write)")
+	return false
 }
 
 type CreateMaintenanceRequest struct {
@@ -65,7 +139,7 @@ type CreateMaintenanceRequest struct {
 	PayerRole       string   `json:"payer_role"`
 	BillingTarget   string   `json:"billing_target"`
 	AdvancedBy      string   `json:"advanced_by"`
-	SupplierID        string   `json:"supplier_id"`
+	SupplierID      string   `json:"supplier_id"`
 	Instructions    string   `json:"instructions"`
 	ScheduledAt     string   `json:"scheduled_at"`
 }
@@ -82,7 +156,7 @@ type UpdateMaintenanceRequest struct {
 	PayerRole     string  `json:"payer_role"`
 	BillingTarget string  `json:"billing_target"`
 	AdvancedBy    string  `json:"advanced_by"`
-	SupplierID      string  `json:"supplier_id"`
+	SupplierID    string  `json:"supplier_id"`
 	Instructions  string  `json:"instructions"`
 	ScheduledAt   string  `json:"scheduled_at"`
 }
@@ -97,12 +171,8 @@ func (h *MaintenanceHandler) Create(c *gin.Context) {
 		return
 	}
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = req.TenantID
-	}
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := tenantForRequest(c, req.TenantID)
+	if !ok {
 		return
 	}
 
@@ -116,6 +186,9 @@ func (h *MaintenanceHandler) Create(c *gin.Context) {
 	}
 	if !validAdvancedBy[req.AdvancedBy] {
 		response.ValidationError(c, "advanced_by must be one of: imobiliaria, proprietario, inquilino")
+		return
+	}
+	if createHasBillingEffect(req) && !h.requireBillingAuthority(c) {
 		return
 	}
 
@@ -151,7 +224,7 @@ func (h *MaintenanceHandler) Create(c *gin.Context) {
 	}
 
 	if err := h.service.Create(c.Request.Context(), ticket); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -160,7 +233,15 @@ func (h *MaintenanceHandler) Create(c *gin.Context) {
 
 func (h *MaintenanceHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	ticket, err := h.service.GetByIDForOperator(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		tenantID = c.Query("tenant_id")
+	}
+	if tenantID == "" {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	ticket, err := h.service.GetByIDForOperator(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
@@ -183,15 +264,13 @@ func (h *MaintenanceHandler) Update(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
-
-	existing, err := h.service.GetByID(c.Request.Context(), id)
-	if err != nil {
-		response.NotFound(c, err.Error())
+	if updateHasBillingEffect(req) && !h.requireBillingAuthority(c) {
 		return
 	}
 
-	if existing.TenantID != tenantID {
-		response.Forbidden(c, "access denied")
+	existing, err := h.service.GetByID(c.Request.Context(), tenantID, id)
+	if err != nil {
+		response.NotFound(c, err.Error())
 		return
 	}
 
@@ -256,7 +335,7 @@ func (h *MaintenanceHandler) Update(c *gin.Context) {
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -270,22 +349,19 @@ func (h *MaintenanceHandler) Delete(c *gin.Context) {
 		tenantID = c.Query("tenant_id")
 	}
 	if tenantID == "" {
-		tenantID = ""
+		// Sem tenant não há escrita a fazer: o serviço/DB escopam por tenant
+		// (P2/item 36).
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
-	if err != nil {
+	if _, err := h.service.GetByID(c.Request.Context(), tenantID, id); err != nil {
 		response.NotFound(c, err.Error())
 		return
 	}
 
-	if existing.TenantID != tenantID {
-		response.Forbidden(c, "access denied")
-		return
-	}
-
-	if err := h.service.Delete(c.Request.Context(), id); err != nil {
-		response.InternalServerError(c, err.Error())
+	if err := h.service.Delete(c.Request.Context(), tenantID, id); err != nil {
+		response.InternalError(c, err)
 		return
 	}
 
@@ -314,7 +390,7 @@ func (h *MaintenanceHandler) List(c *gin.Context) {
 			response.Paginated(c, "Maintenance tickets retrieved successfully", []*maintenance.MaintenanceTicket{}, page, int(limit), 0)
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -324,9 +400,9 @@ func (h *MaintenanceHandler) List(c *gin.Context) {
 
 func (h *MaintenanceHandler) ListByProperty(c *gin.Context) {
 	propertyID := c.Param("id")
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = c.Query("tenant_id")
+	tenantID, ok := internalTenant(c)
+	if !ok {
+		return
 	}
 
 	tickets, _, err := h.service.ListByProperty(c.Request.Context(), tenantID, propertyID, 100, 0)
@@ -335,7 +411,7 @@ func (h *MaintenanceHandler) ListByProperty(c *gin.Context) {
 			response.Success(c, "Maintenance tickets retrieved successfully", []*maintenance.MaintenanceTicket{})
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -355,18 +431,21 @@ func (h *MaintenanceHandler) ChangeStatus(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
+	existing, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
 	}
 
-	if existing.TenantID != tenantID {
-		response.Forbidden(c, "access denied")
+	// Concluir um chamado com custo é o gatilho de `maintenance.completed`: o
+	// financeiro reconcilia o valor real contra o estimado (crédito ao
+	// inquilino ou desconto no repasse). Mudar de status nesse caso também
+	// exige permissão financeira (achado A12).
+	if isCompletedStatus(req.Status) && ticketHasBillingPolicy(existing) && !h.requireBillingAuthority(c) {
 		return
 	}
 
-	ticket, err := h.service.ChangeStatus(c.Request.Context(), id, req.Status)
+	ticket, err := h.service.ChangeStatus(c.Request.Context(), tenantID, id, req.Status)
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return

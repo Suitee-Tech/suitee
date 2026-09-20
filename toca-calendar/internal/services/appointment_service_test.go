@@ -42,7 +42,7 @@ func (f *fakeApptRepo) Update(ctx context.Context, a *appointment.Appointment) e
 	return nil
 }
 
-func (f *fakeApptRepo) Delete(ctx context.Context, id string) error {
+func (f *fakeApptRepo) Delete(ctx context.Context, tenantID, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.items, id)

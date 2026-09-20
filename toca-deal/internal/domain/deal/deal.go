@@ -973,13 +973,13 @@ const (
 )
 
 type ChecklistItem struct {
-	ID              string                    `json:"id" bson:"_id"`
-	Name            string                    `json:"name" bson:"name"`
-	Category        ChecklistItemCategory     `json:"category" bson:"category"`
-	PartyID         string                    `json:"party_id,omitempty" bson:"party_id,omitempty"`
-	Status          ChecklistItemStatus       `json:"status" bson:"status"`
-	Required        bool                      `json:"required" bson:"required"`
-	Description     string                    `json:"description,omitempty" bson:"description,omitempty"`
+	ID          string                `json:"id" bson:"_id"`
+	Name        string                `json:"name" bson:"name"`
+	Category    ChecklistItemCategory `json:"category" bson:"category"`
+	PartyID     string                `json:"party_id,omitempty" bson:"party_id,omitempty"`
+	Status      ChecklistItemStatus   `json:"status" bson:"status"`
+	Required    bool                  `json:"required" bson:"required"`
+	Description string                `json:"description,omitempty" bson:"description,omitempty"`
 	// RequestMode define se o cliente anexa arquivo ("upload") ou apenas
 	// preenche o formulário ("form"). Vazio é normalizado para "upload".
 	RequestMode     ChecklistItemRequestMode  `json:"request_mode,omitempty" bson:"request_mode,omitempty"`

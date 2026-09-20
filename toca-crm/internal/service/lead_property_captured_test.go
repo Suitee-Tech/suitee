@@ -30,9 +30,9 @@ type capturedMockEvent struct {
 	payload interface{}
 }
 
-func (e capturedMockEvent) EventID() string       { return e.id }
-func (e capturedMockEvent) Name() string          { return e.name }
-func (e capturedMockEvent) Payload() interface{}  { return e.payload }
+func (e capturedMockEvent) EventID() string      { return e.id }
+func (e capturedMockEvent) Name() string         { return e.name }
+func (e capturedMockEvent) Payload() interface{} { return e.payload }
 
 func TestHandlePropertyCapturedConvert_Success(t *testing.T) {
 	ctx := context.Background()
@@ -65,7 +65,7 @@ func TestHandlePropertyCapturedConvert_Success(t *testing.T) {
 		t.Fatalf("expected success, got %v", err)
 	}
 
-	got, _ := repo.GetByID(ctx, ownerLead.ID)
+	got, _ := repo.GetByID(ctx, ownerLead.TenantID, ownerLead.ID)
 	if got == nil {
 		t.Fatal("lead disappeared after handler")
 	}
@@ -109,7 +109,7 @@ func TestHandlePropertyCapturedConvert_Idempotent_AlreadyClient(t *testing.T) {
 	}
 	// CaptacaoPropertyID NÃO deve ser sobrescrito pelo handler quando o
 	// lead já é cliente — primeira captação fica autoritativa.
-	got, _ := repo.GetByID(ctx, ownerLead.ID)
+	got, _ := repo.GetByID(ctx, ownerLead.TenantID, ownerLead.ID)
 	if got.CaptacaoPropertyID != "" {
 		t.Errorf("expected CaptacaoPropertyID untouched, got %q", got.CaptacaoPropertyID)
 	}
@@ -159,7 +159,7 @@ func TestHandlePropertyCapturedConvert_AcceptsMapPayload(t *testing.T) {
 	if err := svc.HandlePropertyCapturedConvert(ctx, evt); err != nil {
 		t.Fatalf("expected success with map payload, got %v", err)
 	}
-	got, _ := repo.GetByID(ctx, ownerLead.ID)
+	got, _ := repo.GetByID(ctx, ownerLead.TenantID, ownerLead.ID)
 	if !got.IsClient {
 		t.Error("lead should be promoted to client from map payload")
 	}
@@ -210,7 +210,7 @@ func TestHandlePropertyCapturedConvert_BackfillsTenantID(t *testing.T) {
 	if err := svc.HandlePropertyCapturedConvert(ctx, evt); err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
-	got, _ := repo.GetByID(ctx, ownerLead.ID)
+	got, _ := repo.GetByID(ctx, ownerLead.TenantID, ownerLead.ID)
 	if got.TenantID != "tenant-Z" {
 		t.Errorf("expected tenant_id backfilled to tenant-Z, got %q", got.TenantID)
 	}

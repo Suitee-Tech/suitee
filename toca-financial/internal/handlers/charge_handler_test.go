@@ -17,6 +17,7 @@ import (
 
 // A simple mock repo for integration tests
 type mockChargeRepo struct {
+	updateCalls      int
 	charges          map[string]*charge.Charge
 	overdueCharges   []*charge.Charge
 	overdueTenantID  string
@@ -47,6 +48,7 @@ func (m *mockChargeRepo) GetBySourceEventID(ctx context.Context, tenantID, sourc
 	return nil, nil
 }
 func (m *mockChargeRepo) Update(ctx context.Context, c *charge.Charge) error {
+	m.updateCalls++
 	m.charges[c.ID] = c
 	return nil
 }
@@ -80,7 +82,7 @@ func (m *mockChargeRepo) ListPendingPastDue(ctx context.Context, tenantID string
 func (m *mockChargeRepo) ListDistinctTenantIDs(ctx context.Context) ([]string, error) {
 	return nil, nil
 }
-func (m *mockChargeRepo) ListByDealAndCustomer(ctx context.Context, dealID, accountID, role string) ([]*charge.Charge, error) {
+func (m *mockChargeRepo) ListByDealAndCustomer(ctx context.Context, tenantID, dealID, accountID, role string) ([]*charge.Charge, error) {
 	return nil, nil
 }
 func (m *mockChargeRepo) AgingReport(ctx context.Context, tenantID string) ([]charge.AgingBucket, error) {

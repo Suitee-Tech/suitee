@@ -14,6 +14,7 @@ import (
 
 	"github.com/oginoino/toca-core/internal/addressverification"
 	"github.com/oginoino/toca-core/internal/app"
+	"github.com/oginoino/toca-core/internal/cache"
 	"github.com/oginoino/toca-core/internal/handlers"
 	repository "github.com/oginoino/toca-core/internal/repositories"
 	service "github.com/oginoino/toca-core/internal/services"
@@ -129,6 +130,11 @@ func main() {
 	apiKeyRepo := repository.NewAPIKeyPostgresRepository(pgDB)
 
 	settingsService := service.NewSettingsService(companyRepo, appearanceRepo, permissionsRepo, notificationsRepo, webhookRepo, apiKeyRepo, storageService)
+	// A5: invalidação do cache de permissões ao salvar a matriz (opcional;
+	// sem REDIS_URI o serviço opera normalmente, com propagação por TTL).
+	if inv := cache.FromEnv(); inv != nil {
+		settingsService.WithPermissionsInvalidator(inv)
+	}
 
 	// RabbitMQ & Events
 	var rb *events.RabbitMQEventBus

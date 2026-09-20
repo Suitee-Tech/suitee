@@ -1,0 +1,159 @@
+# BEFORE (pré-correção) — toca-ops C8/A8
+# árvore pristina: git archive HEAD | tar -x -C /tmp/toca-before
+# testes: mesmos arquivos de /Users/macbookair/toca/toca-ops/internal/handlers,
+#         com o fake adaptado à interface ANTIGA (GetByID(ctx, id), sem tenant).
+# comando: cd /tmp/toca-before/toca-ops && go test ./internal/handlers/ -v
+
+=== RUN   TestInspectionHandler_GetByID_CrossTenant_IsNotFound
+    inspection_tenant_isolation_test.go:195: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/inspection_tenant_isolation_test.go:195
+        	Error:      	Not equal: 
+        	            	expected: 404
+        	            	actual  : 200
+        	Test:       	TestInspectionHandler_GetByID_CrossTenant_IsNotFound
+        	Messages:   	vistoria de outro tenant precisa falhar fechado (404)
+    inspection_tenant_isolation_test.go:196: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/inspection_tenant_isolation_test.go:196
+        	Error:      	"{\"success\":true,\"message\":\"Inspection retrieved successfully\",\"statusCode\":200,\"data\":{\"id\":\"insp-tenant-B\",\"tenant_id\":\"tenant-B\",\"property_id\":\"prop-tenant-B\",\"contract_id\":\"contract-tenant-B\",\"type\":\"EXIT\",\"scheduled_date\":\"0001-01-01T00:00:00Z\",\"inspector_id\":\"ins-1\",\"inspector_name\":\"Maria\",\"status\":\"Concluída\",\"findings\":null,\"notes\":\"\",\"report_url\":\"https://docs.example/tenant-B/laudo.pdf\",\"created_at\":\"2026-09-19T06:42:00.50377-03:00\",\"updated_at\":\"2026-09-19T06:42:00.50377-03:00\"}}" should not contain "prop-tenant-B"
+        	Test:       	TestInspectionHandler_GetByID_CrossTenant_IsNotFound
+        	Messages:   	a resposta não pode vazar dados do tenant B
+    inspection_tenant_isolation_test.go:197: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/inspection_tenant_isolation_test.go:197
+        	Error:      	"{\"success\":true,\"message\":\"Inspection retrieved successfully\",\"statusCode\":200,\"data\":{\"id\":\"insp-tenant-B\",\"tenant_id\":\"tenant-B\",\"property_id\":\"prop-tenant-B\",\"contract_id\":\"contract-tenant-B\",\"type\":\"EXIT\",\"scheduled_date\":\"0001-01-01T00:00:00Z\",\"inspector_id\":\"ins-1\",\"inspector_name\":\"Maria\",\"status\":\"Concluída\",\"findings\":null,\"notes\":\"\",\"report_url\":\"https://docs.example/tenant-B/laudo.pdf\",\"created_at\":\"2026-09-19T06:42:00.50377-03:00\",\"updated_at\":\"2026-09-19T06:42:00.50377-03:00\"}}" should not contain "https://docs.example/tenant-B/laudo.pdf"
+        	Test:       	TestInspectionHandler_GetByID_CrossTenant_IsNotFound
+    inspection_tenant_isolation_test.go:198: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/inspection_tenant_isolation_test.go:198
+        	Error:      	Not equal: 
+        	            	expected: "tenant-A"
+        	            	actual  : ""
+        	            	
+        	            	Diff:
+        	            	--- Expected
+        	            	+++ Actual
+        	            	@@ -1 +1 @@
+        	            	-tenant-A
+        	            	+
+        	Test:       	TestInspectionHandler_GetByID_CrossTenant_IsNotFound
+        	Messages:   	o tenant consultado deve ser o do chamador, não o do registro
+--- FAIL: TestInspectionHandler_GetByID_CrossTenant_IsNotFound (0.00s)
+=== RUN   TestInspectionHandler_GetByID_OwnTenant_StillWorks
+--- PASS: TestInspectionHandler_GetByID_OwnTenant_StillWorks (0.00s)
+=== RUN   TestInspectionHandler_GetByID_EmptyTenant_Forbidden
+    inspection_tenant_isolation_test.go:219: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/inspection_tenant_isolation_test.go:219
+        	Error:      	Not equal: 
+        	            	expected: 403
+        	            	actual  : 200
+        	Test:       	TestInspectionHandler_GetByID_EmptyTenant_Forbidden
+--- FAIL: TestInspectionHandler_GetByID_EmptyTenant_Forbidden (0.00s)
+=== RUN   TestInspectionHandler_GenerateLaudo_CrossTenant_DoesNotWrite
+    inspection_tenant_isolation_test.go:234: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/inspection_tenant_isolation_test.go:234
+        	Error:      	Not equal: 
+        	            	expected: 404
+        	            	actual  : 200
+        	Test:       	TestInspectionHandler_GenerateLaudo_CrossTenant_DoesNotWrite
+    inspection_tenant_isolation_test.go:235: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/inspection_tenant_isolation_test.go:235
+        	Error:      	Should be zero, but was 1
+        	Test:       	TestInspectionHandler_GenerateLaudo_CrossTenant_DoesNotWrite
+        	Messages:   	nenhuma escrita pode acontecer em vistoria de outro tenant
+    inspection_tenant_isolation_test.go:237: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/inspection_tenant_isolation_test.go:237
+        	Error:      	Not equal: 
+        	            	expected: "https://docs.example/tenant-B/laudo.pdf"
+        	            	actual  : "https://storage.example/toca-inspections/laudo.pdf?signed=1"
+        	            	
+        	            	Diff:
+        	            	--- Expected
+        	            	+++ Actual
+        	            	@@ -1 +1 @@
+        	            	-https://docs.example/tenant-B/laudo.pdf
+        	            	+https://storage.example/toca-inspections/laudo.pdf?signed=1
+        	Test:       	TestInspectionHandler_GenerateLaudo_CrossTenant_DoesNotWrite
+        	Messages:   	o laudo do tenant B não pode ser sobrescrito
+--- FAIL: TestInspectionHandler_GenerateLaudo_CrossTenant_DoesNotWrite (0.00s)
+=== RUN   TestInspectionHandler_GenerateLaudo_OwnTenant_Writes
+--- PASS: TestInspectionHandler_GenerateLaudo_OwnTenant_Writes (0.00s)
+=== RUN   TestInspectionHandler_Update_CrossTenant_IsNotFound
+    inspection_tenant_isolation_test.go:264: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/inspection_tenant_isolation_test.go:264
+        	Error:      	Not equal: 
+        	            	expected: 404
+        	            	actual  : 403
+        	Test:       	TestInspectionHandler_Update_CrossTenant_IsNotFound
+--- FAIL: TestInspectionHandler_Update_CrossTenant_IsNotFound (0.00s)
+=== RUN   TestInspectionHandler_Delete_CrossTenant_IsNotFound
+    inspection_tenant_isolation_test.go:278: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/inspection_tenant_isolation_test.go:278
+        	Error:      	Not equal: 
+        	            	expected: 404
+        	            	actual  : 403
+        	Test:       	TestInspectionHandler_Delete_CrossTenant_IsNotFound
+--- FAIL: TestInspectionHandler_Delete_CrossTenant_IsNotFound (0.00s)
+=== RUN   TestInspectionHandler_RecordDeductions_CrossTenant_IsNotFound
+    inspection_tenant_isolation_test.go:290: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/inspection_tenant_isolation_test.go:290
+        	Error:      	Not equal: 
+        	            	expected: 404
+        	            	actual  : 403
+        	Test:       	TestInspectionHandler_RecordDeductions_CrossTenant_IsNotFound
+--- FAIL: TestInspectionHandler_RecordDeductions_CrossTenant_IsNotFound (0.00s)
+=== RUN   TestInspectionRoutes_RequireRentalsInspectPermission
+[GIN] 2026/09/19 - 06:42:00 | 200 | 87.917µs |       192.0.2.1 | GET      "/api/v1/inspections/insp-tenant-A"
+    router_inspection_permission_test.go:157: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/router_inspection_permission_test.go:157
+        	Error:      	Not equal: 
+        	            	expected: 403
+        	            	actual  : 200
+        	Test:       	TestInspectionRoutes_RequireRentalsInspectPermission
+        	Messages:   	rota de vistoria sem a permissão do catálogo deve ser 403
+    router_inspection_permission_test.go:158: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/router_inspection_permission_test.go:158
+        	Error:      	"0" is not greater than or equal to "1"
+        	Test:       	TestInspectionRoutes_RequireRentalsInspectPermission
+        	Messages:   	o provider de permissões precisa ter sido consultado
+[GIN] 2026/09/19 - 06:42:00 | 200 | 50.167µs |       192.0.2.1 | GET      "/api/v1/inspections/insp-tenant-B"
+    router_inspection_permission_test.go:164: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/router_inspection_permission_test.go:164
+        	Error:      	Not equal: 
+        	            	expected: 404
+        	            	actual  : 200
+        	Test:       	TestInspectionRoutes_RequireRentalsInspectPermission
+        	Messages:   	autorizado, mas o registro é de outro tenant
+    router_inspection_permission_test.go:165: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/router_inspection_permission_test.go:165
+        	Error:      	"{\"success\":true,\"message\":\"Inspection retrieved successfully\",\"statusCode\":200,\"data\":{\"id\":\"insp-tenant-B\",\"tenant_id\":\"tenant-B\",\"property_id\":\"prop-tenant-B\",\"contract_id\":\"contract-tenant-B\",\"type\":\"EXIT\",\"scheduled_date\":\"0001-01-01T00:00:00Z\",\"inspector_id\":\"ins-1\",\"inspector_name\":\"Maria\",\"status\":\"Concluída\",\"findings\":null,\"notes\":\"\",\"report_url\":\"https://docs.example/tenant-B/laudo.pdf\",\"created_at\":\"2026-09-19T06:42:00.570954-03:00\",\"updated_at\":\"2026-09-19T06:42:00.570955-03:00\"}}" should not contain "prop-tenant-B"
+        	Test:       	TestInspectionRoutes_RequireRentalsInspectPermission
+[GIN] 2026/09/19 - 06:42:00 | 200 | 44.541µs |       192.0.2.1 | GET      "/api/v1/inspections/insp-tenant-A"
+--- FAIL: TestInspectionRoutes_RequireRentalsInspectPermission (0.09s)
+=== RUN   TestGenerateLaudoRoute_RequiresRentalsInspectPermission
+[GIN] 2026/09/19 - 06:42:00 | 200 | 372.208µs |       192.0.2.1 | POST     "/api/v1/inspections/insp-tenant-B/generate-laudo"
+    router_inspection_permission_test.go:205: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/router_inspection_permission_test.go:205
+        	Error:      	Not equal: 
+        	            	expected: 403
+        	            	actual  : 200
+        	Test:       	TestGenerateLaudoRoute_RequiresRentalsInspectPermission
+    router_inspection_permission_test.go:206: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/router_inspection_permission_test.go:206
+        	Error:      	Should be zero, but was 1
+        	Test:       	TestGenerateLaudoRoute_RequiresRentalsInspectPermission
+        	Messages:   	requisição sem permissão não pode gravar laudo
+    router_inspection_permission_test.go:208: 
+        	Error Trace:	/tmp/toca-before/toca-ops/internal/handlers/router_inspection_permission_test.go:208
+        	Error:      	Not equal: 
+        	            	expected: "https://docs.example/tenant-B/laudo.pdf"
+        	            	actual  : "https://storage.example/toca-inspections/laudo.pdf?signed=1"
+        	            	
+        	            	Diff:
+        	            	--- Expected
+        	            	+++ Actual
+        	            	@@ -1 +1 @@
+        	            	-https://docs.example/tenant-B/laudo.pdf
+        	            	+https://storage.example/toca-inspections/laudo.pdf?signed=1
+        	Test:       	TestGenerateLaudoRoute_RequiresRentalsInspectPermission
+--- FAIL: TestGenerateLaudoRoute_RequiresRentalsInspectPermission (0.09s)
+FAIL
+FAIL	github.com/oginoino/toca/toca-ops/internal/handlers	0.975s
+FAIL

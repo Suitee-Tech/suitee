@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
@@ -31,9 +32,16 @@ func (r *fakeDocumentRepo) Create(_ context.Context, d *document.Document) error
 	r.docs = append(r.docs, d)
 	return nil
 }
-func (r *fakeDocumentRepo) GetByID(_ context.Context, id string) (*document.Document, error) {
+
+// GetByID espelha o contrato tenant-scoped do repositório real (achado C11).
+func (r *fakeDocumentRepo) GetByID(_ context.Context, tenantID, id string) (*document.Document, error) {
+	// Espelha o repositório real (achado C11): tenant vazio é recusado
+	// (fail-closed) e tenant diferente do dono não encontra o documento.
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, errors.New("document not found: tenant is required")
+	}
 	for _, d := range r.docs {
-		if d.ID == id {
+		if d.ID == id && d.TenantID == tenantID {
 			return d, nil
 		}
 	}
@@ -494,7 +502,8 @@ func TestGetFileContent_UsesPresignedURLForStoredPrivateDocument(t *testing.T) {
 	}
 	svc := service.NewDocumentService(repo, stor)
 
-	doc, content, err := svc.GetFileContent(context.Background(), "doc-private")
+	// SECURITY (C11): o chamador é resolvido dentro do tenant do documento.
+	doc, content, err := svc.GetFileContent(pkgcontext.WithTenantID(context.Background(), "tenant-1"), "doc-private")
 	if err != nil {
 		t.Fatalf("GetFileContent() error = %v", err)
 	}
@@ -558,9 +567,12 @@ func TestGetDownloadURL_PropagatesSigningFailureAfterTenantCheck(t *testing.T) {
 	}
 
 	stor.presignCalls = 0
+	// SECURITY (C11): o documento de outro tenant agora nem é carregado —
+	// respondemos "não encontrado" em vez de "access denied", para não
+	// confirmar a existência do registro alheio.
 	if _, err := svc.GetDownloadURL(context.Background(), "doc-private", "tenant-2"); err == nil ||
-		!strings.Contains(err.Error(), "access denied") {
-		t.Fatalf("cross-tenant GetDownloadURL() error = %v, want access denied", err)
+		!strings.Contains(err.Error(), "document not found") {
+		t.Fatalf("cross-tenant GetDownloadURL() error = %v, want document not found", err)
 	}
 	if stor.presignCalls != 0 {
 		t.Errorf("cross-tenant request called GetPresignedURL %d times, want 0", stor.presignCalls)

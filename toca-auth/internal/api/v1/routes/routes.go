@@ -2,7 +2,6 @@ package routes
 
 import (
 	"net/http"
-	"os"
 
 	"github.com/gin-gonic/gin"
 	_ "github.com/oginoino/toca-auth/docs"
@@ -13,6 +12,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca-auth/internal/repository"
 	"github.com/oginoino/toca-auth/internal/service"
+	"github.com/oginoino/toca/pkg/apidocs"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
@@ -67,7 +67,6 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	accountRepo := repository.NewAccountPostgresRepository(pgDB)
 	credentialRepo := repository.NewCredentialPostgresRepository(pgDB)
 	invitationRepo := repository.NewInvitationPostgresRepository(pgDB)
-	passwordResetRepo := repository.NewPasswordResetPostgresRepository(pgDB)
 	preferencesRepo := repository.NewPreferencesPostgresRepository(pgDB)
 
 	// Como TenantSettings e Groups não foram inteiramente convertidos pro Postgres no piloto (precisam existir)
@@ -81,7 +80,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		panic(err)
 	}
 
-	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, rdb, supabaseClient)
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, rdb, supabaseClient)
 	approvalPolicyService := service.NewApprovalPolicyService(tenantSettingsRepo)
 
 	regService := service.NewRegistrationService(
@@ -117,7 +116,6 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 
 	passwordService := service.NewPasswordService(
 		credentialRepo,
-		passwordResetRepo,
 		authService,
 		eventBus,
 		cfg,
@@ -142,8 +140,8 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	// API Versioning
 	v1 := r.Group("/api/v1")
 	{
-		// Swagger
-		v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+		// Swagger — P2/M16: só fora de release (pkg/apidocs).
+		apidocs.Register(v1, "/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 		auth := v1.Group("/auth")
 		{
@@ -154,8 +152,10 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			auth.POST("/oauth/login", authHandler.OAuthLogin)
 			auth.POST("/refresh", authHandler.RefreshToken)
 			auth.POST("/forgot-password", authHandler.ForgotPassword)
-			auth.POST("/reset-password", authHandler.ResetPassword)
-			auth.GET("/reset-password/verify", authHandler.VerifyResetPassword)
+			// P1/A14: `POST /auth/reset-password` e `GET /auth/reset-password/verify`
+			// (fluxo local de token) foram removidos — o token nunca era criado e a
+			// redefinição acontece pelo link de recuperação do Supabase
+			// (`supabase.auth.updateUser` no cliente). `forgot-password` permanece.
 			auth.GET("/invitations/:token", authHandler.GetInvitation)
 			auth.POST("/invitations/:token/accept", authHandler.AcceptPublicInvitation)
 			auth.POST("/otp/request", authHandler.RequestOTP)
@@ -164,26 +164,20 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			// Portal isolated endpoints
 			auth.POST("/portal/refresh", authHandler.PortalRefreshToken)
 
-			// Internal endpoints
+			// Internal endpoints.
+			//
+			// SECURITY (achado M8 da revisão de permissões de 2026-09-19): estas
+			// duas rotas comparavam `X-Internal-Key` com `!=` (comparação não
+			// constante), sem rate limit, sem auditoria e sem aceitar as chaves
+			// NOMEADAS (INTERNAL_SERVICE_KEYS) — enquanto a rota vizinha já usava
+			// `RequireInternalKey()`. Agora todas as internas usam a mesma guarda:
+			// comparação em tempo constante, 60/min por IP, log de acesso/negativa
+			// e vínculo de tenant quando a chave nomeada declara `nome:chave[:tenants]`.
 			auth.GET("/internal/tenants/:tenant_id/approval-policy", pkgAuth.RequireInternalKey(), approvalPolicyHandler.GetInternal)
 
-			auth.POST("/internal/accounts/ensure-client", func(c *gin.Context) {
-				internalKey := os.Getenv("INTERNAL_API_KEY")
-				if internalKey == "" || c.GetHeader("X-Internal-Key") != internalKey {
-					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized internal access"})
-					return
-				}
-				c.Next()
-			}, authHandler.EnsureClientAccount)
+			auth.POST("/internal/accounts/ensure-client", pkgAuth.RequireInternalKey(), authHandler.EnsureClientAccount)
 
-			auth.GET("/internal/companies/:id/members", func(c *gin.Context) {
-				internalKey := os.Getenv("INTERNAL_API_KEY")
-				if internalKey == "" || c.GetHeader("X-Internal-Key") != internalKey {
-					c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized internal access"})
-					return
-				}
-				c.Next()
-			}, authHandler.ListCompanyMembersInternal)
+			auth.GET("/internal/companies/:id/members", pkgAuth.RequireInternalKey(), authHandler.ListCompanyMembersInternal)
 
 			// Protected routes
 			auth.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
@@ -222,8 +216,21 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			lgpdGroup.DELETE("/me/account", lgpdHandler.DeleteMyAccount)
 		}
 
+		// P0/A11: gestão de empresas/membros/convites/grupos é superfície de
+		// operador. O portal do cliente usa /auth/*, /settings/preferences e
+		// /lgpd/* — esses grupos permanecem acessíveis ao `cliente`.
+		// P1/A8: cada rota recebe a permissão do catálogo. Antes, qualquer
+		// operador autenticado (a única barreira era `RejectFunctionalRole`) lia e
+		// regravava vínculo, papel, convite e grupo de qualquer empresa do tenant.
+		//
+		//   ver        → `company:read_members` (todos os papéis de operador: a
+		//                lista alimenta seletores e nomes no chat);
+		//   gerenciar  → `company:manage_members` (admin/gestor/operacoes).
+		//
+		// A checagem de VÍNCULO do chamador com a empresa (P0/C1) continua no
+		// serviço: permissão não substitui "só mexo na minha empresa".
 		companies := v1.Group("/companies")
-		companies.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		companies.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectFunctionalRole("cliente"))
 		{
 			companies.POST("", authHandler.CreateCompany)
 			// Static segment registered before the /:id param route so gin
@@ -231,24 +238,30 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			// capturing "lookup" as an :id.
 			companies.GET("/lookup", authHandler.LookupCompanyByTaxID)
 			companies.GET("/:id", authHandler.GetCompany)
-			companies.PUT("/:id", authHandler.UpdateCompany)
-			companies.POST("/:id/users", authHandler.AddUserToCompany)
-			companies.GET("/:id/members", authHandler.ListCompanyMembers)
-			companies.DELETE("/:id/members/:member_id", authHandler.RemoveMemberFromCompany)
-			companies.POST("/:id/invite", authHandler.CreateInvitation)
-			companies.GET("/:id/invitations", authHandler.ListInvitations)
-			companies.POST("/:id/invitations/:invitation_id/resend", authHandler.ResendInvitation)
-			companies.POST("/:id/invitations/:invitation_id/cancel", authHandler.CancelInvitation)
+			companies.PUT("/:id", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), authHandler.UpdateCompany)
+			companies.POST("/:id/users", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), authHandler.AddUserToCompany)
+			companies.GET("/:id/members", pkgAuth.RequirePermission(permissionProvider, "company:read_members"), authHandler.ListCompanyMembers)
+			companies.DELETE("/:id/members/:member_id", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), authHandler.RemoveMemberFromCompany)
+			// P2/M6+M7: alterar papel/perfil e suspender/reativar um vínculo
+			// existente. Antes disso não havia endpoint: o papel só mudava por
+			// efeito colateral de grupo/convite, e não havia como bloquear alguém
+			// sem removê-lo da empresa.
+			companies.PATCH("/:id/members/:member_id", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), authHandler.UpdateCompanyMember)
+			companies.POST("/:id/invite", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), authHandler.CreateInvitation)
+			companies.GET("/:id/invitations", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), authHandler.ListInvitations)
+			companies.POST("/:id/invitations/:invitation_id/resend", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), authHandler.ResendInvitation)
+			companies.POST("/:id/invitations/:invitation_id/cancel", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), authHandler.CancelInvitation)
 
-			// Groups
-			companies.POST("/:id/groups", groupHandler.CreateGroup)
-			companies.GET("/:id/groups", groupHandler.ListGroups)
-			companies.GET("/:id/groups/:group_id", groupHandler.GetGroup)
-			companies.PUT("/:id/groups/:group_id", groupHandler.UpdateGroup)
-			companies.DELETE("/:id/groups/:group_id", groupHandler.DeleteGroup)
-			companies.POST("/:id/groups/:group_id/members", groupHandler.AddMember)
-			companies.DELETE("/:id/groups/:group_id/members/:member_id", groupHandler.RemoveMember)
-			companies.POST("/:id/groups/:group_id/members/:member_id/move", groupHandler.MoveMember)
+			// Groups — mesma separação ver/gerenciar. `MoveMember` muda papel de
+			// membro (é escrita, não leitura).
+			companies.POST("/:id/groups", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), groupHandler.CreateGroup)
+			companies.GET("/:id/groups", pkgAuth.RequirePermission(permissionProvider, "company:read_members"), groupHandler.ListGroups)
+			companies.GET("/:id/groups/:group_id", pkgAuth.RequirePermission(permissionProvider, "company:read_members"), groupHandler.GetGroup)
+			companies.PUT("/:id/groups/:group_id", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), groupHandler.UpdateGroup)
+			companies.DELETE("/:id/groups/:group_id", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), groupHandler.DeleteGroup)
+			companies.POST("/:id/groups/:group_id/members", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), groupHandler.AddMember)
+			companies.DELETE("/:id/groups/:group_id/members/:member_id", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), groupHandler.RemoveMember)
+			companies.POST("/:id/groups/:group_id/members/:member_id/move", pkgAuth.RequirePermission(permissionProvider, "company:manage_members"), groupHandler.MoveMember)
 		}
 
 		settings := v1.Group("/settings")
@@ -269,7 +282,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		}
 
 		customers := v1.Group("/customers")
-		customers.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		customers.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectFunctionalRole("cliente"))
 		{
 			customers.GET("/:accountId/summary", customerHandler.GetSummary)
 		}

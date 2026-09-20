@@ -45,9 +45,14 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
   const { updateTheme } = useTheme();
   const { can } = usePermissionsContext();
 
-  const canManageGroups = user?.permission === "owner" || user?.permission === "admin" || can("company:manage_groups");
-  const canManageGroupMembers =
-    user?.permission === "owner" || user?.permission === "admin" || can("company:manage_group_members");
+  // Grupos são governados por PERFIL no backend
+  // (toca-auth/internal/service/group_service.go: checkCompanyAdmin exige
+  // proprietário ou profile admin). Não existem permissões de catálogo para
+  // isso — os ids antigos (`company:manage_groups`,
+  // `company:manage_group_members`) nunca existiram no backend e davam a
+  // impressão de que a matriz controlava o acesso a grupos.
+  const canManageGroups = user?.permission === "owner" || user?.permission === "admin";
+  const canManageGroupMembers = canManageGroups;
 
   const [invitations, setInvitations] = useState<any[]>([]);
   const [teamMembers, setTeamMembers] = useState<any[]>([]);

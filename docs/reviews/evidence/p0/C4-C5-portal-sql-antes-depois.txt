@@ -1,0 +1,73 @@
+psql:/tmp/c4-sql-probe.sql:3: NOTICE:  schema "portal" does not exist, skipping
+DROP SCHEMA
+CREATE SCHEMA
+CREATE TABLE
+INSERT 0 1
+
+=== linha semeada ===
+       id        |   tenant_id   |  contact_name  
+-----------------+---------------+----------------
+ integ-da-vitima | tenant-vitima | Titular Vitima
+(1 row)
+
+
+--- GET ANTIGO (postgres_repos.go:36 — só por id, sem tenant) ---
+SQL: SELECT metadata FROM portal.integrations WHERE id = 'integ-da-vitima' AND deleted_at IS NULL
+       id        |   tenant_id   |  contact_name  |   contact_email    
+-----------------+---------------+----------------+--------------------
+ integ-da-vitima | tenant-vitima | Titular Vitima | vitima@example.com
+(1 row)
+
+=> o chamador de tenant-atacante recebia a linha da vítima (PII + webhook_secret)
+
+--- GET NOVO (id + tenant do CHAMADOR) ---
+SQL: SELECT metadata FROM portal.integrations WHERE id = 'integ-da-vitima' AND tenant_id = 'tenant-atacante' AND deleted_at IS NULL
+ id | tenant_id 
+----+-----------
+(0 rows)
+
+=> 0 linhas: o atacante recebe 404 (integration.ErrNotFound)
+
+--- UPDATE ANTIGO (postgres_repos.go:49 — o tenant do WHERE era o do PRÓPRIO registro) ---
+SQL: UPDATE portal.integrations SET metadata = <corpo do atacante> WHERE id = 'integ-da-vitima' AND tenant_id = 'tenant-vitima' AND deleted_at IS NULL
+UPDATE 1
+       id        |   tenant_id   |      contact_name      
+-----------------+---------------+------------------------
+ integ-da-vitima | tenant-vitima | invadido-pelo-atacante
+(1 row)
+
+=> a escrita do atacante caiu na linha da vítima
+
+--- UPDATE NOVO (id + tenant do CHAMADOR) ---
+UPDATE 1
+SQL: UPDATE portal.integrations SET metadata = <corpo do atacante> WHERE id = 'integ-da-vitima' AND tenant_id = 'tenant-atacante' AND deleted_at IS NULL
+UPDATE 0
+       id        |   tenant_id   |  contact_name  
+-----------------+---------------+----------------
+ integ-da-vitima | tenant-vitima | Titular Vitima
+(1 row)
+
+=> UPDATE 0: a vítima permanece intacta e o handler devolve 404
+
+--- DELETE ANTIGO (postgres_repos.go:54 — só por id) ---
+SQL: UPDATE portal.integrations SET deleted_at = NOW() WHERE id = 'integ-da-vitima' AND deleted_at IS NULL
+UPDATE 1
+       id        | apagada 
+-----------------+---------
+ integ-da-vitima | t
+(1 row)
+
+UPDATE 1
+
+--- DELETE NOVO (id + tenant do CHAMADOR) ---
+SQL: UPDATE portal.integrations SET deleted_at = NOW() WHERE id = 'integ-da-vitima' AND tenant_id = 'tenant-atacante' AND deleted_at IS NULL
+UPDATE 0
+       id        | apagada 
+-----------------+---------
+ integ-da-vitima | f
+(1 row)
+
+=> UPDATE 0: a integração da vítima continua viva
+
+--- DELETE do próprio dono continua funcionando ---
+UPDATE 1

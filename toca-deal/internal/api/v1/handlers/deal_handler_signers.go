@@ -52,7 +52,7 @@ func (h *DealHandler) AddSigner(c *gin.Context) {
 
 	d, err := h.service.AddSigner(c.Request.Context(), tenantID, id, brokerID, req.Name, req.Email, req.Role, req.IsRequired, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -96,7 +96,7 @@ func (h *DealHandler) UpdateSigner(c *gin.Context) {
 		Role:       req.Role,
 	}, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -144,7 +144,7 @@ func (h *DealHandler) UpdateSignerStatus(c *gin.Context) {
 
 	d, err := h.service.UpdateSignerStatus(c.Request.Context(), tenantID, id, brokerID, signerID, req.Status, req.SignatureURL, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -182,7 +182,7 @@ func (h *DealHandler) RemoveSigner(c *gin.Context) {
 
 	d, err := h.service.RemoveSigner(c.Request.Context(), tenantID, id, brokerID, signerID, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -225,7 +225,7 @@ func (h *DealHandler) InviteSigner(c *gin.Context) {
 		} else if err.Error() == "signer must have an email to be invited" {
 			response.Error(c, 400, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}

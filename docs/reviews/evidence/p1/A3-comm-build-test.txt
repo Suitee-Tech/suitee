@@ -1,0 +1,12 @@
+$ cd toca-comm && go build ./... && go test ./... -count=1
+# 2026-09-19T11:00:54Z
+BUILD OK (exit 0)
+ok  	github.com/oginoino/toca/toca-comm/cmd/server	0.493s
+?   	github.com/oginoino/toca/toca-comm/docs	[no test files]
+ok  	github.com/oginoino/toca/toca-comm/internal/api/v1/handlers	0.714s
+?   	github.com/oginoino/toca/toca-comm/internal/api/v1/routes	[no test files]
+?   	github.com/oginoino/toca/toca-comm/internal/domain/message	[no test files]
+?   	github.com/oginoino/toca/toca-comm/internal/domain/notification	[no test files]
+?   	github.com/oginoino/toca/toca-comm/internal/repository	[no test files]
+ok  	github.com/oginoino/toca/toca-comm/internal/service	0.834s
+TEST EXIT=0

@@ -1,0 +1,14 @@
+== rajada de leitura barata (o que o painel faz ao abrir): 40 x /ai/tools + 20 x /ai/conversations
+   429 na rajada: 0 de 60
+   amostra:   60 200 
+
+== 3 conversas seguidas com ferramenta (o cenário do usuário)
+   conversa 1: http=200 tempo=7.232152s
+      done=1 deltas=348 erro=0
+   conversa 2: http=200 tempo=7.527381s
+      done=1 deltas=326 erro=0
+   conversa 3: http=200 tempo=9.672506s
+      done=1 deltas=1153 erro=0
+
+== limpeza
+   usuário 056b8daf-7b67-4c0c-adfb-096de4861b20 removido

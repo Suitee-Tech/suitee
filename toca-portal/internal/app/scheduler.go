@@ -68,16 +68,18 @@ func (s *Scheduler) checkAndSync() {
 			log.Printf("[Scheduler] Triggering sync for integration %s (portal: %s, tenant: %s)",
 				integ.ID, integ.Portal, integ.TenantID)
 
-			// Execute sync in a goroutine to not block other syncs
-			go func(id string) {
+			// Execute sync in a goroutine to not block other syncs.
+			// O tenant vem do próprio registro carregado por ListActive
+			// (não há chamador HTTP neste caminho).
+			go func(tenantID, id string) {
 				syncCtx, syncCancel := context.WithTimeout(context.Background(), 5*time.Minute)
 				defer syncCancel()
 
-				_, err := s.syncService.TriggerSync(syncCtx, id)
+				_, err := s.syncService.TriggerSync(syncCtx, tenantID, id)
 				if err != nil {
 					log.Printf("[Scheduler] Sync failed for integration %s: %v", id, err)
 				}
-			}(integ.ID)
+			}(integ.TenantID, integ.ID)
 		}
 	}
 }

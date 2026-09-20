@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Trash2, RefreshCw, Send, Settings2, User, UserPlus } from "lucide-react";
+import { Trash2, RefreshCw, Send, Settings2, User, UserCheck, UserPlus, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { useAgentsContext } from "../../../context/AgentsContext";
 import { FUNCTIONAL_ROLES, ROLE_LABELS } from "../../../../lib/permissions/catalog";
@@ -90,6 +90,27 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
       refreshBrokers().catch(() => {});
     } catch (error: any) {
       toast.error(error.response?.data?.message || error.message || "Erro ao remover membro");
+    }
+  };
+
+  /**
+   * P2/M7 — suspender/reativar vínculo. O backend grava a marca de revogação
+   * (o token do suspenso para de funcionar na requisição seguinte) e o login/
+   * switch-context recusam emitir token novo.
+   */
+  const handleToggleMemberActive = async (member: any) => {
+    if (!companyId) return;
+    const willSuspend = member.is_active !== false;
+    if (willSuspend && !window.confirm("Suspender o acesso deste membro? Ele continua na empresa, mas perde o acesso imediatamente.")) {
+      return;
+    }
+    try {
+      await settingsService.updateCompanyMember(companyId, member.account_id, { is_active: !willSuspend });
+      toast.success(willSuspend ? "Acesso suspenso!" : "Acesso reativado!");
+      await onReload();
+      refreshBrokers().catch(() => {});
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || error.message || "Erro ao alterar o acesso do membro");
     }
   };
 
@@ -205,11 +226,28 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="flex items-center gap-1.5 text-xs font-medium text-status-ok">
-                          <div className="w-1.5 h-1.5 rounded-full bg-status-ok"></div> Ativo
-                        </span>
+                        {member.is_active === false ? (
+                          <span className="flex items-center gap-1.5 text-xs font-medium text-status-warning">
+                            <div className="w-1.5 h-1.5 rounded-full bg-status-warning"></div> Suspenso
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1.5 text-xs font-medium text-status-ok">
+                            <div className="w-1.5 h-1.5 rounded-full bg-status-ok"></div> Ativo
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right flex justify-end gap-1">
+                        {member.profile !== "owner" && member.profile !== "admin" && canManageGroupMembers && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleToggleMemberActive(member)}
+                            className="size-8 text-muted-foreground hover:text-status-warning hover:bg-status-warning-soft"
+                            title={member.is_active === false ? "Reativar acesso" : "Suspender acesso"}
+                          >
+                            {member.is_active === false ? <UserCheck className="w-4 h-4" /> : <UserX className="w-4 h-4" />}
+                          </Button>
+                        )}
                         {member.profile !== "owner" && member.profile !== "admin" && canManageGroupMembers && (
                           <Button
                             variant="ghost"

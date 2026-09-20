@@ -54,7 +54,7 @@ func (h *DealHandler) AddBrokerParticipation(c *gin.Context) {
 
 	d, err := h.service.AddBrokerParticipation(c.Request.Context(), tenantID, id, scopeBrokerID, req.BrokerID, req.Role, req.Commission, req.Percentage)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -150,7 +150,7 @@ func (h *DealHandler) SetBrokerParticipations(c *gin.Context) {
 			response.Conflict(c, err.Error())
 			return
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 			return
 		}
 	}

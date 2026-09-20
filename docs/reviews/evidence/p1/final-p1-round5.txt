@@ -1,0 +1,41 @@
+== Verificação final da rodada P1 (5) — 2026-09-19 ==
+
+Entregas: A14 incremento 2 (fluxo local de reset por token removido),
+A8 incremento 2 (agenda do toca-calendar com deals:read/deals:write),
+regra de CI A6-fe (permissão declarada no frontend existe no catálogo).
+
+--- Suítes Go por módulo (go test ./... -count=1) ---
+pkg              ok=20  fail=0
+gateway          ok=3   fail=0
+toca-auth        ok=6   fail=0
+toca-core        ok=5   fail=0
+toca-crm         ok=6   fail=0
+toca-deal        ok=6   fail=0
+toca-financial   ok=17  fail=0
+toca-ops         ok=4   fail=0
+toca-calendar    ok=3   fail=0
+toca-comm        ok=4   fail=0
+toca-portal      ok=3   fail=0
+toca-signature   ok=4   fail=0
+toca-ai          ok=1   fail=0
+toca-mcp         ok=1   fail=0
+
+--- make check ---
+cd scripts/check-migrations-rls && GOWORK=off go run . -dir ../../supabase/migrations
+OK: 66 multi-tenant tables checked, 2 allowlisted, 1 dropped, 86 migration files scanned.
+cd scripts/check-route-guards && GOWORK=off go run . -root ../..
+check-route-guards: ok
+cd pkg && GOWORK=off go run ./cmd/gen-permission-catalog -check
+gen-permission-catalog: /Users/macbookair/toca/toka/src/shared/permissions/catalog.generated.ts está atualizado (61 permissões, 9 papéis)
+
+--- Frontend ---
+tsc: ok
+vitest (npx vitest run --maxWorkers=2):
+  arquivos: 178  com falha: 1
+   - src/shared/components/ChargeDetailDrawer.test.tsx
+
+Observação de ambiente: a suíte completa roda com carga média da máquina em ~26
+(stack docker com ~15 serviços). Sem --maxWorkers=2 a mesma suíte apresentou
+falhas em massa por timeout (33 arquivos), todas passando em isolamento —
+ex.: ChargeDetailDrawer.test.tsx (a única falha do run com --maxWorkers=2)
+passa 5/5 em 2,5s quando executada sozinha.

@@ -50,7 +50,7 @@ func TestConfigWarnings(t *testing.T) {
 				DistMethod:    DistMethodWeighted,
 				ActiveBrokers: []string{"w-1", "p-1"},
 			},
-			lookup: map[string]*broker.Broker{"w-1": withWeight, "p-1": withoutWeight},
+			lookup:  map[string]*broker.Broker{"w-1": withWeight, "p-1": withoutWeight},
 			mustNot: []string{"weighted"},
 		},
 		{
@@ -73,7 +73,7 @@ func TestConfigWarnings(t *testing.T) {
 				DistMethod:    DistMethodPriority,
 				ActiveBrokers: []string{"reg-1", "pri-1"},
 			},
-			lookup: map[string]*broker.Broker{"reg-1": regularBroker, "pri-1": priorityBroker},
+			lookup:  map[string]*broker.Broker{"reg-1": regularBroker, "pri-1": priorityBroker},
 			mustNot: []string{"priority"},
 		},
 		{

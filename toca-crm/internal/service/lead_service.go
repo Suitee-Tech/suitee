@@ -3,12 +3,15 @@ package service
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -266,7 +269,7 @@ func (s *LeadService) HandlePropertyCapturedConvert(ctx context.Context, event e
 		return nil
 	}
 
-	l, err := s.repo.GetByID(ctx, p.OwnerLeadID)
+	l, err := s.repo.GetByID(ctx, p.TenantID, p.OwnerLeadID)
 	if err != nil || l == nil {
 		// Lead pode não existir ainda (race com o cadastro) ou ter sido
 		// deletado. Não falha o handler — RabbitMQ acabaria re-entregando
@@ -360,7 +363,7 @@ func (s *LeadService) HandleDealContractSignedConvert(ctx context.Context, event
 		if !ok {
 			continue
 		}
-		l, err := s.repo.GetByID(ctx, leadID)
+		l, err := s.repo.GetByID(ctx, p.TenantID, leadID)
 		if err != nil || l == nil {
 			continue
 		}
@@ -507,8 +510,51 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 	return nil
 }
 
+// ErrTenantContextRequired — B10 da revisão de permissões de 2026-09-19: o
+// contexto não traz tenant. Antes os handlers do CRM usavam o account_id como
+// tenant; agora o erro é explícito para que o handler responda 403 (e não o 404
+// genérico, que confundia "sem contexto" com "não existe").
+var ErrTenantContextRequired = errors.New("tenant context is required")
+
+// tenantFromContext extrai o tenant do chamador do contexto da requisição.
+//
+// SECURITY (achado C9): falha fechado. Sem tenant não há como provar que a
+// linha pertence a quem pediu, e o caminho anterior (busca só por `id`)
+// permitia leitura e escrita cross-tenant. Fluxos de worker/evento sem tenant
+// no contexto devem passar o tenant explicitamente (payload do evento) em vez
+// de usar este helper com um contexto vazio.
+func tenantFromContext(ctx context.Context) (string, error) {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil || strings.TrimSpace(tenantID) == "" {
+		return "", ErrTenantContextRequired
+	}
+	return tenantID, nil
+}
+
+// GetByIDForTenant devolve o lead de um tenant EXPLÍCITO.
+//
+// SECURITY (achado A3): contrato para rotas internas, onde o tenant vem da
+// credencial resolvida por `auth.ResolveTenantForInternalRequest` (chave de
+// serviço com allowlist ou JWT de usuário) — nunca cru do query string. Não use
+// em rota de operador: ali o tenant é o do token (ver GetByID).
+func (s *LeadService) GetByIDForTenant(ctx context.Context, tenantID, id string) (*lead.Lead, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, errors.New("tenant is required")
+	}
+	return s.repo.GetByID(ctx, tenantID, id)
+}
+
+// GetByID devolve o lead do tenant do chamador.
+//
+// SECURITY (achado C9): o tenant vem do contexto (JWT) e é repassado ao
+// repositório, que filtra por `tenant_id`. Um lead de outro tenant responde
+// "não encontrado" — nunca vaza o registro.
 func (s *LeadService) GetByID(ctx context.Context, id string) (*lead.Lead, error) {
-	return s.repo.GetByID(ctx, id)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetByID(ctx, tenantID, id)
 }
 
 // RegisterFirstContact — corretor marca o primeiro contato com o lead.
@@ -519,7 +565,11 @@ func (s *LeadService) GetByID(ctx context.Context, id string) (*lead.Lead, error
 // Retorna (lead, true) quando registrou pela primeira vez, (lead, false)
 // quando já estava registrado (caller usa pra decidir toast feedback).
 func (s *LeadService) RegisterFirstContact(ctx context.Context, leadID string) (*lead.Lead, bool, error) {
-	l, err := s.repo.GetByID(ctx, leadID)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	l, err := s.repo.GetByID(ctx, tenantID, leadID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -579,7 +629,7 @@ func (s *LeadService) UpdatePreservingAssignment(ctx context.Context, l *lead.Le
 		return s.Update(ctx, l)
 	}
 
-	current, err := s.repo.GetByID(ctx, l.ID)
+	current, err := s.repo.GetByID(ctx, l.TenantID, l.ID)
 	if err == nil && current != nil {
 		if l.AssignedBrokerID == "" && current.AssignedBrokerID != "" {
 			l.AssignedBrokerID = current.AssignedBrokerID
@@ -599,7 +649,7 @@ func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expect
 			updates["Phone"] = normalized
 		}
 	}
-	existing, _ := s.repo.GetByID(ctx, leadID)
+	existing, _ := s.repo.GetByID(ctx, tenantID, leadID)
 	updated, ok, err := s.repo.Patch(ctx, leadID, tenantID, expected, updates)
 	if err != nil || !ok || updated == nil {
 		return updated, ok, err
@@ -672,7 +722,7 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 	// para o audit.events. Se a leitura falhar (lead novo ou DB flaky),
 	// seguimos o caminho de update direto — degradação aceitável, o repo
 	// abaixo é a fonte de verdade.
-	existing, err := s.repo.GetByID(ctx, l.ID)
+	existing, err := s.repo.GetByID(ctx, l.TenantID, l.ID)
 	if err != nil {
 		if updErr := s.repo.Update(ctx, l); updErr != nil {
 			return updErr
@@ -787,17 +837,28 @@ func leadVisibleFieldsChanged(existing, incoming *lead.Lead) bool {
 }
 
 func (s *LeadService) Delete(ctx context.Context, id string) error {
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return err
+	}
 	// Snapshot antes do delete para o audit ter contexto de quem foi
 	// removido — sem isso "lead.deleted" no audit trail seria opaco
 	// (operadora investigando incidente teria que cruzar com backup).
 	var beforeSnap map[string]any
-	if existing, err := s.repo.GetByID(ctx, id); err == nil && existing != nil {
+	if existing, loadErr := s.repo.GetByID(ctx, tenantID, id); loadErr == nil && existing != nil {
 		beforeSnap = audit.Snapshot(existing,
 			"id", "tenant_id", "name", "email", "phone", "status",
 			"role", "assigned_broker_id",
 		)
 	}
-	if err := s.repo.Delete(ctx, id); err != nil {
+	if err := s.repo.Delete(ctx, tenantID, id); err != nil {
+		// SECURITY (achado C9): o repositório devolve sql.ErrNoRows quando
+		// nenhuma linha do tenant foi afetada (lead inexistente ou de outro
+		// tenant). Antes isso virava "sucesso" com entrada de auditoria
+		// registrando uma exclusão que nunca aconteceu.
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("lead not found")
+		}
 		return err
 	}
 	audit.Record(ctx, audit.Entry{
@@ -890,7 +951,11 @@ func (s *LeadService) SharedLeadsForCompany(ctx context.Context, callerTenantID 
 // uma investigação de incidente (J10) procura. Idempotente: lead já
 // desqualificado é devolvido sem reprocessar.
 func (s *LeadService) Disqualify(ctx context.Context, leadID, reason, actor string) (*lead.Lead, error) {
-	l, err := s.repo.GetByID(ctx, leadID)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l, err := s.repo.GetByID(ctx, tenantID, leadID)
 	if err != nil {
 		return nil, err
 	}
@@ -989,7 +1054,11 @@ func (e ClientVisitConfirmedEvent) Name() string         { return "client.visit.
 func (e ClientVisitConfirmedEvent) Payload() interface{} { return e }
 
 func (s *LeadService) InviteClient(ctx context.Context, id string) error {
-	l, err := s.repo.GetByID(ctx, id)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	l, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
@@ -1104,7 +1173,11 @@ type ClientPortalOverviewLead struct {
 }
 
 func (s *LeadService) SetRecommendedProperty(ctx context.Context, leadID, propertyID string) error {
-	l, err := s.repo.GetByID(ctx, leadID)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	l, err := s.repo.GetByID(ctx, tenantID, leadID)
 	if err != nil {
 		return err
 	}
@@ -1137,7 +1210,10 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 	// (ensure-client) e o usuário do OTP (Supabase). Como fallback robusto,
 	// busca também pelo e-mail, que é a identidade estável do lead.
 	if len(leads) == 0 && email != "" {
-		if eLeads, eErr := s.repo.FindByEmailGlobal(ctx, email, 20); eErr == nil && len(eLeads) > 0 {
+		// SECURITY (A19): cross-tenant DELIBERADO — a autorização aqui é a
+		// posse do e-mail pelo token do portal (o tenant do token de um cliente
+		// OTP é a conta local dele, não a empresa dona do lead).
+		if eLeads, eErr := s.repo.FindByEmailAnyTenant(ctx, email, 20); eErr == nil && len(eLeads) > 0 {
 			leads = eLeads
 		}
 	}
@@ -1157,7 +1233,9 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 			MatchedProperties:     []MatchedProperty{},
 		}
 		if l.AssignedBrokerID != "" && s.brokerRepo != nil {
-			if b, berr := s.brokerRepo.GetByID(ctx, l.AssignedBrokerID); berr == nil && b != nil {
+			// A19: o corretor é resolvido no tenant do lead (não no tenant do
+			// token do portal, que para um cliente OTP é a conta local dele).
+			if b, berr := s.brokerRepo.GetByID(ctx, l.TenantID, l.AssignedBrokerID); berr == nil && b != nil {
 				item.BrokerName = b.Name
 				item.BrokerEmail = b.Email
 				item.BrokerAvatar = b.Avatar

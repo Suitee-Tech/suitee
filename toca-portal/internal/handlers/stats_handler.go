@@ -34,19 +34,19 @@ func NewStatsHandler(integService *service.IntegrationService, leadRepo lead.Rep
 // @Router       /portal-stats/dashboard [get]
 func (h *StatsHandler) Dashboard(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+	if err != nil || tenantID == "" {
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	// Get integrations
 	integrations, err := h.integService.ListByTenant(c.Request.Context(), tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -54,7 +54,7 @@ func (h *StatsHandler) Dashboard(c *gin.Context) {
 	ctx := c.Request.Context()
 	totalLeadsCount, leadStats, err := h.leadRepo.GetStats(ctx, tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -103,13 +103,13 @@ func (h *StatsHandler) Dashboard(c *gin.Context) {
 // @Router       /portal-stats/leads [get]
 func (h *StatsHandler) PortalLeads(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+	if err != nil || tenantID == "" {
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "20"), 10, 64)
@@ -117,7 +117,7 @@ func (h *StatsHandler) PortalLeads(c *gin.Context) {
 
 	leads, total, err := h.leadRepo.ListByTenant(c.Request.Context(), tenantID, limit, offset)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -140,13 +140,13 @@ func (h *StatsHandler) PortalLeads(c *gin.Context) {
 // @Router       /integrations/{id}/leads [get]
 func (h *StatsHandler) LeadsByIntegration(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+	if err != nil || tenantID == "" {
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	id := c.Param("id")
@@ -155,7 +155,7 @@ func (h *StatsHandler) LeadsByIntegration(c *gin.Context) {
 
 	leads, total, err := h.leadRepo.ListByIntegration(c.Request.Context(), tenantID, id, limit, offset)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

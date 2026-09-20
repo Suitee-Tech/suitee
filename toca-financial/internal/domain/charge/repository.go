@@ -76,7 +76,11 @@ type RepositoryInterface interface {
 	ListByIDs(ctx context.Context, tenantID string, ids []string) ([]*Charge, error)
 	ListPendingPastDue(ctx context.Context, tenantID string) ([]*Charge, error)
 	ListDistinctTenantIDs(ctx context.Context) ([]string, error)
-	ListByDealAndCustomer(ctx context.Context, dealID, accountID, role string) ([]*Charge, error)
+	// ListByDealAndCustomer lista cobranças de um deal para uma parte.
+	//
+	// SECURITY (achado A3): o tenant é obrigatório — a versão anterior filtrava
+	// só por deal + parte e permitia leitura cross-tenant pela rota interna.
+	ListByDealAndCustomer(ctx context.Context, tenantID, dealID, accountID, role string) ([]*Charge, error)
 	AgingReport(ctx context.Context, tenantID string) ([]AgingBucket, error)
 	GetDelinquencyStats(ctx context.Context, tenantID string) (*DelinquencyStats, error)
 }

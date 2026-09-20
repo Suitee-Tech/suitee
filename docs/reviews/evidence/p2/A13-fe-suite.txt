@@ -1,0 +1,6 @@
+# Suíte do frontend após as mudanças do P2.21 (A13 incremento)
+# npx vitest run — toka/
+
+ Test Files  182 passed (182)
+      Tests  1273 passed (1273)
+   Duration  139.68s (transform 39.20s, setup 78.28s, import 178.17s, tests 169.56s, environment 406.34s)

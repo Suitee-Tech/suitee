@@ -30,6 +30,13 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
   const [newRoleBase, setNewRoleBase] = useState("corretor");
   const [expandedModule, setExpandedModule] = useState<string | null>(null);
   const [deleteRole, setDeleteRole] = useState<CustomRole | null>(null);
+  // A6/P0.2: a tela NÃO pode salvar antes de saber o que o servidor tem.
+  // Antes, o estado iniciava em DEFAULT_MATRIX e a carga era `.catch(console.error)`;
+  // uma falha transitória no GET + "Salvar" persistia a matriz inteira de
+  // defaults — que, com os catálogos divergentes, ESCALAVA privilégios (ex.:
+  // `cliente` ganhava `documents:write`). Agora o save é recusado até a carga
+  // concluir com sucesso, e o motivo fica visível para o operador.
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "failed">("loading");
 
   useEffect(() => {
     settingsService
@@ -50,12 +57,23 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
         if (apiSettings.customRoles) {
           setCustomRoles(apiSettings.customRoles);
         }
+        setLoadState("ready");
       })
-      .catch(console.error);
+      .catch((error) => {
+        console.error(error);
+        setLoadState("failed");
+      });
   }, []);
 
   useImperativeHandle(ref, () => ({
     save: async () => {
+      if (loadState !== "ready") {
+        throw new Error(
+          loadState === "failed"
+            ? "Não foi possível carregar a matriz de permissões do servidor. Recarregue a página antes de salvar — salvar agora sobrescreveria a configuração atual com os padrões."
+            : "A matriz de permissões ainda está carregando. Aguarde e tente novamente.",
+        );
+      }
       await settingsService.updatePermissions({
         defaultRole,
         permissions: PERMISSION_CATALOG.map((p) => ({
@@ -108,6 +126,16 @@ export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ on
 
   return (
     <div className="space-y-6">
+      {loadState !== "ready" && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300"
+        >
+          {loadState === "failed"
+            ? "Não foi possível carregar a matriz de permissões deste tenant. Salvar está bloqueado para não sobrescrever a configuração atual com os padrões — recarregue a página."
+            : "Carregando a matriz de permissões do servidor..."}
+        </div>
+      )}
       <SectionCard title="Controle de Acessos" subtitle="Defina as permissoes por perfil de usuario">
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">

@@ -118,6 +118,15 @@ type Commission struct {
 	PaidAt               *time.Time     `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
 	CancelledAt          *time.Time     `json:"cancelled_at,omitempty"`
 	TenantID             string         `json:"tenant_id" bson:"tenant_id"`
+	// RequestedBy / ApprovedBy — fechamento do achado A13 (segregação de funções)
+	// no caminho STANDALONE. Antes, o ator existia apenas na trilha de auditoria:
+	// sem o autor no estado não havia como comparar criador × aprovador nem
+	// aprovador × pagador, e `financeiro` (que tem `finance:write` e
+	// `finance:approve_transfer`) criava e aprovava a própria comissão.
+	// Vazio é dado legado/worker e NÃO cria conflito (mesma decisão dos fluxos de
+	// transfer/payout/withdrawal).
+	RequestedBy string `json:"requested_by,omitempty" bson:"requested_by,omitempty"`
+	ApprovedBy  string `json:"approved_by,omitempty" bson:"approved_by,omitempty"`
 }
 
 // FundingOutstandingCents reports how much of a rental commission still

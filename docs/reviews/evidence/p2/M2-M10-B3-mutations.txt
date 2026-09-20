@@ -1,0 +1,32 @@
+== P2/M2+M10+B3 — fail-closed em papel ausente e em segredo de webhook ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achados M2, M10 e B3
+
+################################################################
+M1 (M2) — RejectFunctionalRole volta a liberar sem papel funcional
+################################################################
+mutação aplicada
+--- FAIL: TestRejectFunctionalRole_FailsClosedWithoutRole (0.15s)
+    revocation_test.go:455: token sem papel funcional deveria ser barrado (fail-closed), veio 200: 
+FAIL
+FAIL	github.com/oginoino/toca/pkg/auth	0.554s
+FAIL
+
+################################################################
+M2 (M10) — webhook volta a aceitar sem segredo em produção
+################################################################
+mutação aplicada
+--- FAIL: TestWebhookSignatureMode (0.00s)
+        webhook_signature_policy_p2_test.go:44: release = false, esperado true
+        webhook_signature_policy_p2_test.go:44: release = false, esperado true
+        webhook_signature_policy_p2_test.go:44: release = false, esperado true
+        webhook_signature_policy_p2_test.go:44: release = false, esperado true
+FAIL
+
+################################################################
+### restaurado — suítes de volta ###
+################################################################
+pkg ok=20
+ok  	github.com/oginoino/toca/toca-comm/cmd/server	0.490s
+ok  	github.com/oginoino/toca/toca-comm/internal/api/v1/handlers	1.232s
+ok  	github.com/oginoino/toca/toca-comm/internal/repository	0.151s
+ok  	github.com/oginoino/toca/toca-comm/internal/service	0.846s

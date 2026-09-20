@@ -1,0 +1,22 @@
+=== P1 — verificação da rodada 2 2026-09-19T10:57:17Z ===
+
+--- make check ---
+[stack] sintaxe válida em 22 script(s) shell
+[stack] Compose válido em local, test, beta e prod
+OK: 66 multi-tenant tables checked, 2 allowlisted, 1 dropped, 86 migration files scanned.
+cd scripts/check-route-guards && GOWORK=off go run . -root ../..
+check-route-guards: ok
+
+--- Go: módulos tocados ---
+pkg              build ok | 20 pacotes ok | 0 falhas
+toca-core        build ok | 5 pacotes ok | 0 falhas
+toca-crm         build ok | 6 pacotes ok | 0 falhas
+toca-deal        build ok | 6 pacotes ok | 0 falhas
+toca-signature   build ok | 4 pacotes ok | 0 falhas
+toca-auth        build ok | 5 pacotes ok | 0 falhas
+
+--- testes com banco QA (isolamento por tenant) ---
+toca-crm         ok  	github.com/oginoino/toca/toca-crm/internal/repository	0.366s 
+toca-deal        ok  	github.com/oginoino/toca/toca-deal/internal/repositories	0.307s 
+
+=== FIM ===

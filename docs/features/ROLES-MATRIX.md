@@ -93,6 +93,25 @@ Mapeamento de capacidades por perfil funcional, derivada de
 
 > Quando duas capacidades se combinam numa mesma feature (ex.: ver + aprovar deals como `W/A`), elas são listadas separadas por `/`.
 
+### Reconciliações com o catálogo (rodada P1 da revisão de 2026-09-19)
+
+A matriz é a **intenção documentada**; o catálogo (`pkg/auth/permission_catalog.go`)
+é o que o servidor aplica. Divergências encontradas e resolvidas:
+
+| Linha da matriz | O que existe no catálogo | Resolução |
+| --- | --- | --- |
+| Leads — excluir | não existe rota de exclusão de lead | `leads:delete` removida do catálogo (capacidade não implementada) |
+| Locação — editar | as escritas da tela (contas de consumo, régua, config de cobrança) usam `charges:write` | `rentals:write` removida; `charges:write` passou a incluir `operacoes`, como esta matriz já dizia em "Cobranças — editar" |
+| Imóveis — publicar | publicar é `publication_status` gravado pelo update de imóvel | `properties:publish` removida (a capacidade é `properties:write`) |
+| Financeiro — exportar / Relatórios — ver/exportar | a exportação é gerada no navegador (`ExportReportModal`) | `finance:export`/`reports:export` mantidas como capacidade de UI (escondem o botão); `reports:read` passou a valer nos relatórios financeiros, mantendo `finance:read` |
+| Financeiro — editar | `finance:write` (não existe `finance:delete`) | A exclusão de lançamento passou a exigir `finance:write` (antes exigia permissão inexistente e era inalcançável para todo papel) |
+| Esteira (deals) — ver | `deals:read` era admin/gestor/corretor/operacoes | `financeiro` e `auditor` entraram no default, como esta matriz documenta; a agenda do toca-calendar usa `deals:read` para leitura |
+| Agenda (toca-calendar) — ver/editar | não havia permissão nenhuma nas 5 rotas | Passou a ser `deals:read` (ver) e `deals:write` (criar/editar/excluir) — o compromisso nasce do negócio/esteira |
+| Manutenção, chaves e fornecedores (toca-ops) | não havia permissão nenhuma nas 18 rotas | `rentals:inspect` nas três — é a superfície operacional de Locação (a tela `/manutencao` exige `rentals:inspect` e tem as abas Manutenção/Vistoria, e o `SupplierPicker` só é renderizado nela) |
+| Mensagens (toca-comm) | não havia permissão nenhuma nas rotas de tenant | Criadas `messages:read`/`messages:write` (módulo Comunicação), espelhando a população da tela `/mensagens` (`module:crm`); busca, autocomplete e métricas exigem leitura, criar template exige escrita |
+| Inteligência Artificial (toca-ai) | não havia permissão nenhuma nas 7 rotas do assistente | Criada `ai:use` (módulo Inteligência) com todos os papéis de operador — o painel `AIChat` está no layout para todos eles. A autorização **por tool** do agente continua pendente |
+| Configurações — Integrações | matriz: admin, operacoes, marketing; catálogo: só admin | **Divergência registrada, não aplicada**: conceder é decisão de produto (habilita webhooks/tokens a mais papéis). As rotas de portal que faltavam passaram a exigir a permissão como ela está hoje |
+
 ---
 
 ## Acessos por bloco de menu

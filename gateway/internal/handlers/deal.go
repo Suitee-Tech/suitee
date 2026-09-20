@@ -22,8 +22,12 @@ func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/deals/*path", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/contracts", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/contracts/*path", contractsRouter)
-	r.Any("/api/v1/deal/internal", pxy.ReverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/deal/internal/*path", pxy.ReverseProxy(cfg.DealServiceURL))
+	// P0/C10: as rotas /api/v1/deal/internal são service-to-service e NÃO são
+	// publicadas na borda. Antes, estes dois registros — somados ao repasse de
+	// headers sem filtro — permitiam ler deals, contratos e bytes de documentos
+	// de qualquer tenant com a INTERNAL_API_KEY, pela internet. O tráfego
+	// interno legítimo usa DEAL_SERVICE_URL direto no serviço. Vale também a
+	// denylist global em middleware.RejectInternalPaths.
 	r.Any("/api/v1/contract-templates", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/contract-templates/*path", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/checklist-templates", pxy.ReverseProxy(cfg.DealServiceURL))

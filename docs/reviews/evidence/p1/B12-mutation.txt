@@ -1,0 +1,10 @@
+=== P1 — B12: UPDATE de agregado com predicado de tenant (mutação) ===
+Data: 2026-09-19T10:54:45Z
+
+--- MUTAÇÃO: UPDATE do deal volta a 'WHERE id = $2' ---
+--- FAIL: TestAggregateUpdateTenantPredicate (0.05s)
+    --- FAIL: TestAggregateUpdateTenantPredicate/deal:_agregado_com_tenant_forjado_não_grava (0.00s)
+        aggregate_update_tenant_test.go:91: ESCRITA CROSS-TENANT: metadata do deal da vítima mudou com um agregado de outro tenant
+
+--- CORREÇÃO RESTAURADA ---
+ok  	github.com/oginoino/toca/toca-deal/internal/repositories	(cached)

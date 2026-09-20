@@ -4,7 +4,9 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-auth/internal/api/v1/dto"
@@ -14,6 +16,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/internal/service"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -60,11 +63,30 @@ func (h *AuthHandler) RequestOTP(c *gin.Context) {
 	}
 
 	if err := h.authService.RequestOTP(c.Request.Context(), req.Contact, req.Method); err != nil {
+		// M14: cota por contato estourada → 429 com Retry-After (a janela é
+		// deslizante; o cliente não deve tentar de novo imediatamente).
+		if errors.Is(err, service.ErrOTPRateLimited) {
+			c.Header("Retry-After", strconv.Itoa(int(otpRetryAfterSeconds())))
+			response.Error(c, http.StatusTooManyRequests, "Muitas solicitações para este contato. Tente novamente mais tarde.")
+			return
+		}
 		response.Error(c, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	response.Success(c, "OTP requested successfully", nil)
+}
+
+// otpRetryAfterSeconds espelha a janela do limitador por contato para o header
+// Retry-After (default 15 min).
+func otpRetryAfterSeconds() int64 {
+	raw := strings.TrimSpace(os.Getenv("OTP_RATE_LIMIT_WINDOW"))
+	if raw != "" {
+		if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
+			return int64(parsed.Seconds())
+		}
+	}
+	return int64((15 * time.Minute).Seconds())
 }
 
 func (h *AuthHandler) VerifyOTP(c *gin.Context) {
@@ -128,6 +150,46 @@ func (h *AuthHandler) ListCompanyMembersInternal(c *gin.Context) {
 	}
 
 	response.Success(c, "Members retrieved successfully", members)
+}
+
+// InvitationResponse é a projeção pública de um convite: tudo menos o `Token`.
+//
+// SECURITY (achado C2): ver comentário em ListInvitations.
+type InvitationResponse struct {
+	ID        string    `json:"id"`
+	Email     string    `json:"email"`
+	CompanyID string    `json:"company_id"`
+	Role      string    `json:"role"`
+	GroupIDs  []string  `json:"group_ids,omitempty"`
+	Status    string    `json:"status"`
+	CreatedBy string    `json:"created_by"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func mapInvitationToDTO(inv *invitation.Invitation) *InvitationResponse {
+	if inv == nil {
+		return nil
+	}
+	return &InvitationResponse{
+		ID:        inv.ID,
+		Email:     inv.Email,
+		CompanyID: inv.CompanyID,
+		Role:      inv.Role,
+		GroupIDs:  inv.GroupIDs,
+		Status:    inv.Status,
+		CreatedBy: inv.CreatedBy,
+		CreatedAt: inv.CreatedAt,
+		ExpiresAt: inv.ExpiresAt,
+	}
+}
+
+func mapInvitationsToDTO(invites []*invitation.Invitation) []*InvitationResponse {
+	out := make([]*InvitationResponse, 0, len(invites))
+	for _, inv := range invites {
+		out = append(out, mapInvitationToDTO(inv))
+	}
+	return out
 }
 
 const refreshTokenCookieName = "refresh_token"
@@ -390,6 +452,14 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	tokens, err := h.authService.Login(c.Request.Context(), &req)
 	if err != nil {
 		logger.FromContext(c.Request.Context()).Warn("login failed", "error", err)
+		// P2/M7: a conta desativada é recusada DEPOIS de a senha conferir no
+		// Supabase, então responder 403 explícito não revela existência de conta
+		// para quem não tem a credencial — e evita o "senha inválida" eterno de
+		// quem foi bloqueado.
+		if errors.Is(err, service.ErrAccountInactive) {
+			response.Error(c, http.StatusForbidden, "Conta desativada: fale com o administrador da empresa")
+			return
+		}
 		response.Unauthorized(c, "Credenciais inválidas")
 		return
 	}
@@ -410,6 +480,10 @@ func (h *AuthHandler) OAuthLogin(c *gin.Context) {
 	tokens, err := h.authService.OAuthLogin(c.Request.Context(), &req)
 	if err != nil {
 		logger.FromContext(c.Request.Context()).Warn("oauth login failed", "error", err)
+		if errors.Is(err, service.ErrAccountInactive) {
+			response.Error(c, http.StatusForbidden, "Conta desativada: fale com o administrador da empresa")
+			return
+		}
 		response.Unauthorized(c, "Falha ao autenticar")
 		return
 	}
@@ -489,7 +563,7 @@ func (h *AuthHandler) Me(c *gin.Context) {
 
 	userAcc, err := h.authService.GetUserInfo(c.Request.Context(), userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	if userAcc == nil {
@@ -611,7 +685,7 @@ func (h *AuthHandler) UpdateMe(c *gin.Context) {
 
 	err := h.authService.UpdateUserInfo(c.Request.Context(), userID, updates)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -652,7 +726,7 @@ func (h *AuthHandler) CreateCompany(c *gin.Context) {
 		if err.Error() == "company with this tax_id already exists" {
 			response.Conflict(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -675,19 +749,19 @@ func (h *AuthHandler) CreateCompany(c *gin.Context) {
 // @Router       /companies/{id} [get]
 func (h *AuthHandler) GetCompany(c *gin.Context) {
 	companyID := c.Param("id")
-	// userID, _ := c.Get("user_id")
 
-	// Ideally check if user is member of company, but service handles retrieval logic
-	// Service GetCompany checks if account exists and is type company
-	// Access control (is member?) should probably be in service or middleware
-	// For now, let's assume if you have ID and valid token you can see basic info or service restricts it
+	// SECURITY (achado C1): o vínculo do chamador com a empresa é verificado no
+	// serviço. Antes, qualquer token lia os dados cadastrais e a lista de membros
+	// de qualquer empresa pelo UUID.
+	requestorID, _ := c.Get("user_id")
+	requestor, _ := requestorID.(string)
 
-	compAcc, err := h.companyService.GetCompany(c.Request.Context(), companyID)
+	compAcc, err := h.companyService.GetCompany(c.Request.Context(), requestor, companyID)
 	if err != nil {
 		if err.Error() == "company not found" {
 			response.NotFound(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -739,9 +813,18 @@ func (h *AuthHandler) UpdateCompany(c *gin.Context) {
 		},
 	}
 
-	if err := h.companyService.UpdateCompanyAccount(c.Request.Context(), companyID, &comp); err != nil {
+	// SECURITY (achado C1): só proprietário/admin da própria empresa altera o
+	// cadastro. Antes o corpo era aplicado em qualquer empresa pelo id do path.
+	requestorID, _ := c.Get("user_id")
+	requestor, _ := requestorID.(string)
+
+	if err := h.companyService.UpdateCompanyAccount(c.Request.Context(), requestor, companyID, &comp); err != nil {
 		if err.Error() == "company account not found" {
 			response.NotFound(c, "Empresa não encontrada.")
+			return
+		}
+		if err.Error() == "unauthorized" {
+			response.Forbidden(c, "Você não tem permissão para alterar esta empresa.")
 			return
 		}
 		logger.FromContext(c.Request.Context()).Error("update company failed", "error", err, "company_id", companyID)
@@ -791,7 +874,7 @@ func (h *AuthHandler) AddUserToCompany(c *gin.Context) {
 		case "company not found", "user not found", "user is already a member":
 			response.Error(c, http.StatusBadRequest, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -819,7 +902,7 @@ func (h *AuthHandler) ListCompanies(c *gin.Context) {
 
 	companies, err := h.companyService.GetUserCompanies(c.Request.Context(), userID.(string))
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -864,6 +947,13 @@ func (h *AuthHandler) SwitchContext(c *gin.Context) {
 
 	tokens, err := h.authService.SwitchContext(c.Request.Context(), userID.(string), req.CompanyID, refreshToken)
 	if err != nil {
+		// P2/M7: vínculo suspenso é 403 com motivo — o chamador já está
+		// autenticado, então não há o que esconder, e a UI precisa distinguir
+		// "suspenso" de "erro".
+		if errors.Is(err, service.ErrMembershipInactive) {
+			response.Error(c, http.StatusForbidden, "Vínculo suspenso nesta empresa")
+			return
+		}
 		response.Unauthorized(c, err.Error())
 		return
 	}
@@ -912,7 +1002,7 @@ func (h *AuthHandler) CreateInvitation(c *gin.Context) {
 		case "invitation limit exceeded: maximum 20 invitations per day per company":
 			response.Error(c, http.StatusTooManyRequests, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -946,7 +1036,7 @@ func (h *AuthHandler) ListCompanyMembers(c *gin.Context) {
 		if err.Error() == "company not found" || err.Error() == "unauthorized" {
 			response.Error(c, http.StatusBadRequest, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -979,15 +1069,76 @@ func (h *AuthHandler) RemoveMemberFromCompany(c *gin.Context) {
 
 	err := h.companyService.RemoveMemberFromCompany(c.Request.Context(), userID.(string), companyID, memberID)
 	if err != nil {
-		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "member not found in company" || err.Error() == "cannot remove yourself" {
-			response.Error(c, http.StatusBadRequest, err.Error())
-		} else {
-			response.InternalServerError(c, err.Error())
-		}
+		respondCompanyMemberError(c, err)
 		return
 	}
 
 	response.Success(c, "Member removed successfully", nil)
+}
+
+// UpdateCompanyMember godoc
+// @Summary      Update company member
+// @Description  Change the functional role/access profile of a member or suspend/reactivate their membership
+// @Tags         companies
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Company ID"
+// @Param        member_id path string true "Member ID"
+// @Param        request body auth.UpdateMemberRequest true "Fields to change (all optional)"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /companies/{id}/members/{member_id} [patch]
+//
+// P2/M6+M7 — endpoint que faltava: sem ele o papel de um membro existente só
+// mudava por efeito colateral (grupo/convite) e não havia como suspender alguém
+// sem removê-lo da empresa.
+func (h *AuthHandler) UpdateCompanyMember(c *gin.Context) {
+	companyID := c.Param("id")
+	memberID := c.Param("member_id")
+	userID, exists := c.Get("user_id")
+	if !exists {
+		response.Unauthorized(c, "User not found in context")
+		return
+	}
+
+	var req auth.UpdateMemberRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	member, err := h.companyService.UpdateCompanyMember(c.Request.Context(), userID.(string), companyID, memberID, &req)
+	if err != nil {
+		respondCompanyMemberError(c, err)
+		return
+	}
+
+	response.Success(c, "Member updated successfully", member)
+}
+
+// respondCompanyMemberError centraliza o mapeamento dos erros de vínculo
+// (P2/M4): negação de autoridade é 403 com trilha de autorização — antes virava
+// 400, indistinguível de corpo inválido —, alvo inexistente é 404 e regra de
+// negócio é 400.
+func respondCompanyMemberError(c *gin.Context, err error) {
+	msg := err.Error()
+	switch {
+	case msg == "unauthorized":
+		pkgAuth.DenyGinRequest(c, "unauthorized", "company:manage_members")
+	case strings.Contains(msg, "not found"):
+		response.NotFound(c, msg)
+	case strings.Contains(msg, "invalid"),
+		strings.Contains(msg, "cannot"),
+		strings.Contains(msg, "only the company owner"):
+		response.ValidationError(c, msg)
+	default:
+		// M17: erro não classificado é interno — o detalhe vai para o log, não
+		// para o cliente.
+		response.InternalError(c, err)
+	}
 }
 
 // ListInvitations godoc
@@ -1020,16 +1171,16 @@ func (h *AuthHandler) ListInvitations(c *gin.Context) {
 		if err.Error() == "company not found" || err.Error() == "unauthorized" {
 			response.Error(c, http.StatusBadRequest, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
 
-	// Filter out sensitive data like token if needed, or just return
-	// But token might be useful to resend? Actually token shouldn't be exposed usually,
-	// but we'll return it for simplicity or we can map it to a DTO.
-	// For now, let's just return the list.
-	response.Success(c, "Invitations retrieved successfully", invites)
+	// SECURITY (achado C2): o `Token` do convite NUNCA é serializado. Ele é um
+	// bearer de uso único que cria conta para o e-mail convidado e, com papel
+	// admin, um principal root no tenant — expô-lo a qualquer membro permitia
+	// escalada. O reenvio usa o id do convite, não o token.
+	response.Success(c, "Invitations retrieved successfully", mapInvitationsToDTO(invites))
 }
 
 // ResendInvitation godoc
@@ -1060,7 +1211,7 @@ func (h *AuthHandler) ResendInvitation(c *gin.Context) {
 		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "invitation not found" || err.Error() == "invitation already accepted" {
 			response.Error(c, http.StatusBadRequest, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -1096,7 +1247,7 @@ func (h *AuthHandler) CancelInvitation(c *gin.Context) {
 		if err.Error() == "company not found" || err.Error() == "unauthorized" || err.Error() == "invitation not found" || err.Error() == "cannot cancel an accepted invitation" {
 			response.Error(c, http.StatusBadRequest, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -1138,7 +1289,7 @@ func (h *AuthHandler) AcceptInvitation(c *gin.Context) {
 		if err.Error() == "invalid invitation token" || err.Error() == "invitation is not pending" || err.Error() == "invitation expired" || err.Error() == "already a member" || err.Error() == "email mismatch" {
 			response.Error(c, http.StatusBadRequest, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -1146,24 +1297,9 @@ func (h *AuthHandler) AcceptInvitation(c *gin.Context) {
 	response.Success(c, "Invitation accepted successfully", nil)
 }
 
-// VerifyResetPassword checks if token is valid
-func (h *AuthHandler) VerifyResetPassword(c *gin.Context) {
-	token := c.Query("token")
-	if token == "" {
-		response.ValidationError(c, "token is required")
-		return
-	}
-	valid, err := h.passwordService.VerifyPasswordResetToken(c.Request.Context(), token)
-	if err != nil {
-		response.InternalServerError(c, err.Error())
-		return
-	}
-	if !valid {
-		response.Error(c, http.StatusBadRequest, "invalid or expired token")
-		return
-	}
-	response.Success(c, "Token is valid", nil)
-}
+// P1/A14 — `GET /auth/reset-password/verify` foi REMOVIDO com o fluxo local:
+// `passwordResetRepo.Create` nunca era chamado, então este endpoint só sabia
+// responder "token inválido ou expirado" para qualquer entrada.
 
 // GetInvitation fetches public invite info
 func (h *AuthHandler) GetInvitation(c *gin.Context) {
@@ -1234,29 +1370,13 @@ func (h *AuthHandler) ForgotPassword(c *gin.Context) {
 	response.Success(c, "If the email exists, a reset link has been sent", nil)
 }
 
-// ResetPassword godoc
-// @Summary      Reset password
-// @Description  Reset password using token
-// @Tags         auth
-// @Accept       json
-// @Produce      json
-// @Param        request body auth.ResetPasswordRequest true "Reset Password Request"
-// @Success      200  {object}  response.Response
-// @Failure      400  {object}  response.Response
-// @Router       /auth/reset-password [post]
-func (h *AuthHandler) ResetPassword(c *gin.Context) {
-	var req auth.ResetPasswordRequest
-	if !validation.BindJSON(c, &req) {
-		return
-	}
-
-	if err := h.passwordService.ResetPassword(c.Request.Context(), &req); err != nil {
-		response.ValidationError(c, err.Error())
-		return
-	}
-
-	response.Success(c, "Password reset successfully", nil)
-}
+// P1/A14 — `POST /auth/reset-password` foi REMOVIDO junto com o fluxo local de
+// token de recuperação (ver VerifyResetPassword e
+// PasswordService.ResetPassword). A redefinição acontece pelo link de
+// recuperação do Supabase: o frontend lê a sessão do fragmento da URL e chama
+// `supabase.auth.updateUser({ password })`.
+//
+// `POST /auth/forgot-password` continua (é ele que pede o link ao provedor).
 
 // Logout godoc
 // @Summary      Logout current session
@@ -1355,7 +1475,7 @@ func (h *AuthHandler) LookupCompanyByTaxID(c *gin.Context) {
 		case "tax_id is required":
 			response.ValidationError(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}

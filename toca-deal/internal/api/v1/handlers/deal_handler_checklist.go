@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -28,7 +29,9 @@ type AddChecklistItemRequest struct {
 }
 
 type UpdateChecklistItemStatusRequest struct {
-	Status          deal.ChecklistItemStatus `json:"status" binding:"required"`
+	// P0/A18: allowlist explícita. Antes era só `binding:"required"` e o valor
+	// era gravado literalmente (inclusive qualquer string fora do domínio).
+	Status          deal.ChecklistItemStatus `json:"status" binding:"required,oneof=PENDING UPLOADED APPROVED REJECTED"`
 	RejectionReason string                   `json:"rejection_reason"`
 }
 
@@ -63,7 +66,7 @@ func (h *DealHandler) InitChecklist(c *gin.Context) {
 	}
 	d, err := h.service.InitDealChecklist(c.Request.Context(), tenantID, id, brokerID, req.Items, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Checklist initialized successfully", d)
@@ -100,7 +103,7 @@ func (h *DealHandler) AddChecklistItem(c *gin.Context) {
 	}
 	d, err := h.service.AddChecklistItem(c.Request.Context(), tenantID, id, brokerID, req.Name, req.Category, req.Required, req.Description, req.PartyID, req.RequestMode, req.RequestedFields, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Checklist item added successfully", d)
@@ -133,7 +136,7 @@ func (h *DealHandler) RemoveChecklistItem(c *gin.Context) {
 	}
 	d, err := h.service.RemoveChecklistItem(c.Request.Context(), tenantID, id, brokerID, itemID, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Checklist item removed successfully", d)
@@ -165,6 +168,19 @@ func (h *DealHandler) UpdateChecklistItemStatus(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
+	// P0/A18: aprovar/rejeitar documento é uma capacidade própria
+	// (`documents:validate`, matriz: admin/gestor/operacoes). Antes a rota
+	// exigia apenas `deals:write`, então um corretor aprovava os próprios
+	// documentos e destravava as transições ANALYSIS/CONTRACT protegidas pelo
+	// checklist gate. Falha fechado de propósito: sem provider configurado,
+	// ninguém aprova (o oposto do gate de valor de deal, que é fail-open — ver
+	// achado A23).
+	if req.Status == deal.ChecklistApproved || req.Status == deal.ChecklistRejected {
+		if h.permissionProvider == nil || !auth.HasPermission(c, h.permissionProvider, "documents:validate") {
+			response.Forbidden(c, "permission denied: documents:validate is required to approve or reject checklist items")
+			return
+		}
+	}
 	brokerID, userID, err := h.scopedBrokerID(c)
 	if err != nil {
 		response.Unauthorized(c, "unauthorized")
@@ -172,7 +188,7 @@ func (h *DealHandler) UpdateChecklistItemStatus(c *gin.Context) {
 	}
 	d, err := h.service.UpdateChecklistItemStatus(c.Request.Context(), tenantID, id, brokerID, itemID, req.Status, req.RejectionReason, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Checklist item status updated successfully", d)
@@ -213,7 +229,7 @@ func (h *DealHandler) SolicitChecklistItem(c *gin.Context) {
 	}
 	d, err := h.service.SolicitChecklistItem(c.Request.Context(), tenantID, id, brokerID, itemID, req.PartyID, req.RequestedFields, req.RequestMode, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Checklist item solicited successfully", d)

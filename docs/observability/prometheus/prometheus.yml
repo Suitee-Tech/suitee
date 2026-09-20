@@ -5,9 +5,12 @@ rule_files:
   - /etc/prometheus/alerts.yml
 
 scrape_configs:
+  # P2/B1: o gateway não serve mais /metrics na porta pública (8080). O scrape
+  # acontece no listener interno (GATEWAY_METRICS_PORT, 9091), que não é
+  # publicado pela borda — o Traefik só alcança 8080.
   - job_name: gateway
     static_configs:
-      - targets: ["gateway:8080"]
+      - targets: ["gateway:9091"]
 
   - job_name: toca-auth
     static_configs:

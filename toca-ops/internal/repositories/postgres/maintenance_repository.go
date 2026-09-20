@@ -30,9 +30,24 @@ func (r *maintenanceRepository) Create(ctx context.Context, m *maintenance.Maint
 	return r.db.QueryRowContext(ctx, query, m.ID, m.TenantID, string(metadata)).Scan(&m.CreatedAt)
 }
 
-func (r *maintenanceRepository) GetByID(ctx context.Context, id string) (*maintenance.MaintenanceTicket, error) {
+// maintenanceGetByIDQuery é tenant-scoped de propósito (auditoria A8/ops): a
+// busca por id sem tenant entregava chamado de manutenção de outro tenant —
+// incluindo anexos privados, que o handler converte em URL pré-assinada.
+const maintenanceGetByIDQuery = `SELECT metadata FROM ops.maintenance WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`
+
+// GetByID devolve o chamado apenas quando ele pertence a tenantID e falha
+// fechado quando o tenant está vazio.
+func (r *maintenanceRepository) GetByID(ctx context.Context, tenantID, id string) (*maintenance.MaintenanceTicket, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return nil, fmt.Errorf("maintenance not found: tenant context required")
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("maintenance not found: id required")
+	}
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.maintenance WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, maintenanceGetByIDQuery, id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("maintenance not found: %w", err)
 	}
@@ -48,8 +63,13 @@ func (r *maintenanceRepository) Update(ctx context.Context, m *maintenance.Maint
 	return err
 }
 
-func (r *maintenanceRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.maintenance SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
+func (r *maintenanceRepository) Delete(ctx context.Context, tenantID, id string) error {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return fmt.Errorf("maintenance not found: tenant context required")
+	}
+	// P2/item 36: predicado de tenant na própria escrita.
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.maintenance SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
 	return err
 }
 

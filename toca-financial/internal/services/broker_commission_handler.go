@@ -506,13 +506,13 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 			c, err = h.commissionService.createWithRoleFromEventAndLedger(
 				ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role,
 				share.Percentage, float64(share.AmountCents)/100.0, p.TenantID,
-				p.OwnerID, p.CustomerID, p.PropertyID, planHash, ledgerTransactionID, share.AmountCents,
+				p.OwnerID, p.CustomerID, p.PropertyID, planHash, ledgerTransactionID, share.AmountCents, "",
 			)
 		} else {
 			c, err = h.commissionService.createWithRoleFromEventAndLedger(
 				ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role,
 				share.Percentage, float64(share.AmountCents)/100.0, p.TenantID,
-				p.OwnerID, p.CustomerID, p.PropertyID, planHash, ledgerTransactionID, 0,
+				p.OwnerID, p.CustomerID, p.PropertyID, planHash, ledgerTransactionID, 0, "",
 			)
 		}
 		if err != nil {
