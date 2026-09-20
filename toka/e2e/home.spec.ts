@@ -64,6 +64,24 @@ async function mockAuthBoot(page: Page, options?: { companies?: any[] }) {
       body: JSON.stringify({ success: true, statusCode: 200, data: { access_token: 'fake-tenant-scoped' } }),
     });
   });
+  // O catch-all de `mockEmptyCrm` responde `data: []` para tudo que não estiver
+  // listado, mas `/me/permissions` NÃO é uma lista: o contrato é o objeto
+  // `{ functional_role, profile, permissions }` (settings.service.getMyPermissions).
+  // Mockar aqui mantém a forma correta — como já fazem leads/new-lead/
+  // calendar-portal-ux — em vez de depender de um catch-all com o tipo errado.
+  // (Isto NÃO era a causa da falha da agenda: aquela era a ausência de `meta`
+  // em `/appointments`, logo abaixo.)
+  await page.route(/\/api\/v1\/me\/permissions\b.*/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        statusCode: 200,
+        data: { functional_role: 'admin', profile: 'owner', permissions: [] },
+      }),
+    });
+  });
   await page.route(/\/api\/v1\/settings\/preferences\b.*/, async (route) => {
     await route.fulfill({
       status: 200,
@@ -255,6 +273,12 @@ test.describe('Home - Navegação direta para item', () => {
               status: 'Pendente',
             },
           ],
+          // `collectPages` (shared/services/collectPages.ts) recusa uma listagem
+          // que não informe `meta.total` nem `meta.limit` — sem isso a leitura
+          // lança, o CalendarContext cai no catch e a agenda fica vazia, mesmo
+          // com o 200 correto. A resposta sem `meta` era o fixture antigo,
+          // anterior a esse endurecimento.
+          meta: { total: 1, limit: 100 },
         }),
       });
     });

@@ -1,4 +1,4 @@
-import { useState, useEffect, forwardRef, useImperativeHandle } from "react";
+import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import {
   Globe,
   Mail,
@@ -10,6 +10,8 @@ import {
   Moon,
   RotateCcw,
   Settings2,
+  Upload,
+  ImagePlus,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -18,6 +20,7 @@ import { Button } from "../../ui/button";
 import { settingsService, type AppearanceSettings } from "../../services/settings.service";
 import { SectionCard, FieldRow, SettingsInput, Toggle, SettingsSelect, type TabRef } from "./_shared";
 import { COLOR_PRESETS, ACCENT_PRESETS, FONT_OPTIONS } from "./_constants";
+import { LOGIN_BANNERS } from "../../loginBanners";
 
 export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { theme: themeCtx, updateTheme } = useTheme();
@@ -33,6 +36,9 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     customDomain: themeCtx.customDomain,
     domainVerified: themeCtx.domainVerified,
     loginTagline: themeCtx.loginTagline,
+    loginSubtitle: themeCtx.loginSubtitle,
+    loginBannerPreset: themeCtx.loginBannerPreset,
+    loginBannerUrl: themeCtx.loginBannerUrl,
     emailFooter: themeCtx.emailFooter,
     fontFamily: themeCtx.fontFamily,
   });
@@ -82,6 +88,32 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
       update("domainVerified", true);
       toast.success("Dominio verificado com sucesso!");
     }, 2000);
+  };
+
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const bannerInputRef = useRef<HTMLInputElement>(null);
+
+  // O upload grava a imagem no storage e devolve a URL; a URL vira
+  // `loginBannerUrl`, que tem precedência sobre o preset. Só o "Salvar" do
+  // rodapé persiste a escolha para o tenant inteiro.
+  const handleBannerFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    // Limpa o input para que reenviar o MESMO arquivo volte a disparar onChange.
+    event.target.value = "";
+    if (!file) return;
+
+    setUploadingBanner(true);
+    try {
+      const { banner_url } = await settingsService.uploadLoginBanner(file);
+      update("loginBannerUrl", banner_url);
+      toast.success("Imagem enviada. Clique em Salvar para aplicar a toda a equipe.");
+    } catch {
+      // O backend valida o MIME real do conteúdo e o limite de 5MB do bucket
+      // `toca-logos`; a mensagem evita expor o erro cru da API.
+      toast.error("Nao foi possivel enviar a imagem. Use PNG, JPG ou WebP de ate 5MB.");
+    } finally {
+      setUploadingBanner(false);
+    }
   };
 
   const resetAppearance = () => {
@@ -334,11 +366,20 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
       <SectionCard title="Personalizacao da Marca" subtitle="Textos e identidade em telas publicas e e-mails" delay={0.15}>
         <div className="space-y-5">
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Tagline do Login</label>
+            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Titulo do Login</label>
             <SettingsInput
               value={settings.loginTagline}
               onChange={(v) => update("loginTagline", v)}
               placeholder="Texto exibido na tela de login"
+              icon={<Type className="w-4 h-4" />}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Subtitulo do Login</label>
+            <SettingsInput
+              value={settings.loginSubtitle}
+              onChange={(v) => update("loginSubtitle", v)}
+              placeholder="Segunda linha, abaixo do titulo"
               icon={<Type className="w-4 h-4" />}
             />
           </div>
@@ -350,6 +391,80 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
               placeholder="Texto do rodape nos e-mails enviados"
               icon={<Mail className="w-4 h-4" />}
             />
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="Imagem da Tela de Login"
+        subtitle="Aparece no painel a esquerda do formulario, no desktop, para toda a equipe"
+        delay={0.2}
+      >
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {LOGIN_BANNERS.map((banner) => {
+              // A imagem propria vence o preset: enquanto `loginBannerUrl`
+              // estiver preenchida, nenhum preset aparece como selecionado.
+              const selected = !settings.loginBannerUrl && settings.loginBannerPreset === banner.id;
+              return (
+                <button
+                  key={banner.id}
+                  type="button"
+                  aria-pressed={selected}
+                  aria-label={`Usar imagem: ${banner.label}`}
+                  onClick={() => update("loginBannerPreset", banner.id)}
+                  className={clsx(
+                    "relative overflow-hidden rounded-xl border-2 aspect-[4/3] text-left transition-colors",
+                    selected ? "border-primary-500" : "border-border hover:border-primary-300",
+                  )}
+                >
+                  <img src={banner.src} alt="" className="w-full h-full object-cover" />
+                  {selected && (
+                    <span className="absolute top-2 right-2 rounded-full bg-primary-500 p-1 text-white">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    </span>
+                  )}
+                  <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 py-1.5 text-[11px] font-medium text-white">
+                    {banner.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              ref={bannerInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={handleBannerFile}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => bannerInputRef.current?.click()}
+              loading={uploadingBanner}
+              loadingText="Enviando..."
+            >
+              <Upload className="w-4 h-4" /> Enviar imagem da imobiliaria
+            </Button>
+            {settings.loginBannerUrl && (
+              <>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary-600">
+                  <ImagePlus className="w-3.5 h-3.5" /> Usando a imagem enviada
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => update("loginBannerUrl", "")}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Voltar para as opcoes
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </SectionCard>
