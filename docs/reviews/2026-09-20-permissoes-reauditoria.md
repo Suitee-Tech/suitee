@@ -789,16 +789,61 @@ no próprio arquivo (`deal_postgres.go:235` passa `filter.CustomerIDs`, `[]strin
 Os campos de aparência passaram a ser validados em `UpdateAppearance`:
 `customDomain` precisa ter forma de domínio (aceita rótulo único, para não
 recusar `localhost:3000` em dev) e `loginBannerUrl` aceita vazio, caminho
-relativo, ou URL absoluta cujo host seja **da própria plataforma** — derivado das
-mesmas envs que o `pkg/storage` usa para montar a URL pública
-(`PUBLIC_UPLOADS_URL`, `PUBLIC_GATEWAY_URL`, `PUBLIC_API_URL`, `SUPABASE_URL`).
-Sem host configurado, URL absoluta **falha fechado**. Erro de validação vira
-**400** (não 500).
+relativo, ou URL absoluta cujo host seja **da própria plataforma**. Sem host
+conhecido, URL absoluta **falha fechado**. Erro de validação vira **400** (não
+500).
 
 *Prova por mutação:* a primeira versão dos testes chamava o validador direto e
 **não pegava** a remoção da chamada — a mutação revelou isso. Foi adicionado
 `TestUpdateAppearance_RejectsInvalidFieldsBeforeRepository`, que passa pela
 entrada pública; com a chamada removida ele falha (panic do repositório nulo).
+
+#### Correção 2026-09-21 — a validação recusava a URL do próprio upload
+
+A primeira versão montava a allowlist de hosts **só por env**, e entre elas
+`SUPABASE_URL` — que nos serviços em Docker é o host **interno**
+(`http://host.docker.internal:54321`). A URL do banner, porém, é gravada por
+`pkg/storage`, que com `STORAGE_PROVIDER=supabase` usa `SUPABASE_PUBLIC_URL`
+(o host que o **navegador** resolve: `http://localhost:54321`). Resultado: o
+`POST /company-settings/login-banner` devolvia `200` com a URL e o
+`PUT /appearance` logo em seguida devolvia **400** — a validação nova quebrava a
+funcionalidade que ela deveria proteger.
+
+A allowlist passou a ter como **fonte primária** o próprio provedor de storage
+(`s.storageService.GetURL("toca-logos", "probe")` — a mesma função que gravou a
+URL; as três implementações só formatam string, sem I/O) e as envs viraram
+reserva: `PUBLIC_UPLOADS_URL`, `PUBLIC_GATEWAY_URL`, `PUBLIC_API_URL`,
+`SUPABASE_PUBLIC_URL`, `SUPABASE_URL`, `S3_PUBLIC_ENDPOINT` (a env `STORAGE_PUBLIC_URL`,
+que não existe em `pkg/storage/config.go`, saiu da lista). As funções passaram a
+ser métodos de `SettingsService` por causa dessa dependência.
+
+*Prova no runtime* (stack real, token de sessão do GoTrue, tenant Cariri):
+`POST /login-banner` → `200` com
+`http://localhost:54321/storage/v1/object/public/toca-logos/<uuid>.webp`;
+`PUT /appearance` com essa URL → **200** `appearance updated`; `PUT` com
+`https://evil.example.com/a.png` → **400** (`host fora da plataforma`), ou seja,
+a validação continua ativa. O objeto de teste foi removido do storage e o
+registro voltou ao estado anterior (`loginBannerUrl: ""`, preset `equipe`).
+
+*Prova por mutação (novo caso):*
+`TestValidateAppearanceFields_AcceptsHostFromStorageService` falha se a fonte
+primária (storage) for removida — com a mensagem de produção
+(`host fora da plataforma (localhost:54321)`) — e passa com ela.
+
+#### Prévia da imagem na aba Aparência
+
+O mesmo episódio expôs um problema de produto: a tela aceitava o upload e não
+mostrava a imagem em lugar nenhum, então o usuário só descobria o resultado (e o
+erro) depois de sair e abrir o login. `AppearanceTab.tsx` passou a renderizar uma
+prévia no desktop que usa **a mesma** `resolveLoginBanner(preset, customUrl)` da
+tela de login — imagem enviada > preset > padrão — com o mesmo gradiente e os
+mesmos textos, para a prévia não mentir sobre o que a equipe verá. Se a imagem
+não carregar, o painel avisa em vez de ficar vazio (`onError`, guardando o `src`
+que falhou para a prévia se recuperar sozinha na troca de imagem).
+
+*Prova por mutação:* removido o bloco da prévia, os três casos de
+`AppearanceTab.preview.test.tsx` falham (`Unable to find
+[data-testid="login-banner-preview"]`) e passam com ele.
 
 ### N3 + A7 — permissões decorativas e a invariante que faltava
 

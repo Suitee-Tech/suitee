@@ -156,8 +156,9 @@ func (s *SettingsService) UploadLoginBanner(ctx context.Context, tenantID string
 var ErrInvalidAppearance = errors.New("invalid appearance setting")
 
 // appearanceAssetHosts devolve os hosts que a plataforma considera próprios para
-// mídia pública: o storage local (mesmas envs que pkg/storage usa para montar a
-// URL pública) e o Supabase, quando é o provedor.
+// mídia pública. A fonte primária é o PRÓPRIO provedor de storage (a mesma
+// função que grava a URL); as envs ficam como reserva quando não há storage
+// injetado.
 //
 // N4 (reauditoria de 2026-09-20): `loginBannerUrl` e `customDomain` eram
 // gravados sem nenhuma validação. A tela de login é PÚBLICA e carrega a imagem
@@ -165,19 +166,34 @@ var ErrInvalidAppearance = errors.New("invalid appearance setting")
 // requisição a terceiros (pixel de rastreio), conteúdo misto e defacement se o
 // host remoto mudar de conteúdo. Não é XSS (renderiza em `<img src>`), mas não é
 // um campo que o tenant deva apontar para fora.
-func appearanceAssetHosts() map[string]struct{} {
+func (s *SettingsService) appearanceAssetHosts() map[string]struct{} {
 	hosts := map[string]struct{}{}
-	for _, envKey := range []string{"PUBLIC_UPLOADS_URL", "PUBLIC_GATEWAY_URL", "PUBLIC_API_URL", "SUPABASE_URL", "STORAGE_PUBLIC_URL"} {
-		raw := strings.TrimSpace(os.Getenv(envKey))
-		if raw == "" {
-			continue
-		}
-		if parsed, err := url.Parse(raw); err == nil && parsed.Host != "" {
+	add := func(raw string) {
+		if parsed, err := url.Parse(strings.TrimSpace(raw)); err == nil && parsed.Host != "" {
 			hosts[strings.ToLower(parsed.Host)] = struct{}{}
 		}
 	}
-	// O host do Supabase local também aparece como `host.docker.internal:<porta>`
-	// nos serviços; comparar só o hostname evita depender da porta.
+
+	// FONTE PRIMÁRIA: a própria implementação de storage. `GetURL` é a MESMA
+	// função que gravou a URL do banner, então a validação não pode divergir
+	// dela. Foi exatamente essa divergência que passou a recusar (400) a imagem
+	// recém-enviada: com `STORAGE_PROVIDER=supabase` a URL é montada com
+	// `SUPABASE_PUBLIC_URL` (o host que o NAVEGADOR resolve), enquanto a
+	// validação olhava só `SUPABASE_URL` — a URL interna do container
+	// (`host.docker.internal`). As três implementações só formatam string, então
+	// a chamada com nome fictício não toca a rede.
+	if s.storageService != nil {
+		add(s.storageService.GetURL("toca-logos", "probe"))
+	}
+
+	// Reserva para quando não há storage injetado: as envs que pkg/storage usa
+	// para montar a URL pública, nas três variantes de provedor.
+	for _, envKey := range []string{
+		"PUBLIC_UPLOADS_URL", "PUBLIC_GATEWAY_URL", "PUBLIC_API_URL",
+		"SUPABASE_PUBLIC_URL", "SUPABASE_URL", "S3_PUBLIC_ENDPOINT",
+	} {
+		add(os.Getenv(envKey))
+	}
 	return hosts
 }
 
@@ -187,16 +203,16 @@ func appearanceAssetHosts() map[string]struct{} {
 var customDomainRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*(:\d{1,5})?$`)
 
 // validateAppearanceFields recusa o que a tela de login pública não deve carregar.
-func validateAppearanceFields(req *settings.AppearanceSettings) error {
+func (s *SettingsService) validateAppearanceFields(req *settings.AppearanceSettings) error {
 	if domain := strings.TrimSpace(req.CustomDomain); domain != "" && !customDomainRe.MatchString(domain) {
 		return fmt.Errorf("%w: customDomain deve ser um domínio (ex.: crm.suaimobiliaria.com.br), sem esquema nem caminho", ErrInvalidAppearance)
 	}
-	return validateAppearanceAssetURL(req.LoginBannerURL)
+	return validateAppearanceAssetURL(req.LoginBannerURL, s.appearanceAssetHosts())
 }
 
 // validateAppearanceAssetURL aceita vazio, caminho relativo (mesma origem) ou
 // URL absoluta cujo host seja da própria plataforma.
-func validateAppearanceAssetURL(raw string) error {
+func validateAppearanceAssetURL(raw string, allowed map[string]struct{}) error {
 	value := strings.TrimSpace(raw)
 	if value == "" {
 		return nil
@@ -212,9 +228,8 @@ func validateAppearanceAssetURL(raw string) error {
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return fmt.Errorf("%w: loginBannerUrl deve ser http(s) ou um caminho iniciado por /", ErrInvalidAppearance)
 	}
-	allowed := appearanceAssetHosts()
 	if len(allowed) == 0 {
-		// Sem host de plataforma configurado não há como decidir: falha fechado e
+		// Sem host de plataforma conhecido não há como decidir: falha fechado e
 		// exige caminho relativo.
 		return fmt.Errorf("%w: loginBannerUrl absoluta exige host da plataforma configurado; use um caminho iniciado por /", ErrInvalidAppearance)
 	}
@@ -306,7 +321,7 @@ func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*
 func (s *SettingsService) UpdateAppearance(ctx context.Context, tenantID string, req *settings.AppearanceSettings) error {
 	// N4 (reauditoria de 2026-09-20): o upsert gravava qualquer string. Ver
 	// `validateAppearanceFields`.
-	if err := validateAppearanceFields(req); err != nil {
+	if err := s.validateAppearanceFields(req); err != nil {
 		return err
 	}
 	req.TenantID = tenantID
