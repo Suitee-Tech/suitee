@@ -1780,7 +1780,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  className={clsx(
  "px-3 py-1.5 text-xs font-bold rounded-lg transition-all border",
  filter === f
- ? "bg-primary-600 text-white border-primary-600"
+ ? "bg-primary text-primary-foreground border-primary"
  : "bg-card text-muted-foreground border-border hover:bg-muted"
  )}
  >

@@ -429,7 +429,7 @@ export function PortalMessages() {
                       {channel.last_message?.content || getPortalChannelSubtitle(channel, brokerInfo?.name)}
                     </span>
                     {unreadCount > 0 && (
-                      <span className="flex min-w-5 items-center justify-center rounded-full bg-primary-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <span className="flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
                         {unreadCount > 99 ? '99+' : unreadCount}
                       </span>
                     )}
@@ -639,7 +639,7 @@ export function PortalMessages() {
                           <div
                             className={clsx(
                               'min-w-[72px] overflow-hidden rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-sm',
-                              isMe ? 'rounded-br-sm bg-primary-600 text-white' : 'rounded-bl-sm border border-border bg-card text-foreground',
+                              isMe ? 'rounded-br-sm bg-primary text-primary-foreground' : 'rounded-bl-sm border border-border bg-card text-foreground',
                               status === 'failed' && 'ring-1 ring-status-critical/50',
                             )}
                           >

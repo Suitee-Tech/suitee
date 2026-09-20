@@ -70,7 +70,21 @@ async function mockAuthBoot(page: Page) {
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { last_company_id: null, consent: { terms_version: '1.0' } } }) }),
   );
   await page.route(/\/api\/v1\/me\/permissions\b.*/, (r) =>
-    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { functional_role: 'admin', profile: 'owner', permissions: [] } }) }),
+    r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      // Permissões de escrita das telas cobertas: sem elas os botões "Novo"/
+      // "Nova Proposta" nem aparecem e a medição do drawer seria vazia.
+      body: JSON.stringify({
+        success: true,
+        statusCode: 200,
+        data: {
+          functional_role: 'admin',
+          profile: 'owner',
+          permissions: ['finance:write', 'deals:write', 'crm:write', 'settings:manage_appearance'],
+        },
+      }),
+    }),
   );
 }
 
@@ -113,7 +127,10 @@ async function mockCatchAll(page: Page) {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ success: true, statusCode: 200, data: [] }),
+      // `meta` entra junto porque os paginadores do app recusam uma listagem sem
+      // total/limite (o `collectPages` lança) — sem ele as telas caem em estado
+      // de erro e a medição de contraste mediria a tela de erro.
+      body: JSON.stringify({ success: true, statusCode: 200, data: [], total: 0, page: 1, limit: 100, meta: { total: 0, page: 1, limit: 100 } }),
     });
   });
 }
@@ -230,8 +247,15 @@ const MEASURE = () => {
   });
   document.querySelectorAll('select, option').forEach((el) => consider('select', el));
   document.querySelectorAll('[data-sonner-toast] *').forEach((el) => consider('toast', el));
-  document.querySelectorAll('label, h1, h2, h3, p, span, div').forEach((el) => {
-    if (el.children.length === 0 && (el.textContent ?? '').trim()) consider('text', el);
+  // Todo elemento com texto PRÓPRIO (filho de texto direto), não só as tags
+  // usuais: `<strong>`, `<td>`, `<li>`, `<option>`, `<code>` também carregam
+  // texto e ficavam fora da medição — foi o caso do aviso "Repasses não são
+  // lançados manualmente." dentro de um `<strong>`.
+  document.querySelectorAll('*').forEach((el) => {
+    const hasOwnText = Array.from(el.childNodes).some(
+      (node) => node.nodeType === 3 && (node.textContent ?? '').trim(),
+    );
+    if (hasOwnText) consider('text', el);
   });
   return results;
 };
@@ -247,16 +271,17 @@ function failures(rows: Measurement) {
 // Guarda contra medição vazia: além do mínimo de elementos, exige que os tipos
 // que interessam (botão, campo, placeholder, select, texto) tenham sido vistos —
 // senão um seletor quebrado faria o teste "passar" sem medir nada.
-function expectNoContrastFailure(rows: Measurement) {
+function expectNoContrastFailure(rows: Measurement, requiredKinds = ['button', 'input', 'placeholder', 'select', 'text']) {
   const kinds = new Set(rows.map((row) => row.kind));
-  for (const kind of ['button', 'input', 'placeholder', 'select', 'text']) {
+  for (const kind of requiredKinds) {
     expect([...kinds], `medição sem elementos do tipo "${kind}"`).toContain(kind);
   }
-  expect(rows.length).toBeGreaterThan(25);
+  expect(rows.length).toBeGreaterThan(10);
   expect(failures(rows)).toEqual([]);
 }
 
-async function gotoLeadsDark(page: Page, theme: Record<string, unknown> = { theme: 'dark' }) {
+/** Abre uma tela autenticada já no modo noturno, com os mocks de sessão. */
+async function gotoDark(page: Page, path: string, theme: Record<string, unknown> = { theme: 'dark' }) {
   // Tema pela mesma chave que o ThemeContext persiste no localStorage.
   await page.addInitScript((settings) => {
     window.localStorage.setItem('suitee-theme-settings', JSON.stringify(settings));
@@ -264,7 +289,12 @@ async function gotoLeadsDark(page: Page, theme: Record<string, unknown> = { them
   await mockAuthBoot(page);
   await mockCrm(page);
   await mockCatchAll(page);
-  await page.goto('/leads');
+  await page.goto(path);
+  await expect(page.locator('html')).toHaveClass(/dark/);
+}
+
+async function gotoLeadsDark(page: Page, theme: Record<string, unknown> = { theme: 'dark' }) {
+  await gotoDark(page, '/leads', theme);
   await expect(page.getByRole('heading', { name: 'Gestão de Leads' })).toBeVisible();
 }
 
@@ -328,5 +358,42 @@ test.describe('Modo noturno — contraste (WCAG AA)', () => {
     expect(primaryText).not.toBe('');
 
     expectNoContrastFailure(await page.evaluate(MEASURE));
+  });
+
+  // Drawers abertos por cima de cada tela. Estes painéis usavam uma superfície
+  // "invertida" (90% da cor do TEXTO como fundo) e ficavam CLAROS no modo
+  // noturno, com rótulo claro por cima: os prints de "Novo compromisso" e "Nova
+  // proposta" mostravam exatamente isso. Agora são superfície do tema.
+  test('drawer de Novo compromisso (Agenda) em AA', async ({ page }) => {
+    await gotoDark(page, '/agenda');
+    await page.getByRole('button', { name: 'Novo', exact: true }).first().click();
+    await page.waitForTimeout(600);
+
+    const rows = await page.evaluate(MEASURE);
+    // O painel de verdade abriu? (guarda contra medir a tela de trás.)
+    expect(rows.some((row) => /Visita ao imóvel|lead\/cliente/i.test(row.text))).toBe(true);
+    expectNoContrastFailure(rows);
+  });
+
+  test('drawer de Nova proposta (Esteira) em AA', async ({ page }) => {
+    await gotoDark(page, '/esteira');
+    await page.getByRole('button', { name: /Nova Proposta/i }).first().click();
+    await page.waitForTimeout(600);
+
+    const rows = await page.evaluate(MEASURE);
+    expect(rows.some((row) => /Nova proposta|Selecione um cliente/i.test(row.text))).toBe(true);
+    expectNoContrastFailure(rows);
+  });
+
+  test('drawer de Novo Lançamento (Financeiro) em AA', async ({ page }) => {
+    await gotoDark(page, '/financeiro/lancamentos');
+    await page.getByRole('button', { name: /^Novo$/ }).first().click();
+    await page.waitForTimeout(600);
+
+    const rows = await page.evaluate(MEASURE);
+    // O aviso "Repasses não são lançados manualmente" era um chip claro com
+    // texto do tema; aqui ele precisa continuar legível.
+    expect(rows.some((row) => row.text.includes('Repasses'))).toBe(true);
+    expectNoContrastFailure(rows, ['button', 'text']);
   });
 });

@@ -46,8 +46,8 @@ export function NovoLancamentoModal({ onClose, onSelect }: NovoLancamentoModalPr
             );
           })}
 
-          <div className="mt-4 flex gap-3 rounded-xl border border-primary-200 bg-primary-50/60 px-4 py-3 text-xs text-muted-foreground">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary-600" />
+          <div className="mt-4 flex gap-3 rounded-xl border border-primary-200 bg-primary-50/60 px-4 py-3 text-xs text-muted-foreground dark:border-primary-800 dark:bg-primary-900/40">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary-600 dark:text-primary-300" />
             <p className="leading-relaxed">
               <strong className="text-foreground">Repasses não são lançados manualmente.</strong>{" "}
               A obrigação ao proprietário nasce da baixa da cobrança ou do recebimento vinculado e segue para aprovação em Repasses.

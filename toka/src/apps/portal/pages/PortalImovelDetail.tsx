@@ -170,7 +170,7 @@ export function PortalImovelDetail() {
             <div className="w-full h-full flex items-center justify-center text-muted-foreground"><Home className="w-8 h-8" /></div>
           )}
           {typeof recMatch?.score === "number" && (
-            <span className="absolute top-3 right-3 bg-primary-600/90 text-white text-[11px] font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">
+            <span className="absolute top-3 right-3 bg-primary/90 text-primary-foreground text-[11px] font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">
               {(recMatch.score).toFixed(0)}% compatível
             </span>
           )}
