@@ -22,9 +22,15 @@ const PAGES_DIR = join(__dirname, "..", "pages");
 const EXEMPT = new Set(["PortalLogin.tsx"]);
 
 /**
- * Páginas que dispensam o botão de voltar, com motivo. A raiz do portal é o
- * destino inicial da navegação: não há "anterior" dentro do app, e o cabeçalho
- * dela é a saudação da jornada (não um título de tela).
+ * Páginas que dispensam o botão de voltar, com motivo.
+ *
+ * Só a raiz: é o destino inicial da navegação, não existe "anterior" dentro do
+ * app, e o cabeçalho dela é a saudação da jornada (não um título de tela).
+ *
+ * As demais telas — inclusive as de destino da barra inferior, como Imóveis e
+ * Mensagens — precisam de voltar: o retorno à tela anterior foi pedido
+ * explicitamente pelo usuário ("em explorar imóveis e em chat ainda não é
+ * possível voltar facilmente").
  */
 const EXEMPT_BACK = new Set(["PortalDashboard.tsx"]);
 
@@ -56,10 +62,11 @@ describe("shell das páginas internas do portal", () => {
       return;
     }
     const source = readFileSync(join(PAGES_DIR, page), "utf8");
-    // Telas de destino da barra inferior usam o cabeçalho compartilhado com
-    // `showBack={false}`; as demais precisam do botão acessível.
     const usesSharedHeader = source.includes('from "../shell/PortalPageHeader"');
-    const hasCustomHeaderWithBack = /<header[\s\S]{0,600}?aria-label="Voltar"/.test(source);
+    const hasCustomHeaderWithBack = /<header[\s\S]{0,900}?aria-label="Voltar"/.test(source);
+    // Nenhuma tela pode DESLIGAR o voltar do cabeçalho compartilhado: quem
+    // precisa de cabeçalho próprio (chat, saudação) prova o botão acessível.
+    expect(source).not.toContain("showBack={false}");
     expect(usesSharedHeader || hasCustomHeaderWithBack).toBe(true);
   });
 

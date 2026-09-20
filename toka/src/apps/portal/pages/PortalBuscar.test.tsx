@@ -185,6 +185,16 @@ describe("PortalBuscar request state", () => {
     expect(screen.getAllByText("Sugerido pelo corretor")).toHaveLength(1);
   });
 
+  // "Em explorar imóveis ainda não é possível voltar facilmente" (relato do
+  // usuário): a aba Imóveis é destino da barra inferior, mas também é alcançada
+  // por atalhos ("Ver imóveis disponíveis", card do lead) — o cabeçalho agora
+  // tem o mesmo botão Voltar das outras telas.
+  it("expõe o botão Voltar no cabeçalho", async () => {
+    mocks.searchProperties.mockResolvedValue([]);
+    render(<PortalBuscar />, { wrapper });
+    expect(await screen.findByRole("button", { name: "Voltar" })).toBeInTheDocument();
+  });
+
   it("sends the selected property, duration and note for a deal visit", async () => {
     mocks.searchProperties.mockResolvedValue([property("selected", "Imóvel escolhido")]);
     mocks.createAppointment.mockResolvedValue({});

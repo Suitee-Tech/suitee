@@ -146,7 +146,7 @@ export function PortalMenu() {
 
   return (
     <PortalPage>
-      <PortalPageHeader title="Menu" showBack={false} />
+      <PortalPageHeader title="Menu" />
       <div className="px-5 pt-8 pb-4">
         <div className="flex items-center gap-4 mb-10">
           <div className="w-[52px] h-[52px] rounded-full bg-muted flex items-center justify-center">

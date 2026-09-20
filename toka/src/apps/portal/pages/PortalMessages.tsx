@@ -2,6 +2,7 @@ import { getMediaUrl } from '../../../shared/media';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   Bell,
   BellOff,
   Check,
@@ -41,6 +42,7 @@ import { DocumentViewerDialog } from '../../../shared/components/DocumentViewerD
 import { PortalEmpty, PortalError } from '../components/PortalState';
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { usePortalBack } from "../shell/usePortalBack";
 import {
   buildPortalMessageTimeline,
   filterPortalMessages,
@@ -68,6 +70,7 @@ function formatFileSize(size?: number) {
 }
 
 export function PortalMessages() {
+  const goBack = usePortalBack("/portal");
   const {
     channels,
     activeChannel,
@@ -330,7 +333,7 @@ export function PortalMessages() {
   if (channelsError && channels.length === 0 && !isLoading) {
     return (
       <PortalPage variant="full" className="bg-muted px-5 pt-6 overflow-x-hidden">
-        <PortalPageHeader title="Mensagens" showBack={false} className="-mx-5 px-5" />
+        <PortalPageHeader title="Mensagens" className="-mx-5 px-5" />
         <PortalError title="Não foi possível carregar as conversas" onRetry={() => void refreshChannels()} />
       </PortalPage>
     );
@@ -460,7 +463,21 @@ export function PortalMessages() {
         <main className="flex min-w-0 flex-1 flex-col bg-background">
           {activeChannel ? (
             <>
-              <header className="relative flex min-h-[68px] items-center gap-3 border-b border-border bg-card px-3 py-2.5 md:px-5">
+              <header className="relative flex min-h-[68px] items-center gap-2 border-b border-border bg-card px-2 py-2.5 md:gap-3 md:px-5">
+                {/* Voltar sai da conversa e volta para onde a pessoa estava
+                    (era o que faltava para sair do chat sem passar pela lista).
+                    O botão "Ver conversas" continua abrindo a lista de canais. */}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={goBack}
+                  className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                  aria-label="Voltar"
+                  title="Voltar"
+                >
+                  <ArrowLeft className="size-5" aria-hidden="true" />
+                </Button>
                 <Button
                   type="button"
                   variant="ghost"
