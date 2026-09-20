@@ -153,7 +153,7 @@ export function CaptacoesPage() {
             className={clsx(
               "px-3 py-1.5 text-xs font-bold rounded-full whitespace-nowrap transition-colors",
               stageFilter === "all"
-                ? "bg-primary-600 text-white"
+                ? "bg-primary text-primary-foreground"
                 : "bg-muted text-muted-foreground hover:text-foreground",
             )}
           >
@@ -169,7 +169,7 @@ export function CaptacoesPage() {
                 className={clsx(
                   "px-3 py-1.5 text-xs font-bold rounded-full whitespace-nowrap transition-colors",
                   stageFilter === s.id
-                    ? "bg-primary-600 text-white"
+                    ? "bg-primary text-primary-foreground"
                     : "bg-muted text-muted-foreground hover:text-foreground",
                 )}
               >

@@ -576,7 +576,7 @@ const [step, setStep] = useState<Step>(1);
                   <div
                     className={clsx(
                       "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold border-2 transition-colors shrink-0",
-                      step >= n ? "bg-primary-600 text-white border-primary-600" : "bg-card text-muted-foreground border-border",
+                      step >= n ? "bg-primary text-primary-foreground border-primary" : "bg-card text-muted-foreground border-border",
                     )}
                   >
                     {step > n ? <Check className="w-3.5 h-3.5" /> : n}
@@ -855,7 +855,7 @@ const [step, setStep] = useState<Step>(1);
               type="button"
               onClick={goNext}
               disabled={submitting}
-              className="flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-lg bg-primary-600 text-white hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-50"
+              className="flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-50"
             >
               Próximo <ArrowRight className="w-4 h-4" />
             </button>
@@ -863,7 +863,7 @@ const [step, setStep] = useState<Step>(1);
             <button
               type="submit"
               disabled={submitting}
-              className="flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-lg bg-primary-600 text-white hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-50"
+              className="flex items-center gap-2 px-5 py-2 text-sm font-medium rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-50"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               Registrar Captação

@@ -1379,7 +1379,7 @@ export function Messages() {
                         <div
                           className={clsx(
                             "px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-2xl text-[13.5px] sm:text-[14px] leading-relaxed shadow-sm relative flow-root min-w-[60px]",
-                            isMe ? "bg-primary-600 text-white rounded-br-sm sm:rounded-br-md" : "bg-card border border-border text-foreground rounded-bl-sm sm:rounded-bl-md",
+                            isMe ? "bg-primary text-primary-foreground rounded-br-sm sm:rounded-br-md" : "bg-card border border-border text-foreground rounded-bl-sm sm:rounded-bl-md",
                           )}
                         >
                           {!isMe && (

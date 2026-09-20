@@ -379,7 +379,7 @@ export function PortalBuscar() {
                     </Link>
 
                     {entry.recommended && (
-                      <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-primary-600/95 px-2.5 py-1 text-[11px] font-bold text-white shadow-sm">
+                      <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-primary/95 px-2.5 py-1 text-[11px] font-bold text-primary-foreground shadow-sm">
                         <Sparkles className="size-3" aria-hidden="true" /> Sugestão do corretor
                       </span>
                     )}

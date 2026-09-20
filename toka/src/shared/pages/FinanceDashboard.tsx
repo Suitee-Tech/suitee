@@ -124,7 +124,7 @@ export default function FinanceDashboard({ embedded = false }: FinanceDashboardP
               onClick={() => setPreset(p.id)}
               className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
                 preset === p.id
-                  ? 'bg-primary-600 text-white'
+                  ? 'bg-primary text-primary-foreground'
                   : 'bg-muted text-muted-foreground hover:bg-muted/80'
               }`}
             >

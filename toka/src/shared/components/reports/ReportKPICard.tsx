@@ -37,8 +37,12 @@ export function ReportKPICard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, delay }}
       className={clsx(
+        // Superfície do tema nos DOIS modos. O `bg-foreground/90` do noturno
+        // pintava o card com 90% da cor do texto (quase branco) enquanto valor e
+        // rótulo usam `text-foreground`/`text-muted-foreground` — texto claro
+        // sobre card claro, ilegível (era o "R$ 0" apagado dos Relatórios).
         "rounded-2xl border shadow-sm p-5 flex flex-col gap-3 transition-colors",
-        isDark ? "bg-foreground/90 border-foreground/30 hover:border-foreground/25" : "bg-card border-border hover:border-border",
+        "bg-card border-border hover:border-border",
       )}
     >
       <div className="flex items-start justify-between">
@@ -85,7 +89,9 @@ export function ReportKPICard({
                         ? "bg-status-critical/80"
                         : "bg-primary-400"
                     : isDark
-                      ? "bg-foreground/75"
+                      // Barra neutra: um cinza claro translúcido sobre o card
+                      // escuro. `bg-foreground/75` era quase branco sólido.
+                      ? "bg-foreground/25"
                       : "bg-muted",
                 )}
                 style={{ height: `${Math.max(h, 5)}%` }}

@@ -95,7 +95,7 @@ export function DocumentProcessingState({
                   className={clsx(
                     "mt-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold flex-shrink-0",
                     completed && "bg-status-ok text-white",
-                    active && "bg-primary-500 text-white ring-4 ring-primary-100",
+                    active && "bg-primary text-primary-foreground ring-4 ring-primary-100",
                     !completed && !active && "bg-muted text-muted-foreground",
                   )}
                 >
