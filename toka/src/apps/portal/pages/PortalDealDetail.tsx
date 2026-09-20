@@ -63,7 +63,7 @@ import { DocumentViewerDialog } from "../../../shared/components/DocumentViewerD
 import { MoneyInput } from "../../../shared/ui/money-input";
 import { parseCpfCnpj, isValidCpfCnpj } from "../../../shared/utils/masks";
 import { DocumentInput } from "../../../shared/ui/document-input";
-import { formatCurrencyBRL } from "../../../shared/utils/format";
+import { describeListingPrice, isRentListing } from "../../../shared/utils/listingPrice";
 import {
   PORTAL_DEAL_STAGES,
   formatAppointmentDate,
@@ -130,7 +130,10 @@ interface PropertyJourneyCardProps {
 }
 
 function PropertyJourneyCard({ property, error, displayTitle, cityLine, onRetry, onViewProperty }: PropertyJourneyCardProps) {
-  const price = property ? ((property as any).sale_price || (property as any).rent_price || 0) : 0;
+  const valor = describeListingPrice(
+    property ? (isRentListing((property as any).listing_type) ? (property as any).rent_price : (property as any).sale_price) : 0,
+    (property as any)?.listing_type,
+  );
   return (
     <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
       <div className="relative w-full h-44 bg-muted overflow-hidden">
@@ -159,7 +162,15 @@ function PropertyJourneyCard({ property, error, displayTitle, cityLine, onRetry,
                 <p className="text-base font-bold text-foreground truncate">{displayTitle}</p>
                 {cityLine && <p className="text-xs text-muted-foreground mt-0.5 truncate">{cityLine}</p>}
               </div>
-              {price > 0 && <p className="text-base font-bold text-foreground tabular-nums shrink-0">{formatCurrencyBRL(price)}</p>}
+              {valor.hasPrice && (
+                <p className="flex shrink-0 items-baseline gap-1.5 text-base font-bold text-foreground tabular-nums">
+                  {valor.label && (
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
+                  )}
+                  <span>{valor.amount}</span>
+                  {valor.period && <span className="text-xs font-normal text-muted-foreground">{valor.period}</span>}
+                </p>
+              )}
             </div>
             {onViewProperty && (
               <Button size="sm" variant="ghost" className="mt-3 w-full" onClick={onViewProperty}>

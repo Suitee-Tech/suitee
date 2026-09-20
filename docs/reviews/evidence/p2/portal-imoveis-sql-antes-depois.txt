@@ -1,0 +1,9 @@
+# Comparação SQL no banco de desenvolvimento (leitura, tenant 26fa7bea-…):
+# o portfólio tem 2 imóveis, um VENDIDO e um ALUGADO — nenhum disponível.
+
+== SQL ANTIGO (igualdade em listing_type, sem status, valor cruzado) ==
+Casa Rua Itapetinga | status=sold | valor_exibido=1180000
+Apartamento dos Ipês | status=rented | valor_exibido=3200
+
+== SQL NOVO (disponibilidade + available_for, valor só da finalidade) ==
+0

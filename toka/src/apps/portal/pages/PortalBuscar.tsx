@@ -35,6 +35,7 @@ import { portalKeys } from "../hooks/queryKeys";
 import { PortalError } from "../components/PortalState";
 import { useDebouncedValue } from "../../../shared/hooks/useDebouncedValue";
 import { formatCurrencyBRL0 } from "../../../shared/utils/format";
+import { describeListingPrice } from "../../../shared/utils/listingPrice";
 import {
   collectLeadProperties,
   filterLeadProperties,
@@ -79,30 +80,49 @@ export function PortalBuscar() {
   const createAppointment = useCreateDealAppointment(dealId);
   const toggleFavoriteMutation = useToggleDealFavorite(dealId);
   const [listingType, setListingType] = useState<"rent" | "sale">("rent");
+  // Finalidade do NEGÓCIO do cliente — o padrão da tela vem daqui (um negócio
+  // de venda não abre a busca em locação) e é o que permite avisar quando o
+  // cliente está olhando o outro mercado.
+  const dealListingType: "rent" | "sale" | null =
+    activeDeal?.type === "RENT" ? "rent" : activeDeal?.type === "SALE" ? "sale" : null;
   const [query, setQuery] = useState("");
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [selectedProperty, setSelectedProperty] = useState<SearchPropertyEntry | null>(null);
   const normalizedQuery = useDebouncedValue(query.trim(), 300);
+  const leadOverview = usePortalOverview(!isLoading && !dealId).data;
 
   useEffect(() => {
-    if (!activeDeal?.type) return;
-    setListingType(activeDeal.type === "SALE" ? "sale" : "rent");
-  }, [activeDeal?.id, activeDeal?.type]);
+    if (activeDeal?.type) {
+      setListingType(activeDeal.type === "SALE" ? "sale" : "rent");
+      return;
+    }
+    // Sem negócio, a finalidade vem do PAPEL do cliente no atendimento:
+    // comprador abre em venda, locatário em locação. Antes a tela abria sempre
+    // em "Para alugar", mesmo para quem procurava imóvel para comprar.
+    const role = leadOverview?.[0]?.role;
+    if (role === "buyer") setListingType("sale");
+    else if (role === "tenant") setListingType("rent");
+  }, [activeDeal?.id, activeDeal?.type, leadOverview]);
 
   const searchQuery = useQuery<PortalPropertySummary[]>({
     queryKey: dealId
       ? portalKeys.dealPropertySearch(dealId, listingType, normalizedQuery)
       : [...portalKeys.all(), "deal", "", "properties", listingType, normalizedQuery],
     queryFn: async () => {
-      const properties = await portalService.searchProperties(dealId!, {
-        q: normalizedQuery || undefined,
-        listing_type: listingType,
-        limit: 30,
-      });
+      // Com negócio: busca do negócio (deal-scoped). Sem negócio: vitrine das
+      // imobiliárias com quem o cliente se relaciona — antes esta consulta
+      // ficava desabilitada e quem só tinha lead via apenas a recomendação.
+      const properties = dealId
+        ? await portalService.searchProperties(dealId, {
+            q: normalizedQuery || undefined,
+            listing_type: listingType,
+            limit: 30,
+          })
+        : await portalService.listAvailableProperties({ listing_type: listingType, limit: 30 });
       return Array.isArray(properties) ? properties : [];
     },
-    enabled: Boolean(dealId),
+    enabled: !isLoading,
   });
 
   const queryClient = useQueryClient();
@@ -121,17 +141,33 @@ export function PortalBuscar() {
       }));
     }
 
+    // Sem negócio: vitrine + sugestões do lead, sem duplicar imóvel. A vitrine
+    // vem do servidor (portfólio disponível); as sugestões carregam o vínculo
+    // com o lead, necessário para agendar visita.
+    const vitrine: SearchPropertyEntry[] = (Array.isArray(searchQuery.data) ? searchQuery.data : []).map(
+      (property) => ({ property: summaryToPropertyView(property) }),
+    );
     const leadEntries: LeadPropertyEntry[] = collectLeadProperties(leadOverviewQuery.data ?? []);
-    return filterLeadProperties(leadEntries, query);
-  }, [dealId, leadOverviewQuery.data, query, searchQuery.data]);
+    const seen = new Set(vitrine.map((entry) => entry.property.id));
+    const sugestoes = leadEntries.filter((entry) => !seen.has(entry.property.id));
+    // Sugestões primeiro (têm vínculo com o lead); a vitrine entra pelo filtro
+    // de texto quando há busca, e completa a lista quando não há.
+    const merged: LeadPropertyEntry[] = [
+      ...sugestoes,
+      ...vitrine.map((entry) => ({ property: entry.property, leadId: "", recommended: false })),
+    ];
+    return normalizedQuery ? filterLeadProperties(merged, query) : merged;
+  }, [dealId, leadOverviewQuery.data, normalizedQuery, query, searchQuery.data]);
 
-  const isResultsLoading = dealId ? searchQuery.isPending : leadOverviewQuery.isPending;
-  const isResultsFetching = dealId ? searchQuery.isFetching : leadOverviewQuery.isFetching;
-  const isResultsError = dealId ? searchQuery.isError : leadOverviewQuery.isError;
+  const isResultsLoading = dealId
+    ? searchQuery.isPending
+    : searchQuery.isPending || leadOverviewQuery.isPending;
+  const isResultsFetching = searchQuery.isFetching || leadOverviewQuery.isFetching;
+  const isResultsError = dealId ? searchQuery.isError : searchQuery.isError && leadOverviewQuery.isError;
 
   const retryResults = () => {
-    if (dealId) void searchQuery.refetch();
-    else void leadOverviewQuery.refetch();
+    void searchQuery.refetch();
+    if (!dealId) void leadOverviewQuery.refetch();
   };
 
   const handleScheduleClick = (entry: SearchPropertyEntry) => {
@@ -367,10 +403,27 @@ export function PortalBuscar() {
                         {property.title}
                       </Link>
                     </h3>
-                    <p className="mt-2 text-lg font-bold tabular-nums text-foreground">
-                      {property.price > 0 ? formatCurrencyBRL0(property.price) : "Preço sob consulta"}
-                      {property.listingType === "rent" && property.price > 0 && <span className="ml-1 text-xs font-normal text-muted-foreground">/mês</span>}
-                    </p>
+                    {(() => {
+                      const valor = describeListingPrice(property.price, property.listingType);
+                      return (
+                        <p className="mt-2 flex items-baseline gap-1.5 text-lg font-bold tabular-nums text-foreground">
+                          {valor.label && (
+                            <span className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
+                          )}
+                          <span>{valor.amount}</span>
+                          {valor.period && <span className="text-xs font-normal text-muted-foreground">{valor.period}</span>}
+                        </p>
+                      );
+                    })()}
+
+                    {/* Fora do negócio do cliente, o resultado é do outro mercado:
+                        dizer isso evita ler um aluguel como se fosse preço de compra. */}
+                    {dealListingType && listingType !== dealListingType && (
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        Fora do seu negócio de {dealListingType === "rent" ? "locação" : "compra"} — mostrando{" "}
+                        {listingType === "rent" ? "locação" : "compra"}.
+                      </p>
+                    )}
 
                     <PropertyFacts property={property} />
 

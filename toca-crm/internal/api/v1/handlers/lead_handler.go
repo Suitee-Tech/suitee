@@ -1588,6 +1588,34 @@ func (h *LeadHandler) GetClientPortalOverview(c *gin.Context) {
 	response.Success(c, "Client portal overview retrieved", leads)
 }
 
+// GetClientPortalProperties godoc
+// @Summary      Vitrine do cliente (sem negócio aberto)
+// @Description  Imóveis disponíveis das imobiliárias com quem o cliente se relaciona (tenants dos leads dele). Mesmo recorte de disponibilidade e finalidade da busca do negócio.
+// @Tags         client-portal
+// @Produce      json
+// @Security     BearerAuth
+// @Param        listing_type query string false "sale|rent"
+// @Param        limit query int false "Limit"
+// @Success      200 {object} response.Response{data=[]repository.AvailableProperty}
+// @Router       /client-portal/properties [get]
+func (h *LeadHandler) GetClientPortalProperties(c *gin.Context) {
+	accountID, err := pkgcontext.GetAccountID(c.Request.Context())
+	if err != nil || accountID == "" {
+		response.Forbidden(c, "user context required")
+		return
+	}
+	email, _ := pkgcontext.GetEmail(c.Request.Context())
+	listingType := c.Query("listing_type")
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "30"))
+
+	properties, err := h.service.ClientPortalPortfolio(c.Request.Context(), accountID, email, listingType, limit)
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	response.Success(c, "Client portal properties retrieved", properties)
+}
+
 // SetRecommendedProperty godoc
 // @Router       /leads/{id}/recommended-property [put]
 // UpdateLeadVisit godoc @Router /client-portal/leads/{id}/visit [put]
@@ -1657,11 +1685,16 @@ func (h *LeadHandler) SetRecommendedProperty(c *gin.Context) {
 		return
 	}
 	if err := h.service.SetRecommendedProperty(c.Request.Context(), id, req.PropertyID); err != nil {
-		if err.Error() == "lead not found" {
+		switch {
+		case err.Error() == "lead not found":
 			response.NotFound(c, "lead não encontrado")
-			return
+		case errors.Is(err, service.ErrRecommendedPropertyUnreadable):
+			// Imóvel inexistente, excluído ou de outra imobiliária: a mensagem
+			// diz o que fazer em vez de "erro interno".
+			response.ValidationError(c, "imóvel não encontrado na sua carteira")
+		default:
+			response.InternalError(c, err)
 		}
-		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Imóvel recomendado com sucesso", nil)

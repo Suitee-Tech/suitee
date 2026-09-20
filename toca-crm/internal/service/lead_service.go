@@ -93,6 +93,8 @@ type LeadService struct {
 // without importing the repository package.
 type crossPartnershipLookup interface {
 	ActivePartnershipsForCompany(ctx context.Context, companyID string) ([]*repository.PartnershipSharing, error)
+	PropertySnapshot(ctx context.Context, tenantID, propertyID string) (*repository.PropertySnapshot, error)
+	AvailableProperties(ctx context.Context, tenantIDs []string, listingType string, limit int) ([]*repository.AvailableProperty, error)
 }
 
 // WithCrossRepo wires the cross-schema partnership lookup used by
@@ -1162,6 +1164,10 @@ type ClientPortalOverviewLead struct {
 	Email                 string               `json:"email"`
 	Phone                 string               `json:"phone"`
 	Interest              *lead.LeadProperty   `json:"interest,omitempty"`
+	// Role é o papel do cliente no atendimento (buyer/tenant/owner): é o que
+	// permite abrir a busca na finalidade certa para quem não tem negócio
+	// aberto (comprador → venda, locatário → locação).
+	Role                  string               `json:"role,omitempty"`
 	HasPreferences        bool                 `json:"has_preferences"`
 	RecommendedPropertyID string               `json:"recommended_property_id,omitempty"`
 	RecommendedProperty   *clients.PropertyDTO `json:"recommended_property,omitempty"`
@@ -1171,6 +1177,12 @@ type ClientPortalOverviewLead struct {
 	VisitRequest          *lead.VisitRequest   `json:"visit_request,omitempty"`
 	MatchedProperties     []MatchedProperty    `json:"matched_properties"`
 }
+
+// ErrRecommendedPropertyUnreadable é devolvido quando o imóvel informado não
+// pode ser lido pelo operador (não existe, foi excluído ou é de outro tenant).
+// A recomendação falha fechada: melhor recusar do que deixar o lead apontando
+// para um imóvel que o cliente não conseguirá ver.
+var ErrRecommendedPropertyUnreadable = errors.New("recommended property not found or access denied")
 
 func (s *LeadService) SetRecommendedProperty(ctx context.Context, leadID, propertyID string) error {
 	tenantID, err := tenantFromContext(ctx)
@@ -1184,19 +1196,29 @@ func (s *LeadService) SetRecommendedProperty(ctx context.Context, leadID, proper
 	if l == nil {
 		return fmt.Errorf("lead not found")
 	}
+	// SECURITY/consistência (revisão de acesso a imóveis, 2026-09-19): o imóvel
+	// precisa ser LEGÍVEL pelo operador antes de virar recomendação. O
+	// `GetPropertyByID` vai ao core com o token dele (escopo de tenant), então
+	// id inexistente — ou de OUTRA imobiliária — devolve erro; antes o código
+	// ignorava o erro e gravava o id mesmo assim, deixando o lead com uma
+	// recomendação que o portal não conseguia descrever (ou descrevia com dado
+	// alheio).
+	if s.propertyClient == nil {
+		return fmt.Errorf("property lookup not configured")
+	}
+	prop, perr := s.propertyClient.GetPropertyByID(ctx, propertyID)
+	if perr != nil {
+		return fmt.Errorf("%w: %v", ErrRecommendedPropertyUnreadable, perr)
+	}
 	l.RecommendedPropertyID = propertyID
 	// Snapshot do imóvel recomendado (o operador tem token para acessar o core;
 	// o cliente no portal não). O overview usa esse snapshot para exibir a
 	// sugestão com detalhes.
-	if s.propertyClient != nil {
-		if prop, perr := s.propertyClient.GetPropertyByID(ctx, propertyID); perr == nil {
-			l.RecommendedPropertySnapshot = &lead.RecommendedPropertySnapshot{
-				ID: prop.ID, Title: prop.Title, Neighborhood: prop.Neighborhood,
-				City: prop.City, State: prop.State, SalePrice: prop.SalePrice,
-				RentPrice: prop.RentPrice, ListingType: prop.ListingType, ThumbnailURL: prop.ThumbnailURL,
-				MediaImages: prop.MediaImages,
-			}
-		}
+	l.RecommendedPropertySnapshot = &lead.RecommendedPropertySnapshot{
+		ID: prop.ID, Title: prop.Title, Neighborhood: prop.Neighborhood,
+		City: prop.City, State: prop.State, SalePrice: prop.SalePrice,
+		RentPrice: prop.RentPrice, ListingType: prop.ListingType, ThumbnailURL: prop.ThumbnailURL,
+		MediaImages: prop.MediaImages,
 	}
 	return s.repo.Update(ctx, l)
 }
@@ -1225,9 +1247,26 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 		if err := s.refreshVisitFromAgenda(ctx, l); err != nil {
 			return nil, err
 		}
+		// O snapshot foi gravado no dia da recomendação. Antes de montar a
+		// resposta, confere o estado ATUAL do imóvel: recomendação de imóvel
+		// vendido, alugado, pausado ou excluído deixa de aparecer, e o valor
+		// exibido é o de hoje — não o congelado (revisão de acesso a imóveis,
+		// 2026-09-19, item A7). A checagem acontece ANTES de montar o item,
+		// porque é o item que carrega o id para o portal.
+		if l.RecommendedPropertyID != "" {
+			if live := s.livePropertySnapshot(ctx, l.TenantID, l.RecommendedPropertyID); live != nil {
+				if !live.Available() {
+					l.RecommendedPropertyID = ""
+					l.RecommendedPropertySnapshot = nil
+				} else {
+					l.RecommendedPropertySnapshot = snapshotFromLive(live)
+				}
+			}
+		}
 		item := ClientPortalOverviewLead{
 			ID: l.ID, Name: l.Name, Email: l.Email, Phone: l.Phone,
 			Interest:              l.PropertyInterest,
+			Role:                  string(l.Role),
 			RecommendedPropertyID: l.RecommendedPropertyID,
 			VisitRequest:          l.VisitRequest,
 			MatchedProperties:     []MatchedProperty{},
@@ -1272,4 +1311,79 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// livePropertySnapshot lê o estado atual do imóvel no portfólio do tenant.
+//
+// Devolve nil quando não há como ler (cross repo não wired, erro de banco ou
+// imóvel inexistente): nesse caso o snapshot gravado continua valendo — degradar
+// para o dado antigo é melhor que sumir com a recomendação por indisponibilidade
+// de leitura.
+func (s *LeadService) livePropertySnapshot(ctx context.Context, tenantID, propertyID string) *repository.PropertySnapshot {
+	if s.crossRepo == nil || tenantID == "" || propertyID == "" {
+		return nil
+	}
+	snap, err := s.crossRepo.PropertySnapshot(ctx, tenantID, propertyID)
+	if err != nil {
+		return nil
+	}
+	return snap
+}
+
+// snapshotFromLive projeta a leitura viva no formato que o portal consome.
+func snapshotFromLive(live *repository.PropertySnapshot) *lead.RecommendedPropertySnapshot {
+	if live == nil {
+		return nil
+	}
+	images := live.MediaImages
+	if len(images) == 0 && live.ThumbnailURL != "" {
+		images = []string{live.ThumbnailURL}
+	}
+	return &lead.RecommendedPropertySnapshot{
+		ID: live.ID, Title: live.Title, Neighborhood: live.Neighborhood,
+		City: live.City, State: live.State, SalePrice: live.SalePrice,
+		RentPrice: live.RentPrice, ListingType: live.ListingType,
+		ThumbnailURL: live.ThumbnailURL, MediaImages: images,
+	}
+}
+
+// ClientPortalPortfolio devolve a vitrine do cliente que NÃO tem negócio aberto:
+// os imóveis disponíveis das imobiliárias com quem ele se relaciona (os tenants
+// dos leads dele).
+//
+// Antes, quem não tinha negócio só via a recomendação/match do lead — a busca do
+// portal é `deal-scoped`. O recorte de disponibilidade e de finalidade é o mesmo
+// da busca (`available_for`, status publicados), e a autorização é a POSSE: os
+// tenants saem dos leads do próprio cliente (por account_id e, no fallback do
+// convite, por e-mail).
+func (s *LeadService) ClientPortalPortfolio(ctx context.Context, accountID, email, listingType string, limit int) ([]*repository.AvailableProperty, error) {
+	leads, err := s.repo.FindByAccountID(ctx, accountID, 50)
+	if err != nil {
+		return nil, err
+	}
+	if len(leads) == 0 && email != "" {
+		if eLeads, eErr := s.repo.FindByEmailAnyTenant(ctx, email, 50); eErr == nil {
+			leads = eLeads
+		}
+	}
+	seen := map[string]bool{}
+	tenantIDs := make([]string, 0, len(leads))
+	for _, l := range leads {
+		if l == nil || l.TenantID == "" || seen[l.TenantID] {
+			continue
+		}
+		seen[l.TenantID] = true
+		tenantIDs = append(tenantIDs, l.TenantID)
+	}
+	if len(tenantIDs) == 0 {
+		return []*repository.AvailableProperty{}, nil
+	}
+	if s.crossRepo == nil {
+		return nil, fmt.Errorf("property portfolio lookup not configured")
+	}
+	properties, err := s.crossRepo.AvailableProperties(ctx, tenantIDs, listingType, limit)
+	if err != nil {
+		return nil, err
+	}
+	return properties, nil
 }

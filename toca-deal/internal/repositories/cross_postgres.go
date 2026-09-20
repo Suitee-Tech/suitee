@@ -321,19 +321,30 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 		argN++
 	}
 
-	if params.ListingType != "" {
-		where = append(where, fmt.Sprintf("(metadata->>'listing_type') = $%d", argN))
-		args = append(args, params.ListingType)
-		argN++
-	} else {
-		listingType := "sale"
+	// Finalidade: o cliente escolhe "Para comprar"/"Para alugar"; sem escolha, o
+	// padrão vem do tipo do NEGÓCIO (um negócio de venda não abre a busca em
+	// aluguel). A condição aceita `available_for` — o mesmo critério da
+	// recomendação de lead (`ListRecommendations`). Antes os dois caminhos
+	// discordavam: um imóvel marcado como disponível para venda E aluguel
+	// aparecia na recomendação e sumia da busca.
+	listingType := strings.TrimSpace(params.ListingType)
+	if listingType == "" {
+		listingType = "sale"
 		if dealType == deal.TypeRent {
 			listingType = "rent"
 		}
-		where = append(where, fmt.Sprintf("(metadata->>'listing_type') = $%d", argN))
-		args = append(args, listingType)
-		argN++
 	}
+	listingArgN := argN
+	where = append(where, fmt.Sprintf(
+		"((metadata->>'listing_type') = $%d OR COALESCE(metadata->'available_for','[]'::jsonb) ? $%d)",
+		argN, argN))
+	args = append(args, listingType)
+	argN++
+
+	// Disponibilidade: mesma régua da recomendação de lead. Sem isto a busca do
+	// portal devolvia imóvel vendido, pausado ou ainda em rascunho — o cliente
+	// via na vitrine o que a imobiliária não colocou à venda.
+	where = append(where, "COALESCE(metadata->>'status','') IN ('', 'published', 'in_portfolio', 'available')")
 
 	if params.MinBedrooms != nil {
 		where = append(where, fmt.Sprintf("COALESCE((metadata#>>'{features,bedrooms}')::int, 0) >= $%d", argN))
@@ -341,9 +352,13 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 		argN++
 	}
 
-	priceExpr := "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, (metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0)"
-	if dealType == deal.TypeRent {
-		priceExpr = "COALESCE((metadata#>>'{pricing,rent_price,current_amount}')::numeric, (metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0)"
+	// Valor: SOMENTE o preço da finalidade pedida. O fallback cruzado antigo
+	// (`sale_price` caindo para `rent_price`) apresentava o ALUGUEL como preço de
+	// um imóvel à venda — número errado com rótulo de venda. Sem preço para a
+	// finalidade o valor é 0 e a interface diz "Preço sob consulta".
+	priceExpr := "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0)"
+	if listingType == "rent" {
+		priceExpr = "COALESCE((metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0)"
 	}
 
 	if params.MinPrice != nil {
@@ -373,12 +388,12 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 			COALESCE((metadata#>>'{features,bathrooms}')::int, 0),
 			COALESCE((metadata#>>'{features,parking_spaces}')::int, 0),
 			COALESCE((metadata#>>'{areas,total_area_m2}')::numeric, 0),
-			COALESCE(metadata->>'listing_type','')
+			$%d
 		FROM core.properties
 		%s
 		ORDER BY created_at DESC
 		LIMIT $%d OFFSET $%d
-	`, priceExpr, whereSQL, len(args)-1, len(args))
+	`, priceExpr, listingArgN, whereSQL, len(args)-1, len(args))
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
