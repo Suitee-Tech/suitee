@@ -97,6 +97,51 @@ func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": gin.H{"logo_url": logoURL}})
 }
 
+// UploadLoginBanner recebe a imagem de banner da tela de login enviada pela
+// imobiliária. Mesmo contrato do UploadLogo (bucket, validação de MIME real e
+// nome único); o que muda é o campo do formulário e o destino — a URL vai para
+// `AppearanceSettings.LoginBannerURL`, que tem precedência sobre o preset.
+func (h *SettingsHandler) UploadLoginBanner(c *gin.Context) {
+	tenantID := getTenantID(c)
+
+	file, err := c.FormFile("banner")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "banner file is required"})
+		return
+	}
+
+	src, err := file.Open()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to open file"})
+		return
+	}
+	defer src.Close()
+
+	head := make([]byte, 512)
+	n, err := src.Read(head)
+	if err != nil && err != io.EOF {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read file header"})
+		return
+	}
+
+	ext, detectedMIME, err := storage.ValidateWithMIME("toca-logos", file.Filename, file.Size, head[:n])
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	multiSrc := io.MultiReader(bytes.NewReader(head[:n]), src)
+	uniqueFilename := fmt.Sprintf("%s%s", uuid.NewString(), ext)
+
+	bannerURL, err := h.settingsService.UploadLoginBanner(c.Request.Context(), tenantID, uniqueFilename, detectedMIME, multiSrc)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"data": gin.H{"banner_url": bannerURL}})
+}
+
 // Appearance
 func (h *SettingsHandler) GetAppearance(c *gin.Context) {
 	tenantID := getTenantID(c)

@@ -40,7 +40,17 @@ type AppearanceSettings struct {
 	CustomDomain    string      `json:"customDomain" bson:"custom_domain"`
 	DomainVerified  bool        `json:"domainVerified" bson:"domain_verified"`
 	LoginTagline    string      `json:"loginTagline" bson:"login_tagline"`
-	EmailFooter     string      `json:"emailFooter" bson:"email_footer"`
+	// LoginSubtitle é a segunda linha do painel de login; LoginBannerPreset é o
+	// id de um preset de toka/src/shared/loginBanners.ts e LoginBannerUrl é a
+	// imagem enviada pela imobiliária (tem precedência sobre o preset). Todos
+	// são white-label e valem para todos os usuários do tenant.
+	//
+	// Não há migration: `core.appearance_settings.metadata` é JSONB e
+	// appearance_postgres.go serializa este struct inteiro.
+	LoginSubtitle     string `json:"loginSubtitle" bson:"login_subtitle"`
+	LoginBannerPreset string `json:"loginBannerPreset" bson:"login_banner_preset"`
+	LoginBannerURL    string `json:"loginBannerUrl" bson:"login_banner_url"`
+	EmailFooter       string `json:"emailFooter" bson:"email_footer"`
 }
 
 type Permission struct {

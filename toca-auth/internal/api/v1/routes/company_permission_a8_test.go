@@ -212,6 +212,53 @@ func TestCompanyRoutes_RequireManageMembersPermission(t *testing.T) {
 	}
 }
 
+// Regressão de onboarding: `POST /api/v1/companies` é o BOOTSTRAP do tenant.
+//
+// O `functional_role` do dono nasce do vínculo criado por essa PRÓPRIA rota
+// (company_service.go: Profile "owner", FunctionalRole "admin"), então a conta
+// recém-cadastrada chega aqui com `functional_role` vazio — por construção. Com
+// o fail-closed do achado M2 aplicado a este grupo, a resposta era
+// 403 "no functional role assigned" (`authz.denied` na auditoria) e a primeira
+// empresa nunca era criada: sem empresa não há papel, e sem papel não há
+// empresa. O papel `cliente` continua barrado (P0/A11).
+//
+// O guarda roda antes do handler, então chegar ao handler significa passar: o
+// corpo `{}` só produz 400 de validação, que não é negação.
+func TestCompanyRoutes_CreateCompanyBootstrapAllowsUnassignedRole(t *testing.T) {
+	core := &permissionsServer{}
+	coreSrv := core.start(t)
+	defer coreSrv.Close()
+	t.Setenv("CORE_SERVICE_URL", coreSrv.URL)
+	t.Setenv("REDIS_URI", "")
+
+	jwks := newTestJWKS(t)
+	defer jwks.server.Close()
+	router := authRouter(t, jwks.server.URL)
+	// Nenhuma permissão de catálogo: o bootstrap não depende delas — a empresa
+	// criada é a do próprio chamador, não a de outro tenant.
+	core.set()
+
+	for _, tc := range []struct {
+		name     string
+		role     string
+		wantDeny bool
+	}{
+		{"conta nova sem papel (bootstrap)", "", false},
+		{"operador com papel", "gestor", false},
+		{"cliente não cria empresa", "cliente", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			token := jwks.token(t, "tenant-1", tc.role)
+			w := doAuthRequest(router, http.MethodPost, "/api/v1/companies", `{}`, token)
+			denied := w.Code == http.StatusForbidden || w.Code == http.StatusUnauthorized
+			if denied != tc.wantDeny {
+				t.Fatalf("papel %q: barrado=%v, esperado=%v (HTTP %d: %s)",
+					tc.role, denied, tc.wantDeny, w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
 // A leitura da lista de membros usa `company:read_members` — é o que o chat e os
 // seletores do frontend consomem. Sem a permissão: 403.
 func TestCompanyRoutes_ListMembersRequiresReadPermission(t *testing.T) {

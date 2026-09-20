@@ -659,6 +659,48 @@ func RejectFunctionalRole(roles ...string) gin.HandlerFunc {
 	}
 }
 
+// RejectFunctionalRoleAllowUnassigned é o RejectFunctionalRole do bootstrap de
+// tenant (`POST /api/v1/companies`) — e só dele.
+//
+// Por que existe: `functional_role` é derivado do CompanyMember, e o vínculo do
+// dono é criado PELO PRÓPRIO `POST /companies` (company_service.go: Profile
+// "owner", FunctionalRole "admin"). Uma conta recém-cadastrada chega nessa rota,
+// por construção, com `functional_role` vazio. O fail-closed do achado M2 —
+// correto para os grupos de operador, onde um token sem papel não pode ler nem
+// regravar dados de outro tenant — respondia então
+// 403 "no functional role assigned" (`authz.denied` na auditoria) e travava o
+// onboarding: sem empresa não há papel, e sem papel não há empresa.
+//
+// Esta variante preserva todas as demais propriedades de RejectFunctionalRole:
+// quem não está autenticado não é barrado aqui (o InternalOrMiddleware do grupo
+// já resolveu, e os probes de infraestrutura continuam passando) e os papéis
+// listados continuam barrados — em especial `cliente`, que segue fora da
+// superfície de operador (P0/A11, exigido por scripts/check-route-guards). A
+// única diferença é deixar passar o caso "autenticado, ainda sem papel".
+func RejectFunctionalRoleAllowUnassigned(roles ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		roleVal, exists := c.Get("functional_role")
+		roleStr, ok := roleVal.(string)
+		if !exists || !ok || strings.TrimSpace(roleStr) == "" {
+			// Sem papel atribuído não há papel a rejeitar: ou é o bootstrap de
+			// onboarding (conta autenticada, ainda sem vínculo), ou é uma
+			// requisição não autenticada liberada por whitelist de caminho
+			// público — mesmo tratamento que RejectFunctionalRole dá ao
+			// segundo caso.
+			c.Next()
+			return
+		}
+		for _, r := range roles {
+			if roleStr == r {
+				response.Forbidden(c, "permission denied: insufficient permissions")
+				c.Abort()
+				return
+			}
+		}
+		c.Next()
+	}
+}
+
 // RequireRole is a legacy middleware to check if the user has the required static role (AccountRole/Profile)
 func RequireRole(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {

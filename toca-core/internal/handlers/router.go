@@ -166,6 +166,11 @@ func SetupRouter(
 			companySettings.GET("", settingsHandler.GetCompanySettings)
 			companySettings.PUT("", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_general"), settingsHandler.UpdateCompanySettings)
 			companySettings.POST("/logo", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_appearance"), settingsHandler.UploadLogo)
+			// Banner da tela de login (white label). Mesma permissão do logo:
+			// `settings:manage_appearance` = admin e marketing. Voltar ao preset
+			// não precisa de rota própria — a aba manda `loginBannerUrl: ""` no
+			// PUT /appearance.
+			companySettings.POST("/login-banner", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_appearance"), settingsHandler.UploadLoginBanner)
 
 			companySettings.GET("/appearance", settingsHandler.GetAppearance)
 			companySettings.PUT("/appearance", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_appearance"), settingsHandler.UpdateAppearance)
