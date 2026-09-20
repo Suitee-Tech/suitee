@@ -248,6 +248,10 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	clientPortal.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RequireFunctionalRole("cliente"))
 	{
 		clientPortal.GET("/overview", leadHandler.GetClientPortalOverview)
+		// Vitrine do cliente SEM negócio aberto: imóveis disponíveis das
+		// imobiliárias com quem ele se relaciona. A busca do portal é
+		// `deal-scoped`; este é o caminho de quem só tem lead.
+		clientPortal.GET("/properties", leadHandler.GetClientPortalProperties)
 		clientPortal.POST("/leads/:id/visit-request", leadHandler.RequestLeadVisit)
 		clientPortal.POST("/leads/:id/channel", leadHandler.OpenDirectChannel)
 		clientPortal.PUT("/leads/:id/visit", leadHandler.UpdateLeadVisit)

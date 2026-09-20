@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Sparkles, BedDouble, Maximize2, MapPin, Loader2, AlertTriangle } from "lucide-react";
 import { clsx } from "clsx";
-import { formatCurrencyBRL0 } from "../utils/format";
+import { describeListingPrice, isRentListing } from "../utils/listingPrice";
 import { leadService, type MatchedProperty } from "../services/lead.service";
 import { MediaImage } from "./MediaImage";
 import { toast } from "sonner";
@@ -128,7 +128,10 @@ export function MatchedPropertiesCard({ leadId, compact = true, refreshKey }: Ma
 
 function MatchCardItem({ match, onRecommend, recommending }: { match: MatchedProperty; onRecommend: (id: string) => void; recommending: boolean }) {
   const p = match.property;
-  const price = p.listing_type === "rent" ? p.rent_price ?? 0 : p.sale_price ?? 0;
+  // Finalidade do imóvel define o valor E o rótulo (o card do operador mostra os
+  // mesmos imóveis que o cliente vê no portal — os dois têm de dizer a mesma
+  // coisa).
+  const valor = describeListingPrice(isRentListing(p.listing_type) ? p.rent_price : p.sale_price, p.listing_type);
   const scoreColor =
     match.score >= 80
       ? "bg-status-ok text-white"
@@ -180,7 +183,11 @@ function MatchCardItem({ match, onRecommend, recommending }: { match: MatchedPro
           <div className="flex min-w-0 flex-wrap items-end justify-between mt-2 gap-x-3 gap-y-1">
             <div className="min-w-0">
               <span className="text-sm sm:text-base font-bold text-foreground tabular-nums block whitespace-nowrap">
-                {price > 0 ? formatCurrencyBRL0(price) : "Preço sob consulta"}
+                {valor.label && (
+                  <span className="mr-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
+                )}
+                {valor.amount}
+                {valor.period && <span className="text-[10px] font-normal text-muted-foreground">{valor.period}</span>}
               </span>
               <span className="text-micro text-muted-foreground flex items-center gap-2 mt-1">
                 {typeof p.bedrooms === "number" && p.bedrooms > 0 && (
