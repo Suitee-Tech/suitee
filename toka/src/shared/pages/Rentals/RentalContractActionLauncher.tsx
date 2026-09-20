@@ -133,7 +133,7 @@ export function RentalContractActionLauncher({
                     <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Aluguel</p>
                     <p className="text-sm font-bold text-foreground">{formatMoneyBR(contract.value || 0)}</p>
                   </div>
-                  <span className="inline-flex h-9 items-center rounded-lg bg-primary-600 px-3 text-xs font-bold text-white transition group-hover:bg-primary-700">
+                  <span className="inline-flex h-9 items-center rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground transition group-hover:bg-primary/90">
                     {copy.button}
                   </span>
                 </div>

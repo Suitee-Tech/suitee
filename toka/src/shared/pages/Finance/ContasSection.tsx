@@ -334,7 +334,7 @@ export function ContasSection({
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-primary-900 bg-primary-50 border border-primary-200 rounded-lg">
                     <Zap className="w-3.5 h-3.5" /> Débito configurado
                   </span>
-                  <span className="inline-flex items-center px-2 py-1 text-micro font-bold text-white bg-primary-500 rounded-md">
+                  <span className="inline-flex items-center px-2 py-1 text-micro font-bold text-primary-foreground bg-primary rounded-md">
                     Automático
                   </span>
                 </div>

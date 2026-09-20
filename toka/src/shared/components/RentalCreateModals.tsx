@@ -318,7 +318,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  className={clsx(
  "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-colors",
  step >= 1
- ? "bg-primary-600 text-white"
+ ? "bg-primary text-primary-foreground"
  : "bg-muted text-muted-foreground"
  )}
  >
@@ -339,7 +339,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  className={clsx(
  "w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-colors",
  step >= 2
- ? "bg-primary-600 text-white"
+ ? "bg-primary text-primary-foreground"
  : "bg-muted text-muted-foreground"
  )}
  >
@@ -744,7 +744,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  if (validateStep1()) setStep(2);
  }}
  disabled={issues.length > 0}
- className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+ className="px-6 py-2.5 bg-primary text-primary-foreground text-sm font-bold rounded-xl hover:bg-primary/90 transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
  >
  Proximo
  <ArrowUpRight className="w-4 h-4" />
@@ -753,7 +753,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  <button
  onClick={handleSubmit}
  disabled={issues.length > 0}
- className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+ className="px-6 py-2.5 bg-primary text-primary-foreground text-sm font-bold rounded-xl hover:bg-primary/90 transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
  >
  <Plus className="w-4 h-4" />
  Criar Cobranca

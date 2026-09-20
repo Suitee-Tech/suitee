@@ -417,7 +417,7 @@ export const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ o
                         onClick={() => toggleWebhookEvent(event)}
                         className={clsx(
                           "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
-                          newWebhookEvents.includes(event) ? "bg-primary-600 text-white border-primary-600" : "bg-card text-muted-foreground border-border hover:border-border",
+                          newWebhookEvents.includes(event) ? "bg-primary text-primary-foreground border-primary" : "bg-card text-muted-foreground border-border hover:border-border",
                         )}
                       >
                         {event}

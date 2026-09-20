@@ -527,7 +527,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                   />
                 )}
                 {activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM && (
-                  <span className="absolute top-2 right-2 rounded-full bg-primary-500 p-1 text-white">
+                  <span className="absolute top-2 right-2 rounded-full bg-primary p-1 text-primary-foreground">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                   </span>
                 )}
@@ -557,7 +557,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                 >
                   <img src={banner.src} alt="" className="w-full h-full object-cover" />
                   {selected && (
-                    <span className="absolute top-2 right-2 rounded-full bg-primary-500 p-1 text-white">
+                    <span className="absolute top-2 right-2 rounded-full bg-primary p-1 text-primary-foreground">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                     </span>
                   )}
