@@ -845,6 +845,44 @@ que falhou para a prévia se recuperar sozinha na troca de imagem).
 `AppearanceTab.preview.test.tsx` falham (`Unable to find
 [data-testid="login-banner-preview"]`) e passam com ele.
 
+#### Troca entre a imagem enviada e os presets (`loginBannerSource`)
+
+A resolução `loginBannerUrl > preset` tinha um efeito colateral que só apareceu
+no uso: escolher um preset obrigava a apagar a imagem enviada (`loginBannerUrl:
+""` — o botão "Voltar para as opções"), e voltar para ela exigia **subir o
+arquivo de novo**. As duas imagens são escolhas independentes e precisam
+coexistir.
+
+O registro passou a ter `loginBannerSource` (`custom` | `preset`) dizendo **qual
+das duas está ativa**; `loginBannerUrl` e `loginBannerPreset` continuam gravados
+sempre que existem. Regra de compatibilidade em `EffectiveLoginBannerSource`
+(toca-core) e `effectiveLoginBannerSource` (toka): fonte vazia ou desconhecida
+resolve pela regra antiga (URL preenchida → custom), então registro e sessão
+gravados antes do campo não mudam de imagem. Enviar uma imagem a ativa (é a
+intenção explícita) e preserva o preset escolhido.
+
+Na aba, a imagem enviada virou **uma opção na mesma lista dos modelos**
+(`Sua imagem`), com o anel de seleção seguindo a fonte ativa: clicar em qualquer
+uma troca na hora, sem apagar a outra, e a única ação destrutiva é o botão
+explícito "Remover imagem". O payload salvo leva as duas imagens e a fonte — é o
+que permite a troca no próximo acesso.
+
+*Prova no runtime* (stack real, tenant Cariri): `PUT /appearance` com
+`{loginBannerUrl: <enviada>, loginBannerPreset: "trm", loginBannerSource:
+"preset"}` → **200** e o `GET` devolve `source=preset` **com a URL ainda
+guardada**; trocando para `"custom"` → **200** e `source=custom`, com o preset
+`trm` preservado; `loginBannerSource: "upload"` → **400**
+(`deve ser "custom" ou "preset"`). O estado do tenant foi restaurado e o objeto
+de teste removido do storage.
+
+*Prova por mutação:* (a) removida a ativação no upload, o teste falha com
+`fonte = "preset", want "custom"`; (b) removida a normalização na leitura, falha
+com `fonte = "", want "custom"`; (c) devolvido o comportamento antigo na aba
+(`loginBannerUrl: ""` ao escolher preset), três casos de
+`AppearanceTab.preview.test.tsx` falham (`Unable to find
+[data-testid="login-banner-tile-custom"]`). No e2e, `login.spec.ts` ganhou os
+três casos de precedência por fonte (22 passando no arquivo).
+
 ### N3 + A7 — permissões decorativas e a invariante que faltava
 
 `docs/features/ROLES-MATRIX.md:106` **decide** manter `finance:export` e

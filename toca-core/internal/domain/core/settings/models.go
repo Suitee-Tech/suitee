@@ -42,14 +42,23 @@ type AppearanceSettings struct {
 	LoginTagline    string      `json:"loginTagline" bson:"login_tagline"`
 	// LoginSubtitle é a segunda linha do painel de login; LoginBannerPreset é o
 	// id de um preset de toka/src/shared/loginBanners.ts e LoginBannerUrl é a
-	// imagem enviada pela imobiliária (tem precedência sobre o preset). Todos
-	// são white-label e valem para todos os usuários do tenant.
+	// imagem enviada pela imobiliária. Todos são white-label e valem para todos
+	// os usuários do tenant.
+	//
+	// LoginBannerSource diz QUAL das duas imagens está ativa
+	// (LoginBannerSourceCustom | LoginBannerSourcePreset). Foi separado da URL
+	// porque a imobiliária precisa poder alternar entre a imagem enviada e um
+	// preset sem perder a enviada: antes, voltar para um preset apagava a URL e
+	// obrigava a subir o arquivo de novo. Vazio = registro anterior a este
+	// campo, resolvido pela regra de compatibilidade em
+	// `EffectiveLoginBannerSource` (URL preenchida → custom).
 	//
 	// Não há migration: `core.appearance_settings.metadata` é JSONB e
 	// appearance_postgres.go serializa este struct inteiro.
 	LoginSubtitle     string `json:"loginSubtitle" bson:"login_subtitle"`
 	LoginBannerPreset string `json:"loginBannerPreset" bson:"login_banner_preset"`
 	LoginBannerURL    string `json:"loginBannerUrl" bson:"login_banner_url"`
+	LoginBannerSource string `json:"loginBannerSource" bson:"login_banner_source"`
 	EmailFooter       string `json:"emailFooter" bson:"email_footer"`
 }
 

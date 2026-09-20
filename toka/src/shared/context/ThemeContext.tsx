@@ -60,6 +60,10 @@ export interface ThemeSettings {
   loginSubtitle: string;
   loginBannerPreset: string;
   loginBannerUrl: string;
+  // Qual das duas imagens acima está ativa ("custom" | "preset"). As duas ficam
+  // guardadas, para a troca entre elas ser um clique; vazio = sessão gravada
+  // antes deste campo, resolvido por `effectiveLoginBannerSource`.
+  loginBannerSource: string;
   emailFooter: string;
   logoUrl?: string;
 }
@@ -95,6 +99,9 @@ export const DEFAULT_THEME: ThemeSettings = {
     "Gerencie leads, automatize sua esteira digital e feche mais negócios com inteligência de dados.",
   loginBannerPreset: DEFAULT_LOGIN_BANNER_ID,
   loginBannerUrl: "",
+  // Vazio de propósito: `effectiveLoginBannerSource` decide (URL preenchida →
+  // custom), mantendo o comportamento de quem já tem sessão gravada.
+  loginBannerSource: "",
   emailFooter: "Enviado por suitee - Gestao Inteligente",
 };
 

@@ -12,6 +12,7 @@ import {
   Settings2,
   Upload,
   ImagePlus,
+  Trash2,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -20,7 +21,15 @@ import { Button } from "../../ui/button";
 import { settingsService, type AppearanceSettings } from "../../services/settings.service";
 import { SectionCard, FieldRow, SettingsInput, Toggle, SettingsSelect, type TabRef } from "./_shared";
 import { COLOR_PRESETS, ACCENT_PRESETS, FONT_OPTIONS } from "./_constants";
-import { LOGIN_BANNERS, findLoginBanner, resolveLoginBanner } from "../../loginBanners";
+import {
+  LOGIN_BANNERS,
+  LOGIN_BANNER_SOURCE_CUSTOM,
+  LOGIN_BANNER_SOURCE_PRESET,
+  effectiveLoginBannerSource,
+  findLoginBanner,
+  hasCustomLoginBanner,
+  resolveLoginBanner,
+} from "../../loginBanners";
 
 export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { theme: themeCtx, updateTheme } = useTheme();
@@ -39,6 +48,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     loginSubtitle: themeCtx.loginSubtitle,
     loginBannerPreset: themeCtx.loginBannerPreset,
     loginBannerUrl: themeCtx.loginBannerUrl,
+    loginBannerSource: themeCtx.loginBannerSource,
     emailFooter: themeCtx.emailFooter,
     fontFamily: themeCtx.fontFamily,
   });
@@ -81,6 +91,17 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     onChange();
   };
 
+  // Trocar de imagem mexe em DOIS campos (a escolha e a fonte) e o tema do
+  // localStorage precisa dos dois para a tela de login resolver igual. Sem isto,
+  // dois `update` seguidos deixariam o tema intermediário gravado.
+  const updateMany = (patch: Partial<AppearanceSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+    (Object.keys(patch) as (keyof ThemeSettings)[]).forEach((key) => {
+      updateTheme(key, patch[key as keyof AppearanceSettings] as any);
+    });
+    onChange();
+  };
+
   const handleVerifyDomain = () => {
     setVerifyingDomain(true);
     setTimeout(() => {
@@ -94,21 +115,43 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
   const bannerInputRef = useRef<HTMLInputElement>(null);
 
   // Prévia: usa a MESMA resolução da tela de login (`resolveLoginBanner`), então
-  // o que aparece aqui é o que a equipe verá — imagem enviada > preset > padrão.
-  const resolvedBanner = resolveLoginBanner(settings.loginBannerPreset, settings.loginBannerUrl);
+  // o que aparece aqui é o que a equipe verá.
+  //
+  // A imagem enviada e os presets ficam os DOIS guardados; `activeBannerSource`
+  // diz qual está em uso e é o que a troca rápida muda. Antes, escolher um
+  // preset apagava a imagem enviada e obrigava a subir o arquivo de novo.
+  const hasUploadedBanner = hasCustomLoginBanner(settings.loginBannerUrl);
+  const activeBannerSource = effectiveLoginBannerSource(settings.loginBannerSource, settings.loginBannerUrl);
+  const resolvedBanner = resolveLoginBanner(
+    settings.loginBannerPreset,
+    settings.loginBannerUrl,
+    activeBannerSource,
+  );
   const previewTitle = settings.loginTagline || DEFAULT_THEME.loginTagline;
   const previewSubtitle = settings.loginSubtitle || DEFAULT_THEME.loginSubtitle;
-  const previewSourceLabel = settings.loginBannerUrl
-    ? "Imagem enviada pela imobiliaria"
-    : `Modelo: ${findLoginBanner(settings.loginBannerPreset)?.label ?? "padrao"}`;
+  const previewSourceLabel =
+    activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM && hasUploadedBanner
+      ? "Imagem enviada pela imobiliaria"
+      : `Modelo: ${findLoginBanner(settings.loginBannerPreset)?.label ?? "padrao"}`;
   // Guarda o `src` que falhou (e não um booleano) para a prévia se recuperar
   // sozinha quando o usuário troca de imagem, sem precisar de useEffect.
   const [failedBannerSrc, setFailedBannerSrc] = useState<string | null>(null);
   const bannerPreviewFailed = resolvedBanner !== undefined && failedBannerSrc === resolvedBanner;
+  const [failedTileSrc, setFailedTileSrc] = useState<string | null>(null);
 
-  // O upload grava a imagem no storage e devolve a URL; a URL vira
-  // `loginBannerUrl`, que tem precedência sobre o preset. Só o "Salvar" do
-  // rodapé persiste a escolha para o tenant inteiro.
+  // Troca rápida: nenhuma das duas apaga a outra.
+  const useUploadedBanner = () => updateMany({ loginBannerSource: LOGIN_BANNER_SOURCE_CUSTOM });
+  const usePresetBanner = (id: string) =>
+    updateMany({ loginBannerPreset: id, loginBannerSource: LOGIN_BANNER_SOURCE_PRESET });
+  // Única ação destrutiva, explícita: sem a URL não há o que alternar, então a
+  // fonte volta para o preset escolhido.
+  const removeUploadedBanner = () =>
+    updateMany({ loginBannerUrl: "", loginBannerSource: LOGIN_BANNER_SOURCE_PRESET });
+
+  // O upload grava a imagem no storage e devolve a URL; ela vira
+  // `loginBannerUrl` e passa a ser a imagem ATIVA (quem envia quer usá-la). O
+  // preset escolhido continua guardado. Só o "Salvar" do rodapé persiste a
+  // escolha para o tenant inteiro.
   const handleBannerFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     // Limpa o input para que reenviar o MESMO arquivo volte a disparar onChange.
@@ -118,7 +161,9 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     setUploadingBanner(true);
     try {
       const { banner_url } = await settingsService.uploadLoginBanner(file);
-      update("loginBannerUrl", banner_url);
+      // O backend grava a URL e já marca a fonte como `custom`; aqui o estado
+      // local acompanha o mesmo par para o preview não depender do reload.
+      updateMany({ loginBannerUrl: banner_url, loginBannerSource: LOGIN_BANNER_SOURCE_CUSTOM });
       toast.success("Imagem enviada. Clique em Salvar para aplicar a toda a equipe.");
     } catch {
       // O backend valida o MIME real do conteúdo e o limite de 5MB do bucket
@@ -451,18 +496,60 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
             </div>
           )}
 
+          {/* Uma lista só: a imagem enviada entra como a primeira opção, ao lado
+              dos modelos do sistema. Clicar em qualquer opção TROCA a imagem
+              ativa sem apagar a outra — é a troca simplificada. */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {hasUploadedBanner && (
+              <button
+                type="button"
+                data-testid="login-banner-tile-custom"
+                aria-pressed={activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM}
+                aria-label="Usar imagem enviada pela imobiliaria"
+                onClick={useUploadedBanner}
+                className={clsx(
+                  "relative overflow-hidden rounded-xl border-2 aspect-[4/3] text-left transition-colors",
+                  activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM
+                    ? "border-primary-500"
+                    : "border-border hover:border-primary-300",
+                )}
+              >
+                {failedTileSrc === settings.loginBannerUrl ? (
+                  <span className="flex h-full w-full items-center justify-center bg-muted text-[11px] font-medium text-muted-foreground">
+                    Imagem indisponivel
+                  </span>
+                ) : (
+                  <img
+                    src={settings.loginBannerUrl}
+                    alt=""
+                    className="w-full h-full object-cover"
+                    onError={() => setFailedTileSrc(settings.loginBannerUrl)}
+                  />
+                )}
+                {activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM && (
+                  <span className="absolute top-2 right-2 rounded-full bg-primary-500 p-1 text-white">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  </span>
+                )}
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 py-1.5 text-[11px] font-medium text-white">
+                  Sua imagem
+                </span>
+              </button>
+            )}
             {LOGIN_BANNERS.map((banner) => {
-              // A imagem propria vence o preset: enquanto `loginBannerUrl`
-              // estiver preenchida, nenhum preset aparece como selecionado.
-              const selected = !settings.loginBannerUrl && settings.loginBannerPreset === banner.id;
+              // A seleção segue a FONTE ativa, não a existência da imagem
+              // enviada: com a imagem guardada, o preset escolhido continua
+              // marcado quando é ele que está em uso.
+              const selected =
+                activeBannerSource === LOGIN_BANNER_SOURCE_PRESET &&
+                settings.loginBannerPreset === banner.id;
               return (
                 <button
                   key={banner.id}
                   type="button"
                   aria-pressed={selected}
                   aria-label={`Usar imagem: ${banner.label}`}
-                  onClick={() => update("loginBannerPreset", banner.id)}
+                  onClick={() => usePresetBanner(banner.id)}
                   className={clsx(
                     "relative overflow-hidden rounded-xl border-2 aspect-[4/3] text-left transition-colors",
                     selected ? "border-primary-500" : "border-border hover:border-primary-300",
@@ -498,24 +585,35 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
               loading={uploadingBanner}
               loadingText="Enviando..."
             >
-              <Upload className="w-4 h-4" /> Enviar imagem da imobiliaria
+              <Upload className="w-4 h-4" />
+              {hasUploadedBanner ? "Trocar imagem" : "Enviar imagem da imobiliaria"}
             </Button>
-            {settings.loginBannerUrl && (
+            {hasUploadedBanner && (
               <>
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary-600">
-                  <ImagePlus className="w-3.5 h-3.5" /> Usando a imagem enviada
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  {activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM
+                    ? "Imagem enviada em uso"
+                    : "Imagem enviada guardada"}
                 </span>
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => update("loginBannerUrl", "")}
+                  onClick={removeUploadedBanner}
+                  className="text-muted-foreground"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" /> Voltar para as opcoes
+                  <Trash2 className="w-3.5 h-3.5" /> Remover imagem
                 </Button>
               </>
             )}
           </div>
+
+          <p className="text-[11px] text-muted-foreground">
+            {hasUploadedBanner
+              ? "Clique em qualquer imagem para trocar a que aparece no login. A sua imagem continua guardada — nada e apagado sem clicar em Remover imagem."
+              : "Escolha um dos modelos do sistema ou envie a imagem da sua imobiliaria."}
+          </p>
         </div>
       </SectionCard>
     </div>

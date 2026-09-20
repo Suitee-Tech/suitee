@@ -259,6 +259,40 @@ test.describe('Login - white label da ultima sessao', () => {
     await expect(page.getByTestId('login-banner')).toHaveAttribute('src', CUSTOM_BANNER);
   });
 
+  // Troca entre a imagem enviada e um modelo do sistema (Configurações >
+  // Aparência). As DUAS ficam gravadas e `loginBannerSource` decide — antes,
+  // escolher um preset apagava a imagem enviada.
+  // @marca @banner @troca
+  test('preset ativo com imagem guardada mostra o preset, nao a imagem', async ({ page }) => {
+    await seedTheme(page, {
+      loginBannerPreset: 'room',
+      loginBannerUrl: CUSTOM_BANNER,
+      loginBannerSource: 'preset',
+    });
+    await expect(page.getByTestId('login-banner')).toHaveAttribute('src', /room/);
+  });
+
+  // @marca @banner @troca
+  test('voltar a fonte para a imagem enviada mostra a imagem de novo', async ({ page }) => {
+    await seedTheme(page, {
+      loginBannerPreset: 'room',
+      loginBannerUrl: CUSTOM_BANNER,
+      loginBannerSource: 'custom',
+    });
+    await expect(page.getByTestId('login-banner')).toHaveAttribute('src', CUSTOM_BANNER);
+  });
+
+  // Sessao gravada antes do campo existir: a imagem enviada continua vencendo,
+  // como sempre foi.
+  // @marca @banner @troca
+  test('sem a fonte definida mantem a regra antiga', async ({ page }) => {
+    await seedTheme(page, {
+      loginBannerPreset: 'room',
+      loginBannerUrl: CUSTOM_BANNER,
+    });
+    await expect(page.getByTestId('login-banner')).toHaveAttribute('src', CUSTOM_BANNER);
+  });
+
   // @marca @textos
   test('titulo e subtitulo da imobiliaria aparecem no painel', async ({ page }) => {
     await seedTheme(page, {
