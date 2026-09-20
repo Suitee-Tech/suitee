@@ -525,7 +525,32 @@ func isValidationError(err error) bool {
 // @Failure      500  {object}  response.Response
 // @Router       /leads [get]
 func (h *LeadHandler) List(c *gin.Context) {
-	scope := c.DefaultQuery("scope", "broker")
+	// P0/A10 (reauditoria de 2026-09-20) — o escopo de visibilidade é decidido
+	// pelo SERVIDOR; `?scope=` é preferência do cliente, que pode pedir MENOS
+	// visão e nunca mais.
+	//
+	// Antes, pedir `?scope=tenant` simplesmente deixava de aplicar o filtro por
+	// corretor (`brokerID` ficava vazio, e ele é o único predicado de corretor
+	// da consulta). Como `leads:read` é default de corretor, marketing e
+	// auditor (pkg/auth/permission_catalog.go), qualquer um deles paginava a
+	// base inteira do tenant — com PII — só trocando a query string.
+	requestedScope := c.DefaultQuery("scope", "broker")
+	userProfile, _ := pkgcontext.GetUserPermission(c.Request.Context())
+	functionalRole, _ := pkgcontext.GetFunctionalRole(c.Request.Context())
+	accountID, _ := pkgcontext.GetAccountID(c.Request.Context())
+
+	profile := strings.ToLower(strings.TrimSpace(userProfile))
+	funcRole := strings.ToLower(strings.TrimSpace(functionalRole))
+	isElevated := profile == "admin" || profile == "owner" || profile == "manager" || profile == "gestor" || profile == "operacoes" ||
+		funcRole == "admin" || funcRole == "owner" || funcRole == "manager" || funcRole == "gestor" || funcRole == "operacoes"
+
+	// Papel não elevado nunca alcança o tenant inteiro, mesmo pedindo: o pedido
+	// é rebaixado para o escopo da própria carteira.
+	scope := requestedScope
+	if !isElevated {
+		scope = "broker"
+	}
+
 	c.Header("X-Max-Limit", strconv.FormatInt(MaxLeadListLimit, 10))
 	limit, errMsg := ParseLeadListLimit(scope, c.Query("limit"))
 	if errMsg != "" {
@@ -574,20 +599,11 @@ func (h *LeadHandler) List(c *gin.Context) {
 		return
 	}
 
-	// Get user context to enforce visibility
-	userProfile, _ := pkgcontext.GetUserPermission(c.Request.Context())
-	functionalRole, _ := pkgcontext.GetFunctionalRole(c.Request.Context())
-	accountID, _ := pkgcontext.GetAccountID(c.Request.Context())
-
+	// O recorte por corretor vem do papel resolvido no topo de List — não do
+	// `?scope=` pedido. Não elevado é sempre a própria carteira.
 	var brokerID string
-	profile := strings.ToLower(strings.TrimSpace(userProfile))
-	funcRole := strings.ToLower(strings.TrimSpace(functionalRole))
-	isElevated := profile == "admin" || profile == "owner" || profile == "manager" || profile == "gestor" || profile == "operacoes" ||
-		funcRole == "admin" || funcRole == "owner" || funcRole == "manager" || funcRole == "gestor" || funcRole == "operacoes"
 	if !isElevated {
-		if scope != "tenant" {
-			brokerID = accountID
-		}
+		brokerID = accountID
 	}
 
 	parseCSV := func(v string) []string {

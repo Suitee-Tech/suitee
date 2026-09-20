@@ -387,6 +387,18 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, 
 		return nil, err
 	}
 
+	// P0/A15 (reauditoria de 2026-09-20): o refresh reemite o `app_metadata` que
+	// está no Supabase — e a remoção de membro não o limpa. Sem esta revalidação
+	// o ex-membro volta a entrar quando a marca do A15 expira. Ver
+	// membership_refresh.go. O portal tem modelo de vínculo próprio (lead/deal,
+	// não CompanyMember), então a checagem vale só para o contexto de operador.
+	portal := len(isPortal) > 0 && isPortal[0]
+	if !portal {
+		if err := s.assertMembershipOnRefresh(ctx, session); err != nil {
+			return nil, err
+		}
+	}
+
 	return &auth.TokenPair{
 		AccessToken:  session.AccessToken,
 		RefreshToken: session.RefreshToken,
