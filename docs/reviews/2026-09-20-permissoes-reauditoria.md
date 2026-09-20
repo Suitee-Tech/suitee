@@ -652,17 +652,41 @@ auth) — a denylist não virou bloqueio geral.
 `toca-auth/internal/service/membership_refresh.go` (novo) revalida o **vínculo**
 na origem a cada `/auth/refresh`, para o contexto de operador: o tenant e a conta
 saem do payload do access token recém-emitido e o vínculo é conferido no documento
-da empresa. Remoção (fora da lista) e suspensão (`is_active: false`) são recusadas
-com `ErrMembershipNoLongerActive`. O dono é checado à parte (pode não constar da
-lista) e o **portal não passa por aqui** — o vínculo dele é lead/deal, não
-`CompanyMember`. Diferente da marca do Redis, esta checagem **não tem TTL**: era
-esse o defeito, não o tamanho da janela.
+da empresa. Diferente da marca do Redis, esta checagem **não tem TTL**: era esse o
+defeito, não o tamanho da janela. São **três** casos, todos alimentados pelo mesmo
+refresh que reemite o `app_metadata` antigo:
 
-*Teste:* 7 casos em `membership_refresh_test.go` (removido, suspenso, ativo, dono,
-token pessoal sem tenant, portal, e falha de leitura não bloqueia).
+1. **removido** (fora da lista de membros) → `ErrMembershipNoLongerActive`;
+2. **suspenso** (`is_active: false`) → `ErrMembershipNoLongerActive`;
+3. **contexto obsoleto** — continua membro, mas com **perfil ou papel diferente**
+   do que o token carrega → `ErrMembershipContextStale`. Este era o residual
+   registrado ao fim da rodada anterior: um `admin` rebaixado para `member` seguia
+   com `permission: "admin"` no token, e `IsRootProfile` ignora a matriz inteira —
+   o rebaixamento não pegava até o token expirar sozinho.
 
-*Mutação:* removendo a chamada, os casos de removido e suspenso falham com
-`err = <nil>` — o refresh devolvia tokens para quem não é mais membro.
+O dono é checado à parte (pode não constar da lista) e o **portal não passa por
+aqui** — o vínculo dele é lead/deal, não `CompanyMember`.
+
+**Um bug meu, encontrado ao implementar o item 3.** Ao reler os pontos que gravam
+`app_metadata`, descobri que o `Login` grava `tenant_id = acc.ID`, isto é, **a
+própria conta** — é o estado em que o usuário está logado e ainda vai escolher a
+empresa em `switch-context`. A primeira versão da checagem tratava esse caso como
+"não é membro" e **recusaria o refresh de quem está na tela de seleção de
+empresa**. `resolveMembership` agora devolve `applicable: false` quando o tenant do
+token não é uma empresa (conta individual ou sem `Company`), e o teste
+`AllowsPersonalScopeToken` trava isso — provado por mutação.
+
+*Testes:* 12 casos em `membership_refresh_test.go` (removido, suspenso, ativo,
+perfil rebaixado, papel rebaixado, papel promovido, escopo pessoal, dono fora da
+lista, registro legado sem papel, token sem tenant, portal, e falha de leitura).
+
+*Mutações (duas):* removendo a checagem de contexto, os três casos de
+rebaixamento/promoção falham com `err = <nil>`; tratando escopo pessoal como "não é
+membro", o `AllowsPersonalScopeToken` falha — o bug que eu quase enviei.
+
+*Falso positivo evitado de propósito:* cada eixo (perfil, papel) só é comparado
+quando o vínculo **tem** valor para ele, para não deslogar registro legado sem
+`functional_role` — caso coberto por teste.
 
 ### N16 — escopo de leads decidido pelo servidor
 
@@ -694,4 +718,20 @@ deliberada, é o preço de o `make check` ser o contrato.
 `check-tenant-scoped-writes`), `make lint-go` com **0 issues** em gateway,
 toca-auth e toca-crm, e **0 falhas** em 37 pacotes desses três módulos. Os
 containers do gateway, do toca-auth e do toca-crm foram recriados com `make up` e
-a sonda de runtime confirma o fechamento.
+a sonda de runtime confirma o fechamento do C10.
+
+**Residual do N11 (contexto obsoleto) fechado na sequência:** `make lint-go`
+0 issues e **0 falhas** na suíte do toca-auth (21 pacotes), container recriado, e
+o binário em execução confirma os símbolos novos (`auth.refresh_context_stale`,
+`auth.refresh_membership_revoked`).
+
+**O que segue aberto** (não são regressões, são itens de escopo menor registrados
+acima): N1 (negações das guardas legadas sem trilha), N2 (ramo legado da chave
+interna: comparação não constante e tenant do chamador), N3 (`finance:export`
+decorativa e `reports:export` sem consumidor), N4 (campos de aparência sem
+validação), N5 (buraco do verificador M19 e cobertura por grupo),
+N7 (`/uploads` público em dev, inerte em prod), N8 (allows latentes do
+`RequireAnyPermission`), N9 (no-op silencioso na marca de revogação), N13
+(`PUT /deals/:id/checklist` contorna `documents:validate`), N14
+(`broker_participations` sem `deals:approve`), N15 (`POST /deals/:id/appointments`
+sem escopo) e os parciais A3 e A7.
