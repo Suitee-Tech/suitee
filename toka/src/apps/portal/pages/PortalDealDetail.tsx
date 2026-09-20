@@ -451,14 +451,35 @@ export function PortalDealDetail() {
   };
 
   const [chatLoadingDeal, setChatLoadingDeal] = useState(false);
+
+  /**
+   * Canal direto com o corretor DO NEGÓCIO.
+   *
+   * O canal é por LEAD, e o lead tem dono: abrir com `deal.customer_id` só
+   * funciona para quem é o cliente (locatário/comprador) daquele negócio. Para
+   * o proprietário — que também é cliente e vê o mesmo negócio no portal — isso
+   * mandava o lead do OUTRO para a checagem de posse, e o servidor respondia
+   * 403 ("não tem acesso a esta oportunidade"). Agora usamos o lead do PRÓPRIO
+   * assinante (`my_party_id`, com o primeiro party como fallback documentado do
+   * payload do portal); sem lead próprio, a lista de conversas resolve os
+   * canais do usuário no servidor.
+   */
+  const myLeadId = useMemo(() => {
+    const parties = deal?.parties ?? [];
+    const mine = parties.find((party) => party.id === deal?.my_party_id) ?? parties[0];
+    return mine?.lead_id ?? "";
+  }, [deal?.my_party_id, deal?.parties]);
+
   const handleOpenChatDeal = async () => {
-    if (!deal?.customer_id) {
+    if (!myLeadId) {
+      // Sem lead próprio não há com quem abrir canal por aqui: a lista de
+      // mensagens é resolvida por participante no servidor.
       navigate("/portal/mensagens");
       return;
     }
     setChatLoadingDeal(true);
     try {
-      const res = await portalService.openDirectChannel(deal.customer_id);
+      const res = await portalService.openDirectChannel(myLeadId);
       const channelId = res?.channel_id;
       navigate(`/portal/mensagens${channelId ? `?channel=${encodeURIComponent(channelId)}` : ""}`);
     } catch (err: any) {
