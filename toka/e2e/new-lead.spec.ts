@@ -427,3 +427,58 @@ test.describe('Novo Lead — Navegação interna', () => {
     await expect(page.getByPlaceholder('Ex: joao@email.com')).toHaveValue(VALID.email);
   });
 });
+
+// ──────────────────────────────────────────────────────────────────────────
+// Modo noturno — seta dos <select> crus.
+//
+// Dois defeitos em sequência, ambos no CSS global:
+//   1. `.dark select { background-image: url(<chevron>) }` sem `no-repeat`: o
+//      SVG repetia por todo o campo e virava uma fileira de setas (o modo claro
+//      não tem a regra, por isso só aparecia no noturno);
+//   2. corrigido o repeat, ficou a soma com a seta NATIVA — duas setas no mesmo
+//      campo, visível principalmente nos filtros de Leads.
+//
+// A regra foi removida. Esta é a prova no app real: com a folha de estilo da
+// aplicação aplicada, nenhum <select> pinta background-image (a seta que se vê é
+// a do controle nativo, que no noturno aparece clara porque `.dark select` fixa
+// `color: var(--color-slate-100)`).
+test.describe('Novo Lead — setas dos selects no modo noturno', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('suitee-theme-settings', JSON.stringify({ theme: 'dark' }));
+    });
+    await gotoLeads(page);
+    await openNewLeadPanel(page);
+    await page.getByRole('button', { name: /Captação de imóvel/ }).click();
+  });
+
+  test('não soma uma seta pintada por CSS à seta do controle nativo', async ({ page }) => {
+    await expect(page.locator('html')).toHaveClass(/dark/);
+
+    // Inclui os filtros da barra de Leads (os <select> do print), que ficam
+    // atrás do painel e são o caso mais visível do defeito.
+    const selects = await page.locator('select').evaluateAll((elements) =>
+      elements.map((element) => {
+        const style = window.getComputedStyle(element);
+        return {
+          label: element.getAttribute('aria-label') ?? element.className.slice(0, 30),
+          image: style.backgroundImage,
+          appearance: style.appearance,
+          color: style.color,
+        };
+      }),
+    );
+
+    // Guarda contra um seletor que não ache nada e o laço passar vazio.
+    expect(selects.length).toBeGreaterThan(1);
+    for (const style of selects) {
+      // Quem mantém o controle nativo não pode ter seta pintada: seriam duas.
+      if (style.appearance !== 'none') {
+        expect(style.image, `select "${style.label}" tem seta pintada + seta nativa`).toBe('none');
+      }
+      // A seta nativa é desenhada com a cor do texto; clara aqui é o que a torna
+      // visível no fundo escuro (é por isso que a seta por CSS era dispensável).
+      expect(style.color, `select "${style.label}" sem cor clara`).not.toBe('rgb(0, 0, 0)');
+    }
+  });
+});

@@ -401,7 +401,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
               </div>
               <div className="mt-4 flex justify-end gap-2">
                 <button type="button" onClick={() => setVisitaOpen(false)} className="px-4 py-2 rounded-lg border border-border text-sm font-semibold text-muted-foreground hover:text-foreground">Cancelar</button>
-                <button type="button" onClick={handleScheduleVisita} disabled={visitaLoading} className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-semibold hover:bg-primary-600 disabled:opacity-60">
+                <button type="button" onClick={handleScheduleVisita} disabled={visitaLoading} className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary-600 disabled:opacity-60">
                   {visitaLoading ? "Agendando…" : "Confirmar visita"}
                 </button>
               </div>
