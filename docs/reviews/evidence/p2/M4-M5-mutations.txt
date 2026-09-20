@@ -1,0 +1,53 @@
+== P2/M4+M5 — auditoria de negações e de mutações de controle de acesso ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achados M4 e M5
+
+Comandos:
+  cd pkg && go test ./auth/ -run 'TestRequirePermission_|TestRequireAnyPermission_' -count=1
+  cd toca-auth && go test ./internal/service/ -run TestAudit_ -count=1
+  cd toca-auth && go test ./internal/api/v1/handlers/ -run TestGroupHandler_ -count=1
+
+################################################################
+M1 — denyAuthz deixa de registrar a trilha (negação sem auditoria)
+################################################################
+mutação aplicada
+--- FAIL: TestRequirePermission_RecordsDenialInAudit (0.13s)
+    revocation_test.go:322: esperava 1 evento de auditoria da negação, veio 0: []
+FAIL
+FAIL	github.com/oginoino/toca/pkg/auth	0.512s
+FAIL
+
+################################################################
+M2 — mutações de vínculo/grupo deixam de ser auditadas (chamadas no-op)
+################################################################
+  toca-auth/internal/service/company_service.go: 3 chamada(s) neutralizada(s)
+  toca-auth/internal/service/group_service.go: 4 chamada(s) neutralizada(s)
+--- FAIL: TestAudit_RemoveMemberFromCompany (0.00s)
+    access_control_audit_p2_test.go:81: remoção de membro sem trilha; coletado: []
+--- FAIL: TestAudit_RoleChange (0.00s)
+    access_control_audit_p2_test.go:103: troca de papel sem trilha; coletado: []
+--- FAIL: TestAudit_GroupMutations (0.00s)
+    access_control_audit_p2_test.go:139: criação de grupo sem trilha; coletado: []
+FAIL
+FAIL	github.com/oginoino/toca-auth/internal/service	0.507s
+
+################################################################
+M3 — grupo volta a responder 500 para 'unauthorized' (sem trilha)
+################################################################
+mutação aplicada
+--- FAIL: TestGroupHandler_UnauthorizedIsForbiddenWithAudit (0.00s)
+    group_error_mapping_p2_test.go:103: negação de autorização deveria ser 403, veio 500: {"success":false,"message":"unauthorized","statusCode":500,"data":null}
+FAIL
+FAIL	github.com/oginoino/toca-auth/internal/api/v1/handlers	0.511s
+FAIL
+
+################################################################
+### restaurado — suítes de volta ###
+################################################################
+pkg ok=20
+ok  	github.com/oginoino/toca-auth/internal/api/v1/handlers	0.309s
+ok  	github.com/oginoino/toca-auth/internal/api/v1/routes	0.903s
+ok  	github.com/oginoino/toca-auth/internal/domain/preferences	0.060s
+ok  	github.com/oginoino/toca-auth/internal/domain/user	0.156s
+ok  	github.com/oginoino/toca-auth/internal/infrastructure/supabase	0.120s
+ok  	github.com/oginoino/toca-auth/internal/service	0.274s
+toca-core ok=5

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	appcontext "github.com/oginoino/toca/pkg/context"
@@ -9,12 +10,19 @@ import (
 )
 
 // rolesWithFinanceAuthority são os papéis funcionais que respondem pela operação
-// financeira da imobiliária.
+// financeira da imobiliária e, por isso, podem aprovar e pagar sozinhos.
 //
-// "gestor" entra junto de "admin" porque ambos já recebem as duas permissões
-// envolvidas (finance:approve_transfer e finance:write) na matriz do sistema;
-// considerar apenas "admin" faria a regra divergir da autorização que o resto da
-// aplicação usa para as mesmas ações.
+// Correção de premissa (achado A13 da revisão de permissões de 2026-09-19): o
+// comentário anterior afirmava que admin e gestor recebem `finance:write` e
+// `finance:approve_transfer` no catálogo — **não recebem**. No catálogo geral
+// (`pkg/auth/permission_catalog.go`) os dois defaults são admin e financeiro;
+// gestor só teria essas permissões por customização da matriz do tenant.
+// "gestor" continua nesta lista por decisão de produto (gestor de operação
+// responde pelo financeiro da imobiliária quando a matriz do tenant assim o
+// define) e porque removê-lo apertaria o fluxo de quem hoje consegue operar; o
+// que não pode continuar é o código afirmar um fato falso. `financeiro` fica
+// FORA de propósito: é o operador que a segregação de funções precisa separar
+// (criador ≠ aprovador, aprovador ≠ pagador).
 var rolesWithFinanceAuthority = map[string]bool{
 	"admin":  true,
 	"gestor": true,
@@ -45,4 +53,18 @@ func withFinanceAuthorityWaiver(ctx context.Context) context.Context {
 		return ctx
 	}
 	return service.WithSeparationOfDutiesWaiver(ctx)
+}
+
+// isSegregationOfDutiesError reconhece a recusa por segregação de funções.
+//
+// É recusa de AUTORIDADE, não de entrada: o pedido está bem formado e o estado
+// admite a transição — o que não pode é o mesmo ator ocupar as duas pontas. Sem
+// este reconhecimento, transfer e withdrawal respondiam **500** (e a mensagem
+// ainda passava pelo sanitizador de erro interno, então o operador não via causa
+// nenhuma), enquanto payout e comissão respondiam 400, culpando o corpo da
+// requisição. O precedente da casa é 409: managed bills já respondem conflito
+// para o mesmo caso e a interface já trata esse status.
+func isSegregationOfDutiesError(err error) bool {
+	return errors.Is(err, service.ErrSegregationOfDutiesRequesterCannotApprove) ||
+		errors.Is(err, service.ErrSegregationOfDutiesApproverCannotPay)
 }

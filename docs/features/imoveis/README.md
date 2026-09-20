@@ -22,7 +22,10 @@ testes de regressão cobrem payloads legados e modernos.
 
 ## Permissões relevantes
 
-- `properties:read`, `properties:write`, `properties:delete`, `properties:publish`.
+- `properties:read`, `properties:write`, `properties:delete`.
+  (P1/A7: `properties:publish` foi removida — publicar é o campo
+  `publication_status` gravado pelo update de imóvel, guardado por
+  `properties:write`.)
 - `properties:capture` (referenciada na rota `/captacoes`).
 - `documents:read/write` para a aba de documentação.
 - `deals:read` para a sidebar de negócios vinculados.

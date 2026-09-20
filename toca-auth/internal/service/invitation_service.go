@@ -18,9 +18,11 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/invitation"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
+	"github.com/oginoino/toca/pkg/audit"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/pii"
 )
 
 type InvitationService struct {
@@ -119,7 +121,7 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 	}
 	if existingInvite != nil && existingInvite.Status == "pending" {
 		// Cancel the old pending invitation instead of returning an error
-		_ = s.invitationRepo.UpdateStatus(ctx, existingInvite.ID, "canceled")
+		_ = s.invitationRepo.UpdateStatus(ctx, existingInvite.CompanyID, existingInvite.ID, "canceled")
 	}
 
 	// 4. Create Invitation
@@ -160,6 +162,22 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 		return nil, err
 	}
 
+	// Achado M5 (P2): convite é criação de acesso — auditado SEM o token (o
+	// segredo de aceite não vai para a trilha) e com o e-mail mascarado (PII,
+	// retenção de 5 anos).
+	audit.Record(ctx, audit.Entry{
+		Action:     "company.invitation_created",
+		EntityType: "company_invitation",
+		EntityID:   invite.ID,
+		After: map[string]any{
+			"email":      pii.MaskString(pii.KindEmail, invite.Email),
+			"role":       invite.Role,
+			"group_ids":  invite.GroupIDs,
+			"expires_at": invite.ExpiresAt,
+		},
+		Metadata: map[string]any{"company_id": companyID, "actor_id": requestorID},
+	})
+
 	// Publish event
 	if s.eventBus != nil {
 		base := strings.TrimRight(s.config.FrontendURL, "/")
@@ -182,6 +200,15 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 	return invite, nil
 }
 
+// ListInvitations devolve os convites da empresa.
+//
+// SECURITY (achado C2 da revisão de permissões de 2026-09-19): antes bastava
+// ser MEMBRO para listar, e o objeto devolvido incluía o `Token` do convite —
+// um bearer de uso único que cria conta para o e-mail convidado e, quando o
+// papel do convite é `admin`, um principal root no tenant. Qualquer membro
+// (corretor, auditor, membro removido com token ainda válido) podia ler os
+// tokens pendentes e aceitá-los por conta própria. Agora só proprietário/admin
+// listam, e o token nunca sai daqui (ver handler, que projeta sem Token).
 func (s *InvitationService) ListInvitations(ctx context.Context, requestorID, companyID string) ([]*invitation.Invitation, error) {
 	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
 	if err != nil {
@@ -191,14 +218,18 @@ func (s *InvitationService) ListInvitations(ctx context.Context, requestorID, co
 		return nil, errors.New("company not found")
 	}
 
-	isMember := false
-	for _, m := range compAcc.Company.Members {
-		if m.AccountID == requestorID {
-			isMember = true
-			break
+	requestorProfile := ""
+	if compAcc.Company.OwnerID == requestorID {
+		requestorProfile = "owner"
+	} else {
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == requestorID {
+				requestorProfile = m.Profile
+				break
+			}
 		}
 	}
-	if !isMember {
+	if requestorProfile != "owner" && requestorProfile != "admin" {
 		return nil, errors.New("unauthorized")
 	}
 
@@ -270,7 +301,16 @@ func (s *InvitationService) ResendInvitation(ctx context.Context, requestorID, c
 	if err := s.invitationRepo.Create(ctx, newInvite); err != nil {
 		return err
 	}
-	_ = s.invitationRepo.UpdateStatus(ctx, invite.ID, "canceled")
+	_ = s.invitationRepo.UpdateStatus(ctx, invite.CompanyID, invite.ID, "canceled")
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "company.invitation_resent",
+		EntityType: "company_invitation",
+		EntityID:   newInvite.ID,
+		Before:     map[string]any{"invitation_id": invite.ID, "status": "canceled"},
+		After:      map[string]any{"invitation_id": newInvite.ID, "status": "pending", "email": pii.MaskString(pii.KindEmail, newInvite.Email)},
+		Metadata:   map[string]any{"company_id": companyID, "actor_id": requestorID},
+	})
 
 	if s.eventBus != nil {
 		base := strings.TrimRight(s.config.FrontendURL, "/")
@@ -302,14 +342,21 @@ func (s *InvitationService) CancelInvitation(ctx context.Context, requestorID, c
 		return errors.New("company not found")
 	}
 
-	isMember := false
-	for _, m := range compAcc.Company.Members {
-		if m.AccountID == requestorID {
-			isMember = true
-			break
+	// SECURITY (achado C2/M6): cancelar convite é ação administrativa —
+	// `ResendInvitation` já exigia owner/admin e o cancel aceitava qualquer
+	// membro. Alinhado com M6 da revisão.
+	requestorProfile := ""
+	if compAcc.Company.OwnerID == requestorID {
+		requestorProfile = "owner"
+	} else {
+		for _, m := range compAcc.Company.Members {
+			if m.AccountID == requestorID {
+				requestorProfile = m.Profile
+				break
+			}
 		}
 	}
-	if !isMember {
+	if requestorProfile != "owner" && requestorProfile != "admin" {
 		return errors.New("unauthorized")
 	}
 
@@ -333,7 +380,18 @@ func (s *InvitationService) CancelInvitation(ctx context.Context, requestorID, c
 		return errors.New("cannot cancel an accepted invitation")
 	}
 
-	return s.invitationRepo.UpdateStatus(ctx, invitationID, "canceled")
+	if err := s.invitationRepo.UpdateStatus(ctx, companyID, invitationID, "canceled"); err != nil {
+		return err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "company.invitation_canceled",
+		EntityType: "company_invitation",
+		EntityID:   invitationID,
+		After:      map[string]any{"status": "canceled"},
+		Metadata:   map[string]any{"company_id": companyID, "actor_id": requestorID},
+	})
+	return nil
 }
 
 func (s *InvitationService) GetInvitation(ctx context.Context, token string) (*invitation.Invitation, bool, error) {
@@ -436,6 +494,12 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 	}
 
 	appMeta := map[string]interface{}{
+		// P2/M9: `account_id` é a identidade (conta local criada/reutilizada pelo
+		// convite); `tenant_id` é a EMPRESA que convidou. Antes o cliente
+		// convidado não tinha identidade própria e o middleware usava o
+		// `tenant_id` como se fosse conta — `/me`, `/lgpd/me/account` e checagem
+		// de vínculo passavam a operar sobre o id da empresa.
+		"account_id":      userAcc.ID,
 		"tenant_id":       invite.CompanyID,
 		"permission":      profile,
 		"functional_role": functionalRole,
@@ -468,7 +532,7 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 		return errors.New("invitation is not pending")
 	}
 	if time.Now().After(invite.ExpiresAt) {
-		_ = s.invitationRepo.UpdateStatus(ctx, invite.ID, "expired")
+		_ = s.invitationRepo.UpdateStatus(ctx, invite.CompanyID, invite.ID, "expired")
 		return errors.New("invitation expired")
 	}
 
@@ -535,7 +599,7 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 		}
 	}
 
-	if err := s.invitationRepo.UpdateStatus(ctx, invite.ID, "accepted"); err != nil {
+	if err := s.invitationRepo.UpdateStatus(ctx, invite.CompanyID, invite.ID, "accepted"); err != nil {
 		return err
 	}
 

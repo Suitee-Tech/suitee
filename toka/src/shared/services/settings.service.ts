@@ -30,7 +30,6 @@ export interface UserPreferences {
   timezone: string;
   date_format: string;
   session_timeout: number;
-  two_factor_enabled: boolean;
   focus_mode: boolean;
   last_company_id?: string;
   view_preferences?: Record<string, ViewPreference>;
@@ -163,6 +162,18 @@ export interface CompanyMember {
   functional_role?: string;
   status: string;
   avatar_url?: string;
+  /**
+   * P2/M7 — vínculo suspenso. O backend devolve `false` para membro desativado
+   * (campo ausente em vínculos antigos = ativo).
+   */
+  is_active?: boolean;
+}
+
+/** Campos aceitos pelo PATCH de membro (P2/M6+M7). */
+export interface UpdateCompanyMemberPayload {
+  functional_role?: string;
+  profile?: string;
+  is_active?: boolean;
 }
 
 export interface GroupMember {
@@ -269,6 +280,20 @@ export const settingsService = {
 
   removeCompanyMember: async (companyId: string, memberId: string): Promise<void> => {
     await api.delete(`/companies/${companyId}/members/${memberId}`);
+  },
+
+  /**
+   * P2/M6+M7 — altera papel/perfil do membro e suspende/reativa o vínculo sem
+   * removê-lo da empresa. Antes só existia remover: mudar papel exigia passar
+   * por grupo e não havia como bloquear alguém.
+   */
+  updateCompanyMember: async (
+    companyId: string,
+    memberId: string,
+    data: UpdateCompanyMemberPayload,
+  ): Promise<CompanyMember | undefined> => {
+    const response = await api.patch(`/companies/${companyId}/members/${memberId}`, data);
+    return unwrapApiData<CompanyMember>(response);
   },
 
   resendInvitation: async (companyId: string, invitationId: string): Promise<void> => {

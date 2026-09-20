@@ -73,7 +73,7 @@ func respondContractCreateError(c *gin.Context, err error) {
 	case contract.IsValidationError(err):
 		response.ValidationError(c, err.Error())
 	default:
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 	}
 }
 
@@ -97,14 +97,16 @@ func (h *ContractHandler) GetByID(c *gin.Context) {
 		return
 	}
 
-	contract, err := h.service.GetContract(c.Request.Context(), tenantID, id)
+	// P1/A25: leitura escopada pelo negócio do contrato — um corretor só lê o
+	// contrato de negócio no escopo dele; admin/owner/manager sem recorte.
+	contract, err := h.service.GetContract(c.Request.Context(), tenantID, id, callerBrokerScope(c))
 	if err != nil {
 		if err.Error() == "contract not found" {
 			response.NotFound(c, err.Error())
 		} else if err.Error() == "unauthorized" {
 			response.Unauthorized(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -120,12 +122,14 @@ func (h *ContractHandler) GetByIDInternal(c *gin.Context) {
 		return
 	}
 
-	contract, err := h.service.GetContract(c.Request.Context(), tenantID, id)
+	// Rota interna: o chamador é serviço (ou serviço em nome de usuário) com o
+	// tenant já resolvido pela credencial — não há escopo de corretor a aplicar.
+	contract, err := h.service.GetContract(c.Request.Context(), tenantID, id, "")
 	if err != nil {
 		if err.Error() == "contract not found" {
 			response.NotFound(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -153,12 +157,13 @@ func (h *ContractHandler) ListByDeal(c *gin.Context) {
 		return
 	}
 
-	contracts, err := h.service.ListContractsByDeal(c.Request.Context(), tenantID, dealID)
+	// P1/A25: contratos do negócio são lidos no escopo do chamador.
+	contracts, err := h.service.ListContractsByDeal(c.Request.Context(), tenantID, dealID, callerBrokerScope(c))
 	if err != nil {
 		if err.Error() == "deal not found or unauthorized" {
 			response.NotFound(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -196,7 +201,7 @@ func (h *ContractHandler) Update(c *gin.Context) {
 		case errors.Is(err, service.ErrContractLockedForSignature), errors.Is(err, contract.ErrConcurrentModification):
 			response.Conflict(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -225,7 +230,7 @@ func (h *ContractHandler) Regenerate(c *gin.Context) {
 		case err.Error() == "contract not found":
 			response.NotFound(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -253,7 +258,7 @@ func (h *ContractHandler) Delete(c *gin.Context) {
 		} else if err.Error() == "unauthorized" {
 			response.Unauthorized(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -276,7 +281,7 @@ func (h *ContractHandler) List(c *gin.Context) {
 		} else if isNotImplemented(err) {
 			response.Success(c, "Contracts retrieved successfully", []*contract.Contract{})
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -362,7 +367,7 @@ func (h *ContractHandler) SendForSignature(c *gin.Context) {
 		case errors.Is(err, service.ErrContractLockedForSignature), errors.Is(err, contract.ErrConcurrentModification):
 			response.Conflict(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -396,16 +401,22 @@ func (h *ContractHandler) Sign(c *gin.Context) {
 		return
 	}
 
-	contract, err := h.service.SignContract(c.Request.Context(), tenantID, id, req.SignatoryID, req.Signature)
+	// SECURITY (C12): a identidade do assinante vem do JWT verificado, nunca do
+	// corpo. O serviço confronta com o signatário-alvo antes de assinar.
+	callerAccountID, _ := context.GetAccountID(c.Request.Context())
+	callerEmail, _ := context.GetEmail(c.Request.Context())
+	signer := service.SignerIdentity{AccountID: callerAccountID, Email: callerEmail}
+
+	contract, err := h.service.SignContract(c.Request.Context(), tenantID, id, req.SignatoryID, req.Signature, signer)
 	if err != nil {
 		if err.Error() == "contract not found" {
 			response.NotFound(c, err.Error())
 		} else if err.Error() == "unauthorized" {
-			response.Unauthorized(c, err.Error())
+			response.Forbidden(c, "signatory identity does not match the authenticated caller")
 		} else if err.Error() == "signatory not found in contract" {
 			response.ValidationError(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -447,7 +458,8 @@ func (h *ContractHandler) GetSignedFile(c *gin.Context) {
 		return
 	}
 
-	contractObj, err := h.service.GetContract(c.Request.Context(), tenantID, id)
+	// P1/A25: mesma leitura escopada da rota de detalhe.
+	contractObj, err := h.service.GetContract(c.Request.Context(), tenantID, id, callerBrokerScope(c))
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
@@ -533,7 +545,7 @@ func (h *ContractHandler) Terminate(c *gin.Context) {
 		case err.Error() == "contract already terminated" || err.Error() == "contract cannot be terminated before signature":
 			response.ValidationError(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -567,7 +579,8 @@ func (h *ContractHandler) PreviewTerminationFee(c *gin.Context) {
 
 	// Carrega o contrato pra extrair start/end/value. Reusa GetContract
 	// (já tem o gate de "contract not found" + permissão por tenant).
-	ct, err := h.service.GetContract(c.Request.Context(), tenantID, id)
+	// P1/A25: a prévia lê o mesmo contrato — mesma escopagem da rota de detalhe.
+	ct, err := h.service.GetContract(c.Request.Context(), tenantID, id, callerBrokerScope(c))
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
@@ -685,7 +698,7 @@ func (h *ContractHandler) Amend(c *gin.Context) {
 			"cannot amend an amendment — start from the original contract":
 			response.ValidationError(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -756,7 +769,7 @@ func (h *ContractHandler) Readjust(c *gin.Context) {
 			"contract is not active; cannot apply adjustment":
 			response.ValidationError(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}

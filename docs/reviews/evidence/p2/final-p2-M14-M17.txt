@@ -1,0 +1,53 @@
+== Verificação do incremento P2/M14+M17 (item 35, parte 2) — 2026-09-19 ==
+
+Entrega:
+  P2.16 (M14) cota de OTP POR CONTATO (OTP_RATE_LIMIT_PER_CONTACT/WINDOW, Redis
+              com fallback em memória, chave = hash do contato), gate de
+              existência no ramo WhatsApp com create_user=false, rotas
+              check-email/check-phone/otp no bucket estrito de 20/min da borda,
+              429 + Retry-After e auditoria auth.otp_rate_limited.
+  P2.17 (M17) pkg/response.InternalError: 500 com mensagem genérica e detalhe no
+              log estruturado (http.internal_error + request_id/tenant); 237
+              chamadas substituídas em 38 arquivos, 4 sites de concatenação
+              sanitizados e respondInternalError do toca-financial delegando ao
+              helper; invariante de CI (regra M17) impedindo a volta.
+
+--- Suítes Go por módulo (GOWORK=off go test ./... -count=1) ---
+pkg              ok=23  fail=0
+gateway          ok=4   fail=0
+toca-auth        ok=6   fail=0
+toca-core        ok=5   fail=0
+toca-crm         ok=6   fail=0
+toca-deal        ok=6   fail=0
+toca-comm        ok=4   fail=0
+toca-financial   ok=17  fail=0
+toca-signature   ok=4   fail=0
+toca-ops         ok=4   fail=0
+toca-calendar    ok=3   fail=0
+toca-portal      ok=3   fail=0
+toca-ai          ok=2   fail=0
+toca-mcp         ok=1   fail=0
+total            88 pacotes ok, 0 falhas
+
+--- make check ---
+OK: 66 multi-tenant tables checked, 8 identity tables checked, 2 allowlisted, 1 dropped, 87 migration files scanned.
+check-route-guards: ok (agora com a regra M17 de vazamento em 500)
+gen-permission-catalog: catalog.generated.ts atualizado (65 permissões, 9 papéis)
+[stack] Compose válido em local, test, beta e prod
+[stack] sintaxe válida em 22 script(s) shell
+
+--- Testes novos ---
+toca-auth     11 (cota por contato: cota/janela/isolamento/normalização/fallback
+                 sem Redis/falha aberta default seguro; OTP WhatsApp conhecido vs
+                 desconhecido; recusa auditada sem PII na trilha)
+gateway        1 (3 rotas no bucket estrito, 21ª = 429)
+pkg/response   2 (resposta esconde detalhe; log preserva detalhe)
+toca-comm      1 reescrito para o contrato novo (não vaza detalhe do serviço)
+
+--- Prova por mutação ---
+6 mutações, 6 vermelhos comprovados, 0 falhas
+docs/reviews/evidence/p2/M14-M17-mutations.txt
+
+--- Frontend ---
+Sem alteração de arquivo do frontend neste incremento; suíte roda como
+regressão (contagem no log da rodada).

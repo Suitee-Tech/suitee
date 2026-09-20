@@ -396,7 +396,8 @@ func NewDealEventHandler(commService *CommissionService) events.EventHandler {
 
 		fmt.Printf("Generating commission for deal %s: %.2f\n", dealID, commissionAmount)
 
-		_, err := commService.Create(ctx, dealID, brokerID, commissionAmount, tenantID)
+		// Worker por evento: sem autor humano (RequestedBy vazio ⇒ sem conflito de SoD).
+		_, err := commService.Create(ctx, dealID, brokerID, commissionAmount, tenantID, "")
 		return err
 	}
 }

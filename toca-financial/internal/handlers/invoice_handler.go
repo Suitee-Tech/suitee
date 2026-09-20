@@ -98,7 +98,7 @@ func (h *InvoiceHandler) Create(c *gin.Context) {
 			errors.Is(err, service.ErrInvoiceAmountExceedsChargeBalance):
 			response.Conflict(c, err.Error())
 		case errors.Is(err, service.ErrInvoicePaymentApplicationUnavailable):
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		default:
 			response.InternalServerError(c, "failed to create invoice")
 		}
@@ -297,7 +297,7 @@ func (h *InvoiceHandler) Pay(c *gin.Context) {
 			err.Error() == "cannot pay a cancelled invoice":
 			response.Conflict(c, err.Error())
 		case errors.Is(err, service.ErrInvoicePaymentApplicationUnavailable):
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		default:
 			response.InternalServerError(c, "failed to process payment")
 		}

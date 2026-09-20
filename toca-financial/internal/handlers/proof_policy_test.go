@@ -121,4 +121,3 @@ func TestTransferProcessProofPolicy(t *testing.T) {
 		})
 	}
 }
-

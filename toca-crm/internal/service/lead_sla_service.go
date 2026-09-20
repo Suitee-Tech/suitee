@@ -265,13 +265,13 @@ func (e LeadEscalatedEvent) Payload() interface{} { return e }
 // Idempotência: marca first_contact_sla_violated_at no lead antes de
 // publicar; reentries do worker não disparam o evento de novo.
 type LeadFirstContactSLAViolatedEvent struct {
-	LeadID           string  `json:"lead_id"`
-	TenantID         string  `json:"tenant_id"`
-	AssignedBrokerID string  `json:"assigned_broker_id,omitempty"`
-	AssignedAt       string  `json:"assigned_at"`   // RFC3339
-	ViolatedAt       string  `json:"violated_at"`   // RFC3339
-	MinutesOverdue   int     `json:"minutes_overdue"`
-	SLAMinutes       int     `json:"sla_minutes"`
+	LeadID           string `json:"lead_id"`
+	TenantID         string `json:"tenant_id"`
+	AssignedBrokerID string `json:"assigned_broker_id,omitempty"`
+	AssignedAt       string `json:"assigned_at"` // RFC3339
+	ViolatedAt       string `json:"violated_at"` // RFC3339
+	MinutesOverdue   int    `json:"minutes_overdue"`
+	SLAMinutes       int    `json:"sla_minutes"`
 }
 
 func (e LeadFirstContactSLAViolatedEvent) EventID() string { return e.LeadID + ":fc_sla" }

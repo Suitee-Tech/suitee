@@ -65,8 +65,20 @@ func (r *dealPostgresRepository) GetByIDInTx(ctx context.Context, tx *sqlx.Tx, t
 func (r *dealPostgresRepository) Update(ctx context.Context, d *deal.Deal) error {
 	d.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(d)
-	_, err := r.db.ExecContext(ctx, "UPDATE deal.deals SET metadata = $1 WHERE id = $2", string(metadata), d.ID)
-	return err
+	// B12: `AND tenant_id` como defesa em profundidade — um agregado montado a
+	// partir de corpo de requisição (sem leitura prévia) não pode sobrescrever a
+	// linha de outro tenant.
+	res, err := r.db.ExecContext(ctx, "UPDATE deal.deals SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), d.ID, d.TenantID)
+	if err != nil {
+		return err
+	}
+	// Falha ALTA (e não no-op silencioso): 0 linhas significa id inexistente ou
+	// tenant divergente entre o agregado e a linha. Antes, sem o predicado de
+	// tenant, esse caso gravava na linha de outro tenant.
+	if n, rowsErr := res.RowsAffected(); rowsErr == nil && n == 0 {
+		return fmt.Errorf("deal not updated: id=%s tenant=%s not found", d.ID, d.TenantID)
+	}
+	return nil
 }
 
 // UpdateInTx mirrors Update but executes against the caller-supplied
@@ -79,8 +91,14 @@ func (r *dealPostgresRepository) UpdateInTx(ctx context.Context, tx *sqlx.Tx, d 
 	}
 	d.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(d)
-	_, err := tx.ExecContext(ctx, "UPDATE deal.deals SET metadata = $1 WHERE id = $2", string(metadata), d.ID)
-	return err
+	res, err := tx.ExecContext(ctx, "UPDATE deal.deals SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), d.ID, d.TenantID)
+	if err != nil {
+		return err
+	}
+	if n, rowsErr := res.RowsAffected(); rowsErr == nil && n == 0 {
+		return fmt.Errorf("deal not updated in tx: id=%s tenant=%s not found", d.ID, d.TenantID)
+	}
+	return nil
 }
 
 func (r *dealPostgresRepository) Delete(ctx context.Context, tenantID, id string) error {

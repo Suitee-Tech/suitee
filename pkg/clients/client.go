@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/sony/gobreaker"
 	"go.opentelemetry.io/otel"
@@ -86,6 +87,19 @@ func (c *BaseClient) Do(ctx context.Context, method, path string, body interface
 			}
 
 			req.Header.Set("X-Internal-Key", internalKey)
+			// P1/A3: quando a chamada interna acontece DENTRO de uma requisição
+			// de usuário, encaminhamos também o JWT dele. O serviço de destino
+			// passa a poder derivar o tenant do TOKEN em vez de confiar no
+			// `?tenant_id=` que o chamador escolheu (achado A3: rotas internas
+			// aceitavam o tenant do query string).
+			//
+			// É inerte para rotas que só exigem X-Internal-Key — nenhum destino
+			// muda de comportamento sem adotar `auth.InternalOrUserMiddleware`.
+			// Só trafega para serviços irmãos (*_SERVICE_URL): nenhum cliente de
+			// provedor externo usa BaseClient.
+			if token, terr := appCtx.GetAuthToken(ctx); terr == nil && token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
 			if body != nil {
 				req.Header.Set("Content-Type", "application/json")
 			}

@@ -1,0 +1,36 @@
+== Verificação final da rodada P1 (4) — 2026-09-19 ==
+
+Entregas da rodada: A7/M3/M15 (permissões mortas + regra de CI), A20 (token do
+portal removido + denylist de borda), A14 incremento 1 (troca de senha via
+Supabase com revogação real de sessões).
+
+--- Suítes Go por módulo (go test ./... -count=1) ---
+pkg              ok=20  fail=0
+gateway          ok=3   fail=0
+toca-auth        ok=6   fail=0
+toca-core        ok=5   fail=0
+toca-crm         ok=6   fail=0
+toca-deal        ok=6   fail=0
+toca-financial   ok=17  fail=0
+toca-ops         ok=4   fail=0
+toca-calendar    ok=3   fail=0
+toca-comm        ok=4   fail=0
+toca-portal      ok=3   fail=0
+toca-signature   ok=4   fail=0
+toca-ai          ok=1   fail=0
+toca-mcp         ok=1   fail=0
+
+--- make check ---
+cd scripts/check-migrations-rls && GOWORK=off go run . -dir ../../supabase/migrations
+OK: 66 multi-tenant tables checked, 2 allowlisted, 1 dropped, 86 migration files scanned.
+cd scripts/check-route-guards && GOWORK=off go run . -root ../..
+check-route-guards: ok
+cd pkg && GOWORK=off go run ./cmd/gen-permission-catalog -check
+gen-permission-catalog: /Users/macbookair/toca/toka/src/shared/permissions/catalog.generated.ts está atualizado (61 permissões, 9 papéis)
+
+--- Frontend ---
+tsc: ok
+      Tests  1258 passed (1258)
+   Start at  09:05:27
+   Duration  66.72s (transform 16.79s, setup 33.32s, import 77.14s, tests 102.67s, environment 189.87s)
+

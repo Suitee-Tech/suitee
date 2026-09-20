@@ -6,21 +6,31 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 )
 
+// PermissionsVersionInvalidator invalida o cache de permissões dos
+// consumidores (achado A5). Opcional: nil = sem invalidação imediata.
+type PermissionsVersionInvalidator interface {
+	BumpPermissionsVersion(ctx context.Context, tenantID string) error
+}
+
 type SettingsService struct {
-	companyRepo       settings.CompanySettingsRepository
-	appearanceRepo    settings.AppearanceRepository
-	permissionsRepo   settings.PermissionsRepository
-	notificationsRepo settings.NotificationSettingsRepository
-	webhookRepo       settings.WebhookRepository
-	apiKeyRepo        settings.APIKeyRepository
-	storageService    storage.Service
+	permissionsInvalidator PermissionsVersionInvalidator
+	companyRepo            settings.CompanySettingsRepository
+	appearanceRepo         settings.AppearanceRepository
+	permissionsRepo        settings.PermissionsRepository
+	notificationsRepo      settings.NotificationSettingsRepository
+	webhookRepo            settings.WebhookRepository
+	apiKeyRepo             settings.APIKeyRepository
+	storageService         storage.Service
 }
 
 func NewSettingsService(
@@ -180,26 +190,64 @@ func (s *SettingsService) UpdatePermissions(ctx context.Context, tenantID string
 		req.ID = nil
 	}
 	if !auth.IsValidFunctionalRole(req.DefaultRole) {
-		return errors.New("invalid default role")
+		return &settings.InvalidPermissionMatrixError{UnknownRoles: []string{req.DefaultRole}}
 	}
 
-	// Validate permissions against catalog
-	validPerms := make([]settings.Permission, 0)
-	for _, p := range req.Permissions {
-		isValid := false
-		for _, catPerm := range auth.PermissionCatalog {
-			if p.ID == catPerm.ID {
-				isValid = true
-				break
-			}
-		}
-		if isValid {
-			validPerms = append(validPerms, p)
+	// P0.2/A6: validação ESTRITA contra o catálogo canônico. Antes os ids
+	// desconhecidos eram descartados em silêncio (200 "permissions updated") e
+	// as chaves de papel dentro de `Roles` não eram validadas — o operador
+	// salvava uma matriz que o servidor não aplicava, e toggles do frontend
+	// (catálogo divergente) não tinham efeito.
+	catalogIDs := make(map[string]bool, len(auth.PermissionCatalog))
+	for _, catPerm := range auth.PermissionCatalog {
+		catalogIDs[catPerm.ID] = true
+	}
+	validRoles := make(map[string]bool, len(auth.AllFunctionalRoles))
+	for _, role := range auth.AllFunctionalRoles {
+		validRoles[role] = true
+	}
+
+	normalized, err := settings.NormalizePermissionMatrix(req.Permissions, catalogIDs, validRoles, auth.AllFunctionalRoles)
+	if err != nil {
+		return err
+	}
+	req.Permissions = normalized
+
+	if err := s.permissionsRepo.Upsert(ctx, req); err != nil {
+		return err
+	}
+
+	// A5: invalida o cache dos consumidores. Best-effort de propósito — o
+	// salvamento da matriz não pode falhar porque o Redis está fora; o TTL de
+	// 30 s dos consumidores segue como rede de segurança.
+	if s.permissionsInvalidator != nil {
+		if err := s.permissionsInvalidator.BumpPermissionsVersion(ctx, tenantID); err != nil {
+			logger.Warn("permissions matrix saved but cache invalidation failed",
+				"tenant_id", tenantID, "error", err.Error())
 		}
 	}
-	req.Permissions = validPerms
 
-	return s.permissionsRepo.Upsert(ctx, req)
+	// Achado M5 (P2): a matriz de permissões É o mapa de autorização do tenant —
+	// sem trilha não há como responder "quem concedeu finance:write a corretor, e
+	// quando". A trilha guarda a matriz resultante (ids do catálogo, sem PII).
+	audit.Record(ctx, audit.Entry{
+		Action:     "settings.permissions_updated",
+		EntityType: "role_permissions",
+		EntityID:   tenantID,
+		After: map[string]any{
+			"default_role": req.DefaultRole,
+			"permissions":  req.Permissions,
+			"custom_roles": req.CustomRoles,
+		},
+	})
+
+	return nil
+}
+
+// WithPermissionsInvalidator injeta o invalidador de cache (achado A5).
+func (s *SettingsService) WithPermissionsInvalidator(inv PermissionsVersionInvalidator) *SettingsService {
+	s.permissionsInvalidator = inv
+	return s
 }
 
 func (s *SettingsService) GetDefaultRole(ctx context.Context, tenantID string) (string, error) {
@@ -213,40 +261,26 @@ func (s *SettingsService) GetDefaultRole(ctx context.Context, tenantID string) (
 	return result.DefaultRole, nil
 }
 
+// GetEffectivePermissions devolve as permissões do papel para o tenant.
+//
+// FONTE DE DECISÃO ÚNICA (achado A5): usa `settings.EffectivePermissionsForRole`,
+// a mesma regra que o middleware aplica em `RequirePermission`. Antes havia um
+// curto-circuito `functional_role == "admin"` → catálogo inteiro, que fazia a
+// tela mostrar permissões que o enforcement negava (quando o tenant salvava
+// `admin: false` numa linha). Bypass de root continua existindo, mas no eixo de
+// PERFIL (`IsRootProfile`), antes de qualquer consulta à matriz.
 func (s *SettingsService) GetEffectivePermissions(ctx context.Context, tenantID, functionalRole string) ([]string, error) {
-	var allowedIDs []string
-	if functionalRole == auth.FunctionalRoleAdmin {
-		for _, p := range auth.PermissionCatalog {
-			allowedIDs = append(allowedIDs, p.ID)
-		}
-		return allowedIDs, nil
-	}
-
 	result, err := s.permissionsRepo.GetByTenantID(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 
-	tenantPerms := make(map[string]settings.Permission)
+	var stored []settings.Permission
 	if result != nil {
-		for _, p := range result.Permissions {
-			tenantPerms[p.ID] = p
-		}
+		stored = result.Permissions
 	}
 
-	for _, p := range auth.PermissionCatalog {
-		if tp, ok := tenantPerms[p.ID]; ok {
-			if tp.Roles[functionalRole] {
-				allowedIDs = append(allowedIDs, p.ID)
-			}
-		} else {
-			if p.DefaultRoles[functionalRole] {
-				allowedIDs = append(allowedIDs, p.ID)
-			}
-		}
-	}
-
-	return allowedIDs, nil
+	return settings.EffectivePermissionsForRole(stored, functionalRole), nil
 }
 
 // Notifications
@@ -278,7 +312,17 @@ func (s *SettingsService) CreateWebhook(ctx context.Context, tenantID string, re
 		return err
 	}
 	req.Secret = "whsec_" + hex.EncodeToString(b)
-	return s.webhookRepo.Create(ctx, req)
+	if err := s.webhookRepo.Create(ctx, req); err != nil {
+		return err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "settings.webhook_created",
+		EntityType: "webhook_endpoint",
+		EntityID:   fmt.Sprint(req.ID),
+		After:      map[string]any{"url": req.URL, "events": req.Events},
+	})
+	return nil
 }
 
 func (s *SettingsService) ListWebhooks(ctx context.Context, tenantID string) ([]settings.WebhookEndpoint, error) {
@@ -287,11 +331,31 @@ func (s *SettingsService) ListWebhooks(ctx context.Context, tenantID string) ([]
 
 func (s *SettingsService) UpdateWebhook(ctx context.Context, tenantID string, req *settings.WebhookEndpoint) error {
 	req.TenantID = tenantID
-	return s.webhookRepo.Update(ctx, req)
+	if err := s.webhookRepo.Update(ctx, req); err != nil {
+		return err
+	}
+
+	// Achado M5 (P2): endpoint de webhook carrega SEGREDO (assinatura HMAC do
+	// outbound) — mudar URL/estado é mutação de configuração sensível. O segredo
+	// em si nunca entra na trilha.
+	audit.Record(ctx, audit.Entry{
+		Action:     "settings.webhook_updated",
+		EntityType: "webhook_endpoint",
+		EntityID:   fmt.Sprint(req.ID),
+		After: map[string]any{
+			"url":    req.URL,
+			"events": req.Events,
+			"active": req.Active,
+		},
+	})
+	return nil
 }
 
-func (s *SettingsService) DeleteWebhook(ctx context.Context, id string) error {
-	return s.webhookRepo.Delete(ctx, id)
+// DeleteWebhook remove (soft delete) o webhook do tenant do chamador. O
+// tenantID é obrigatório: sem ele o repositório filtraria só pelo id e o
+// tenant A apagaria o webhook do tenant B (P0/C6).
+func (s *SettingsService) DeleteWebhook(ctx context.Context, tenantID, id string) error {
+	return s.webhookRepo.Delete(ctx, tenantID, id)
 }
 
 // API Keys
@@ -318,6 +382,19 @@ func (s *SettingsService) ListAPIKeys(ctx context.Context, tenantID string) ([]s
 	return s.apiKeyRepo.ListByTenantID(ctx, tenantID)
 }
 
-func (s *SettingsService) RevokeAPIKey(ctx context.Context, id string) error {
-	return s.apiKeyRepo.Revoke(ctx, id)
+// RevokeAPIKey desativa a API key do tenant do chamador. O tenantID é
+// obrigatório: sem ele o repositório filtraria só pelo id e o tenant A
+// revogaria a chave do tenant B (P0/C6).
+func (s *SettingsService) RevokeAPIKey(ctx context.Context, tenantID, id string) error {
+	if err := s.apiKeyRepo.Revoke(ctx, tenantID, id); err != nil {
+		return err
+	}
+	// Achado M5 (P2): revogar credencial é evento de controle de acesso — nunca
+	// com o valor da chave (só o id).
+	audit.Record(ctx, audit.Entry{
+		Action:     "settings.api_key_revoked",
+		EntityType: "api_key",
+		EntityID:   id,
+	})
+	return nil
 }

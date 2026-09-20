@@ -14,7 +14,6 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
     currency: "BRL",
     language: "pt-BR",
     sessionTimeout: 30,
-    twoFactorEnabled: false,
     autoSave: true,
     compactTables: false,
     focusMode: false,
@@ -31,7 +30,6 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
           dateFormat: userPrefs.date_format || prev.dateFormat,
           language: userPrefs.language || prev.language,
           sessionTimeout: userPrefs.session_timeout || prev.sessionTimeout,
-          twoFactorEnabled: userPrefs.two_factor_enabled || prev.twoFactorEnabled,
           focusMode: userPrefs.focus_mode ?? prev.focusMode,
           currency: companySettings.currency || prev.currency,
           autoSave: companySettings.autoSave ?? prev.autoSave,
@@ -49,7 +47,6 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
           date_format: settings.dateFormat,
           language: settings.language,
           session_timeout: settings.sessionTimeout,
-          two_factor_enabled: settings.twoFactorEnabled,
           focus_mode: settings.focusMode,
         }),
         settingsService.updateCompanySettings({
@@ -81,7 +78,6 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       currency: "BRL",
       language: "pt-BR",
       sessionTimeout: 30,
-      twoFactorEnabled: false,
       autoSave: true,
       compactTables: false,
       focusMode: false,
@@ -161,24 +157,16 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               <span className="text-sm font-bold text-foreground w-12 text-right">{settings.sessionTimeout}min</span>
             </div>
           </FieldRow>
-          <FieldRow label="Autenticacao em dois fatores (2FA)" description="Adiciona camada extra de seguranca ao login">
-            <Toggle checked={settings.twoFactorEnabled} onChange={(v) => update("twoFactorEnabled", v)} />
+          {/* P2/M12 — o toggle de 2FA foi REMOVIDO: era preferência sem efeito
+              (nada acontecia no login, não existe enroll/step-up) e a tela
+              chegava a afirmar "2FA ativado". Em vez de manter um controle que
+              mente, a linha informa o estado real. */}
+          <FieldRow
+            label="Autenticacao em dois fatores (2FA)"
+            description="Ainda nao disponivel nesta versao. O acesso e protegido por senha e pelas permissoes do seu papel."
+          >
+            <span className="text-xs font-bold text-muted-foreground">Nao disponivel</span>
           </FieldRow>
-          {settings.twoFactorEnabled && (
-            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} className="overflow-hidden">
-              <div className="py-4 pl-2">
-                <div className="flex items-start gap-3 p-4 bg-status-ok-soft rounded-xl border border-status-ok/30">
-                  <Shield className="w-5 h-5 text-status-ok shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm font-bold text-status-ok">2FA ativado</p>
-                    <p className="text-xs text-status-ok mt-0.5">
-                      Todos os usuarios serao solicitados a configurar autenticacao de dois fatores no proximo login.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-          )}
         </div>
       </SectionCard>
 

@@ -1,17 +1,19 @@
 package handlers
 
 import (
-	"github.com/oginoino/toca/pkg/domain/valueobjects"
-
 	"errors"
+	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
@@ -25,10 +27,20 @@ var _ = charge.Charge{}
 
 type ChargeHandler struct {
 	service *service.ChargeService
+	// permissionProvider avalia a permissão dedicada de aprovação de ajuste de
+	// valor (M11). Nil ⇒ nega (fail-closed).
+	permissionProvider auth.PermissionProvider
 }
 
 func NewChargeHandler(service *service.ChargeService) *ChargeHandler {
 	return &ChargeHandler{service: service}
+}
+
+// WithPermissionProvider injeta o resolvedor de permissões usado pelo gate de
+// aprovação de ajuste (M11).
+func (h *ChargeHandler) WithPermissionProvider(provider auth.PermissionProvider) *ChargeHandler {
+	h.permissionProvider = provider
+	return h
 }
 
 func getChargeIdempotencyKey(c *gin.Context) string {
@@ -396,7 +408,7 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(ctx, tenantID, id)
+	loaded, err := h.service.GetByID(ctx, tenantID, id)
 	if err != nil {
 		log.Warn("failed to get charge", "error", err)
 		if errors.Is(err, charge.ErrNotFound) {
@@ -406,6 +418,9 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		}
 		return
 	}
+	// M11: o estado ANTERIOR é a referência do tamanho do ajuste.
+	before := *loaded
+	existing := loaded
 
 	if req.Status != nil && *req.Status != existing.Status {
 		response.ValidationError(c, "status must be changed through a dedicated lifecycle endpoint")
@@ -479,6 +494,38 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		return
 	}
 
+	// M11 — waive/adjust acima do limiar exige segunda assinatura
+	// (`finance:approve_adjustment`). A permissão de escrita do dia a dia
+	// (`charges:write`) concede o ajuste pequeno; o grande precisa de aprovador.
+	magnitude := chargeAdjustmentMagnitude(before, *existing)
+	threshold := adjustmentApprovalThresholdBRL()
+	requiresApproval := adjustmentRequiresApproval(magnitude, threshold)
+	approved := false
+	if requiresApproval {
+		if !actorCanApproveAdjustment(c, h.permissionProvider) {
+			audit.Record(ctx, audit.Entry{
+				Action:     "finance.charge_adjustment_denied",
+				EntityType: "charge",
+				EntityID:   id,
+				Before:     map[string]any{"total": before.TotalAmount.Float()},
+				After:      map[string]any{"total": existing.TotalAmount.Float()},
+				Metadata: map[string]any{
+					"tenant_id":           tenantID,
+					"magnitude_brl":       magnitude,
+					"threshold_brl":       threshold,
+					"required_permission": AdjustmentApprovalPermission,
+				},
+			})
+			log.Warn("charge adjustment denied by approval gate",
+				"magnitude_brl", magnitude, "threshold_brl", threshold)
+			response.Error(c, http.StatusForbidden, fmt.Sprintf(
+				"ajuste de %.2f excede o limiar de %.2f e exige a permissão %s",
+				magnitude, threshold, AdjustmentApprovalPermission))
+			return
+		}
+		approved = true
+	}
+
 	if err := h.service.Update(ctx, existing); err != nil {
 		log.Error("failed to update charge", "error", err)
 		if errors.Is(err, charge.ErrConcurrentModification) {
@@ -487,6 +534,25 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		}
 		respondInternalError(c, err)
 		return
+	}
+
+	// Trilha do ajuste: quem mexeu, quanto e com que autoridade. Sem isso não há
+	// como reconstituir uma concessão de valor (M11 + M5).
+	if financialEdit {
+		audit.Record(ctx, audit.Entry{
+			Action:     "finance.charge_adjusted",
+			EntityType: "charge",
+			EntityID:   id,
+			Before:     map[string]any{"total": before.TotalAmount.Float(), "amount": before.Amount.Float(), "discount": before.Discount.Float(), "late_fee": before.LateFee.Float(), "interest": before.Interest.Float()},
+			After:      map[string]any{"total": existing.TotalAmount.Float(), "amount": existing.Amount.Float(), "discount": existing.Discount.Float(), "late_fee": existing.LateFee.Float(), "interest": existing.Interest.Float()},
+			Metadata: map[string]any{
+				"tenant_id":         tenantID,
+				"magnitude_brl":     magnitude,
+				"threshold_brl":     threshold,
+				"approved":          approved,
+				"approval_required": requiresApproval,
+			},
+		})
 	}
 
 	log.Info("charge updated successfully")
@@ -640,7 +706,22 @@ func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
 		return
 	}
 
-	charges, err := h.service.ListInternalCharges(c.Request.Context(), dealID, accountID, role)
+	// SECURITY (achado A3): o tenant vem da CREDENCIAL (JWT do usuário ou chave
+	// de serviço com allowlist), nunca do chamador.
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
+		return
+	}
+
+	charges, err := h.service.ListInternalCharges(c.Request.Context(), tenantID, dealID, accountID, role)
 	if err != nil {
 		respondInternalError(c, err)
 		return

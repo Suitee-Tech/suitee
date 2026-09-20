@@ -81,12 +81,8 @@ func (h *AppointmentHandler) create(c *gin.Context, internal bool) {
 		return
 	}
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = req.TenantID
-	}
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := tenantForRequest(c, req.TenantID)
+	if !ok {
 		return
 	}
 	if internal {
@@ -132,7 +128,7 @@ func (h *AppointmentHandler) create(c *gin.Context, internal bool) {
 			response.Error(c, http.StatusConflict, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -140,9 +136,8 @@ func (h *AppointmentHandler) create(c *gin.Context, internal bool) {
 }
 
 func (h *AppointmentHandler) InternalGetByID(c *gin.Context) {
-	tenantID := c.Query("tenant_id")
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := internalTenant(c)
+	if !ok {
 		return
 	}
 	c.Request = c.Request.WithContext(context.WithTenantID(c.Request.Context(), tenantID))
@@ -151,7 +146,7 @@ func (h *AppointmentHandler) InternalGetByID(c *gin.Context) {
 		if errors.Is(err, services.ErrNotFound) {
 			response.NotFound(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -272,7 +267,7 @@ func (h *AppointmentHandler) Update(c *gin.Context) {
 			response.Error(c, http.StatusConflict, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -288,7 +283,7 @@ func (h *AppointmentHandler) Delete(c *gin.Context) {
 	}
 
 	if err := h.service.Delete(c.Request.Context(), id, tenantID); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -357,7 +352,7 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 			response.Paginated(c, "Appointments retrieved successfully", []*appointment.Appointment{}, page, int(limit), 0)
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -369,13 +364,8 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 // Only the internally authenticated deal service supplies the authorized lead scope.
 func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
 	dealID := c.Param("id")
-	tenantID := strings.TrimSpace(c.Query("tenant_id"))
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
-		return
-	}
-	if currentTenant, _ := context.GetTenantID(c.Request.Context()); currentTenant != "" && currentTenant != tenantID {
-		response.Forbidden(c, "access denied")
+	tenantID, ok := internalTenant(c)
+	if !ok {
 		return
 	}
 	filters := []appointment.ListFilters{{DealID: dealID}}
@@ -394,7 +384,7 @@ func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
 		for {
 			appointments, total, err := h.service.List(c.Request.Context(), tenantID, filter)
 			if err != nil {
-				response.InternalServerError(c, err.Error())
+				response.InternalError(c, err)
 				return
 			}
 			for _, a := range appointments {
@@ -440,21 +430,21 @@ func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
-	if req.TenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := internalTenantRequested(c, req.TenantID)
+	if !ok {
 		return
 	}
-	c.Request = c.Request.WithContext(context.WithTenantID(c.Request.Context(), req.TenantID))
+	c.Request = c.Request.WithContext(context.WithTenantID(c.Request.Context(), tenantID))
 	existing, err := h.service.GetByID(c.Request.Context(), id)
 	if err != nil {
 		if errors.Is(err, services.ErrNotFound) {
 			response.NotFound(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
-	if existing.TenantID != req.TenantID {
+	if existing.TenantID != tenantID {
 		response.Forbidden(c, "access denied")
 		return
 	}
@@ -509,7 +499,7 @@ func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
 			response.Error(c, http.StatusConflict, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Appointment updated", existing)
@@ -518,13 +508,21 @@ func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
 // InternalDelete remove um appointment via rota interna (admin key).
 func (h *AppointmentHandler) InternalDelete(c *gin.Context) {
 	id := c.Param("id")
+	tenantID, ok := internalTenant(c)
+	if !ok {
+		return
+	}
 	existing, err := h.service.GetByID(c.Request.Context(), id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
 	}
-	if err := h.service.Delete(c.Request.Context(), id, existing.TenantID); err != nil {
-		response.InternalServerError(c, err.Error())
+	if existing.TenantID != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+	if err := h.service.Delete(c.Request.Context(), id, tenantID); err != nil {
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Appointment deleted", nil)

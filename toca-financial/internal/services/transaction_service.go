@@ -14,6 +14,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
@@ -272,7 +273,21 @@ func manualAggregateMirrorKey(item ManualCommissionInput) manualCommissionMirror
 // linked Commission. The ordinary transaction-only endpoint remains valid,
 // while a request with commissions fails closed if no shared DB transaction is
 // configured.
+//
+// SECURITY (achado A13 da revisão de permissões de 2026-09-19): o solicitante da
+// comissão avulsa é lido do CONTEXTO autenticado (`account_id`, o mesmo valor que
+// a trilha de auditoria usa) em vez de virar mais um parâmetro. Aqui não existe
+// o conflito de chamadores que justifica o parâmetro explícito em
+// Approve/MarkPaidWithProof (onde o caminho de payout precisa dizer "sem ator"):
+// quem chama esta função é sempre a borda HTTP, com a identidade da requisição
+// já resolvida pelo middleware. Worker ou import sem identidade resulta em
+// vazio, e vazio não cria conflito de segregação de funções.
 func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, operationKey string, items []BatchCreateInput, commissions []ManualCommissionInput, retention *ManualCommissionRetentionInput) ([]BatchCreateOutput, error) {
+	requestedBy, _ := pkgcontext.GetAccountID(ctx)
+	return s.batchCreatePosting(ctx, tenantID, operationKey, requestedBy, items, commissions, retention)
+}
+
+func (s *TransactionService) batchCreatePosting(ctx context.Context, tenantID, operationKey, requestedBy string, items []BatchCreateInput, commissions []ManualCommissionInput, retention *ManualCommissionRetentionInput) ([]BatchCreateOutput, error) {
 	tenantID = strings.TrimSpace(tenantID)
 	operationKey = strings.TrimSpace(operationKey)
 	if operationKey == "" {
@@ -425,11 +440,18 @@ func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, o
 		if err := s.verifyManualCommissionCardinality(execCtx, tenantID, operationKey, normalizedCommissions, ledgerTransactionIDs, retry); err != nil {
 			return nil, err
 		}
+		// A13: quem registra o lançamento é o solicitante das comissões que ele
+		// cria — mesma regra do payout order (quem cria não aprova). Comissão de
+		// recibo entra aqui como as demais: o operador que registra o recebimento
+		// é quem pede as obrigações que ele distribui. A dispensa de autoridade
+		// financeira (admin/gestor) segue valendo na borda e é o que mantém a
+		// imobiliária de um operador só funcionando.
+		commissionRequester := strings.TrimSpace(requestedBy)
 		for i, item := range normalizedCommissions {
 			sourceID := events.DeriveNotificationID(operationKey, "manual_commission", tenantID, strconv.Itoa(i))
 			created, err := s.manualCommissionService.createWithRoleFromEventAndLedger(
 				execCtx, sourceID, item.DealID, item.BrokerID, item.ContractID,
-				item.Role, item.Percentage, item.Amount, tenantID, "", "", "", "", ledgerTransactionIDs[i], 0,
+				item.Role, item.Percentage, item.Amount, tenantID, "", "", "", "", ledgerTransactionIDs[i], 0, commissionRequester,
 			)
 			if err != nil {
 				return nil, fmt.Errorf("create manual commission %d: %w", i, err)

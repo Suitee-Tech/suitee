@@ -137,8 +137,10 @@ func (s *CommissionService) commissionByLedgerTransactionID(ctx context.Context,
 // Create cria uma commission "crua" — usado pela rota manual
 // POST /commissions. O fluxo automático (contract.signed) usa
 // CreateWithRole abaixo, que carrega role/percentage/contractID.
-func (s *CommissionService) Create(ctx context.Context, dealID, brokerID string, amount float64, tenantID string) (*commission.Commission, error) {
+func (s *CommissionService) Create(ctx context.Context, dealID, brokerID string, amount float64, tenantID, requestedBy string) (*commission.Commission, error) {
 	c := commission.New(dealID, brokerID, amount, tenantID)
+	// P1/A13 (fechamento): o autor entra no ESTADO, não só na trilha.
+	c.RequestedBy = strings.TrimSpace(requestedBy)
 	if err := s.repo.Create(ctx, c); err != nil {
 		return nil, err
 	}
@@ -155,11 +157,12 @@ func (s *CommissionService) Create(ctx context.Context, dealID, brokerID string,
 	return c, nil
 }
 
-func (s *CommissionService) CreateFromRequest(ctx context.Context, sourceEventID, dealID, brokerID string, amount float64, tenantID string) (*commission.Commission, error) {
+func (s *CommissionService) CreateFromRequest(ctx context.Context, sourceEventID, dealID, brokerID string, amount float64, tenantID, requestedBy string) (*commission.Commission, error) {
 	c := commission.New(dealID, brokerID, amount, tenantID)
+	c.RequestedBy = strings.TrimSpace(requestedBy)
 	c.SourceEventID = strings.TrimSpace(sourceEventID)
 	if c.SourceEventID == "" {
-		return s.Create(ctx, dealID, brokerID, amount, tenantID)
+		return s.Create(ctx, dealID, brokerID, amount, tenantID, requestedBy)
 	}
 	if err := s.repo.Create(ctx, c); err != nil {
 		if errors.Is(err, commission.ErrCommissionAlreadyExists) {
@@ -190,8 +193,9 @@ func (s *CommissionService) CreateFromRequest(ctx context.Context, sourceEventID
 // CreateWithRole é o construtor preferido pelo event_handler — já carrega
 // role, percentage e contract_id, e calcula NetAmount via RecomputeNet
 // (sem deductions iniciais NetAmount == GrossAmount == amount).
-func (s *CommissionService) CreateWithRole(ctx context.Context, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID string) (*commission.Commission, error) {
+func (s *CommissionService) CreateWithRole(ctx context.Context, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, requestedBy string) (*commission.Commission, error) {
 	c := commission.NewWithRole(dealID, brokerID, contractID, role, percentage, amount, tenantID)
+	c.RequestedBy = strings.TrimSpace(requestedBy)
 	if err := s.repo.Create(ctx, c); err != nil {
 		return nil, err
 	}
@@ -211,8 +215,8 @@ func (s *CommissionService) CreateWithRole(ctx context.Context, dealID, brokerID
 	return c, nil
 }
 
-func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID string, planHash string) (*commission.Commission, error) {
-	return s.createWithRoleFromEventAndLedger(ctx, sourceEventID, dealID, brokerID, contractID, role, percentage, amount, tenantID, ownerID, customerID, propertyID, planHash, "", 0)
+func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID string, planHash, requestedBy string) (*commission.Commission, error) {
+	return s.createWithRoleFromEventAndLedger(ctx, sourceEventID, dealID, brokerID, contractID, role, percentage, amount, tenantID, ownerID, customerID, propertyID, planHash, "", 0, requestedBy)
 }
 
 // CreateRentalWithRoleFromEvent creates the contractual commission while
@@ -221,11 +225,12 @@ func (s *CommissionService) CreateRentalWithRoleFromEvent(ctx context.Context, s
 	if fundingRequiredCents <= 0 {
 		return nil, errors.New("rental commission funding requirement must be positive")
 	}
-	return s.createWithRoleFromEventAndLedger(ctx, sourceEventID, dealID, brokerID, contractID, role, percentage, amount, tenantID, ownerID, customerID, propertyID, planHash, "", fundingRequiredCents)
+	return s.createWithRoleFromEventAndLedger(ctx, sourceEventID, dealID, brokerID, contractID, role, percentage, amount, tenantID, ownerID, customerID, propertyID, planHash, "", fundingRequiredCents, "")
 }
 
-func (s *CommissionService) createWithRoleFromEventAndLedger(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID, planHash, ledgerTransactionID string, fundingRequiredCents int64) (*commission.Commission, error) {
+func (s *CommissionService) createWithRoleFromEventAndLedger(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID, planHash, ledgerTransactionID string, fundingRequiredCents int64, requestedBy string) (*commission.Commission, error) {
 	c := commission.NewWithRole(dealID, brokerID, contractID, role, percentage, amount, tenantID)
+	c.RequestedBy = strings.TrimSpace(requestedBy)
 	c.OwnerID = ownerID
 	c.CustomerID = customerID
 	c.PropertyID = propertyID
@@ -382,7 +387,7 @@ func (s *CommissionService) persistLifecycleTransition(ctx context.Context, c *c
 	return s.repo.Update(ctx, c)
 }
 
-func (s *CommissionService) approve(ctx context.Context, tenantID, id, payoutOrderID string) (*commission.Commission, error) {
+func (s *CommissionService) approve(ctx context.Context, tenantID, id, payoutOrderID, actor string) (*commission.Commission, error) {
 	c, err := s.lifecycleCommission(ctx, tenantID, id, payoutOrderID)
 	if err != nil {
 		return nil, err
@@ -392,6 +397,17 @@ func (s *CommissionService) approve(ctx context.Context, tenantID, id, payoutOrd
 	// rewriting the aggregate or duplicating audit history.
 	if c.Status == commission.StatusApproved || c.Status == commission.StatusPaid {
 		return c, nil
+	}
+	// SECURITY (achado A13 da revisão de permissões de 2026-09-19): no caminho
+	// STANDALONE quem pediu a comissão não pode aprová-la. O estado carrega o
+	// autor (RequestedBy) justamente para esta comparação; a checagem fica
+	// depois do curto-circuito idempotente, porque uma repetição não exerce
+	// autoridade nova. Comissão ligada a payout order segue a segregação do
+	// payout, que é o aggregate root dela.
+	if payoutOrderID == "" {
+		if err := requireDistinctRequesterAndApprover(ctx, c.RequestedBy, actor); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.requireRentalFundingConfiguration(ctx, c); err != nil {
 		return nil, err
@@ -403,6 +419,14 @@ func (s *CommissionService) approve(ctx context.Context, tenantID, id, payoutOrd
 	}
 	if c.Status == prev {
 		return c, nil
+	}
+	// A aprovação passa a deixar o próprio aprovador no agregado: sem isso a
+	// checagem aprovador ≠ pagador não teria com o que comparar depois. Vazio
+	// (worker, comando legado) não sobrescreve dado existente.
+	if payoutOrderID == "" {
+		if trimmed := strings.TrimSpace(actor); trimmed != "" {
+			c.ApprovedBy = trimmed
+		}
 	}
 	if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
 		return nil, err
@@ -419,18 +443,21 @@ func (s *CommissionService) approve(ctx context.Context, tenantID, id, payoutOrd
 
 // Approve is only available for standalone commissions. Once linked, the
 // payout order is the aggregate root for both lifecycles.
-func (s *CommissionService) Approve(ctx context.Context, tenantID, id string) (*commission.Commission, error) {
-	return s.approve(ctx, tenantID, id, "")
+//
+// `actor` identifica quem aprova (account_id do usuário autenticado) e é o que
+// torna criador ≠ aprovador verificável — ver aprovação A13.
+func (s *CommissionService) Approve(ctx context.Context, tenantID, id, actor string) (*commission.Commission, error) {
+	return s.approve(ctx, tenantID, id, "", actor)
 }
 
 func (s *CommissionService) ApproveFromPayout(ctx context.Context, tenantID, id, payoutOrderID string) (*commission.Commission, error) {
-	return s.approve(ctx, tenantID, id, payoutOrderID)
+	return s.approve(ctx, tenantID, id, payoutOrderID, "")
 }
 
 // MarkPaidWithProof aceita um proof_url (vindo do upload em /proofs) +
 // nota opcional. Quando o caller é o webhook (sem proof), passa "" — o
 // guard payout_proof_required fica na borda HTTP.
-func (s *CommissionService) markPaidWithProof(ctx context.Context, tenantID, id, payoutOrderID, proofURL, note string) (*commission.Commission, error) {
+func (s *CommissionService) markPaidWithProof(ctx context.Context, tenantID, id, payoutOrderID, proofURL, note, actor string) (*commission.Commission, error) {
 	c, err := s.lifecycleCommission(ctx, tenantID, id, payoutOrderID)
 	if err != nil {
 		return nil, err
@@ -439,6 +466,13 @@ func (s *CommissionService) markPaidWithProof(ctx context.Context, tenantID, id,
 		return nil, err
 	}
 	if c.Status != commission.StatusPaid {
+		// SECURITY (achado A13 da revisão de permissões de 2026-09-19): em
+		// comissão STANDALONE quem aprovou não pode efetivar o pagamento. A
+		// marca de dispensa vem da borda HTTP a partir do papel autenticado,
+		// nunca do corpo da requisição.
+		if err := requireDistinctApproverAndPayer(ctx, c.ApprovedBy, actor); err != nil {
+			return nil, err
+		}
 		if err := s.requireRentalFundingConfiguration(ctx, c); err != nil {
 			return nil, err
 		}
@@ -492,25 +526,26 @@ func (s *CommissionService) markPaidWithProof(ctx context.Context, tenantID, id,
 // resolvida na borda HTTP, que é onde a confirmação manual do operador entra.
 // MarkPaidFromPayout é a liquidação automática via ordem de pagamento e
 // legitimamente não carrega comprovante próprio.
-func (s *CommissionService) MarkPaidWithProof(ctx context.Context, tenantID, id, proofURL, note string) (*commission.Commission, error) {
+//
+// `actor` é o pagador (account_id autenticado) e sustenta aprovador ≠ pagador
+// (achado A13).
+func (s *CommissionService) MarkPaidWithProof(ctx context.Context, tenantID, id, proofURL, note, actor string) (*commission.Commission, error) {
 	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
-		return s.markPaidWithProof(txCtx, tenantID, id, "", proofURL, note)
+		return s.markPaidWithProof(txCtx, tenantID, id, "", proofURL, note, actor)
 	})
 }
 
 func (s *CommissionService) MarkPaidFromPayout(ctx context.Context, tenantID, id, payoutOrderID, proofURL, note string) (*commission.Commission, error) {
 	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
-		return s.markPaidWithProof(txCtx, tenantID, id, payoutOrderID, proofURL, note)
+		return s.markPaidWithProof(txCtx, tenantID, id, payoutOrderID, proofURL, note, "")
 	})
 }
 
-// Pay é compat com handlers antigos que chamam Pay sem proof. Continua
-// usando UpdateStatus para preservar a semântica simples (não calcula
-// PaidAt). Novos fluxos devem chamar MarkPaidWithProof.
-func (s *CommissionService) Pay(ctx context.Context, tenantID, id string) error {
-	_, err := s.MarkPaidWithProof(ctx, tenantID, id, "", "")
-	return err
-}
+// SECURITY (achado A13 da revisão de permissões de 2026-09-19): o antigo
+// `Pay(ctx, tenantID, id)` era um atalho de compat sem ator e sem comprovante —
+// por construção um caminho de pagamento que escapava da segregação de funções.
+// Ele não tinha nenhum chamador (nem rota, nem teste) e foi removido; o endpoint
+// `/commissions/{id}/pay` usa MarkPaidWithProof, que carrega o pagador.
 
 func (s *CommissionService) cancel(ctx context.Context, tenantID, id, payoutOrderID, reason string) (*commission.Commission, error) {
 	c, err := s.lifecycleCommission(ctx, tenantID, id, payoutOrderID)

@@ -1,0 +1,60 @@
+== M1 — remove criador != aprovador da comissão avulsa
+   ./internal/services/ -run TestStandaloneCommissionRequesterCannotApproveAndApproverCannotPay: FALHOU (esperado)
+      --- FAIL: TestStandaloneCommissionRequesterCannotApproveAndApproverCannotPay (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-financial/internal/services	0.298s
+      FAIL
+   ./internal/handlers/ -run TestCommissionStandaloneSegregationOfDuties: FALHOU (esperado)
+      --- FAIL: TestCommissionStandaloneSegregationOfDuties (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-financial/internal/handlers	0.478s
+      FAIL
+== M2 — remove aprovador != pagador da comissão avulsa
+   ./internal/services/ -run TestStandaloneCommissionRequesterCannotApproveAndApproverCannotPay: FALHOU (esperado)
+      --- FAIL: TestStandaloneCommissionRequesterCannotApproveAndApproverCannotPay (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-financial/internal/services	0.253s
+      FAIL
+   ./internal/handlers/ -run TestCommissionStandaloneSegregationOfDuties: FALHOU (esperado)
+      --- FAIL: TestCommissionStandaloneSegregationOfDuties (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-financial/internal/handlers	0.458s
+      FAIL
+== M3 — aprovação deixa de gravar ApprovedBy (sem base de comparação para o pagador)
+   ./internal/services/ -run TestStandaloneCommissionRequesterCannotApproveAndApproverCannotPay: FALHOU (esperado)
+      --- FAIL: TestStandaloneCommissionRequesterCannotApproveAndApproverCannotPay (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-financial/internal/services	0.278s
+      FAIL
+   ./internal/handlers/ -run TestCommissionStandaloneSegregationOfDuties: FALHOU (esperado)
+      --- FAIL: TestCommissionStandaloneSegregationOfDuties (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-financial/internal/handlers	0.477s
+      FAIL
+== M4 — lançamento manual deixa de registrar o solicitante do contexto autenticado
+   ./internal/services/ -run TestBatchCreatePostingRecordsRequesterFromAuthenticatedContext: FALHOU (esperado)
+      --- FAIL: TestBatchCreatePostingRecordsRequesterFromAuthenticatedContext (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-financial/internal/services	0.379s
+      FAIL
+== M5 — comissão volta a renderizar a recusa de SoD como 400
+   ./internal/handlers/ -run TestSegregationOfDutiesErrorsRenderAsConflict|TestCommissionStandaloneSegregationOfDuties: FALHOU (esperado)
+      --- FAIL: TestCommissionStandaloneSegregationOfDuties (0.00s)
+      --- FAIL: TestSegregationOfDutiesErrorsRenderAsConflict (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-financial/internal/handlers	0.468s
+      FAIL
+== M6 — saque volta a renderizar a recusa de SoD como 500
+   ./internal/handlers/ -run TestSegregationOfDutiesErrorsRenderAsConflict: FALHOU (esperado)
+      --- FAIL: TestSegregationOfDutiesErrorsRenderAsConflict (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-financial/internal/handlers	0.465s
+      FAIL
+== M7 — repasse volta a renderizar a recusa de SoD como 500
+   ./internal/handlers/ -run TestTransferProcessSoDMapsToHTTP409: FALHOU (esperado)
+      --- FAIL: TestTransferProcessSoDMapsToHTTP409 (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-financial/internal/handlers	0.471s
+      FAIL
+
+Todas as 7 mutações foram detectadas; arquivos restaurados de /var/folders/71/43q4vbjs7bq6skbbs5vgg6jm0000gn/T/a13-mutations-fym3zi4n.

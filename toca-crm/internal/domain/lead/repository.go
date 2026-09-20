@@ -87,17 +87,50 @@ type LeadFilter struct {
 
 type Repository interface {
 	Create(ctx context.Context, l *Lead) error
-	GetByID(ctx context.Context, id string) (*Lead, error)
+	// GetByID resolve o lead **dentro do tenant informado**.
+	//
+	// SECURITY: o tenant é parâmetro obrigatório de propósito. Antes ele era
+	// omitido e a query filtrava só por `id`, o que permitia a um usuário de um
+	// tenant ler o lead de outro conhecendo o UUID (achado C9 da revisão de
+	// permissões de 2026-09-19). Não reintroduza um caminho sem tenant: fluxos
+	// legitimamente cross-tenant (workers/eventos) devem passar o tenant do
+	// payload — nunca "".
+	GetByID(ctx context.Context, tenantID, id string) (*Lead, error)
+	// GetByIDAnyTenant resolve o lead **sem** filtro de tenant.
+	//
+	// SECURITY: use apenas quando a autorização for provada por outro meio,
+	// imediatamente após a leitura. Casos legítimos hoje:
+	//
+	//   - portal do cliente (visitLead com client=true): valida a identidade do
+	//     titular (account id ou e-mail) logo depois, e o tenant do token de um
+	//     cliente OTP é a própria conta local dele — pode divergir do tenant da
+	//     empresa dona do lead;
+	//
+	// Nunca exponha este caminho a uma rota de operador, nem o use como atalho
+	// quando o tenant do chamador está disponível.
+	GetByIDAnyTenant(ctx context.Context, id string) (*Lead, error)
 	GetByEmail(ctx context.Context, tenantID, email string) (*Lead, error)
 	GetByPhone(ctx context.Context, tenantID, phone string) (*Lead, error)
 	GetByDisplayID(ctx context.Context, tenantID, displayID string) (*Lead, error)
 	ListByAccountID(ctx context.Context, tenantID, accountID string, limit int64) ([]*Lead, error)
 	FindByAccountID(ctx context.Context, accountID string, limit int64) ([]*Lead, error)
-	FindByEmailGlobal(ctx context.Context, email string, limit int64) ([]*Lead, error)
+	// FindByEmailAnyTenant resolve leads pelo e-mail SEM filtro de tenant.
+	//
+	// SECURITY (achado A19): use apenas quando a autorização vier da posse do
+	// e-mail (portal do cliente, cujo token traz o e-mail verificado e cujo
+	// tenant é a própria conta local — pode divergir do tenant da empresa).
+	// Nunca exponha este caminho a uma rota de operador.
+	FindByEmailAnyTenant(ctx context.Context, email string, limit int64) ([]*Lead, error)
+	// Update grava o agregado no tenant do próprio lead (`l.TenantID`).
+	// SECURITY: a query inclui `AND tenant_id = $` — um agregado carregado
+	// fora do tenant não pode ser gravado por engano (defesa em profundidade
+	// do achado C9).
 	Update(ctx context.Context, l *Lead) error
 	Patch(ctx context.Context, leadID, tenantID string, expected *LeadExpectedVersion, updates map[string]interface{}) (*Lead, bool, error)
 	AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error)
-	Delete(ctx context.Context, id string) error
+	// Delete remove (soft delete) o lead **dentro do tenant informado**.
+	// SECURITY: mesmo contrato de GetByID — ver comentário acima.
+	Delete(ctx context.Context, tenantID, id string) error
 	List(ctx context.Context, tenantID string, filter LeadFilter) ([]*Lead, int64, error)
 	ListUnassigned(ctx context.Context, tenantID string, limit int64) ([]*Lead, error)
 	CountUnassigned(ctx context.Context, tenantID string) (int64, error)

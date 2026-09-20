@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,8 +53,12 @@ func (r *invitationPostgresRepository) GetByEmailAndCompany(ctx context.Context,
 	return &invite, nil
 }
 
-func (r *invitationPostgresRepository) UpdateStatus(ctx context.Context, id, status string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.invitations SET status = $1, metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)), updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", status, id)
+func (r *invitationPostgresRepository) UpdateStatus(ctx context.Context, companyID, id, status string) error {
+	companyID = strings.TrimSpace(companyID)
+	if companyID == "" {
+		return fmt.Errorf("invitation not found: tenant context required")
+	}
+	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.invitations SET status = $1, metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)), updated_at = NOW() WHERE id = $2 AND company_id = $3 AND deleted_at IS NULL", status, id, companyID)
 	return err
 }
 

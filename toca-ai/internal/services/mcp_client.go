@@ -8,6 +8,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -42,6 +43,24 @@ type MCPSession struct {
 	// sessão ou de uma que veio depois do transporte já ter morrido.
 	id      string
 	callSeq int
+
+	// closing marca o encerramento PEDIDO por nós (`defer session.Close()` no
+	// handler). O stream SSE cai nos dois casos — fechamento intencional e queda
+	// real — e o hook `OnConnectionLost` não distingue um do outro: sem o
+	// marcador, todo fim de request virava `ERROR mcp stream sse caiu:
+	// context canceled` no log, ruído que esconde a queda de verdade.
+	closing *atomic.Bool
+}
+
+// streamLossIsAnAlarm diz se a perda do stream SSE é um ALARME ou apenas o
+// encerramento que nós mesmos pedimos.
+//
+// O stream cai nos dois casos e o SDK não distingue um do outro. Sem esta
+// separação, cada fim de request (o handler fecha a sessão em `defer`) gerava
+// `ERROR mcp stream sse caiu: context canceled` — ruído que esconde a queda
+// real, que é justamente a informação que o hook existe para dar.
+func streamLossIsAnAlarm(closing *atomic.Bool) bool {
+	return closing == nil || !closing.Load()
 }
 
 func errString(err error) string {
@@ -67,7 +86,15 @@ type MCPClient struct {
 }
 
 func (s *MCPSession) Close() error {
-	if s == nil || s.c == nil {
+	if s == nil {
+		return nil
+	}
+	// Marca ANTES de qualquer saída antecipada: o encerramento é intencional
+	// mesmo quando não há cliente para fechar.
+	if s.closing != nil {
+		s.closing.Store(true)
+	}
+	if s.c == nil {
 		return nil
 	}
 	return s.c.Close()
@@ -139,6 +166,8 @@ func (c *MCPClient) Connect(ctx context.Context, tenantID, authToken string) (*M
 	// dono do ciclo.
 	sessionCtx := context.WithoutCancel(ctx)
 
+	closing := &atomic.Bool{}
+
 	// Retry com backoff: conexões simultâneas (listTools + chat) podem colidir
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -166,6 +195,11 @@ func (c *MCPClient) Connect(ctx context.Context, tenantID, authToken string) (*M
 		// é indistinguível de um cliente usando sessão errada — o sintoma dos
 		// dois é o mesmo timeout de 60s no CallTool.
 		mcpClient.OnConnectionLost(func(err error) {
+			if !streamLossIsAnAlarm(closing) {
+				logger.Info("mcp sessão encerrada pelo handler",
+					"endpoint", endpoint, "motivo", errString(err))
+				return
+			}
 			logger.Error("mcp stream sse caiu", "endpoint", endpoint, "erro", errString(err))
 		})
 
@@ -193,7 +227,7 @@ func (c *MCPClient) Connect(ctx context.Context, tenantID, authToken string) (*M
 			continue
 		}
 
-		return &MCPSession{c: mcpClient, id: uuid.NewString()[:8]}, nil
+		return &MCPSession{c: mcpClient, id: uuid.NewString()[:8], closing: closing}, nil
 	}
 
 	return nil, fmt.Errorf("mcp connect failed after 3 attempts: %w", lastErr)

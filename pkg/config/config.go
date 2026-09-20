@@ -182,11 +182,21 @@ func resolveServiceURI(appEnv, appMode, dbURI, configured string) (string, error
 	return serviceURI, nil
 }
 
-func isRelease(appEnv, appMode string) bool {
+// IsReleaseEnv é o critério ÚNICO de "ambiente de release" (APP_MODE=release ou
+// APP_ENV=production|prod). Achado M16 da revisão de permissões de 2026-09-19:
+// cada serviço repetia a própria cópia do critério, e uma divergência bastava
+// para deixar Swagger/métricas expostos em produção. Exportado para que os
+// gates de documentação (pkg/apidocs) e de proxies confiáveis
+// (pkg/middleware) usem exatamente a mesma regra da validação de CORS/DB.
+func IsReleaseEnv(appEnv, appMode string) bool {
 	if strings.EqualFold(appMode, "release") {
 		return true
 	}
 	return strings.EqualFold(appEnv, "production") || strings.EqualFold(appEnv, "prod")
+}
+
+func isRelease(appEnv, appMode string) bool {
+	return IsReleaseEnv(appEnv, appMode)
 }
 
 func splitAndTrim(value string) []string {

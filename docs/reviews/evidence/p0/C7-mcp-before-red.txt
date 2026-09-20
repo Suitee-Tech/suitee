@@ -1,0 +1,19 @@
+=== C7 toca-mcp — ANTES da correção: teste-scratch replicando a fiação antiga ===
+O arquivo zz_scratch_oldpath_test.go (removido depois) copiava o WithSSEContextFunc antigo
+(main.go:2048-2056) numa rota /mcp/sse SEM middleware: tenant do header X-Tenant-Id,
+papel de decodeJWTClaims (payload em base64, assinatura ignorada).
+O teste passa a valer apenas como demonstração: ele ESPERA 401 e falha no código antigo.
+
+$ cd /Users/macbookair/toca/toca-mcp && go test -run TestScratchCaminhoAntigo -v ./...
+
+=== RUN   TestScratchCaminhoAntigoAceitaTokenForjado
+=== RUN   TestScratchCaminhoAntigoAceitaTokenForjado/sem_token_nenhum
+    zz_scratch_oldpath_test.go:84: caminho ANTIGO ACEITOU a requisição (esperado 401): status=200 body={"permission":"","role":"","tenant":"victim","write_allowed":false}
+=== RUN   TestScratchCaminhoAntigoAceitaTokenForjado/token_com_assinatura_inválida_e_papel_forjado
+    zz_scratch_oldpath_test.go:84: caminho ANTIGO ACEITOU a requisição (esperado 401): status=200 body={"permission":"","role":"admin","tenant":"victim","write_allowed":true}
+--- FAIL: TestScratchCaminhoAntigoAceitaTokenForjado (0.00s)
+    --- FAIL: TestScratchCaminhoAntigoAceitaTokenForjado/sem_token_nenhum (0.00s)
+    --- FAIL: TestScratchCaminhoAntigoAceitaTokenForjado/token_com_assinatura_inválida_e_papel_forjado (0.00s)
+FAIL
+FAIL	toca-mcp	0.534s
+FAIL

@@ -1,0 +1,51 @@
+== M6: validação de papel sai do PATCH ==
+OK  M6 validação de papel → vermelho comprovado
+      --- FAIL: TestUpdateCompanyMember_ValidatesFunctionalRoleAgainstCatalog (0.00s)
+          update_member_p2_test.go:56: papel fora do catálogo deveria ser recusado, veio: <nil>
+OK  M6 validação de papel → restaurado, verde
+== M6: autoridade de admin sai do PATCH ==
+OK  M6 autoridade → vermelho comprovado
+      --- FAIL: TestUpdateCompanyMember_RequiresCompanyAdminAuthority (0.00s)
+          update_member_p2_test.go:83: membro comum não pode alterar vínculo de outro; veio: <nil>
+OK  M6 autoridade → restaurado, verde
+== M6: proteção do dono/self sai ==
+OK  M6 proteção self → vermelho comprovado
+      --- FAIL: TestUpdateCompanyMember_ProtectsOwnerAndSelfChanges (0.00s)
+          update_member_p2_test.go:102: ninguém altera o próprio vínculo (auto-elevação/auto-bloqueio)
+OK  M6 proteção self → restaurado, verde
+== M7: suspensão deixa de ser durável (TTL do token) ==
+OK  M7 suspensão durável → vermelho comprovado
+      --- FAIL: TestUpdateCompanyMember_SuspendsMembershipAndRevokesToken (0.00s)
+          update_member_p2_test.go:160: marca de SUSPENSÃO tem TTL 1h0m0s; deveria ser durável (0)
+OK  M7 suspensão durável → restaurado, verde
+== M7: reativação não limpa a marca ==
+OK  M7 reativação limpa marca → vermelho comprovado
+      --- FAIL: TestUpdateCompanyMember_ReactivatesAndClearsMark (0.00s)
+          update_member_p2_test.go:188: marca de suspensão não foi limpa: []
+OK  M7 reativação limpa marca → restaurado, verde
+== M7: login deixa de checar IsActive ==
+OK  M7 login IsActive → vermelho comprovado
+      --- FAIL: TestLogin_DeniesDeactivatedAccount (0.00s)
+          inactive_identity_p2_test.go:45: login de conta desativada devolveu <nil>, want ErrAccountInactive
+OK  M7 login IsActive → restaurado, verde
+== M7: switch-context deixa de checar vínculo ativo ==
+OK  M7 switch-context → vermelho comprovado
+OK  M7 switch-context → restaurado, verde
+== M6: grupo volta a aceitar papel fora do catálogo ==
+OK  M6 grupo vs catálogo → vermelho comprovado
+      --- FAIL: TestAddMemberToGroup_LegacyCustomGroupFailsClosed (0.00s)
+          update_member_p2_test.go:287: grupo sem papel de catálogo não pode ser aplicado ao membro
+OK  M6 grupo vs catálogo → restaurado, verde
+== M6: detecção de grupo default volta a ser por RoleID ==
+OK  M6 default explícito → vermelho comprovado
+      --- FAIL: TestGroupDefaultDetectionIsExplicit (0.00s)
+          update_member_p2_test.go:328: renomeação ignorada em grupo custom: "Custom"
+OK  M6 default explícito → restaurado, verde
+== M6+M7: rota PATCH removida do router ==
+OK  M6/M7 rota PATCH → vermelho comprovado
+      --- FAIL: TestCompanyRoutes_RequireManageMembersPermission (0.07s)
+              company_permission_a8_test.go:209: rota de gestão sem `company:manage_members` respondeu 404: 404 page not found
+OK  M6/M7 rota PATCH → restaurado, verde
+
+total OK: 20
+total FALHOU: 0

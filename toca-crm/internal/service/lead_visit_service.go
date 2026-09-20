@@ -33,7 +33,22 @@ var ErrVisitInvalid = errors.New("Informe uma data e horários válidos para a v
 var ErrVisitClosed = errors.New("Esta visita foi encerrada. Solicite uma nova visita.")
 
 func (s *LeadService) visitLead(ctx context.Context, id string, client bool) (*lead.Lead, error) {
-	l, err := s.repo.GetByID(ctx, id)
+	// SECURITY (achado C9): o caminho do operador é tenant-scoped. O portal do
+	// cliente NÃO é — a identidade dele é provada por account id/e-mail logo
+	// abaixo, e o tenant de um token OTP de cliente é a própria conta local
+	// dele (pode divergir do tenant da empresa dona do lead). Por isso o
+	// escape hatch explícito GetByIDAnyTenant.
+	var l *lead.Lead
+	var err error
+	if client {
+		l, err = s.repo.GetByIDAnyTenant(ctx, id)
+	} else {
+		tenantID, terr := tenantFromContext(ctx)
+		if terr != nil {
+			return nil, ErrVisitNotFound
+		}
+		l, err = s.repo.GetByID(ctx, tenantID, id)
+	}
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrVisitNotFound
@@ -137,7 +152,8 @@ func (s *LeadService) buildCalendarVisit(ctx context.Context, l *lead.Lead, prop
 	}
 	agentName := "Corretor responsável"
 	if s.brokerRepo != nil && l.AssignedBrokerID != "" {
-		if broker, err := s.brokerRepo.GetByID(ctx, l.AssignedBrokerID); err == nil && broker != nil {
+		// A19: tenant do próprio lead (fonte de verdade), como no overview.
+		if broker, err := s.brokerRepo.GetByID(ctx, l.TenantID, l.AssignedBrokerID); err == nil && broker != nil {
 			agentName = broker.Name
 		}
 	}

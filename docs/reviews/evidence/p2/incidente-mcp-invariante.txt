@@ -1,0 +1,14 @@
+# Invariante: serviço que inicializa JWKS precisa de SUPABASE_URL/JWKS no compose
+# scripts/check-jwks-service-env (ligado ao make check)
+
+=== estado limpo ===
+check-jwks-service-env: ok (12 serviços inicializam JWKS, todos com configuração do Supabase)
+
+=== mutação: SUPABASE_URL removido do toca-mcp (o incidente) ===
+docker-compose.yml: serviço "toca-mcp" inicializa JWKS mas não recebe SUPABASE_URL/SUPABASE_JWKS_URL — as rotas autenticadas por JWT respondem 401
+
+check-jwks-service-env: 1 violação(ões)
+exit status 1
+
+=== restaurado ===
+check-jwks-service-env: ok (12 serviços inicializam JWKS, todos com configuração do Supabase)

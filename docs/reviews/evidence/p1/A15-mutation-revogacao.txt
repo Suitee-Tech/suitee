@@ -1,0 +1,52 @@
+== P1/A15 — revogação de vínculo (remoção de membro não invalidava o token) ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A15
+Comandos:
+  cd pkg && go test ./auth/ -run 'TestMiddleware_|TestRevocation|TestMembership' -count=1
+  cd toca-auth && go test ./internal/service/ -run TestRemoveMemberFromCompany -count=1
+
+################################################################
+M1 — middleware deixa de consultar a revogação (comportamento antigo:
+     token do removido continua valendo até expirar)
+################################################################
+mutação aplicada
+--- FAIL: TestMiddleware_RejectsRevokedMembership (0.20s)
+    revocation_test.go:194: vínculo revogado deveria dar 401, veio 200: 
+FAIL
+FAIL	github.com/oginoino/toca/pkg/auth	1.128s
+FAIL
+
+################################################################
+M2 — remoção de membro deixa de gravar a marca de revogação
+################################################################
+mutação aplicada
+--- FAIL: TestRemoveMemberFromCompany_RevokesMembership (0.00s)
+    membership_revocation_test.go:69: vínculo removido sem marcar revogação: [] (esperado revoked:company-1:member-1)
+FAIL
+FAIL	github.com/oginoino/toca-auth/internal/service	1.608s
+FAIL
+
+################################################################
+### restaurado — suítes de volta ###
+################################################################
+--- suítes após restaurar ---
+ok  	github.com/oginoino/toca/pkg/audit	0.442s
+ok  	github.com/oginoino/toca/pkg/auth	0.852s
+ok  	github.com/oginoino/toca/pkg/captacao	0.436s
+pkg ok=20
+ok  	github.com/oginoino/toca-auth/internal/api/v1/handlers	0.621s
+ok  	github.com/oginoino/toca-auth/internal/api/v1/routes	1.453s
+ok  	github.com/oginoino/toca-auth/internal/domain/preferences	0.244s
+ok  	github.com/oginoino/toca-auth/internal/domain/user	0.430s
+ok  	github.com/oginoino/toca-auth/internal/infrastructure/supabase	0.408s
+ok  	github.com/oginoino/toca-auth/internal/service	0.502s
+
+--- verificador contra Redis real (gated por REDIS_URI) ---
+ok  	github.com/oginoino/toca/pkg/auth	0.843s
+
+################################################################
+### P1/A15 continuação — troca de papel (rodada 9) ###
+################################################################
+Ver A15b-mutation-troca-papel.txt: a marca de revogação passou a ser gravada
+também quando o PAPEL do membro muda (o token carrega functional_role), e só
+então — a primeira atribuição (convite/entrada) não marca, para não derrubar o
+recém-chegado.

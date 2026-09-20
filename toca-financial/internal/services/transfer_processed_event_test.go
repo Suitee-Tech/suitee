@@ -147,7 +147,9 @@ func TestTransferService_Process_NoBus_NoError(t *testing.T) {
 	// Service criado SEM event bus — Process não deve falhar nem publicar.
 	svc := NewTransferService(repo)
 
-	if err := svc.Process(ctx, "tenant-A", owner.ID, "admin", "Admin"); err != nil {
+	// P1/A13: quem aprovou ("admin") não efetiva o pagamento — o ator do
+	// Process é outro operador (segregação de funções).
+	if err := svc.Process(ctx, "tenant-A", owner.ID, "operator-2", "Operator 2"); err != nil {
 		t.Fatalf("Process without bus should still succeed, got %v", err)
 	}
 }

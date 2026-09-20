@@ -11,15 +11,15 @@ import (
 
 func statementFixtureWithDeductions() *MonthlyStatement {
 	return &MonthlyStatement{
-		TenantID:       "tenant-1",
-		OwnerLeadID:    "owner-1",
-		Year:           2026,
-		Month:          10,
-		ReferenceMonth: "2026-10",
-		GrossRent:      4128,
-		AdminFeeAmount: 412,
+		TenantID:              "tenant-1",
+		OwnerLeadID:           "owner-1",
+		Year:                  2026,
+		Month:                 10,
+		ReferenceMonth:        "2026-10",
+		GrossRent:             4128,
+		AdminFeeAmount:        412,
 		MaintenanceDeductions: 130,
-		NetAmount:      3586,
+		NetAmount:             3586,
 		FlowSummaries: []StatementFlowSummary{{
 			Flow:                  "rent",
 			TransferCount:         1,

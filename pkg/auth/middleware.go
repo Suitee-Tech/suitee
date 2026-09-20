@@ -27,6 +27,12 @@ const (
 )
 
 type AppMetadata struct {
+	// AccountID é a IDENTIDADE (conta local do produto). P2/M9: antes o
+	// `tenant_id` fazia as vezes de identidade para `cliente` (o convite de
+	// cliente guardava a conta local ali), então `/me`, `/lgpd/me/account` e a
+	// checagem de vínculo operavam sobre o id da EMPRESA. Agora a identidade tem
+	// claim própria e `tenant_id` volta a significar só tenant.
+	AccountID        string   `json:"account_id,omitempty"`
 	TenantID         string   `json:"tenant_id,omitempty"`
 	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
 	Permission       string   `json:"permission,omitempty"`
@@ -131,7 +137,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				tokenString = c.Query("token")
 				if tokenString != "" {
 					logger.Warn("WebSocket auth via ?token= is deprecated, use Sec-WebSocket-Protocol: Bearer.<jwt>", map[string]interface{}{
-						"path":     path,
+						"path":      path,
 						"client_ip": c.ClientIP(),
 					})
 				}
@@ -215,12 +221,23 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			if accountID == "" && claims.Subject != "" {
 				accountID = claims.Subject
 			}
-			// Portal cliente (OTP): o app_metadata.tenant_id é a CONTA LOCAL
-			// (reutilizada do convite) — o sub é o usuário Supabase e pode
-			// divergir do account local. Sem isso o /auth/me (e as demais
-			// rotas) retorna "account not found" para clientes/proprietários.
-			if claims.AppMetadata != nil && claims.AppMetadata.FunctionalRole == "cliente" && claims.AppMetadata.TenantID != "" {
+			// Portal cliente (OTP): a conta local pode divergir do `sub` do
+			// Supabase, então a identidade vem da claim DEDICADA
+			// (`app_metadata.account_id`), não do tenant (P2/M9).
+			if claims.AppMetadata != nil && claims.AppMetadata.AccountID != "" {
+				accountID = claims.AppMetadata.AccountID
+			} else if claims.AppMetadata != nil && claims.AppMetadata.FunctionalRole == "cliente" && claims.AppMetadata.TenantID != "" {
+				// Transição: tokens emitidos ANTES do P2/M9 guardavam a conta local
+				// em `tenant_id`. Continuam válidos até expirar (1h), com aviso
+				// para que a frota saia do formato antigo — sem isso, todo cliente
+				// logado no momento do deploy veria "account not found".
 				accountID = claims.AppMetadata.TenantID
+				logger.Warn("auth.legacy_cliente_account_claim", map[string]interface{}{
+					"event":      "auth.legacy_cliente_account_claim",
+					"account_id": accountID,
+					"path":       path,
+					"hint":       "token emitido antes do P2/M9: a identidade vinha de app_metadata.tenant_id; expira em até 1h",
+				})
 			}
 
 			if strings.TrimSpace(accountID) == "" {
@@ -252,8 +269,46 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				}
 			}
 
-			// Store user info in context
+			// P1/A15 — vínculo revogado (membro removido da empresa, papel
+			// alterado): o access token continua válido até expirar, então a
+			// remoção precisa de um ponto de checagem por requisição. A chave é
+			// escrita pelo toca-auth no ato da remoção e tem TTL do tamanho do
+			// token.
+			//
+			// Fail-open DELIBERADO em falha do Redis: isto é uma mitigação
+			// suplementar (a autorização por permissão, essa sim, falha fechada),
+			// e derrubar todo o tráfego autenticado por indisponibilidade de cache
+			// seria pior que a janela de até 1h que o mecanismo cobre. A falha fica
+			// registrada para alarme.
+			if checker := RevocationCheckerFromEnv(); checker != nil && tenantID != "" && accountID != "" {
+				revoked, rerr := checker.IsRevoked(c.Request.Context(), tenantID, accountID)
+				if rerr != nil {
+					logger.Warn("auth.revocation_check_failed", map[string]interface{}{
+						"event":      "auth.revocation_check_failed",
+						"tenant_id":  tenantID,
+						"account_id": accountID,
+						"error":      rerr.Error(),
+					})
+				} else if revoked {
+					logger.Warn("auth.membership_revoked", map[string]interface{}{
+						"event":      "auth.membership_revoked",
+						"tenant_id":  tenantID,
+						"account_id": accountID,
+						"path":       path,
+					})
+					response.Unauthorized(c, "membership revoked: sign in again")
+					c.Abort()
+					return
+				}
+			}
+
+			// Store user info in context.
+			//
+			// B9: além de `user_id`, publica `account_id` com o MESMO valor. Havia
+			// handler lendo `c.GetString("account_id")` (que o middleware nunca
+			// gravava) e degradando em silêncio para uma checagem mais fraca.
 			c.Set("user_id", accountID)
+			c.Set("account_id", accountID)
 			c.Set("email", claims.Email)
 			c.Set("name", claims.Name)
 			c.Set("avatar_url", claims.AvatarURL)
@@ -362,6 +417,26 @@ func getAdminLimiter() *adminRateLimiter {
 	return adminLimiter
 }
 
+// SetAdminRateLimitForTest troca o limitador de /admin por um com a cota
+// indicada e devolve a função de restauração. Existe porque a cota é resolvida
+// uma única vez por processo (sync.Once): sem esta costura um teste de rota não
+// consegue provar de forma determinística que a guarda aplica o limite — o
+// primeiro teste do pacote a passar por uma rota interna congela a cota.
+//
+// Uso: defer auth.SetAdminRateLimitForTest(3)()
+func SetAdminRateLimitForTest(perMin float64) func() {
+	if perMin <= 0 {
+		perMin = 60
+	}
+	previous := getAdminLimiter()
+	adminLimiter = &adminRateLimiter{
+		buckets:  map[string]*adminBucket{},
+		capacity: perMin,
+		refill:   perMin / 60.0,
+	}
+	return func() { adminLimiter = previous }
+}
+
 // allow returns true if the IP has tokens available; false if rate-limited.
 func (r *adminRateLimiter) allow(ip string) bool {
 	r.mu.Lock()
@@ -425,10 +500,16 @@ func RequireInternalKey() gin.HandlerFunc {
 		expected := os.Getenv("INTERNAL_API_KEY")
 		provided := c.GetHeader("X-Internal-Key")
 
+		// Chaves NOMEADAS (INTERNAL_SERVICE_KEYS) têm precedência: permitem
+		// vincular a credencial a um serviço e, opcionalmente, a uma allowlist de
+		// tenants (achado A3). A chave compartilhada continua valendo como
+		// identidade "legacy" para não quebrar a frota durante a migração.
+		identity, named := ResolveServiceIdentity(provided)
+
 		// Constant-time comparison protects against timing attacks even
 		// though the surface is small. Empty expected key is always a deny.
-		valid := expected != "" &&
-			subtle.ConstantTimeCompare([]byte(expected), []byte(provided)) == 1
+		valid := named ||
+			(expected != "" && subtle.ConstantTimeCompare([]byte(expected), []byte(provided)) == 1)
 
 		if !valid {
 			logger.Warn("admin.access_denied", map[string]interface{}{
@@ -449,8 +530,14 @@ func RequireInternalKey() gin.HandlerFunc {
 			"ip":              ip,
 			"path":            path,
 			"method":          method,
+			"service":         identity.Name,
+			"legacy_key":      identity.Legacy,
 			"key_fingerprint": internalKeyFingerprint(provided),
 		})
+
+		// Registra a identidade para que handlers internos possam resolver o
+		// tenant pelo credencial (auth.ResolveTenantForInternalRequest).
+		setServiceContext(c, identity)
 		c.Next()
 	}
 }
@@ -523,16 +610,42 @@ func RequireFunctionalRole(roles ...string) gin.HandlerFunc {
 	}
 }
 
+// RejectFunctionalRole barra os papéis listados.
+//
+// P2/M2 — antes esta guarda era FAIL-OPEN: sem `functional_role` no contexto
+// (claim ausente ou vazia) ela simplesmente deixava passar, então um token sem
+// papel atravessava grupos marcados como "de operador" (`/companies`, `/deals`,
+// `/channels`, ...). Agora falha fechado — com UMA exceção deliberada: perfil
+// root (owner/admin), que legitimamente pode não carregar papel funcional e já
+// tem bypass registrado em `auth.permission_bypass` (mesma decisão do
+// RequirePermission).
 func RejectFunctionalRole(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		roleVal, exists := c.Get("functional_role")
-		if !exists {
-			c.Next()
-			return
-		}
 		roleStr, ok := roleVal.(string)
-		if !ok || roleStr == "" {
-			c.Next()
+		if !exists || !ok || strings.TrimSpace(roleStr) == "" {
+			// Requisição NÃO autenticada (o middleware de auth libera por
+			// whitelist caminhos públicos como /health, /metrics, webhooks e
+			// login): não há papel a rejeitar aqui, e negar derrubaria os probes
+			// de infraestrutura — foi exatamente o que aconteceu quando o
+			// fail-closed do achado M2 entrou em produção
+			// (`/health`/`/metrics` respondendo 403 e o container ficando
+			// unhealthy). A guarda do achado M2 vale para quem ESTÁ autenticado:
+			// token válido sem papel não passa por grupo de operador.
+			if _, authenticated := c.Get("user_id"); !authenticated {
+				c.Next()
+				return
+			}
+			profile, _ := c.Get("permission")
+			profileStr, _ := profile.(string)
+			if IsRootProfile(profileStr) {
+				tenantID := c.GetString("tenant_id")
+				auditRootBypass(c.Request.Context(), tenantID, profileStr, "RejectFunctionalRole")
+				c.Next()
+				return
+			}
+			denyAuthz(c, "no functional role assigned", strings.Join(roles, "|"))
+			c.Abort()
 			return
 		}
 		for _, r := range roles {
@@ -610,8 +723,20 @@ func RequirePermissionOrInternalKey(provider PermissionProvider, requiredPermiss
 // decide o que fazer (geralmente outro errro contextual). Defaults
 // defensivos: sem tenant, profile, role, ou provider → false.
 func HasPermission(c *gin.Context, provider PermissionProvider, permission string) bool {
-	if permission == "" {
-		return true // empty permission = qualquer caller passou pelo middleware base
+	if strings.TrimSpace(permission) == "" {
+		// P2/B3 — contrato endurecido. Permissão vazia significa "só autenticação"
+		// nas rotas que usam `RequirePermission(provider, "")` de propósito; aqui,
+		// como chamada DENTRO de um handler, vazio é quase sempre engano (o autor
+		// queria exigir algo e passou a constante errada). Continua devolvendo true
+		// para não mudar rota existente, mas deixa rastro para o engano aparecer
+		// em log/observabilidade em vez de virar um `true` silencioso.
+		logger.Warn("authz.empty_permission_check",
+			"event", "authz.empty_permission_check",
+			"path", c.Request.URL.Path,
+			"method", c.Request.Method,
+			"hint", "HasPermission com permissão vazia = apenas autenticação; confirme que é intencional",
+		)
+		return true
 	}
 	tenantIDVal, exists := c.Get("tenant_id")
 	if !exists {
@@ -656,7 +781,7 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 	return func(c *gin.Context) {
 		tenantIDVal, exists := c.Get("tenant_id")
 		if !exists {
-			response.Forbidden(c, "permission denied: tenant not found")
+			denyAuthz(c, "tenant not found", requiredPermission)
 			c.Abort()
 			return
 		}
@@ -664,7 +789,7 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 
 		userProfileVal, exists := c.Get("permission")
 		if !exists {
-			response.Forbidden(c, "permission denied: profile not found")
+			denyAuthz(c, "profile not found", requiredPermission)
 			c.Abort()
 			return
 		}
@@ -695,7 +820,7 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 
 		// Empty functional role means they haven't switched context properly or are just logging in
 		if functionalRole == "" {
-			response.Forbidden(c, "permission denied: no functional role assigned")
+			denyAuthz(c, "no functional role assigned", requiredPermission)
 			c.Abort()
 			return
 		}
@@ -709,14 +834,14 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 
 		// Fetch dynamic permissions for the tenant
 		if provider == nil {
-			response.Forbidden(c, "permission denied: permission provider not configured")
+			denyAuthz(c, "permission provider not configured", requiredPermission)
 			c.Abort()
 			return
 		}
 
 		rolesMap, err := provider.GetRolesMap(c.Request.Context(), tenantID, requiredPermission)
 		if err != nil || rolesMap == nil {
-			response.Forbidden(c, "permission denied: no permissions configured for tenant")
+			denyAuthz(c, "no permissions configured for tenant", requiredPermission)
 			c.Abort()
 			return
 		}
@@ -726,7 +851,7 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 			return
 		}
 
-		response.Forbidden(c, "permission denied: insufficient permissions")
+		denyAuthz(c, "role lacks the required permission", requiredPermission)
 		c.Abort()
 	}
 }
@@ -735,7 +860,7 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 	return func(c *gin.Context) {
 		tenantIDVal, exists := c.Get("tenant_id")
 		if !exists {
-			response.Forbidden(c, "permission denied: tenant not found")
+			denyAuthz(c, "tenant not found", strings.Join(perms, "|"))
 			c.Abort()
 			return
 		}
@@ -743,7 +868,7 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 
 		userProfileVal, exists := c.Get("permission")
 		if !exists {
-			response.Forbidden(c, "permission denied: profile not found")
+			denyAuthz(c, "profile not found", strings.Join(perms, "|"))
 			c.Abort()
 			return
 		}
@@ -762,7 +887,7 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 		}
 
 		if functionalRole == "" {
-			response.Forbidden(c, "permission denied: no functional role assigned")
+			denyAuthz(c, "no functional role assigned", strings.Join(perms, "|"))
 			c.Abort()
 			return
 		}
@@ -773,7 +898,7 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 		}
 
 		if provider == nil {
-			response.Forbidden(c, "permission denied: permission provider not configured")
+			denyAuthz(c, "permission provider not configured", strings.Join(perms, "|"))
 			c.Abort()
 			return
 		}
@@ -793,7 +918,7 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 			}
 		}
 
-		response.Forbidden(c, "permission denied: insufficient permissions")
+		denyAuthz(c, "role lacks any of the required permissions", strings.Join(perms, "|"))
 		c.Abort()
 	}
 }

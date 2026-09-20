@@ -19,7 +19,7 @@ func TestForgotPasswordRedirectsToResetPasswordPage(t *testing.T) {
 	fake := &fakeSupabase{}
 	cfg := &app.Config{FrontendURL: "http://localhost:3000"}
 	authSvc := &AuthService{config: cfg, supabaseAuth: fake}
-	svc := NewPasswordService(nil, nil, authSvc, nil, cfg)
+	svc := NewPasswordService(nil, authSvc, nil, cfg)
 
 	if err := svc.ForgotPassword(context.Background(), &auth.ForgotPasswordRequest{Email: "usuario@example.com"}); err != nil {
 		t.Fatalf("ForgotPassword: %v", err)
@@ -39,7 +39,7 @@ func TestForgotPasswordNormalizesTrailingSlash(t *testing.T) {
 	fake := &fakeSupabase{}
 	cfg := &app.Config{FrontendURL: "http://localhost:3000/"}
 	authSvc := &AuthService{config: cfg, supabaseAuth: fake}
-	svc := NewPasswordService(nil, nil, authSvc, nil, cfg)
+	svc := NewPasswordService(nil, authSvc, nil, cfg)
 
 	if err := svc.ForgotPassword(context.Background(), &auth.ForgotPasswordRequest{Email: "usuario@example.com"}); err != nil {
 		t.Fatalf("ForgotPassword: %v", err)

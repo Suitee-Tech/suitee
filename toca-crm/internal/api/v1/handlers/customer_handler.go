@@ -69,7 +69,9 @@ func (h *CustomerHandler) authedGet(ctx context.Context, baseURL, path, token st
 }
 
 func (h *CustomerHandler) resolveCustomer(ctx context.Context, tenantID, id string) (string, *lead.Lead, []*lead.Lead, error) {
-	l, err := h.leadRepo.GetByID(ctx, id)
+	// SECURITY (achados C9/A19): leitura tenant-scoped. Antes, o lead de outro
+	// tenant era resolvido e devolvido como primary_lead desta empresa.
+	l, err := h.leadRepo.GetByID(ctx, tenantID, id)
 	if err == nil && l != nil {
 		if l.AccountID == "" {
 			return "", l, []*lead.Lead{l}, nil
@@ -307,7 +309,7 @@ func (h *CustomerHandler) ListDeals(c *gin.Context) {
 
 	var out svcResponse[[]dealDTO]
 	if err := h.authedGet(ctx, h.dealURL, fmt.Sprintf("/api/v1/deals?customer_ids=%s&limit=%s&offset=%s", csvIDs, limit, offset), token, &out); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	lim, _ := strconv.Atoi(limit)
@@ -362,7 +364,7 @@ func (h *CustomerHandler) ListCharges(c *gin.Context) {
 
 	var out svcResponse[[]chargeDTO]
 	if err := h.authedGet(ctx, h.financeURL, fmt.Sprintf("/api/v1/charges?party_ids=%s&status=%s&limit=%s&offset=%s", csvIDs, status, limit, offset), token, &out); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	lim, _ := strconv.Atoi(limit)
@@ -421,7 +423,7 @@ func (h *CustomerHandler) ListAppointments(c *gin.Context) {
 
 	var out svcResponse[[]appointmentDTO]
 	if err := h.authedGet(ctx, h.calendarURL, path, token, &out); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	lim, _ := strconv.Atoi(limit)
@@ -469,7 +471,7 @@ func (h *CustomerHandler) ListTickets(c *gin.Context) {
 
 	var out svcResponse[[]ticketDTO]
 	if err := h.authedGet(ctx, h.opsURL, fmt.Sprintf("/api/v1/tickets?requester_account_id=%s&limit=%s&offset=%s", accountID, limit, offset), token, &out); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	lim, _ := strconv.Atoi(limit)

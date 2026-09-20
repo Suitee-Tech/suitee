@@ -1,0 +1,9 @@
+== MUTAÇÃO: remover "tenant_id": tenantID do Data do push in-app (charge_service.go) ==
+antes: teste TestChargeService_Notify_inAppPushCarriesTenant passa (comportamento novo)
+com a mutação (comportamento antigo), esperado: FALHA
+
+--- FAIL: TestChargeService_Notify_inAppPushCarriesTenant (0.00s)
+    charge_notify_test.go:391: push in-app sem tenant: data[tenant_id]="" (quer "tenant-1") — o resolver interno do toca-comm devolve 400 e a notificação não é criada
+FAIL
+FAIL	github.com/oginoino/toca/toca-financial/internal/services	0.453s
+FAIL

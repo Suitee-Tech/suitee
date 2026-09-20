@@ -1,0 +1,19 @@
+== P1/A8 (toca-comm) — busca, autocomplete, métricas e templates sem permissão ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A8
+Comando: cd toca-comm && go test ./internal/api/v1/handlers/ -run TestChatSurfaces -count=1
+
+MUTAÇÃO — guards trocados por permissão vazia (estado antigo: 40 rotas
+           sem nenhum RequirePermission)
+################################################################
+6 guards neutralizados
+--- FAIL: TestChatSurfaces_RequireMessagesPermission (0.15s)
+    portal_chat_p1_test.go:451: GET /api/v1/autocomplete?q=mar sem `messages:*` respondeu 200: {"success":true,"message":"Suggestions retrieved","statusCode":200,"data":null}
+FAIL
+FAIL	github.com/oginoino/toca/toca-comm/internal/api/v1/handlers	1.769s
+FAIL
+
+### restaurado — suítes de volta ###
+ok  	github.com/oginoino/toca/toca-comm/cmd/server	0.811s
+ok  	github.com/oginoino/toca/toca-comm/internal/api/v1/handlers	2.602s
+ok  	github.com/oginoino/toca/toca-comm/internal/repository	0.341s
+ok  	github.com/oginoino/toca/toca-comm/internal/service	0.929s

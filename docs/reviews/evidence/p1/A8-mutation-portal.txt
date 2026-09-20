@@ -1,0 +1,18 @@
+== P1/A8 (toca-portal) — leads de integração e agregados do portal sem guarda ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A8
+Comando: cd toca-portal && go test ./internal/handlers/ -run TestPortalStatsAndIntegrationLeads -count=1
+
+MUTAÇÃO — remove o guard das 3 rotas (estado antigo: abertas a qualquer
+           autenticado não-cliente / chamador com a chave interna)
+################################################################
+3 guards removidos
+--- FAIL: TestPortalStatsAndIntegrationLeadsRequireManageIntegrations (0.00s)
+    router_p0_test.go:165: GET /api/v1/integrations/integ-tenant-a/leads sem `settings:manage_integrations` respondeu 200: {"success":true,"message":"Portal leads retrieved successfully","statusCode":200,"data":null,"meta":{"page":1,"limit":20,"total":0,"totalPages":0}}
+FAIL
+FAIL	github.com/oginoino/toca/toca-portal/internal/handlers	1.266s
+FAIL
+
+### restaurado — suítes de volta ###
+ok  	github.com/oginoino/toca/toca-portal/internal/handlers	0.609s
+ok  	github.com/oginoino/toca/toca-portal/internal/repositories	0.455s
+ok  	github.com/oginoino/toca/toca-portal/internal/services	0.456s

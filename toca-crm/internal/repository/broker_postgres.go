@@ -32,9 +32,17 @@ func (r *brokerPostgresRepository) Create(ctx context.Context, b *broker.Broker)
 	return r.db.QueryRowContext(ctx, query, b.ID, b.TenantID, string(metadata)).Scan(&b.CreatedAt)
 }
 
-func (r *brokerPostgresRepository) GetByID(ctx context.Context, id string) (*broker.Broker, error) {
+// GetByID resolve o corretor dentro do tenant informado.
+//
+// SECURITY (achado A19): filtra por `tenant_id` e falha fechado com tenant
+// vazio — antes a query era `WHERE id = $1` e vazava PII de corretor de
+// qualquer tenant.
+func (r *brokerPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*broker.Broker, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, fmt.Errorf("broker not found: tenant is required")
+	}
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM crm.brokers WHERE id = $1", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM crm.brokers WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("broker not found: %w", err)
 	}
@@ -46,7 +54,8 @@ func (r *brokerPostgresRepository) GetByID(ctx context.Context, id string) (*bro
 func (r *brokerPostgresRepository) Update(ctx context.Context, b *broker.Broker) error {
 	b.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(b)
-	_, err := r.db.ExecContext(ctx, "UPDATE crm.brokers SET metadata = $1 WHERE id = $2", string(metadata), b.ID)
+	// P2/item 36: a escrita é escopada pelo tenant do próprio agregado.
+	_, err := r.db.ExecContext(ctx, "UPDATE crm.brokers SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), b.ID, b.TenantID)
 	return err
 }
 

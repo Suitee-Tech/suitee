@@ -1,0 +1,9 @@
+=== P1 — A10: posse na leitura de lead (verificação por mutação, caminho HTTP) ===
+Data: 2026-09-19T10:35:30Z
+
+--- MUTAÇÃO: handler deixa de chamar canReadLead ---
+--- FAIL: TestGetLeadByID_CorretorNaoLeLeadDeOutroCorretor (0.00s)
+    lead_p1_read_ownership_http_test.go:87: VAZAMENTO: corretor-1 recebeu o lead de corretor-2 (200): {"success":true,"message":"Lead retrieved successfully","statusCode":200,"data":{"id":"lead-alheio","name":"Cliente de outro corretor","email":"cliente@example.com","phone":"11999999999","source":"","status":"","created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z","assigned_broker_id":"corretor-2"}}
+
+--- CORREÇÃO RESTAURADA ---
+ok  	github.com/oginoino/toca/toca-crm/internal/api/v1/handlers	0.307s

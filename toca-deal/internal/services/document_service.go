@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/metrics"
@@ -120,8 +121,25 @@ func (s *DocumentService) Create(ctx context.Context, d *document.Document) erro
 	return s.repo.Create(ctx, d)
 }
 
-func (s *DocumentService) GetByID(ctx context.Context, id string) (*document.Document, error) {
-	d, err := s.repo.GetByID(ctx, id)
+// tenantFromContext resolve o tenant do chamador e falha fechado.
+//
+// SECURITY (achado C11): sem tenant não há como provar que o documento pertence
+// a quem pediu. Workers/eventos que não têm tenant no contexto (ex.: extração)
+// devem setá-lo a partir do payload — o handler de extração já faz isso com
+// pkgctx.WithTenantID.
+func tenantFromContext(ctx context.Context) (string, error) {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil || strings.TrimSpace(tenantID) == "" {
+		return "", fmt.Errorf("tenant context is required")
+	}
+	return tenantID, nil
+}
+
+// GetByID devolve o documento do tenant informado.
+//
+// SECURITY (achado C11): o tenant é parâmetro obrigatório e chega ao SQL.
+func (s *DocumentService) GetByID(ctx context.Context, tenantID, id string) (*document.Document, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +150,7 @@ func (s *DocumentService) GetByID(ctx context.Context, id string) (*document.Doc
 }
 
 func (s *DocumentService) Update(ctx context.Context, d *document.Document) error {
-	existing, err := s.repo.GetByID(ctx, d.ID)
+	existing, err := s.repo.GetByID(ctx, d.TenantID, d.ID)
 	if err != nil {
 		return err
 	}
@@ -176,7 +194,7 @@ func (s *DocumentService) Update(ctx context.Context, d *document.Document) erro
 
 func (s *DocumentService) Delete(ctx context.Context, id, tenantID string) error {
 	// Delete the file from storage if it exists
-	doc, err := s.repo.GetByID(ctx, id)
+	doc, err := s.repo.GetByID(ctx, tenantID, id)
 	if err == nil && doc != nil && doc.StorageKey != "" && s.storage != nil {
 		_ = s.storage.Delete(ctx, documentBucket, doc.StorageKey)
 	}
@@ -227,7 +245,11 @@ func (s *DocumentService) PublishUploaded(ctx context.Context, d *document.Docum
 
 // SetExtractionStatus updates only the extraction lifecycle fields.
 func (s *DocumentService) SetExtractionStatus(ctx context.Context, id string, status document.ExtractionStatus, errMsg string) error {
-	d, err := s.repo.GetByID(ctx, id)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	d, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
@@ -244,7 +266,11 @@ func (s *DocumentService) SetExtractionStatus(ctx context.Context, id string, st
 
 // SetExtraction persists the extraction result + terminal status on the document.
 func (s *DocumentService) SetExtraction(ctx context.Context, id string, ext *document.DocumentExtraction, status document.ExtractionStatus, errMsg string) error {
-	d, err := s.repo.GetByID(ctx, id)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	d, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
@@ -262,7 +288,7 @@ func (s *DocumentService) SetExtraction(ctx context.Context, id string, ext *doc
 
 // GetExtraction returns the document (with its Extraction) after a tenant check.
 func (s *DocumentService) GetExtraction(ctx context.Context, id, tenantID string) (*document.Document, error) {
-	d, err := s.GetByID(ctx, id)
+	d, err := s.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +301,7 @@ func (s *DocumentService) GetExtraction(ctx context.Context, id, tenantID string
 // RequeueExtraction marks a document pending and re-publishes document.uploaded so
 // the extraction subscriber runs again (manual re-extract from the UI).
 func (s *DocumentService) RequeueExtraction(ctx context.Context, id, tenantID string) error {
-	d, err := s.GetByID(ctx, id)
+	d, err := s.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
@@ -337,7 +363,11 @@ func (s *DocumentService) Upload(ctx context.Context, d *document.Document, file
 
 // GetFileURL returns the file URL for a document
 func (s *DocumentService) GetFileURL(ctx context.Context, id string) (string, error) {
-	doc, err := s.GetByID(ctx, id)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return "", err
+	}
+	doc, err := s.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return "", err
 	}
@@ -356,7 +386,11 @@ func (s *DocumentService) GetFileURL(ctx context.Context, id string) (string, er
 // before fetching them. Network failures surface to the caller; we don't try
 // to recover by re-uploading from Clicksign.
 func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*document.Document, []byte, error) {
-	doc, err := s.GetByID(ctx, id)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	doc, err := s.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -364,23 +398,14 @@ func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*docum
 		return doc, nil, fmt.Errorf("document has no file uploaded")
 	}
 
-	// Local-storage fast path: mirrors DocumentHandler.Download.
-	if strings.Contains(doc.FileURL, "/uploads/") {
-		parts := strings.Split(doc.FileURL, "/uploads/")
-		if len(parts) == 2 {
-			base := os.Getenv("STORAGE_DIR")
-			if base == "" {
-				base = "/uploads"
-			}
-			localPath := filepath.Join(base, parts[1])
-			if info, err := os.Stat(localPath); err == nil && !info.IsDir() {
-				content, err := os.ReadFile(localPath)
-				if err != nil {
-					return doc, nil, fmt.Errorf("read local file: %w", err)
-				}
-				return doc, content, nil
-			}
+	// Local-storage fast path: mirrors DocumentHandler.Download. A resolução do
+	// caminho é a única implementação (B8) e fica confinada ao STORAGE_DIR.
+	if localPath, ok := storage.LocalUploadFile(doc.FileURL); ok {
+		content, err := os.ReadFile(localPath)
+		if err != nil {
+			return doc, nil, fmt.Errorf("read local file: %w", err)
 		}
+		return doc, content, nil
 	}
 
 	remoteURL := doc.FileURL
@@ -437,7 +462,7 @@ func drainAndClose(body io.ReadCloser) {
 }
 
 func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID string) (string, error) {
-	doc, err := s.GetByID(ctx, id)
+	doc, err := s.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return "", err
 	}
@@ -466,7 +491,7 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 			// the Supabase path above. If it fails we still have the
 			// Clicksign URL to hand back below.
 			if err := s.PersistSignedContractPDF(ctx, tenantID, doc.ContractID, externalURL); err == nil {
-				if fresh, ferr := s.repo.GetByID(ctx, id); ferr == nil && fresh != nil && fresh.StorageKey != "" {
+				if fresh, ferr := s.repo.GetByID(ctx, tenantID, id); ferr == nil && fresh != nil && fresh.StorageKey != "" {
 					return s.storage.GetPresignedURL(ctx, documentBucket, fresh.StorageKey, presignedURLTTL)
 				}
 			}
@@ -1110,7 +1135,7 @@ func (s *DocumentService) ListKnownTags(ctx context.Context, tenantID string) ([
 // ── Version management ──
 
 func (s *DocumentService) CreateVersion(ctx context.Context, parentID, tenantID string, filename, contentType string, size int64, content io.Reader, uploadedBy string) (*document.Document, error) {
-	parent, err := s.GetByID(ctx, parentID)
+	parent, err := s.GetByID(ctx, tenantID, parentID)
 	if err != nil {
 		return nil, fmt.Errorf("parent document not found: %w", err)
 	}

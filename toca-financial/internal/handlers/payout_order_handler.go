@@ -17,6 +17,10 @@ import (
 )
 
 func respondPayoutOrderLifecycleError(c *gin.Context, err error) {
+	if isSegregationOfDutiesError(err) {
+		response.Conflict(c, err.Error())
+		return
+	}
 	if errors.Is(err, payout_order.ErrFundingIncomplete) || errors.Is(err, payout_order.ErrFundingGateConflict) || errors.Is(err, payout_order.ErrConcurrentTransition) {
 		response.Conflict(c, err.Error())
 		return
@@ -142,6 +146,9 @@ func (h *PayoutOrderHandler) Approve(c *gin.Context) {
 	}
 	actor, _ := context.GetAccountID(ctx)
 	idempotencyKey := getPayoutOrderIdempotencyKey(c)
+	// P1/A13: criador ≠ aprovador, com dispensa para quem responde pela
+	// operação financeira (papel autenticado, nunca o corpo).
+	ctx = withFinanceAuthorityWaiver(ctx)
 	var order *payout_order.PayoutOrder
 	if idempotencyKey != "" {
 		order, err = h.service.ApproveIdempotent(ctx, tenantID, c.Param("id"), actor)
@@ -187,6 +194,8 @@ func (h *PayoutOrderHandler) MarkPaid(c *gin.Context) {
 	}
 	actor, _ := context.GetAccountID(ctx)
 	idempotencyKey := getPayoutOrderIdempotencyKey(c)
+	// P1/A13: pagador ≠ aprovador.
+	ctx = withFinanceAuthorityWaiver(ctx)
 	in := service.MarkPaidInput{
 		Method:        req.Method,
 		ProofURL:      req.ProofURL,

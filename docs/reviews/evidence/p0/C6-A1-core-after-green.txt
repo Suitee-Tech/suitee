@@ -1,0 +1,59 @@
+# P0/C6+A1 toca-core — DEPOIS da correção: testes PASSANDO
+
+## handlers (C6 cross-tenant + 404 + A1 secret write-only)
+# comando: cd toca-core && go test ./internal/handlers/ -count=1 -run '...' -v
+=== RUN   TestCompanySettingsReads_ExigemPermissao
+=== RUN   TestCompanySettingsReads_ExigemPermissao/company_settings_(geral)
+=== RUN   TestCompanySettingsReads_ExigemPermissao/appearance
+=== RUN   TestCompanySettingsReads_ExigemPermissao/matriz_de_permissões
+=== RUN   TestCompanySettingsReads_ExigemPermissao/notifications
+=== RUN   TestCompanySettingsReads_ExigemPermissao/webhooks_(expõe_o_secret)
+=== RUN   TestCompanySettingsReads_ExigemPermissao/api_keys
+--- PASS: TestCompanySettingsReads_ExigemPermissao (0.00s)
+    --- PASS: TestCompanySettingsReads_ExigemPermissao/company_settings_(geral) (0.00s)
+    --- PASS: TestCompanySettingsReads_ExigemPermissao/appearance (0.00s)
+    --- PASS: TestCompanySettingsReads_ExigemPermissao/matriz_de_permissões (0.00s)
+    --- PASS: TestCompanySettingsReads_ExigemPermissao/notifications (0.00s)
+    --- PASS: TestCompanySettingsReads_ExigemPermissao/webhooks_(expõe_o_secret) (0.00s)
+    --- PASS: TestCompanySettingsReads_ExigemPermissao/api_keys (0.00s)
+=== RUN   TestCompanySettingsReads_NaoAceitamPermissaoErrada
+--- PASS: TestCompanySettingsReads_NaoAceitamPermissaoErrada (0.00s)
+=== RUN   TestListarWebhooks_ComPermissaoNaoVazaSecret
+--- PASS: TestListarWebhooks_ComPermissaoNaoVazaSecret (0.00s)
+=== RUN   TestDeleteWebhook_NaoApagaWebhookDeOutroTenant
+--- PASS: TestDeleteWebhook_NaoApagaWebhookDeOutroTenant (0.00s)
+=== RUN   TestDeleteWebhook_DoProprioTenantFunciona
+--- PASS: TestDeleteWebhook_DoProprioTenantFunciona (0.00s)
+=== RUN   TestDeleteWebhook_NoOpRetorna404
+--- PASS: TestDeleteWebhook_NoOpRetorna404 (0.00s)
+=== RUN   TestRevokeAPIKey_NaoRevogaChaveDeOutroTenant
+--- PASS: TestRevokeAPIKey_NaoRevogaChaveDeOutroTenant (0.00s)
+=== RUN   TestRevokeAPIKey_NoOpRetorna404
+--- PASS: TestRevokeAPIKey_NoOpRetorna404 (0.00s)
+=== RUN   TestRevokeAPIKey_DoProprioTenantFunciona
+--- PASS: TestRevokeAPIKey_DoProprioTenantFunciona (0.00s)
+=== RUN   TestListWebhooks_NaoSerializaSecret
+--- PASS: TestListWebhooks_NaoSerializaSecret (0.00s)
+=== RUN   TestCreateWebhook_DevolveSecretUmaVezEPersiste
+--- PASS: TestCreateWebhook_DevolveSecretUmaVezEPersiste (0.00s)
+PASS
+ok  	github.com/oginoino/toca-core/internal/handlers	0.453s
+
+## repositórios contra Postgres descartável (harness toca_review_qa_*)
+# comando: CORE_REVIEW_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:54322/toca_review_qa_core_p0?sslmode=disable go test ./internal/repositories/ -count=1 -run TestSettingsP0TenantIsolation -v
+=== RUN   TestSettingsP0TenantIsolation
+=== RUN   TestSettingsP0TenantIsolation/Delete_webhook_recusa_tenant_diferente
+=== RUN   TestSettingsP0TenantIsolation/Revoke_api_key_recusa_tenant_diferente
+=== RUN   TestSettingsP0TenantIsolation/Delete_webhook_funciona_no_proprio_tenant
+=== RUN   TestSettingsP0TenantIsolation/Delete_webhook_repetido_devolve_ErrNoRows
+=== RUN   TestSettingsP0TenantIsolation/Revoke_api_key_funciona_no_proprio_tenant
+=== RUN   TestSettingsP0TenantIsolation/secret_e_persistido_mas_nunca_serializado
+--- PASS: TestSettingsP0TenantIsolation (0.09s)
+    --- PASS: TestSettingsP0TenantIsolation/Delete_webhook_recusa_tenant_diferente (0.00s)
+    --- PASS: TestSettingsP0TenantIsolation/Revoke_api_key_recusa_tenant_diferente (0.00s)
+    --- PASS: TestSettingsP0TenantIsolation/Delete_webhook_funciona_no_proprio_tenant (0.00s)
+    --- PASS: TestSettingsP0TenantIsolation/Delete_webhook_repetido_devolve_ErrNoRows (0.00s)
+    --- PASS: TestSettingsP0TenantIsolation/Revoke_api_key_funciona_no_proprio_tenant (0.00s)
+    --- PASS: TestSettingsP0TenantIsolation/secret_e_persistido_mas_nunca_serializado (0.00s)
+PASS
+ok  	github.com/oginoino/toca-core/internal/repositories	0.383s

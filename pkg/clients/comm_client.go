@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 
 	"github.com/oginoino/toca/pkg/domain"
@@ -103,9 +104,17 @@ func (c *CommClient) EnsureChannelForDeal(ctx context.Context, req EnsureChannel
 	return response.Data, nil
 }
 
-// ListChannelsByParticipant lists channels for a participant across all tenants
-func (c *CommClient) ListChannelsByParticipant(ctx context.Context, accountID string) ([]*ChannelResponse, error) {
-	path := fmt.Sprintf("/api/v1/comm/internal/channels?participant=%s", accountID)
+// ListChannelsByParticipant lista os canais de um participante DENTRO de um
+// tenant.
+//
+// P1/A3: antes a rota era `?participant=` sem tenant ("across all tenants") e o
+// toca-comm devolvia canais de qualquer tenant para quem tivesse a chave
+// interna. A credencial de serviço agora precisa dizer o tenant; quem chama em
+// nome de um usuário lista os PRÓPRIOS canais pela rota de usuário do toca-comm
+// (`GET /api/v1/channels`), onde a autorização é a participação.
+func (c *CommClient) ListChannelsByParticipant(ctx context.Context, tenantID, accountID string) ([]*ChannelResponse, error) {
+	path := fmt.Sprintf("/api/v1/comm/internal/channels?participant=%s&tenant_id=%s",
+		url.QueryEscape(accountID), url.QueryEscape(tenantID))
 	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return nil, err
@@ -156,10 +165,17 @@ type SendNotificationRequest struct {
 	Recipient string `json:"recipient"`
 	Subject   string `json:"subject,omitempty"`
 	Content   string `json:"content"`
+	// TenantID atribui a mensagem ao tenant de origem (P1/A3). Opcional: envios
+	// de sistema — e-mail de recuperação de senha, pedido por quem ainda não tem
+	// tenant — vão sem ele e ficam registrados como SISTEMA no toca-comm.
+	TenantID string `json:"tenant_id,omitempty"`
 }
 
 func (c *CommClient) SendNotification(ctx context.Context, req SendNotificationRequest) error {
-	path := "/api/v1/notifications/send"
+	// P1/A3: rota interna (`/comm/internal/...`), bloqueada na borda pela
+	// denylist de P0/C10. O caminho antigo (`/api/v1/notifications/send`) era
+	// alcançável pela internet com a chave interna compartilhada.
+	path := "/api/v1/comm/internal/notifications/send"
 	resp, err := c.BaseClient.Do(ctx, http.MethodPost, path, req)
 	if err != nil {
 		return err

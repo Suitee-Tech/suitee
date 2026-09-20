@@ -106,8 +106,11 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   { path: "inadimplencia", Component: InadimplenciaPage, permissions: ["module:finance", "charges:read"] },
   { path: "fiscal", Component: FiscalReportsPage, permissions: ["module:finance", "fiscal:read"] },
   { path: "relatorios", Component: ReportsPage, permissions: ["module:intelligence", "reports:read"] },
-  { path: "parceiros", Component: PartnersPage, permissions: ["module:intelligence"] },
-  { path: "mensagens", Component: MessagesPage, permissions: ["module:crm"] },
+  // P2/M20 — a rota declarava só `module:intelligence` (o módulo do menu),
+  // enquanto a página e a API operam `partnerships:read`/`partnerships:write`.
+  // Subdeclarar deixava a URL aberta para quem tem o menu mas não o domínio.
+  { path: "parceiros", Component: PartnersPage, permissions: ["module:intelligence", "partnerships:read"] },
+  { path: "mensagens", Component: MessagesPage, permissions: ["module:crm", "messages:read"] },
   { path: "agenda", Component: CalendarPage, permissions: ["module:crm"] },
   { path: "locacao", Component: RentalsPage, permissions: ["module:rentals", "rentals:read"] },
   { path: "locacao/:id", Component: RentalDetailsPage, permissions: ["module:rentals", "rentals:read"] },
@@ -149,9 +152,19 @@ export function getAdminLayoutRouteObject(): RouteObject {
     path: "/",
     Component: Layout,
     errorElement: routeError,
-    children: [
-      ...getAdminLayoutRoutes(),
-      { path: "*", Component: () => <div className="p-8 text-center text-muted-foreground">Pagina em construcao...</div> },
-    ],
+    children: getAdminLayoutRoutes(),
   };
+}
+
+// NotFoundRoute fica FORA do Layout de propósito (P2/M19): um catch-all dentro
+// do shell autenticado renderizava a aplicação inteira — menu, contexto de
+// empresa e providers — para qualquer URL desconhecida, inclusive para quem não
+// tem o módulo correspondente. Aqui a resposta é uma página neutra, dentro da
+// árvore autenticada (ProtectedRoute) e sem o chrome do app.
+export function NotFoundRoute() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background p-8 text-center text-muted-foreground">
+      Página não encontrada.
+    </div>
+  );
 }

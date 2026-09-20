@@ -1,0 +1,9 @@
+$ cd toca-calendar && go build ./... && go test ./... -count=1
+# 2026-09-19T11:00:50Z
+BUILD OK (exit 0)
+?   	github.com/oginoino/toca/toca-calendar/cmd/server	[no test files]
+ok  	github.com/oginoino/toca/toca-calendar/internal/handlers	0.819s
+?   	github.com/oginoino/toca/toca-calendar/internal/models/appointment	[no test files]
+ok  	github.com/oginoino/toca/toca-calendar/internal/repositories	0.231s
+ok  	github.com/oginoino/toca/toca-calendar/internal/services	0.247s
+TEST EXIT=0

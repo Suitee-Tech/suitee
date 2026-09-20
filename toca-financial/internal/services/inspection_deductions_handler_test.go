@@ -74,7 +74,7 @@ func (m *chargeListMockRepo) ListPendingPastDue(_ context.Context, _ string) ([]
 func (m *chargeListMockRepo) ListDistinctTenantIDs(_ context.Context) ([]string, error) {
 	return nil, nil
 }
-func (m *chargeListMockRepo) ListByDealAndCustomer(_ context.Context, _, _, _ string) ([]*charge.Charge, error) {
+func (m *chargeListMockRepo) ListByDealAndCustomer(_ context.Context, _, _, _, _ string) ([]*charge.Charge, error) {
 	return nil, nil
 }
 func (m *chargeListMockRepo) AgingReport(_ context.Context, _ string) ([]charge.AgingBucket, error) {

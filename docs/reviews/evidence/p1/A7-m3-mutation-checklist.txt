@@ -1,0 +1,16 @@
+== P1/A7 + M3 — verificador de permissões inexistentes no CI ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md (A7, M3, M15)
+Comando: cd scripts/check-route-guards && GOWORK=off go run . -root ../..
+
+MUTAÇÃO — devolve a rota de DELETE de transação para a permissão INEXISTENTE
+           ('finance:delete' não está no catálogo): o CI tem de reprovar.
+################################################################
+mutação aplicada
+toca-financial/internal/handlers/router.go:448: [A7] a rota exige a permissão "finance:delete", que não existe em pkg/auth/permission_catalog.go — a rota fica inalcançável para todo papel funcional (só perfil root passa); use uma permissão do catálogo ou crie-a
+
+check-route-guards: 1 violação(ões)
+exit status 1
+exit=0
+
+### restaurado ###
+check-route-guards: ok

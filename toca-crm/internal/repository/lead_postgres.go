@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
@@ -53,19 +52,30 @@ func (r *leadPostgresRepository) Create(ctx context.Context, l *lead.Lead) error
 	return r.db.QueryRowContext(ctx, query, l.ID, l.TenantID, string(metadata)).Scan(&l.CreatedAt)
 }
 
-func (r *leadPostgresRepository) GetByID(ctx context.Context, id string) (*lead.Lead, error) {
+// GetByID resolve o lead dentro do tenant informado.
+//
+// SECURITY (achado C9): a query filtra por `tenant_id` além do `id`. Sem isso,
+// qualquer usuário com `leads:read`/`leads:write` lia (e sobrescrevia) leads de
+// outro tenant conhecendo o UUID. Chamadores legítimos passam o tenant do
+// contexto da requisição; workers/eventos passam o tenant do payload.
+func (r *leadPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*lead.Lead, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		// Falha fechado: sem tenant não há como provar que a linha pertence ao
+		// chamador. Nunca degradar para uma busca global.
+		return nil, fmt.Errorf("lead not found: tenant is required")
+	}
 	var metadata []byte
 	var updatedAt time.Time
 	var updatedSeq int64
 	var err error
 	if !r.updateSeqMissing.Load() {
-		err = r.db.QueryRowContext(ctx, "SELECT metadata, updated_at, updated_seq FROM crm.leads WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata, &updatedAt, &updatedSeq)
+		err = r.db.QueryRowContext(ctx, "SELECT metadata, updated_at, updated_seq FROM crm.leads WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata, &updatedAt, &updatedSeq)
 		if isMissingUpdatedSeq(err) {
 			r.updateSeqMissing.Store(true)
 		}
 	}
 	if r.updateSeqMissing.Load() {
-		err = r.db.QueryRowContext(ctx, "SELECT metadata, updated_at FROM crm.leads WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata, &updatedAt)
+		err = r.db.QueryRowContext(ctx, "SELECT metadata, updated_at FROM crm.leads WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata, &updatedAt)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("lead not found: %w", err)
@@ -202,7 +212,12 @@ func (r *leadPostgresRepository) FindByAccountID(ctx context.Context, accountID 
 	return leads, rows.Err()
 }
 
-func (r *leadPostgresRepository) FindByEmailGlobal(ctx context.Context, email string, limit int64) ([]*lead.Lead, error) {
+// FindByEmailAnyTenant resolve leads pelo e-mail sem filtro de tenant.
+//
+// SECURITY (achado A19): caminho cross-tenant deliberado e explícito. O único
+// chamador é o overview do portal do cliente, que prova a posse do e-mail pelo
+// token. Para qualquer rota de operador use List/GetByEmail (tenant-scoped).
+func (r *leadPostgresRepository) FindByEmailAnyTenant(ctx context.Context, email string, limit int64) ([]*lead.Lead, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -242,8 +257,8 @@ func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error
 	if !r.updateSeqMissing.Load() {
 		var newSeq int64
 		err := r.db.QueryRowContext(ctx,
-			"UPDATE crm.leads SET metadata = ($1::jsonb - 'visit_operation' - 'visit_request') || jsonb_build_object('visit_operation', metadata->'visit_operation', 'visit_request', metadata->'visit_request'), updated_at = NOW(), updated_seq = updated_seq + 1 WHERE id = $2 AND deleted_at IS NULL RETURNING updated_seq",
-			string(metadata), l.ID,
+			"UPDATE crm.leads SET metadata = ($1::jsonb - 'visit_operation' - 'visit_request') || jsonb_build_object('visit_operation', metadata->'visit_operation', 'visit_request', metadata->'visit_request'), updated_at = NOW(), updated_seq = updated_seq + 1 WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL RETURNING updated_seq",
+			string(metadata), l.ID, l.TenantID,
 		).Scan(&newSeq)
 		if err == nil {
 			l.UpdatedSeq = newSeq
@@ -265,10 +280,41 @@ func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error
 
 	// Fallback: schema pré-Wave-1.6 sem updated_seq.
 	_, err := r.db.ExecContext(ctx,
-		"UPDATE crm.leads SET metadata = ($1::jsonb - 'visit_operation' - 'visit_request') || jsonb_build_object('visit_operation', metadata->'visit_operation', 'visit_request', metadata->'visit_request'), updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL",
-		string(metadata), l.ID,
+		"UPDATE crm.leads SET metadata = ($1::jsonb - 'visit_operation' - 'visit_request') || jsonb_build_object('visit_operation', metadata->'visit_operation', 'visit_request', metadata->'visit_request'), updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL",
+		string(metadata), l.ID, l.TenantID,
 	)
 	return err
+}
+
+// GetByIDAnyTenant resolve o lead sem filtro de tenant.
+//
+// SECURITY: caminho cross-tenant deliberado e explícito (achado C9). O único
+// uso hoje é o portal do cliente, que prova a identidade do titular logo em
+// seguida (account id ou e-mail). Para tudo o mais use GetByID com o tenant do
+// chamador.
+func (r *leadPostgresRepository) GetByIDAnyTenant(ctx context.Context, id string) (*lead.Lead, error) {
+	var metadata []byte
+	var updatedAt time.Time
+	var updatedSeq int64
+	var err error
+	if !r.updateSeqMissing.Load() {
+		err = r.db.QueryRowContext(ctx, "SELECT metadata, updated_at, updated_seq FROM crm.leads WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata, &updatedAt, &updatedSeq)
+		if isMissingUpdatedSeq(err) {
+			r.updateSeqMissing.Store(true)
+		}
+	}
+	if r.updateSeqMissing.Load() {
+		err = r.db.QueryRowContext(ctx, "SELECT metadata, updated_at FROM crm.leads WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata, &updatedAt)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lead not found: %w", err)
+	}
+	var l lead.Lead
+	if err := json.Unmarshal(metadata, &l); err != nil {
+		return nil, err
+	}
+	l.UpdatedAt, l.UpdatedSeq = updatedAt, updatedSeq
+	return &l, nil
 }
 
 func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}) (*lead.Lead, bool, error) {
@@ -276,7 +322,10 @@ func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID str
 		return nil, false, fmt.Errorf("lead_id and tenant_id are required")
 	}
 	if len(updates) == 0 {
-		l, err := r.GetByID(ctx, leadID)
+		// SECURITY (achado C9): propaga o tenant do chamador para a leitura —
+		// era por aqui que um PUT com corpo vazio devolvia o lead de outro
+		// tenant (200 + DTO completo).
+		l, err := r.GetByID(ctx, tenantID, leadID)
 		if err != nil {
 			return nil, false, err
 		}
@@ -441,9 +490,24 @@ func (r *leadPostgresRepository) AssignBrokerIfUnassigned(ctx context.Context, l
 	return affected > 0, nil
 }
 
-func (r *leadPostgresRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE crm.leads SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
-	return err
+// Delete faz o soft delete do lead dentro do tenant informado.
+//
+// SECURITY (achado C9): filtra por `tenant_id`; antes bastava o UUID para
+// remover o lead de outro tenant. Retorna sql.ErrNoRows quando nada foi
+// afetado, para o chamador distinguir "removi" de "não existe/não é seu" em vez
+// de responder sucesso silencioso.
+func (r *leadPostgresRepository) Delete(ctx context.Context, tenantID, id string) error {
+	if strings.TrimSpace(tenantID) == "" {
+		return fmt.Errorf("tenant is required to delete a lead")
+	}
+	res, err := r.db.ExecContext(ctx, "UPDATE crm.leads SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
+	if err != nil {
+		return err
+	}
+	if n, rowsErr := res.RowsAffected(); rowsErr == nil && n == 0 {
+		return fmt.Errorf("lead not found: %w", sql.ErrNoRows)
+	}
+	return nil
 }
 
 func (r *leadPostgresRepository) List(ctx context.Context, tenantID string, filter lead.LeadFilter) ([]*lead.Lead, int64, error) {
@@ -1079,7 +1143,10 @@ func (r *leadPostgresRepository) ListPendingVisitOperations(ctx context.Context,
 	}
 	result := make([]*lead.Lead, 0, len(ids))
 	for _, id := range ids {
-		l, err := r.GetByID(pkgcontext.WithTenantID(ctx, id.tenant), id.id)
+		// O tenant de cada linha é explícito aqui: este caminho é o agregado
+		// cross-tenant de parcerias (ListSharedForPartner), que já é protegido
+		// por permissão no serviço de parcerias.
+		l, err := r.GetByID(ctx, id.tenant, id.id)
 		if err != nil {
 			return nil, err
 		}
