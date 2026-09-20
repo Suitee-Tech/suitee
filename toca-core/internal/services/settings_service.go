@@ -118,11 +118,13 @@ func (s *SettingsService) UploadCompanyLogo(ctx context.Context, tenantID string
 }
 
 // UploadLoginBanner grava a imagem de banner da tela de login enviada pela
-// imobiliária e a persiste em AppearanceSettings.LoginBannerURL, que tem
-// precedência sobre `LoginBannerPreset` na resolução do frontend
-// (toka/src/shared/loginBanners.ts). Reusa o bucket `toca-logos`: é o bucket de
-// ativos de marca já provisionado (5MB, jpeg/png/webp/svg) e evita exigir um
-// bucket novo na infraestrutura.
+// imobiliária e a persiste em AppearanceSettings.LoginBannerURL, marcando
+// `LoginBannerSource = custom`: enviar uma imagem é a intenção explícita de
+// usá-la. O preset anterior fica guardado, então a troca de volta para um preset
+// (e para a imagem de novo) é só mudar a fonte, sem reenviar o arquivo —
+// resolução em toka/src/shared/loginBanners.ts. Reusa o bucket `toca-logos`: é o
+// bucket de ativos de marca já provisionado (5MB, jpeg/png/webp/svg) e evita
+// exigir um bucket novo na infraestrutura.
 func (s *SettingsService) UploadLoginBanner(ctx context.Context, tenantID string, filename string, contentType string, reader io.Reader) (string, error) {
 	if s.storageService == nil {
 		return "", errors.New("storage service not configured")
@@ -143,6 +145,9 @@ func (s *SettingsService) UploadLoginBanner(ctx context.Context, tenantID string
 
 	appearance.TenantID = tenantID
 	appearance.LoginBannerURL = path
+	// Enviar a imagem a ativa: é o que o usuário acabou de pedir. O preset
+	// escolhido antes continua gravado para a troca rápida.
+	appearance.LoginBannerSource = LoginBannerSourceCustom
 
 	if err := s.appearanceRepo.Upsert(ctx, appearance); err != nil {
 		return "", err
@@ -207,6 +212,15 @@ func (s *SettingsService) validateAppearanceFields(req *settings.AppearanceSetti
 	if domain := strings.TrimSpace(req.CustomDomain); domain != "" && !customDomainRe.MatchString(domain) {
 		return fmt.Errorf("%w: customDomain deve ser um domínio (ex.: crm.suaimobiliaria.com.br), sem esquema nem caminho", ErrInvalidAppearance)
 	}
+	// A fonte precisa ser uma das duas: valor livre viraria "nenhuma imagem"
+	// silenciosa na tela de login, porque a resolução não reconhece o valor.
+	if source := strings.TrimSpace(req.LoginBannerSource); source != "" &&
+		source != LoginBannerSourceCustom && source != LoginBannerSourcePreset {
+		return fmt.Errorf("%w: loginBannerSource deve ser %q ou %q", ErrInvalidAppearance, LoginBannerSourceCustom, LoginBannerSourcePreset)
+	}
+	// A URL é validada mesmo quando a fonte ativa é o preset: ela fica gravada
+	// para a troca rápida e volta a ser carregada numa página pública no
+	// primeiro clique.
 	return validateAppearanceAssetURL(req.LoginBannerURL, s.appearanceAssetHosts())
 }
 
@@ -254,14 +268,37 @@ func validateAppearanceAssetURL(raw string, allowed map[string]struct{}) error {
 
 // Defaults de white-label do painel de login. Fonte única no backend: espelham
 // DEFAULT_THEME em toka/src/shared/context/ThemeContext.tsx e o registro de
-// presets em toka/src/shared/loginBanners.ts. O `loginBannerPreset` só é
-// preenchido quando a imobiliária não enviou imagem própria, para a aba de
-// Aparência refletir o que a tela de login realmente mostra.
+// presets em toka/src/shared/loginBanners.ts.
 const (
 	DefaultLoginTagline      = "Sua plataforma imobiliária"
 	DefaultLoginSubtitle     = "Gerencie leads, automatize sua esteira digital e feche mais negócios com inteligência de dados."
 	DefaultLoginBannerPreset = "equipe"
 )
+
+// Fontes possíveis da imagem do painel de login. `LoginBannerPreset` e
+// `LoginBannerURL` são mantidos AMBOS no registro: a escolha é qual deles está
+// ativo, não qual existe. É isso que permite alternar entre a imagem enviada e
+// um preset sem reenviar o arquivo.
+const (
+	LoginBannerSourceCustom = "custom"
+	LoginBannerSourcePreset = "preset"
+)
+
+// EffectiveLoginBannerSource resolve a fonte quando o campo está vazio (registro
+// gravado antes dele existir, ou payload antigo do localStorage): a URL
+// preenchida continua ganhando do preset, que era a regra anterior a esta
+// mudança. Valor desconhecido também cai nessa regra, em vez de derrubar a
+// imagem do painel — a validação de escrita é quem recusa valor inválido.
+func EffectiveLoginBannerSource(source, bannerURL string) string {
+	switch source {
+	case LoginBannerSourceCustom, LoginBannerSourcePreset:
+		return source
+	}
+	if strings.TrimSpace(bannerURL) != "" {
+		return LoginBannerSourceCustom
+	}
+	return LoginBannerSourcePreset
+}
 
 func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*settings.AppearanceSettings, error) {
 	result, err := s.appearanceRepo.GetByTenantID(ctx, tenantID)
@@ -284,6 +321,7 @@ func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*
 			LoginSubtitle:   DefaultLoginSubtitle,
 			// Sem imagem própria: a tela de login usa o preset padrão.
 			LoginBannerPreset: DefaultLoginBannerPreset,
+			LoginBannerSource: LoginBannerSourcePreset,
 			EmailFooter:       "Enviado por Suitee",
 		}, nil
 	}
@@ -309,11 +347,15 @@ func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*
 	if result.LoginSubtitle == "" {
 		result.LoginSubtitle = DefaultLoginSubtitle
 	}
-	// Só cai no preset quando não há imagem própria: com `LoginBannerURL`
-	// preenchida o preset é irrelevante (e o registro pode nem ter id).
-	if result.LoginBannerPreset == "" && result.LoginBannerURL == "" {
+	// O preset padrão só entra quando o tenant NUNCA escolheu um preset: com a
+	// fonte em `custom` o preset é só a alternativa guardada para a troca
+	// rápida, e sobrescrevê-lo apagaria a escolha dele.
+	if result.LoginBannerPreset == "" && EffectiveLoginBannerSource(result.LoginBannerSource, result.LoginBannerURL) == LoginBannerSourcePreset {
 		result.LoginBannerPreset = DefaultLoginBannerPreset
 	}
+	// Normaliza para o cliente nunca receber vazio: a aba de Aparência usa este
+	// valor para marcar qual das imagens está selecionada.
+	result.LoginBannerSource = EffectiveLoginBannerSource(result.LoginBannerSource, result.LoginBannerURL)
 
 	return result, nil
 }

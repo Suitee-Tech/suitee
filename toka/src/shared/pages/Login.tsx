@@ -207,7 +207,11 @@ export function Login() {
   // pela última sessão (ThemeContext), que é o mesmo caminho das cores.
   const loginTitle = themeSettings.loginTagline || DEFAULT_THEME.loginTagline;
   const loginSubtitle = themeSettings.loginSubtitle || DEFAULT_THEME.loginSubtitle;
-  const loginBanner = resolveLoginBanner(themeSettings.loginBannerPreset, themeSettings.loginBannerUrl);
+  const loginBanner = resolveLoginBanner(
+    themeSettings.loginBannerPreset,
+    themeSettings.loginBannerUrl,
+    themeSettings.loginBannerSource,
+  );
   // `showLogoLogin` é o toggle "Exibir logotipo na tela de Login" e
   // `CompanyLogo` já cai no logo suitee quando não há logo (ou se o logo falhar).
   const loginLogoUrl = themeSettings.showLogoLogin ? themeSettings.logoUrl : undefined;
