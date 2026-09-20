@@ -85,6 +85,12 @@ export interface AppearanceSettings {
   customDomain: string;
   domainVerified: boolean;
   loginTagline: string;
+  /** Segunda linha do painel de login (white label). */
+  loginSubtitle: string;
+  /** Id de um preset de `shared/loginBanners.ts`. */
+  loginBannerPreset: string;
+  /** Imagem própria da imobiliária; tem precedência sobre o preset. */
+  loginBannerUrl: string;
   emailFooter: string;
 }
 
@@ -354,6 +360,13 @@ export const settingsService = {
     const formData = new FormData();
     formData.append('logo', file);
     const res = await api.post('/company-settings/logo', formData);
+    return unwrapApiData(res);
+  },
+
+  uploadLoginBanner: async (file: File): Promise<{ banner_url: string }> => {
+    const formData = new FormData();
+    formData.append('banner', file);
+    const res = await api.post('/company-settings/login-banner', formData);
     return unwrapApiData(res);
   },
 

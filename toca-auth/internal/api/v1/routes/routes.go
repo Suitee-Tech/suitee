@@ -216,6 +216,23 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			lgpdGroup.DELETE("/me/account", lgpdHandler.DeleteMyAccount)
 		}
 
+		// Bootstrap de tenant — `POST /api/v1/companies` cria a empresa DO
+		// CHAMADOR e, com ela, o primeiro vínculo (Profile "owner",
+		// FunctionalRole "admin"; company_service.go). É a única rota sob
+		// `/companies` que NÃO pode exigir papel funcional: a conta recém-
+		// cadastrada chega aqui sem vínculo e, portanto, com `functional_role`
+		// vazio — e o fail-closed do achado M2 respondia
+		// 403 "no functional role assigned" (`authz.denied` na auditoria),
+		// travando o onboarding: sem empresa não há papel, e sem papel não há
+		// empresa. Por isso ela vive em um grupo próprio, sem o
+		// RejectFunctionalRole do grupo de operador logo abaixo — mas o papel
+		// `cliente` continua barrado (P0/A11).
+		onboarding := v1.Group("/companies")
+		onboarding.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		{
+			onboarding.POST("", pkgAuth.RejectFunctionalRoleAllowUnassigned("cliente"), authHandler.CreateCompany)
+		}
+
 		// P0/A11: gestão de empresas/membros/convites/grupos é superfície de
 		// operador. O portal do cliente usa /auth/*, /settings/preferences e
 		// /lgpd/* — esses grupos permanecem acessíveis ao `cliente`.
@@ -232,7 +249,6 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		companies := v1.Group("/companies")
 		companies.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectFunctionalRole("cliente"))
 		{
-			companies.POST("", authHandler.CreateCompany)
 			// Static segment registered before the /:id param route so gin
 			// routes "/companies/lookup" to the lookup handler rather than
 			// capturing "lookup" as an :id.

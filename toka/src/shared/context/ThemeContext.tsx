@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
 import { useOptionalAuth } from "./AuthContext";
 import { settingsService } from "../services/settings.service";
+import { DEFAULT_LOGIN_BANNER_ID } from "../loginBanners";
 
 // ============================================================
 // TOKEN CONTRACT
@@ -49,6 +50,16 @@ export interface ThemeSettings {
   customDomain: string;
   domainVerified: boolean;
   loginTagline: string;
+  // Painel esquerdo da tela de login (desktop). White-label: a imobiliária
+  // edita em Configurações > Aparência (`settings:manage_appearance` = admin e
+  // marketing) e o valor vale para todos os usuários do tenant.
+  //
+  // A tela de login é pré-autenticação, então não há como buscar o tema no
+  // servidor: ela lê a última sessão gravada no localStorage — o mesmo caminho
+  // que o resto do tema já usa (STORAGE_KEY, abaixo).
+  loginSubtitle: string;
+  loginBannerPreset: string;
+  loginBannerUrl: string;
   emailFooter: string;
   logoUrl?: string;
 }
@@ -74,7 +85,16 @@ export const DEFAULT_THEME: ThemeSettings = {
   darkModeEnabled: true,
   customDomain: "crm.suaimobiliaria.com.br",
   domainVerified: false,
-  loginTagline: "O CRM Imobiliario mais inteligente do mercado.",
+  // Os três textos abaixo são os MESMOS defaults de toca-core
+  // (settings_service.GetAppearance). Antes divergiam: o frontend trazia
+  // "O CRM Imobiliario mais inteligente do mercado." e o Login tinha um
+  // fallback próprio, então a primeira visita (sem localStorage) mostrava um
+  // texto diferente do que a imobiliária via depois de logar.
+  loginTagline: "Sua plataforma imobiliária",
+  loginSubtitle:
+    "Gerencie leads, automatize sua esteira digital e feche mais negócios com inteligência de dados.",
+  loginBannerPreset: DEFAULT_LOGIN_BANNER_ID,
+  loginBannerUrl: "",
   emailFooter: "Enviado por suitee - Gestao Inteligente",
 };
 

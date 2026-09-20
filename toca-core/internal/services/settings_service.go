@@ -112,7 +112,53 @@ func (s *SettingsService) UploadCompanyLogo(ctx context.Context, tenantID string
 	return path, nil
 }
 
+// UploadLoginBanner grava a imagem de banner da tela de login enviada pela
+// imobiliária e a persiste em AppearanceSettings.LoginBannerURL, que tem
+// precedência sobre `LoginBannerPreset` na resolução do frontend
+// (toka/src/shared/loginBanners.ts). Reusa o bucket `toca-logos`: é o bucket de
+// ativos de marca já provisionado (5MB, jpeg/png/webp/svg) e evita exigir um
+// bucket novo na infraestrutura.
+func (s *SettingsService) UploadLoginBanner(ctx context.Context, tenantID string, filename string, contentType string, reader io.Reader) (string, error) {
+	if s.storageService == nil {
+		return "", errors.New("storage service not configured")
+	}
+
+	appearance, err := s.appearanceRepo.GetByTenantID(ctx, tenantID)
+	if err != nil {
+		return "", err
+	}
+	if appearance == nil {
+		appearance = &settings.AppearanceSettings{TenantID: tenantID}
+	}
+
+	path, err := s.storageService.Upload(ctx, "toca-logos", filename, contentType, reader)
+	if err != nil {
+		return "", err
+	}
+
+	appearance.TenantID = tenantID
+	appearance.LoginBannerURL = path
+
+	if err := s.appearanceRepo.Upsert(ctx, appearance); err != nil {
+		return "", err
+	}
+
+	return path, nil
+}
+
 // Appearance
+
+// Defaults de white-label do painel de login. Fonte única no backend: espelham
+// DEFAULT_THEME em toka/src/shared/context/ThemeContext.tsx e o registro de
+// presets em toka/src/shared/loginBanners.ts. O `loginBannerPreset` só é
+// preenchido quando a imobiliária não enviou imagem própria, para a aba de
+// Aparência refletir o que a tela de login realmente mostra.
+const (
+	DefaultLoginTagline      = "Sua plataforma imobiliária"
+	DefaultLoginSubtitle     = "Gerencie leads, automatize sua esteira digital e feche mais negócios com inteligência de dados."
+	DefaultLoginBannerPreset = "equipe"
+)
+
 func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*settings.AppearanceSettings, error) {
 	result, err := s.appearanceRepo.GetByTenantID(ctx, tenantID)
 	if err != nil {
@@ -126,12 +172,15 @@ func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*
 			SidebarStyle:    "default",
 			Theme:           "auto",
 			FontFamily:      "Inter",
-			ShowLogoLogin:   false,
+			ShowLogoLogin:   true,
 			DarkModeEnabled: true,
 			CustomDomain:    "",
 			DomainVerified:  false,
-			LoginTagline:    "Sua plataforma imobiliária",
-			EmailFooter:     "Enviado por Suitee",
+			LoginTagline:    DefaultLoginTagline,
+			LoginSubtitle:   DefaultLoginSubtitle,
+			// Sem imagem própria: a tela de login usa o preset padrão.
+			LoginBannerPreset: DefaultLoginBannerPreset,
+			EmailFooter:       "Enviado por Suitee",
 		}, nil
 	}
 	// Fallbacks para campos vazios se o documento existir mas faltar dados
@@ -151,7 +200,15 @@ func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*
 		result.FontFamily = "Inter"
 	}
 	if result.LoginTagline == "" {
-		result.LoginTagline = "Sua plataforma imobiliária"
+		result.LoginTagline = DefaultLoginTagline
+	}
+	if result.LoginSubtitle == "" {
+		result.LoginSubtitle = DefaultLoginSubtitle
+	}
+	// Só cai no preset quando não há imagem própria: com `LoginBannerURL`
+	// preenchida o preset é irrelevante (e o registro pode nem ter id).
+	if result.LoginBannerPreset == "" && result.LoginBannerURL == "" {
+		result.LoginBannerPreset = DefaultLoginBannerPreset
 	}
 
 	return result, nil
