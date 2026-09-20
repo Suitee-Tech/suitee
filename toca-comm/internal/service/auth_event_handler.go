@@ -11,8 +11,8 @@ import (
 )
 
 type AuthEventHandler struct {
-	emailService  *EmailService
-	inAppService  *InAppNotificationService
+	emailService *EmailService
+	inAppService *InAppNotificationService
 }
 
 func NewAuthEventHandler(emailService *EmailService, inAppService *InAppNotificationService) *AuthEventHandler {

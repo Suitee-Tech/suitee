@@ -1,0 +1,27 @@
+# P0/C6 toca-core — verificação por mutação do teste SQL (QA Postgres)
+# Cada mutação reintroduz UM defeito no SQL e o teste precisa falhar.
+
+## MUTACAO A: Delete de webhook SEM tenant_id
+--- FAIL: TestSettingsP0TenantIsolation (0.08s)
+    --- FAIL: TestSettingsP0TenantIsolation/Delete_webhook_recusa_tenant_diferente (0.00s)
+        settings_p0_tenant_isolation_test.go:146: esperava sql.ErrNoRows (0 linhas), veio <nil>
+    --- FAIL: TestSettingsP0TenantIsolation/Delete_webhook_funciona_no_proprio_tenant (0.00s)
+FAIL
+FAIL	github.com/oginoino/toca-core/internal/repositories	0.506s
+FAIL
+
+## MUTACAO B: Revoke de API key SEM tenant_id
+--- FAIL: TestSettingsP0TenantIsolation (0.06s)
+    --- FAIL: TestSettingsP0TenantIsolation/Revoke_api_key_recusa_tenant_diferente (0.00s)
+        settings_p0_tenant_isolation_test.go:156: esperava sql.ErrNoRows (0 linhas), veio <nil>
+FAIL
+FAIL	github.com/oginoino/toca-core/internal/repositories	0.452s
+FAIL
+
+## MUTACAO C: Revoke escrevendo a chave JSON errada ('{is_active}' em vez de '{isActive}')
+--- FAIL: TestSettingsP0TenantIsolation (0.05s)
+    --- FAIL: TestSettingsP0TenantIsolation/Revoke_api_key_funciona_no_proprio_tenant (0.00s)
+        settings_p0_tenant_isolation_test.go:183: a chave do próprio tenant deveria estar inativa em metadata
+FAIL
+FAIL	github.com/oginoino/toca-core/internal/repositories	0.419s
+FAIL

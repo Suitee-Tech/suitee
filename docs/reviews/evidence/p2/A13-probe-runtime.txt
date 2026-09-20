@@ -1,0 +1,30 @@
+== identidades de probe (tenant 11111111-2222-4333-8444-555555555555, tag 1789852937)
+tokens obtidos (A, B, C)
+
+== A cria a comissão avulsa
+[POST /commissions] 201 {"success":true,"message":"Commission created successfully","statusCode":201,"data":{"id":"caa40e4e-de71-48fd-b2d5-002970ad9158","deal_id":"7655dc0f-c265-4088-8683-524d017478e8","broker_id":"b71f163f-af9d-4fbf-b734-48794d2dd85a","role":"captador","percentage":100,"amount":1234.56,"gross_amount":1234
+commission_id=caa40e4e-de71-48fd-b2d5-002970ad9158 (requested_by deve estar gravado)
+
+== A tenta aprovar a própria comissão (espera 409)
+[POST /commissions/caa40e4e-de71-48fd-b2d5-002970ad9158/approve] 409 {"success":false,"message":"segregation of duties: the requester cannot approve","statusCode":409,"data":null}
+
+== B aprova (espera 200)
+[POST /commissions/caa40e4e-de71-48fd-b2d5-002970ad9158/approve] 200 {"success":true,"message":"Commission approved successfully","statusCode":200,"data":{"id":"caa40e4e-de71-48fd-b2d5-002970ad9158","deal_id":"7655dc0f-c265-4088-8683-524d017478e8","broker_id":"b71f163f-af9d-4fbf-b734-48794d2dd85a","role":"captador","percentage":100,"amount":1234.56,"gross_amount":123
+
+== retry de B aprova (espera 200 idempotente, sem conflito falso)
+[POST /commissions/caa40e4e-de71-48fd-b2d5-002970ad9158/approve] 200 {"success":true,"message":"Commission approved successfully","statusCode":200,"data":{"id":"caa40e4e-de71-48fd-b2d5-002970ad9158","deal_id":"7655dc0f-c265-4088-8683-524d017478e8","broker_id":"b71f163f-af9d-4fbf-b734-48794d2dd85a","role":"captador","percentage":100,"amount":1234.56,"gross_amount":123
+
+== B tenta pagar o que aprovou (espera 409)
+[POST /commissions/caa40e4e-de71-48fd-b2d5-002970ad9158/pay] 409 {"success":false,"message":"segregation of duties: the approver cannot settle the payment","statusCode":409,"data":null}
+
+== C conclui o pagamento (espera 200)
+[POST /commissions/caa40e4e-de71-48fd-b2d5-002970ad9158/pay] 200 {"success":true,"message":"Commission marked as paid successfully","statusCode":200,"data":{"id":"caa40e4e-de71-48fd-b2d5-002970ad9158","deal_id":"7655dc0f-c265-4088-8683-524d017478e8","broker_id":"b71f163f-af9d-4fbf-b734-48794d2dd85a","role":"captador","percentage":100,"amount":1234.56,"gross_amoun
+
+== estado final no banco
+status|requested_by|approved_by = PAID|aaaaaaaa-0000-4000-8000-00000000000a|bbbbbbbb-0000-4000-8000-00000000000b
+
+== limpeza (a linha de probe e as contas descartáveis)
+DELETE 1
+usuário 5c2e83c5-0865-4f7a-87bb-6c3f37cd4e2b removido
+usuário db3c9dd1-9f51-4560-b93a-e1fd9b67025d removido
+usuário 2c032660-be64-4569-88f6-9dfe00a791c9 removido

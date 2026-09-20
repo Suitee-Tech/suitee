@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -15,6 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/domain"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
@@ -72,6 +74,23 @@ func (s *DealService) ListBySignerIdentity(ctx context.Context, accountID, email
 	return s.repo.FindBySignerIdentity(ctx, accountID, email)
 }
 
+// ErrPortalAccessDenied marca o negócio que não pertence ao cliente autenticado.
+//
+// A mensagem é a MESMA string histórica (`"deal not found or access denied"`)
+// porque os handlers do portal a comparam por texto; o sentinel existe para que
+// o mapeamento de status não dependa dessa comparação — e para separar "acesso
+// negado" (403) de "serviço de destino falhou" (503), que antes caíam os dois
+// no mesmo 403 e escondiam defeito de configuração como se fosse autorização.
+var ErrPortalAccessDenied = errors.New("deal not found or access denied")
+
+// ErrPortalUpstreamUnavailable marca falha ao falar com um serviço de destino
+// (financeiro, calendário, ops) — nunca culpa do cliente.
+var ErrPortalUpstreamUnavailable = errors.New("portal upstream service unavailable")
+
+// ErrPortalTicketAccessDenied é o par de ErrPortalAccessDenied para chamados: o
+// chamado não existe ou não é do cliente autenticado.
+var ErrPortalTicketAccessDenied = errors.New("ticket not found or access denied")
+
 func (s *DealService) findMyDeal(ctx context.Context, accountID, email, dealID string) (*deal.Deal, error) {
 	deals, err := s.repo.FindBySignerIdentity(ctx, accountID, email)
 	if err != nil {
@@ -85,7 +104,7 @@ func (s *DealService) findMyDeal(ctx context.Context, accountID, email, dealID s
 		}
 	}
 	if found == nil {
-		return nil, errors.New("deal not found or access denied")
+		return nil, ErrPortalAccessDenied
 	}
 	s.populateChecklistURLs(ctx, found)
 	return found, nil
@@ -128,8 +147,62 @@ func (s *DealService) GetMyDealRecommendations(ctx context.Context, accountID, e
 	return s.propertyRepo.ListRecommendations(ctx, found.TenantID, found.Type, found.PropertyID, interest, limit)
 }
 
+// ListMyChannels lista os canais do cliente do portal.
+//
+// SECURITY (achados A3/A9 da revisão de permissões de 2026-09-19): o toca-comm
+// deixou de aceitar `?participant=` sem tenant (a chave interna listava canais
+// de qualquer tenant). Como o cliente do portal tem `tenant_id` no token igual à
+// própria conta (VerifyOTP), o tenant do canal não sai do token dele: sai dos
+// NEGÓCIOS em que ele é parte — que é exatamente o conjunto de tenants cujos
+// canais o portal deve mostrar. A lista é a união por participante dentro de
+// cada um desses tenants.
 func (s *DealService) ListMyChannels(ctx context.Context, accountID string) ([]*clients.ChannelResponse, error) {
-	return s.commClient.ListChannelsByParticipant(ctx, accountID)
+	deals, err := s.repo.FindByPartyAccountID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+
+	seenTenant := map[string]bool{}
+	seenChannel := map[string]bool{}
+	out := make([]*clients.ChannelResponse, 0)
+	var firstErr error
+	for _, d := range deals {
+		tenantID := strings.TrimSpace(d.TenantID)
+		if tenantID == "" || seenTenant[tenantID] {
+			continue
+		}
+		seenTenant[tenantID] = true
+
+		channels, cerr := s.commClient.ListChannelsByParticipant(ctx, tenantID, accountID)
+		if cerr != nil {
+			// Um tenant indisponível não pode apagar a lista dos outros: o
+			// portal mostra o que deu para ler e a falha fica registrada.
+			logger.Warn("portal.list_my_channels_failed",
+				"event", "portal.list_my_channels_failed",
+				"tenant_id", tenantID, "account_id", accountID, "error", cerr.Error())
+			if firstErr == nil {
+				firstErr = cerr
+			}
+			continue
+		}
+		for _, ch := range channels {
+			if ch == nil || seenChannel[ch.ID] {
+				continue
+			}
+			seenChannel[ch.ID] = true
+			out = append(out, ch)
+		}
+	}
+
+	// Se NENHUM tenant respondeu, o portal precisa saber: uma lista vazia por
+	// indisponibilidade é indistinguível de "não tenho canais" e some com o
+	// estado de erro da tela.
+	if len(out) == 0 && firstErr != nil {
+		return nil, firstErr
+	}
+
+	sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
+	return out, nil
 }
 
 func (s *DealService) GetMyDealChannel(ctx context.Context, accountID, email, dealID string) (*clients.ChannelResponse, error) {
@@ -227,7 +300,15 @@ func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, de
 		}
 	}
 
-	return s.financialClient.ListChargesByCustomer(ctx, foundDeal.ID, accountID, role)
+	// O tenant do NEGÓCIO vai explícito: a rota interna do toca-financial resolve
+	// o tenant pela credencial e recusa chamada de serviço sem ele (achado A3).
+	// Sem isto a tela Financeiro do portal recebia 403 do próprio handler, que
+	// traduzia o 400 de parâmetro ausente como "acesso negado".
+	charges, err := s.financialClient.ListChargesByCustomer(ctx, foundDeal.TenantID, foundDeal.ID, accountID, role)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrPortalUpstreamUnavailable, err)
+	}
+	return charges, nil
 }
 
 func (s *DealService) ListMyDealFavorites(ctx context.Context, accountID, email, dealID string) ([]string, error) {
@@ -331,9 +412,10 @@ func (s *DealService) GetMyDealMaintenanceTickets(ctx context.Context, accountID
 		return nil, err
 	}
 
-	tickets, err := s.opsClient.ListMaintenanceTicketsByProperty(ctx, foundDeal.PropertyID)
+	// A3: o tenant do próprio negócio acompanha a chamada interna.
+	tickets, err := s.opsClient.ListMaintenanceTicketsByProperty(ctx, foundDeal.TenantID, foundDeal.PropertyID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrPortalUpstreamUnavailable, err)
 	}
 
 	out := make([]*portal.MaintenanceTicket, 0, len(tickets))
@@ -488,7 +570,7 @@ func (s *DealService) GetMyDealTickets(ctx context.Context, accountID, email, de
 
 	tickets, err := s.opsClient.ListTicketsByRequester(ctx, foundDeal.TenantID, accountID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrPortalUpstreamUnavailable, err)
 	}
 
 	filtered := []*clients.Ticket{}
@@ -582,7 +664,7 @@ func (s *DealService) GetMyTicket(ctx context.Context, accountID, email, ticketI
 			return t, nil
 		}
 	}
-	return nil, errors.New("ticket not found or access denied")
+	return nil, ErrPortalTicketAccessDenied
 }
 
 // filterPublicTicketComments retorna apenas comentários com visibilidade

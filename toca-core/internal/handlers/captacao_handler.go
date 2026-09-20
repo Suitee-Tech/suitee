@@ -94,7 +94,7 @@ func (h *CaptacaoHandler) Capturar(c *gin.Context) {
 	}
 
 	if err := h.service.Create(c.Request.Context(), p); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

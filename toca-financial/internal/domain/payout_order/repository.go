@@ -8,10 +8,10 @@ import (
 // ListFilter narrows a List query without using positional args. All
 // fields are optional; empty strings/zero values fall through.
 type ListFilter struct {
-	Status        string
-	SourceType    string
-	SourceID      string
-	ContractID    string
+	Status     string
+	SourceType string
+	SourceID   string
+	ContractID string
 	// DealID filtra pelo negócio. Necessário porque a identidade econômica de um
 	// plano (plan hash) é do negócio, não do contrato: um aditivo tem contrato
 	// novo e plano idêntico, então um filtro por contrato não enxerga as ordens

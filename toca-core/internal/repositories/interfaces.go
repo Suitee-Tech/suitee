@@ -33,7 +33,11 @@ type PartnershipRepository interface {
 	GetByRequesterID(ctx context.Context, requesterID string) ([]*partnership.Partnership, error)
 	GetByTargetID(ctx context.Context, targetID string) ([]*partnership.Partnership, error)
 	List(ctx context.Context, filter map[string]interface{}) ([]*partnership.Partnership, error)
-	Update(ctx context.Context, p *partnership.Partnership) error
-	Delete(ctx context.Context, id string) error
-	AddAuditLog(ctx context.Context, id string, log partnership.AuditLog) error
+	// P2/item 36: as escritas carregam o tenant do ATOR. A parceria liga dois
+	// tenants (requester/target), então o predicado é "o ator é uma das pontas" —
+	// antes a sentença filtrava só por id e a segurança vinha do GetByID + checagem
+	// no serviço.
+	Update(ctx context.Context, actorTenantID string, p *partnership.Partnership) error
+	Delete(ctx context.Context, actorTenantID, id string) error
+	AddAuditLog(ctx context.Context, actorTenantID, id string, log partnership.AuditLog) error
 }

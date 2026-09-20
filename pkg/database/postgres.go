@@ -19,6 +19,7 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/metrics"
 )
 
 // PostgresDB wrapper over sqlx DB and pgx pool
@@ -28,9 +29,15 @@ type PostgresDB struct {
 	ServicePool            *pgxpool.Pool
 	serviceDB              *sqlx.DB
 	serviceRoleBypassesRLS bool
+	userRoleBypassesRLS    bool
 }
 
 var ErrServiceRoleRequired = errors.New("database service role with BYPASSRLS is required")
+
+// ErrRLSBackstopRequired é devolvido no boot quando REQUIRE_RLS_BACKSTOP=true e
+// o pool de aplicação conecta com um role que ignora RLS (achado M1 da revisão
+// de permissões de 2026-09-19).
+var ErrRLSBackstopRequired = errors.New("application pool role must not bypass RLS (REQUIRE_RLS_BACKSTOP=true)")
 
 // ConnectPostgres establishes a connection to the PostgreSQL database using pgxpool and sqlx
 func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresDB, error) {
@@ -168,6 +175,11 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 		serviceSQLXDB = sqlx.NewDb(serviceStdDB, "pgx")
 	}
 
+	// P2/M1: as duas metades do retrato de RLS. O pool de serviço PRECISA
+	// bypassar (senão o cross-tenant legítimo morre); o pool de APLICAÇÃO
+	// (tenant-scoped, dono do request.jwt.claims) NÃO deveria — enquanto ele
+	// bypassar, o isolamento depende 100% do WHERE escrito à mão em cada query,
+	// sem backstop de banco.
 	var serviceRoleBypassesRLS bool
 	capabilityErr := servicePool.QueryRow(ctx, `
 		SELECT COALESCE((
@@ -176,6 +188,17 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 			WHERE rolname = current_user
 		), false)
 	`).Scan(&serviceRoleBypassesRLS)
+
+	var userRoleBypassesRLS bool
+	if capabilityErr == nil {
+		capabilityErr = pool.QueryRow(ctx, `
+			SELECT COALESCE((
+				SELECT rolbypassrls OR rolsuper
+				FROM pg_roles
+				WHERE rolname = current_user
+			), false)
+		`).Scan(&userRoleBypassesRLS)
+	}
 	if capabilityErr != nil {
 		if serviceSQLXDB != sqlxDB {
 			_ = serviceSQLXDB.Close()
@@ -197,6 +220,36 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 		return nil, ErrServiceRoleRequired
 	}
 
+	backstop := RLSBackstop{
+		UserRoleBypassesRLS:    userRoleBypassesRLS,
+		ServiceRoleBypassesRLS: serviceRoleBypassesRLS,
+		DedicatedServiceRole:   cfg.ServiceURI != "" && cfg.ServiceURI != cfg.URI,
+	}
+	// Métrica além do log: o estado "as políticas de RLS são inertes" precisa
+	// ser alertável (database_rls_backstop_active).
+	metrics.SetRLSBackstopActive(backstop.Active())
+	decision := EvaluateRLSBackstop(backstop)
+	switch decision.Level {
+	case "error":
+		logger.Error(decision.Event, "detail", decision.Message)
+	default:
+		logger.Info(decision.Event, "detail", decision.Message)
+	}
+	if decision.Fatal {
+		if serviceSQLXDB != sqlxDB {
+			_ = serviceSQLXDB.Close()
+		}
+		_ = sqlxDB.Close()
+		if servicePool != pool {
+			servicePool.Close()
+		}
+		pool.Close()
+		if decision.Err != nil {
+			return nil, decision.Err
+		}
+		return nil, ErrRLSBackstopRequired
+	}
+
 	logger.Info("Successfully connected to Postgres Database", map[string]interface{}{
 		"max_conns": poolConfig.MaxConns,
 		"min_conns": poolConfig.MinConns,
@@ -208,6 +261,7 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 		ServicePool:            servicePool,
 		serviceDB:              serviceSQLXDB,
 		serviceRoleBypassesRLS: serviceRoleBypassesRLS,
+		userRoleBypassesRLS:    userRoleBypassesRLS,
 	}, nil
 }
 

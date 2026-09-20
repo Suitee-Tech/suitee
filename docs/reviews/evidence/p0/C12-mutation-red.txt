@@ -1,0 +1,6 @@
+--- FAIL: TestSignContract_RejectsForeignSignatory (0.00s)
+    contract_p0_signature_identity_test.go:58: ASSINATURA FORJADA ACEITA: chamador que não é o signatário assinou o contrato
+FAIL
+FAIL	github.com/oginoino/toca/toca-deal/internal/services	0.675s
+FAIL
+ok  	github.com/oginoino/toca/toca-deal/internal/services	0.358s

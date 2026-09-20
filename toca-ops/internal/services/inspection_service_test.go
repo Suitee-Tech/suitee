@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 type inMemoryInspectionRepo struct {
 	mu          sync.Mutex
 	inspections map[string]*inspection.Inspection
+	lastTenant  string
 }
 
 func newInMemoryInspectionRepo() *inMemoryInspectionRepo {
@@ -30,11 +32,19 @@ func (r *inMemoryInspectionRepo) Create(ctx context.Context, i *inspection.Inspe
 	return nil
 }
 
-func (r *inMemoryInspectionRepo) GetByID(ctx context.Context, id string) (*inspection.Inspection, error) {
+// GetByID espelha o repositório Postgres: devolve a vistoria apenas quando ela
+// pertence ao tenant pedido e falha fechado (nada encontrado) para tenant vazio
+// ou estrangeiro. `lastTenant` registra o tenant que o serviço repassou, para os
+// testes provarem que veio do CHAMADOR e não do registro.
+func (r *inMemoryInspectionRepo) GetByID(ctx context.Context, tenantID, id string) (*inspection.Inspection, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.lastTenant = tenantID
+	if len(strings.TrimSpace(tenantID)) == 0 {
+		return nil, nil
+	}
 	t, ok := r.inspections[id]
-	if !ok {
+	if !ok || t.TenantID != tenantID {
 		return nil, nil
 	}
 	cp := *t
@@ -49,7 +59,7 @@ func (r *inMemoryInspectionRepo) Update(ctx context.Context, i *inspection.Inspe
 	return nil
 }
 
-func (r *inMemoryInspectionRepo) Delete(ctx context.Context, id string) error {
+func (r *inMemoryInspectionRepo) Delete(ctx context.Context, tenantID, id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.inspections, id)
@@ -112,7 +122,7 @@ func TestInspectionService_CreateScheduled_DeterministicIDAndIdempotent(t *testi
 	assert.NoError(t, svc.CreateScheduled(context.Background(), derivedID, insp2))
 
 	assert.Len(t, bus.byName("inspection.scheduled"), 1, "second CreateScheduled should be idempotent")
-	stored, err := repo.GetByID(context.Background(), derivedID)
+	stored, err := repo.GetByID(context.Background(), "tenant-1", derivedID)
 	assert.NoError(t, err)
 	assert.NotNil(t, stored)
 }
@@ -159,4 +169,58 @@ func TestInspectionService_Update_NoReportURL_NoCompletedEvent(t *testing.T) {
 	assert.NoError(t, svc.Update(context.Background(), &updated))
 
 	assert.Empty(t, bus.byName("inspection.completed"))
+}
+
+func TestInspectionService_GetByID_RejectsForeignTenantAsNotFound(t *testing.T) {
+	repo := newInMemoryInspectionRepo()
+	svc := services.NewInspectionService(repo, &captureEventBus{})
+
+	insp := inspection.New("prop-B", "contract-B", inspection.TypeEntry, "ins-1", "Maria", "tenant-B", time.Now())
+	assert.NoError(t, repo.Create(context.Background(), insp))
+
+	// tenant-A pedindo a vistoria de tenant-B: 404 (nada encontrado), sem vazar
+	// o tenant do dono.
+	got, err := svc.GetByID(context.Background(), "tenant-A", insp.ID)
+	assert.Nil(t, got)
+	assert.ErrorIs(t, err, services.ErrInspectionNotFound)
+
+	// O tenant dono continua lendo normalmente (sem regressão funcional).
+	own, err := svc.GetByID(context.Background(), "tenant-B", insp.ID)
+	assert.NoError(t, err)
+	if assert.NotNil(t, own) {
+		assert.Equal(t, "prop-B", own.PropertyID)
+	}
+	assert.Equal(t, "tenant-B", repo.lastTenant, "o serviço deve repassar o tenant do chamador ao repositório")
+}
+
+func TestInspectionService_GetByID_FailsClosedWithoutTenant(t *testing.T) {
+	repo := newInMemoryInspectionRepo()
+	svc := services.NewInspectionService(repo, &captureEventBus{})
+
+	insp := inspection.New("prop-1", "contract-1", inspection.TypeEntry, "ins-1", "Maria", "tenant-1", time.Now())
+	assert.NoError(t, repo.Create(context.Background(), insp))
+
+	got, err := svc.GetByID(context.Background(), "", insp.ID)
+	assert.Nil(t, got)
+	assert.ErrorIs(t, err, services.ErrInspectionNotFound)
+}
+
+func TestInspectionService_Update_RejectsForeignTenant(t *testing.T) {
+	repo := newInMemoryInspectionRepo()
+	svc := services.NewInspectionService(repo, &captureEventBus{})
+
+	insp := inspection.New("prop-B", "contract-B", inspection.TypeExit, "ins-1", "Maria", "tenant-B", time.Now())
+	assert.NoError(t, repo.Create(context.Background(), insp))
+
+	forged := *insp
+	forged.TenantID = "tenant-A" // registro forjado com o tenant do atacante
+	forged.ReportURL = "https://evil.example/laudo.pdf"
+	err := svc.Update(context.Background(), &forged)
+	assert.ErrorIs(t, err, services.ErrInspectionNotFound)
+
+	stored, err := repo.GetByID(context.Background(), "tenant-B", insp.ID)
+	assert.NoError(t, err)
+	if assert.NotNil(t, stored) {
+		assert.Empty(t, stored.ReportURL, "vistoria de outro tenant não pode ser sobrescrita")
+	}
 }

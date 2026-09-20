@@ -15,28 +15,44 @@ import { createHttpClient, createRefreshDedupe, unwrapData } from '../../../shar
  */
 export const API_URL = getEnv('VITE_API_URL') || 'http://localhost:8080/api/v1';
 
-const PORTAL_TOKEN_STORAGE_KEY = 'portal_access_token';
+// P2/M18 — o access token do portal vivia em `localStorage` (chave
+// `portal_access_token`): um bearer de `cliente` legível por qualquer XSS,
+// extensão de navegador ou por quem compartilha o dispositivo, com validade até
+// expirar. O refresh já é um cookie HttpOnly (o axios do portal manda
+// `withCredentials`), então o access token passa a viver APENAS em memória e a
+// continuidade de sessão usa o cookie + um hint booleano (nunca o token).
+const PORTAL_SESSION_HINT_KEY = 'portal_has_session';
 
 let portalAccessToken: string | null = null;
-if (typeof window !== 'undefined') {
+
+/** hasPortalSessionHint diz se este navegador já teve sessão de portal — é o
+ *  que autoriza tentar restaurar via cookie em vez de bater em /auth/me às
+ *  cegas. É um booleano, não um segredo. */
+// hasPortalSessionHint é apenas um marcador de conveniência (sessão já vista
+// neste navegador). Ele NÃO decide se a sessão pode ser restaurada: quem manda é
+// o cookie HttpOnly. Gating por hint quebrava sessões criadas antes do hint
+// existir (aba nova, sessão antiga, localStorage limpo) — o usuário ficava na
+// tela de login com um refresh válido no cookie.
+export const hasPortalSessionHint = (): boolean => {
+  if (portalAccessToken) return true;
+  if (typeof window === 'undefined') return false;
   try {
-    portalAccessToken = window.localStorage.getItem(PORTAL_TOKEN_STORAGE_KEY);
+    return window.localStorage.getItem(PORTAL_SESSION_HINT_KEY) === '1';
   } catch {
-    portalAccessToken = null;
+    return false;
   }
-}
+};
 
 export const setPortalAccessToken = (token: string | null) => {
   portalAccessToken = token;
-  if (typeof window !== 'undefined') {
-    try {
-      if (token) {
-        window.localStorage.setItem(PORTAL_TOKEN_STORAGE_KEY, token);
-      } else {
-        window.localStorage.removeItem(PORTAL_TOKEN_STORAGE_KEY);
-      }
-    } catch {}
-  }
+  if (typeof window === 'undefined') return;
+  try {
+    if (token) {
+      window.localStorage.setItem(PORTAL_SESSION_HINT_KEY, '1');
+    } else {
+      window.localStorage.removeItem(PORTAL_SESSION_HINT_KEY);
+    }
+  } catch {}
 };
 
 export const getPortalAccessToken = (): string | null => portalAccessToken;
@@ -51,18 +67,35 @@ const doPortalRefresh = createRefreshDedupe(async () => {
   return newToken as string;
 });
 
+/**
+ * shouldRefreshPortalRequest decide quando vale tentar renovar o access token.
+ *
+ * O cookie HttpOnly é a fonte de verdade da sessão: um 401 em rota protegida
+ * tenta o refresh UMA vez, com ou sem `hasPortalSessionHint()`. Gating pelo hint
+ * quebrava sessões criadas antes dele existir (aba nova, sessão antiga,
+ * localStorage limpo) — o cliente ficava na tela de login com um refresh válido.
+ * Exportado para teste direto da regra.
+ */
+export const shouldRefreshPortalRequest = ({
+  error,
+  originalRequest,
+}: {
+  error: { response?: { status?: number } };
+  originalRequest: { _retry?: boolean; url?: string };
+}): boolean => {
+  if (error.response?.status !== 401) return false;
+  if (originalRequest._retry) return false;
+  if (String(originalRequest.url ?? '').includes('/auth/otp/')) return false;
+  if (String(originalRequest.url ?? '').includes('/auth/portal/refresh')) return false;
+  return true;
+};
+
 const portalApi = createHttpClient({
   baseURL: API_URL,
   withCredentials: true,
   getAccessToken: getPortalAccessToken,
   setAccessToken: setPortalAccessToken,
-  shouldRefresh: ({ error, originalRequest }) => {
-    if (error.response?.status !== 401) return false;
-    if (originalRequest._retry) return false;
-    if (String(originalRequest.url ?? '').includes('/auth/otp/')) return false;
-    if (String(originalRequest.url ?? '').includes('/auth/portal/refresh')) return false;
-    return true;
-  },
+  shouldRefresh: shouldRefreshPortalRequest,
   refreshAccessToken: async () => {
     return doPortalRefresh();
   },

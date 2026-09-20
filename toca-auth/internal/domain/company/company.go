@@ -2,6 +2,7 @@ package company
 
 import (
 	"github.com/oginoino/toca/pkg/validation"
+	"time"
 )
 
 var validate = validation.New()
@@ -34,6 +35,19 @@ type CompanyMember struct {
 	AccountID      string `bson:"account_id" json:"account_id"`
 	Profile        string `bson:"profile" json:"profile"`                 // e.g. admin, manager, member, viewer
 	FunctionalRole string `bson:"functional_role" json:"functional_role"` // novo: 9 valores funcionais
+
+	// P2/M7 — desativação de vínculo. O ponteiro preserva a compatibilidade:
+	// vínculos gravados antes desta mudança não têm o campo e continuam ATIVOS
+	// (nil != false). A suspensão vale para a empresa; o acesso deixa de ser
+	// possível imediatamente porque a marca de revogação do A15 é gravada junto
+	// e o middleware a consulta por requisição.
+	IsActive      *bool      `bson:"is_active,omitempty" json:"is_active,omitempty"`
+	DeactivatedAt *time.Time `bson:"deactivated_at,omitempty" json:"deactivated_at,omitempty"`
+}
+
+// Active informa se o vínculo está ativo (campo ausente = ativo).
+func (m CompanyMember) Active() bool {
+	return m.IsActive == nil || *m.IsActive
 }
 
 func (c *Company) Validate() error {

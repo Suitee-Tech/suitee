@@ -1449,8 +1449,12 @@ func (s *ChargeService) ListOverdue(ctx context.Context, tenantID string) ([]*ch
 	return s.repo.ListOverdue(ctx, tenantID)
 }
 
-func (s *ChargeService) ListInternalCharges(ctx context.Context, dealID, accountID, role string) ([]*charge.Charge, error) {
-	return s.repo.ListByDealAndCustomer(ctx, dealID, accountID, role)
+// ListInternalCharges atende a rota interna de cobranças por deal/parte.
+//
+// SECURITY (achado A3): o tenant é explícito e vem da credencial resolvida pelo
+// middleware — antes a consulta não tinha predicado de tenant algum.
+func (s *ChargeService) ListInternalCharges(ctx context.Context, tenantID, dealID, accountID, role string) ([]*charge.Charge, error) {
+	return s.repo.ListByDealAndCustomer(ctx, tenantID, dealID, accountID, role)
 }
 
 // NotifyResult summarises the dispatch attempt for a single charge so the
@@ -1568,6 +1572,9 @@ func (s *ChargeService) NotifyWithOptions(ctx context.Context, tenantID, chargeI
 				Recipient: lead.Email,
 				Subject:   subject,
 				Content:   body,
+				// P1/A3: atribuição da mensagem (o toca-comm resolve o tenant
+				// pela credencial; worker sem JWT precisa informá-lo).
+				TenantID: tenantID,
 			})
 			if err != nil {
 				result.SkippedNotes = append(result.SkippedNotes, fmt.Sprintf("email: %s", err.Error()))
@@ -1592,6 +1599,12 @@ func (s *ChargeService) NotifyWithOptions(ctx context.Context, tenantID, chargeI
 				Data: map[string]string{
 					"charge_id":   c.ID,
 					"contract_id": c.ContractID,
+					// P1/A3: a rota interna do toca-comm resolve o tenant pela
+					// credencial e recusa sem ele. Chamadas originadas por usuário
+					// já resolvem pelo JWT; as de worker (lembrete de cobrança)
+					// precisam do tenant explícito — sem isto viravam
+					// SkippedNote e a notificação não chegava.
+					"tenant_id": tenantID,
 				},
 			})
 			if err != nil {
@@ -1619,6 +1632,9 @@ func (s *ChargeService) NotifyWithOptions(ctx context.Context, tenantID, chargeI
 				Recipient: lead.Phone,
 				Subject:   subject,
 				Content:   body,
+				// P1/A3: atribuição da mensagem (o toca-comm resolve o tenant
+				// pela credencial; worker sem JWT precisa informá-lo).
+				TenantID: tenantID,
 			})
 			if err != nil {
 				result.SkippedNotes = append(result.SkippedNotes, fmt.Sprintf("whatsapp: %s", err.Error()))

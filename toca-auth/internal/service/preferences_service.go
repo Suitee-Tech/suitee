@@ -7,6 +7,7 @@ import (
 
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/logger"
 )
 
 type PreferencesService struct {
@@ -21,13 +22,12 @@ func NewPreferencesService(prefsRepo preferences.Repository) *PreferencesService
 
 func defaultPreferences(accountID string) *preferences.UserPreferences {
 	return &preferences.UserPreferences{
-		AccountID:        accountID,
-		Language:         "pt-BR",
-		Timezone:         "America/Sao_Paulo",
-		DateFormat:       "DD/MM/YYYY",
-		SessionTimeout:   30,
-		TwoFactorEnabled: false,
-		FocusMode:        false,
+		AccountID:      accountID,
+		Language:       "pt-BR",
+		Timezone:       "America/Sao_Paulo",
+		DateFormat:     "DD/MM/YYYY",
+		SessionTimeout: 30,
+		FocusMode:      false,
 	}
 }
 
@@ -80,10 +80,17 @@ func (s *PreferencesService) PatchPreferences(ctx context.Context, accountID str
 			return err
 		}
 	}
-	if raw, ok := patch["two_factor_enabled"]; ok {
-		if err := json.Unmarshal(raw, &current.TwoFactorEnabled); err != nil {
-			return err
-		}
+	// P2/M12 — `two_factor_enabled` era PREFERÊNCIA PURA: o usuário (ou o
+	// admin) marcava 2FA, a tela exibia "2FA ativado" e nada acontecia no login
+	// (não há enroll/step-up). A flag saiu do domínio; um cliente antigo que
+	// ainda a envie tem o valor DESCARTADO (nunca gravado como se fosse fato) e
+	// o descarte fica registrado para a transição.
+	if _, ok := patch["two_factor_enabled"]; ok {
+		logger.Warn("auth.preference_dropped_unsupported_2fa",
+			"event", "auth.preference_dropped_unsupported_2fa",
+			"account_id", current.AccountID,
+			"hint", "2FA não implementado: a flag era preferência sem efeito e foi removida (achado M12)",
+		)
 	}
 	if raw, ok := patch["focus_mode"]; ok {
 		if err := json.Unmarshal(raw, &current.FocusMode); err != nil {
@@ -141,9 +148,9 @@ func (s *PreferencesService) PatchPreferences(ctx context.Context, accountID str
 // gravamos só os flags + timestamps que importam para reconstituição.
 func consentSnapshot(c preferences.Consent) map[string]any {
 	return map[string]any{
-		"marketing_emails":    c.MarketingEmails,
-		"marketing_sms":       c.MarketingSMS,
-		"marketing_whatsapp":  c.MarketingWhatsApp,
-		"terms_version":       c.TermsVersion,
+		"marketing_emails":   c.MarketingEmails,
+		"marketing_sms":      c.MarketingSMS,
+		"marketing_whatsapp": c.MarketingWhatsApp,
+		"terms_version":      c.TermsVersion,
 	}
 }

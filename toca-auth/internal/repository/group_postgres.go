@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca-auth/internal/domain/group"
@@ -66,12 +68,18 @@ func (r *groupPostgresRepository) ListByCompanyID(ctx context.Context, companyID
 func (r *groupPostgresRepository) Update(ctx context.Context, g *group.Group) error {
 	g.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(g)
-	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.groups SET metadata = $1, updated_at = $2 WHERE id = $3", string(metadata), g.UpdatedAt, g.ID)
+	// P2/item 36: a escrita é escopada pela EMPRESA (company_id é o tenant nas
+	// tabelas de identidade do toca_auth).
+	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.groups SET metadata = $1, updated_at = $2 WHERE id = $3 AND company_id = $4", string(metadata), g.UpdatedAt, g.ID, g.CompanyID)
 	return err
 }
 
-func (r *groupPostgresRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "DELETE FROM toca_auth.groups WHERE id = $1", id)
+func (r *groupPostgresRepository) Delete(ctx context.Context, companyID, id string) error {
+	companyID = strings.TrimSpace(companyID)
+	if companyID == "" {
+		return fmt.Errorf("group not found: tenant context required")
+	}
+	_, err := r.db.ExecContext(ctx, "DELETE FROM toca_auth.groups WHERE id = $1 AND company_id = $2", id, companyID)
 	return err
 }
 

@@ -153,20 +153,19 @@ func orEmDash(s string) string {
 
 var ErrPDFRendererUnavailable = errors.New("pdf renderer not available (GOTENBERG_URL unset)")
 
-func (s *InspectionService) GenerateLaudoPDF(ctx context.Context, inspectionID string) (string, error) {
+// GenerateLaudoPDF carrega a vistoria *antes* de checar renderer/storage: o
+// portão de tenant não pode depender da configuração do ambiente, e um id de
+// outro tenant precisa responder 404 mesmo com o renderer desligado.
+func (s *InspectionService) GenerateLaudoPDF(ctx context.Context, tenantID, inspectionID string) (string, error) {
+	insp, err := s.loadTenantInspection(ctx, tenantID, inspectionID)
+	if err != nil {
+		return "", err
+	}
 	if s.pdfRenderer == nil || !s.pdfRenderer.Available() {
 		return "", ErrPDFRendererUnavailable
 	}
 	if s.storage == nil {
 		return "", errors.New("storage service not configured")
-	}
-
-	insp, err := s.repo.GetByID(ctx, inspectionID)
-	if err != nil {
-		return "", err
-	}
-	if insp == nil {
-		return "", fmt.Errorf("inspection not found")
 	}
 
 	htmlDoc := BuildLaudoHTML(insp)
@@ -183,17 +182,18 @@ func (s *InspectionService) GenerateLaudoPDF(ctx context.Context, inspectionID s
 	return url, nil
 }
 
-func (s *InspectionService) GenerateAndAttachLaudo(ctx context.Context, inspectionID string) (*inspection.Inspection, error) {
-	url, err := s.GenerateLaudoPDF(ctx, inspectionID)
+// GenerateAndAttachLaudo gera o PDF e grava o ReportURL. A releitura que
+// antecede a escrita também é escopada pelo tenant do chamador: é exatamente
+// aqui que a versão anterior sobrescrevia o laudo de outro tenant (auditoria
+// C8), porque o UPDATE usava o tenant do próprio registro carregado por id.
+func (s *InspectionService) GenerateAndAttachLaudo(ctx context.Context, tenantID, inspectionID string) (*inspection.Inspection, error) {
+	url, err := s.GenerateLaudoPDF(ctx, tenantID, inspectionID)
 	if err != nil {
 		return nil, err
 	}
-	insp, err := s.repo.GetByID(ctx, inspectionID)
+	insp, err := s.loadTenantInspection(ctx, tenantID, inspectionID)
 	if err != nil {
 		return nil, err
-	}
-	if insp == nil {
-		return nil, fmt.Errorf("inspection not found")
 	}
 	insp.ReportURL = url
 	insp.UpdatedAt = time.Now()

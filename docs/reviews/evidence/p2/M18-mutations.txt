@@ -1,0 +1,8 @@
+== M18: token volta para o localStorage ==
+OK  M18 token em localStorage → FE vermelho
+OK  M18 token em localStorage → CI acusa [M18]
+OK  M18 token em localStorage → FE verde
+OK  M18 token em localStorage → CI verde
+
+total OK: 4
+total FALHOU: 0

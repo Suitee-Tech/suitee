@@ -28,9 +28,15 @@ type Client interface {
 	LogoutAll(ctx context.Context, accessToken string) error
 	GenerateEmailOTP(ctx context.Context, email string) (string, error)
 	GenerateRecoveryLink(ctx context.Context, email string, redirectTo string) (string, error)
-	SendOTP(ctx context.Context, email, phone, channel string) error
+	// SendOTP envia o código. `createUser` decide se o Supabase pode criar uma
+	// identidade nova para o contato — M14: o fluxo de OTP só envia para contato
+	// existente, então passa false (antes era `true` fixo, o que criava usuário
+	// para telefone arbitrário).
+	SendOTP(ctx context.Context, email, phone, channel string, createUser bool) error
 	VerifyOTP(ctx context.Context, typ, email, phone, token string) (*Session, error)
 	UpdateAppMetadata(ctx context.Context, userID string, appMetadata map[string]interface{}) error
+	// UpdateUserPassword troca a senha na fonte de verdade (Supabase/GoTrue).
+	UpdateUserPassword(ctx context.Context, userID, password string) error
 	DeleteUser(ctx context.Context, userID string) error
 }
 
@@ -255,9 +261,9 @@ func (c *AuthClient) GenerateRecoveryLink(ctx context.Context, email string, red
 	return "", fmt.Errorf("supabase generate_link did not return action_link")
 }
 
-func (c *AuthClient) SendOTP(ctx context.Context, email, phone, channel string) error {
+func (c *AuthClient) SendOTP(ctx context.Context, email, phone, channel string, createUser bool) error {
 	payload := map[string]interface{}{
-		"create_user": true,
+		"create_user": createUser,
 	}
 	if email != "" {
 		payload["email"] = email
@@ -297,6 +303,23 @@ func (c *AuthClient) VerifyOTP(ctx context.Context, typ, email, phone, token str
 func (c *AuthClient) UpdateAppMetadata(ctx context.Context, userID string, appMetadata map[string]interface{}) error {
 	payload := map[string]interface{}{
 		"app_metadata": appMetadata,
+	}
+	return c.doServiceJSON(ctx, http.MethodPut, "/auth/v1/admin/users/"+userID, payload, nil)
+}
+
+// UpdateUserPassword troca a senha na fonte de verdade da autenticação
+// (Supabase/GoTrue), via API admin com service role.
+//
+// SECURITY (achado A14 da revisão de permissões de 2026-09-19): a troca de senha
+// gravava em `toca_auth.credentials`, tabela que NENHUM caminho de login lê (o
+// login é do Supabase) — ou seja, "senha alterada com sucesso" e a senha antiga
+// continuava valendo. Este método fecha isso.
+func (c *AuthClient) UpdateUserPassword(ctx context.Context, userID, password string) error {
+	if strings.TrimSpace(userID) == "" || password == "" {
+		return fmt.Errorf("update password: user id and password are required")
+	}
+	payload := map[string]interface{}{
+		"password": password,
 	}
 	return c.doServiceJSON(ctx, http.MethodPut, "/auth/v1/admin/users/"+userID, payload, nil)
 }

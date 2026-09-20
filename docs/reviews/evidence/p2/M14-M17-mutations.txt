@@ -1,0 +1,31 @@
+== M14: cota por contato sai do RequestOTP ==
+OK  M14 cota por contato → vermelho comprovado
+      --- FAIL: TestRequestOTP_RateLimitedAuditsAndFails (0.00s)
+          otp_contact_limiter_test.go:183: segunda requisição devolveu <nil>, want ErrOTPRateLimited
+OK  M14 cota por contato → restaurado, verde
+== M14: gate de existência do WhatsApp removido ==
+OK  M14 gate de existência → vermelho comprovado
+      --- FAIL: TestRequestOTP_WhatsApp_SkipsUnknownContact (0.00s)
+          auth_service_test.go:323: OTP foi enviado para contato desconhecido: [{email: phone:11900000000 channel:whatsapp createUser:false}]
+OK  M14 gate de existência → restaurado, verde
+== M14: create_user volta a true ==
+OK  M14 create_user → vermelho comprovado
+      --- FAIL: TestRequestOTP_WhatsApp_OnlyForKnownContact (0.00s)
+          auth_service_test.go:309: SendOTP pediu create_user=true para contato existente — cria identidade duplicada
+OK  M14 create_user → restaurado, verde
+== M14: borda deixa de limitar check-email/otp ==
+OK  M14 borda estrita → vermelho comprovado
+      --- FAIL: TestContactProbeRoutesUseStrictAuthBucket (0.00s)
+              rate_limit_test.go:178: /api/v1/auth/check-email requisição 20: status 200, want 429
+OK  M14 borda estrita → restaurado, verde
+== M17: 500 volta a devolver o texto do erro ==
+OK  M17 vazamento → CI acusa [M17]
+OK  M17 vazamento → restaurado, CI verde
+== M17: helper volta a repassar o detalhe ==
+OK  M17 helper sanitiza → vermelho comprovado
+      --- FAIL: TestInternalErrorHidesDetailFromClient (0.00s)
+          internal_error_test.go:36: resposta vazou detalhe interno ("toca_auth.accounts"): {"success":false,"message":"pq: relation \"toca_auth.accounts\" does not exist (SQLSTATE 42P01)","statusCode":500,"data":null}
+OK  M17 helper sanitiza → restaurado, verde
+
+total OK: 12
+total FALHOU: 0

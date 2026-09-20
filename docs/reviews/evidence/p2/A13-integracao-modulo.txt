@@ -1,0 +1,77 @@
+# Integração do fechamento A13 contra Postgres real (banco descartável
+# toca_review_qa_a13: schema de produção restaurado do dump + 88 migrations;
+# a única migration que não aplica é a de partição de audit.events, que exige
+# pg_cron no banco `postgres`).
+#
+# Inventário de testes que passaram a RODAR de verdade com a env var
+# (sem ela são SKIP: TOCA_TEST_DATABASE_URI ausente).
+# banco descartável toca_review_qa_a13 (schema de produção restaurado + 88 migrations)
+# TOCA_TEST_DATABASE_URI=postgres://postgres:postgres@localhost:54322/toca_review_qa_a13
+
+=== go test ./... -count=1 (módulo completo, com banco) ===
+?   	github.com/oginoino/toca/toca-financial/cmd/toca-financial	[no test files]
+?   	github.com/oginoino/toca/toca-financial/docs	[no test files]
+ok  	github.com/oginoino/toca/toca-financial/internal/dimob	0.184s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/charge	0.182s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/collection	0.181s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/commission	0.066s
+?   	github.com/oginoino/toca/toca-financial/internal/domain/fiscal	[no test files]
+?   	github.com/oginoino/toca/toca-financial/internal/domain/invoice	[no test files]
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/journal	0.186s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/managed_bill	0.192s
+?   	github.com/oginoino/toca/toca-financial/internal/domain/partner_royalty	[no test files]
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/payout_order	0.185s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/reminder_rule	0.187s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/rental	0.197s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config	0.191s
+?   	github.com/oginoino/toca/toca-financial/internal/domain/report	[no test files]
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan	0.183s
+?   	github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan_draft	[no test files]
+?   	github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings	[no test files]
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/transaction	0.184s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/transfer	0.185s
+?   	github.com/oginoino/toca/toca-financial/internal/domain/utility_account	[no test files]
+?   	github.com/oginoino/toca/toca-financial/internal/domain/validation	[no test files]
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/withdrawal	0.182s
+ok  	github.com/oginoino/toca/toca-financial/internal/handlers	0.484s
+?   	github.com/oginoino/toca/toca-financial/internal/insurer	[no test files]
+ok  	github.com/oginoino/toca/toca-financial/internal/repositories	0.833s
+ok  	github.com/oginoino/toca/toca-financial/internal/services	2.723s
+
+=== serviços + repositórios (detalhe das jornadas) ===
+ok  	github.com/oginoino/toca/toca-financial/internal/services	2.633s
+ok  	github.com/oginoino/toca/toca-financial/internal/repositories	0.758s
+
+=== inventário: testes de integração que RODARAM (não-skip) com TOCA_TEST_DATABASE_URI ===
+--- PASS: TestApplyFinancialPositionSeparatesCommittedAndAgencyCash
+--- PASS: TestChargePaymentConsistencyFindingsCoversPartialsAndAppendOnlyMismatch
+--- PASS: TestCommissionDeductionFrozenAtomicPath
+--- PASS: TestCrossCompanyHandler_OwnerFailureAbortsChainBeforeBrokerProvisioning
+--- PASS: TestCrossCompanyHandler_RoyaltyFailureAbortsChainBeforeBrokerProvisioning
+--- PASS: TestFinancialReportingPostgres_EndToEndConsistency
+--- PASS: TestFinancialReportingPostgres_ManualSaleUsesEconomicOwnership
+--- PASS: TestInvoiceChargePostgresPaymentCommitsAndRollsBackAsOneUnit
+--- PASS: TestInvoicePostgresConcurrentCreateHasOneCanonicalCommand
+--- PASS: TestInvoicePostgresConcurrentDistinctCommandsCannotOverReserveCharge
+--- PASS: TestInvoiceServiceAtomicIssuanceReservesOnlyOpenInvoices
+--- PASS: TestJournalPostgresRejectsConcurrentDuplicateReversals
+--- PASS: TestManagedBillPaymentReversalPostgresAtomicLifecycle
+--- PASS: TestManagedBillPostgresMissingLookupContracts
+--- PASS: TestManagedBillPostgresTenantScopeCASAndTransactionReuse
+--- PASS: TestManualRentFinancialJourneyPostgresPreservesFundingAndReceiptComposition
+--- PASS: TestManualSaleFinancialJourneyPostgresClosesCashAndLiabilities
+--- PASS: TestMarkPaidAuditRunsOnlyAfterCommitAndOnceAcrossRetry
+--- PASS: TestOwnerTransferSettlementPostgresAtomicIdempotentAndBalanced
+--- PASS: TestPlainEntradaSaidaSettlePostsCashJournalPostgres
+--- PASS: TestRentalChargeConfigPostgresConcurrentCreateHasOneCanonicalRow
+--- PASS: TestRentalFinancialChain_ChargesOnSigningAndReadjustment
+--- PASS: TestRentalIntermediationFundingPostgresIsAtomicRollbackSafeAndIdempotent
+--- PASS: TestRoyaltyAndPayoutApprovalCommitTogetherByRoyaltyID
+--- PASS: TestSaleCommissionFundingPostgresAtomicConcurrentAndIdempotent
+--- PASS: TestTransactionCASMicrosecondPrecisionPostgres
+--- PASS: TestTransactionConsistencyFindingsCoversSignsAndReversals
+--- PASS: TestTransactionPostgresRepository_CrossTenantOperationsAreInvisible
+--- PASS: TestTransactionService_BatchCreatePostingCommitsAndRollsBackAtomically
+--- SKIP: TestSaleWizardPaidChargeRepairPostgres
+
+(SKIP restante é o único que exige um cenário de reparo não montado neste banco: TestSaleWizardPaidChargeRepairPostgres)

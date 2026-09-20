@@ -102,11 +102,11 @@ func TestMaintenanceCompletedHandler_NoAmount_NoBilling(t *testing.T) {
 	evt := contracts.MaintenanceCompletedEvent{
 		EventIDVal: "evt-1",
 		Data: contracts.MaintenanceCompletedEventPayload{
-			TicketID:    "ticket-1",
-			TenantID:    "tenant-1",
-			ContractID:  "contract-1",
-			PayerRole:   "tenant",
-			ActualCost:  0,
+			TicketID:   "ticket-1",
+			TenantID:   "tenant-1",
+			ContractID: "contract-1",
+			PayerRole:  "tenant",
+			ActualCost: 0,
 		},
 	}
 

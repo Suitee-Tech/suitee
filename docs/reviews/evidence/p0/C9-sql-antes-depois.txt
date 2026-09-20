@@ -1,0 +1,19 @@
+=== C9 — evidência SQL (query antiga vs nova) ===
+Data: 2026-09-19T09:08:48Z
+
+Linha semeada: id=lead-da-vitima, tenant_id=tenant-vitima
+
+--- QUERY ANTIGA (só por id — o que o código fazia) ---
+SQL: SELECT id, tenant_id FROM crm.leads WHERE id = 'lead-da-vitima' AND deleted_at IS NULL
+  retorno: lead-da-vitima | tenant-vitima
+  => o atacante (tenant-atacante) recebia a linha da vítima
+
+--- QUERY NOVA (com tenant do chamador) ---
+SQL: SELECT id, tenant_id FROM crm.leads WHERE id = 'lead-da-vitima' AND tenant_id = 'tenant-atacante' AND deleted_at IS NULL
+  linhas: 0
+  => 0 linhas: o atacante recebe 'não encontrado'
+
+--- UPDATE antigo (só por id) afetaria a vítima; o novo não afeta ---
+  UPDATE ... WHERE id=... AND tenant_id='tenant-atacante' => linhas afetadas: UPDATE 0
+  Nome da vítima permanece: Titular de outro tenant
+=== fim ===

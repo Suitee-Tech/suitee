@@ -15,6 +15,8 @@ import (
 // interface deal.Repository.
 type inMemoryDealRepo struct {
 	deals map[string]*deal.Deal
+	// partyAccountID é o account que "participa" dos deals semeados.
+	partyAccountID string
 }
 
 func newInMemoryDealRepo(seed ...*deal.Deal) *inMemoryDealRepo {
@@ -63,7 +65,16 @@ func (r *inMemoryDealRepo) ListScoped(ctx context.Context, tenantID, accountID s
 	return nil, 0, nil
 }
 func (r *inMemoryDealRepo) FindByPartyAccountID(ctx context.Context, accountID string) ([]*deal.Deal, error) {
-	return nil, nil
+	// P1/A3: o dublê precisa honrar o account — devolver tudo (ou nada) escondia
+	// justamente o escopo que o serviço passou a derivar do cliente.
+	if r.partyAccountID == "" || r.partyAccountID != accountID {
+		return nil, nil
+	}
+	out := make([]*deal.Deal, 0, len(r.deals))
+	for _, d := range r.deals {
+		out = append(out, d)
+	}
+	return out, nil
 }
 func (r *inMemoryDealRepo) FindByPartyEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
 	return nil, nil
@@ -150,7 +161,7 @@ func testService(d *deal.Deal) *DealService {
 func TestUpdateStatus_HappyPath_AnalysisToContract(t *testing.T) {
 	d := dealReadyForContract()
 	svc := testService(d)
-	got, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "ok")
+	got, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "ok")
 	if err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
@@ -163,7 +174,7 @@ func TestUpdateStatus_ProposalNotApproved_NoProposals(t *testing.T) {
 	d := dealReadyForContract()
 	d.Proposals = nil
 	svc := testService(d)
-	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
 	if !errors.Is(err, ErrProposalNotApproved) {
 		t.Errorf("expected ErrProposalNotApproved, got %v", err)
 	}
@@ -173,7 +184,7 @@ func TestUpdateStatus_ProposalNotApproved_LatestNotAccepted(t *testing.T) {
 	d := dealReadyForContract()
 	d.Proposals[0].Status = deal.ProposalStatusCounter
 	svc := testService(d)
-	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
 	if !errors.Is(err, ErrProposalNotApproved) {
 		t.Errorf("expected ErrProposalNotApproved when latest=COUNTER, got %v", err)
 	}
@@ -183,7 +194,7 @@ func TestUpdateStatus_PartiesPending_MissingEmail(t *testing.T) {
 	d := dealReadyForContract()
 	d.Parties[0].Email = ""
 	svc := testService(d)
-	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
 	if !errors.Is(err, ErrPartiesPending) {
 		t.Errorf("expected ErrPartiesPending for missing email, got %v", err)
 	}
@@ -193,7 +204,7 @@ func TestUpdateStatus_PartiesPending_MissingDocument(t *testing.T) {
 	d := dealReadyForContract()
 	d.Parties[1].Document = ""
 	svc := testService(d)
-	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
 	if !errors.Is(err, ErrPartiesPending) {
 		t.Errorf("expected ErrPartiesPending for missing document, got %v", err)
 	}
@@ -203,7 +214,7 @@ func TestUpdateStatus_PartiesPending_WhitespaceOnly(t *testing.T) {
 	d := dealReadyForContract()
 	d.Parties[0].Name = "   "
 	svc := testService(d)
-	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
 	if !errors.Is(err, ErrPartiesPending) {
 		t.Errorf("expected ErrPartiesPending for whitespace-only name, got %v", err)
 	}
@@ -213,7 +224,7 @@ func TestUpdateStatus_SpouseMissing(t *testing.T) {
 	d := dealReadyForContract()
 	d.Parties[1].NoSpouseDeclared = false
 	svc := testService(d)
-	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
 	if !errors.Is(err, ErrSpouseMissing) {
 		t.Errorf("expected ErrSpouseMissing, got %v", err)
 	}
@@ -232,7 +243,7 @@ func TestUpdateStatus_SpouseDeclared_NoError(t *testing.T) {
 		NoSpouseDeclared: true,
 	})
 	svc := testService(d)
-	if _, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", ""); err != nil {
+	if _, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", ""); err != nil {
 		t.Fatalf("expected success when spouse is registered, got %v", err)
 	}
 }
@@ -255,7 +266,7 @@ func TestUpdateStatus_SpouseRole_NotChecked_ForPartiesPending(t *testing.T) {
 		NoSpouseDeclared:  true,
 	})
 	svc := testService(d)
-	if _, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", ""); err != nil {
+	if _, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", ""); err != nil {
 		// Pode falhar por outra razão — só queremos garantir que NÃO é
 		// ErrPartiesPending por causa do spouse.
 		if errors.Is(err, ErrPartiesPending) {
@@ -270,7 +281,7 @@ func TestUpdateStatus_TypedErrorsAreWrapped(t *testing.T) {
 	d := dealReadyForContract()
 	d.Parties[0].Email = ""
 	svc := testService(d)
-	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -294,7 +305,7 @@ func TestUpdateStatus_Analysis_AllowsMissingDocument(t *testing.T) {
 	d.Parties[0].Document = ""
 	d.Parties[1].Document = ""
 	svc := testService(d)
-	got, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusAnalysis, "user-1", "ok")
+	got, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusAnalysis, "user-1", "ok")
 	if err != nil {
 		t.Fatalf("expected success moving to ANALYSIS without document, got %v", err)
 	}
@@ -310,7 +321,7 @@ func TestUpdateStatus_Analysis_StillRequiresNameAndEmail(t *testing.T) {
 	d.Status = deal.StatusProposal
 	d.Parties[0].Email = ""
 	svc := testService(d)
-	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusAnalysis, "user-1", "")
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusAnalysis, "user-1", "")
 	if !errors.Is(err, ErrPartiesPending) {
 		t.Errorf("expected ErrPartiesPending for missing email at ANALYSIS, got %v", err)
 	}

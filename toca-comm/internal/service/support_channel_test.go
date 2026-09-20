@@ -19,6 +19,7 @@ type stubMessageRepo struct {
 	createCh                  func(c *message.Channel) error
 	updateParticipantsCalls   int
 	updateParticipantsChannel string
+	updateParticipantsTenant  string
 	updateParticipantsValues  []string
 }
 
@@ -36,9 +37,10 @@ func (s *stubMessageRepo) CreateChannel(ctx context.Context, c *message.Channel)
 	return nil
 }
 
-func (s *stubMessageRepo) UpdateChannelParticipants(ctx context.Context, channelID string, participants []string) error {
+func (s *stubMessageRepo) UpdateChannelParticipants(ctx context.Context, channelID, tenantID string, participants []string) error {
 	s.updateParticipantsCalls++
 	s.updateParticipantsChannel = channelID
+	s.updateParticipantsTenant = tenantID
 	s.updateParticipantsValues = participants
 	return nil
 }
@@ -72,8 +74,11 @@ func (s *stubMessageRepo) SaveMessage(ctx context.Context, msg *message.Message)
 func (s *stubMessageRepo) GetChannel(ctx context.Context, id, tenantID string) (*message.Channel, error) {
 	return nil, nil
 }
-func (s *stubMessageRepo) GetChannelByID(ctx context.Context, id string) (*message.Channel, error) {
+func (s *stubMessageRepo) GetChannelForParticipant(ctx context.Context, id, accountID string) (*message.Channel, error) {
 	return nil, errors.New("not found")
+}
+func (s *stubMessageRepo) AccountBelongsToTenant(ctx context.Context, tenantID, accountID string) (bool, error) {
+	return false, nil
 }
 func (s *stubMessageRepo) FindDirectChannel(ctx context.Context, participants []string) (*message.Channel, error) {
 	return nil, errors.New("not found")
@@ -81,22 +86,22 @@ func (s *stubMessageRepo) FindDirectChannel(ctx context.Context, participants []
 func (s *stubMessageRepo) ListChannels(ctx context.Context, tenantID, accountID, role string) ([]*message.Channel, error) {
 	return nil, nil
 }
-func (s *stubMessageRepo) ListChannelsByParticipant(ctx context.Context, participantID string) ([]*message.Channel, error) {
+func (s *stubMessageRepo) ListChannelsByParticipant(ctx context.Context, tenantID, participantID string) ([]*message.Channel, error) {
 	return nil, nil
 }
 func (s *stubMessageRepo) UpdateChannel(ctx context.Context, id, tenantID string, updates map[string]interface{}) (*message.Channel, error) {
 	return nil, nil
 }
-func (s *stubMessageRepo) UpdateChannelLastMessage(ctx context.Context, channelID string, msg *message.Message) error {
+func (s *stubMessageRepo) UpdateChannelLastMessage(ctx context.Context, tenantID, channelID string, msg *message.Message) error {
 	return nil
 }
-func (s *stubMessageRepo) UpdateChannelStatus(ctx context.Context, channelID string, status message.ChannelStatus) error {
+func (s *stubMessageRepo) UpdateChannelStatus(ctx context.Context, channelID, tenantID string, status message.ChannelStatus) error {
 	return nil
 }
-func (s *stubMessageRepo) UpdateChannelPinned(ctx context.Context, channelID, accountID string, pinned bool) error {
+func (s *stubMessageRepo) UpdateChannelPinned(ctx context.Context, channelID, tenantID, accountID string, pinned bool) error {
 	return nil
 }
-func (s *stubMessageRepo) UpdateChannelMuted(ctx context.Context, channelID, accountID string, muted bool) error {
+func (s *stubMessageRepo) UpdateChannelMuted(ctx context.Context, channelID, tenantID, accountID string, muted bool) error {
 	return nil
 }
 func (s *stubMessageRepo) GetMetrics(ctx context.Context, tenantID string) (*message.Metrics, error) {

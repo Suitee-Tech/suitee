@@ -15,5 +15,5 @@ func respondInternalError(c *gin.Context, err error) {
 		response.GatewayTimeout(c, "request timeout while accessing financial data")
 		return
 	}
-	response.InternalServerError(c, err.Error())
+	response.InternalError(c, err)
 }

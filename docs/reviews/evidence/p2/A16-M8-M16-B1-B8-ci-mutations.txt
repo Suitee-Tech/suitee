@@ -1,0 +1,23 @@
+== M8: comparação caseira de X-Internal-Key volta para toca-auth ==
+OK  M8 inline key compare → [M8] detectada
+      toca-auth/internal/api/v1/routes/routes.go:179: [M8] rota interna comparando X-Internal-Key à mão — use auth.RequireInternalKey() (comparação em tempo constante, rate limit, auditoria e chaves nomeadas)
+OK  M8 inline key compare → restaurado, check verde
+== M16: Swagger registrado fora do gate ==
+OK  M16 swagger sem gate → [M16] detectada
+      toca-crm/internal/api/v1/routes/routes.go:167: [M16] Swagger registrado fora de apidocs.Register — o gate de release (achado M16) não é aplicado e o mapa da API fica público em produção
+OK  M16 swagger sem gate → restaurado, check verde
+== B8: mount estático volta para toca-deal ==
+OK  B8 static mount → [B8] detectada
+      toca-deal/internal/api/v1/routes/routes.go:78: [B8] mount de diretório sem autenticação — sirva o arquivo por endpoint autenticado (storage.LocalUploadPath) ou por URL assinada
+OK  B8 static mount → restaurado, check verde
+== B1a: /metrics volta para a engine pública ==
+OK  B1 /metrics na engine pública → [B1] detectada
+      gateway/cmd/gateway/router.go:54: [B1] a engine pública do gateway não pode montar /metrics — use buildMetricsEngine (listener interno, gateway:9091)
+OK  B1 /metrics na engine pública → restaurado, check verde
+== B1b: router público de /metrics volta no stack beta ==
+OK  B1 router público de métricas → [B1] detectada
+      docker-compose.beta.yml:24: [B1] a borda não pode publicar /metrics em release — o scrape é interno (gateway:9091, sem router no Traefik)
+OK  B1 router público de métricas → restaurado, check verde
+
+total OK: 10
+total FALHOU: 0

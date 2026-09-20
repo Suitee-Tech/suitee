@@ -3,6 +3,7 @@ package services_test
 import (
 	"context"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -47,11 +48,16 @@ func (r *inMemoryMaintenanceRepo) Create(ctx context.Context, t *maintenance.Mai
 	return nil
 }
 
-func (r *inMemoryMaintenanceRepo) GetByID(ctx context.Context, id string) (*maintenance.MaintenanceTicket, error) {
+// GetByID espelha o repositório Postgres: filtra pelo tenant do chamador e
+// falha fechado quando ele está vazio (auditoria A8/ops).
+func (r *inMemoryMaintenanceRepo) GetByID(ctx context.Context, tenantID, id string) (*maintenance.MaintenanceTicket, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, nil
+	}
 	t, ok := r.tickets[id]
-	if !ok {
+	if !ok || t.TenantID != tenantID {
 		return nil, nil
 	}
 	cp := *t
@@ -66,7 +72,7 @@ func (r *inMemoryMaintenanceRepo) Update(ctx context.Context, t *maintenance.Mai
 	return nil
 }
 
-func (r *inMemoryMaintenanceRepo) Delete(ctx context.Context, id string) error {
+func (r *inMemoryMaintenanceRepo) Delete(ctx context.Context, tenantID, id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.tickets, id)
@@ -153,7 +159,7 @@ func TestMaintenanceService_GetByIDForOperator_PresignsAttachmentsWithoutPersist
 	}
 
 	svc := services.NewMaintenanceService(repo, nil).WithStorage(maintenanceAttachmentStorage{})
-	view, err := svc.GetByIDForOperator(context.Background(), ticket.ID)
+	view, err := svc.GetByIDForOperator(context.Background(), "tenant-1", ticket.ID)
 	if err != nil {
 		t.Fatalf("GetByIDForOperator returned error: %v", err)
 	}
@@ -161,7 +167,7 @@ func TestMaintenanceService_GetByIDForOperator_PresignsAttachmentsWithoutPersist
 		t.Fatalf("signed attachment = %q", got)
 	}
 
-	raw, err := svc.GetByID(context.Background(), ticket.ID)
+	raw, err := svc.GetByID(context.Background(), "tenant-1", ticket.ID)
 	if err != nil {
 		t.Fatalf("GetByID returned error: %v", err)
 	}
@@ -179,7 +185,7 @@ func TestMaintenanceService_GetByIDForOperator_RecoversLegacyUploadURL(t *testin
 	}
 
 	svc := services.NewMaintenanceService(repo, nil).WithStorage(maintenanceAttachmentStorage{})
-	view, err := svc.GetByIDForOperator(context.Background(), ticket.ID)
+	view, err := svc.GetByIDForOperator(context.Background(), "tenant-1", ticket.ID)
 	if err != nil {
 		t.Fatalf("GetByIDForOperator returned error: %v", err)
 	}
@@ -230,12 +236,12 @@ func TestMaintenanceService_ChangeStatus_ToConcluidoPublishesCompletedEvent(t *t
 	ticket.EstimatedCost = 500.0
 	assert.NoError(t, svc.Create(context.Background(), ticket))
 
-	mid, err := svc.ChangeStatus(context.Background(), ticket.ID, maintenance.StatusEmAndamento)
+	mid, err := svc.ChangeStatus(context.Background(), "tenant-1", ticket.ID, maintenance.StatusEmAndamento)
 	assert.NoError(t, err)
 	mid.ActualCost = 620.0
 	assert.NoError(t, svc.Update(context.Background(), mid))
 
-	final, err := svc.ChangeStatus(context.Background(), ticket.ID, maintenance.StatusConcluido)
+	final, err := svc.ChangeStatus(context.Background(), "tenant-1", ticket.ID, maintenance.StatusConcluido)
 	assert.NoError(t, err)
 	assert.NotNil(t, final.CompletedAt)
 	assert.InDelta(t, 620.0, final.ActualCost, 0.001)
@@ -269,4 +275,45 @@ func TestMaintenanceService_Update_ImplicitTransitionPublishesCompleted(t *testi
 
 	completed := bus.byName("maintenance.completed")
 	assert.Len(t, completed, 1)
+}
+
+// Auditoria A8/ops: chamado de manutenção de outro tenant não pode ser lido
+// (nem com anexo privado virando URL pré-assinada) apenas por conhecer o id.
+func TestMaintenanceService_GetByIDForOperator_RejectsForeignTenant(t *testing.T) {
+	repo := newInMemoryMaintenanceRepo()
+	ticket := maintenance.New("Manutenção", "Infiltração", "property-1", "contract-1", "Imóvel", "Cliente", "Inquilino", "Alta", "Há vazamento", "tenant-B")
+	ticket.Attachments = []string{"tenant-B/maintenance/deal-1/photo.jpg"}
+	assert.NoError(t, repo.Create(context.Background(), ticket))
+
+	svc := services.NewMaintenanceService(repo, nil).WithStorage(maintenanceAttachmentStorage{})
+
+	view, err := svc.GetByIDForOperator(context.Background(), "tenant-A", ticket.ID)
+	assert.Nil(t, view)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "not found")
+
+	own, err := svc.GetByIDForOperator(context.Background(), "tenant-B", ticket.ID)
+	assert.NoError(t, err)
+	assert.NotNil(t, own)
+}
+
+func TestMaintenanceService_ChangeStatus_RejectsForeignTenant(t *testing.T) {
+	repo := newInMemoryMaintenanceRepo()
+	bus := &captureEventBus{}
+	svc := services.NewMaintenanceService(repo, bus)
+
+	ticket := maintenance.New("eletrica", "Reparo", "prop-1", "contract-1", "", "Joao", "tenant", "alta", "", "tenant-B")
+	ticket.Status = maintenance.StatusEmAnalise
+	assert.NoError(t, svc.Create(context.Background(), ticket))
+	bus.events = nil
+
+	_, err := svc.ChangeStatus(context.Background(), "tenant-A", ticket.ID, maintenance.StatusCancelado)
+	assert.Error(t, err)
+	assert.Empty(t, bus.byName("maintenance.completed"))
+
+	stored, err := repo.GetByID(context.Background(), "tenant-B", ticket.ID)
+	assert.NoError(t, err)
+	if assert.NotNil(t, stored) {
+		assert.Equal(t, maintenance.StatusEmAnalise, stored.Status, "status de outro tenant não pode mudar")
+	}
 }

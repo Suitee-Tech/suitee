@@ -352,3 +352,42 @@ func TestChargeService_Notify_whatsappChannelExplicit(t *testing.T) {
 		t.Errorf("in_app should NOT be called when channels=[whatsapp], got %d calls", len(comm.pushCalls))
 	}
 }
+
+// ───────────────── P1/A3: tenant explícito no push in-app ────────────────────
+//
+// A rota interna do toca-comm (`POST /comm/internal/notifications/:accountId`)
+// resolve o tenant pelo chamador: com JWT de usuário vale o tenant do token;
+// chamada de serviço (worker de cobrança, sem JWT) precisa do tenant no corpo —
+// sem ele o resolver responde 400 e a notificação in-app nunca chega.
+//
+// Este teste prova que o lembrete de cobrança originado por worker carrega o
+// tenant do charge no payload do push.
+func TestChargeService_Notify_inAppPushCarriesTenant(t *testing.T) {
+	c := newPendingCharge(t)
+	repo := &mockChargeRepo{ch: c}
+	svc := NewChargeService(repo, nil)
+	comm := &stubCommClient{}
+	crm := &stubCrmClient{lead: &clients.LeadDTO{
+		ID:        "tenant-party-1",
+		Name:      "Maria Souza",
+		Email:     "maria@example.com",
+		AccountID: "account-99",
+	}}
+	svc.SetCommClient(comm)
+	svc.SetCrmClient(crm)
+
+	if _, err := svc.Notify(context.Background(), "tenant-1", c.ID); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(comm.pushCalls) != 1 {
+		t.Fatalf("expected 1 in-app push, got %d", len(comm.pushCalls))
+	}
+	data, ok := comm.pushCalls[0].Data.(map[string]string)
+	if !ok {
+		t.Fatalf("expected push Data to be map[string]string, got %T", comm.pushCalls[0].Data)
+	}
+	if got := data["tenant_id"]; got != "tenant-1" {
+		t.Fatalf("push in-app sem tenant: data[tenant_id]=%q (quer %q) — o resolver interno do toca-comm devolve 400 e a notificação não é criada", got, "tenant-1")
+	}
+}

@@ -1,10 +1,21 @@
 package message
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+// ErrChannelNotFound é o sentinel de "canal não existe / não é visível para
+// quem chamou".
+//
+// SECURITY (achado A9 da revisão de permissões de 2026-09-19): o serviço fazia
+// fallback para uma busca de canal **sem tenant** em QUALQUER erro de
+// `GetChannel` — inclusive falha de banco — e a partir daí a única checagem era
+// a lista de participantes. Sem separar "não encontrado" de "erro de
+// infraestrutura" não há como decidir se o fallback é legítimo.
+var ErrChannelNotFound = errors.New("channel not found")
 
 // ChannelType represents the type of a message channel
 type ChannelType string

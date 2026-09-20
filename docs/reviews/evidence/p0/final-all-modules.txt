@@ -1,0 +1,119 @@
+=== P0 VERIFICAÇÃO FINAL 2026-09-19T10:00:17Z ===
+
+--- check-route-guards (A17) ---
+check-route-guards: ok
+[exit: 0]
+
+--- check-rls (baseline, deve continuar ok) ---
+OK: 66 multi-tenant tables checked, 2 allowlisted, 1 dropped, 86 migration files scanned.
+[exit: 0]
+
+########## pkg ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca/pkg/audit	0.349s
+ok  	github.com/oginoino/toca/pkg/auth	0.157s
+ok  	github.com/oginoino/toca/pkg/captacao	0.246s
+ok  	github.com/oginoino/toca/pkg/clients	2.716s
+ok  	github.com/oginoino/toca/pkg/config	0.195s
+ok  	github.com/oginoino/toca/pkg/database	0.253s
+ok  	github.com/oginoino/toca/pkg/domain	0.187s
+ok  	github.com/oginoino/toca/pkg/domain/valueobjects	0.182s
+ok  	github.com/oginoino/toca/pkg/events	0.144s
+ok  	github.com/oginoino/toca/pkg/events/contracts	0.183s
+ok  	github.com/oginoino/toca/pkg/exports	0.194s
+ok  	github.com/oginoino/toca/pkg/gdpr	0.186s
+ok  	github.com/oginoino/toca/pkg/health	0.270s
+ok  	github.com/oginoino/toca/pkg/middleware	0.379s
+ok  	github.com/oginoino/toca/pkg/pagination	0.181s
+ok  	github.com/oginoino/toca/pkg/pdf	0.231s
+ok  	github.com/oginoino/toca/pkg/pii	0.188s
+ok  	github.com/oginoino/toca/pkg/propertymatch	0.190s
+ok  	github.com/oginoino/toca/pkg/storage	3.190s
+ok  	github.com/oginoino/toca/pkg/validation	0.327s
+########## gateway ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca/gateway/internal/handlers	0.431s
+ok  	github.com/oginoino/toca/gateway/internal/middleware	0.417s
+ok  	github.com/oginoino/toca/gateway/internal/services/proxy	0.406s
+########## toca-auth ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca-auth/internal/api/v1/handlers	0.509s
+ok  	github.com/oginoino/toca-auth/internal/domain/preferences	0.298s
+ok  	github.com/oginoino/toca-auth/internal/domain/user	0.410s
+ok  	github.com/oginoino/toca-auth/internal/infrastructure/supabase	0.347s
+ok  	github.com/oginoino/toca-auth/internal/service	0.501s
+########## toca-core ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca-core/internal/addressverification	0.348s
+ok  	github.com/oginoino/toca-core/internal/handlers	0.536s
+ok  	github.com/oginoino/toca-core/internal/repositories	0.367s
+ok  	github.com/oginoino/toca-core/internal/services	0.387s
+########## toca-crm ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca/toca-crm/internal/api/v1/handlers	0.472s
+ok  	github.com/oginoino/toca/toca-crm/internal/domain/broker	0.295s
+ok  	github.com/oginoino/toca/toca-crm/internal/domain/lead	0.388s
+ok  	github.com/oginoino/toca/toca-crm/internal/repository	0.447s
+ok  	github.com/oginoino/toca/toca-crm/internal/service	0.515s
+########## toca-deal ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca/toca-deal/internal/api/v1/handlers	0.483s
+ok  	github.com/oginoino/toca/toca-deal/internal/domain/contract	0.267s
+ok  	github.com/oginoino/toca/toca-deal/internal/domain/deal	0.363s
+ok  	github.com/oginoino/toca/toca-deal/internal/domain/document	0.266s
+ok  	github.com/oginoino/toca/toca-deal/internal/repositories	0.391s
+ok  	github.com/oginoino/toca/toca-deal/internal/services	0.909s
+########## toca-ops ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca/toca-ops/internal/handlers	0.615s
+ok  	github.com/oginoino/toca/toca-ops/internal/models/ticket	0.091s
+ok  	github.com/oginoino/toca/toca-ops/internal/repositories/postgres	0.292s
+ok  	github.com/oginoino/toca/toca-ops/internal/services	0.872s
+########## toca-portal ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca/toca-portal/internal/handlers	0.596s
+ok  	github.com/oginoino/toca/toca-portal/internal/repositories	0.409s
+ok  	github.com/oginoino/toca/toca-portal/internal/services	0.411s
+########## toca-mcp ##########
+[build exit: 0]
+ok  	toca-mcp	1.076s
+########## toca-signature ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca/toca-signature/internal/api/v1/handlers	0.372s
+ok  	github.com/oginoino/toca/toca-signature/internal/clicksign	0.381s
+ok  	github.com/oginoino/toca/toca-signature/internal/pdf	0.327s
+ok  	github.com/oginoino/toca/toca-signature/internal/service	0.369s
+########## toca-comm ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca/toca-comm/cmd/server	0.592s
+ok  	github.com/oginoino/toca/toca-comm/internal/api/v1/handlers	0.414s
+ok  	github.com/oginoino/toca/toca-comm/internal/service	0.952s
+########## toca-calendar ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca/toca-calendar/internal/handlers	0.470s
+ok  	github.com/oginoino/toca/toca-calendar/internal/repositories	0.327s
+ok  	github.com/oginoino/toca/toca-calendar/internal/services	0.351s
+########## toca-ai ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca/toca-ai/internal/services	0.840s
+########## toca-financial ##########
+[build exit: 0]
+ok  	github.com/oginoino/toca/toca-financial/internal/dimob	0.256s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/charge	0.231s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/collection	0.220s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/commission	0.219s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/journal	0.218s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/managed_bill	0.190s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/payout_order	0.214s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/reminder_rule	0.222s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/rental	0.189s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config	0.189s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan	0.206s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/transaction	0.193s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/transfer	0.188s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/withdrawal	0.182s
+ok  	github.com/oginoino/toca/toca-financial/internal/handlers	0.615s
+ok  	github.com/oginoino/toca/toca-financial/internal/repositories	0.392s
+ok  	github.com/oginoino/toca/toca-financial/internal/services	1.970s
+
+=== FIM 2026-09-19T10:01:35Z ===

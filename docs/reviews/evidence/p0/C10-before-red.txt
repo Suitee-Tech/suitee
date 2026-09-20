@@ -1,0 +1,5 @@
+    zz_red_probe_test.go:46: SEM denylist: /api/v1/deal/internal/deals/abc?tenant_id=tenant-vitima -> HTTP 404 (alcançou o backend: false)
+    zz_red_probe_test.go:46: SEM denylist: /api/v1/signature/internal/envelopes/by-contract/abc?tenant_id=tenant-vitima -> HTTP 200 (alcançou o backend: true)
+--- PASS: TestRedProbe_OldGatewayLeakedInternalPaths (0.01s)
+PASS
+ok  	github.com/oginoino/toca/gateway/internal/handlers	0.337s

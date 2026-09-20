@@ -23,21 +23,14 @@ func (a *PermissionAdapter) GetRolesMap(ctx context.Context, tenantID, requiredP
 	if err != nil {
 		return nil, err
 	}
+
+	// A regra "linha do tenant vence; senão o default do catálogo" vive em
+	// settings.EffectiveRoleMap e é a MESMA usada por /me/permissions (achado A5:
+	// duas implementações divergiam e a tela mostrava permissão que o middleware
+	// negava).
+	var stored []settings.Permission
 	if rolePerms != nil {
-		for _, p := range rolePerms.Permissions {
-			if p.ID == requiredPermission {
-				return p.Roles, nil
-			}
-		}
+		stored = rolePerms.Permissions
 	}
-
-	// Fallback to default matrix if not found
-	defaults := settings.BuildDefaultMatrix()
-	for _, p := range defaults {
-		if p.ID == requiredPermission {
-			return p.Roles, nil
-		}
-	}
-
-	return map[string]bool{}, nil
+	return settings.EffectiveRoleMap(stored, settings.BuildDefaultMatrix(), requiredPermission), nil
 }

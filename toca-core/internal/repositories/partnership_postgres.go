@@ -140,18 +140,21 @@ func (r *partnershipPostgresRepository) List(ctx context.Context, filter map[str
 	return out, nil
 }
 
-func (r *partnershipPostgresRepository) Update(ctx context.Context, p *partnership.Partnership) error {
+func (r *partnershipPostgresRepository) Update(ctx context.Context, actorTenantID string, p *partnership.Partnership) error {
 	metadata, _ := json.Marshal(p)
-	_, err := r.db.ExecContext(ctx, "UPDATE core.partnerships SET status = $1, metadata = $2, updated_at = NOW() WHERE id = $3 AND deleted_at IS NULL", p.Status, string(metadata), p.ID)
+	_, err := r.db.ExecContext(ctx, `UPDATE core.partnerships SET status = $1, metadata = $2, updated_at = NOW()
+		WHERE id = $3 AND (requester_id = $4 OR target_id = $4) AND deleted_at IS NULL`,
+		p.Status, string(metadata), p.ID, actorTenantID)
 	return err
 }
 
-func (r *partnershipPostgresRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE core.partnerships SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
+func (r *partnershipPostgresRepository) Delete(ctx context.Context, actorTenantID, id string) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE core.partnerships SET deleted_at = NOW()
+		WHERE id = $1 AND (requester_id = $2 OR target_id = $2) AND deleted_at IS NULL`, id, actorTenantID)
 	return err
 }
 
-func (r *partnershipPostgresRepository) AddAuditLog(ctx context.Context, id string, log partnership.AuditLog) error {
+func (r *partnershipPostgresRepository) AddAuditLog(ctx context.Context, actorTenantID, id string, log partnership.AuditLog) error {
 	b, err := json.Marshal(log)
 	if err != nil {
 		return err
@@ -161,7 +164,7 @@ func (r *partnershipPostgresRepository) AddAuditLog(ctx context.Context, id stri
 		UPDATE core.partnerships
 		SET metadata = jsonb_set(metadata, '{audit_logs}', COALESCE(metadata->'audit_logs','[]'::jsonb) || $1::jsonb, true),
 		    updated_at = NOW()
-		WHERE id = $2 AND deleted_at IS NULL
-	`, string(arr), id)
+		WHERE id = $2 AND (requester_id = $3 OR target_id = $3) AND deleted_at IS NULL
+	`, string(arr), id, actorTenantID)
 	return err
 }

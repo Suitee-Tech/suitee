@@ -2,9 +2,12 @@ package handlers
 
 import (
 	"bytes"
+	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -136,6 +139,18 @@ func (h *SettingsHandler) UpdatePermissions(c *gin.Context) {
 		return
 	}
 	if err := h.settingsService.UpdatePermissions(c.Request.Context(), tenantID, &req); err != nil {
+		// P0.2/A6: matriz com ids/papéis fora do catálogo é erro do CLIENTE, não
+		// do servidor — 400 com a lista do que não bate, em vez de 500 (ou, pior,
+		// do antigo 200 mentiroso que descartava os itens desconhecidos).
+		var invalid *settings.InvalidPermissionMatrixError
+		if errors.As(err, &invalid) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error":                  invalid.Error(),
+				"unknown_permission_ids": invalid.UnknownPermissionIDs,
+				"unknown_roles":          invalid.UnknownRoles,
+			})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -166,6 +181,33 @@ func (h *SettingsHandler) UpdateNotifications(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "notification settings updated"})
 }
 
+// WebhookEndpointCreated é a resposta do POST /company-settings/webhooks.
+// Repete os campos públicos de settings.WebhookEndpoint e acrescenta o
+// signing secret, que é write-only (`json:"-"`) no modelo de domínio e por
+// isso NUNCA aparece na listagem — apenas aqui, uma única vez, na criação
+// (P0/A1).
+type WebhookEndpointCreated struct {
+	ID            interface{} `json:"id"`
+	TenantID      string      `json:"tenant_id"`
+	URL           string      `json:"url"`
+	Events        []string    `json:"events"`
+	Active        bool        `json:"active"`
+	LastTriggered time.Time   `json:"lastTriggered"`
+	Secret        string      `json:"secret"`
+}
+
+func newWebhookEndpointCreated(w *settings.WebhookEndpoint) WebhookEndpointCreated {
+	return WebhookEndpointCreated{
+		ID:            w.ID,
+		TenantID:      w.TenantID,
+		URL:           w.URL,
+		Events:        w.Events,
+		Active:        w.Active,
+		LastTriggered: w.LastTriggered,
+		Secret:        w.Secret,
+	}
+}
+
 // Webhooks
 func (h *SettingsHandler) CreateWebhook(c *gin.Context) {
 	tenantID := getTenantID(c)
@@ -177,7 +219,7 @@ func (h *SettingsHandler) CreateWebhook(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusCreated, req)
+	c.JSON(http.StatusCreated, newWebhookEndpointCreated(&req))
 }
 
 func (h *SettingsHandler) ListWebhooks(c *gin.Context) {
@@ -208,9 +250,18 @@ func (h *SettingsHandler) UpdateWebhook(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "webhook updated"})
 }
 
+// DeleteWebhook apaga o webhook dentro do tenant do chamador. O tenant vem do
+// contexto autenticado; sem ele o repositório filtraria só pelo id (P0/C6).
+// Zero linhas afetadas (webhook de outro tenant, inexistente ou já removido)
+// responde 404 — nunca um "sucesso" falso.
 func (h *SettingsHandler) DeleteWebhook(c *gin.Context) {
+	tenantID := getTenantID(c)
 	id := c.Param("id")
-	if err := h.settingsService.DeleteWebhook(c.Request.Context(), id); err != nil {
+	if err := h.settingsService.DeleteWebhook(c.Request.Context(), tenantID, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "webhook not found"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -251,9 +302,16 @@ func (h *SettingsHandler) ListAPIKeys(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
+// RevokeAPIKey revoga a API key dentro do tenant do chamador (P0/C6). Zero
+// linhas afetadas responde 404 — nunca um "sucesso" falso.
 func (h *SettingsHandler) RevokeAPIKey(c *gin.Context) {
+	tenantID := getTenantID(c)
 	id := c.Param("id")
-	if err := h.settingsService.RevokeAPIKey(c.Request.Context(), id); err != nil {
+	if err := h.settingsService.RevokeAPIKey(c.Request.Context(), tenantID, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "api key not found"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

@@ -34,7 +34,7 @@ func TestContractSignedInspectionHandler_CreatesEntryInspection(t *testing.T) {
 	assert.NoError(t, handler(context.Background(), evt))
 
 	derivedID := pkgevents.DeriveNotificationID("contract-1", "inspection.entry")
-	stored, err := repo.GetByID(context.Background(), derivedID)
+	stored, err := repo.GetByID(context.Background(), "tenant-1", derivedID)
 	assert.NoError(t, err)
 	if assert.NotNil(t, stored) {
 		assert.Equal(t, inspection.TypeEntry, stored.Type)
@@ -102,7 +102,7 @@ func TestContractSignedInspectionHandler_AcceptsMapPayload(t *testing.T) {
 	assert.NoError(t, handler(context.Background(), evt))
 
 	derivedID := pkgevents.DeriveNotificationID("contract-raw", "inspection.entry")
-	stored, _ := repo.GetByID(context.Background(), derivedID)
+	stored, _ := repo.GetByID(context.Background(), "tenant-1", derivedID)
 	assert.NotNil(t, stored)
 }
 

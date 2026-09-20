@@ -15,21 +15,21 @@ type Broker struct {
 	Active bool   `bson:"active"`
 	// MaxActiveLeads define a capacidade máxima de leads "ativos" atribuídos ao corretor.
 	// 0 = sem limite (recomendado para não bloquear distribuição por engano).
-	MaxActiveLeads int            `bson:"max_active_leads,omitempty"`
-	Specialties    []string       `bson:"specialties,omitempty"`
-	Regions        []string       `bson:"regions,omitempty"`
-	Weight         float64        `bson:"weight,omitempty"`
-	IsPriority     bool           `bson:"is_priority,omitempty"`
-	Paused         bool           `bson:"paused,omitempty" json:"paused,omitempty"`
+	MaxActiveLeads int      `bson:"max_active_leads,omitempty"`
+	Specialties    []string `bson:"specialties,omitempty"`
+	Regions        []string `bson:"regions,omitempty"`
+	Weight         float64  `bson:"weight,omitempty"`
+	IsPriority     bool     `bson:"is_priority,omitempty"`
+	Paused         bool     `bson:"paused,omitempty" json:"paused,omitempty"`
 	// PausedUntil habilita auto-unpause: se setado, o broker é tratado como
 	// ativo quando time.Now() ultrapassa o valor. SLA worker preenche isto
 	// no auto-pause (Wave P1.7) para evitar broker preso fora da roleta
 	// até intervenção manual.
 	PausedUntil   *time.Time     `bson:"paused_until,omitempty" json:"pausedUntil,omitempty"`
 	BusinessHours *BusinessHours `bson:"business_hours,omitempty" json:"businessHours,omitempty"`
-	TenantID       string         `bson:"tenant_id"`
-	CreatedAt      time.Time      `bson:"created_at"`
-	UpdatedAt      time.Time      `bson:"updated_at"`
+	TenantID      string         `bson:"tenant_id"`
+	CreatedAt     time.Time      `bson:"created_at"`
+	UpdatedAt     time.Time      `bson:"updated_at"`
 }
 
 type BrokerFilter struct {

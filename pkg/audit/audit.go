@@ -48,7 +48,26 @@ type Entry struct {
 var (
 	defaultRecorder *Recorder
 	defaultMu       sync.RWMutex
+	// testSink, quando definido, recebe cada Entry ANTES de qualquer acesso a
+	// banco. Existe para os testes de regressão do P2 (M4/M5) provarem que a
+	// mutação sensível é auditada sem precisar de Postgres — e sem depender de
+	// parsing de log. Nunca é usado em produção.
+	testSink func(Entry)
 )
+
+// SetTestSink instala (ou limpa) o coletor usado pelos testes. Devolve uma função
+// de limpeza para o `t.Cleanup`.
+func SetTestSink(fn func(Entry)) func() {
+	defaultMu.Lock()
+	prev := testSink
+	testSink = fn
+	defaultMu.Unlock()
+	return func() {
+		defaultMu.Lock()
+		testSink = prev
+		defaultMu.Unlock()
+	}
+}
 
 // Recorder writes audit entries against a Postgres pool. Single instance
 // per process — services set the global via SetDefault at boot.
@@ -100,7 +119,12 @@ func Record(ctx context.Context, e Entry) {
 func recordNow(ctx context.Context, e Entry) {
 	defaultMu.RLock()
 	r := defaultRecorder
+	sink := testSink
 	defaultMu.RUnlock()
+
+	if sink != nil {
+		sink(e)
+	}
 
 	tenantID, _ := pkgctx.GetTenantID(ctx)
 	actorID, _ := pkgctx.GetAccountID(ctx)

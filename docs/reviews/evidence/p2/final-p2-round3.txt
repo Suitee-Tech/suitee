@@ -1,0 +1,72 @@
+== Verificação da rodada P2 (3) — 2026-09-19 ==
+
+Entrega (plano §10, item 32):
+  P2.6 (A16) identidade de borda: política única de proxies confiáveis (falha
+             fechada), chave de rate limit sem cabeçalho do cliente e cadeia
+             X-Forwarded-For sanitizada no proxy reverso.
+  P2.7 (M8)  rotas internas do toca-auth com RequireInternalKey().
+  P2.8 (M16) Swagger atrás do gate de release (pkg/apidocs) nos 8 serviços e
+             critério único de release (pkg/config.IsReleaseEnv) na frota.
+  P2.9 (B1)  /metrics do gateway fora da borda (listener interno 9091).
+  P2.10 (B8) mount estático /uploads do toca-deal removido; entrega por
+             endpoint autenticado via storage.LocalUploadPath (confinado).
+
+--- Suítes Go por módulo (GOWORK=off go test ./... -count=1) ---
+pkg              ok=21  fail=0
+gateway          ok=4   fail=0
+toca-auth        ok=6   fail=0
+toca-core        ok=5   fail=0
+toca-crm         ok=6   fail=0
+toca-deal        ok=6   fail=0
+toca-comm        ok=4   fail=0
+toca-financial   ok=17  fail=0
+toca-ops         ok=4   fail=0
+toca-calendar    ok=3   fail=0
+toca-portal      ok=3   fail=0
+toca-signature   ok=4   fail=0
+toca-ai          ok=2   fail=0
+toca-mcp         ok=1   fail=0
+total            86 pacotes ok, 0 falhas
+
+(após a consolidação do critério de release foram reexecutados pkg, gateway,
+toca-ai, toca-mcp e toca-comm: 32 pacotes ok, 0 falhas)
+
+--- make check ---
+OK: 66 multi-tenant tables checked, 2 allowlisted, 1 dropped, 86 migration files scanned.
+cd scripts/check-route-guards && GOWORK=off go run . -root ../..
+check-route-guards: ok
+gen-permission-catalog: catalog.generated.ts está atualizado (64 permissões, 9 papéis)
+[stack] Compose válido em local, test, beta e prod
+[stack] sintaxe válida em 22 script(s) shell
+
+--- Testes novos ---
+pkg/middleware   TestResolveTrustedProxyPolicy (8), TestApplyTrustedProxies* (3)
+gateway          rate limit (4), proxy reverso (2), engine pública/listener (4)
+pkg/apidocs      TestRegisterIsGatedByEnvironment (5), TestEnabledMirrorsReleaseEnvironments
+pkg/storage      TestLocalUploadPath (8), TestLocalUploadPathDefaultBase,
+                 TestLocalUploadFileRequiresExistingFile
+toca-auth        TestInternalRoutesUseRequireInternalKeyGuard
+toca-deal        TestServeLocalUploadIfPresent, ...RejectsTraversal
+
+--- Prova por mutação ---
+código: 8 mutações, 8 vermelhos comprovados, 0 falhas
+        docs/reviews/evidence/p2/A16-M8-M16-B1-B8-mutations.txt
+CI:     5 mutações, 5 detectadas, 0 falhas
+        docs/reviews/evidence/p2/A16-M8-M16-B1-B8-ci-mutations.txt
+
+--- Sonda de runtime (binário do gateway, release) ---
+docs/reviews/evidence/p2/A16-B1-runtime-probe.txt
+  GET :18080/metrics (borda)            -> 404
+  GET :18080/health                     -> 200
+  GET :19091/metrics (listener interno) -> 200
+  GET /api/v1/deal/internal/... (borda) -> 404 (C10 preservado)
+  21 POST /auth/login rotacionando X-Tenant-Id + X-Forwarded-For -> 429 na 21ª
+  com TRUSTED_PROXIES=127.0.0.1/32: XFF fixo -> 429 na 21ª; XFF variando -> buckets distintos
+
+--- Frontend ---
+tsc --build --noEmit: ok (exit 0)
+vitest run --maxWorkers=2: 177 arquivos / 1257 testes, 0 falhas.
+  A máquina derrubou 1 worker por timeout do pool (vitest-pool-runner), o que
+  excluiu do relatório o arquivo src/apps/portal/hooks/useDealMutations.test.tsx.
+  Reexecutado isolado: 3 testes, 3 passed. Total efetivo: 178 arquivos /
+  1260 testes, 0 falhas. Nenhum arquivo do frontend foi alterado nesta rodada.

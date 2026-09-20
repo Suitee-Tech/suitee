@@ -40,18 +40,31 @@ type MessageRepository interface {
 	SaveMessage(ctx context.Context, msg *message.Message) error
 
 	GetChannel(ctx context.Context, id, tenantID string) (*message.Channel, error)
-	GetChannelByID(ctx context.Context, id string) (*message.Channel, error)
+	// GetChannelForParticipant busca por id SEM tenant, mas com a participação
+	// no próprio WHERE — é o único caminho legítimo para quem tem tenant
+	// divergente do canal (cliente do portal). Substitui GetChannelByID (busca
+	// crua por id), que devolvia o canal para qualquer chamador.
+	GetChannelForParticipant(ctx context.Context, id, accountID string) (*message.Channel, error)
 	FindDirectChannel(ctx context.Context, participants []string) (*message.Channel, error)
 	GetChannelByReference(ctx context.Context, tenantID, refID, refType string) (*message.Channel, error)
 	ListChannels(ctx context.Context, tenantID, accountID, role string) ([]*message.Channel, error)
-	ListChannelsByParticipant(ctx context.Context, participantID string) ([]*message.Channel, error)
+	// ListChannelsByParticipant lista os canais em que o account está na lista de
+	// participantes. tenantID vazio significa "sem recorte de tenant" e só é
+	// aceito quando a autorização É a própria participação (chamador com JWT
+	// pedindo os próprios canais); credencial de serviço passa o tenant.
+	ListChannelsByParticipant(ctx context.Context, tenantID, participantID string) ([]*message.Channel, error)
 	CreateChannel(ctx context.Context, c *message.Channel) error
 	UpdateChannel(ctx context.Context, id, tenantID string, updates map[string]interface{}) (*message.Channel, error)
-	UpdateChannelLastMessage(ctx context.Context, channelID string, msg *message.Message) error
-	UpdateChannelStatus(ctx context.Context, channelID string, status message.ChannelStatus) error
-	UpdateChannelParticipants(ctx context.Context, channelID string, participants []string) error
-	UpdateChannelPinned(ctx context.Context, channelID, accountID string, pinned bool) error
-	UpdateChannelMuted(ctx context.Context, channelID, accountID string, muted bool) error
+	UpdateChannelLastMessage(ctx context.Context, tenantID, channelID string, msg *message.Message) error
+	UpdateChannelStatus(ctx context.Context, channelID, tenantID string, status message.ChannelStatus) error
+	UpdateChannelParticipants(ctx context.Context, channelID, tenantID string, participants []string) error
+	UpdateChannelPinned(ctx context.Context, channelID, tenantID, accountID string, pinned bool) error
+	UpdateChannelMuted(ctx context.Context, channelID, tenantID, accountID string, muted bool) error
+
+	// AccountBelongsToTenant informa se o account id é conhecido no tenant —
+	// lead (por id ou AccountID) ou corretor. Usado para validar quem pode ser
+	// adicionado a um canal (achado A9).
+	AccountBelongsToTenant(ctx context.Context, tenantID, accountID string) (bool, error)
 
 	GetMetrics(ctx context.Context, tenantID string) (*message.Metrics, error)
 	MarkMessagesAsRead(ctx context.Context, channelID, tenantID, participantID string) error
@@ -225,7 +238,7 @@ func (r *messagePostgresRepository) GetChannel(ctx context.Context, id, tenantID
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
 	`, id, tenantID).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("channel not found: %w", err)
+		return nil, channelLookupError(err)
 	}
 	var c message.Channel
 	if err := json.Unmarshal(metadata, &c); err != nil {
@@ -234,23 +247,43 @@ func (r *messagePostgresRepository) GetChannel(ctx context.Context, id, tenantID
 	return &c, nil
 }
 
-// GetChannelByID busca um canal por id sem filtro de tenant (usado quando o
-// chamador — ex. cliente do portal — tem tenant diferente do canal).
-func (r *messagePostgresRepository) GetChannelByID(ctx context.Context, id string) (*message.Channel, error) {
+// GetChannelForParticipant busca um canal por id sem filtro de tenant, exigindo
+// no próprio SQL que o account seja PARTICIPANTE.
+//
+// SECURITY (achado A9 da revisão de permissões de 2026-09-19): antes existia
+// `GetChannelByID`, que devolvia o canal (e o histórico) para qualquer chamador
+// que soubesse o id, e o serviço caía nele em qualquer erro de `GetChannel`. O
+// caso legítimo — cliente do portal cujo tenant no token é a própria conta —
+// continua atendido porque ele é participante do canal do seu negócio; um
+// account que não participa não recebe nada, mesmo com o id em mãos.
+func (r *messagePostgresRepository) GetChannelForParticipant(ctx context.Context, id, accountID string) (*message.Channel, error) {
+	if accountID == "" {
+		return nil, message.ErrChannelNotFound
+	}
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
 		FROM comm.channels
-		WHERE id = $1 AND deleted_at IS NULL
-	`, id).Scan(&metadata)
+		WHERE id = $1 AND deleted_at IS NULL AND (metadata->'participants') ? $2
+	`, id, accountID).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("channel not found: %w", err)
+		return nil, channelLookupError(err)
 	}
 	var c message.Channel
 	if err := json.Unmarshal(metadata, &c); err != nil {
 		return nil, err
 	}
 	return &c, nil
+}
+
+// channelLookupError traduz "sem linhas" para o sentinel de domínio e preserva
+// qualquer outra falha (banco fora do ar não pode virar "canal não encontrado",
+// que autorizaria o fallback por participação).
+func channelLookupError(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w", message.ErrChannelNotFound)
+	}
+	return fmt.Errorf("channel lookup failed: %w", err)
 }
 
 // FindDirectChannel busca um canal "direct" com EXATAMENTE os participantes
@@ -326,13 +359,19 @@ func (r *messagePostgresRepository) ListChannels(ctx context.Context, tenantID, 
 	return out, nil
 }
 
-func (r *messagePostgresRepository) ListChannelsByParticipant(ctx context.Context, participantID string) ([]*message.Channel, error) {
+func (r *messagePostgresRepository) ListChannelsByParticipant(ctx context.Context, tenantID, participantID string) ([]*message.Channel, error) {
+	// P1/A3: o `?participant=` interno não tinha predicado de tenant — uma
+	// credencial de serviço listava canais de qualquer tenant. $1 vazio mantém o
+	// recorte por participação (chamador pedindo os PRÓPRIOS canais, caso do
+	// cliente do portal, cujo tenant no token é a conta dele).
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT metadata
 		FROM comm.channels
-		WHERE deleted_at IS NULL AND (metadata->'participants') ? $1
+		WHERE deleted_at IS NULL
+		  AND (metadata->'participants') ? $2
+		  AND ($1 = '' OR tenant_id = NULLIF($1, '')::uuid)
 		ORDER BY updated_at DESC
-	`, participantID)
+	`, tenantID, participantID)
 	if err != nil {
 		return nil, err
 	}
@@ -392,10 +431,12 @@ func (r *messagePostgresRepository) UpdateChannel(ctx context.Context, id, tenan
 	return r.GetChannel(ctx, id, tenantID)
 }
 
-func (r *messagePostgresRepository) UpdateChannelMuted(ctx context.Context, channelID, accountID string, muted bool) error {
+func (r *messagePostgresRepository) UpdateChannelMuted(ctx context.Context, channelID, tenantID, accountID string, muted bool) error {
+	// P1/A9: leitura e escrita do canal passam a exigir o tenant resolvido pelo
+	// serviço (o canal já foi autorizado por participação antes daqui).
 	var metadata []byte
-	if err := r.db.QueryRowContext(ctx, "SELECT metadata FROM comm.channels WHERE id = $1 AND deleted_at IS NULL", channelID).Scan(&metadata); err != nil {
-		return err
+	if err := r.db.QueryRowContext(ctx, "SELECT metadata FROM comm.channels WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", channelID, tenantID).Scan(&metadata); err != nil {
+		return channelLookupError(err)
 	}
 	var c message.Channel
 	if err := json.Unmarshal(metadata, &c); err != nil {
@@ -416,24 +457,40 @@ func (r *messagePostgresRepository) UpdateChannelMuted(ctx context.Context, chan
 	}
 	c.UpdatedAt = time.Now()
 	metadata, _ = json.Marshal(&c)
-	_, err := r.db.ExecContext(ctx, "UPDATE comm.channels SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", string(metadata), channelID)
-	return err
+	return r.execChannelWrite(ctx, "UPDATE comm.channels SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), channelID, tenantID)
 }
 
-func (r *messagePostgresRepository) UpdateChannelParticipants(ctx context.Context, channelID string, participants []string) error {
-	_, err := r.db.ExecContext(ctx, `
+func (r *messagePostgresRepository) UpdateChannelParticipants(ctx context.Context, channelID, tenantID string, participants []string) error {
+	return r.execChannelWrite(ctx, `
 		UPDATE comm.channels
 		SET metadata = jsonb_set(metadata, '{participants}', to_jsonb($1::text[]), true),
 		    updated_at = NOW()
-		WHERE id = $2 AND deleted_at IS NULL
-	`, participants, channelID)
-	return err
+		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+	`, participants, channelID, tenantID)
 }
 
-func (r *messagePostgresRepository) UpdateChannelPinned(ctx context.Context, channelID, accountID string, pinned bool) error {
-	var metadata []byte
-	if err := r.db.QueryRowContext(ctx, "SELECT metadata FROM comm.channels WHERE id = $1 AND deleted_at IS NULL", channelID).Scan(&metadata); err != nil {
+// execChannelWrite roda uma escrita de canal e trata "0 linhas" como erro em vez
+// de sucesso silencioso: com predicado de tenant no WHERE, 0 linhas significa
+// que o canal não é do tenant resolvido (achado B12/A9 da revisão).
+func (r *messagePostgresRepository) execChannelWrite(ctx context.Context, query string, args ...interface{}) error {
+	res, err := r.db.ExecContext(ctx, query, args...)
+	if err != nil {
 		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return fmt.Errorf("%w", message.ErrChannelNotFound)
+	}
+	return nil
+}
+
+func (r *messagePostgresRepository) UpdateChannelPinned(ctx context.Context, channelID, tenantID, accountID string, pinned bool) error {
+	var metadata []byte
+	if err := r.db.QueryRowContext(ctx, "SELECT metadata FROM comm.channels WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", channelID, tenantID).Scan(&metadata); err != nil {
+		return channelLookupError(err)
 	}
 	var c message.Channel
 	if err := json.Unmarshal(metadata, &c); err != nil {
@@ -454,18 +511,16 @@ func (r *messagePostgresRepository) UpdateChannelPinned(ctx context.Context, cha
 	}
 	c.UpdatedAt = time.Now()
 	metadata, _ = json.Marshal(&c)
-	_, err := r.db.ExecContext(ctx, "UPDATE comm.channels SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", string(metadata), channelID)
-	return err
+	return r.execChannelWrite(ctx, "UPDATE comm.channels SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), channelID, tenantID)
 }
 
-func (r *messagePostgresRepository) UpdateChannelStatus(ctx context.Context, channelID string, status message.ChannelStatus) error {
-	_, err := r.db.ExecContext(ctx, `
+func (r *messagePostgresRepository) UpdateChannelStatus(ctx context.Context, channelID, tenantID string, status message.ChannelStatus) error {
+	return r.execChannelWrite(ctx, `
 		UPDATE comm.channels
 		SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text), true),
 		    updated_at = NOW()
-		WHERE id = $2 AND deleted_at IS NULL
-	`, string(status), channelID)
-	return err
+		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+	`, string(status), channelID, tenantID)
 }
 
 func (r *messagePostgresRepository) UpdateMessageContent(ctx context.Context, id, tenantID, accountID, content string) error {
@@ -524,7 +579,44 @@ func (r *messagePostgresRepository) UpdateMessageReactions(ctx context.Context, 
 	return nil
 }
 
-func (r *messagePostgresRepository) UpdateChannelLastMessage(ctx context.Context, channelID string, msg *message.Message) error {
+// AccountBelongsToTenant informa se o account id participa do tenant como lead
+// (por id ou por AccountID) ou corretor.
+//
+// SECURITY (achado A9 da revisão de permissões de 2026-09-19): `AddParticipant`
+// só exigia que o CHAMADOR fosse membro do canal — qualquer membro adicionava
+// qualquer account_id, inclusive de outro tenant, e o cúmplice passava a ler o
+// histórico. A validação usa as mesmas fontes que `GetParticipantProfiles` já
+// consulta por tenant (leads/corretores), então também aceita o cliente do
+// portal, cujo vínculo com o tenant é o `AccountID` do lead.
+func (r *messagePostgresRepository) AccountBelongsToTenant(ctx context.Context, tenantID, accountID string) (bool, error) {
+	if tenantID == "" || accountID == "" {
+		return false, nil
+	}
+	var exists bool
+	err := r.db.QueryServiceRow(ctx, `
+		WITH me AS (
+			SELECT COALESCE(NULLIF(a.metadata->'Individual'->>'Email', ''), a.metadata->>'Email', '') AS email
+			FROM toca_auth.accounts a
+			WHERE a.id::text = $2
+		)
+		SELECT EXISTS (
+			SELECT 1 FROM crm.leads
+			WHERE tenant_id = $1 AND deleted_at IS NULL
+			  AND (id::text = $2 OR metadata->>'AccountID' = $2)
+			UNION ALL
+			SELECT 1 FROM crm.brokers b, me
+			WHERE b.tenant_id = $1 AND b.deleted_at IS NULL
+			  AND (b.id::text = $2
+			       OR (me.email <> '' AND lower(b.metadata->>'Email') = lower(me.email)))
+		)
+	`, tenantID, accountID).Scan(&exists)
+	if err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
+func (r *messagePostgresRepository) UpdateChannelLastMessage(ctx context.Context, tenantID, channelID string, msg *message.Message) error {
 	b, err := json.Marshal(msg)
 	if err != nil {
 		return err
@@ -533,8 +625,8 @@ func (r *messagePostgresRepository) UpdateChannelLastMessage(ctx context.Context
 		UPDATE comm.channels
 		SET metadata = jsonb_set(metadata, '{last_message}', $1::jsonb, true),
 		    updated_at = NOW()
-		WHERE id = $2 AND deleted_at IS NULL
-	`, string(b), channelID)
+		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+	`, string(b), channelID, tenantID)
 	return err
 }
 

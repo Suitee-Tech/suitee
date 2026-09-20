@@ -56,7 +56,7 @@ func (s *LeadService) beginVisitOperation(ctx context.Context, before *lead.Lead
 		if ok {
 			return s.executeVisitOperation(ctx, saved, op)
 		}
-		current, err := s.repo.GetByID(ctx, before.ID)
+		current, err := s.repo.GetByID(ctx, before.TenantID, before.ID)
 		if err != nil {
 			return err
 		}
@@ -147,7 +147,7 @@ func (s *LeadService) executeVisitOperation(ctx context.Context, l *lead.Lead, o
 		// Release only our lease, keeping the durable intent for a safe retry.
 		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		current, getErr := s.repo.GetByID(releaseCtx, l.ID)
+		current, getErr := s.repo.GetByID(releaseCtx, l.TenantID, l.ID)
 		if getErr == nil && current != nil && current.VisitOperation != nil && current.VisitOperation.Token == op.Token {
 			released := *op
 			released.LeaseUntil = time.Time{}
@@ -171,7 +171,7 @@ func (s *LeadService) executeVisitOperation(ctx context.Context, l *lead.Lead, o
 
 func (s *LeadService) finishVisitOperation(ctx context.Context, l *lead.Lead, op *lead.VisitOperation, next *lead.VisitRequest, invalid bool) error {
 	for attempt := 0; attempt < 3; attempt++ {
-		current, err := s.repo.GetByID(ctx, l.ID)
+		current, err := s.repo.GetByID(ctx, l.TenantID, l.ID)
 		if err != nil {
 			return err
 		}

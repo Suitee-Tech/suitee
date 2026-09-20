@@ -60,7 +60,7 @@ func TestLeadPostgresVisitCAS(t *testing.T) {
 			if err := repo.Create(ctx, l); err != nil {
 				t.Fatal(err)
 			}
-			loaded, err := repo.GetByID(ctx, id)
+			loaded, err := repo.GetByID(ctx, "tenant", id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -94,7 +94,7 @@ func TestLeadPostgresVisitCAS(t *testing.T) {
 			if err := repo.Update(ctx, &stale); err != nil {
 				t.Fatal(err)
 			}
-			durable, err := repo.GetByID(ctx, id)
+			durable, err := repo.GetByID(ctx, "tenant", id)
 			if err != nil || durable.VisitOperation == nil || durable.VisitOperation.ID != op.ID || durable.VisitRequest == nil || durable.VisitRequest.AppointmentID != "appointment" {
 				t.Fatalf("whole update erased durable state: %v", err)
 			}

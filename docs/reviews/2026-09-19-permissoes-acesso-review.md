@@ -7,6 +7,222 @@
 
 ---
 
+---
+
+## 0. Status de implementação (atualizado em 2026-09-19)
+
+Os **15 itens P0** desta revisão foram implementados. Cada correção veio com:
+(a) teste de regressão que **falha antes** e passa depois (com verificação por
+mutação quando o cenário não é reproduzível de outra forma), (b) execução da
+suíte existente do serviço afetado, e (c) evidência arquivada em
+`docs/reviews/evidence/p0/`.
+
+| Item | Achado | Serviço | Estado | Evidência |
+|---|---|---|---|---|
+| 1 | C9 repositório de leads sem tenant | toca-crm | ✅ corrigido | `C9-before-red.txt`, `C9-after-green.txt`, `C9-sql-antes-depois.txt` |
+| 2 | C10 rotas internas na borda | gateway + toca-deal | ✅ corrigido (denylist global + remoção do registro) | `C10-before-red.txt`, testes `internal_paths*_test.go` |
+| 3 | C1 vínculo em `/companies/:id` | toca-auth | ✅ corrigido | `company_p0_access_test.go` |
+| 4 | C2 token de convite | toca-auth | ✅ corrigido | ditto + DTO sem `token` |
+| 5 | C3 `profile`/`role` sem validação | toca-auth | ✅ corrigido (+ auditoria do vínculo) | ditto |
+| 6 | C12 assinatura forjável | toca-deal | ✅ corrigido (+ `contracts:sign` aplicada) | `C12-mutation-red.txt` |
+| 7 | C11 documentos por tenant | toca-deal | ✅ corrigido | `C11-C12-A18-deal.md` |
+| 8 | C4/C5 portal (IDOR + HMAC) | toca-portal | ✅ corrigido | `C4-C5-portal.md` + 3 logs |
+| 9 | C6 delete/revoke cross-tenant | toca-core | ✅ corrigido (+ 404 em no-op) | `C6-A1-core.md` + 5 logs |
+| 10 | C7 MCP sem autenticação | toca-mcp | ✅ corrigido (JWKS via `pkg/auth`) | `C7-mcp.md` + 3 logs |
+| 11 | C8 vistorias + guardas | toca-ops | ✅ corrigido | `C8-ops.md` + 6 logs |
+| 12 | A1 leituras de segredo/matriz | toca-core | ✅ corrigido com decisão de escopo (ver nota) | `C6-A1-core.md` |
+| 13 | A18 autoaprovação de checklist | toca-deal | ✅ corrigido | `C11-C12-A18-deal.md` |
+| 14 | A21/A22 export em massa | toca-crm | ✅ corrigido (+ dono do job) | testes `export*`, catálogo alinhado |
+| 15 | A11/A17 guardas de borda e de papel | deal, signature, comm, auth + CI | ✅ corrigido + verificador | `A17-checker-mutation.txt` |
+
+**Verificação final** (`final-all-modules.txt`): build e suíte de **14 módulos verdes**,
+`make check-route-guards` ok, `check-rls` ok (66 tabelas), 0 FAIL.
+
+### P1 — fechamento (2026-09-19)
+
+Todos os itens do plano §10 estão executados — incluindo o **A25**, que esta
+revisão de fechamento encontrou ainda aberto (o rastreamento anterior o dava como
+coberto junto de A26/A24) e que foi corrigido na sequência. O que sobra são **ações de
+operação** e **continuações de arquitetura**, ambas registradas — não há item
+meio-feito:
+
+| Continuação | Natureza | Onde está registrada |
+| --- | --- | --- |
+| Rollout de `INTERNAL_SERVICE_KEYS` (chave por serviço) | configuração de ambiente, serviço a serviço; código + sinal de boot + regra de CI prontos | `evidence/p1/A2-migration-checklist.txt` |
+| `membership_version` (fecha a janela de revogação em vez de limitá-la ao TTL do token) | schema + claim + verificação; hoje a revogação por remoção/troca de papel já vale com janela ≤ TTL | `evidence/p1/A15-revogacao-vinculo.md` §Pendências |
+| ~~Comissão **standalone** sem campo de autor (SoD não aplicável)~~ | **fechada no P2.21**: `RequestedBy`/`ApprovedBy` no agregado (o estado vive no JSONB `metadata`, **sem migration**) | `evidence/p2/A13-comissao-avulsa-sod.md` |
+| `settings:manage_integrations` (matriz dá a operacoes/marketing; catálogo só admin) | decisão de produto (conceder, não endurecer) | `docs/features/ROLES-MATRIX.md` §Reconciliações |
+| Guarda de rota granular em `/relatorios` (a tela agrega dados de vários módulos) | exige endpoint agregado que não existe | `evidence/p1/A7-permissoes-mortas.md` |
+
+Índice das evidências: `docs/reviews/evidence/p1/` (67 arquivos) — um `.md` por
+item com o antes/depois, a lista de testes e a tabela de mutações, mais os logs
+crus (`*-mutation*.txt`). Verificação final de cada rodada nos
+`final-p1-round*.txt`; o incidente de `git checkout` e a reconstrução do C7 estão
+em `incidente-checkout-mcp.md`.
+
+**Estado final verificado (rodada 11):** 14 módulos Go `ok` e 0 falhas
+(`final-p1-round11.txt`), `make check` ok (66 tabelas RLS, route guards com as
+regras A2/A6-fe/A7/A11/C10, drift do catálogo com 64 permissões), frontend com
+`tsc` limpo e 1260 testes em 178 arquivos, 0 falhas.
+
+### P2 — progresso
+
+| Item | Achado | Estado | Evidência |
+|---|---|---|---|
+| P2.1 | **M4** negação de autorização com 403 + trilha (`authz.denied`) e mapeamento de erro do grupo | ✅ concluído | `evidence/p2/M4-M5-auditoria.md` (+ `p2/M4-M5-mutations.txt`) |
+| P2.2 | **M5** auditoria das mutações de controle de acesso (vínculo, papel, grupo, convite, empresa, matriz, webhook, API key) | ✅ concluído | idem |
+| P2.3 | **M2** `RejectFunctionalRole` fail-closed (com bypass de perfil root) | ✅ concluído | `evidence/p2/M2-M10-B3-fail-closed.md` (+ `p2/M2-M10-B3-mutations.txt`) |
+| P2.4 | **M10** webhooks de canal fail-closed sem segredo em produção | ✅ concluído | idem |
+| P2.5 | **B3** contrato do `HasPermission` endurecido (permissão vazia observável) | ✅ concluído | idem |
+| P2.6 | **A16** identidade de borda: política única de proxies confiáveis (falha fechada), chave de rate limit sem cabeçalho do cliente, cadeia `X-Forwarded-For` sanitizada no proxy | ✅ concluído | `evidence/p2/A16-M8-M16-B1-B8-borda.md` (+ `p2/A16-M8-M16-B1-B8-mutations.txt`, `p2/A16-B1-runtime-probe.txt`) |
+| P2.7 | **M8** rotas internas do `toca-auth` com `RequireInternalKey()` (tempo constante, rate limit, auditoria, chaves nomeadas) + invariante de CI | ✅ concluído | idem (+ `p2/A16-M8-M16-B1-B8-ci-mutations.txt`) |
+| P2.8 | **M16** Swagger atrás do gate de release (`pkg/apidocs`) nos 8 serviços + invariante de CI | ✅ concluído | idem |
+| P2.9 | **B1** `/metrics` do gateway fora da borda (listener interno `GATEWAY_METRICS_PORT`, Prometheus e stacks atualizados) + invariante de CI | ✅ concluído | idem |
+| P2.10 | **B8** mount estático `/uploads` do `toca-deal` removido; entrega do arquivo local por endpoint autenticado (`storage.LocalUploadPath`, confinado) | ✅ concluído | idem |
+
+| P2.11 | **M1** RLS como backstop: RLS nas 8 tabelas de identidade/plumbing (políticas por JWT onde o pool de aplicação consulta), nova classe de tabelas no `check-rls`, relato do papel de aplicação no boot (`database.rls_backstop_*`, `REQUIRE_RLS_BACKSTOP`, gauge + alerta) | ✅ concluído (caminhos pré-autenticação registrados como continuação) | `evidence/p2/M1-rls-backstop.md` (+ `p2/M1-rls-probe.txt`, `p2/M1-rls-backstop-integration.txt`, `p2/M1-rls-backstop-mutations.txt`, `p2/M1-rls-ci-mutations.txt`) |
+
+| P2.12 | **M6/M7** membros: `PATCH /companies/:id/members/:member_id` (papel/perfil/suspensão) com validação de catálogo, autoridade, auditoria e revogação; grupos alinhados ao catálogo (`IsDefault` explícito, papel validado, reparo de grupo legado); `IsActive` lido no login e no switch-context; frontend com ação de suspender/reativar | ✅ concluído | `evidence/p2/M6-M7-membros.md` (+ `p2/M6-M7-mutations.txt`, `p2/M6-M7-fe-mutation.txt`) |
+
+| P2.13 | **M9/B9/B10/M13** identidade e LGPD: claim dedicada `app_metadata.account_id` (identidade ≠ tenant, com transição para tokens antigos), `account_id` publicado no contexto (B9), fim do fallback `tenant_id = account_id` nos 19 sites de crm/portal com 403 explícito (B10), e anonimizador LGPD no schema real com falha alta (M13) | ✅ concluído | `evidence/p2/M9-B9-B10-M13-identidade-lgpd.md` (+ `p2/M9-B9-B10-M13-mutations.txt`) |
+
+| P2.14 | **M11** segunda assinatura em waive/adjust de valores (cobranças e deduções de comissão): permissão `finance:approve_adjustment` + limiar configurável, fail-closed e auditado | ✅ concluído (limiar por tenant registrado como continuação) | `evidence/p2/M11-M19-M20-limiar-e-rotas.md` (+ `p2/M11-M19-M20-mutations.txt`) |
+| P2.15 | **M19/M20** rotas do cliente: `/inteligencia` com guarda de rota, catch-all fora do Layout, universais explícitas e `/parceiros` com `partnerships:read`; invariante de CI | ✅ concluído | idem |
+
+| P2.16 | **M14** abuso de OTP/enumeração: cota **por contato** (Redis com fallback em memória), gate de existência no ramo WhatsApp (sem `create_user` para telefone arbitrário), check-email/check-phone/otp no bucket estrito da borda, 429 + auditoria na recusa | ✅ concluído | `evidence/p2/M14-M17-otp-e-erros.md` (+ `p2/M14-M17-mutations.txt`) |
+| P2.17 | **M17** erro interno normalizado: `response.InternalError` (mensagem genérica + detalhe no log), 241 sites sanitizados em 8 módulos e invariante de CI | ✅ concluído | idem |
+
+| P2.18 | **M12** flag de 2FA removida (domínio, patch, export LGPD, tipos e UI — linha informativa em vez de toggle que mentia) + invariante de CI | ✅ concluído | `evidence/p2/M12-M18-2fa-e-token-portal.md` (+ `p2/M12-mutations.txt`) |
+| P2.19 | **M18** token do portal apenas em memória (hint booleano no localStorage, refresh em cookie HttpOnly) + invariante de CI | ✅ concluído | idem (+ `p2/M18-mutations.txt`) |
+
+| P2.20 | **item 36 (regressão)** invariante de CI exigindo predicado de tenant em toda escrita de agregado (`check-tenant-scoped-writes`), 14 lacunas corrigidas em 8 módulos, teste de integração de escrita cross-tenant (vistoria, manutenção, chave) contra banco descartável | ✅ concluído | `evidence/p2/item36-regressao.md` (+ `p2/item36-mutations.txt`) |
+
+| P2.21 | **A13 (incremento)** comissão avulsa: `RequestedBy`/`ApprovedBy` no agregado (JSONB, sem migration), criador ≠ aprovador e aprovador ≠ pagador em `Approve`/`MarkPaidWithProof`, solicitante lido do contexto autenticado no lançamento manual, `CommissionService.Pay` (pagamento sem ator) removido, e recusa de SoD passa a ser **409 com a causa** nos quatro fluxos (antes: 500 mudo em repasse/saque, 400 em payout/comissão) | ✅ concluído | `evidence/p2/A13-comissao-avulsa-sod.md` (+ `p2/A13-comissao-sod-mutations.txt`, `p2/A13-probe-runtime.txt`, `p2/A13-integracao-modulo.txt`) |
+
+**Incidente de runtime 5 (2026-09-19) — resposta interrompida no assistente (429):** com o MCP de pé, o painel voltou a falhar no meio das conversas. O bucket estrito da borda cobria **todo** `/api/v1/ai/*` com **30 tokens por hora** por IP, e o painel é conversacional: abrir a aba (`/ai/tools` + `/ai/conversations`) já gastava cota de conversa, e o `/ai/chat` seguinte recebia 429 — que a interface mostrava como "não consegui concluir" e, com texto parcial na tela, como "resposta interrompida". Corrigido na borda (bucket estrito só nas rotas que chamam o modelo, 120 tokens/5min com recarga suave, `GATEWAY_AI_RATE_LIMIT` configurável, `Retry-After` calculado da janela real em vez de 60 fixo) e na interface (429 tem mensagem própria e não marca a bolha anterior como interrompida). Prova: teste de unidade do bucket + probe de runtime (60 chamadas baratas sem 429; 3 conversas com ferramenta completando com `done`) — `evidence/p2/incidente-ai-rate-limit.md` (+ `incidente-ai-rate-limit-probe.txt`).
+
+**Incidente de runtime 4 (2026-09-19) — "Servidor MCP desconectado" no painel de IA:** o endurecimento do **P0/C7** pôs o `/mcp/*` atrás do `pkgAuth.Middleware` (JWKS), mas o `docker-compose.yml` local — ao contrário do `prod` — nunca deu `SUPABASE_URL` ao `toca-mcp`; sem JWKS o grupo responde 401, a listagem de ferramentas falha e o painel anuncia "desconectado". Corrigido no compose, container recriado (`JWKS initialized successfully`) e provado ponta a ponta: 401 sem token / 200 com token em `/mcp/sse`, `/api/v1/ai/tools` 200 com `mcp_connected:true` e 56 ferramentas, e o protocolo MCP completo (`initialize` → `tools/list` → **`tools/call get_brokers` devolvendo dados reais do tenant**) — `evidence/p2/incidente-mcp-desconectado.md` (+ `incidente-mcp-probe.txt`, `incidente-mcp-tool-probe.txt`). Invariante nova `check-jwks-service-env` no `make check` (12 serviços com JWKS conferidos, provada por mutação em `incidente-mcp-invariante.txt`). Auditoria dos 27 serviços do compose: `toca-mcp` era o único que inicializa JWKS sem a configuração do Supabase.
+
+**Incidente de runtime 3 (2026-09-19) — 403 na tela Financeiro do portal do cliente:** o `403` não era autorização. A chamada interna de cobranças saía **sem `tenant_id`** (a rota do toca-financial resolve o tenant pela credencial desde o A3 e devolve 400), e o handler do portal traduzia **qualquer** erro em `403` com o texto interno do upstream — o cliente lia "acesso negado" para um defeito de parâmetro. Corrigido nas três pontas (cliente envia o tenant do negócio, serviço separa acesso negado de destino indisponível, handler responde 403/503/500 sanitizado) **e** com invariante de CI nova (`check-internal-tenant-param`, no `make check`), provada por mutação; a invariante ainda encontrou um segundo caso latente (`CalendarClient.DeleteAppointment` sem tenant). Verificação de runtime: 200 para o negócio do cliente, 403 para negócio de terceiro — `evidence/p2/incidente-portal-charges-403.md` (+ `incidente-portal-charges-{mutations,invariante,probe}.txt`).
+
+**A13 (incremento/P2.21) em uma linha:** a comissão avulsa passou a carregar o autor no próprio estado (`RequestedBy`/`ApprovedBy` no JSONB — **sem migration**) e o ciclo recusa criador = aprovador e aprovador = pagador; `financeiro` deixa de fechar sozinho a mesma comissão (admin/gestor mantêm a dispensa vinda do papel autenticado), o atalho `CommissionService.Pay` (pagamento sem ator) foi removido e a recusa de SoD virou **409 com a causa** nos quatro fluxos. Prova: 7/7 mutações detectadas, 3 arquivos de teste novos (serviço, handler, responders), a suíte de integração do módulo rodada contra Postgres real (`toca_review_qa_a13`) — que revelou e corrigiu um efeito colateral do P1 (as jornadas manuais aprovavam e efetivavam o repasse com o mesmo ator; agora usam dois operadores) — e probe de runtime na stack local com três identidades reais: `201` → `409` (solicitante) → `200` (aprovador) → `409` (aprovador pagando) → `200` (terceiro), com `requested_by`/`approved_by` persistidos.
+
+**Incidente de runtime 2 (2026-09-19):** `/api/v1/client-portal/channels` respondia **500** para o cliente do portal (`ERROR: operator does not exist: uuid = text`, SQLSTATE 42883) porque o endurecimento do P1/A3 comparava a coluna `uuid tenant_id` com um parâmetro de texto — o harness de QA escondia o problema criando a coluna como TEXT. Corrigido com cast explícito (`NULLIF($1,'')::uuid`), harness alinhado aos tipos de produção, teste de banco que falha antes/passa depois e verificação de runtime (200 com dados reais) — `evidence/p2/incidente-canais-portal-uuid-text.md`. O M18 também foi refinado: o hint de sessão do portal não gateia mais a restauração (o cookie HttpOnly é a fonte de verdade).
+
+**Incidente de runtime (2026-09-19):** o fail-closed do **M2** deixou `/health` e `/metrics` do `toca-core` em 403 (a guarda é aplicada na engine, e o middleware de auth libera os caminhos públicos sem popular `user_id`), derrubando o healthcheck e o `make up`. Corrigido em `pkg/auth` (não autenticado ≠ autenticado sem papel), com testes em `pkg/auth` e no router real do `toca-core` e verificação de runtime (container `healthy`, `/health` e `/metrics` 200) — `evidence/p2/incidente-probes-m2.md`.
+
+**Estado verificado do P2 (rodada 3):** 14 módulos Go `ok` e 0 falhas (86
+pacotes), `make check` ok (agora com as invariantes M8/M16/B1/B8 em
+`check-route-guards`), frontend com `tsc` limpo e 178 arquivos/1260 testes sem
+falha, sonda de runtime do gateway em release (borda sem `/metrics`, listener
+interno servindo o scrape, rate limit de login insensível a `X-Tenant-Id` e
+`X-Forwarded-For`). Log: `evidence/p2/final-p2-round3.txt`.
+
+### P1 — progresso
+
+| Item | Achado | Estado | Evidência |
+|---|---|---|---|
+| P1.1 | **A6** fonte única do catálogo | ✅ concluído | `evidence/p1/A6-catalogo-unico.md` (+ `A6-mutation-silent-drop.txt`, `A6-drift-check.txt`, `A6-fe-save-guard-mutation.txt`) |
+| P1.2 | **A4** trilha de auditoria cross-tenant por omissão | ✅ concluído | `evidence/p1/A4-A19-A23-lote1.md` |
+| P1.3 | **A19** PII de corretor + resolução de cliente sem tenant | ✅ concluído | idem (+ `A19-mutations.txt`) |
+| P1.4 | **A23** gate de aprovação por valor fail-open | ✅ concluído | idem (+ `A4-A19-A23-mutations.txt`) |
+| P1.5 | **A5** fonte de decisão única (matriz x `/me/permissions`) | ✅ concluído | `evidence/p1/A5-decisao-unica-e-cache.md` (+ `A5-decisao-unica-mutation.txt`) |
+| P1.6 | **A5** invalidação do cache de permissões na escrita | ✅ concluído | idem |
+| P1.7 | **A10** permissões explícitas + posse na leitura de lead | ✅ concluído | `evidence/p1/A10-permissoes-explicitas.md` (+ `A10-mutation.txt`) |
+| P1.8 | **A3** tenant de rota interna vinculado à credencial | ✅ mecanismo + adoção em signature/crm/financial/ops/calendar/comm | `evidence/p1/A3-credencial-e-tenant.md` (+ `A3-mutation.txt`, `A3-adocao-ops-calendar-comm.md`) |
+| P1.12 | **A3** fim do primitivo de envio arbitrário (`POST /notifications/send`) | ✅ concluído | `evidence/p1/A3-envio-arbitrario-comm.md` (+ `A3-mutation-comm-notifications-send.txt`, `A3-mutation-financial-inapp-push.txt`) |
+| P1.13 | **A3** `GET /comm/internal/channels?participant=` com tenant | ✅ concluído | `evidence/p1/A9-membership-canal.md` |
+| P1.14 | **A9** membership de canal fail-closed + histórico cross-tenant | ✅ concluído (achou e corrigiu regressão do P0/A11 que apagava o chat do portal) | `evidence/p1/A9-membership-canal.md` (+ `A9-mutation.txt`) |
+| P1.15 | **A12** manutenção com efeito financeiro exige permissão financeira | ✅ concluído | `evidence/p1/A12-manutencao-financeiro.md` (+ `A12-mutation.txt`) |
+| P1.16 | **A13** segregação de funções em repasses, payouts e saques | ✅ concluído (a lacuna da comissão standalone foi fechada no **P2.21**) | `evidence/p1/A13-segregacao-funcoes.md` (+ `A13-mutation.txt`) |
+| P1.17 | **A8** catálogo aplicado em `toca-auth` (empresas/membros/convites/grupos) + defaults alinhados à matriz | ✅ concluído (incremento 1) | `evidence/p1/A8-auth-empresas.md` (+ `A8-mutation-auth-companies.txt`) |
+| P1.18 | **A8** demais superfícies (calendar, comm, ops, portal, ai) | ✅ concluído nos incrementos 2 a 4 (P1.24–P1.27) | `evidence/p1/A8-{auth-empresas,ops-comm,ai-portal}.md` |
+| P1.19 | **A7/M3/M15** permissões mortas: implementar ou remover + regra de CI | ✅ concluído | `evidence/p1/A7-permissoes-mortas.md` (+ `A7-m3-mutation-checklist.txt`) |
+| P1.20 | **A20** token do portal (`base64(tenant:deal)`) | ✅ concluído por remoção (capacidade já existe em `/client-portal/*` autenticado) + denylist de borda | `evidence/p1/A20-token-portal-removido.md` (+ `A20-mutation-portal-token.txt`) |
+| P1.21 | **A14** troca de senha via Supabase + revogação real de sessões | ✅ concluído (incremento 1) | `evidence/p1/A14-troca-de-senha.md` (+ `A14-mutation-troca-de-senha.txt`) |
+| P1.22 | **A14** fluxo local de reset por token removido (rotas, serviço, tela) | ✅ concluído | `evidence/p1/A14-troca-de-senha.md` §"Incremento 2" (+ `A14-mutation-reset-local.txt`) |
+| P1.23 | **A15** revogação de vínculo (marca `revoked:{tenant}:{account}` no Redis, conferida por requisição, TTL = vida do token) | ✅ concluído (janela limitada ao TTL; `membership_version` registrada como estado final) | `evidence/p1/A15-revogacao-vinculo.md` (+ `A15-mutation-revogacao.txt`) |
+| P1.24 | **A8 incremento 2** agenda do toca-calendar com `deals:read`/`deals:write` (+ `deals:read` alinhado à matriz) | ✅ concluído | `evidence/p1/A8-auth-empresas.md` §"Incremento 2" (+ `A8-mutation-calendar.txt`) |
+| P1.25 | **A8 incremento 3** toca-ops (manutenção/chaves/fornecedores) e toca-comm (busca/autocomplete/métricas/templates) | ✅ concluído | `evidence/p1/A8-ops-comm.md` (+ `A8-mutation-ops.txt`, `A8-mutation-comm.txt`) |
+| P1.26 | **A8 incremento 4** toca-portal (leads de integração e agregados) e toca-ai (7 rotas do assistente + `ai:use` no painel/página do cliente) | ✅ concluído | `evidence/p1/A8-ai-portal.md` (+ `A8-mutation-portal.txt`, `A8-mutation-ai.txt`) |
+| P1.27 | **A8** autorização por tool do agente (toca-ai) | ✅ concluído (tools de escrita exigem a permissão do domínio; leitura pelos guards do destino) | `evidence/p1/A8-ai-portal.md` §"A8/continuação" (+ `A8-mutation-tool-permission.txt`) |
+| P1.28 | **A2** rollout de chave por serviço: sinal no boot em produção + regra de CI exigindo `INTERNAL_SERVICE_KEYS` nos stacks | ✅ código/CI concluídos (o rollout em si é configuração de ambiente — checklist na evidência) | `evidence/p1/A2-migration-checklist.txt` |
+| P1.29 | **A25** escopo por corretor nos sub-recursos do negócio (`reconcile-signers`, contratos do negócio, contrato por id, documentos do contrato; `GetSignedFile`/`PreviewTerminationFee` idem) | ✅ concluído | `evidence/p1/A25-escopo-sub-recursos.md` (+ `A25-mutation-escopo.txt`) |
+| — | **Incidente**: `git checkout` sobre `toca-mcp/main.go` (trabalho não commitado) e reconstrução do C7 a partir da evidência + suíte | ✅ resolvido, suíte verde | `evidence/p1/incidente-checkout-mcp.md` |
+| P1.9 | **A26** posse nas mutações de lead + gate de `leads:reassign` | ✅ concluído | `evidence/p1/A26-A24-posse-mutacoes.md` (+ `A26-mutation.txt`) |
+| P1.10 | **A24** atribuição de negócio a terceiro exige `deals:approve` | ✅ concluído | idem (+ `A24-mutation.txt`) |
+| P1.11 | **B12** UPDATEs de agregado com predicado de tenant + falha alta | ✅ concluído | `evidence/p1/B12-updates-com-tenant.md` (+ `B12-mutation.txt`) |
+
+**A6 em uma linha:** o catálogo Go passou a ser a única fonte; o TS é **gerado**
+(`pkg/cmd/gen-permission-catalog`) e o CI falha quando está defasado
+(`make check-permission-catalog`); o `PUT /permissions` **rejeita** (400) ids e
+papéis fora do catálogo em vez de descartá-los em silêncio; a tela de Permissões
+recusa salvar quando a carga falha; e os ids que só existiam no frontend
+(`settings:manage_commission`, `company:manage_groups`,
+`company:manage_group_members`, `properties:create`, `leads:receive_roulette`)
+foram eliminados, com as telas apontando para a capacidade real.
+
+Verificação do A6: frontend **177 arquivos / 1258 testes ok**, `tsc`+boundaries+
+build+bundle ok, `pkg` e `toca-core` verdes, `make check` completo ok.
+
+**Lote 3 (A10) em uma linha:** as nove rotas que usavam
+`RequirePermission(provider, "")` passaram a exigir a permissão real do catálogo
+(`leads:read`, `brokers:read`), e `GET /leads/:id` ganhou **posse** — quem tem
+`leads:reassign` lê qualquer lead do tenant; os demais leem o próprio ou o não
+atribuído, com 404 (não 403) para o alheio. Na verificação de consumo do
+frontend foram evitadas duas regressões: a **lista** de corretores continua dado
+de referência (alimenta seletores de captação/comissão/relatórios de vários
+papéis) e os defaults de **Leads** foram alinhados à matriz documentada
+(`operacoes` e `auditor`), que o backend omitia — sem isso, exigir a permissão
+bloquearia um papel de CRM pleno. Suítes: `toca-crm`, `pkg`, frontend (1258
+testes) e `make check` verdes.
+
+**Lote 2 (A5) em uma linha:** a regra de autorização vive agora em um só lugar
+(`settings.EffectiveRoleMap`), usada tanto pelo enforcement quanto por
+`/me/permissions` — o curto-circuito de `admin` saiu, então a tela passou a
+prever exatamente o que o servidor aplica; e o cache de 30 s dos consumidores
+ganhou **versão de matriz** (`permsver:{tenant}`, incrementada pelo toca-core no
+`PUT /permissions`), de modo que uma revogação vale na próxima leitura em vez de
+levar até 30 s. Verificação: `pkg` e `toca-core` verdes (com testes de Redis real
+e de ida-e-volta da chave), `make check` completo ok.
+
+**Lote 1 (A4/A19/A23) em uma linha:** a trilha de auditoria passou a decidir o
+escopo de tenant no servidor (principal de tenant só lê o próprio; cross-tenant
+exige credencial de serviço **com** tenant explícito); a leitura de corretor e a
+resolução de cliente ficaram tenant-scoped no SQL e nos handlers; e o gate de
+aprovação por valor de deals passou a falhar **fechado** (o caminho que ignora o
+gate foi renomeado para `UpdateStatusTrusted`, com teste estático impedindo o
+handler HTTP de usá-lo). Verificação: `toca-crm` (5 pacotes), `toca-auth` (5) e
+`toca-deal` (6) verdes, `pkg` verde, checkers de rota e de catálogo ok.
+
+**Notas de escopo e decisões de produto tomadas durante a implementação:**
+1. **A1 com escopo reduzido de propósito**: as guardas valem para o que expõe
+   segredo (`/webhooks`, `/api-keys`) ou o mapa de autorização (`/permissions`).
+   `GET /company-settings` e `GET /appearance` **continuam legíveis por qualquer
+   membro** porque o `ThemeContext` do frontend os carrega para todo usuário
+   autenticado (white-label); guardá-los apagaria logo/cores de corretor,
+   financeiro e auditor. O estado final desejado é uma projeção pública só com
+   campos de branding (P1).
+2. **Três permissões foram alinhadas à matriz documentada** porque passaram a ser
+   exigidas e o default do backend era mais restritivo que a própria
+   documentação: `leads:import_export` (+operacoes, +marketing),
+   `rentals:inspect` (+gestor), `contracts:sign` (+financeiro). Sem isso, papéis
+   que a documentação diz que podem veriam a ação na tela e levariam 403.
+   A reconciliação completa do catálogo (46 divergências) continua no P1/A6.
+3. **A11 não toca os grupos do portal**: `/client-portal/*` (deal/crm/financial)
+   continuam exigindo o papel `cliente`; `/notifications/inapp`, `/ws`
+   (toca-comm), `/settings/*`, `/lgpd/*` e `/auth/*` (toca-auth) seguem
+   acessíveis ao portal — todos confirmados por leitura do consumo real do
+   frontend do portal antes da mudança, e cobertos pelo novo verificador.
+4. **Pendências conscientes** (registradas, não meio-feitas): janela anti-replay
+   por timestamp nos webhooks (exige header novo no contrato com os portais);
+   gate de permissão em `/integrations/:id/leads` e `/portal-stats/*`;
+   `RequirePermission` em manutenção/chaves/fornecedores do toca-ops; escopo de
+   tenant no `DELETE` de inspeções/manutenção/chaves (hoje protegidos pelo
+   `GetByID` scoped); reconciliação A6 do catálogo; A9 (membership de canal no
+   toca-comm), A12/A13 (financeiro), A14/A15 (sessão/revogação), A19/A20
+   (brokers/customers e token do portal) e os demais itens de P1/P2.
+
 ## 1. Sumário executivo
 
 O modelo documentado (RBAC de 9 perfis funcionais + catálogo de 64 permissões + matriz por tenant) **não é o modelo que o sistema aplica**. Na prática convivem três mecanismos concorrentes e inconsistentes:

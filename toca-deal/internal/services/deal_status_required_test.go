@@ -70,7 +70,7 @@ func TestUpdateStatus_OptionalSignerDoesNotBlock(t *testing.T) {
 	repo := &mockDealRepo{d: d}
 	svc := service.NewDealService(repo, nil, nil, &mockEventBus{}, nil)
 
-	got, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
+	got, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
 	if err != nil {
 		t.Fatalf("expected to advance with only optional signer pending, got err: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestUpdateStatus_RequiredSignerBlocks(t *testing.T) {
 	repo := &mockDealRepo{d: d}
 	svc := service.NewDealService(repo, nil, nil, &mockEventBus{}, nil)
 
-	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
 	if err == nil {
 		t.Fatal("expected error blocking conversion when required signer pending, got nil")
 	}
@@ -132,7 +132,7 @@ func TestUpdateStatus_AutoHealsStaleSignersFromContract(t *testing.T) {
 	syncer := &stubSyncer{d: d}
 	svc := service.NewDealService(repo, nil, nil, &mockEventBus{}, nil).WithSignerSyncer(syncer)
 
-	got, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
+	got, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
 	if err != nil {
 		t.Fatalf("expected auto-heal to recover, got err: %v", err)
 	}
@@ -155,7 +155,7 @@ func TestUpdateStatus_SyncerStillBlocksWhenContractAlsoStale(t *testing.T) {
 	syncer := &stubSyncer{d: nil}
 	svc := service.NewDealService(repo, nil, nil, &mockEventBus{}, nil).WithSignerSyncer(syncer)
 
-	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
 	if err == nil {
 		t.Fatal("expected gate to still block when contract is also stale")
 	}
@@ -174,7 +174,7 @@ func TestUpdateStatus_SkipsSyncerWhenAllSignersAlreadySigned(t *testing.T) {
 	syncer := &stubSyncer{}
 	svc := service.NewDealService(&mockDealRepo{d: d}, nil, nil, &mockEventBus{}, nil).WithSignerSyncer(syncer)
 
-	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
 	if err != nil {
 		t.Fatalf("expected happy path success, got err: %v", err)
 	}

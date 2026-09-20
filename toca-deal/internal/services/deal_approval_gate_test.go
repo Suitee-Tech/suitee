@@ -198,7 +198,7 @@ func TestUpdateStatusAuthorized_ApprovalGate(t *testing.T) {
 		d.Value = 999_999_999
 		svc := testService(d)
 
-		got, err := svc.UpdateStatus(context.Background(),
+		got, err := svc.UpdateStatusTrusted(context.Background(),
 			d.TenantID, d.ID, "",
 			deal.StatusContract, "user-1", "")
 		if err != nil {

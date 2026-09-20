@@ -7,6 +7,7 @@ package handlers
 import (
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
@@ -80,7 +81,7 @@ func (h *ExportHandler) CreateLeadExport(c *gin.Context) {
 			response.ValidationError(c, "format/entity sem generator registrado")
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	c.JSON(202, gin.H{"success": true, "message": "Export enqueued", "data": job})
@@ -108,10 +109,44 @@ func (h *ExportHandler) GetExport(c *gin.Context) {
 			response.NotFound(c, "export job not found")
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
+
+	// P0/A21: o job carrega `ResultURL` (URL pré-assinada do CSV completo de
+	// leads, válida por dias). O filtro por tenant não bastava: qualquer colega
+	// do mesmo tenant lia o export alheio. Só o solicitante — ou quem tem perfil
+	// de gestão — acessa.
+	if !callerOwnsExport(c, job.RequestedBy) {
+		response.NotFound(c, "export job not found")
+		return
+	}
+
 	response.Success(c, "Export job retrieved", job)
+}
+
+// callerOwnsExport decide se o chamador pode ler um job de export.
+//
+// SECURITY (achado A21): o payload carrega a URL pré-assinada do CSV completo de
+// leads. PerfIS de gestão (admin/owner/manager/gestor/operacoes) continuam
+// podendo inspecionar jobs do tenant — é uma necessidade operacional —, os
+// demais só veem os próprios.
+func callerOwnsExport(c *gin.Context, requestedBy string) bool {
+	accountID, _ := pkgcontext.GetAccountID(c.Request.Context())
+	if requestedBy == "" || accountID == requestedBy {
+		return true
+	}
+	profile, _ := pkgcontext.GetUserPermission(c.Request.Context())
+	role, _ := pkgcontext.GetFunctionalRole(c.Request.Context())
+	switch strings.ToLower(strings.TrimSpace(profile)) {
+	case "admin", "owner", "manager":
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "admin", "gestor", "operacoes":
+		return true
+	}
+	return false
 }
 
 // ListMyExports godoc
@@ -139,7 +174,7 @@ func (h *ExportHandler) ListMyExports(c *gin.Context) {
 
 	jobs, err := h.service.ListByRequester(c.Request.Context(), tenantID, accountID, limit, offset)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Exports retrieved", jobs)

@@ -1,0 +1,50 @@
+== P1/A2 — rollout de chave por serviço: guardas de código + CI ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A2
+
+1) Sinal no boot (pkg/auth.LogServiceKeyRollout, chamado por 11 serviços):
+   release + chave compartilhada + 0 chaves nomeadas => ERROR
+     auth.internal_service_keys_missing_in_release
+   Teste: cd pkg && go test ./auth/ -run TestServiceKeyRollout -count=1
+################################################################
+ok  	github.com/oginoino/toca/pkg/auth	0.216s
+
+2) Regra de CI (check-route-guards): todo serviço que registra rota interna
+   precisa declarar INTERNAL_SERVICE_KEYS nos três stacks.
+   MUTAÇÃO: removendo a variável do bloco toca-ops em docker-compose.prod.yml
+################################################################
+mutação aplicada
+
+check-route-guards: 1 violação(ões)
+exit status 1
+
+### restaurado ###
+check-route-guards: ok
+[stack] Compose válido em local, test, beta e prod
+
+################################################################
+### Checklist de rollout (operação) — A2
+################################################################
+O código e o CI estão prontos; o que resta é configuração de ambiente, serviço a
+serviço. Ordem sugerida (sem downtime, o modelo antigo continua valendo enquanto
+INTERNAL_API_KEY existir):
+
+1. Gerar uma chave por chamador (ex.: `openssl rand -hex 32`).
+2. Em cada RECEPTOR (serviços com rota /internal — ver a lista abaixo), definir
+   `INTERNAL_SERVICE_KEYS` no formato `nome:chave[:tenantA|tenantB]`, restringindo
+   o tenant sempre que o chamador atende um subconjunto (ex.:
+   `toca-financial:<chave>:<tenant>`), e reiniciar.
+3. Em cada CHAMADOR, trocar `INTERNAL_API_KEY` pela SUA chave (a mesma que o
+   receptor registrou com o seu nome). O `pkg/clients` já envia esse valor em
+   `X-Internal-Key` e nada mais muda no código.
+4. Observar: `auth.internal_legacy_key` (chave compartilhada em uso) deve parar de
+   aparecer; `auth.internal_service_keys` deve registrar as chaves nomeadas; em
+   produção, o boot sem chaves nomeadas emite
+   `auth.internal_service_keys_missing_in_release` (ERROR).
+5. Só então remover `INTERNAL_API_KEY` do ambiente (a identidade `legacy` deixa de
+   existir por ausência).
+
+Serviços receptores (têm rota interna; a regra de CI exige a variável nos três
+stacks): toca-ai, toca-auth, toca-calendar, toca-comm, toca-crm, toca-deal,
+toca-financial, toca-ops, toca-signature.
+Callers que passam a apresentar chave própria: toca-deal, toca-crm, toca-financial,
+toca-signature, toca-comm, toca-auth (recuperação de senha) e os workers.

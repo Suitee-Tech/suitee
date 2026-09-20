@@ -43,7 +43,7 @@ func (h *DealHandler) ListDealParties(c *gin.Context) {
 	}
 	parties, err := h.service.ListDealParties(c.Request.Context(), tenantID, id, brokerID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Deal parties retrieved successfully", parties)
@@ -81,7 +81,7 @@ func (h *DealHandler) AddParty(c *gin.Context) {
 		IsPrimary:        req.IsPrimary,
 	}, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Party added successfully", d)
@@ -124,7 +124,7 @@ func (h *DealHandler) RemoveParty(c *gin.Context) {
 			response.ValidationError(c, fmt.Sprintf("Não é possível remover a única parte primária do papel %s. Defina outra parte como primária antes de remover.", roleLabel))
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Party removed successfully", d)
@@ -154,7 +154,7 @@ func (h *DealHandler) UpdatePartyRole(c *gin.Context) {
 		Document: req.Document,
 	}, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Party updated successfully", d)
@@ -182,7 +182,7 @@ func (h *DealHandler) UpdatePartyDueDiligence(c *gin.Context) {
 
 	d, err := h.service.UpdatePartyDueDiligence(c.Request.Context(), tenantID, id, brokerID, partyID, req.ScoreSerasa, req.CNDStatus, req.LegalOpinion, req.Status, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Party due diligence updated successfully", d)
@@ -238,7 +238,7 @@ func (h *DealHandler) ApplyExtraction(c *gin.Context) {
 	}
 	d, err := h.service.ApplyExtractedFields(c.Request.Context(), tenantID, id, brokerID, partyID, fields, deal.ProvenanceValidated, req.DocumentID, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Dados validados e aplicados à parte", d)
@@ -259,7 +259,7 @@ func (h *DealHandler) SetPrimaryParty(c *gin.Context) {
 	}
 	d, err := h.service.SetPrimaryParty(c.Request.Context(), tenantID, id, brokerID, partyID, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Primary party updated successfully", d)

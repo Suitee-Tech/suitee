@@ -1,0 +1,40 @@
+== preparação: role de aplicação sem BYPASSRLS (nos moldes do role real)
+   DO
+   ALTER ROLE
+   GRANT ROLE
+   NOTICE:  role "toca_rls_probe" has already been granted membership in role "authenticated" by role "postgres"
+   GRANT ROLE
+   GRANT
+   GRANT
+   DELETE 0
+   INSERT 0 2
+   DELETE 0
+   INSERT 0 1
+
+== role bypassa RLS? ==
+   postgres bypassrls=true
+   toca_rls_probe bypassrls=false
+
+== como postgres (BYPASSRLS): enxerga tudo ==
+   SET
+   linhas visiveis=2
+
+== role sem BYPASSRLS, JWT da conta A: só a própria preferência ==
+   SET
+   SET
+   preferencias visiveis=1
+   linha de B visivel=0
+   convite do tenant A visivel=1
+
+== role sem BYPASSRLS, JWT da conta B: não vê a preferência de A ==
+   SET
+   SET
+   preferencias visiveis=1
+   linha de A visivel=0
+   convite do tenant A visivel=0
+
+== limpeza ==
+   DELETE 2
+   DELETE 1
+   DROP OWNED
+   DROP ROLE

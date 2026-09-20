@@ -1,0 +1,71 @@
+== Verificação do incremento P2/M9+B9+B10+M13 (item 34 do plano) — 2026-09-19 ==
+
+Entrega:
+  P2.13 (M9)  claim dedicada `app_metadata.account_id` = identidade; `tenant_id`
+              volta a ser só tenant. Escrita em Login, OAuthLogin, SwitchContext,
+              VerifyOTP (portal), AcceptPublicInvitation e cadastro; middleware
+              resolve claim -> sub -> (transição) tenant_id com aviso.
+  P2.13 (B9)  middleware publica `account_id` junto de `user_id`; handler do
+              toca-deal lê `user_id` (canônico) — antes a checagem degradava para
+              "só por e-mail" e a listagem de canais do cliente dava 401.
+  P2.13 (B10) fallback `tenantID = accountID` removido nos 19 sites de
+              toca-crm/toca-portal; sem tenant ⇒ 403 `tenant context required`,
+              com sentinela `service.ErrTenantContextRequired`.
+  P2.13 (M13) anonimizador LGPD no schema real (`toca_auth.accounts`), falha alta
+              em erro de banco/conta inexistente/sem banco/nada a anonimizar e
+              idempotência real por `anonymized_at`.
+
+--- Suítes Go por módulo (GOWORK=off go test ./... -count=1) ---
+pkg              ok=22  fail=0
+gateway          ok=4   fail=0
+toca-auth        ok=6   fail=0
+toca-core        ok=5   fail=0
+toca-crm         ok=6   fail=0
+toca-deal        ok=6   fail=0
+toca-comm        ok=4   fail=0
+toca-financial   ok=17  fail=0
+toca-ops         ok=4   fail=0
+toca-calendar    ok=3   fail=0
+toca-portal      ok=3   fail=0
+toca-signature   ok=4   fail=0
+toca-ai          ok=2   fail=0
+toca-mcp         ok=1   fail=0
+total            87 pacotes ok, 0 falhas
+
+--- Teste de integração (banco real) ---
+toca-auth -tags=integration -run TestUserAnonymizerIntegration
+  LGPD_REVIEW_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:54322/postgres
+  PASS — conta sintética com PII é anonimizada no banco (PII hasheada,
+  anonymized_at presente, is_active=false) e a segunda execução é no-op.
+
+--- make check ---
+OK: 66 multi-tenant tables checked, 8 identity tables checked, 2 allowlisted, 1 dropped, 87 migration files scanned.
+check-route-guards: ok
+gen-permission-catalog: catalog.generated.ts atualizado (64 permissões, 9 papéis)
+[stack] Compose válido em local, test, beta e prod
+[stack] sintaxe válida em 22 script(s) shell
+
+--- Testes novos ---
+pkg/auth       4 (identidade por claim dedicada, token legado, claim para
+                 operadores, sem identidade ⇒ 401 + account_id publicado)
+toca-crm       3 casos HTTP (leitura/listagem/criação sem tenant ⇒ 403 sem tocar
+                 no repositório) + caminho normal preservado
+toca-auth      8 (schema real, falha alta, conta inexistente, sem banco, conta
+                 sem dados pessoais, anonimização completa, idempotência,
+                 UPDATE sem efeito)
+toca-auth      1 integração com banco real
+
+--- Prova por mutação ---
+8 mutações, 8 vermelhos comprovados, 0 falhas
+docs/reviews/evidence/p2/M9-B9-B10-M13-mutations.txt
+
+--- Frontend ---
+tsc --build --noEmit: ok (exit 0)
+vitest run --maxWorkers=2: 179 arquivos / 1263 testes, 0 falhas
+(nenhum arquivo do frontend alterado neste incremento; suíte como regressão)
+
+--- Nota de execução ---
+O script de remoção mecânica dos blocos de fallback (B10) gerou 5 arquivos com
+chaves desbalanceadas; detectado na compilação e reparado no mesmo passo, com
+`git diff` revisado. Nenhum `git checkout` foi usado (o trabalho da sessão não
+está commitado). Detalhes no documento de evidência do incremento.

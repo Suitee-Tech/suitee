@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/apidocs"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
@@ -36,6 +37,10 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
+
+	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
+	// compartilhada, sem allowlist de tenant) — em produção isso é alarme.
+	auth.LogServiceKeyRollout()
 
 	_ = validation.InitGin()
 
@@ -109,6 +114,11 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	}
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 
+	// P1/A10: o handler de leads decide posse na leitura por recurso
+	// (admin/gestor/operacoes leem qualquer lead; os demais, só o próprio ou o
+	// pool não atribuído), então precisa do catálogo.
+	leadHandler.WithPermissionProvider(permissionProvider)
+
 	// Issue #474 — Async export. Registry global do pkg/exports recebe
 	// o generator de Lead+CSV; handler + worker compartilham o mesmo
 	// Service. Worker roda em goroutine paralela aos demais workers.
@@ -145,14 +155,16 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	// rendering the transfer receipt PDF and any other service that needs to
 	// resolve a lead by ID without holding a user JWT. Mounted BEFORE the
 	// global auth middleware so it never sees the JWT path.
+	// P1/A3: aceita chave de serviço OU JWT de usuário, e o tenant é resolvido
+	// pela credencial (antes o `?tenant_id=` era validado e ignorado).
 	internal := r.Group("/api/v1/crm/internal")
-	internal.Use(auth.RequireInternalKey())
+	internal.Use(auth.InternalOrUserMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 	{
 		internal.GET("/leads/:id", leadHandler.GetByIDInternal)
 	}
 
-	// Swagger
-	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	// Swagger — P2/M16: só fora de release (pkg/apidocs).
+	apidocs.Register(v1, "/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Apply Auth Middleware
 	v1.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
@@ -172,35 +184,44 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		leadsProtected.GET("/roulette/history", auth.RequireAnyPermission(permissionProvider, "leads:view_roulette", "leads:configure_roulette"), historyHandler.ListRouletteHistory)
 		leadsProtected.GET("/roulette/audit", auth.RequirePermission(permissionProvider, "system:view_audit_trail"), auditHandler.ListRouletteAudit)
 
-		// Everyone who is logged in should be able to read leads for communication/mentions
-		leadsProtected.GET("", auth.RequirePermission(permissionProvider, ""), leadHandler.List)
-		leadsProtected.GET("/by-email/:email", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByEmail)
-		leadsProtected.GET("/by-phone/:phone", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByPhone)
-		leadsProtected.GET("/by-display-id/:display_id", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByDisplayID)
-		leadsProtected.PUT("/:id", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.Update)
-		leadsProtected.PATCH("/:id", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.Patch)
+		// P1/A10: permissão EXPLÍCITA. Antes estas rotas usavam
+		// `RequirePermission(provider, "")`, que só exige "estar autenticado com
+		// papel funcional" — qualquer papel (inclusive `financeiro`/`parceiro`,
+		// que não têm `leads:read` em catálogo algum) lia a base de leads com
+		// PII completa, e as buscas por e-mail/telefone permitiam harvesting.
+		leadsProtected.GET("", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.List)
+		leadsProtected.GET("/by-email/:email", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetByEmail)
+		leadsProtected.GET("/by-phone/:phone", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetByPhone)
+		leadsProtected.GET("/by-display-id/:display_id", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetByDisplayID)
+		leadsProtected.PUT("/:id", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RequireLeadOwnership(), leadHandler.Update)
+		leadsProtected.PATCH("/:id", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RequireLeadOwnership(), leadHandler.Patch)
 		leadsProtected.GET("/stats", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetStats)
-		leadsProtected.GET("/:id", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByID)
-		leadsProtected.POST("/:id/notes", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.AddNote)
+		// P1/A10: `leads:read` + posse verificada no handler (o corretor só lê
+		// lead atribuído a ele ou ainda não atribuído — a mesma regra que a UI
+		// aplicava sozinha).
+		leadsProtected.GET("/:id", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetByID)
+		leadsProtected.POST("/:id/notes", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RequireLeadOwnership(), leadHandler.AddNote)
 		// Corretor recomenda um imóvel ao cliente (sugestão exibida no portal).
-		leadsProtected.PUT("/:id/recommended-property", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.SetRecommendedProperty)
+		leadsProtected.PUT("/:id/recommended-property", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RequireLeadOwnership(), leadHandler.SetRecommendedProperty)
 		// Corretor confirma a visita solicitada pelo cliente.
-		leadsProtected.PUT("/:id/visit/confirm", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.ConfirmLeadVisit)
+		leadsProtected.PUT("/:id/visit/confirm", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RequireLeadOwnership(), leadHandler.ConfirmLeadVisit)
 		// Issue #427 — corretor registra primeiro contato. Idempotente.
 		// leads:write porque transita status; mesma permission usada em
 		// outras ações de qualificação.
-		leadsProtected.POST("/:id/first-contact", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RegisterFirstContact)
+		leadsProtected.POST("/:id/first-contact", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RequireLeadOwnership(), leadHandler.RegisterFirstContact)
 		// Issue #429 — corretor desqualifica lead sem potencial com motivo
 		// obrigatório. leads:write — ação de qualificação como as demais.
-		leadsProtected.POST("/:id/disqualify", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.Disqualify)
+		leadsProtected.POST("/:id/disqualify", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RequireLeadOwnership(), leadHandler.Disqualify)
 
 		// Issue #474 — Async export de leads em CSV/PDF. Permission
 		// "leads:read" porque é leitura agregada — quem pode listar
 		// pode exportar.
-		leadsProtected.POST("/export", auth.RequirePermission(permissionProvider, "leads:read"), exportHandler.CreateLeadExport)
+		// P0/A22: era `leads:read` ("quem pode listar pode exportar"); exportar
+		// é a capacidade própria `leads:import_export`.
+		leadsProtected.POST("/export", auth.RequirePermission(permissionProvider, "leads:import_export"), exportHandler.CreateLeadExport)
 		// Lead → Client conversion (single source of truth: same ID, new role)
-		leadsProtected.POST("/:id/convert", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.ConvertToClient)
-		leadsProtected.POST("/:id/invite", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.InviteClient)
+		leadsProtected.POST("/:id/convert", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RequireLeadOwnership(), leadHandler.ConvertToClient)
+		leadsProtected.POST("/:id/invite", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RequireLeadOwnership(), leadHandler.InviteClient)
 
 		// Roleta — aceite/rejeição da atribuição pelo corretor (#425/#426).
 		// Permission "leads:write" é satisfeita por todos os perfis que
@@ -247,9 +268,19 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	{
 		brokers.POST("", auth.RequirePermission(permissionProvider, "brokers:write"), brokerHandler.Create)
 		// Everyone who is logged in should be able to read brokers for communication/mentions
+		// A LISTA de corretores é dado de referência usado por seletores em
+		// telas de VÁRIOS papéis (captação de imóvel, nova comissão, filtros de
+		// relatório). Exigir `brokers:read` (admin/gestor/operacoes) esvaziaria
+		// esses seletores para corretor e financeiro — regressão funcional que o
+		// achado A10 não pedia. O que vazava PII era a leitura POR ID, que agora
+		// exige `brokers:read` e é tenant-scoped no SQL (A19).
 		brokers.GET("", auth.RequirePermission(permissionProvider, ""), brokerHandler.List)
-		brokers.GET("/:id", auth.RequirePermission(permissionProvider, ""), brokerHandler.GetByID)
+		brokers.GET("/:id", auth.RequirePermission(permissionProvider, "brokers:read"), brokerHandler.GetByID)
 		brokers.GET("/:id/performance", auth.RequirePermission(permissionProvider, "brokers:read"), brokerHandler.GetPerformance)
+		// Auto-serviço: o corretor atualiza a PRÓPRIA qualificação. Mantém-se sem
+		// permissão de catálogo de propósito (não há `brokers:self_write`), mas o
+		// handler resolve a linha pelo account id DO CHAMADOR dentro do tenant do
+		// token — não há como atingir o registro de outro corretor.
 		brokers.PATCH("/me/qualification", auth.RequirePermission(permissionProvider, ""), brokerHandler.UpdateMyQualification)
 		brokers.PUT("/:id", auth.RequirePermission(permissionProvider, "brokers:write"), brokerHandler.Update)
 		brokers.DELETE("/:id", auth.RequirePermission(permissionProvider, "brokers:delete"), brokerHandler.Delete)
@@ -270,10 +301,17 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	// POST /leads/export está sob /leads acima; GET /exports/* fica
 	// aqui porque é transversal (futuro: deals/export, charges/export
 	// vão escrever no mesmo registry e ler do mesmo endpoint).
+	// P0/A21 + A22: export é extração em MASSA de PII, não leitura comum.
+	// Antes o grupo não tinha permissão NEM rejeição de identidade de serviço
+	// (a chave interna alcançava a rota com `X-Tenant-Id` arbitrário), e a
+	// criação do job era gated por `leads:read` — quem podia listar podia
+	// despejar a base inteira em CSV com URL pré-assinada de 7 dias.
+	// `leads:import_export` é a capacidade documentada (ROLES-MATRIX:43).
 	exportsGroup := v1.Group("/exports")
+	exportsGroup.Use(auth.RejectFunctionalRole("service"))
 	{
-		exportsGroup.GET("/mine", exportHandler.ListMyExports)
-		exportsGroup.GET("/:id", exportHandler.GetExport)
+		exportsGroup.GET("/mine", auth.RequirePermission(permissionProvider, "leads:import_export"), exportHandler.ListMyExports)
+		exportsGroup.GET("/:id", auth.RequirePermission(permissionProvider, "leads:import_export"), exportHandler.GetExport)
 	}
 
 	return r

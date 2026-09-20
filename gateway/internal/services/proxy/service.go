@@ -40,6 +40,7 @@ func (s *Service) ReverseProxy(target string) gin.HandlerFunc {
 
 	return func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
+		sanitizeForwardedChain(c)
 
 		if c.GetHeader("Upgrade") == "websocket" {
 			c.Request.Header.Set("Connection", "Upgrade")
@@ -71,7 +72,36 @@ func (s *Service) StreamingReverseProxy(target string) gin.HandlerFunc {
 
 	return func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
+		sanitizeForwardedChain(c)
 		serveHTTP(proxy, c)
+	}
+}
+
+// sanitizeForwardedChain (achado A16 da revisão de permissões de 2026-09-19)
+// reconstrói a cadeia de encaminhamento antes de entregar a requisição ao
+// serviço interno.
+//
+// O `httputil.ReverseProxy` do net/http ACRESCENTA o par TCP ao
+// `X-Forwarded-For` recebido — ele não substitui um valor forjado pelo cliente.
+// Como o gin, por padrão, confia em todos os proxies, o serviço interno acabava
+// resolvendo `c.ClientIP()` a partir do primeiro item da lista, que é
+// exatamente o que o cliente enviou. Aqui apagamos `X-Forwarded-For`,
+// `X-Real-IP` e `Forwarded` do cliente e escrevemos a identidade resolvida pela
+// política de proxies confiáveis (pkg/middleware.ApplyTrustedProxies); o
+// ReverseProxy então acrescenta o próprio par TCP, formando
+// "<cliente real>, <gateway>" — que qualquer serviço atrás do gateway resolve
+// corretamente, com ou sem TRUSTED_PROXIES configurado.
+func sanitizeForwardedChain(c *gin.Context) {
+	// A resolução PRECISA acontecer antes da limpeza: `c.ClientIP()` é quem lê
+	// o X-Forwarded-For que o proxy confiável acrescentou.
+	clientIP := c.ClientIP()
+
+	c.Request.Header.Del("Forwarded")
+	c.Request.Header.Del("X-Real-IP")
+	c.Request.Header.Del("X-Forwarded-For")
+
+	if clientIP != "" {
+		c.Request.Header.Set("X-Forwarded-For", clientIP)
 	}
 }
 

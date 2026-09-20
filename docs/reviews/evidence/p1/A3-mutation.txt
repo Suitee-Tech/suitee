@@ -1,0 +1,20 @@
+=== P1 — A3: tenant de rota interna (verificação por mutação) ===
+Data: 2026-09-19T10:44:47Z
+
+--- MUTAÇÃO: resolver volta a ler o ?tenant_id= cru (sem validar credencial) ---
+=== RUN   TestInternalRoute_RejectsRequestWithoutInternalIdentity
+--- FAIL: TestInternalRoute_RejectsRequestWithoutInternalIdentity (0.00s)
+=== RUN   TestInternalRoute_ServiceCredentialCannotPickForeignTenant
+    internal_tenant_p1_test.go:82: VAZAMENTO CROSS-TENANT: credencial restrita a tenant-a pediu tenant-vitima e recebeu 200 (tenant consultado: "tenant-vitima"): {"success":true,"message":"Envelope retrieved successfully","statusCode":200,"data":{"id":"env-1","tenant_id":"tenant-vitima","contract_id":"","kind":"","environment":"","status":"","signers":null,"documents":null,"created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z"}}
+--- FAIL: TestInternalRoute_ServiceCredentialCannotPickForeignTenant (0.00s)
+=== RUN   TestInternalRoute_UserTokenTenantWins
+    internal_tenant_p1_test.go:108: VAZAMENTO CROSS-TENANT: token de tenant-do-token pediu tenant-vitima e recebeu 200 (tenant consultado: "tenant-vitima")
+--- FAIL: TestInternalRoute_UserTokenTenantWins (0.00s)
+=== RUN   TestInternalRoute_ServiceWithoutTenantIsRejected
+--- PASS: TestInternalRoute_ServiceWithoutTenantIsRejected (0.00s)
+FAIL
+FAIL	github.com/oginoino/toca/toca-signature/internal/api/v1/handlers	0.343s
+FAIL
+
+--- CORREÇÃO RESTAURADA ---
+ok  	github.com/oginoino/toca/toca-signature/internal/api/v1/handlers	(cached)

@@ -125,7 +125,12 @@ export const chatStream = async (
   if (!resp.ok || !resp.body) {
     const text = await resp.text().catch(() => '');
     console.error('[Suitee Intelligence] /ai/chat non-2xx', { status: resp.status, body: text });
-    throw new Error(text || `HTTP ${resp.status}`);
+    // O status acompanha o erro porque 429 (teto de uso do assistente) tem
+    // tratamento próprio na interface: dizer "não consegui concluir" para um
+    // limite de uso manda o usuário tentar de novo na hora e falhar de novo.
+    const erro = new Error(text || `HTTP ${resp.status}`) as Error & { status?: number };
+    erro.status = resp.status;
+    throw erro;
   }
 
   const reader = resp.body.getReader();

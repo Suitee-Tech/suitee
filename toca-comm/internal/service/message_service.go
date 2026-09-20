@@ -100,7 +100,7 @@ func (s *MessageService) EnsureChannelForDeal(ctx context.Context, tenantID, dea
 			}
 
 			if needsUpdate {
-				_ = s.repo.UpdateChannelParticipants(ctx, ch.ID, ch.Participants)
+				_ = s.repo.UpdateChannelParticipants(ctx, ch.ID, ch.TenantID, ch.Participants)
 			}
 			return ch, nil
 		}
@@ -173,7 +173,7 @@ func (s *MessageService) EnsureChannelForSupport(ctx context.Context, tenantID, 
 			updated = true
 		}
 		if updated {
-			_ = s.repo.UpdateChannelParticipants(ctx, existing.ID, existing.Participants)
+			_ = s.repo.UpdateChannelParticipants(ctx, existing.ID, existing.TenantID, existing.Participants)
 		}
 		return existing, nil
 	}
@@ -244,8 +244,15 @@ func (s *MessageService) EnsureDirectChannel(ctx context.Context, tenantID strin
 	return ch, nil
 }
 
-func (s *MessageService) ListChannelsByParticipant(ctx context.Context, accountID string) ([]*message.Channel, error) {
-	channels, err := s.repo.ListChannelsByParticipant(ctx, accountID)
+// ListChannelsByParticipant lista os canais de um participante.
+//
+// SECURITY (achados A3/A9 da revisão de permissões de 2026-09-19): tenantID
+// vazio = sem recorte de tenant, permitido apenas quando a autorização É a
+// própria participação (chamador pedindo os próprios canais — o cliente do
+// portal tem tenant no token igual à própria conta e participa de canais do
+// tenant do negócio). Quem decide isso é o handler, a partir da credencial.
+func (s *MessageService) ListChannelsByParticipant(ctx context.Context, tenantID, accountID string) ([]*message.Channel, error) {
+	channels, err := s.repo.ListChannelsByParticipant(ctx, tenantID, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -253,10 +260,19 @@ func (s *MessageService) ListChannelsByParticipant(ctx context.Context, accountI
 	return channels, nil
 }
 
+// checkParticipant exige que o account do contexto seja participante do canal.
+//
+// SECURITY (achado A9 da revisão de permissões de 2026-09-19): a versão anterior
+// devolvia `nil` (autorizado) quando não havia account id no contexto —
+// "system call or no user context". Como estes métodos só são alcançados por
+// rotas de USUÁRIO (`/api/v1/channels/:id/...`), account id vazio é anomalia ou
+// bug, nunca chamada de sistema: agora falha fechado. Os fluxos de serviço
+// (criação/garantia de canal vinda do toca-deal e do toca-financial) não passam
+// por aqui.
 func (s *MessageService) checkParticipant(ctx context.Context, ch *message.Channel) error {
 	userID, _ := pkgcontext.GetAccountID(ctx)
 	if userID == "" {
-		return nil // system call or no user context
+		return errors.New("authenticated user is required to access a channel")
 	}
 
 	for _, p := range ch.Participants {
@@ -275,7 +291,7 @@ func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*mes
 		tenantID = ""
 	}
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, "")
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -294,9 +310,9 @@ func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*mes
 	}
 	if !hasCreator && ch.CreatedBy != "" {
 		ch.Participants = append(ch.Participants, ch.CreatedBy)
-		go func() {
-			_ = s.repo.UpdateChannelParticipants(context.Background(), channelID, ch.Participants)
-		}()
+		go func(tenantID string, participants []string) {
+			_ = s.repo.UpdateChannelParticipants(context.Background(), channelID, tenantID, participants)
+		}(ch.TenantID, ch.Participants)
 	}
 
 	s.enrichChannels(ctx, []*message.Channel{ch})
@@ -328,9 +344,9 @@ func (s *MessageService) ListChannels(ctx context.Context, entityID string) ([]*
 		}
 		if !hasCreator && ch.CreatedBy != "" && ch.CreatedBy != "system" {
 			ch.Participants = append(ch.Participants, ch.CreatedBy)
-			go func(chID string, participants []string) {
-				_ = s.repo.UpdateChannelParticipants(context.Background(), chID, participants)
-			}(ch.ID, ch.Participants)
+			go func(chID, tenantID string, participants []string) {
+				_ = s.repo.UpdateChannelParticipants(context.Background(), chID, tenantID, participants)
+			}(ch.ID, ch.TenantID, ch.Participants)
 		}
 	}
 
@@ -345,7 +361,7 @@ func (s *MessageService) UpdateChannel(ctx context.Context, channelID string, up
 		return nil, errors.New("tenant ID is required")
 	}
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, "")
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +392,7 @@ func (s *MessageService) EditMessage(ctx context.Context, channelID, messageID, 
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, senderID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -420,7 +436,7 @@ func (s *MessageService) DeleteMessage(ctx context.Context, channelID, messageID
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, senderID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -454,31 +470,34 @@ func (s *MessageService) DeleteMessage(ctx context.Context, channelID, messageID
 
 // SendMessage adds a message to a channel
 
-// resolveChannel busca o canal pelo tenant do chamador; se não achar (ex.
-// cliente do portal com tenant diferente), busca por id e valida que o
-// sender é participante.
-func (s *MessageService) resolveChannel(ctx context.Context, channelID, tenantID, senderID string) (*message.Channel, error) {
+// resolveChannel busca o canal pelo tenant do chamador e, quando o chamador tem
+// tenant diferente do canal (cliente do portal, cujo `tenant_id` no token é a
+// própria conta), cai para a busca por id — que EXIGE participação no próprio
+// SQL (`GetChannelForParticipant`).
+//
+// SECURITY (achado A9 da revisão de permissões de 2026-09-19): antes o fallback
+// era `GetChannelByID` (busca crua por id) e acontecia em QUALQUER erro de
+// `GetChannel` — inclusive falha de banco —, com a participação validada só
+// quando havia `senderID`. Agora:
+//
+//   - só há fallback quando o canal realmente não existe para aquele tenant
+//     (`message.ErrChannelNotFound`); erro de infraestrutura sobe;
+//   - o account do contexto é sempre exigido, e o repositório filtra por
+//     participação — um id de canal adivinhado não devolve nada.
+func (s *MessageService) resolveChannel(ctx context.Context, channelID, tenantID string) (*message.Channel, error) {
 	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err == nil {
 		return ch, nil
 	}
-	ch2, err2 := s.repo.GetChannelByID(ctx, channelID)
-	if err2 != nil {
-		return nil, err2
+	if !errors.Is(err, message.ErrChannelNotFound) {
+		return nil, err
 	}
-	if senderID != "" {
-		found := false
-		for _, p := range ch2.Participants {
-			if p == senderID {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, errors.New("sender is not a participant")
-		}
+
+	accountID, _ := pkgcontext.GetAccountID(ctx)
+	if accountID == "" {
+		return nil, message.ErrChannelNotFound
 	}
-	return ch2, nil
+	return s.repo.GetChannelForParticipant(ctx, channelID, accountID)
 }
 
 func (s *MessageService) SendMessage(ctx context.Context, channelID, content string) (*message.Message, error) {
@@ -488,7 +507,7 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, senderID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -588,7 +607,7 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	}
 
 	// Update last message on channel
-	if err := s.repo.UpdateChannelLastMessage(ctx, channelID, msg); err != nil {
+	if err := s.repo.UpdateChannelLastMessage(ctx, ch.TenantID, channelID, msg); err != nil {
 		// Log error but don't fail message send
 		log.Printf("Failed to update last message for channel %s: %v", channelID, err)
 	}
@@ -610,9 +629,8 @@ func (s *MessageService) GetMessages(ctx context.Context, channelID string, limi
 		offset = 0
 	}
 
-	// Ensure channel exists and belongs to tenant (fallback por id p/ cliente)
-	senderID, _ := pkgcontext.GetAccountID(ctx)
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, senderID)
+	// Ensure channel exists and belongs to tenant (fallback por participação)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -654,7 +672,7 @@ func (s *MessageService) MarkRead(ctx context.Context, channelID string) error {
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
 	// Ensure channel exists (fallback por id p/ cliente com tenant divergente)
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -683,7 +701,7 @@ func (s *MessageService) AddReaction(ctx context.Context, channelID, messageID, 
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -758,7 +776,7 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 	}
 
 	// Verify channel exists
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, "")
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -790,7 +808,7 @@ func (s *MessageService) GetAttachmentDownloadURL(ctx context.Context, channelID
 		tenantID = ""
 	}
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, "")
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return "", err
 	}
@@ -840,7 +858,7 @@ func (s *MessageService) SearchMessages(ctx context.Context, query, channelID, h
 	effectiveTenantID := tenantID
 	if channelID != "" {
 		// Validate that the user is in this specific channel
-		ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+		ch, err := s.resolveChannel(ctx, channelID, tenantID)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -874,7 +892,7 @@ func (s *MessageService) TogglePinMessage(ctx context.Context, channelID, messag
 	}
 
 	userID, _ := pkgcontext.GetAccountID(ctx)
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -959,7 +977,7 @@ func (s *MessageService) TogglePinChannel(ctx context.Context, channelID string,
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -967,7 +985,7 @@ func (s *MessageService) TogglePinChannel(ctx context.Context, channelID string,
 		return err
 	}
 
-	return s.repo.UpdateChannelPinned(ctx, channelID, userID, pin)
+	return s.repo.UpdateChannelPinned(ctx, channelID, ch.TenantID, userID, pin)
 }
 
 // ToggleMuteChannel mutes or unmutes a channel for the current user
@@ -978,7 +996,7 @@ func (s *MessageService) ToggleMuteChannel(ctx context.Context, channelID string
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -986,7 +1004,7 @@ func (s *MessageService) ToggleMuteChannel(ctx context.Context, channelID string
 		return err
 	}
 
-	return s.repo.UpdateChannelMuted(ctx, channelID, userID, mute)
+	return s.repo.UpdateChannelMuted(ctx, channelID, ch.TenantID, userID, mute)
 }
 
 func (s *MessageService) handleSlashCommand(ctx context.Context, channelID, content string, msg *message.Message) (*message.Message, error) {
@@ -1046,7 +1064,7 @@ func (s *MessageService) RemoveReaction(ctx context.Context, channelID, messageI
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -1112,7 +1130,7 @@ func (s *MessageService) SendTyping(ctx context.Context, channelID string) error
 		senderName = name
 	}
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}

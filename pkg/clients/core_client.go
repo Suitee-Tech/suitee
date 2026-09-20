@@ -45,16 +45,52 @@ func NewCoreClient() *CoreClient {
 	}
 }
 
+// permissionsCacheTTL e o TTL do cache local de permissões. Serve de rede de
+// segurança: mesmo sem invalidação explícita, uma revogação propaga nesse prazo.
+const permissionsCacheTTL = 30 * time.Second
+
+// permissionsCacheVersionKey devolve a chave que carrega a VERSÃO da matriz do
+// tenant. O toca-core (dono da matriz) a incrementa a cada PUT /permissions;
+// os serviços que cacheiam comparam a versão antes de usar o cache.
+//
+// MOTIVAÇÃO (achado A5 da revisão de permissões de 2026-09-19): o cache tinha
+// TTL de 30 s e NENHUMA invalidação na escrita, então uma revogação de
+// permissão levava até 30 s para valer. Se ninguém incrementar a versão (ex.:
+// toca-core sem Redis), a versão é vazia e o comportamento volta a ser
+// "só TTL" — degradação segura, nunca cache eterno.
+func permissionsCacheVersionKey(tenantID string) string {
+	return fmt.Sprintf("permsver:%s", tenantID)
+}
+
+func permissionsCacheKey(tenantID, accountID string) string {
+	return fmt.Sprintf("perms:%s:%s", tenantID, accountID)
+}
+
+// cachedPermissions é o envelope guardado no cache: o payload + a versão da
+// matriz no momento em que ele foi gravado.
+type cachedPermissions struct {
+	Version string        `json:"v"`
+	Payload MyPermissions `json:"p"`
+}
+
 func (c *CoreClient) GetMyPermissions(ctx context.Context) (*MyPermissions, error) {
 	tenantID, _ := appCtx.GetTenantID(ctx)
 	accountID, _ := appCtx.GetAccountID(ctx)
-	if tenantID != "" && accountID != "" && c.rdb != nil {
-		key := fmt.Sprintf("perms:%s:%s", tenantID, accountID)
-		cached, err := c.rdb.Get(ctx, key).Result()
-		if err == nil && cached != "" {
-			var out MyPermissions
-			if err := json.Unmarshal([]byte(cached), &out); err == nil {
-				return &out, nil
+	useCache := tenantID != "" && accountID != "" && c.rdb != nil
+	currentVersion := ""
+	if useCache {
+		// MGET para não pagar dois round-trips: versão corrente + entrada.
+		values, err := c.rdb.MGet(ctx, permissionsCacheVersionKey(tenantID), permissionsCacheKey(tenantID, accountID)).Result()
+		if err == nil && len(values) == 2 {
+			if v, ok := values[0].(string); ok {
+				currentVersion = v
+			}
+			if raw, ok := values[1].(string); ok && raw != "" {
+				var envelope cachedPermissions
+				if json.Unmarshal([]byte(raw), &envelope) == nil && envelope.Version == currentVersion {
+					out := envelope.Payload
+					return &out, nil
+				}
 			}
 		}
 	}
@@ -89,14 +125,33 @@ func (c *CoreClient) GetMyPermissions(ctx context.Context) (*MyPermissions, erro
 		return nil, err
 	}
 
-	if tenantID != "" && accountID != "" && c.rdb != nil {
-		key := fmt.Sprintf("perms:%s:%s", tenantID, accountID)
-		if b, err := json.Marshal(out); err == nil {
-			_ = c.rdb.Set(ctx, key, string(b), 30*time.Second).Err()
+	if useCache {
+		envelope := cachedPermissions{Version: currentVersion, Payload: out}
+		if b, err := json.Marshal(envelope); err == nil {
+			_ = c.rdb.Set(ctx, permissionsCacheKey(tenantID, accountID), string(b), permissionsCacheTTL).Err()
 		}
 	}
 
 	return &out, nil
+}
+
+// InvalidatePermissionsCache remove a entrada de cache de um usuário. Usado nos
+// testes e por qualquer caminho que precise forçar releitura imediata.
+func (c *CoreClient) InvalidatePermissionsCache(ctx context.Context, tenantID, accountID string) error {
+	if c.rdb == nil {
+		return nil
+	}
+	return c.rdb.Del(ctx, permissionsCacheKey(tenantID, accountID)).Err()
+}
+
+// BumpPermissionsVersion incrementa a versão da matriz do tenant, invalidando
+// TODAS as entradas de cache daquele tenant de uma vez. É o que o toca-core
+// chama ao salvar a matriz (achado A5).
+func (c *CoreClient) BumpPermissionsVersion(ctx context.Context, tenantID string) error {
+	if c.rdb == nil {
+		return nil
+	}
+	return c.rdb.Incr(ctx, permissionsCacheVersionKey(tenantID)).Err()
 }
 
 // PropertyDTO é uma projeção enxuta do core.Property usada por outros
@@ -137,7 +192,7 @@ type PropertyDTO struct {
 
 	// Media — só a thumbnail principal. O frontend pode pedir mais
 	// fotos via GET /properties/:id quando o usuário clicar no card.
-	ThumbnailURL string `json:"thumbnail_url,omitempty"`
+	ThumbnailURL string   `json:"thumbnail_url,omitempty"`
 	MediaImages  []string `json:"media_images,omitempty"`
 }
 
@@ -234,7 +289,6 @@ func (c *CoreClient) SearchProperties(ctx context.Context, filter PropertyFilter
 	}
 	return out, nil
 }
-
 
 // GetPropertyByID busca um imóvel por id (GET /api/v1/properties/:id).
 func (c *CoreClient) GetPropertyByID(ctx context.Context, id string) (*PropertyDTO, error) {

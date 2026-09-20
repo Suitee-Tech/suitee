@@ -1,0 +1,62 @@
+== Verificação do incremento P2/M1 (item 30 do plano) — 2026-09-19 ==
+
+Entrega:
+  P2.11 (M1) RLS como backstop:
+    • migration 20260919150000_rls_identity_tables.sql liga RLS nas 8 tabelas
+      (toca_auth.accounts/credentials/groups/invitations/password_resets/
+      user_preferences, core.partnerships, events.processed_events) e instala
+      políticas por JWT nas 6 que o pool de aplicação consulta;
+    • scripts/check-migrations-rls ganhou a classe `identityTables`
+      (8 tabelas explícitas, política exigida onde há consulta do app);
+    • pkg/database/rls_backstop.go reporta o estado do papel de aplicação
+      (INFO/ERROR `database.rls_backstop_*`), publica o gauge
+      database_rls_backstop_active e falha o boot com REQUIRE_RLS_BACKSTOP=true;
+    • alerta SuiteeRLSBackstopDisabled no Prometheus;
+    • GUIDELINES.md e .env.example documentam o papel de aplicação.
+
+--- Suítes Go por módulo (GOWORK=off go test ./... -count=1) ---
+pkg              ok=22  fail=0
+gateway          ok=4   fail=0
+toca-auth        ok=6   fail=0
+toca-core        ok=5   fail=0
+toca-crm         ok=6   fail=0
+toca-deal        ok=6   fail=0
+toca-comm        ok=4   fail=0
+toca-financial   ok=17  fail=0
+toca-ops         ok=4   fail=0
+toca-calendar    ok=3   fail=0
+toca-portal      ok=3   fail=0
+toca-signature   ok=4   fail=0
+toca-ai          ok=2   fail=0
+toca-mcp         ok=1   fail=0
+total            87 pacotes ok, 0 falhas
+
+--- Testes de integração (banco descartável toca_review_qa_rls) ---
+pkg/database -tags=integration -run TestRLSBackstop
+  TestRLSBackstopReportsApplicationPoolCapability  PASS
+  TestRLSBackstopFailsBootWhenRequired             PASS
+(banco e role de teste removidos após a captura)
+
+--- make check ---
+OK: 66 multi-tenant tables checked, 8 identity tables checked, 2 allowlisted, 1 dropped, 87 migration files scanned.
+check-route-guards: ok
+gen-permission-catalog: catalog.generated.ts atualizado (64 permissões, 9 papéis)
+[stack] Compose válido em local, test, beta e prod
+[stack] sintaxe válida em 22 script(s) shell
+
+--- Prova de runtime (banco local) ---
+docs/reviews/evidence/p2/M1-rls-probe.txt
+  postgres (BYPASSRLS)                → 2 preferências visíveis (políticas inertes)
+  role sem BYPASSRLS + JWT da conta A → 1 preferência, 0 linhas de B, 1 convite do tenant A
+  role sem BYPASSRLS + JWT da conta B → 1 preferência, 0 linhas de A, 0 convites do tenant A
+
+--- Prova por mutação ---
+código/CI: 5 mutações, 5 vermelhos comprovados, 0 falhas
+           docs/reviews/evidence/p2/M1-rls-backstop-mutations.txt
+migration: 2 mutações (RLS e política removidas), 2 detectadas pelo check
+           docs/reviews/evidence/p2/M1-rls-ci-mutations.txt
+
+--- Frontend ---
+Sem alteração de arquivo do frontend neste incremento; a última execução da
+rodada (tsc limpo + 178 arquivos/1260 testes, 0 falhas, com o arquivo perdido
+por timeout de worker reexecutado isolado) segue válida.

@@ -4,10 +4,10 @@ import "testing"
 
 func TestPublicWebhookURL(t *testing.T) {
 	cases := []struct {
-		name      string
-		gateway   string
-		override  string
-		want      string
+		name     string
+		gateway  string
+		override string
+		want     string
 	}{
 		{name: "from gateway url", gateway: "https://abc.ngrok-free.app", want: "https://abc.ngrok-free.app/webhooks/clicksign"},
 		{name: "trims trailing slash", gateway: "https://api.suitee.com.br/", want: "https://api.suitee.com.br/webhooks/clicksign"},

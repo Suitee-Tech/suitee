@@ -1,0 +1,33 @@
+== Verificação final da rodada P1 (11) — 2026-09-19 ==
+
+Entrega: A25 — escopo por corretor nos sub-recursos do negócio (reconcile-signers,
+contratos do negócio, contrato por id, documentos do contrato). Com este item o
+plano §10 da revisão está integralmente executado.
+
+--- Suítes Go por módulo (go test ./... -count=1) ---
+pkg              ok=20  fail=0
+gateway          ok=3   fail=0
+toca-auth        ok=6   fail=0
+toca-core        ok=5   fail=0
+toca-crm         ok=6   fail=0
+toca-deal        ok=6   fail=0
+toca-financial   ok=17  fail=0
+toca-ops         ok=4   fail=0
+toca-calendar    ok=3   fail=0
+toca-comm        ok=4   fail=0
+toca-portal      ok=3   fail=0
+toca-signature   ok=4   fail=0
+toca-ai          ok=2   fail=0
+toca-mcp         ok=1   fail=0
+
+--- make check ---
+cd scripts/check-migrations-rls && GOWORK=off go run . -dir ../../supabase/migrations
+OK: 66 multi-tenant tables checked, 2 allowlisted, 1 dropped, 86 migration files scanned.
+cd scripts/check-route-guards && GOWORK=off go run . -root ../..
+check-route-guards: ok
+cd pkg && GOWORK=off go run ./cmd/gen-permission-catalog -check
+gen-permission-catalog: /Users/macbookair/toca/toka/src/shared/permissions/catalog.generated.ts está atualizado (64 permissões, 9 papéis)
+
+--- Frontend ---
+tsc: ok
+vitest (--maxWorkers=2): arquivos=178 com falha=0 testes=1260
