@@ -20,7 +20,7 @@ import { Button } from "../../ui/button";
 import { settingsService, type AppearanceSettings } from "../../services/settings.service";
 import { SectionCard, FieldRow, SettingsInput, Toggle, SettingsSelect, type TabRef } from "./_shared";
 import { COLOR_PRESETS, ACCENT_PRESETS, FONT_OPTIONS } from "./_constants";
-import { LOGIN_BANNERS } from "../../loginBanners";
+import { LOGIN_BANNERS, findLoginBanner, resolveLoginBanner } from "../../loginBanners";
 
 export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { theme: themeCtx, updateTheme } = useTheme();
@@ -92,6 +92,19 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
 
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const bannerInputRef = useRef<HTMLInputElement>(null);
+
+  // Prévia: usa a MESMA resolução da tela de login (`resolveLoginBanner`), então
+  // o que aparece aqui é o que a equipe verá — imagem enviada > preset > padrão.
+  const resolvedBanner = resolveLoginBanner(settings.loginBannerPreset, settings.loginBannerUrl);
+  const previewTitle = settings.loginTagline || DEFAULT_THEME.loginTagline;
+  const previewSubtitle = settings.loginSubtitle || DEFAULT_THEME.loginSubtitle;
+  const previewSourceLabel = settings.loginBannerUrl
+    ? "Imagem enviada pela imobiliaria"
+    : `Modelo: ${findLoginBanner(settings.loginBannerPreset)?.label ?? "padrao"}`;
+  // Guarda o `src` que falhou (e não um booleano) para a prévia se recuperar
+  // sozinha quando o usuário troca de imagem, sem precisar de useEffect.
+  const [failedBannerSrc, setFailedBannerSrc] = useState<string | null>(null);
+  const bannerPreviewFailed = resolvedBanner !== undefined && failedBannerSrc === resolvedBanner;
 
   // O upload grava a imagem no storage e devolve a URL; a URL vira
   // `loginBannerUrl`, que tem precedência sobre o preset. Só o "Salvar" do
@@ -401,6 +414,43 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
         delay={0.2}
       >
         <div className="space-y-5">
+          {resolvedBanner && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                  Pre-visualizacao no desktop
+                </label>
+                <span className="text-[11px] font-medium text-muted-foreground">{previewSourceLabel}</span>
+              </div>
+              {/* Espelha o painel esquerdo de `Login.tsx`: mesma imagem, mesmo
+                  gradiente e mesmos textos, para a previa nao mentir. */}
+              <div className="relative overflow-hidden rounded-2xl border border-border bg-slate-900 aspect-[16/9] max-w-lg">
+                {bannerPreviewFailed ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
+                    <AlertTriangle className="w-5 h-5 text-status-warning" />
+                    <p className="text-xs text-white/80">
+                      Nao foi possivel carregar esta imagem. Envie outra ou escolha um modelo abaixo —
+                      no login o painel ficaria sem imagem.
+                    </p>
+                  </div>
+                ) : (
+                  <img
+                    src={resolvedBanner}
+                    alt=""
+                    data-testid="login-banner-preview"
+                    className="absolute inset-0 h-full w-full object-cover opacity-60"
+                    onError={() => setFailedBannerSrc(resolvedBanner)}
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-slate-900/60 to-transparent" />
+                <div className="relative z-10 flex h-full flex-col justify-end p-5">
+                  <h3 className="text-lg font-bold leading-tight text-white">{previewTitle}</h3>
+                  <p className="mt-1 line-clamp-2 text-xs text-white/70">{previewSubtitle}</p>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {LOGIN_BANNERS.map((banner) => {
               // A imagem propria vence o preset: enquanto `loginBannerUrl`
