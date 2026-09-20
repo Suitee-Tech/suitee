@@ -142,6 +142,11 @@ func (h *DealHandler) SetBrokerParticipations(c *gin.Context) {
 			// but business-invalid (sum ≠ 100, percentage out of range).
 			response.UnprocessableEntity(c, err.Error())
 			return
+		case errors.Is(err, service.ErrBrokerNotInTenant):
+			// N14: id de corretor que não existe nesta imobiliária. 422 pelo
+			// mesmo critério acima — payload bem formado, conteúdo inválido.
+			response.UnprocessableEntity(c, err.Error())
+			return
 		case errors.Is(err, service.ErrSplitLockedAfterSigned):
 			// 409 Conflict — request collides with the deal lifecycle.
 			// Frontend already shows the lock badge but it's race-safe

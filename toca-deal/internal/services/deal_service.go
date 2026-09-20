@@ -137,6 +137,9 @@ type CrossTenantLookup interface {
 	PropertyOwnerTenant(ctx context.Context, propertyID string) (string, error)
 	LeadOwnerTenant(ctx context.Context, leadID string) (string, error)
 	ActivePartnershipBetween(ctx context.Context, companyA, companyB string) (*repository.CrossPartnership, error)
+	// BrokersInTenant valida os corretores nomeados na divisão de comissão
+	// (N14) — ver a motivação na interface do repositório.
+	BrokersInTenant(ctx context.Context, tenantID string, brokerIDs []string) (map[string]struct{}, error)
 }
 
 // WithCrossRepo wires the cross-schema lookup used to authorize co-brokering
