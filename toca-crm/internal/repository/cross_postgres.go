@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	"github.com/oginoino/toca/pkg/database"
 )
@@ -79,6 +81,72 @@ type CrossTenantRepository interface {
 	// ActivePartnershipsForCompany returns every ACTIVE partnership the
 	// company participates in (as requester OR target).
 	ActivePartnershipsForCompany(ctx context.Context, companyID string) ([]*PartnershipSharing, error)
+
+	// PropertySnapshot lê o estado ATUAL de um imóvel do portfólio (preço,
+	// finalidade, disponibilidade). Existe para o portal do cliente não exibir
+	// recomendação com valor congelado no dia em que o operador recomendou.
+	PropertySnapshot(ctx context.Context, tenantID, propertyID string) (*PropertySnapshot, error)
+
+	// AvailableProperties lista os imóveis DISPONÍVEIS dos tenants informados,
+	// com o mesmo recorte de disponibilidade da busca do portal (toca-deal).
+	AvailableProperties(ctx context.Context, tenantIDs []string, listingType string, limit int) ([]*AvailableProperty, error)
+}
+
+// PropertySnapshot é a leitura viva de um imóvel de core.properties.
+type PropertySnapshot struct {
+	ID           string
+	TenantID     string
+	Title        string
+	Neighborhood string
+	City         string
+	State        string
+	ListingType  string
+	Status       string
+	SalePrice    float64
+	RentPrice    float64
+	ThumbnailURL string
+	MediaImages  []string
+	Deleted      bool
+}
+
+// availabilityStatuses é a MESMA régua da busca do portal e da recomendação de
+// lead (toca-deal/internal/repositories/cross_postgres.go). Imóvel vendido,
+// alugado, pausado ou em rascunho não é vitrine.
+func (p *PropertySnapshot) Available() bool {
+	if p == nil || p.Deleted {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(p.Status)) {
+	case "", "published", "in_portfolio", "available":
+		return true
+	}
+	return false
+}
+
+// PriceFor devolve o valor da finalidade pedida (0 quando não há).
+func (p *PropertySnapshot) PriceFor(listingType string) float64 {
+	if strings.EqualFold(listingType, "rent") {
+		return p.RentPrice
+	}
+	return p.SalePrice
+}
+
+// AvailableProperty é a projeção de vitrine usada pelo portal.
+type AvailableProperty struct {
+	ID           string   `json:"id"`
+	Title        string   `json:"title"`
+	Neighborhood string   `json:"neighborhood"`
+	City         string   `json:"city"`
+	State        string   `json:"state"`
+	ImageURL     string   `json:"image_url,omitempty"`
+	Price        float64  `json:"price"`
+	ListingType  string   `json:"listing_type"`
+	Bedrooms     int      `json:"bedrooms,omitempty"`
+	Bathrooms    int      `json:"bathrooms,omitempty"`
+	Parking      int      `json:"parking_spaces,omitempty"`
+	TotalAreaM2  float64  `json:"total_area_m2,omitempty"`
+	PropertyType string   `json:"property_type,omitempty"`
+	MediaImages  []string `json:"media_images,omitempty"`
 }
 
 type crossPostgresRepository struct {
@@ -119,4 +187,138 @@ func (r *crossPostgresRepository) ActivePartnershipsForCompany(ctx context.Conte
 		out = append(out, &p)
 	}
 	return out, rows.Err()
+}
+
+// propertyAvailabilitySQL é a régua de disponibilidade — a MESMA da busca do
+// portal (toca-deal) e da recomendação de lead. Duplicada aqui porque os dois
+// módulos leem core.properties por caminhos próprios; qualquer mudança precisa
+// valer nos três (há teste de banco no toca-deal travando o recorte).
+const propertyAvailabilitySQL = "COALESCE(metadata->>'status','') IN ('', 'published', 'in_portfolio', 'available')"
+
+func (r *crossPostgresRepository) PropertySnapshot(ctx context.Context, tenantID, propertyID string) (*PropertySnapshot, error) {
+	if tenantID == "" || propertyID == "" {
+		return nil, fmt.Errorf("tenant_id and property_id are required")
+	}
+	var out PropertySnapshot
+	var mediaRaw []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT id::text, tenant_id::text,
+			COALESCE(metadata->>'title',''),
+			COALESCE(metadata#>>'{address,neighborhood}',''),
+			COALESCE(metadata#>>'{address,city}',''),
+			COALESCE(metadata#>>'{address,state}',''),
+			COALESCE(metadata->>'listing_type',''),
+			COALESCE(metadata->>'status',''),
+			COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0),
+			COALESCE((metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0),
+			COALESCE(metadata#>>'{media,images,0,url}',''),
+			COALESCE(metadata->'media'->'images','[]'::jsonb),
+			(deleted_at IS NOT NULL)
+		FROM core.properties
+		WHERE id = $1::uuid AND tenant_id = $2::uuid
+	`, propertyID, tenantID).Scan(
+		&out.ID, &out.TenantID, &out.Title, &out.Neighborhood, &out.City, &out.State,
+		&out.ListingType, &out.Status, &out.SalePrice, &out.RentPrice, &out.ThumbnailURL,
+		&mediaRaw, &out.Deleted,
+	)
+	if err != nil {
+		// Imóvel inexistente para este tenant: o chamador decide (a recomendação
+		// deixa de ser exibida, o snapshot antigo NÃO é apagado por engano).
+		return nil, nil
+	}
+	out.MediaImages = mediaURLs(mediaRaw)
+	return &out, nil
+}
+
+func (r *crossPostgresRepository) AvailableProperties(ctx context.Context, tenantIDs []string, listingType string, limit int) ([]*AvailableProperty, error) {
+	if len(tenantIDs) == 0 {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 60 {
+		limit = 30
+	}
+	if strings.TrimSpace(listingType) == "" {
+		listingType = "sale"
+	}
+	listingType = strings.ToLower(strings.TrimSpace(listingType))
+
+	// `sale_price`/`rent_price` SEM fallback cruzado: valor só da finalidade
+	// pedida (o portal diz "Preço sob consulta" quando é 0).
+	priceExpr := "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0)"
+	if listingType == "rent" {
+		priceExpr = "COALESCE((metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0)"
+	}
+
+	args := []any{tenantIDs}
+	where := []string{
+		"tenant_id = ANY($1::uuid[])",
+		"deleted_at IS NULL",
+		"((metadata->>'listing_type') = $2 OR COALESCE(metadata->'available_for','[]'::jsonb) ? $2)",
+		propertyAvailabilitySQL,
+	}
+	args = append(args, listingType, limit)
+
+	query := fmt.Sprintf(`
+		SELECT id::text, tenant_id::text,
+			COALESCE(metadata->>'title',''),
+			COALESCE(metadata#>>'{address,neighborhood}',''),
+			COALESCE(metadata#>>'{address,city}',''),
+			COALESCE(metadata#>>'{address,state}',''),
+			COALESCE(metadata#>>'{media,images,0,url}',''),
+			%s,
+			$2,
+			COALESCE((metadata#>>'{features,bedrooms}')::int, 0),
+			COALESCE((metadata#>>'{features,bathrooms}')::int, 0),
+			COALESCE((metadata#>>'{features,parking_spaces}')::int, 0),
+			COALESCE((metadata#>>'{areas,total_area_m2}')::numeric, 0),
+			COALESCE(metadata->>'property_type',''),
+			COALESCE(metadata->'media'->'images','[]'::jsonb)
+		FROM core.properties
+		WHERE %s
+		ORDER BY created_at DESC
+		LIMIT $3
+	`, priceExpr, strings.Join(where, " AND "))
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*AvailableProperty, 0, limit)
+	for rows.Next() {
+		var item AvailableProperty
+		var mediaRaw []byte
+		if err := rows.Scan(
+			&item.ID, &item.Title, &item.Neighborhood, &item.City, &item.State,
+			&item.ImageURL, &item.Price, &item.ListingType,
+			&item.Bedrooms, &item.Bathrooms, &item.Parking, &item.TotalAreaM2,
+			&item.PropertyType, &mediaRaw,
+		); err != nil {
+			return nil, err
+		}
+		item.MediaImages = mediaURLs(mediaRaw)
+		out = append(out, &item)
+	}
+	return out, rows.Err()
+}
+
+// mediaURLs extrai as URLs de `media.images` (array de objetos com `url`).
+func mediaURLs(raw []byte) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var images []struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(raw, &images); err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(images))
+	for _, img := range images {
+		if strings.TrimSpace(img.URL) != "" {
+			out = append(out, img.URL)
+		}
+	}
+	return out
 }

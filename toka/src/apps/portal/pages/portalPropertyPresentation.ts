@@ -66,8 +66,13 @@ export function matchedToPropertyView(
   property: PortalMatchedProperty,
   score?: number,
 ): PortalPropertyView {
-  const isSale = positiveNumber(property.sale_price) != null;
-  const price = positiveNumber(property.sale_price) ?? positiveNumber(property.rent_price) ?? 0;
+  // A finalidade do CADASTRO manda: valor e rótulo vêm da mesma finalidade.
+  // Antes a tela inferia pelo campo que tinha valor (`sale_price ?? rent_price`),
+  // então um imóvel de locação com preço de venda residual aparecia como venda.
+  const declared = property.listing_type === "rent" || property.listing_type === "sale" ? property.listing_type : undefined;
+  const inferred = positiveNumber(property.sale_price) != null ? "sale" : "rent";
+  const listingType = declared ?? inferred;
+  const price = (listingType === "rent" ? positiveNumber(property.rent_price) : positiveNumber(property.sale_price)) ?? 0;
   const images = (property.media_images ?? []).filter(Boolean).map((url) => ({ url }));
 
   return {
@@ -79,7 +84,7 @@ export function matchedToPropertyView(
     imageUrl: property.thumbnail_url,
     images,
     price,
-    listingType: price > 0 ? (isSale ? "sale" : "rent") : undefined,
+    listingType,
     matchScore: positiveNumber(score) ?? positiveNumber(property.score),
   };
 }

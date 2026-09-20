@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getOverview: vi.fn(),
   requestLeadVisit: vi.fn(),
   searchProperties: vi.fn(),
+  listAvailableProperties: vi.fn(),
   createAppointment: vi.fn(),
   toggleFavorite: vi.fn(),
   toastError: vi.fn(),
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../services/portal.service", () => ({
   portalService: {
     searchProperties: mocks.searchProperties,
+    listAvailableProperties: mocks.listAvailableProperties,
     getOverview: mocks.getOverview,
     requestLeadVisit: mocks.requestLeadVisit,
   },
@@ -103,6 +105,7 @@ describe("PortalBuscar request state", () => {
     mocks.getOverview.mockReset();
     mocks.requestLeadVisit.mockReset().mockResolvedValue({});
     mocks.searchProperties.mockReset();
+    mocks.listAvailableProperties.mockReset().mockResolvedValue([]);
     mocks.createAppointment.mockReset();
     mocks.toggleFavorite.mockReset();
     mocks.toastError.mockReset();
@@ -147,6 +150,41 @@ describe("PortalBuscar request state", () => {
     expect(screen.getByText("Imóvel Novo")).toBeInTheDocument();
     expect(screen.queryByText("Imóvel Antigo")).not.toBeInTheDocument();
   });
+  // Vitrine do cliente sem negócio aberto (revisão de acesso a imóveis,
+  // 2026-09-19): a busca era `deal-scoped`, então quem só tinha lead via apenas
+  // a recomendação/match. Agora a tela usa `/client-portal/properties`.
+  it("sem negócio, busca na vitrine das imobiliárias do cliente", async () => {
+    mocks.deal = null;
+    mocks.getOverview.mockResolvedValue([{ id: "lead-comprador", has_preferences: false, role: "buyer", matched_properties: [] }]);
+    mocks.listAvailableProperties.mockResolvedValue([property("imovel-vitrine", "Casa da vitrine")]);
+    render(<PortalBuscar />, { wrapper });
+
+    await waitFor(() => expect(mocks.listAvailableProperties).toHaveBeenCalledWith({ listing_type: "sale", limit: 30 }));
+    expect(await screen.findByText("Casa da vitrine")).toBeInTheDocument();
+    expect(mocks.searchProperties).not.toHaveBeenCalled();
+  });
+
+  it("sem negócio, não repete na vitrine o imóvel que já veio como sugestão do lead", async () => {
+    mocks.deal = null;
+    mocks.getOverview.mockResolvedValue([
+      {
+        id: "lead-1",
+        has_preferences: false,
+        recommended_property_id: "imovel-1",
+        recommended_property: { id: "imovel-1", title: "Sugerido pelo corretor", listing_type: "sale", sale_price: 500000 },
+        matched_properties: [],
+      },
+    ]);
+    mocks.listAvailableProperties.mockResolvedValue([
+      property("imovel-1", "Sugerido pelo corretor"),
+      property("imovel-2", "Outro imóvel disponível"),
+    ]);
+    render(<PortalBuscar />, { wrapper });
+
+    expect(await screen.findByText("Outro imóvel disponível")).toBeInTheDocument();
+    expect(screen.getAllByText("Sugerido pelo corretor")).toHaveLength(1);
+  });
+
   it("sends the selected property, duration and note for a deal visit", async () => {
     mocks.searchProperties.mockResolvedValue([property("selected", "Imóvel escolhido")]);
     mocks.createAppointment.mockResolvedValue({});
@@ -158,7 +196,7 @@ describe("PortalBuscar request state", () => {
   });
   it("sends duration and note for a lead visit without a deal", async () => {
     mocks.deal = null;
-    mocks.getOverview.mockResolvedValue([{ id: "lead", name: "Lucas", has_preferences: false, recommended_property_id: "selected", recommended_property: { id: "selected", title: "Imóvel escolhido" }, matched_properties: [] }]);
+    mocks.getOverview.mockResolvedValue([{ id: "lead", name: "Lucas", has_preferences: false, recommended_property_id: "selected", recommended_property: { id: "selected", title: "Imóvel escolhido", listing_type: "sale", sale_price: 1000000 }, matched_properties: [] }]);
     render(<PortalBuscar />, { wrapper });
     await screen.findByText("Imóvel escolhido");
     fireEvent.click(screen.getByRole("button", { name: "Agendar" }));
