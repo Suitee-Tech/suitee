@@ -1,6 +1,7 @@
 {
   "ciCritical": [
     "calendar-portal-ux.spec.ts",
+    "contrastDarkMode.spec.ts",
     "forgot-password.spec.ts",
     "home.spec.ts",
     "leads.spec.ts",

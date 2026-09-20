@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, useCallback, ReactNode 
 import { useOptionalAuth } from "./AuthContext";
 import { settingsService } from "../services/settings.service";
 import { DEFAULT_LOGIN_BANNER_ID } from "../loginBanners";
+import { contrastRatio, generatePalette, hexToHSL, pickPrimaryTokens } from "./themeContrast";
 
 // ============================================================
 // TOKEN CONTRACT
@@ -110,69 +111,9 @@ const STORAGE_KEY = "suitee-theme-settings";
 // ============================================================
 // COLOR UTILITIES
 // ============================================================
-
-function hexToHSL(hex: string): { h: number; s: number; l: number } {
-  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  if (!result) return { h: 210, s: 40, l: 40 };
-
-  let r = parseInt(result[1], 16) / 255;
-  let g = parseInt(result[2], 16) / 255;
-  let b = parseInt(result[3], 16) / 255;
-
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  let h = 0;
-  let s = 0;
-  const l = (max + min) / 2;
-
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    switch (max) {
-    case r: h = ((g - b) / d + (g < b ? 6 : 0)) / 6; break;
-    case g: h = ((b - r) / d + 2) / 6; break;
-    case b: h = ((r - g) / d + 4) / 6; break;
-    }
-  }
-
-  return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
-}
-
-function hslToHex(h: number, s: number, l: number): string {
-  s /= 100;
-  l /= 100;
-  const a = s * Math.min(l, 1 - l);
-  const f = (n: number) => {
-    const k = (n + h / 30) % 12;
-    const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
-    return Math.round(255 * color).toString(16).padStart(2, "0");
-  };
-  return `#${f(0)}${f(8)}${f(4)}`;
-}
-
-export function generatePalette(hex: string): Record<string, string> {
-  const { h, s } = hexToHSL(hex);
-
-  const shades: [string, number, number][] = [
-    ["50", Math.min(s, 30), 96],
-    ["100", Math.min(s, 35), 92],
-    ["200", Math.min(s + 5, 50), 82],
-    ["300", Math.min(s + 5, 55), 72],
-    ["400", Math.min(s + 5, 60), 60],
-    ["500", s, 48],
-    ["600", s, 38],
-    ["700", s, 30],
-    ["800", s, 22],
-    ["900", Math.max(s - 5, 15), 15],
-    ["950", Math.max(s - 10, 10), 8],
-  ];
-
-  const palette: Record<string, string> = {};
-  for (const [shade, colorSat, light] of shades) {
-    palette[shade] = hslToHex(h, colorSat, light);
-  }
-  return palette;
-}
+//
+// A matemática de cor e a escolha por contraste vivem em `themeContrast.ts`,
+// onde são testáveis sem DOM. Aqui só se aplica o resultado ao documento.
 
 // ============================================================
 // APPLY THEME TO DOM
@@ -186,12 +127,20 @@ function applyThemeToDOM(settings: ThemeSettings, resolvedMode: "light" | "dark"
     root.style.setProperty(`--color-primary-${shade}`, color);
   }
 
-  const { h, s, l } = hexToHSL(settings.primaryColor);
-  root.style.setProperty("--primary", `${h} ${s}% ${l}%`);
-  root.style.setProperty("--ring", `${h} ${s}% ${l}%`);
- 
-  const fgLightness = l > 60 ? "11%" : "100%";
-  root.style.setProperty("--primary-foreground", `0 0% ${fgLightness}`);
+  // `--primary` acumula DUAS funções (fundo de botão e texto de destaque) que
+  // pedem tons diferentes; `pickPrimaryTokens` percorre a escala da própria
+  // marca até achar tons que passem em AA nas duas — a explicação e os testes
+  // estão em themeContrast.ts.
+  const { fill, fillForeground, accentText } = pickPrimaryTokens(settings.primaryColor, resolvedMode);
+  const hslTriple = (hex: string) => {
+    const hsl = hexToHSL(hex);
+    return `${hsl.h} ${hsl.s}% ${hsl.l}%`;
+  };
+
+  root.style.setProperty("--primary", hslTriple(fill));
+  root.style.setProperty("--ring", hslTriple(fill));
+  root.style.setProperty("--primary-text", hslTriple(accentText));
+  root.style.setProperty("--primary-foreground", fillForeground);
 
   const fontStack = `"${settings.fontFamily}", ui-sans-serif, system-ui, sans-serif`;
   root.style.setProperty("--font-sans", fontStack);

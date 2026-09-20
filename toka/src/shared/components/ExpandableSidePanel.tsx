@@ -76,7 +76,7 @@ export function ExpandableSidePanel({
         "p-2 rounded-lg border transition-all flex items-center gap-2 text-sm font-medium",
         isExpanded
           ? "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100 dark:text-primary-400 dark:bg-primary-900/30 dark:border-primary-700 dark:hover:bg-primary-900/50"
-          : "text-muted-foreground bg-card border-border hover:bg-muted hover:text-foreground shadow-sm dark:text-muted-foreground dark:bg-foreground/85 dark:border-foreground/25 dark:hover:bg-foreground/75 dark:hover:text-foreground/90",
+          : "text-muted-foreground bg-card border-border hover:bg-muted hover:text-foreground shadow-sm dark:text-background dark:bg-foreground/85 dark:border-foreground/25 dark:hover:bg-foreground/75 dark:hover:text-background",
       )}
       title={isExpanded ? "Recolher painel (Ctrl+Shift+E)" : "Expandir painel (Ctrl+Shift+E)"}
     >
