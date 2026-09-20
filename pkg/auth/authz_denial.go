@@ -18,7 +18,19 @@ import (
 // 403. O Entry é pequeno de propósito — uma negação repetida não pode inflar a
 // tabela de auditoria (retenção de 5 anos); a rota, o método e a permissão
 // exigida são o que interessa para forense.
-func denyAuthz(c *gin.Context, reason, requiredPermission string) {
+// recordAuthzDenial registra a negação (log + audit.events) SEM responder.
+//
+// N1 (reauditoria de 2026-09-20): os guardas LEGADOS (`RequireFunctionalRole`,
+// `RejectFunctionalRole` e `RequireRole`) respondiam 403 sem deixar trilha — só
+// a família `RequirePermission` chamava `denyAuthz`. A consequência era
+// concreta: a fronteira do P0/A11 (papel `cliente` barrado na superfície de
+// operador) era invisível na auditoria. A tabela do ambiente local tinha apenas
+// `no functional role assigned`, e nenhuma negação de `cliente`.
+//
+// Estes guardas têm mensagem própria, então precisam registrar sem responder —
+// é o que esta função permite; `denyAuthz` continua sendo o caminho de quem não
+// tem mensagem específica.
+func recordAuthzDenial(c *gin.Context, reason, requiredPermission string) {
 	tenantID := c.GetString("tenant_id")
 	actorID := c.GetString("user_id")
 	role := c.GetString("functional_role")
@@ -52,7 +64,12 @@ func denyAuthz(c *gin.Context, reason, requiredPermission string) {
 			"actor_id":        actorID,
 		},
 	})
+}
 
+// denyAuthz é o ponto único para quem não tem mensagem própria: registra a
+// negação e responde 403.
+func denyAuthz(c *gin.Context, reason, requiredPermission string) {
+	recordAuthzDenial(c, reason, requiredPermission)
 	response.Forbidden(c, "permission denied: insufficient permissions")
 }
 

@@ -430,6 +430,21 @@ func (h *DealHandler) CreateDealAppointment(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
+	// N15 (reauditoria de 2026-09-20): a agenda é sub-recurso do negócio e o
+	// plano de operador é recortado por corretor (achado A25). Este handler não
+	// aplicava escopo nenhum e o serviço resolve o negócio só por tenant — um
+	// `corretor` agendava visita em negócio de OUTRO corretor do mesmo tenant.
+	// Mesma regra dos irmãos (contratos/documentos): confere o vínculo pelo
+	// escopo antes de escrever.
+	brokerScope, _, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	if _, err := h.service.GetByID(c.Request.Context(), tenantID, id, brokerScope); err != nil {
+		response.NotFound(c, "negócio não encontrado")
+		return
+	}
 	appt, err := h.service.CreateDealAppointment(c.Request.Context(), tenantID, id, req)
 	if err != nil {
 		if err.Error() == "deal not found" {

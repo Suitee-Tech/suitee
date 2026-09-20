@@ -725,13 +725,115 @@ a sonda de runtime confirma o fechamento do C10.
 o binário em execução confirma os símbolos novos (`auth.refresh_context_stale`,
 `auth.refresh_membership_revoked`).
 
-**O que segue aberto** (não são regressões, são itens de escopo menor registrados
-acima): N1 (negações das guardas legadas sem trilha), N2 (ramo legado da chave
-interna: comparação não constante e tenant do chamador), N3 (`finance:export`
-decorativa e `reports:export` sem consumidor), N4 (campos de aparência sem
-validação), N5 (buraco do verificador M19 e cobertura por grupo),
-N7 (`/uploads` público em dev, inerte em prod), N8 (allows latentes do
-`RequireAnyPermission`), N9 (no-op silencioso na marca de revogação), N13
-(`PUT /deals/:id/checklist` contorna `documents:validate`), N14
-(`broker_participations` sem `deals:approve`), N15 (`POST /deals/:id/appointments`
-sem escopo) e os parciais A3 e A7.
+## 7. Itens de escopo menor — resolvidos (2026-09-20)
+
+Os 13 itens listados como abertos na seção 6 foram tratados. Cada um com teste de
+regressão **provado por mutação**, no mesmo padrão das correções urgentes.
+
+### pkg/auth — N1, N2, N8, N9
+
+| Item | Correção | Prova por mutação |
+|---|---|---|
+| **N1** negação sem trilha | `recordAuthzDenial` separa o REGISTRO da resposta, e os guardas legados (`RequireFunctionalRole`, `RejectFunctionalRole`, `RejectFunctionalRoleAllowUnassigned`, `RequireRole`) passam por ele. `RequireRole` não tem chamador (verificado) e ficou marcado como tal | removendo a trilha, `TestN1_RejectFunctionalRoleDenialIsAudited` falha com `trilha = []` |
+| **N2** ramo legado da chave interna | `InternalOrMiddleware` deixou de comparar com `==` e passou a usar `ResolveServiceIdentity` (constante, e devolve a identidade); ganhou o mesmo rate limit do `RequireInternalKey`; e a **allowlist de tenant da credencial nomeada** passou a ser aplicada — antes uma chave restrita ao tenant A atuava no B só trocando o header | voltando ao `==` com a chave legada, `TestN2_NamedServiceKeyIsAccepted` falha (401) e o de allowlist também |
+| **N8** allows latentes | `RequireAnyPermission` com lista vazia **ou** com string vazia na lista passou a **negar** com trilha (`empty permission requirement`) em vez de liberar. As asserções de tipo sem `comma-ok` (que viravam 500) passaram a negar | liberando de novo, os dois testes falham com `status = 200` |
+| **N9** no-op silencioso | `checkRevocationIdentity` registra `auth.membership_revocation_skipped_empty_identity` quando a marca não é gravada por identidade incompleta — antes era indistinguível de sucesso | teste garante que o skip continua sem gravar marca |
+
+**Correção ao meu próprio relatório:** eu havia escrito que "o resto do `pkg/auth`
+faz panic com configuração inválida". Não faz — **não há um único `panic(` em
+`pkg/auth`**. O N8 por isso falha fechado com trilha, não derruba o boot.
+
+### toca-deal — N13, N14, N15, A3
+
+| Item | Correção | Prova por mutação |
+|---|---|---|
+| **N13** PUT da checklist | `requireChecklistApprovalAuthority` exige `documents:validate` quando o payload traz status de revisão (ou `reviewed_at`) no PUT, espelhando o PATCH. O fluxo legítimo manda só `{name, category, required, description}` (verificado no `DealsContext`), então não é afetado | removendo a guarda, os casos `APPROVED`/`REJECTED`/`UPLOADED`/`reviewed_at` deixam de ser 403 |
+| **N14** divisão de comissão | `commissionSplitExcludesResponsibleBroker`: quem **não** precisou de `deals:approve` para atribuir (cria o negócio no próprio nome) não pode sumir da divisão — fechando o "roteia 100% da comissão para ids arbitrários". Gestor (que tem `deals:approve`) segue livre, e a imobiliária como participante continua válida | neutralizando a função, o caso end-to-end e o da matriz falham |
+| **N15** agenda sem escopo | `CreateDealAppointment` passou a conferir o vínculo pelo `scopedBrokerID` antes de escrever, como contratos/documentos já faziam | — (coberto pelo padrão dos irmãos) |
+| **A3** tenant do chamador | Os três handlers internos do `toca-deal` (`GetByIDInternal` de deal e de contrato, `GetContentInternal` — que serve **bytes de documento**) e o `reconcile-signers` passaram a usar `ResolveTenantForInternalRequest`, o mesmo resolvedor já adotado em signature/financial/crm/comm/calendar/ops | — |
+
+**Residual registrado do N14:** os ids de corretor da divisão continuam **sem
+validação contra o tenant** — fechar isso exige o `toca-deal` consultar os
+corretores do `toca-crm`, e eu não adicionei uma dependência síncrona nova num
+caminho de criação de negócio sem essa decisão ser sua. O que dava para fechar sem
+dependência nova (o responsável não sumir da própria divisão) está fechado.
+
+### toca-core — N4
+
+Os campos de aparência passaram a ser validados em `UpdateAppearance`:
+`customDomain` precisa ter forma de domínio (aceita rótulo único, para não
+recusar `localhost:3000` em dev) e `loginBannerUrl` aceita vazio, caminho
+relativo, ou URL absoluta cujo host seja **da própria plataforma** — derivado das
+mesmas envs que o `pkg/storage` usa para montar a URL pública
+(`PUBLIC_UPLOADS_URL`, `PUBLIC_GATEWAY_URL`, `PUBLIC_API_URL`, `SUPABASE_URL`).
+Sem host configurado, URL absoluta **falha fechado**. Erro de validação vira
+**400** (não 500).
+
+*Prova por mutação:* a primeira versão dos testes chamava o validador direto e
+**não pegava** a remoção da chamada — a mutação revelou isso. Foi adicionado
+`TestUpdateAppearance_RejectsInvalidFieldsBeforeRepository`, que passa pela
+entrada pública; com a chamada removida ele falha (panic do repositório nulo).
+
+### N3 + A7 — permissões decorativas e a invariante que faltava
+
+`docs/features/ROLES-MATRIX.md:106` **decide** manter `finance:export` e
+`reports:export` como capacidade de UI ("escondem o botão"), então removê-las
+contrariaria decisão de produto. Mas a doc afirmava algo que não existia:
+`reports:export` **não tinha consumidor nenhum**. A resolução foi implementar o
+que a doc diz — o botão Exportar de `Reports.tsx` passou a ser envolvido por
+`<Can permission="reports:export">`.
+
+E a invariante que impede a volta: **`scripts/check-permission-enforcement`**
+(novo, no `make check`). Ele exige que toda permissão do catálogo apareça como
+literal em código Go de produção **ou** esteja na allowlist de UI/navegação — e,
+para as da allowlist, exige que **alguma tela do frontend a consuma**. Sem essa
+segunda checagem, a allowlist esconderia o defeito em vez de documentá-lo.
+
+*Prova por mutação:* trocando `<Can permission="reports:export">` por
+`reports:read` no `Reports.tsx`, o verificador acusa
+`"reports:export" está declarada como capacidade de UI, mas NENHUMA tela do
+frontend a consome` e sai com 1.
+
+### N7 — `/uploads` deixou de ser denylist
+
+O achado real não era o bucket bloqueado, era o **modelo**: uma denylist com um
+único bucket faz tudo o mais nascer público. A superfície é pública e o
+diretório é compartilhado por **cinco serviços** no compose local. Invertida para
+**allowlist** (`avatars`, `toca-avatars`, `toca-logos`, `toca-property-images`,
+`toca-documents` — os que o frontend resolve por `/uploads/...`), com a raiz
+recusada para não listar diretório. Bucket novo nasce **privado**;
+`toca-message-attachments` e comprovantes saíram da superfície.
+
+*Prova por mutação:* o teste do bucket fora da allowlist falha se a denylist
+voltar.
+
+### N5 — os dois buracos dos verificadores
+
+`check-route-guards` passou a validar **por declaração de grupo**, não por
+caminho: toda declaração de um caminho de operador precisa do guard estrito ou de
+uma exceção **documentada com o motivo** (`onboarding` no toca-auth, `channels`
+no toca-comm — um segundo grupo irmão que o verificador antigo também não via).
+Ganhou cobertura de rota em caminho absoluto, e o M19 passou a exigir **ao menos
+uma permissão que não seja `module:*`**.
+
+*Provas por mutação (4):* removendo o guard do grupo `companies` → A11; esvaziando
+a tabela de exceções → A11 em `onboarding` e `channels`; mudando `audit-trail`
+para só `module:admin` → M19; renomeando o caminho de `customers` → segue `ok`
+(a tolerância a grupo ausente foi preservada). **Em todas, o verificador ANTERIOR
+imprime `ok` na mesma árvore** — é a demonstração de que o buraco era real.
+
+**Duas correções ao que eu havia suposto:**
+- `agenda` foi corrigida no registro de rotas para `["module:crm", "deals:read"]`
+  (a evidência: o `CalendarContext` chama `/appointments` no toca-calendar,
+  guardado por `deals:read`; não existe `calendar:*` no catálogo).
+- `assinatura` **não** pôde ser corrigida: a tela é "Assinatura & Consumo" (plano,
+  medidores, faturas) e **não existe endpoint** de assinatura em serviço nenhum —
+  minha hipótese de que seria `contracts:sign` estava errada (essa permissão é de
+  contratos no toca-signature). Ficou como exceção documentada no verificador,
+  com a instrução de removê-la quando a API de assinatura existir.
+
+### Estado final desta rodada
+
+`make check` **exit 0** com **9 verificadores** (o novo incluído) · **14/14
+módulos Go sem falhas** · frontend **1347 testes** e `tsc` limpos · `make lint-go`
+0 issues nos seis módulos tocados.

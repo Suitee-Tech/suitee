@@ -76,6 +76,26 @@ type MembershipRevocationDeleter interface {
 	Delete(ctx context.Context, keys ...string) error
 }
 
+// checkRevocationIdentity recusa identidade incompleta registrando o motivo.
+//
+// N9 (reauditoria de 2026-09-20): as três operações de marca (revogar, suspender,
+// limpar) faziam `if revoker == nil || tenantID == "" || accountID == "" {
+// return nil }`. O caso "sem revoker" é coberto por quem chama (que loga
+// `auth.membership_revocation_unavailable`), mas o caso **identidade vazia**
+// voltava `nil` sem log em lugar nenhum: a remoção acontecia, nenhuma marca era
+// gravada, e o resultado era indistinguível de sucesso para o chamador.
+func checkRevocationIdentity(tenantID, accountID, operation string) error {
+	if strings.TrimSpace(tenantID) == "" || strings.TrimSpace(accountID) == "" {
+		logger.Warn("auth.membership_revocation_skipped_empty_identity",
+			"event", "auth.membership_revocation_skipped_empty_identity",
+			"operation", operation,
+			"tenant_id", tenantID,
+			"account_id", accountID,
+		)
+	}
+	return nil
+}
+
 // SuspendMembership marca o vínculo como suspenso SEM TTL (P2/M7).
 //
 // A suspensão é uma decisão administrativa durável: se a marca expirasse junto
@@ -83,6 +103,7 @@ type MembershipRevocationDeleter interface {
 // suspenso. A remoção/troca de papel continua com TTL (basta cobrir a vida do
 // token vigente); a suspensão fica até alguém reativar.
 func SuspendMembership(ctx context.Context, revoker MembershipRevoker, tenantID, accountID string) error {
+	_ = checkRevocationIdentity(tenantID, accountID, "suspend")
 	if revoker == nil || strings.TrimSpace(tenantID) == "" || strings.TrimSpace(accountID) == "" {
 		return nil
 	}
@@ -94,6 +115,7 @@ func SuspendMembership(ctx context.Context, revoker MembershipRevoker, tenantID,
 // reativado continuaria recusado até a chave expirar — ou para sempre, no caso da
 // suspensão sem TTL.
 func ClearMembershipRevocation(ctx context.Context, deleter MembershipRevocationDeleter, tenantID, accountID string) error {
+	_ = checkRevocationIdentity(tenantID, accountID, "clear")
 	if deleter == nil || strings.TrimSpace(tenantID) == "" || strings.TrimSpace(accountID) == "" {
 		return nil
 	}
@@ -107,6 +129,7 @@ func ClearMembershipRevocation(ctx context.Context, deleter MembershipRevocation
 // deve derrubar a remoção em si — quem chama registra o erro e segue, porque o
 // vínculo já foi removido na fonte de verdade.
 func RevokeMembership(ctx context.Context, revoker MembershipRevoker, tenantID, accountID string) error {
+	_ = checkRevocationIdentity(tenantID, accountID, "revoke")
 	if revoker == nil || strings.TrimSpace(tenantID) == "" || strings.TrimSpace(accountID) == "" {
 		return nil
 	}

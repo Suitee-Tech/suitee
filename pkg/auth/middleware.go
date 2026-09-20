@@ -544,43 +544,80 @@ func RequireInternalKey() gin.HandlerFunc {
 
 func InternalOrMiddleware(cfg Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		internalKey := os.Getenv("INTERNAL_API_KEY")
-		if internalKey != "" && c.GetHeader("X-Internal-Key") == internalKey {
-			tenantID := strings.TrimSpace(c.GetHeader("X-Tenant-Id"))
-			if tenantID == "" {
-				response.Unauthorized(c, "missing X-Tenant-Id")
-				c.Abort()
+		// N2 (reauditoria de 2026-09-20): este ramo comparava a chave com `==`
+		// (não constante) enquanto o M8 já usava `subtle.ConstantTimeCompare` no
+		// `RequireInternalKey`. A comparação passa a ser a MESMA resolução —
+		// `ResolveServiceIdentity` —, que é constante e ainda devolve a
+		// identidade da credencial (nome + allowlist de tenants).
+		provided := c.GetHeader("X-Internal-Key")
+		if provided != "" {
+			if identity, ok := ResolveServiceIdentity(provided); ok {
+				// Mesma proteção anti-força-bruta do RequireInternalKey. Sem
+				// isto, este ramo era a única superfície que validava segredo
+				// sem limite de tentativas.
+				if !getAdminLimiter().allow(c.ClientIP()) {
+					logger.Warn("admin.access_rate_limited",
+						"event", "admin.access_rate_limited",
+						"ip", c.ClientIP(), "path", c.Request.URL.Path, "method", c.Request.Method)
+					c.Header("Retry-After", "60")
+					response.Forbidden(c, "rate limit exceeded for admin endpoint")
+					c.Abort()
+					return
+				}
+
+				tenantID := strings.TrimSpace(c.GetHeader("X-Tenant-Id"))
+				if tenantID == "" {
+					response.Unauthorized(c, "missing X-Tenant-Id")
+					c.Abort()
+					return
+				}
+				// Allowlist da credencial nomeada: uma chave restrita ao tenant A
+				// não pode atuar no tenant B só escolhendo o header. Sem allowlist
+				// (chave compartilhada legada) o comportamento é o de antes —
+				// restringi-la é rollout de ambiente (A2).
+				if !identity.AllowsTenant(tenantID) {
+					logger.Warn("admin.access_tenant_denied",
+						"event", "admin.access_tenant_denied",
+						"ip", c.ClientIP(), "path", c.Request.URL.Path,
+						"service", identity.Name, "tenant_id", tenantID)
+					response.Forbidden(c, "internal credential is not allowed for this tenant")
+					c.Abort()
+					return
+				}
+
+				setServiceContext(c, identity)
+
+				c.Set("user_id", "internal")
+				c.Set("email", "internal@toca")
+				c.Set("name", "Internal Service")
+				c.Set("role", "service")
+				// IMPORTANTE: não usar "admin"/"owner" aqui, pois isso bypassa todas as checagens de permissão.
+				// O acesso de chamadas internas deve ser explicitamente permitido nas rotas necessárias.
+				c.Set("permission", "service")
+				c.Set("functional_role", "service")
+				c.Set("type", "service")
+				c.Set("tenant_id", tenantID)
+				c.Set("partner_tenant_ids", []string{})
+
+				reqCtx := c.Request.Context()
+				reqCtx = appCtx.WithAccountID(reqCtx, "internal")
+				reqCtx = appCtx.WithUserEmail(reqCtx, "internal@toca")
+				reqCtx = appCtx.WithUserName(reqCtx, "Internal Service")
+				reqCtx = appCtx.WithUserRole(reqCtx, "service")
+				reqCtx = appCtx.WithUserPermission(reqCtx, "service")
+				reqCtx = appCtx.WithFunctionalRole(reqCtx, "service")
+				reqCtx = appCtx.WithUserType(reqCtx, "service")
+				reqCtx = appCtx.WithTenantID(reqCtx, tenantID)
+				reqCtx = appCtx.WithPartnerTenantIDs(reqCtx, []string{})
+				c.Request = c.Request.WithContext(reqCtx)
+
+				c.Next()
 				return
 			}
-
-			c.Set("user_id", "internal")
-			c.Set("email", "internal@toca")
-			c.Set("name", "Internal Service")
-			c.Set("role", "service")
-			// IMPORTANTE: não usar "admin"/"owner" aqui, pois isso bypassa todas as checagens de permissão.
-			// O acesso de chamadas internas deve ser explicitamente permitido nas rotas necessárias.
-			c.Set("permission", "service")
-			c.Set("functional_role", "service")
-			c.Set("type", "service")
-			c.Set("tenant_id", tenantID)
-			c.Set("partner_tenant_ids", []string{})
-
-			reqCtx := c.Request.Context()
-			reqCtx = appCtx.WithAccountID(reqCtx, "internal")
-			reqCtx = appCtx.WithUserEmail(reqCtx, "internal@toca")
-			reqCtx = appCtx.WithUserName(reqCtx, "Internal Service")
-			reqCtx = appCtx.WithUserRole(reqCtx, "service")
-			reqCtx = appCtx.WithUserPermission(reqCtx, "service")
-			reqCtx = appCtx.WithFunctionalRole(reqCtx, "service")
-			reqCtx = appCtx.WithUserType(reqCtx, "service")
-			reqCtx = appCtx.WithTenantID(reqCtx, tenantID)
-			reqCtx = appCtx.WithPartnerTenantIDs(reqCtx, []string{})
-			c.Request = c.Request.WithContext(reqCtx)
-
-			c.Next()
-			return
 		}
 
+		// Sem `X-Internal-Key` (ou com chave que não resolve para nenhuma
+		// credencial conhecida): segue para o JWT de usuário, como antes.
 		Middleware(cfg)(c)
 	}
 }
@@ -589,12 +626,14 @@ func RequireFunctionalRole(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		roleVal, exists := c.Get("functional_role")
 		if !exists {
+			recordAuthzDenial(c, "no functional role assigned", strings.Join(roles, "|"))
 			response.Forbidden(c, "permission denied: no functional role assigned")
 			c.Abort()
 			return
 		}
 		roleStr, ok := roleVal.(string)
 		if !ok || roleStr == "" {
+			recordAuthzDenial(c, "invalid functional role", strings.Join(roles, "|"))
 			response.Forbidden(c, "permission denied: invalid functional role")
 			c.Abort()
 			return
@@ -605,6 +644,7 @@ func RequireFunctionalRole(roles ...string) gin.HandlerFunc {
 				return
 			}
 		}
+		recordAuthzDenial(c, "role not allowed here", strings.Join(roles, "|"))
 		response.Forbidden(c, "permission denied: insufficient permissions")
 		c.Abort()
 	}
@@ -650,6 +690,7 @@ func RejectFunctionalRole(roles ...string) gin.HandlerFunc {
 		}
 		for _, r := range roles {
 			if roleStr == r {
+				recordAuthzDenial(c, "role rejected on operator surface", strings.Join(roles, "|"))
 				response.Forbidden(c, "permission denied: insufficient permissions")
 				c.Abort()
 				return
@@ -692,6 +733,7 @@ func RejectFunctionalRoleAllowUnassigned(roles ...string) gin.HandlerFunc {
 		}
 		for _, r := range roles {
 			if roleStr == r {
+				recordAuthzDenial(c, "role rejected on operator surface", strings.Join(roles, "|"))
 				response.Forbidden(c, "permission denied: insufficient permissions")
 				c.Abort()
 				return
@@ -702,11 +744,17 @@ func RejectFunctionalRoleAllowUnassigned(roles ...string) gin.HandlerFunc {
 }
 
 // RequireRole is a legacy middleware to check if the user has the required static role (AccountRole/Profile)
+//
+// Sem chamador no repositório (verificado na reauditoria de 2026-09-20): as
+// rotas usam `RequirePermission`/`RequireFunctionalRole`. Segue exportada por ser
+// API de `pkg/auth`, mas a negação dela agora deixa trilha como as demais — antes
+// era o único guarda que podia barrar sem aparecer na auditoria.
 func RequireRole(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// Use the "permission" claim which maps to the AccountRole (Profile: admin, manager, member)
 		userProfile, exists := c.Get("permission")
 		if !exists {
+			recordAuthzDenial(c, "profile not found", strings.Join(roles, "|"))
 			response.Forbidden(c, "permission denied: profile not found")
 			c.Abort()
 			return
@@ -714,6 +762,7 @@ func RequireRole(roles ...string) gin.HandlerFunc {
 
 		profileStr, ok := userProfile.(string)
 		if !ok {
+			recordAuthzDenial(c, "invalid profile format", strings.Join(roles, "|"))
 			response.Forbidden(c, "permission denied: invalid profile format")
 			c.Abort()
 			return
@@ -726,6 +775,7 @@ func RequireRole(roles ...string) gin.HandlerFunc {
 			}
 		}
 
+		recordAuthzDenial(c, "profile not in allowed set", strings.Join(roles, "|"))
 		response.Forbidden(c, "permission denied: insufficient permissions")
 		c.Abort()
 	}
@@ -899,14 +949,41 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 }
 
 func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.HandlerFunc {
+	// N8 (reauditoria de 2026-09-20): lista vazia ou entrada vazia é erro de
+	// PROGRAMAÇÃO na montagem da rota, não decisão de autorização. Antes as duas
+	// liberavam (`c.Next()`), e a entrada vazia — pior das duas —
+	// curto-circuitava ANTES de avaliar as outras permissões, então
+	// `RequireAnyPermission(p, "a", "")` autorizava todo papel, mesmo sem "a".
+	// Falha FECHADO com trilha: o defeito fica visível sem abrir a rota. Não é
+	// `panic` porque `pkg/auth` não usa panic em nenhum outro ponto e derrubar o
+	// boot de um serviço por causa de uma rota seria pior que negá-la.
+	invalidPerms := len(perms) == 0
+	for _, p := range perms {
+		if strings.TrimSpace(p) == "" {
+			invalidPerms = true
+			break
+		}
+	}
+
 	return func(c *gin.Context) {
+		if invalidPerms {
+			denyAuthz(c, "empty permission requirement", strings.Join(perms, "|"))
+			c.Abort()
+			return
+		}
+
 		tenantIDVal, exists := c.Get("tenant_id")
 		if !exists {
 			denyAuthz(c, "tenant not found", strings.Join(perms, "|"))
 			c.Abort()
 			return
 		}
-		tenantID := tenantIDVal.(string)
+		tenantID, ok := tenantIDVal.(string)
+		if !ok {
+			denyAuthz(c, "invalid tenant claim", strings.Join(perms, "|"))
+			c.Abort()
+			return
+		}
 
 		userProfileVal, exists := c.Get("permission")
 		if !exists {
@@ -914,12 +991,23 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 			c.Abort()
 			return
 		}
-		userProfile := userProfileVal.(string)
+		userProfile, ok := userProfileVal.(string)
+		if !ok {
+			denyAuthz(c, "invalid profile claim", strings.Join(perms, "|"))
+			c.Abort()
+			return
+		}
 
 		functionalRoleVal, _ := c.Get("functional_role")
 		functionalRole := ""
 		if functionalRoleVal != nil {
-			functionalRole = functionalRoleVal.(string)
+			role, ok := functionalRoleVal.(string)
+			if !ok {
+				denyAuthz(c, "invalid functional role claim", strings.Join(perms, "|"))
+				c.Abort()
+				return
+			}
+			functionalRole = role
 		}
 
 		if IsRootProfile(userProfile) {
@@ -934,11 +1022,6 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 			return
 		}
 
-		if len(perms) == 0 {
-			c.Next()
-			return
-		}
-
 		if provider == nil {
 			denyAuthz(c, "permission provider not configured", strings.Join(perms, "|"))
 			c.Abort()
@@ -946,10 +1029,6 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 		}
 
 		for _, p := range perms {
-			if p == "" {
-				c.Next()
-				return
-			}
 			rolesMap, err := provider.GetRolesMap(c.Request.Context(), tenantID, p)
 			if err != nil || rolesMap == nil {
 				continue
