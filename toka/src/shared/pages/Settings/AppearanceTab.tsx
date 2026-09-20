@@ -19,6 +19,11 @@ import { toast } from "sonner";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../../context/ThemeContext";
 import { Button } from "../../ui/button";
 import { settingsService, type AppearanceSettings } from "../../services/settings.service";
+import {
+  clearPendingAppearance,
+  hasPendingAppearance,
+  writePendingAppearance,
+} from "../../lib/pendingAppearance";
 import { SectionCard, FieldRow, SettingsInput, Toggle, SettingsSelect, type TabRef } from "./_shared";
 import { COLOR_PRESETS, ACCENT_PRESETS, FONT_OPTIONS } from "./_constants";
 import {
@@ -68,10 +73,28 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
   useImperativeHandle(ref, () => ({
     save: async () => {
       await settingsService.updateAppearance(settings);
+      // Só limpa o rascunho depois do servidor aceitar: se o PUT falhar, o que
+      // está aplicado continua sendo o que o usuário escolheu.
+      clearPendingAppearance();
+      dirtyRef.current = false;
+      setHasPending(false);
     },
   }));
 
   const [verifyingDomain, setVerifyingDomain] = useState(false);
+  // Há alterações aplicadas neste navegador que ainda não foram para o servidor?
+  // O rascunho é gravado em `pendingAppearance` e sobrevive à recarga (o
+  // ThemeProvider o aplica por cima do valor do tenant); salvar limpa.
+  const [hasPending, setHasPending] = useState(false);
+  const dirtyRef = useRef(false);
+
+  useEffect(() => {
+    const pending = hasPendingAppearance();
+    setHasPending(pending);
+    // Rascunho de uma sessão anterior: a página de Configurações precisa abrir
+    // já marcada como "alterações não salvas", senão o aviso some na recarga.
+    if (pending) onChange();
+  }, [onChange]);
 
   const getContrastYIQ = (hexcolor: string) => {
     hexcolor = hexcolor.replace("#", "");
@@ -88,6 +111,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
   const update = <K extends keyof AppearanceSettings>(key: K, value: AppearanceSettings[K]) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
     updateTheme(key as keyof ThemeSettings, value as any);
+    dirtyRef.current = true;
     onChange();
   };
 
@@ -99,6 +123,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     (Object.keys(patch) as (keyof ThemeSettings)[]).forEach((key) => {
       updateTheme(key, patch[key as keyof AppearanceSettings] as any);
     });
+    dirtyRef.current = true;
     onChange();
   };
 
@@ -110,6 +135,14 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
       toast.success("Dominio verificado com sucesso!");
     }, 2000);
   };
+
+  // O rascunho acompanha o estado da aba. Só depois de uma edição do usuário:
+  // gravar no primeiro render marcaria como pendente o que veio do servidor.
+  useEffect(() => {
+    if (!dirtyRef.current) return;
+    writePendingAppearance(settings as unknown as Record<string, unknown>);
+    setHasPending(true);
+  }, [settings]);
 
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -179,12 +212,27 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     Object.entries(DEFAULT_THEME).forEach(([key, value]) => {
       updateTheme(key as keyof ThemeSettings, value as any);
     });
+    dirtyRef.current = true;
     onChange();
     toast.success("Configuracoes de aparencia restauradas para o padrao.");
   };
 
   return (
     <div className="space-y-6">
+      {hasPending && (
+        <div
+          role="status"
+          data-testid="appearance-pending"
+          className="flex items-start gap-2 rounded-xl border border-status-warning/30 bg-status-warning-soft px-4 py-3 text-xs text-status-warning"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <p>
+            Estas alteracoes estao aplicadas neste navegador, mas ainda nao foram salvas.
+            Clique em <strong>Salvar Alteracoes</strong> para valer para toda a equipe.
+          </p>
+        </div>
+      )}
+
       <SectionCard title="Paleta de Cores" subtitle="Personalize as cores do painel para combinar com sua marca">
         <div className="flex justify-end mb-4">
           <Button
