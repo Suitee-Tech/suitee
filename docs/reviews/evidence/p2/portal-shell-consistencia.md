@@ -44,9 +44,24 @@ Aplicado nas **15 páginas internas + `PortalRepassesView`** (componente de tela
 
 | Regra | Páginas |
 | --- | --- |
-| Cabeçalho com **voltar** | Financeiro, Informe de IR, Chamados, Negócio, Detalhe do imóvel, Meus imóveis, Locações, Detalhe da locação, Perfil, Suporte, Notificações, Meus interesses, Repasses |
-| Cabeçalho **sem** voltar (destinos da barra inferior) | Início (saudação própria), Imóveis, Menu, Mensagens |
-| Exceção documentada | Login (fora do layout autenticado) e Política de privacidade (página pública) |
+| Cabeçalho com **voltar** | **todas** as telas internas: Financeiro, Informe de IR, Chamados, Negócio, Detalhe do imóvel, Meus imóveis, **Imóveis (Buscar)**, Locações, Detalhe da locação, Perfil, Suporte, Notificações, Meus interesses, **Mensagens (chat)**, Menu, Repasses |
+| Única exceção | Início (raiz): cabeçalho próprio de saudação, sem "anterior" dentro do app |
+| Fora do layout | Login e Política de privacidade (páginas públicas) |
+
+**Ajuste pós-relato do usuário** ("em explorar imóveis e em chat ainda não é
+possível voltar facilmente"): eu havia deixado Imóveis, Mensagens e Menu sem
+botão de voltar por serem destinos da barra inferior. Não é o que o uso pede —
+as três passaram a ter o mesmo botão:
+
+- **Imóveis (Buscar)**: `PortalPageHeader` com voltar (chega-se pela barra, mas
+  também por "Ver imóveis disponíveis" e por cards de lead).
+- **Chat (Mensagens)**: botão Voltar no cabeçalho da conversa (`aria-label="Voltar"`,
+  via `usePortalBack`), separado do botão "Ver conversas" que abre a lista de
+  canais — sair do chat não exige mais passar pela lista.
+- **Menu**: também com voltar, já que é alcançado de qualquer tela.
+
+O invariante de CI foi endurecido junto: nenhuma tela interna pode desligar o
+voltar (`showBack={false}` proibido), e a única exceção segue sendo a raiz.
 
 Também: títulos duplicados removidos do corpo das páginas e o botão de voltar do
 detalhe do negócio passou a voltar **para onde a pessoa estava** (antes ia sempre
@@ -71,8 +86,9 @@ comportamento desejado: quem criar a próxima tela interna recebe o aviso na hor
 | Camada | Resultado |
 | --- | --- |
 | `tsc --build --noEmit` (o comando do `lint:types`) | limpo |
-| Suíte do frontend | **185 arquivos / 1336 testes ok**, 0 falhas |
-| Invariante do shell | 51 asserções verdes (15 páginas × 3 regras + arcabouço) |
+| Suíte do frontend | **185 arquivos / 1338 testes ok**, 0 falhas |
+| Invariante do shell | 51 asserções verdes (15 páginas × 3 regras + arcabouço), agora proibindo `showBack={false}` |
+| Testes de retorno | `PortalMessages.test.tsx` (botão Voltar no cabeçalho da conversa convivendo com "Ver conversas") e `PortalBuscar.test.tsx` (botão Voltar no cabeçalho de Imóveis) |
 | Auditoria final | 17 arquivos no shell; 0 `#fafafa` em páginas; `h-dvh`/`min-h-screen` só em Login e Política (fora do layout) |
 | Runtime | imagem do frontend reconstruída e `healthy` |
 

@@ -245,7 +245,7 @@ export function PortalBuscar() {
 
   return (
     <PortalPage width="wide" className="overflow-x-hidden">
-      <PortalPageHeader title="Imóveis" showBack={false} />
+      <PortalPageHeader title="Imóveis" />
       <section className="px-5 pt-6 sm:px-6 sm:pt-8">
         {deals.length > 1 && (
           <div className="mb-5 max-w-xl">
