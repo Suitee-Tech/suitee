@@ -12,6 +12,8 @@ import { usePortalDealCharges } from "../hooks/useDealResources";
 import { Button } from "../../../shared/ui/button";
 import { PortalRepassesView } from "../components/PortalRepassesView";
 import { PDFDownloadButton } from "../components/PDFDownloadButton";
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -91,45 +93,35 @@ export function PortalFinance() {
 
   if (isLoading || isChargesLoading) {
     return (
-      <div className="bg-[#fafafa] min-h-screen">
+      <PortalPage>
         <PortalLoading rows={4} />
-      </div>
+      </PortalPage>
     );
   }
 
   if (error && deals.length === 0) {
     return (
-      <div className="bg-[#fafafa] min-h-screen px-5 pt-8">
+      <PortalPage className="px-5 pt-8">
         <PortalError onRetry={retry} />
-      </div>
+      </PortalPage>
     );
   }
 
   if (chargesError) {
     return (
-      <div className="bg-[#fafafa] min-h-screen px-5 pt-8">
+      <PortalPage className="px-5 pt-8">
         <PortalError
           title="Não foi possível carregar"
           description="Erro ao carregar dados financeiros. Tente novamente."
           onRetry={() => chargesQuery.refetch()}
         />
-      </div>
+      </PortalPage>
     );
   }
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
-      <header className="sticky top-0 z-10 bg-[#fafafa] px-5 pt-8 pb-4 flex items-center gap-4">
-        <Button
-          onClick={() => navigate("/portal")}
-          variant="ghost"
-          size="icon"
-          className="size-10 rounded-full bg-muted text-muted-foreground"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </Button>
-        <h1 className="text-section font-bold text-foreground tracking-tight">Financeiro</h1>
-      </header>
+    <PortalPage>
+      <PortalPageHeader title="Financeiro" />
 
       {deals.length > 1 && (
         <div className="px-5 mt-2">
@@ -281,6 +273,6 @@ export function PortalFinance() {
       </section>
 
       <div className="h-4" />
-    </div>
+    </PortalPage>
   );
 }

@@ -8,6 +8,8 @@ import { portalService, type PortalRentalDTO } from "../services/portal.service"
 import { formatCurrencyBRL0 } from "../../../shared/utils/format";
 import { describeListingPrice } from "../../../shared/utils/listingPrice";
 import { collectLeadProperties } from "./portalPropertyPresentation";
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 export function PortalImoveis() {
   const navigate = useNavigate();
@@ -61,19 +63,8 @@ export function PortalImoveis() {
   }, []);
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20 overflow-x-hidden">
-      <header className="sticky top-0 z-20 bg-card border-b border-border px-5 py-4 flex items-center gap-3">
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => navigate(-1)}
-          className="-ml-2 size-9 text-muted-foreground"
-          aria-label="Voltar"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </Button>
-        <h1 className="text-lg font-bold text-foreground">Meus Imóveis</h1>
-      </header>
+    <PortalPage className="overflow-x-hidden">
+      <PortalPageHeader title="Meus Imóveis" />
 
       <div className="px-5 pt-4 space-y-4">
         {loading && (
@@ -173,6 +164,6 @@ export function PortalImoveis() {
           </Link>
         ))}
       </div>
-    </div>
+    </PortalPage>
   );
 }

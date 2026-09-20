@@ -58,6 +58,7 @@ import { Search as SearchIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../shared/ui/dialog";
 import { Textarea } from "../../../shared/ui/textarea";
 import { Button } from "../../../shared/ui/button";
+import { usePortalBack } from "../shell/usePortalBack";
 import { FileDropzone } from "../components/FileDropzone";
 import { DocumentViewerDialog } from "../../../shared/components/DocumentViewerDialog";
 import { MoneyInput } from "../../../shared/ui/money-input";
@@ -76,6 +77,7 @@ import {
   sortProposalsNewestFirst,
   type PortalDealTone,
 } from "./PortalDealDetail.presentation";
+import { PortalPage } from "../shell/PortalPage";
 
 function formatDate(date: string | Date | undefined): string {
   if (!date) return "";
@@ -187,6 +189,7 @@ function PropertyJourneyCard({ property, error, displayTitle, cityLine, onRetry,
 }
 
 export function PortalDealDetail() {
+  const goBack = usePortalBack("/portal");
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
@@ -518,7 +521,7 @@ export function PortalDealDetail() {
 
   if (!deal) {
     return (
-      <div className="mx-auto min-h-screen max-w-3xl px-5 pb-24 pt-8 sm:px-6 overflow-x-hidden">
+      <PortalPage width="xl" className="px-5 pt-8 sm:px-6 overflow-x-hidden">
         <Button variant="ghost" onClick={() => navigate("/portal")} className="mb-6 -ml-3 rounded-xl">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Voltar ao início
@@ -541,7 +544,7 @@ export function PortalDealDetail() {
             }
           />
         )}
-      </div>
+      </PortalPage>
     );
   }
 
@@ -584,14 +587,15 @@ export function PortalDealDetail() {
     : "";
 
   return (
-    <div className="min-h-screen bg-[#fafafa] pb-24 overflow-x-hidden">
-      <header className="sticky top-0 z-20 border-b border-border/80 bg-[#fafafa]/95 backdrop-blur">
+    <PortalPage width="wide" className="overflow-x-hidden">
+      <header className="sticky top-0 z-20 border-b border-border/80 bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => navigate("/portal")}
-            aria-label="Voltar ao início do portal"
+            onClick={goBack}
+            aria-label="Voltar"
+            title="Voltar"
             className="size-10 shrink-0 rounded-full text-muted-foreground hover:bg-muted"
           >
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
@@ -857,7 +861,7 @@ export function PortalDealDetail() {
       </Dialog>
 
       <div className="h-4" />
-    </div>
+    </PortalPage>
   );
 }
 

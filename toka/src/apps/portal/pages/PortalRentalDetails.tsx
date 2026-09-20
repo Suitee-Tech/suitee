@@ -6,6 +6,8 @@ import { Button } from "../../../shared/ui/button";
 import { PortalEmpty, PortalError } from "../components/PortalState";
 import { portalService, type PortalRental, type PortalRentalDTO } from "../services/portal.service";
 import { formatCurrencyBRL0 } from "../../../shared/utils/format";
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 export function PortalRentalDetails() {
   const navigate = useNavigate();
@@ -39,25 +41,25 @@ export function PortalRentalDetails() {
 
   if (loading) {
     return (
-      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen flex items-center justify-center">
+      <PortalPage className="flex items-center justify-center">
         <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-      </div>
+      </PortalPage>
     );
   }
 
   if (error) {
     return (
-      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
+      <PortalPage className="px-5 pt-8">
         <PortalError description={error} />
-      </div>
+      </PortalPage>
     );
   }
 
   if (!item) {
     return (
-      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8">
+      <PortalPage className="px-5 pt-8">
         <PortalEmpty icon={Home} title="Locação não encontrada" description="Esta locação não está vinculada à sua conta." />
-      </div>
+      </PortalPage>
     );
   }
 
@@ -66,25 +68,11 @@ export function PortalRentalDetails() {
   const isTenant = my_role === "tenant" || my_role === "both";
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
-      <header className="sticky top-0 z-20 bg-card border-b border-border px-5 py-4 flex items-center gap-3">
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => navigate(-1)}
-          className="-ml-2 size-9 text-muted-foreground"
-          aria-label="Voltar"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </Button>
-        <div className="min-w-0">
-          <h1 className="text-base font-bold text-foreground truncate">Locação #{r.id.slice(0, 8)}</h1>
-          <p className="text-xs text-muted-foreground">
-            {isTenant && isOwner ? "Inquilino e proprietário" : isTenant ? "Você é o inquilino" : "Você é o proprietário"}
-          </p>
-        </div>
-      </header>
-
+    <PortalPage>
+      <PortalPageHeader
+        title={`Locação #${r.id.slice(0, 8)}`}
+        subtitle={isTenant && isOwner ? "Inquilino e proprietário" : isTenant ? "Você é o inquilino" : "Você é o proprietário"}
+      />
       <div className="px-5 pt-4 space-y-4">
         <RentalSummaryCard rental={r} />
 
@@ -129,7 +117,7 @@ export function PortalRentalDetails() {
           </Link>
         )}
       </div>
-    </div>
+    </PortalPage>
   );
 }
 
