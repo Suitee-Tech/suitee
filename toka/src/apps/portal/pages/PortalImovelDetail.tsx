@@ -15,6 +15,8 @@ import { portalKeys } from "../hooks/queryKeys";
 import { visitStatusLabel } from "./portalVisitPresentation";
 import { formatCurrencyBRL } from "../../../shared/utils/format";
 import { describeListingPrice, isRentListing } from "../../../shared/utils/listingPrice";
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 function formatBRDate(iso?: string): string {
   if (!iso) return "";
@@ -139,10 +141,10 @@ export function PortalImovelDetail() {
     }
   };
 
-  if (loading) return <div className="max-w-lg mx-auto bg-[#fafafa] h-dvh flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>;
-  if (error) return <div className="max-w-lg mx-auto bg-[#fafafa] h-dvh px-5 pt-8"><PortalError description={error} /></div>;
+  if (loading) return <PortalPage variant="full" className="items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></PortalPage>;
+  if (error) return <PortalPage variant="full" className="px-5 pt-8"><PortalError description={error} /></PortalPage>;
   if (!rec) return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] h-dvh flex flex-col items-center justify-center gap-3 px-8 text-center">
+    <PortalPage variant="full" className="items-center justify-center gap-3 px-8 text-center">
       <p className="text-sm text-muted-foreground">Imóvel não encontrado.</p>
       <p className="text-xs text-muted-foreground">
         Ele pode ter saído da carteira ou não faz parte das sugestões do seu atendimento.
@@ -150,17 +152,12 @@ export function PortalImovelDetail() {
       <Button variant="outline" size="sm" onClick={() => navigate("/portal/buscar")}>
         Ver imóveis disponíveis
       </Button>
-    </div>
+    </PortalPage>
   );
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] flex flex-col overflow-hidden">
-      <header className="flex items-center gap-3 px-4 py-4 border-b bg-card flex-shrink-0">
-        <button onClick={() => navigate(-1)} className="p-1.5 rounded-lg hover:bg-muted" aria-label="Voltar">
-          <ArrowLeft className="w-5 h-5" />
-        </button>
-        <h1 className="text-base font-bold text-foreground truncate">Imóvel</h1>
-      </header>
+    <PortalPage variant="full">
+      <PortalPageHeader title={rec?.title || "Imóvel"} backTo="/portal/imoveis" />
 
       <div className="flex-1 min-h-0 overflow-y-auto">
         {/* Imagem cover em tela cheia */}
@@ -180,10 +177,12 @@ export function PortalImovelDetail() {
         </div>
 
         <div className="p-5">
-          <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
-            <Heart className="w-5 h-5 text-primary-600" /> {rec.title}
-          </h2>
-          <p className="text-sm text-muted-foreground mt-1">{[rec.neighborhood, rec.city, rec.state].filter(Boolean).join(", ")}</p>
+          {/* O título do imóvel vive no cabeçalho (padrão de todas as páginas
+              internas): repetir aqui deixava a mesma frase duas vezes na tela. */}
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Heart className="h-4 w-4 text-primary-600" aria-hidden="true" />
+            {[rec.neighborhood, rec.city, rec.state].filter(Boolean).join(", ")}
+          </p>
           <div className="flex items-center justify-between mt-3">
             <p className="flex items-baseline gap-2 text-2xl font-bold text-foreground tabular-nums">
               {valor.label && <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>}
@@ -228,6 +227,6 @@ export function PortalImovelDetail() {
         open={visitOpen} onOpenChange={setVisitOpen}
         propertyLabel={rec.title} onSubmit={handleScheduleVisit}
       />
-    </div>
+    </PortalPage>
   );
 }

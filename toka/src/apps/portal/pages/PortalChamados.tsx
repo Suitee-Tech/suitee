@@ -29,6 +29,8 @@ import {
   ticketStatusLabel,
   ticketTypeLabel,
 } from "../../../shared/lib/tickets/presentation";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { PortalPage } from "../shell/PortalPage";
 
 function formatDateBR(dateStr: string) {
   try {
@@ -339,33 +341,28 @@ export function PortalChamados() {
 
   if (isLoading) {
     return (
-      <div className="flex flex-col gap-3 p-5 min-h-screen bg-background">
+      <PortalPage className="flex flex-col gap-3 p-5">
         <Skeleton className="h-24 w-full rounded-2xl" />
         <Skeleton className="h-16 w-full rounded-xl" />
         <Skeleton className="h-16 w-full rounded-xl" />
-      </div>
+      </PortalPage>
     );
   }
 
   if (!activeDeal) {
     return (
-      <div className="max-w-lg mx-auto bg-background min-h-screen px-5 pt-8">
+      <PortalPage className="px-5 pt-8">
         <h1 className="text-section font-bold text-foreground tracking-tight">Chamados</h1>
         <div className="mt-8">
           <EmptyState icon={Wrench} title="Nenhum negócio encontrado" message="Você ainda não tem negócios ativos para abrir chamados." />
         </div>
-      </div>
+      </PortalPage>
     );
   }
 
   return (
-    <div className="max-w-lg mx-auto bg-background min-h-screen pb-20">
-      <header className="sticky top-0 z-10 bg-background px-5 pt-8 pb-4 flex items-center gap-4">
-        <Button type="button" variant="secondary" size="icon" onClick={() => navigate("/portal")} className="rounded-full">
-          <ArrowLeft className="w-5 h-5" />
-        </Button>
-        <h1 className="text-section font-bold text-foreground tracking-tight">{tab === "maintenance" ? "Manutenção" : "Chamados"}</h1>
-      </header>
+    <PortalPage>
+      <PortalPageHeader title={tab === "maintenance" ? "Manutenção" : "Chamados"} />
 
       <div className="px-5 mt-2">
         {deals.length > 1 && (
@@ -811,6 +808,6 @@ export function PortalChamados() {
           </>
         )}
       </section>
-    </div>
+    </PortalPage>
   );
 }
