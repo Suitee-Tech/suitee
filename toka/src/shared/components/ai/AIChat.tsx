@@ -1921,7 +1921,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
               </Tooltip>
             </div>
           </form>
-          <div className="mt-2 text-center text-[11px] text-muted-foreground/60">Enter para enviar · Shift+Enter para nova linha</div>
+          <div className="mt-2 text-center text-[11px] text-muted-foreground/60 dark:text-muted-foreground/80">Enter para enviar · Shift+Enter para nova linha</div>
           <div className="mt-3 text-center text-[11px] text-muted-foreground/70 flex items-center justify-center gap-1.5">
             <Wand2 className="w-3 h-3" />
             A inteligência pode cometer erros. Verifique informações importantes.

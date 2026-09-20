@@ -211,7 +211,7 @@ export function Leads() {
                   aria-label="Exibir leads em quadro kanban"
                   className={clsx(
                     "flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-all",
-                    viewMode === "board" ? "bg-card text-primary-700 shadow-sm" : "text-muted-foreground hover:text-foreground",
+                    viewMode === "board" ? "bg-card text-primary-700 dark:text-primary-400 shadow-sm" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   <LayoutGrid className="w-4 h-4" aria-hidden="true" />
@@ -1197,8 +1197,8 @@ function NewLeadPanel({
           )}
 
           {typeCfg?.showOwnerNotice && (
-            <div className="rounded-xl border border-primary-200 bg-primary-50/50 p-3">
-              <p className="text-xs text-primary-700">Este lead é um proprietário que deseja cadastrar um imóvel. Preencha os dados do proprietário abaixo.</p>
+            <div className="rounded-xl border border-primary-200 bg-primary-50/50 p-3 dark:border-primary-800 dark:bg-primary-900/40">
+              <p className="text-xs text-primary-700 dark:text-primary-200">Este lead é um proprietário que deseja cadastrar um imóvel. Preencha os dados do proprietário abaixo.</p>
             </div>
           )}
 

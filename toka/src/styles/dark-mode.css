@@ -12,22 +12,39 @@
      - raw <table> head/body striping
      - recharts SVG, sonner toasts, WebKit scrollbars
      - accent palette classes still used by badges/status pills
-   Every slate-*/gray-*/indigo-*/bg-white override was removed
+   Every slate / gray / indigo / bg-white override was removed
    after `grep` confirmed 0 occurrences in src/app.
    ============================================================= */
 
-/* --- Inputs / Interactive Elements --- */
+/* --- Inputs / Interactive Elements ---
+   ATENÇÃO ao editar este comentário: nunca escreva a sequência asterisco +
+   barra (`*` seguido de `/`) no meio do texto — ela FECHA o comentário ali, e o
+   que sobra é lido como seletor, engolindo a PRÓXIMA regra até o primeiro `{`.
+   Foi o que aconteceu nesta linha: o comentário trazia três dessas sequências
+   (listando as famílias de cor removidas) e a regra abaixo ficou morta sem
+   ninguém notar. Efeitos: o texto digitado herdava preto no fundo escuro e a
+   seta nativa do select sumia, o que levou alguém a "resolver" pintando uma
+   seta por CSS (e aí o campo ficou com duas).
+
+   Aqui só a COR: é ela que o componente não dá em todo campo cru — a seta
+   nativa do <select> é desenhada com a cor do texto, então preto = seta
+   invisível no fundo escuro, e um <input> sem `text-*` fica com texto ilegível.
+   Fundo e borda ficam com quem já os define (`bg-card`/`border-border`/
+   `bg-muted`): ressuscitar o `background-color: slate-700` desta regra repintava
+   TODO campo cru do app de cinza, um restyle de modo noturno inteiro que ninguém
+   pediu. Coberto por src/styles/darkModeSelectArrow.test.ts. */
 .dark input:not([type="color"]):not([type="range"]):not([type="checkbox"]),
 .dark textarea,
 .dark select {
-  background-color: var(--color-slate-700) !important;
-  border-color: var(--color-slate-600) !important;
   color: var(--color-slate-100) !important;
 }
 
 .dark input::placeholder,
 .dark textarea::placeholder {
-  color: var(--color-slate-500) !important;
+  /* slate-500 (valor anterior) dava 3.96:1 sobre o card escuro — abaixo de AA
+     para o texto de 14px dos campos. slate-400 fica em ~7:1 e ainda se lê como
+     texto secundário, não como valor preenchido. */
+  color: var(--color-slate-400) !important;
 }
 
 /* Disabled inputs */
@@ -305,9 +322,67 @@
   filter: invert(0.7);
 }
 
-/* --- Select arrow icon for dark mode --- */
-.dark select {
-  background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%2394a3b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
+/* --- Select arrow: NÃO pintar uma aqui ---
+   Existia uma regra `.dark select { background-image: url(<chevron>) }` para
+   "dar" uma seta ao select no modo noturno. Ela era desnecessária e errada:
+
+   1. O controle nativo JÁ desenha a seta, e no modo noturno ela aparece clara
+      porque a regra de `.dark select` acima fixa `color: var(--color-slate-100)`
+      — o Chromium pinta a seta com a cor do texto do controle. Verificado no
+      app: com `background-image: none` aplicado à mão, a seta nativa continua
+      visível no fundo escuro.
+   2. Sem `background-repeat: no-repeat` a imagem ainda REPETIA por todo o
+      campo, virando uma fileira de setas.
+   3. Mesmo corrigida, ela somava com a nativa: duas setas no mesmo campo — mais
+      visível nos filtros de Leads, que são <select> nativos.
+
+   Quem desenha a própria seta (SettingsSelect, com `appearance-none` +
+   `bg-[url(...)]`) vive no componente, com o `bg-[url(...)]` dele; a regra
+   global ainda vencia por especificidade (classe + elemento) e apagava a dele.
+
+   Contrato: quem quiser seta própria precisa de `appearance: none` na MESMA
+   regra (senão a nativa continua lá). Coberto por
+   src/styles/darkModeSelectArrow.test.ts. */
+
+/* --- Texto de destaque no modo noturno ---
+   `--primary` é escolhido para ser FUNDO de botão (tom que comporta o texto do
+   botão). A mesma cor como TEXTO sobre o card escuro não passa em AA — era o
+   caso do item ativo do menu (4.27:1) e da aba "Quadro" (3.82:1). O ThemeContext
+   publica `--primary-text` com o tom da própria marca que passa sobre a
+   superfície do modo, e só a utility `text-primary` é redirecionada para ele.
+   Preenchimentos (`bg-primary`, `border-primary`, `ring-primary`) continuam com
+   `--primary`. Coberto por src/e2e/contrastDarkMode.spec.ts. */
+.dark .text-primary {
+  color: var(--primary-text, var(--primary));
+}
+
+/* --- Escala "soft" da marca (chips, destaques, abas) ---
+   No tema claro o padrão é fundo bem claro (`bg-primary-50/100`) com texto escuro
+   da marca (`text-primary-700/800`). No noturno isso deixa um retângulo claro no
+   meio de uma tela escura e, quando a marca é escura (a da imobiliária real,
+   #013529), o texto escuro sobre o chip claro fica em 3.48:1. Aqui a escala
+   inverte: fundo no fim escuro da paleta, texto no fim claro. Os `hover:` entram
+   junto porque um hover claro com texto claro é o mesmo defeito em outro estado.
+
+   `bg-primary-50/50` (variante com alpha) NÃO é alcançado por estas regras —
+   quem usa a translúcida declara o próprio par no componente. Coberto por
+   e2e/contrastDarkMode.spec.ts. */
+.dark .bg-primary-50,
+.dark .hover\:bg-primary-50:hover {
+  background-color: var(--color-primary-900);
+}
+.dark .bg-primary-100,
+.dark .hover\:bg-primary-100:hover {
+  background-color: var(--color-primary-800);
+}
+.dark .text-primary-700 {
+  color: var(--color-primary-200);
+}
+.dark .text-primary-800 {
+  color: var(--color-primary-100);
+}
+.dark .border-primary-200 {
+  border-color: var(--color-primary-700);
 }
 
 /* --- Sonner toaster dark adjustments --- */

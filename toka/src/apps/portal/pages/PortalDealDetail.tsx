@@ -935,7 +935,7 @@ function StageDetails({
           <Button
             onClick={onOpenChat}
             disabled={isChatLoading}
-            className="h-10 rounded-xl bg-primary hover:bg-primary-600 text-white font-semibold text-sm"
+            className="h-10 rounded-xl bg-primary hover:bg-primary-600 text-primary-foreground font-semibold text-sm"
           >
             {isChatLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquareText className="w-4 h-4" />} Falar com corretor
           </Button>
