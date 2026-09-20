@@ -10,7 +10,12 @@
 //     portal groups must keep requiring it. A portal token reaching the
 //     operator plane is a cross-plane escalation: the stored tenant matrix can
 //     grant it `deals:read`/`documents:write`, and the only thing standing in
-//     the way was the absence of a role gate.
+//     the way was the absence of a role gate. The rule is per GROUP
+//     DECLARATION, not per path: every group declaring a policy prefix must
+//     carry the strict guard or be listed in clienteGuardExceptions with its
+//     reason (a sibling group with the same prefix — `onboarding` in toca-auth,
+//     `channels` in toca-comm — used to escape silently), and a route
+//     registered with an absolute path under a policy prefix counts too.
 //  3. P1/A7+M3 — every permission required by a route must EXIST in the
 //     catalog (pkg/auth/permission_catalog.go). A route gated by a permission
 //     that does not exist is unreachable for every functional role (only root
@@ -62,7 +67,11 @@
 //     such as the user's own profile page), the client catch-all must live
 //     outside the authenticated Layout, and `/inteligencia` must be wrapped in
 //     `RequirePermission` — a UI route with no declaration is a screen the
-//     server has to deny request by request.
+//     server has to deny request by request. Declaring only `module:*` does not
+//     count: that permission governs client NAVIGATION and no backend route
+//     ever reads the `module:` prefix, so the screen stays gated by navigation
+//     alone. The screens that still have no action permission to declare are
+//     listed in moduleOnlyExceptionRoutes with their reason.
 //
 //  9. P2/B8 — route files must not mount a raw directory
 //     (`r.Static`/`StaticFile`): toca-deal served every document, including
@@ -128,9 +137,39 @@ var groupsThatMustRequireCliente = map[string][]string{
 	"toca-financial": {"/client-portal"},
 }
 
+// clienteStrictGuard é a guarda estrita de operador: barra o papel `cliente` em
+// qualquer vínculo. `RejectFunctionalRoleAllowUnassigned("cliente")` NÃO conta
+// como guarda — ele deixa passar quem está sem vínculo, então é exceção
+// explícita, não regra.
+const clienteStrictGuard = `RejectFunctionalRole("cliente"`
+
+// clienteGuardExceptions lista os grupos que declaram um caminho de
+// `groupsThatMustRejectCliente` SEM a guarda estrita, de propósito — a chave é o
+// nome da VARIÁVEL do grupo (o identificador antes do `:=` em
+// `onboarding := v1.Group("/companies")`) e o valor é o motivo.
+//
+// Achado P0/A11: o check olhava só a primeira declaração do caminho, então um
+// grupo IRMÃO com o mesmo prefixo escapava em silêncio (`onboarding` em
+// toca-auth, `channels` em toca-comm). Agora toda declaração daquele caminho
+// tem que aparecer: ou leva a guarda estrita, ou está aqui com o motivo. A
+// chave não inclui o serviço, então um grupo novo com o mesmo nome em outro
+// serviço precisa ser revisado (o motivo do valor diz de qual se trata).
+var clienteGuardExceptions = map[string]string{
+	"onboarding": "bootstrap de onboarding (toca-auth): conta nova não tem vínculo, então functional_role chega vazio e o guard estrito (fail-closed) travaria a criação da primeira empresa. Usa RejectFunctionalRoleAllowUnassigned(\"cliente\"), que continua barrando `cliente`.",
+	"channels":   "superfície do CANAL (toca-comm): quem autoriza é a PARTICIPAÇÃO no canal (A9), validada fail-closed no serviço, e o `cliente` do portal é participante do canal do próprio negócio — o chat do portal usa exatamente estas rotas; rejeitar o papel no grupo inteiro apagaria o chat sem ganho de segurança. O grupo irmão `tenantChannels` (criar/listar canais, participantes, status) é que leva a guarda estrita.",
+}
+
 var (
 	routeRe = regexp.MustCompile(`\.(GET|POST|PUT|PATCH|DELETE|Any|HEAD|OPTIONS)\(`)
 	guardRe = regexp.MustCompile(`RequirePermission|RequireAnyPermission|RequireFunctionalRole|RequireRole|RequireInternalKey|InternalOrMiddleware|RejectFunctionalRole|RequirePermissionOrInternalKey`)
+
+	// groupDeclRe casa a declaração de um grupo de rotas e captura a variável, o
+	// grupo pai e o caminho: `companies := v1.Group("/companies")`.
+	groupDeclRe = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)\s*:?=\s*([A-Za-z_][A-Za-z0-9_]*)\.Group\(\s*"([^"]*)"`)
+
+	// absoluteRouteRe casa uma rota registrada com caminho no receptor:
+	// `v1.POST("/companies", ...)`.
+	absoluteRouteRe = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)\.(?:GET|POST|PUT|PATCH|DELETE|Any|HEAD|OPTIONS)\(\s*"([^"]*)"`)
 )
 
 type violation struct {
@@ -232,19 +271,39 @@ func checkEdgeInternalPaths(file string, lines []string) []violation {
 }
 
 // checkClienteBoundaries (P0/A11) verifies the role gate on both planes.
+//
+// No plano de operador a regra é por DECLARAÇÃO DE GRUPO, não por caminho: um
+// caminho de política pode ter mais de um grupo (o operador `companies` e o
+// `onboarding` em toca-auth; o `tenantChannels` e o `channels` em toca-comm), e
+// olhar só a primeira declaração deixava o irmão sem guarda passar batido.
 func checkClienteBoundaries(svc, file string, lines []string) []violation {
 	var out []violation
 
+	decls := parseGroupDecls(lines)
+	full := groupFullPaths(decls)
+	bases := policyBases(groupsThatMustRejectCliente[svc], decls, full)
+
 	for _, group := range groupsThatMustRejectCliente[svc] {
-		if !groupDeclared(lines, group) {
-			continue // grupo pode ter sido renomeado; o check é conservador
-		}
-		if !groupHasMiddleware(lines, group, `RejectFunctionalRole("cliente"`) {
+		// Caminho sem nenhuma declaração de grupo é tolerado: ele pode ter sido
+		// renomeado, e o check é conservador. O que existe, porém, tem que estar
+		// coberto — inclusive o irmão que o check antigo não enxergava.
+		for _, d := range decls {
+			if d.Path != group {
+				continue
+			}
+			if d.GuardLine > 0 {
+				continue
+			}
+			if _, excepted := clienteGuardExceptions[d.Var]; excepted {
+				continue
+			}
 			out = append(out, violation{
-				File: file, Line: groupLine(lines, group), Rule: "A11",
-				Detail: fmt.Sprintf("grupo de operador %q (%s) deve rejeitar o papel cliente (auth.RejectFunctionalRole(\"cliente\"))", group, svc),
+				File: file, Line: d.Line, Rule: "A11",
+				Detail: fmt.Sprintf("grupo %q (%s) declara o caminho de operador %q sem rejeitar o papel cliente: toda declaração desse caminho precisa de auth.RejectFunctionalRole(\"cliente\") ou estar em clienteGuardExceptions com o motivo", d.Var, svc, group),
 			})
 		}
+
+		out = append(out, checkAbsoluteClienteRoutes(file, svc, group, lines, decls, full, bases)...)
 	}
 
 	for _, group := range groupsThatMustRequireCliente[svc] {
@@ -259,6 +318,138 @@ func checkClienteBoundaries(svc, file string, lines []string) []violation {
 		}
 	}
 
+	return out
+}
+
+// groupDecl é uma declaração de grupo de rotas do arquivo.
+type groupDecl struct {
+	Var    string // identificador antes do `:=`
+	Parent string // receptor do `.Group(` — a engine, quando o grupo é raiz
+	Path   string // caminho declarado no Group(...)
+	Line   int
+	// GuardLine é a linha da guarda estrita: 0 quando não há. Guardar a linha
+	// (e não um booleano) diz se a guarda veio ANTES da rota — o gin congela a
+	// cadeia no registro, então um `.Use(` depois da rota não vale para ela.
+	GuardLine int
+}
+
+// parseGroupDecls devolve as declarações de grupo na ordem em que aparecem, com
+// a guarda estrita já resolvida. Ela conta na própria linha do `Group(` (como
+// toca-deal e toca-comm registram) ou no `.Use(` logo abaixo (como toca-auth e
+// toca-signature registram), com a mesma janela curta do check original. Linha
+// comentada não registra grupo: código desligado não é violação.
+func parseGroupDecls(lines []string) []groupDecl {
+	var out []groupDecl
+	for i, line := range lines {
+		if isCommentLine(line) {
+			continue
+		}
+		m := groupDeclRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		d := groupDecl{Var: m[1], Parent: m[2], Path: m[3], Line: i + 1}
+		if strings.Contains(line, clienteStrictGuard) {
+			d.GuardLine = i + 1
+		} else {
+			limit := min(i+6, len(lines))
+			for j := i + 1; j < limit; j++ {
+				if isCommentLine(lines[j]) {
+					continue
+				}
+				if routeRe.MatchString(lines[j]) || strings.Contains(lines[j], "Group(") {
+					break // fim do bloco de declaração do grupo
+				}
+				if strings.Contains(lines[j], ".Use(") && strings.Contains(lines[j], clienteStrictGuard) {
+					d.GuardLine = j + 1
+					break
+				}
+			}
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+// isCommentLine informa se a linha é comentário (`// ...`).
+func isCommentLine(line string) bool {
+	return strings.HasPrefix(strings.TrimSpace(line), "//")
+}
+
+// groupFullPaths devolve o caminho COMPLETO de cada grupo declarado no arquivo
+// (`v1 := r.Group("/api/v1")` + `auth := v1.Group("/auth")` = `/api/v1/auth`). O
+// pai é declarado antes (Go exige), então a ordem do arquivo basta para
+// acumular; um receptor que não é grupo conhecido (a engine `r`, ou um grupo
+// criado em outro arquivo) fica com o caminho que o próprio literal declara.
+func groupFullPaths(decls []groupDecl) map[string]string {
+	full := map[string]string{}
+	for _, d := range decls {
+		full[d.Var] = full[d.Parent] + d.Path
+	}
+	return full
+}
+
+// policyBases devolve as BASES em que os caminhos de política são declarados
+// neste serviço — o caminho completo do pai na declaração
+// (`companies := v1.Group("/companies")` declara `/companies` sobre a base
+// `/api/v1`). É a base que transforma uma rota de caminho absoluto em rota
+// daquele prefixo: `v1.POST("/companies", ...)` cai em `/api/v1/companies`,
+// enquanto `internal.GET("/contracts/:id")` tem base `/api/v1/deal/internal` —
+// outra árvore, nada a ver com `/contracts`. Sem grupo de política declarado não
+// há base e o check fica quieto, a mesma tolerância do caminho renomeado.
+func policyBases(prefixes []string, decls []groupDecl, full map[string]string) map[string]bool {
+	wanted := map[string]bool{}
+	for _, p := range prefixes {
+		wanted[p] = true
+	}
+	bases := map[string]bool{}
+	for _, d := range decls {
+		if wanted[d.Path] {
+			bases[full[d.Parent]] = true
+		}
+	}
+	return bases
+}
+
+// checkAbsoluteClienteRoutes cobre a rota registrada com caminho absoluto sob o
+// prefixo de política (`v1.POST("/companies", ...)`): ela não pertence a nenhum
+// grupo daquele caminho, então escapava das duas checagens. Só olha rotas cujo
+// receptor está na base do prefixo (a engine, quando o grupo foi declarado nela,
+// ou o grupo que serve de base) e cujo literal já começa pelo prefixo — num
+// subgrupo o literal é relativo (`companies.POST("/:id/users")`) e não é
+// caminho absoluto.
+func checkAbsoluteClienteRoutes(file, svc, prefix string, lines []string, decls []groupDecl, full map[string]string, bases map[string]bool) []violation {
+	var out []violation
+	byVar := map[string]groupDecl{}
+	for _, d := range decls {
+		byVar[d.Var] = d
+	}
+	for i, line := range lines {
+		if isCommentLine(line) {
+			continue
+		}
+		m := absoluteRouteRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		receiver, literal := m[1], m[2]
+		if literal != prefix && !strings.HasPrefix(literal, prefix+"/") {
+			continue
+		}
+		if !bases[full[receiver]] {
+			continue // receptor fora da base do prefixo (outra árvore da API)
+		}
+		if d, known := byVar[receiver]; known && d.GuardLine > 0 && d.GuardLine < i+1 {
+			continue // a guarda estrita do próprio receptor já vale para esta rota
+		}
+		if strings.Contains(line, clienteStrictGuard) {
+			continue
+		}
+		out = append(out, violation{
+			File: file, Line: i + 1, Rule: "A11",
+			Detail: fmt.Sprintf("rota %q registrada com caminho absoluto sob o prefixo de operador %q (%s) sem rejeitar o papel cliente: ponha auth.RejectFunctionalRole(\"cliente\") na própria rota ou registre-a em um grupo, que é a forma que as exceções documentadas usam", literal, prefix, svc),
+		})
+	}
 	return out
 }
 
@@ -664,8 +855,49 @@ var universalClientRoutes = map[string]string{
 	"access-denied": "destino da própria negação de acesso",
 }
 
+// moduleOnlyExceptionRoutes são as rotas do cliente cuja ÚNICA declaração é uma
+// permissão de NAVEGAÇÃO (`module:*`) — cada uma com o motivo.
+//
+// `module:*` governa o menu do cliente: nenhuma rota de backend lê esse prefixo
+// (o catálogo e este check são os únicos lugares que o conhecem), então declarar
+// só ele deixa a tela guardada apenas pela navegação. As rotas daqui são as que
+// ainda não têm permissão de AÇÃO para declarar; quando tiverem, a entrada sai.
+var moduleOnlyExceptionRoutes = map[string]string{
+	"assinatura": "tela de plano e consumo (`Assinatura & Consumo`): PLANS, INVOICES e as ações são constantes/estado local do componente e o consumo sai dos contexts já carregados (leads, imóveis, usuários). Não existe endpoint de assinatura/fatura de PLANO no backend — as `/invoices` do toca-financial são fatura de VENDA, outra tela, sob `finance:read`. Sem rota de servidor não há permissão de ação para declarar, e declarar `finance:read` esconderia a tela de `operacoes` sem guarda correspondente. Quando a API de assinatura existir, esta entrada sai e a rota declara a permissão dela.",
+}
+
 // adminRouteEntryRe casa uma entrada da registry: `{ path: "x", Component: Y ... }`.
 var adminRouteEntryRe = regexp.MustCompile(`\{\s*(index:\s*true|path:\s*"([^"]+)")`)
+
+// adminRoutePermissionsRe captura o array declarado em `permissions: [...]`.
+var adminRoutePermissionsRe = regexp.MustCompile(`permissions:\s*\[([^\]]*)\]`)
+
+// adminRoutePermissions devolve as permissões declaradas na linha. O segundo
+// valor é false quando a linha não tem um array que o check consiga ler (uma
+// declaração quebrada em várias linhas, por exemplo): aí o check fica quieto,
+// como manda a regra de não bloquear o que ele não entende.
+func adminRoutePermissions(line string) ([]string, bool) {
+	m := adminRoutePermissionsRe.FindStringSubmatch(line)
+	if m == nil {
+		return nil, false
+	}
+	var out []string
+	for _, lit := range permissionLiteralRe.FindAllStringSubmatch(m[1], -1) {
+		out = append(out, lit[1])
+	}
+	return out, true
+}
+
+// hasActionPermission informa se alguma permissão declarada é de AÇÃO — isto é,
+// qualquer coisa que não seja a navegação `module:*`.
+func hasActionPermission(perms []string) bool {
+	for _, p := range perms {
+		if !strings.HasPrefix(p, "module:") {
+			return true
+		}
+	}
+	return false
+}
 
 // checkFrontendRouteDeclarations (P2/M19+M20) exige declaração de permissão nas
 // rotas do cliente, catch-all fora do Layout e guarda em `/inteligencia`.
@@ -699,7 +931,22 @@ func checkFrontendRouteDeclarations(root string) []violation {
 					File: adminRegistryPath, Line: i + 1, Rule: "M19",
 					Detail: fmt.Sprintf("rota do cliente %q sem `permissions`: a tela abre para qualquer autenticado e o servidor tem que negar requisição por requisição; declare a permissão ou inclua o caminho em universalClientRoutes com o motivo", label),
 				})
+				continue
 			}
+			perms, parsed := adminRoutePermissions(line)
+			if !parsed {
+				continue // declaração que o check não lê: não bloqueia o que não entende
+			}
+			if hasActionPermission(perms) {
+				continue
+			}
+			if _, excepted := moduleOnlyExceptionRoutes[key]; excepted {
+				continue
+			}
+			out = append(out, violation{
+				File: adminRegistryPath, Line: i + 1, Rule: "M19",
+				Detail: fmt.Sprintf("rota do cliente %q declara só permissões de navegação (`module:*`): nenhuma rota de backend lê esse prefixo, então a tela fica guardada apenas pela navegação. Declare a permissão da AÇÃO que a tela executa (a mesma que o endpoint por trás dela exige) ou inclua o caminho em moduleOnlyExceptionRoutes com o motivo", key),
+			})
 		}
 
 		// Catch-all não pode ficar dentro do Layout autenticado.

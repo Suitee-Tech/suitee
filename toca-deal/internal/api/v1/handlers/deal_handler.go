@@ -138,6 +138,47 @@ func dealAttributionRequiresAuthority(c *gin.Context, brokerID string) bool {
 	return brokerID != actorID
 }
 
+// participationsIncludeActorOrAgency diz se a divisão de comissão pedida mantém
+// o chamador (ou a própria imobiliária) entre os beneficiários.
+//
+// N14 (reauditoria de 2026-09-20): é a guarda barata para o caso em que o
+// chamador NÃO precisou de `deals:approve` — ele está criando o negócio no
+// próprio nome, então não pode sumir da divisão que ele mesmo define.
+func participationsIncludeActorOrAgency(items []SetBrokerParticipationItem, actorID string) bool {
+	for _, p := range items {
+		if p.Role == deal.BrokerRoleImobiliaria {
+			return true
+		}
+		if actorID != "" && strings.TrimSpace(p.BrokerID) == actorID {
+			return true
+		}
+	}
+	return false
+}
+
+// commissionSplitExcludesResponsibleBroker diz se a divisão de comissão pedida
+// exclui o próprio responsável SEM que o chamador tenha autoridade de gestão.
+//
+// N14 (reauditoria de 2026-09-20): participações nomeando terceiros são
+// `deals:write` por decisão de produto — a rota irmã
+// (`PUT /deals/:id/broker-participations`, mesma permissão) já deixa o
+// responsável montar a divisão do PRÓPRIO negócio. O que faltava era a checagem
+// de que o responsável CONTINUA na divisão: sem ela um `corretor` criava o
+// negócio no próprio nome (passa no gate de atribuição, sem autoridade) e
+// roteava 100% da comissão para ids arbitrários. Quem precisou de
+// `deals:approve` para atribuir (admin/gestor/operações) segue livre para montar
+// a divisão sem si mesmo — é o caso legítimo do gestor que redistribui.
+func commissionSplitExcludesResponsibleBroker(c *gin.Context, items []SetBrokerParticipationItem, requiresAttributionAuthority bool) bool {
+	if len(items) == 0 || requiresAttributionAuthority {
+		return false
+	}
+	actorID, _ := pkgcontext.GetAccountID(c.Request.Context())
+	if actorID == "" {
+		return false
+	}
+	return !participationsIncludeActorOrAgency(items, actorID)
+}
+
 func (h *DealHandler) Create(c *gin.Context) {
 	var req CreateDealRequest
 	if !validation.BindJSON(c, &req) {
@@ -162,11 +203,19 @@ func (h *DealHandler) Create(c *gin.Context) {
 	// aplicam. Atribuir a OUTRA pessoa exige `deals:approve`
 	// (admin/gestor/operacoes), o mesmo conjunto que move negócios no gate de
 	// valor.
-	if dealAttributionRequiresAuthority(c, req.BrokerID) {
+	requiresAttributionAuthority := dealAttributionRequiresAuthority(c, req.BrokerID)
+	if requiresAttributionAuthority {
 		if h.permissionProvider == nil || !auth.HasPermission(c, h.permissionProvider, "deals:approve") {
 			response.Forbidden(c, "permission denied: deals:approve is required to assign the deal to another broker")
 			return
 		}
+	}
+
+	// N14 (reauditoria de 2026-09-20): ver a explicação em
+	// `commissionSplitExcludesResponsibleBroker`.
+	if commissionSplitExcludesResponsibleBroker(c, req.BrokerParticipations, requiresAttributionAuthority) {
+		response.Forbidden(c, "permission denied: deals:approve is required to exclude the responsible broker from the commission split")
+		return
 	}
 
 	ownerHints := service.PartyProfileHints{
@@ -529,9 +578,20 @@ func (h *DealHandler) GetByID(c *gin.Context) {
 // internal API key middleware. tenant_id is required as a query string.
 func (h *DealHandler) GetByIDInternal(c *gin.Context) {
 	id := c.Param("id")
-	tenantID := c.Query("tenant_id")
-	if tenantID == "" {
-		response.ValidationError(c, "tenant_id is required")
+	// A3 (reauditoria de 2026-09-20): o tenant vinha cru do `?tenant_id=`. A rota
+	// é autenticada por credencial de serviço, mas nada prendia o tenant pedido à
+	// credencial — uma chave nomeada com allowlist do tenant A lia o tenant B.
+	// Resolvedor único, já adotado em signature/financial/crm/comm/calendar/ops.
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
 		return
 	}
 	d, err := h.service.GetByID(c.Request.Context(), tenantID, id, "")

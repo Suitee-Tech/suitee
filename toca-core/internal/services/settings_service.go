@@ -8,6 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
 
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	"github.com/oginoino/toca/pkg/audit"
@@ -146,6 +151,90 @@ func (s *SettingsService) UploadLoginBanner(ctx context.Context, tenantID string
 	return path, nil
 }
 
+// ErrInvalidAppearance marca valor recusado na aparência (o handler responde
+// 400, não 500).
+var ErrInvalidAppearance = errors.New("invalid appearance setting")
+
+// appearanceAssetHosts devolve os hosts que a plataforma considera próprios para
+// mídia pública: o storage local (mesmas envs que pkg/storage usa para montar a
+// URL pública) e o Supabase, quando é o provedor.
+//
+// N4 (reauditoria de 2026-09-20): `loginBannerUrl` e `customDomain` eram
+// gravados sem nenhuma validação. A tela de login é PÚBLICA e carrega a imagem
+// para todos os usuários do tenant — aceitar URL arbitrária significa permitir
+// requisição a terceiros (pixel de rastreio), conteúdo misto e defacement se o
+// host remoto mudar de conteúdo. Não é XSS (renderiza em `<img src>`), mas não é
+// um campo que o tenant deva apontar para fora.
+func appearanceAssetHosts() map[string]struct{} {
+	hosts := map[string]struct{}{}
+	for _, envKey := range []string{"PUBLIC_UPLOADS_URL", "PUBLIC_GATEWAY_URL", "PUBLIC_API_URL", "SUPABASE_URL", "STORAGE_PUBLIC_URL"} {
+		raw := strings.TrimSpace(os.Getenv(envKey))
+		if raw == "" {
+			continue
+		}
+		if parsed, err := url.Parse(raw); err == nil && parsed.Host != "" {
+			hosts[strings.ToLower(parsed.Host)] = struct{}{}
+		}
+	}
+	// O host do Supabase local também aparece como `host.docker.internal:<porta>`
+	// nos serviços; comparar só o hostname evita depender da porta.
+	return hosts
+}
+
+// Hostname (com ou sem subdomínios) e porta opcional. Aceita rótulo único para
+// não recusar `localhost:3000` em desenvolvimento; o que importa é recusar
+// esquema, caminho, espaço e afins.
+var customDomainRe = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*(:\d{1,5})?$`)
+
+// validateAppearanceFields recusa o que a tela de login pública não deve carregar.
+func validateAppearanceFields(req *settings.AppearanceSettings) error {
+	if domain := strings.TrimSpace(req.CustomDomain); domain != "" && !customDomainRe.MatchString(domain) {
+		return fmt.Errorf("%w: customDomain deve ser um domínio (ex.: crm.suaimobiliaria.com.br), sem esquema nem caminho", ErrInvalidAppearance)
+	}
+	return validateAppearanceAssetURL(req.LoginBannerURL)
+}
+
+// validateAppearanceAssetURL aceita vazio, caminho relativo (mesma origem) ou
+// URL absoluta cujo host seja da própria plataforma.
+func validateAppearanceAssetURL(raw string) error {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return nil
+	}
+	// Caminho relativo: o frontend resolve contra a origem da própria aplicação.
+	if strings.HasPrefix(value, "/") && !strings.HasPrefix(value, "//") {
+		return nil
+	}
+	parsed, err := url.Parse(value)
+	if err != nil {
+		return fmt.Errorf("%w: loginBannerUrl inválida", ErrInvalidAppearance)
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return fmt.Errorf("%w: loginBannerUrl deve ser http(s) ou um caminho iniciado por /", ErrInvalidAppearance)
+	}
+	allowed := appearanceAssetHosts()
+	if len(allowed) == 0 {
+		// Sem host de plataforma configurado não há como decidir: falha fechado e
+		// exige caminho relativo.
+		return fmt.Errorf("%w: loginBannerUrl absoluta exige host da plataforma configurado; use um caminho iniciado por /", ErrInvalidAppearance)
+	}
+	host := strings.ToLower(parsed.Host)
+	if _, ok := allowed[host]; ok {
+		return nil
+	}
+	// Compara também sem porta: a env pode trazer a porta e a URL gravada não.
+	hostname := strings.ToLower(parsed.Hostname())
+	for candidate := range allowed {
+		if bare, _, err := net.SplitHostPort(candidate); err == nil && bare == hostname {
+			return nil
+		}
+		if candidate == hostname {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: loginBannerUrl aponta para host fora da plataforma (%s)", ErrInvalidAppearance, parsed.Host)
+}
+
 // Appearance
 
 // Defaults de white-label do painel de login. Fonte única no backend: espelham
@@ -215,6 +304,11 @@ func (s *SettingsService) GetAppearance(ctx context.Context, tenantID string) (*
 }
 
 func (s *SettingsService) UpdateAppearance(ctx context.Context, tenantID string, req *settings.AppearanceSettings) error {
+	// N4 (reauditoria de 2026-09-20): o upsert gravava qualquer string. Ver
+	// `validateAppearanceFields`.
+	if err := validateAppearanceFields(req); err != nil {
+		return err
+	}
 	req.TenantID = tenantID
 	if idStr, ok := req.ID.(string); ok && idStr == "" {
 		req.ID = nil

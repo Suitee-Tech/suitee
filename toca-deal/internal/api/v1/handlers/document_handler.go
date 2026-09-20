@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	stdcontext "context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
@@ -406,9 +408,19 @@ func (h *DocumentHandler) UploadToExisting(c *gin.Context) {
 // boundary watertight.
 func (h *DocumentHandler) GetContentInternal(c *gin.Context) {
 	id := c.Param("id")
-	tenantID := c.Query("tenant_id")
-	if tenantID == "" {
-		response.ValidationError(c, "tenant_id query param required")
+	// A3 (reauditoria de 2026-09-20): esta rota devolve os BYTES do documento e
+	// recebia o tenant cru do `?tenant_id=` — uma chave nomeada com allowlist do
+	// tenant A baixava documento do tenant B. Resolvedor único.
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
 		return
 	}
 

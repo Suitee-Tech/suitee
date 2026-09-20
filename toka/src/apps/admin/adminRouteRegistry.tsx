@@ -111,7 +111,14 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   // Subdeclarar deixava a URL aberta para quem tem o menu mas não o domínio.
   { path: "parceiros", Component: PartnersPage, permissions: ["module:intelligence", "partnerships:read"] },
   { path: "mensagens", Component: MessagesPage, permissions: ["module:crm", "messages:read"] },
-  { path: "agenda", Component: CalendarPage, permissions: ["module:crm"] },
+  // P2/M19 — a rota declarava só `module:crm` (o módulo do menu), e `module:*`
+  // governa NAVEGAÇÃO: nenhuma rota de backend lê esse prefixo, então a tela
+  // ficava guardada apenas pelo menu. A agenda é servida pelo toca-calendar, e
+  // desde o P1/A8 os endpoints dela exigem `deals:read` (leitura) e
+  // `deals:write` (escrita). A tela declara a permissão de LEITURA, que é a que
+  // abre a lista; exigir `deals:write` esconderia a agenda de `financeiro` e
+  // `auditor`, que a matriz lista como leitores da esteira.
+  { path: "agenda", Component: CalendarPage, permissions: ["module:crm", "deals:read"] },
   { path: "locacao", Component: RentalsPage, permissions: ["module:rentals", "rentals:read"] },
   { path: "locacao/:id", Component: RentalDetailsPage, permissions: ["module:rentals", "rentals:read"] },
   { path: "manutencao", Component: MaintenancePage, permissions: ["module:rentals", "rentals:inspect"] },
