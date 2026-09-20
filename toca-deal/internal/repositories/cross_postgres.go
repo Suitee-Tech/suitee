@@ -500,6 +500,19 @@ type CrossTenantRepository interface {
 	// ActivePartnershipBetween returns the ACTIVE partnership between two
 	// companies (in either direction), or nil when none exists.
 	ActivePartnershipBetween(ctx context.Context, companyA, companyB string) (*CrossPartnership, error)
+
+	// BrokersInTenant devolve, dos `brokerIDs` pedidos, quais existem no tenant.
+	//
+	// N14 (reauditoria de 2026-09-20): a divisão de comissão
+	// (`broker_participations`) é gravada no negócio e direciona repasse
+	// financeiro, e os ids vinham do corpo da requisição **sem nenhuma
+	// conferência** — a divisão podia apontar para corretor de outro tenant ou
+	// para um id inexistente. Os corretores são do toca-crm; entramos por
+	// `crm.brokers` pelo mesmo caminho cross-schema já usado para `crm.leads`.
+	//
+	// Compara `id::text = ANY(...)` de propósito: um id malformado não vira erro
+	// de cast (500), apenas "não encontrado" — que é erro do chamador.
+	BrokersInTenant(ctx context.Context, tenantID string, brokerIDs []string) (map[string]struct{}, error)
 }
 
 type crossPostgresRepository struct {
@@ -571,4 +584,37 @@ func (r *crossPostgresRepository) ActivePartnershipBetween(ctx context.Context, 
 		return nil, err
 	}
 	return &p, nil
+}
+
+// BrokersInTenant responde quais dos ids pedidos existem no tenant. Ver a
+// motivação na interface (N14).
+//
+// Tenant vazio devolve conjunto vazio sem consultar o banco: a validação que
+// consome isto trata "nenhum corretor encontrado" como erro do chamador, e uma
+// consulta sem tenant não teria como estar certa.
+func (r *crossPostgresRepository) BrokersInTenant(ctx context.Context, tenantID string, brokerIDs []string) (map[string]struct{}, error) {
+	found := make(map[string]struct{}, len(brokerIDs))
+	if strings.TrimSpace(tenantID) == "" || len(brokerIDs) == 0 {
+		return found, nil
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id::text
+		FROM crm.brokers
+		WHERE tenant_id = $1
+		  AND id::text = ANY($2)
+	`, tenantID, brokerIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		found[id] = struct{}{}
+	}
+	return found, rows.Err()
 }

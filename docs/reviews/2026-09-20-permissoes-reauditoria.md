@@ -752,11 +752,37 @@ faz panic com configuração inválida". Não faz — **não há um único `pani
 | **N15** agenda sem escopo | `CreateDealAppointment` passou a conferir o vínculo pelo `scopedBrokerID` antes de escrever, como contratos/documentos já faziam | — (coberto pelo padrão dos irmãos) |
 | **A3** tenant do chamador | Os três handlers internos do `toca-deal` (`GetByIDInternal` de deal e de contrato, `GetContentInternal` — que serve **bytes de documento**) e o `reconcile-signers` passaram a usar `ResolveTenantForInternalRequest`, o mesmo resolvedor já adotado em signature/financial/crm/comm/calendar/ops | — |
 
-**Residual registrado do N14:** os ids de corretor da divisão continuam **sem
-validação contra o tenant** — fechar isso exige o `toca-deal` consultar os
-corretores do `toca-crm`, e eu não adicionei uma dependência síncrona nova num
-caminho de criação de negócio sem essa decisão ser sua. O que dava para fechar sem
-dependência nova (o responsável não sumir da própria divisão) está fechado.
+**Residual do N14 — FECHADO.** Os ids de corretor da divisão passaram a ser
+validados contra o tenant. A solução **não** adicionou dependência HTTP nova: o
+`toca-deal` já lê dados de referência de outros schemas pelo repositório
+*corrente* (`cross_postgres.go`, que lê `crm.leads`/`core.properties` — o
+comentário do arquivo registra que é o padrão do piloto e que a interface
+sobreviveria a uma troca por clients HTTP). Foi pelo mesmo caminho:
+
+- `CrossTenantRepository.BrokersInTenant(ctx, tenantID, ids)` consulta
+  `crm.brokers` com `id::text = ANY($2)` e devolve **quais** dos ids existem. O
+  `::text` é deliberado: id malformado vira "não encontrado" (erro do chamador),
+  não erro de cast (500).
+- `CrossTenantLookup` (o subconjunto declarado no serviço, para os testes
+  injetarem fake sem importar o repositório) ganhou o método, e
+  `assertBrokersBelongToTenant` roda **antes de qualquer mutação** —
+  `s.crossRepo == nil` pula, como as outras checagens cross-tenant do serviço;
+  falha de **leitura** propaga (sem saber se o corretor existe, não se grava
+  destinação de repasse).
+- `ErrBrokerNotInTenant` → **422** na rota irmã, junto de `ErrInvalidSplitSum`
+  (payload bem formado, conteúdo inválido).
+
+Cobre as **duas** portas de entrada de uma vez — `POST /deals` e
+`PUT /deals/:id/broker-participations` chamam o mesmo método de serviço.
+
+*Prova por mutação:* removendo a chamada, o teste falha com `err = <nil>`. Os
+cinco casos novos cobrem id de fora do tenant (e que **nada é gravado**), ids
+válidos, divisão só com o papel `imobiliaria`, falha de leitura propagando e o
+`crossRepo` nil preservando o comportamento anterior.
+
+*SQL verificado no banco real* e o padrão de slice em `= ANY($n)` tem precedente
+no próprio arquivo (`deal_postgres.go:235` passa `filter.CustomerIDs`, `[]string`
+— o driver é pgx v5, que liga slice a `text[]`).
 
 ### toca-core — N4
 
