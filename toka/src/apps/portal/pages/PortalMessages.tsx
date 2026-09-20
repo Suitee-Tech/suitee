@@ -39,6 +39,8 @@ import { withGatewayToken } from '../../../shared/services/api';
 import { Button } from '../../../shared/ui/button';
 import { DocumentViewerDialog } from '../../../shared/components/DocumentViewerDialog';
 import { PortalEmpty, PortalError } from '../components/PortalState';
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 import {
   buildPortalMessageTimeline,
   filterPortalMessages,
@@ -327,10 +329,10 @@ export function PortalMessages() {
 
   if (channelsError && channels.length === 0 && !isLoading) {
     return (
-      <div className="mx-auto h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] max-w-lg bg-muted px-5 pt-6 overflow-x-hidden">
-        <h1 className="mb-6 text-section font-bold tracking-tight text-foreground">Mensagens</h1>
+      <PortalPage variant="full" className="bg-muted px-5 pt-6 overflow-x-hidden">
+        <PortalPageHeader title="Mensagens" showBack={false} className="-mx-5 px-5" />
         <PortalError title="Não foi possível carregar as conversas" onRetry={() => void refreshChannels()} />
-      </div>
+      </PortalPage>
     );
   }
 
@@ -439,7 +441,7 @@ export function PortalMessages() {
   );
 
   return (
-    <div className="mx-auto h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] max-w-6xl bg-muted md:p-4 overflow-x-hidden">
+    <PortalPage variant="full" width="wide" className="bg-muted md:p-4 overflow-x-hidden">
       <div className="relative flex h-full overflow-hidden bg-card md:rounded-3xl md:border md:border-border md:shadow-sm">
         <div className="hidden md:block">{channelList}</div>
 
@@ -455,7 +457,7 @@ export function PortalMessages() {
           </div>
         )}
 
-        <main className="flex min-w-0 flex-1 flex-col bg-[#fafafa]">
+        <main className="flex min-w-0 flex-1 flex-col bg-background">
           {activeChannel ? (
             <>
               <header className="relative flex min-h-[68px] items-center gap-3 border-b border-border bg-card px-3 py-2.5 md:px-5">
@@ -923,6 +925,6 @@ export function PortalMessages() {
           contentType={viewer.contentType}
         />
       )}
-    </div>
+    </PortalPage>
   );
 }

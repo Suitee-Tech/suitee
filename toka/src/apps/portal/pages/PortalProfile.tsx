@@ -21,6 +21,8 @@ import {
   TextField,
 } from "../../../shared/ui/fields";
 import { usePortalAuth } from "../context/PortalAuthContext";
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 const PIX_KEY_TYPES = [
   { value: "cpf", label: "CPF" },
@@ -200,7 +202,8 @@ export function PortalProfile() {
   };
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
+    <PortalPage className="px-5">
+      <PortalPageHeader title="Perfil" className="-mx-5" />
       <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Dados pessoais</h1>
 
       {isEditing ? (
@@ -484,7 +487,7 @@ export function PortalProfile() {
                     onChange={(e) => setPasswordForm((p) => ({ ...p, current: e.target.value }))}
                     autoComplete="current-password"
                     placeholder="••••••••"
-                    className="mt-1 w-full px-3 py-2.5 bg-[#fafafa] border border-border rounded-xl text-sm"
+                    className="mt-1 w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm"
                   />
                 </div>
                 <div>
@@ -495,7 +498,7 @@ export function PortalProfile() {
                     onChange={(e) => setPasswordForm((p) => ({ ...p, next: e.target.value }))}
                     autoComplete="new-password"
                     placeholder="Mínimo 8 caracteres"
-                    className="mt-1 w-full px-3 py-2.5 bg-[#fafafa] border border-border rounded-xl text-sm"
+                    className="mt-1 w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm"
                   />
                 </div>
                 <div>
@@ -506,7 +509,7 @@ export function PortalProfile() {
                     onChange={(e) => setPasswordForm((p) => ({ ...p, confirm: e.target.value }))}
                     autoComplete="new-password"
                     placeholder="Repita a nova senha"
-                    className="mt-1 w-full px-3 py-2.5 bg-[#fafafa] border border-border rounded-xl text-sm"
+                    className="mt-1 w-full px-3 py-2.5 bg-background border border-border rounded-xl text-sm"
                   />
                 </div>
                 <Button onClick={handleChangePassword} disabled={passwordSaving} className="w-full h-11 rounded-xl text-sm font-bold">
@@ -531,6 +534,6 @@ export function PortalProfile() {
           </div>
         </>
       )}
-    </div>
+    </PortalPage>
   );
 }

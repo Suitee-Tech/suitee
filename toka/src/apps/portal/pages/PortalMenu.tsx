@@ -25,6 +25,8 @@ import { clsx } from "clsx";
 import { Badge } from "../../../shared/ui/badge";
 import { Button } from "../../../shared/ui/button";
 import { usePortalDeals } from "../context/PortalDealsContext";
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 interface MenuItem {
   label: string;
@@ -143,7 +145,8 @@ export function PortalMenu() {
   const sections = rawSections;
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
+    <PortalPage>
+      <PortalPageHeader title="Menu" showBack={false} />
       <div className="px-5 pt-8 pb-4">
         <div className="flex items-center gap-4 mb-10">
           <div className="w-[52px] h-[52px] rounded-full bg-muted flex items-center justify-center">
@@ -208,6 +211,6 @@ export function PortalMenu() {
           </Button>
         </div>
       </div>
-    </div>
+    </PortalPage>
   );
 }
