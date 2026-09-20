@@ -3,6 +3,7 @@ import { useOptionalAuth } from "./AuthContext";
 import { settingsService } from "../services/settings.service";
 import { DEFAULT_LOGIN_BANNER_ID } from "../loginBanners";
 import { contrastRatio, generatePalette, hexToHSL, pickPrimaryTokens } from "./themeContrast";
+import { mergeServerAppearance, readPendingAppearance } from "../lib/pendingAppearance";
 
 // ============================================================
 // TOKEN CONTRACT
@@ -184,13 +185,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         settingsService.getCompanySettings().catch(() => null),
       ]).then(([apiSettings, companySettings]) => {
         if (apiSettings && Object.keys(apiSettings).length > 0 && apiSettings.primaryColor) {
+          // O rascunho local da aba Aparência vence o valor do servidor: a aba
+          // aplica as mudanças na hora e só as envia no "Salvar Alterações",
+          // então uma recarga antes de salvar devolvia o valor do tenant e a
+          // configuração parecia não persistir. Salvar limpa o rascunho e o
+          // valor do tenant volta a mandar (é o que propaga mudança do admin).
+          const pending = readPendingAppearance() as Partial<ThemeSettings> | null;
           setSettings(prev => ({
-            ...prev,
-            ...apiSettings,
-            theme: (["light", "dark", "auto"].includes(String(apiSettings.theme))
-              ? (apiSettings.theme as ThemeSettings["theme"])
-              : prev.theme),
-            sidebarStyle: (apiSettings.sidebarStyle as "default" | "compact" | "minimal") || prev.sidebarStyle,
+            ...mergeServerAppearance(prev, apiSettings as Partial<ThemeSettings>, pending, (candidate, previous) => {
+              // Campos que precisam de normalização: o tema só aceita
+              // light/dark/auto e o estilo da sidebar tem três valores.
+              if (["light", "dark", "auto"].includes(String(candidate))) return candidate;
+              return previous;
+            }),
+            sidebarStyle: ((pending?.sidebarStyle ?? apiSettings.sidebarStyle) as "default" | "compact" | "minimal") || prev.sidebarStyle,
             logoUrl: companySettings?.logoPreview || prev.logoUrl,
           }));
         } else if (companySettings?.logoPreview) {
