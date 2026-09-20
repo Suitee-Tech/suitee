@@ -31,11 +31,11 @@ func clearAppearanceAssetEnv(t *testing.T) {
 }
 
 // fakeStorageService devolve a URL pública exatamente como o provedor real a
-// monta — é a fonte primária da allowlist.
+// monta — é a fonte primária da allowlist e o que `Upload` devolve.
 type fakeStorageService struct{ publicBase string }
 
-func (f *fakeStorageService) Upload(context.Context, string, string, string, io.Reader) (string, error) {
-	return "", nil
+func (f *fakeStorageService) Upload(_ context.Context, bucket, filename, _ string, _ io.Reader) (string, error) {
+	return f.GetURL(bucket, filename), nil
 }
 func (f *fakeStorageService) Delete(context.Context, string, string) error { return nil }
 func (f *fakeStorageService) GetURL(bucket, filename string) string {

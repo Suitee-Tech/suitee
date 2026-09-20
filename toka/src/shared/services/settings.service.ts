@@ -89,8 +89,13 @@ export interface AppearanceSettings {
   loginSubtitle: string;
   /** Id de um preset de `shared/loginBanners.ts`. */
   loginBannerPreset: string;
-  /** Imagem própria da imobiliária; tem precedência sobre o preset. */
+  /** Imagem própria da imobiliária, guardada mesmo quando o preset está ativo. */
   loginBannerUrl: string;
+  /**
+   * Qual das duas imagens está ativa: `custom` (a enviada) ou `preset`. As duas
+   * ficam gravadas, então alternar entre elas não reenvia nem apaga arquivo.
+   */
+  loginBannerSource: string;
   emailFooter: string;
 }
 
