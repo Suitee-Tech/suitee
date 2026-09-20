@@ -64,12 +64,17 @@ func RegisterDealReconcileAdminRoutes(r *gin.Engine, svc *ReconciliationService)
 			c.JSON(http.StatusBadRequest, gin.H{"error": "deal id is required"})
 			return
 		}
-		tenantID := c.Query("tenant_id")
-		if tenantID == "" {
-			tenantID = c.GetHeader("X-Tenant-Id")
+		// A3 (reauditoria de 2026-09-20): o tenant vinha do `?tenant_id=` (ou do
+		// header) sem nenhuma amarra à credencial — uma chave nomeada com
+		// allowlist do tenant A reconciliava o tenant B. O resolvedor aplica a
+		// allowlist da credencial; em chamada de usuário, o tenant vem do token.
+		requested := c.Query("tenant_id")
+		if requested == "" {
+			requested = c.GetHeader("X-Tenant-Id")
 		}
-		if tenantID == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id query param or X-Tenant-Id header is required"})
+		tenantID, err := auth.ResolveTenantForInternalRequest(c, requested)
+		if err != nil {
+			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 			return
 		}
 		if err := svc.ReconcileSingleDeal(c.Request.Context(), tenantID, dealID); err != nil {

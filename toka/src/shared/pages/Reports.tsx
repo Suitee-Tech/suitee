@@ -70,6 +70,7 @@ import { ComparisonIndicator } from "../components/reports/ComparisonIndicator";
 import { MediaImage } from "../components/MediaImage";
 import { Button } from "../ui/button";
 import { financialReportService } from "../services/financialReport.service";
+import { Can } from "../permissions/Can";
 import { useFinancialRead } from "../hooks/useFinancialRead";
 import { applyFinanceFilters } from "../lib/reports/financeFilters";
 import {
@@ -1044,18 +1045,26 @@ export function Reports() {
               </AnimatePresence>
             </div>
 
-            <Button
-              onClick={() => {
-                if (activeTab === "overview") handleExportOverview();
-                else if (activeTab === "leads") handleExportLeads();
-                else if (activeTab === "finance") handleExportFinance();
-                else if (activeTab === "performance") handleExportAgents();
-                else toast.info("Exportacao disponivel nas demais abas");
-              }}
-            >
-              <Download className="w-4 h-4" />
-              <span className="hidden sm:inline">Exportar</span>
-            </Button>
+            {/* `reports:export` era catálogo sem NENHUM consumidor: a
+                documentação (docs/features/ROLES-MATRIX.md) afirmava que a
+                permissão "esconde o botão", mas nenhuma tela a usava — o toggle
+                salvava e nada mudava. Aqui ela passa a valer o que a doc diz:
+                capacidade de UI, não controle de confidencialidade (a exportação
+                roda no navegador, sobre dados já carregados). */}
+            <Can permission="reports:export">
+              <Button
+                onClick={() => {
+                  if (activeTab === "overview") handleExportOverview();
+                  else if (activeTab === "leads") handleExportLeads();
+                  else if (activeTab === "finance") handleExportFinance();
+                  else if (activeTab === "performance") handleExportAgents();
+                  else toast.info("Exportacao disponivel nas demais abas");
+                }}
+              >
+                <Download className="w-4 h-4" />
+                <span className="hidden sm:inline">Exportar</span>
+              </Button>
+            </Can>
           </div>
         </div>
 

@@ -175,7 +175,14 @@ check-internal-tenant:
 check-jwks-env:
 	cd scripts/check-jwks-service-env && GOWORK=off go run . -root ../..
 
-check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-tenant-writes check-internal-tenant check-jwks-env
+# Permissão do catálogo sem ponto de aplicação é promessa falsa: o admin revoga
+# na tela de Permissões, a tela confirma e nada muda (achado A7 da revisão de
+# 2026-09-19, remedido no N3 da reauditoria de 2026-09-20). A allowlist de
+# permissões de UI/navegação vive no próprio verificador, com o motivo.
+check-permission-enforcement:
+	cd scripts/check-permission-enforcement && GOWORK=off go run . -root ../..
+
+check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env
 
 ## Go tests and lint ----------------------------------------------------------
 

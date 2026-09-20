@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -116,9 +117,19 @@ func (h *ContractHandler) GetByID(c *gin.Context) {
 
 func (h *ContractHandler) GetByIDInternal(c *gin.Context) {
 	id := c.Param("id")
-	tenantID := c.Query("tenant_id")
-	if tenantID == "" {
-		response.ValidationError(c, "tenant_id is required")
+	// A3 (reauditoria de 2026-09-20): o tenant vinha cru do `?tenant_id=`, sem
+	// amarra à credencial de serviço que autentica a rota — uma chave nomeada com
+	// allowlist do tenant A lia o contrato do tenant B. Resolvedor único.
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
 		return
 	}
 

@@ -160,6 +160,11 @@ func (h *SettingsHandler) UpdateAppearance(c *gin.Context) {
 		return
 	}
 	if err := h.settingsService.UpdateAppearance(c.Request.Context(), tenantID, &req); err != nil {
+		// N4: valor recusado na validação é 400 (culpa do payload), não 500.
+		if errors.Is(err, service.ErrInvalidAppearance) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
