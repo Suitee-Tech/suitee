@@ -121,7 +121,13 @@ export function PortalImovelDetail() {
   };
 
   const handleOpenChat = async () => {
-    if (!leadForActions) return;
+    // Entrada pela vitrine não tem lead vinculado (o imóvel não é de um
+    // atendimento): abrir canal exige lead com dono, então vamos para a lista
+    // de conversas, que o servidor resolve por participante.
+    if (!leadForActions?.id) {
+      navigate("/portal/mensagens");
+      return;
+    }
     setChatLoading(true);
     try {
       const res = await portalService.openDirectChannel(leadForActions.id);

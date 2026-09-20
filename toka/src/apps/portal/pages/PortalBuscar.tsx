@@ -170,6 +170,10 @@ export function PortalBuscar() {
     if (!dealId) void leadOverviewQuery.refetch();
   };
 
+  // Com negócio, a visita é criada no próprio negócio; sem negócio, depende do
+  // atendimento (lead) do imóvel. Item de vitrine não tem esse vínculo.
+  const canSchedule = (entry: SearchPropertyEntry) => Boolean(dealId || entry.leadId);
+
   const handleScheduleClick = (entry: SearchPropertyEntry) => {
     setSelectedProperty(entry);
     setScheduleModalOpen(true);
@@ -435,11 +439,16 @@ export function PortalBuscar() {
                     )}
 
                     <div className="mt-5 grid grid-cols-2 gap-2">
+                      {/* Visita é por LEAD: item de vitrine (sem negócio e sem
+                          atendimento vinculado) não tem oportunidade para
+                          agendar — o caminho é falar com a imobiliária pelo
+                          chat, que os Detalhes oferecem. */}
                       <Button
                         type="button"
                         variant="outline"
                         onClick={() => handleScheduleClick(entry)}
-                        disabled={isScheduling && selectedProperty?.property.id === property.id}
+                        disabled={!canSchedule(entry) || (isScheduling && selectedProperty?.property.id === property.id)}
+                        title={canSchedule(entry) ? undefined : "Fale com a imobiliária pelo chat para agendar uma visita"}
                         className="h-11 rounded-xl px-3 text-sm font-semibold"
                       >
                         <CalendarDays className="mr-1.5 size-4" aria-hidden="true" />
