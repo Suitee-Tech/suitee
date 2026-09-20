@@ -181,6 +181,34 @@ jobs:
           go test ./...
           go run . -dir ../../supabase/migrations
 
+  invariants:
+    # `make check` reúne os verificadores que expressam boa parte da postura de
+    # segurança do projeto: denylist de rotas internas na borda
+    # (check-route-guards), catálogo de permissões gerado (check-permission-
+    # catalog), escrita de agregado sempre com predicado de tenant
+    # (check-tenant-writes), tenant obrigatório nos clientes internos
+    # (check-internal-tenant), JWKS configurado em todo serviço que o inicializa
+    # (check-jwks-service-env), além de RLS, sintaxe de shell e estrutura do
+    # Compose.
+    #
+    # Reauditoria de 2026-09-20 (achado N12): nenhum workflow invocava `check` —
+    # os verificadores só rodavam à mão, então um PR que removesse um
+    # RequirePermission, criasse uma rota sem guarda ou quebrasse o catálogo
+    # passava verde. `check-rls` era a única exceção, por ter job próprio (acima).
+    #
+    # Só precisa de Go e Docker, ambos presentes no runner: o Compose é validado
+    # com env sintético (`create_synthetic_env`), então não depende de `.env`.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: pkg/go.mod
+
+      - name: Run repository invariants
+        run: make check
+
   documentation:
     runs-on: ubuntu-latest
     steps:
