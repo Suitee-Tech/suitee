@@ -66,3 +66,36 @@ func IsValidFunctionalRole(r string) bool {
 	}
 	return false
 }
+
+// AccessProfilePrefix é o prefixo reservado dos PERFIS DE ACESSO
+// personalizados do tenant (Configurações → Permissões → Perfis
+// Personalizados). O prefixo existe para que um id de perfil nunca possa
+// colidir com — nem se passar por — um papel do catálogo: `admin` continua
+// sendo só `admin`, e nenhum perfil salvo pelo cliente consegue se chamar
+// `admin`.
+const AccessProfilePrefix = "cr_"
+
+// IsAccessProfileID informa se o id tem a forma de um perfil personalizado.
+//
+// É uma checagem de FORMA, não de existência: quem decide se o perfil existe —
+// e se concede algo — é a matriz do tenant (`RolePermissions.CustomRoles`), que
+// é escopada por tenant. Um id de perfil de OUTRA imobiliária não casa com
+// perfil nenhum aqui e, portanto, não concede permissão alguma (fail-closed) —
+// é isso que torna seguro aceitar o perfil na escrita sem uma consulta
+// cross-service no caminho de atribuição.
+func IsAccessProfileID(id string) bool {
+	return strings.HasPrefix(strings.TrimSpace(id), AccessProfilePrefix) &&
+		len(strings.TrimSpace(id)) > len(AccessProfilePrefix)
+}
+
+// IsAssignableRole aceita o que pode ser ATRIBUÍDO a um membro (e apontado por
+// um grupo): um papel do catálogo ou um perfil de acesso personalizado do
+// tenant.
+//
+// Substitui `IsValidFunctionalRole` nos pontos de ATRIBUIÇÃO — grupo
+// (`RoleID`), membro da empresa (`functional_role`), convite e perfil padrão da
+// matriz. As checagens de catálogo continuam usando `IsValidFunctionalRole`
+// (ex.: geração do catálogo de permissões, defaults da matriz).
+func IsAssignableRole(r string) bool {
+	return IsValidFunctionalRole(r) || IsAccessProfileID(r)
+}

@@ -518,7 +518,7 @@ func (s *CompanyService) UpdateCompanyMember(ctx context.Context, requestorID, c
 	// ── Papel funcional (catálogo) ────────────────────────────────────────────
 	newRole := strings.ToLower(strings.TrimSpace(req.FunctionalRole))
 	if newRole != "" {
-		if !pkgAuth.IsValidFunctionalRole(newRole) {
+		if !pkgAuth.IsAssignableRole(newRole) {
 			return nil, fmt.Errorf("invalid functional role: %q", req.FunctionalRole)
 		}
 	}
@@ -735,7 +735,7 @@ func (s *CompanyService) AddUserToCompany(ctx context.Context, companyID string,
 	if functionalRole == "" {
 		functionalRole = "corretor"
 	}
-	if !pkgAuth.IsValidFunctionalRole(functionalRole) {
+	if !pkgAuth.IsAssignableRole(functionalRole) {
 		// Mesma validação já aplicada no convite (invitation_service.go) — o
 		// cadastro direto era o caminho inconsistente.
 		return nil, fmt.Errorf("invalid functional role: %q", req.Role)

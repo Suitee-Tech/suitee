@@ -41,16 +41,3 @@ func EffectiveMatrix(stored []Permission) map[string]map[string]bool {
 	}
 	return out
 }
-
-// EffectivePermissionsForRole devolve os IDs concedidos a um papel, na ordem do
-// catálogo. É o que `GET /me/permissions` responde ao frontend.
-func EffectivePermissionsForRole(stored []Permission, functionalRole string) []string {
-	matrix := EffectiveMatrix(stored)
-	out := make([]string, 0, len(auth.PermissionCatalog))
-	for _, p := range auth.PermissionCatalog {
-		if matrix[p.ID][functionalRole] {
-			out = append(out, p.ID)
-		}
-	}
-	return out
-}
