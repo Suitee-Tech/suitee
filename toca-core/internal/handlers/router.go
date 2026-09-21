@@ -178,6 +178,14 @@ func SetupRouter(
 			companySettings.GET("/permissions", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.GetPermissions)
 			companySettings.PUT("/permissions", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.UpdatePermissions)
 
+			// Perfis de acesso personalizados — a unidade atribuível por um Grupo
+			// de Usuários (toca-auth). Mesma permissão da matriz: quem define o
+			// que um perfil pode também cria/edita/apaga o perfil.
+			companySettings.GET("/access-profiles", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.ListAccessProfiles)
+			companySettings.POST("/access-profiles", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.CreateAccessProfile)
+			companySettings.PUT("/access-profiles/:profile_id", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.UpdateAccessProfile)
+			companySettings.DELETE("/access-profiles/:profile_id", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.DeleteAccessProfile)
+
 			// Sem consumidor global no frontend (só a aba de Notificações, que já
 			// exige `settings:manage_notifications`) — guarda mantida.
 			companySettings.GET("/notifications", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_notifications"), settingsHandler.GetNotifications)

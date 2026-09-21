@@ -97,6 +97,9 @@
  *     reference going forward, mirrored by tokens/index.ts in TS.
  */
 :root {
+  /* Controles nativos seguem o tema claro (ver `.dark` logo abaixo). */
+  color-scheme: light;
+
   /* shadcn base — DO NOT RENAME, white-label depends on these */
   --background: 53 33% 95%;
   --foreground: 222 47% 11%;
@@ -175,6 +178,13 @@
 }
 
 .dark {
+  /* Modo noturno dos controles NATIVOS (select, date picker, scrollbar): sem
+     `color-scheme` o popup do <select> abre com o tema do SISTEMA (claro) e o
+     texto — que o app pinta em `--foreground` claro — fica ilegível. Não é
+     sobre os tokens daqui: é sobre o que o navegador desenha por conta própria.
+     Espelhado em `:root` com `light` para o tema claro não herdar o escuro do SO. */
+  color-scheme: dark;
+
   /* shadcn base — DO NOT RENAME */
   --background: 215 28% 7%;
   --foreground: 0 0% 95%;

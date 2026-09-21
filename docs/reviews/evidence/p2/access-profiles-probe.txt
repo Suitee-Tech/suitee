@@ -1,0 +1,26 @@
+== 0) identidade do administrador (proprietário da empresa, perfil root)
+== A) cria o perfil: concede properties:read, NÃO concede leads:read
+{"id":"cr_65aa5c97-3373-44b6-a615-48499d0855d3","name":"Somente Imóveis (probe)","base":"corretor","permissions":["properties:read"]}
+== B) cria o GRUPO de usuários que concede esse perfil
+{"id":"52222bf6-4080-4487-9ffc-6196e98a87ee","name":"Somente Imóveis (probe 1790004924)","role_id":"cr_65aa5c97-3373-44b6-a615-48499d0855d3"}
+== C) membro de prova se cadastra (fluxo real) e entra na empresa JÁ com o perfil
+conta do membro: cd6eff6c-2fff-42b5-afa9-1a5c08e0f26d
+vinculo status=201
+{"success":true,"message":"User added to company successfully","statusCode":201,"data":{"id":"cd6eff6c-2fff-42b5-afa9-1a5c08e0f26d","type":"individual","individ
+-- vínculo gravado no banco (functional_role = id do perfil)
+cr_65aa5c97-3373-44b6-a615-48499d0855d3
+== D) o enforcement decide PELO PERFIL (token do membro no contexto da empresa)
+-- /me/permissions (esperado: exatamente o conjunto do perfil)
+{"permissions":["properties:read"]}
+-- CONCEDIDA (properties:read) x NEGADA (leads:read, que o papel base corretor TEM)
+GET /properties (concedida) status=200
+GET /leads      (negada)   status=403
+-- administração (settings:manage_permissions, nunca no perfil)
+GET /company-settings/permissions status=403
+== E) perfil apagado ⇒ acesso cai na hora (fail-closed, sem herdar o papel base)
+DELETE /access-profiles status=200
+{"permissions":[]}
+GET /properties status=403
+== limpeza
+removido cd6eff6c-2fff-42b5-afa9-1a5c08e0f26d
+removido 8696a63f-301d-44af-a0c8-7976b45cd58b

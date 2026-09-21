@@ -132,7 +132,7 @@ func (s *InvitationService) CreateInvitation(ctx context.Context, requestorID, c
 	token := hex.EncodeToString(tokenBytes)
 
 	role := req.Role
-	if role == "" || !pkgAuth.IsValidFunctionalRole(role) {
+	if role == "" || !pkgAuth.IsAssignableRole(role) {
 		if s.authService.tenantSettingsRepo != nil {
 			defRole, _ := s.authService.tenantSettingsRepo.GetDefaultRole(ctx, companyID)
 			if defRole != "" {
@@ -476,7 +476,7 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 	}
 
 	functionalRole := invite.Role
-	if !pkgAuth.IsValidFunctionalRole(functionalRole) {
+	if !pkgAuth.IsAssignableRole(functionalRole) {
 		if s.authService.tenantSettingsRepo != nil {
 			defRole, _ := s.authService.tenantSettingsRepo.GetDefaultRole(ctx, invite.CompanyID)
 			if defRole != "" {
@@ -569,7 +569,7 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 
 	if !isMember {
 		functionalRole := invite.Role
-		if !pkgAuth.IsValidFunctionalRole(functionalRole) {
+		if !pkgAuth.IsAssignableRole(functionalRole) {
 			// Fallback if invalid or empty
 			if s.authService.tenantSettingsRepo != nil {
 				defRole, _ := s.authService.tenantSettingsRepo.GetDefaultRole(ctx, invite.CompanyID)

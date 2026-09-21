@@ -1,6 +1,11 @@
 package settings
 
-import "time"
+import (
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/auth"
+)
 
 type TimeWindow struct {
 	Start string `json:"start" bson:"start"`
@@ -69,11 +74,45 @@ type Permission struct {
 	Roles  map[string]bool `json:"roles" bson:"roles"`
 }
 
+// CustomRole é um PERFIL DE ACESSO personalizado do tenant — a unidade de
+// autorização criada em Configurações → Permissões → Perfis Personalizados e
+// atribuída às pessoas por um Grupo de Usuários (toca-auth grava o id do perfil
+// como `functional_role` do membro).
+//
+// Antes disso o perfil era DECORATIVO: guardava só nome/cor/papel-base e nada
+// consultava `Permissions` — o operador criava "Corretor Sênior", a tela dizia
+// que estava criado e a autorização continuava saindo do papel do catálogo.
+// Agora o perfil carrega o conjunto EFETIVO de permissões e é ele que decide
+// (`EffectivePermissionsForRole`), no mesmo caminho do enforcement.
 type CustomRole struct {
-	ID       string `json:"id" bson:"id"`
-	Name     string `json:"name" bson:"name"`
+	ID          string `json:"id" bson:"id"`
+	Name        string `json:"name" bson:"name"`
+	Description string `json:"description" bson:"description"`
+	// BaseRole é o papel do catálogo de onde o editor parte (dá nome à herança
+	// inicial e ao rótulo "Baseado em"). NÃO é consultado na decisão: um perfil
+	// concede exatamente o que está em `Permissions`, nem mais nem menos.
 	BaseRole string `json:"baseRole" bson:"base_role"`
 	Color    string `json:"color" bson:"color"`
+	// Permissions são os IDs do catálogo concedidos ao perfil (conjunto
+	// explícito, efetivo). IDs fora do catálogo são descartados na validação.
+	Permissions []string `json:"permissions" bson:"permissions"`
+}
+
+// Grants informa se o perfil concede a permissão pedida.
+func (c CustomRole) Grants(permissionID string) bool {
+	for _, id := range c.Permissions {
+		if id == permissionID {
+			return true
+		}
+	}
+	return false
+}
+
+// NewCustomRoleID gera o id de um perfil de acesso. O prefixo `cr_`
+// (pkg/auth.AccessProfilePrefix) é reservado: um perfil nunca colide com — nem
+// se passa por — um papel do catálogo.
+func NewCustomRoleID() string {
+	return auth.AccessProfilePrefix + uuid.NewString()
 }
 
 type RolePermissions struct {

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	service "github.com/oginoino/toca-core/internal/services"
+	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
 )
@@ -205,6 +206,84 @@ func (h *SettingsHandler) UpdatePermissions(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "permissions updated"})
+}
+
+// ─────────────────────── Perfis de acesso personalizados ───────────────────────
+
+// mapAccessProfileError traduz os erros de perfil para o status certo: payload
+// inválido é erro do CLIENTE (400 com a lista do que não bate, mesmo contrato da
+// matriz em A6); perfil inexistente é 404 — nunca 200 mentiroso nem 500.
+func mapAccessProfileError(c *gin.Context, err error) {
+	var invalid *settings.InvalidAccessProfileError
+	if errors.As(err, &invalid) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":                  invalid.Error(),
+			"invalid_ids":            invalid.InvalidIDs,
+			"duplicated_ids":         invalid.DuplicatedIDs,
+			"missing_names":          invalid.MissingNames,
+			"unknown_base_roles":     invalid.UnknownBaseRoles,
+			"unknown_permission_ids": invalid.UnknownPermissionIDs,
+		})
+		return
+	}
+	var notFound *settings.ErrAccessProfileNotFound
+	if errors.As(err, &notFound) {
+		response.NotFound(c, notFound.Error())
+		return
+	}
+	var invalidMatrix *settings.InvalidPermissionMatrixError
+	if errors.As(err, &invalidMatrix) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error":                  invalidMatrix.Error(),
+			"unknown_permission_ids": invalidMatrix.UnknownPermissionIDs,
+			"unknown_roles":          invalidMatrix.UnknownRoles,
+		})
+		return
+	}
+	c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+}
+
+func (h *SettingsHandler) ListAccessProfiles(c *gin.Context) {
+	profiles, err := h.settingsService.ListAccessProfiles(c.Request.Context(), getTenantID(c))
+	if err != nil {
+		mapAccessProfileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": profiles})
+}
+
+func (h *SettingsHandler) CreateAccessProfile(c *gin.Context) {
+	var req service.AccessProfileInput
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	profile, err := h.settingsService.CreateAccessProfile(c.Request.Context(), getTenantID(c), req)
+	if err != nil {
+		mapAccessProfileError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"success": true, "data": profile})
+}
+
+func (h *SettingsHandler) UpdateAccessProfile(c *gin.Context) {
+	var req service.AccessProfileInput
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	profile, err := h.settingsService.UpdateAccessProfile(c.Request.Context(), getTenantID(c), c.Param("profile_id"), req)
+	if err != nil {
+		mapAccessProfileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": profile})
+}
+
+func (h *SettingsHandler) DeleteAccessProfile(c *gin.Context) {
+	if err := h.settingsService.DeleteAccessProfile(c.Request.Context(), getTenantID(c), c.Param("profile_id")); err != nil {
+		mapAccessProfileError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "perfil de acesso removido"})
 }
 
 // Notifications

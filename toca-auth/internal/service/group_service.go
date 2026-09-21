@@ -94,12 +94,21 @@ func (s *GroupService) EnsureDefaultGroups(ctx context.Context, companyID string
 }
 
 func (s *GroupService) syncCompanyMemberRole(ctx context.Context, companyID, accountID, newRoleID string) error {
-	// P2/M6: o papel gravado no vínculo precisa EXISTIR no catálogo. Sem esta
-	// guarda, um grupo legado (`RoleID = custom_<uuid>`) escrevia no membro um
-	// papel que a matriz do tenant não conhece — o usuário ficava sem permissão
-	// nenhuma e fora de todos os grupos reais. Fail-closed: recusa e explica.
-	if !pkgAuth.IsValidFunctionalRole(newRoleID) {
-		return fmt.Errorf("group has no catalog functional role (%q): configure o papel do grupo antes de usá-lo", newRoleID)
+	// P2/M6: o papel gravado no vínculo precisa EXISTIR — no catálogo OU como
+	// PERFIL DE ACESSO do tenant (`cr_…`, criado em Configurações → Permissões).
+	//
+	// Sem esta guarda, um grupo legado (`RoleID = custom_<uuid>`, identificador
+	// que não existe em catálogo nenhum) escrevia no membro um papel que a matriz
+	// do tenant não conhece — o usuário ficava sem permissão nenhuma e fora de
+	// todos os grupos reais. Fail-closed: recusa e explica.
+	//
+	// Aceitar o perfil aqui é o que UNIFICA as duas telas: o grupo de usuários é
+	// quem atribui o perfil, e o que o membro recebe é o id do perfil — decidido
+	// por `settings.RolePermissionsFor` no enforcement. Um id de perfil de OUTRA
+	// imobiliária não casa com perfil nenhum da matriz deste tenant e, portanto,
+	// não concede nada (o perfil é escopado por tenant).
+	if !pkgAuth.IsAssignableRole(newRoleID) {
+		return fmt.Errorf("group has no catalog functional role or access profile (%q): configure o papel do grupo antes de usá-lo", newRoleID)
 	}
 
 	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
@@ -209,14 +218,16 @@ func (s *GroupService) CreateGroup(ctx context.Context, requestorID, companyID s
 		return nil, err
 	}
 
-	// P2/M6: o papel do grupo é um papel de CATÁLOGO (o mesmo que o middleware
-	// usa para autorizar). O identificador sintético `custom_<uuid>` deixou de
-	// existir: ele nunca casava com a matriz do tenant.
+	// O papel do grupo é o que será gravado como `functional_role` dos membros:
+	// um papel do CATÁLOGO (mesma fonte do middleware) ou um PERFIL DE ACESSO do
+	// tenant (`cr_…`, criado na tela de Permissões e Personalizados). O
+	// identificador sintético `custom_<uuid>` continua não existindo: ele nunca
+	// casava com a matriz do tenant.
 	roleID := strings.ToLower(strings.TrimSpace(req.FunctionalRole))
 	if roleID == "" {
 		roleID = defaultGroupFunctionalRole
 	}
-	if !pkgAuth.IsValidFunctionalRole(roleID) {
+	if !pkgAuth.IsAssignableRole(roleID) {
 		return nil, fmt.Errorf("invalid functional role: %q", req.FunctionalRole)
 	}
 
@@ -273,14 +284,15 @@ func (s *GroupService) UpdateGroup(ctx context.Context, requestorID, companyID, 
 	}
 	g.Description = req.Description
 
-	// P2/M6: reparo de grupo legado — um grupo com RoleID fora do catálogo
-	// (`custom_<uuid>`) pode ser apontado para um papel real. Grupos default não
-	// trocam de papel por aqui (o papel deles é a identidade do grupo).
+	// P2/M6: reparo de grupo legado — um grupo com RoleID inválido
+	// (`custom_<uuid>`) pode ser apontado para um papel do catálogo OU para um
+	// perfil de acesso do tenant. Grupos default não trocam de papel por aqui (o
+	// papel deles é a identidade do grupo).
 	if newRole := strings.ToLower(strings.TrimSpace(req.FunctionalRole)); newRole != "" {
 		if isDefault && newRole != g.RoleID {
 			return nil, errors.New("cannot change the functional role of a default group")
 		}
-		if !pkgAuth.IsValidFunctionalRole(newRole) {
+		if !pkgAuth.IsAssignableRole(newRole) {
 			return nil, fmt.Errorf("invalid functional role: %q", req.FunctionalRole)
 		}
 		g.RoleID = newRole

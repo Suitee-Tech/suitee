@@ -150,9 +150,9 @@
     "semantic_hash": ""
   },
   "pkg/auth/roles.go": {
-    "mtime": 1778791570.7190564,
-    "ast_hash": "d7b53ba7d1b0f57d165902d20c23a06e",
-    "semantic_hash": "d7b53ba7d1b0f57d165902d20c23a06e"
+    "mtime": 1790003845.7260833,
+    "ast_hash": "02585593e0ee0739420450d2a7572336",
+    "semantic_hash": ""
   },
   "pkg/auth/roles_test.go": {
     "mtime": 1778791570.7192795,
@@ -1410,18 +1410,18 @@
     "semantic_hash": ""
   },
   "toca-auth/internal/service/company_service.go": {
-    "mtime": 1789840384.913132,
-    "ast_hash": "0fd7f14609c99be115f5622387fd105f",
+    "mtime": 1790004101.3173077,
+    "ast_hash": "16aed11429bb65991f99671d1d7ac06b",
     "semantic_hash": ""
   },
   "toca-auth/internal/service/group_service.go": {
-    "mtime": 1789843860.3494213,
-    "ast_hash": "399f5fc87cc6a8d081e6bc7bb51cfb20",
+    "mtime": 1790004119.512601,
+    "ast_hash": "2b2e6605650db9fd7c2c8e37e3598566",
     "semantic_hash": ""
   },
   "toca-auth/internal/service/invitation_service.go": {
-    "mtime": 1789843853.33981,
-    "ast_hash": "351c76300190ca53f73cce5be37fabf7",
+    "mtime": 1790004101.3177032,
+    "ast_hash": "58053ed30bfa0d2e9401bd6429d0d320",
     "semantic_hash": ""
   },
   "toca-auth/internal/service/password_service.go": {
@@ -1835,8 +1835,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/domain/core/settings/models.go": {
-    "mtime": 1789932264.9038465,
-    "ast_hash": "18937485d80b901b1645438eeabd679d",
+    "mtime": 1790003868.3244817,
+    "ast_hash": "c3e628eae0827d12c04fd896ac34914a",
     "semantic_hash": ""
   },
   "toca-core/internal/domain/core/settings/permission_catalog.go": {
@@ -1895,18 +1895,18 @@
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/router.go": {
-    "mtime": 1789919180.5191662,
-    "ast_hash": "98e97d92366a139fdd6d2469c8b6b942",
+    "mtime": 1790004001.0374796,
+    "ast_hash": "c68f787974babbd74cbb32db8d378990",
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/settings_handler.go": {
-    "mtime": 1789925430.0487592,
-    "ast_hash": "ad92ed24a5f2da763ac58c7538d54e12",
+    "mtime": 1790004018.517088,
+    "ast_hash": "97d267c1becc155a05e66aede63b555b",
     "semantic_hash": ""
   },
   "toca-core/internal/middleware/permission_adapter.go": {
-    "mtime": 1789813681.9554,
-    "ast_hash": "dd714fa075cb4bc5f516135bfce8197b",
+    "mtime": 1790004086.1171517,
+    "ast_hash": "17d462dc1d7fc61981db5bbbe6a0ce2f",
     "semantic_hash": ""
   },
   "toca-core/internal/middleware/rate_limit.go": {
@@ -1990,8 +1990,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/services/settings_service.go": {
-    "mtime": 1789932988.3841922,
-    "ast_hash": "cf2b2fe2824ec455a431671119f3b67a",
+    "mtime": 1790004213.3399878,
+    "ast_hash": "5634a1c769d012f4f4e74c7337dc3828",
     "semantic_hash": ""
   },
   "toca-core/migrations/0001_initial_indexes.up.json": {
@@ -8115,8 +8115,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/PermissionsTab.tsx": {
-    "mtime": 1789812925.8150516,
-    "ast_hash": "8cbfb4bb2f25489f3f5782e45b6869f6",
+    "mtime": 1790004331.3587487,
+    "ast_hash": "c6d8ec33c6a4ba33edf4d970a731fdea",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/PortalConfigModal.tsx": {
@@ -8135,9 +8135,9 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/_shared.tsx": {
-    "mtime": 1780879149.942682,
-    "ast_hash": "7ac4f00296b73436dabfd7f84a73bbfe",
-    "semantic_hash": "7ac4f00296b73436dabfd7f84a73bbfe"
+    "mtime": 1790004419.354016,
+    "ast_hash": "d35bbd667a4b8e49babd9eca74898c70",
+    "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/company/BusinessHoursSection.tsx": {
     "mtime": 1780339237.515042,
@@ -8145,13 +8145,13 @@
     "semantic_hash": "2a89d5e17a475525a958c01b2ba404d1"
   },
   "toka/src/shared/pages/Settings/company/GroupsSection.tsx": {
-    "mtime": 1780339262.7812881,
-    "ast_hash": "d65555185c53d73b70a5754b82b8b025",
-    "semantic_hash": "d65555185c53d73b70a5754b82b8b025"
+    "mtime": 1790004365.3857775,
+    "ast_hash": "025f0a25c4fc47233b8033f1112cabfe",
+    "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/company/TeamSection.tsx": {
-    "mtime": 1789840313.18561,
-    "ast_hash": "9c69165f4329bd3b41d7db863743fb10",
+    "mtime": 1790004441.6041338,
+    "ast_hash": "2a42e16a1a0e56d2f7176aafcd48b5d6",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.tsx": {
@@ -8385,8 +8385,8 @@
     "semantic_hash": "48dd120aeb7ef422fe54ecbccd3b4421"
   },
   "toka/src/shared/services/settings.service.ts": {
-    "mtime": 1789932286.8402634,
-    "ast_hash": "f2f9bf2b136e990bfac5fef49b383f11",
+    "mtime": 1790004251.5757632,
+    "ast_hash": "7da5b4274325c6840905156bc6ea65f9",
     "semantic_hash": ""
   },
   "toka/src/shared/services/signature.service.ts": {
@@ -10070,8 +10070,8 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/services/deal_portal_service.go": {
-    "mtime": 1789951231.6829793,
-    "ast_hash": "221d069aa0dcf15037a2d786c985945b",
+    "mtime": 1789951385.975508,
+    "ast_hash": "99862ad31fd234c462679fbb84863421",
     "semantic_hash": ""
   },
   "toka/e2e/fixtures/assert-isolated-stack.ts": {
@@ -13155,8 +13155,8 @@
     "semantic_hash": ""
   },
   "docs/reviews/2026-09-19-permissoes-acesso-review.md": {
-    "mtime": 1789951178.4552665,
-    "ast_hash": "52f996deff83c3a2f5b6b4c7fe6861c7",
+    "mtime": 1790005077.7147067,
+    "ast_hash": "a5a703b5dbc994f0431a9b356a8529b7",
     "semantic_hash": ""
   },
   "gateway/internal/handlers/internal_paths_integration_test.go": {
@@ -13455,8 +13455,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/domain/core/settings/errors.go": {
-    "mtime": 1789812762.3435783,
-    "ast_hash": "70b606c85e316d96e5817db5c403cd88",
+    "mtime": 1790003886.5589526,
+    "ast_hash": "92a870f99a1b4e86bb38f882afebf96e",
     "semantic_hash": ""
   },
   "toca-core/internal/services/settings_permissions_p0_test.go": {
@@ -13465,8 +13465,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/PermissionsTab.test.tsx": {
-    "mtime": 1789812914.494427,
-    "ast_hash": "b62072af176eccceb7c96a82691224f4",
+    "mtime": 1790004682.5683076,
+    "ast_hash": "cf23145fb0385d3c2329959953428317",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/catalog.generated.ts": {
@@ -13515,8 +13515,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/domain/core/settings/effective_matrix.go": {
-    "mtime": 1789813681.8815205,
-    "ast_hash": "c229f1ddbc2ad29fe2fd5c90f372b791",
+    "mtime": 1790003896.3152158,
+    "ast_hash": "445aa1e4201f81b2b59ad4e45086ee9e",
     "semantic_hash": ""
   },
   "toca-core/internal/services/settings_effective_single_source_test.go": {
@@ -14600,8 +14600,8 @@
     "semantic_hash": ""
   },
   "toca-comm/internal/repository/channel_participant_identity_p1_test.go": {
-    "mtime": 1789950967.2905319,
-    "ast_hash": "bcb165309badc51d1fa957c2390c197d",
+    "mtime": 1789951407.978615,
+    "ast_hash": "df3412c417d67ec56c543dd7bbb14e10",
     "semantic_hash": ""
   },
   "toca-comm/internal/service/message_service_lead_identity_test.go": {
@@ -14897,6 +14897,56 @@
   "toka/src/assets/login-banners/trm.webp": {
     "mtime": 1789919081.5816925,
     "ast_hash": "68ba41bf01ab06390bdaa541194ff987",
+    "semantic_hash": ""
+  },
+  "scripts/review/access_profiles_probe.sh": {
+    "mtime": 1790004924.1240132,
+    "ast_hash": "c14b67c5755415e273c2b9b04972c058",
+    "semantic_hash": ""
+  },
+  "toca-auth/internal/service/access_profile_assignment_test.go": {
+    "mtime": 1790004191.8138623,
+    "ast_hash": "21c1ad365bb7f4226f260991ec5aec33",
+    "semantic_hash": ""
+  },
+  "toca-core/internal/domain/core/settings/access_profiles.go": {
+    "mtime": 1790003926.4025311,
+    "ast_hash": "b7237554cad6d16590dc8412c7e500b3",
+    "semantic_hash": ""
+  },
+  "toca-core/internal/services/access_profiles_service.go": {
+    "mtime": 1790003952.8263898,
+    "ast_hash": "3f49cdc0dc55acbfbeeb0089624f2ed9",
+    "semantic_hash": ""
+  },
+  "toca-core/internal/services/access_profiles_service_test.go": {
+    "mtime": 1790004238.0506039,
+    "ast_hash": "969a1499d33635e05e403eba2ee9f866",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Settings/AccessProfileEditor.tsx": {
+    "mtime": 1790004414.684599,
+    "ast_hash": "affe409aa5d1bec6e992116f17230d77",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Settings/accessProfiles.ts": {
+    "mtime": 1790004271.4055848,
+    "ast_hash": "62c2e365fea6cbf432ba5470e6dac3be",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Settings/company/GroupsSection.test.tsx": {
+    "mtime": 1790004461.1058972,
+    "ast_hash": "bfc39165b43f3a423b05ed2816480180",
+    "semantic_hash": ""
+  },
+  "docs/reviews/evidence/p2/access-profiles-probe.txt": {
+    "mtime": 1790005056.784314,
+    "ast_hash": "e3762eb45741509789f43b42f6938c57",
+    "semantic_hash": ""
+  },
+  "docs/reviews/evidence/p2/perfis-acesso-grupos-unificacao.md": {
+    "mtime": 1790005052.3634613,
+    "ast_hash": "38ef6f0911b5b41e329890b00d784cb0",
     "semantic_hash": ""
   }
 }
