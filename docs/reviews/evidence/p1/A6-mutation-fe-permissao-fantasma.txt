@@ -1,0 +1,14 @@
+== P1/A6+A7 — regra de CI: permissão declarada no frontend existe no catálogo ==
+Comando: cd scripts/check-route-guards && GOWORK=off go run . -root ../..
+
+MUTAÇÃO — uma rota do cliente volta a declarar uma permissão fantasma
+           ('properties:create', que só existia no catálogo do frontend — M15)
+################################################################
+mutação aplicada
+toka/src/apps/admin/adminRouteRegistry.tsx:1: [A6-fe] o frontend declara a permissão "properties:create", que não existe em pkg/auth/permission_catalog.go — guarda de UI que não corresponde a nenhuma autorização do servidor
+
+check-route-guards: 1 violação(ões)
+exit status 1
+
+### restaurado ###
+check-route-guards: ok

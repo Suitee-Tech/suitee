@@ -107,7 +107,10 @@ func (r *fakeAccountRepo) GetCompanyByTaxIDOrEmail(ctx context.Context, taxID, e
 type fakeSupabase struct {
 	mu           sync.Mutex
 	recoveryLink string
-	sent         []struct{ email, phone, channel string }
+	sent []struct {
+		email, phone, channel string
+		createUser            bool
+	}
 	generated    []struct{ email string }
 	emailOTP     string
 	verifyErr    error
@@ -117,7 +120,13 @@ type fakeSupabase struct {
 	verifyToken  string
 	updateUserID string
 	updateMeta   map[string]interface{}
-	refreshIn    string
+	// P1/A14: captura a troca de senha e a revogação de sessões.
+	passwordUpdates []struct{ userID, password string }
+	logoutAllTokens []string
+	signInErr       error
+	updatePwdErr    error
+	logoutAllErr    error
+	refreshIn       string
 }
 
 func (f *fakeSupabase) SignUp(ctx context.Context, email, password string) (*supabaseauth.Session, error) {
@@ -125,7 +134,22 @@ func (f *fakeSupabase) SignUp(ctx context.Context, email, password string) (*sup
 }
 
 func (f *fakeSupabase) SignInWithPassword(ctx context.Context, email, password string) (*supabaseauth.Session, error) {
-	return nil, errors.New("unexpected SignInWithPassword")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.signInErr != nil {
+		return nil, f.signInErr
+	}
+	return &supabaseauth.Session{AccessToken: "access", RefreshToken: "refresh", UserID: "acc1", Email: email}, nil
+}
+
+func (f *fakeSupabase) UpdateUserPassword(ctx context.Context, userID, password string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.updatePwdErr != nil {
+		return f.updatePwdErr
+	}
+	f.passwordUpdates = append(f.passwordUpdates, struct{ userID, password string }{userID, password})
+	return nil
 }
 
 func (f *fakeSupabase) RefreshToken(ctx context.Context, refreshToken string) (*supabaseauth.Session, error) {
@@ -145,7 +169,11 @@ func (f *fakeSupabase) Logout(ctx context.Context, accessToken string) error {
 }
 
 func (f *fakeSupabase) LogoutAll(ctx context.Context, accessToken string) error {
-	return errors.New("unexpected LogoutAll")
+	f.mu.Lock()
+	f.logoutAllTokens = append(f.logoutAllTokens, accessToken)
+	err := f.logoutAllErr
+	f.mu.Unlock()
+	return err
 }
 
 func (f *fakeSupabase) GenerateEmailOTP(ctx context.Context, email string) (string, error) {
@@ -166,10 +194,13 @@ func (f *fakeSupabase) GenerateRecoveryLink(ctx context.Context, email string, r
 	return link, nil
 }
 
-func (f *fakeSupabase) SendOTP(ctx context.Context, email, phone, channel string) error {
+func (f *fakeSupabase) SendOTP(ctx context.Context, email, phone, channel string, createUser bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.sent = append(f.sent, struct{ email, phone, channel string }{email: email, phone: phone, channel: channel})
+	f.sent = append(f.sent, struct {
+		email, phone, channel string
+		createUser            bool
+	}{email: email, phone: phone, channel: channel, createUser: createUser})
 	return nil
 }
 
@@ -254,18 +285,42 @@ func TestRequestOTP_Email_GeneratesOTPAndPublishesEvent(t *testing.T) {
 	}
 }
 
-func TestRequestOTP_WhatsApp_CallsSupabaseWithChannel(t *testing.T) {
+// M14 — o ramo WhatsApp só envia para contato que JÁ é cliente, e sem
+// `create_user` (a conta existe; o Supabase não deve criar uma segunda
+// identidade para o mesmo telefone).
+func TestRequestOTP_WhatsApp_OnlyForKnownContact(t *testing.T) {
+	ctx := context.Background()
+	contact := "(11) 98765-4321"
+	phone := normalizePhone(contact)
+
+	// Contato conhecido: envia.
+	sb := &fakeSupabase{}
+	repo := &fakeAccountRepo{byPhoneNorm: map[string]*account.Account{
+		phone: {ID: "acc-client", Type: account.AccountTypeIndividual},
+	}}
+	svc := newTestAuthService(repo, &fakeCredentialRepo{}, sb)
+	if err := svc.RequestOTP(ctx, contact, "whatsapp"); err != nil {
+		t.Fatalf("RequestOTP error: %v", err)
+	}
+	if len(sb.sent) != 1 || sb.sent[0].phone != phone || sb.sent[0].channel != "whatsapp" {
+		t.Fatalf("expected whatsapp OTP to be sent with normalized phone")
+	}
+	if sb.sent[0].createUser {
+		t.Fatal("SendOTP pediu create_user=true para contato existente — cria identidade duplicada")
+	}
+}
+
+// Contato desconhecido: resposta genérica de sucesso, nada enviado, nada criado.
+func TestRequestOTP_WhatsApp_SkipsUnknownContact(t *testing.T) {
 	ctx := context.Background()
 	sb := &fakeSupabase{}
 	svc := newTestAuthService(&fakeAccountRepo{}, &fakeCredentialRepo{}, sb)
 
-	contact := "(11) 98765-4321"
-	if err := svc.RequestOTP(ctx, contact, "whatsapp"); err != nil {
-		t.Fatalf("RequestOTP error: %v", err)
+	if err := svc.RequestOTP(ctx, "(11) 90000-0000", "whatsapp"); err != nil {
+		t.Fatalf("contato desconhecido deveria devolver sucesso genérico, veio: %v", err)
 	}
-
-	if len(sb.sent) != 1 || sb.sent[0].phone != normalizePhone(contact) || sb.sent[0].channel != "whatsapp" {
-		t.Fatalf("expected whatsapp OTP to be sent with normalized phone")
+	if len(sb.sent) != 0 {
+		t.Fatalf("OTP foi enviado para contato desconhecido: %+v", sb.sent)
 	}
 }
 

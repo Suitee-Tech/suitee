@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -70,7 +71,7 @@ func (h *EnvelopeHandler) List(c *gin.Context) {
 	}
 	envs, err := h.repo.ListByTenant(c.Request.Context(), tenantID, nil)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Envelopes retrieved successfully", envs)
@@ -93,7 +94,7 @@ func (h *EnvelopeHandler) GetByID(c *gin.Context) {
 	}
 	env, err := h.repo.GetByID(c.Request.Context(), tenantID, c.Param("id"))
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	if env == nil {
@@ -120,7 +121,7 @@ func (h *EnvelopeHandler) GetByContract(c *gin.Context) {
 	}
 	env, err := h.repo.GetByContractID(c.Request.Context(), tenantID, c.Param("contractId"))
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	if env == nil {
@@ -151,7 +152,7 @@ func (h *EnvelopeHandler) Cancel(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Envelope canceled", env)
@@ -299,7 +300,7 @@ func (h *EnvelopeHandler) Reconcile(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Envelope reconciled", env)
@@ -366,7 +367,7 @@ func (h *EnvelopeHandler) ListEvents(c *gin.Context) {
 	}
 	env, err := h.repo.GetByID(c.Request.Context(), tenantID, c.Param("id"))
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	if env == nil {
@@ -379,23 +380,45 @@ func (h *EnvelopeHandler) ListEvents(c *gin.Context) {
 	}
 	events, err := h.repo.ListWebhookEvents(c.Request.Context(), env.ExternalEnvelopeID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Events retrieved successfully", events)
 }
 
+// internalTenant resolve o tenant efetivo de uma rota interna.
+//
+// SECURITY (achado A3 da revisão de permissões de 2026-09-19): antes o tenant
+// vinha cru do `?tenant_id=` do chamador. Agora:
+//   - chamada com JWT de usuário → tenant do token (pedir outro é 403);
+//   - chamada de serviço → tenant explícito, restrito à allowlist da credencial
+//     quando INTERNAL_SERVICE_KEYS define uma.
+func internalTenant(c *gin.Context) (string, bool) {
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
+		return "", false
+	}
+	return tenantID, true
+}
+
 // GetByContractInternal is the X-Internal-Key variant used by toca-deal
 // (SignatureClient.GetByContract).
 func (h *EnvelopeHandler) GetByContractInternal(c *gin.Context) {
-	tenantID := c.Query("tenant_id")
-	if tenantID == "" {
-		response.ValidationError(c, "tenant_id query param required")
+	tenantID, ok := internalTenant(c)
+	if !ok {
 		return
 	}
 	env, err := h.repo.GetByContractID(c.Request.Context(), tenantID, c.Param("contractId"))
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	if env == nil {
@@ -425,9 +448,8 @@ type RefreshSignedURLResponse struct {
 // without a signed document yet returns 200 with `signed_document_url=""`
 // so the caller can distinguish "not yet" from "envelope deleted".
 func (h *EnvelopeHandler) RefreshSignedDocumentURLInternal(c *gin.Context) {
-	tenantID := c.Query("tenant_id")
-	if tenantID == "" {
-		response.ValidationError(c, "tenant_id query param required")
+	tenantID, ok := internalTenant(c)
+	if !ok {
 		return
 	}
 	url, err := h.svc.RefreshSignedDocumentURL(c.Request.Context(), tenantID, c.Param("contractId"))
@@ -436,7 +458,7 @@ func (h *EnvelopeHandler) RefreshSignedDocumentURLInternal(c *gin.Context) {
 			response.NotFound(c, "envelope not found for contract")
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Signed document URL refreshed", RefreshSignedURLResponse{SignedDocumentURL: url})
@@ -447,9 +469,8 @@ func (h *EnvelopeHandler) RefreshSignedDocumentURLInternal(c *gin.Context) {
 // EnvelopeService is idempotent, so this returns an existing active envelope
 // when RabbitMQ already created one.
 func (h *EnvelopeHandler) CreateForContractInternal(c *gin.Context) {
-	tenantID := c.Query("tenant_id")
-	if tenantID == "" {
-		response.ValidationError(c, "tenant_id query param required")
+	tenantID, ok := internalTenant(c)
+	if !ok {
 		return
 	}
 
@@ -464,7 +485,7 @@ func (h *EnvelopeHandler) CreateForContractInternal(c *gin.Context) {
 
 	env, err := h.svc.CreateForContract(c.Request.Context(), tenantID, c.Param("contractId"), opts)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Created(c, "Envelope created successfully", env)

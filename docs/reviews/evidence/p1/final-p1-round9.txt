@@ -1,0 +1,38 @@
+== Verificação final da rodada P1 (9) — 2026-09-19 ==
+
+Entregas: A15 continuação (revogação na troca de papel + correção de typed nil
+que derrubava a remoção de membro sem REDIS_URI) e A8 continuação (autorização
+por tool do agente: tools de escrita exigem a permissão do domínio).
+Incidente: toca-mcp/main.go foi revertido por um git checkout e reconstruído
+(ver incidente-checkout-mcp.md).
+
+--- Suítes Go por módulo (go test ./... -count=1) ---
+pkg              ok=20  fail=0
+gateway          ok=3   fail=0
+toca-auth        ok=6   fail=0
+toca-core        ok=5   fail=0
+toca-crm         ok=6   fail=0
+toca-deal        ok=6   fail=0
+toca-financial   ok=17  fail=0
+toca-ops         ok=4   fail=0
+toca-calendar    ok=3   fail=0
+toca-comm        ok=4   fail=0
+toca-portal      ok=3   fail=0
+toca-signature   ok=4   fail=0
+toca-ai          ok=2   fail=0
+toca-mcp         ok=1   fail=0
+
+--- verificação contra Redis real (gated por REDIS_URI) ---
+ok  	github.com/oginoino/toca/pkg/auth	0.237s
+
+--- make check ---
+cd scripts/check-migrations-rls && GOWORK=off go run . -dir ../../supabase/migrations
+OK: 66 multi-tenant tables checked, 2 allowlisted, 1 dropped, 86 migration files scanned.
+cd scripts/check-route-guards && GOWORK=off go run . -root ../..
+check-route-guards: ok
+cd pkg && GOWORK=off go run ./cmd/gen-permission-catalog -check
+gen-permission-catalog: /Users/macbookair/toca/toka/src/shared/permissions/catalog.generated.ts está atualizado (64 permissões, 9 papéis)
+
+--- Frontend ---
+tsc: ok
+vitest (--maxWorkers=2): arquivos=178 com falha=0 testes=1260

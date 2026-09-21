@@ -64,7 +64,7 @@ func TestTransferLifecycleCASPreservesConcurrentDeductions(t *testing.T) {
 	}
 
 	repo.injectDeduction = true
-	err = svc.Process(ctx, item.TenantID, item.ID, "operator", "Operator")
+	err = svc.Process(ctx, item.TenantID, item.ID, "operator-2", "Operator 2")
 	if !errors.Is(err, transfer.ErrConcurrentModification) {
 		t.Fatalf("Process() error=%v, want ErrConcurrentModification", err)
 	}
@@ -72,7 +72,7 @@ func TestTransferLifecycleCASPreservesConcurrentDeductions(t *testing.T) {
 	if stored.Status != transfer.StatusApproved || stored.OtherDeductions != 10 || len(stored.DeductionDetails) != 2 {
 		t.Fatalf("stale process overwrote concurrent deduction: %+v", stored)
 	}
-	if err := svc.Process(ctx, item.TenantID, item.ID, "operator", "Operator"); err != nil {
+	if err := svc.Process(ctx, item.TenantID, item.ID, "operator-2", "Operator 2"); err != nil {
 		t.Fatalf("Process() retry: %v", err)
 	}
 	stored, _ = repo.GetByID(ctx, item.TenantID, item.ID)

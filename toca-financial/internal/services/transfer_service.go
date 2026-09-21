@@ -1162,6 +1162,13 @@ func (s *TransferService) ProcessWithEvidence(ctx context.Context, tenantID, id,
 		if t.Status == transfer.StatusProcessed && s.journalService != nil {
 			return s.validateProcessedTransferSettlement(txCtx, t)
 		}
+		// P1/A13 — segregação de funções: quem aprovou o repasse não efetiva o
+		// pagamento. Mesmo padrão de `managed_bill_service` (pagador ≠ aprovador)
+		// e mesma dispensa para quem responde pela operação financeira
+		// (`WithSeparationOfDutiesWaiver`, aplicada na borda).
+		if !SeparationOfDutiesWaived(txCtx) && actor != "" && strings.TrimSpace(t.ApprovedBy) != "" && actor == strings.TrimSpace(t.ApprovedBy) {
+			return ErrSegregationOfDutiesApproverCannotPay
+		}
 		beforeStatus := t.Status
 		expectedVersion := t.UpdatedAt
 		if err := t.ProcessWithProof(actor, actorLabel, proofURL, note); err != nil {

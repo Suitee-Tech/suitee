@@ -93,8 +93,13 @@ func (r *appointmentPostgresRepository) reserveSlot(ctx context.Context, appt *a
 	})
 }
 
-func (r *appointmentPostgresRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE calendar.appointments SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
+func (r *appointmentPostgresRepository) Delete(ctx context.Context, tenantID, id string) error {
+	// P2/item 36: o soft delete carrega o tenant na própria sentença.
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return fmt.Errorf("appointment not found: tenant context required")
+	}
+	_, err := r.db.ExecContext(ctx, "UPDATE calendar.appointments SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
 	return err
 }
 

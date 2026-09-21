@@ -14,7 +14,10 @@ parcelas, vistorias e manutenção do imóvel ao longo do contrato.
 
 ## Permissões relevantes
 
-- `rentals:read`, `rentals:write`, `rentals:inspect`.
+- `rentals:read`, `rentals:inspect`.
+  (P1/A7: `rentals:write` foi removida do catálogo — não existe rota de escrita
+  de locação. As escritas da tela de locação são contas de consumo, régua de
+  lembretes e configuração de cobrança, guardadas por `charges:write`.)
 - `charges:read`, `charges:write` para parcelas.
 - `finance:approve_transfer` para repasses ao proprietário.
 - `documents:read/write` para anexos (vistoria, comprovantes).

@@ -44,6 +44,7 @@ services:
     healthcheck:
       <<: *test-health
     environment:
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - DATABASE_NAME=toca_auth_test
       - APP_ENV=test
     depends_on:
@@ -56,14 +57,20 @@ services:
     environment:
       - DATABASE_NAME=toca_core_test
       - APP_ENV=test
+      # A5: invalidação do cache de permissões ao salvar a matriz. Opcional —
+      # sem isto a revogação propaga apenas pelo TTL de 30s dos consumidores.
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   toca-financial:
     healthcheck:
       <<: *test-health
     environment:
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - DATABASE_NAME=toca_financial_test
       - APP_ENV=test
     depends_on:
@@ -74,6 +81,7 @@ services:
     healthcheck:
       <<: *test-health
     environment:
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - DATABASE_NAME=toca_crm_test
       - APP_ENV=test
     depends_on:
@@ -86,6 +94,7 @@ services:
     healthcheck:
       <<: *test-health
     environment:
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - DATABASE_NAME=toca_deal_test
       - APP_ENV=test
     depends_on:
@@ -96,6 +105,8 @@ services:
     healthcheck:
       <<: *test-health
     environment:
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - DATABASE_NAME=toca_comm_test
       - APP_ENV=test
     depends_on:
@@ -106,6 +117,8 @@ services:
     healthcheck:
       <<: *test-health
     environment:
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - DATABASE_NAME=toca_ops_test
       - APP_ENV=test
     depends_on:
@@ -116,6 +129,8 @@ services:
     healthcheck:
       <<: *test-health
     environment:
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - DATABASE_NAME=toca_calendar_test
       - APP_ENV=test
     depends_on:
@@ -134,6 +149,8 @@ services:
   toca-signature:
     healthcheck:
       <<: *test-health
+    environment:
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
     depends_on:
       postgres:
         condition: service_healthy

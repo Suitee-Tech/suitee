@@ -48,7 +48,10 @@ async function mockPostRegisterCalls(page: Page) {
           firstname: TEST_FIRSTNAME,
           lastname: TEST_LASTNAME,
           role: 'user',
-          functional_role: 'admin',
+          // Conta recém-cadastrada: ainda sem vínculo, portanto sem
+          // `functional_role` — ele nasce no POST /api/v1/companies, junto com
+          // o CompanyMember do dono.
+          functional_role: '',
           account_type: 'individual',
         },
       }),

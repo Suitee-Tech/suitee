@@ -396,6 +396,13 @@ export interface PortalMatchedProperty {
   score?: number;
   thumbnail_url?: string;
   media_images?: string[];
+  // O backend sempre mandou estes campos (`clients.PropertyDTO`); o tipo do
+  // portal é que os omitia — sem `listing_type` a tela não tinha como dizer se
+  // o valor exibido era venda ou aluguel.
+  listing_type?: string;
+  available_for?: string[];
+  status?: string;
+  property_type?: string;
 }
 
 export interface PortalOverviewLead {
@@ -404,6 +411,8 @@ export interface PortalOverviewLead {
   email?: string;
   phone?: string;
   interest?: unknown;
+  /** Papel do cliente no atendimento: buyer | tenant | owner | guarantor. */
+  role?: string;
   has_preferences: boolean;
   recommended_property_id?: string;
   recommended_property?: PortalMatchedProperty;
@@ -634,6 +643,19 @@ export const portalService = {
 
   searchProperties: async (dealId: string, params: PropertySearchParams = {}): Promise<PortalPropertySummary[]> => {
     const response = await portalApi.get(`/client-portal/deals/${dealId}/properties`, { params });
+    return unwrapPortalData<PortalPropertySummary[]>(response);
+  },
+
+  /**
+   * Vitrine de quem NÃO tem negócio aberto: imóveis disponíveis das
+   * imobiliárias com quem o cliente se relaciona (tenants dos leads dele).
+   * Mesmo recorte de disponibilidade e finalidade da busca do negócio — a
+   * autorização é a posse dos leads, resolvida no servidor.
+   */
+  listAvailableProperties: async (
+    params: { listing_type?: string; limit?: number } = {},
+  ): Promise<PortalPropertySummary[]> => {
+    const response = await portalApi.get('/client-portal/properties', { params });
     return unwrapPortalData<PortalPropertySummary[]>(response);
   },
 

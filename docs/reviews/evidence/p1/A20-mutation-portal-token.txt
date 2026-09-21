@@ -1,0 +1,27 @@
+== P1/A20 — superfície pública por token do portal (base64 tenant:deal) ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A20
+
+Estado antes: 3 rotas em /api/v1/portal/:token (deal, checklist, upload de item),
+token = base64("tenantID:dealID") sem assinatura/TTL, tenant vindo do TOKEN e
+escopo de corretor desligado; o gateway proxiava /api/v1/portal/*path.
+Estado depois: rotas + handlers removidos; a capacidade fica em
+/api/v1/client-portal/deals/:id/(checklist...) com tenant do JWT e vínculo verificado.
+
+MUTAÇÃO — a rota volta a existir no serviço: a borda tem de recusar mesmo assim.
+################################################################
+mutação aplicada (rota /:token de volta)
+=== RUN   TestMutacaoRotaPortalReintroduzidaEBloqueadaNaBorda
+--- PASS: TestMutacaoRotaPortalReintroduzidaEBloqueadaNaBorda (0.00s)
+ok  	github.com/oginoino/toca/gateway/internal/middleware	0.355s
+?   	github.com/oginoino/toca/toca-deal/internal/api/v1/routes	[no test files]
+
+### restaurado — suítes de volta ###
+ok  	github.com/oginoino/toca/gateway/internal/handlers	0.235s
+ok  	github.com/oginoino/toca/gateway/internal/middleware	0.227s
+ok  	github.com/oginoino/toca/gateway/internal/services/proxy	0.216s
+ok  	github.com/oginoino/toca/toca-deal/internal/api/v1/handlers	0.330s
+ok  	github.com/oginoino/toca/toca-deal/internal/domain/contract	0.095s
+ok  	github.com/oginoino/toca/toca-deal/internal/domain/deal	0.194s
+ok  	github.com/oginoino/toca/toca-deal/internal/domain/document	0.097s
+ok  	github.com/oginoino/toca/toca-deal/internal/repositories	0.244s
+ok  	github.com/oginoino/toca/toca-deal/internal/services	1.354s

@@ -67,7 +67,7 @@ func (h *TemplateHandler) Create(c *gin.Context) {
 	}
 
 	if err := h.service.CreateTemplate(c.Request.Context(), tpl); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -87,7 +87,7 @@ func (h *TemplateHandler) List(c *gin.Context) {
 			response.Success(c, "Templates retrieved successfully", []*contract.ContractTemplate{})
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -104,7 +104,7 @@ func (h *TemplateHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
 	tpl, err := h.service.GetTemplate(c.Request.Context(), tenantID, id)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	if tpl == nil {
@@ -145,7 +145,7 @@ func (h *TemplateHandler) Update(c *gin.Context) {
 	}
 
 	if err := h.service.UpdateTemplate(c.Request.Context(), tpl); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -161,7 +161,7 @@ func (h *TemplateHandler) Delete(c *gin.Context) {
 
 	id := c.Param("id")
 	if err := h.service.DeleteTemplate(c.Request.Context(), id, tenantID); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

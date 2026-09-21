@@ -1,0 +1,16 @@
+# go build ./... && go test ./... -count=1 — módulo toca-ops inteiro (pós-correção)
+# cwd: /Users/macbookair/toca/toca-ops   (sem OPS_REVIEW_TEST_DATABASE_URL: o teste Postgres faz skip)
+
+$ go build ./...
+(sem saída, exit 0)
+
+$ go test ./... -count=1
+?   	github.com/oginoino/toca/toca-ops/cmd/server	[no test files]
+ok  	github.com/oginoino/toca/toca-ops/internal/handlers	0.649s
+?   	github.com/oginoino/toca/toca-ops/internal/models/inspection	[no test files]
+?   	github.com/oginoino/toca/toca-ops/internal/models/key	[no test files]
+?   	github.com/oginoino/toca/toca-ops/internal/models/maintenance	[no test files]
+?   	github.com/oginoino/toca/toca-ops/internal/models/supplier	[no test files]
+ok  	github.com/oginoino/toca/toca-ops/internal/models/ticket	0.251s
+ok  	github.com/oginoino/toca/toca-ops/internal/repositories/postgres	0.229s
+ok  	github.com/oginoino/toca/toca-ops/internal/services	0.895s

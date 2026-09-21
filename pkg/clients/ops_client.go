@@ -69,9 +69,13 @@ func (c *OpsClient) CreateMaintenanceTicket(ctx context.Context, req CreateMaint
 	return response.Data, nil
 }
 
-// ListMaintenanceTicketsByProperty lists maintenance tickets for a given property
-func (c *OpsClient) ListMaintenanceTicketsByProperty(ctx context.Context, propertyID string) ([]*MaintenanceTicket, error) {
-	path := fmt.Sprintf("/api/v1/ops/internal/properties/%s/maintenance-tickets", propertyID)
+// ListMaintenanceTicketsByProperty lists maintenance tickets for a given property.
+//
+// O tenant é obrigatório (achado A3 da revisão de permissões de 2026-09-19): a
+// rota interna resolve o tenant pela credencial e recusa sem ele. O chamador é
+// quem sabe o tenant do recurso (ex.: o dono do negócio no portal do cliente).
+func (c *OpsClient) ListMaintenanceTicketsByProperty(ctx context.Context, tenantID, propertyID string) ([]*MaintenanceTicket, error) {
+	path := fmt.Sprintf("/api/v1/ops/internal/properties/%s/maintenance-tickets?tenant_id=%s", propertyID, tenantID)
 	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return nil, err

@@ -1,0 +1,17 @@
+== P1/A8 (toca-ai) — rotas do assistente sem verificação de permissão ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A8
+Comando: cd toca-ai && go test ./internal/handlers/ -run TestAIRoutes -count=1
+
+MUTAÇÃO — guards removidos (estado antigo: qualquer autenticado não-cliente
+           conversava com o agente e listava/apagava conversas)
+################################################################
+7 guards removidos
+--- FAIL: TestAIRoutes_RequireAIUse (0.43s)
+    ai_permission_a8_test.go:163: GET /api/v1/ai/tools sem `ai:use` respondeu 500: 
+FAIL
+FAIL	github.com/oginoino/toca/toca-ai/internal/handlers	2.235s
+FAIL
+
+### restaurado — suítes de volta ###
+ok  	github.com/oginoino/toca/toca-ai/internal/handlers	2.038s
+ok  	github.com/oginoino/toca/toca-ai/internal/services	1.087s

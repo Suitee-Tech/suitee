@@ -518,8 +518,12 @@ type fakeMatchRepo struct {
 	lead *lead.Lead
 }
 
-func (f *fakeMatchRepo) GetByID(_ context.Context, _ string) (*lead.Lead, error) {
+// GetByID espelha o contrato tenant-scoped do repositório real (achado C9).
+func (f *fakeMatchRepo) GetByID(_ context.Context, tenantID, _ string) (*lead.Lead, error) {
 	if f.lead == nil {
+		return nil, nil
+	}
+	if tenantID != "" && f.lead.TenantID != "" && f.lead.TenantID != tenantID {
 		return nil, nil
 	}
 	return f.lead, nil

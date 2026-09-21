@@ -1,0 +1,11 @@
+=== P1 — A5 (fonte de decisão única): verificação por mutação ===
+Data: 2026-09-19T10:28:39Z
+
+--- MUTAÇÃO: /me/permissions volta a curto-circuitar admin para o catálogo inteiro ---
+--- FAIL: TestGetEffectivePermissions_AdminNaoIgnoraMatrizSalva (0.00s)
+    settings_effective_single_source_test.go:54: DIVERGÊNCIA A5: /me/permissions concedeu leads:read a admin, mas o tenant revogou essa linha — o middleware vai negar
+--- FAIL: TestEffectivePermissionsMatchesEnforcementDecision (0.00s)
+    settings_effective_single_source_test.go:90: DIVERGÊNCIA: papel=admin permissão=leads:read listada=true aplicada=false (a tela e o enforcement precisam concordar)
+
+--- CORREÇÃO RESTAURADA ---
+ok  	github.com/oginoino/toca-core/internal/services	0.310s

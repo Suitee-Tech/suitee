@@ -196,7 +196,7 @@ func TestManualRentFinancialJourneyPostgresPreservesFundingAndReceiptComposition
 			t.Fatalf("payout funding after receipt %d: payout=%+v err=%v", i, fundedOrder, err)
 		}
 		if i == 0 {
-			if _, err := commissionService.Approve(ctx, tenantID, comm.ID); !errors.Is(err, commission.ErrFundingIncomplete) {
+			if _, err := commissionService.Approve(ctx, tenantID, comm.ID, "approver-journey"); !errors.Is(err, commission.ErrFundingIncomplete) {
 				t.Fatalf("approve partially funded commission = %v", err)
 			}
 			if err := fundedOrder.Approve("operator-1"); !errors.Is(err, payout_order.ErrFundingIncomplete) {
@@ -230,10 +230,10 @@ func TestManualRentFinancialJourneyPostgresPreservesFundingAndReceiptComposition
 			t.Fatalf("rental receipt %d journal composition = %+v", i, totals)
 		}
 		if want.ownerCents > 0 {
-			if err := transferService.Approve(ctx, tenantID, ownerTransfer.ID, "operator-1", "Operador"); err != nil {
+			if err := transferService.Approve(ctx, tenantID, ownerTransfer.ID, "approver-journey", "Aprovador"); err != nil {
 				t.Fatalf("approve rental owner transfer %d: %v", i, err)
 			}
-			if err := transferService.Process(ctx, tenantID, ownerTransfer.ID, "operator-1", "Operador"); err != nil {
+			if err := transferService.Process(ctx, tenantID, ownerTransfer.ID, "payer-journey", "Pagador"); err != nil {
 				t.Fatalf("process rental owner transfer %d: %v", i, err)
 			}
 		}

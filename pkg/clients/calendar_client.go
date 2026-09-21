@@ -188,8 +188,16 @@ func (c *CalendarClient) GetAppointment(ctx context.Context, id, tenantID string
 }
 
 // DeleteAppointment remove um appointment do calendar service.
-func (c *CalendarClient) DeleteAppointment(ctx context.Context, id string) error {
-	path := fmt.Sprintf("/api/v1/calendar/internal/appointments/%s", id)
+//
+// O tenant vai explícito porque a rota interna o resolve pela CREDENCIAL
+// (`auth.ResolveTenantForInternalRequest`, achado A3): sem ele o serviço
+// responde 400. Sem chamador hoje — a assinatura exige o tenant para que o
+// primeiro uso não repita o defeito do portal (400 traduzido em 403).
+func (c *CalendarClient) DeleteAppointment(ctx context.Context, tenantID, id string) error {
+	if strings.TrimSpace(tenantID) == "" {
+		return ErrCalendarInvalid
+	}
+	path := fmt.Sprintf("/api/v1/calendar/internal/appointments/%s?tenant_id=%s", id, url.QueryEscape(tenantID))
 	resp, err := c.BaseClient.Do(ctx, http.MethodDelete, path, nil)
 	if err != nil {
 		return err

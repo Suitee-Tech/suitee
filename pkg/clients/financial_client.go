@@ -3,9 +3,12 @@ package clients
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -21,6 +24,18 @@ type Charge struct {
 	PaidAt         *time.Time `json:"paid_at,omitempty"`
 }
 
+// ErrFinancialTenantRequired é devolvido antes de sair da rede quando o chamador
+// não informa o tenant.
+//
+// SECURITY (achado A3 da revisão de permissões de 2026-09-19): a rota interna do
+// toca-financial resolve o tenant pela CREDENCIAL
+// (`auth.ResolveTenantForInternalRequest`) e, para chamada de serviço, exige o
+// valor explícito. Falhar aqui, com mensagem própria, evita o ciclo quebrado que
+// existia: a chamada saía sem tenant, o serviço respondia 400 e o handler do
+// portal traduzia QUALQUER erro em 403 — a tela Financeiro do cliente dizia
+// "acesso negado" quando o defeito era o parâmetro ausente.
+var ErrFinancialTenantRequired = errors.New("financial: tenant_id is required for internal calls")
+
 type FinancialClient struct {
 	BaseClient *BaseClient
 }
@@ -31,32 +46,36 @@ func NewFinancialClient() *FinancialClient {
 	}
 }
 
-// ListChargesByCustomer lists charges by dealID, customerAccountID and role
-func (c *FinancialClient) ListChargesByCustomer(ctx context.Context, dealID, accountID, role string) ([]*Charge, error) {
-	path := fmt.Sprintf("/api/v1/financial/internal/deals/%s/charges?account_id=%s&role=%s", dealID, accountID, role)
-	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return nil, err
+// ListChargesByCustomer lists charges by dealID, customerAccountID and role.
+//
+// `tenantID` é o tenant do NEGÓCIO (o mesmo que o toca-deal já resolveu em
+// `findMyDeal`), não um valor vindo do navegador: o serviço de destino o valida
+// contra a credencial e recusa qualquer outro.
+func (c *FinancialClient) ListChargesByCustomer(ctx context.Context, tenantID, dealID, accountID, role string) ([]*Charge, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, ErrFinancialTenantRequired
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("financial service returned status: %d", resp.StatusCode)
+	query := url.Values{"tenant_id": {tenantID}}
+	if accountID != "" {
+		query.Set("account_id", accountID)
 	}
-
-	var response struct {
-		Data []*Charge `json:"data"`
+	if role != "" {
+		query.Set("role", role)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return nil, err
-	}
-
-	return response.Data, nil
+	return c.listCharges(ctx, "/api/v1/financial/internal/deals/"+url.PathEscape(dealID)+"/charges?"+query.Encode())
 }
 
-// ListChargesByDeal lists all charges for a deal
-func (c *FinancialClient) ListChargesByDeal(ctx context.Context, dealID string) ([]*Charge, error) {
-	path := fmt.Sprintf("/api/v1/financial/internal/deals/%s/charges", dealID)
+// ListChargesByDeal lists all charges for a deal (visão de operador, mesmo
+// tenant do negócio).
+func (c *FinancialClient) ListChargesByDeal(ctx context.Context, tenantID, dealID string) ([]*Charge, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, ErrFinancialTenantRequired
+	}
+	query := url.Values{"tenant_id": {tenantID}}
+	return c.listCharges(ctx, "/api/v1/financial/internal/deals/"+url.PathEscape(dealID)+"/charges?"+query.Encode())
+}
+
+func (c *FinancialClient) listCharges(ctx context.Context, path string) ([]*Charge, error) {
 	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return nil, err

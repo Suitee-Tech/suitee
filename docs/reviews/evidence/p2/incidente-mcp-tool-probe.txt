@@ -1,0 +1,13 @@
+sessão MCP: e4966cf1-416a-4751-b408-b6df6f546a75
+== initialize
+== tools/list
+   ferramentas anunciadas: 56
+== tools/call get_brokers
+== resposta do stream (resultados JSON-RPC)
+data: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"logging":{},"resources":{},"tools":{}},"serverInfo":{"name":"toca-mcp","version":"1.0.0"}}}
+data: {"jsonrpc":"2.0","id":2,"result":{"tools":[{"_meta":{"x-domain":"deals","x-min-role":"broker"},"annotations":{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true},"description":"Add a single item to the deal checklist (document requirement).","inputSchema":{"properties":{"category":{"description":"Category (e.g. identity, income, property, contract, other)
+data: {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\n  \"success\": true,\n  \"message\": \"Brokers retrieved successfully\",\n  \"statusCode\": 200,\n  \"data\": [\n    {\n      \"id\": \"8caad438-b6ca-4b98-9d0b-13bc5a76eea8\",\n      \"name\": \"Juliana Cabral\",\n      \"role\": \"corretor\",\n      \"avatar\": \"http://localhost:54321/storage/v1/object/public/toca-avata
+
+== limpeza
+usuário 01f7f957-74ad-491c-addb-126b7c7eeec4 removido
+scripts/review/incidente_mcp_tool_probe.sh: line 88:  1291 Terminated: 15          curl -sN -m 45 "${AUTH[@]}" "$MCP/mcp/sse" > "$SSE_LOG" 2> /dev/null

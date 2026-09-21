@@ -1,0 +1,13 @@
+== vitrine do cliente sem negócio (GET /client-portal/properties?listing_type=sale)
+status=200
+{"mensagem":"Client portal properties retrieved","quantidade":0}
+
+== overview do lead (role + recomendação viva)
+[{"lead":"Vanessa Rodrigues Melo","role":"tenant","recommended_property_id":null,"recomendado":{"title":null,"listing_type":null,"sale_price":null,"rent_price":null}}]
+
+== busca DEAL-scoped continua no toca-deal
+status=200
+{"mensagem":"Properties retrieved successfully","quantidade":0}
+
+== limpeza
+usuário 86211f3c-0370-4407-b65a-581481bbfc12 removido

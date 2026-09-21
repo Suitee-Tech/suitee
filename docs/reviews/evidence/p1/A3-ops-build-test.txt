@@ -1,0 +1,13 @@
+$ cd toca-ops && go build ./... && go test ./... -count=1
+# 2026-09-19T11:00:41Z
+BUILD OK (exit 0)
+?   	github.com/oginoino/toca/toca-ops/cmd/server	[no test files]
+ok  	github.com/oginoino/toca/toca-ops/internal/handlers	0.960s
+?   	github.com/oginoino/toca/toca-ops/internal/models/inspection	[no test files]
+?   	github.com/oginoino/toca/toca-ops/internal/models/key	[no test files]
+?   	github.com/oginoino/toca/toca-ops/internal/models/maintenance	[no test files]
+?   	github.com/oginoino/toca/toca-ops/internal/models/supplier	[no test files]
+ok  	github.com/oginoino/toca/toca-ops/internal/models/ticket	0.165s
+ok  	github.com/oginoino/toca/toca-ops/internal/repositories/postgres	0.249s
+ok  	github.com/oginoino/toca/toca-ops/internal/services	0.983s
+TEST EXIT=0

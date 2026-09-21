@@ -208,6 +208,7 @@ services:
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - STORAGE_PROVIDER=supabase
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:${FRONTEND_PORT:-3000}}
       - REDIS_URI=${REDIS_URI}
@@ -258,6 +259,7 @@ services:
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - STORAGE_PROVIDER=supabase
       - S3_ENDPOINT=${S3_ENDPOINT:-minio:9000}
@@ -266,12 +268,17 @@ services:
       - S3_SECRET_KEY=${S3_SECRET_KEY:-minioadmin}
       - S3_REGION=${S3_REGION:-us-east-1}
       - S3_USE_SSL=${S3_USE_SSL:-false}
+      # A5: invalidação do cache de permissões ao salvar a matriz. Opcional —
+      # sem isto a revogação propaga apenas pelo TTL de 30s dos consumidores.
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
       rabbitmq:
         condition: service_healthy
       minio:
         condition: service_started
       toca-signature:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     volumes:
       - uploads_data:/uploads
@@ -293,6 +300,7 @@ services:
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8083
+      - FINANCIAL_ADJUSTMENT_APPROVAL_THRESHOLD_BRL=${FINANCIAL_ADJUSTMENT_APPROVAL_THRESHOLD_BRL:-5000}
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_financial
@@ -311,6 +319,7 @@ services:
       - S3_USE_SSL=${S3_USE_SSL:-false}
       - STORAGE_DIR=/uploads
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - PAYMENT_GATEWAY_API_KEY=${PAYMENT_GATEWAY_API_KEY}
       - ABACATEPAY_WEBHOOK_SECRET=${ABACATEPAY_WEBHOOK_SECRET}
       - ABACATEPAY_WEBHOOK_ALLOWED_IPS=${ABACATEPAY_WEBHOOK_ALLOWED_IPS}
@@ -354,6 +363,7 @@ services:
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - AUTH_SERVICE_URL=http://toca-auth:8081
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - CORE_SERVICE_URL=http://toca-core:8082
       - CALENDAR_SERVICE_URL=http://toca-calendar:8088
@@ -391,6 +401,7 @@ services:
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - AUTH_SERVICE_URL=http://toca-auth:8081
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - STORAGE_PROVIDER=supabase
       - S3_ENDPOINT=${S3_ENDPOINT:-minio:9000}
@@ -431,6 +442,7 @@ services:
     ports:
       - "${SIGNATURE_PORT:-8093}:8093"
     environment:
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8093
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
@@ -442,12 +454,14 @@ services:
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - DEAL_SERVICE_URL=http://toca-deal:8085
       - CORE_SERVICE_URL=http://toca-core:8082
       - CLICKSIGN_BASE_URL=${CLICKSIGN_BASE_URL:-https://sandbox.clicksign.com}
       - CLICKSIGN_ACCESS_TOKEN=${CLICKSIGN_ACCESS_TOKEN}
       - CLICKSIGN_WEBHOOK_SECRET=${CLICKSIGN_WEBHOOK_SECRET}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}
       - CLICKSIGN_ENVIRONMENT=${CLICKSIGN_ENVIRONMENT:-sandbox}
       - CLICKSIGN_WEBHOOK_ALLOWED_IPS=${CLICKSIGN_WEBHOOK_ALLOWED_IPS:-3.232.199.65,34.204.113.69}
       # Used to derive the public webhook URL the operator registers in
@@ -510,6 +524,7 @@ services:
     ports:
       - "${COMM_PORT}:8086"
     environment:
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8086
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
@@ -523,6 +538,7 @@ services:
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - STORAGE_PROVIDER=supabase
       - S3_ENDPOINT=${S3_ENDPOINT:-minio:9000}
       - S3_PUBLIC_ENDPOINT=${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
@@ -558,6 +574,7 @@ services:
     ports:
       - "${OPS_PORT}:8087"
     environment:
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8087
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
@@ -572,6 +589,7 @@ services:
       - STORAGE_PROVIDER=supabase
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -591,6 +609,7 @@ services:
     ports:
       - "${CALENDAR_PORT}:8088"
     environment:
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8088
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
@@ -603,6 +622,7 @@ services:
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -622,6 +642,7 @@ services:
     ports:
       - "${PORTAL_PORT}:8089"
     environment:
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8089
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
@@ -633,6 +654,7 @@ services:
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - CORE_SERVICE_URL=http://toca-core:8082
       - CRM_SERVICE_URL=http://toca-crm:8084
@@ -660,12 +682,19 @@ services:
       dockerfile: gateway/Dockerfile
     ports:
       - "${GATEWAY_PORT}:8080"
+      # P2/B1: o scrape de métricas fica num listener interno. Em produção/beta
+      # esta porta NÃO é publicada (só a toca-network alcança); localmente ela é
+      # exposta para conveniência do desenvolvedor.
+      - "${GATEWAY_METRICS_PORT:-9091}:9091"
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8080
+      - GATEWAY_METRICS_PORT=9091
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:${FRONTEND_PORT:-3000}}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - AUTH_SERVICE_URL=http://toca-auth:8081
       - CORE_SERVICE_URL=http://toca-core:8082
       - FINANCIAL_SERVICE_URL=http://toca-financial:8083
@@ -718,6 +747,13 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8090
       - GATEWAY_URL=http://gateway:8080
+      # As rotas /mcp/* passaram a validar o JWT do usuário com o mesmo
+      # middleware dos outros serviços (P0/C7). Sem a URL do Supabase o
+      # `pkgAuth.InitJWKS` falha e o grupo inteiro responde 401 — o painel de IA
+      # anunciava "Servidor MCP desconectado" e nenhuma ferramenta ficava
+      # disponível. O `docker-compose.prod.yml` já passava esta variável; o stack
+      # local não, então o endurecimento do C7 quebrou o MCP só no dev.
+      - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
     depends_on:
       gateway:
         condition: service_healthy
@@ -741,6 +777,7 @@ services:
       dockerfile: Dockerfile
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
     volumes:
       - docling_models:/root/.cache
     mem_limit: ${OCR_MEMORY_LIMIT:-4g}
@@ -761,12 +798,14 @@ services:
     ports:
       - "${AI_PORT:-8092}:8092"
     environment:
+      - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8092
       - DATABASE_URI=${DATABASE_URI:?required}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:?required}
       - SUPABASE_JWKS_URL=${SUPABASE_JWKS_URL:?required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?required}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:?required}
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
       - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-v4-flash}

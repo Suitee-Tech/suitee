@@ -30,9 +30,27 @@ func (r *inspectionRepository) Create(ctx context.Context, i *inspection.Inspect
 	return r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt)
 }
 
-func (r *inspectionRepository) GetByID(ctx context.Context, id string) (*inspection.Inspection, error) {
+// inspectionGetByIDQuery é tenant-scoped de propósito (auditoria C8): a tabela
+// é chaveada por id, mas a autorização é por tenant. A query anterior filtrava
+// apenas por id, de modo que qualquer principal autenticado lia — e, via
+// POST /inspections/:id/generate-laudo, sobrescrevia — a vistoria de outro
+// tenant. O tenant vem sempre do chamador, nunca do registro carregado.
+const inspectionGetByIDQuery = `SELECT metadata FROM ops.inspections WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`
+
+// GetByID devolve a vistoria apenas quando ela pertence a tenantID. Sem tenant
+// (ou sem id) falha fechado: retorna erro antes de tocar no banco, em vez de
+// cair em uma busca sem escopo.
+func (r *inspectionRepository) GetByID(ctx context.Context, tenantID, id string) (*inspection.Inspection, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return nil, fmt.Errorf("inspection not found: tenant context required")
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("inspection not found: id required")
+	}
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.inspections WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, inspectionGetByIDQuery, id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("inspection not found: %w", err)
 	}
@@ -114,7 +132,17 @@ func (r *inspectionRepository) List(ctx context.Context, f inspection.ListFilter
 	return out, total, nil
 }
 
-func (r *inspectionRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.inspections SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
+func (r *inspectionRepository) Delete(ctx context.Context, tenantID, id string) error {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		// Fail-closed: sem tenant não há escrita a fazer (mesma decisão do
+		// GetByID desta tabela).
+		return fmt.Errorf("inspection not found: tenant context required")
+	}
+	// P2/item 36: a escrita carrega o tenant. Antes o handler fazia um GetByID
+	// escopado e chamava Delete(id) — a segurança dependia do chamador, e uma
+	// regressão de wiring (ou um novo call site) apagava a vistoria de outro
+	// tenant.
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.inspections SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
 	return err
 }

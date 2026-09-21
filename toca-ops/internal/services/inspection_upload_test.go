@@ -28,8 +28,14 @@ func newStubRepo(seed *inspection.Inspection) *stubInspectionRepo {
 	return r
 }
 
-func (r *stubInspectionRepo) GetByID(_ context.Context, id string) (*inspection.Inspection, error) {
-	return r.store[id], nil
+// GetByID espelha o repositório Postgres: só devolve o registro quando ele é do
+// tenant pedido; tenant vazio ou estrangeiro resulta em "não encontrado".
+func (r *stubInspectionRepo) GetByID(_ context.Context, tenantID, id string) (*inspection.Inspection, error) {
+	rec, ok := r.store[id]
+	if !ok || rec == nil || rec.TenantID != tenantID {
+		return nil, nil
+	}
+	return rec, nil
 }
 
 func (r *stubInspectionRepo) Update(_ context.Context, insp *inspection.Inspection) error {
@@ -139,7 +145,7 @@ func TestUploadFindingPhotos_HappyPath(t *testing.T) {
 		t.Errorf("expected .jpg extension, got %s", store.uploads[0].Filename)
 	}
 
-	stored, _ := repo.GetByID(context.Background(), "insp-1")
+	stored, _ := repo.GetByID(context.Background(), "tenant-A", "insp-1")
 	if got := len(stored.Findings[0].Photos); got != 2 {
 		t.Errorf("expected 2 photos persisted in Finding, got %d", got)
 	}
@@ -264,7 +270,7 @@ func TestUploadFindingPhotos_PartialFailure_KeepsOthers(t *testing.T) {
 	if len(urls.URLs) != 2 {
 		t.Errorf("expected 2 URLs (one main-upload failure), got %d", len(urls.URLs))
 	}
-	stored, _ := repo.GetByID(context.Background(), "insp-1")
+	stored, _ := repo.GetByID(context.Background(), "tenant-A", "insp-1")
 	if got := len(stored.Findings[0].Photos); got != 2 {
 		t.Errorf("expected 2 photos persisted, got %d", got)
 	}
@@ -288,7 +294,7 @@ func TestUploadFindingPhotos_ThumbnailFailure_PhotoStillPersists(t *testing.T) {
 	if len(urls.URLs) != 1 {
 		t.Errorf("expected 1 photo URL even with thumb failure, got %d", len(urls.URLs))
 	}
-	stored, _ := repo.GetByID(context.Background(), "insp-1")
+	stored, _ := repo.GetByID(context.Background(), "tenant-A", "insp-1")
 	if len(stored.Findings[0].Photos) != 1 {
 		t.Fatalf("expected 1 photo persisted, got %d", len(stored.Findings[0].Photos))
 	}
@@ -313,7 +319,7 @@ func TestUploadFindingPhotos_ThumbnailsPersistAlongsidePhotos(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UploadFindingPhotos: %v", err)
 	}
-	stored, _ := repo.GetByID(context.Background(), "insp-1")
+	stored, _ := repo.GetByID(context.Background(), "tenant-A", "insp-1")
 	if got := len(stored.Findings[0].Photos); got != 2 {
 		t.Fatalf("expected 2 photos, got %d", got)
 	}

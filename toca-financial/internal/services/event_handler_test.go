@@ -134,7 +134,7 @@ func (m *mockChargeRepo) ListPendingPastDue(ctx context.Context, tenantID string
 func (m *mockChargeRepo) ListDistinctTenantIDs(ctx context.Context) ([]string, error) {
 	return nil, nil
 }
-func (m *mockChargeRepo) ListByDealAndCustomer(ctx context.Context, dealID, accountID, role string) ([]*charge.Charge, error) {
+func (m *mockChargeRepo) ListByDealAndCustomer(ctx context.Context, tenantID, dealID, accountID, role string) ([]*charge.Charge, error) {
 	return nil, nil
 }
 func (m *mockChargeRepo) UpdateStatus(ctx context.Context, id string, status charge.Status, paidAt *time.Time, paidAmount *float64, paymentMethod string) error {
@@ -265,7 +265,7 @@ func (r *recordingChargeRepo) ListPendingPastDue(_ context.Context, _ string) ([
 func (r *recordingChargeRepo) ListDistinctTenantIDs(_ context.Context) ([]string, error) {
 	return nil, nil
 }
-func (r *recordingChargeRepo) ListByDealAndCustomer(_ context.Context, _ string, _ string, _ string) ([]*charge.Charge, error) {
+func (r *recordingChargeRepo) ListByDealAndCustomer(_ context.Context, _ string, _ string, _ string, _ string) ([]*charge.Charge, error) {
 	return nil, nil
 }
 func (r *recordingChargeRepo) UpdateStatus(_ context.Context, _ string, _ charge.Status, _ *time.Time, _ *float64, _ string) error {

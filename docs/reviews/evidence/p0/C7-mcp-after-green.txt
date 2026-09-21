@@ -1,0 +1,71 @@
+=== C7 toca-mcp — DEPOIS da correção: suíte de autenticação verde ===
+$ cd /Users/macbookair/toca/toca-mcp && go test -count=1 -v -run 'TestProbesDeInfra|TestPreflight|TestMCPSSE|TestMCPMessages|TestTenantEPapel|TestPapelSemEscrita|TestAppMetadataUserRole|TestRankDos|TestRequireMinRole|TestVerifiedSessionContext' ./...
+
+=== RUN   TestProbesDeInfraContinuamPublicos
+--- PASS: TestProbesDeInfraContinuamPublicos (0.01s)
+=== RUN   TestPreflightContinuaLiberado
+--- PASS: TestPreflightContinuaLiberado (0.00s)
+=== RUN   TestMCPSSERejeitaTokenNaoVerificado
+=== RUN   TestMCPSSERejeitaTokenNaoVerificado/sem_token
+=== RUN   TestMCPSSERejeitaTokenNaoVerificado/token_que_não_é_JWT
+=== RUN   TestMCPSSERejeitaTokenNaoVerificado/payload_forjado_com_papel_admin_e_assinatura_lixo
+=== RUN   TestMCPSSERejeitaTokenNaoVerificado/assinatura_adulterada_de_token_legítimo
+=== RUN   TestMCPSSERejeitaTokenNaoVerificado/token_assinado_por_chave_desconhecida
+=== RUN   TestMCPSSERejeitaTokenNaoVerificado/token_expirado
+=== RUN   TestMCPSSERejeitaTokenNaoVerificado/token_verificado_sem_tenant
+--- PASS: TestMCPSSERejeitaTokenNaoVerificado (0.19s)
+    --- PASS: TestMCPSSERejeitaTokenNaoVerificado/sem_token (0.00s)
+    --- PASS: TestMCPSSERejeitaTokenNaoVerificado/token_que_não_é_JWT (0.00s)
+    --- PASS: TestMCPSSERejeitaTokenNaoVerificado/payload_forjado_com_papel_admin_e_assinatura_lixo (0.00s)
+    --- PASS: TestMCPSSERejeitaTokenNaoVerificado/assinatura_adulterada_de_token_legítimo (0.00s)
+    --- PASS: TestMCPSSERejeitaTokenNaoVerificado/token_assinado_por_chave_desconhecida (0.00s)
+    --- PASS: TestMCPSSERejeitaTokenNaoVerificado/token_expirado (0.00s)
+    --- PASS: TestMCPSSERejeitaTokenNaoVerificado/token_verificado_sem_tenant (0.00s)
+=== RUN   TestMCPMessagesRejeitaTokenNaoVerificado
+=== RUN   TestMCPMessagesRejeitaTokenNaoVerificado/sem_token
+=== RUN   TestMCPMessagesRejeitaTokenNaoVerificado/payload_forjado
+=== RUN   TestMCPMessagesRejeitaTokenNaoVerificado/assinatura_adulterada
+--- PASS: TestMCPMessagesRejeitaTokenNaoVerificado (0.11s)
+    --- PASS: TestMCPMessagesRejeitaTokenNaoVerificado/sem_token (0.00s)
+    --- PASS: TestMCPMessagesRejeitaTokenNaoVerificado/payload_forjado (0.00s)
+    --- PASS: TestMCPMessagesRejeitaTokenNaoVerificado/assinatura_adulterada (0.00s)
+=== RUN   TestMCPSSEAceitaTokenVerificado
+--- PASS: TestMCPSSEAceitaTokenVerificado (0.02s)
+=== RUN   TestTenantEPapelVemDasClaimsVerificadas
+--- PASS: TestTenantEPapelVemDasClaimsVerificadas (0.07s)
+=== RUN   TestPapelSemEscritaNaoAlcancaToolsDeEscrita
+--- PASS: TestPapelSemEscritaNaoAlcancaToolsDeEscrita (0.04s)
+=== RUN   TestAppMetadataUserRoleNaoConcedeRank
+--- PASS: TestAppMetadataUserRoleNaoConcedeRank (0.08s)
+=== RUN   TestRankDosPapeisFuncionais
+=== RUN   TestRankDosPapeisFuncionais/admin_funcional_alcança_escrita
+=== RUN   TestRankDosPapeisFuncionais/gestor_alcança_escrita
+=== RUN   TestRankDosPapeisFuncionais/operacoes_alcança_escrita
+=== RUN   TestRankDosPapeisFuncionais/corretor_alcança_escrita
+=== RUN   TestRankDosPapeisFuncionais/perfil_owner_é_root
+=== RUN   TestRankDosPapeisFuncionais/perfil_admin_é_root
+=== RUN   TestRankDosPapeisFuncionais/cliente_fica_em_leitura
+=== RUN   TestRankDosPapeisFuncionais/auditor_fica_em_leitura
+=== RUN   TestRankDosPapeisFuncionais/financeiro_fica_em_leitura
+=== RUN   TestRankDosPapeisFuncionais/token_só_com_role_authenticated
+=== RUN   TestRankDosPapeisFuncionais/service_role
+=== RUN   TestRankDosPapeisFuncionais/anon_não_tem_rank
+--- PASS: TestRankDosPapeisFuncionais (0.00s)
+    --- PASS: TestRankDosPapeisFuncionais/admin_funcional_alcança_escrita (0.00s)
+    --- PASS: TestRankDosPapeisFuncionais/gestor_alcança_escrita (0.00s)
+    --- PASS: TestRankDosPapeisFuncionais/operacoes_alcança_escrita (0.00s)
+    --- PASS: TestRankDosPapeisFuncionais/corretor_alcança_escrita (0.00s)
+    --- PASS: TestRankDosPapeisFuncionais/perfil_owner_é_root (0.00s)
+    --- PASS: TestRankDosPapeisFuncionais/perfil_admin_é_root (0.00s)
+    --- PASS: TestRankDosPapeisFuncionais/cliente_fica_em_leitura (0.00s)
+    --- PASS: TestRankDosPapeisFuncionais/auditor_fica_em_leitura (0.00s)
+    --- PASS: TestRankDosPapeisFuncionais/financeiro_fica_em_leitura (0.00s)
+    --- PASS: TestRankDosPapeisFuncionais/token_só_com_role_authenticated (0.00s)
+    --- PASS: TestRankDosPapeisFuncionais/service_role (0.00s)
+    --- PASS: TestRankDosPapeisFuncionais/anon_não_tem_rank (0.00s)
+=== RUN   TestRequireMinRoleUsaRankVerificado
+--- PASS: TestRequireMinRoleUsaRankVerificado (0.00s)
+=== RUN   TestVerifiedSessionContextIgnoraHeaderDeTenant
+--- PASS: TestVerifiedSessionContextIgnoraHeaderDeTenant (0.00s)
+PASS
+ok  	toca-mcp	0.844s

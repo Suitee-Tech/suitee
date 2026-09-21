@@ -212,10 +212,10 @@ func TestCalculateLastMonthAmount(t *testing.T) {
 	t.Parallel()
 	monthly := int64(100000)
 	cases := []struct {
-		name    string
-		end     time.Time
-		policy  ProRataPolicy
-		want    int64
+		name   string
+		end    time.Time
+		policy ProRataPolicy
+		want   int64
 	}{
 		{"31-day month partial end", time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC), ProRataPolicyActualActual, 32258},
 		{"28-day month partial end", time.Date(2026, 2, 15, 0, 0, 0, 0, time.UTC), ProRataPolicyActualActual, 53571},

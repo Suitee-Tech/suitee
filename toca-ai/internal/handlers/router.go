@@ -8,6 +8,7 @@ import (
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	pkgauth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
@@ -19,6 +20,10 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *C
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
 
+	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
+	// compartilhada, sem allowlist de tenant) — em produção isso é alarme.
+	pkgauth.LogServiceKeyRollout()
+
 	_ = validation.InitGin()
 
 	r := gin.New()
@@ -27,7 +32,8 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *C
 
 	appEnv := os.Getenv("APP_ENV")
 	appMode := os.Getenv("APP_MODE")
-	isRelease := appMode == "release" || appEnv == "production" || appEnv == "prod"
+	// P2/M16: critério único de release (pkg/config), sem cópias divergentes.
+	isRelease := config.IsReleaseEnv(appEnv, appMode)
 	allowedOrigins := os.Getenv("AI_ALLOWED_ORIGINS")
 	if allowedOrigins == "" {
 		allowedOrigins = os.Getenv("CORS_ALLOWED_ORIGINS")
@@ -118,19 +124,29 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *C
 	authMiddleware := pkgauth.Middleware(pkgauth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL})
 	v1.Use(authMiddleware, pkgauth.RejectFunctionalRole("cliente"))
 
+	// P1/A8: as rotas do assistente não tinham NENHUMA verificação de permissão —
+	// qualquer autenticado não-`cliente` conversava com o agente e listava/apagava
+	// conversas. `ai:use` nomeia a capacidade (o default espelha a população que já
+	// tem o painel no layout, então ninguém perde acesso) e passa a ser revogável
+	// por tenant. A autorização POR TOOL continua pendente: cada tool do agente
+	// toca um domínio (leads, deals, financeiro) e mereceria a permissão daquele
+	// domínio — registrado em docs/reviews/evidence/p1/A8-ai-portal.md.
+	permissionProvider := pkgauth.NewCorePermissionProvider(clients.NewCoreClient())
+	requireAIUse := pkgauth.RequirePermission(permissionProvider, "ai:use")
+
 	v1.GET("/ai/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-ai"})
 	})
-	v1.GET("/ai/tools", chatHandler.Tools)
-	v1.POST("/ai/chat", chatHandler.Chat)
-	v1.GET("/ai/suggestions", suggestionsHandler.Suggestions)
+	v1.GET("/ai/tools", requireAIUse, chatHandler.Tools)
+	v1.POST("/ai/chat", requireAIUse, chatHandler.Chat)
+	v1.GET("/ai/suggestions", requireAIUse, suggestionsHandler.Suggestions)
 
 	ai := v1.Group("/ai")
 	{
-		ai.GET("/conversations", convHandler.List)
-		ai.DELETE("/conversations", convHandler.Clear)
-		ai.DELETE("/conversations/:id", convHandler.Delete)
-		ai.GET("/conversations/:id/messages", convHandler.ListMessages)
+		ai.GET("/conversations", requireAIUse, convHandler.List)
+		ai.DELETE("/conversations", requireAIUse, convHandler.Clear)
+		ai.DELETE("/conversations/:id", requireAIUse, convHandler.Delete)
+		ai.GET("/conversations/:id/messages", requireAIUse, convHandler.ListMessages)
 	}
 
 	// Rotas internas (serviço-a-serviço), autenticadas por X-Internal-Key em vez

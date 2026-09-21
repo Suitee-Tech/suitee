@@ -118,6 +118,12 @@ export function Onboarding() {
 
       if (status === 409) {
         setError("Já existe uma empresa cadastrada com esse CNPJ. Se essa empresa é sua, solicite acesso ao administrador.");
+      } else if (status === 403) {
+        // Negação de autorização (ex.: papel `cliente`, que fica fora da
+        // superfície de operador). Sem este ramo a tela caía no fallback abaixo
+        // e exibia a mensagem crua do backend — "permission denied: insufficient
+        // permissions" — em inglês, no meio de uma UI em português.
+        setError("Sua conta não tem permissão para criar a imobiliária. Fale com o administrador.");
       } else if (isNetworkError) {
         setError("Sem conexão com o servidor. Verifique sua internet e tente novamente.");
       } else if (status && status >= 500) {

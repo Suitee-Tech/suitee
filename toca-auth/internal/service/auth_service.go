@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/oginoino/toca-auth/internal/app"
@@ -18,6 +19,7 @@ import (
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 )
@@ -31,7 +33,6 @@ type AuthService struct {
 	accountRepo        account.Repository
 	credentialRepo     auth.Repository
 	invitationRepo     invitation.Repository
-	passwordResetRepo  auth.PasswordResetRepository
 	preferencesRepo    preferences.Repository
 	tenantSettingsRepo TenantSettingsRepository
 	storage            storage.Service
@@ -39,6 +40,8 @@ type AuthService struct {
 	config             *app.Config
 	redis              otpStore
 	supabaseAuth       supabaseauth.Client
+	// otpLimiter aplica a cota POR CONTATO do /auth/otp/request (M14).
+	otpLimiter *OTPContactLimiter
 }
 
 type otpStore interface {
@@ -52,7 +55,6 @@ func NewAuthService(
 	accRepo account.Repository,
 	credRepo auth.Repository,
 	inviteRepo invitation.Repository,
-	pwdResetRepo auth.PasswordResetRepository,
 	prefsRepo preferences.Repository,
 	tenantSettingsRepo TenantSettingsRepository,
 	storageService storage.Service,
@@ -61,11 +63,10 @@ func NewAuthService(
 	redis otpStore,
 	supabaseClient supabaseauth.Client,
 ) *AuthService {
-	return &AuthService{
+	svc := &AuthService{
 		accountRepo:        accRepo,
 		credentialRepo:     credRepo,
 		invitationRepo:     inviteRepo,
-		passwordResetRepo:  pwdResetRepo,
 		preferencesRepo:    prefsRepo,
 		tenantSettingsRepo: tenantSettingsRepo,
 		storage:            storageService,
@@ -74,7 +75,27 @@ func NewAuthService(
 		redis:              redis,
 		supabaseAuth:       supabaseClient,
 	}
+	// M14: cota por contato do OTP. Usa o mesmo store do OTP (Redis quando
+	// configurado) e cai para memória do processo quando não há.
+	svc.otpLimiter = NewOTPContactLimiter(redis)
+	return svc
 }
+
+// contactLimiter devolve o limitador por contato, criando um default em memória
+// quando o serviço não passou pelo construtor (M14: a cota não pode depender de
+// wiring — um AuthService montado à mão continua limitado).
+func (s *AuthService) contactLimiter() *OTPContactLimiter {
+	if s != nil && s.otpLimiter != nil {
+		return s.otpLimiter
+	}
+	defaultOTPLimiterOnce.Do(func() { defaultOTPLimiter = NewOTPContactLimiter(nil) })
+	return defaultOTPLimiter
+}
+
+var (
+	defaultOTPLimiterOnce sync.Once
+	defaultOTPLimiter     *OTPContactLimiter
+)
 
 func (s *AuthService) GetUserInfo(ctx context.Context, userID string) (*account.Account, error) {
 	return s.accountRepo.GetByID(ctx, userID)
@@ -238,9 +259,28 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 	}
 
 	appMeta := map[string]interface{}{
-		"tenant_id": acc.ID,
-		"type":      string(acc.Type),
+		// P2/M9: identidade em claim própria. `tenant_id` continua sendo o escopo
+		// (aqui, a conta pessoal até um switch-context escolher a empresa).
+		"account_id": acc.ID,
+		"tenant_id":  acc.ID,
+		"type":       string(acc.Type),
 	}
+	// P2/M7: `IsActive` era escrito `true` no cadastro e NUNCA lido — não havia
+	// como bloquear um usuário sem apagar a conta (o fluxo LGPD marcava inativo e
+	// o login seguia funcionando). A checagem vem antes de tocar app_metadata: a
+	// conta desativada não recebe token novo nem sessão renovada.
+	if acc.Individual != nil && !acc.Individual.IsActive {
+		audit.Record(ctx, audit.Entry{
+			Action:     "auth.login_denied_inactive",
+			EntityType: "auth",
+			EntityID:   session.UserID,
+			Metadata:   map[string]any{"reason": "account_inactive"},
+		})
+		logger.Warn("auth.login_denied_inactive",
+			"event", "auth.login_denied_inactive", "account_id", session.UserID)
+		return nil, ErrAccountInactive
+	}
+
 	if err := s.supabaseAuth.UpdateAppMetadata(ctx, session.UserID, appMeta); err != nil {
 		return nil, err
 	}
@@ -301,9 +341,17 @@ func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginReques
 		}
 	}
 
+	// P2/M7: mesma checagem do login por senha.
+	if acc.Individual != nil && !acc.Individual.IsActive {
+		logger.Warn("auth.login_denied_inactive",
+			"event", "auth.login_denied_inactive", "account_id", session.UserID, "method", "oauth")
+		return nil, ErrAccountInactive
+	}
+
 	appMeta := map[string]interface{}{
-		"tenant_id": acc.ID,
-		"type":      string(acc.Type),
+		"account_id": acc.ID, // P2/M9: identidade em claim própria
+		"tenant_id":  acc.ID,
+		"type":       string(acc.Type),
 	}
 	if err := s.supabaseAuth.UpdateAppMetadata(ctx, session.UserID, appMeta); err != nil {
 		return nil, err
@@ -322,6 +370,13 @@ func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginReques
 
 // RefreshToken generates a new token pair from a valid refresh token.
 // isPortal specifies if the request is coming from the portal endpoint.
+// P2/M7 — sentinelas de vínculo/conta inativos. O handler mapeia para 403 (e não
+// 500/400) para que a UI distinga "bloqueado" de "erro interno".
+var (
+	ErrAccountInactive    = errors.New("account deactivated")
+	ErrMembershipInactive = errors.New("membership suspended")
+)
+
 func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, isPortal ...bool) (*auth.TokenPair, error) {
 	if s.supabaseAuth == nil {
 		return nil, errors.New("supabase auth not configured")
@@ -330,6 +385,18 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshTokenStr string, 
 	session, err := s.supabaseAuth.RefreshToken(ctx, refreshTokenStr)
 	if err != nil {
 		return nil, err
+	}
+
+	// P0/A15 (reauditoria de 2026-09-20): o refresh reemite o `app_metadata` que
+	// está no Supabase — e a remoção de membro não o limpa. Sem esta revalidação
+	// o ex-membro volta a entrar quando a marca do A15 expira. Ver
+	// membership_refresh.go. O portal tem modelo de vínculo próprio (lead/deal,
+	// não CompanyMember), então a checagem vale só para o contexto de operador.
+	portal := len(isPortal) > 0 && isPortal[0]
+	if !portal {
+		if err := s.assertMembershipOnRefresh(ctx, session); err != nil {
+			return nil, err
+		}
 	}
 
 	return &auth.TokenPair{
@@ -362,15 +429,33 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID, refr
 	}
 
 	isMember := false
+	memberActive := false
 	for _, member := range companyAcc.Company.Members {
 		if member.AccountID == userID {
 			isMember = true
+			memberActive = member.Active()
 			break
 		}
 	}
 
 	if !isMember {
 		return nil, errors.New("user is not a member of this company")
+	}
+
+	// P2/M7: vínculo suspenso não recebe token novo. Sem isto, o usuário
+	// suspenso voltaria a entrar trocando de contexto (a marca de revogação
+	// cobre o token vigente, não a emissão de um novo).
+	if !memberActive {
+		audit.Record(ctx, audit.Entry{
+			Action:     "auth.switch_context_denied_inactive_member",
+			EntityType: "company_member",
+			EntityID:   userID,
+			Metadata:   map[string]any{"company_id": companyID},
+		})
+		logger.Warn("auth.switch_context_denied_inactive_member",
+			"event", "auth.switch_context_denied_inactive_member",
+			"company_id", companyID, "account_id", userID)
+		return nil, ErrMembershipInactive
 	}
 
 	// 3. Determine role/profile in the specific company
@@ -423,6 +508,10 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID, refr
 	}
 
 	appMeta := map[string]interface{}{
+		// P2/M9: identidade (conta local) e tenant são coisas diferentes — é
+		// exatamente aqui que elas se separam para o `cliente` convidado por uma
+		// empresa (antes a identidade dele virava o id da empresa).
+		"account_id":         userID,
 		"tenant_id":          companyID,
 		"permission":         permission,
 		"functional_role":    functionalRole,
@@ -560,6 +649,33 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 		return errors.New("supabase auth not configured")
 	}
 
+	contact = strings.TrimSpace(contact)
+
+	// M14: cota POR CONTATO antes de qualquer envio. O limite de borda é por IP;
+	// este é o que protege o titular (e o custo de envio) quando o atacante
+	// rotaciona IP mantendo o alvo. `contactLimiter()` nunca devolve nil: um
+	// serviço montado fora do construtor continua com a cota valendo (a proteção
+	// não depende de wiring).
+	if limiter := s.contactLimiter(); !limiter.Allow(ctx, contact) {
+		limit, window := limiter.Limit()
+		audit.Record(ctx, audit.Entry{
+			Action:     "auth.otp_rate_limited",
+			EntityType: "auth",
+			EntityID:   contactRateLimitKey(contact),
+			Metadata: map[string]any{
+				"method":       method,
+				"limit":        limit,
+				"window":       window.String(),
+				"contact_hash": contactRateLimitKey(contact),
+				"reason":       "contact_rate_limit",
+			},
+		})
+		logger.Warn("auth.otp_rate_limited",
+			"event", "auth.otp_rate_limited", "method", method,
+			"limit", limit, "window", window.String())
+		return ErrOTPRateLimited
+	}
+
 	if method == "email" {
 		acc, err := s.lookupClientByContact(ctx, contact)
 		if err != nil {
@@ -583,7 +699,27 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 	}
 	if method == "whatsapp" {
 		phone := normalizePhone(contact)
-		return s.supabaseAuth.SendOTP(ctx, "", phone, "whatsapp")
+
+		// M14 — gate de existência: só envia para contato que JÁ é cliente (conta
+		// criada pelo convite/ensure-client). Antes, o ramo WhatsApp mandava o OTP
+		// com `create_user=true` para qualquer número — o Supabase criava usuário
+		// para telefone arbitrário, pagando envio e poluindo a base.
+		//
+		// Contato desconhecido recebe a MESMA resposta genérica de sucesso (não
+		// confirma existência e não gera custo).
+		acc, err := s.lookupClientByContact(ctx, phone)
+		if err != nil {
+			return errors.New("failed to process request")
+		}
+		if acc == nil {
+			logger.Info("auth.otp_skipped_unknown_contact",
+				"event", "auth.otp_skipped_unknown_contact", "method", method,
+				"contact_hash", contactRateLimitKey(contact))
+			return nil
+		}
+		// `create_user=false`: a conta já existe, então o Supabase não deve criar
+		// outra identidade para o mesmo telefone.
+		return s.supabaseAuth.SendOTP(ctx, "", phone, "whatsapp", false)
 	}
 	return errors.New("unsupported otp method")
 }
@@ -657,6 +793,11 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 	}
 
 	appMeta := map[string]interface{}{
+		// P2/M9: aqui `acc.ID` é a CONTA LOCAL do cliente (não uma empresa). Ela
+		// vai na claim de identidade; o tenant do cliente sem empresa é a própria
+		// conta (comportamento preservado), mas quem lê identidade não depende
+		// mais disso.
+		"account_id":      acc.ID,
 		"tenant_id":       acc.ID,
 		"permission":      "",
 		"functional_role": "cliente",

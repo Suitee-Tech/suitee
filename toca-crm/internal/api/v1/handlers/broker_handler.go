@@ -112,7 +112,7 @@ func (h *BrokerHandler) Create(c *gin.Context) {
 	}
 
 	if err := h.repo.Create(c.Request.Context(), b); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -202,7 +202,7 @@ func (h *BrokerHandler) List(c *gin.Context) {
 			response.Paginated(c, "Brokers retrieved successfully", []dto.BrokerResponse{}, page, int(limit), 0)
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -212,7 +212,14 @@ func (h *BrokerHandler) List(c *gin.Context) {
 
 func (h *BrokerHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	b, err := h.repo.GetByID(c.Request.Context(), id)
+	// SECURITY (achado A19): leitura tenant-scoped. Antes a query era só por id
+	// e devolvia PII de corretor de qualquer tenant.
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	b, err := h.repo.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil || b == nil {
 		response.NotFound(c, "broker not found")
 		return
@@ -233,7 +240,7 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.repo.GetByID(c.Request.Context(), id)
+	existing, err := h.repo.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil || existing == nil {
 		response.NotFound(c, "broker not found")
 		return
@@ -310,7 +317,7 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 	}
 
 	if err := h.repo.Update(c.Request.Context(), existing); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -354,12 +361,12 @@ func brokerLabelChanged(prevName, prevRole, prevEmail, prevAvatar string, b *bro
 func (h *BrokerHandler) UpdateMyQualification(c *gin.Context) {
 	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		accountID, accountErr := pkgcontext.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	accountID, err := pkgcontext.GetAccountID(c.Request.Context())
@@ -373,7 +380,15 @@ func (h *BrokerHandler) UpdateMyQualification(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.repo.GetByID(c.Request.Context(), accountID)
+	// A19: o corretor se resolve no próprio tenant do token. Antes a busca era
+	// só por account id (cross-tenant) e um papel sem broker no tenant podia
+	// atingir o registro de outro tenant.
+	selfTenant, terr := pkgcontext.GetTenantID(c.Request.Context())
+	if terr != nil || selfTenant == "" {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	existing, err := h.repo.GetByID(c.Request.Context(), selfTenant, accountID)
 	if err != nil || existing == nil {
 		response.NotFound(c, "broker not found")
 		return
@@ -402,7 +417,7 @@ func (h *BrokerHandler) UpdateMyQualification(c *gin.Context) {
 	}
 
 	if err := h.repo.Update(c.Request.Context(), existing); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -417,7 +432,7 @@ func (h *BrokerHandler) GetPerformance(c *gin.Context) {
 		return
 	}
 
-	b, err := h.repo.GetByID(c.Request.Context(), id)
+	b, err := h.repo.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil || b == nil {
 		response.NotFound(c, "broker not found")
 		return
@@ -429,7 +444,7 @@ func (h *BrokerHandler) GetPerformance(c *gin.Context) {
 
 	perf, err := h.repo.GetPerformance(c.Request.Context(), id, tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -446,13 +461,13 @@ func (h *BrokerHandler) Delete(c *gin.Context) {
 
 	// Captura o estado anterior para que o evento de "remoção" preserve os labels
 	// (downstream consumers podem precisar do nome/avatar para limpar projeções).
-	existing, _ := h.repo.GetByID(c.Request.Context(), id)
+	existing, _ := h.repo.GetByID(c.Request.Context(), tenantID, id)
 	if existing != nil && existing.TenantID != tenantID {
 		existing = nil // safety: não vazar dados entre tenants no evento
 	}
 
 	if err := h.repo.Delete(c.Request.Context(), id, tenantID); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

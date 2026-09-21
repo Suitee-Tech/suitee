@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"os"
 	"strconv"
@@ -15,13 +17,34 @@ import (
 const (
 	defaultGeneralRateLimit = 3000
 	authRateLimit           = 20
-	aiRateLimit             = 30
-	refillInterval          = time.Minute
+	// aiRateLimit é o teto de chamadas ao MODELO por janela. O painel do
+	// assistente é conversacional: abrir a aba consome `/ai/tools` e
+	// `/ai/conversations`, cada mensagem consome `/ai/chat` e a lista de
+	// sugestões pode ser refeita a cada troca de tela. Com 30 por HORA (o valor
+	// anterior) uma sessão normal de uso esgotava o bucket em minutos e o
+	// painel passava a responder 429 — que a interface mostrava como "não
+	// consegui concluir essa solicitação" / "resposta interrompida".
+	aiRateLimit    = 120
+	aiRefillWindow = 5 * time.Minute
+	refillInterval = time.Minute
 )
 
 // generalRateLimit is resolved once at startup so the env var is read
 // before any middleware handler runs (avoiding per-request os.Getenv).
 var generalRateLimit = resolveGeneralRateLimit()
+
+// aiRateLimitPerWindow permite ajustar o teto do assistente por ambiente
+// (custo de modelo varia por provedor/plano) sem recompilar.
+var aiRateLimitPerWindow = resolveAiRateLimit()
+
+func resolveAiRateLimit() int {
+	if v := strings.TrimSpace(os.Getenv("GATEWAY_AI_RATE_LIMIT")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return aiRateLimit
+}
 
 func resolveGeneralRateLimit() int {
 	if v := strings.TrimSpace(os.Getenv("GATEWAY_RATE_LIMIT_PER_MIN")); v != "" {
@@ -64,9 +87,14 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 	})
 
 	return func(c *gin.Context) {
+		// SECURITY (achado A16 da revisão de permissões de 2026-09-19): a
+		// identidade do bucket é o IP resolvido pela política de proxies
+		// confiáveis (pkg/middleware.ApplyTrustedProxies) e NADA mais. Até o P2
+		// a chave era `ip + "|" + X-Tenant-Id`, ou seja, dois cabeçalhos do
+		// cliente: bastava rotacionar o tenant para ganhar um bucket novo por
+		// requisição e derrubar o limite de 20/min de /auth/login.
 		ip := c.ClientIP()
 		path := c.Request.URL.Path
-		tenantHeader := c.GetHeader("X-Tenant-Id")
 
 		if !strings.HasPrefix(path, "/api/") {
 			c.Next()
@@ -76,38 +104,37 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 		limit := generalRateLimit
 		interval := refillInterval
 		endpointGroup := "general"
+		// P2/M14: além das rotas de credencial, entram no bucket estrito as
+		// consultas de disponibilidade e o pedido de OTP — são as que permitem
+		// enumerar contato e gerar custo de envio. O limite por CONTATO vive no
+		// toca-auth (OTP_RATE_LIMIT_PER_CONTACT); aqui é a borda por IP.
 		if strings.HasPrefix(path, "/api/v1/auth/login") ||
 			strings.HasPrefix(path, "/api/v1/auth/register") ||
-			strings.HasPrefix(path, "/api/v1/auth/forgot-password") {
+			strings.HasPrefix(path, "/api/v1/auth/forgot-password") ||
+			strings.HasPrefix(path, "/api/v1/auth/check-email") ||
+			strings.HasPrefix(path, "/api/v1/auth/check-phone") ||
+			strings.HasPrefix(path, "/api/v1/auth/otp/") {
 			limit = authRateLimit
 			endpointGroup = "auth"
 		}
-		if strings.HasPrefix(path, "/api/v1/ai/") {
-			limit = aiRateLimit
-			interval = time.Hour
+		// O bucket estrito cobre as rotas que CHAMAM O MODELO. As demais rotas
+		// do assistente (`/ai/tools`, `/ai/conversations`, `/ai/health`) são
+		// leitura barata e ficavam consumindo o mesmo teto — abrir o painel
+		// gastava cota de conversa sem nenhuma inferência.
+		if path == "/api/v1/ai/chat" || strings.HasPrefix(path, "/api/v1/ai/suggestions") {
+			limit = aiRateLimitPerWindow
+			interval = aiRefillWindow
 			endpointGroup = "ai"
 		}
 
 		if path == "/api/v1/client-errors" {
 			limit = 20
 			endpointGroup = "diagnostics"
-			tenantHeader = "" // untrusted headers cannot rotate diagnostic buckets
 		}
 
-		key := ip
-		if tenantHeader != "" {
-			key = key + "|" + tenantHeader
-		}
-		if limit == authRateLimit {
-			key = ip + ":auth"
-			if tenantHeader != "" {
-				key = ip + "|" + tenantHeader + ":auth"
-			}
-		}
-
-		if endpointGroup == "diagnostics" {
-			key = ip + ":diagnostics"
-		}
+		// Chave do bucket: identidade (IP confiável) + grupo do endpoint. Nunca
+		// um cabeçalho do cliente.
+		key := ip + ":" + endpointGroup
 
 		l.mu.Lock()
 		v, exists := l.visitors[key]
@@ -135,19 +162,24 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 		v.lastSeen = time.Now()
 
 		if v.tokens <= 0 {
+			// `Retry-After` é o tempo até o PRÓXIMO token (interval/limit), não
+			// um 60 fixo: com janela de uma hora o valor mentia por até ~59min.
+			espera := int((interval / time.Duration(limit)).Seconds())
+			if espera < 1 {
+				espera = 1
+			}
 			c.Header("X-RateLimit-Limit", strconv.Itoa(limit))
 			c.Header("X-RateLimit-Remaining", "0")
-			c.Header("Retry-After", "60")
+			c.Header("Retry-After", strconv.Itoa(espera))
 			l.mu.Unlock()
-			rateLimitKey := tenantHeader
-			if rateLimitKey == "" {
-				rateLimitKey = "ip:" + ip
-			}
-			metrics.IncRateLimitRejected(rateLimitKey, endpointGroup)
+			// A métrica recebe um identificador derivado (não o IP cru e nunca
+			// um valor escolhido pelo cliente): cardinalidade alta em label de
+			// métrica é vetor de exaustão de memória no Prometheus.
+			metrics.IncRateLimitRejected("ip:"+identityFingerprint(ip), endpointGroup)
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
 				"error":          "rate limit exceeded, please try again later",
 				"endpoint_group": endpointGroup,
-				"retry_after_s":  60,
+				"retry_after_s":  espera,
 			})
 			return
 		}
@@ -158,4 +190,15 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 		l.mu.Unlock()
 		c.Next()
 	}
+}
+
+// identityFingerprint devolve um prefixo estável de SHA-256 do IP para uso como
+// label de métrica: correlaciona ocorrências do mesmo cliente sem publicar o IP
+// cru e sem deixar o cliente escolher o valor do label.
+func identityFingerprint(ip string) string {
+	if ip == "" {
+		return "unknown"
+	}
+	sum := sha256.Sum256([]byte(ip))
+	return hex.EncodeToString(sum[:4])
 }

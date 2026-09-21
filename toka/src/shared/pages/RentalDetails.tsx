@@ -71,7 +71,12 @@ export function RentalDetails() {
   const { properties } = usePropertiesContext();
   const { can } = usePermissionsContext();
 
-  const canWrite = can("rentals:write");
+  // P1/A7: as escritas desta tela (contas de consumo, régua de lembretes,
+  // configuração de cobrança) são guardadas por `charges:write` no
+  // toca-financial. `rentals:write` foi removida do catálogo: não existe rota de
+  // escrita de locação e a permissão fazia `operacoes` ver botões que o servidor
+  // recusava.
+  const canWrite = can("charges:write");
   const canSettleCharges = can("finance:write");
   const canApproveTransfer = can("finance:approve_transfer");
 

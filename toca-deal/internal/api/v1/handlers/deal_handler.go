@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
@@ -49,15 +50,14 @@ func (h *DealHandler) WithPermissionProvider(p auth.PermissionProvider) *DealHan
 }
 
 func (h *DealHandler) scopedBrokerID(c *gin.Context) (string, string, error) {
-	userProfile, _ := context.GetUserPermission(c.Request.Context())
 	accountID, err := context.GetAccountID(c.Request.Context())
 	if err != nil {
 		return "", "", err
 	}
-	if userProfile != "admin" && userProfile != "owner" && userProfile != "manager" {
-		return accountID, accountID, nil
-	}
-	return "", accountID, nil
+	// P1/A25: a regra de "quem não é admin/owner/manager é recortado pelo próprio
+	// account id" vive em callerBrokerScope (broker_scope.go), compartilhada com os
+	// handlers de contrato e documento.
+	return callerBrokerScope(c), accountID, nil
 }
 
 type CreateDealRequest struct {
@@ -120,6 +120,65 @@ type UpdateStatusRequest struct {
 // @Failure      403  {object}  response.Response
 // @Failure      500  {object}  response.Response
 // @Router       /deals [post]
+// dealAttributionRequiresAuthority informa se a atribuição pedida precisa de
+// autoridade extra (`deals:approve`).
+//
+// SECURITY (achado A24): atribuir o negócio a SI MESMO é o fluxo normal do
+// corretor (não exige nada além de `deals:write`); atribuir a OUTRA pessoa —
+// ou quando não há conta no contexto — exige autoridade de gestão, porque a
+// atribuição dirige comissões e o escopo aplicado nas demais rotas.
+func dealAttributionRequiresAuthority(c *gin.Context, brokerID string) bool {
+	if strings.TrimSpace(brokerID) == "" {
+		return false
+	}
+	actorID, _ := pkgcontext.GetAccountID(c.Request.Context())
+	if actorID == "" {
+		return true
+	}
+	return brokerID != actorID
+}
+
+// participationsIncludeActorOrAgency diz se a divisão de comissão pedida mantém
+// o chamador (ou a própria imobiliária) entre os beneficiários.
+//
+// N14 (reauditoria de 2026-09-20): é a guarda barata para o caso em que o
+// chamador NÃO precisou de `deals:approve` — ele está criando o negócio no
+// próprio nome, então não pode sumir da divisão que ele mesmo define.
+func participationsIncludeActorOrAgency(items []SetBrokerParticipationItem, actorID string) bool {
+	for _, p := range items {
+		if p.Role == deal.BrokerRoleImobiliaria {
+			return true
+		}
+		if actorID != "" && strings.TrimSpace(p.BrokerID) == actorID {
+			return true
+		}
+	}
+	return false
+}
+
+// commissionSplitExcludesResponsibleBroker diz se a divisão de comissão pedida
+// exclui o próprio responsável SEM que o chamador tenha autoridade de gestão.
+//
+// N14 (reauditoria de 2026-09-20): participações nomeando terceiros são
+// `deals:write` por decisão de produto — a rota irmã
+// (`PUT /deals/:id/broker-participations`, mesma permissão) já deixa o
+// responsável montar a divisão do PRÓPRIO negócio. O que faltava era a checagem
+// de que o responsável CONTINUA na divisão: sem ela um `corretor` criava o
+// negócio no próprio nome (passa no gate de atribuição, sem autoridade) e
+// roteava 100% da comissão para ids arbitrários. Quem precisou de
+// `deals:approve` para atribuir (admin/gestor/operações) segue livre para montar
+// a divisão sem si mesmo — é o caso legítimo do gestor que redistribui.
+func commissionSplitExcludesResponsibleBroker(c *gin.Context, items []SetBrokerParticipationItem, requiresAttributionAuthority bool) bool {
+	if len(items) == 0 || requiresAttributionAuthority {
+		return false
+	}
+	actorID, _ := pkgcontext.GetAccountID(c.Request.Context())
+	if actorID == "" {
+		return false
+	}
+	return !participationsIncludeActorOrAgency(items, actorID)
+}
+
 func (h *DealHandler) Create(c *gin.Context) {
 	var req CreateDealRequest
 	if !validation.BindJSON(c, &req) {
@@ -135,6 +194,28 @@ func (h *DealHandler) Create(c *gin.Context) {
 	leadID := req.LeadID
 	if leadID == "" {
 		leadID = req.CustomerID // default: lead ID = customer ID
+	}
+
+	// SECURITY (achado A24 da revisão de permissões de 2026-09-19): a criação
+	// aceitava `broker_id` de terceiro sem nenhuma checagem — um corretor criava
+	// negócio atribuído a outro, e a atribuição dirige a distribuição de
+	// comissões (`broker_participations`) e o escopo que as demais rotas
+	// aplicam. Atribuir a OUTRA pessoa exige `deals:approve`
+	// (admin/gestor/operacoes), o mesmo conjunto que move negócios no gate de
+	// valor.
+	requiresAttributionAuthority := dealAttributionRequiresAuthority(c, req.BrokerID)
+	if requiresAttributionAuthority {
+		if h.permissionProvider == nil || !auth.HasPermission(c, h.permissionProvider, "deals:approve") {
+			response.Forbidden(c, "permission denied: deals:approve is required to assign the deal to another broker")
+			return
+		}
+	}
+
+	// N14 (reauditoria de 2026-09-20): ver a explicação em
+	// `commissionSplitExcludesResponsibleBroker`.
+	if commissionSplitExcludesResponsibleBroker(c, req.BrokerParticipations, requiresAttributionAuthority) {
+		response.Forbidden(c, "permission denied: deals:approve is required to exclude the responsible broker from the commission split")
+		return
 	}
 
 	ownerHints := service.PartyProfileHints{
@@ -217,7 +298,7 @@ func (h *DealHandler) Create(c *gin.Context) {
 		case errors.Is(err, service.ErrCrossTenantResourceDenied), errors.Is(err, service.ErrSharedContentOperateDenied):
 			response.Forbidden(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -405,7 +486,7 @@ func (h *DealHandler) List(c *gin.Context) {
 			response.Paginated(c, "Deals retrieved successfully", []*deal.Deal{}, page, int(limit), 0)
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -445,7 +526,7 @@ func (h *DealHandler) GetStats(c *gin.Context) {
 			})
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -497,9 +578,20 @@ func (h *DealHandler) GetByID(c *gin.Context) {
 // internal API key middleware. tenant_id is required as a query string.
 func (h *DealHandler) GetByIDInternal(c *gin.Context) {
 	id := c.Param("id")
-	tenantID := c.Query("tenant_id")
-	if tenantID == "" {
-		response.ValidationError(c, "tenant_id is required")
+	// A3 (reauditoria de 2026-09-20): o tenant vinha cru do `?tenant_id=`. A rota
+	// é autenticada por credencial de serviço, mas nada prendia o tenant pedido à
+	// credencial — uma chave nomeada com allowlist do tenant A lia o tenant B.
+	// Resolvedor único, já adotado em signature/financial/crm/comm/calendar/ops.
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
 		return
 	}
 	d, err := h.service.GetByID(c.Request.Context(), tenantID, id, "")
@@ -553,7 +645,7 @@ func (h *DealHandler) GetAuditLog(c *gin.Context) {
 
 	entries, err := audit.ListByEntity(c.Request.Context(), tenantID, "Deal", id, limit)
 	if err != nil {
-		response.InternalServerError(c, "failed to load audit log: "+err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Audit log retrieved", entries)
@@ -572,6 +664,22 @@ func (h *DealHandler) GetAuditLog(c *gin.Context) {
 // @Failure      400  {object}  response.Response
 // @Failure      500  {object}  response.Response
 // @Router       /deals/{id}/status [patch]
+
+// actorCanApproveDeal decide se o chamador pode aprovar a transição de um deal
+// que exige aprovação por valor.
+//
+// SECURITY (achado A23): falha FECHADO. Sem provider de permissão configurado a
+// resposta é "não pode aprovar" — o oposto do comportamento anterior, que
+// tratava provider ausente como autorização concedida. `auth.HasPermission` já
+// falha fechado para tenant ausente, papel ausente e erro do provider; o único
+// ponto permissivo era este default.
+func actorCanApproveDeal(c *gin.Context, provider auth.PermissionProvider) bool {
+	if provider == nil {
+		return false
+	}
+	return auth.HasPermission(c, provider, "deals:approve")
+}
+
 func (h *DealHandler) UpdateStatus(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateStatusRequest
@@ -596,13 +704,12 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 	// vez de no middleware porque a regra depende do valor do deal — não
 	// pode ser uma decisão estática por rota.
 	//
-	// Quando o provider não está wired (dev/test setups antigos), trata
-	// como "approval permitido" para não regredir o fluxo legacy. Em
-	// produção, routes.go injeta o CorePermissionProvider explicitamente.
-	actorCanApprove := true
-	if h.permissionProvider != nil {
-		actorCanApprove = auth.HasPermission(c, h.permissionProvider, "deals:approve")
-	}
+	// SECURITY (achado A23 da revisão de permissões de 2026-09-19): antes o
+	// default era `actorCanApprove := true` quando o provider não estava wired —
+	// uma regressão de wiring (provider nil, cenário que o próprio comentário
+	// previa) desligava em SILÊNCIO a exigência de aprovação por valor. O gate
+	// agora falha FECHADO.
+	actorCanApprove := actorCanApproveDeal(c, h.permissionProvider)
 
 	d, err := h.service.UpdateStatusAuthorized(c.Request.Context(), tenantID, id, brokerID, req.Status, userID, req.Notes, actorCanApprove)
 	if err != nil {
@@ -622,7 +729,7 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 			response.ValidationError(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -655,8 +762,15 @@ func (h *DealHandler) ReconcileSigners(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	if err := h.service.ReconcileSigners(c.Request.Context(), tenantID, id); err != nil {
-		response.InternalServerError(c, err.Error())
+	// P1/A25: o negócio é resolvido com o escopo do chamador — um corretor não
+	// ressincroniza signatários de negócio de outro corretor.
+	brokerScope := callerBrokerScope(c)
+	if err := h.service.ReconcileSigners(c.Request.Context(), tenantID, id, brokerScope); err != nil {
+		if errors.Is(err, service.ErrDealNotInScope) {
+			response.NotFound(c, "deal not found")
+			return
+		}
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Signer projection reconciled", gin.H{"deal_id": id, "tenant_id": tenantID})
@@ -687,7 +801,7 @@ func (h *DealHandler) Delete(c *gin.Context) {
 		return
 	}
 	if err := h.service.Delete(c.Request.Context(), tenantID, id, brokerID); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Deal deleted successfully", nil)
@@ -734,7 +848,7 @@ func (h *DealHandler) UpdateDueDiligence(c *gin.Context) {
 
 	d, err := h.service.UpdateDueDiligence(c.Request.Context(), tenantID, id, brokerID, req.ScoreSerasa, req.CNDStatus, req.LegalOpinion, req.Status, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

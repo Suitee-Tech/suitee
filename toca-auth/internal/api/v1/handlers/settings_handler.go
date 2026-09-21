@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	"github.com/oginoino/toca-auth/internal/service"
+	appcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
@@ -47,7 +48,7 @@ func (h *SettingsHandler) UpdateProfile(c *gin.Context) {
 	}
 
 	if err := h.authService.UpdateProfile(c.Request.Context(), accountID, &req); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -71,7 +72,14 @@ func (h *SettingsHandler) ChangePassword(c *gin.Context) {
 		return
 	}
 
-	if err := h.passwordService.ChangePassword(c.Request.Context(), accountID, req.CurrentPassword, req.NewPassword); err != nil {
+	// P1/A14: o access token do chamador é necessário para REVOGAR as sessões
+	// depois da troca (o Supabase espera o token, não o account id).
+	accessToken, _ := appcontext.GetAuthToken(c.Request.Context())
+	if accessToken == "" {
+		accessToken = c.GetString("auth_token")
+	}
+
+	if err := h.passwordService.ChangePassword(c.Request.Context(), accessToken, accountID, req.CurrentPassword, req.NewPassword); err != nil {
 		response.ValidationError(c, err.Error())
 		return
 	}
@@ -117,7 +125,7 @@ func (h *SettingsHandler) UpdatePreferences(c *gin.Context) {
 	}
 
 	if err := h.prefsService.PatchPreferences(c.Request.Context(), accountID, patch); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -163,7 +171,7 @@ func (h *SettingsHandler) UploadAvatar(c *gin.Context) {
 
 	avatarURL, err := h.authService.UploadAvatar(c.Request.Context(), accountID, uniqueFilename, detectedMIME, multiSrc)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

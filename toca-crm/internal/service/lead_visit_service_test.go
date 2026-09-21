@@ -194,9 +194,13 @@ func TestLeadVisitOwnershipValidationAndClosedVisits(t *testing.T) {
 	if err := svc.UpdateLeadVisit(ctx, "lead", "2099-10-21", "14:00"); !errors.Is(err, ErrVisitClosed) {
 		t.Fatalf("completed visit reopened: %v", err)
 	}
+	// SECURITY (achado C9): operador de outro tenant agora é recusado já na
+	// leitura tenant-scoped — respondemos "não encontrada" (não vaza sequer a
+	// existência do lead), em vez do antigo Forbidden que exigia carregar a
+	// linha alheia.
 	wrongTenant := pkgcontext.WithTenantID(context.Background(), "other")
-	if err := svc.ConfirmLeadVisit(wrongTenant, "lead"); !errors.Is(err, ErrVisitForbidden) {
-		t.Fatalf("operator tenant check: %v", err)
+	if err := svc.ConfirmLeadVisit(wrongTenant, "lead"); !errors.Is(err, ErrVisitNotFound) {
+		t.Fatalf("operator tenant check: esperava ErrVisitNotFound, veio %v", err)
 	}
 }
 

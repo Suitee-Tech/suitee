@@ -164,7 +164,7 @@ export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ 
                                     <div
                                       className={clsx(
                                         "w-5 h-5 rounded-md flex items-center justify-center transition-colors",
-                                        ch[channel] ? "bg-primary-500 text-white" : "bg-muted text-muted-foreground/60 hover:bg-muted",
+                                        ch[channel] ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground/60 hover:bg-muted",
                                       )}
                                     >
                                       {ch[channel] && <Check className="w-3 h-3" />}

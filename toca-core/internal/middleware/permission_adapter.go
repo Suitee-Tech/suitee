@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
+	"github.com/oginoino/toca/pkg/auth"
 )
 
 type CorePermissionProvider interface {
@@ -23,21 +24,47 @@ func (a *PermissionAdapter) GetRolesMap(ctx context.Context, tenantID, requiredP
 	if err != nil {
 		return nil, err
 	}
+
+	// A regra "linha do tenant vence; senão o default do catálogo" vive em
+	// settings.RoleGrantsPermission e é a MESMA usada por /me/permissions (achado
+	// A5: duas implementações divergiam e a tela mostrava permissão que o
+	// middleware negava).
+	//
+	// É ela também que decide sobre um PERFIL DE ACESSO personalizado: o
+	// `functional_role` do membro pode ser o id de um perfil do tenant
+	// (Configurações → Permissões → Perfis Personalizados) e, nesse caso, quem
+	// concede é o conjunto do próprio perfil. Id de perfil que não existe mais
+	// NEGA (fail-closed) — nunca herda o papel base.
+	var stored []settings.Permission
+	var profiles []settings.CustomRole
 	if rolePerms != nil {
-		for _, p := range rolePerms.Permissions {
-			if p.ID == requiredPermission {
-				return p.Roles, nil
-			}
-		}
+		stored = rolePerms.Permissions
+		profiles = rolePerms.CustomRoles
 	}
 
-	// Fallback to default matrix if not found
+	// O contrato do provider é "mapa de papéis → pode?"; o middleware lê a chave
+	// do `functional_role` do token. O mapa cobre:
+	//
+	//   - as chaves da própria linha salva — inclusive papéis fora do catálogo que
+	//     o tráfego interno usa: a credencial de serviço entra como
+	//     `functional_role: "service"` e é a matriz do tenant que diz se ele pode;
+	//   - os nove papéis do catálogo, para a linha ausente cair no default;
+	//   - cada PERFIL DE ACESSO do tenant, porque o `functional_role` de um membro
+	//     pode ser o id de um perfil. Id de perfil que não existe mais NEGA
+	//     (fail-closed) — nunca herda o papel base.
 	defaults := settings.BuildDefaultMatrix()
-	for _, p := range defaults {
-		if p.ID == requiredPermission {
-			return p.Roles, nil
+	storedRow := settings.EffectiveRoleMap(stored, defaults, requiredPermission)
+	out := make(map[string]bool, len(storedRow)+len(auth.AllFunctionalRoles)+len(profiles))
+	for role := range storedRow {
+		out[role] = settings.RoleGrantsPermission(stored, defaults, profiles, requiredPermission, role)
+	}
+	for _, role := range auth.AllFunctionalRoles {
+		if _, ok := out[role]; !ok {
+			out[role] = settings.RoleGrantsPermission(stored, defaults, profiles, requiredPermission, role)
 		}
 	}
-
-	return map[string]bool{}, nil
+	for _, profile := range profiles {
+		out[profile.ID] = settings.RoleGrantsPermission(stored, defaults, profiles, requiredPermission, profile.ID)
+	}
+	return out, nil
 }

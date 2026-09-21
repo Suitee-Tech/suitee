@@ -53,7 +53,13 @@ export function ExpandableSidePanel({
   const [isExpanded, setIsExpanded] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
 
-  const resolvedBg = bgClass === "bg-card" ? "bg-card dark:bg-foreground/90" : bgClass;
+  // O painel é uma superfície do TEMA: `bg-card` resolve claro e escuro sozinho.
+  // Existia aqui um `dark:bg-foreground/90` — 90% da cor do TEXTO (quase branco)
+  // como fundo — que deixava o painel claro no modo noturno enquanto rótulos,
+  // campos e botões dentro dele seguem o tema escuro: texto claro sobre painel
+  // claro. Só escapavam os painéis que passavam algo diferente de "bg-card"
+  // (o de Leads passava "bg-card " com espaço à direita e por isso ficou certo).
+  const resolvedBg = bgClass;
 
   const toggleExpand = useCallback(() => {
     setIsExpanded((prev) => !prev);
@@ -76,7 +82,7 @@ export function ExpandableSidePanel({
         "p-2 rounded-lg border transition-all flex items-center gap-2 text-sm font-medium",
         isExpanded
           ? "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100 dark:text-primary-400 dark:bg-primary-900/30 dark:border-primary-700 dark:hover:bg-primary-900/50"
-          : "text-muted-foreground bg-card border-border hover:bg-muted hover:text-foreground shadow-sm dark:text-muted-foreground dark:bg-foreground/85 dark:border-foreground/25 dark:hover:bg-foreground/75 dark:hover:text-foreground/90",
+          : "text-muted-foreground bg-card border-border hover:bg-muted hover:text-foreground shadow-sm dark:text-background dark:bg-foreground/85 dark:border-foreground/25 dark:hover:bg-foreground/75 dark:hover:text-background",
       )}
       title={isExpanded ? "Recolher painel (Ctrl+Shift+E)" : "Expandir painel (Ctrl+Shift+E)"}
     >
@@ -90,7 +96,7 @@ export function ExpandableSidePanel({
       type="button"
       aria-label="Fechar painel"
       onClick={onClose}
-      className="p-2 rounded-lg transition-colors text-muted-foreground hover:text-foreground hover:bg-muted dark:hover:text-foreground/90 dark:hover:bg-foreground/85"
+      className="p-2 rounded-lg transition-colors text-muted-foreground hover:text-foreground hover:bg-muted"
       title="Fechar (Esc)"
     >
       <X className="w-5 h-5" />

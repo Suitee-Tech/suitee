@@ -1,0 +1,22 @@
+# Invariante de CI: chamada cliente a rota /internal/ precisa carregar o tenant
+# scripts/check-internal-tenant-param (ligado ao make check)
+
+=== estado limpo ===
+check-internal-tenant-param: ok (16 arquivos em pkg/clients)
+
+=== mutação 1: tenant removido da query do financeiro ===
+../../pkg/clients/financial_client.go:54: ListChargesByCustomer chama "/api/v1/financial/internal/deals/" sem tenant
+    carregue o tenant na própria chamada (`?tenant_id=` no caminho, corpo com TenantID ou o tenant como parâmetro de path) — a rota interna resolve o tenant pela credencial e recusa sem ele (400)
+
+check-internal-tenant-param: 1 violação(ões)
+exit status 1
+
+=== mutação 2: delete do calendar sem tenant ===
+../../pkg/clients/calendar_client.go:196: DeleteAppointment chama "/api/v1/calendar/internal/appointments/%s" sem tenant
+    carregue o tenant na própria chamada (`?tenant_id=` no caminho, corpo com TenantID ou o tenant como parâmetro de path) — a rota interna resolve o tenant pela credencial e recusa sem ele (400)
+
+check-internal-tenant-param: 1 violação(ões)
+exit status 1
+
+=== restaurado ===
+check-internal-tenant-param: ok (16 arquivos em pkg/clients)

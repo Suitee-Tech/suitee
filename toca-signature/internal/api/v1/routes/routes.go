@@ -6,12 +6,14 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/apidocs"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-signature/docs"
 	"github.com/oginoino/toca/toca-signature/internal/api/v1/handlers"
@@ -37,19 +39,19 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
 
+	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
+	// compartilhada, sem allowlist de tenant) — em produção isso é alarme.
+	auth.LogServiceKeyRollout()
+
 	_ = validation.InitGin()
 
 	r := gin.New()
-	// Be explicit about which proxies we trust so c.ClientIP() picks the
-	// originating client IP from X-Forwarded-For correctly. Default = trust
-	// everything (Gin's historical behavior), which keeps the existing
-	// gateway → toca-signature hop working. Set TRUSTED_PROXIES to a
-	// comma-separated list of CIDRs (e.g. "10.0.0.0/8") to harden in prod.
-	if proxies := parseTrustedProxies(); proxies != nil {
-		if err := r.SetTrustedProxies(proxies); err != nil {
-			logger.Error("Failed to set trusted proxies", map[string]interface{}{"error": err.Error()})
-		}
-	}
+	// P2/A16: política única de proxies confiáveis (pkg/middleware). Sem
+	// TRUSTED_PROXIES nenhum proxy é confiado — falha fechada —, o que importa
+	// aqui porque a allowlist de IP do webhook do Clicksign e o limite do
+	// RequireInternalKey leem c.ClientIP(). Os stacks de release declaram os
+	// CIDRs da rede do compose.
+	pkgmw.ApplyTrustedProxies(r)
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
 	r.Use(metrics.GinMiddleware("toca-signature"))
@@ -67,9 +69,16 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 	// Public webhook — NO JWT, gated by HMAC + IP allowlist inside the handler.
 	r.POST("/webhooks/clicksign", webhookHandler.Receive)
 
-	// Internal routes (X-Internal-Key only) — used by toca-deal SignatureClient.
+	// Internal routes — usadas pelo toca-deal (SignatureClient).
+	//
+	// P1/A3: `InternalOrUserMiddleware` aceita a chave interna (workers/serviço)
+	// OU o JWT do usuário que originou a chamada. Com o JWT presente, o tenant é
+	// derivado do TOKEN — antes o handler confiava no `?tenant_id=` que o
+	// chamador escolhia, e com a chave compartilhada isso significava acesso a
+	// qualquer tenant. O cliente interno (pkg/clients.BaseClient) passou a
+	// encaminhar o Authorization.
 	internal := r.Group("/api/v1/signature/internal")
-	internal.Use(auth.RequireInternalKey())
+	internal.Use(auth.InternalOrUserMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 	{
 		internal.GET("/envelopes/by-contract/:contractId", envelopeHandler.GetByContractInternal)
 		internal.POST("/envelopes/by-contract/:contractId", envelopeHandler.CreateForContractInternal)
@@ -82,9 +91,18 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 			envelopeHandler.RefreshSignedDocumentURLInternal)
 	}
 
+	// P0/A11: o plano de assinatura é de operador. O portal do cliente consome
+	// a assinatura por /client-portal/deals/:id/signature (toca-deal), não por
+	// aqui — o token de `cliente` não tem o que fazer nesta superfície.
+	//
+	// O Use vem ANTES de qualquer registro do grupo de propósito: em gin a
+	// cadeia é congelada no registro, então middleware aplicado depois não vale
+	// para as rotas já registradas (era o caso do swagger, que ficava sem auth).
 	v1 := r.Group("/api/v1")
-	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
-	v1.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+	v1.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
+	// P2/M16: o gate por ambiente é do pkg/apidocs; a autenticação continua
+	// valendo quando a documentação é montada (Use acima).
+	apidocs.Register(v1, "/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 
@@ -133,24 +151,4 @@ func parseAllowedIPs() []string {
 	return strings.Split(raw, ",")
 }
 
-// parseTrustedProxies returns the CIDR list to pass to gin.SetTrustedProxies,
-// or nil to keep Gin's default (trust all proxies). Set this in prod when the
-// container sits behind a known set of proxies/load balancers and you want
-// c.ClientIP() to ignore X-Forwarded-For entries injected by anyone else.
-func parseTrustedProxies() []string {
-	raw := os.Getenv("TRUSTED_PROXIES")
-	if strings.TrimSpace(raw) == "" {
-		return nil
-	}
-	parts := strings.Split(raw, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if t := strings.TrimSpace(p); t != "" {
-			out = append(out, t)
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
-}
+

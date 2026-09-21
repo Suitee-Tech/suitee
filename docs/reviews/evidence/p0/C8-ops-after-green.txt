@@ -1,0 +1,33 @@
+# AFTER (pós-correção) — toca-ops C8/A8
+# comando: cd /Users/macbookair/toca/toca-ops && go build ./... && go test ./internal/handlers/... ./internal/repositories/postgres/... -count=1 -v
+# go build ./... => exit 0 (sem saída)
+
+=== RUN   TestInspectionHandler_GetByID_CrossTenant_IsNotFound
+--- PASS: TestInspectionHandler_GetByID_CrossTenant_IsNotFound (0.00s)
+=== RUN   TestInspectionHandler_GetByID_OwnTenant_StillWorks
+--- PASS: TestInspectionHandler_GetByID_OwnTenant_StillWorks (0.00s)
+=== RUN   TestInspectionHandler_GetByID_EmptyTenant_Forbidden
+--- PASS: TestInspectionHandler_GetByID_EmptyTenant_Forbidden (0.00s)
+=== RUN   TestInspectionHandler_GenerateLaudo_CrossTenant_DoesNotWrite
+--- PASS: TestInspectionHandler_GenerateLaudo_CrossTenant_DoesNotWrite (0.00s)
+=== RUN   TestInspectionHandler_GenerateLaudo_OwnTenant_Writes
+--- PASS: TestInspectionHandler_GenerateLaudo_OwnTenant_Writes (0.00s)
+=== RUN   TestInspectionHandler_Update_CrossTenant_IsNotFound
+--- PASS: TestInspectionHandler_Update_CrossTenant_IsNotFound (0.00s)
+=== RUN   TestInspectionHandler_Delete_CrossTenant_IsNotFound
+--- PASS: TestInspectionHandler_Delete_CrossTenant_IsNotFound (0.00s)
+=== RUN   TestInspectionHandler_RecordDeductions_CrossTenant_IsNotFound
+--- PASS: TestInspectionHandler_RecordDeductions_CrossTenant_IsNotFound (0.00s)
+=== RUN   TestInspectionRoutes_RequireRentalsInspectPermission
+--- PASS: TestInspectionRoutes_RequireRentalsInspectPermission (0.14s)
+=== RUN   TestGenerateLaudoRoute_RequiresRentalsInspectPermission
+--- PASS: TestGenerateLaudoRoute_RequiresRentalsInspectPermission (0.09s)
+ok  	github.com/oginoino/toca/toca-ops/internal/handlers	0.589s
+=== RUN   TestGetByIDQueriesAreTenantScoped
+=== RUN   TestGetByIDQueriesAreTenantScoped/ops.inspections
+=== RUN   TestGetByIDQueriesAreTenantScoped/ops.maintenance
+=== RUN   TestGetByIDQueriesAreTenantScoped/ops.keys
+--- PASS: TestGetByIDQueriesAreTenantScoped (0.00s)
+=== RUN   TestGetByIDFailsClosedWithoutTenant
+--- PASS: TestGetByIDFailsClosedWithoutTenant (0.00s)
+ok  	github.com/oginoino/toca/toca-ops/internal/repositories/postgres	0.091s

@@ -1,6 +1,19 @@
 groups:
   - name: suitee-service-slos
     rules:
+      # P2/M1 — o RLS não protege os serviços enquanto o pool de aplicação
+      # conectar com um role que ignora as políticas (rolbypassrls/rolsuper).
+      # A métrica é publicada no boot de cada serviço; 0 = políticas inertes.
+      - alert: SuiteeRLSBackstopDisabled
+        expr: database_rls_backstop_active == 0
+        for: 15m
+        labels:
+          severity: warning
+          slo: security
+        annotations:
+          summary: "RLS is not a backstop on {{ $labels.job }}"
+          description: "The application database pool connects with a role that bypasses RLS (BYPASSRLS/SUPERUSER), so tenant isolation depends only on hand-written WHERE tenant_id predicates. Provision a non-bypass role for DATABASE_URI and move pre-auth lookups to the service pool."
+
       - alert: SuiteeServiceUnavailable
         expr: up{job=~"gateway|toca-(auth|core|crm|deal|comm|financial|signature|ops|calendar|portal)"} == 0
         for: 2m

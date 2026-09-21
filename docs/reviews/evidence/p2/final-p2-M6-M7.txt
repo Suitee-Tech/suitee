@@ -1,0 +1,55 @@
+== Verificação do incremento P2/M6+M7 (item 31 do plano) — 2026-09-19 ==
+
+Entrega:
+  P2.12 (M6) PATCH /companies/:id/members/:member_id — papel/perfil com validação
+             contra o catálogo, autoridade (dono/admin), proteção do dono e do
+             próprio vínculo, auditoria antes/depois e revogação do token;
+             grupos alinhados ao catálogo (RoleID = papel real, papel validado no
+             choke point do efeito de grupo, reparo de grupo legado, IsDefault
+             explícito).
+  P2.12 (M7) suspensão/reativação de vínculo com marca DURÁVEL (sem TTL) +
+             limpeza na reativação; IsActive lido no login (senha e OAuth, 403
+             com motivo) e no switch-context (403); is_active na lista de membros;
+             frontend com ação de suspender/reativar e status dinâmico.
+
+--- Suítes Go por módulo (GOWORK=off go test ./... -count=1) ---
+pkg              ok=22  fail=0
+gateway          ok=4   fail=0
+toca-auth        ok=6   fail=0
+toca-core        ok=5   fail=0
+toca-crm         ok=6   fail=0
+toca-deal        ok=6   fail=0
+toca-comm        ok=4   fail=0
+toca-financial   ok=17  fail=0
+toca-ops         ok=4   fail=0
+toca-calendar    ok=3   fail=0
+toca-portal      ok=3   fail=0
+toca-signature   ok=4   fail=0
+toca-ai          ok=2   fail=0
+toca-mcp         ok=1   fail=0
+total            87 pacotes ok, 0 falhas
+
+--- make check ---
+OK: 66 multi-tenant tables checked, 8 identity tables checked, 2 allowlisted, 1 dropped, 87 migration files scanned.
+check-route-guards: ok
+gen-permission-catalog: catalog.generated.ts atualizado (64 permissões, 9 papéis)
+[stack] Compose válido em local, test, beta e prod
+[stack] sintaxe válida em 22 script(s) shell
+
+--- Testes novos ---
+toca-auth/service  18 (PATCH de membro, grupos no catálogo, IsActive no login e
+                      no switch-context)
+toca-auth/handlers 3  (403 com trilha, 400 de validação, 404 de alvo)
+toca-auth/routes   2 casos novos na tabela de guarda de company:manage_members
+frontend           1 arquivo / 3 testes (PATCH de membro no caminho certo)
+
+--- Prova por mutação ---
+backend: 10 mutações, 10 vermelhos comprovados, 0 falhas
+         docs/reviews/evidence/p2/M6-M7-mutations.txt
+frontend: 1 mutação (caminho do PATCH), 3 testes vermelhos, restaurado verde
+         docs/reviews/evidence/p2/M6-M7-fe-mutation.txt
+
+--- Frontend ---
+tsc --build --noEmit: ok (exit 0)
+vitest run --maxWorkers=2: 179 arquivos / 1263 testes, 0 falhas (sem timeouts
+de worker nesta execução)

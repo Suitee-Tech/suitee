@@ -48,9 +48,16 @@ func (h *InAppNotificationHandler) PushNotification(c *gin.Context) {
 		}
 	}
 
+	// P1/A3: o tenant pedido no corpo passa pelo resolver — credencial de serviço
+	// só atende os tenants da allowlist e chamada com JWT usa o tenant do token.
+	tenantID, ok := internalTenantRequested(c, tenantID)
+	if !ok {
+		return
+	}
+
 	err := h.service.Create(c.Request.Context(), tenantID, accountID, notification.InAppTypeSystem, notification.PriorityNormal, req.Title, req.Message, req.Link, dataMap)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -88,7 +95,7 @@ func (h *InAppNotificationHandler) List(c *gin.Context) {
 			response.Paginated(c, "Notifications retrieved", []*notification.InAppNotification{}, page, limit, 0)
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -113,7 +120,7 @@ func (h *InAppNotificationHandler) GetUnreadCount(c *gin.Context) {
 			response.Success(c, "Unread count retrieved", map[string]int{"count": 0})
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -135,7 +142,7 @@ func (h *InAppNotificationHandler) MarkAsRead(c *gin.Context) {
 
 	err := h.service.MarkAsRead(c.Request.Context(), id, tenantID, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -155,7 +162,7 @@ func (h *InAppNotificationHandler) MarkAllAsRead(c *gin.Context) {
 
 	err := h.service.MarkAllAsRead(c.Request.Context(), tenantID, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

@@ -182,9 +182,10 @@ export function Dashboard() {
         value: d.value,
         stage: d.stage,
         action: "Ver detalhes",
-        image:
-          prop?.image ||
-          "https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&q=80&w=300&h=200",
+        // Sem foto do imóvel, `MediaImage` já cai no próprio fallback — o
+        // placeholder remoto do Unsplash saiu do projeto (a requisição externa
+        // vazava do gate e2e).
+        image: prop?.image,
       };
     });
 

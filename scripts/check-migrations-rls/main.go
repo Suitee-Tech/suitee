@@ -5,6 +5,14 @@
 // later migration referencing the table by schema.table, or via a
 // dynamic DO block whose schema list and tenant_id filter cover it.
 //
+// P2/M1 (revisão de permissões de 2026-09-19) acrescentou uma segunda
+// classe: as tabelas de IDENTIDADE/plumbing, que são multi-tenant mas não
+// têm coluna tenant_id (o escopo vem de account_id/company_id ou de nada —
+// dedup do relay). Elas escapavam do check exatamente por isso: oito
+// tabelas ficaram sem RLS, incluindo toca_auth.accounts. A lista
+// identityTables abaixo é explícita e cada entrada diz por que a política é
+// ou não exigida.
+//
 // Usage:
 //
 //	go run ./scripts/check-migrations-rls           # default paths
@@ -119,6 +127,12 @@ func main() {
 	if err != nil {
 		fail(2, "index dynamic RLS blocks: %v", err)
 	}
+	// Todas as tabelas declaradas (não só as com tenant_id): necessário para a
+	// classe de identidade do P2/M1, que é multi-tenant sem coluna tenant_id.
+	allTables, err := indexMatches(files, createTableRe)
+	if err != nil {
+		fail(2, "index declared tables: %v", err)
+	}
 
 	var failures []string
 	checked := 0
@@ -165,6 +179,8 @@ func main() {
 		}
 	}
 
+	failures = append(failures, checkIdentityTables(allTables, staticRLS, staticPolicies, dynamicSchemas)...)
+
 	// Stale-allowlist check — drift here is how the allowlist quietly
 	// expands its blast radius. If an allowlisted table no longer
 	// appears in the migration set, the entry should be removed.
@@ -189,9 +205,64 @@ func main() {
 		os.Exit(1)
 	}
 
-	fmt.Printf("OK: %d multi-tenant tables checked, %d allowlisted, %d dropped, %d migration files scanned.\n",
-		checked, allowlisted, dropped, len(files))
+	fmt.Printf("OK: %d multi-tenant tables checked, %d identity tables checked, %d allowlisted, %d dropped, %d migration files scanned.\n",
+		checked, identityChecked, allowlisted, dropped, len(files))
 }
+
+// identityTable é uma tabela multi-tenant SEM coluna tenant_id.
+type identityTable struct {
+	policyRequired bool
+	reason         string
+}
+
+// identityTables documenta as tabelas de identidade/plumbing que precisam de
+// RLS (achado M1). Tabelas onde o pool de aplicação lê/escreve exigem política
+// vinculada ao JWT; as que só o relay/serviço toca ficam deny-by-default.
+var identityTables = map[string]identityTable{
+	"toca_auth.accounts":         {true, "conta: id = sub do JWT"},
+	"toca_auth.credentials":      {true, "credencial de login: account_id"},
+	"toca_auth.user_preferences": {true, "preferências: account_id"},
+	"toca_auth.invitations":      {true, "convite: company_id = tenant do JWT"},
+	"toca_auth.groups":           {true, "grupo: company_id = tenant do JWT"},
+	"core.partnerships":          {true, "parceria entre dois tenants: requester_id/target_id"},
+	"toca_auth.password_resets":  {false, "fluxo de token local removido no P1/A14; deny-by-default"},
+	"events.processed_events":    {false, "dedup do relay de eventos; acessado só pelo pool de serviço"},
+}
+
+// checkIdentityTables valida a segunda classe de tabelas (P2/M1): RLS ligado em
+// todas e política presente onde o pool de aplicação consulta. Só falha quando
+// a tabela é declarada em alguma migration — o check é conservador com tabelas
+// criadas em runtime.
+func checkIdentityTables(declared map[string][]sourcePosition, staticRLS, staticPolicies, dynamicSchemas map[string][]sourcePosition) []string {
+	var failures []string
+	checked := 0
+	for name, spec := range identityTables {
+		positions := declared[name]
+		if len(positions) == 0 {
+			continue // criada em runtime (schema_bootstrap) ou renomeada
+		}
+		// Última declaração: a RLS precisa vir depois dela.
+		last := positions[len(positions)-1]
+		schema := name[:strings.Index(name, ".")]
+		decl := table{Schema: schema, Name: name[strings.Index(name, ".")+1:], File: last.File, Offset: last.Offset}
+		checked++
+		hasRLS := coveredAfter(decl, staticRLS[name]) || coveredAfter(decl, dynamicSchemas[schema])
+		hasPolicy := coveredAfter(decl, staticPolicies[name]) || coveredAfter(decl, dynamicSchemas[schema])
+		switch {
+		case !hasRLS:
+			failures = append(failures, fmt.Sprintf(
+				"%s — tabela de identidade sem ENABLE ROW LEVEL SECURITY (achado M1: %s)", name, spec.reason))
+		case spec.policyRequired && !hasPolicy:
+			failures = append(failures, fmt.Sprintf(
+				"%s — tabela de identidade consultada pelo pool de aplicação sem CREATE POLICY (achado M1: %s)", name, spec.reason))
+		}
+	}
+	identityChecked = checked
+	return failures
+}
+
+// identityChecked é o contador exposto no resumo final.
+var identityChecked int
 
 func fail(code int, format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "check-migrations-rls: "+format+"\n", args...)

@@ -1,0 +1,13 @@
+== A) identidade da DONA do lead (account 7f8bfca2…, tenant = conta local)
+status=200
+{"success":true,"message":"Canal aberto","statusCode":200,"data":{"channel_id":"946f546a-c885-4acb-bd19-a4eafe5d1c42"}}
+== B) identidade da dona, mas tenant = imobiliária
+status=200
+{"success":true,"message":"Canal aberto","statusCode":200,"data":{"channel_id":"946f546a-c885-4acb-bd19-a4eafe5d1c42"}}
+== C) outro cliente do tenant (marcelO: sem claim account_id)
+status=403
+{"success":false,"message":"Você não tem acesso a esta oportunidade.","statusCode":403,"data":null}
+== limpeza
+removido 69531256-a435-4ac3-83e2-cd9644e3adad
+removido 078e394b-cbcb-4384-ae38-638a9a7cf7dc
+removido c2576064-a994-4e6f-bcd3-1954a31a1edd

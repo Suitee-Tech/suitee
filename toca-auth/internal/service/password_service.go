@@ -5,9 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
-
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
@@ -18,26 +15,26 @@ import (
 )
 
 type PasswordService struct {
-	credentialRepo    auth.Repository
-	passwordResetRepo auth.PasswordResetRepository
-	authService       *AuthService
-	eventBus          events.EventBus
-	config            *app.Config
+	credentialRepo auth.Repository
+	authService    *AuthService
+	eventBus       events.EventBus
+	config         *app.Config
 }
 
+// NewPasswordService — o repositório de token local
+// (`toca_auth.password_resets`) saiu da assinatura junto com o fluxo que o usava
+// (P1/A14). A tabela continua existindo no banco; limpá-la é decisão de migração.
 func NewPasswordService(
 	credRepo auth.Repository,
-	pwdResetRepo auth.PasswordResetRepository,
 	authSvc *AuthService,
 	eventBus events.EventBus,
 	cfg *app.Config,
 ) *PasswordService {
 	return &PasswordService{
-		credentialRepo:    credRepo,
-		passwordResetRepo: pwdResetRepo,
-		authService:       authSvc,
-		eventBus:          eventBus,
-		config:            cfg,
+		credentialRepo: credRepo,
+		authService:    authSvc,
+		eventBus:       eventBus,
+		config:         cfg,
 	}
 }
 
@@ -83,6 +80,9 @@ func (s *PasswordService) ForgotPassword(ctx context.Context, req *auth.ForgotPa
 	if !published {
 		html := fmt.Sprintf("<p>Para redefinir sua senha, clique no link abaixo:</p><p><a href=\"%s\" target=\"_blank\" rel=\"noreferrer\">Redefinir senha</a></p><p>Se você não solicitou, ignore este e-mail.</p>", resetURL)
 		comm := clients.NewCommClient()
+		// Sem TenantID de propósito (P1/A3): quem pede a recuperação ainda não
+		// tem tenant — o toca-comm registra a mensagem como SISTEMA em vez de
+		// recusá-la, e a recuperação de conta continua funcionando.
 		if err := comm.SendNotification(ctx, clients.SendNotificationRequest{
 			Type:      "EMAIL",
 			Recipient: req.Email,
@@ -96,97 +96,53 @@ func (s *PasswordService) ForgotPassword(ctx context.Context, req *auth.ForgotPa
 	return nil
 }
 
-func (s *PasswordService) ResetPassword(ctx context.Context, req *auth.ResetPasswordRequest) error {
-	// 1. Get Token
-	resetToken, err := s.passwordResetRepo.GetByToken(ctx, req.Token)
+// P1/A14 — `ResetPassword` e `VerifyPasswordResetToken` foram REMOVIDOS.
+//
+// O fluxo local (token em `toca_auth.password_resets`) nunca funcionou:
+// `passwordResetRepo.Create` não era chamado em lugar nenhum, então
+// `/auth/reset-password` sempre respondia "invalid token" e o `/verify` sempre
+// "invalid or expired token". A redefinição de senha acontece pelo link de
+// recuperação do Supabase — `ForgotPassword` abaixo pede o link ao provedor e o
+// cliente aplica a nova senha com a sessão de recuperação
+// (`resetPasswordWithRecoverySession`). Manter um segundo emissor de token de
+// recuperação seria uma credencial mais fraca que a do provedor.
+
+func (s *PasswordService) ChangePassword(ctx context.Context, accessToken, accountID, currentPwd, newPwd string) error {
+	if s.authService == nil || s.authService.supabaseAuth == nil {
+		return errors.New("authentication provider is not configured")
+	}
+
+	acc, err := s.credentialRepo.GetByAccountID(ctx, accountID)
 	if err != nil {
 		return err
 	}
-	if resetToken == nil {
-		return errors.New("invalid token")
-	}
-
-	// 2. Validate Token
-	if resetToken.Used {
-		return errors.New("token already used")
-	}
-	if time.Now().After(resetToken.ExpiresAt) {
-		return errors.New("token expired")
-	}
-
-	// 3. Validate password complexity and update
-	if err := auth.ValidatePasswordComplexity(req.NewPassword); err != nil {
-		return err
-	}
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), s.config.BcryptCost)
-	if err != nil {
-		return fmt.Errorf("failed to hash password: %w", err)
-	}
-
-	if err := s.credentialRepo.UpdatePassword(ctx, resetToken.Email, string(hashedPassword)); err != nil {
-		return err
-	}
-
-	// 4. Mark Token as Used
-	if err := s.passwordResetRepo.MarkAsUsed(ctx, req.Token); err != nil {
-		return err
-	}
-
-	// 5. Invalidate all existing sessions (security: password was reset)
-	cred, credErr := s.credentialRepo.GetByEmail(ctx, resetToken.Email)
-	if credErr == nil && cred != nil {
-		_ = s.authService.LogoutAll(ctx, cred.AccountID)
-	}
-
-	return nil
-}
-
-func (s *PasswordService) VerifyPasswordResetToken(ctx context.Context, token string) (bool, error) {
-	resetReq, err := s.passwordResetRepo.GetByToken(ctx, token)
-	if err != nil {
-		return false, err
-	}
-	if resetReq == nil {
-		return false, nil
-	}
-
-	if resetReq.ExpiresAt.Before(time.Now()) {
-		return false, nil
-	}
-	if resetReq.Used {
-		return false, nil
-	}
-
-	return true, nil
-}
-
-func (s *PasswordService) ChangePassword(ctx context.Context, accountID, currentPwd, newPwd string) error {
-	cred, err := s.credentialRepo.GetByAccountID(ctx, accountID)
-	if err != nil {
-		return err
-	}
-	if cred == nil {
+	if acc == nil {
 		return errors.New("credential not found")
-	}
-
-	if err := bcrypt.CompareHashAndPassword([]byte(cred.PasswordHash), []byte(currentPwd)); err != nil {
-		return errors.New("invalid current password")
 	}
 
 	if err := auth.ValidatePasswordComplexity(newPwd); err != nil {
 		return err
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(newPwd), s.config.BcryptCost)
-	if err != nil {
-		return fmt.Errorf("failed to hash new password: %w", err)
+	// Confere a senha atual autenticando no provedor — é a única checagem que
+	// reflete a credencial que o login usa.
+	if _, err := s.authService.supabaseAuth.SignInWithPassword(ctx, acc.Email, currentPwd); err != nil {
+		return errors.New("invalid current password")
 	}
 
-	if err := s.credentialRepo.UpdatePassword(ctx, cred.Email, string(hashedPassword)); err != nil {
-		return err
+	if err := s.authService.supabaseAuth.UpdateUserPassword(ctx, accountID, newPwd); err != nil {
+		return fmt.Errorf("failed to update password: %w", err)
 	}
 
-	// Invalidate all sessions after password change
-	_ = s.authService.LogoutAll(ctx, accountID)
+	// A senha mudou: as sessões antigas precisam cair. O access token do
+	// chamador é o que o Supabase espera (não o account id).
+	if err := s.authService.LogoutAll(ctx, accessToken); err != nil {
+		return fmt.Errorf("password updated but failed to revoke sessions: %w", err)
+	}
+
+	logger.Info("auth password changed",
+		"event", "auth.password_changed",
+		"account_id", accountID)
+
 	return nil
 }

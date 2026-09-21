@@ -391,7 +391,7 @@ export function Subscription() {
                 } p-6 transition-transform hover:-translate-y-1 duration-300`}
               >
                 {plan.recommended && (
-                  <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-primary-600 text-white text-xs font-bold px-3 py-1 rounded-full uppercase">
+                  <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-primary text-primary-foreground text-xs font-bold px-3 py-1 rounded-full uppercase">
                     Mais Popular
                   </div>
                 )}

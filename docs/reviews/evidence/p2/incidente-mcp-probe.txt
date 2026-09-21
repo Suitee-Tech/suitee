@@ -1,0 +1,15 @@
+== identidade de probe (account 91e6a9e7-c1ec-494f-90b8-cfc7a01c3bbc, tenant 26fa7bea-b0cf-4ff3-b127-247c81eecd08, perfil owner)
+user_id=f6257847-2a74-42ad-9211-9df26913e4ac
+token obtido
+
+== /mcp/sse direto no toca-mcp
+sem token: 401
+curl: (28) Operation timed out after 5001 milliseconds with 86 bytes received
+com token: 200 (text/event-stream)
+
+== /ai/tools pela borda (o que o painel de IA chama)
+status=200
+{"mcp_connected":true,"tools":56,"mcp_endpoint":"http://toca-mcp:8090/mcp/sse","error":null}
+
+== limpeza (conta descartável)
+usuário f6257847-2a74-42ad-9211-9df26913e4ac removido

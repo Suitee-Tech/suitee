@@ -201,3 +201,88 @@ func (w *responseWriteTracker) Write(p []byte) (int, error) {
 	}
 	return w.body.Write(p)
 }
+
+// A16 — a cadeia de encaminhamento entregue ao serviço interno não pode conter
+// valores escolhidos pelo cliente.
+func TestReverseProxySanitizesClientSuppliedForwardedHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	var gotForwardedFor, gotRealIP, gotForwarded string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotForwardedFor = r.Header.Get("X-Forwarded-For")
+		gotRealIP = r.Header.Get("X-Real-IP")
+		gotForwarded = r.Header.Get("Forwarded")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	engine := gin.New()
+	engine.SetTrustedProxies(nil) // nenhum proxy confiável: cabeçalhos do cliente são descartados
+	engine.Any("/api/v1/deals", New().ReverseProxy(upstream.URL))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/deals", nil)
+	req.RemoteAddr = "198.51.100.9:4321"
+	req.Header.Set("X-Forwarded-For", "1.2.3.4, 5.6.7.8")
+	req.Header.Set("X-Real-IP", "9.9.9.9")
+	req.Header.Set("Forwarded", "for=1.2.3.4")
+	w := proxyRecorder()
+	if recovered := serveHTTPAndCapturePanic(engine, w, req); recovered != nil {
+		t.Fatalf("proxy leak de panic: %v", recovered)
+	}
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(gotForwardedFor, "1.2.3.4") || strings.Contains(gotForwardedFor, "5.6.7.8") {
+		t.Fatalf("X-Forwarded-For repassou valor do cliente: %q", gotForwardedFor)
+	}
+	if !strings.HasPrefix(gotForwardedFor, "198.51.100.9") {
+		t.Fatalf("X-Forwarded-For = %q, want o cliente real 198.51.100.9 na primeira posição", gotForwardedFor)
+	}
+	if gotRealIP != "" || gotForwarded != "" {
+		t.Fatalf("cabeçalhos forjados repassados: X-Real-IP=%q Forwarded=%q", gotRealIP, gotForwarded)
+	}
+}
+
+// Com o proxy de entrada declarado, o cliente real (o que o proxy viu) é o
+// valor repassado.
+func TestReverseProxyForwardsTrustedProxyClientIP(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	var gotForwardedFor string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotForwardedFor = r.Header.Get("X-Forwarded-For")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	engine := gin.New()
+	if err := engine.SetTrustedProxies([]string{"192.0.2.0/24"}); err != nil {
+		t.Fatalf("set trusted proxies: %v", err)
+	}
+	engine.Any("/api/v1/deals", New().ReverseProxy(upstream.URL))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/deals", nil)
+	req.RemoteAddr = "192.0.2.10:4321" // par TCP = proxy confiável
+	// O proxy confiável ACRESCENTA o cliente real na última posição; entradas à
+	// esquerda são lixo do cliente e não podem ser repassadas.
+	req.Header.Set("X-Forwarded-For", "1.2.3.4, 203.0.113.7")
+	w := proxyRecorder()
+	if recovered := serveHTTPAndCapturePanic(engine, w, req); recovered != nil {
+		t.Fatalf("proxy leak de panic: %v", recovered)
+	}
+
+	if !strings.HasPrefix(gotForwardedFor, "203.0.113.7") {
+		t.Fatalf("X-Forwarded-For = %q, want 203.0.113.7 (cliente real visto pelo proxy)", gotForwardedFor)
+	}
+	if strings.Contains(gotForwardedFor, "1.2.3.4") {
+		t.Fatalf("X-Forwarded-For manteve valor forjado à esquerda: %q", gotForwardedFor)
+	}
+}
+
+// proxyRecorder dá ao ReverseProxy um ResponseWriter com CloseNotify, como o
+// net/http faz em produção (o httptest.ResponseRecorder puro não implementa o
+// contrato depreciado e o proxy entra em panic).
+func proxyRecorder() *closeNotifyRecorder {
+	return &closeNotifyRecorder{ResponseRecorder: httptest.NewRecorder(), closed: make(chan bool)}
+}

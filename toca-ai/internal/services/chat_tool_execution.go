@@ -11,6 +11,16 @@ import (
 	"github.com/oginoino/toca/toca-ai/internal/domain"
 )
 
+// callAuthorizedTool executa a tool depois de checar a permissão do domínio
+// (P1/A8). Negado → devolve erro de ferramenta em vez de executar: o modelo vê a
+// recusa e o usuário não recebe um efeito que o papel dele não permite.
+func (s *ChatService) callAuthorizedTool(ctx context.Context, session *MCPSession, name string, args any) (string, bool, error) {
+	if err := s.authorizeToolCall(ctx, name); err != nil {
+		return "permission denied for tool " + name, true, nil
+	}
+	return s.mcp.CallTool(ctx, session, name, args)
+}
+
 func (s *ChatService) tryExecutePendingToolCall(
 	ctx context.Context,
 	session *MCPSession,
@@ -57,7 +67,7 @@ func (s *ChatService) tryExecutePendingToolCall(
 		_ = emit("tool_start", domain.ToolEvent{ToolName: tc.Function.Name, ToolCallID: tc.ID})
 	}
 	start := time.Now()
-	out, hasError, _ := s.mcp.CallTool(ctx, session, tc.Function.Name, args)
+	out, hasError, _ := s.callAuthorizedTool(ctx, session, tc.Function.Name, args)
 	duration := time.Since(start)
 	preview := strings.TrimSpace(out)
 	if len(preview) > 200 {

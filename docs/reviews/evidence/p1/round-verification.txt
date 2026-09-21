@@ -1,0 +1,21 @@
+=== P1 — verificação do lote desta rodada 2026-09-19T10:37:18Z ===
+
+--- make check ---
+[stack] sintaxe válida em 22 script(s) shell
+[stack] Compose válido em local, test, beta e prod
+cd scripts/check-route-guards && GOWORK=off go run . -root ../..
+check-route-guards: ok
+check-route-guards: ok
+
+--- Go: módulos tocados nesta rodada ---
+pkg            build ok | 20 pacotes ok | 0 falhas
+toca-core      build ok | 5 pacotes ok | 0 falhas
+toca-crm       build ok | 5 pacotes ok | 0 falhas
+toca-auth      build ok | 5 pacotes ok | 0 falhas
+toca-deal      build ok | 6 pacotes ok | 0 falhas
+
+--- Frontend: catálogo gerado + tela de permissões ---
+ Test Files  2 passed (2)
+      Tests  9 passed (9)
+
+=== FIM ===

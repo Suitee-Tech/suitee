@@ -33,13 +33,13 @@ func NewRouletteHistoryHandler(repo lead.RouletteHistoryRepository) *RouletteHis
 // @Router       /leads/roulette/history [get]
 func (h *RouletteHistoryHandler) ListRouletteHistory(c *gin.Context) {
 	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
-	if err != nil {
-		accountID, accountErr := pkgcontext.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+	if err != nil || tenantID == "" {
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
@@ -56,7 +56,7 @@ func (h *RouletteHistoryHandler) ListRouletteHistory(c *gin.Context) {
 			})
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

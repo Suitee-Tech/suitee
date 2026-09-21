@@ -29,7 +29,6 @@ export interface GeneralSettings {
   currency: string;
   language: string;
   sessionTimeout: number;
-  twoFactorEnabled: boolean;
   autoSave: boolean;
   compactTables: boolean;
   focusMode: boolean;
@@ -42,7 +41,11 @@ export const TABS: { id: SettingsTab; label: string; icon: any; badge?: string; 
   { id: "permissions", label: "Permissoes & Acessos", icon: ShieldCheck, permission: "settings:manage_permissions" },
   { id: "notifications", label: "Notificacoes", icon: Bell, permission: "settings:manage_notifications" },
   { id: "integrations", label: "Integracoes & APIs", icon: Link2, permission: "settings:manage_integrations" },
-  { id: "commission", label: "Comissoes", icon: DollarSign, permission: "settings:manage_commission" },
+  // Sem `settings:manage_commission` no catálogo: a API de regras de comissão é
+  // gated por `finance:read`/`finance:write`
+  // (toca-financial/internal/handlers/router.go:391-392). Antes a aba ficava
+  // invisível para todo não-root, inclusive `financeiro` (que tem finance:write).
+  { id: "commission", label: "Comissoes", icon: DollarSign, permission: "finance:write" },
   { id: "general", label: "Geral & Sistema", icon: Settings2, permission: "settings:manage_general" },
 ];
 

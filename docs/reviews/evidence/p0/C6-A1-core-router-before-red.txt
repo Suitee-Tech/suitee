@@ -1,0 +1,21 @@
+# P0/A1 toca-core — ANTES da correção: guardas de permissão ausentes nas 6 leituras de /company-settings
+# comando: cd toca-core && go test ./internal/handlers/ -run 'TestCompanySettingsReads' -v
+# (router.go revertido para HEAD; cada rota responde 200 sem a permissão exigida)
+
+--- FAIL: TestCompanySettingsReads_ExigemPermissao (0.00s)
+    --- FAIL: TestCompanySettingsReads_ExigemPermissao/company_settings_(geral) (0.00s)
+        router_company_settings_permissions_test.go:131: LEITURA SEM GUARDA: GET /api/v1/company-settings sem "settings:manage_general" devolveu 200: {"id":null,"tenant_id":"11111111-1111-11
+    --- FAIL: TestCompanySettingsReads_ExigemPermissao/appearance (0.00s)
+        router_company_settings_permissions_test.go:131: LEITURA SEM GUARDA: GET /api/v1/company-settings/appearance sem "settings:manage_appearance" devolveu 200: {"id":null,"tenant_id":"11
+    --- FAIL: TestCompanySettingsReads_ExigemPermissao/matriz_de_permissões (0.00s)
+        router_company_settings_permissions_test.go:131: LEITURA SEM GUARDA: GET /api/v1/company-settings/permissions sem "settings:manage_permissions" devolveu 200: {"id":null,"tenant_id":"
+    --- FAIL: TestCompanySettingsReads_ExigemPermissao/notifications (0.00s)
+        router_company_settings_permissions_test.go:131: LEITURA SEM GUARDA: GET /api/v1/company-settings/notifications sem "settings:manage_notifications" devolveu 200: {"id":null,"tenant_i
+    --- FAIL: TestCompanySettingsReads_ExigemPermissao/webhooks_(expõe_o_secret) (0.00s)
+        router_company_settings_permissions_test.go:131: LEITURA SEM GUARDA: GET /api/v1/company-settings/webhooks sem "settings:manage_integrations" devolveu 200: [{"id":"wh-teste","tenant_
+    --- FAIL: TestCompanySettingsReads_ExigemPermissao/api_keys (0.00s)
+        router_company_settings_permissions_test.go:131: LEITURA SEM GUARDA: GET /api/v1/company-settings/api-keys sem "settings:manage_integrations" devolveu 200: [{"id":"key-teste","tenant
+--- FAIL: TestCompanySettingsReads_NaoAceitamPermissaoErrada (0.00s)
+FAIL
+FAIL	github.com/oginoino/toca-core/internal/handlers	0.632s
+FAIL

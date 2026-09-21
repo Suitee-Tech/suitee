@@ -148,11 +148,14 @@ func (h *WithdrawalHandler) Approve(c *gin.Context) {
 	}
 	actor := h.actor(c)
 	idempotencyKey := getWithdrawalIdempotencyKey(c)
+	// P1/A13: criador ≠ aprovador, com dispensa para quem responde pela
+	// operação financeira (papel autenticado, nunca o corpo).
+	ctx := withFinanceAuthorityWaiver(c.Request.Context())
 	var w *withdrawal.Withdrawal
 	if idempotencyKey != "" {
-		w, err = h.service.ApproveIdempotent(c.Request.Context(), tenantID, c.Param("id"), actor)
+		w, err = h.service.ApproveIdempotent(ctx, tenantID, c.Param("id"), actor)
 	} else {
-		w, err = h.service.Approve(c.Request.Context(), tenantID, c.Param("id"), actor)
+		w, err = h.service.Approve(ctx, tenantID, c.Param("id"), actor)
 	}
 	if err != nil {
 		h.writeErr(c, err)
@@ -192,11 +195,13 @@ func (h *WithdrawalHandler) Submit(c *gin.Context) {
 	var req SettleWithdrawalRequest
 	_ = c.ShouldBindJSON(&req) // both fields optional
 	idempotencyKey := getWithdrawalIdempotencyKey(c)
+	// P1/A13: pagador ≠ aprovador.
+	ctx := withFinanceAuthorityWaiver(c.Request.Context())
 	var w *withdrawal.Withdrawal
 	if idempotencyKey != "" {
-		w, err = h.service.SettleIdempotent(c.Request.Context(), tenantID, c.Param("id"), h.actor(c), req.ExternalRef, req.ProofURL)
+		w, err = h.service.SettleIdempotent(ctx, tenantID, c.Param("id"), h.actor(c), req.ExternalRef, req.ProofURL)
 	} else {
-		w, err = h.service.Settle(c.Request.Context(), tenantID, c.Param("id"), h.actor(c), req.ExternalRef, req.ProofURL)
+		w, err = h.service.Settle(ctx, tenantID, c.Param("id"), h.actor(c), req.ExternalRef, req.ProofURL)
 	}
 	if err != nil {
 		h.writeErr(c, err)
@@ -247,6 +252,12 @@ func (h *WithdrawalHandler) writeErr(c *gin.Context, err error) {
 	switch {
 	case err.Error() == "withdrawal not found":
 		response.NotFound(c, err.Error())
+	// Recusa de autoridade (criador ≠ aprovador / aprovador ≠ pagador) é 409,
+	// não 500: sem este caso a segregação de funções do saque caía no default e
+	// o operador recebia "erro interno" — sem causa visível, porque o
+	// sanitizador de erro interno não devolve a mensagem original.
+	case isSegregationOfDutiesError(err):
+		response.Conflict(c, err.Error())
 	case errors.Is(err, withdrawal.ErrAmountTooLow),
 		errors.Is(err, withdrawal.ErrNotPending),
 		errors.Is(err, withdrawal.ErrNotApproved),

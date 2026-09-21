@@ -197,7 +197,10 @@ func (s *AppointmentService) Delete(ctx context.Context, id, tenantID string) er
 		return fmt.Errorf("access denied")
 	}
 
-	if err := s.repo.Delete(ctx, id); err != nil {
+	// P2/item 36: o tenant desce até a escrita (o `existing.TenantID != tenantID`
+	// acima continua valendo como checagem de autorização, mas a sentença também
+	// é escopada).
+	if err := s.repo.Delete(ctx, tenantID, id); err != nil {
 		return fmt.Errorf("failed to delete appointment: %w", err)
 	}
 

@@ -1,0 +1,19 @@
+# P0/C6+A1 toca-core — ANTES da correção: testes de regressão FALHANDO
+# comando: cd toca-core && go test ./internal/handlers/ -run 'TestDeleteWebhook|TestRevokeAPIKey|TestListWebhooks|TestCreateWebhook' -v
+# (fakes do repositório replicam o SQL pré-correção: Delete/Revoke sem tenant_id, 0 linhas => nil)
+
+--- FAIL: TestDeleteWebhook_NaoApagaWebhookDeOutroTenant (0.00s)
+    settings_tenant_isolation_test.go:179: VAZAMENTO CROSS-TENANT: o tenant "tenant-atacante" apagou o webhook do tenant "tenant-vitima" (status=200 body={"message":"webhook deleted"})
+--- FAIL: TestDeleteWebhook_NoOpRetorna404 (0.00s)
+    settings_tenant_isolation_test.go:220: 0 linhas afetadas deveria responder 404, veio 200: {"message":"webhook deleted"}
+--- FAIL: TestRevokeAPIKey_NaoRevogaChaveDeOutroTenant (0.00s)
+    settings_tenant_isolation_test.go:240: VAZAMENTO CROSS-TENANT: o tenant "tenant-atacante" revogou a API key do tenant "tenant-vitima" (status=200 body={"message":"api key revoked"})
+--- FAIL: TestRevokeAPIKey_NoOpRetorna404 (0.00s)
+    settings_tenant_isolation_test.go:261: 0 linhas afetadas deveria responder 404, veio 200: {"message":"api key revoked"}
+--- FAIL: TestListWebhooks_NaoSerializaSecret (0.00s)
+    settings_tenant_isolation_test.go:306: VAZAMENTO DE SEGREDO: GET /company-settings/webhooks devolveu o signing secret: [{"id":"wh-1","tenant_id":"tenant-atacante","url":"https://a.example/hook","events":["lead.created"],"active":true,"secret":"whsec_super_secreto","lastTriggered":"0001-01-01T00:00:00Z"}]
+--- FAIL: TestCreateWebhook_DevolveSecretUmaVezEPersiste (0.00s)
+    settings_tenant_isolation_test.go:366: o secret reapareceu na listagem: [{"id":"wh-generated","tenant_id":"tenant-atacante","url":"https://a.example/hook","events":["lead.created"],"active":true,"secret":"whsec_59737c9c123da70b4cce88a83768f8392be3c7d468bf7c54bedd3972f6bb18a3","lastTriggered":"0001-01-01T00:00:00Z"}]
+FAIL
+FAIL	github.com/oginoino/toca-core/internal/handlers	0.602s
+FAIL
