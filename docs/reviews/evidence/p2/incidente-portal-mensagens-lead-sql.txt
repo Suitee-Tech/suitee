@@ -1,0 +1,40 @@
+Snapshot do canal do relato e prova do mecanismo do defeito (identidade do
+participante), no banco real e num banco descartável.
+
+== 1) Canal do relato — capturado ANTES da correção (leitura direta do banco)
+   comm.channels b78b1caf-8f2b-4bcb-8fe2-2438c9f0468f  "Anúncio Marcelo" type=direct
+     tenant_id    de1c7bb5-b93f-4d4d-86e7-9430f94c404b  (imobiliária)
+     participants ["c7f105dd-3e68-435b-a4cc-ea456ea52551",   <- crm.brokers.id (corretora)
+                   "4de1b561-919b-45b8-ad01-432859a7c57a"]   <- crm.leads.id  (o LEAD)
+     created_at   2026-09-21 00:19:34   (mensagem às 00:19:59)
+
+   Identidade com que o cliente autentica no portal:
+     crm.leads 4de1b561-… -> metadata->>'AccountID' = 5b11063c-a7df-4a2e-b1fd-cfe9cdab31e6
+     toca_auth.accounts     5b11063c-…  criada 00:09:10 (o convite)
+     crm.leads updated_at   00:18:21    (vínculo account_id gravado)
+
+   Vínculo do cliente com a imobiliária (nenhum negócio aberto):
+     SELECT count(*) FROM deal.deals WHERE deleted_at IS NULL;  -> 0
+     (o vínculo existe só no ATENDIMENTO/lead)
+
+== 2) Estado do canal DEPOIS da correção (a primeira leitura autorizada do
+       cliente cura o participante: lead -> conta; a mensagem é preservada)
+   participants ["5b11063c-a7df-4a2e-b1fd-cfe9cdab31e6",   <- a CONTA do portal
+                 "c7f105dd-3e68-435b-a4cc-ea456ea52551"]   <- a corretora
+   messages     c7f105dd-… :: "Bom dia, Marcelo. Podemos anunciar seu imóvel?"
+
+== 3) Mecanismo do defeito, isolado em banco descartável (toca_review_qa_comm_ident)
+   Reprodução do canal do relato e das duas consultas de listagem.
+
+   -- canal do relato (participantes: corretora + LEAD)
+    ["c7f105dd-3e68-435b-a4cc-ea456ea52551", "4de1b561-919b-45b8-ad01-432859a7c57a"]
+
+   -- ANTES: o portal consulta pela CONTA do cliente (5b11063c…) => 0 linhas
+      ("Nenhuma conversa disponível" com a mensagem do corretor já enviada)
+    canais_visiveis = 0
+
+   -- DEPOIS: o portal consulta pelo CONJUNTO {conta} U {leads da conta} => 1 canal
+    canais_visiveis = 1
+
+   -- ESTRANHO: outra conta da mesma imobiliária continua sem ver o canal
+    canais_visiveis = 0

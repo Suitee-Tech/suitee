@@ -26,6 +26,15 @@ type LeadRepository interface {
 	// and is not soft-deleted. Used by Create to prevent cross-tenant leak via
 	// forged lead IDs.
 	Exists(ctx context.Context, tenantID, id string) (bool, error)
+	// ClientLeadTenants devolve as imobiliárias com que o cliente tem
+	// ATENDIMENTO (lead) vinculado à conta dele.
+	//
+	// É a outra metade do vínculo cliente ↔ imobiliária: o portal não conhece a
+	// imobiliária só por negócio — o corretor abre a conversa no lead, antes de
+	// existir negócio. Sem esta fonte, `ListMyChannels` não tinha tenant nenhum
+	// para consultar e o portal mostrava "Nenhuma conversa disponível" com a
+	// mensagem do corretor já enviada (incidente 2026-09-21).
+	ClientLeadTenants(ctx context.Context, accountID string) ([]string, error)
 }
 
 type PropertyRepository interface {

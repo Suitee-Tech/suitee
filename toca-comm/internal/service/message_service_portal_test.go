@@ -68,14 +68,16 @@ func (r *portalMessageMutationRepo) GetChannel(_ context.Context, id, tenantID s
 }
 
 // GetChannelForParticipant reproduz o WHERE com participação do repositório
-// real: só devolve o canal se o account estiver na lista.
-func (r *portalMessageMutationRepo) GetChannelForParticipant(_ context.Context, id, accountID string) (*message.Channel, error) {
-	if id != r.channel.ID || accountID == "" {
+// real: só devolve o canal se ALGUMA identidade do chamador estiver na lista.
+func (r *portalMessageMutationRepo) GetChannelForParticipant(_ context.Context, id string, participantIDs []string) (*message.Channel, error) {
+	if id != r.channel.ID || len(participantIDs) == 0 {
 		return nil, fmt.Errorf("%w", message.ErrChannelNotFound)
 	}
-	for _, p := range r.channel.Participants {
-		if p == accountID {
-			return r.channel, nil
+	for _, participantID := range participantIDs {
+		for _, p := range r.channel.Participants {
+			if p == participantID {
+				return r.channel, nil
+			}
 		}
 	}
 	return nil, fmt.Errorf("%w", message.ErrChannelNotFound)

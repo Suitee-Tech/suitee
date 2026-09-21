@@ -55,6 +55,39 @@ func (r *leadPostgresRepository) Exists(ctx context.Context, tenantID, id string
 	return exists, nil
 }
 
+// ClientLeadTenants devolve as imobiliárias (tenants) em que a conta do portal
+// tem ATENDIMENTO vinculado.
+//
+// O vínculo do cliente com a imobiliária nasce no LEAD (o corretor cadastra o
+// proprietário/comprador, abre a conversa e só depois existe negócio). A lista
+// de canais do portal derivava os tenants apenas de `deal.deals` e, sem negócio,
+// não consultava o toca-comm — a conversa aberta pelo painel não aparecia para o
+// cliente (incidente 2026-09-21).
+func (r *leadPostgresRepository) ClientLeadTenants(ctx context.Context, accountID string) ([]string, error) {
+	out := []string{}
+	if strings.TrimSpace(accountID) == "" {
+		return out, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT DISTINCT tenant_id::text
+		FROM crm.leads
+		WHERE deleted_at IS NULL AND metadata->>'AccountID' = $1
+	`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var tenantID string
+		if err := rows.Scan(&tenantID); err != nil {
+			return nil, err
+		}
+		out = append(out, tenantID)
+	}
+	return out, rows.Err()
+}
+
 // propertyPostgresRepository acts as a dummy/stub repository reading directly from core.properties schema for the pilot.
 type propertyPostgresRepository struct {
 	db *database.PostgresDB

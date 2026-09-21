@@ -17,10 +17,20 @@ import (
 type stubLeadRepo struct {
 	existing map[string]map[string]bool // tenantID -> id -> true
 	err      error                      // if set, Exists returns this error
+	// leadTenantsByAccount alimenta ClientLeadTenants (imobiliárias em que o
+	// cliente tem atendimento) — usado pelos testes da lista de canais do portal.
+	leadTenantsByAccount map[string][]string
 }
 
 func (s *stubLeadRepo) GetInterest(ctx context.Context, tenantID, id string) (interface{}, error) {
 	return nil, nil
+}
+
+func (s *stubLeadRepo) ClientLeadTenants(ctx context.Context, accountID string) ([]string, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.leadTenantsByAccount[accountID], nil
 }
 
 func (s *stubLeadRepo) Exists(ctx context.Context, tenantID, id string) (bool, error) {

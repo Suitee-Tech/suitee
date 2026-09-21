@@ -74,11 +74,20 @@ func (s *stubMessageRepo) SaveMessage(ctx context.Context, msg *message.Message)
 func (s *stubMessageRepo) GetChannel(ctx context.Context, id, tenantID string) (*message.Channel, error) {
 	return nil, nil
 }
-func (s *stubMessageRepo) GetChannelForParticipant(ctx context.Context, id, accountID string) (*message.Channel, error) {
+func (s *stubMessageRepo) GetChannelForParticipant(ctx context.Context, id string, participantIDs []string) (*message.Channel, error) {
 	return nil, errors.New("not found")
 }
 func (s *stubMessageRepo) AccountBelongsToTenant(ctx context.Context, tenantID, accountID string) (bool, error) {
 	return false, nil
+}
+func (s *stubMessageRepo) ClientAccountForLead(ctx context.Context, tenantID, leadID string) (string, error) {
+	return "", nil
+}
+func (s *stubMessageRepo) LeadIDsForAccount(ctx context.Context, tenantID, accountID string) ([]string, error) {
+	return nil, nil
+}
+func (s *stubMessageRepo) ReplaceChannelParticipant(ctx context.Context, channelID, tenantID, fromID, toID string) error {
+	return nil
 }
 func (s *stubMessageRepo) FindDirectChannel(ctx context.Context, participants []string) (*message.Channel, error) {
 	return nil, errors.New("not found")
@@ -86,7 +95,7 @@ func (s *stubMessageRepo) FindDirectChannel(ctx context.Context, participants []
 func (s *stubMessageRepo) ListChannels(ctx context.Context, tenantID, accountID, role string) ([]*message.Channel, error) {
 	return nil, nil
 }
-func (s *stubMessageRepo) ListChannelsByParticipant(ctx context.Context, tenantID, participantID string) ([]*message.Channel, error) {
+func (s *stubMessageRepo) ListChannelsByParticipant(ctx context.Context, tenantID string, participantIDs []string) ([]*message.Channel, error) {
 	return nil, nil
 }
 func (s *stubMessageRepo) UpdateChannel(ctx context.Context, id, tenantID string, updates map[string]interface{}) (*message.Channel, error) {

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
@@ -48,6 +50,13 @@ func (s *MessageService) CreateChannel(ctx context.Context, name string, channel
 		return nil, errors.New("tenant ID is required")
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
+
+	// O painel escolhe o LEAD do cliente; o canal guarda a CONTA (identidade com
+	// que o portal autentica). Ver canonicalParticipant.
+	participants, err = s.canonicalParticipants(ctx, tenantID, participants)
+	if err != nil {
+		return nil, err
+	}
 
 	// Ensure sender is in participants
 	hasSender := false
@@ -251,13 +260,127 @@ func (s *MessageService) EnsureDirectChannel(ctx context.Context, tenantID strin
 // própria participação (chamador pedindo os próprios canais — o cliente do
 // portal tem tenant no token igual à própria conta e participa de canais do
 // tenant do negócio). Quem decide isso é o handler, a partir da credencial.
+//
+// O recorte por participação usa o CONJUNTO de identidades do cliente (conta +
+// leads vinculados, ver participantIdentities): o canal aberto pelo painel nomeia
+// o lead, e o portal autentica pela conta.
 func (s *MessageService) ListChannelsByParticipant(ctx context.Context, tenantID, accountID string) ([]*message.Channel, error) {
-	channels, err := s.repo.ListChannelsByParticipant(ctx, tenantID, accountID)
+	identities, err := s.participantIdentities(ctx, tenantID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	channels, err := s.repo.ListChannelsByParticipant(ctx, tenantID, identities)
 	if err != nil {
 		return nil, err
 	}
 	s.enrichChannels(ctx, channels)
 	return channels, nil
+}
+
+// participantIdentities devolve todas as identidades do cliente DENTRO do
+// tenant: a conta do portal (com que ele autentica) e os leads vinculados a ela
+// (com que o painel da imobiliária o nomeia).
+//
+// tenantID vazio (cliente do portal, cujo token não carrega o tenant da
+// imobiliária) devolve a conta e os leads dela em QUALQUER tenant: continuam
+// sendo as identidades do próprio chamador, que é o que a autorização por
+// participação exige.
+func (s *MessageService) participantIdentities(ctx context.Context, tenantID, accountID string) ([]string, error) {
+	identities := []string{accountID}
+	if accountID == "" {
+		return identities, nil
+	}
+	leads, err := s.repo.LeadIDsForAccount(ctx, tenantID, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve participant identities: %w", err)
+	}
+	for _, leadID := range leads {
+		if leadID != "" && leadID != accountID {
+			identities = append(identities, leadID)
+		}
+	}
+	return identities, nil
+}
+
+// canonicalParticipant traduz a identidade escolhida pelo painel (lead) para a
+// identidade com que o cliente autentica (conta do portal).
+//
+// O corretor abre a conversa pelo LEAD — é o id que a busca de participantes
+// devolve — mas quem lê/escreve no portal é a CONTA (`lead.AccountID`). Gravar o
+// lead deixava o canal invisível para o próprio cliente (incidente 2026-09-21).
+// Sem conta vinculada (cliente ainda não convidado) o lead é mantido como
+// participante e `checkParticipant` reconhece o dono quando o convite acontece.
+func (s *MessageService) canonicalParticipant(ctx context.Context, tenantID, participantID string) (string, error) {
+	if tenantID == "" || participantID == "" {
+		return participantID, nil
+	}
+	accountID, err := s.repo.ClientAccountForLead(ctx, tenantID, participantID)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve participant account: %w", err)
+	}
+	if accountID == "" {
+		return participantID, nil
+	}
+	return accountID, nil
+}
+
+// canonicalParticipants aplica canonicalParticipant a uma lista, sem duplicar.
+func (s *MessageService) canonicalParticipants(ctx context.Context, tenantID string, participants []string) ([]string, error) {
+	out := make([]string, 0, len(participants))
+	seen := make(map[string]bool, len(participants))
+	for _, p := range participants {
+		canonical, err := s.canonicalParticipant(ctx, tenantID, p)
+		if err != nil {
+			return nil, err
+		}
+		if canonical == "" || seen[canonical] {
+			continue
+		}
+		seen[canonical] = true
+		out = append(out, canonical)
+	}
+	return out, nil
+}
+
+// healParticipantIdentity troca, no canal, a identidade antiga (lead) pela
+// conta do cliente autenticado — a mesma tradução da escrita, aplicada aos
+// canais que nasceram antes dela.
+//
+// Só é chamada quando a autorização foi provada pela vinculação
+// (lead.AccountID = conta do chamador), então a troca não amplia acesso: ela
+// apenas normaliza o participante para o id que o portal usa para listar,
+// enviar e receber em tempo real. Falha aqui não bloqueia a operação — a
+// leitura seguinte tenta de novo.
+func (s *MessageService) healParticipantIdentity(ctx context.Context, ch *message.Channel, leadID, accountID string) {
+	if ch == nil || leadID == "" || accountID == "" || ch.TenantID == "" {
+		return
+	}
+	if err := s.repo.ReplaceChannelParticipant(ctx, ch.ID, ch.TenantID, leadID, accountID); err != nil {
+		// 0 linhas = o canal não nomeia mais o lead (cura concorrente ou já
+		// feita): a cópia em memória ainda precisa acompanhar o banco.
+		if !errors.Is(err, message.ErrChannelNotFound) {
+			logger.Warn("comm.participant_identity_heal_failed",
+				"event", "comm.participant_identity_heal_failed",
+				"channel_id", ch.ID, "lead_id", leadID, "account_id", accountID, "error", err.Error())
+			return
+		}
+	}
+
+	// A cópia em memória alimenta o broadcast desta chamada (envio de mensagem,
+	// por exemplo): sem atualizá-la o cliente continuaria fora do fan-out.
+	healed := make([]string, 0, len(ch.Participants))
+	seen := make(map[string]bool, len(ch.Participants))
+	for _, p := range ch.Participants {
+		if p == leadID {
+			p = accountID
+		}
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		healed = append(healed, p)
+	}
+	ch.Participants = healed
 }
 
 // checkParticipant exige que o account do contexto seja participante do canal.
@@ -269,6 +392,13 @@ func (s *MessageService) ListChannelsByParticipant(ctx context.Context, tenantID
 // bug, nunca chamada de sistema: agora falha fechado. Os fluxos de serviço
 // (criação/garantia de canal vinda do toca-deal e do toca-financial) não passam
 // por aqui.
+//
+// A participação é decidida pelo CONJUNTO de identidades do chamador: o canal
+// aberto pelo painel nomeia o lead do cliente, e o portal autentica pela conta.
+// As duas são o mesmo principal (`crm.leads.AccountID` = conta autenticada), e a
+// autorização por lead é curada na hora (healParticipantIdentity) para que o
+// canal volte a nomear a conta. Continuam de fora, como antes, os canais de
+// outros clientes.
 func (s *MessageService) checkParticipant(ctx context.Context, ch *message.Channel) error {
 	userID, _ := pkgcontext.GetAccountID(ctx)
 	if userID == "" {
@@ -280,6 +410,24 @@ func (s *MessageService) checkParticipant(ctx context.Context, ch *message.Chann
 			return nil
 		}
 	}
+
+	if ch.TenantID == "" {
+		return errors.New("user is not a participant of this channel")
+	}
+	leadIDs, err := s.repo.LeadIDsForAccount(ctx, ch.TenantID, userID)
+	if err != nil {
+		// Falha fechado: sem saber quem é o chamador não se autoriza.
+		return fmt.Errorf("failed to resolve participant identities: %w", err)
+	}
+	for _, leadID := range leadIDs {
+		for _, p := range ch.Participants {
+			if p == leadID {
+				s.healParticipantIdentity(ctx, ch, leadID, userID)
+				return nil
+			}
+		}
+	}
+
 	return errors.New("user is not a participant of this channel")
 }
 
@@ -497,7 +645,14 @@ func (s *MessageService) resolveChannel(ctx context.Context, channelID, tenantID
 	if accountID == "" {
 		return nil, message.ErrChannelNotFound
 	}
-	return s.repo.GetChannelForParticipant(ctx, channelID, accountID)
+	// Aqui o tenant do canal ainda é desconhecido (é o caso do cliente do
+	// portal, cujo token não carrega o tenant da imobiliária): as identidades
+	// são resolvidas sem recorte de tenant, restritas ao próprio chamador.
+	identities, err := s.participantIdentities(ctx, "", accountID)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetChannelForParticipant(ctx, channelID, identities)
 }
 
 func (s *MessageService) SendMessage(ctx context.Context, channelID, content string) (*message.Message, error) {
