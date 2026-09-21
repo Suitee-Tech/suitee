@@ -153,26 +153,29 @@ func (s *DealService) GetMyDealRecommendations(ctx context.Context, accountID, e
 // deixou de aceitar `?participant=` sem tenant (a chave interna listava canais
 // de qualquer tenant). Como o cliente do portal tem `tenant_id` no token igual à
 // própria conta (VerifyOTP), o tenant do canal não sai do token dele: sai dos
-// NEGÓCIOS em que ele é parte — que é exatamente o conjunto de tenants cujos
-// canais o portal deve mostrar. A lista é a união por participante dentro de
-// cada um desses tenants.
+// vínculos dele com cada imobiliária — que é exatamente o conjunto de tenants
+// cujos canais o portal deve mostrar. A lista é a união por participante dentro
+// de cada um desses tenants.
+//
+// O vínculo NÃO é só o negócio: o corretor cadastra o cliente como LEAD, abre a
+// conversa e só depois existe negócio — é o caso do proprietário convidado para
+// o portal. Por isso os tenants vêm de negócios E de atendimentos
+// (`ClientLeadTenants`). Derivando só de negócios, o cliente sem negócio não
+// tinha tenant para consultar e via "Nenhuma conversa disponível" com a mensagem
+// do corretor já enviada (incidente 2026-09-21).
+//
+// Dentro do tenant, a identidade casada é resolvida pelo toca-comm (conta do
+// portal + leads vinculados): o canal aberto pelo painel nomeia o lead.
 func (s *DealService) ListMyChannels(ctx context.Context, accountID string) ([]*clients.ChannelResponse, error) {
-	deals, err := s.repo.FindByPartyAccountID(ctx, accountID)
+	tenants, leadTenantErr, err := s.clientTenants(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
 
-	seenTenant := map[string]bool{}
 	seenChannel := map[string]bool{}
 	out := make([]*clients.ChannelResponse, 0)
 	var firstErr error
-	for _, d := range deals {
-		tenantID := strings.TrimSpace(d.TenantID)
-		if tenantID == "" || seenTenant[tenantID] {
-			continue
-		}
-		seenTenant[tenantID] = true
-
+	for _, tenantID := range tenants {
 		channels, cerr := s.commClient.ListChannelsByParticipant(ctx, tenantID, accountID)
 		if cerr != nil {
 			// Um tenant indisponível não pode apagar a lista dos outros: o
@@ -196,13 +199,62 @@ func (s *DealService) ListMyChannels(ctx context.Context, accountID string) ([]*
 
 	// Se NENHUM tenant respondeu, o portal precisa saber: uma lista vazia por
 	// indisponibilidade é indistinguível de "não tenho canais" e some com o
-	// estado de erro da tela.
-	if len(out) == 0 && firstErr != nil {
-		return nil, firstErr
+	// estado de erro da tela. A leitura dos atendimentos entra pelo mesmo motivo,
+	// e só quando ela é a única explicação possível para a lista vazia.
+	if len(out) == 0 {
+		if firstErr == nil {
+			firstErr = leadTenantErr
+		}
+		if firstErr != nil {
+			return nil, firstErr
+		}
 	}
 
 	sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt > out[j].UpdatedAt })
 	return out, nil
+}
+
+// clientTenants reúne as imobiliárias com que a conta se relaciona: as dos
+// negócios em que ela é parte/assinante e as dos atendimentos (leads) dela.
+//
+// Devolve os tenants, o erro da leitura de ATENDIMENTOS (não fatal: o cliente
+// pode ter só negócios) e o erro da leitura de NEGÓCIOS (fatal — é a fonte
+// histórica e a falha dela já interrompia a listagem).
+func (s *DealService) clientTenants(ctx context.Context, accountID string) (tenants []string, leadErr error, fatalErr error) {
+	deals, err := s.repo.FindByPartyAccountID(ctx, accountID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	tenants = make([]string, 0, len(deals))
+	seenTenant := map[string]bool{}
+	add := func(tenantID string) {
+		tenantID = strings.TrimSpace(tenantID)
+		if tenantID == "" || seenTenant[tenantID] {
+			return
+		}
+		seenTenant[tenantID] = true
+		tenants = append(tenants, tenantID)
+	}
+	for _, d := range deals {
+		add(d.TenantID)
+	}
+
+	if s.leadRepo != nil {
+		leadTenants, lerr := s.leadRepo.ClientLeadTenants(ctx, accountID)
+		if lerr != nil {
+			logger.Warn("portal.list_my_channels_lead_tenants_failed",
+				"event", "portal.list_my_channels_lead_tenants_failed",
+				"account_id", accountID, "error", lerr.Error())
+			leadErr = lerr
+		} else {
+			for _, tenantID := range leadTenants {
+				add(tenantID)
+			}
+		}
+	}
+
+	return tenants, leadErr, nil
 }
 
 func (s *DealService) GetMyDealChannel(ctx context.Context, accountID, email, dealID string) (*clients.ChannelResponse, error) {

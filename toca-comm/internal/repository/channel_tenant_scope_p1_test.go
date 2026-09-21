@@ -102,7 +102,7 @@ func TestCommP1ChannelTenantScope(t *testing.T) {
 	}
 
 	t.Run("listagem por participante com tenant não vaza outro tenant", func(t *testing.T) {
-		got, err := repo.ListChannelsByParticipant(ctx, tenantA, participante)
+		got, err := repo.ListChannelsByParticipant(ctx, tenantA, []string{participante})
 		if err != nil {
 			t.Fatalf("ListChannelsByParticipant: %v", err)
 		}
@@ -115,7 +115,7 @@ func TestCommP1ChannelTenantScope(t *testing.T) {
 	})
 
 	t.Run("listagem por participante sem tenant é o caminho do cliente do portal", func(t *testing.T) {
-		got, err := repo.ListChannelsByParticipant(ctx, "", participante)
+		got, err := repo.ListChannelsByParticipant(ctx, "", []string{participante})
 		if err != nil {
 			t.Fatalf("ListChannelsByParticipant: %v", err)
 		}
@@ -131,10 +131,10 @@ func TestCommP1ChannelTenantScope(t *testing.T) {
 	})
 
 	t.Run("GetChannelForParticipant exige participação", func(t *testing.T) {
-		if _, err := repo.GetChannelForParticipant(ctx, canais[0].ID, uuid.NewString()); err == nil {
+		if _, err := repo.GetChannelForParticipant(ctx, canais[0].ID, []string{uuid.NewString()}); err == nil {
 			t.Fatal("VAZAMENTO: não-participante alcançou o canal pelo id")
 		}
-		ch, err := repo.GetChannelForParticipant(ctx, canais[0].ID, participante)
+		ch, err := repo.GetChannelForParticipant(ctx, canais[0].ID, []string{participante})
 		if err != nil {
 			t.Fatalf("participante deveria alcançar o canal: %v", err)
 		}

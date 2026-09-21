@@ -44,15 +44,21 @@ type MessageRepository interface {
 	// no próprio WHERE — é o único caminho legítimo para quem tem tenant
 	// divergente do canal (cliente do portal). Substitui GetChannelByID (busca
 	// crua por id), que devolvia o canal para qualquer chamador.
-	GetChannelForParticipant(ctx context.Context, id, accountID string) (*message.Channel, error)
+	//
+	// Recebe o CONJUNTO de identidades do chamador (conta + leads vinculados,
+	// ver LeadIDsForAccount): um canal criado pelo painel antes do convite nomeia
+	// o lead, e o portal autentica pela conta — a igualdade exata de id negava o
+	// canal ao próprio dono.
+	GetChannelForParticipant(ctx context.Context, id string, participantIDs []string) (*message.Channel, error)
 	FindDirectChannel(ctx context.Context, participants []string) (*message.Channel, error)
 	GetChannelByReference(ctx context.Context, tenantID, refID, refType string) (*message.Channel, error)
 	ListChannels(ctx context.Context, tenantID, accountID, role string) ([]*message.Channel, error)
-	// ListChannelsByParticipant lista os canais em que o account está na lista de
-	// participantes. tenantID vazio significa "sem recorte de tenant" e só é
-	// aceito quando a autorização É a própria participação (chamador com JWT
-	// pedindo os próprios canais); credencial de serviço passa o tenant.
-	ListChannelsByParticipant(ctx context.Context, tenantID, participantID string) ([]*message.Channel, error)
+	// ListChannelsByParticipant lista os canais em que alguma identidade do
+	// chamador está na lista de participantes. tenantID vazio significa "sem
+	// recorte de tenant" e só é aceito quando a autorização É a própria
+	// participação (chamador com JWT pedindo os próprios canais); credencial de
+	// serviço passa o tenant.
+	ListChannelsByParticipant(ctx context.Context, tenantID string, participantIDs []string) ([]*message.Channel, error)
 	CreateChannel(ctx context.Context, c *message.Channel) error
 	UpdateChannel(ctx context.Context, id, tenantID string, updates map[string]interface{}) (*message.Channel, error)
 	UpdateChannelLastMessage(ctx context.Context, tenantID, channelID string, msg *message.Message) error
@@ -65,6 +71,25 @@ type MessageRepository interface {
 	// lead (por id ou AccountID) ou corretor. Usado para validar quem pode ser
 	// adicionado a um canal (achado A9).
 	AccountBelongsToTenant(ctx context.Context, tenantID, accountID string) (bool, error)
+
+	// ClientAccountForLead devolve a conta do portal (lead.AccountID) vinculada
+	// a um lead do tenant, ou "" quando o cliente ainda não foi convidado.
+	//
+	// Invariante do canal: participante é a IDENTIDADE COM QUE O PRINCIPAL
+	// AUTENTICA — a conta. O lead só entra como participante enquanto não existe
+	// conta; assim que ela existe, o canal nomeia a conta (senão o portal lista
+	// vazio, não autoriza envio e não entrega em tempo real).
+	ClientAccountForLead(ctx context.Context, tenantID, leadID string) (string, error)
+
+	// LeadIDsForAccount devolve os leads do tenant vinculados à conta do portal
+	// — as OUTRAS identidades do mesmo principal. É o que permite reconhecer (e
+	// curar) canais antigos que ainda nomeiam o lead.
+	LeadIDsForAccount(ctx context.Context, tenantID, accountID string) ([]string, error)
+
+	// ReplaceChannelParticipant troca `fromID` por `toID` na lista de
+	// participantes do canal (dedupe, atômico no SQL). Usado na cura de canais
+	// criados antes do convite, quando o lead passa a ter conta.
+	ReplaceChannelParticipant(ctx context.Context, channelID, tenantID, fromID, toID string) error
 
 	GetMetrics(ctx context.Context, tenantID string) (*message.Metrics, error)
 	MarkMessagesAsRead(ctx context.Context, channelID, tenantID, participantID string) error
@@ -248,7 +273,7 @@ func (r *messagePostgresRepository) GetChannel(ctx context.Context, id, tenantID
 }
 
 // GetChannelForParticipant busca um canal por id sem filtro de tenant, exigindo
-// no próprio SQL que o account seja PARTICIPANTE.
+// no próprio SQL que ALGUMA identidade do chamador seja PARTICIPANTE.
 //
 // SECURITY (achado A9 da revisão de permissões de 2026-09-19): antes existia
 // `GetChannelByID`, que devolvia o canal (e o histórico) para qualquer chamador
@@ -256,16 +281,21 @@ func (r *messagePostgresRepository) GetChannel(ctx context.Context, id, tenantID
 // caso legítimo — cliente do portal cujo tenant no token é a própria conta —
 // continua atendido porque ele é participante do canal do seu negócio; um
 // account que não participa não recebe nada, mesmo com o id em mãos.
-func (r *messagePostgresRepository) GetChannelForParticipant(ctx context.Context, id, accountID string) (*message.Channel, error) {
-	if accountID == "" {
+//
+// As identidades vêm do chamador (conta + leads vinculados) e são o MESMO
+// principal: o lead só é aceito quando `crm.leads.AccountID` aponta para a conta
+// autenticada, então isto não amplia acesso — apenas compara pelo conjunto certo
+// (incidente das mensagens do portal, 2026-09-21).
+func (r *messagePostgresRepository) GetChannelForParticipant(ctx context.Context, id string, participantIDs []string) (*message.Channel, error) {
+	if len(participantIDs) == 0 {
 		return nil, message.ErrChannelNotFound
 	}
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
 		FROM comm.channels
-		WHERE id = $1 AND deleted_at IS NULL AND (metadata->'participants') ? $2
-	`, id, accountID).Scan(&metadata)
+		WHERE id = $1 AND deleted_at IS NULL AND (metadata->'participants') ?| $2::text[]
+	`, id, participantIDs).Scan(&metadata)
 	if err != nil {
 		return nil, channelLookupError(err)
 	}
@@ -359,19 +389,23 @@ func (r *messagePostgresRepository) ListChannels(ctx context.Context, tenantID, 
 	return out, nil
 }
 
-func (r *messagePostgresRepository) ListChannelsByParticipant(ctx context.Context, tenantID, participantID string) ([]*message.Channel, error) {
+func (r *messagePostgresRepository) ListChannelsByParticipant(ctx context.Context, tenantID string, participantIDs []string) ([]*message.Channel, error) {
 	// P1/A3: o `?participant=` interno não tinha predicado de tenant — uma
 	// credencial de serviço listava canais de qualquer tenant. $1 vazio mantém o
 	// recorte por participação (chamador pedindo os PRÓPRIOS canais, caso do
 	// cliente do portal, cujo tenant no token é a conta dele).
+	//
+	// O casamento é por CONJUNTO de identidades (`?|`): o canal criado pelo
+	// painel nomeia o lead e o portal autentica pela conta — as duas são o mesmo
+	// principal (incidente das mensagens do portal, 2026-09-21).
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT metadata
 		FROM comm.channels
 		WHERE deleted_at IS NULL
-		  AND (metadata->'participants') ? $2
+		  AND (metadata->'participants') ?| $2::text[]
 		  AND ($1 = '' OR tenant_id = NULLIF($1, '')::uuid)
 		ORDER BY updated_at DESC
-	`, tenantID, participantID)
+	`, tenantID, participantIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -614,6 +648,95 @@ func (r *messagePostgresRepository) AccountBelongsToTenant(ctx context.Context, 
 		return false, err
 	}
 	return exists, nil
+}
+
+// ClientAccountForLead devolve a conta do portal vinculada ao lead, ou "".
+//
+// Invariante do canal (incidente "lead convidado não vê a mensagem do corretor",
+// 2026-09-21): participante é a identidade com que o principal AUTENTICA — a
+// conta. O painel da imobiliária escolhe o lead (é o id que ele conhece), então
+// a escrita do canal precisa traduzir lead → conta; sem isso o portal
+// (autenticado como conta) não lista, não autoriza envio nem recebe em tempo
+// real o canal em que ele é o próprio dono.
+func (r *messagePostgresRepository) ClientAccountForLead(ctx context.Context, tenantID, leadID string) (string, error) {
+	if tenantID == "" || leadID == "" {
+		return "", nil
+	}
+	var accountID string
+	err := r.db.QueryServiceRow(ctx, `
+		SELECT COALESCE(metadata->>'AccountID', '')
+		FROM crm.leads
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND id::text = $2
+	`, tenantID, leadID).Scan(&accountID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return accountID, nil
+}
+
+// LeadIDsForAccount devolve os leads cuja conta do portal é a conta autenticada
+// — as outras identidades do MESMO principal.
+//
+// É o par de `ClientAccountForLead` no sentido inverso: canais criados antes do
+// convite (ou antes desta correção) ainda nomeiam o lead, e a leitura precisa
+// reconhecê-los como sendo daquele cliente. tenantID vazio busca em qualquer
+// tenant: é o caso do cliente do portal, cujo token não traz o tenant da
+// imobiliária e que só pode, ainda assim, receber os PRÓPRIOS canais.
+func (r *messagePostgresRepository) LeadIDsForAccount(ctx context.Context, tenantID, accountID string) ([]string, error) {
+	out := []string{}
+	if accountID == "" {
+		return out, nil
+	}
+	rows, err := r.db.QueryServiceRows(ctx, `
+		SELECT id::text
+		FROM crm.leads
+		WHERE deleted_at IS NULL
+		  AND metadata->>'AccountID' = $2
+		  AND ($1 = '' OR tenant_id = NULLIF($1, '')::uuid)
+	`, tenantID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// ReplaceChannelParticipant troca uma identidade por outra na lista de
+// participantes, deduplicando e preservando as demais. Atômico no SQL para não
+// perder participantes adicionados em paralelo (o serviço reescrevia a lista
+// inteira a partir de uma cópia lida antes).
+//
+// Sem linhas afetadas = canal inexistente no tenant ou identidade já ausente;
+// `execChannelWrite` traduz isso em ErrChannelNotFound, que os chamadores de
+// cura tratam como "nada a fazer".
+func (r *messagePostgresRepository) ReplaceChannelParticipant(ctx context.Context, channelID, tenantID, fromID, toID string) error {
+	if channelID == "" || tenantID == "" || fromID == "" || toID == "" || fromID == toID {
+		return nil
+	}
+	return r.execChannelWrite(ctx, `
+		UPDATE comm.channels
+		SET metadata = jsonb_set(
+		        metadata,
+		        '{participants}',
+		        (SELECT COALESCE(jsonb_agg(DISTINCT CASE WHEN p = $3 THEN $4 ELSE p END), '[]'::jsonb)
+		           FROM jsonb_array_elements_text(metadata->'participants') AS t(p)),
+		        true
+		    ),
+		    updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+		  AND (metadata->'participants') ? $3
+	`, channelID, tenantID, fromID, toID)
 }
 
 func (r *messagePostgresRepository) UpdateChannelLastMessage(ctx context.Context, tenantID, channelID string, msg *message.Message) error {

@@ -30,9 +30,25 @@ type a9Repo struct {
 	// ErrChannelNotFound é o que o repositório real devolve quando o canal não
 	// existe para aquele tenant.
 	channelErr error
-	// byID simula `GetChannelForParticipant`: devolve o canal só se o account
-	// informado estiver na lista de participantes.
+	// byID simula `GetChannelForParticipant`: devolve o canal só se ALGUMA das
+	// identidades informadas estiver na lista de participantes.
 	channel *message.Channel
+	// leadsByAccount simula `LeadIDsForAccount` (as outras identidades do
+	// cliente) e accountsByLead simula `ClientAccountForLead` (lead → conta).
+	leadsByAccount map[string][]string
+	accountsByLead map[string]string
+	// belongsToTenant simula `AccountBelongsToTenant` (quem tem vínculo com o
+	// tenant: lead por id/AccountID ou corretor).
+	belongsToTenant map[string]bool
+	// writtenParticipants registra a última escrita de participantes.
+	writtenParticipants []string
+	// listedIdentities registra os conjuntos de identidades levados ao SQL de
+	// listagem por participante.
+	listedIdentities [][]string
+	// Registro da cura de identidade.
+	replacedFrom string
+	replacedTo   string
+	replaceErr   error
 }
 
 func (r *a9Repo) GetChannel(_ context.Context, id, tenantID string) (*message.Channel, error) {
@@ -45,16 +61,53 @@ func (r *a9Repo) GetChannel(_ context.Context, id, tenantID string) (*message.Ch
 	return nil, fmt.Errorf("%w", message.ErrChannelNotFound)
 }
 
-func (r *a9Repo) GetChannelForParticipant(_ context.Context, id, accountID string) (*message.Channel, error) {
-	if r.channel == nil || r.channel.ID != id || accountID == "" {
+func (r *a9Repo) GetChannelForParticipant(_ context.Context, id string, participantIDs []string) (*message.Channel, error) {
+	if r.channel == nil || r.channel.ID != id || len(participantIDs) == 0 {
 		return nil, fmt.Errorf("%w", message.ErrChannelNotFound)
 	}
-	for _, p := range r.channel.Participants {
-		if p == accountID {
-			return r.channel, nil
+	for _, participantID := range participantIDs {
+		if participantID == "" {
+			continue
+		}
+		for _, p := range r.channel.Participants {
+			if p == participantID {
+				return r.channel, nil
+			}
 		}
 	}
 	return nil, fmt.Errorf("%w", message.ErrChannelNotFound)
+}
+
+func (r *a9Repo) LeadIDsForAccount(_ context.Context, _, accountID string) ([]string, error) {
+	return r.leadsByAccount[accountID], nil
+}
+
+func (r *a9Repo) ClientAccountForLead(_ context.Context, _, leadID string) (string, error) {
+	return r.accountsByLead[leadID], nil
+}
+
+func (r *a9Repo) ReplaceChannelParticipant(_ context.Context, _, _, fromID, toID string) error {
+	if r.replaceErr != nil {
+		return r.replaceErr
+	}
+	r.replacedFrom, r.replacedTo = fromID, toID
+	if r.channel == nil {
+		return nil
+	}
+	healed := make([]string, 0, len(r.channel.Participants))
+	seen := map[string]bool{}
+	for _, p := range r.channel.Participants {
+		if p == fromID {
+			p = toID
+		}
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		healed = append(healed, p)
+	}
+	r.channel.Participants = healed
+	return nil
 }
 
 // Demais métodos da interface não são exercitados aqui.
@@ -88,7 +141,8 @@ func (r *a9Repo) GetChannelByReference(context.Context, string, string, string) 
 func (r *a9Repo) ListChannels(context.Context, string, string, string) ([]*message.Channel, error) {
 	return nil, nil
 }
-func (r *a9Repo) ListChannelsByParticipant(context.Context, string, string) ([]*message.Channel, error) {
+func (r *a9Repo) ListChannelsByParticipant(_ context.Context, _ string, participantIDs []string) ([]*message.Channel, error) {
+	r.listedIdentities = append(r.listedIdentities, participantIDs)
 	return nil, nil
 }
 func (r *a9Repo) CreateChannel(context.Context, *message.Channel) error { return nil }
@@ -101,7 +155,8 @@ func (r *a9Repo) UpdateChannelLastMessage(context.Context, string, string, *mess
 func (r *a9Repo) UpdateChannelStatus(context.Context, string, string, message.ChannelStatus) error {
 	return nil
 }
-func (r *a9Repo) UpdateChannelParticipants(context.Context, string, string, []string) error {
+func (r *a9Repo) UpdateChannelParticipants(_ context.Context, _, _ string, participants []string) error {
+	r.writtenParticipants = participants
 	return nil
 }
 func (r *a9Repo) UpdateChannelPinned(context.Context, string, string, string, bool) error {
@@ -110,8 +165,8 @@ func (r *a9Repo) UpdateChannelPinned(context.Context, string, string, string, bo
 func (r *a9Repo) UpdateChannelMuted(context.Context, string, string, string, bool) error {
 	return nil
 }
-func (r *a9Repo) AccountBelongsToTenant(context.Context, string, string) (bool, error) {
-	return false, nil
+func (r *a9Repo) AccountBelongsToTenant(_ context.Context, _, accountID string) (bool, error) {
+	return r.belongsToTenant[accountID], nil
 }
 func (r *a9Repo) GetMetrics(context.Context, string) (*message.Metrics, error) {
 	return nil, errors.New("not implemented")
