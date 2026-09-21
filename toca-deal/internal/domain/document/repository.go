@@ -4,7 +4,15 @@ import "context"
 
 type RepositoryInterface interface {
 	Create(ctx context.Context, d *Document) error
-	GetByID(ctx context.Context, id string) (*Document, error)
+	// GetByID resolve o documento DENTRO do tenant informado.
+	//
+	// SECURITY (achado C11 da revisão de permissões de 2026-09-19): a query
+	// filtrava só por `id`, então qualquer usuário com `documents:read` lia
+	// metadados (nome, notas, tags, signatários, storage key) de documentos de
+	// outro tenant. Não reintroduza um caminho sem tenant aqui.
+	GetByID(ctx context.Context, tenantID, id string) (*Document, error)
+	// Update grava no tenant do próprio documento (`d.TenantID`), como defesa
+	// em profundidade do achado C11.
 	Update(ctx context.Context, d *Document) error
 	Delete(ctx context.Context, id, tenantID string) error
 

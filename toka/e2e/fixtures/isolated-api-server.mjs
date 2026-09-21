@@ -54,6 +54,18 @@ const server = createServer((request, response) => {
     return;
   }
 
+  // Client-side error reporter. The app POSTs here from its global error handler
+  // whenever any API call fails — including the failures specs provoke on
+  // purpose (403/409/500/network). It is fire-and-forget telemetry that never
+  // changes UI state, so it is answered locally instead of forcing every
+  // error-path spec to intercept it: otherwise the suite fails its own teardown
+  // over a request it deliberately caused. Like POST /auth/refresh above, the
+  // response stays inside the containment server — nothing escapes.
+  if (request.method === 'POST' && url.pathname === '/api/v1/client-errors') {
+    json(response, 202, { success: true, statusCode: 202, seed });
+    return;
+  }
+
   // The successful login test redirects into the application shell. These
   // background reads receive the explicit empty seed instead of escaping to a
   // real backend. Mutations and every unknown read remain denied.

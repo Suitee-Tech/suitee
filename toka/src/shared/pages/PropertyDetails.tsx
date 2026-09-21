@@ -194,7 +194,8 @@ export function PropertyDetails() {
   const { can } = usePermissionsContext();
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
-  const canWrite = can("properties:write") || can("properties:capture") || can("properties:create");
+  // `properties:create` nunca existiu no catálogo (ver Properties.tsx).
+  const canWrite = can("properties:write") || can("properties:capture");
 
   // Owners are stored on the property as bare lead references and capturing
   // brokers as bare agent references — resolve their ids to display names so

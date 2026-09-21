@@ -69,7 +69,7 @@ func (h *DealHandler) GetMyDealCharges(c *gin.Context) {
 
 	charges, err := h.service.GetMyDealCharges(c.Request.Context(), accountID, email, id)
 	if err != nil {
-		response.Forbidden(c, err.Error())
+		respondPortalError(c, err)
 		return
 	}
 	response.Success(c, "Charges retrieved successfully", charges)
@@ -131,7 +131,7 @@ func (h *DealHandler) CompleteMyDealMaintenanceAttachmentUpload(c *gin.Context) 
 
 	out, err := h.service.CompleteMyDealMaintenanceAttachmentUpload(c.Request.Context(), accountID, email, id, req.StorageKey)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Attachment upload completed", out)
@@ -183,7 +183,7 @@ func (h *DealHandler) CompleteMyTicketAttachmentUpload(c *gin.Context) {
 
 	out, err := h.service.CompleteMyTicketAttachmentUpload(c.Request.Context(), accountID, email, ticketID, req.StorageKey)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Attachment upload completed", out)
@@ -244,7 +244,7 @@ func (h *DealHandler) SearchMyDealProperties(c *gin.Context) {
 
 	props, err := h.service.SearchMyDealProperties(c.Request.Context(), accountID, email, id, params)
 	if err != nil {
-		response.Forbidden(c, err.Error())
+		respondPortalError(c, err)
 		return
 	}
 	response.Success(c, "Properties retrieved successfully", props)
@@ -261,7 +261,7 @@ func (h *DealHandler) GetMyDealMaintenanceTickets(c *gin.Context) {
 
 	tickets, err := h.service.GetMyDealMaintenanceTickets(c.Request.Context(), accountID, email, id)
 	if err != nil {
-		response.Forbidden(c, err.Error())
+		respondPortalError(c, err)
 		return
 	}
 	response.Success(c, "Maintenance tickets retrieved successfully", tickets)
@@ -284,7 +284,7 @@ func (h *DealHandler) CreateMyDealMaintenanceTicket(c *gin.Context) {
 
 	ticket, err := h.service.CreateMyDealMaintenanceTicket(c.Request.Context(), accountID, email, name, id, req)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Maintenance ticket created successfully", ticket)
@@ -301,7 +301,7 @@ func (h *DealHandler) GetMyDealTickets(c *gin.Context) {
 
 	tickets, err := h.service.GetMyDealTickets(c.Request.Context(), accountID, email, id)
 	if err != nil {
-		response.Forbidden(c, err.Error())
+		respondPortalError(c, err)
 		return
 	}
 	response.Success(c, "Tickets retrieved successfully", tickets)
@@ -324,7 +324,7 @@ func (h *DealHandler) CreateMyDealTicket(c *gin.Context) {
 
 	t, err := h.service.CreateMyDealTicket(c.Request.Context(), accountID, email, name, id, req)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Ticket created successfully", t)
@@ -341,7 +341,7 @@ func (h *DealHandler) GetMyTicket(c *gin.Context) {
 
 	t, err := h.service.GetMyTicket(c.Request.Context(), accountID, email, ticketID)
 	if err != nil {
-		response.Forbidden(c, err.Error())
+		respondPortalError(c, err)
 		return
 	}
 	response.Success(c, "Ticket retrieved successfully", t)
@@ -364,7 +364,7 @@ func (h *DealHandler) AddMyTicketComment(c *gin.Context) {
 
 	comment, err := h.service.AddMyTicketComment(c.Request.Context(), accountID, email, name, ticketID, req)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Comment added successfully", comment)
@@ -430,13 +430,28 @@ func (h *DealHandler) CreateDealAppointment(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
+	// N15 (reauditoria de 2026-09-20): a agenda é sub-recurso do negócio e o
+	// plano de operador é recortado por corretor (achado A25). Este handler não
+	// aplicava escopo nenhum e o serviço resolve o negócio só por tenant — um
+	// `corretor` agendava visita em negócio de OUTRO corretor do mesmo tenant.
+	// Mesma regra dos irmãos (contratos/documentos): confere o vínculo pelo
+	// escopo antes de escrever.
+	brokerScope, _, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	if _, err := h.service.GetByID(c.Request.Context(), tenantID, id, brokerScope); err != nil {
+		response.NotFound(c, "negócio não encontrado")
+		return
+	}
 	appt, err := h.service.CreateDealAppointment(c.Request.Context(), tenantID, id, req)
 	if err != nil {
 		if err.Error() == "deal not found" {
 			response.NotFound(c, "negócio não encontrado")
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Created(c, "Visita agendada com sucesso", appt)
@@ -467,7 +482,7 @@ func (h *DealHandler) SetRecommendedProperty(c *gin.Context) {
 			response.NotFound(c, "negócio não encontrado")
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Imóvel recomendado com sucesso", nil)

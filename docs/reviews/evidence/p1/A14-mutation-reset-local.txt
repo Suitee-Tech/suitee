@@ -1,0 +1,21 @@
+== P1/A14 (incremento 2) — fluxo local de reset por token removido ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A14
+Comando: cd toca-auth && go test ./internal/api/v1/routes/ -run TestResetPasswordLocalFlow -count=1
+
+MUTAÇÃO — reintroduz os dois endpoints locais (que nunca validavam token
+           nenhum, porque passwordResetRepo.Create não era chamado)
+################################################################
+mutação aplicada (rotas de volta)
+--- FAIL: TestResetPasswordLocalFlowIsGone (0.07s)
+    company_permission_a8_test.go:304: POST /api/v1/auth/reset-password deveria ter sido removida, respondeu 200: {"success":true,"message":"If the email exists, a reset link has been sent","statusCode":200,"data":null}
+FAIL
+FAIL	github.com/oginoino/toca-auth/internal/api/v1/routes	0.698s
+FAIL
+
+### restaurado — suítes de volta ###
+ok  	github.com/oginoino/toca-auth/internal/api/v1/handlers	0.434s
+ok  	github.com/oginoino/toca-auth/internal/api/v1/routes	0.850s
+ok  	github.com/oginoino/toca-auth/internal/domain/preferences	0.085s
+ok  	github.com/oginoino/toca-auth/internal/domain/user	0.201s
+ok  	github.com/oginoino/toca-auth/internal/infrastructure/supabase	0.166s
+ok  	github.com/oginoino/toca-auth/internal/service	0.311s

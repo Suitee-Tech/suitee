@@ -153,10 +153,10 @@ func TestManualSaleFinancialJourneyPostgresClosesCashAndLiabilities(t *testing.T
 				t.Fatalf("commission net after deductions = %.2f, want 11610.00", created.NetAmount)
 			}
 		}
-		if _, err := commissionService.Approve(ctx, tenantID, created.ID); err != nil {
+		if _, err := commissionService.Approve(ctx, tenantID, created.ID, "approver-journey"); err != nil {
 			t.Fatalf("approve manual commission %d: %v", i, err)
 		}
-		paid, err := commissionService.MarkPaidWithProof(ctx, tenantID, created.ID, "/api/v1/proofs/content/integration-proof", "Pagamento confirmado")
+		paid, err := commissionService.MarkPaidWithProof(ctx, tenantID, created.ID, "/api/v1/proofs/content/integration-proof", "Pagamento confirmado", "payer-journey")
 		if err != nil {
 			t.Fatalf("pay manual commission %d: %v", i, err)
 		}
@@ -169,26 +169,26 @@ func TestManualSaleFinancialJourneyPostgresClosesCashAndLiabilities(t *testing.T
 		}
 		// Approval and payment retries are no-ops that still validate/restore the
 		// canonical linked accounting entry.
-		if _, err := commissionService.Approve(ctx, tenantID, created.ID); err != nil {
+		if _, err := commissionService.Approve(ctx, tenantID, created.ID, "approver-journey"); err != nil {
 			t.Fatalf("retry commission approval %d: %v", i, err)
 		}
-		if _, err := commissionService.MarkPaidWithProof(ctx, tenantID, created.ID, paid.ProofURL, paid.Note); err != nil {
+		if _, err := commissionService.MarkPaidWithProof(ctx, tenantID, created.ID, paid.ProofURL, paid.Note, "payer-journey"); err != nil {
 			t.Fatalf("retry commission payment %d: %v", i, err)
 		}
 		paidCommissions = append(paidCommissions, paid)
 	}
 
 	rewriteJSONAggregateUpdatedAtAsUTCOffset(t, ctx, db, "transfers", tenantID, ownerTransfer.ID)
-	if err := transferService.Approve(ctx, tenantID, ownerTransfer.ID, "operator-1", "Operador"); err != nil {
+	if err := transferService.Approve(ctx, tenantID, ownerTransfer.ID, "approver-journey", "Aprovador"); err != nil {
 		t.Fatalf("approve owner transfer: %v", err)
 	}
-	if err := transferService.Approve(ctx, tenantID, ownerTransfer.ID, "operator-1", "Operador"); err != nil {
+	if err := transferService.Approve(ctx, tenantID, ownerTransfer.ID, "approver-journey", "Aprovador"); err != nil {
 		t.Fatalf("retry owner transfer approval: %v", err)
 	}
-	if err := transferService.Process(ctx, tenantID, ownerTransfer.ID, "operator-1", "Operador"); err != nil {
+	if err := transferService.Process(ctx, tenantID, ownerTransfer.ID, "payer-journey", "Pagador"); err != nil {
 		t.Fatalf("process owner transfer: %v", err)
 	}
-	if err := transferService.Process(ctx, tenantID, ownerTransfer.ID, "operator-1", "Operador"); err != nil {
+	if err := transferService.Process(ctx, tenantID, ownerTransfer.ID, "payer-journey", "Pagador"); err != nil {
 		t.Fatalf("retry owner transfer processing: %v", err)
 	}
 	processed, err := transferRepo.GetByID(ctx, tenantID, ownerTransfer.ID)

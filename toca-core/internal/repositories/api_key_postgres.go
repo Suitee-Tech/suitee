@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
@@ -46,7 +47,10 @@ func (r *apiKeyPostgresRepository) ListByTenantID(ctx context.Context, tenantID 
 		if err := json.Unmarshal(metadata, &k); err != nil {
 			return nil, err
 		}
-		if k.ID == "" {
+		// O metadata é gravado antes do RETURNING, então `id` costuma vir null:
+		// sem esta checagem (nil-safe) a listagem devolvia "id": null e a
+		// revogação pela UI era impossível.
+		if idMeta, ok := k.ID.(string); !ok || idMeta == "" {
 			k.ID = id
 		}
 		out = append(out, k)
@@ -57,7 +61,24 @@ func (r *apiKeyPostgresRepository) ListByTenantID(ctx context.Context, tenantID 
 	return out, nil
 }
 
-func (r *apiKeyPostgresRepository) Revoke(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE core.api_keys SET metadata = jsonb_set(metadata, '{is_active}', 'false'::jsonb) WHERE id = $1", id)
-	return err
+// Revoke desativa a API key somente dentro do tenant do chamador: o tenant_id
+// entra no WHERE junto com o id (P0/C6). Zero linhas afetadas => sql.ErrNoRows,
+// para o handler responder 404 em vez de um sucesso falso.
+//
+// A chave JSON é `isActive` (a mesma que Create grava e que a API devolve em
+// settings.APIKey.IsActive): a versão anterior escrevia `is_active` e por isso
+// a revogação não aparecia em nenhuma leitura — a chave continuava "Ativa".
+func (r *apiKeyPostgresRepository) Revoke(ctx context.Context, tenantID, id string) error {
+	res, err := r.db.ExecContext(ctx, "UPDATE core.api_keys SET metadata = jsonb_set(metadata, '{isActive}', 'false'::jsonb) WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }

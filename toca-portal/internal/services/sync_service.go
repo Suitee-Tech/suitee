@@ -27,9 +27,10 @@ func NewSyncService(syncRepo psync.Repository, integRepo integration.Repository,
 	}
 }
 
-// TriggerSync manually triggers a sync for an integration
-func (s *SyncService) TriggerSync(ctx context.Context, integrationID string) (*psync.PortalSync, error) {
-	integ, err := s.integRepo.GetByID(ctx, integrationID)
+// TriggerSync manually triggers a sync for an integration of the caller's
+// tenant. Cross-tenant ids are not found (404), never synced.
+func (s *SyncService) TriggerSync(ctx context.Context, tenantID, integrationID string) (*psync.PortalSync, error) {
+	integ, err := s.integRepo.GetByID(ctx, tenantID, integrationID)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +66,7 @@ func (s *SyncService) executeSync(ctx context.Context, integ *integration.Portal
 			integ.ErrorMessage = fmt.Sprintf("3 consecutive sync failures: %s", err.Error())
 		}
 		integ.LastSyncStatus = "failed"
-		_ = s.integRepo.Update(ctx, integ)
+		_ = s.integRepo.Update(ctx, integ.TenantID, integ)
 
 		// Publish sync failed event
 		if s.eventBus != nil {
@@ -95,7 +96,7 @@ func (s *SyncService) executeSync(ctx context.Context, integ *integration.Portal
 	integ.LastSyncStatus = "completed"
 	integ.ConsecutiveFails = 0
 	integ.ErrorMessage = ""
-	_ = s.integRepo.Update(ctx, integ)
+	_ = s.integRepo.Update(ctx, integ.TenantID, integ)
 
 	// Publish sync completed event
 	if s.eventBus != nil {
@@ -118,7 +119,11 @@ func (s *SyncService) executeSync(ctx context.Context, integ *integration.Portal
 	return syncRecord, nil
 }
 
-// ListSyncs returns sync history for an integration
-func (s *SyncService) ListSyncs(ctx context.Context, integrationID string, limit, offset int64) ([]*psync.PortalSync, int64, error) {
-	return s.syncRepo.ListByIntegrationID(ctx, integrationID, limit, offset)
+// ListSyncs returns sync history for an integration, but only if the
+// integration belongs to the caller's tenant (C4) — otherwise ErrNotFound.
+func (s *SyncService) ListSyncs(ctx context.Context, tenantID, integrationID string, limit, offset int64) ([]*psync.PortalSync, int64, error) {
+	if _, err := s.integRepo.GetByID(ctx, tenantID, integrationID); err != nil {
+		return nil, 0, err
+	}
+	return s.syncRepo.ListByIntegrationID(ctx, tenantID, integrationID, limit, offset)
 }

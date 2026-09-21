@@ -49,7 +49,9 @@ func NewDocumentExtractionHandler(docs *DocumentService, deals *DealService, ai 
 		}
 
 		// Idempotência: não reprocessa documentos já em estado terminal.
-		if existing, err := docs.GetByID(ctx, documentID); err == nil && existing != nil {
+		// O tenant veio do payload e já está no ctx (linha acima) — o
+		// documento é resolvido dentro dele (achado C11).
+		if existing, err := docs.GetByID(ctx, tenantID, documentID); err == nil && existing != nil {
 			switch existing.ExtractionStatus {
 			case document.ExtractionCompleted, document.ExtractionEmpty:
 				return nil

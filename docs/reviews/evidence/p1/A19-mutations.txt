@@ -1,0 +1,14 @@
+=== P1 — A19: verificações por mutação ===
+Data: 2026-09-19T10:26:27Z
+
+--- MUTAÇÃO A19a: handler chama o repositório SEM tenant ---
+--- FAIL: TestBrokerGetByID_PassaOTenantDoChamador (0.00s)
+    broker_p1_tenant_scope_test.go:68: handler chamou o repositório com tenant "", want tenant-atacante
+  (restaurado) ok  	github.com/oginoino/toca/toca-crm/internal/api/v1/handlers	(cached)
+
+--- MUTAÇÃO A19b: SQL volta a `WHERE id = $1` ---
+--- FAIL: TestBrokerP1TenantIsolation (0.04s)
+    --- FAIL: TestBrokerP1TenantIsolation/GetByID_recusa_tenant_diferente (0.00s)
+        broker_p1_tenant_isolation_test.go:74: VAZAMENTO CROSS-TENANT: leu PII do corretor do tenant "tenant-vitima" (retorno=&{ID:broker-da-vitima Name:Corretor da vítima Role: Email:vitima@example.com Avatar: Active:false MaxActiveLeads:0 Specialties:[] Regions:[] Weight:0 IsPriority:false Paused:false PausedUntil:<nil> BusinessHours:<nil> TenantID:tenant-vitima CreatedAt:0001-01-01 00:00:00 +0000 UTC UpdatedAt:0001-01-01 00:00:00 +0000 UTC})
+    --- FAIL: TestBrokerP1TenantIsolation/GetByID_falha_fechado_sem_tenant (0.00s)
+  (restaurado)

@@ -1,0 +1,35 @@
+== P1/A25 — escopo por corretor em sub-recursos do negócio ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A25
+Comando: cd toca-deal && go test ./internal/services/ -run 'RespectsBrokerScope|ContractInBrokerScope' -count=1
+
+################################################################
+M1 — reconcile-signers volta a ressincronizar sem checar escopo
+     (estado antigo: corretor força resync do negócio de outro corretor)
+################################################################
+mutação aplicada
+--- FAIL: TestDealService_ReconcileSigners_RespectsBrokerScope (0.00s)
+    deal_subresource_scope_a25_test.go:208: corretor estranho deveria receber ErrDealNotInScope, veio <nil>
+FAIL
+FAIL	github.com/oginoino/toca/toca-deal/internal/services	0.535s
+FAIL
+
+################################################################
+M2 — leitura de contratos volta a ser só tenant-scoped
+################################################################
+mutação aplicada
+--- FAIL: TestContractService_ListContractsByDeal_RespectsBrokerScope (0.00s)
+    deal_subresource_scope_a25_test.go:124: corretor estranho deveria receber ErrDealNotInScope, veio err=<nil> (contratos=1)
+--- FAIL: TestContractService_GetContract_RespectsBrokerScope (0.00s)
+    deal_subresource_scope_a25_test.go:146: corretor estranho deveria receber 'contract not found', veio <nil>
+FAIL
+FAIL	github.com/oginoino/toca/toca-deal/internal/services	0.481s
+
+################################################################
+### restaurado — suíte de volta ###
+################################################################
+ok  	github.com/oginoino/toca/toca-deal/internal/api/v1/handlers	0.343s
+ok  	github.com/oginoino/toca/toca-deal/internal/domain/contract	0.097s
+ok  	github.com/oginoino/toca/toca-deal/internal/domain/deal	0.194s
+ok  	github.com/oginoino/toca/toca-deal/internal/domain/document	0.099s
+ok  	github.com/oginoino/toca/toca-deal/internal/repositories	0.245s
+ok  	github.com/oginoino/toca/toca-deal/internal/services	1.348s

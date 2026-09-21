@@ -572,7 +572,13 @@ export function LancamentosInbox() {
         closeDrawer();
       } catch (err) {
         console.error(err);
-        toast.error("Não foi possível aprovar a comissão.");
+        // A13: a recusa de segregação de funções vem do servidor com a causa
+        // (quem pediu não aprova). Sem a mensagem, o operador só via "não foi
+        // possível" e não sabia que precisava de outra pessoa.
+        toast.error(
+          (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+            "Não foi possível aprovar a comissão."
+        );
       }
       return;
     }

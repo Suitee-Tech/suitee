@@ -1,0 +1,152 @@
+=== comando: cd /Users/macbookair/toca/toca-portal && go build ./... && go test ./... -count=1
+
+?   	github.com/oginoino/toca/toca-portal/cmd/toca-portal	[no test files]
+?   	github.com/oginoino/toca/toca-portal/docs	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/app	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/domain/integration	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/domain/lead	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/domain/sync	[no test files]
+ok  	github.com/oginoino/toca/toca-portal/internal/handlers	0.447s
+ok  	github.com/oginoino/toca/toca-portal/internal/repositories	0.295s
+ok  	github.com/oginoino/toca/toca-portal/internal/services	0.395s
+?   	github.com/oginoino/toca/toca-portal/internal/services/mapper	[no test files]
+
+=== comando: PORTAL_REVIEW_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:54322/toca_review_qa_portal_p0?sslmode=disable go test ./... -count=1 -v
+
+?   	github.com/oginoino/toca/toca-portal/cmd/toca-portal	[no test files]
+?   	github.com/oginoino/toca/toca-portal/docs	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/app	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/domain/integration	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/domain/lead	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/domain/sync	[no test files]
+=== RUN   TestIntegrationP0_GetByIDCrossTenantIsNotFound
+--- PASS: TestIntegrationP0_GetByIDCrossTenantIsNotFound (0.00s)
+=== RUN   TestIntegrationP0_UpdateCrossTenantIsNotFoundAndDoesNotWrite
+--- PASS: TestIntegrationP0_UpdateCrossTenantIsNotFoundAndDoesNotWrite (0.00s)
+=== RUN   TestIntegrationP0_DeleteCrossTenantIsNotFoundAndPreservesRow
+--- PASS: TestIntegrationP0_DeleteCrossTenantIsNotFoundAndPreservesRow (0.00s)
+=== RUN   TestIntegrationP0_NoForbiddenOnCrossTenant
+--- PASS: TestIntegrationP0_NoForbiddenOnCrossTenant (0.00s)
+=== RUN   TestIntegrationP0_ListIsTenantScoped
+--- PASS: TestIntegrationP0_ListIsTenantScoped (0.00s)
+=== RUN   TestRouterP0_IntegrationRoutesRequirePermission
+{"time":"2026-09-19T06:54:00.648268-03:00","level":"WARN","msg":"JWKS URL is empty, Supabase JWT validation will fail","!BADKEY":null}
+=== RUN   TestRouterP0_IntegrationRoutesRequirePermission/create
+[GIN] 2026/09/19 - 06:54:00 | 403 | 139.167µs |       192.0.2.1 | POST     "/api/v1/integrations"
+=== RUN   TestRouterP0_IntegrationRoutesRequirePermission/list
+[GIN] 2026/09/19 - 06:54:00 | 403 |  9.041µs |       192.0.2.1 | GET      "/api/v1/integrations"
+=== RUN   TestRouterP0_IntegrationRoutesRequirePermission/get
+[GIN] 2026/09/19 - 06:54:00 | 403 |   7.75µs |       192.0.2.1 | GET      "/api/v1/integrations/22222222-2222-2222-2222-222222222222"
+=== RUN   TestRouterP0_IntegrationRoutesRequirePermission/update
+[GIN] 2026/09/19 - 06:54:00 | 403 |   7.75µs |       192.0.2.1 | PUT      "/api/v1/integrations/22222222-2222-2222-2222-222222222222"
+=== RUN   TestRouterP0_IntegrationRoutesRequirePermission/delete
+[GIN] 2026/09/19 - 06:54:00 | 403 |  7.625µs |       192.0.2.1 | DELETE   "/api/v1/integrations/22222222-2222-2222-2222-222222222222"
+=== RUN   TestRouterP0_IntegrationRoutesRequirePermission/sync
+[GIN] 2026/09/19 - 06:54:00 | 403 |  7.292µs |       192.0.2.1 | POST     "/api/v1/integrations/22222222-2222-2222-2222-222222222222/sync"
+=== RUN   TestRouterP0_IntegrationRoutesRequirePermission/syncs
+[GIN] 2026/09/19 - 06:54:00 | 403 | 33.208µs |       192.0.2.1 | GET      "/api/v1/integrations/22222222-2222-2222-2222-222222222222/syncs"
+--- PASS: TestRouterP0_IntegrationRoutesRequirePermission (0.00s)
+    --- PASS: TestRouterP0_IntegrationRoutesRequirePermission/create (0.00s)
+    --- PASS: TestRouterP0_IntegrationRoutesRequirePermission/list (0.00s)
+    --- PASS: TestRouterP0_IntegrationRoutesRequirePermission/get (0.00s)
+    --- PASS: TestRouterP0_IntegrationRoutesRequirePermission/update (0.00s)
+    --- PASS: TestRouterP0_IntegrationRoutesRequirePermission/delete (0.00s)
+    --- PASS: TestRouterP0_IntegrationRoutesRequirePermission/sync (0.00s)
+    --- PASS: TestRouterP0_IntegrationRoutesRequirePermission/syncs (0.00s)
+=== RUN   TestRouterP0_IntegrationRoutesRequireAuth
+{"time":"2026-09-19T06:54:00.64901-03:00","level":"WARN","msg":"JWKS URL is empty, Supabase JWT validation will fail","!BADKEY":null}
+{"time":"2026-09-19T06:54:00.649174-03:00","level":"WARN","msg":"Unauthorized access attempt: missing token","!BADKEY":{"ip":"192.0.2.1","method":"GET","path":"/api/v1/integrations"}}
+[GIN] 2026/09/19 - 06:54:00 | 401 | 31.167µs |       192.0.2.1 | GET      "/api/v1/integrations"
+--- PASS: TestRouterP0_IntegrationRoutesRequireAuth (0.00s)
+=== RUN   TestRouterP0_PublicRoutesStayPublic
+{"time":"2026-09-19T06:54:00.649213-03:00","level":"WARN","msg":"JWKS URL is empty, Supabase JWT validation will fail","!BADKEY":null}
+[GIN] 2026/09/19 - 06:54:00 | 404 |  2.083µs |       192.0.2.1 | GET      "/api/v1/portals/feed/token-inexistente"
+{"time":"2026-09-19T06:54:00.649327-03:00","level":"INFO","msg":"[WebhookHandler] Error processing webhook (integration=22222222-2222-2222-2222-222222222222): webhook signature header is required"}
+[GIN] 2026/09/19 - 06:54:00 | 401 |   9.25µs |       192.0.2.1 | POST     "/api/v1/portals/webhook/22222222-2222-2222-2222-222222222222"
+--- PASS: TestRouterP0_PublicRoutesStayPublic (0.00s)
+=== RUN   TestSyncP0_CrossTenantIsNotFound
+=== RUN   TestSyncP0_CrossTenantIsNotFound/trigger
+=== RUN   TestSyncP0_CrossTenantIsNotFound/list
+--- PASS: TestSyncP0_CrossTenantIsNotFound (0.00s)
+    --- PASS: TestSyncP0_CrossTenantIsNotFound/trigger (0.00s)
+    --- PASS: TestSyncP0_CrossTenantIsNotFound/list (0.00s)
+=== RUN   TestSyncP0_SyncRepoNeverSeesForeignTenant
+--- PASS: TestSyncP0_SyncRepoNeverSeesForeignTenant (0.00s)
+=== RUN   TestIntegrationP0_DriverErrorIsNotLeaked
+{"time":"2026-09-19T06:54:00.649655-03:00","level":"INFO","msg":"[IntegrationHandler] GetByID failed: load integration: sql: no rows in result set (pgx: connection reset by peer)"}
+{"time":"2026-09-19T06:54:00.649673-03:00","level":"INFO","msg":"[IntegrationHandler] Update/GetByID failed: load integration: sql: no rows in result set (pgx: connection reset by peer)"}
+{"time":"2026-09-19T06:54:00.649682-03:00","level":"INFO","msg":"[IntegrationHandler] Delete failed: load integration: sql: no rows in result set (pgx: connection reset by peer)"}
+--- PASS: TestIntegrationP0_DriverErrorIsNotLeaked (0.00s)
+=== RUN   TestWebhookP0_MissingSignatureIsRejected
+{"time":"2026-09-19T06:54:00.649726-03:00","level":"INFO","msg":"[WebhookHandler] Error processing webhook (integration=integ-vitima): webhook signature header is required"}
+--- PASS: TestWebhookP0_MissingSignatureIsRejected (0.00s)
+=== RUN   TestWebhookP0_InvalidSignatureIsRejected
+{"time":"2026-09-19T06:54:00.649821-03:00","level":"INFO","msg":"[WebhookHandler] Error processing webhook (integration=integ-vitima): invalid webhook signature"}
+--- PASS: TestWebhookP0_InvalidSignatureIsRejected (0.00s)
+=== RUN   TestWebhookP0_EmptySecretFailsClosed
+{"time":"2026-09-19T06:54:00.649853-03:00","level":"INFO","msg":"[WebhookHandler] Error processing webhook (integration=integ-sem-secret): webhook signature header is required"}
+{"time":"2026-09-19T06:54:00.649866-03:00","level":"INFO","msg":"[WebhookService] SECURITY: integration integ-sem-secret (tenant tenant-vitima) has no webhook_secret; rejecting lead (fail-closed)"}
+{"time":"2026-09-19T06:54:00.649869-03:00","level":"INFO","msg":"[WebhookHandler] Error processing webhook (integration=integ-sem-secret): integration has no webhook secret configured"}
+--- PASS: TestWebhookP0_EmptySecretFailsClosed (0.00s)
+=== RUN   TestWebhookP0_InactiveIntegrationIsRejected
+{"time":"2026-09-19T06:54:00.649904-03:00","level":"INFO","msg":"[WebhookHandler] Error processing webhook (integration=integ-desconectada): integration is not active (status=disconnected)"}
+--- PASS: TestWebhookP0_InactiveIntegrationIsRejected (0.00s)
+=== RUN   TestWebhookP0_RateLimitedPerIntegration
+{"time":"2026-09-19T06:54:00.650091-03:00","level":"INFO","msg":"[WebhookService] Failed to create CRM lead: failed to call toca-crm: Post \"/api/v1/leads\": unsupported protocol scheme \"\""}
+{"time":"2026-09-19T06:54:00.650123-03:00","level":"INFO","msg":"[WebhookService] Failed to create CRM lead: failed to call toca-crm: Post \"/api/v1/leads\": unsupported protocol scheme \"\""}
+{"time":"2026-09-19T06:54:00.650136-03:00","level":"INFO","msg":"[WebhookHandler] Error processing webhook (integration=integ-limitada): webhook rate limit exceeded for integration"}
+--- PASS: TestWebhookP0_RateLimitedPerIntegration (0.00s)
+=== RUN   TestWebhookP0_ValidSignatureStillAccepted
+{"time":"2026-09-19T06:54:00.650183-03:00","level":"INFO","msg":"[WebhookService] Failed to create CRM lead: failed to call toca-crm: Post \"/api/v1/leads\": unsupported protocol scheme \"\""}
+--- PASS: TestWebhookP0_ValidSignatureStillAccepted (0.00s)
+PASS
+ok  	github.com/oginoino/toca/toca-portal/internal/handlers	0.432s
+=== RUN   TestIntegrationP0TenantIsolation
+=== RUN   TestIntegrationP0TenantIsolation/GetByID_recusa_tenant_diferente
+=== RUN   TestIntegrationP0TenantIsolation/GetByID_encontra_no_proprio_tenant
+=== RUN   TestIntegrationP0TenantIsolation/GetByID_falha_fechado_sem_tenant
+=== RUN   TestIntegrationP0TenantIsolation/Update_nao_grava_fora_do_tenant_do_chamador
+=== RUN   TestIntegrationP0TenantIsolation/Update_do_proprio_tenant_grava
+=== RUN   TestIntegrationP0TenantIsolation/Delete_recusa_tenant_diferente_e_preserva_a_linha
+=== RUN   TestIntegrationP0TenantIsolation/Delete_do_proprio_tenant_funciona
+=== RUN   TestIntegrationP0TenantIsolation/GetByIDAnyTenant_e_a_escotilha_do_webhook_publico
+=== RUN   TestIntegrationP0TenantIsolation/GetByTenantAndPortal_sem_registro_devolve_nil_sem_erro
+=== RUN   TestIntegrationP0TenantIsolation/GetByFeedToken_continua_publico_por_token
+--- PASS: TestIntegrationP0TenantIsolation (0.08s)
+    --- PASS: TestIntegrationP0TenantIsolation/GetByID_recusa_tenant_diferente (0.00s)
+    --- PASS: TestIntegrationP0TenantIsolation/GetByID_encontra_no_proprio_tenant (0.00s)
+    --- PASS: TestIntegrationP0TenantIsolation/GetByID_falha_fechado_sem_tenant (0.00s)
+    --- PASS: TestIntegrationP0TenantIsolation/Update_nao_grava_fora_do_tenant_do_chamador (0.00s)
+    --- PASS: TestIntegrationP0TenantIsolation/Update_do_proprio_tenant_grava (0.00s)
+    --- PASS: TestIntegrationP0TenantIsolation/Delete_recusa_tenant_diferente_e_preserva_a_linha (0.00s)
+    --- PASS: TestIntegrationP0TenantIsolation/Delete_do_proprio_tenant_funciona (0.00s)
+    --- PASS: TestIntegrationP0TenantIsolation/GetByIDAnyTenant_e_a_escotilha_do_webhook_publico (0.00s)
+    --- PASS: TestIntegrationP0TenantIsolation/GetByTenantAndPortal_sem_registro_devolve_nil_sem_erro (0.00s)
+    --- PASS: TestIntegrationP0TenantIsolation/GetByFeedToken_continua_publico_por_token (0.00s)
+=== RUN   TestSyncP0TenantIsolation
+--- PASS: TestSyncP0TenantIsolation (0.03s)
+PASS
+ok  	github.com/oginoino/toca/toca-portal/internal/repositories	0.356s
+=== RUN   TestProcessWebhookP0_MissingSignatureFailsBeforeLookup
+--- PASS: TestProcessWebhookP0_MissingSignatureFailsBeforeLookup (0.00s)
+=== RUN   TestProcessWebhookP0_InvalidSignatureIsRejected
+--- PASS: TestProcessWebhookP0_InvalidSignatureIsRejected (0.00s)
+=== RUN   TestProcessWebhookP0_EmptySecretFailsClosed
+{"time":"2026-09-19T06:54:00.459189-03:00","level":"INFO","msg":"[WebhookService] SECURITY: integration integ-1 (tenant tenant-1) has no webhook_secret; rejecting lead (fail-closed)"}
+--- PASS: TestProcessWebhookP0_EmptySecretFailsClosed (0.00s)
+=== RUN   TestProcessWebhookP0_InactiveIntegrationIsRejected
+--- PASS: TestProcessWebhookP0_InactiveIntegrationIsRejected (0.00s)
+=== RUN   TestProcessWebhookP0_UnknownIntegrationIsNotFound
+--- PASS: TestProcessWebhookP0_UnknownIntegrationIsNotFound (0.00s)
+=== RUN   TestProcessWebhookP0_DriverErrorIsNotNotFound
+--- PASS: TestProcessWebhookP0_DriverErrorIsNotNotFound (0.00s)
+=== RUN   TestProcessWebhookP0_RateLimitIsPerIntegration
+--- PASS: TestProcessWebhookP0_RateLimitIsPerIntegration (0.00s)
+=== RUN   TestProcessWebhookP0_RateLimitedSentinel
+{"time":"2026-09-19T06:54:00.460077-03:00","level":"INFO","msg":"[WebhookService] Failed to create CRM lead: failed to call toca-crm: Post \"/api/v1/leads\": unsupported protocol scheme \"\""}
+--- PASS: TestProcessWebhookP0_RateLimitedSentinel (0.00s)
+=== RUN   TestValidateHMACP0_EmptyInputsNeverValidate
+--- PASS: TestValidateHMACP0_EmptyInputsNeverValidate (0.00s)
+PASS
+ok  	github.com/oginoino/toca/toca-portal/internal/services	0.242s
+?   	github.com/oginoino/toca/toca-portal/internal/services/mapper	[no test files]

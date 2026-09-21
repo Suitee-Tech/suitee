@@ -1,0 +1,43 @@
+=== B1: /metrics na porta publica (8080) vs listener interno (19091) ===
+GET http://127.0.0.1:18080/metrics -> 404
+GET http://127.0.0.1:18080/health  -> 200
+GET http://127.0.0.1:19091/metrics -> 200 (listener interno)
+   amostra: http_requests_total{method="GET",path="/metrics",service="gateway",status="404"} 1
+GET /api/v1/deal/internal/deals/x na borda -> 404 (C10 preservado)
+
+=== A16: rotacionar X-Tenant-Id/X-Forwarded-For NAO cria bucket novo (release, sem proxies confiaveis) ===
+tentativa  1 (tenant-1, XFF 203.0.113.1) -> 502
+tentativa  2 (tenant-2, XFF 203.0.113.2) -> 502
+tentativa  3 (tenant-3, XFF 203.0.113.3) -> 502
+tentativa  4 (tenant-4, XFF 203.0.113.4) -> 502
+tentativa  5 (tenant-5, XFF 203.0.113.5) -> 502
+tentativa  6 (tenant-6, XFF 203.0.113.6) -> 502
+tentativa  7 (tenant-7, XFF 203.0.113.7) -> 502
+tentativa  8 (tenant-8, XFF 203.0.113.8) -> 502
+tentativa  9 (tenant-9, XFF 203.0.113.9) -> 502
+tentativa 10 (tenant-10, XFF 203.0.113.10) -> 502
+tentativa 11 (tenant-11, XFF 203.0.113.11) -> 502
+tentativa 12 (tenant-12, XFF 203.0.113.12) -> 502
+tentativa 13 (tenant-13, XFF 203.0.113.13) -> 502
+tentativa 14 (tenant-14, XFF 203.0.113.14) -> 502
+tentativa 15 (tenant-15, XFF 203.0.113.15) -> 502
+tentativa 16 (tenant-16, XFF 203.0.113.16) -> 502
+tentativa 17 (tenant-17, XFF 203.0.113.17) -> 502
+tentativa 18 (tenant-18, XFF 203.0.113.18) -> 502
+tentativa 19 (tenant-19, XFF 203.0.113.19) -> 502
+tentativa 20 (tenant-20, XFF 203.0.113.20) -> 502
+tentativa 21 (tenant-21, XFF 203.0.113.21) -> 429
+RESULTADO: 21a tentativa recusada com 429 (bucket unico por IP)
+
+=== A16: com TRUSTED_PROXIES=127.0.0.1/32 o XFF do proxy confiavel passa a valer ===
+XFF fixo (203.0.113.77) apos 21 tentativas -> 429
+clientes distintos (5 tentativas, XFF variando) -> 502 (cada cliente com seu bucket)
+
+
+=== Log de boot em release ===
+-- sem TRUSTED_PROXIES (falha fechada) e GATEWAY_METRICS_PORT=0 (listener desligado):
+{"level":"INFO","msg":"Gateway metrics listener disabled"}
+{"level":"ERROR","msg":"edge.trusted_proxies_unset","effect":"X-Forwarded-For/X-Real-IP ignorados; c.ClientIP() é o par TCP direto","fix":"declare os CIDRs do proxy de entrada em TRUSTED_PROXIES"}
+-- com TRUSTED_PROXIES=127.0.0.1/32:
+{"level":"INFO","msg":"Gateway metrics listener on port 19091 (not exposed by the edge)"}
+{"level":"INFO","msg":"edge.trusted_proxies_applied","proxies":"127.0.0.1/32","count":1}

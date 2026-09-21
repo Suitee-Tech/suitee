@@ -3,12 +3,15 @@ package service
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -90,6 +93,8 @@ type LeadService struct {
 // without importing the repository package.
 type crossPartnershipLookup interface {
 	ActivePartnershipsForCompany(ctx context.Context, companyID string) ([]*repository.PartnershipSharing, error)
+	PropertySnapshot(ctx context.Context, tenantID, propertyID string) (*repository.PropertySnapshot, error)
+	AvailableProperties(ctx context.Context, tenantIDs []string, listingType string, limit int) ([]*repository.AvailableProperty, error)
 }
 
 // WithCrossRepo wires the cross-schema partnership lookup used by
@@ -266,7 +271,7 @@ func (s *LeadService) HandlePropertyCapturedConvert(ctx context.Context, event e
 		return nil
 	}
 
-	l, err := s.repo.GetByID(ctx, p.OwnerLeadID)
+	l, err := s.repo.GetByID(ctx, p.TenantID, p.OwnerLeadID)
 	if err != nil || l == nil {
 		// Lead pode não existir ainda (race com o cadastro) ou ter sido
 		// deletado. Não falha o handler — RabbitMQ acabaria re-entregando
@@ -360,7 +365,7 @@ func (s *LeadService) HandleDealContractSignedConvert(ctx context.Context, event
 		if !ok {
 			continue
 		}
-		l, err := s.repo.GetByID(ctx, leadID)
+		l, err := s.repo.GetByID(ctx, p.TenantID, leadID)
 		if err != nil || l == nil {
 			continue
 		}
@@ -507,8 +512,51 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 	return nil
 }
 
+// ErrTenantContextRequired — B10 da revisão de permissões de 2026-09-19: o
+// contexto não traz tenant. Antes os handlers do CRM usavam o account_id como
+// tenant; agora o erro é explícito para que o handler responda 403 (e não o 404
+// genérico, que confundia "sem contexto" com "não existe").
+var ErrTenantContextRequired = errors.New("tenant context is required")
+
+// tenantFromContext extrai o tenant do chamador do contexto da requisição.
+//
+// SECURITY (achado C9): falha fechado. Sem tenant não há como provar que a
+// linha pertence a quem pediu, e o caminho anterior (busca só por `id`)
+// permitia leitura e escrita cross-tenant. Fluxos de worker/evento sem tenant
+// no contexto devem passar o tenant explicitamente (payload do evento) em vez
+// de usar este helper com um contexto vazio.
+func tenantFromContext(ctx context.Context) (string, error) {
+	tenantID, err := pkgcontext.GetTenantID(ctx)
+	if err != nil || strings.TrimSpace(tenantID) == "" {
+		return "", ErrTenantContextRequired
+	}
+	return tenantID, nil
+}
+
+// GetByIDForTenant devolve o lead de um tenant EXPLÍCITO.
+//
+// SECURITY (achado A3): contrato para rotas internas, onde o tenant vem da
+// credencial resolvida por `auth.ResolveTenantForInternalRequest` (chave de
+// serviço com allowlist ou JWT de usuário) — nunca cru do query string. Não use
+// em rota de operador: ali o tenant é o do token (ver GetByID).
+func (s *LeadService) GetByIDForTenant(ctx context.Context, tenantID, id string) (*lead.Lead, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, errors.New("tenant is required")
+	}
+	return s.repo.GetByID(ctx, tenantID, id)
+}
+
+// GetByID devolve o lead do tenant do chamador.
+//
+// SECURITY (achado C9): o tenant vem do contexto (JWT) e é repassado ao
+// repositório, que filtra por `tenant_id`. Um lead de outro tenant responde
+// "não encontrado" — nunca vaza o registro.
 func (s *LeadService) GetByID(ctx context.Context, id string) (*lead.Lead, error) {
-	return s.repo.GetByID(ctx, id)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetByID(ctx, tenantID, id)
 }
 
 // RegisterFirstContact — corretor marca o primeiro contato com o lead.
@@ -519,7 +567,11 @@ func (s *LeadService) GetByID(ctx context.Context, id string) (*lead.Lead, error
 // Retorna (lead, true) quando registrou pela primeira vez, (lead, false)
 // quando já estava registrado (caller usa pra decidir toast feedback).
 func (s *LeadService) RegisterFirstContact(ctx context.Context, leadID string) (*lead.Lead, bool, error) {
-	l, err := s.repo.GetByID(ctx, leadID)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	l, err := s.repo.GetByID(ctx, tenantID, leadID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -579,7 +631,7 @@ func (s *LeadService) UpdatePreservingAssignment(ctx context.Context, l *lead.Le
 		return s.Update(ctx, l)
 	}
 
-	current, err := s.repo.GetByID(ctx, l.ID)
+	current, err := s.repo.GetByID(ctx, l.TenantID, l.ID)
 	if err == nil && current != nil {
 		if l.AssignedBrokerID == "" && current.AssignedBrokerID != "" {
 			l.AssignedBrokerID = current.AssignedBrokerID
@@ -599,7 +651,7 @@ func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expect
 			updates["Phone"] = normalized
 		}
 	}
-	existing, _ := s.repo.GetByID(ctx, leadID)
+	existing, _ := s.repo.GetByID(ctx, tenantID, leadID)
 	updated, ok, err := s.repo.Patch(ctx, leadID, tenantID, expected, updates)
 	if err != nil || !ok || updated == nil {
 		return updated, ok, err
@@ -672,7 +724,7 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 	// para o audit.events. Se a leitura falhar (lead novo ou DB flaky),
 	// seguimos o caminho de update direto — degradação aceitável, o repo
 	// abaixo é a fonte de verdade.
-	existing, err := s.repo.GetByID(ctx, l.ID)
+	existing, err := s.repo.GetByID(ctx, l.TenantID, l.ID)
 	if err != nil {
 		if updErr := s.repo.Update(ctx, l); updErr != nil {
 			return updErr
@@ -787,17 +839,28 @@ func leadVisibleFieldsChanged(existing, incoming *lead.Lead) bool {
 }
 
 func (s *LeadService) Delete(ctx context.Context, id string) error {
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return err
+	}
 	// Snapshot antes do delete para o audit ter contexto de quem foi
 	// removido — sem isso "lead.deleted" no audit trail seria opaco
 	// (operadora investigando incidente teria que cruzar com backup).
 	var beforeSnap map[string]any
-	if existing, err := s.repo.GetByID(ctx, id); err == nil && existing != nil {
+	if existing, loadErr := s.repo.GetByID(ctx, tenantID, id); loadErr == nil && existing != nil {
 		beforeSnap = audit.Snapshot(existing,
 			"id", "tenant_id", "name", "email", "phone", "status",
 			"role", "assigned_broker_id",
 		)
 	}
-	if err := s.repo.Delete(ctx, id); err != nil {
+	if err := s.repo.Delete(ctx, tenantID, id); err != nil {
+		// SECURITY (achado C9): o repositório devolve sql.ErrNoRows quando
+		// nenhuma linha do tenant foi afetada (lead inexistente ou de outro
+		// tenant). Antes isso virava "sucesso" com entrada de auditoria
+		// registrando uma exclusão que nunca aconteceu.
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("lead not found")
+		}
 		return err
 	}
 	audit.Record(ctx, audit.Entry{
@@ -890,7 +953,11 @@ func (s *LeadService) SharedLeadsForCompany(ctx context.Context, callerTenantID 
 // uma investigação de incidente (J10) procura. Idempotente: lead já
 // desqualificado é devolvido sem reprocessar.
 func (s *LeadService) Disqualify(ctx context.Context, leadID, reason, actor string) (*lead.Lead, error) {
-	l, err := s.repo.GetByID(ctx, leadID)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l, err := s.repo.GetByID(ctx, tenantID, leadID)
 	if err != nil {
 		return nil, err
 	}
@@ -989,7 +1056,11 @@ func (e ClientVisitConfirmedEvent) Name() string         { return "client.visit.
 func (e ClientVisitConfirmedEvent) Payload() interface{} { return e }
 
 func (s *LeadService) InviteClient(ctx context.Context, id string) error {
-	l, err := s.repo.GetByID(ctx, id)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	l, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
@@ -1093,6 +1164,10 @@ type ClientPortalOverviewLead struct {
 	Email                 string               `json:"email"`
 	Phone                 string               `json:"phone"`
 	Interest              *lead.LeadProperty   `json:"interest,omitempty"`
+	// Role é o papel do cliente no atendimento (buyer/tenant/owner): é o que
+	// permite abrir a busca na finalidade certa para quem não tem negócio
+	// aberto (comprador → venda, locatário → locação).
+	Role                  string               `json:"role,omitempty"`
 	HasPreferences        bool                 `json:"has_preferences"`
 	RecommendedPropertyID string               `json:"recommended_property_id,omitempty"`
 	RecommendedProperty   *clients.PropertyDTO `json:"recommended_property,omitempty"`
@@ -1103,27 +1178,47 @@ type ClientPortalOverviewLead struct {
 	MatchedProperties     []MatchedProperty    `json:"matched_properties"`
 }
 
+// ErrRecommendedPropertyUnreadable é devolvido quando o imóvel informado não
+// pode ser lido pelo operador (não existe, foi excluído ou é de outro tenant).
+// A recomendação falha fechada: melhor recusar do que deixar o lead apontando
+// para um imóvel que o cliente não conseguirá ver.
+var ErrRecommendedPropertyUnreadable = errors.New("recommended property not found or access denied")
+
 func (s *LeadService) SetRecommendedProperty(ctx context.Context, leadID, propertyID string) error {
-	l, err := s.repo.GetByID(ctx, leadID)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	l, err := s.repo.GetByID(ctx, tenantID, leadID)
 	if err != nil {
 		return err
 	}
 	if l == nil {
 		return fmt.Errorf("lead not found")
 	}
+	// SECURITY/consistência (revisão de acesso a imóveis, 2026-09-19): o imóvel
+	// precisa ser LEGÍVEL pelo operador antes de virar recomendação. O
+	// `GetPropertyByID` vai ao core com o token dele (escopo de tenant), então
+	// id inexistente — ou de OUTRA imobiliária — devolve erro; antes o código
+	// ignorava o erro e gravava o id mesmo assim, deixando o lead com uma
+	// recomendação que o portal não conseguia descrever (ou descrevia com dado
+	// alheio).
+	if s.propertyClient == nil {
+		return fmt.Errorf("property lookup not configured")
+	}
+	prop, perr := s.propertyClient.GetPropertyByID(ctx, propertyID)
+	if perr != nil {
+		return fmt.Errorf("%w: %v", ErrRecommendedPropertyUnreadable, perr)
+	}
 	l.RecommendedPropertyID = propertyID
 	// Snapshot do imóvel recomendado (o operador tem token para acessar o core;
 	// o cliente no portal não). O overview usa esse snapshot para exibir a
 	// sugestão com detalhes.
-	if s.propertyClient != nil {
-		if prop, perr := s.propertyClient.GetPropertyByID(ctx, propertyID); perr == nil {
-			l.RecommendedPropertySnapshot = &lead.RecommendedPropertySnapshot{
-				ID: prop.ID, Title: prop.Title, Neighborhood: prop.Neighborhood,
-				City: prop.City, State: prop.State, SalePrice: prop.SalePrice,
-				RentPrice: prop.RentPrice, ListingType: prop.ListingType, ThumbnailURL: prop.ThumbnailURL,
-				MediaImages: prop.MediaImages,
-			}
-		}
+	l.RecommendedPropertySnapshot = &lead.RecommendedPropertySnapshot{
+		ID: prop.ID, Title: prop.Title, Neighborhood: prop.Neighborhood,
+		City: prop.City, State: prop.State, SalePrice: prop.SalePrice,
+		RentPrice: prop.RentPrice, ListingType: prop.ListingType, ThumbnailURL: prop.ThumbnailURL,
+		MediaImages: prop.MediaImages,
 	}
 	return s.repo.Update(ctx, l)
 }
@@ -1137,7 +1232,10 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 	// (ensure-client) e o usuário do OTP (Supabase). Como fallback robusto,
 	// busca também pelo e-mail, que é a identidade estável do lead.
 	if len(leads) == 0 && email != "" {
-		if eLeads, eErr := s.repo.FindByEmailGlobal(ctx, email, 20); eErr == nil && len(eLeads) > 0 {
+		// SECURITY (A19): cross-tenant DELIBERADO — a autorização aqui é a
+		// posse do e-mail pelo token do portal (o tenant do token de um cliente
+		// OTP é a conta local dele, não a empresa dona do lead).
+		if eLeads, eErr := s.repo.FindByEmailAnyTenant(ctx, email, 20); eErr == nil && len(eLeads) > 0 {
 			leads = eLeads
 		}
 	}
@@ -1149,15 +1247,34 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 		if err := s.refreshVisitFromAgenda(ctx, l); err != nil {
 			return nil, err
 		}
+		// O snapshot foi gravado no dia da recomendação. Antes de montar a
+		// resposta, confere o estado ATUAL do imóvel: recomendação de imóvel
+		// vendido, alugado, pausado ou excluído deixa de aparecer, e o valor
+		// exibido é o de hoje — não o congelado (revisão de acesso a imóveis,
+		// 2026-09-19, item A7). A checagem acontece ANTES de montar o item,
+		// porque é o item que carrega o id para o portal.
+		if l.RecommendedPropertyID != "" {
+			if live := s.livePropertySnapshot(ctx, l.TenantID, l.RecommendedPropertyID); live != nil {
+				if !live.Available() {
+					l.RecommendedPropertyID = ""
+					l.RecommendedPropertySnapshot = nil
+				} else {
+					l.RecommendedPropertySnapshot = snapshotFromLive(live)
+				}
+			}
+		}
 		item := ClientPortalOverviewLead{
 			ID: l.ID, Name: l.Name, Email: l.Email, Phone: l.Phone,
 			Interest:              l.PropertyInterest,
+			Role:                  string(l.Role),
 			RecommendedPropertyID: l.RecommendedPropertyID,
 			VisitRequest:          l.VisitRequest,
 			MatchedProperties:     []MatchedProperty{},
 		}
 		if l.AssignedBrokerID != "" && s.brokerRepo != nil {
-			if b, berr := s.brokerRepo.GetByID(ctx, l.AssignedBrokerID); berr == nil && b != nil {
+			// A19: o corretor é resolvido no tenant do lead (não no tenant do
+			// token do portal, que para um cliente OTP é a conta local dele).
+			if b, berr := s.brokerRepo.GetByID(ctx, l.TenantID, l.AssignedBrokerID); berr == nil && b != nil {
 				item.BrokerName = b.Name
 				item.BrokerEmail = b.Email
 				item.BrokerAvatar = b.Avatar
@@ -1194,4 +1311,79 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// livePropertySnapshot lê o estado atual do imóvel no portfólio do tenant.
+//
+// Devolve nil quando não há como ler (cross repo não wired, erro de banco ou
+// imóvel inexistente): nesse caso o snapshot gravado continua valendo — degradar
+// para o dado antigo é melhor que sumir com a recomendação por indisponibilidade
+// de leitura.
+func (s *LeadService) livePropertySnapshot(ctx context.Context, tenantID, propertyID string) *repository.PropertySnapshot {
+	if s.crossRepo == nil || tenantID == "" || propertyID == "" {
+		return nil
+	}
+	snap, err := s.crossRepo.PropertySnapshot(ctx, tenantID, propertyID)
+	if err != nil {
+		return nil
+	}
+	return snap
+}
+
+// snapshotFromLive projeta a leitura viva no formato que o portal consome.
+func snapshotFromLive(live *repository.PropertySnapshot) *lead.RecommendedPropertySnapshot {
+	if live == nil {
+		return nil
+	}
+	images := live.MediaImages
+	if len(images) == 0 && live.ThumbnailURL != "" {
+		images = []string{live.ThumbnailURL}
+	}
+	return &lead.RecommendedPropertySnapshot{
+		ID: live.ID, Title: live.Title, Neighborhood: live.Neighborhood,
+		City: live.City, State: live.State, SalePrice: live.SalePrice,
+		RentPrice: live.RentPrice, ListingType: live.ListingType,
+		ThumbnailURL: live.ThumbnailURL, MediaImages: images,
+	}
+}
+
+// ClientPortalPortfolio devolve a vitrine do cliente que NÃO tem negócio aberto:
+// os imóveis disponíveis das imobiliárias com quem ele se relaciona (os tenants
+// dos leads dele).
+//
+// Antes, quem não tinha negócio só via a recomendação/match do lead — a busca do
+// portal é `deal-scoped`. O recorte de disponibilidade e de finalidade é o mesmo
+// da busca (`available_for`, status publicados), e a autorização é a POSSE: os
+// tenants saem dos leads do próprio cliente (por account_id e, no fallback do
+// convite, por e-mail).
+func (s *LeadService) ClientPortalPortfolio(ctx context.Context, accountID, email, listingType string, limit int) ([]*repository.AvailableProperty, error) {
+	leads, err := s.repo.FindByAccountID(ctx, accountID, 50)
+	if err != nil {
+		return nil, err
+	}
+	if len(leads) == 0 && email != "" {
+		if eLeads, eErr := s.repo.FindByEmailAnyTenant(ctx, email, 50); eErr == nil {
+			leads = eLeads
+		}
+	}
+	seen := map[string]bool{}
+	tenantIDs := make([]string, 0, len(leads))
+	for _, l := range leads {
+		if l == nil || l.TenantID == "" || seen[l.TenantID] {
+			continue
+		}
+		seen[l.TenantID] = true
+		tenantIDs = append(tenantIDs, l.TenantID)
+	}
+	if len(tenantIDs) == 0 {
+		return []*repository.AvailableProperty{}, nil
+	}
+	if s.crossRepo == nil {
+		return nil, fmt.Errorf("property portfolio lookup not configured")
+	}
+	properties, err := s.crossRepo.AvailableProperties(ctx, tenantIDs, listingType, limit)
+	if err != nil {
+		return nil, err
+	}
+	return properties, nil
 }

@@ -2,10 +2,13 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
@@ -27,7 +30,24 @@ func (r *inMemoryAcceptLeadRepo) Create(ctx context.Context, l *lead.Lead) error
 	r.leads[l.ID] = l
 	return nil
 }
-func (r *inMemoryAcceptLeadRepo) GetByID(ctx context.Context, id string) (*lead.Lead, error) {
+
+// GetByID espelha o contrato do repositório real (achado C9): filtra por
+// tenant. O tenant efetivo é o do contexto quando presente; os testes chamam
+// com o ctx do chamador.
+func (r *inMemoryAcceptLeadRepo) GetByID(ctx context.Context, tenantID, id string) (*lead.Lead, error) {
+	// Espelha o repositório real (achado C9): tenant vazio é recusado
+	// (fail-closed) e tenant diferente do dono não encontra o lead.
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, nil
+	}
+	l, ok := r.leads[id]
+	if !ok || (l.TenantID != "" && l.TenantID != tenantID) {
+		return nil, nil
+	}
+	return l, nil
+}
+
+func (r *inMemoryAcceptLeadRepo) GetByIDAnyTenant(ctx context.Context, id string) (*lead.Lead, error) {
 	if l, ok := r.leads[id]; ok {
 		return l, nil
 	}
@@ -83,7 +103,28 @@ func (r *inMemoryAcceptLeadRepo) Patch(ctx context.Context, leadID, tenantID str
 func (r *inMemoryAcceptLeadRepo) AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error) {
 	return false, nil
 }
-func (r *inMemoryAcceptLeadRepo) Delete(ctx context.Context, id string) error { return nil }
+func (r *inMemoryAcceptLeadRepo) Delete(ctx context.Context, tenantID, id string) error {
+	l, ok := r.leads[id]
+	// Espelha o repositório real (achado C9): nada afetado => sql.ErrNoRows,
+	// para o serviço não responder sucesso silencioso em lead de outro tenant.
+	if !ok || (tenantID != "" && l.TenantID != "" && l.TenantID != tenantID) {
+		return sql.ErrNoRows
+	}
+	delete(r.leads, id)
+	return nil
+}
+func (r *inMemoryAcceptLeadRepo) FindByEmailAnyTenant(ctx context.Context, email string, limit int64) ([]*lead.Lead, error) {
+	// Espelha o contrato do repositório real (achado A19): caminho cross-tenant
+	// explícito, usado só pelo portal do cliente.
+	out := []*lead.Lead{}
+	for _, l := range r.leads {
+		if strings.EqualFold(l.Email, email) {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
 func (r *inMemoryAcceptLeadRepo) List(ctx context.Context, tenantID string, filter lead.LeadFilter) ([]*lead.Lead, int64, error) {
 	return nil, 0, nil
 }
@@ -138,7 +179,7 @@ func newAcceptTestService(repo lead.Repository) *LeadService {
 }
 
 func TestAcceptAssignment_Success(t *testing.T) {
-	ctx := context.Background()
+	ctx := pkgcontext.WithTenantID(context.Background(), "tenant-A")
 	l := pendingLead("lead-1", "tenant-A", "broker-1")
 	repo := newAcceptRepo(l)
 	svc := newAcceptTestService(repo)
@@ -159,7 +200,7 @@ func TestAcceptAssignment_Success(t *testing.T) {
 }
 
 func TestAcceptAssignment_WrongBroker(t *testing.T) {
-	ctx := context.Background()
+	ctx := pkgcontext.WithTenantID(context.Background(), "tenant-A")
 	l := pendingLead("lead-1", "tenant-A", "broker-A")
 	repo := newAcceptRepo(l)
 	svc := newAcceptTestService(repo)
@@ -172,7 +213,7 @@ func TestAcceptAssignment_WrongBroker(t *testing.T) {
 		t.Errorf("unexpected error message: %q", err.Error())
 	}
 	// Sanity: lead status not mutated.
-	got, _ := repo.GetByID(ctx, "lead-1")
+	got, _ := repo.GetByID(ctx, "tenant-A", "lead-1")
 	if got.Status != lead.LeadStatusPendingAcceptance {
 		t.Errorf("status should remain PENDING after failed accept, got %q", got.Status)
 	}
@@ -192,7 +233,7 @@ func TestAcceptAssignment_NotPending(t *testing.T) {
 }
 
 func TestAcceptAssignment_NotFound(t *testing.T) {
-	ctx := context.Background()
+	ctx := pkgcontext.WithTenantID(context.Background(), "tenant-A")
 	repo := newAcceptRepo()
 	svc := newAcceptTestService(repo)
 
@@ -203,7 +244,7 @@ func TestAcceptAssignment_NotFound(t *testing.T) {
 }
 
 func TestRejectAssignment_Success(t *testing.T) {
-	ctx := context.Background()
+	ctx := pkgcontext.WithTenantID(context.Background(), "tenant-A")
 	l := pendingLead("lead-1", "tenant-A", "broker-1")
 	repo := newAcceptRepo(l)
 	svc := newAcceptTestService(repo)
@@ -234,14 +275,14 @@ func TestRejectAssignment_MissingReason(t *testing.T) {
 	if err == nil || err.Error() != "reason is required for reject" {
 		t.Errorf("expected 'reason is required', got %v", err)
 	}
-	got, _ := repo.GetByID(ctx, "lead-1")
+	got, _ := repo.GetByID(ctx, "tenant-A", "lead-1")
 	if got.Status != lead.LeadStatusPendingAcceptance {
 		t.Error("status should remain PENDING when reject is rejected")
 	}
 }
 
 func TestRejectAssignment_WrongBroker(t *testing.T) {
-	ctx := context.Background()
+	ctx := pkgcontext.WithTenantID(context.Background(), "tenant-A")
 	l := pendingLead("lead-1", "tenant-A", "broker-A")
 	repo := newAcceptRepo(l)
 	svc := newAcceptTestService(repo)

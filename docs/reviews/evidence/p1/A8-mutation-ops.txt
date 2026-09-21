@@ -1,0 +1,19 @@
+== P1/A8 (toca-ops) — manutenção, chaves e fornecedores sem permissão ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A8
+Comando: cd toca-ops && go test ./internal/handlers/ -run TestMaintenanceKeysSuppliersRoutes -count=1
+
+MUTAÇÃO — guards trocados por permissão vazia (o estado do serviço:
+           só autenticação + rejeição de cliente)
+################################################################
+18 guards removidos das rotas
+--- FAIL: TestMaintenanceKeysSuppliersRoutes_RequireRentalsInspect (0.25s)
+    router_inspection_permission_test.go:274: GET /api/v1/maintenance sem `rentals:inspect` respondeu 500: 
+FAIL
+FAIL	github.com/oginoino/toca/toca-ops/internal/handlers	1.707s
+FAIL
+
+### restaurado — suítes de volta ###
+ok  	github.com/oginoino/toca/toca-ops/internal/handlers	2.294s
+ok  	github.com/oginoino/toca/toca-ops/internal/models/ticket	0.308s
+ok  	github.com/oginoino/toca/toca-ops/internal/repositories/postgres	0.420s
+ok  	github.com/oginoino/toca/toca-ops/internal/services	1.732s

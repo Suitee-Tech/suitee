@@ -247,7 +247,10 @@ func TestSignContract_SyncsDealSignersWhenComplete(t *testing.T) {
 	}
 
 	svc := service.NewContractService(&mockContractRepo{c: c}, &mockDealRepo{d: d}, &recordingBus{}, nil)
-	if _, err := svc.SignContract(context.Background(), "tenant-1", "contract-1", signerID, "signature-bytes"); err != nil {
+	// SECURITY (C12): quem assina é o próprio signatário — o teste representa o
+	// chamador legítimo (mesmo id do signatário, mesmo e-mail).
+	if _, err := svc.SignContract(context.Background(), "tenant-1", "contract-1", signerID, "signature-bytes",
+		service.SignerIdentity{AccountID: signerID, Email: "joao@example.com"}); err != nil {
 		t.Fatalf("SignContract: %v", err)
 	}
 
@@ -284,11 +287,13 @@ func TestSignContract_RetryAfterSignedDoesNotRepublishFinancialEvent(t *testing.
 	bus := &recordingBus{}
 	svc := service.NewContractService(&mockContractRepo{c: c}, &mockDealRepo{d: d}, bus, nil)
 	ctx := context.Background()
+	// SECURITY (C12): identidade do chamador = identidade do signatário.
+	signer := service.SignerIdentity{AccountID: signerID, Email: "maria@example.com"}
 
-	if _, err := svc.SignContract(ctx, "tenant-1", c.ID, signerID, "signature-bytes"); err != nil {
+	if _, err := svc.SignContract(ctx, "tenant-1", c.ID, signerID, "signature-bytes", signer); err != nil {
 		t.Fatalf("first SignContract: %v", err)
 	}
-	if _, err := svc.SignContract(ctx, "tenant-1", c.ID, signerID, "signature-bytes"); err != nil {
+	if _, err := svc.SignContract(ctx, "tenant-1", c.ID, signerID, "signature-bytes", signer); err != nil {
 		t.Fatalf("retry SignContract: %v", err)
 	}
 

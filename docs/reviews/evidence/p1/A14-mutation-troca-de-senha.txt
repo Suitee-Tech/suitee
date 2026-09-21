@@ -1,0 +1,30 @@
+== P1/A14 — troca de senha não trocava a senha nem revogava sessões ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A14
+Comando: cd toca-auth && go test ./internal/service/ -run TestChangePassword -count=1
+
+MUTAÇÃO 1 — volta a passar o ACCOUNT ID para o LogoutAll (como antes:
+             LogoutAll(ctx, accountID)), que é o bug de revogação do A14.
+################################################################
+mutação aplicada
+--- FAIL: TestChangePassword_UpdatesSupabaseAndRevokesWithAccessToken (0.00s)
+    password_change_a14_test.go:73: VAZAMENTO DE REVOGAÇÃO: LogoutAll recebeu "acc1" — o Supabase espera o ACCESS TOKEN, não o account id (A14)
+FAIL
+FAIL	github.com/oginoino/toca-auth/internal/service	0.424s
+FAIL
+
+MUTAÇÃO 2 — volta a gravar a senha na tabela morta (sem chamar o provedor)
+################################################################
+mutação aplicada
+--- FAIL: TestChangePassword_UpdatesSupabaseAndRevokesWithAccessToken (0.00s)
+    password_change_a14_test.go:63: a senha NÃO foi trocada no provedor: []
+FAIL
+FAIL	github.com/oginoino/toca-auth/internal/service	0.428s
+FAIL
+
+### restaurado — suíte de volta ###
+ok  	github.com/oginoino/toca-auth/internal/api/v1/handlers	0.311s
+ok  	github.com/oginoino/toca-auth/internal/api/v1/routes	0.727s
+ok  	github.com/oginoino/toca-auth/internal/domain/preferences	0.063s
+ok  	github.com/oginoino/toca-auth/internal/domain/user	0.187s
+ok  	github.com/oginoino/toca-auth/internal/infrastructure/supabase	0.127s
+ok  	github.com/oginoino/toca-auth/internal/service	0.270s

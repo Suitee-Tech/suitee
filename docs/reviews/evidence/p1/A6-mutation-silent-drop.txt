@@ -1,0 +1,14 @@
+=== A6 — validação estrita da matriz: verificação por mutação ===
+Data: 2026-09-19T10:13:41Z
+
+--- MUTAÇÃO 1: descarte silencioso de ids desconhecidos (comportamento anterior) ---
+--- FAIL: TestUpdatePermissions_RejectsUnknownPermissionIDs (0.00s)
+    settings_permissions_p0_test.go:60: MATRIZ INVÁLIDA ACEITA EM SILÊNCIO: ids desconhecidos deveriam gerar erro, não 200
+--- FAIL: TestUpdatePermissions_RejectsUnknownRoleKeys (0.00s)
+    settings_permissions_p0_test.go:88: chave de papel desconhecida aceita — viraria concessão viva na matriz
+FAIL
+FAIL	github.com/oginoino/toca-core/internal/services	0.296s
+FAIL
+
+--- CORREÇÃO RESTAURADA ---
+ok  	github.com/oginoino/toca-core/internal/services	(cached)

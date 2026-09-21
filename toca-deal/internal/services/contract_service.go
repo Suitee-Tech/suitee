@@ -641,7 +641,13 @@ func contractDocumentName(c *contract.Contract, d *deal.Deal) string {
 	return "Contrato " + c.ID
 }
 
-func (s *ContractService) GetContract(ctx context.Context, tenantID, id string) (*contract.Contract, error) {
+// GetContract devolve o contrato do tenant.
+//
+// P1/A25: o contrato é lido escopado pelo negócio dele — um corretor não lê o
+// contrato de outro corretor (o negócio do contrato é resolvido com o escopo do
+// chamador). Fora de escopo devolve o MESMO "contract not found" do caso
+// inexistente, para não confirmar a existência do registro.
+func (s *ContractService) GetContract(ctx context.Context, tenantID, id, brokerID string) (*contract.Contract, error) {
 	c, err := s.contractRepo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
@@ -649,7 +655,29 @@ func (s *ContractService) GetContract(ctx context.Context, tenantID, id string) 
 	if c == nil {
 		return nil, errors.New("contract not found")
 	}
+	if strings.TrimSpace(brokerID) != "" && strings.TrimSpace(c.DealID) != "" {
+		if err := s.dealInBrokerScope(ctx, tenantID, c.DealID, brokerID); err != nil {
+			return nil, errors.New("contract not found")
+		}
+	}
 	return c, nil
+}
+
+// ContractInBrokerScope confirma que o contrato existe no tenant e que o negócio
+// dele está no escopo do chamador (P1/A25). Serve aos handlers de outro serviço
+// (documentos do contrato) que não têm acesso ao repositório de negócios.
+func (s *ContractService) ContractInBrokerScope(ctx context.Context, tenantID, contractID, brokerID string) error {
+	if strings.TrimSpace(brokerID) == "" || strings.TrimSpace(contractID) == "" {
+		return nil
+	}
+	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
+	if err != nil || c == nil {
+		return ErrDealNotInScope
+	}
+	if strings.TrimSpace(c.DealID) == "" {
+		return nil
+	}
+	return s.dealInBrokerScope(ctx, tenantID, c.DealID, brokerID)
 }
 
 // GetSignedDocumentURL returns the external Clicksign URL stored on the
@@ -727,7 +755,34 @@ func (s *ContractService) ListContractIDsByDeal(ctx context.Context, tenantID, d
 	return ids, nil
 }
 
-func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID, signatoryID, signature string) (*contract.Contract, error) {
+// SignerIdentity é a identidade de quem está assinando, extraída do JWT
+// verificado (nunca do corpo da requisição).
+type SignerIdentity struct {
+	AccountID string
+	Email     string
+}
+
+// signerOwnsSignatory decide se a identidade do chamador corresponde ao
+// signatário-alvo do contrato.
+//
+// SECURITY (achado C12 da revisão de permissões de 2026-09-19): antes,
+// `POST /contracts/:id/sign` assinava o signatário cujo `signatory_id` viesse no
+// corpo, sem confrontar o chamador — qualquer usuário com `contracts:write`
+// assinava em nome do proprietário, do comprador ou do banco, e o evento
+// `contract.signed` disparava efeitos financeiros. Não repudiação era
+// inexistente. O fluxo legítimo (ver `toka/e2e/contract-financial.spec.ts`)
+// cria o signatário com `id = accountId` do próprio usuário e `email` dele,
+// então aceitamos as duas provas — mas exigimos uma delas.
+func signerOwnsSignatory(sig contract.Signatory, signer SignerIdentity) bool {
+	if strings.TrimSpace(signer.AccountID) != "" && sig.ID == signer.AccountID {
+		return true
+	}
+	sigEmail := strings.TrimSpace(strings.ToLower(sig.Email))
+	callerEmail := strings.TrimSpace(strings.ToLower(signer.Email))
+	return sigEmail != "" && callerEmail != "" && sigEmail == callerEmail
+}
+
+func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID, signatoryID, signature string, signer SignerIdentity) (*contract.Contract, error) {
 	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
 	if err != nil {
 		return nil, err
@@ -745,6 +800,10 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 	if c.Status == contract.StatusSigned {
 		for _, sig := range c.Signatories {
 			if sig.ID == signatoryID && sig.SignedAt != nil {
+				// SECURITY (C12): o replay idempotente também exige identidade.
+				if !signerOwnsSignatory(sig, signer) {
+					return nil, errors.New("unauthorized")
+				}
 				if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
 					return nil, err
 				}
@@ -772,6 +831,12 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 
 	for i, sig := range c.Signatories {
 		if sig.ID == signatoryID {
+			// SECURITY (C12): só o próprio signatário (ou o titular do e-mail
+			// dele) pode assinar. Sem esta checagem, `signature` e
+			// `signatory_id` vinham ambos do corpo.
+			if !signerOwnsSignatory(sig, signer) {
+				return nil, errors.New("unauthorized")
+			}
 			c.Signatories[i].Signature = signature
 			c.Signatories[i].SignedAt = &now
 			c.Signatories[i].Status = contract.SignatoryStatusSigned
@@ -837,8 +902,37 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 	return c, nil
 }
 
-func (s *ContractService) ListContractsByDeal(ctx context.Context, tenantID, dealID string) ([]*contract.Contract, error) {
+// ListContractsByDeal lista os contratos de um negócio.
+//
+// P1/A25: era só tenant-scoped — com `contracts:read` (que o `corretor` tem) um
+// corretor lia contratos de clientes de outro corretor. O negócio passa a ser
+// resolvido com o escopo do chamador antes da listagem.
+func (s *ContractService) ListContractsByDeal(ctx context.Context, tenantID, dealID, brokerID string) ([]*contract.Contract, error) {
+	if err := s.dealInBrokerScope(ctx, tenantID, dealID, brokerID); err != nil {
+		return nil, err
+	}
 	return s.contractRepo.GetByDealID(ctx, tenantID, dealID)
+}
+
+// dealInBrokerScope confirma que o negócio existe e está no escopo do chamador.
+// brokerID vazio (admin/owner/manager, ou chamador interno) não recorta.
+func (s *ContractService) dealInBrokerScope(ctx context.Context, tenantID, dealID, brokerID string) error {
+	if s.dealRepo == nil || strings.TrimSpace(dealID) == "" {
+		return nil
+	}
+	var (
+		d   *deal.Deal
+		err error
+	)
+	if strings.TrimSpace(brokerID) == "" {
+		d, err = s.dealRepo.GetByID(ctx, tenantID, dealID)
+	} else {
+		d, err = s.dealRepo.GetByIDScoped(ctx, tenantID, dealID, brokerID)
+	}
+	if err != nil || d == nil {
+		return ErrDealNotInScope
+	}
+	return nil
 }
 
 func (s *ContractService) ListContracts(ctx context.Context, tenantID string, status *contract.Status) ([]*contract.Contract, error) {

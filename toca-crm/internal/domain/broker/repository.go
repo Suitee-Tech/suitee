@@ -7,7 +7,12 @@ import (
 
 type Repository interface {
 	GetByIDs(ctx context.Context, tenantID string, ids []string) (map[string]*Broker, error)
-	GetByID(ctx context.Context, id string) (*Broker, error)
+	// GetByID resolve o corretor DENTRO do tenant informado.
+	//
+	// SECURITY (achado A19 da revisão de permissões de 2026-09-19): a query
+	// filtrava só por `id`, devolvendo PII de corretor (nome, e-mail, telefone,
+	// papel, pesos) de qualquer tenant para quem tivesse a rota de leitura.
+	GetByID(ctx context.Context, tenantID, id string) (*Broker, error)
 	Create(ctx context.Context, b *Broker) error
 	Update(ctx context.Context, b *Broker) error
 	SetPaused(ctx context.Context, brokerID, tenantID string, paused bool) (bool, error)

@@ -1,0 +1,23 @@
+== P1/A8 (toca-calendar) — agenda sem verificação de permissão ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A8
+Comando: cd toca-calendar && go test ./internal/handlers/ -run TestCalendarRoutes -count=1
+
+MUTAÇÃO — guards das 5 rotas de agenda trocados por permissão vazia
+           (auth.RequirePermission(provider, "")), que era o estado do
+           serviço: só autenticação + rejeição de cliente
+################################################################
+5 guards neutralizados (permissão vazia = só autenticação)
+--- FAIL: TestCalendarRoutes_MutationsRequireDealsWrite (0.04s)
+    appointment_permission_a8_test.go:101: POST /api/v1/appointments sem `deals:write` respondeu 400: {"success":false,"message":"validation error","statusCode":400,"data":{"fields":[{"field":"client","message":"campo obrigatório","code":"required"},{"field":"agent","message":"campo obrigatório","code":"required"}]}}
+--- FAIL: TestCalendarRoutes_ReadsRequireDealsRead (0.05s)
+    appointment_permission_a8_test.go:123: GET /api/v1/appointments sem `deals:read` respondeu 200: {"success":true,"message":"Appointments retrieved successfully","statusCode":200,"data":[],"meta":{"page":1,"limit":50,"total":0,"totalPages":0}}
+--- FAIL: TestCalendarRoutes_GuardFollowsTenantMatrix (0.08s)
+FAIL
+FAIL	github.com/oginoino/toca/toca-calendar/internal/handlers	0.651s
+FAIL
+
+### restaurado — suítes de volta ###
+ok  	github.com/oginoino/toca/toca-calendar/internal/handlers	0.807s
+ok  	github.com/oginoino/toca/toca-calendar/internal/repositories	0.143s
+ok  	github.com/oginoino/toca/toca-calendar/internal/services	0.174s
+pkg ok=20

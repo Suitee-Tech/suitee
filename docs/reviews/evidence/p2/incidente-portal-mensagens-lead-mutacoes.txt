@@ -1,0 +1,40 @@
+Mutações do conserto do incidente "cliente convidado não vê a mensagem do
+corretor" (2026-09-21). Cada defeito foi reintroduzido sozinho para provar que o
+teste correspondente o pega — e o código foi revertido em seguida (o `git diff`
+mostra o conserto intacto).
+
+== M1) SQL: casar só a PRIMEIRA identidade (comportamento antigo: igualdade com a conta)
+   mudança: `(metadata->'participants') ?| $2::text[]`  ->  `? ($2::text[])[1]`
+   comando: COMM_REVIEW_TEST_DATABASE_URL=…toca_review_qa_comm_ident go test
+            ./internal/repository/ -run TestCommP1ParticipantIdentity
+
+--- FAIL: TestCommP1ParticipantIdentity (0.06s)
+    --- FAIL: …/listagem_por_conjunto_de_identidades_acha_o_canal_nomeado_pelo_lead
+        channel_participant_identity_p1_test.go:166: canal nomeado pelo lead ficou de fora: map[]
+    --- FAIL: …/GetChannelForParticipant_aceita_o_vínculo_do_lead_e_recusa_estranhos
+        channel_participant_identity_p1_test.go:186: dono do lead não alcançou o canal: channel not found
+FAIL
+FAIL	github.com/oginoino/toca/toca-comm/internal/repository	0.385s
+
+   revertido -> ok (0.272s)
+
+== M2) Serviço (comm): autorizar apenas pela igualdade de id (sem o vínculo do lead)
+   mudança: `checkParticipant` deixa de consultar `LeadIDsForAccount`
+   comando: go test ./internal/service/ -run 'TestCheckParticipant|TestAddParticipant'
+
+--- FAIL: TestCheckParticipant_AuthorizesLeadOwnerAndHealsChannel (0.00s)
+FAIL
+FAIL	github.com/oginoino/toca/toca-comm/internal/service	0.387s
+
+   revertido -> ok
+
+== M3) Deal: derivar tenants só de negócios (o defeito B do incidente)
+   mudança: `if s.leadRepo != nil` -> `if false && s.leadRepo != nil` em `clientTenants`
+   comando: go test ./internal/services/ -run TestListMyChannels
+
+--- FAIL: TestListMyChannelsDerivesTenantsFromTheClientsLeads (0.00s)
+--- FAIL: TestListMyChannelsSurfacesLeadReadFailureWhenNothingElseExplains (0.00s)
+FAIL
+FAIL	github.com/oginoino/toca/toca-deal/internal/services	0.985s
+
+   revertido -> ok (0.820s)

@@ -186,7 +186,7 @@ func TestSetBrokerParticipations_LockedWhenDealConverted(t *testing.T) {
 	svc := testService(d)
 
 	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", nil, []deal.BrokerParticipation{
-				{BrokerID: "broker-x", Role: deal.BrokerRoleCaptador, Percentage: 100},
+		{BrokerID: "broker-x", Role: deal.BrokerRoleCaptador, Percentage: 100},
 	})
 	if !errors.Is(err, ErrSplitLockedAfterSigned) {
 		t.Errorf("expected ErrSplitLockedAfterSigned for CONVERTED deal, got %v", err)

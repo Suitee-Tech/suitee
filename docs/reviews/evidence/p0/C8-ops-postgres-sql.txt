@@ -1,0 +1,49 @@
+# PROVA SQL (Postgres descartável toca_review_qa_ops_p0 @ 127.0.0.1:54322)
+
+## 1) DDL + seed (mesmo shape de supabase/migrations/20231026000000_init_jsonb_pilot.sql + retrofit de updated_at/deleted_at)
+   tenant B = 22222222-..., vistoria 11111111-... com report_url do tenant B; chamador = 33333333-...
+
+## 2) Query ANTES (HEAD) executada direto no psql — chamador do tenant A, WHERE só por id:
+           dono_do_registro           |                ?column?                 
+--------------------------------------+-----------------------------------------
+ 22222222-2222-2222-2222-222222222222 | https://docs.example/tenant-B/laudo.pdf
+(1 row)
+
+## 3) Query DEPOIS — chamador do tenant A (tenant_id no WHERE):
+ linhas_visiveis_tenant_a 
+--------------------------
+                        0
+(1 row)
+
+## 4) Query DEPOIS — dono (tenant B) continua lendo:
+ linhas_visiveis_tenant_b 
+--------------------------
+                        1
+(1 row)
+
+
+## 5) TestOpsP0TenantIsolation ANTES (árvore pristina /tmp/toca-before, fake? não: SQL real)
+   comando: cd /tmp/toca-before/toca-ops && OPS_REVIEW_TEST_DATABASE_URL=... go test ./internal/repositories/postgres/ -run TestOpsP0TenantIsolation -count=1 -v
+=== RUN   TestOpsP0TenantIsolation
+    tenant_scope_postgres_test.go:117: C8 inspection: registro de outro tenant foi devolvido
+    tenant_scope_postgres_test.go:121: A8 maintenance: registro de outro tenant foi devolvido
+    tenant_scope_postgres_test.go:125: A8 key: registro de outro tenant foi devolvido
+--- FAIL: TestOpsP0TenantIsolation (0.10s)
+FAIL	github.com/oginoino/toca/toca-ops/internal/repositories/postgres	0.515s
+
+## 6) TestOpsP0TenantIsolation DEPOIS (working tree corrigido)
+   comando: cd /Users/macbookair/toca/toca-ops && OPS_REVIEW_TEST_DATABASE_URL=... go test ./internal/repositories/postgres/ -count=1 -v
+=== RUN   TestOpsP0TenantIsolation
+--- PASS: TestOpsP0TenantIsolation (0.04s)
+=== RUN   TestGetByIDQueriesAreTenantScoped
+=== RUN   TestGetByIDQueriesAreTenantScoped/ops.inspections
+=== RUN   TestGetByIDQueriesAreTenantScoped/ops.maintenance
+=== RUN   TestGetByIDQueriesAreTenantScoped/ops.keys
+--- PASS: TestGetByIDQueriesAreTenantScoped (0.00s)
+    --- PASS: TestGetByIDQueriesAreTenantScoped/ops.inspections (0.00s)
+    --- PASS: TestGetByIDQueriesAreTenantScoped/ops.maintenance (0.00s)
+    --- PASS: TestGetByIDQueriesAreTenantScoped/ops.keys (0.00s)
+=== RUN   TestGetByIDFailsClosedWithoutTenant
+--- PASS: TestGetByIDFailsClosedWithoutTenant (0.00s)
+PASS
+ok  	github.com/oginoino/toca/toca-ops/internal/repositories/postgres	0.194s

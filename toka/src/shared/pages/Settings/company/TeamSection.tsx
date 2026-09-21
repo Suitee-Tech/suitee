@@ -1,13 +1,37 @@
 import { useEffect, useState } from "react";
-import { Trash2, RefreshCw, Send, Settings2, User, UserPlus } from "lucide-react";
+import { Trash2, RefreshCw, Send, Settings2, User, UserCheck, UserPlus, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { useAgentsContext } from "../../../context/AgentsContext";
 import { FUNCTIONAL_ROLES, ROLE_LABELS } from "../../../../lib/permissions/catalog";
 import { Button } from "../../../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../../ui/dialog";
 import { getMediaUrl } from "../../../media";
-import { settingsService } from "../../../services/settings.service";
+import { settingsService, type CustomRole } from "../../../services/settings.service";
 import { SectionCard, SettingsInput, SettingsSelect } from "../_shared";
+import { roleDisplayName } from "../accessProfiles";
+
+/**
+ * Chip do papel/perfil do vínculo. Um PERFIL DE ACESSO personalizado (`cr_…`)
+ * aparece pelo NOME; se o perfil foi apagado e o vínculo ficou órfão, o chip
+ * avisa — antes a tela mostrava o id cru (`cr_36339ef5-…`) cortado pelo CSS e o
+ * operador não tinha como saber o que a pessoa podia fazer.
+ */
+function RoleChip({ role, profiles }: { role?: string | null; profiles: CustomRole[] }) {
+  const orphan = Boolean(role && role.startsWith("cr_") && !profiles.some((profile) => profile.id === role));
+  const label = role === "owner" || role === "admin" ? "Administrador" : roleDisplayName(role, profiles);
+  return (
+    <span
+      className={
+        orphan
+          ? "px-2 py-1 bg-status-warning-soft text-status-warning rounded-md text-xs font-medium"
+          : "px-2 py-1 bg-muted text-muted-foreground rounded-md text-xs font-medium"
+      }
+      title={orphan ? "O perfil deste usuário foi removido — ele está sem permissões. Reatribua em Grupos de Usuários." : undefined}
+    >
+      {label}
+    </span>
+  );
+}
 
 interface Props {
   companyId: string;
@@ -27,6 +51,9 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
   const [showMoveModal, setShowMoveModal] = useState(false);
   const [movingMemberId, setMovingMemberId] = useState<string | null>(null);
   const [targetGroupId, setTargetGroupId] = useState("");
+  // Perfis de acesso do tenant: podem ser atribuídos direto a um membro ou
+  // convidado, do mesmo jeito que os papéis do catálogo.
+  const [profiles, setProfiles] = useState<CustomRole[]>([]);
 
   useEffect(() => {
     settingsService
@@ -34,6 +61,9 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
       .then((apiSettings) => {
         if (apiSettings.defaultRole) {
           setInviteRole(apiSettings.defaultRole);
+        }
+        if (apiSettings.customRoles) {
+          setProfiles(apiSettings.customRoles);
         }
       })
       .catch(console.error);
@@ -90,6 +120,27 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
       refreshBrokers().catch(() => {});
     } catch (error: any) {
       toast.error(error.response?.data?.message || error.message || "Erro ao remover membro");
+    }
+  };
+
+  /**
+   * P2/M7 — suspender/reativar vínculo. O backend grava a marca de revogação
+   * (o token do suspenso para de funcionar na requisição seguinte) e o login/
+   * switch-context recusam emitir token novo.
+   */
+  const handleToggleMemberActive = async (member: any) => {
+    if (!companyId) return;
+    const willSuspend = member.is_active !== false;
+    if (willSuspend && !window.confirm("Suspender o acesso deste membro? Ele continua na empresa, mas perde o acesso imediatamente.")) {
+      return;
+    }
+    try {
+      await settingsService.updateCompanyMember(companyId, member.account_id, { is_active: !willSuspend });
+      toast.success(willSuspend ? "Acesso suspenso!" : "Acesso reativado!");
+      await onReload();
+      refreshBrokers().catch(() => {});
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || error.message || "Erro ao alterar o acesso do membro");
     }
   };
 
@@ -198,18 +249,31 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="px-2 py-1 bg-muted text-muted-foreground rounded-md text-xs font-medium capitalize">
-                          {member.functional_role === "owner" || member.functional_role === "admin"
-                            ? "Administrador"
-                            : member.functional_role || member.profile || "Corretor"}
-                        </span>
+                        <RoleChip role={member.functional_role || member.profile} profiles={profiles} />
                       </td>
                       <td className="px-4 py-3">
-                        <span className="flex items-center gap-1.5 text-xs font-medium text-status-ok">
-                          <div className="w-1.5 h-1.5 rounded-full bg-status-ok"></div> Ativo
-                        </span>
+                        {member.is_active === false ? (
+                          <span className="flex items-center gap-1.5 text-xs font-medium text-status-warning">
+                            <div className="w-1.5 h-1.5 rounded-full bg-status-warning"></div> Suspenso
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1.5 text-xs font-medium text-status-ok">
+                            <div className="w-1.5 h-1.5 rounded-full bg-status-ok"></div> Ativo
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right flex justify-end gap-1">
+                        {member.profile !== "owner" && member.profile !== "admin" && canManageGroupMembers && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleToggleMemberActive(member)}
+                            className="size-8 text-muted-foreground hover:text-status-warning hover:bg-status-warning-soft"
+                            title={member.is_active === false ? "Reativar acesso" : "Suspender acesso"}
+                          >
+                            {member.is_active === false ? <UserCheck className="w-4 h-4" /> : <UserX className="w-4 h-4" />}
+                          </Button>
+                        )}
                         {member.profile !== "owner" && member.profile !== "admin" && canManageGroupMembers && (
                           <Button
                             variant="ghost"
@@ -253,9 +317,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="px-2 py-1 bg-muted text-muted-foreground rounded-md text-xs font-medium capitalize">
-                          {inv.role}
-                        </span>
+                        <RoleChip role={inv.role} profiles={profiles} />
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -320,7 +382,14 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-muted-foreground uppercase">Perfil de Acesso</label>
-                <SettingsSelect value={inviteRole} onChange={setInviteRole} options={FUNCTIONAL_ROLES.map((role) => ({ value: role, label: ROLE_LABELS[role] }))} />
+                <SettingsSelect
+                  value={inviteRole}
+                  onChange={setInviteRole}
+                  options={[
+                    ...FUNCTIONAL_ROLES.map((role) => ({ value: role, label: ROLE_LABELS[role] })),
+                    ...profiles.map((profile) => ({ value: profile.id, label: `${profile.name} (personalizado)` })),
+                  ]}
+                />
               </div>
             </div>
             <div className="px-6 py-4 bg-muted border-t border-border flex justify-end gap-3">

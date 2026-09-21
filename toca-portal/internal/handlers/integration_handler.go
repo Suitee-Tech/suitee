@@ -1,6 +1,10 @@
 package handlers
 
 import (
+	"errors"
+	"log"
+	"strings"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
@@ -37,6 +41,35 @@ type UpdateIntegrationRequest struct {
 	Status          *integration.IntegrationStatus  `json:"status"`
 }
 
+// callerTenantID resolve o tenant do chamador a partir do request context
+// (pkg/context). Toda rota autenticada de integração passa por aqui — é o tenant
+// que vai para o WHERE do repositório (C4).
+//
+// B10 (revisão de permissões de 2026-09-19): o fallback histórico para
+// `account_id` saiu. Em token pessoal (type=individual) ele transformava "sem
+// tenant" em "meu próprio id como tenant" — um escopo inventado no cliente para
+// um recurso que é da empresa (portal/integração). Sem tenant, 403.
+func callerTenantID(c *gin.Context) (string, bool) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || strings.TrimSpace(tenantID) == "" {
+		response.Forbidden(c, "tenant context required")
+		return "", false
+	}
+	return tenantID, true
+}
+
+// integrationError responde o erro de forma segura: não encontrado → 404,
+// qualquer outra coisa → 500 genérico com o detalhe apenas no log do servidor
+// (nunca erro de driver para o cliente).
+func integrationError(c *gin.Context, op string, err error) {
+	if errors.Is(err, integration.ErrNotFound) {
+		response.NotFound(c, "Integration not found")
+		return
+	}
+	log.Printf("[IntegrationHandler] %s failed: %v", op, err)
+	response.InternalServerError(c, "failed to process integration request")
+}
+
 // Create godoc
 // @Summary      Create integration
 // @Description  Create a new portal integration (ZAP Imoveis, OLX/Grupo ZAP, VivaReal)
@@ -56,14 +89,9 @@ func (h *IntegrationHandler) Create(c *gin.Context) {
 		return
 	}
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+	tenantID, ok := callerTenantID(c)
+	if !ok {
+		return
 	}
 
 	integ, err := h.service.Create(
@@ -78,7 +106,8 @@ func (h *IntegrationHandler) Create(c *gin.Context) {
 		req.PropertyFilter,
 	)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		log.Printf("[IntegrationHandler] Create failed: %v", err)
+		response.InternalServerError(c, "failed to create integration")
 		return
 	}
 
@@ -96,19 +125,14 @@ func (h *IntegrationHandler) Create(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /integrations [get]
 func (h *IntegrationHandler) List(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+	tenantID, ok := callerTenantID(c)
+	if !ok {
+		return
 	}
 
 	integrations, err := h.service.ListByTenant(c.Request.Context(), tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		integrationError(c, "List", err)
 		return
 	}
 
@@ -117,7 +141,7 @@ func (h *IntegrationHandler) List(c *gin.Context) {
 
 // GetByID godoc
 // @Summary      Get integration by ID
-// @Description  Retrieve a single integration by its ID
+// @Description  Retrieve a single integration by its ID (must belong to the caller's tenant)
 // @Tags         integrations
 // @Produce      json
 // @Security     BearerAuth
@@ -126,10 +150,15 @@ func (h *IntegrationHandler) List(c *gin.Context) {
 // @Failure      404  {object}  response.Response
 // @Router       /integrations/{id} [get]
 func (h *IntegrationHandler) GetByID(c *gin.Context) {
+	tenantID, ok := callerTenantID(c)
+	if !ok {
+		return
+	}
+
 	id := c.Param("id")
-	integ, err := h.service.GetByID(c.Request.Context(), id)
+	integ, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
-		response.NotFound(c, "Integration not found")
+		integrationError(c, "GetByID", err)
 		return
 	}
 	response.Success(c, "Integration retrieved successfully", integ)
@@ -137,7 +166,7 @@ func (h *IntegrationHandler) GetByID(c *gin.Context) {
 
 // Update godoc
 // @Summary      Update integration
-// @Description  Update an existing integration's contact info, filters, or status
+// @Description  Update an existing integration's contact info, filters, or status (must belong to the caller's tenant)
 // @Tags         integrations
 // @Accept       json
 // @Produce      json
@@ -150,15 +179,22 @@ func (h *IntegrationHandler) GetByID(c *gin.Context) {
 // @Failure      500      {object}  response.Response
 // @Router       /integrations/{id} [put]
 func (h *IntegrationHandler) Update(c *gin.Context) {
+	tenantID, ok := callerTenantID(c)
+	if !ok {
+		return
+	}
+
 	id := c.Param("id")
 	var req UpdateIntegrationRequest
 	if !validation.BindJSON(c, &req) {
 		return
 	}
 
-	integ, err := h.service.GetByID(c.Request.Context(), id)
+	// Busca escopada pelo tenant do chamador: integração de outro tenant é
+	// 404 e o registro nem é carregado (C4).
+	integ, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
-		response.NotFound(c, "Integration not found")
+		integrationError(c, "Update/GetByID", err)
 		return
 	}
 
@@ -188,8 +224,8 @@ func (h *IntegrationHandler) Update(c *gin.Context) {
 		}
 	}
 
-	if err := h.service.Update(c.Request.Context(), integ); err != nil {
-		response.InternalServerError(c, err.Error())
+	if err := h.service.Update(c.Request.Context(), tenantID, integ); err != nil {
+		integrationError(c, "Update", err)
 		return
 	}
 
@@ -198,7 +234,7 @@ func (h *IntegrationHandler) Update(c *gin.Context) {
 
 // Delete godoc
 // @Summary      Delete integration
-// @Description  Delete an integration permanently
+// @Description  Delete an integration permanently (must belong to the caller's tenant)
 // @Tags         integrations
 // @Produce      json
 // @Security     BearerAuth
@@ -207,9 +243,14 @@ func (h *IntegrationHandler) Update(c *gin.Context) {
 // @Failure      404  {object}  response.Response
 // @Router       /integrations/{id} [delete]
 func (h *IntegrationHandler) Delete(c *gin.Context) {
+	tenantID, ok := callerTenantID(c)
+	if !ok {
+		return
+	}
+
 	id := c.Param("id")
-	if err := h.service.Delete(c.Request.Context(), id); err != nil {
-		response.NotFound(c, "Integration not found")
+	if err := h.service.Delete(c.Request.Context(), tenantID, id); err != nil {
+		integrationError(c, "Delete", err)
 		return
 	}
 	response.Success(c, "Integration deleted successfully", nil)

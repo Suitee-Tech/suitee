@@ -179,6 +179,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   const open = isPage ? true : isOpen;
   const abortRef = useRef<AbortController | null>(null);
   const gotAssistantMessageRef = useRef(false);
+  const limiteAtingidoRef = useRef(false);
   const isToolingRef = useRef(false);
   const hasUserInteractedRef = useRef(false);
   const hydrationSeqRef = useRef(0);
@@ -721,6 +722,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     gotAssistantMessageRef.current = false;
     watchdogAbortedRef.current = false;
     recebeuEventoRef.current = false;
+    limiteAtingidoRef.current = false;
     conclusaoRecebidaRef.current = false;
     erroRecebidoRef.current = false;
     ultimaBolhaRef.current = null;
@@ -960,6 +962,24 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
           }
           return prev.map((m, i) => (i === prev.length - 1 ? { ...m, streaming: false } : m));
         });
+      } else if (e?.status === 429) {
+        // Limite de uso do assistente (borda). Não é falha de conexão nem
+        // resposta interrompida: a pergunta não chegou a ser processada, então
+        // a bolha anterior não pode ganhar a marca de "resposta interrompida".
+        console.warn("[Suitee Intelligence] teto de uso do assistente atingido", e);
+        limiteAtingidoRef.current = true;
+        gotAssistantMessageRef.current = true;
+        toast.error("O assistente atingiu o limite de uso por agora. Aguarde alguns segundos e envie novamente.");
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now().toString(),
+            role: "assistant",
+            content:
+              "O assistente atingiu o limite de uso por agora. Aguarde alguns segundos e envie a mensagem novamente.",
+            timestamp: new Date(),
+          },
+        ]);
       } else {
         const detail = typeof e?.message === "string" && e.message ? String(e.message).slice(0, 160) : "";
         console.error("[Suitee Intelligence] chat stream failed", e);
@@ -999,12 +1019,14 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       // resposta como "tem conteúdo", então o caminho antigo só disparava quando
       // NADA chegava, e o usuário ficava com uma resposta truncada (ou com a
       // bolha "Analisando..." parada) sem saber que algo falhou.
-      const desfecho = decidirDesfechoDoStream({
-        conclusaoRecebida: conclusaoRecebidaRef.current,
-        erroRecebido: erroRecebidoRef.current,
-        abortadoPorWatchdog: watchdogAbortedRef.current,
-        temConteudo: gotAssistantMessageRef.current,
-      });
+      const desfecho = limiteAtingidoRef.current
+        ? "concluido"
+        : decidirDesfechoDoStream({
+            conclusaoRecebida: conclusaoRecebidaRef.current,
+            erroRecebido: erroRecebidoRef.current,
+            abortadoPorWatchdog: watchdogAbortedRef.current,
+            temConteudo: gotAssistantMessageRef.current,
+          });
 
       if (desfecho === "reconectar") {
         // Sem conteúdo nenhum. Antes de reenviar a pergunta, confere se o
@@ -1899,7 +1921,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
               </Tooltip>
             </div>
           </form>
-          <div className="mt-2 text-center text-[11px] text-muted-foreground/60">Enter para enviar · Shift+Enter para nova linha</div>
+          <div className="mt-2 text-center text-[11px] text-muted-foreground/60 dark:text-muted-foreground/80">Enter para enviar · Shift+Enter para nova linha</div>
           <div className="mt-3 text-center text-[11px] text-muted-foreground/70 flex items-center justify-center gap-1.5">
             <Wand2 className="w-3 h-3" />
             A inteligência pode cometer erros. Verifique informações importantes.

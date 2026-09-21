@@ -1,0 +1,14 @@
+== identidade de probe (account 7f8bfca2-e9a5-446b-91b7-dc2f42104c67, tenant 26fa7bea-b0cf-4ff3-b127-247c81eecd08)
+user_id=56ab22f2-54f2-435a-af46-1960fb0a561a
+token obtido
+
+== cobranças do próprio negócio (espera 200)
+status=200
+{"success":true,"message":"Charges retrieved successfully","charges":0}
+
+== negócio que não é do cliente (espera 403)
+status=403
+{"success":false,"message":"deal not found or access denied"}
+
+== limpeza (conta descartável)
+usuário 56ab22f2-54f2-435a-af46-1960fb0a561a removido

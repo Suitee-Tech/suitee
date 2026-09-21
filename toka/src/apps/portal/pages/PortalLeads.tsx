@@ -7,6 +7,8 @@ import { PortalEmpty, PortalError, PortalLoading } from "../components/PortalSta
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
 import { portalKeys } from "../hooks/queryKeys";
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 async function fetchPortalLeads(): Promise<PortalLead[]> {
   const data = await portalService.getLeads();
@@ -38,15 +40,15 @@ export function PortalLeads() {
 
   if (leadsQuery.isError) {
     return (
-      <div className="max-w-lg mx-auto px-5 pt-8 pb-20">
+      <PortalPage className="px-5">
         <PortalError onRetry={() => leadsQuery.refetch()} />
-      </div>
+      </PortalPage>
     );
   }
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
-      <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Meus Interesses</h1>
+    <PortalPage className="px-5">
+      <PortalPageHeader title="Meus interesses" className="-mx-5 px-5" />
       {leads.length === 0 ? (
         <PortalEmpty
           icon={Heart}
@@ -70,6 +72,6 @@ export function PortalLeads() {
           ))}
         </div>
       )}
-    </div>
+    </PortalPage>
   );
 }

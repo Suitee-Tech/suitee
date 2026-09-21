@@ -49,6 +49,11 @@ var ErrInvalidCommissionPercentage = errors.New("commission percentage must be g
 // split anterior (alterar depois descasaria UI da realidade financeira).
 var ErrSplitLockedAfterSigned = errors.New("broker_participations are locked because the contract is SIGNED")
 
+// ErrBrokerNotInTenant — a divisão nomeia corretor que não existe no tenant
+// (N14). É erro do CHAMADOR (4xx), não falha de infraestrutura: o id veio do
+// corpo da requisição.
+var ErrBrokerNotInTenant = errors.New("broker_participations references a broker that does not belong to this company")
+
 // SetBrokerParticipations replaces the entire BrokerParticipations array on
 // a deal in one atomic update. Issue #420 — used by the admin/gestor UI
 // when ajustando a distribuição de comissão (captador / visitador /
@@ -110,6 +115,14 @@ func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dea
 	// de escopo desta primeira rodada.
 	if d.IsBrokerSplitLocked() {
 		return nil, ErrSplitLockedAfterSigned
+	}
+
+	// N14 (reauditoria de 2026-09-20): os ids nomeados na divisão precisam
+	// existir NO TENANT. A divisão direciona repasse financeiro, e sem esta
+	// conferência ela podia apontar para corretor de outra imobiliária (ou para
+	// um id inexistente) — a checagem vem antes de qualquer mutação.
+	if err := s.assertBrokersBelongToTenant(ctx, tenantID, participations); err != nil {
+		return nil, err
 	}
 
 	beforeSnapshot := audit.Snapshot(d.BrokerParticipations)
@@ -335,4 +348,45 @@ func (s *DealService) GetChecklistItemDownloadURL(ctx context.Context, tenantID,
 	}
 
 	return s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, presignedURLTTL)
+}
+
+// assertBrokersBelongToTenant recusa a divisão que nomeia corretor fora do
+// tenant (N14).
+//
+// `crossRepo == nil` pula a checagem, mesmo contrato das outras checagens
+// cross-tenant do serviço: nos testes o repositório não é injetado e uma
+// instalação sem o schema compartilhado não pode derrubar a operação. Falha de
+// LEITURA, ao contrário, propaga: sem saber se o corretor existe não se grava
+// destinação de repasse.
+func (s *DealService) assertBrokersBelongToTenant(ctx context.Context, tenantID string, participations []deal.BrokerParticipation) error {
+	if s.crossRepo == nil {
+		return nil
+	}
+
+	ids := make([]string, 0, len(participations))
+	for _, p := range participations {
+		if id := strings.TrimSpace(p.BrokerID); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	// Divisão só com o papel `imobiliaria` (sem broker_id) não tem id a validar.
+	if len(ids) == 0 {
+		return nil
+	}
+
+	found, err := s.crossRepo.BrokersInTenant(ctx, tenantID, ids)
+	if err != nil {
+		return fmt.Errorf("validar corretores da divisão de comissão: %w", err)
+	}
+
+	var unknown []string
+	for _, id := range ids {
+		if _, ok := found[id]; !ok {
+			unknown = append(unknown, id)
+		}
+	}
+	if len(unknown) > 0 {
+		return fmt.Errorf("%w: %s", ErrBrokerNotInTenant, strings.Join(unknown, ", "))
+	}
+	return nil
 }

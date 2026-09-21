@@ -5,6 +5,8 @@ import { clsx } from "clsx";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "../components/PortalState";
 import { portalService, type PortalInforme } from "../services/portal.service";
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 function formatCurrencyBRL(value: number): string {
   if (!Number.isFinite(value)) return "—";
@@ -83,15 +85,15 @@ export function PortalInformeRendimentos() {
 
   if (loading && informes.length === 0) {
     return (
-      <div className="bg-[#fafafa] min-h-screen">
+      <PortalPage>
         <PortalLoading rows={4} />
-      </div>
+      </PortalPage>
     );
   }
 
   if (error && informes.length === 0) {
     return (
-      <div className="bg-[#fafafa] min-h-screen px-5 pt-8">
+      <PortalPage className="px-5 pt-8">
         <PortalError
           title="Não foi possível carregar"
           description={error}
@@ -101,22 +103,13 @@ export function PortalInformeRendimentos() {
             setYearFilter((y) => y);
           }}
         />
-      </div>
+      </PortalPage>
     );
   }
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
-      <header className="sticky top-0 z-10 bg-[#fafafa] px-5 pt-8 pb-4 flex items-center gap-4">
-        <button
-          onClick={() => navigate("/portal/menu")}
-          className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground transition-colors hover:bg-border"
-          aria-label="Voltar"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
-        <h1 className="text-section font-bold text-foreground tracking-tight">Declaração para IR</h1>
-      </header>
+    <PortalPage>
+      <PortalPageHeader title="Declaração para IR" backTo="/portal/menu" className="-mx-5 px-5" />
 
       <p className="px-5 text-label text-muted-foreground">
         Informe de Rendimentos anual dos seus imóveis administrados — use na sua declaração de Imposto de Renda.
@@ -170,7 +163,7 @@ export function PortalInformeRendimentos() {
       </section>
 
       <div className="h-4" />
-    </div>
+    </PortalPage>
   );
 }
 

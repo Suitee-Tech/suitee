@@ -1,9 +1,10 @@
 // Package handlers — LGPD endpoint (Art. 9 direito de acesso). Issue #475.
 //
 // O que esse endpoint deve fazer (LGPD Art. 9):
-//   "O titular tem direito ao acesso facilitado às informações sobre o
-//   tratamento de seus dados [...] que deverão ser disponibilizadas
-//   de forma clara, adequada e ostensiva."
+//
+//	"O titular tem direito ao acesso facilitado às informações sobre o
+//	tratamento de seus dados [...] que deverão ser disponibilizadas
+//	de forma clara, adequada e ostensiva."
 //
 // Implementação MVP — toca-auth devolve em JSON tudo que ele tem
 // sobre o usuário corrente (identity + preferences + audit trail
@@ -13,15 +14,15 @@
 // /lgpd/me/account (#476 follow-up).
 //
 // Por que MVP em vez de fan-out cross-service?
-//   1. Atende a primeira premissa do Art. 9: "informações sobre o
-//      tratamento" — toca-auth é o único service com dados de
-//      identificação pessoal direta (CPF, nome legal, e-mail).
-//   2. Cross-service exige N HTTP calls com tratamento de falha
-//      parcial — significativamente mais complexo. Ship fast +
-//      iterate.
-//   3. LGPD não exige "tudo em uma chamada" — pode ser fragmentado
-//      desde que o usuário consiga acessar; aqui informamos onde
-//      buscar o resto.
+//  1. Atende a primeira premissa do Art. 9: "informações sobre o
+//     tratamento" — toca-auth é o único service com dados de
+//     identificação pessoal direta (CPF, nome legal, e-mail).
+//  2. Cross-service exige N HTTP calls com tratamento de falha
+//     parcial — significativamente mais complexo. Ship fast +
+//     iterate.
+//  3. LGPD não exige "tudo em uma chamada" — pode ser fragmentado
+//     desde que o usuário consiga acessar; aqui informamos onde
+//     buscar o resto.
 package handlers
 
 import (
@@ -72,11 +73,10 @@ type PersonalDataResponse struct {
 }
 
 type preferencesSection struct {
-	Language         string                 `json:"language"`
-	Timezone         string                 `json:"timezone"`
-	DateFormat       string                 `json:"date_format"`
-	TwoFactorEnabled bool                   `json:"two_factor_enabled"`
-	Consent          map[string]interface{} `json:"consent,omitempty"`
+	Language   string                 `json:"language"`
+	Timezone   string                 `json:"timezone"`
+	DateFormat string                 `json:"date_format"`
+	Consent    map[string]interface{} `json:"consent,omitempty"`
 }
 
 type dataSourceRef struct {
@@ -109,7 +109,7 @@ func (h *LGPDHandler) GetMyData(c *gin.Context) {
 	// Identity — busca account + individual.
 	acc, err := h.authService.GetUserInfo(c.Request.Context(), userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	if acc == nil {
@@ -158,11 +158,10 @@ func (h *LGPDHandler) GetMyData(c *gin.Context) {
 			consent["terms_accepted_at"] = prefs.Consent.TermsAcceptedAt.UTC().Format(time.RFC3339)
 		}
 		out.Preferences = &preferencesSection{
-			Language:         prefs.Language,
-			Timezone:         prefs.Timezone,
-			DateFormat:       prefs.DateFormat,
-			TwoFactorEnabled: prefs.TwoFactorEnabled,
-			Consent:          consent,
+			Language:   prefs.Language,
+			Timezone:   prefs.Timezone,
+			DateFormat: prefs.DateFormat,
+			Consent:    consent,
 		}
 	}
 

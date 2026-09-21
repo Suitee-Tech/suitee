@@ -54,7 +54,7 @@ func (h *DealHandler) AddProposal(c *gin.Context) {
 
 	d, err := h.service.AddProposal(c.Request.Context(), tenantID, id, brokerID, req.Value, req.PaymentMethod, req.Installments, req.DownPayment, userID, req.Notes)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -83,7 +83,7 @@ func (h *DealHandler) AcceptMyDealProposal(c *gin.Context) {
 			response.Forbidden(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -108,7 +108,7 @@ func (h *DealHandler) RejectMyDealProposal(c *gin.Context) {
 
 	d, err := h.service.RejectMyDealProposal(c.Request.Context(), accountID, email, id, proposalID, req.Reason, req.CounterValue)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

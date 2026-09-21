@@ -514,7 +514,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
            <button
             type="button"
             onClick={() => setPartyPickerOpen(false)}
-            className="px-3 py-1.5 text-xs font-medium bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors"
+            className="px-3 py-1.5 text-xs font-medium bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
            >
             Concluir
            </button>

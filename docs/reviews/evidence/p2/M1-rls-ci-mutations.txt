@@ -1,0 +1,14 @@
+== M1: RLS desligado em toca_auth.accounts ==
+   RLS migration check failed:
+     - toca_auth.accounts — tabela de identidade sem ENABLE ROW LEVEL SECURITY (achado M1: conta: id = sub do JWT)
+   
+   See supabase/migrations/GUIDELINES.md.
+   exit status 1
+== M1: política de toca_auth.user_preferences removida ==
+   RLS migration check failed:
+     - toca_auth.user_preferences — tabela de identidade consultada pelo pool de aplicação sem CREATE POLICY (achado M1: preferências: account_id)
+   
+   See supabase/migrations/GUIDELINES.md.
+   exit status 1
+== restaurado ==
+   OK: 66 multi-tenant tables checked, 8 identity tables checked, 2 allowlisted, 1 dropped, 87 migration files scanned.

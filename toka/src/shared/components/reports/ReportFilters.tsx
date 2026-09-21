@@ -2,7 +2,6 @@ import { useState, useRef, useEffect } from "react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { Filter, X, User, Building2, CalendarRange, ChevronDown, RotateCcw } from "lucide-react";
-import { useTheme } from "../../context/ThemeContext";
 import { Button } from "../../ui/button";
 
 export interface ReportFilterState {
@@ -37,8 +36,6 @@ export function ReportFilters({ agents, propertyTypes, filters, onChange, onRese
   const [typeOpen, setTypeOpen] = useState(false);
   const agentRef = useRef<HTMLDivElement>(null);
   const typeRef = useRef<HTMLDivElement>(null);
-  const { resolvedMode } = useTheme();
-  const isDark = resolvedMode === "dark";
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -108,9 +105,7 @@ export function ReportFilters({ agents, propertyTypes, filters, onChange, onRese
                     "w-full flex items-center justify-between gap-2 px-3 py-2 border rounded-lg text-sm transition-colors",
                     filters.agentIds.length > 0
                       ? "border-primary-300 bg-primary-50/50 text-primary-700"
-                      : isDark
-                        ? "border-foreground/25 bg-foreground/85 text-foreground/90 hover:border-muted-foreground/30"
-                        : "border-border bg-card text-foreground hover:border-border",
+                      : "border-border bg-card text-foreground hover:border-border",
                   )}
                 >
                   <span className="flex items-center gap-1.5 truncate">
@@ -129,7 +124,7 @@ export function ReportFilters({ agents, propertyTypes, filters, onChange, onRese
                       exit={{ opacity: 0, y: -4 }}
                       className={clsx(
                         "absolute left-0 top-full mt-1 border rounded-xl shadow-lg py-1 min-w-[200px] z-50 max-h-[220px] overflow-y-auto",
-                        isDark ? "bg-foreground/85 border-foreground/25" : "bg-card border-border",
+                        "bg-card border-border",
                       )}
                     >
                       {agents.map((agent) => (
@@ -144,7 +139,7 @@ export function ReportFilters({ agents, propertyTypes, filters, onChange, onRese
                           <div
                             className={clsx(
                               "w-4 h-4 rounded border flex items-center justify-center transition-colors",
-                              filters.agentIds.includes(agent.id) ? "bg-primary-600 border-primary-600 text-white" : "border-border",
+                              filters.agentIds.includes(agent.id) ? "bg-primary border-primary text-primary-foreground" : "border-border",
                             )}
                           >
                             {filters.agentIds.includes(agent.id) && (
@@ -174,9 +169,7 @@ export function ReportFilters({ agents, propertyTypes, filters, onChange, onRese
                     "w-full flex items-center justify-between gap-2 px-3 py-2 border rounded-lg text-sm transition-colors",
                     filters.propertyTypes.length > 0
                       ? "border-primary-300 bg-primary-50/50 text-primary-700"
-                      : isDark
-                        ? "border-foreground/25 bg-foreground/85 text-foreground/90 hover:border-muted-foreground/30"
-                        : "border-border bg-card text-foreground hover:border-border",
+                      : "border-border bg-card text-foreground hover:border-border",
                   )}
                 >
                   <span className="flex items-center gap-1.5 truncate">
@@ -195,7 +188,7 @@ export function ReportFilters({ agents, propertyTypes, filters, onChange, onRese
                       exit={{ opacity: 0, y: -4 }}
                       className={clsx(
                         "absolute left-0 top-full mt-1 border rounded-xl shadow-lg py-1 min-w-[200px] z-50 max-h-[220px] overflow-y-auto",
-                        isDark ? "bg-foreground/85 border-foreground/25" : "bg-card border-border",
+                        "bg-card border-border",
                       )}
                     >
                       {propertyTypes.map((t) => (
@@ -210,7 +203,7 @@ export function ReportFilters({ agents, propertyTypes, filters, onChange, onRese
                           <div
                             className={clsx(
                               "w-4 h-4 rounded border flex items-center justify-center transition-colors",
-                              filters.propertyTypes.includes(t) ? "bg-primary-600 border-primary-600 text-white" : "border-border",
+                              filters.propertyTypes.includes(t) ? "bg-primary border-primary text-primary-foreground" : "border-border",
                             )}
                           >
                             {filters.propertyTypes.includes(t) && (

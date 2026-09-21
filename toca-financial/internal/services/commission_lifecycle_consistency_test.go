@@ -63,7 +63,7 @@ func TestLinkedCommissionRejectsDirectLifecycleButAllowsOwningPayout(t *testing.
 	repo := &commissionLifecycleRepo{commission: linked}
 	service := NewCommissionService(repo)
 
-	_, err := service.Approve(context.Background(), linked.TenantID, linked.ID)
+	_, err := service.Approve(context.Background(), linked.TenantID, linked.ID, "approver-lifecycle")
 	require.ErrorIs(t, err, commission.ErrLinkedPayoutLifecycleManaged)
 	assert.Equal(t, commission.StatusPending, repo.commission.Status)
 	assert.Zero(t, repo.casWrites)
@@ -84,7 +84,7 @@ func TestStandaloneCommissionCASConflictDoesNotOverwriteNewerState(t *testing.T)
 	repo := &commissionLifecycleRepo{commission: standalone, forceErr: commission.ErrConcurrentTransition}
 	service := NewCommissionService(repo)
 
-	_, err := service.Approve(context.Background(), standalone.TenantID, standalone.ID)
+	_, err := service.Approve(context.Background(), standalone.TenantID, standalone.ID, "approver-lifecycle")
 
 	require.ErrorIs(t, err, commission.ErrConcurrentTransition)
 	assert.Equal(t, commission.StatusPending, repo.commission.Status)
@@ -105,6 +105,7 @@ func TestPaidCommissionCanAttachMissingPaymentEvidence(t *testing.T) {
 		paid.ID,
 		"https://files.example/commission-proof.pdf",
 		"PIX conferido no extrato",
+		"payer-lifecycle",
 	)
 
 	require.NoError(t, err)
@@ -129,6 +130,7 @@ func TestPaidCommissionEvidenceRetryIsNoOp(t *testing.T) {
 		paid.ID,
 		paid.ProofURL,
 		paid.Note,
+		"payer-lifecycle",
 	)
 
 	require.NoError(t, err)
@@ -154,7 +156,7 @@ func TestLegacyRentalCommissionRequiresFundingReconciliationBeforeApprovalOrPaym
 	}}
 	service := NewCommissionService(repo).WithContractLookup(lookup)
 
-	_, err := service.Approve(context.Background(), legacy.TenantID, legacy.ID)
+	_, err := service.Approve(context.Background(), legacy.TenantID, legacy.ID, "approver-lifecycle")
 	require.ErrorIs(t, err, commission.ErrFundingGateConflict)
 	assert.Equal(t, commission.StatusPending, repo.commission.Status)
 	assert.Zero(t, repo.casWrites)
@@ -165,6 +167,7 @@ func TestLegacyRentalCommissionRequiresFundingReconciliationBeforeApprovalOrPaym
 		legacy.ID,
 		"https://files.example/legacy-rent-proof.pdf",
 		"tentativa sem conciliação",
+		"payer-lifecycle",
 	)
 	require.ErrorIs(t, err, commission.ErrFundingGateConflict)
 	assert.Equal(t, commission.StatusPending, repo.commission.Status)
@@ -190,7 +193,7 @@ func TestLegacySaleCommissionKeepsExistingLifecycle(t *testing.T) {
 	}}
 	service := NewCommissionService(repo).WithContractLookup(lookup)
 
-	approved, err := service.Approve(context.Background(), legacy.TenantID, legacy.ID)
+	approved, err := service.Approve(context.Background(), legacy.TenantID, legacy.ID, "approver-lifecycle")
 	require.NoError(t, err)
 	assert.Equal(t, commission.StatusApproved, approved.Status)
 	assert.Equal(t, 1, repo.casWrites)
@@ -212,7 +215,7 @@ func TestContractLookupFailureCannotPartiallyApproveLegacyCommission(t *testing.
 	lookup := &commissionContractLookupStub{err: lookupErr}
 	service := NewCommissionService(repo).WithContractLookup(lookup)
 
-	_, err := service.Approve(context.Background(), legacy.TenantID, legacy.ID)
+	_, err := service.Approve(context.Background(), legacy.TenantID, legacy.ID, "approver-lifecycle")
 	require.ErrorIs(t, err, lookupErr)
 	assert.Equal(t, commission.StatusPending, repo.commission.Status)
 	assert.Zero(t, repo.casWrites)

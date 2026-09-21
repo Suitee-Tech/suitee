@@ -1,0 +1,149 @@
+=== P0 BASELINE 2026-09-19T09:00:08Z ===
+go: go version go1.26.3 darwin/arm64
+
+########## pkg : BUILD ##########
+[build exit: 0]
+########## pkg : TEST ##########
+ok  	github.com/oginoino/toca/pkg/audit	(cached)
+ok  	github.com/oginoino/toca/pkg/auth	(cached)
+ok  	github.com/oginoino/toca/pkg/captacao	(cached)
+ok  	github.com/oginoino/toca/pkg/clients	(cached)
+?   	github.com/oginoino/toca/pkg/cmd/dev-verify-outbox	[no test files]
+ok  	github.com/oginoino/toca/pkg/config	(cached)
+?   	github.com/oginoino/toca/pkg/context	[no test files]
+ok  	github.com/oginoino/toca/pkg/database	(cached)
+ok  	github.com/oginoino/toca/pkg/domain	(cached)
+ok  	github.com/oginoino/toca/pkg/domain/valueobjects	(cached)
+ok  	github.com/oginoino/toca/pkg/events	(cached)
+ok  	github.com/oginoino/toca/pkg/events/contracts	(cached)
+ok  	github.com/oginoino/toca/pkg/exports	(cached)
+ok  	github.com/oginoino/toca/pkg/gdpr	(cached)
+ok  	github.com/oginoino/toca/pkg/health	(cached)
+?   	github.com/oginoino/toca/pkg/logger	[no test files]
+?   	github.com/oginoino/toca/pkg/metrics	[no test files]
+ok  	github.com/oginoino/toca/pkg/middleware	(cached)
+ok  	github.com/oginoino/toca/pkg/pagination	(cached)
+ok  	github.com/oginoino/toca/pkg/pdf	(cached)
+ok  	github.com/oginoino/toca/pkg/pii	(cached)
+ok  	github.com/oginoino/toca/pkg/propertymatch	(cached)
+?   	github.com/oginoino/toca/pkg/response	[no test files]
+ok  	github.com/oginoino/toca/pkg/storage	(cached)
+?   	github.com/oginoino/toca/pkg/tracing	[no test files]
+ok  	github.com/oginoino/toca/pkg/validation	(cached)
+
+########## gateway : BUILD ##########
+[build exit: 0]
+########## gateway : TEST ##########
+?   	github.com/oginoino/toca/gateway/cmd/gateway	[no test files]
+?   	github.com/oginoino/toca/gateway/internal/config	[no test files]
+ok  	github.com/oginoino/toca/gateway/internal/handlers	(cached)
+ok  	github.com/oginoino/toca/gateway/internal/middleware	(cached)
+?   	github.com/oginoino/toca/gateway/internal/repositories	[no test files]
+ok  	github.com/oginoino/toca/gateway/internal/services/proxy	(cached)
+
+########## toca-auth : BUILD ##########
+[build exit: 0]
+########## toca-auth : TEST ##########
+?   	github.com/oginoino/toca-auth/cmd/server	[no test files]
+?   	github.com/oginoino/toca-auth/docs	[no test files]
+?   	github.com/oginoino/toca-auth/internal/api/v1/dto	[no test files]
+ok  	github.com/oginoino/toca-auth/internal/api/v1/handlers	1.197s
+?   	github.com/oginoino/toca-auth/internal/api/v1/middleware	[no test files]
+?   	github.com/oginoino/toca-auth/internal/api/v1/routes	[no test files]
+?   	github.com/oginoino/toca-auth/internal/app	[no test files]
+?   	github.com/oginoino/toca-auth/internal/domain/account	[no test files]
+?   	github.com/oginoino/toca-auth/internal/domain/auth	[no test files]
+?   	github.com/oginoino/toca-auth/internal/domain/company	[no test files]
+?   	github.com/oginoino/toca-auth/internal/domain/events	[no test files]
+?   	github.com/oginoino/toca-auth/internal/domain/group	[no test files]
+?   	github.com/oginoino/toca-auth/internal/domain/invitation	[no test files]
+ok  	github.com/oginoino/toca-auth/internal/domain/preferences	0.972s
+?   	github.com/oginoino/toca-auth/internal/domain/tenantsettings	[no test files]
+ok  	github.com/oginoino/toca-auth/internal/domain/user	1.091s
+?   	github.com/oginoino/toca-auth/internal/infrastructure/redis	[no test files]
+?   	github.com/oginoino/toca-auth/internal/infrastructure/session	[no test files]
+ok  	github.com/oginoino/toca-auth/internal/infrastructure/supabase	1.020s
+?   	github.com/oginoino/toca-auth/internal/repository	[no test files]
+ok  	github.com/oginoino/toca-auth/internal/service	1.190s
+
+########## toca-core : BUILD ##########
+[build exit: 0]
+########## toca-core : TEST ##########
+?   	github.com/oginoino/toca-core/cmd/toca-core	[no test files]
+?   	github.com/oginoino/toca-core/docs	[no test files]
+ok  	github.com/oginoino/toca-core/internal/addressverification	0.504s
+?   	github.com/oginoino/toca-core/internal/app	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/auth	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/core/address	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/core/partnership	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/core/property	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/core/settings	[no test files]
+ok  	github.com/oginoino/toca-core/internal/handlers	0.516s
+?   	github.com/oginoino/toca-core/internal/middleware	[no test files]
+?   	github.com/oginoino/toca-core/internal/repositories	[no test files]
+?   	github.com/oginoino/toca-core/internal/repositories/models	[no test files]
+ok  	github.com/oginoino/toca-core/internal/services	0.407s
+
+########## toca-crm : BUILD ##########
+[build exit: 0]
+########## toca-crm : TEST ##########
+?   	github.com/oginoino/toca/toca-crm/cmd/dev-verify-sla	[no test files]
+?   	github.com/oginoino/toca/toca-crm/cmd/server	[no test files]
+?   	github.com/oginoino/toca/toca-crm/docs	[no test files]
+?   	github.com/oginoino/toca/toca-crm/internal/api/v1/dto	[no test files]
+ok  	github.com/oginoino/toca/toca-crm/internal/api/v1/handlers	0.485s
+?   	github.com/oginoino/toca/toca-crm/internal/api/v1/routes	[no test files]
+ok  	github.com/oginoino/toca/toca-crm/internal/domain/broker	(cached)
+ok  	github.com/oginoino/toca/toca-crm/internal/domain/lead	0.414s
+ok  	github.com/oginoino/toca/toca-crm/internal/repository	0.442s
+ok  	github.com/oginoino/toca/toca-crm/internal/service	0.530s
+
+########## toca-deal : BUILD ##########
+[build exit: 0]
+########## toca-deal : TEST ##########
+?   	github.com/oginoino/toca/toca-deal/cmd/migrate/backfill_contract_crm	[no test files]
+?   	github.com/oginoino/toca/toca-deal/cmd/migrate/backfill_parties	[no test files]
+?   	github.com/oginoino/toca/toca-deal/cmd/server	[no test files]
+?   	github.com/oginoino/toca/toca-deal/docs	[no test files]
+ok  	github.com/oginoino/toca/toca-deal/internal/api/v1/handlers	0.481s
+?   	github.com/oginoino/toca/toca-deal/internal/api/v1/routes	[no test files]
+ok  	github.com/oginoino/toca/toca-deal/internal/domain/contract	(cached)
+ok  	github.com/oginoino/toca/toca-deal/internal/domain/deal	(cached)
+ok  	github.com/oginoino/toca/toca-deal/internal/domain/document	(cached)
+?   	github.com/oginoino/toca/toca-deal/internal/domain/portal	[no test files]
+ok  	github.com/oginoino/toca/toca-deal/internal/repositories	0.421s
+ok  	github.com/oginoino/toca/toca-deal/internal/services	0.932s
+
+########## toca-ops : BUILD ##########
+[build exit: 0]
+########## toca-ops : TEST ##########
+?   	github.com/oginoino/toca/toca-ops/cmd/server	[no test files]
+?   	github.com/oginoino/toca/toca-ops/internal/handlers	[no test files]
+?   	github.com/oginoino/toca/toca-ops/internal/models/inspection	[no test files]
+?   	github.com/oginoino/toca/toca-ops/internal/models/key	[no test files]
+?   	github.com/oginoino/toca/toca-ops/internal/models/maintenance	[no test files]
+?   	github.com/oginoino/toca/toca-ops/internal/models/supplier	[no test files]
+ok  	github.com/oginoino/toca/toca-ops/internal/models/ticket	(cached)
+?   	github.com/oginoino/toca/toca-ops/internal/repositories/postgres	[no test files]
+ok  	github.com/oginoino/toca/toca-ops/internal/services	(cached)
+
+########## toca-portal : BUILD ##########
+[build exit: 0]
+########## toca-portal : TEST ##########
+?   	github.com/oginoino/toca/toca-portal/cmd/toca-portal	[no test files]
+?   	github.com/oginoino/toca/toca-portal/docs	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/app	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/domain/integration	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/domain/lead	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/domain/sync	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/handlers	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/repositories	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/services	[no test files]
+?   	github.com/oginoino/toca/toca-portal/internal/services/mapper	[no test files]
+
+########## toca-mcp : BUILD ##########
+[build exit: 0]
+########## toca-mcp : TEST ##########
+ok  	toca-mcp	0.488s
+
+=== END 2026-09-19T09:00:57Z ===

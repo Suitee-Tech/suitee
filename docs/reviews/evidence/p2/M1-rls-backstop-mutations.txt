@@ -1,0 +1,24 @@
+== M1: decisão ignora o BYPASSRLS do pool de aplicação ==
+OK  M1 decisão do backstop → vermelho comprovado
+      --- FAIL: TestEvaluateRLSBackstop (0.00s)
+              rls_backstop_test.go:83: Event = "database.rls_backstop_active", want "database.rls_backstop_disabled"
+OK  M1 decisão do backstop → restaurado, verde
+== M1: boot ignora REQUIRE_RLS_BACKSTOP (não falha) ==
+OK  M1 boot fail-closed → vermelho comprovado
+      --- FAIL: TestRLSBackstopFailsBootWhenRequired (0.05s)
+          rls_backstop_integration_test.go:78: boot com role BYPASSRLS e REQUIRE_RLS_BACKSTOP=true devolveu <nil>, want ErrRLSBackstopRequired
+OK  M1 boot fail-closed → restaurado, verde
+== M1: capacidade do pool de aplicação lida do pool errado ==
+OK  M1 coleta da capacidade → vermelho comprovado
+      --- FAIL: TestRLSBackstopReportsApplicationPoolCapability (0.08s)
+          rls_backstop_integration_test.go:47: DATABASE_URI_TEST role bypassa RLS; o teste exige um role de aplicação sem BYPASSRLS (postgres://toca_rls_app:toca@localhost:54322/toca_review_qa_rls?sslmode=disable)
+OK  M1 coleta da capacidade → restaurado, verde
+== M1: RLS desligado em toca_auth.accounts (check de migrations) ==
+OK  M1 CI identity RLS → detectada
+OK  M1 CI identity RLS → restaurado, verde
+== M1: política de toca_auth.groups removida ==
+OK  M1 CI identity policy → detectada
+OK  M1 CI identity policy → restaurado, verde
+
+total OK: 10
+total FALHOU: 0

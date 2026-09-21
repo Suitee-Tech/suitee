@@ -16,6 +16,10 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *services.Maintenance
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
 
+	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
+	// compartilhada, sem allowlist de tenant) — em produção isso é alarme.
+	auth.LogServiceKeyRollout()
+
 	_ = validation.InitGin()
 
 	r := gin.New()
@@ -32,6 +36,10 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *services.Maintenance
 	ticketHandler := NewTicketHandler(ticketService)
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 
+	// P1/A12: o efeito financeiro da manutenção (cobrança do inquilino, dedução
+	// do repasse do proprietário) passa a exigir permissão financeira.
+	maintenanceHandler = maintenanceHandler.WithPermissionProvider(permissionProvider)
+
 	r.Any("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{
 			"status":  "ok",
@@ -41,8 +49,15 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *services.Maintenance
 
 	v1 := r.Group("/api/v1")
 
+	// Internal routes — usadas pelo toca-deal (OpsClient), toca-crm e workers.
+	//
+	// P1/A3: `InternalOrUserMiddleware` aceita a chave interna (workers/serviço)
+	// OU o JWT do usuário que originou a chamada. Com o JWT presente, o tenant é
+	// derivado do TOKEN — antes os handlers confiavam no `?tenant_id=` (ou no
+	// `tenant_id` do corpo) que o chamador escolhia, e com a chave compartilhada
+	// isso significava acesso a qualquer tenant.
 	internalGroup := v1.Group("/ops/internal")
-	internalGroup.Use(auth.RequireInternalKey())
+	internalGroup.Use(auth.InternalOrUserMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 	{
 		internalGroup.POST("/maintenance-tickets", maintenanceHandler.Create)
 		internalGroup.GET("/properties/:id/maintenance-tickets", maintenanceHandler.ListByProperty)
@@ -56,49 +71,68 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *services.Maintenance
 	secured := v1.Group("")
 	secured.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 
+	// P1/A8: manutenção, chaves e fornecedores não tinham NENHUMA verificação de
+	// permissão — qualquer autenticado não-`cliente` (inclusive `marketing` e
+	// `financeiro`) criava, editava e apagava chamado de manutenção e cadastro de
+	// prestador, e fazia retirada/devolução de chave.
+	//
+	// Os três são a superfície OPERACIONAL de Locação: a tela (`/manutencao`) exige
+	// `module:rentals` + `rentals:inspect` no cliente, tem as abas Manutenção e
+	// Vistoria, e o `SupplierPicker` só é renderizado nela. Por isso o guard é o
+	// MESMO do grupo de vistorias deste serviço (`rentals:inspect`:
+	// admin/gestor/operacoes/corretor) — não muda quem opera hoje e fecha o
+	// "qualquer autenticado". Se chaves/fornecedores ganharem tela própria, cada um
+	// pode merecer permissão própria; hoje não há consumidor (o `KeysContext` do
+	// frontend não é usado por nenhuma página).
+	requireRentalsInspect := auth.RequirePermission(permissionProvider, "rentals:inspect")
+
 	maintenanceGroup := secured.Group("/maintenance")
 	{
-		maintenanceGroup.POST("", maintenanceHandler.Create)
-		maintenanceGroup.GET("", maintenanceHandler.List)
-		maintenanceGroup.GET("/:id", maintenanceHandler.GetByID)
-		maintenanceGroup.PUT("/:id", maintenanceHandler.Update)
-		maintenanceGroup.DELETE("/:id", maintenanceHandler.Delete)
-		maintenanceGroup.PATCH("/:id/status", maintenanceHandler.ChangeStatus)
+		maintenanceGroup.POST("", requireRentalsInspect, maintenanceHandler.Create)
+		maintenanceGroup.GET("", requireRentalsInspect, maintenanceHandler.List)
+		maintenanceGroup.GET("/:id", requireRentalsInspect, maintenanceHandler.GetByID)
+		maintenanceGroup.PUT("/:id", requireRentalsInspect, maintenanceHandler.Update)
+		maintenanceGroup.DELETE("/:id", requireRentalsInspect, maintenanceHandler.Delete)
+		maintenanceGroup.PATCH("/:id/status", requireRentalsInspect, maintenanceHandler.ChangeStatus)
 	}
 
 	keysGroup := secured.Group("/keys")
 	{
-		keysGroup.POST("", keyHandler.Create)
-		keysGroup.GET("", keyHandler.List)
-		keysGroup.GET("/:id", keyHandler.GetByID)
-		keysGroup.DELETE("/:id", keyHandler.Delete)
-		keysGroup.POST("/:id/checkout", keyHandler.CheckOut)
-		keysGroup.POST("/:id/checkin", keyHandler.CheckIn)
+		keysGroup.POST("", requireRentalsInspect, keyHandler.Create)
+		keysGroup.GET("", requireRentalsInspect, keyHandler.List)
+		keysGroup.GET("/:id", requireRentalsInspect, keyHandler.GetByID)
+		keysGroup.DELETE("/:id", requireRentalsInspect, keyHandler.Delete)
+		keysGroup.POST("/:id/checkout", requireRentalsInspect, keyHandler.CheckOut)
+		keysGroup.POST("/:id/checkin", requireRentalsInspect, keyHandler.CheckIn)
 	}
 
 	// Cadastro de profissionais/fornecedores: reutilizado por manutenção e
 	// vistoria para acionar sempre o mesmo prestador.
 	suppliersGroup := secured.Group("/suppliers")
 	{
-		suppliersGroup.POST("", supplierHandler.Create)
-		suppliersGroup.GET("", supplierHandler.List)
-		suppliersGroup.GET("/service-types", supplierHandler.ServiceTypes)
-		suppliersGroup.GET("/:id", supplierHandler.GetByID)
-		suppliersGroup.PUT("/:id", supplierHandler.Update)
-		suppliersGroup.DELETE("/:id", supplierHandler.Delete)
+		suppliersGroup.POST("", requireRentalsInspect, supplierHandler.Create)
+		suppliersGroup.GET("", requireRentalsInspect, supplierHandler.List)
+		suppliersGroup.GET("/service-types", requireRentalsInspect, supplierHandler.ServiceTypes)
+		suppliersGroup.GET("/:id", requireRentalsInspect, supplierHandler.GetByID)
+		suppliersGroup.PUT("/:id", requireRentalsInspect, supplierHandler.Update)
+		suppliersGroup.DELETE("/:id", requireRentalsInspect, supplierHandler.Delete)
 	}
 
+	// Vistorias usam `rentals:inspect` (auditoria C8/A8): é a permissão que o
+	// menu de manutenção/locação do frontend já usa para exibir a tela, de modo
+	// que o backend passa a exigir o mesmo direito que a UI assume. Sem guarda
+	// alguma, qualquer autenticado não-`cliente` lia e regravava vistorias.
 	inspectionsGroup := secured.Group("/inspections")
 	{
-		inspectionsGroup.POST("", inspectionHandler.Create)
-		inspectionsGroup.GET("", inspectionHandler.List)
-		inspectionsGroup.GET("/:id", inspectionHandler.GetByID)
-		inspectionsGroup.PUT("/:id", inspectionHandler.Update)
-		inspectionsGroup.DELETE("/:id", inspectionHandler.Delete)
-		inspectionsGroup.POST("/:id/deductions", inspectionHandler.RecordDeductions)
-		inspectionsGroup.POST("/:id/findings/:finding_id/photos", inspectionHandler.UploadFindingPhotos)
-		inspectionsGroup.POST("/:id/generate-laudo", inspectionHandler.GenerateLaudo)
-		inspectionsGroup.GET("/template", inspectionHandler.GetTemplate)
+		inspectionsGroup.POST("", auth.RequirePermission(permissionProvider, "rentals:inspect"), inspectionHandler.Create)
+		inspectionsGroup.GET("", auth.RequirePermission(permissionProvider, "rentals:inspect"), inspectionHandler.List)
+		inspectionsGroup.GET("/:id", auth.RequirePermission(permissionProvider, "rentals:inspect"), inspectionHandler.GetByID)
+		inspectionsGroup.PUT("/:id", auth.RequirePermission(permissionProvider, "rentals:inspect"), inspectionHandler.Update)
+		inspectionsGroup.DELETE("/:id", auth.RequirePermission(permissionProvider, "rentals:inspect"), inspectionHandler.Delete)
+		inspectionsGroup.POST("/:id/deductions", auth.RequirePermission(permissionProvider, "rentals:inspect"), inspectionHandler.RecordDeductions)
+		inspectionsGroup.POST("/:id/findings/:finding_id/photos", auth.RequirePermission(permissionProvider, "rentals:inspect"), inspectionHandler.UploadFindingPhotos)
+		inspectionsGroup.POST("/:id/generate-laudo", auth.RequirePermission(permissionProvider, "rentals:inspect"), inspectionHandler.GenerateLaudo)
+		inspectionsGroup.GET("/template", auth.RequirePermission(permissionProvider, "rentals:inspect"), inspectionHandler.GetTemplate)
 	}
 
 	ticketsGroup := secured.Group("/tickets")

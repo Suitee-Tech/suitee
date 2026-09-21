@@ -67,7 +67,7 @@ GOLANGCI_LINT := $(GOLANGCI_LINT_DIR)/golangci-lint
 help:
 	@bash scripts/stack.sh help
 	@printf '\nAlvos Make adicionais:\n'
-	@printf '  check              check-shell + check-compose + check-rls\n'
+	@printf '  check              check-shell + check-compose + check-rls + check-route-guards + check-permission-catalog + check-tenant-writes + check-internal-tenant\n'
 	@printf '  test               backend + frontend unitário + pipeline de deploy\n'
 	@printf '  ci                 checks + coverage + frontend-check + deployment\n'
 	@printf '  frontend-check     install + lint + testes + build do frontend\n'
@@ -145,7 +145,44 @@ check-compose:
 check-rls:
 	cd scripts/check-migrations-rls && GOWORK=off go run . -dir ../../supabase/migrations
 
-check: check-shell check-compose check-rls
+# Invariantes de borda/autorização da revisão de permissões de 2026-09-19:
+# a borda não publica /internal (P0/C10), as superfícies de operador rejeitam o
+# papel `cliente` e os grupos do portal continuam exigindo-o (P0/A11).
+check-route-guards:
+	cd scripts/check-route-guards && GOWORK=off go run . -root ../..
+
+# O catálogo TS de permissões é GERADO de pkg/auth/permission_catalog.go (achado
+# A6): drift entre backend e frontend escalava privilégios ao salvar a tela.
+check-permission-catalog:
+	cd pkg && GOWORK=off go run ./cmd/gen-permission-catalog -check
+
+# Item 36 da revisão de permissões: toda escrita em agregado multi-tenant carrega
+# o predicado de tenant na própria sentença (`AND tenant_id = $n`), e não só um
+# GetByID escopado antes da escrita.
+check-tenant-writes:
+	cd scripts/check-tenant-scoped-writes && GOWORK=off go run . -root ../..
+
+# Toda chamada cliente a uma rota `/internal/` precisa carregar o tenant: desde o
+# achado A3 a rota interna resolve o tenant pela credencial e recusa (400) sem
+# ele. O defeito já aconteceu — a tela Financeiro do portal do cliente virava 403
+# porque a chamada de cobranças saía sem `tenant_id`.
+check-internal-tenant:
+	cd scripts/check-internal-tenant-param && GOWORK=off go run . -root ../..
+
+# Serviço que inicializa JWKS precisa da configuração do Supabase no stack local.
+# O `toca-mcp` não tinha e o painel de IA anunciava "servidor desconectado"
+# (incidente de 2026-09-19) — o sintoma aparecia longe da causa.
+check-jwks-env:
+	cd scripts/check-jwks-service-env && GOWORK=off go run . -root ../..
+
+# Permissão do catálogo sem ponto de aplicação é promessa falsa: o admin revoga
+# na tela de Permissões, a tela confirma e nada muda (achado A7 da revisão de
+# 2026-09-19, remedido no N3 da reauditoria de 2026-09-20). A allowlist de
+# permissões de UI/navegação vive no próprio verificador, com o motivo.
+check-permission-enforcement:
+	cd scripts/check-permission-enforcement && GOWORK=off go run . -root ../..
+
+check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env
 
 ## Go tests and lint ----------------------------------------------------------
 

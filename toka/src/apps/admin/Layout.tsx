@@ -42,6 +42,8 @@ export function Layout() {
   const { user, companies, logout } = useAuth();
   const { focusMode, toggleFocusMode } = useFocusMode();
   const { can } = usePermissionsContext();
+  // P1/A8: capacidade nomeada do assistente (o servidor exige `ai:use`).
+  const canUseAI = can("ai:use");
 
   const [isExpanded, setIsExpanded] = useState(() => theme.sidebarStyle === "default");
 
@@ -534,7 +536,10 @@ export function Layout() {
             </div>
           </main>
 
-          <AIChat isOpen={isAIPanelOpen} onClose={() => setIsAIPanelOpen(false)} />
+          {/* P1/A8: o servidor exige `ai:use` nas rotas do assistente; o painel
+              só aparece para quem tem a permissão (antes aparecia para todos e o
+              botão viraria 403 depois de uma revogação por tenant). */}
+          {canUseAI && <AIChat isOpen={isAIPanelOpen} onClose={() => setIsAIPanelOpen(false)} />}
         </div>
       </div>
     </div>

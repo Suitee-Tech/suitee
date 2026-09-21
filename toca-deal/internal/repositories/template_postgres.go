@@ -73,7 +73,9 @@ func (r *templatePostgresRepository) ListTemplates(ctx context.Context, tenantID
 func (r *templatePostgresRepository) UpdateTemplate(ctx context.Context, tpl *contract.ContractTemplate) error {
 	tpl.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(tpl)
-	_, err := r.db.ExecContext(ctx, "UPDATE deal.templates SET metadata = $1 WHERE id = $2", string(metadata), tpl.ID)
+	// P2/item 36: escrita escopada pelo tenant do agregado (o DeleteTemplate já
+	// fazia isso; o Update ficou para trás).
+	_, err := r.db.ExecContext(ctx, "UPDATE deal.templates SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), tpl.ID, tpl.TenantID)
 	return err
 }
 

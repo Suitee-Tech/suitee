@@ -1,4 +1,4 @@
-import { useState, useEffect, forwardRef, useImperativeHandle } from "react";
+import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import {
   Globe,
   Mail,
@@ -10,14 +10,31 @@ import {
   Moon,
   RotateCcw,
   Settings2,
+  Upload,
+  ImagePlus,
+  Trash2,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../../context/ThemeContext";
 import { Button } from "../../ui/button";
 import { settingsService, type AppearanceSettings } from "../../services/settings.service";
+import {
+  clearPendingAppearance,
+  hasPendingAppearance,
+  writePendingAppearance,
+} from "../../lib/pendingAppearance";
 import { SectionCard, FieldRow, SettingsInput, Toggle, SettingsSelect, type TabRef } from "./_shared";
 import { COLOR_PRESETS, ACCENT_PRESETS, FONT_OPTIONS } from "./_constants";
+import {
+  LOGIN_BANNERS,
+  LOGIN_BANNER_SOURCE_CUSTOM,
+  LOGIN_BANNER_SOURCE_PRESET,
+  effectiveLoginBannerSource,
+  findLoginBanner,
+  hasCustomLoginBanner,
+  resolveLoginBanner,
+} from "../../loginBanners";
 
 export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { theme: themeCtx, updateTheme } = useTheme();
@@ -33,6 +50,10 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     customDomain: themeCtx.customDomain,
     domainVerified: themeCtx.domainVerified,
     loginTagline: themeCtx.loginTagline,
+    loginSubtitle: themeCtx.loginSubtitle,
+    loginBannerPreset: themeCtx.loginBannerPreset,
+    loginBannerUrl: themeCtx.loginBannerUrl,
+    loginBannerSource: themeCtx.loginBannerSource,
     emailFooter: themeCtx.emailFooter,
     fontFamily: themeCtx.fontFamily,
   });
@@ -52,10 +73,28 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
   useImperativeHandle(ref, () => ({
     save: async () => {
       await settingsService.updateAppearance(settings);
+      // Só limpa o rascunho depois do servidor aceitar: se o PUT falhar, o que
+      // está aplicado continua sendo o que o usuário escolheu.
+      clearPendingAppearance();
+      dirtyRef.current = false;
+      setHasPending(false);
     },
   }));
 
   const [verifyingDomain, setVerifyingDomain] = useState(false);
+  // Há alterações aplicadas neste navegador que ainda não foram para o servidor?
+  // O rascunho é gravado em `pendingAppearance` e sobrevive à recarga (o
+  // ThemeProvider o aplica por cima do valor do tenant); salvar limpa.
+  const [hasPending, setHasPending] = useState(false);
+  const dirtyRef = useRef(false);
+
+  useEffect(() => {
+    const pending = hasPendingAppearance();
+    setHasPending(pending);
+    // Rascunho de uma sessão anterior: a página de Configurações precisa abrir
+    // já marcada como "alterações não salvas", senão o aviso some na recarga.
+    if (pending) onChange();
+  }, [onChange]);
 
   const getContrastYIQ = (hexcolor: string) => {
     hexcolor = hexcolor.replace("#", "");
@@ -72,6 +111,19 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
   const update = <K extends keyof AppearanceSettings>(key: K, value: AppearanceSettings[K]) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
     updateTheme(key as keyof ThemeSettings, value as any);
+    dirtyRef.current = true;
+    onChange();
+  };
+
+  // Trocar de imagem mexe em DOIS campos (a escolha e a fonte) e o tema do
+  // localStorage precisa dos dois para a tela de login resolver igual. Sem isto,
+  // dois `update` seguidos deixariam o tema intermediário gravado.
+  const updateMany = (patch: Partial<AppearanceSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+    (Object.keys(patch) as (keyof ThemeSettings)[]).forEach((key) => {
+      updateTheme(key, patch[key as keyof AppearanceSettings] as any);
+    });
+    dirtyRef.current = true;
     onChange();
   };
 
@@ -84,17 +136,103 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     }, 2000);
   };
 
+  // O rascunho acompanha o estado da aba. Só depois de uma edição do usuário:
+  // gravar no primeiro render marcaria como pendente o que veio do servidor.
+  useEffect(() => {
+    if (!dirtyRef.current) return;
+    writePendingAppearance(settings as unknown as Record<string, unknown>);
+    setHasPending(true);
+  }, [settings]);
+
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const bannerInputRef = useRef<HTMLInputElement>(null);
+
+  // Prévia: usa a MESMA resolução da tela de login (`resolveLoginBanner`), então
+  // o que aparece aqui é o que a equipe verá.
+  //
+  // A imagem enviada e os presets ficam os DOIS guardados; `activeBannerSource`
+  // diz qual está em uso e é o que a troca rápida muda. Antes, escolher um
+  // preset apagava a imagem enviada e obrigava a subir o arquivo de novo.
+  const hasUploadedBanner = hasCustomLoginBanner(settings.loginBannerUrl);
+  const activeBannerSource = effectiveLoginBannerSource(settings.loginBannerSource, settings.loginBannerUrl);
+  const resolvedBanner = resolveLoginBanner(
+    settings.loginBannerPreset,
+    settings.loginBannerUrl,
+    activeBannerSource,
+  );
+  const previewTitle = settings.loginTagline || DEFAULT_THEME.loginTagline;
+  const previewSubtitle = settings.loginSubtitle || DEFAULT_THEME.loginSubtitle;
+  const previewSourceLabel =
+    activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM && hasUploadedBanner
+      ? "Imagem enviada pela imobiliaria"
+      : `Modelo: ${findLoginBanner(settings.loginBannerPreset)?.label ?? "padrao"}`;
+  // Guarda o `src` que falhou (e não um booleano) para a prévia se recuperar
+  // sozinha quando o usuário troca de imagem, sem precisar de useEffect.
+  const [failedBannerSrc, setFailedBannerSrc] = useState<string | null>(null);
+  const bannerPreviewFailed = resolvedBanner !== undefined && failedBannerSrc === resolvedBanner;
+  const [failedTileSrc, setFailedTileSrc] = useState<string | null>(null);
+
+  // Troca rápida: nenhuma das duas apaga a outra.
+  const useUploadedBanner = () => updateMany({ loginBannerSource: LOGIN_BANNER_SOURCE_CUSTOM });
+  const usePresetBanner = (id: string) =>
+    updateMany({ loginBannerPreset: id, loginBannerSource: LOGIN_BANNER_SOURCE_PRESET });
+  // Única ação destrutiva, explícita: sem a URL não há o que alternar, então a
+  // fonte volta para o preset escolhido.
+  const removeUploadedBanner = () =>
+    updateMany({ loginBannerUrl: "", loginBannerSource: LOGIN_BANNER_SOURCE_PRESET });
+
+  // O upload grava a imagem no storage e devolve a URL; ela vira
+  // `loginBannerUrl` e passa a ser a imagem ATIVA (quem envia quer usá-la). O
+  // preset escolhido continua guardado. Só o "Salvar" do rodapé persiste a
+  // escolha para o tenant inteiro.
+  const handleBannerFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    // Limpa o input para que reenviar o MESMO arquivo volte a disparar onChange.
+    event.target.value = "";
+    if (!file) return;
+
+    setUploadingBanner(true);
+    try {
+      const { banner_url } = await settingsService.uploadLoginBanner(file);
+      // O backend grava a URL e já marca a fonte como `custom`; aqui o estado
+      // local acompanha o mesmo par para o preview não depender do reload.
+      updateMany({ loginBannerUrl: banner_url, loginBannerSource: LOGIN_BANNER_SOURCE_CUSTOM });
+      toast.success("Imagem enviada. Clique em Salvar para aplicar a toda a equipe.");
+    } catch {
+      // O backend valida o MIME real do conteúdo e o limite de 5MB do bucket
+      // `toca-logos`; a mensagem evita expor o erro cru da API.
+      toast.error("Nao foi possivel enviar a imagem. Use PNG, JPG ou WebP de ate 5MB.");
+    } finally {
+      setUploadingBanner(false);
+    }
+  };
+
   const resetAppearance = () => {
     setSettings((prev) => ({ ...prev, ...DEFAULT_THEME }));
     Object.entries(DEFAULT_THEME).forEach(([key, value]) => {
       updateTheme(key as keyof ThemeSettings, value as any);
     });
+    dirtyRef.current = true;
     onChange();
     toast.success("Configuracoes de aparencia restauradas para o padrao.");
   };
 
   return (
     <div className="space-y-6">
+      {hasPending && (
+        <div
+          role="status"
+          data-testid="appearance-pending"
+          className="flex items-start gap-2 rounded-xl border border-status-warning/30 bg-status-warning-soft px-4 py-3 text-xs text-status-warning"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <p>
+            Estas alteracoes estao aplicadas neste navegador, mas ainda nao foram salvas.
+            Clique em <strong>Salvar Alteracoes</strong> para valer para toda a equipe.
+          </p>
+        </div>
+      )}
+
       <SectionCard title="Paleta de Cores" subtitle="Personalize as cores do painel para combinar com sua marca">
         <div className="flex justify-end mb-4">
           <Button
@@ -334,11 +472,20 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
       <SectionCard title="Personalizacao da Marca" subtitle="Textos e identidade em telas publicas e e-mails" delay={0.15}>
         <div className="space-y-5">
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Tagline do Login</label>
+            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Titulo do Login</label>
             <SettingsInput
               value={settings.loginTagline}
               onChange={(v) => update("loginTagline", v)}
               placeholder="Texto exibido na tela de login"
+              icon={<Type className="w-4 h-4" />}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Subtitulo do Login</label>
+            <SettingsInput
+              value={settings.loginSubtitle}
+              onChange={(v) => update("loginSubtitle", v)}
+              placeholder="Segunda linha, abaixo do titulo"
               icon={<Type className="w-4 h-4" />}
             />
           </div>
@@ -351,6 +498,170 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
               icon={<Mail className="w-4 h-4" />}
             />
           </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="Imagem da Tela de Login"
+        subtitle="Aparece no painel a esquerda do formulario, no desktop, para toda a equipe"
+        delay={0.2}
+      >
+        <div className="space-y-5">
+          {resolvedBanner && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                  Pre-visualizacao no desktop
+                </label>
+                <span className="text-[11px] font-medium text-muted-foreground">{previewSourceLabel}</span>
+              </div>
+              {/* Espelha o painel esquerdo de `Login.tsx`: mesma imagem, mesmo
+                  gradiente e mesmos textos, para a previa nao mentir. */}
+              <div className="relative overflow-hidden rounded-2xl border border-border bg-slate-900 aspect-[16/9] max-w-lg">
+                {bannerPreviewFailed ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
+                    <AlertTriangle className="w-5 h-5 text-status-warning" />
+                    <p className="text-xs text-white/80">
+                      Nao foi possivel carregar esta imagem. Envie outra ou escolha um modelo abaixo —
+                      no login o painel ficaria sem imagem.
+                    </p>
+                  </div>
+                ) : (
+                  <img
+                    src={resolvedBanner}
+                    alt=""
+                    data-testid="login-banner-preview"
+                    className="absolute inset-0 h-full w-full object-cover opacity-60"
+                    onError={() => setFailedBannerSrc(resolvedBanner)}
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-slate-900/60 to-transparent" />
+                <div className="relative z-10 flex h-full flex-col justify-end p-5">
+                  <h3 className="text-lg font-bold leading-tight text-white">{previewTitle}</h3>
+                  <p className="mt-1 line-clamp-2 text-xs text-white/70">{previewSubtitle}</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Uma lista só: a imagem enviada entra como a primeira opção, ao lado
+              dos modelos do sistema. Clicar em qualquer opção TROCA a imagem
+              ativa sem apagar a outra — é a troca simplificada. */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {hasUploadedBanner && (
+              <button
+                type="button"
+                data-testid="login-banner-tile-custom"
+                aria-pressed={activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM}
+                aria-label="Usar imagem enviada pela imobiliaria"
+                onClick={useUploadedBanner}
+                className={clsx(
+                  "relative overflow-hidden rounded-xl border-2 aspect-[4/3] text-left transition-colors",
+                  activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM
+                    ? "border-primary-500"
+                    : "border-border hover:border-primary-300",
+                )}
+              >
+                {failedTileSrc === settings.loginBannerUrl ? (
+                  <span className="flex h-full w-full items-center justify-center bg-muted text-[11px] font-medium text-muted-foreground">
+                    Imagem indisponivel
+                  </span>
+                ) : (
+                  <img
+                    src={settings.loginBannerUrl}
+                    alt=""
+                    className="w-full h-full object-cover"
+                    onError={() => setFailedTileSrc(settings.loginBannerUrl)}
+                  />
+                )}
+                {activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM && (
+                  <span className="absolute top-2 right-2 rounded-full bg-primary p-1 text-primary-foreground">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  </span>
+                )}
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 py-1.5 text-[11px] font-medium text-white">
+                  Sua imagem
+                </span>
+              </button>
+            )}
+            {LOGIN_BANNERS.map((banner) => {
+              // A seleção segue a FONTE ativa, não a existência da imagem
+              // enviada: com a imagem guardada, o preset escolhido continua
+              // marcado quando é ele que está em uso.
+              const selected =
+                activeBannerSource === LOGIN_BANNER_SOURCE_PRESET &&
+                settings.loginBannerPreset === banner.id;
+              return (
+                <button
+                  key={banner.id}
+                  type="button"
+                  aria-pressed={selected}
+                  aria-label={`Usar imagem: ${banner.label}`}
+                  onClick={() => usePresetBanner(banner.id)}
+                  className={clsx(
+                    "relative overflow-hidden rounded-xl border-2 aspect-[4/3] text-left transition-colors",
+                    selected ? "border-primary-500" : "border-border hover:border-primary-300",
+                  )}
+                >
+                  <img src={banner.src} alt="" className="w-full h-full object-cover" />
+                  {selected && (
+                    <span className="absolute top-2 right-2 rounded-full bg-primary p-1 text-primary-foreground">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    </span>
+                  )}
+                  <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 py-1.5 text-[11px] font-medium text-white">
+                    {banner.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              ref={bannerInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={handleBannerFile}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => bannerInputRef.current?.click()}
+              loading={uploadingBanner}
+              loadingText="Enviando..."
+            >
+              <Upload className="w-4 h-4" />
+              {hasUploadedBanner ? "Trocar imagem" : "Enviar imagem da imobiliaria"}
+            </Button>
+            {hasUploadedBanner && (
+              <>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary-600">
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  {activeBannerSource === LOGIN_BANNER_SOURCE_CUSTOM
+                    ? "Imagem enviada em uso"
+                    : "Imagem enviada guardada"}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={removeUploadedBanner}
+                  className="text-muted-foreground"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Remover imagem
+                </Button>
+              </>
+            )}
+          </div>
+
+          <p className="text-[11px] text-muted-foreground">
+            {hasUploadedBanner
+              ? "Clique em qualquer imagem para trocar a que aparece no login. A sua imagem continua guardada — nada e apagado sem clicar em Remover imagem."
+              : "Escolha um dos modelos do sistema ou envie a imagem da sua imobiliaria."}
+          </p>
         </div>
       </SectionCard>
     </div>

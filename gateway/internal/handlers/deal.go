@@ -22,8 +22,12 @@ func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/deals/*path", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/contracts", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/contracts/*path", contractsRouter)
-	r.Any("/api/v1/deal/internal", pxy.ReverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/deal/internal/*path", pxy.ReverseProxy(cfg.DealServiceURL))
+	// P0/C10: as rotas /api/v1/deal/internal são service-to-service e NÃO são
+	// publicadas na borda. Antes, estes dois registros — somados ao repasse de
+	// headers sem filtro — permitiam ler deals, contratos e bytes de documentos
+	// de qualquer tenant com a INTERNAL_API_KEY, pela internet. O tráfego
+	// interno legítimo usa DEAL_SERVICE_URL direto no serviço. Vale também a
+	// denylist global em middleware.RejectInternalPaths.
 	r.Any("/api/v1/contract-templates", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/contract-templates/*path", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/checklist-templates", pxy.ReverseProxy(cfg.DealServiceURL))
@@ -34,26 +38,53 @@ func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/portal/*path", pxy.ReverseProxy(cfg.DealServiceURL))
 
 	clientPortalRouter := func(c *gin.Context) {
-		path := c.Param("path")
-		switch {
-		case strings.HasPrefix(path, "/rentals"),
-			strings.HasPrefix(path, "/transfers"),
-			strings.HasPrefix(path, "/charges"),
-			strings.HasPrefix(path, "/informes"),
-			strings.HasPrefix(path, "/owner-statements"):
+		switch clientPortalService(c.Param("path")) {
+		case clientPortalFinancial:
 			pxy.ReverseProxy(cfg.FinancialServiceURL)(c)
-			return
-		case strings.HasPrefix(path, "/overview"):
-			// Portal overview (lead + imóveis recomendados) fica no toca-crm.
+		case clientPortalCRM:
 			pxy.ReverseProxy(cfg.CRMServiceURL)(c)
-			return
-		case strings.HasPrefix(path, "/leads/") && (strings.HasSuffix(path, "/visit-request") || strings.HasSuffix(path, "/visit") || strings.HasSuffix(path, "/channel")):
-			// Solicitação/edição/cancelamento de visita + canal de chat (lead-scoped) fica no toca-crm.
-			pxy.ReverseProxy(cfg.CRMServiceURL)(c)
-			return
+		default:
+			pxy.ReverseProxy(cfg.DealServiceURL)(c)
 		}
-		pxy.ReverseProxy(cfg.DealServiceURL)(c)
 	}
 	r.Any("/api/v1/client-portal", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/client-portal/*path", clientPortalRouter)
+}
+
+// Serviço que atende um caminho de `/api/v1/client-portal`. O roteamento é uma
+// decisão pura (e testável) porque escolher o serviço errado não dá erro de
+// compilação — dá 404 na tela do cliente.
+type clientPortalServiceName string
+
+const (
+	clientPortalFinancial clientPortalServiceName = "financial"
+	clientPortalCRM       clientPortalServiceName = "crm"
+	clientPortalDeal      clientPortalServiceName = "deal"
+)
+
+// clientPortalService mapeia o caminho (depois de `/api/v1/client-portal`).
+//
+//   - financeiro: cobranças, repasses, informes, extratos, locações;
+//   - crm: overview do lead, vitrine de imóveis das imobiliárias do cliente
+//     (`/properties`), visitas e canal por lead;
+//   - negócio: todo o resto (`/deals/...`, incluindo a busca
+//     `/deals/:id/properties`), que é o dono do agregado do negócio.
+func clientPortalService(path string) clientPortalServiceName {
+	switch {
+	case strings.HasPrefix(path, "/rentals"),
+		strings.HasPrefix(path, "/transfers"),
+		strings.HasPrefix(path, "/charges"),
+		strings.HasPrefix(path, "/informes"),
+		strings.HasPrefix(path, "/owner-statements"):
+		return clientPortalFinancial
+	case strings.HasPrefix(path, "/overview"),
+		strings.HasPrefix(path, "/properties"):
+		return clientPortalCRM
+	case strings.HasPrefix(path, "/leads/") &&
+		(strings.HasSuffix(path, "/visit-request") ||
+			strings.HasSuffix(path, "/visit") ||
+			strings.HasSuffix(path, "/channel")):
+		return clientPortalCRM
+	}
+	return clientPortalDeal
 }

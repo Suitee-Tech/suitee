@@ -1,0 +1,20 @@
+=== RUN   TestLeadService_GetByID_DeniesForeignTenant
+    lead_p0_tenant_isolation_test.go:57: VAZAMENTO CROSS-TENANT: chamador de "tenant-atacante" leu o lead "lead-do-outro-tenant" do tenant "tenant-vitima" (nome="Titular de outro tenant", email="vitima@example.com")
+--- FAIL: TestLeadService_GetByID_DeniesForeignTenant (0.00s)
+=== RUN   TestLeadService_GetByID_AllowsOwnTenant
+--- PASS: TestLeadService_GetByID_AllowsOwnTenant (0.00s)
+=== RUN   TestLeadService_Disqualify_DeniesForeignTenant
+    lead_p0_tenant_isolation_test.go:91: ESCRITA CROSS-TENANT PERMITIDA: Disqualify aceitou lead do tenant "tenant-vitima" (retorno=&{ID:lead-do-outro-tenant DisplayID: Name:Titular de outro tenant Email:vitima@example.com Phone:11999999999 Avatar: Source: Status:DISQUALIFIED CreatedAt:0001-01-01 00:00:00 +0000 UTC UpdatedAt:2026-09-19 06:01:46.407655 -0300 -03 m=+0.009876001 UpdatedSeq:0 LastInteraction:<nil> TenantID:tenant-vitima AuthMetadata:{AuthProvider: AuthID: PasswordHash:} PropertyInterest:<nil> PropertyIDs:[] AssignedBrokerID: History:[{ID:0628134a-bf2f-4de3-96b5-2b55e4fd5ce6 LeadID:lead-do-outro-tenant Action:DISQUALIFIED Timestamp:2026-09-19 06:01:46.407655 -0300 -03 m=+0.009875501 PreviousStatus:0x60b81bbfa3d0 NewStatus:0x60b81ba6f6f8 Details:motivo do atacante UserID:atacante-1}] IsClient:false Role: CaptacaoPropertyID: OwnerLeadID: ContractID: AccountID: RecommendedPropertyID: RecommendedPropertySnapshot:<nil> VisitOperation:<nil> VisitRequest:<nil> PartnershipShared:false SLARetries:map[] AssignedAt:0001-01-01 00:00:00 +0000 UTC ExpiresAt:0001-01-01 00:00:00 +0000 UTC RouletteRetries:0 EscalationLevel:0 FirstContactAt:<nil> FirstContactSLAViolatedAt:<nil> Qualification:map[]})
+--- FAIL: TestLeadService_Disqualify_DeniesForeignTenant (0.00s)
+=== RUN   TestLeadService_SetRecommendedProperty_DeniesForeignTenant
+    lead_p0_tenant_isolation_test.go:108: ESCRITA CROSS-TENANT PERMITIDA: SetRecommendedProperty aceitou lead do tenant "tenant-vitima"
+--- FAIL: TestLeadService_SetRecommendedProperty_DeniesForeignTenant (0.00s)
+=== RUN   TestLeadService_RegisterFirstContact_DeniesForeignTenant
+    lead_p0_tenant_isolation_test.go:123: ESCRITA CROSS-TENANT PERMITIDA: RegisterFirstContact aceitou lead do tenant "tenant-vitima"
+--- FAIL: TestLeadService_RegisterFirstContact_DeniesForeignTenant (0.00s)
+=== RUN   TestLeadService_Delete_DeniesForeignTenant
+    lead_p0_tenant_isolation_test.go:137: EXCLUSÃO CROSS-TENANT PERMITIDA para o tenant "tenant-vitima"
+--- FAIL: TestLeadService_Delete_DeniesForeignTenant (0.00s)
+FAIL
+FAIL	github.com/oginoino/toca/toca-crm/internal/service	0.269s
+FAIL

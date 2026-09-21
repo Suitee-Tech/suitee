@@ -754,7 +754,7 @@ export function SLARulesConfig() {
                       <div
                         className={clsx(
                           "w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold border-2",
-                          index === 0 ? "bg-primary-600 text-white border-primary-600" : "bg-card text-muted-foreground border-border",
+                          index === 0 ? "bg-primary text-primary-foreground border-primary" : "bg-card text-muted-foreground border-border",
                         )}
                       >
                         {index + 1}

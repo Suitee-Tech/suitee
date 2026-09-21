@@ -11,6 +11,8 @@ import {
 import { PortalEmpty, PortalError, PortalLoading } from "../components/PortalState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../shared/ui/tabs";
 import { Button } from "../../../shared/ui/button";
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 export function PortalNotifications() {
   const [notifications, setNotifications] = useState<PortalNotification[]>([]);
@@ -86,32 +88,39 @@ export function PortalNotifications() {
 
   if (loading) {
     return (
-      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
-        <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Notificações</h1>
-        <PortalLoading rows={3} header={false} />
-      </div>
+      <PortalPage>
+        <PortalPageHeader title="Notificações" />
+        <div className="px-5 pt-6">
+          <PortalLoading rows={3} header={false} />
+        </div>
+      </PortalPage>
     );
   }
 
   if (hasError) {
     return (
-      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
-        <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Notificações</h1>
-        <PortalError onRetry={fetchNotifications} />
-      </div>
+      <PortalPage>
+        <PortalPageHeader title="Notificações" />
+        <div className="px-5 pt-6">
+          <PortalError onRetry={fetchNotifications} />
+        </div>
+      </PortalPage>
     );
   }
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-section font-bold text-foreground tracking-tight">Notificações</h1>
-        {unreadCount > 0 && (
-          <Button variant="ghost" size="sm" onClick={handleMarkAllAsRead} className="text-xs font-semibold text-status-ok">
-            Marcar todas lidas
-          </Button>
-        )}
-      </div>
+    <PortalPage>
+      <PortalPageHeader
+        title="Notificações"
+        actions={
+          unreadCount > 0 ? (
+            <Button variant="ghost" size="sm" onClick={handleMarkAllAsRead} className="text-xs font-semibold text-status-ok">
+              Marcar todas lidas
+            </Button>
+          ) : undefined
+        }
+      />
+      <div className="px-5 pt-5">
 
       <Tabs defaultValue="all" className="w-full">
         <TabsList className="w-full grid w-full grid-cols-2 mb-6">
@@ -146,8 +155,9 @@ export function PortalNotifications() {
             </div>
           )}
         </TabsContent>
-      </Tabs>
-    </div>
+        </Tabs>
+      </div>
+    </PortalPage>
   );
 }
 

@@ -40,7 +40,7 @@ func (h *MessageHandler) AddParticipant(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -68,7 +68,7 @@ func (h *MessageHandler) RemoveParticipant(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -111,7 +111,7 @@ func (h *MessageHandler) UpdateStatus(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

@@ -81,10 +81,17 @@ func (h *WhatsAppWebhookHandler) Receive(c *gin.Context) {
 		return
 	}
 
-	// Signature validation — só obriga quando app_secret está setado.
-	// Em dev/staging sem o secret no ambiente, aceita sem validar mas
-	// loga warning para o operador notar antes de produção.
-	if secret := os.Getenv("WHATSAPP_APP_SECRET"); secret != "" {
+	// P2/M10: segredo ausente em produção RECUSA o evento (antes aceitava sem
+	// validar). Fora de produção mantém o modo dev, com WARN.
+	secret, requireSignature, release := webhookSignatureMode("WHATSAPP_APP_SECRET")
+	if !requireSignature {
+		if release {
+			rejectUnsignedWebhook("whatsapp", "WHATSAPP_APP_SECRET", "missing_secret_in_release")
+			c.Status(http.StatusOK)
+			return
+		}
+		rejectUnsignedWebhook("whatsapp", "WHATSAPP_APP_SECRET", "missing_secret_dev")
+	} else {
 		sig := c.GetHeader("X-Hub-Signature-256")
 		if !verifyMetaSignature(secret, body, sig) {
 			logger.WarnContext(c.Request.Context(), "whatsapp webhook: signature mismatch", "received_sig", sig)
@@ -93,8 +100,6 @@ func (h *WhatsAppWebhookHandler) Receive(c *gin.Context) {
 			c.Status(http.StatusOK)
 			return
 		}
-	} else {
-		logger.WarnContext(c.Request.Context(), "whatsapp webhook: WHATSAPP_APP_SECRET not set; skipping signature validation (dev mode)")
 	}
 
 	var payload metaWebhookPayload
@@ -159,31 +164,31 @@ func verifyMetaSignature(appSecret string, body []byte, header string) bool {
 // status updates. Documentação:
 // https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks/components#statuses-object
 type metaWebhookPayload struct {
-	Object string           `json:"object"`
-	Entry  []metaEntry      `json:"entry"`
+	Object string      `json:"object"`
+	Entry  []metaEntry `json:"entry"`
 }
 
 type metaEntry struct {
-	ID      string          `json:"id"`
-	Changes []metaChange    `json:"changes"`
+	ID      string       `json:"id"`
+	Changes []metaChange `json:"changes"`
 }
 
 type metaChange struct {
-	Field string         `json:"field"`
+	Field string          `json:"field"`
 	Value metaChangeValue `json:"value"`
 }
 
 type metaChangeValue struct {
-	MessagingProduct string          `json:"messaging_product"`
-	Metadata         map[string]any  `json:"metadata"`
-	Statuses         []metaStatus    `json:"statuses"`
+	MessagingProduct string         `json:"messaging_product"`
+	Metadata         map[string]any `json:"metadata"`
+	Statuses         []metaStatus   `json:"statuses"`
 }
 
 type metaStatus struct {
-	ID           string         `json:"id"` // wamid
-	Status       string         `json:"status"` // sent | delivered | read | failed
-	Timestamp    string         `json:"timestamp"`
-	RecipientID  string         `json:"recipient_id"`
-	Conversation map[string]any `json:"conversation,omitempty"`
+	ID           string           `json:"id"`     // wamid
+	Status       string           `json:"status"` // sent | delivered | read | failed
+	Timestamp    string           `json:"timestamp"`
+	RecipientID  string           `json:"recipient_id"`
+	Conversation map[string]any   `json:"conversation,omitempty"`
 	Errors       []map[string]any `json:"errors,omitempty"`
 }

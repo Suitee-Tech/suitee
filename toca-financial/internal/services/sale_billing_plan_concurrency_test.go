@@ -207,7 +207,7 @@ func (r *concurrentSaleChargeRepo) ListDistinctTenantIDs(_ context.Context) ([]s
 	return nil, nil
 }
 
-func (r *concurrentSaleChargeRepo) ListByDealAndCustomer(_ context.Context, _, _, _ string) ([]*charge.Charge, error) {
+func (r *concurrentSaleChargeRepo) ListByDealAndCustomer(_ context.Context, _, _, _, _ string) ([]*charge.Charge, error) {
 	return nil, nil
 }
 

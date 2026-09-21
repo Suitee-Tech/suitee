@@ -3,16 +3,17 @@ package handlers
 import (
 	"bytes"
 	stdcontext "context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
@@ -30,9 +31,24 @@ type DealAccessChecker interface {
 	GetByID(ctx stdcontext.Context, tenantID, id, brokerID string) (*deal.Deal, error)
 }
 
+// ContractScopeChecker valida que o contrato (e o negócio dele) está no escopo
+// do chamador. Implementado pelo ContractService (P1/A25).
+type ContractScopeChecker interface {
+	ContractInBrokerScope(ctx stdcontext.Context, tenantID, contractID, brokerID string) error
+}
+
 type DocumentHandler struct {
 	service     *service.DocumentService
 	dealChecker DealAccessChecker
+	// contractScope valida o escopo por corretor na leitura de documentos do
+	// contrato (P1/A25). Opcional: sem ele o comportamento é o anterior.
+	contractScope ContractScopeChecker
+}
+
+// WithContractScope injeta o validador de escopo do contrato.
+func (h *DocumentHandler) WithContractScope(checker ContractScopeChecker) *DocumentHandler {
+	h.contractScope = checker
+	return h
 }
 
 func NewDocumentHandler(svc *service.DocumentService, dealChecker DealAccessChecker) *DocumentHandler {
@@ -194,7 +210,7 @@ func (h *DocumentHandler) Create(c *gin.Context) {
 	}
 
 	if err := h.service.Create(c.Request.Context(), d); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -266,13 +282,13 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 
 	// Upload the file to storage
 	if err := h.service.Upload(c.Request.Context(), d, filename, contentType, header.Size, multiFile); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
 	// Persist document metadata
 	if err := h.service.Create(c.Request.Context(), d); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -315,7 +331,7 @@ func (h *DocumentHandler) ReExtract(c *gin.Context) {
 		return
 	}
 	if err := h.service.RequeueExtraction(c.Request.Context(), id, tenantID); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Extração reenfileirada", gin.H{
@@ -335,7 +351,7 @@ func (h *DocumentHandler) UploadToExisting(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
+	existing, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
@@ -369,12 +385,12 @@ func (h *DocumentHandler) UploadToExisting(c *gin.Context) {
 	filename := header.Filename
 
 	if err := h.service.Upload(c.Request.Context(), existing, filename, contentType, header.Size, multiFile); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -392,9 +408,19 @@ func (h *DocumentHandler) UploadToExisting(c *gin.Context) {
 // boundary watertight.
 func (h *DocumentHandler) GetContentInternal(c *gin.Context) {
 	id := c.Param("id")
-	tenantID := c.Query("tenant_id")
-	if tenantID == "" {
-		response.ValidationError(c, "tenant_id query param required")
+	// A3 (reauditoria de 2026-09-20): esta rota devolve os BYTES do documento e
+	// recebia o tenant cru do `?tenant_id=` — uma chave nomeada com allowlist do
+	// tenant A baixava documento do tenant B. Resolvedor único.
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
 		return
 	}
 
@@ -458,19 +484,10 @@ func (h *DocumentHandler) Download(c *gin.Context) {
 		return
 	}
 
-	// Workaround for local storage: serve the file directly to avoid Nginx/volume issues
-	if strings.Contains(url, "/uploads/") {
-		parts := strings.Split(url, "/uploads/")
-		if len(parts) == 2 {
-			localPath := filepath.Join(os.Getenv("STORAGE_DIR"), parts[1])
-			if os.Getenv("STORAGE_DIR") == "" {
-				localPath = filepath.Join("/uploads", parts[1])
-			}
-			if _, err := os.Stat(localPath); err == nil {
-				c.File(localPath)
-				return
-			}
-		}
+	// B8: storage local servido pelo endpoint AUTENTICADO (o mount estático
+	// /uploads foi removido); fora do storage local cai no redirect abaixo.
+	if serveLocalUploadIfPresent(c, url) {
+		return
 	}
 
 	c.Redirect(http.StatusTemporaryRedirect, url)
@@ -501,7 +518,15 @@ func (h *DocumentHandler) GetDownloadURL(c *gin.Context) {
 
 func (h *DocumentHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	d, err := h.service.GetByID(c.Request.Context(), id)
+	// SECURITY (achado C11): o documento é resolvido dentro do tenant do
+	// chamador. Antes, esta rota (a única da família sem checagem) devolvia
+	// metadados de documentos de qualquer tenant pelo UUID.
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	d, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
@@ -524,7 +549,7 @@ func (h *DocumentHandler) Update(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
+	existing, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
@@ -567,7 +592,7 @@ func (h *DocumentHandler) Update(c *gin.Context) {
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -585,7 +610,7 @@ func (h *DocumentHandler) Delete(c *gin.Context) {
 	}
 
 	if err := h.service.Delete(c.Request.Context(), id, tenantID); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -613,7 +638,7 @@ func (h *DocumentHandler) List(c *gin.Context) {
 				response.Success(c, "Documents retrieved successfully", []*document.Document{})
 				return
 			}
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 			return
 		}
 		response.Success(c, "Documents retrieved successfully", docs)
@@ -639,7 +664,7 @@ func (h *DocumentHandler) List(c *gin.Context) {
 				response.Success(c, "Documents retrieved successfully", []*document.Document{})
 				return
 			}
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 			return
 		}
 		response.Success(c, "Documents retrieved successfully", docs)
@@ -695,7 +720,7 @@ func (h *DocumentHandler) List(c *gin.Context) {
 			response.Paginated(c, "Documents retrieved successfully", []*document.Document{}, page, int(limit), 0)
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -716,7 +741,7 @@ func (h *DocumentHandler) KnownTags(c *gin.Context) {
 	}
 	tags, err := h.service.ListKnownTags(c.Request.Context(), tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Tags retrieved successfully", tags)
@@ -742,7 +767,7 @@ func (h *DocumentHandler) Search(c *gin.Context) {
 
 	docs, total, err := h.service.Search(c.Request.Context(), tenantID, query, limit, offset)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -786,7 +811,7 @@ func (h *DocumentHandler) CreateVersion(c *gin.Context) {
 
 	newDoc, err := h.service.CreateVersion(c.Request.Context(), id, tenantID, header.Filename, contentType, header.Size, multiFile, userID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -810,13 +835,22 @@ func (h *DocumentHandler) ListByContract(c *gin.Context) {
 		response.ValidationError(c, "contract id is required")
 		return
 	}
+	// P1/A25: documentos de um contrato são lidos no escopo do chamador — um
+	// corretor não lê documento de contrato de outro corretor.
+	if h.contractScope != nil {
+		if err := h.contractScope.ContractInBrokerScope(c.Request.Context(), tenantID, contractID, callerBrokerScope(c)); err != nil {
+			response.NotFound(c, "contract not found")
+			return
+		}
+	}
+
 	docs, err := h.service.ListByContract(c.Request.Context(), contractID, tenantID)
 	if err != nil {
 		if isNotImplemented(err) {
 			response.Success(c, "Documents retrieved successfully", []*document.Document{})
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Documents retrieved successfully", docs)
@@ -853,7 +887,7 @@ func (h *DocumentHandler) ListByDeal(c *gin.Context) {
 			response.Success(c, "Documents retrieved successfully", []*document.Document{})
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Documents retrieved successfully", docs)
@@ -881,7 +915,7 @@ func (h *DocumentHandler) ListByEntity(c *gin.Context) {
 
 	docs, err := h.service.ListByEntity(c.Request.Context(), entityID, entityType, tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -910,7 +944,7 @@ func (h *DocumentHandler) BackfillSignedPDFs(c *gin.Context) {
 	}
 	stats, err := h.service.BackfillUnstoredSignedPDFs(c.Request.Context(), tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Backfill completed", stats)

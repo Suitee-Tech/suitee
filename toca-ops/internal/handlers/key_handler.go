@@ -45,7 +45,7 @@ func (h *KeyHandler) Create(c *gin.Context) {
 	k := key.New(req.PropertyID, req.Code, req.Location, req.Notes, tenantID)
 
 	if err := h.service.Create(c.Request.Context(), k); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -54,7 +54,13 @@ func (h *KeyHandler) Create(c *gin.Context) {
 
 func (h *KeyHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	k, err := h.service.GetByID(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	k, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
@@ -70,19 +76,13 @@ func (h *KeyHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
-	if err != nil {
+	if _, err := h.service.GetByID(c.Request.Context(), tenantID, id); err != nil {
 		response.NotFound(c, err.Error())
 		return
 	}
 
-	if existing.TenantID != tenantID {
-		response.Forbidden(c, "access denied")
-		return
-	}
-
-	if err := h.service.Delete(c.Request.Context(), id); err != nil {
-		response.InternalServerError(c, err.Error())
+	if err := h.service.Delete(c.Request.Context(), tenantID, id); err != nil {
+		response.InternalError(c, err)
 		return
 	}
 
@@ -108,7 +108,7 @@ func (h *KeyHandler) List(c *gin.Context) {
 			response.Paginated(c, "Keys retrieved successfully", []*key.Key{}, page, int(limit), 0)
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -129,18 +129,12 @@ func (h *KeyHandler) CheckOut(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
-	if err != nil {
+	if _, err := h.service.GetByID(c.Request.Context(), tenantID, id); err != nil {
 		response.NotFound(c, err.Error())
 		return
 	}
 
-	if existing.TenantID != tenantID {
-		response.Forbidden(c, "access denied")
-		return
-	}
-
-	k, err := h.service.CheckOut(c.Request.Context(), id, req.CheckedOutBy)
+	k, err := h.service.CheckOut(c.Request.Context(), tenantID, id, req.CheckedOutBy)
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -157,18 +151,12 @@ func (h *KeyHandler) CheckIn(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
-	if err != nil {
+	if _, err := h.service.GetByID(c.Request.Context(), tenantID, id); err != nil {
 		response.NotFound(c, err.Error())
 		return
 	}
 
-	if existing.TenantID != tenantID {
-		response.Forbidden(c, "access denied")
-		return
-	}
-
-	k, err := h.service.CheckIn(c.Request.Context(), id)
+	k, err := h.service.CheckIn(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return

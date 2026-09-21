@@ -3,6 +3,8 @@ import { lazy, Suspense, type ComponentType } from "react";
 import { RouteErrorFallback } from "./components/RouteErrorFallback";
 import { RouteLoading } from "./components/RouteLoading";
 import { ProtectedRoute } from "./components/ProtectedRoute";
+import { RequirePermission } from "../shared/components/RequirePermission";
+import { NotFoundRoute } from "../apps/admin/adminRouteRegistry";
 import { AdminRoot } from "../apps/admin/AdminRoot";
 import { getAdminLayoutRouteObject } from "../apps/admin/adminRouteRegistry";
 import { getPortalRouteObjects } from "../apps/portal/portalRouteRegistry";
@@ -46,8 +48,20 @@ export const router = createBrowserRouter([
         element: <ProtectedRoute />,
         errorElement: routeError,
         children: [
-          { path: "inteligencia", Component: InteligenciaPage, errorElement: routeError },
+          // P2/M19 — a rota declara a permissão que o servidor exige (`ai:use`).
+          // A página já mostrava "acesso restrito" desde o P1/A8; declarar aqui
+          // impede que a URL abra a casca do app para quem não tem a capacidade.
+          {
+            path: "inteligencia",
+            element: (
+              <RequirePermission permission="ai:use">
+                <InteligenciaPage />
+              </RequirePermission>
+            ),
+            errorElement: routeError,
+          },
           getAdminLayoutRouteObject(),
+          { path: "*", Component: NotFoundRoute, errorElement: routeError },
         ],
       },
     ],

@@ -370,7 +370,7 @@ export function PortalConfigModal({
                           className={clsx(
                             "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
                             filterStatuses.includes(opt.value)
-                              ? "bg-primary-600 text-white border-primary-600"
+                              ? "bg-primary text-primary-foreground border-primary"
                               : "bg-card text-muted-foreground border-border hover:border-border",
                           )}
                         >
@@ -390,7 +390,7 @@ export function PortalConfigModal({
                           className={clsx(
                             "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
                             filterPropertyTypes.includes(opt.value)
-                              ? "bg-primary-600 text-white border-primary-600"
+                              ? "bg-primary text-primary-foreground border-primary"
                               : "bg-card text-muted-foreground border-border hover:border-border",
                           )}
                         >
@@ -410,7 +410,7 @@ export function PortalConfigModal({
                           className={clsx(
                             "px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors",
                             filterListingTypes.includes(opt.value)
-                              ? "bg-primary-600 text-white border-primary-600"
+                              ? "bg-primary text-primary-foreground border-primary"
                               : "bg-card text-muted-foreground border-border hover:border-border",
                           )}
                         >

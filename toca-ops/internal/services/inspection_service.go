@@ -24,6 +24,12 @@ const InspectionBucket = "toca-inspections"
 var ErrFindingNotFound = errors.New("finding not found in inspection")
 var ErrTooManyPhotos = errors.New("max 5 photos per upload request")
 
+// ErrInspectionNotFound é a resposta "fecha o portão" (fail closed) para uma
+// vistoria que não existe *para o tenant do chamador*. Id inexistente, tenant
+// estrangeiro e tenant vazio colapsam no mesmo erro para que a resposta HTTP
+// não sirva de oráculo de existência entre tenants (auditoria C8).
+var ErrInspectionNotFound = errors.New("inspection not found")
+
 type InspectionService struct {
 	repo        inspection.Repository
 	eventBus    events.EventBus
@@ -60,9 +66,29 @@ func (s *InspectionService) Create(ctx context.Context, insp *inspection.Inspect
 	return nil
 }
 
+// loadTenantInspection é o único caminho de leitura de uma vistoria por id. O
+// tenant vem do chamador autenticado (nunca do registro) e qualquer falha —
+// inclusive erro de banco — vira ErrInspectionNotFound: o detalhe fica no log,
+// não na resposta, para não distinguir "não existe" de "é de outro tenant".
+func (s *InspectionService) loadTenantInspection(ctx context.Context, tenantID, id string) (*inspection.Inspection, error) {
+	insp, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		log.Printf("[inspection] load failed (tenant=%q id=%q): %v", tenantID, id, err)
+		return nil, ErrInspectionNotFound
+	}
+	if insp == nil {
+		return nil, ErrInspectionNotFound
+	}
+	return insp, nil
+}
+
 func (s *InspectionService) CreateScheduled(ctx context.Context, id string, insp *inspection.Inspection) error {
 	if id != "" {
-		existing, err := s.repo.GetByID(ctx, id)
+		// Caminho interno (consumidor de deal.contract.signed): não há tenant de
+		// request, mas o payload do evento traz o tenant do contrato, então a
+		// checagem de idempotência é escopada por ele — não é preciso um
+		// GetByIDAnyTenant.
+		existing, err := s.repo.GetByID(ctx, insp.TenantID, id)
 		if err == nil && existing != nil {
 			return nil
 		}
@@ -71,24 +97,14 @@ func (s *InspectionService) CreateScheduled(ctx context.Context, id string, insp
 	return s.Create(ctx, insp)
 }
 
-func (s *InspectionService) GetByID(ctx context.Context, id string) (*inspection.Inspection, error) {
-	insp, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if insp == nil {
-		return nil, fmt.Errorf("inspection not found")
-	}
-	return insp, nil
+func (s *InspectionService) GetByID(ctx context.Context, tenantID, id string) (*inspection.Inspection, error) {
+	return s.loadTenantInspection(ctx, tenantID, id)
 }
 
 func (s *InspectionService) Update(ctx context.Context, insp *inspection.Inspection) error {
-	existing, err := s.repo.GetByID(ctx, insp.ID)
+	existing, err := s.loadTenantInspection(ctx, insp.TenantID, insp.ID)
 	if err != nil {
 		return err
-	}
-	if existing == nil {
-		return fmt.Errorf("inspection not found")
 	}
 	if insp.Type != "" {
 		if err := inspection.ValidateType(insp.Type); err != nil {
@@ -114,24 +130,23 @@ func (s *InspectionService) Update(ctx context.Context, insp *inspection.Inspect
 	return nil
 }
 
-func (s *InspectionService) Delete(ctx context.Context, id string) error {
-	return s.repo.Delete(ctx, id)
+func (s *InspectionService) Delete(ctx context.Context, tenantID, id string) error {
+	// P2/item 36: o tenant desce até a escrita (não basta o GetByID escopado que
+	// o handler fazia antes de chamar).
+	return s.repo.Delete(ctx, tenantID, id)
 }
 
 func (s *InspectionService) List(ctx context.Context, f inspection.ListFilter) ([]*inspection.Inspection, int64, error) {
 	return s.repo.List(ctx, f)
 }
 
-func (s *InspectionService) RecordDeductions(ctx context.Context, id string, deductions []inspection.Deduction) (*inspection.Inspection, error) {
+func (s *InspectionService) RecordDeductions(ctx context.Context, tenantID, id string, deductions []inspection.Deduction) (*inspection.Inspection, error) {
 	if len(deductions) == 0 {
 		return nil, fmt.Errorf("at least one deduction is required")
 	}
-	insp, err := s.repo.GetByID(ctx, id)
+	insp, err := s.loadTenantInspection(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
-	}
-	if insp == nil {
-		return nil, fmt.Errorf("inspection not found")
 	}
 	if insp.Type != inspection.TypeExit {
 		return nil, fmt.Errorf("deductions are only valid on EXIT inspections (got %s)", insp.Type)
@@ -197,15 +212,12 @@ func (s *InspectionService) UploadFindingPhotos(ctx context.Context, tenantID, i
 		return nil, ErrTooManyPhotos
 	}
 
-	insp, err := s.repo.GetByID(ctx, inspectionID)
+	insp, err := s.loadTenantInspection(ctx, tenantID, inspectionID)
 	if err != nil {
-		return nil, fmt.Errorf("load inspection: %w", err)
-	}
-	if insp == nil {
-		return nil, fmt.Errorf("inspection not found")
-	}
-	if tenantID != "" && insp.TenantID != "" && insp.TenantID != tenantID {
-		return nil, fmt.Errorf("inspection not found")
+		// ErrInspectionNotFound é propagado como está (sem wrapper): o handler
+		// o reconhece via errors.Is e responde 404 sem distinguir "não existe"
+		// de "é de outro tenant".
+		return nil, err
 	}
 
 	insp.Findings = inspection.EnsureIDs(insp.Findings)

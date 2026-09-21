@@ -1,0 +1,71 @@
+== P1/A3 — primitivo de envio arbitrário (POST /notifications/send) ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A3
+Comando: cd toca-comm && go test ./internal/api/v1/handlers/ -run 'TestSendNotification|TestCommClientPaths' -count=1
+Cada bloco: aplica a mutação (código antigo) -> roda o teste -> restaura -> confirma verde.
+
+################################################################
+MUTAÇÃO 1 — devolver a rota ao namespace público (caminho antigo)
+  routes.go: remove internalComm.POST("/notifications/send") e cria
+             v1.Group("/notifications") com RequireInternalKey().POST("/send")
+################################################################
+mutação 1 aplicada
+--- FAIL: TestSendNotification_LegacyPublicPathIsNotServed (0.00s)
+    notification_send_p1_test.go:46: VAZAMENTO: /api/v1/notifications/send ainda é servido pela borda (500): {"success":false,"message":"email service not configured","statusCode":500,"data":null} — mova a rota para /api/v1/comm/internal/notifications/send
+--- FAIL: TestSendNotification_ServiceCredentialCannotPickForeignTenant (0.00s)
+    notification_send_p1_test.go:77: VAZAMENTO CROSS-TENANT: credencial restrita a tenant-a enviou mensagem em tenant-vitima (400): {"success":false,"message":"tenant_id is required for service callers","statusCode":400,"data":null}
+--- FAIL: TestSendNotification_SystemSendWithoutTenantIsNotBlocked (0.00s)
+    notification_send_p1_test.go:98: envio de sistema foi recusado por falta de tenant (400): {"success":false,"message":"tenant_id is required for service callers","statusCode":400,"data":null} — isto quebra a recuperação de senha
+--- FAIL: TestSendNotification_UserJWTCannotPickAnotherTenant (0.12s)
+    notification_send_p1_test.go:122: VAZAMENTO CROSS-TENANT: JWT de tenant-b enviou mensagem em tenant-vitima (200): {"success":true,"message":"Notification pushed successfully","statusCode":200,"data":null}
+--- FAIL: TestCommClientPathsAreRegisteredInternalRoutes (0.00s)
+    notification_send_p1_test.go:182: CommClient chama "/api/v1/comm/internal/notifications/send", que não existe no router do toca-comm
+FAIL
+FAIL	github.com/oginoino/toca/toca-comm/internal/api/v1/handlers	0.650s
+FAIL
+  -> restaurado
+
+################################################################
+MUTAÇÃO 2 — CommClient volta a chamar o caminho público
+  pkg/clients/comm_client.go: /api/v1/comm/internal/notifications/send
+                              -> /api/v1/notifications/send
+################################################################
+mutação 2 aplicada
+--- FAIL: TestCommClientPathsAreRegisteredInternalRoutes (0.00s)
+    notification_send_p1_test.go:170: CommClient usa caminho PÚBLICO "/api/v1/notifications/send": as rotas internas do toca-comm ficam sob /api/v1/comm/internal (P1/A3)
+FAIL
+FAIL	github.com/oginoino/toca/toca-comm/internal/api/v1/handlers	0.530s
+FAIL
+  -> restaurado
+
+################################################################
+MUTAÇÃO 3 — handler ignora o resolver e confia no corpo cru
+  notification_handler.go: resolveSendNotificationTenant(c, req.TenantID)
+                           -> (req.TenantID, true)
+################################################################
+mutação 3 aplicada
+--- FAIL: TestSendNotification_ServiceCredentialCannotPickForeignTenant (0.00s)
+    notification_send_p1_test.go:77: VAZAMENTO CROSS-TENANT: credencial restrita a tenant-a enviou mensagem em tenant-vitima (500): {"success":false,"message":"email service not configured","statusCode":500,"data":null}
+--- FAIL: TestSendNotification_UserJWTCannotPickAnotherTenant (0.06s)
+    notification_send_p1_test.go:122: VAZAMENTO CROSS-TENANT: JWT de tenant-b enviou mensagem em tenant-vitima (500): {"success":false,"message":"email service not configured","statusCode":500,"data":null}
+FAIL
+FAIL	github.com/oginoino/toca/toca-comm/internal/api/v1/handlers	0.502s
+FAIL
+  -> restaurado
+
+################################################################
+ESTADO FINAL (sem mutação) — suíte dos casos acima
+################################################################
+=== RUN   TestSendNotification_LegacyPublicPathIsNotServed
+--- PASS: TestSendNotification_LegacyPublicPathIsNotServed (0.00s)
+=== RUN   TestSendNotification_InternalPathRequiresIdentity
+--- PASS: TestSendNotification_InternalPathRequiresIdentity (0.00s)
+=== RUN   TestSendNotification_ServiceCredentialCannotPickForeignTenant
+--- PASS: TestSendNotification_ServiceCredentialCannotPickForeignTenant (0.00s)
+=== RUN   TestSendNotification_SystemSendWithoutTenantIsNotBlocked
+--- PASS: TestSendNotification_SystemSendWithoutTenantIsNotBlocked (0.00s)
+=== RUN   TestSendNotification_UserJWTCannotPickAnotherTenant
+--- PASS: TestSendNotification_UserJWTCannotPickAnotherTenant (0.03s)
+=== RUN   TestCommClientPathsAreRegisteredInternalRoutes
+--- PASS: TestCommClientPathsAreRegisteredInternalRoutes (0.00s)
+PASS
+ok  	github.com/oginoino/toca/toca-comm/internal/api/v1/handlers	0.477s

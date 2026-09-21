@@ -31,10 +31,10 @@ import (
 // SendResult resume o envio para callers que precisam do WAMID (audit,
 // webhook de delivery, etc.).
 type SendResult struct {
-	WAMID         string
-	RecipientWA   string
-	UsedTemplate  bool
-	TemplateName  string
+	WAMID        string
+	RecipientWA  string
+	UsedTemplate bool
+	TemplateName string
 }
 
 // WhatsAppService — dispatcher concreto. Quando `client` é nil, todas as

@@ -84,7 +84,7 @@ export function RouletteGlobalConfig() {
               disabled={!dirty || loading}
               className={clsx(
                 "inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors",
-                !dirty || loading ? "bg-primary-600/60 text-white cursor-not-allowed" : "bg-primary-600 text-white hover:bg-primary-700",
+                !dirty || loading ? "bg-primary/60 text-primary-foreground cursor-not-allowed" : "bg-primary text-primary-foreground hover:bg-primary/90",
               )}
             >
               <Save className="w-3.5 h-3.5" /> Salvar

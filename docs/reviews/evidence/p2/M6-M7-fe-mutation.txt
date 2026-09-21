@@ -1,0 +1,7 @@
+== Prova de mutação FE (P2/M6+M7) ==
+
+-- mutação: PATCH de membro aponta para /users/<id> --
+vitest: Test Files 1 failed (1) / Tests 3 failed (3)  [3 falhas]
+
+-- restaurado --
+vitest: Test Files 1 passed (1) / Tests 3 passed (3)

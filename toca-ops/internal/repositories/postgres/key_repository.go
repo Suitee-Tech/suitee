@@ -30,9 +30,24 @@ func (r *keyRepository) Create(ctx context.Context, k *key.Key) error {
 	return r.db.QueryRowContext(ctx, query, k.ID, k.TenantID, string(metadata)).Scan(&k.CreatedAt)
 }
 
-func (r *keyRepository) GetByID(ctx context.Context, id string) (*key.Key, error) {
+// keyGetByIDQuery é tenant-scoped de propósito (auditoria A8/ops): chaves de
+// outro tenant não podem ser lidas nem sofrer check-out/check-in a partir de um
+// id conhecido.
+const keyGetByIDQuery = `SELECT metadata FROM ops.keys WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`
+
+// GetByID devolve a chave apenas quando ela pertence a tenantID e falha fechado
+// quando o tenant está vazio.
+func (r *keyRepository) GetByID(ctx context.Context, tenantID, id string) (*key.Key, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return nil, fmt.Errorf("key not found: tenant context required")
+	}
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, fmt.Errorf("key not found: id required")
+	}
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.keys WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, keyGetByIDQuery, id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("key not found: %w", err)
 	}
@@ -132,7 +147,12 @@ func (r *keyRepository) List(ctx context.Context, tenantID string, propertyID st
 	return out, total, nil
 }
 
-func (r *keyRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.keys SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
+func (r *keyRepository) Delete(ctx context.Context, tenantID, id string) error {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return fmt.Errorf("key not found: tenant context required")
+	}
+	// P2/item 36: predicado de tenant na própria escrita.
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.keys SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
 	return err
 }

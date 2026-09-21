@@ -162,6 +162,10 @@ func (s *PayoutOrderService) Approve(ctx context.Context, tenantID, id, actor st
 	if order == nil {
 		return nil, fmt.Errorf("payout_order not found")
 	}
+	// P1/A13 — criador ≠ aprovador (mesma regra do fluxo de managed bills).
+	if err := requireDistinctRequesterAndApprover(ctx, order.RequestedBy, actor); err != nil {
+		return nil, err
+	}
 	expected := order.Status
 	expectedUpdatedAt := order.UpdatedAt
 	if err := order.Approve(actor); err != nil {
@@ -190,6 +194,9 @@ func (s *PayoutOrderService) ApproveIdempotent(ctx context.Context, tenantID, id
 			return nil, fmt.Errorf("commission approval cascade failed: %w", err)
 		}
 		return order, nil
+	}
+	if err := requireDistinctRequesterAndApprover(ctx, order.RequestedBy, actor); err != nil {
+		return nil, err
 	}
 	if order.Status == payout_order.StatusPaid {
 		if err := s.runCommissionCascadeAtomically(ctx, order, func(txCtx context.Context) error {
@@ -397,6 +404,10 @@ func (s *PayoutOrderService) MarkPaid(ctx context.Context, tenantID, id, actor s
 	if order == nil {
 		return nil, fmt.Errorf("payout_order not found")
 	}
+	// P1/A13 — pagador ≠ aprovador.
+	if err := requireDistinctApproverAndPayer(ctx, order.ApprovedBy, actor); err != nil {
+		return nil, err
+	}
 	expected := order.Status
 	expectedUpdatedAt := order.UpdatedAt
 	if err := order.MarkPaid(actor, in.Method, in.ProofURL, in.ProofFilename, in.Note, resolveManualProofRequired(ctx, s.proofPolicy, tenantID)); err != nil {
@@ -425,6 +436,10 @@ func (s *PayoutOrderService) MarkPaidIdempotent(ctx context.Context, tenantID, i
 			return nil, fmt.Errorf("commission paid cascade failed: %w", err)
 		}
 		return order, nil
+	}
+	// P1/A13 — pagador ≠ aprovador.
+	if err := requireDistinctApproverAndPayer(ctx, order.ApprovedBy, actor); err != nil {
+		return nil, err
 	}
 	expected := order.Status
 	expectedUpdatedAt := order.UpdatedAt

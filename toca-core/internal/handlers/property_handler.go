@@ -75,7 +75,7 @@ func (h *PropertyHandler) Create(c *gin.Context) {
 			response.Error(c, http.StatusServiceUnavailable, "address verification is temporarily unavailable")
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -198,7 +198,7 @@ func (h *PropertyHandler) GetAll(c *gin.Context) {
 			response.Paginated(c, "Properties retrieved successfully", []*property.Property{}, page, int(limit), 0)
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -237,7 +237,7 @@ func (h *PropertyHandler) Update(c *gin.Context) {
 			response.Error(c, http.StatusServiceUnavailable, "address verification is temporarily unavailable")
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -258,7 +258,7 @@ func (h *PropertyHandler) Update(c *gin.Context) {
 func (h *PropertyHandler) Delete(c *gin.Context) {
 	id := c.Param("id")
 	if err := h.service.Delete(c.Request.Context(), id); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -294,7 +294,7 @@ func (h *PropertyHandler) UploadImage(c *gin.Context) {
 	// Padrão de bucket: toca-property-images
 	url, err := h.storage.Upload(c.Request.Context(), "toca-property-images", filename, contentType, multiFile)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -364,7 +364,7 @@ func (h *PropertyHandler) DeleteImage(c *gin.Context) {
 	}
 
 	if err := h.storage.Delete(c.Request.Context(), "toca-property-images", filename); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -432,7 +432,7 @@ func (h *PropertyHandler) AddInterestedLead(c *gin.Context) {
 	}
 
 	if err := h.service.AddInterestedLead(c.Request.Context(), id, req.LeadID, req.Source); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -456,7 +456,7 @@ func (h *PropertyHandler) RemoveInterestedLead(c *gin.Context) {
 	leadID := c.Param("leadId")
 
 	if err := h.service.RemoveInterestedLead(c.Request.Context(), id, leadID); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -491,7 +491,7 @@ func (h *PropertyHandler) AddCapturingBroker(c *gin.Context) {
 	}
 
 	if err := h.service.AddCapturingBroker(c.Request.Context(), id, broker); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -545,7 +545,7 @@ func (h *PropertyHandler) AddOwner(c *gin.Context) {
 	}
 
 	if err := h.service.AddOwner(c.Request.Context(), id, owner); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -573,7 +573,7 @@ func (h *PropertyHandler) SetActiveDeal(c *gin.Context) {
 	}
 
 	if err := h.service.SetActiveDeal(c.Request.Context(), id, req.DealID); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

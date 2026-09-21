@@ -647,7 +647,8 @@ func TestParity_FullStack_CommissionLifecycle(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, payout_order.StatusApproved, approved.Status)
 
-		paid, err := payoutOrderService.MarkPaid(txCtx, po.TenantID, po.ID, "operator-1", MarkPaidInput{
+		// P1/A13: pagador ≠ aprovador — quem aprovou foi `operator-1`.
+		paid, err := payoutOrderService.MarkPaid(txCtx, po.TenantID, po.ID, "operator-2", MarkPaidInput{
 			Method:   "MANUAL_TED",
 			ProofURL: "https://proof.example.com/receipt-" + po.ID + ".pdf",
 		})

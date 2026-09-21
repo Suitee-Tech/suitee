@@ -81,7 +81,7 @@ func (h *InspectionHandler) Create(c *gin.Context) {
 	}
 
 	if err := h.service.Create(c.Request.Context(), insp); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -93,10 +93,13 @@ func (h *InspectionHandler) Create(c *gin.Context) {
 // going through tenant-scoped auth. Requires internal key (wired in routes.go).
 // Returns up to 50 inspections for the contract.
 func (h *InspectionHandler) ListByContractInternal(c *gin.Context) {
-	tenantID := c.Query("tenant_id")
+	tenantID, ok := internalTenant(c)
+	if !ok {
+		return
+	}
 	contractID := c.Query("contract_id")
-	if tenantID == "" || contractID == "" {
-		response.ValidationError(c, "tenant_id and contract_id are required")
+	if contractID == "" {
+		response.ValidationError(c, "contract_id is required")
 		return
 	}
 	inspType := c.Query("type")
@@ -110,15 +113,20 @@ func (h *InspectionHandler) ListByContractInternal(c *gin.Context) {
 		Limit:      50,
 	})
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Paginated(c, "Inspections retrieved successfully", inspections, 1, 50, total)
 }
 
 func (h *InspectionHandler) GetByID(c *gin.Context) {
-	id := c.Param("id")
-	insp, err := h.service.GetByID(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	insp, err := h.service.GetByID(c.Request.Context(), tenantID, c.Param("id"))
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
@@ -142,17 +150,22 @@ func (h *InspectionHandler) GetByID(c *gin.Context) {
 // @Failure      503 {object} response.Response "renderer de PDF indisponível"
 // @Router       /inspections/{id}/generate-laudo [post]
 func (h *InspectionHandler) GenerateLaudo(c *gin.Context) {
-	id := c.Param("id")
-	insp, err := h.service.GenerateAndAttachLaudo(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	insp, err := h.service.GenerateAndAttachLaudo(c.Request.Context(), tenantID, c.Param("id"))
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrPDFRendererUnavailable):
 			response.Error(c, http.StatusServiceUnavailable,
 				"Geração de PDF temporariamente indisponível. Anexe o laudo manualmente ou tente mais tarde.")
-		case err.Error() == "inspection not found":
+		case errors.Is(err, services.ErrInspectionNotFound):
 			response.NotFound(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -172,14 +185,9 @@ func (h *InspectionHandler) Update(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
+	existing, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
-		return
-	}
-
-	if existing.TenantID != tenantID {
-		response.Forbidden(c, "access denied")
 		return
 	}
 
@@ -212,7 +220,7 @@ func (h *InspectionHandler) Update(c *gin.Context) {
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -239,17 +247,12 @@ func (h *InspectionHandler) RecordDeductions(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
-	if err != nil {
+	if _, err := h.service.GetByID(c.Request.Context(), tenantID, id); err != nil {
 		response.NotFound(c, err.Error())
 		return
 	}
-	if existing.TenantID != tenantID {
-		response.Forbidden(c, "access denied")
-		return
-	}
 
-	insp, err := h.service.RecordDeductions(c.Request.Context(), id, req.Deductions)
+	insp, err := h.service.RecordDeductions(c.Request.Context(), tenantID, id, req.Deductions)
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -265,19 +268,13 @@ func (h *InspectionHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
-	if err != nil {
+	if _, err := h.service.GetByID(c.Request.Context(), tenantID, id); err != nil {
 		response.NotFound(c, err.Error())
 		return
 	}
 
-	if existing.TenantID != tenantID {
-		response.Forbidden(c, "access denied")
-		return
-	}
-
-	if err := h.service.Delete(c.Request.Context(), id); err != nil {
-		response.InternalServerError(c, err.Error())
+	if err := h.service.Delete(c.Request.Context(), tenantID, id); err != nil {
+		response.InternalError(c, err)
 		return
 	}
 
@@ -386,7 +383,7 @@ func (h *InspectionHandler) List(c *gin.Context) {
 			response.Paginated(c, "Inspections retrieved successfully", []*inspection.Inspection{}, page, int(limit), 0)
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -461,13 +458,13 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 		}
 		f, oerr := fh.Open()
 		if oerr != nil {
-			response.InternalServerError(c, "failed to open uploaded file: "+oerr.Error())
+			response.InternalError(c, oerr)
 			return
 		}
 		buf, rerr := io.ReadAll(f)
 		_ = f.Close()
 		if rerr != nil {
-			response.InternalServerError(c, "failed to read uploaded file: "+rerr.Error())
+			response.InternalError(c, rerr)
 			return
 		}
 		uploads = append(uploads, services.FindingPhotoUpload{
@@ -486,17 +483,17 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 		case errors.Is(err, services.ErrTooManyPhotos):
 			response.ValidationError(c, err.Error())
 			return
-		case err.Error() == "inspection not found":
+		case errors.Is(err, services.ErrInspectionNotFound):
 			response.NotFound(c, err.Error())
 			return
 		case err.Error() == "storage service not configured":
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 			return
 		case err.Error() == "no photos were processed successfully":
 			response.UnprocessableEntity(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

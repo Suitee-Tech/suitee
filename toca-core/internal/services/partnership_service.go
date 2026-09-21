@@ -133,7 +133,7 @@ func (s *PartnershipService) AcceptPartnership(ctx context.Context, id, actorTen
 		Details:   "Partnership invitation accepted",
 	})
 
-	if err := s.repo.Update(ctx, p); err != nil {
+	if err := s.repo.Update(ctx, actorTenantID, p); err != nil {
 		return nil, err
 	}
 
@@ -185,7 +185,7 @@ func (s *PartnershipService) RejectPartnership(ctx context.Context, id, actorTen
 		Details:   "Partnership invitation rejected",
 	})
 
-	if err := s.repo.Update(ctx, p); err != nil {
+	if err := s.repo.Update(ctx, actorTenantID, p); err != nil {
 		return nil, err
 	}
 
@@ -213,11 +213,11 @@ func (s *PartnershipService) UpdateFinancialConfig(ctx context.Context, id strin
 		Timestamp: time.Now(),
 		Details:   "Financial configuration updated",
 	}
-	if err := s.repo.AddAuditLog(ctx, id, log); err != nil {
+	if err := s.repo.AddAuditLog(ctx, actorTenantID, id, log); err != nil {
 		return err
 	}
 
-	return s.repo.Update(ctx, p)
+	return s.repo.Update(ctx, actorTenantID, p)
 }
 
 // UpdateSharingConfig replaces the partnership's shared-portfolio rules.
@@ -243,11 +243,11 @@ func (s *PartnershipService) UpdateSharingConfig(ctx context.Context, id string,
 		Timestamp: time.Now(),
 		Details:   "Sharing configuration updated",
 	}
-	if err := s.repo.AddAuditLog(ctx, id, logEntry); err != nil {
+	if err := s.repo.AddAuditLog(ctx, actorTenantID, id, logEntry); err != nil {
 		return err
 	}
 
-	return s.repo.Update(ctx, p)
+	return s.repo.Update(ctx, actorTenantID, p)
 }
 
 func (s *PartnershipService) UpdatePermissions(ctx context.Context, id string, permissions []partnership.Permission, userID, actorTenantID string) error {
@@ -271,11 +271,11 @@ func (s *PartnershipService) UpdatePermissions(ctx context.Context, id string, p
 		Timestamp: time.Now(),
 		Details:   "Permissions updated",
 	}
-	if err := s.repo.AddAuditLog(ctx, id, log); err != nil {
+	if err := s.repo.AddAuditLog(ctx, actorTenantID, id, log); err != nil {
 		return err
 	}
 
-	return s.repo.Update(ctx, p)
+	return s.repo.Update(ctx, actorTenantID, p)
 }
 
 // SharedPortfolioForPartnership returns the COUNTERPART company's shared
@@ -348,7 +348,7 @@ func (s *PartnershipService) SharedPortfolioForPartnership(ctx context.Context, 
 		Timestamp: time.Now(),
 		Details:   "Shared portfolio of partner company accessed",
 	}
-	if err := s.repo.AddAuditLog(ctx, partnershipID, auditLog); err != nil {
+	if err := s.repo.AddAuditLog(ctx, callerTenantID, partnershipID, auditLog); err != nil {
 		log.Printf("WARN: failed to append shared_portfolio_accessed audit log for partnership=%s: %v", partnershipID, err)
 	}
 
@@ -453,7 +453,7 @@ func (s *PartnershipService) AllSharedPropertiesForCompany(ctx context.Context, 
 				Timestamp: time.Now(),
 				Details:   "Shared portfolio of partner company accessed (aggregate)",
 			}
-			if err := s.repo.AddAuditLog(ctx, p.ID, auditLog); err != nil {
+			if err := s.repo.AddAuditLog(ctx, callerTenantID, p.ID, auditLog); err != nil {
 				log.Printf("WARN: failed to append shared_portfolio_accessed audit log for partnership=%s: %v", p.ID, err)
 			}
 		}

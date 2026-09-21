@@ -7,7 +7,7 @@ import (
 
 func TestMarkFirstContact_SetsTimestampAndTransitionsStatus(t *testing.T) {
 	cases := []struct {
-		name       string
+		name        string
 		startStatus LeadStatus
 		wantStatus  LeadStatus
 	}{
@@ -54,9 +54,9 @@ func TestFirstContactSLABreached_Cases(t *testing.T) {
 	cutoff := now.Add(-60 * time.Minute) // 1h ago
 
 	cases := []struct {
-		name     string
-		lead     Lead
-		want     bool
+		name string
+		lead Lead
+		want bool
 	}{
 		{
 			"breach: assigned 2h ago, no first contact",

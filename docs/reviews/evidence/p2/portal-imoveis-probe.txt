@@ -1,0 +1,11 @@
+== busca para COMPRAR (listing_type=sale) — o que o portal mostra e com que valor
+{"total":0,"itens":[]}
+
+== busca para ALUGAR (listing_type=rent)
+{"total":0,"itens":[]}
+
+== overview (imóvel recomendado do lead)
+[{"lead":"Vanessa Rodrigues Melo","recommended_property_id":null,"recommended":{"title":null,"listing_type":null,"sale_price":null,"rent_price":null},"matches":0}]
+
+== limpeza
+usuário cb438151-2593-47bd-889a-d716f80caaeb removido

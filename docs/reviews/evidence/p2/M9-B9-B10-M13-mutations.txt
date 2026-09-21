@@ -1,0 +1,41 @@
+== M9: identidade do cliente volta a sair do tenant ==
+OK  M9 claim dedicada → vermelho comprovado
+      --- FAIL: TestMiddleware_ClienteIdentityComesFromDedicatedClaim (0.16s)
+          identity_claim_p2_test.go:101: user_id = "company-1", want a conta local (a identidade NÃO pode ser o id da empresa)
+OK  M9 claim dedicada → restaurado, verde
+== B9: account_id deixa de ser publicado ==
+OK  B9 account_id no contexto → vermelho comprovado
+      --- FAIL: TestMiddleware_ClienteIdentityComesFromDedicatedClaim (0.08s)
+          identity_claim_p2_test.go:104: account_id = "", want a conta local (B9: chave publicada com o mesmo valor de user_id)
+OK  B9 account_id no contexto → restaurado, verde
+== B10: fallback de tenant volta no Create ==
+OK  B10 sem fallback → vermelho comprovado
+      --- FAIL: TestLeadHandler_WithoutTenantIsForbidden (0.00s)
+OK  B10 sem fallback → restaurado, verde
+== B10: erro de contexto deixa de ser sentinela (volta 404) ==
+OK  B10 mapeamento 403 → vermelho comprovado
+      --- FAIL: TestLeadHandler_WithoutTenantIsForbidden (0.00s)
+              lead_tenant_fallback_b10_test.go:85: token pessoal sem tenant respondeu 404, want 403 ({"success":false,"message":"tenant context is required","statusCode":404,"data":null})
+OK  B10 mapeamento 403 → restaurado, verde
+== M13: schema volta para auth.accounts ==
+OK  M13 schema real → vermelho comprovado
+      --- FAIL: TestUserAnonymizer_UsesRealSchema (0.00s)
+          user_anonymizer_p2_test.go:99: SELECT não usa toca_auth.accounts: 
+OK  M13 schema real (runtime) → vermelho comprovado
+      --- FAIL: TestUserAnonymizerIntegration (0.05s)
+          user_anonymizer_integration_test.go:68: Anonymize: load account dded290b-ed43-4d7a-b6e3-ccecd43b3861: ERROR: relation "auth.accounts" does not exist (SQLSTATE 42P01)
+OK  M13 schema real → restaurado, verde
+OK  M13 schema real (runtime) → restaurado, verde
+== M13: erro de banco volta a ser engolido ==
+OK  M13 falha alta → vermelho comprovado
+      --- FAIL: TestUserAnonymizer_DatabaseErrorIsLoud (0.00s)
+          user_anonymizer_p2_test.go:115: erro de banco engolido (touched=0): atestação falsa de conformidade
+OK  M13 falha alta → restaurado, verde
+== M13: conta sem dados pessoais volta a ser sucesso ==
+OK  M13 nada a anonimizar → vermelho comprovado
+      --- FAIL: TestUserAnonymizer_CompanyAccountWithoutIndividualIsError (0.00s)
+          user_anonymizer_p2_test.go:148: conta sem dados pessoais devolveu (0, <nil>); want erro explícito
+OK  M13 nada a anonimizar → restaurado, verde
+
+total OK: 16
+total FALHOU: 0

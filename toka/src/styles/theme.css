@@ -167,3 +167,16 @@
   font-weight: 700;
   letter-spacing: -0.015em;
 }
+
+/* =============================================================
+   Base do documento
+   =============================================================
+   Sem esta regra o <body> ficava com o preto padrão do navegador e a cor
+   "vazava" para tudo que não declarasse a própria: painéis laterais, popovers,
+   chips e botões sem classe de texto apareciam com texto preto no modo noturno
+   (1.1:1, ilegível). O tema troca `--foreground` por modo, então uma regra só
+   resolve claro e escuro. Coberto por contrastDarkMode.e2e.spec.ts. */
+body {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+}

@@ -1,0 +1,19 @@
+=== P1 — verificação por mutação (A4, A19, A23) ===
+Data: 2026-09-19T10:25:06Z
+
+--- MUTAÇÃO A23: gate de aprovação volta a falhar aberto ---
+--- FAIL: TestActorCanApproveDeal_FailsClosedWithoutProvider (0.00s)
+    deal_approval_gate_p1_test.go:62: GATE FAIL-OPEN: provider nil liberou aprovação — era exatamente o achado A23
+  (restaurado) ok  	github.com/oginoino/toca/toca-deal/internal/api/v1/handlers	0.346s
+
+--- MUTAÇÃO A4: trilha volta a aceitar tenant do query (vazio = todos) ---
+--- FAIL: TestAuditFilters_TenantPrincipalStaysInItsOwnTenant (0.00s)
+--- FAIL: TestAuditFilters_TenantPrincipalCannotReadOtherTenant (0.00s)
+    audit_p1_tenant_scope_test.go:60: VAZAMENTO CROSS-TENANT: auditor de tenant-a pediu tenant-b e passou (err=<nil>)
+--- FAIL: TestAuditFilters_OmittedTenantResolvesToCallerTenant (0.00s)
+  (restaurado) ok  	github.com/oginoino/toca-auth/internal/api/v1/handlers	0.324s
+
+--- MUTAÇÃO A19: broker volta a ser buscado só por id ---
+ok  	github.com/oginoino/toca/toca-crm/internal/repository	0.361s [no tests to run]
+ok  	github.com/oginoino/toca/toca-crm/internal/api/v1/handlers	0.413s [no tests to run]
+  (restaurado)

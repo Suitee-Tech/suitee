@@ -3,10 +3,13 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/response"
@@ -21,10 +24,19 @@ var _ = commission.Commission{}
 type CommissionHandler struct {
 	service     *service.CommissionService
 	proofPolicy proofPolicySettings
+	// permissionProvider avalia a permissão dedicada de aprovação de ajuste de
+	// valor (M11: deduções de comissão acima do limiar). Nil ⇒ nega.
+	permissionProvider auth.PermissionProvider
 }
 
 func NewCommissionHandler(service *service.CommissionService) *CommissionHandler {
 	return &CommissionHandler{service: service}
+}
+
+// WithPermissionProvider injeta o resolvedor de permissões do gate de ajuste.
+func (h *CommissionHandler) WithPermissionProvider(provider auth.PermissionProvider) *CommissionHandler {
+	h.permissionProvider = provider
+	return h
 }
 
 // SetProofPolicy conecta a política de comprovante do tenant para as baixas
@@ -34,6 +46,10 @@ func (h *CommissionHandler) SetProofPolicy(settings proofPolicySettings) {
 }
 
 func respondCommissionLifecycleError(c *gin.Context, err error) {
+	if isSegregationOfDutiesError(err) {
+		response.Conflict(c, err.Error())
+		return
+	}
 	if errors.Is(err, commission.ErrLinkedPayoutLifecycleManaged) ||
 		errors.Is(err, commission.ErrConcurrentTransition) ||
 		errors.Is(err, commission.ErrFundingIncomplete) ||
@@ -110,6 +126,10 @@ func (h *CommissionHandler) Create(c *gin.Context) {
 			req.ContractID, strconv.FormatFloat(req.Amount, 'f', 2, 64))
 	}
 	var comm *commission.Commission
+	// SECURITY (achado A13 da revisão de permissões de 2026-09-19): o solicitante
+	// fica gravado na comissão para que a aprovação possa recusar criador =
+	// aprovador. Vem do vínculo autenticado (account_id), nunca do corpo.
+	actor, _ := context.GetAccountID(c.Request.Context())
 
 	// Quando role, percentage ou contract_id estão presentes, usa
 	// CreateWithRole (com todos os campos populados) para evitar
@@ -117,15 +137,15 @@ func (h *CommissionHandler) Create(c *gin.Context) {
 	hasRich := req.Role != "" || req.Percentage > 0 || req.ContractID != ""
 	if hasRich {
 		if effectiveSourceID != "" {
-			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), effectiveSourceID, req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID, "", "", "", "")
+			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), effectiveSourceID, req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID, "", "", "", "", actor)
 		} else {
-			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID)
+			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID, actor)
 		}
 	} else {
 		if effectiveSourceID != "" {
-			comm, err = h.service.CreateFromRequest(c.Request.Context(), effectiveSourceID, req.DealID, req.BrokerID, req.Amount, tenantID)
+			comm, err = h.service.CreateFromRequest(c.Request.Context(), effectiveSourceID, req.DealID, req.BrokerID, req.Amount, tenantID, actor)
 		} else {
-			comm, err = h.service.Create(c.Request.Context(), req.DealID, req.BrokerID, req.Amount, tenantID)
+			comm, err = h.service.Create(c.Request.Context(), req.DealID, req.BrokerID, req.Amount, tenantID, actor)
 		}
 	}
 	if err != nil {
@@ -193,6 +213,8 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 
 	out := make([]*commission.Commission, 0, len(req.Splits))
 	idempotencyKey := getIdempotencyKey(c)
+	// A13: mesmo registro de solicitante do Create — criador ≠ aprovador.
+	actor, _ := context.GetAccountID(c.Request.Context())
 	for _, sp := range req.Splits {
 		var comm *commission.Commission
 		var err error
@@ -207,9 +229,9 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 				strconv.FormatFloat(sp.Percentage, 'f', 4, 64),
 				strconv.FormatFloat(sp.Amount, 'f', 2, 64),
 			)
-			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), sourceEventID, req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID, "", "", "", "")
+			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), sourceEventID, req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID, "", "", "", "", actor)
 		} else {
-			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID)
+			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID, actor)
 		}
 		if err != nil {
 			respondInternalError(c, err)
@@ -338,12 +360,18 @@ func (h *CommissionHandler) ListByBroker(c *gin.Context) {
 // @Success      200 {object} response.Response{data=commission.Commission}
 // @Router       /commissions/{id}/approve [post]
 func (h *CommissionHandler) ApproveCommission(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	updated, err := h.service.Approve(c.Request.Context(), tenantID, c.Param("id"))
+	actor, _ := context.GetAccountID(ctx)
+	// SECURITY (achado A13 da revisão de permissões de 2026-09-19): criador ≠
+	// aprovador. A dispensa para quem responde pela operação financeira sai do
+	// papel autenticado (admin/gestor), nunca do corpo da requisição.
+	ctx = withFinanceAuthorityWaiver(ctx)
+	updated, err := h.service.Approve(ctx, tenantID, c.Param("id"), actor)
 	if err != nil {
 		respondCommissionLifecycleError(c, err)
 		return
@@ -367,7 +395,8 @@ type CommissionPayRequest struct {
 // @Success      200 {object} response.Response{data=commission.Commission}
 // @Router       /commissions/{id}/pay [post]
 func (h *CommissionHandler) MarkPaid(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
 		return
@@ -377,11 +406,16 @@ func (h *CommissionHandler) MarkPaid(c *gin.Context) {
 	// Confirmação manual do operador: a política do tenant é aplicada na borda
 	// HTTP, porque qualquer cliente pode chamar o endpoint — a interface não é
 	// barreira suficiente.
-	if err := requireManualProof(c.Request.Context(), h.proofPolicy, tenantID, req.ProofURL); err != nil {
+	if err := requireManualProof(ctx, h.proofPolicy, tenantID, req.ProofURL); err != nil {
 		response.ValidationError(c, err.Error())
 		return
 	}
-	updated, err := h.service.MarkPaidWithProof(c.Request.Context(), tenantID, c.Param("id"), req.ProofURL, req.Note)
+	actor, _ := context.GetAccountID(ctx)
+	// SECURITY (achado A13 da revisão de permissões de 2026-09-19): aprovador ≠
+	// pagador. Comissão ligada a payout order continua sob a segregação do
+	// payout, que é o aggregate root dela.
+	ctx = withFinanceAuthorityWaiver(ctx)
+	updated, err := h.service.MarkPaidWithProof(ctx, tenantID, c.Param("id"), req.ProofURL, req.Note, actor)
 	if err != nil {
 		respondCommissionLifecycleError(c, err)
 		return
@@ -464,6 +498,33 @@ func (h *CommissionHandler) AddDeduction(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
+	// M11 — dedução de comissão é ajuste de valor: acima do limiar exige a
+	// permissão dedicada de aprovação, não a mesma permissão de escrita.
+	threshold := adjustmentApprovalThresholdBRL()
+	requiresApproval := adjustmentRequiresApproval(req.Amount, threshold)
+	approved := false
+	if requiresApproval {
+		if !actorCanApproveAdjustment(c, h.permissionProvider) {
+			audit.Record(c.Request.Context(), audit.Entry{
+				Action:     "finance.commission_deduction_denied",
+				EntityType: "commission",
+				EntityID:   c.Param("id"),
+				After:      map[string]any{"deduction_amount": req.Amount, "kind": req.Kind},
+				Metadata: map[string]any{
+					"tenant_id":           tenantID,
+					"magnitude_brl":       req.Amount,
+					"threshold_brl":       threshold,
+					"required_permission": AdjustmentApprovalPermission,
+				},
+			})
+			response.Error(c, http.StatusForbidden, fmt.Sprintf(
+				"dedução de %.2f excede o limiar de %.2f e exige a permissão %s",
+				req.Amount, threshold, AdjustmentApprovalPermission))
+			return
+		}
+		approved = true
+	}
+
 	deductionIdentity := strings.TrimSpace(req.DeductionID)
 	if deductionIdentity == "" {
 		deductionIdentity = strings.TrimSpace(getIdempotencyKey(c))
@@ -483,6 +544,19 @@ func (h *CommissionHandler) AddDeduction(c *gin.Context) {
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
+	}
+	if requiresApproval && approved {
+		audit.Record(c.Request.Context(), audit.Entry{
+			Action:     "finance.commission_deduction_approved",
+			EntityType: "commission",
+			EntityID:   c.Param("id"),
+			After:      map[string]any{"deduction_amount": req.Amount, "kind": req.Kind},
+			Metadata: map[string]any{
+				"tenant_id":     tenantID,
+				"magnitude_brl": req.Amount,
+				"threshold_brl": threshold,
+			},
+		})
 	}
 	response.Success(c, "Deduction added successfully", updated)
 }

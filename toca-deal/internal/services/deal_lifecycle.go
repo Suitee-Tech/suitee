@@ -58,12 +58,15 @@ func (s *DealService) Delete(ctx context.Context, tenantID, id, brokerID string)
 	return nil
 }
 
-// UpdateStatus é o caminho público de transição — preserva o contrato
-// histórico (sem flag de aprovação). Equivalente a chamar
-// UpdateStatusAuthorized com actorCanApprove=true (caller assumido
-// como autorizado, ex.: workers e subscribers internos). Handlers HTTP
-// devem usar UpdateStatusAuthorized para passar a permission real do JWT.
-func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID string, status deal.Status, userID string, notes string) (*deal.Deal, error) {
+// UpdateStatusTrusted é o caminho de transição para chamadores INTERNOS
+// confiáveis (workers, subscribers, migrations) — assume aprovação concedida.
+//
+// SECURITY (achado A23 da revisão de permissões de 2026-09-19): o nome antigo
+// (`UpdateStatus`) escondia que ele ignora o gate de aprovação por valor; um
+// handler HTTP que o chamasse desligaria o controle sem que nada no call site
+// denunciasse isso. O nome agora diz o que ele é, e o HTTP usa
+// `UpdateStatusAuthorized` com a permissão real do JWT.
+func (s *DealService) UpdateStatusTrusted(ctx context.Context, tenantID, id, brokerID string, status deal.Status, userID string, notes string) (*deal.Deal, error) {
 	return s.UpdateStatusAuthorized(ctx, tenantID, id, brokerID, status, userID, notes, true)
 }
 

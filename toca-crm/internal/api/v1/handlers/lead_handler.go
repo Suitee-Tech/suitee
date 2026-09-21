@@ -9,8 +9,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
-	"github.com/oginoino/toca/pkg/context"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -58,9 +59,18 @@ func ParseLeadListLimit(scope, raw string) (int64, string) {
 }
 
 type LeadHandler struct {
-	service         *service.LeadService
-	rouletteService *service.LeadRouletteService
-	slaService      *service.LeadSLAService
+	service            *service.LeadService
+	rouletteService    *service.LeadRouletteService
+	slaService         *service.LeadSLAService
+	permissionProvider auth.PermissionProvider
+}
+
+// WithPermissionProvider injeta o provider do catálogo. Usado para decisões que
+// dependem do RECURSO (não são estáticas por rota) — hoje a posse na leitura de
+// lead (achado A10). Em produção routes.go injeta o CorePermissionProvider.
+func (h *LeadHandler) WithPermissionProvider(p auth.PermissionProvider) *LeadHandler {
+	h.permissionProvider = p
+	return h
 }
 
 func NewLeadHandler(service *service.LeadService, rouletteService *service.LeadRouletteService, slaService *service.LeadSLAService) *LeadHandler {
@@ -115,18 +125,14 @@ func (h *LeadHandler) Create(c *gin.Context) {
 	}
 
 	// Try to get tenant ID from context
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	// Observação: o middleware sempre injeta a chave tenant_id no contexto (mesmo vazia).
-	// Se o JWT não trouxe tenant_id, precisamos fazer fallback para account_id para não criar leads
-	// sem tenant_id (isso quebra filtros e a roleta).
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		// If tenant ID is not available, use account ID as fallback
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	l, err := lead.NewLeadWithOptionalTenant(req.Name, req.Email, req.Phone, req.Avatar, req.Source, req.Status, req.PropertyInterest, req.AssignedBrokerID, tenantID)
@@ -148,7 +154,7 @@ func (h *LeadHandler) Create(c *gin.Context) {
 	}
 
 	if err := h.service.Create(c.Request.Context(), l); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -224,7 +230,7 @@ func (h *LeadHandler) RegisterFirstContact(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	msg := "Primeiro contato registrado"
@@ -262,14 +268,14 @@ func (h *LeadHandler) Disqualify(c *gin.Context) {
 		return
 	}
 
-	actor, _ := context.GetAccountID(c.Request.Context())
+	actor, _ := pkgcontext.GetAccountID(c.Request.Context())
 	l, err := h.service.Disqualify(c.Request.Context(), leadID, req.Reason, actor)
 	if err != nil {
 		if err.Error() == "lead not found" {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -288,14 +294,14 @@ func (h *LeadHandler) Disqualify(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /partnerships/shared/leads [get]
 func (h *LeadHandler) SharedLeads(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	leads, err := h.service.SharedLeadsForCompany(c.Request.Context(), tenantID)
@@ -304,7 +310,7 @@ func (h *LeadHandler) SharedLeads(c *gin.Context) {
 			response.Forbidden(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -382,14 +388,14 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 		return
 	}
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	l, err := h.service.GetByID(c.Request.Context(), id)
@@ -415,12 +421,19 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 	if req.Status != nil && *req.Status != l.Status {
 		oldStatus := l.Status
 		l.Status = lead.LeadStatus(strings.ToUpper(string(*req.Status)))
-		userID, _ := context.GetAccountID(c.Request.Context())
+		userID, _ := pkgcontext.GetAccountID(c.Request.Context())
 		l.AddHistory(lead.LeadActionStatusChanged, userID, "", &oldStatus, &l.Status)
 		updates["Status"] = l.Status
 		updates["History"] = l.History
 	}
 	if req.AssignedBrokerID != nil {
+		// SECURITY (achado A26): trocar o dono do lead é `leads:reassign`
+		// (admin/gestor/operacoes). Sem isto, qualquer `leads:write` tomava o
+		// lead de outro corretor pelo corpo do PATCH.
+		if h.permissionProvider == nil || !auth.HasPermission(c, h.permissionProvider, "leads:reassign") {
+			response.Forbidden(c, "permission denied: leads:reassign is required to change the assigned broker")
+			return
+		}
 		updates["AssignedBrokerID"] = *req.AssignedBrokerID
 	}
 	if req.PropertyInterest != nil {
@@ -455,7 +468,7 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 			response.ValidationError(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	if !ok {
@@ -512,7 +525,32 @@ func isValidationError(err error) bool {
 // @Failure      500  {object}  response.Response
 // @Router       /leads [get]
 func (h *LeadHandler) List(c *gin.Context) {
-	scope := c.DefaultQuery("scope", "broker")
+	// P0/A10 (reauditoria de 2026-09-20) — o escopo de visibilidade é decidido
+	// pelo SERVIDOR; `?scope=` é preferência do cliente, que pode pedir MENOS
+	// visão e nunca mais.
+	//
+	// Antes, pedir `?scope=tenant` simplesmente deixava de aplicar o filtro por
+	// corretor (`brokerID` ficava vazio, e ele é o único predicado de corretor
+	// da consulta). Como `leads:read` é default de corretor, marketing e
+	// auditor (pkg/auth/permission_catalog.go), qualquer um deles paginava a
+	// base inteira do tenant — com PII — só trocando a query string.
+	requestedScope := c.DefaultQuery("scope", "broker")
+	userProfile, _ := pkgcontext.GetUserPermission(c.Request.Context())
+	functionalRole, _ := pkgcontext.GetFunctionalRole(c.Request.Context())
+	accountID, _ := pkgcontext.GetAccountID(c.Request.Context())
+
+	profile := strings.ToLower(strings.TrimSpace(userProfile))
+	funcRole := strings.ToLower(strings.TrimSpace(functionalRole))
+	isElevated := profile == "admin" || profile == "owner" || profile == "manager" || profile == "gestor" || profile == "operacoes" ||
+		funcRole == "admin" || funcRole == "owner" || funcRole == "manager" || funcRole == "gestor" || funcRole == "operacoes"
+
+	// Papel não elevado nunca alcança o tenant inteiro, mesmo pedindo: o pedido
+	// é rebaixado para o escopo da própria carteira.
+	scope := requestedScope
+	if !isElevated {
+		scope = "broker"
+	}
+
 	c.Header("X-Max-Limit", strconv.FormatInt(MaxLeadListLimit, 10))
 	limit, errMsg := ParseLeadListLimit(scope, c.Query("limit"))
 	if errMsg != "" {
@@ -551,31 +589,21 @@ func (h *LeadHandler) List(c *gin.Context) {
 	}
 
 	// Try to get tenant ID from context
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		// If tenant ID is not available, use account ID as fallback
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
-	// Get user context to enforce visibility
-	userProfile, _ := context.GetUserPermission(c.Request.Context())
-	functionalRole, _ := context.GetFunctionalRole(c.Request.Context())
-	accountID, _ := context.GetAccountID(c.Request.Context())
-
+	// O recorte por corretor vem do papel resolvido no topo de List — não do
+	// `?scope=` pedido. Não elevado é sempre a própria carteira.
 	var brokerID string
-	profile := strings.ToLower(strings.TrimSpace(userProfile))
-	funcRole := strings.ToLower(strings.TrimSpace(functionalRole))
-	isElevated := profile == "admin" || profile == "owner" || profile == "manager" || profile == "gestor" || profile == "operacoes" ||
-		funcRole == "admin" || funcRole == "owner" || funcRole == "manager" || funcRole == "gestor" || funcRole == "operacoes"
 	if !isElevated {
-		if scope != "tenant" {
-			brokerID = accountID
-		}
+		brokerID = accountID
 	}
 
 	parseCSV := func(v string) []string {
@@ -847,7 +875,7 @@ func (h *LeadHandler) List(c *gin.Context) {
 			response.Paginated(c, "Leads retrieved successfully", []dto.LeadResponse{}, page, int(limit), 0)
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -858,14 +886,14 @@ func (h *LeadHandler) List(c *gin.Context) {
 func (h *LeadHandler) GetByEmail(c *gin.Context) {
 	email := c.Param("email")
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	l, err := h.service.GetByEmail(c.Request.Context(), tenantID, email)
@@ -881,14 +909,14 @@ func (h *LeadHandler) GetByEmail(c *gin.Context) {
 func (h *LeadHandler) GetByPhone(c *gin.Context) {
 	phone := c.Param("phone")
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	l, err := h.service.GetByPhone(c.Request.Context(), tenantID, phone)
@@ -904,14 +932,14 @@ func (h *LeadHandler) GetByPhone(c *gin.Context) {
 func (h *LeadHandler) GetByDisplayID(c *gin.Context) {
 	displayID := c.Param("display_id")
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	l, err := h.service.GetByDisplayID(c.Request.Context(), tenantID, displayID)
@@ -935,11 +963,101 @@ func (h *LeadHandler) GetByDisplayID(c *gin.Context) {
 // @Success      200  {object}  response.Response{data=lead.Lead}
 // @Failure      404  {object}  response.Response
 // @Router       /leads/{id} [get]
+// canReadLead decide se o chamador pode ler ESTE lead.
+//
+// SECURITY (achado A10 da revisão de permissões de 2026-09-19): a rota usava
+// `RequirePermission(provider, "")` e não checava posse — qualquer papel lia
+// qualquer lead do tenant pelo UUID. A UI já aplicava a regra de visibilidade
+// por corretor no cliente (`isAdmin` em Leads.tsx); agora o servidor aplica a
+// MESMA regra: quem pode reatribuir lead (admin/gestor/operacoes) lê todos;
+// os demais leem o que está atribuído a eles ou ainda não atribuído (o pool da
+// roleta, que a tela também mostra).
+// canMutateLead decide se o chamador pode ALTERAR este lead.
+//
+// SECURITY (achado A26 da revisão de permissões de 2026-09-19): as rotas de
+// mutação (`PUT/PATCH /leads/:id`, notas, desqualificar, converter, primeiro
+// contato) exigiam apenas `leads:write` e não checavam posse — um corretor
+// alterava o lead de outro corretor do mesmo tenant. A regra é a mesma da
+// leitura, já que a listagem do corretor inclui o pool NÃO atribuído (o
+// repositório filtra `AssignedBrokerID = caller OR AssignedBrokerID = ”`):
+// quem pode reatribuir altera qualquer lead; os demais alteram o próprio ou o
+// ainda não atribuído.
+func canMutateLead(c *gin.Context, l *lead.Lead, provider auth.PermissionProvider) bool {
+	return canReadLead(c, l, provider)
+}
+
+// RequireLeadOwnership valida, ANTES do handler, que o chamador pode agir sobre
+// o lead do path. Aplicado às rotas de mutação para que a checagem exista em um
+// só lugar (e não dependa de cada handler lembrar de fazê-la).
+//
+// Responde 404 quando o lead não existe OU não pertence ao escopo do chamador —
+// não confirma a existência de lead alheio.
+func (h *LeadHandler) RequireLeadOwnership() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id := c.Param("id")
+		if id == "" {
+			c.Next()
+			return
+		}
+		l, err := h.service.GetByID(c.Request.Context(), id)
+		if err != nil || l == nil {
+			response.NotFound(c, "lead not found")
+			c.Abort()
+			return
+		}
+		if !canMutateLead(c, l, h.permissionProvider) {
+			response.NotFound(c, "lead not found")
+			c.Abort()
+			return
+		}
+		// Disponibiliza o agregado para o handler não precisar reler.
+		c.Set("lead_autorizado", l)
+		c.Next()
+	}
+}
+
+func canReadLead(c *gin.Context, l *lead.Lead, provider auth.PermissionProvider) bool {
+	if l == nil {
+		return false
+	}
+	if provider != nil && auth.HasPermission(c, provider, "leads:reassign") {
+		return true
+	}
+	accountID, _ := pkgcontext.GetAccountID(c.Request.Context())
+	if accountID == "" {
+		return false
+	}
+	if l.AssignedBrokerID == "" {
+		return true
+	}
+	return l.AssignedBrokerID == accountID
+}
+
+// respondTenantContextError (B10) devolve 403 quando o serviço falhou por
+// ausência de tenant no contexto e informa se a resposta já foi escrita. Sem
+// isso o chamador sem tenant recebia 404 ("lead not found"), indistinguível de
+// recurso inexistente.
+func respondTenantContextError(c *gin.Context, err error) bool {
+	if errors.Is(err, service.ErrTenantContextRequired) {
+		response.Forbidden(c, "tenant context required")
+		return true
+	}
+	return false
+}
+
 func (h *LeadHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
 	l, err := h.service.GetByID(c.Request.Context(), id)
 	if err != nil {
+		if respondTenantContextError(c, err) {
+			return
+		}
 		response.NotFound(c, err.Error())
+		return
+	}
+	if !canReadLead(c, l, h.permissionProvider) {
+		// 404 (e não 403) de propósito: não confirma a existência do lead alheio.
+		response.NotFound(c, "lead not found")
 		return
 	}
 	c.Header("ETag", formatLeadETag(l))
@@ -951,14 +1069,28 @@ func (h *LeadHandler) GetByID(c *gin.Context) {
 // Sits behind X-Internal-Key auth in the routes layer.
 func (h *LeadHandler) GetByIDInternal(c *gin.Context) {
 	id := c.Param("id")
-	tenantID := c.Query("tenant_id")
-	if tenantID == "" {
-		response.ValidationError(c, "tenant_id is required")
+
+	// SECURITY (achado A3): antes o `tenant_id` era lido do query, validado como
+	// não-vazio e depois IGNORADO (o serviço resolvia o tenant do contexto, que
+	// numa rota interna não existe). Agora o tenant vem da credencial resolvida:
+	// JWT de usuário ⇒ tenant do token; chave de serviço ⇒ tenant explícito,
+	// restrito à allowlist quando configurada.
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
 		return
 	}
-	l, err := h.service.GetByID(c.Request.Context(), id)
-	if err != nil {
-		response.NotFound(c, err.Error())
+
+	l, err := h.service.GetByIDForTenant(c.Request.Context(), tenantID, id)
+	if err != nil || l == nil {
+		response.NotFound(c, "lead not found")
 		return
 	}
 	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
@@ -976,20 +1108,19 @@ func (h *LeadHandler) GetByIDInternal(c *gin.Context) {
 // @Router       /leads/stats [get]
 func (h *LeadHandler) GetStats(c *gin.Context) {
 	// Try to get tenant ID from context
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		// If tenant ID is not available, use account ID as fallback
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
-	userProfile, _ := context.GetUserPermission(c.Request.Context())
-	functionalRole, _ := context.GetFunctionalRole(c.Request.Context())
-	accountID, _ := context.GetAccountID(c.Request.Context())
+	userProfile, _ := pkgcontext.GetUserPermission(c.Request.Context())
+	functionalRole, _ := pkgcontext.GetFunctionalRole(c.Request.Context())
+	accountID, _ := pkgcontext.GetAccountID(c.Request.Context())
 
 	var brokerID string
 	profile := strings.ToLower(strings.TrimSpace(userProfile))
@@ -1010,7 +1141,7 @@ func (h *LeadHandler) GetStats(c *gin.Context) {
 			})
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -1033,19 +1164,19 @@ func (h *LeadHandler) GetStats(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /leads/roulette [get]
 func (h *LeadHandler) GetRouletteConfig(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	config, err := h.rouletteService.GetRoulette(c.Request.Context(), tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -1074,14 +1205,14 @@ func (h *LeadHandler) GetRouletteConfig(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /leads/roulette/unassigned [get]
 func (h *LeadHandler) GetRouletteUnassignedStatus(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	count, err := h.rouletteService.CountUnassignedLeads(c.Request.Context(), tenantID)
@@ -1090,7 +1221,7 @@ func (h *LeadHandler) GetRouletteUnassignedStatus(c *gin.Context) {
 			response.Success(c, "Unassigned leads status retrieved successfully", gin.H{"has_unassigned": false, "count": int64(0)})
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -1111,14 +1242,14 @@ func (h *LeadHandler) GetRouletteUnassignedStatus(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /leads/roulette [put]
 func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	var req lead.UpdateRouletteConfigDTO
@@ -1126,11 +1257,11 @@ func (h *LeadHandler) UpdateRouletteConfig(c *gin.Context) {
 		return
 	}
 
-	actorID, _ := context.GetAccountID(c.Request.Context())
-	actorEmail, _ := context.GetEmail(c.Request.Context())
+	actorID, _ := pkgcontext.GetAccountID(c.Request.Context())
+	actorEmail, _ := pkgcontext.GetEmail(c.Request.Context())
 	config, err := h.rouletteService.UpdateConfig(c.Request.Context(), tenantID, req, service.RouletteActor{ID: actorID, Email: actorEmail})
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -1158,14 +1289,14 @@ type SimulateRouletteRequest struct {
 // @Failure      500  {object}  response.Response
 // @Router       /leads/roulette/simulate [post]
 func (h *LeadHandler) SimulateRoulette(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil || tenantID == "" {
-		accountID, accountErr := context.GetAccountID(c.Request.Context())
-		if accountErr != nil {
-			response.Forbidden(c, "user context required")
-			return
-		}
-		tenantID = accountID
+		// B10 (revisão de permissões de 2026-09-19): não existe fallback de tenant
+		// para o account_id. Em token pessoal (type=individual) o atalho transformava
+		// "sem tenant" em "meu próprio id como tenant" — escopo inventado no cliente
+		// para um recurso que é da empresa. Sem tenant, a resposta é 403.
+		response.Forbidden(c, "tenant context required")
+		return
 	}
 
 	var req SimulateRouletteRequest
@@ -1175,7 +1306,7 @@ func (h *LeadHandler) SimulateRoulette(c *gin.Context) {
 
 	res, err := h.rouletteService.SimulateRoulette(c.Request.Context(), tenantID, req.Stage, req.Count, req.Persist, req.Seed)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -1213,11 +1344,11 @@ func (h *LeadHandler) AddNote(c *gin.Context) {
 		return
 	}
 
-	userID, _ := context.GetAccountID(c.Request.Context())
+	userID, _ := pkgcontext.GetAccountID(c.Request.Context())
 	l.AddHistory(lead.LeadActionNote, userID, req.Content, nil, nil)
 
 	if err := h.service.Update(c.Request.Context(), l); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -1246,7 +1377,7 @@ func (h *LeadHandler) InviteClient(c *gin.Context) {
 		} else if err.Error() == "lead must have an email to be invited" {
 			response.Error(c, 400, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -1282,12 +1413,12 @@ func (h *LeadHandler) ConvertToClient(c *gin.Context) {
 
 	l.ConvertToClient(req.Role, req.ContractID)
 
-	userID, _ := context.GetAccountID(c.Request.Context())
+	userID, _ := pkgcontext.GetAccountID(c.Request.Context())
 	converted := lead.LeadStatusConverted
 	l.AddHistory(lead.LeadActionStatusChanged, userID, "Lead converted to client with role: "+string(req.Role), nil, &converted)
 
 	if err := h.service.Update(c.Request.Context(), l); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -1321,7 +1452,7 @@ func (h *LeadHandler) AcceptAssignment(c *gin.Context) {
 	id := c.Param("id")
 	// O broker_id vem do JWT (account_id do corretor logado) — não
 	// aceitamos via body para evitar spoofing entre corretores.
-	brokerID, _ := context.GetAccountID(c.Request.Context())
+	brokerID, _ := pkgcontext.GetAccountID(c.Request.Context())
 	if brokerID == "" {
 		response.Forbidden(c, "broker identity required")
 		return
@@ -1366,7 +1497,7 @@ func (h *LeadHandler) AcceptAssignment(c *gin.Context) {
 // @Router       /leads/{id}/reject-assignment [post]
 func (h *LeadHandler) RejectAssignment(c *gin.Context) {
 	id := c.Param("id")
-	brokerID, _ := context.GetAccountID(c.Request.Context())
+	brokerID, _ := pkgcontext.GetAccountID(c.Request.Context())
 	if brokerID == "" {
 		response.Forbidden(c, "broker identity required")
 		return
@@ -1417,7 +1548,7 @@ func (h *LeadHandler) RejectAssignment(c *gin.Context) {
 // @Router       /leads/{id}/matched-properties [get]
 func (h *LeadHandler) GetMatchedProperties(c *gin.Context) {
 	id := c.Param("id")
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
 		return
@@ -1459,18 +1590,46 @@ func (h *LeadHandler) GetMatchedProperties(c *gin.Context) {
 // @Success      200  {object}  response.Response{data=[]service.ClientPortalOverviewLead}
 // @Router       /client-portal/overview [get]
 func (h *LeadHandler) GetClientPortalOverview(c *gin.Context) {
-	accountID, err := context.GetAccountID(c.Request.Context())
+	accountID, err := pkgcontext.GetAccountID(c.Request.Context())
 	if err != nil || accountID == "" {
 		response.Forbidden(c, "user context required")
 		return
 	}
-	email, _ := context.GetEmail(c.Request.Context())
+	email, _ := pkgcontext.GetEmail(c.Request.Context())
 	leads, err := h.service.ClientPortalOverview(c.Request.Context(), accountID, email)
 	if err != nil {
 		respondVisitError(c, err)
 		return
 	}
 	response.Success(c, "Client portal overview retrieved", leads)
+}
+
+// GetClientPortalProperties godoc
+// @Summary      Vitrine do cliente (sem negócio aberto)
+// @Description  Imóveis disponíveis das imobiliárias com quem o cliente se relaciona (tenants dos leads dele). Mesmo recorte de disponibilidade e finalidade da busca do negócio.
+// @Tags         client-portal
+// @Produce      json
+// @Security     BearerAuth
+// @Param        listing_type query string false "sale|rent"
+// @Param        limit query int false "Limit"
+// @Success      200 {object} response.Response{data=[]repository.AvailableProperty}
+// @Router       /client-portal/properties [get]
+func (h *LeadHandler) GetClientPortalProperties(c *gin.Context) {
+	accountID, err := pkgcontext.GetAccountID(c.Request.Context())
+	if err != nil || accountID == "" {
+		response.Forbidden(c, "user context required")
+		return
+	}
+	email, _ := pkgcontext.GetEmail(c.Request.Context())
+	listingType := c.Query("listing_type")
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "30"))
+
+	properties, err := h.service.ClientPortalPortfolio(c.Request.Context(), accountID, email, listingType, limit)
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	response.Success(c, "Client portal properties retrieved", properties)
 }
 
 // SetRecommendedProperty godoc
@@ -1490,7 +1649,7 @@ func (h *LeadHandler) OpenDirectChannel(c *gin.Context) {
 			response.NotFound(c, "lead não encontrado")
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Canal aberto", gin.H{"channel_id": channelID})
@@ -1542,11 +1701,16 @@ func (h *LeadHandler) SetRecommendedProperty(c *gin.Context) {
 		return
 	}
 	if err := h.service.SetRecommendedProperty(c.Request.Context(), id, req.PropertyID); err != nil {
-		if err.Error() == "lead not found" {
+		switch {
+		case err.Error() == "lead not found":
 			response.NotFound(c, "lead não encontrado")
-			return
+		case errors.Is(err, service.ErrRecommendedPropertyUnreadable):
+			// Imóvel inexistente, excluído ou de outra imobiliária: a mensagem
+			// diz o que fazer em vez de "erro interno".
+			response.ValidationError(c, "imóvel não encontrado na sua carteira")
+		default:
+			response.InternalError(c, err)
 		}
-		response.InternalServerError(c, err.Error())
 		return
 	}
 	response.Success(c, "Imóvel recomendado com sucesso", nil)
