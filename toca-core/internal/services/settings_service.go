@@ -397,19 +397,50 @@ func (s *SettingsService) UpdatePermissions(ctx context.Context, tenantID string
 	if idStr, ok := req.ID.(string); ok && idStr == "" {
 		req.ID = nil
 	}
-	if !auth.IsValidFunctionalRole(req.DefaultRole) {
-		return &settings.InvalidPermissionMatrixError{UnknownRoles: []string{req.DefaultRole}}
-	}
 
 	// P0.2/A6: validação ESTRITA contra o catálogo canônico. Antes os ids
 	// desconhecidos eram descartados em silêncio (200 "permissions updated") e
 	// as chaves de papel dentro de `Roles` não eram validadas — o operador
 	// salvava uma matriz que o servidor não aplicava, e toggles do frontend
 	// (catálogo divergente) não tinham efeito.
-	catalogIDs := make(map[string]bool, len(auth.PermissionCatalog))
-	for _, catPerm := range auth.PermissionCatalog {
-		catalogIDs[catPerm.ID] = true
+	catalogIDs := settings.CatalogIDs()
+
+	// PERFIS DE ACESSO não são gravados por esta rota.
+	//
+	// A matriz é um documento inteiro (replace): se o PUT trouxesse a lista de
+	// perfis, um cliente que salvasse só a matriz — ou uma versão antiga da tela,
+	// que mandava `{id, name, baseRole, color}` sem permissões — apagaria os
+	// perfis e o acesso de quem os usa. Aqui os perfis PERSISTIDOS são mantidos
+	// como estão; criar/editar/apagar perfil é operação própria e auditada
+	// (`/company-settings/access-profiles`).
+	storedDoc, err := s.permissionsRepo.GetByTenantID(ctx, tenantID)
+	if err != nil {
+		return err
 	}
+	profiles := []settings.CustomRole(nil)
+	if storedDoc != nil {
+		profiles = storedDoc.CustomRoles
+	}
+	if req.CustomRoles != nil && len(req.CustomRoles) != len(profiles) {
+		// Trilha do engano (não erro): o cliente tentou mexer em perfis por uma
+		// rota que não é deles; a lista persistida é a fonte.
+		logger.Warn("permissions update ignored custom roles payload",
+			"event", "settings.permissions_custom_roles_ignored",
+			"tenant_id", tenantID,
+			"payload_profiles", len(req.CustomRoles),
+			"stored_profiles", len(profiles))
+	}
+	req.CustomRoles = profiles
+
+	// O papel padrão de novos usuários pode ser um perfil do tenant — mas só um
+	// que exista: cair num id órfão deixaria todo usuário novo sem permissão
+	// nenhuma logo no primeiro login.
+	if !auth.IsValidFunctionalRole(req.DefaultRole) {
+		if _, ok := settings.FindCustomRole(profiles, req.DefaultRole); !ok {
+			return &settings.InvalidPermissionMatrixError{UnknownRoles: []string{req.DefaultRole}}
+		}
+	}
+
 	validRoles := make(map[string]bool, len(auth.AllFunctionalRoles))
 	for _, role := range auth.AllFunctionalRoles {
 		validRoles[role] = true
@@ -425,15 +456,7 @@ func (s *SettingsService) UpdatePermissions(ctx context.Context, tenantID string
 		return err
 	}
 
-	// A5: invalida o cache dos consumidores. Best-effort de propósito — o
-	// salvamento da matriz não pode falhar porque o Redis está fora; o TTL de
-	// 30 s dos consumidores segue como rede de segurança.
-	if s.permissionsInvalidator != nil {
-		if err := s.permissionsInvalidator.BumpPermissionsVersion(ctx, tenantID); err != nil {
-			logger.Warn("permissions matrix saved but cache invalidation failed",
-				"tenant_id", tenantID, "error", err.Error())
-		}
-	}
+	s.invalidatePermissions(ctx, tenantID, "settings.permissions_updated")
 
 	// Achado M5 (P2): a matriz de permissões É o mapa de autorização do tenant —
 	// sem trilha não há como responder "quem concedeu finance:write a corretor, e
@@ -450,6 +473,19 @@ func (s *SettingsService) UpdatePermissions(ctx context.Context, tenantID string
 	})
 
 	return nil
+}
+
+// invalidatePermissions invalida o cache de permissões dos consumidores e deixa
+// a falha registrada (achado A5). Best-effort de propósito: salvar a matriz não
+// pode falhar porque o Redis está fora; o TTL de 30 s segue como rede.
+func (s *SettingsService) invalidatePermissions(ctx context.Context, tenantID, event string) {
+	if s.permissionsInvalidator == nil {
+		return
+	}
+	if err := s.permissionsInvalidator.BumpPermissionsVersion(ctx, tenantID); err != nil {
+		logger.Warn("permissions saved but cache invalidation failed",
+			"event", event, "tenant_id", tenantID, "error", err.Error())
+	}
 }
 
 // WithPermissionsInvalidator injeta o invalidador de cache (achado A5).
@@ -469,14 +505,20 @@ func (s *SettingsService) GetDefaultRole(ctx context.Context, tenantID string) (
 	return result.DefaultRole, nil
 }
 
-// GetEffectivePermissions devolve as permissões do papel para o tenant.
+// GetEffectivePermissions devolve as permissões EFETIVAS do papel (ou perfil de
+// acesso) para o tenant.
 //
-// FONTE DE DECISÃO ÚNICA (achado A5): usa `settings.EffectivePermissionsForRole`,
-// a mesma regra que o middleware aplica em `RequirePermission`. Antes havia um
+// FONTE DE DECISÃO ÚNICA (achado A5): usa `settings.RolePermissionsFor`, a mesma
+// regra que o middleware aplica em `RequirePermission`. Antes havia um
 // curto-circuito `functional_role == "admin"` → catálogo inteiro, que fazia a
 // tela mostrar permissões que o enforcement negava (quando o tenant salvava
 // `admin: false` numa linha). Bypass de root continua existindo, mas no eixo de
 // PERFIL (`IsRootProfile`), antes de qualquer consulta à matriz.
+//
+// Perfil de acesso personalizado (Configurações → Permissões) entra por aqui
+// também: o `functional_role` do membro pode ser o id de um perfil do tenant, e
+// quem concede é o conjunto do próprio perfil. Id de perfil que não existe mais
+// devolve lista VAZIA (fail-closed) — nunca herda o `baseRole`.
 func (s *SettingsService) GetEffectivePermissions(ctx context.Context, tenantID, functionalRole string) ([]string, error) {
 	result, err := s.permissionsRepo.GetByTenantID(ctx, tenantID)
 	if err != nil {
@@ -484,11 +526,13 @@ func (s *SettingsService) GetEffectivePermissions(ctx context.Context, tenantID,
 	}
 
 	var stored []settings.Permission
+	var profiles []settings.CustomRole
 	if result != nil {
 		stored = result.Permissions
+		profiles = result.CustomRoles
 	}
 
-	return settings.EffectivePermissionsForRole(stored, functionalRole), nil
+	return settings.RolePermissionsFor(stored, profiles, functionalRole), nil
 }
 
 // Notifications

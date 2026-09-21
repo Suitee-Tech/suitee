@@ -2,7 +2,6 @@ package settings
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -31,51 +30,41 @@ func (e *InvalidPermissionMatrixError) Error() string {
 	return "matriz de permissões inválida — " + strings.Join(parts, "; ")
 }
 
-// NormalizePermissionMatrix valida a matriz contra o catálogo canônico,
-// preenchendo os papéis ausentes com `false` e devolvendo erro quando há ids ou
-// papéis fora do catálogo.
-func NormalizePermissionMatrix(
-	perms []Permission,
-	catalogIDs map[string]bool,
-	validRoles map[string]bool,
-	allRoles []string,
-) ([]Permission, error) {
-	unknownIDs := map[string]bool{}
-	unknownRoles := map[string]bool{}
-
-	out := make([]Permission, 0, len(perms))
-	for _, p := range perms {
-		if !catalogIDs[p.ID] {
-			unknownIDs[p.ID] = true
-			continue
-		}
-		roles := make(map[string]bool, len(allRoles))
-		for _, role := range allRoles {
-			roles[role] = p.Roles[role] // ausente => false
-		}
-		for role := range p.Roles {
-			if !validRoles[role] {
-				unknownRoles[role] = true
-			}
-		}
-		p.Roles = roles
-		out = append(out, p)
-	}
-
-	if len(unknownIDs) > 0 || len(unknownRoles) > 0 {
-		return nil, &InvalidPermissionMatrixError{
-			UnknownPermissionIDs: sortedKeys(unknownIDs),
-			UnknownRoles:         sortedKeys(unknownRoles),
-		}
-	}
-	return out, nil
+// InvalidAccessProfileError indica que o payload trouxe perfis de acesso
+// personalizados inválidos. Como a matriz, ele é erro do CLIENTE (400) com a
+// lista do que não bate — nunca descarte silencioso: um perfil salvo pela
+// metade apareceria na tela como se concedesse o que não concede.
+type InvalidAccessProfileError struct {
+	InvalidIDs           []string
+	DuplicatedIDs        []string
+	MissingNames         []string
+	UnknownBaseRoles     []string
+	UnknownPermissionIDs []string
 }
 
-func sortedKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
+func (e *InvalidAccessProfileError) Error() string {
+	parts := make([]string, 0, 5)
+	if len(e.InvalidIDs) > 0 {
+		parts = append(parts, fmt.Sprintf("ids inválidos (precisam do prefixo reservado de perfil): %s", strings.Join(e.InvalidIDs, ", ")))
 	}
-	sort.Strings(out)
-	return out
+	if len(e.DuplicatedIDs) > 0 {
+		parts = append(parts, fmt.Sprintf("perfis repetidos: %s", strings.Join(e.DuplicatedIDs, ", ")))
+	}
+	if len(e.MissingNames) > 0 {
+		parts = append(parts, fmt.Sprintf("perfis sem nome: %s", strings.Join(e.MissingNames, ", ")))
+	}
+	if len(e.UnknownBaseRoles) > 0 {
+		parts = append(parts, fmt.Sprintf("perfis base desconhecidos: %s", strings.Join(e.UnknownBaseRoles, ", ")))
+	}
+	if len(e.UnknownPermissionIDs) > 0 {
+		parts = append(parts, fmt.Sprintf("permissões desconhecidas: %s", strings.Join(e.UnknownPermissionIDs, ", ")))
+	}
+	return "perfis de acesso inválidos — " + strings.Join(parts, "; ")
+}
+
+// ErrAccessProfileNotFound — perfil inexistente no tenant (404 no handler).
+type ErrAccessProfileNotFound struct{ ID string }
+
+func (e *ErrAccessProfileNotFound) Error() string {
+	return fmt.Sprintf("perfil de acesso não encontrado: %s", e.ID)
 }
