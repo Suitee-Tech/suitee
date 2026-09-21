@@ -1,0 +1,14 @@
+== identidade do cliente do portal (conta 5b11063c-a7df-4a2e-b1fd-cfe9cdab31e6)
+== A) GET /client-portal/channels (a lista da tela Mensagens)
+status=200
+{"id":"b78b1caf-8f2b-4bcb-8fe2-2438c9f0468f","name":"Anúncio Marcelo","type":"direct","participants":["c7f105dd-3e68-435b-a4cc-ea456ea52551","4de1b561-919b-45b8-ad01-432859a7c57a"]}
+== B) GET /channels/b78b1caf-8f2b-4bcb-8fe2-2438c9f0468f/messages (o histórico da conversa)
+status=200
+{"sender_id":"c7f105dd-3e68-435b-a4cc-ea456ea52551","content":"Bom dia, Marcelo. Podemos anunciar seu imóvel?","sent_at":"2026-09-21T00:19:59.328451754Z"}
+== C) POST /channels/b78b1caf-8f2b-4bcb-8fe2-2438c9f0468f/read (autorização de participante)
+status=200
+{"success":true,"message":"Messages marked as read","statusCode":200,"data":null}
+== D) estado do canal no banco (cura da identidade)
+["5b11063c-a7df-4a2e-b1fd-cfe9cdab31e6", "c7f105dd-3e68-435b-a4cc-ea456ea52551"]
+== limpeza
+removido 7681bdfb-01ad-4d45-bec6-d92916673273

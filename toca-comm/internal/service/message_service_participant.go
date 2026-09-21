@@ -25,6 +25,12 @@ var ErrParticipantNotInTenant = errors.New("participant does not belong to this 
 // novo participante precisa pertencer ao tenant do canal (lead por id/AccountID
 // ou corretor — as mesmas fontes que resolvem perfis de participantes); (c) a
 // escrita carrega o tenant do canal resolvido.
+//
+// Identidade (incidente "lead convidado não vê a mensagem do corretor",
+// 2026-09-21): o painel da imobiliária adiciona o LEAD, mas o portal autentica
+// pela CONTA do cliente. O participante é traduzido para a conta quando ela já
+// existe (canonicalParticipant); sem conta (cliente ainda não convidado) o lead
+// é aceito e reconhecido depois, na autorização.
 func (s *MessageService) AddParticipant(ctx context.Context, channelID, participantID string) error {
 	tenantID, err := pkgcontext.GetTenantID(ctx)
 	if err != nil {
@@ -42,7 +48,12 @@ func (s *MessageService) AddParticipant(ctx context.Context, channelID, particip
 		return err
 	}
 
-	allowed, err := s.repo.AccountBelongsToTenant(ctx, ch.TenantID, participantID)
+	canonicalID, err := s.canonicalParticipant(ctx, ch.TenantID, participantID)
+	if err != nil {
+		return err
+	}
+
+	allowed, err := s.repo.AccountBelongsToTenant(ctx, ch.TenantID, canonicalID)
 	if err != nil {
 		return fmt.Errorf("failed to validate participant: %w", err)
 	}
@@ -50,14 +61,18 @@ func (s *MessageService) AddParticipant(ctx context.Context, channelID, particip
 		return fmt.Errorf("%w: %s", ErrParticipantNotInTenant, participantID)
 	}
 
-	// Check if already in channel
+	// Check if already in channel — nas duas identidades: com o lead já presente
+	// (canal anterior ao convite) e com a conta, a adição é no-op depois da cura.
 	for _, p := range ch.Participants {
-		if p == participantID {
+		if p == canonicalID {
 			return nil // Already a participant
+		}
+		if p == participantID && canonicalID != participantID {
+			return nil
 		}
 	}
 
-	ch.Participants = append(ch.Participants, participantID)
+	ch.Participants = append(ch.Participants, canonicalID)
 	err = s.repo.UpdateChannelParticipants(ctx, channelID, ch.TenantID, ch.Participants)
 	if err != nil {
 		return err
@@ -67,10 +82,10 @@ func (s *MessageService) AddParticipant(ctx context.Context, channelID, particip
 		// Broadcast to all participants (including the new one)
 		s.hub.BroadcastEvent(ch.TenantID, ch.Participants, "participant_added", map[string]interface{}{
 			"channel_id":     channelID,
-			"participant_id": participantID,
+			"participant_id": canonicalID,
 		})
 		// For the new participant, they also need to know the channel exists
-		s.hub.BroadcastEvent(ch.TenantID, []string{participantID}, "channel_created", ch)
+		s.hub.BroadcastEvent(ch.TenantID, []string{canonicalID}, "channel_created", ch)
 	}
 
 	return nil

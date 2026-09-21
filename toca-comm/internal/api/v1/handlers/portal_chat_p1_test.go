@@ -47,6 +47,11 @@ type chatRepo struct {
 	// participantWrites registra as escritas de participantes (canal, tenant,
 	// lista) para provar que uma adição recusada não toca o banco.
 	participantWrites []participantWrite
+	// leadsByAccount / accountsByLead simulam o vínculo lead ↔ conta do portal
+	// (`crm.leads.AccountID`) usado para casar o canal nomeado pelo lead com a
+	// conta autenticada.
+	leadsByAccount map[string][]string
+	accountsByLead map[string]string
 }
 
 type participantWrite struct {
@@ -79,19 +84,46 @@ func (r *chatRepo) GetChannelByID(_ context.Context, id string) (*message.Channe
 	return ch, nil
 }
 
-// GetChannelForParticipant só devolve o canal se o account id estiver na lista
-// de participantes — o repositório real faz o mesmo no WHERE.
-func (r *chatRepo) GetChannelForParticipant(_ context.Context, id, accountID string) (*message.Channel, error) {
+// GetChannelForParticipant só devolve o canal se ALGUMA identidade do chamador
+// estiver na lista de participantes — o repositório real faz o mesmo no WHERE.
+func (r *chatRepo) GetChannelForParticipant(_ context.Context, id string, participantIDs []string) (*message.Channel, error) {
 	ch, ok := r.channels[id]
-	if !ok || accountID == "" {
+	if !ok || len(participantIDs) == 0 {
 		return nil, fmt.Errorf("channel not found: %w", message.ErrChannelNotFound)
 	}
-	for _, p := range ch.Participants {
-		if p == accountID {
-			return ch, nil
+	for _, participantID := range participantIDs {
+		for _, p := range ch.Participants {
+			if p == participantID {
+				return ch, nil
+			}
 		}
 	}
 	return nil, fmt.Errorf("channel not found: %w", message.ErrChannelNotFound)
+}
+
+// LeadIDsForAccount simula a leitura do vínculo lead → conta do portal
+// (`crm.leads.AccountID`): um canal aberto pelo painel nomeia o lead, e o
+// cliente do portal autentica pela conta.
+func (r *chatRepo) LeadIDsForAccount(_ context.Context, _, accountID string) ([]string, error) {
+	return r.leadsByAccount[accountID], nil
+}
+
+func (r *chatRepo) ClientAccountForLead(_ context.Context, _, leadID string) (string, error) {
+	return r.accountsByLead[leadID], nil
+}
+
+func (r *chatRepo) ReplaceChannelParticipant(_ context.Context, _, _, fromID, toID string) error {
+	for _, ch := range r.channels {
+		healed := []string{}
+		for _, p := range ch.Participants {
+			if p == fromID {
+				p = toID
+			}
+			healed = append(healed, p)
+		}
+		ch.Participants = healed
+	}
+	return nil
 }
 
 func (r *chatRepo) GetMessages(_ context.Context, channelID, tenantID string, _, _ int) ([]*message.Message, int, error) {
@@ -108,7 +140,7 @@ func (r *chatRepo) GetMessages(_ context.Context, channelID, tenantID string, _,
 	return out, len(out), nil
 }
 
-func (r *chatRepo) ListChannelsByParticipant(_ context.Context, tenantID, participantID string) ([]*message.Channel, error) {
+func (r *chatRepo) ListChannelsByParticipant(_ context.Context, tenantID string, participantIDs []string) ([]*message.Channel, error) {
 	r.lastParticipantTenant = tenantID
 	out := []*message.Channel{}
 	for _, ch := range r.channels {
@@ -116,9 +148,11 @@ func (r *chatRepo) ListChannelsByParticipant(_ context.Context, tenantID, partic
 			continue
 		}
 		for _, p := range ch.Participants {
-			if p == participantID {
-				out = append(out, ch)
-				break
+			for _, participantID := range participantIDs {
+				if p == participantID {
+					out = append(out, ch)
+					break
+				}
 			}
 		}
 	}

@@ -14,6 +14,27 @@ import (
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
 
+// leadTenantsRepo é o dublê do repositório de leads usado pela lista de canais
+// do portal (`ClientLeadTenants`): o vínculo cliente ↔ imobiliária que existe
+// pelo ATENDIMENTO, sem negócio nenhum.
+type leadTenantsRepo struct {
+	byAccount map[string][]string
+	err       error
+}
+
+func (r *leadTenantsRepo) GetInterest(context.Context, string, string) (interface{}, error) {
+	return nil, nil
+}
+
+func (r *leadTenantsRepo) Exists(context.Context, string, string) (bool, error) { return false, nil }
+
+func (r *leadTenantsRepo) ClientLeadTenants(_ context.Context, accountID string) ([]string, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+	return r.byAccount[accountID], nil
+}
+
 // P1/A3+A9 — a lista de canais do portal passa a ser tenant-scoped.
 //
 // O `ListChannelsByParticipant` do toca-comm era `?participant=` sem tenant
@@ -89,10 +110,12 @@ func TestListMyChannelsQueriesOnlyTenantsFromTheClientsDeals(t *testing.T) {
 	}
 }
 
-// Sem negócio, nenhuma consulta ao toca-comm — e nenhuma lista cross-tenant.
-func TestListMyChannelsWithoutDealsDoesNotQueryComm(t *testing.T) {
+// Sem negócio E sem atendimento, nenhuma consulta ao toca-comm — e nenhuma lista
+// cross-tenant.
+func TestListMyChannelsWithoutAnyRelationshipDoesNotQueryComm(t *testing.T) {
 	t.Setenv("COMM_SERVICE_URL", "http://comm.test")
 	repo := newInMemoryDealRepo()
+	leadRepo := &leadTenantsRepo{byAccount: map[string][]string{}}
 
 	called := false
 	comm := clients.NewCommClient()
@@ -101,7 +124,7 @@ func TestListMyChannelsWithoutDealsDoesNotQueryComm(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"success":true,"data":[]}`)), Header: make(http.Header)}, nil
 	})
 
-	svc := &DealService{repo: repo, commClient: comm}
+	svc := &DealService{repo: repo, leadRepo: leadRepo, commClient: comm}
 	channels, err := svc.ListMyChannels(context.Background(), "acc-sem-negocio")
 	if err != nil {
 		t.Fatalf("ListMyChannels: %v", err)
@@ -111,6 +134,75 @@ func TestListMyChannelsWithoutDealsDoesNotQueryComm(t *testing.T) {
 	}
 	if len(channels) != 0 {
 		t.Fatalf("esperava lista vazia, veio %+v", channels)
+	}
+}
+
+// Incidente "corretor inicia a mensagem com o lead e o cliente convidado não vê
+// nada no portal" (2026-09-21): sem NEGÓCIO nenhum, o vínculo do cliente com a
+// imobiliária existe só no ATENDIMENTO (lead do proprietário). Derivar os
+// tenants apenas de `deal.deals` fazia a lista sair vazia sem sequer consultar o
+// toca-comm — a conversa do corretor ficava invisível para o dono.
+func TestListMyChannelsDerivesTenantsFromTheClientsLeads(t *testing.T) {
+	t.Setenv("COMM_SERVICE_URL", "http://comm.test")
+	t.Setenv("INTERNAL_API_KEY", "test-key")
+	const account = "5b11063c-a7df-4a2e-b1fd-cfe9cdab31e6"
+	const leadID = "4de1b561-919b-45b8-ad01-432859a7c57a"
+	tenantDaImobiliaria := "de1c7bb5-b93f-4d4d-86e7-9430f94c404b"
+
+	// Nenhum negócio: só o atendimento (lead) liga o cliente à imobiliária.
+	repo := newInMemoryDealRepo()
+	repo.partyAccountID = account
+	leadRepo := &leadTenantsRepo{byAccount: map[string][]string{account: {tenantDaImobiliaria}}}
+
+	var paths []string
+	comm := clients.NewCommClient()
+	comm.BaseClient.HTTPClient.Transport = portalVisitTransport(func(r *http.Request) (*http.Response, error) {
+		paths = append(paths, r.URL.Path+"?"+r.URL.RawQuery)
+		if got := r.URL.Query().Get("tenant_id"); got != tenantDaImobiliaria {
+			t.Errorf("tenant consultado = %q, esperado %q", got, tenantDaImobiliaria)
+		}
+		if got := r.URL.Query().Get("participant"); got != account {
+			t.Errorf("participante consultado = %q, esperado a conta do portal %q", got, account)
+		}
+		// O canal existe e nomeia o LEAD: quem traduz lead → conta é o toca-comm.
+		body, _ := json.Marshal(map[string]any{
+			"success": true,
+			"data": []map[string]any{{
+				"id":           "canal-anuncio-marcelo",
+				"tenant_id":    tenantDaImobiliaria,
+				"name":         "Anúncio Marcelo",
+				"type":         "direct",
+				"participants": []string{"c7f105dd-3e68-435b-a4cc-ea456ea52551", leadID},
+				"updated_at":   "2026-09-21T00:19:59Z",
+			}},
+		})
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: make(http.Header)}, nil
+	})
+
+	svc := &DealService{repo: repo, leadRepo: leadRepo, commClient: comm}
+	channels, err := svc.ListMyChannels(context.Background(), account)
+	if err != nil {
+		t.Fatalf("ListMyChannels: %v", err)
+	}
+
+	if len(paths) != 1 {
+		t.Fatalf("esperava 1 consulta (tenant do atendimento), veio %d: %v", len(paths), paths)
+	}
+	if len(channels) != 1 || channels[0].ID != "canal-anuncio-marcelo" {
+		t.Fatalf("conversa do corretor não chegou ao portal: %+v", channels)
+	}
+}
+
+// Falha ao ler os ATENDIMENTOS não pode virar "você não tem canais" quando ela é
+// a única explicação para a lista vazia.
+func TestListMyChannelsSurfacesLeadReadFailureWhenNothingElseExplains(t *testing.T) {
+	t.Setenv("COMM_SERVICE_URL", "http://comm.test")
+	repo := newInMemoryDealRepo()
+	leadRepo := &leadTenantsRepo{err: context.DeadlineExceeded}
+
+	svc := &DealService{repo: repo, leadRepo: leadRepo, commClient: clients.NewCommClient()}
+	if _, err := svc.ListMyChannels(context.Background(), "acc-cliente"); err == nil {
+		t.Fatal("falha ao ler os atendimentos foi apresentada como lista vazia")
 	}
 }
 
