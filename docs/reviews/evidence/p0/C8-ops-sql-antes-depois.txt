@@ -1,0 +1,20 @@
+SQL GetByID — ANTES (HEAD) vs DEPOIS (working tree)
+
+### ops/inspection — ANTES (git show HEAD:toca-ops/internal/repositories/postgres/inspection_repository.go)
+    35:	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.inspections WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+    92:	query := fmt.Sprintf("SELECT metadata FROM ops.inspections %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+### ops/inspection — DEPOIS (inspection_repository.go)
+    38:const inspectionGetByIDQuery = `SELECT metadata FROM ops.inspections WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`
+
+### ops/maintenance — ANTES (git show HEAD:toca-ops/internal/repositories/postgres/maintenance_repository.go)
+    35:	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.maintenance WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+    90:	query := fmt.Sprintf("SELECT metadata FROM ops.maintenance %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+### ops/maintenance — DEPOIS (maintenance_repository.go)
+    36:const maintenanceGetByIDQuery = `SELECT metadata FROM ops.maintenance WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`
+
+### ops/key — ANTES (git show HEAD:toca-ops/internal/repositories/postgres/key_repository.go)
+    35:	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.keys WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+    110:	query := fmt.Sprintf("SELECT metadata FROM ops.keys %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+### ops/key — DEPOIS (key_repository.go)
+    36:const keyGetByIDQuery = `SELECT metadata FROM ops.keys WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`
+

@@ -210,9 +210,9 @@ type WebhookPayload struct {
 }
 
 type WebhookEvent struct {
-	Name       string    `json:"name"`         // "sign", "auto_close", "refusal", ...
-	OccurredAt time.Time `json:"occurred_at"`  // RFC3339
-	DeliveryID string    `json:"delivery_id"`  // optional dedup key
+	Name       string    `json:"name"`        // "sign", "auto_close", "refusal", ...
+	OccurredAt time.Time `json:"occurred_at"` // RFC3339
+	DeliveryID string    `json:"delivery_id"` // optional dedup key
 	Data       any       `json:"data,omitempty"`
 }
 
@@ -230,12 +230,12 @@ type WebhookDocument struct {
 }
 
 type WebhookSigner struct {
-	Key             string  `json:"key"`             // matches our ClicksignSignerKey
-	Email           string  `json:"email,omitempty"`
-	Name            string  `json:"name,omitempty"`
-	SignAt          *string `json:"sign_at,omitempty"`
-	RefusedReason   string  `json:"refused_reason,omitempty"`
-	EvidenceURL     string  `json:"evidence_url,omitempty"`
+	Key           string  `json:"key"` // matches our ClicksignSignerKey
+	Email         string  `json:"email,omitempty"`
+	Name          string  `json:"name,omitempty"`
+	SignAt        *string `json:"sign_at,omitempty"`
+	RefusedReason string  `json:"refused_reason,omitempty"`
+	EvidenceURL   string  `json:"evidence_url,omitempty"`
 }
 
 // APIError é o erro tipado retornado pelo client quando a Clicksign responde

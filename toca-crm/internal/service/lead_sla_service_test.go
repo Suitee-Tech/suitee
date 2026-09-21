@@ -27,7 +27,7 @@ func (r *captureRepo) Update(_ context.Context, l *lead.Lead) error {
 	return nil
 }
 
-func (r *captureRepo) GetByID(_ context.Context, _ string) (*lead.Lead, error) {
+func (r *captureRepo) GetByID(_ context.Context, _, _ string) (*lead.Lead, error) {
 	if r.existing == nil {
 		return &lead.Lead{}, nil
 	}

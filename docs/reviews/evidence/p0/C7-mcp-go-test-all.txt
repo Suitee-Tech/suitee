@@ -1,0 +1,28 @@
+=== C7 toca-mcp — comando pedido: go build ./... && go test ./... ===
+$ cd /Users/macbookair/toca/toca-mcp && go build ./... && go test ./...
+
+--- go build ./... ---
+BUILD EXIT=0 (sem saída)
+
+--- go test ./... ---
+ok  	toca-mcp	1.256s
+TEST EXIT=0
+
+--- go vet ./... ---
+VET EXIT=0 (sem saída)
+
+--- gofmt -l . (vazio = formatado) ---
+
+--- git status toca-mcp/ ---
+ M toca-mcp/env.example
+ M toca-mcp/go.mod
+ M toca-mcp/go.sum
+ M toca-mcp/main.go
+?? toca-mcp/auth_test.go
+
+--- build no modo do Dockerfile (GOWORK=off GOFLAGS=-mod=readonly) ---
+$ cd /Users/macbookair/toca/toca-mcp && GOWORK=off GOFLAGS=-mod=readonly go build -o /tmp/toca-mcp-server main.go
+BUILD EXIT=0 (sem saída)
+
+$ GOWORK=off GOFLAGS=-mod=readonly go vet ./...
+VET EXIT=0 (sem saída)

@@ -143,6 +143,10 @@ func (s *WithdrawalService) Approve(ctx context.Context, tenantID, id, actor str
 		if w.Status != withdrawal.StatusPending {
 			return withdrawal.ErrNotPending
 		}
+		// P1/A13 — criador ≠ aprovador.
+		if err := requireDistinctRequesterAndApprover(ctx, w.RequestedBy, actor); err != nil {
+			return err
+		}
 
 		// Serializa o check-and-reserve por tenant para fechar a corrida entre
 		// dois approves concorrentes observando o mesmo saldo disponível.
@@ -212,6 +216,10 @@ func (s *WithdrawalService) Settle(ctx context.Context, tenantID, id, actor, ext
 		}
 		if w.Status != withdrawal.StatusApproved {
 			return withdrawal.ErrNotApproved
+		}
+		// P1/A13 — pagador ≠ aprovador.
+		if err := requireDistinctApproverAndPayer(ctx, w.ApprovedBy, actor); err != nil {
+			return err
 		}
 
 		if s.journalService != nil {

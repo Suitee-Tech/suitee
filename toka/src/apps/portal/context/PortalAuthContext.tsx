@@ -59,6 +59,10 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           return;
         }
 
+        // P2/M18: o access token não é mais persistido, mas a restauração NÃO
+        // pode depender do hint: o cookie HttpOnly é a fonte de verdade. Sem
+        // cookie, o /auth/me devolve 401 e o interceptor tenta o refresh uma vez
+        // (silencioso nesta chamada), terminando no estado não autenticado.
         await fetchUserData({ silent: true });
       } catch (e) {
         notifyApiError(e, { context: "Carregar usuário do portal", silent: true });

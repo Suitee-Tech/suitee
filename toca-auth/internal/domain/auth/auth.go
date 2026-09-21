@@ -133,6 +133,19 @@ func (r *AddUserRequest) Validate() error {
 	return validate.Struct(r)
 }
 
+// UpdateMemberRequest — P2/M6+M7: alteração de papel/perfil e desativação de um
+// vínculo existente. Todos os campos são opcionais (ponteiro/string vazia = não
+// mexe), e a validação de valor é feita no serviço contra o catálogo de papéis
+// (pkg/auth) e a allowlist de perfis — porque depende também de QUEM chama.
+type UpdateMemberRequest struct {
+	// FunctionalRole é o papel de catálogo (admin, gestor, corretor, ...).
+	FunctionalRole string `json:"functional_role"`
+	// Profile é o nível de acesso na empresa (member, viewer, admin).
+	Profile string `json:"profile"`
+	// IsActive — nil não mexe; false suspende o vínculo; true reativa.
+	IsActive *bool `json:"is_active"`
+}
+
 // ValidatePasswordComplexity enforces minimum password strength requirements:
 // at least 8 characters, 1 uppercase, 1 lowercase, 1 digit, 1 special character.
 func ValidatePasswordComplexity(password string) error {

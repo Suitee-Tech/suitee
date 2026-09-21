@@ -173,10 +173,6 @@ export const forgotPassword = async (email: string): Promise<void> => {
   await api.post('/auth/forgot-password', { email });
 };
 
-export const resetPassword = async (token: string, password: string): Promise<void> => {
-  await api.post('/auth/reset-password', { token, new_password: password, confirm_password: password });
-};
-
 export const resetPasswordWithRecoverySession = async (accessToken: string, refreshToken: string, password: string): Promise<void> => {
   const { error: sessionError } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
   if (sessionError) throw sessionError;
@@ -222,15 +218,6 @@ export const getRecoverySessionFromUrl = async (): Promise<{ accessToken: string
     return { accessToken, refreshToken };
   }
   return null;
-};
-
-export const verifyResetToken = async (token: string): Promise<boolean> => {
-  try {
-    await api.get(`/auth/reset-password/verify?token=${token}`);
-    return true;
-  } catch (error) {
-    return false;
-  }
 };
 
 export const getInvitation = async (token: string): Promise<any> => {

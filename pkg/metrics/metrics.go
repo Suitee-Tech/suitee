@@ -73,19 +73,23 @@ func formatBusinessLabels(base, extra map[string]string) string {
 }
 
 var (
-	requestCounts          sync.Map
-	requestDuration        sync.Map
-	circuitBreakerState    sync.Map
-	dlqMessagesTotal       sync.Map
-	outboxPublishErrors    sync.Map     // event_name -> *atomic.Uint64
-	outboxFailedTotal      sync.Map     // event_name -> *atomic.Uint64 (events that hit MaxOutboxAttempts)
-	outboxPendingGauge     atomic.Int64 // current pending rows in events.outbox_events
-	outboxFailedGauge      atomic.Int64 // current FAILED rows in events.outbox_events
-	dlqPendingGauge        atomic.Int64 // current rows in events.dlq_events without replayed_at
-	reconciliationRuns     atomic.Uint64 // total proactive reconciliation sweeps completed
-	reconciliationFixed    atomic.Uint64 // total projections re-applied across all runs
-	reconciliationErrors   atomic.Uint64 // total per-row errors across all runs
-	danglingLeadRefs       atomic.Int64  // deals whose owner_id/customer_id no longer resolves to crm.leads
+	requestCounts       sync.Map
+	requestDuration     sync.Map
+	circuitBreakerState sync.Map
+	dlqMessagesTotal    sync.Map
+	outboxPublishErrors sync.Map      // event_name -> *atomic.Uint64
+	outboxFailedTotal   sync.Map      // event_name -> *atomic.Uint64 (events that hit MaxOutboxAttempts)
+	outboxPendingGauge  atomic.Int64  // current pending rows in events.outbox_events
+	outboxFailedGauge   atomic.Int64  // current FAILED rows in events.outbox_events
+	dlqPendingGauge     atomic.Int64  // current rows in events.dlq_events without replayed_at
+	reconciliationRuns  atomic.Uint64 // total proactive reconciliation sweeps completed
+	// rlsBackstopActive — 1 quando o pool de aplicação está sujeito a RLS e 0
+	// quando ele bypassa (achado M1). Publicado no boot por pkg/database para
+	// que "o RLS não protege nada" seja alertável, e não só um log.
+	rlsBackstopActive    atomic.Int64
+	reconciliationFixed  atomic.Uint64 // total projections re-applied across all runs
+	reconciliationErrors atomic.Uint64 // total per-row errors across all runs
+	danglingLeadRefs     atomic.Int64  // deals whose owner_id/customer_id no longer resolves to crm.leads
 
 	// Audit P1 — signer drift detection counter, keyed by tenant only
 	// (deal_id would explode cardinality). Incremented every time a
@@ -110,11 +114,11 @@ var (
 	// answer "is the bucket draining the queue?" and "how often do we
 	// fall back to Clicksign URLs?". Cardinality is bounded (reasons
 	// are a fixed enum, no tenant labels), so safe to keep counter-shaped.
-	signedPdfPersistSucceeded atomic.Uint64                 // total signed PDFs successfully persisted
-	signedPdfPersistFailed    sync.Map                      // reason -> *atomic.Uint64
-	signedPdfFallbackClicksign atomic.Uint64                // times GetDownloadURL returned the external URL because the local copy was missing
-	signedPdfBackfillRuns      atomic.Uint64                // BackfillUnstoredSignedPDFs invocations
-	signedPdfBackfillRecovered atomic.Uint64                // total docs successfully re-persisted across backfill runs
+	signedPdfPersistSucceeded  atomic.Uint64 // total signed PDFs successfully persisted
+	signedPdfPersistFailed     sync.Map      // reason -> *atomic.Uint64
+	signedPdfFallbackClicksign atomic.Uint64 // times GetDownloadURL returned the external URL because the local copy was missing
+	signedPdfBackfillRuns      atomic.Uint64 // BackfillUnstoredSignedPDFs invocations
+	signedPdfBackfillRecovered atomic.Uint64 // total docs successfully re-persisted across backfill runs
 
 	// Roleta de Leads P1 — assignment outcomes by tenant, method, and result.
 	// Outcomes: ok | no_eligible | cas_exhausted | error. Cardinality is
@@ -278,6 +282,10 @@ func Handler() gin.HandlerFunc {
 			_, _ = c.Writer.WriteString(fmt.Sprintf("events_outbox_failed_total{event=\"%s\"} %d\n", escapeLabelValue(event), n))
 			return true
 		})
+
+		_, _ = c.Writer.WriteString("# HELP database_rls_backstop_active 1 when the application pool is subject to RLS policies, 0 when its role bypasses RLS (policies are inert).\n")
+		_, _ = c.Writer.WriteString("# TYPE database_rls_backstop_active gauge\n")
+		_, _ = c.Writer.WriteString(fmt.Sprintf("database_rls_backstop_active %d\n", rlsBackstopActive.Load()))
 
 		_, _ = c.Writer.WriteString("# HELP events_outbox_pending Current number of events in events.outbox_events with status='PENDING' (refreshed each drainer cycle).\n")
 		_, _ = c.Writer.WriteString("# TYPE events_outbox_pending gauge\n")
@@ -531,6 +539,17 @@ func IncOutboxPublishError(event string) {
 // before manual replay.
 func IncOutboxFailed(event string) {
 	incEventCounter(&outboxFailedTotal, event)
+}
+
+// SetRLSBackstopActive publica se o pool de aplicação está sujeito a RLS
+// (1) ou se conecta com um role que o ignora (0). Achado M1: sem isso o único
+// sinal de que as políticas são inertes era uma linha de log no boot.
+func SetRLSBackstopActive(active bool) {
+	if active {
+		rlsBackstopActive.Store(1)
+		return
+	}
+	rlsBackstopActive.Store(0)
 }
 
 // SetOutboxPending updates the gauge of currently pending outbox rows.

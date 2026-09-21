@@ -1,4 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Channel, UIMessage } from '../hooks/usePortalChannels';
 import { PortalMessages } from './PortalMessages';
@@ -100,7 +102,7 @@ describe('PortalMessages', () => {
   });
 
   it('presents the broker-facing conversation and exposes the same message actions as the admin chat', () => {
-    render(<PortalMessages />);
+    render(page());
 
     expect(screen.getAllByText('Maria Corretora').length).toBeGreaterThan(0);
     expect(screen.queryByText('Conversa com Cliente do Portal')).not.toBeInTheDocument();
@@ -113,7 +115,7 @@ describe('PortalMessages', () => {
   });
 
   it('replies, emits typing and sends with Enter', async () => {
-    render(<PortalMessages />);
+    render(page());
     fireEvent.click(screen.getByRole('button', { name: 'Ações da mensagem' }));
     fireEvent.click(screen.getByRole('button', { name: 'Responder' }));
 
@@ -143,7 +145,7 @@ describe('PortalMessages', () => {
       sent_at: '2026-09-06T13:00:00.000Z',
       _status: 'sent',
     }];
-    render(<PortalMessages />);
+    render(page());
 
     const row = screen.getByText('Enviei meus documentos').closest('.group') as HTMLElement;
     expect(row).toHaveClass('justify-end');
@@ -173,7 +175,7 @@ describe('PortalMessages', () => {
       sent_at: '2026-09-06T13:00:00.000Z',
       _status: 'sent',
     }];
-    render(<PortalMessages />);
+    render(page());
 
     const row = screen.getByText('Também assinei o contrato').closest('.group') as HTMLElement;
     expect(row).toHaveClass('justify-start');
@@ -196,11 +198,34 @@ describe('PortalMessages', () => {
       sent_at: '2026-09-06T13:00:00.000Z',
       _status: 'sent',
     }];
-    render(<PortalMessages />);
+    render(page());
 
     const row = screen.getByText('Aguardo a vistoria').closest('.group') as HTMLElement;
     expect(within(row).getByText('Participante da conversa')).toBeInTheDocument();
     expect(within(row).queryByText('Maria Corretora')).not.toBeInTheDocument();
     expect(row.querySelector('img')).toBeNull();
+  });
+});
+
+function page() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return (
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/portal/mensagens"]}>
+        <PortalMessages />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+// "Em chat ainda não é possível voltar facilmente" (relato do usuário): o
+// cabeçalho da conversa passou a ter um botão Voltar próprio — sair do chat não
+// exige mais abrir a lista de conversas.
+describe("voltar do chat", () => {
+  it("expõe o botão Voltar no cabeçalho da conversa", async () => {
+    render(page());
+    expect(await screen.findByRole("button", { name: "Voltar" })).toBeInTheDocument();
+    // O botão da lista de canais continua existindo, com o nome dele.
+    expect(screen.getByRole("button", { name: "Ver conversas" })).toBeInTheDocument();
   });
 });

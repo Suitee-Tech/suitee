@@ -55,6 +55,39 @@ func (r *leadPostgresRepository) Exists(ctx context.Context, tenantID, id string
 	return exists, nil
 }
 
+// ClientLeadTenants devolve as imobiliárias (tenants) em que a conta do portal
+// tem ATENDIMENTO vinculado.
+//
+// O vínculo do cliente com a imobiliária nasce no LEAD (o corretor cadastra o
+// proprietário/comprador, abre a conversa e só depois existe negócio). A lista
+// de canais do portal derivava os tenants apenas de `deal.deals` e, sem negócio,
+// não consultava o toca-comm — a conversa aberta pelo painel não aparecia para o
+// cliente (incidente 2026-09-21).
+func (r *leadPostgresRepository) ClientLeadTenants(ctx context.Context, accountID string) ([]string, error) {
+	out := []string{}
+	if strings.TrimSpace(accountID) == "" {
+		return out, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT DISTINCT tenant_id::text
+		FROM crm.leads
+		WHERE deleted_at IS NULL AND metadata->>'AccountID' = $1
+	`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var tenantID string
+		if err := rows.Scan(&tenantID); err != nil {
+			return nil, err
+		}
+		out = append(out, tenantID)
+	}
+	return out, rows.Err()
+}
+
 // propertyPostgresRepository acts as a dummy/stub repository reading directly from core.properties schema for the pilot.
 type propertyPostgresRepository struct {
 	db *database.PostgresDB
@@ -321,19 +354,30 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 		argN++
 	}
 
-	if params.ListingType != "" {
-		where = append(where, fmt.Sprintf("(metadata->>'listing_type') = $%d", argN))
-		args = append(args, params.ListingType)
-		argN++
-	} else {
-		listingType := "sale"
+	// Finalidade: o cliente escolhe "Para comprar"/"Para alugar"; sem escolha, o
+	// padrão vem do tipo do NEGÓCIO (um negócio de venda não abre a busca em
+	// aluguel). A condição aceita `available_for` — o mesmo critério da
+	// recomendação de lead (`ListRecommendations`). Antes os dois caminhos
+	// discordavam: um imóvel marcado como disponível para venda E aluguel
+	// aparecia na recomendação e sumia da busca.
+	listingType := strings.TrimSpace(params.ListingType)
+	if listingType == "" {
+		listingType = "sale"
 		if dealType == deal.TypeRent {
 			listingType = "rent"
 		}
-		where = append(where, fmt.Sprintf("(metadata->>'listing_type') = $%d", argN))
-		args = append(args, listingType)
-		argN++
 	}
+	listingArgN := argN
+	where = append(where, fmt.Sprintf(
+		"((metadata->>'listing_type') = $%d OR COALESCE(metadata->'available_for','[]'::jsonb) ? $%d)",
+		argN, argN))
+	args = append(args, listingType)
+	argN++
+
+	// Disponibilidade: mesma régua da recomendação de lead. Sem isto a busca do
+	// portal devolvia imóvel vendido, pausado ou ainda em rascunho — o cliente
+	// via na vitrine o que a imobiliária não colocou à venda.
+	where = append(where, "COALESCE(metadata->>'status','') IN ('', 'published', 'in_portfolio', 'available')")
 
 	if params.MinBedrooms != nil {
 		where = append(where, fmt.Sprintf("COALESCE((metadata#>>'{features,bedrooms}')::int, 0) >= $%d", argN))
@@ -341,9 +385,13 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 		argN++
 	}
 
-	priceExpr := "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, (metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0)"
-	if dealType == deal.TypeRent {
-		priceExpr = "COALESCE((metadata#>>'{pricing,rent_price,current_amount}')::numeric, (metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0)"
+	// Valor: SOMENTE o preço da finalidade pedida. O fallback cruzado antigo
+	// (`sale_price` caindo para `rent_price`) apresentava o ALUGUEL como preço de
+	// um imóvel à venda — número errado com rótulo de venda. Sem preço para a
+	// finalidade o valor é 0 e a interface diz "Preço sob consulta".
+	priceExpr := "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0)"
+	if listingType == "rent" {
+		priceExpr = "COALESCE((metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0)"
 	}
 
 	if params.MinPrice != nil {
@@ -373,12 +421,12 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 			COALESCE((metadata#>>'{features,bathrooms}')::int, 0),
 			COALESCE((metadata#>>'{features,parking_spaces}')::int, 0),
 			COALESCE((metadata#>>'{areas,total_area_m2}')::numeric, 0),
-			COALESCE(metadata->>'listing_type','')
+			$%d
 		FROM core.properties
 		%s
 		ORDER BY created_at DESC
 		LIMIT $%d OFFSET $%d
-	`, priceExpr, whereSQL, len(args)-1, len(args))
+	`, priceExpr, listingArgN, whereSQL, len(args)-1, len(args))
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -485,6 +533,19 @@ type CrossTenantRepository interface {
 	// ActivePartnershipBetween returns the ACTIVE partnership between two
 	// companies (in either direction), or nil when none exists.
 	ActivePartnershipBetween(ctx context.Context, companyA, companyB string) (*CrossPartnership, error)
+
+	// BrokersInTenant devolve, dos `brokerIDs` pedidos, quais existem no tenant.
+	//
+	// N14 (reauditoria de 2026-09-20): a divisão de comissão
+	// (`broker_participations`) é gravada no negócio e direciona repasse
+	// financeiro, e os ids vinham do corpo da requisição **sem nenhuma
+	// conferência** — a divisão podia apontar para corretor de outro tenant ou
+	// para um id inexistente. Os corretores são do toca-crm; entramos por
+	// `crm.brokers` pelo mesmo caminho cross-schema já usado para `crm.leads`.
+	//
+	// Compara `id::text = ANY(...)` de propósito: um id malformado não vira erro
+	// de cast (500), apenas "não encontrado" — que é erro do chamador.
+	BrokersInTenant(ctx context.Context, tenantID string, brokerIDs []string) (map[string]struct{}, error)
 }
 
 type crossPostgresRepository struct {
@@ -556,4 +617,37 @@ func (r *crossPostgresRepository) ActivePartnershipBetween(ctx context.Context, 
 		return nil, err
 	}
 	return &p, nil
+}
+
+// BrokersInTenant responde quais dos ids pedidos existem no tenant. Ver a
+// motivação na interface (N14).
+//
+// Tenant vazio devolve conjunto vazio sem consultar o banco: a validação que
+// consome isto trata "nenhum corretor encontrado" como erro do chamador, e uma
+// consulta sem tenant não teria como estar certa.
+func (r *crossPostgresRepository) BrokersInTenant(ctx context.Context, tenantID string, brokerIDs []string) (map[string]struct{}, error) {
+	found := make(map[string]struct{}, len(brokerIDs))
+	if strings.TrimSpace(tenantID) == "" || len(brokerIDs) == 0 {
+		return found, nil
+	}
+
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id::text
+		FROM crm.brokers
+		WHERE tenant_id = $1
+		  AND id::text = ANY($2)
+	`, tenantID, brokerIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		found[id] = struct{}{}
+	}
+	return found, rows.Err()
 }

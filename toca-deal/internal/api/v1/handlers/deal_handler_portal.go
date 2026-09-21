@@ -128,7 +128,7 @@ func (h *DealHandler) GetMyLeads(c *gin.Context) {
 
 	leads, err := h.service.GetMyLeads(c.Request.Context(), accountID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -156,7 +156,7 @@ func (h *DealHandler) GetMyDeals(c *gin.Context) {
 
 	deals, err := h.service.ListBySignerIdentity(c.Request.Context(), accountID, email)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -189,7 +189,7 @@ func (h *DealHandler) ListMyChannels(c *gin.Context) {
 
 	channels, err := h.service.ListMyChannels(c.Request.Context(), accountID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -208,7 +208,7 @@ func (h *DealHandler) GetMyDealChannel(c *gin.Context) {
 
 	channel, err := h.service.GetMyDealChannel(c.Request.Context(), accountID, email, dealID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -240,7 +240,7 @@ func (h *DealHandler) GetMyDeal(c *gin.Context) {
 
 	deals, err := h.service.ListBySignerIdentity(c.Request.Context(), accountID, email)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -291,7 +291,7 @@ func (h *DealHandler) GetMyDealFavorites(c *gin.Context) {
 			response.Forbidden(c, "access denied")
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -322,7 +322,7 @@ func (h *DealHandler) AddMyDealFavorite(c *gin.Context) {
 			response.ValidationError(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -349,7 +349,7 @@ func (h *DealHandler) RemoveMyDealFavorite(c *gin.Context) {
 			response.ValidationError(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -367,7 +367,7 @@ func (h *DealHandler) GetMyDealProperty(c *gin.Context) {
 
 	p, err := h.service.GetMyDealProperty(c.Request.Context(), accountID, email, id)
 	if err != nil {
-		response.Forbidden(c, err.Error())
+		respondPortalError(c, err)
 		return
 	}
 	response.Success(c, "Property retrieved successfully", p)
@@ -430,7 +430,7 @@ func (h *DealHandler) GetMyDealSignature(c *gin.Context) {
 	// filters by accountID/email.
 	deals, err := h.service.ListBySignerIdentity(c.Request.Context(), accountID, email)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	var found *deal.Deal
@@ -447,7 +447,7 @@ func (h *DealHandler) GetMyDealSignature(c *gin.Context) {
 
 	view, err := h.contractService.GetPortalSignatureView(c.Request.Context(), found.TenantID, id, email)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -496,7 +496,7 @@ func (h *DealHandler) GetMyDealRecommendations(c *gin.Context) {
 
 	props, err := h.service.GetMyDealRecommendations(c.Request.Context(), accountID, email, id, 10)
 	if err != nil {
-		response.Forbidden(c, err.Error())
+		respondPortalError(c, err)
 		return
 	}
 	response.Success(c, "Recommendations retrieved successfully", props)

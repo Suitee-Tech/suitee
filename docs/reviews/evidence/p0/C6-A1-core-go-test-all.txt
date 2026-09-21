@@ -1,0 +1,41 @@
+# P0/C6+A1 toca-core — build + suíte completa do módulo
+
+## (a) go build ./... && go test ./... -count=1   [sem CORE_REVIEW_TEST_DATABASE_URL: o teste de SQL faz SKIP]
+$ cd /Users/macbookair/toca/toca-core && go build ./... && go test ./... -count=1
+=== go build ./... ===
+BUILD EXIT=0
+=== go test ./... (count=1) ===
+?   	github.com/oginoino/toca-core/cmd/toca-core	[no test files]
+?   	github.com/oginoino/toca-core/docs	[no test files]
+ok  	github.com/oginoino/toca-core/internal/addressverification	0.536s
+?   	github.com/oginoino/toca-core/internal/app	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/auth	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/core/address	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/core/partnership	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/core/property	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/core/settings	[no test files]
+ok  	github.com/oginoino/toca-core/internal/handlers	0.415s
+?   	github.com/oginoino/toca-core/internal/middleware	[no test files]
+ok  	github.com/oginoino/toca-core/internal/repositories	0.365s
+?   	github.com/oginoino/toca-core/internal/repositories/models	[no test files]
+ok  	github.com/oginoino/toca-core/internal/services	0.400s
+
+## (b) go test ./... -count=1 com o banco QA descartável (o teste de SQL roda de verdade)
+$ CORE_REVIEW_TEST_DATABASE_URL='postgres://postgres:postgres@localhost:54322/toca_review_qa_core_p0?sslmode=disable' go test ./... -count=1
+?   	github.com/oginoino/toca-core/cmd/toca-core	[no test files]
+?   	github.com/oginoino/toca-core/docs	[no test files]
+ok  	github.com/oginoino/toca-core/internal/addressverification	0.618s
+?   	github.com/oginoino/toca-core/internal/app	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/auth	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/core/address	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/core/partnership	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/core/property	[no test files]
+?   	github.com/oginoino/toca-core/internal/domain/core/settings	[no test files]
+ok  	github.com/oginoino/toca-core/internal/handlers	0.677s
+?   	github.com/oginoino/toca-core/internal/middleware	[no test files]
+ok  	github.com/oginoino/toca-core/internal/repositories	0.874s
+?   	github.com/oginoino/toca-core/internal/repositories/models	[no test files]
+ok  	github.com/oginoino/toca-core/internal/services	0.318s
+
+## (c) go vet ./...
+(exit 0)

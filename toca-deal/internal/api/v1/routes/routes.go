@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/apidocs"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
@@ -45,6 +46,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
 
+	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
+	// compartilhada, sem allowlist de tenant) — em produção isso é alarme.
+	auth.LogServiceKeyRollout()
+
 	_ = validation.InitGin()
 
 	r := gin.New()
@@ -60,8 +65,15 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-deal"})
 	})
 
-	// Serve uploaded files (static)
-	r.Static("/uploads", "./uploads")
+	// SECURITY (achado B8 da revisão de permissões de 2026-09-19): o mount
+	// `r.Static("/uploads", "./uploads")` foi REMOVIDO. Ele servia o diretório
+	// de uploads sem nenhuma autenticação — contratos, documentos de identidade
+	// e comprovantes ficavam legíveis por quem conhecesse a URL (e o volume real
+	// é /uploads, não ./uploads: o mount podia servir o diretório errado
+	// conforme o WORKDIR da imagem). Os arquivos continuam acessíveis pelos
+	// endpoints autenticados (documento, checklist e portal), que resolvem o
+	// caminho local via storage.LocalUploadPath (uma única implementação,
+	// confinada ao STORAGE_DIR).
 
 	// Dependencies
 	dealRepo := repository.NewDealPostgresRepository(pgDB)
@@ -122,7 +134,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	contractHandler.WithDocumentService(docService)
 	// Wire DealService as the access checker so DocumentHandler can enforce
 	// party-aware RBAC on deal-scoped document queries (Phase 1, item 2).
-	docHandler := handlers.NewDocumentHandler(docService, dealService)
+	// P1/A25: leitura de documentos do contrato passa a validar o escopo do
+	// negócio do contrato (o ContractService é quem conhece esse vínculo).
+	docHandler := handlers.NewDocumentHandler(docService, dealService).WithContractScope(contractService)
 
 	templateRepo := repository.NewTemplatePostgresRepository(pgDB)
 	templateService := service.NewTemplateService(templateRepo)
@@ -148,23 +162,24 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		internal.GET("/deals/:id", dealHandler.GetByIDInternal)
 	}
 
-	// Swagger
-	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+	// Swagger — P2/M16: só fora de release (pkg/apidocs).
+	apidocs.Register(v1, "/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Apply Auth Middleware
 	v1.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 
-	// Public portal endpoints (no auth required) - now requires auth via OTP!
-	portal := v1.Group("/portal")
-	portal.Use(func(c *gin.Context) {
-		c.Header("X-Deprecated", "true")
-		c.Next()
-	})
-	{
-		portal.GET("/:token", dealHandler.GetPortalDeal)
-		portal.GET("/:token/checklist", dealHandler.GetPortalChecklist)
-		portal.PATCH("/:token/checklist/:itemId/upload", dealHandler.PortalUploadChecklistItem)
-	}
+	// P1/A20 — a superfície pública por token (`/api/v1/portal/:token`, token =
+	// base64("tenantID:dealID"), sem assinatura e sem expiração) foi REMOVIDA.
+	//
+	// O token não era segredo: quem conhecesse o par (tenant, deal) o forjava, o
+	// tenant vinha do token (não do JWT) e o escopo de corretor era desligado
+	// (`GetByID(tenantID, dealID, "")`); a única barreira era o e-mail do JWT
+	// coincidir com um signatário. A capacidade já existe na superfície
+	// AUTENTICADA do portal do cliente — `/api/v1/client-portal/deals/:id`,
+	// `/deals/:id/checklist` (ler/baixar/enviar/party-fields) — onde o tenant sai
+	// do token do Supabase e o vínculo do cliente com o negócio é verificado
+	// (`findMyDeal`). O frontend não consumia os endpoints por token.
+	// A borda também passou a recusar o caminho (gateway: retiredPaths).
 
 	// Client portal routes (authenticated via JWT)
 	clientPortal := v1.Group("/client-portal")
@@ -207,7 +222,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		clientPortal.POST("/deals/:id/proposals/:proposalId/reject", dealHandler.RejectMyDealProposal)
 	}
 
-	deals := v1.Group("/deals")
+	deals := v1.Group("/deals", auth.RejectFunctionalRole("cliente"))
 	{
 		deals.POST("", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.Create)
 		deals.GET("", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.List)
@@ -274,14 +289,17 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		deals.GET("/:id/documents", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.ListByDeal)
 	}
 
-	contracts := v1.Group("/contracts")
+	contracts := v1.Group("/contracts", auth.RejectFunctionalRole("cliente"))
 	{
 		contracts.POST("", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Create)
 		contracts.GET("", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.List)
 		contracts.GET("/:id", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetByID)
 		contracts.PUT("/:id", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Update)
 		contracts.DELETE("/:id", auth.RequirePermission(permissionProvider, "contracts:delete"), contractHandler.Delete)
-		contracts.POST("/:id/sign", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Sign)
+		// P0/C12: assinar é uma capacidade própria (`contracts:sign`, matriz:
+		// admin/gestor/operacoes) e não um efeito de `contracts:write`. O
+		// handler ainda confronta a identidade do chamador com o signatário.
+		contracts.POST("/:id/sign", auth.RequirePermission(permissionProvider, "contracts:sign"), contractHandler.Sign)
 		contracts.POST("/:id/send-for-signature", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.SendForSignature)
 		contracts.POST("/:id/regenerate", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Regenerate)
 		contracts.GET("/:id/signed-file", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetSignedFile)
@@ -304,7 +322,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		contracts.GET("/:id/documents", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.ListByContract)
 	}
 
-	templates := v1.Group("/contract-templates")
+	templates := v1.Group("/contract-templates", auth.RejectFunctionalRole("cliente"))
 	{
 		templates.POST("", auth.RequirePermission(permissionProvider, "templates:write"), templateHandler.Create)
 		templates.GET("", auth.RequirePermission(permissionProvider, "templates:read"), templateHandler.List)
@@ -317,10 +335,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	// built-in set; persistent per-tenant CRUD lands together with the
 	// admin UI in a follow-up. Gated on `deals:read` since the FE only
 	// consumes these inside the Esteira Documentation tab.
-	v1.GET("/checklist-templates", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.ListChecklistTemplates)
+	v1.GET("/checklist-templates", auth.RejectFunctionalRole("cliente"), auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.ListChecklistTemplates)
 
 	// ── Documents: centralized single source of truth ──
-	documents := v1.Group("/documents")
+	documents := v1.Group("/documents", auth.RejectFunctionalRole("cliente"))
 	{
 		// CRUD
 		documents.POST("", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.Create)

@@ -79,7 +79,9 @@ func (r *billingChargeRepo) ListByLeadIDs(context.Context, string, []string, str
 func (r *billingChargeRepo) Search(context.Context, string, charge.SearchFilter) ([]*charge.Charge, int64, error) {
 	return nil, 0, nil
 }
-func (r *billingChargeRepo) ListOverdue(context.Context, string) ([]*charge.Charge, error) { return nil, nil }
+func (r *billingChargeRepo) ListOverdue(context.Context, string) ([]*charge.Charge, error) {
+	return nil, nil
+}
 func (r *billingChargeRepo) AgingReport(context.Context, string) ([]charge.AgingBucket, error) {
 	return nil, nil
 }
@@ -105,7 +107,7 @@ type billingTransferRepo struct {
 
 func (r *billingTransferRepo) Create(context.Context, *transfer.OwnerTransfer) error { return nil }
 
-func (r *billingChargeRepo) ListByDealAndCustomer(context.Context, string, string, string) ([]*charge.Charge, error) {
+func (r *billingChargeRepo) ListByDealAndCustomer(context.Context, string, string, string, string) ([]*charge.Charge, error) {
 	return nil, nil
 }
 func (r *billingChargeRepo) ListByIDs(context.Context, string, []string) ([]*charge.Charge, error) {

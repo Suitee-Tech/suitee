@@ -309,10 +309,13 @@ func (h *TransferHandler) Approve(c *gin.Context) {
 		actor = "system"
 	}
 	actorLabel, _ := context.GetUserName(c.Request.Context())
-	if err := h.service.Approve(c.Request.Context(), tenantID, id, actor, actorLabel); err != nil {
+	// P1/A13: quem responde pela operação financeira (admin/gestor) segue
+	// aprovando sozinho; a dispensa vem do papel autenticado, nunca do corpo.
+	ctx := withFinanceAuthorityWaiver(c.Request.Context())
+	if err := h.service.Approve(ctx, tenantID, id, actor, actorLabel); err != nil {
 		if err.Error() == "transfer not found" {
 			response.NotFound(c, err.Error())
-		} else if errors.Is(err, transfer.ErrConcurrentModification) {
+		} else if errors.Is(err, transfer.ErrConcurrentModification) || isSegregationOfDutiesError(err) {
 			response.Conflict(c, err.Error())
 		} else if err.Error() == "transfer must be in PENDING status to approve" {
 			response.ValidationError(c, err.Error())
@@ -368,10 +371,12 @@ func (h *TransferHandler) Process(c *gin.Context) {
 		response.ValidationError(c, err.Error())
 		return
 	}
-	if err := h.service.ProcessWithEvidence(c.Request.Context(), tenantID, id, actor, actorLabel, req.ProofURL, req.Note); err != nil {
+	// P1/A13: pagador ≠ aprovador (com a mesma dispensa de autoridade financeira).
+	if err := h.service.ProcessWithEvidence(withFinanceAuthorityWaiver(c.Request.Context()), tenantID, id, actor, actorLabel, req.ProofURL, req.Note); err != nil {
 		if err.Error() == "transfer not found" {
 			response.NotFound(c, err.Error())
 		} else if errors.Is(err, transfer.ErrConcurrentModification) ||
+			isSegregationOfDutiesError(err) ||
 			errors.Is(err, service.ErrTransferSettlementJournalMissing) ||
 			errors.Is(err, service.ErrTransferSettlementCoverageRequired) ||
 			errors.Is(err, service.ErrTransferSettlementAmountMismatch) ||

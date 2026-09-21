@@ -19,15 +19,15 @@ import {
   AlertCircle
 } from "lucide-react";
 import { clsx } from "clsx";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, DEFAULT_THEME } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { checkEmailAvailability, checkPhoneAvailability } from "../services/auth.service";
 import { isAbortedError } from "../lib/retry";
 
-import suiteeLogo from "../../assets/logo.png";
 import { CompanyLogo } from "../components/CompanyLogo";
+import { resolveLoginBanner } from "../loginBanners";
 import { Button } from "../ui/button";
 // removed suiteeIcon
 
@@ -202,6 +202,19 @@ export function Login() {
   const navigate = useNavigate();
   const { login, register, isAuthenticated, isLoading: authLoading, user, companies } = useAuth();
   const { theme: themeSettings } = useTheme();
+  // White label da tela de login. Esta tela é pré-autenticação, então não há
+  // chamada ao servidor aqui: os valores vêm do tema persistido em localStorage
+  // pela última sessão (ThemeContext), que é o mesmo caminho das cores.
+  const loginTitle = themeSettings.loginTagline || DEFAULT_THEME.loginTagline;
+  const loginSubtitle = themeSettings.loginSubtitle || DEFAULT_THEME.loginSubtitle;
+  const loginBanner = resolveLoginBanner(
+    themeSettings.loginBannerPreset,
+    themeSettings.loginBannerUrl,
+    themeSettings.loginBannerSource,
+  );
+  // `showLogoLogin` é o toggle "Exibir logotipo na tela de Login" e
+  // `CompanyLogo` já cai no logo suitee quando não há logo (ou se o logo falhar).
+  const loginLogoUrl = themeSettings.showLogoLogin ? themeSettings.logoUrl : undefined;
   const [isLogin, setIsLogin] = useState(true);
   const [isForgotPassword, setIsForgotPassword] = useState(false);
   const [error, setError] = useState("");
@@ -521,21 +534,26 @@ export function Login() {
 
  {/* Left side - Banner (Desktop only) */}
  <div className="hidden lg:flex lg:w-1/2 relative bg-slate-900 overflow-hidden">
+ {/* Imagem escolhida pela imobiliária (Configurações > Aparência). São assets
+     locais: a antiga vinha de um host externo e a requisição vazava do gate e2e. */}
+ {loginBanner && (
  <img
- src="https://images.unsplash.com/photo-1764019097365-639b5bd93cb8?auto=format&fit=crop&q=80&w=1080"
- alt="Modern Building"
- className="absolute inset-0 w-full h-full object-cover opacity-50 mix-blend-overlay"
+ src={loginBanner}
+ alt=""
+ data-testid="login-banner"
+ className="absolute inset-0 w-full h-full object-cover opacity-60"
  />
+ )}
  <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-slate-900/60 to-transparent"></div>
  <div className="relative z-10 p-16 flex flex-col justify-end h-full">
  <div className="flex items-center text-white mb-8">
- <img src={suiteeLogo} alt="suitee Logo" className="h-10 object-contain" />
+ <CompanyLogo logoUrl={loginLogoUrl} className="h-10 object-contain" />
  </div>
  <h2 className="text-4xl font-bold text-white leading-tight mb-4">
- {themeSettings.loginTagline || "A plataforma completa para a nova era do mercado imobiliario."}
+ {loginTitle}
  </h2>
- <p className="text-muted-foreground/60 text-lg max-w-md">
- Gerencie leads, automatize sua esteira digital e feche mais negócios com inteligência de dados.
+ <p className="text-white/70 text-lg max-w-md">
+ {loginSubtitle}
  </p>
  </div>
  </div>
@@ -545,7 +563,7 @@ export function Login() {
 
  {/* Mobile Header */}
  <div className="flex lg:hidden items-center justify-center mb-10 w-full">
- <img src={suiteeLogo} alt="suitee Logo" className="h-8 object-contain" />
+ <CompanyLogo logoUrl={loginLogoUrl} className="h-8 object-contain" />
  </div>
 
  <div className="w-full max-w-md">

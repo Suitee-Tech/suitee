@@ -2,6 +2,7 @@ import { getMediaUrl } from '../../../shared/media';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   Bell,
   BellOff,
   Check,
@@ -39,6 +40,9 @@ import { withGatewayToken } from '../../../shared/services/api';
 import { Button } from '../../../shared/ui/button';
 import { DocumentViewerDialog } from '../../../shared/components/DocumentViewerDialog';
 import { PortalEmpty, PortalError } from '../components/PortalState';
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { usePortalBack } from "../shell/usePortalBack";
 import {
   buildPortalMessageTimeline,
   filterPortalMessages,
@@ -66,6 +70,7 @@ function formatFileSize(size?: number) {
 }
 
 export function PortalMessages() {
+  const goBack = usePortalBack("/portal");
   const {
     channels,
     activeChannel,
@@ -327,10 +332,10 @@ export function PortalMessages() {
 
   if (channelsError && channels.length === 0 && !isLoading) {
     return (
-      <div className="mx-auto h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] max-w-lg bg-muted px-5 pt-6 overflow-x-hidden">
-        <h1 className="mb-6 text-section font-bold tracking-tight text-foreground">Mensagens</h1>
+      <PortalPage variant="full" className="bg-muted px-5 pt-6 overflow-x-hidden">
+        <PortalPageHeader title="Mensagens" className="-mx-5 px-5" />
         <PortalError title="Não foi possível carregar as conversas" onRetry={() => void refreshChannels()} />
-      </div>
+      </PortalPage>
     );
   }
 
@@ -424,7 +429,7 @@ export function PortalMessages() {
                       {channel.last_message?.content || getPortalChannelSubtitle(channel, brokerInfo?.name)}
                     </span>
                     {unreadCount > 0 && (
-                      <span className="flex min-w-5 items-center justify-center rounded-full bg-primary-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <span className="flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
                         {unreadCount > 99 ? '99+' : unreadCount}
                       </span>
                     )}
@@ -439,7 +444,7 @@ export function PortalMessages() {
   );
 
   return (
-    <div className="mx-auto h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] max-w-6xl bg-muted md:p-4 overflow-x-hidden">
+    <PortalPage variant="full" width="wide" className="bg-muted md:p-4 overflow-x-hidden">
       <div className="relative flex h-full overflow-hidden bg-card md:rounded-3xl md:border md:border-border md:shadow-sm">
         <div className="hidden md:block">{channelList}</div>
 
@@ -455,10 +460,24 @@ export function PortalMessages() {
           </div>
         )}
 
-        <main className="flex min-w-0 flex-1 flex-col bg-[#fafafa]">
+        <main className="flex min-w-0 flex-1 flex-col bg-background">
           {activeChannel ? (
             <>
-              <header className="relative flex min-h-[68px] items-center gap-3 border-b border-border bg-card px-3 py-2.5 md:px-5">
+              <header className="relative flex min-h-[68px] items-center gap-2 border-b border-border bg-card px-2 py-2.5 md:gap-3 md:px-5">
+                {/* Voltar sai da conversa e volta para onde a pessoa estava
+                    (era o que faltava para sair do chat sem passar pela lista).
+                    O botão "Ver conversas" continua abrindo a lista de canais. */}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={goBack}
+                  className="size-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                  aria-label="Voltar"
+                  title="Voltar"
+                >
+                  <ArrowLeft className="size-5" aria-hidden="true" />
+                </Button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -620,7 +639,7 @@ export function PortalMessages() {
                           <div
                             className={clsx(
                               'min-w-[72px] overflow-hidden rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-sm',
-                              isMe ? 'rounded-br-sm bg-primary-600 text-white' : 'rounded-bl-sm border border-border bg-card text-foreground',
+                              isMe ? 'rounded-br-sm bg-primary text-primary-foreground' : 'rounded-bl-sm border border-border bg-card text-foreground',
                               status === 'failed' && 'ring-1 ring-status-critical/50',
                             )}
                           >
@@ -923,6 +942,6 @@ export function PortalMessages() {
           contentType={viewer.contentType}
         />
       )}
-    </div>
+    </PortalPage>
   );
 }

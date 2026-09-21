@@ -26,6 +26,15 @@ type LeadRepository interface {
 	// and is not soft-deleted. Used by Create to prevent cross-tenant leak via
 	// forged lead IDs.
 	Exists(ctx context.Context, tenantID, id string) (bool, error)
+	// ClientLeadTenants devolve as imobiliárias com que o cliente tem
+	// ATENDIMENTO (lead) vinculado à conta dele.
+	//
+	// É a outra metade do vínculo cliente ↔ imobiliária: o portal não conhece a
+	// imobiliária só por negócio — o corretor abre a conversa no lead, antes de
+	// existir negócio. Sem esta fonte, `ListMyChannels` não tinha tenant nenhum
+	// para consultar e o portal mostrava "Nenhuma conversa disponível" com a
+	// mensagem do corretor já enviada (incidente 2026-09-21).
+	ClientLeadTenants(ctx context.Context, accountID string) ([]string, error)
 }
 
 type PropertyRepository interface {
@@ -137,6 +146,9 @@ type CrossTenantLookup interface {
 	PropertyOwnerTenant(ctx context.Context, propertyID string) (string, error)
 	LeadOwnerTenant(ctx context.Context, leadID string) (string, error)
 	ActivePartnershipBetween(ctx context.Context, companyA, companyB string) (*repository.CrossPartnership, error)
+	// BrokersInTenant valida os corretores nomeados na divisão de comissão
+	// (N14) — ver a motivação na interface do repositório.
+	BrokersInTenant(ctx context.Context, tenantID string, brokerIDs []string) (map[string]struct{}, error)
 }
 
 // WithCrossRepo wires the cross-schema lookup used to authorize co-brokering
@@ -185,7 +197,24 @@ func (s *DealService) WithSignerSyncer(syncer DealSignerSyncer) *DealService {
 // POST /api/v1/deals/:id/reconcile-signers so the Esteira "Reconciliar"
 // button can force the sync without depending on event redelivery from
 // toca-signature. Idempotent.
-func (s *DealService) ReconcileSigners(ctx context.Context, tenantID, dealID string) error {
+// ErrDealNotInScope é devolvido quando o negócio existe no tenant mas não está
+// no escopo do chamador (P1/A25).
+var ErrDealNotInScope = errors.New("deal not in caller scope")
+
+// ReconcileSigners reprojeta os signatários do negócio.
+//
+// P1/A25: o handler só exigia `deals:write` (que o `corretor` tem) e o serviço
+// não aplicava escopo — um corretor forçava ressincronização de signatários de
+// negócio de OUTRO corretor. Agora o negócio é resolvido com o escopo do
+// chamador antes de qualquer efeito.
+func (s *DealService) ReconcileSigners(ctx context.Context, tenantID, dealID, brokerID string) error {
+	if _, err := s.getDealByScope(ctx, tenantID, dealID, brokerID); err != nil {
+		return ErrDealNotInScope
+	}
+	return s.reconcileSigners(ctx, tenantID, dealID)
+}
+
+func (s *DealService) reconcileSigners(ctx context.Context, tenantID, dealID string) error {
 	if s == nil {
 		return errors.New("deal service not configured")
 	}

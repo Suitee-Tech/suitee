@@ -32,11 +32,19 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// True ONLY for requests the browser cancelled on purpose — navigation, unmount,
+// tab close. Those are expected and must not surface as application errors.
+//
+// `ERR_NETWORK` and `ECONNABORTED` are deliberately NOT cancellations: they mean
+// the request never reached a server (offline, DNS, connection refused) or that
+// it timed out. Listing them here turned a real outage into total silence on
+// three fronts at once — `errorToast` suppressed the toast, `defaultShouldRetry`
+// refused to retry, and the operator was left with a button that did nothing.
+// Covered by e2e/new-lead.spec.ts "falha de rede mostra toast de erro com o
+// contexto".
 export function isAbortedError(e: { code?: string; name?: string; message?: string }): boolean {
   return (
     e?.code === "ERR_CANCELED" ||
-    e?.code === "ECONNABORTED" ||
-    e?.code === "ERR_NETWORK" ||
     e?.code === "ERR_ABORTED" ||
     e?.name === "CanceledError" ||
     e?.name === "AbortError" ||

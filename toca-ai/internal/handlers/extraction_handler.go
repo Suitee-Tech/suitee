@@ -38,7 +38,9 @@ func (h *ExtractionHandler) Extract(c *gin.Context) {
 
 	result, err := h.svc.Extract(c.Request.Context(), req)
 	if err != nil {
-		response.InternalServerError(c, "falha na extração: "+err.Error())
+		// M17: o detalhe da extração fica no log; o cliente recebe a mensagem
+		// genérica do helper.
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "ok", result)

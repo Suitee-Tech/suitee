@@ -78,7 +78,7 @@ func (m *mockChargeRepo) ListPendingPastDue(ctx context.Context, tenantID string
 func (m *mockChargeRepo) ListDistinctTenantIDs(ctx context.Context) ([]string, error) {
 	return nil, nil
 }
-func (m *mockChargeRepo) ListByDealAndCustomer(ctx context.Context, dealID, accountID, role string) ([]*charge.Charge, error) {
+func (m *mockChargeRepo) ListByDealAndCustomer(ctx context.Context, tenantID, dealID, accountID, role string) ([]*charge.Charge, error) {
 	return nil, nil
 }
 func (m *mockChargeRepo) AgingReport(ctx context.Context, tenantID string) ([]charge.AgingBucket, error) {

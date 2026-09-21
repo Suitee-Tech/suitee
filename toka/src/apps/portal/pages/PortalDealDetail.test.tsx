@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getDeal: vi.fn(), fetchDeal: vi.fn(), updateDeal: vi.fn(), invalidateDeal: vi.fn(),
   updateDealAppointment: vi.fn(), cancelDealAppointment: vi.fn(), createDealAppointment: vi.fn(),
   getDealAppointments: vi.fn(), getDealProperty: vi.fn(), getDealChecklist: vi.fn(), getDealSignature: vi.fn(),
+  openDirectChannel: vi.fn(),
   listeners: new Set<(type: string, payload: Record<string, unknown>) => void>(),
   onMessage: vi.fn(),
 }));
@@ -31,11 +32,15 @@ const visit: PortalAppointment = {
 };
 function page() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return <QueryClientProvider client={client}><MemoryRouter initialEntries={["/portal/deals/active-deal"]}><Routes><Route path="/portal/deals/:id" element={<PortalDealDetail />} /></Routes></MemoryRouter></QueryClientProvider>;
+  return <QueryClientProvider client={client}><MemoryRouter initialEntries={["/portal/deals/active-deal"]}><Routes>
+        <Route path="/portal/deals/:id" element={<PortalDealDetail />} />
+        <Route path="/portal/mensagens" element={<div>Mensagens do portal</div>} />
+      </Routes></MemoryRouter></QueryClientProvider>;
 }
 beforeEach(() => {
   vi.clearAllMocks(); mocks.listeners.clear();
   mocks.getDealById.mockResolvedValue(deal); mocks.getDeal.mockReturnValue(deal); mocks.fetchDeal.mockResolvedValue(deal);
+  mocks.openDirectChannel.mockReset();
   mocks.getDealAppointments.mockResolvedValue([visit]); mocks.getDealChecklist.mockResolvedValue([]);
   mocks.getDealProperty.mockResolvedValue({ id: "property", title: "Imóvel da negociação" });
   mocks.getDealSignature.mockResolvedValue(null);
@@ -170,5 +175,50 @@ describe("ações de visita durante a negociação", () => {
     expect(await screen.findByText("Concluido")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Alterar horário" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancelar visita" })).not.toBeInTheDocument();
+  });
+});
+
+// O canal é por LEAD e o lead tem dono. O proprietário também vê o negócio no
+// portal, mas o lead do negócio é o do OUTRO lado (locatário/comprador): abrir
+// com `deal.customer_id` mandava o lead alheio para a checagem de posse e o
+// servidor respondia 403 — "Erro ao falar com imobiliária ou falar com corretor".
+describe("canal direto com o corretor", () => {
+  it("usa o lead do PRÓPRIO assinante (proprietário), não o do cliente do negócio", async () => {
+    const ownerDeal: DealDTO = {
+      ...deal,
+      customer_id: "lead-do-locatario",
+      owner_id: "lead-do-proprietario",
+      my_party_id: "party-owner",
+      my_role: "owner" as DealDTO["my_role"],
+      parties: [
+        { id: "party-owner", lead_id: "lead-do-proprietario", account_id: "conta-proprietario", name: "Patrícia", email: "patricia@example.test", role: "owner" as any, is_primary: true, created_at: "2026-09-17T12:00:00Z", updated_at: "2026-09-17T12:00:00Z" },
+        { id: "party-tenant", lead_id: "lead-do-locatario", account_id: "conta-locatario", name: "Vanessa", email: "vanessa@example.test", role: "tenant" as any, is_primary: false, created_at: "2026-09-17T12:00:00Z", updated_at: "2026-09-17T12:00:00Z" },
+      ],
+    };
+    mocks.getDealById.mockResolvedValue(ownerDeal);
+    mocks.getDeal.mockReturnValue(ownerDeal);
+    mocks.fetchDeal.mockResolvedValue(ownerDeal);
+    mocks.openDirectChannel.mockResolvedValue({ channel_id: "canal-1" });
+
+    render(page());
+    fireEvent.click(await screen.findByRole("button", { name: "Falar com a imobiliária" }));
+
+    await waitFor(() =>
+      expect(mocks.openDirectChannel).toHaveBeenCalledWith("lead-do-proprietario"),
+    );
+    expect(mocks.openDirectChannel).not.toHaveBeenCalledWith("lead-do-locatario");
+  });
+
+  it("sem lead próprio, vai para a lista de conversas em vez de abrir com o lead alheio", async () => {
+    const semLead: DealDTO = { ...deal, customer_id: "lead-do-locatario", my_party_id: "", parties: [] };
+    mocks.getDealById.mockResolvedValue(semLead);
+    mocks.getDeal.mockReturnValue(semLead);
+    mocks.fetchDeal.mockResolvedValue(semLead);
+
+    render(page());
+    fireEvent.click(await screen.findByRole("button", { name: "Falar com a imobiliária" }));
+
+    await waitFor(() => expect(screen.getByText("Mensagens do portal")).toBeInTheDocument());
+    expect(mocks.openDirectChannel).not.toHaveBeenCalled();
   });
 });

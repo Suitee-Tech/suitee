@@ -1,0 +1,15 @@
+== M12: campo de 2FA volta ao domínio (e é persistido) ==
+OK  M12 domínio sem flag → vermelho comprovado
+      --- FAIL: TestPreferences_ResponseDoesNotClaimTwoFactor (0.00s)
+          preferences_service_test.go:371: resposta ainda anuncia 2FA: {"id":"","account_id":"acc-1","language":"pt-BR","timezone":"America/Sao_Paulo","date_format":"DD/MM/YYYY","session_timeout":30,"two_factor_enabled":false,"focus_mode":false,"consent":{"marketing_emails":false,"marketing_sms":false,"marketing_whatsapp":false}}
+OK  M12 domínio sem flag → CI acusa [M12]
+OK  M12 domínio sem flag → restaurado, verde
+OK  M12 domínio sem flag → restaurado, CI verde
+== M12: toggle de 2FA volta para a tela ==
+OK  M12 toggle volta → FE vermelho
+OK  M12 toggle volta → CI acusa [M12]
+OK  M12 toggle volta → restaurado, FE verde
+OK  M12 toggle volta → restaurado, CI verde
+
+total OK: 8
+total FALHOU: 0

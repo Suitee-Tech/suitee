@@ -1064,7 +1064,7 @@ func (s *LeadRouletteService) HandleLeadCreatedAssign(ctx context.Context, event
 
 	tenantCtx := pkgctx.WithTenantID(ctx, tenantID)
 
-	l, err := s.leadRepo.GetByID(tenantCtx, leadID)
+	l, err := s.leadRepo.GetByID(tenantCtx, tenantID, leadID)
 	if err != nil || l == nil {
 		return err
 	}

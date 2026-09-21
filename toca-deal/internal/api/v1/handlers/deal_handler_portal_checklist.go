@@ -4,8 +4,6 @@ import (
 	"errors"
 	"mime/multipart"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -42,7 +40,7 @@ func (h *DealHandler) GetMyDealChecklist(c *gin.Context) {
 
 	deals, err := h.service.ListBySignerIdentity(c.Request.Context(), accountID, email)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -61,7 +59,7 @@ func (h *DealHandler) GetMyDealChecklist(c *gin.Context) {
 
 	checklist, err := h.service.GetDealChecklist(c.Request.Context(), foundDeal.TenantID, id)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -97,7 +95,13 @@ func (h *DealHandler) DownloadMyChecklistItem(c *gin.Context) {
 	id := c.Param("id")
 	itemID := c.Param("itemId")
 
-	accountID := c.GetString("account_id")
+	// B9: o middleware de auth publica `user_id` (canônico) e, desde o P2,
+	// também `account_id` com o mesmo valor. Ler `account_id` sem o fallback
+	// fazia a checagem degradar em silêncio para "só por e-mail".
+	accountID := c.GetString("user_id")
+	if accountID == "" {
+		accountID = c.GetString("account_id")
+	}
 	email := c.GetString("email")
 
 	// Verify the user has access to this deal and get tenant ID
@@ -122,23 +126,14 @@ func (h *DealHandler) DownloadMyChecklistItem(c *gin.Context) {
 
 	url, err := h.service.GetChecklistItemDownloadURL(c.Request.Context(), foundTenantID, id, "", itemID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
-	// Workaround for local storage: serve the file directly to avoid Nginx/volume issues
-	if strings.Contains(url, "/uploads/") {
-		parts := strings.Split(url, "/uploads/")
-		if len(parts) == 2 {
-			localPath := filepath.Join(os.Getenv("STORAGE_DIR"), parts[1])
-			if os.Getenv("STORAGE_DIR") == "" {
-				localPath = filepath.Join("/uploads", parts[1])
-			}
-			if _, err := os.Stat(localPath); err == nil {
-				c.File(localPath)
-				return
-			}
-		}
+	// B8: storage local servido pelo endpoint AUTENTICADO (o mount estático
+	// /uploads foi removido); fora do storage local cai no redirect abaixo.
+	if serveLocalUploadIfPresent(c, url) {
+		return
 	}
 
 	c.Redirect(http.StatusFound, url)
@@ -169,23 +164,14 @@ func (h *DealHandler) DownloadChecklistItem(c *gin.Context) {
 
 	url, err := h.service.GetChecklistItemDownloadURL(c.Request.Context(), tenantID, id, brokerID, itemID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
-	// Workaround for local storage: serve the file directly to avoid Nginx/volume issues
-	if strings.Contains(url, "/uploads/") {
-		parts := strings.Split(url, "/uploads/")
-		if len(parts) == 2 {
-			localPath := filepath.Join(os.Getenv("STORAGE_DIR"), parts[1])
-			if os.Getenv("STORAGE_DIR") == "" {
-				localPath = filepath.Join("/uploads", parts[1])
-			}
-			if _, err := os.Stat(localPath); err == nil {
-				c.File(localPath)
-				return
-			}
-		}
+	// B8: storage local servido pelo endpoint AUTENTICADO (o mount estático
+	// /uploads foi removido); fora do storage local cai no redirect abaixo.
+	if serveLocalUploadIfPresent(c, url) {
+		return
 	}
 
 	c.Redirect(http.StatusFound, url)
@@ -246,7 +232,7 @@ func (h *DealHandler) UploadMyChecklistItem(c *gin.Context) {
 
 	d, err := h.service.UploadMyChecklistItem(c.Request.Context(), accountID, email, name, id, itemID, filename, contentType, size, file)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -354,7 +340,7 @@ func (h *DealHandler) CompleteMyChecklistItemUpload(c *gin.Context) {
 
 	d, err := h.service.CompleteMyChecklistItemUpload(c.Request.Context(), accountID, email, name, id, itemID, req.StorageKey, req.FileName, req.ContentType, req.FileSize)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -398,7 +384,7 @@ func (h *DealHandler) UpdateMyChecklistPartyFields(c *gin.Context) {
 		req.CustomFields,
 	)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

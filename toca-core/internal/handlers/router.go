@@ -5,6 +5,7 @@ import (
 	"github.com/oginoino/toca-core/internal/app"
 	"github.com/oginoino/toca-core/internal/middleware"
 	service "github.com/oginoino/toca-core/internal/services"
+	"github.com/oginoino/toca/pkg/apidocs"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
@@ -40,6 +41,10 @@ func SetupRouter(
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
 
+	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
+	// compartilhada, sem allowlist de tenant) — em produção isso é alarme.
+	pkgAuth.LogServiceKeyRollout()
+
 	r := gin.New()
 	r.MaxMultipartMemory = 12 << 20 // 12 MB
 
@@ -73,8 +78,8 @@ func SetupRouter(
 
 	v1 := r.Group("/api/v1")
 	{
-		// Swagger
-		v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
+		// Swagger — P2/M16: só fora de release (pkg/apidocs).
+		apidocs.Register(v1, "/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 		// Health check (compatibilidade com Gateway: /api/v1/health)
 		v1.Any("/health", healthHandler.HealthCheck)
@@ -142,26 +147,57 @@ func SetupRouter(
 
 		companySettings := v1.Group("/company-settings")
 		{
+			// P0/A1 — as leituras que expõem SEGREDO ou o MAPA DE AUTORIZAÇÃO
+			// exigem permissão: a listagem de webhooks devolve o signing secret,
+			// a de API keys devolve metadados de credencial e a matriz de
+			// permissões orienta qualquer escalada. Antes só as escritas tinham
+			// guarda e qualquer autenticado (inclusive `corretor`/`auditor`) lia
+			// tudo isso.
+			//
+			// `GET ""` (dados gerais) e `GET /appearance` continuam legíveis por
+			// qualquer membro do tenant de propósito: o `ThemeContext` do
+			// frontend os carrega para TODO usuário autenticado
+			// (toka/src/shared/context/ThemeContext.tsx:207-208) para aplicar o
+			// white-label; guardá-los apagaria logo/cores para corretor,
+			// financeiro e auditor (o `.catch` cai no tema padrão). Exposição
+			// aceita: nome/CNPJ/endereço e tokens visuais da própria empresa —
+			// nada disso é segredo nem matriz. O estado final desejado é uma
+			// projeção pública/derivada só com os campos de branding (P1).
 			companySettings.GET("", settingsHandler.GetCompanySettings)
 			companySettings.PUT("", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_general"), settingsHandler.UpdateCompanySettings)
 			companySettings.POST("/logo", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_appearance"), settingsHandler.UploadLogo)
+			// Banner da tela de login (white label). Mesma permissão do logo:
+			// `settings:manage_appearance` = admin e marketing. Voltar ao preset
+			// não precisa de rota própria — a aba manda `loginBannerUrl: ""` no
+			// PUT /appearance.
+			companySettings.POST("/login-banner", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_appearance"), settingsHandler.UploadLoginBanner)
 
 			companySettings.GET("/appearance", settingsHandler.GetAppearance)
 			companySettings.PUT("/appearance", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_appearance"), settingsHandler.UpdateAppearance)
 
-			companySettings.GET("/permissions", settingsHandler.GetPermissions)
+			companySettings.GET("/permissions", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.GetPermissions)
 			companySettings.PUT("/permissions", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.UpdatePermissions)
 
-			companySettings.GET("/notifications", settingsHandler.GetNotifications)
+			// Perfis de acesso personalizados — a unidade atribuível por um Grupo
+			// de Usuários (toca-auth). Mesma permissão da matriz: quem define o
+			// que um perfil pode também cria/edita/apaga o perfil.
+			companySettings.GET("/access-profiles", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.ListAccessProfiles)
+			companySettings.POST("/access-profiles", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.CreateAccessProfile)
+			companySettings.PUT("/access-profiles/:profile_id", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.UpdateAccessProfile)
+			companySettings.DELETE("/access-profiles/:profile_id", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_permissions"), settingsHandler.DeleteAccessProfile)
+
+			// Sem consumidor global no frontend (só a aba de Notificações, que já
+			// exige `settings:manage_notifications`) — guarda mantida.
+			companySettings.GET("/notifications", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_notifications"), settingsHandler.GetNotifications)
 			companySettings.PUT("/notifications", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_notifications"), settingsHandler.UpdateNotifications)
 
 			companySettings.POST("/webhooks", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.CreateWebhook)
-			companySettings.GET("/webhooks", settingsHandler.ListWebhooks)
+			companySettings.GET("/webhooks", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.ListWebhooks)
 			companySettings.PUT("/webhooks/:id", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.UpdateWebhook)
 			companySettings.DELETE("/webhooks/:id", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.DeleteWebhook)
 
 			companySettings.POST("/api-keys", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.CreateAPIKey)
-			companySettings.GET("/api-keys", settingsHandler.ListAPIKeys)
+			companySettings.GET("/api-keys", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.ListAPIKeys)
 			companySettings.DELETE("/api-keys/:id", pkgAuth.RequirePermission(permissionAdapter, "settings:manage_integrations"), settingsHandler.RevokeAPIKey)
 		}
 	}

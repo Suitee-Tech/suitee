@@ -1,0 +1,28 @@
+== P1/A12 — manutenção move dinheiro sem permissão financeira ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A12
+Comando: cd toca-ops && go test ./internal/handlers/ -run TestMaintenanceBilling -count=1
+Cada bloco aplica a MUTAÇÃO (comportamento antigo: quem cria/edita chamado
+define custo, payer_role e billing_target sem permissão financeira) e restaura.
+
+################################################################
+MUTAÇÃO — gate de cobrança desligado nos três pontos (create/update/status)
+################################################################
+mutação aplicada
+--- FAIL: TestMaintenanceBilling_OperatorWithoutFinancialPermissionCannotBill (0.08s)
+    maintenance_billing_permission_p1_test.go:136: gestor (sem permissão financeira) criou chamado com cobrança: 201 {"success":true,"message":"Maintenance ticket created successfully","statusCode":201,"data":{"id":"347cd6b8-006a-424a-94cc-5344ce2c8b39","tenant_id":"tenant-1","type":"reparo","ticket_type":"customer_request","category":"hidraulica","property_id":"prop-1","contract_id":"","property_title":"","requester":"Maria","profile":"inquilino","status":"Em Análise","priority":"alta","description":"vazamento","assigned_to":"","estimated_cost":850,"actual_cost":0,"payer_role":"tenant","billing_target":"next_charge","created_at":"2026-09-19T08:35:40.361281-03:00","updated_at":"2026-09-19T08:35:40.361281-03:00"}}
+--- FAIL: TestMaintenanceBilling_UpdateCostRequiresFinancialPermission (0.04s)
+        maintenance_billing_permission_p1_test.go:234: gestor lançou custo real sem permissão financeira: 200 {"success":true,"message":"Maintenance ticket updated successfully","statusCode":200,"data":{"id":"ticket-1","tenant_id":"tenant-1","type":"reparo","ticket_type":"","category":"hidraulica","property_id":"prop-1","contract_id":"","property_title":"","requester":"Maria","profile":"inquilino","status":"Em Análise","priority":"alta","description":"","assigned_to":"","estimated_cost":500,"actual_cost":1200,"payer_role":"tenant","created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z"}}
+--- FAIL: TestMaintenanceBilling_CompletingBilledTicketRequiresFinancialPermission (0.07s)
+        maintenance_billing_permission_p1_test.go:272: conclusão de chamado com custo sem permissão financeira: 200 {"success":true,"message":"Maintenance ticket status updated successfully","statusCode":200,"data":{"id":"ticket-1","tenant_id":"tenant-1","type":"reparo","ticket_type":"","category":"hidraulica","property_id":"prop-1","contract_id":"","property_title":"","requester":"Maria","profile":"inquilino","status":"Concluído","priority":"alta","description":"","assigned_to":"","estimated_cost":500,"actual_cost":700,"payer_role":"tenant","completed_at":"2026-09-19T08:35:40.651218-03:00","created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z"}}
+--- FAIL: TestMaintenanceBilling_NoGrantedPermissionDeniesBilling (0.09s)
+--- FAIL: TestMaintenanceBilling_InternalServiceCallerCannotBill (0.00s)
+    maintenance_billing_permission_p1_test.go:340: SECURITY: identidade de serviço criou chamado com cobrança (201): {"success":true,"message":"Maintenance ticket created successfully","statusCode":201,"data":{"id":"66274177-a413-40a1-bd9e-9a891b95b5e0","tenant_id":"tenant-1","type":"reparo","ticket_type":"customer_request","category":"hidraulica","property_id":"prop-1","contract_id":"","property_title":"","requester":"Maria","profile":"cliente","status":"Em Análise","priority":"alta","description":"","assigned_to":"","estimated_cost":9999,"actual_cost":0,"payer_role":"tenant","created_at":"2026-09-19T08:35:40.746527-03:00","updated_at":"2026-09-19T08:35:40.746527-03:00"}}
+FAIL
+FAIL	github.com/oginoino/toca/toca-ops/internal/handlers	1.053s
+FAIL
+
+### restaurado — suíte de volta ###
+ok  	github.com/oginoino/toca/toca-ops/internal/handlers	1.215s
+ok  	github.com/oginoino/toca/toca-ops/internal/models/ticket	0.080s
+ok  	github.com/oginoino/toca/toca-ops/internal/repositories/postgres	0.151s
+ok  	github.com/oginoino/toca/toca-ops/internal/services	0.728s

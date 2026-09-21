@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 
@@ -321,4 +322,52 @@ func mustRawJSON(t *testing.T, v map[string]any) map[string]json.RawMessage {
 		out[k] = raw
 	}
 	return out
+}
+
+// M12 — `two_factor_enabled` era preferência SEM EFEITO: a tela dizia "2FA
+// ativado" e nada acontecia no login (não existe enroll/step-up).
+//
+// Contrato novo: a flag saiu do domínio; um cliente antigo que ainda a envie tem
+// o valor DESCARTADO (nunca persistido como se fosse fato) e o descarte fica
+// registrado para a transição.
+func TestPatchPreferences_DropsUnsupportedTwoFactorFlag(t *testing.T) {
+	repo := newFakePrefsRepo()
+	svc := NewPreferencesService(repo)
+	ctx := context.Background()
+	accountID := "acc-m12"
+
+	patch := map[string]json.RawMessage{
+		"language":           json.RawMessage(`"en-US"`),
+		"two_factor_enabled": json.RawMessage(`true`),
+	}
+	if err := svc.PatchPreferences(ctx, accountID, patch); err != nil {
+		t.Fatalf("PatchPreferences: %v", err)
+	}
+
+	stored, err := repo.GetByAccountID(ctx, accountID)
+	if err != nil || stored == nil {
+		t.Fatalf("preferências não persistidas: %v", err)
+	}
+	if stored.Language != "en-US" {
+		t.Fatalf("campo suportado deveria ter sido aplicado: %q", stored.Language)
+	}
+
+	// A preferência persistida não pode carregar a afirmação de 2FA.
+	raw, _ := json.Marshal(stored)
+	if strings.Contains(string(raw), "two_factor_enabled") {
+		t.Fatalf("flag de 2FA persistida sem implementação: %s", raw)
+	}
+}
+
+// O retrato devolvido pela API também não anuncia 2FA.
+func TestPreferences_ResponseDoesNotClaimTwoFactor(t *testing.T) {
+	svc := NewPreferencesService(newFakePrefsRepo())
+	prefs, err := svc.GetPreferences(context.Background(), "acc-1")
+	if err != nil {
+		t.Fatalf("GetPreferences: %v", err)
+	}
+	raw, _ := json.Marshal(prefs)
+	if strings.Contains(string(raw), "two_factor") {
+		t.Fatalf("resposta ainda anuncia 2FA: %s", raw)
+	}
 }

@@ -3,18 +3,25 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/group"
+	"github.com/oginoino/toca/pkg/audit"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/logger"
 )
 
 type GroupService struct {
 	groupRepo   group.Repository
 	accountRepo account.Repository
+	// membershipRevoker grava a marca de revogação quando o PAPEL do membro muda
+	// (P1/A15). Nil cai para o Redis do ambiente.
+	membershipRevoker pkgAuth.MembershipRevoker
 }
 
 func NewGroupService(groupRepo group.Repository, accountRepo account.Repository) *GroupService {
@@ -23,6 +30,17 @@ func NewGroupService(groupRepo group.Repository, accountRepo account.Repository)
 		accountRepo: accountRepo,
 	}
 }
+
+// WithMembershipRevoker injeta o gravador de revogação (Redis ou dublê).
+func (s *GroupService) WithMembershipRevoker(revoker pkgAuth.MembershipRevoker) *GroupService {
+	s.membershipRevoker = revoker
+	return s
+}
+
+// defaultGroupFunctionalRole é o papel aplicado quando o cliente cria um grupo
+// sem declarar o papel — o mesmo default de AddUserToCompany, o menos
+// privilegiado dos papéis de operador (P2/M6).
+const defaultGroupFunctionalRole = "corretor"
 
 var defaultRoles = []struct {
 	RoleID string
@@ -62,6 +80,7 @@ func (s *GroupService) EnsureDefaultGroups(ctx context.Context, companyID string
 				Description: dr.Desc,
 				RoleID:      dr.RoleID,
 				Members:     []group.GroupMember{},
+				IsDefault:   true,
 				CreatedBy:   "system",
 				CreatedAt:   time.Now(),
 				UpdatedAt:   time.Now(),
@@ -75,14 +94,33 @@ func (s *GroupService) EnsureDefaultGroups(ctx context.Context, companyID string
 }
 
 func (s *GroupService) syncCompanyMemberRole(ctx context.Context, companyID, accountID, newRoleID string) error {
+	// P2/M6: o papel gravado no vínculo precisa EXISTIR — no catálogo OU como
+	// PERFIL DE ACESSO do tenant (`cr_…`, criado em Configurações → Permissões).
+	//
+	// Sem esta guarda, um grupo legado (`RoleID = custom_<uuid>`, identificador
+	// que não existe em catálogo nenhum) escrevia no membro um papel que a matriz
+	// do tenant não conhece — o usuário ficava sem permissão nenhuma e fora de
+	// todos os grupos reais. Fail-closed: recusa e explica.
+	//
+	// Aceitar o perfil aqui é o que UNIFICA as duas telas: o grupo de usuários é
+	// quem atribui o perfil, e o que o membro recebe é o id do perfil — decidido
+	// por `settings.RolePermissionsFor` no enforcement. Um id de perfil de OUTRA
+	// imobiliária não casa com perfil nenhum da matriz deste tenant e, portanto,
+	// não concede nada (o perfil é escopado por tenant).
+	if !pkgAuth.IsAssignableRole(newRoleID) {
+		return fmt.Errorf("group has no catalog functional role or access profile (%q): configure o papel do grupo antes de usá-lo", newRoleID)
+	}
+
 	compAcc, err := s.accountRepo.GetByID(ctx, companyID)
 	if err != nil || compAcc == nil {
 		return errors.New("company not found")
 	}
 
 	found := false
+	previousRole := ""
 	for i, m := range compAcc.Company.Members {
 		if m.AccountID == accountID {
+			previousRole = m.FunctionalRole
 			compAcc.Company.Members[i].FunctionalRole = newRoleID
 			found = true
 			break
@@ -93,7 +131,35 @@ func (s *GroupService) syncCompanyMemberRole(ctx context.Context, companyID, acc
 		return errors.New("member not found in company")
 	}
 
-	return s.accountRepo.Update(ctx, compAcc)
+	if err := s.accountRepo.Update(ctx, compAcc); err != nil {
+		return err
+	}
+
+	// P1/A15 — o token carrega `functional_role`: mudar o papel de um membro sem
+	// invalidar o token deixaria o papel ANTIGO valendo até expirar. A marca só é
+	// gravada quando houve MUDANÇA de papel (e não na primeira atribuição, feita
+	// no convite/entrada na empresa — marcar ali derrubaria o recém-chegado).
+	if previousRole != "" && previousRole != newRoleID {
+		// Achado M5 (P2): mudança de PAPEL é o evento de elevação de privilégio
+		// por excelência — auditado com antes/depois para responder "quem elevou
+		// quem, de qual papel para qual".
+		audit.Record(ctx, audit.Entry{
+			Action:     "company.member_role_changed",
+			EntityType: "company_member",
+			EntityID:   accountID,
+			Before:     map[string]any{"functional_role": previousRole},
+			After:      map[string]any{"functional_role": newRoleID},
+			Metadata:   map[string]any{"company_id": companyID},
+		})
+
+		revokeMembershipMark(ctx, s.membershipRevoker, companyID, accountID)
+		logger.Info("auth.membership_revoked_on_role_change",
+			"event", "auth.membership_revoked_on_role_change",
+			"tenant_id", companyID, "account_id", accountID,
+			"previous_role", previousRole, "new_role", newRoleID)
+	}
+
+	return nil
 }
 
 func (s *GroupService) checkCompanyAdmin(ctx context.Context, requestorID, companyID string) error {
@@ -152,13 +218,26 @@ func (s *GroupService) CreateGroup(ctx context.Context, requestorID, companyID s
 		return nil, err
 	}
 
+	// O papel do grupo é o que será gravado como `functional_role` dos membros:
+	// um papel do CATÁLOGO (mesma fonte do middleware) ou um PERFIL DE ACESSO do
+	// tenant (`cr_…`, criado na tela de Permissões e Personalizados). O
+	// identificador sintético `custom_<uuid>` continua não existindo: ele nunca
+	// casava com a matriz do tenant.
+	roleID := strings.ToLower(strings.TrimSpace(req.FunctionalRole))
+	if roleID == "" {
+		roleID = defaultGroupFunctionalRole
+	}
+	if !pkgAuth.IsAssignableRole(roleID) {
+		return nil, fmt.Errorf("invalid functional role: %q", req.FunctionalRole)
+	}
+
 	newID := uuid.New().String()
 	newGroup := &group.Group{
 		ID:          newID,
 		CompanyID:   companyID,
 		Name:        req.Name,
 		Description: req.Description,
-		RoleID:      "custom_" + newID,
+		RoleID:      roleID,
 		Members:     []group.GroupMember{},
 		CreatedBy:   requestorID,
 		CreatedAt:   time.Now(),
@@ -169,6 +248,15 @@ func (s *GroupService) CreateGroup(ctx context.Context, requestorID, companyID s
 		logger.Error("Failed to create group", "error", err)
 		return nil, err
 	}
+
+	// Achado M5 (P2): grupo define papel — criação é mutação de controle de acesso.
+	audit.Record(ctx, audit.Entry{
+		Action:     "company.group_created",
+		EntityType: "company_group",
+		EntityID:   newGroup.ID,
+		After:      map[string]any{"name": newGroup.Name, "role_id": newGroup.RoleID},
+		Metadata:   map[string]any{"company_id": companyID, "actor_id": requestorID},
+	})
 
 	return newGroup, nil
 }
@@ -189,23 +277,40 @@ func (s *GroupService) UpdateGroup(ctx context.Context, requestorID, companyID, 
 		return nil, errors.New("group not found")
 	}
 
-	isDefault := false
-	for _, dr := range defaultRoles {
-		if g.RoleID == dr.RoleID {
-			isDefault = true
-			break
-		}
-	}
+	isDefault := g.IsSystemDefault()
 
 	if !isDefault {
 		g.Name = req.Name
 	}
 	g.Description = req.Description
+
+	// P2/M6: reparo de grupo legado — um grupo com RoleID inválido
+	// (`custom_<uuid>`) pode ser apontado para um papel do catálogo OU para um
+	// perfil de acesso do tenant. Grupos default não trocam de papel por aqui (o
+	// papel deles é a identidade do grupo).
+	if newRole := strings.ToLower(strings.TrimSpace(req.FunctionalRole)); newRole != "" {
+		if isDefault && newRole != g.RoleID {
+			return nil, errors.New("cannot change the functional role of a default group")
+		}
+		if !pkgAuth.IsAssignableRole(newRole) {
+			return nil, fmt.Errorf("invalid functional role: %q", req.FunctionalRole)
+		}
+		g.RoleID = newRole
+	}
+
 	g.UpdatedAt = time.Now()
 
 	if err := s.groupRepo.Update(ctx, g); err != nil {
 		return nil, err
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "company.group_updated",
+		EntityType: "company_group",
+		EntityID:   g.ID,
+		After:      map[string]any{"name": g.Name, "description": g.Description, "role_id": g.RoleID},
+		Metadata:   map[string]any{"company_id": companyID, "actor_id": requestorID},
+	})
 
 	return g, nil
 }
@@ -223,11 +328,11 @@ func (s *GroupService) DeleteGroup(ctx context.Context, requestorID, companyID, 
 		return errors.New("group not found")
 	}
 
-	// Prevent deleting default roles
-	for _, dr := range defaultRoles {
-		if g.RoleID == dr.RoleID {
-			return errors.New("cannot delete a default profile group")
-		}
+	// Grupos de papel criados pelo sistema não são apagáveis (P2/M6: a
+	// identificação é explícita — `RoleID` deixou de distinguir default de
+	// custom, porque ambos apontam para papéis do catálogo).
+	if g.IsSystemDefault() {
+		return errors.New("cannot delete a default profile group")
 	}
 
 	// Reassign members to "corretor" role
@@ -245,7 +350,21 @@ func (s *GroupService) DeleteGroup(ctx context.Context, requestorID, companyID, 
 		}
 	}
 
-	return s.groupRepo.Delete(ctx, groupID)
+	if err := s.groupRepo.Delete(ctx, companyID, groupID); err != nil {
+		return err
+	}
+
+	// Achado M5 (P2): apagar grupo rebaixa os membros dele para "corretor" —
+	// mutação de papel em massa, precisa de trilha.
+	audit.Record(ctx, audit.Entry{
+		Action:     "company.group_deleted",
+		EntityType: "company_group",
+		EntityID:   groupID,
+		Before:     map[string]any{"name": g.Name, "role_id": g.RoleID},
+		Metadata:   map[string]any{"company_id": companyID, "actor_id": requestorID},
+	})
+
+	return nil
 }
 
 func (s *GroupService) ListGroups(ctx context.Context, requestorID, companyID string) ([]*group.Group, error) {
@@ -323,6 +442,10 @@ type GroupDetail struct {
 	CreatedBy   string              `json:"created_by"`
 	CreatedAt   time.Time           `json:"created_at"`
 	UpdatedAt   time.Time           `json:"updated_at"`
+	// IsDefault — a UI precisa saber para não oferecer "excluir" num grupo de
+	// papel do sistema (P2/M6).
+	IsDefault bool   `json:"is_default"`
+	RoleID    string `json:"role_id"`
 }
 
 func (s *GroupService) GetGroup(ctx context.Context, requestorID, companyID, groupID string) (*GroupDetail, error) {
@@ -346,6 +469,8 @@ func (s *GroupService) GetGroup(ctx context.Context, requestorID, companyID, gro
 		CreatedBy:   g.CreatedBy,
 		CreatedAt:   g.CreatedAt,
 		UpdatedAt:   g.UpdatedAt,
+		IsDefault:   g.IsSystemDefault(),
+		RoleID:      g.RoleID,
 		Members:     []GroupMemberDetail{},
 	}
 
@@ -376,6 +501,8 @@ func (s *GroupService) GetGroup(ctx context.Context, requestorID, companyID, gro
 	return detail, nil
 }
 
+// AddMemberToGroup coloca o membro no grupo — o efeito real é a troca de papel,
+// auditada em `syncCompanyMemberRole` como `company.member_role_changed`.
 func (s *GroupService) AddMemberToGroup(ctx context.Context, requestorID, companyID, groupID, memberAccountID string) error {
 	if err := s.checkCompanyAdmin(ctx, requestorID, companyID); err != nil {
 		return err
@@ -396,6 +523,8 @@ func (s *GroupService) AddMemberToGroup(ctx context.Context, requestorID, compan
 	return s.syncCompanyMemberRole(ctx, companyID, memberAccountID, g.RoleID)
 }
 
+// RemoveMemberFromGroup rebaixa o membro para o papel padrão — a mudança de
+// papel é auditada em `syncCompanyMemberRole` (P2/M5).
 func (s *GroupService) RemoveMemberFromGroup(ctx context.Context, requestorID, companyID, groupID, memberAccountID string) error {
 	// Removing a member from a group just resets their role to the default "corretor"
 	if err := s.checkCompanyAdmin(ctx, requestorID, companyID); err != nil {

@@ -1,0 +1,43 @@
+== A16: chave do rate limit volta a incluir X-Tenant-Id ==
+OK  A16 rate limit por header → teste FALHA com a condição antiga (vermelho comprovado)
+      --- FAIL: TestAuthRateLimitCannotBeRotatedByTenantHeader (0.00s)
+          rate_limit_test.go:58: tentativa 20 (tenant-20): status 200, want 429
+OK  A16 rate limit por header → restaurado, teste verde
+== A16: gateway deixa de aplicar a política de proxies confiáveis ==
+OK  A16 trusted proxies → teste FALHA com a condição antiga (vermelho comprovado)
+      --- FAIL: TestPublicEngineIgnoresUntrustedForwardedFor (0.00s)
+          router_test.go:67: ClientIP = "10.9.9.9", want o par TCP (cabeçalho do cliente ignorado)
+OK  A16 trusted proxies → restaurado, teste verde
+== A16: proxy deixa de sanitizar X-Forwarded-For ==
+OK  A16 sanitização XFF → teste FALHA com a condição antiga (vermelho comprovado)
+      --- FAIL: TestReverseProxySanitizesClientSuppliedForwardedHeaders (0.01s)
+          service_test.go:237: X-Forwarded-For repassou valor do cliente: "1.2.3.4, 5.6.7.8, 198.51.100.9"
+OK  A16 sanitização XFF → restaurado, teste verde
+== M8: rota interna volta à comparação caseira ==
+OK  M8 guarda única → teste FALHA com a condição antiga (vermelho comprovado)
+      --- FAIL: TestInternalRoutesUseRequireInternalKeyGuard (0.07s)
+          internal_route_keys_p2_test.go:51: chave nomeada recusada (401): a rota ainda usa a comparação caseira com INTERNAL_API_KEY
+OK  M8 guarda única → restaurado, teste verde
+== M16: gate do Swagger sempre habilitado ==
+OK  M16 gate de release → teste FALHA com a condição antiga (vermelho comprovado)
+      --- FAIL: TestRegisterIsGatedByEnvironment (0.00s)
+              apidocs_test.go:40: Register devolveu true, want false
+OK  M16 gate de release → restaurado, teste verde
+== B1: /metrics volta para a engine pública ==
+OK  B1 /metrics fora da borda → teste FALHA com a condição antiga (vermelho comprovado)
+      --- FAIL: TestPublicEngineDoesNotServeMetrics (0.00s)
+          router_test.go:23: GET /metrics na engine pública = 200, want 404 (scrape é no listener interno)
+OK  B1 /metrics fora da borda → restaurado, teste verde
+== B8: resolução do storage local sem confinamento ==
+OK  B8 confinamento do storage → teste FALHA com a condição antiga (vermelho comprovado)
+      --- FAIL: TestLocalUploadPath (0.00s)
+              local_uploads_test.go:38: LocalUploadPath("/uploads/../../etc/passwd") ok=true, want false (path="/var/folders/71/43q4vbjs7bq6skbbs5vgg6jm0000gn/T/etc/passwd")
+OK  B8 confinamento do storage → restaurado, teste verde
+== B8: download autenticado deixa de servir arquivo local ==
+OK  B8 download autenticado → teste FALHA com a condição antiga (vermelho comprovado)
+      --- FAIL: TestServeLocalUploadIfPresent (0.00s)
+          local_uploads_test.go:49: arquivo local: status 302, want 200 (corpo="redirect-to-presigned-url")
+OK  B8 download autenticado → restaurado, teste verde
+
+total OK: 16
+total FALHOU: 0

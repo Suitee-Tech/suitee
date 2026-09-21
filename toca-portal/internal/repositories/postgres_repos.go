@@ -2,9 +2,12 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/database"
@@ -31,28 +34,66 @@ func (r *integrationPostgresRepository) Create(ctx context.Context, integ *integ
 	return r.db.QueryRowContext(ctx, query, integ.ID, integ.TenantID, metadata).Scan(&integ.CreatedAt)
 }
 
-func (r *integrationPostgresRepository) GetByID(ctx context.Context, id string) (*integration.PortalIntegration, error) {
+// GetByID carrega a integração do tenant do chamador. O tenant vai no WHERE —
+// nunca no lugar do tenant do próprio registro — e tenant vazio falha fechado.
+func (r *integrationPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*integration.PortalIntegration, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, integration.ErrNotFound
+	}
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM portal.integrations WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM portal.integrations WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("integration not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, integration.ErrNotFound
+		}
+		return nil, fmt.Errorf("load integration: %w", err)
 	}
 	return unmarshalPortalIntegration(metadata)
 }
 
-func (r *integrationPostgresRepository) Update(ctx context.Context, integ *integration.PortalIntegration) error {
+// GetByIDAnyTenant é a escotilha explícita do webhook público (C5): o endpoint
+// não tem tenant no contexto e o tenant sai do próprio registro. Não usar em
+// rota autenticada — ali o correto é GetByID(tenantID, id).
+func (r *integrationPostgresRepository) GetByIDAnyTenant(ctx context.Context, id string) (*integration.PortalIntegration, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM portal.integrations WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, integration.ErrNotFound
+		}
+		return nil, fmt.Errorf("load integration: %w", err)
+	}
+	return unmarshalPortalIntegration(metadata)
+}
+
+// Update grava apenas quando a linha pertence a tenantID (o tenant do
+// chamador). O tenant do agregado precisa bater com ele: um registro forjado
+// com o id da vítima e o tenant do atacante não escreve nada.
+func (r *integrationPostgresRepository) Update(ctx context.Context, tenantID string, integ *integration.PortalIntegration) error {
+	if strings.TrimSpace(tenantID) == "" || integ == nil || integ.TenantID != tenantID {
+		return integration.ErrNotFound
+	}
 	integ.UpdatedAt = time.Now()
 	metadata, err := marshalPortalIntegration(integ)
 	if err != nil {
 		return err
 	}
-	_, err = r.db.ExecContext(ctx, "UPDATE portal.integrations SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, integ.ID, integ.TenantID)
-	return err
+	res, err := r.db.ExecContext(ctx, "UPDATE portal.integrations SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", metadata, integ.ID, tenantID)
+	if err != nil {
+		return err
+	}
+	return errIfNoRows(res)
 }
 
-func (r *integrationPostgresRepository) Delete(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE portal.integrations SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
-	return err
+func (r *integrationPostgresRepository) Delete(ctx context.Context, tenantID, id string) error {
+	if strings.TrimSpace(tenantID) == "" {
+		return integration.ErrNotFound
+	}
+	res, err := r.db.ExecContext(ctx, "UPDATE portal.integrations SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
+	if err != nil {
+		return err
+	}
+	return errIfNoRows(res)
 }
 
 func (r *integrationPostgresRepository) ListByTenant(ctx context.Context, tenantID string) ([]*integration.PortalIntegration, error) {
@@ -124,11 +165,18 @@ func (r *integrationPostgresRepository) GetByFeedToken(ctx context.Context, toke
 		LIMIT 1
 	`, token).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("integration not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, integration.ErrNotFound
+		}
+		return nil, fmt.Errorf("load integration by feed token: %w", err)
 	}
 	return unmarshalPortalIntegration(metadata)
 }
 
+// GetByTenantAndPortal devolve (nil, nil) quando não há integração do tenant
+// para esse portal: é a checagem de duplicidade do Create, não um erro. Antes
+// devolvia o erro do driver ("sql: no rows in result set") e o Create quebrava
+// (e vazava o erro) para todo tenant novo.
 func (r *integrationPostgresRepository) GetByTenantAndPortal(ctx context.Context, tenantID string, portal integration.PortalType) (*integration.PortalIntegration, error) {
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
@@ -139,9 +187,25 @@ func (r *integrationPostgresRepository) GetByTenantAndPortal(ctx context.Context
 		LIMIT 1
 	`, tenantID, string(portal)).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("integration not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("load integration by tenant and portal: %w", err)
 	}
 	return unmarshalPortalIntegration(metadata)
+}
+
+// errIfNoRows converte "0 linhas afetadas" no sentinela de não encontrado,
+// preservando o 404 em vez de devolver sucesso silencioso numa linha alheia.
+func errIfNoRows(res sql.Result) error {
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return integration.ErrNotFound
+	}
+	return nil
 }
 
 type syncPostgresRepository struct {
@@ -165,17 +229,20 @@ func (r *syncPostgresRepository) Update(ctx context.Context, s *sync.PortalSync)
 	return err
 }
 
-func (r *syncPostgresRepository) GetLatestByIntegrationID(ctx context.Context, integrationID string) (*sync.PortalSync, error) {
+func (r *syncPostgresRepository) GetLatestByIntegrationID(ctx context.Context, tenantID, integrationID string) (*sync.PortalSync, error) {
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
 		FROM portal.sync_history
-		WHERE deleted_at IS NULL AND (metadata->>'integration_id') = $1
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'integration_id') = $2
 		ORDER BY created_at DESC
 		LIMIT 1
-	`, integrationID).Scan(&metadata)
+	`, tenantID, integrationID).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("sync not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, integration.ErrNotFound
+		}
+		return nil, fmt.Errorf("load latest sync: %w", err)
 	}
 	var s sync.PortalSync
 	if err := json.Unmarshal(metadata, &s); err != nil {
@@ -184,7 +251,7 @@ func (r *syncPostgresRepository) GetLatestByIntegrationID(ctx context.Context, i
 	return &s, nil
 }
 
-func (r *syncPostgresRepository) ListByIntegrationID(ctx context.Context, integrationID string, limit, offset int64) ([]*sync.PortalSync, int64, error) {
+func (r *syncPostgresRepository) ListByIntegrationID(ctx context.Context, tenantID, integrationID string, limit, offset int64) ([]*sync.PortalSync, int64, error) {
 	if limit <= 0 {
 		limit = 10
 	}
@@ -196,18 +263,18 @@ func (r *syncPostgresRepository) ListByIntegrationID(ctx context.Context, integr
 	if err := r.db.QueryRowContext(ctx, `
 		SELECT COUNT(1)
 		FROM portal.sync_history
-		WHERE deleted_at IS NULL AND (metadata->>'integration_id') = $1
-	`, integrationID).Scan(&total); err != nil {
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'integration_id') = $2
+	`, tenantID, integrationID).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT metadata
 		FROM portal.sync_history
-		WHERE deleted_at IS NULL AND (metadata->>'integration_id') = $1
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'integration_id') = $2
 		ORDER BY created_at DESC
-		LIMIT $2 OFFSET $3
-	`, integrationID, limit, offset)
+		LIMIT $3 OFFSET $4
+	`, tenantID, integrationID, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}

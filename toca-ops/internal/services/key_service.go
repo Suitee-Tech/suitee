@@ -26,8 +26,8 @@ func (s *KeyService) Create(ctx context.Context, k *key.Key) error {
 	return s.repo.Create(ctx, k)
 }
 
-func (s *KeyService) GetByID(ctx context.Context, id string) (*key.Key, error) {
-	k, err := s.repo.GetByID(ctx, id)
+func (s *KeyService) GetByID(ctx context.Context, tenantID, id string) (*key.Key, error) {
+	k, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -37,16 +37,16 @@ func (s *KeyService) GetByID(ctx context.Context, id string) (*key.Key, error) {
 	return k, nil
 }
 
-func (s *KeyService) Delete(ctx context.Context, id string) error {
-	return s.repo.Delete(ctx, id)
+func (s *KeyService) Delete(ctx context.Context, tenantID, id string) error {
+	return s.repo.Delete(ctx, tenantID, id)
 }
 
 func (s *KeyService) List(ctx context.Context, tenantID, propertyID, status string, limit, offset int64) ([]*key.Key, int64, error) {
 	return s.repo.List(ctx, tenantID, propertyID, status, limit, offset)
 }
 
-func (s *KeyService) CheckOut(ctx context.Context, id, checkedOutBy string) (*key.Key, error) {
-	k, err := s.repo.GetByID(ctx, id)
+func (s *KeyService) CheckOut(ctx context.Context, tenantID, id, checkedOutBy string) (*key.Key, error) {
+	k, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -69,8 +69,8 @@ func (s *KeyService) CheckOut(ctx context.Context, id, checkedOutBy string) (*ke
 	return k, nil
 }
 
-func (s *KeyService) CheckIn(ctx context.Context, id string) (*key.Key, error) {
-	k, err := s.repo.GetByID(ctx, id)
+func (s *KeyService) CheckIn(ctx context.Context, tenantID, id string) (*key.Key, error) {
+	k, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}

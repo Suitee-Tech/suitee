@@ -15,11 +15,26 @@ var PermissionCatalog = []PermissionDef{
 	{ID: "module:intelligence", Label: "Módulo Inteligência & Expansão", Module: "Menus", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true, "financeiro": true, "marketing": true, "auditor": true}},
 	{ID: "module:admin", Label: "Módulo Administração", Module: "Menus", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true, "auditor": true}},
 
-	{ID: "leads:read", Label: "Visualizar Leads", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "marketing": true}},
-	{ID: "leads:write", Label: "Editar Leads", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true}},
-	{ID: "leads:delete", Label: "Excluir Leads", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
-	{ID: "leads:reassign", Label: "Reatribuir Leads", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
-	{ID: "leads:import_export", Label: "Importar/Exportar Leads", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
+	// Defaults do módulo Leads alinhados à matriz documentada
+	// (docs/features/ROLES-MATRIX.md:40-43): `operacoes` tem W/R no CRM e
+	// `auditor` tem R. O backend omitia `operacoes` de todas elas — como as
+	// rotas de leads passaram a exigir a permissão explícita (P1/A10), a omissão
+	// bloquearia um papel que a documentação (e o produto) trata como usuário
+	// pleno de CRM, inclusive nos enriquecimentos de tela de deals/contratos.
+	{ID: "leads:read", Label: "Visualizar Leads", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "marketing": true, "auditor": true}},
+	{ID: "leads:write", Label: "Editar Leads", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true}},
+	{ID: "leads:reassign", Label: "Reatribuir Leads", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
+	// Defaults alinhados à matriz documentada (docs/features/ROLES-MATRIX.md:43
+	// "Leads — import/export": admin, gestor, operacoes, marketing). O backend só
+	// tinha admin/gestor, então operacoes/marketing viam o botão no frontend (que
+	// usa estes defaults) e levariam 403 na API.
+	// P1/A7 — `leads:delete` foi REMOVIDA do catálogo: não existe rota
+	// `DELETE /leads/:id` em nenhum serviço e o frontend não consome a permissão
+	// (a exclusão de lead no produto acontece por conversão/anonimização e pelo
+	// caminho de LGPD). Manter uma permissão que não governa nada faz o mapa de
+	// autorização mentir; se a exclusão for implementada, a permissão volta —
+	// o catálogo é gerado e o CI (gen-permission-catalog -check) sincroniza BE/FE.
+	{ID: "leads:import_export", Label: "Importar/Exportar Leads", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true, "marketing": true}},
 	{ID: "leads:configure_roulette", Label: "Configurar Roleta", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
 	{ID: "leads:view_roulette", Label: "Visualizar Roleta (somente leitura)", Module: "Leads", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "auditor": true}},
 
@@ -28,9 +43,12 @@ var PermissionCatalog = []PermissionDef{
 	{ID: "brokers:delete", Label: "Excluir Corretores", Module: "Corretores", DefaultRoles: map[string]bool{"admin": true}},
 
 	{ID: "properties:read", Label: "Visualizar Imóveis", Module: "Imóveis", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "marketing": true}},
+	// P1/A7 — `properties:publish` foi REMOVIDA: publicar não tem endpoint próprio
+	// nem consumidor no frontend; a publicação é um campo
+	// (`publication_status`) gravado pelo update de imóvel, guardado por
+	// `properties:write`.
 	{ID: "properties:write", Label: "Editar Imóveis", Module: "Imóveis", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true}},
 	{ID: "properties:delete", Label: "Excluir Imóveis", Module: "Imóveis", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
-	{ID: "properties:publish", Label: "Publicar Imóveis", Module: "Imóveis", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "marketing": true}},
 	// `properties:capture` is the dedicated permission for the captação flow
 	// (registering a new property in the portfolio with owner-lead + capturing
 	// brokers). Kept distinct from `properties:write` so a tenant can grant
@@ -39,7 +57,11 @@ var PermissionCatalog = []PermissionDef{
 	// brokers/managers should captar.
 	{ID: "properties:capture", Label: "Captar Imóveis", Module: "Imóveis", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true}},
 
-	{ID: "deals:read", Label: "Visualizar Esteira", Module: "Esteira", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true}},
+	// P1/A8: `financeiro` e `auditor` entram por alinhamento à matriz
+	// (docs/features/ROLES-MATRIX.md, "Esteira (deals) — ver": admin, gestor,
+	// corretor, operacoes, financeiro, auditor). Foi necessário antes de aplicar o
+	// guard na agenda do toca-calendar, que usa `deals:read` para leitura.
+	{ID: "deals:read", Label: "Visualizar Esteira", Module: "Esteira", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "financeiro": true, "auditor": true}},
 	{ID: "deals:write", Label: "Editar Esteira", Module: "Esteira", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true}},
 	{ID: "deals:delete", Label: "Excluir Esteira", Module: "Esteira", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
 	{ID: "deals:approve", Label: "Aprovar Etapas", Module: "Esteira", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
@@ -47,7 +69,11 @@ var PermissionCatalog = []PermissionDef{
 	{ID: "contracts:read", Label: "Visualizar Contratos", Module: "Contratos", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true, "financeiro": true}},
 	{ID: "contracts:write", Label: "Editar Contratos", Module: "Contratos", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
 	{ID: "contracts:delete", Label: "Excluir Contratos", Module: "Contratos", DefaultRoles: map[string]bool{"admin": true, "operacoes": true}},
-	{ID: "contracts:sign", Label: "Assinar Contratos", Module: "Contratos", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
+	// Defaults alinhados à matriz documentada (ROLES-MATRIX.md:59 "Contratos —
+	// assinar": admin, gestor, operacoes, financeiro; parceiro/cliente assinam pelo
+	// provedor externo, não por esta rota). A rota /contracts/:id/sign passou a
+	// exigir esta permissão (P0/C12).
+	{ID: "contracts:sign", Label: "Assinar Contratos", Module: "Contratos", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true, "financeiro": true}},
 
 	{ID: "templates:read", Label: "Visualizar Modelos", Module: "Modelos", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
 	{ID: "templates:write", Label: "Editar Modelos", Module: "Modelos", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
@@ -60,21 +86,66 @@ var PermissionCatalog = []PermissionDef{
 
 	{ID: "finance:read", Label: "Visualizar Financeiro", Module: "Financeiro", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true, "auditor": true}},
 	{ID: "finance:write", Label: "Editar Financeiro", Module: "Financeiro", DefaultRoles: map[string]bool{"admin": true, "financeiro": true}},
+	// P1/A7 — capacidades de UI, não de servidor: a exportação de cobranças e de
+	// relatórios é gerada no NAVEGADOR (ExportReportModal.tsx monta o CSV/PDF a
+	// partir dos dados que a tela já carregou sob a permissão de leitura). Não
+	// existe endpoint de exportação a guardar; manter as permissões é o que
+	// permite esconder o botão de quem não deve exportar, e é a única enforcement
+	// possível. Registrado aqui para ninguém supor guarda de servidor.
 	{ID: "finance:export", Label: "Exportar Financeiro", Module: "Financeiro", DefaultRoles: map[string]bool{"admin": true, "financeiro": true, "auditor": true}},
 	{ID: "finance:approve_transfer", Label: "Aprovar Transferências", Module: "Financeiro", DefaultRoles: map[string]bool{"admin": true, "financeiro": true}},
+	// P2/M11 — segunda assinatura para waive/adjust de valores (cobranças e
+	// deduções de comissão acima do limiar). Default SÓ admin de propósito: quem
+	// edita valores no dia a dia tem `finance:write`/`charges:write`
+	// (admin+financeiro), então conceder a aprovação a `financeiro` por default
+	// anularia a segregação de funções que o achado pede. O tenant pode
+	// customizar na matriz.
+	{ID: "finance:approve_adjustment", Label: "Aprovar Ajustes de Valor", Module: "Financeiro", DefaultRoles: map[string]bool{"admin": true}},
 
 	{ID: "charges:read", Label: "Visualizar Cobranças", Module: "Cobranças", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true, "operacoes": true}},
-	{ID: "charges:write", Label: "Editar Cobranças", Module: "Cobranças", DefaultRoles: map[string]bool{"admin": true, "financeiro": true}},
+	// P1/A7: `operacoes` entra por alinhamento à matriz (docs/features/ROLES-MATRIX.md,
+	// "Cobranças — editar" = admin, operacoes, financeiro). Sem isso, a tela de
+	// locação mostra a `operacoes` os botões de conta/régua (gated por
+	// `rentals:write`, removida) e o servidor respondia 403 — a inconsistência que
+	// a rodada P1 encontrou.
+	{ID: "charges:write", Label: "Editar Cobranças", Module: "Cobranças", DefaultRoles: map[string]bool{"admin": true, "operacoes": true, "financeiro": true}},
 
 	{ID: "fiscal:read", Label: "Visualizar Fiscal", Module: "Fiscal", DefaultRoles: map[string]bool{"admin": true, "financeiro": true, "auditor": true}},
 	{ID: "fiscal:generate", Label: "Gerar Notas/DIMOB", Module: "Fiscal", DefaultRoles: map[string]bool{"admin": true, "financeiro": true}},
 
 	{ID: "rentals:read", Label: "Visualizar Locação", Module: "Locação", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
-	{ID: "rentals:write", Label: "Editar Locação", Module: "Locação", DefaultRoles: map[string]bool{"admin": true, "operacoes": true}},
-	{ID: "rentals:inspect", Label: "Vistorias", Module: "Locação", DefaultRoles: map[string]bool{"admin": true, "operacoes": true, "corretor": true}},
+	// Defaults alinhados à matriz documentada (ROLES-MATRIX.md:75 "Locação —
+	// vistorias": admin, gestor, corretor, operacoes). O backend omitia `gestor`;
+	// como a rota de vistorias agora exige esta permissão (P0/C8), a omissão
+	// viraria 403 para um papel que a documentação diz que pode.
+	// P1/A7 — `rentals:write` foi REMOVIDA: não há rota de escrita de locação. As
+	// escritas que a tela de locação dispara (contas de consumo, régua de
+	// lembretes, configuração de cobrança do contrato) são cobrança e já são
+	// guardadas por `charges:write` no toca-financial; o frontend passou a usar a
+	// mesma permissão que o servidor exige. A linha "Locação — editar" da matriz
+	// é servida por `charges:write`.
+	{ID: "rentals:inspect", Label: "Vistorias", Module: "Locação", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true, "corretor": true}},
 
 	{ID: "tickets:read", Label: "Ver Chamados", Module: "Chamados", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "auditor": true}},
 	{ID: "tickets:write", Label: "Editar Chamados", Module: "Chamados", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
+
+	// P1/A8 — `messages:*` nasce do achado "toca-comm: 40 rotas sem nenhuma
+	// verificação de permissão": busca, autocomplete, métricas e templates de
+	// mensagem eram acessíveis a qualquer autenticado não-`cliente`. O chat é uma
+	// superfície de CRM (a tela `/mensagens` exige `module:crm`), então o default
+	// espelha essa população; `auditor` lê e não escreve.
+	{ID: "messages:read", Label: "Ver Mensagens", Module: "Comunicação", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "marketing": true, "auditor": true}},
+	{ID: "messages:write", Label: "Editar Mensagens", Module: "Comunicação", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "marketing": true}},
+
+	// P1/A8 — `ai:use` nasce do achado "toca-ai: 10 rotas sem permissão por tool".
+	// O assistente é um painel no layout do admin (disponível para todo usuário
+	// autenticado) além da página `/inteligencia` (que não tinha guarda nenhuma no
+	// cliente). O default espelha essa população — inclusive `corretor` —, então
+	// nada muda para quem já usa; o ganho é a capacidade passar a ser NOMEADA e
+	// revogável por tenant (antes não havia o que revogar).
+	// A autorização POR TOOL (cada tool do agente exigindo a permissão do domínio
+	// que ela toca) continua pendente e registrada como item de acompanhamento.
+	{ID: "ai:use", Label: "Usar Inteligência Artificial", Module: "Inteligência", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "financeiro": true, "marketing": true, "auditor": true, "parceiro": true}},
 
 	{ID: "customers:read", Label: "Ver Clientes", Module: "Clientes", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "financeiro": true, "auditor": true}},
 
@@ -82,8 +153,15 @@ var PermissionCatalog = []PermissionDef{
 	{ID: "reports:export", Label: "Exportar Relatórios", Module: "Relatórios", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true, "auditor": true}},
 
 	// Company
-	{ID: "company:read_members", Label: "Ver Membros", Module: "Empresa & Equipe", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
-	{ID: "company:manage_members", Label: "Gerenciar Empresa & Equipe", Module: "Empresa & Equipe", DefaultRoles: map[string]bool{"admin": true}},
+	// P1/A8: defaults alinhados à matriz documentada
+	// (docs/features/ROLES-MATRIX.md, "Empresa & Equipe"):
+	//   ver      → todos os papéis de operador (a lista de membros alimenta
+	//              seletores e nomes de participante no chat, então negar a
+	//              leitura a corretor/marketing quebra tela sem ganho de
+	//              segurança — os dados são do próprio tenant);
+	//   gerenciar → admin, gestor e operacoes.
+	{ID: "company:read_members", Label: "Ver Membros", Module: "Empresa & Equipe", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true, "operacoes": true, "financeiro": true, "marketing": true, "auditor": true}},
+	{ID: "company:manage_members", Label: "Gerenciar Empresa & Equipe", Module: "Empresa & Equipe", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
 
 	// Partnerships & Franchises — dedicated keys for the partnership lifecycle
 	// (create/accept/reject + financial/sharing/permission config) and for

@@ -646,7 +646,7 @@ export function LeadDetails() {
                   <div
                     className={clsx(
                       "w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold border-4 transition-colors",
-                      isCompleted ? "bg-primary-600 border-primary-600 text-white" : "bg-card border-border text-muted-foreground",
+                      isCompleted ? "bg-primary border-primary text-primary-foreground" : "bg-card border-border text-muted-foreground",
                       isCurrent && "ring-4 ring-primary-100 border-primary-600 bg-card text-primary-600",
                     )}
                   >

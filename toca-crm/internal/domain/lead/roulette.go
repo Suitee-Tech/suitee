@@ -20,8 +20,8 @@ const (
 )
 
 type SLATierActions struct {
-	RedirectNext         bool `bson:"redirect_next" json:"redirectNext"`
-	AutoPauseBroker      bool `bson:"auto_pause_broker" json:"autoPauseBroker"`
+	RedirectNext    bool `bson:"redirect_next" json:"redirectNext"`
+	AutoPauseBroker bool `bson:"auto_pause_broker" json:"autoPauseBroker"`
 	// AutoPauseCooldownMin define quantos minutos o broker fica auto-pausado
 	// antes de voltar à roleta sem intervenção manual. Zero ou negativo
 	// significa "use o default do domínio" (broker.DefaultBrokerPauseCooldown).

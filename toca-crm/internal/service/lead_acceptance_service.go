@@ -61,7 +61,11 @@ func (s *LeadService) AcceptAssignment(ctx context.Context, leadID, brokerID str
 		return nil, errors.New("broker_id is required")
 	}
 
-	l, err := s.repo.GetByID(ctx, leadID)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l, err := s.repo.GetByID(ctx, tenantID, leadID)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +150,11 @@ func (s *LeadService) RejectAssignment(ctx context.Context, leadID, brokerID, re
 		return nil, errors.New("reason is required for reject")
 	}
 
-	l, err := s.repo.GetByID(ctx, leadID)
+	tenantID, err := tenantFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l, err := s.repo.GetByID(ctx, tenantID, leadID)
 	if err != nil {
 		return nil, err
 	}
@@ -182,8 +190,8 @@ func (s *LeadService) RejectAssignment(ctx context.Context, leadID, brokerID, re
 		EntityType: "lead",
 		EntityID:   l.ID,
 		Before: map[string]any{
-			"status":              string(oldStatus),
-			"assigned_broker_id":  previousBroker,
+			"status":             string(oldStatus),
+			"assigned_broker_id": previousBroker,
 		},
 		After: map[string]any{
 			"status":             string(l.Status),

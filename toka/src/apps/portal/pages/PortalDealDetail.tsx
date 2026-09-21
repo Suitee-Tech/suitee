@@ -58,12 +58,13 @@ import { Search as SearchIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../shared/ui/dialog";
 import { Textarea } from "../../../shared/ui/textarea";
 import { Button } from "../../../shared/ui/button";
+import { usePortalBack } from "../shell/usePortalBack";
 import { FileDropzone } from "../components/FileDropzone";
 import { DocumentViewerDialog } from "../../../shared/components/DocumentViewerDialog";
 import { MoneyInput } from "../../../shared/ui/money-input";
 import { parseCpfCnpj, isValidCpfCnpj } from "../../../shared/utils/masks";
 import { DocumentInput } from "../../../shared/ui/document-input";
-import { formatCurrencyBRL } from "../../../shared/utils/format";
+import { describeListingPrice, isRentListing } from "../../../shared/utils/listingPrice";
 import {
   PORTAL_DEAL_STAGES,
   formatAppointmentDate,
@@ -76,6 +77,7 @@ import {
   sortProposalsNewestFirst,
   type PortalDealTone,
 } from "./PortalDealDetail.presentation";
+import { PortalPage } from "../shell/PortalPage";
 
 function formatDate(date: string | Date | undefined): string {
   if (!date) return "";
@@ -130,7 +132,10 @@ interface PropertyJourneyCardProps {
 }
 
 function PropertyJourneyCard({ property, error, displayTitle, cityLine, onRetry, onViewProperty }: PropertyJourneyCardProps) {
-  const price = property ? ((property as any).sale_price || (property as any).rent_price || 0) : 0;
+  const valor = describeListingPrice(
+    property ? (isRentListing((property as any).listing_type) ? (property as any).rent_price : (property as any).sale_price) : 0,
+    (property as any)?.listing_type,
+  );
   return (
     <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
       <div className="relative w-full h-44 bg-muted overflow-hidden">
@@ -159,7 +164,15 @@ function PropertyJourneyCard({ property, error, displayTitle, cityLine, onRetry,
                 <p className="text-base font-bold text-foreground truncate">{displayTitle}</p>
                 {cityLine && <p className="text-xs text-muted-foreground mt-0.5 truncate">{cityLine}</p>}
               </div>
-              {price > 0 && <p className="text-base font-bold text-foreground tabular-nums shrink-0">{formatCurrencyBRL(price)}</p>}
+              {valor.hasPrice && (
+                <p className="flex shrink-0 items-baseline gap-1.5 text-base font-bold text-foreground tabular-nums">
+                  {valor.label && (
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
+                  )}
+                  <span>{valor.amount}</span>
+                  {valor.period && <span className="text-xs font-normal text-muted-foreground">{valor.period}</span>}
+                </p>
+              )}
             </div>
             {onViewProperty && (
               <Button size="sm" variant="ghost" className="mt-3 w-full" onClick={onViewProperty}>
@@ -176,6 +189,7 @@ function PropertyJourneyCard({ property, error, displayTitle, cityLine, onRetry,
 }
 
 export function PortalDealDetail() {
+  const goBack = usePortalBack("/portal");
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
@@ -440,14 +454,35 @@ export function PortalDealDetail() {
   };
 
   const [chatLoadingDeal, setChatLoadingDeal] = useState(false);
+
+  /**
+   * Canal direto com o corretor DO NEGÓCIO.
+   *
+   * O canal é por LEAD, e o lead tem dono: abrir com `deal.customer_id` só
+   * funciona para quem é o cliente (locatário/comprador) daquele negócio. Para
+   * o proprietário — que também é cliente e vê o mesmo negócio no portal — isso
+   * mandava o lead do OUTRO para a checagem de posse, e o servidor respondia
+   * 403 ("não tem acesso a esta oportunidade"). Agora usamos o lead do PRÓPRIO
+   * assinante (`my_party_id`, com o primeiro party como fallback documentado do
+   * payload do portal); sem lead próprio, a lista de conversas resolve os
+   * canais do usuário no servidor.
+   */
+  const myLeadId = useMemo(() => {
+    const parties = deal?.parties ?? [];
+    const mine = parties.find((party) => party.id === deal?.my_party_id) ?? parties[0];
+    return mine?.lead_id ?? "";
+  }, [deal?.my_party_id, deal?.parties]);
+
   const handleOpenChatDeal = async () => {
-    if (!deal?.customer_id) {
+    if (!myLeadId) {
+      // Sem lead próprio não há com quem abrir canal por aqui: a lista de
+      // mensagens é resolvida por participante no servidor.
       navigate("/portal/mensagens");
       return;
     }
     setChatLoadingDeal(true);
     try {
-      const res = await portalService.openDirectChannel(deal.customer_id);
+      const res = await portalService.openDirectChannel(myLeadId);
       const channelId = res?.channel_id;
       navigate(`/portal/mensagens${channelId ? `?channel=${encodeURIComponent(channelId)}` : ""}`);
     } catch (err: any) {
@@ -486,7 +521,7 @@ export function PortalDealDetail() {
 
   if (!deal) {
     return (
-      <div className="mx-auto min-h-screen max-w-3xl px-5 pb-24 pt-8 sm:px-6 overflow-x-hidden">
+      <PortalPage width="xl" className="px-5 pt-8 sm:px-6 overflow-x-hidden">
         <Button variant="ghost" onClick={() => navigate("/portal")} className="mb-6 -ml-3 rounded-xl">
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           Voltar ao início
@@ -509,7 +544,7 @@ export function PortalDealDetail() {
             }
           />
         )}
-      </div>
+      </PortalPage>
     );
   }
 
@@ -552,14 +587,15 @@ export function PortalDealDetail() {
     : "";
 
   return (
-    <div className="min-h-screen bg-[#fafafa] pb-24 overflow-x-hidden">
-      <header className="sticky top-0 z-20 border-b border-border/80 bg-[#fafafa]/95 backdrop-blur">
+    <PortalPage width="wide" className="overflow-x-hidden">
+      <header className="sticky top-0 z-20 border-b border-border/80 bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => navigate("/portal")}
-            aria-label="Voltar ao início do portal"
+            onClick={goBack}
+            aria-label="Voltar"
+            title="Voltar"
             className="size-10 shrink-0 rounded-full text-muted-foreground hover:bg-muted"
           >
             <ArrowLeft className="h-5 w-5" aria-hidden="true" />
@@ -825,7 +861,7 @@ export function PortalDealDetail() {
       </Dialog>
 
       <div className="h-4" />
-    </div>
+    </PortalPage>
   );
 }
 
@@ -899,7 +935,7 @@ function StageDetails({
           <Button
             onClick={onOpenChat}
             disabled={isChatLoading}
-            className="h-10 rounded-xl bg-primary hover:bg-primary-600 text-white font-semibold text-sm"
+            className="h-10 rounded-xl bg-primary hover:bg-primary-600 text-primary-foreground font-semibold text-sm"
           >
             {isChatLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquareText className="w-4 h-4" />} Falar com corretor
           </Button>

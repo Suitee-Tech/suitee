@@ -11,10 +11,10 @@ import (
 
 func TestChargeFlowMapsChargeType(t *testing.T) {
 	cases := map[charge.ChargeType]string{
-		charge.TypeSale: "sale",
-		charge.TypeRent: "rent",
+		charge.TypeSale:  "sale",
+		charge.TypeRent:  "rent",
 		charge.TypeOther: "",
-		"MAINTENANCE":   "",
+		"MAINTENANCE":    "",
 	}
 	for chargeType, want := range cases {
 		if got := chargeFlow(chargeType); got != want {

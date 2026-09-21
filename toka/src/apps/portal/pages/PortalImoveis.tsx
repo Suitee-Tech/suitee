@@ -6,6 +6,10 @@ import { Button } from "../../../shared/ui/button";
 import { PortalEmpty, PortalError } from "../components/PortalState";
 import { portalService, type PortalRentalDTO } from "../services/portal.service";
 import { formatCurrencyBRL0 } from "../../../shared/utils/format";
+import { describeListingPrice } from "../../../shared/utils/listingPrice";
+import { collectLeadProperties } from "./portalPropertyPresentation";
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 export function PortalImoveis() {
   const navigate = useNavigate();
@@ -17,15 +21,29 @@ export function PortalImoveis() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    // Para LEAD sem negócio, mostra os imóveis combinados/recomendados (overview)
-    portalService.getOverview().then((ov) => {
-      if (cancelled) return;
-      const lead = ov?.[0];
-      const props: any[] = [];
-      if (lead?.recommended_property) props.push({ property: lead.recommended_property, score: 100, recommended: true });
-      (lead?.matched_properties || []).forEach((m: any) => props.push({ property: m.property, score: m.score }));
-      if (props.length > 0) setOverviewProps(props);
-    }).catch(() => {});
+    // Para LEAD sem negócio, mostra os imóveis combinados/recomendados de TODOS
+    // os atendimentos do cliente. Antes a tela olhava só o primeiro lead
+    // (`ov?.[0]`): quem tinha dois atendimentos via a carteira de um só.
+    portalService.getOverview()
+      .then((ov) => {
+        if (cancelled) return;
+        const props = collectLeadProperties(ov ?? []).map((entry) => ({
+          property: {
+            id: entry.property.id,
+            title: entry.property.title,
+            neighborhood: entry.property.neighborhood,
+            city: entry.property.city,
+            state: entry.property.state,
+            sale_price: entry.property.listingType === "sale" ? entry.property.price : undefined,
+            rent_price: entry.property.listingType === "rent" ? entry.property.price : undefined,
+            listing_type: entry.property.listingType,
+          },
+          score: entry.property.matchScore,
+          recommended: entry.recommended,
+        }));
+        if (props.length > 0) setOverviewProps(props);
+      })
+      .catch(() => {});
     portalService
       .getMyRentals()
       .then((data) => {
@@ -45,19 +63,8 @@ export function PortalImoveis() {
   }, []);
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20 overflow-x-hidden">
-      <header className="sticky top-0 z-20 bg-card border-b border-border px-5 py-4 flex items-center gap-3">
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => navigate(-1)}
-          className="-ml-2 size-9 text-muted-foreground"
-          aria-label="Voltar"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </Button>
-        <h1 className="text-lg font-bold text-foreground">Meus Imóveis</h1>
-      </header>
+    <PortalPage className="overflow-x-hidden">
+      <PortalPageHeader title="Meus Imóveis" />
 
       <div className="px-5 pt-4 space-y-4">
         {loading && (
@@ -75,11 +82,15 @@ export function PortalImoveis() {
         {!loading && !error && overviewProps.length > 0 && (
           <div className="space-y-4">
             {overviewProps.map(({ property: p, score, recommended }, i) => {
-              const price = (p as any).sale_price || (p as any).rent_price || 0;
+              const valor = describeListingPrice(
+                (p as any).listing_type === "rent" ? (p as any).rent_price : (p as any).sale_price,
+                (p as any).listing_type,
+              );
               return (
                 <Link
                   key={(p as any).id || i}
                   to={`/portal/imoveis/${(p as any).id}`}
+                  state={{ property: p }}
                   className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all"
                 >
                   <div className="flex items-start gap-3">
@@ -101,7 +112,11 @@ export function PortalImoveis() {
                         <p className="text-xs text-muted-foreground mt-0.5 truncate">{[ (p as any).neighborhood, (p as any).city ].filter(Boolean).join(", ")}</p>
                       )}
                       <div className="flex items-center justify-between mt-2">
-                        <span className="text-sm font-bold text-foreground tabular-nums">{price > 0 ? formatCurrencyBRL0(price) : "Preço sob consulta"}</span>
+                        <span className="text-sm font-bold text-foreground tabular-nums">
+                          {valor.label && <span className="mr-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>}
+                          {valor.amount}
+                          {valor.period && <span className="text-[10px] font-normal text-muted-foreground">{valor.period}</span>}
+                        </span>
                         {typeof score === "number" && <span className="text-[10px] font-bold text-status-ok">{(score).toFixed(0)}% compatível</span>}
                       </div>
                     </div>
@@ -149,6 +164,6 @@ export function PortalImoveis() {
           </Link>
         ))}
       </div>
-    </div>
+    </PortalPage>
   );
 }

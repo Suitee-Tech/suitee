@@ -151,6 +151,9 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 	createdAccountIDs = append(createdAccountIDs, userID)
 
 	appMeta := map[string]interface{}{
+		// P2/M9: identidade em claim própria (`account_id`) e tenant no
+		// `tenant_id` — a mesma separação vale para o cadastro novo.
+		"account_id":      userID,
 		"tenant_id":       tenantID,
 		"permission":      appPermission,
 		"functional_role": appFunctionalRole,

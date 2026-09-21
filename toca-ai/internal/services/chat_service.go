@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,9 @@ type ChatService struct {
 	maxIterations int
 	maxTokens     int
 	build         string
+	// permissionProvider habilita a autorização por TOOL (P1/A8): tool de escrita
+	// exige a permissão do domínio na matriz do tenant.
+	permissionProvider pkgAuth.PermissionProvider
 }
 
 func NewChatService(deepseek *DeepseekClient, mcp *MCPClient, prompts *PromptBuilder, repo repositories.ConversationRepository, toolInvRepo repositories.ToolInvocationRepository, maxIterations int, maxTokens int) *ChatService {
@@ -321,7 +325,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 								_ = emit("tool_start", domain.ToolEvent{ToolName: decision.ToolName, ToolCallID: "auto:" + decision.ToolName})
 							}
 							start := time.Now()
-							out, hasError, _ := s.mcp.CallTool(ctx, session, decision.ToolName, args)
+							out, hasError, _ := s.callAuthorizedTool(ctx, session, decision.ToolName, args)
 							out = truncateToolResult(out)
 							duration := time.Since(start)
 							preview := strings.TrimSpace(out)
@@ -349,7 +353,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 							_ = emit("tool_start", domain.ToolEvent{ToolName: toolName, ToolCallID: "auto:" + toolName})
 						}
 						start := time.Now()
-						out, hasError, _ := s.mcp.CallTool(ctx, session, toolName, args)
+						out, hasError, _ := s.callAuthorizedTool(ctx, session, toolName, args)
 						out = truncateToolResult(out)
 						duration := time.Since(start)
 						preview := strings.TrimSpace(out)
@@ -513,7 +517,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				// gateway round-trip.
 				callCtx, cancel := context.WithTimeout(baseCtx, 60*time.Second)
 				start := time.Now()
-				out, hasError, _ := s.mcp.CallTool(callCtx, session, tc.Function.Name, args)
+				out, hasError, _ := s.callAuthorizedTool(callCtx, session, tc.Function.Name, args)
 				out = truncateToolResult(out)
 				cancel()
 				duration := time.Since(start)

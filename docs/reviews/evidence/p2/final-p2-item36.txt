@@ -1,0 +1,51 @@
+== Verificação do incremento P2/item 36 (fechamento do plano P2) — 2026-09-19 ==
+
+Entrega:
+  • scripts/check-tenant-scoped-writes: invariante nova que exige predicado de
+    tenant em todo UPDATE/DELETE de agregado (na sentença ou na função que monta
+    o where), com allowlist de tabelas sem coluna de tenant e o motivo de cada
+    uma; alvo make check-tenant-writes.
+  • 14 lacunas reais corrigidas em 8 módulos: ops.inspections/maintenance/keys,
+    calendar.appointments, crm.brokers, deal.templates, comm.channels,
+    toca_auth.groups/invitations (company_id) e core.partnerships (duas pontas,
+    tenant do ator). exports.jobs isento COM motivo (fila global do worker).
+  • Teste de integração estendido (toca-ops): escrita cross-tenant recusada,
+    fail-closed sem tenant e delete do dono funcionando — rodado contra o banco
+    descartável toca_review_qa_ops_p0 (10 subtestes verdes).
+
+--- Suítes Go por módulo (GOWORK=off go test ./... -count=1) ---
+pkg              ok=23  fail=0
+gateway          ok=4   fail=0
+toca-auth        ok=6   fail=0
+toca-core        ok=5   fail=0
+toca-crm         ok=6   fail=0
+toca-deal        ok=6   fail=0
+toca-comm        ok=4   fail=0
+toca-financial   ok=17  fail=0
+toca-signature   ok=4   fail=0
+toca-ops         ok=4   fail=0
+toca-calendar    ok=3   fail=0
+toca-portal      ok=3   fail=0
+toca-ai          ok=2   fail=0
+toca-mcp         ok=1   fail=0
+total            88 pacotes ok, 0 falhas
+
+--- Integração (banco descartável) ---
+OPS_REVIEW_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:54322/toca_review_qa_ops_p0
+  TestOpsP0TenantIsolation — 10 subtestes (leitura + escrita) PASS
+
+--- make check ---
+OK: 66 multi-tenant tables checked, 8 identity tables checked, 2 allowlisted, 1 dropped, 87 migration files scanned.
+check-route-guards: ok
+gen-permission-catalog: catalog.generated.ts atualizado (65 permissões, 9 papéis)
+check-tenant-scoped-writes: ok (664 arquivos varridos)
+[stack] Compose válido em local, test, beta e prod
+[stack] sintaxe válida em 22 script(s) shell
+
+--- Prova por mutação ---
+4 mutações (vistoria, corretor, parceria, grupo), 4 acusadas pelo check e verdes
+após restaurar — docs/reviews/evidence/p2/item36-mutations.txt
+
+--- Frontend ---
+Sem alteração de arquivo do frontend neste incremento (suíte roda como regressão
+na verificação final do objetivo).

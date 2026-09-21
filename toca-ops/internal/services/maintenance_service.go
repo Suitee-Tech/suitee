@@ -46,8 +46,8 @@ func (s *MaintenanceService) Create(ctx context.Context, ticket *maintenance.Mai
 	return nil
 }
 
-func (s *MaintenanceService) GetByID(ctx context.Context, id string) (*maintenance.MaintenanceTicket, error) {
-	ticket, err := s.repo.GetByID(ctx, id)
+func (s *MaintenanceService) GetByID(ctx context.Context, tenantID, id string) (*maintenance.MaintenanceTicket, error) {
+	ticket, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -58,9 +58,10 @@ func (s *MaintenanceService) GetByID(ctx context.Context, id string) (*maintenan
 }
 
 // GetByIDForOperator returns a non-persisted view with private attachment
-// keys replaced by short-lived URLs.
-func (s *MaintenanceService) GetByIDForOperator(ctx context.Context, id string) (*maintenance.MaintenanceTicket, error) {
-	ticket, err := s.GetByID(ctx, id)
+// keys replaced by short-lived URLs. The lookup is tenant-scoped, so the
+// presigned URLs are only ever minted for the caller's own tenant.
+func (s *MaintenanceService) GetByIDForOperator(ctx context.Context, tenantID, id string) (*maintenance.MaintenanceTicket, error) {
+	ticket, err := s.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +69,10 @@ func (s *MaintenanceService) GetByIDForOperator(ctx context.Context, id string) 
 }
 
 func (s *MaintenanceService) Update(ctx context.Context, ticket *maintenance.MaintenanceTicket) error {
-	existing, err := s.repo.GetByID(ctx, ticket.ID)
+	// ticket.TenantID vem do handler (que já leu o registro escopado pelo
+	// tenant do chamador); a releitura repete o filtro para que a escrita
+	// nunca use o tenant do próprio registro.
+	existing, err := s.repo.GetByID(ctx, ticket.TenantID, ticket.ID)
 	if err != nil {
 		return err
 	}
@@ -90,8 +94,8 @@ func (s *MaintenanceService) Update(ctx context.Context, ticket *maintenance.Mai
 	return nil
 }
 
-func (s *MaintenanceService) Delete(ctx context.Context, id string) error {
-	return s.repo.Delete(ctx, id)
+func (s *MaintenanceService) Delete(ctx context.Context, tenantID, id string) error {
+	return s.repo.Delete(ctx, tenantID, id)
 }
 
 func (s *MaintenanceService) ListByProperty(ctx context.Context, tenantID, propertyID string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
@@ -163,8 +167,8 @@ var validTransitions = map[string][]string{
 	maintenance.StatusCancelado:   {},
 }
 
-func (s *MaintenanceService) ChangeStatus(ctx context.Context, id, newStatus string) (*maintenance.MaintenanceTicket, error) {
-	ticket, err := s.repo.GetByID(ctx, id)
+func (s *MaintenanceService) ChangeStatus(ctx context.Context, tenantID, id, newStatus string) (*maintenance.MaintenanceTicket, error) {
+	ticket, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}

@@ -17,9 +17,9 @@ import (
 
 // WebhookHandler is the public endpoint Clicksign POSTs to. It performs three
 // gates before invoking the WebhookService:
-//   1. Source IP allowlist (configurable, empty = disabled — useful for ngrok in dev).
-//   2. HMAC SHA256 of the raw body against the webhook secret.
-//   3. JSON parse — malformed bodies get 400 (Clicksign won't retry on 4xx).
+//  1. Source IP allowlist (configurable, empty = disabled — useful for ngrok in dev).
+//  2. HMAC SHA256 of the raw body against the webhook secret.
+//  3. JSON parse — malformed bodies get 400 (Clicksign won't retry on 4xx).
 //
 // Everything from there returns 200, even if internal processing failed: a
 // 5xx would push Clicksign to retry, and we already persist the raw body for

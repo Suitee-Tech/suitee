@@ -1,0 +1,23 @@
+=== RUN   TestLeadService_GetByID_DeniesForeignTenant
+--- PASS: TestLeadService_GetByID_DeniesForeignTenant (0.00s)
+=== RUN   TestLeadService_GetByID_AllowsOwnTenant
+--- PASS: TestLeadService_GetByID_AllowsOwnTenant (0.00s)
+=== RUN   TestLeadService_Disqualify_DeniesForeignTenant
+--- PASS: TestLeadService_Disqualify_DeniesForeignTenant (0.00s)
+=== RUN   TestLeadService_SetRecommendedProperty_DeniesForeignTenant
+--- PASS: TestLeadService_SetRecommendedProperty_DeniesForeignTenant (0.00s)
+=== RUN   TestLeadService_RegisterFirstContact_DeniesForeignTenant
+--- PASS: TestLeadService_RegisterFirstContact_DeniesForeignTenant (0.00s)
+=== RUN   TestLeadService_Delete_DeniesForeignTenant
+--- PASS: TestLeadService_Delete_DeniesForeignTenant (0.00s)
+ok  	github.com/oginoino/toca/toca-crm/internal/service	0.495s
+=== RUN   TestLeadP0TenantIsolation
+=== RUN   TestLeadP0TenantIsolation/GetByID_recusa_tenant_diferente
+=== RUN   TestLeadP0TenantIsolation/GetByID_encontra_no_proprio_tenant
+=== RUN   TestLeadP0TenantIsolation/GetByID_falha_fechado_sem_tenant
+=== RUN   TestLeadP0TenantIsolation/GetByIDAnyTenant_e_o_escape_hatch_explicito
+=== RUN   TestLeadP0TenantIsolation/Update_nao_grava_fora_do_tenant_do_agregado
+=== RUN   TestLeadP0TenantIsolation/Delete_recusa_tenant_diferente_e_preserva_a_linha
+=== RUN   TestLeadP0TenantIsolation/Patch_nao_afeta_outro_tenant
+--- PASS: TestLeadP0TenantIsolation (0.21s)
+ok  	github.com/oginoino/toca/toca-crm/internal/repository	0.682s

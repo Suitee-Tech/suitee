@@ -30,7 +30,6 @@ export interface UserPreferences {
   timezone: string;
   date_format: string;
   session_timeout: number;
-  two_factor_enabled: boolean;
   focus_mode: boolean;
   last_company_id?: string;
   view_preferences?: Record<string, ViewPreference>;
@@ -86,6 +85,17 @@ export interface AppearanceSettings {
   customDomain: string;
   domainVerified: boolean;
   loginTagline: string;
+  /** Segunda linha do painel de login (white label). */
+  loginSubtitle: string;
+  /** Id de um preset de `shared/loginBanners.ts`. */
+  loginBannerPreset: string;
+  /** Imagem própria da imobiliária, guardada mesmo quando o preset está ativo. */
+  loginBannerUrl: string;
+  /**
+   * Qual das duas imagens está ativa: `custom` (a enviada) ou `preset`. As duas
+   * ficam gravadas, então alternar entre elas não reenvia nem apaga arquivo.
+   */
+  loginBannerSource: string;
   emailFooter: string;
 }
 
@@ -96,11 +106,30 @@ export interface Permission {
   roles: Record<string, boolean>; // Keys will be FunctionalRole
 }
 
+/**
+ * Perfil de acesso personalizado do tenant (Configurações → Permissões →
+ * Perfis Personalizados). É a unidade ATRIBUÍVEL por um Grupo de Usuários: o
+ * grupo aponta para o perfil e o membro passa a ter o id dele como
+ * `functional_role`, decidido no servidor por `settings.RolePermissionsFor`.
+ *
+ * `permissions` é o conjunto EFETIVO concedido — não é rótulo decorativo.
+ */
 export interface CustomRole {
   id: string;
   name: string;
+  description?: string;
   baseRole: string;
   color: string;
+  permissions?: string[];
+}
+
+export interface AccessProfileInput {
+  name: string;
+  description?: string;
+  baseRole?: string;
+  color?: string;
+  /** Ausente na criação = copiar do papel base; ausente na edição = preservar. */
+  permissions?: string[];
 }
 
 export interface RolePermissions {
@@ -163,6 +192,18 @@ export interface CompanyMember {
   functional_role?: string;
   status: string;
   avatar_url?: string;
+  /**
+   * P2/M7 — vínculo suspenso. O backend devolve `false` para membro desativado
+   * (campo ausente em vínculos antigos = ativo).
+   */
+  is_active?: boolean;
+}
+
+/** Campos aceitos pelo PATCH de membro (P2/M6+M7). */
+export interface UpdateCompanyMemberPayload {
+  functional_role?: string;
+  profile?: string;
+  is_active?: boolean;
 }
 
 export interface GroupMember {
@@ -179,7 +220,13 @@ export interface Group {
   company_id: string;
   name: string;
   description: string;
+  /**
+   * Papel do catálogo OU id de um perfil de acesso (`cr_…`) — é o que o grupo
+   * concede aos membros. `is_default` marca os nove grupos de papel criados pelo
+   * sistema, que não podem ser renomeados nem excluídos.
+   */
   role_id: string;
+  is_default?: boolean;
   members: GroupMember[];
   created_by: string;
   created_at: string;
@@ -271,6 +318,20 @@ export const settingsService = {
     await api.delete(`/companies/${companyId}/members/${memberId}`);
   },
 
+  /**
+   * P2/M6+M7 — altera papel/perfil do membro e suspende/reativa o vínculo sem
+   * removê-lo da empresa. Antes só existia remover: mudar papel exigia passar
+   * por grupo e não havia como bloquear alguém.
+   */
+  updateCompanyMember: async (
+    companyId: string,
+    memberId: string,
+    data: UpdateCompanyMemberPayload,
+  ): Promise<CompanyMember | undefined> => {
+    const response = await api.patch(`/companies/${companyId}/members/${memberId}`, data);
+    return unwrapApiData<CompanyMember>(response);
+  },
+
   resendInvitation: async (companyId: string, invitationId: string): Promise<void> => {
     await api.post(`/companies/${companyId}/invitations/${invitationId}/resend`, {});
   },
@@ -280,7 +341,10 @@ export const settingsService = {
   },
 
   // Groups
-  createGroup: async (companyId: string, data: { name: string; description?: string }): Promise<any> => {
+  createGroup: async (
+    companyId: string,
+    data: { name: string; description?: string; functional_role?: string },
+  ): Promise<any> => {
     const res = await api.post(`/companies/${companyId}/groups`, data);
     return unwrapApiData(res);
   },
@@ -295,7 +359,11 @@ export const settingsService = {
     return unwrapApiData(res);
   },
 
-  updateGroup: async (companyId: string, groupId: string, data: { name: string; description?: string }): Promise<void> => {
+  updateGroup: async (
+    companyId: string,
+    groupId: string,
+    data: { name: string; description?: string; functional_role?: string },
+  ): Promise<void> => {
     await api.put(`/companies/${companyId}/groups/${groupId}`, data);
   },
 
@@ -332,6 +400,13 @@ export const settingsService = {
     return unwrapApiData(res);
   },
 
+  uploadLoginBanner: async (file: File): Promise<{ banner_url: string }> => {
+    const formData = new FormData();
+    formData.append('banner', file);
+    const res = await api.post('/company-settings/login-banner', formData);
+    return unwrapApiData(res);
+  },
+
   // Appearance
   getAppearance: async (): Promise<AppearanceSettings> => {
     const response = await api.get('/company-settings/appearance');
@@ -350,6 +425,30 @@ export const settingsService = {
 
   updatePermissions: async (data: Partial<RolePermissions>): Promise<void> => {
     await api.put('/company-settings/permissions', data);
+  },
+
+  // Perfis de acesso personalizados (Configurações → Permissões).
+  //
+  // Operação própria e auditada — o PUT da matriz NÃO grava perfis (um
+  // documento replace apagaria o acesso de quem usa o perfil). Por isso o
+  // editor da tela salva por aqui, não junto do "Salvar" da matriz.
+  listAccessProfiles: async (): Promise<CustomRole[]> => {
+    const response = await api.get('/company-settings/access-profiles');
+    return unwrapApiData<CustomRole[]>(response) || [];
+  },
+
+  createAccessProfile: async (data: AccessProfileInput): Promise<CustomRole> => {
+    const response = await api.post('/company-settings/access-profiles', data);
+    return unwrapApiData<CustomRole>(response);
+  },
+
+  updateAccessProfile: async (profileId: string, data: AccessProfileInput): Promise<CustomRole> => {
+    const response = await api.put(`/company-settings/access-profiles/${profileId}`, data);
+    return unwrapApiData<CustomRole>(response);
+  },
+
+  deleteAccessProfile: async (profileId: string): Promise<void> => {
+    await api.delete(`/company-settings/access-profiles/${profileId}`);
   },
 
   getMyPermissions: async (): Promise<{ functional_role: string; profile: string; permissions: string[] }> => {

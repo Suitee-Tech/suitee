@@ -1,0 +1,38 @@
+== P1/A13 — segregação de funções (repasse, payout, saque) ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A13
+Comando: cd toca-financial && go test ./internal/services/ -run 'TestTransfer_|TestPayoutOrder_|TestWithdrawal_' -count=1
+
+MUTAÇÃO — desliga as três verificações (comportamento antigo: o mesmo ator
+           cria/aprova/paga; só managed bills tinha segregação)
+################################################################
+mutação aplicada
+--- FAIL: TestTransfer_ApproverCannotProcessOwnApproval (0.00s)
+    separation_of_duties_p1_test.go:47: esperava ErrSegregationOfDutiesApproverCannotPay, veio <nil>
+--- FAIL: TestPayoutOrder_RequesterCannotApproveAndApproverCannotPay (0.00s)
+        separation_of_duties_p1_test.go:95: esperava ErrSegregationOfDutiesRequesterCannotApprove, veio <nil>
+        separation_of_duties_p1_test.go:110: esperava ErrSegregationOfDutiesApproverCannotPay, veio <nil>
+--- FAIL: TestWithdrawal_RequesterCannotApproveAndApproverCannotSettle (0.00s)
+        separation_of_duties_p1_test.go:135: esperava ErrSegregationOfDutiesRequesterCannotApprove, veio insufficient balance available to withdraw
+        separation_of_duties_p1_test.go:152: esperava ErrSegregationOfDutiesApproverCannotPay, veio <nil>
+FAIL
+FAIL	github.com/oginoino/toca/toca-financial/internal/services	0.494s
+FAIL
+
+### restaurado — suíte de volta ###
+ok  	github.com/oginoino/toca/toca-financial/internal/dimob	0.107s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/charge	0.092s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/collection	0.100s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/commission	0.097s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/journal	0.092s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/managed_bill	0.092s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/payout_order	0.084s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/reminder_rule	0.081s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/rental	0.099s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config	0.095s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan	0.087s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/transaction	0.058s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/transfer	0.073s
+ok  	github.com/oginoino/toca/toca-financial/internal/domain/withdrawal	0.090s
+ok  	github.com/oginoino/toca/toca-financial/internal/handlers	0.496s
+ok  	github.com/oginoino/toca/toca-financial/internal/repositories	0.246s
+ok  	github.com/oginoino/toca/toca-financial/internal/services	1.839s

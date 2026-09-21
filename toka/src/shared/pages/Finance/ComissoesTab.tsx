@@ -223,7 +223,12 @@ export function ComissoesTab() {
         }
       } catch (err) {
         console.error(err);
-        toast.error("Não foi possível aplicar a ação.");
+        // A13: mesmo motivo do inbox — a recusa de segregação de funções chega
+        // como 409 com a causa; mostrar o genérico esconde o que fazer.
+        toast.error(
+          (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+            "Não foi possível aplicar a ação."
+        );
       }
     },
     []

@@ -6,7 +6,11 @@ const TEST_USER = {
   firstname: 'João',
   lastname: 'Silva',
   role: 'user',
-  functional_role: 'admin',
+  // Conta recém-cadastrada: ainda NÃO tem vínculo, e é do CompanyMember que sai
+  // o `functional_role` — o vínculo do dono é criado pelo próprio
+  // `POST /api/v1/companies`. Um fixture com `'admin'` aqui descrevia um usuário
+  // que não existe no onboarding e escondia o caminho do caso real.
+  functional_role: '',
   account_type: 'individual',
 };
 
@@ -487,6 +491,26 @@ test.describe('Onboarding - Cadastro da Imobiliária', () => {
     ).toBeVisible();
     // A mensagem técnica do backend não deve vazar.
     await expect(page.getByText('Ocorreu um erro interno.')).toBeHidden();
+  });
+
+  // @passo3 @submit @erro @permissao
+  // Regressão: o backend recusou `POST /companies` com 403
+  // "permission denied: insufficient permissions" para contas sem vínculo
+  // (`authz.denied` na auditoria) e a tela mostrava esse texto cru, em inglês.
+  // A causa raiz foi corrigida no backend; este teste trava o contrato da UI
+  // para qualquer negação futura (ex.: papel `cliente`, que segue barrado).
+  test('erro 403 mostra mensagem amigável e não vaza o texto do backend', async ({ page }) => {
+    await fillStep1(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+    await fillStep2(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+
+    await mockCreateCompany(page, { kind: 'error', status: 403, message: 'permission denied: insufficient permissions' });
+    await page.getByRole('button', { name: 'Finalizar e Acessar CRM' }).click();
+    await expect(
+      page.getByText('Sua conta não tem permissão para criar a imobiliária. Fale com o administrador.')
+    ).toBeVisible();
+    await expect(page.getByText('permission denied: insufficient permissions')).toBeHidden();
   });
 
   // @passo3 @submit @erro @rede

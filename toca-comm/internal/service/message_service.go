@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
@@ -48,6 +50,13 @@ func (s *MessageService) CreateChannel(ctx context.Context, name string, channel
 		return nil, errors.New("tenant ID is required")
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
+
+	// O painel escolhe o LEAD do cliente; o canal guarda a CONTA (identidade com
+	// que o portal autentica). Ver canonicalParticipant.
+	participants, err = s.canonicalParticipants(ctx, tenantID, participants)
+	if err != nil {
+		return nil, err
+	}
 
 	// Ensure sender is in participants
 	hasSender := false
@@ -100,7 +109,7 @@ func (s *MessageService) EnsureChannelForDeal(ctx context.Context, tenantID, dea
 			}
 
 			if needsUpdate {
-				_ = s.repo.UpdateChannelParticipants(ctx, ch.ID, ch.Participants)
+				_ = s.repo.UpdateChannelParticipants(ctx, ch.ID, ch.TenantID, ch.Participants)
 			}
 			return ch, nil
 		}
@@ -173,7 +182,7 @@ func (s *MessageService) EnsureChannelForSupport(ctx context.Context, tenantID, 
 			updated = true
 		}
 		if updated {
-			_ = s.repo.UpdateChannelParticipants(ctx, existing.ID, existing.Participants)
+			_ = s.repo.UpdateChannelParticipants(ctx, existing.ID, existing.TenantID, existing.Participants)
 		}
 		return existing, nil
 	}
@@ -244,8 +253,23 @@ func (s *MessageService) EnsureDirectChannel(ctx context.Context, tenantID strin
 	return ch, nil
 }
 
-func (s *MessageService) ListChannelsByParticipant(ctx context.Context, accountID string) ([]*message.Channel, error) {
-	channels, err := s.repo.ListChannelsByParticipant(ctx, accountID)
+// ListChannelsByParticipant lista os canais de um participante.
+//
+// SECURITY (achados A3/A9 da revisão de permissões de 2026-09-19): tenantID
+// vazio = sem recorte de tenant, permitido apenas quando a autorização É a
+// própria participação (chamador pedindo os próprios canais — o cliente do
+// portal tem tenant no token igual à própria conta e participa de canais do
+// tenant do negócio). Quem decide isso é o handler, a partir da credencial.
+//
+// O recorte por participação usa o CONJUNTO de identidades do cliente (conta +
+// leads vinculados, ver participantIdentities): o canal aberto pelo painel nomeia
+// o lead, e o portal autentica pela conta.
+func (s *MessageService) ListChannelsByParticipant(ctx context.Context, tenantID, accountID string) ([]*message.Channel, error) {
+	identities, err := s.participantIdentities(ctx, tenantID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	channels, err := s.repo.ListChannelsByParticipant(ctx, tenantID, identities)
 	if err != nil {
 		return nil, err
 	}
@@ -253,10 +277,132 @@ func (s *MessageService) ListChannelsByParticipant(ctx context.Context, accountI
 	return channels, nil
 }
 
+// participantIdentities devolve todas as identidades do cliente DENTRO do
+// tenant: a conta do portal (com que ele autentica) e os leads vinculados a ela
+// (com que o painel da imobiliária o nomeia).
+//
+// tenantID vazio (cliente do portal, cujo token não carrega o tenant da
+// imobiliária) devolve a conta e os leads dela em QUALQUER tenant: continuam
+// sendo as identidades do próprio chamador, que é o que a autorização por
+// participação exige.
+func (s *MessageService) participantIdentities(ctx context.Context, tenantID, accountID string) ([]string, error) {
+	identities := []string{accountID}
+	if accountID == "" {
+		return identities, nil
+	}
+	leads, err := s.repo.LeadIDsForAccount(ctx, tenantID, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve participant identities: %w", err)
+	}
+	for _, leadID := range leads {
+		if leadID != "" && leadID != accountID {
+			identities = append(identities, leadID)
+		}
+	}
+	return identities, nil
+}
+
+// canonicalParticipant traduz a identidade escolhida pelo painel (lead) para a
+// identidade com que o cliente autentica (conta do portal).
+//
+// O corretor abre a conversa pelo LEAD — é o id que a busca de participantes
+// devolve — mas quem lê/escreve no portal é a CONTA (`lead.AccountID`). Gravar o
+// lead deixava o canal invisível para o próprio cliente (incidente 2026-09-21).
+// Sem conta vinculada (cliente ainda não convidado) o lead é mantido como
+// participante e `checkParticipant` reconhece o dono quando o convite acontece.
+func (s *MessageService) canonicalParticipant(ctx context.Context, tenantID, participantID string) (string, error) {
+	if tenantID == "" || participantID == "" {
+		return participantID, nil
+	}
+	accountID, err := s.repo.ClientAccountForLead(ctx, tenantID, participantID)
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve participant account: %w", err)
+	}
+	if accountID == "" {
+		return participantID, nil
+	}
+	return accountID, nil
+}
+
+// canonicalParticipants aplica canonicalParticipant a uma lista, sem duplicar.
+func (s *MessageService) canonicalParticipants(ctx context.Context, tenantID string, participants []string) ([]string, error) {
+	out := make([]string, 0, len(participants))
+	seen := make(map[string]bool, len(participants))
+	for _, p := range participants {
+		canonical, err := s.canonicalParticipant(ctx, tenantID, p)
+		if err != nil {
+			return nil, err
+		}
+		if canonical == "" || seen[canonical] {
+			continue
+		}
+		seen[canonical] = true
+		out = append(out, canonical)
+	}
+	return out, nil
+}
+
+// healParticipantIdentity troca, no canal, a identidade antiga (lead) pela
+// conta do cliente autenticado — a mesma tradução da escrita, aplicada aos
+// canais que nasceram antes dela.
+//
+// Só é chamada quando a autorização foi provada pela vinculação
+// (lead.AccountID = conta do chamador), então a troca não amplia acesso: ela
+// apenas normaliza o participante para o id que o portal usa para listar,
+// enviar e receber em tempo real. Falha aqui não bloqueia a operação — a
+// leitura seguinte tenta de novo.
+func (s *MessageService) healParticipantIdentity(ctx context.Context, ch *message.Channel, leadID, accountID string) {
+	if ch == nil || leadID == "" || accountID == "" || ch.TenantID == "" {
+		return
+	}
+	if err := s.repo.ReplaceChannelParticipant(ctx, ch.ID, ch.TenantID, leadID, accountID); err != nil {
+		// 0 linhas = o canal não nomeia mais o lead (cura concorrente ou já
+		// feita): a cópia em memória ainda precisa acompanhar o banco.
+		if !errors.Is(err, message.ErrChannelNotFound) {
+			logger.Warn("comm.participant_identity_heal_failed",
+				"event", "comm.participant_identity_heal_failed",
+				"channel_id", ch.ID, "lead_id", leadID, "account_id", accountID, "error", err.Error())
+			return
+		}
+	}
+
+	// A cópia em memória alimenta o broadcast desta chamada (envio de mensagem,
+	// por exemplo): sem atualizá-la o cliente continuaria fora do fan-out.
+	healed := make([]string, 0, len(ch.Participants))
+	seen := make(map[string]bool, len(ch.Participants))
+	for _, p := range ch.Participants {
+		if p == leadID {
+			p = accountID
+		}
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		healed = append(healed, p)
+	}
+	ch.Participants = healed
+}
+
+// checkParticipant exige que o account do contexto seja participante do canal.
+//
+// SECURITY (achado A9 da revisão de permissões de 2026-09-19): a versão anterior
+// devolvia `nil` (autorizado) quando não havia account id no contexto —
+// "system call or no user context". Como estes métodos só são alcançados por
+// rotas de USUÁRIO (`/api/v1/channels/:id/...`), account id vazio é anomalia ou
+// bug, nunca chamada de sistema: agora falha fechado. Os fluxos de serviço
+// (criação/garantia de canal vinda do toca-deal e do toca-financial) não passam
+// por aqui.
+//
+// A participação é decidida pelo CONJUNTO de identidades do chamador: o canal
+// aberto pelo painel nomeia o lead do cliente, e o portal autentica pela conta.
+// As duas são o mesmo principal (`crm.leads.AccountID` = conta autenticada), e a
+// autorização por lead é curada na hora (healParticipantIdentity) para que o
+// canal volte a nomear a conta. Continuam de fora, como antes, os canais de
+// outros clientes.
 func (s *MessageService) checkParticipant(ctx context.Context, ch *message.Channel) error {
 	userID, _ := pkgcontext.GetAccountID(ctx)
 	if userID == "" {
-		return nil // system call or no user context
+		return errors.New("authenticated user is required to access a channel")
 	}
 
 	for _, p := range ch.Participants {
@@ -264,6 +410,24 @@ func (s *MessageService) checkParticipant(ctx context.Context, ch *message.Chann
 			return nil
 		}
 	}
+
+	if ch.TenantID == "" {
+		return errors.New("user is not a participant of this channel")
+	}
+	leadIDs, err := s.repo.LeadIDsForAccount(ctx, ch.TenantID, userID)
+	if err != nil {
+		// Falha fechado: sem saber quem é o chamador não se autoriza.
+		return fmt.Errorf("failed to resolve participant identities: %w", err)
+	}
+	for _, leadID := range leadIDs {
+		for _, p := range ch.Participants {
+			if p == leadID {
+				s.healParticipantIdentity(ctx, ch, leadID, userID)
+				return nil
+			}
+		}
+	}
+
 	return errors.New("user is not a participant of this channel")
 }
 
@@ -275,7 +439,7 @@ func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*mes
 		tenantID = ""
 	}
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, "")
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -294,9 +458,9 @@ func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*mes
 	}
 	if !hasCreator && ch.CreatedBy != "" {
 		ch.Participants = append(ch.Participants, ch.CreatedBy)
-		go func() {
-			_ = s.repo.UpdateChannelParticipants(context.Background(), channelID, ch.Participants)
-		}()
+		go func(tenantID string, participants []string) {
+			_ = s.repo.UpdateChannelParticipants(context.Background(), channelID, tenantID, participants)
+		}(ch.TenantID, ch.Participants)
 	}
 
 	s.enrichChannels(ctx, []*message.Channel{ch})
@@ -328,9 +492,9 @@ func (s *MessageService) ListChannels(ctx context.Context, entityID string) ([]*
 		}
 		if !hasCreator && ch.CreatedBy != "" && ch.CreatedBy != "system" {
 			ch.Participants = append(ch.Participants, ch.CreatedBy)
-			go func(chID string, participants []string) {
-				_ = s.repo.UpdateChannelParticipants(context.Background(), chID, participants)
-			}(ch.ID, ch.Participants)
+			go func(chID, tenantID string, participants []string) {
+				_ = s.repo.UpdateChannelParticipants(context.Background(), chID, tenantID, participants)
+			}(ch.ID, ch.TenantID, ch.Participants)
 		}
 	}
 
@@ -345,7 +509,7 @@ func (s *MessageService) UpdateChannel(ctx context.Context, channelID string, up
 		return nil, errors.New("tenant ID is required")
 	}
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, "")
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +540,7 @@ func (s *MessageService) EditMessage(ctx context.Context, channelID, messageID, 
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, senderID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -420,7 +584,7 @@ func (s *MessageService) DeleteMessage(ctx context.Context, channelID, messageID
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, senderID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -454,31 +618,41 @@ func (s *MessageService) DeleteMessage(ctx context.Context, channelID, messageID
 
 // SendMessage adds a message to a channel
 
-// resolveChannel busca o canal pelo tenant do chamador; se não achar (ex.
-// cliente do portal com tenant diferente), busca por id e valida que o
-// sender é participante.
-func (s *MessageService) resolveChannel(ctx context.Context, channelID, tenantID, senderID string) (*message.Channel, error) {
+// resolveChannel busca o canal pelo tenant do chamador e, quando o chamador tem
+// tenant diferente do canal (cliente do portal, cujo `tenant_id` no token é a
+// própria conta), cai para a busca por id — que EXIGE participação no próprio
+// SQL (`GetChannelForParticipant`).
+//
+// SECURITY (achado A9 da revisão de permissões de 2026-09-19): antes o fallback
+// era `GetChannelByID` (busca crua por id) e acontecia em QUALQUER erro de
+// `GetChannel` — inclusive falha de banco —, com a participação validada só
+// quando havia `senderID`. Agora:
+//
+//   - só há fallback quando o canal realmente não existe para aquele tenant
+//     (`message.ErrChannelNotFound`); erro de infraestrutura sobe;
+//   - o account do contexto é sempre exigido, e o repositório filtra por
+//     participação — um id de canal adivinhado não devolve nada.
+func (s *MessageService) resolveChannel(ctx context.Context, channelID, tenantID string) (*message.Channel, error) {
 	ch, err := s.repo.GetChannel(ctx, channelID, tenantID)
 	if err == nil {
 		return ch, nil
 	}
-	ch2, err2 := s.repo.GetChannelByID(ctx, channelID)
-	if err2 != nil {
-		return nil, err2
+	if !errors.Is(err, message.ErrChannelNotFound) {
+		return nil, err
 	}
-	if senderID != "" {
-		found := false
-		for _, p := range ch2.Participants {
-			if p == senderID {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, errors.New("sender is not a participant")
-		}
+
+	accountID, _ := pkgcontext.GetAccountID(ctx)
+	if accountID == "" {
+		return nil, message.ErrChannelNotFound
 	}
-	return ch2, nil
+	// Aqui o tenant do canal ainda é desconhecido (é o caso do cliente do
+	// portal, cujo token não carrega o tenant da imobiliária): as identidades
+	// são resolvidas sem recorte de tenant, restritas ao próprio chamador.
+	identities, err := s.participantIdentities(ctx, "", accountID)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetChannelForParticipant(ctx, channelID, identities)
 }
 
 func (s *MessageService) SendMessage(ctx context.Context, channelID, content string) (*message.Message, error) {
@@ -488,7 +662,7 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	}
 	senderID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, senderID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -588,7 +762,7 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	}
 
 	// Update last message on channel
-	if err := s.repo.UpdateChannelLastMessage(ctx, channelID, msg); err != nil {
+	if err := s.repo.UpdateChannelLastMessage(ctx, ch.TenantID, channelID, msg); err != nil {
 		// Log error but don't fail message send
 		log.Printf("Failed to update last message for channel %s: %v", channelID, err)
 	}
@@ -610,9 +784,8 @@ func (s *MessageService) GetMessages(ctx context.Context, channelID string, limi
 		offset = 0
 	}
 
-	// Ensure channel exists and belongs to tenant (fallback por id p/ cliente)
-	senderID, _ := pkgcontext.GetAccountID(ctx)
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, senderID)
+	// Ensure channel exists and belongs to tenant (fallback por participação)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -654,7 +827,7 @@ func (s *MessageService) MarkRead(ctx context.Context, channelID string) error {
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
 	// Ensure channel exists (fallback por id p/ cliente com tenant divergente)
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -683,7 +856,7 @@ func (s *MessageService) AddReaction(ctx context.Context, channelID, messageID, 
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -758,7 +931,7 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 	}
 
 	// Verify channel exists
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, "")
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -790,7 +963,7 @@ func (s *MessageService) GetAttachmentDownloadURL(ctx context.Context, channelID
 		tenantID = ""
 	}
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, "")
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return "", err
 	}
@@ -840,7 +1013,7 @@ func (s *MessageService) SearchMessages(ctx context.Context, query, channelID, h
 	effectiveTenantID := tenantID
 	if channelID != "" {
 		// Validate that the user is in this specific channel
-		ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+		ch, err := s.resolveChannel(ctx, channelID, tenantID)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -874,7 +1047,7 @@ func (s *MessageService) TogglePinMessage(ctx context.Context, channelID, messag
 	}
 
 	userID, _ := pkgcontext.GetAccountID(ctx)
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -959,7 +1132,7 @@ func (s *MessageService) TogglePinChannel(ctx context.Context, channelID string,
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -967,7 +1140,7 @@ func (s *MessageService) TogglePinChannel(ctx context.Context, channelID string,
 		return err
 	}
 
-	return s.repo.UpdateChannelPinned(ctx, channelID, userID, pin)
+	return s.repo.UpdateChannelPinned(ctx, channelID, ch.TenantID, userID, pin)
 }
 
 // ToggleMuteChannel mutes or unmutes a channel for the current user
@@ -978,7 +1151,7 @@ func (s *MessageService) ToggleMuteChannel(ctx context.Context, channelID string
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -986,7 +1159,7 @@ func (s *MessageService) ToggleMuteChannel(ctx context.Context, channelID string
 		return err
 	}
 
-	return s.repo.UpdateChannelMuted(ctx, channelID, userID, mute)
+	return s.repo.UpdateChannelMuted(ctx, channelID, ch.TenantID, userID, mute)
 }
 
 func (s *MessageService) handleSlashCommand(ctx context.Context, channelID, content string, msg *message.Message) (*message.Message, error) {
@@ -1046,7 +1219,7 @@ func (s *MessageService) RemoveReaction(ctx context.Context, channelID, messageI
 	}
 	userID, _ := pkgcontext.GetAccountID(ctx)
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}
@@ -1112,7 +1285,7 @@ func (s *MessageService) SendTyping(ctx context.Context, channelID string) error
 		senderName = name
 	}
 
-	ch, err := s.resolveChannel(ctx, channelID, tenantID, userID)
+	ch, err := s.resolveChannel(ctx, channelID, tenantID)
 	if err != nil {
 		return err
 	}

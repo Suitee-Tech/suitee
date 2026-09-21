@@ -1,0 +1,25 @@
+== M1 — cliente interno volta a chamar o financeiro sem tenant_id
+   pkg ./clients/ -run TestFinancialListChargesByCustomerCarriesTenant: FALHOU (esperado)
+      --- FAIL: TestFinancialListChargesByCustomerCarriesTenant (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/pkg/clients	0.182s
+      FAIL
+== M2 — toca-deal volta a chamar o financeiro sem o tenant do negócio
+   toca-deal ./internal/services/ -run TestPortalDealCharges: FALHOU (esperado)
+      --- FAIL: TestPortalDealChargesForwardsDealTenantToFinancial (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-deal/internal/services	0.331s
+      FAIL
+   toca-deal ./internal/api/v1/handlers/ -run TestPortalChargesHTTPStatusMapping: FALHOU (esperado)
+      --- FAIL: TestPortalChargesHTTPStatusMapping (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-deal/internal/api/v1/handlers	0.319s
+      FAIL
+== M3 — handler volta a traduzir qualquer erro em 403 com o texto interno
+   toca-deal ./internal/api/v1/handlers/ -run TestPortalChargesHTTPStatusMapping: FALHOU (esperado)
+      --- FAIL: TestPortalChargesHTTPStatusMapping (0.00s)
+      FAIL
+      FAIL	github.com/oginoino/toca/toca-deal/internal/api/v1/handlers	0.476s
+      FAIL
+
+Todas as 3 mutações foram detectadas; arquivos restaurados de /var/folders/71/43q4vbjs7bq6skbbs5vgg6jm0000gn/T/a3-charges-mutations-uo4s8ru4.

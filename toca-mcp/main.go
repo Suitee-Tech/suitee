@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +18,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/config"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
@@ -32,6 +34,10 @@ const (
 	authKey     contextKey = "authorization"
 	userRoleKey contextKey = "user_role"
 	userPermKey contextKey = "user_permission"
+	// userRankKey guarda o rank derivado das claims VERIFICADAS. É gravado
+	// exclusivamente por verifiedSessionContext — nada mais no serviço pode
+	// escrever nele, e é ele que requireMinRole consulta (achado C7).
+	userRankKey contextKey = "user_rank"
 )
 
 // gatewayHTTPClient is the HTTP client used by every MCP tool to reach the
@@ -269,52 +275,129 @@ func roleRank(role string) int {
 	}
 }
 
+// requireMinRole compara o rank VERIFICADO da sessão com o mínimo da tool.
+//
+// Antes da correção (achado C7) o rank vinha do papel lido de um JWT decodificado
+// SEM verificação de assinatura — bastava forjar `app_metadata.user_role` para
+// alcançar os tools de escrita. Agora o único rank considerado é o gravado por
+// verifiedSessionContext a partir das claims verificadas pelo pkg/auth.
 func requireMinRole(ctx context.Context, minRole string) error {
-	role, _ := ctx.Value(userRoleKey).(string)
-	if roleRank(role) < roleRank(minRole) {
+	rank := sessionRank(ctx)
+	if rank <= 0 || rank < roleRank(minRole) {
 		return fmt.Errorf("insufficient role")
 	}
 	return nil
 }
 
-func decodeJWTClaims(authHeader string) (string, string) {
-	authHeader = strings.TrimSpace(authHeader)
-	if authHeader == "" {
-		return "", ""
-	}
-	parts := strings.SplitN(authHeader, " ", 2)
-	token := authHeader
-	if len(parts) == 2 && strings.EqualFold(parts[0], "bearer") {
-		token = parts[1]
-	}
-	jwtParts := strings.Split(token, ".")
-	if len(jwtParts) < 2 {
-		return "", ""
-	}
-	b, err := base64.RawURLEncoding.DecodeString(jwtParts[1])
-	if err != nil {
-		return "", ""
-	}
+// sessionRank devolve o rank verificado da sessão (0 quando não há).
+func sessionRank(ctx context.Context) int {
+	rank, _ := ctx.Value(userRankKey).(int)
+	return rank
+}
 
-	var claims map[string]any
-	if err := json.Unmarshal(b, &claims); err != nil {
-		return "", ""
+// rankFunctionalRole mapeia o papel funcional VERIFICADO
+// (app_metadata.functional_role) para o mesmo rank de roleRank.
+//
+// Sem esta tradução o rank de escrita era inalcançável: o papel vinha do
+// payload não verificado e o toca-auth grava `functional_role`, nunca
+// `app_metadata.user_role` — então o único valor real era
+// role:"authenticated" (rank 1) e os 22 tools de escrita (x-min-role "broker")
+// ficavam negados para todo mundo, inclusive admin.
+//
+// Só os papéis que docs/features/ROLES-MATRIX.md descreve com escrita em
+// CRM/operações alcançam o rank de escrita. financeiro, marketing, auditor,
+// parceiro e cliente ficam em rank 1 (somente leitura): o MCP não tem
+// granularidade para representar os writes parciais desses perfis, e negar é a
+// falha segura.
+func rankFunctionalRole(role string) int {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "admin":
+		return 4
+	case "gestor":
+		return 3
+	case "corretor", "operacoes":
+		return 2
+	case "financeiro", "marketing", "auditor", "parceiro", "cliente":
+		return 1
+	default:
+		return 0
 	}
+}
 
-	role := ""
-	perm := ""
-	if v, ok := claims["role"].(string); ok {
-		role = v
+// rankFromVerifiedClaims é a ÚNICA derivação de papel do serviço. Recebe apenas
+// valores extraídos de um token cuja assinatura foi verificada contra o JWKS do
+// Supabase por pkg/auth.
+func rankFromVerifiedClaims(userRole, permission, functionalRole string) int {
+	// Perfil root (owner/admin): mesma decisão de pkg/auth.IsRootProfile, que
+	// libera tudo nos demais serviços do monorepo.
+	if pkgAuth.IsRootProfile(permission) {
+		return roleRank("admin")
 	}
-	if am, ok := claims["app_metadata"].(map[string]any); ok {
-		if v, ok := am["user_role"].(string); ok && v != "" {
-			role = v
-		}
-		if v, ok := am["permission"].(string); ok {
-			perm = v
-		}
+	if r := rankFunctionalRole(functionalRole); r > 0 {
+		return r
 	}
-	return role, perm
+	return roleRank(userRole)
+}
+
+// verifiedSessionContext monta o contexto que as tools recebem a partir das
+// claims VERIFICADAS pelo middleware (pkg/auth), e não de headers.
+//
+// O tenant sai de appCtx.GetTenantID — valor que o middleware gravou a partir de
+// `app_metadata.tenant_id` (com o fallback da claim legada `tenant_id`). O header
+// X-Tenant-Id NÃO é lido aqui: era exatamente o vetor do achado C7.
+func verifiedSessionContext(ctx context.Context, r *http.Request) context.Context {
+	tenantID, _ := pkgcontext.GetTenantID(r.Context())
+	functionalRole, _ := pkgcontext.GetFunctionalRole(r.Context())
+	permission, _ := pkgcontext.GetUserPermission(r.Context())
+	userRole, _ := pkgcontext.GetUserRole(r.Context())
+
+	rank := rankFromVerifiedClaims(userRole, permission, functionalRole)
+
+	ctx = context.WithValue(ctx, tenantIDKey, tenantID)
+	ctx = context.WithValue(ctx, userRoleKey, strings.ToLower(strings.TrimSpace(functionalRole)))
+	ctx = context.WithValue(ctx, userPermKey, permission)
+	ctx = context.WithValue(ctx, userRankKey, rank)
+	if token, err := pkgcontext.GetAuthToken(r.Context()); err == nil && token != "" {
+		ctx = context.WithValue(ctx, authKey, "Bearer "+token)
+	}
+	return ctx
+}
+
+// requireVerifiedTenant devolve 401 quando o token é válido mas não carrega
+// tenant: sem tenant não há escopo para nenhuma tool.
+func requireVerifiedTenant() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		tenantID, _ := pkgcontext.GetTenantID(c.Request.Context())
+		if strings.TrimSpace(tenantID) == "" {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "token sem tenant"})
+			return
+		}
+		c.Next()
+	}
+}
+
+// filtrarToolsPorRank remove da listagem as tools que o rank VERIFICADO da
+// sessão não alcança (o hook OnAfterListTools não tem acesso ao request, então
+// usa o rank gravado no contexto da mensagem).
+func filtrarToolsPorRank(ctx context.Context, result *mcp.ListToolsResult) {
+	rank := sessionRank(ctx)
+	if rank <= 0 || result == nil {
+		return
+	}
+	filtered := make([]mcp.Tool, 0, len(result.Tools))
+	for _, t := range result.Tools {
+		minRole := ""
+		if t.Meta != nil && t.Meta.AdditionalFields != nil {
+			if v, ok := t.Meta.AdditionalFields["x-min-role"].(string); ok {
+				minRole = v
+			}
+		}
+		if minRole != "" && rank < roleRank(minRole) {
+			continue
+		}
+		filtered = append(filtered, t)
+	}
+	result.Tools = filtered
 }
 
 // instrumentarFerramenta registra o ciclo de cada chamada de ferramenta.
@@ -374,41 +457,23 @@ func main() {
 		logger.Error("Failed to initialize OpenTelemetry", "error", err)
 	}
 
+	// P0/C7: o MESMO middleware de JWT dos outros serviços valida as rotas MCP,
+	// então o JWKS é inicializado no boot. Reusa a precedência de pkg/config:
+	// SUPABASE_JWKS_URL e, na ausência, SUPABASE_URL + o caminho padrão do
+	// Supabase — que é o que o compose já injeta neste serviço.
+	if err := pkgAuth.InitJWKS(jwksURLFromEnv()); err != nil {
+		logger.Error("Failed to initialize JWKS — rotas MCP vão negar todo acesso", "error", err)
+	}
+
+	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
+	// compartilhada, sem allowlist de tenant) — em produção isso é alarme.
+	pkgAuth.LogServiceKeyRollout()
+
 	s := server.NewMCPServer(
 		"toca-mcp",
 		"1.0.0",
 		server.WithToolCapabilities(false),
-		server.WithHooks(&server.Hooks{
-			OnAfterListTools: []server.OnAfterListToolsFunc{
-				func(ctx context.Context, id any, message *mcp.ListToolsRequest, result *mcp.ListToolsResult) {
-					auth := ""
-					if message != nil && message.Header != nil {
-						// http.Header keys are canonicalized; .Get does the
-						// canonicalization for us, so a single lookup covers
-						// "Authorization", "authorization" and any case mix.
-						auth = message.Header.Get("Authorization")
-					}
-					role, _ := decodeJWTClaims(auth)
-					if role == "" || roleRank(role) == 0 {
-						return
-					}
-					filtered := make([]mcp.Tool, 0, len(result.Tools))
-					for _, t := range result.Tools {
-						minRole := ""
-						if t.Meta != nil && t.Meta.AdditionalFields != nil {
-							if v, ok := t.Meta.AdditionalFields["x-min-role"].(string); ok {
-								minRole = v
-							}
-						}
-						if minRole != "" && roleRank(role) < roleRank(minRole) {
-							continue
-						}
-						filtered = append(filtered, t)
-					}
-					result.Tools = filtered
-				},
-			},
-		}),
+		server.WithHooks(mcpServerHooks()),
 		server.WithLogging(),
 	)
 
@@ -2041,22 +2106,81 @@ func main() {
 		})
 	}
 
-	// Create the SSE server using Context Interception for headers
-	sse := server.NewSSEServer(
-		s,
-		server.WithMessageEndpoint("/mcp/messages"),
-		server.WithSSEContextFunc(func(ctx context.Context, r *http.Request) context.Context {
-			ctx = context.WithValue(ctx, tenantIDKey, r.Header.Get("X-Tenant-Id"))
-			auth := r.Header.Get("Authorization")
-			ctx = context.WithValue(ctx, authKey, auth)
-			role, perm := decodeJWTClaims(auth)
-			ctx = context.WithValue(ctx, userRoleKey, role)
-			ctx = context.WithValue(ctx, userPermKey, perm)
-			return ctx
-		}),
-	)
-
 	// Set up Gin Router
+	router := newRouter(newMCPSSEServer(s))
+
+	srv := &http.Server{
+		Addr:    ":" + port,
+		Handler: router,
+	}
+
+	go func() {
+		logger.Info("Server started", "port", port)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			logger.Error("Failed to start server", "error", err)
+			os.Exit(1)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+	logger.Info("Shutting down toca-mcp server...")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		logger.Error("Server forced to shutdown", "error", err)
+	}
+
+	logger.Info("toca-mcp server exiting")
+}
+
+// jwksURLFromEnv resolve a URL do JWKS com a mesma precedência do pkg/config:
+// SUPABASE_JWKS_URL explícito e, na ausência, SUPABASE_URL + o caminho padrão do
+// Supabase. Sem nenhum dos dois o middleware nega tudo (falha fechada).
+func jwksURLFromEnv() string {
+	if url := strings.TrimSpace(os.Getenv("SUPABASE_JWKS_URL")); url != "" {
+		return url
+	}
+	base := strings.TrimRight(strings.TrimSpace(os.Getenv("SUPABASE_URL")), "/")
+	if base == "" {
+		return ""
+	}
+	return base + "/auth/v1/.well-known/jwks.json"
+}
+
+// mcpServerHooks devolve os hooks de produção do servidor MCP. O único hook é a
+// listagem: ela é filtrada pelo rank VERIFICADO da sessão (achado C7) — antes o
+// filtro usava o header Authorization decodificado sem verificação.
+func mcpServerHooks() *server.Hooks {
+	return &server.Hooks{
+		OnAfterListTools: []server.OnAfterListToolsFunc{
+			func(ctx context.Context, _ any, _ *mcp.ListToolsRequest, result *mcp.ListToolsResult) {
+				filtrarToolsPorRank(ctx, result)
+			},
+		},
+	}
+}
+
+// newMCPSSEServer monta o servidor SSE do SDK (extraído para os testes subirem o
+// mesmo caminho de produção).
+func newMCPSSEServer(s *server.MCPServer) *server.SSEServer {
+	// O endpoint de mensagens é /mcp/messages (o default do SDK é /message, que
+	// não existe neste router). O contexto da sessão NÃO vem mais de
+	// WithSSEContextFunc: quem o monta é o middleware autenticado do newRouter, a
+	// partir das claims verificadas (P0/C7).
+	return server.NewSSEServer(s, server.WithMessageEndpoint("/mcp/messages"))
+}
+
+// newRouter monta o router HTTP do serviço, com a autenticação das rotas MCP.
+//
+// P0/C7: a superfície MCP não tinha autenticação nenhuma — o tenant vinha do
+// header X-Tenant-Id e o papel, de um JWT decodificado sem verificação de
+// assinatura. As rotas /mcp/* passam a viver num grupo com
+// pkgAuth.Middleware (mesmo JWKS dos outros 12 serviços) + requireVerifiedTenant.
+// Os probes de infraestrutura (/health, /live, /ready, /metrics) seguem públicos.
+func newRouter(sseServer *server.SSEServer) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(gin.Recovery())
@@ -2067,7 +2191,8 @@ func main() {
 
 	appEnv := os.Getenv("APP_ENV")
 	appMode := os.Getenv("APP_MODE")
-	isRelease := appMode == "release" || appEnv == "production" || appEnv == "prod"
+	// P2/M16: critério único de release (pkg/config), sem cópias divergentes.
+	isRelease := config.IsReleaseEnv(appEnv, appMode)
 	allowedOrigins := os.Getenv("MCP_ALLOWED_ORIGINS")
 	if allowedOrigins == "" {
 		allowedOrigins = os.Getenv("CORS_ALLOWED_ORIGINS")
@@ -2118,14 +2243,35 @@ func main() {
 		c.JSON(http.StatusOK, gin.H{"status": "ok", "service": "toca-mcp"})
 	})
 
+	// P0/C7 — grupo autenticado das rotas MCP.
+	//
+	//   * pkgAuth.Middleware valida assinatura (RS256/ES256), `exp` e `kid`
+	//     contra o JWKS do Supabase — o mesmo middleware dos outros 12 serviços,
+	//     nada de verificação caseira;
+	//   * requireVerifiedTenant devolve 401 quando o token é válido mas não
+	//     carrega tenant (sem tenant não há escopo para tool nenhuma).
+	//
+	// Sem JWKS configurado o middleware nega tudo (`auth jwks not initialized`):
+	// falha fechada, sem derrubar /health, /live, /ready e /metrics.
+	mcpGroup := router.Group("/mcp")
+	mcpGroup.Use(pkgAuth.Middleware(pkgAuth.Config{SupabaseJWKSURL: jwksURLFromEnv()}))
+	mcpGroup.Use(func(c *gin.Context) {
+		// O contexto da sessão MCP é derivado das claims VERIFICADAS: as tools
+		// recebem tenant/papel/rank daqui, e não de headers.
+		ctx := verifiedSessionContext(c.Request.Context(), c.Request)
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
+	mcpGroup.Use(requireVerifiedTenant())
+
 	// Instrumentação do ciclo de sessão SSE.
 	//
 	// O SDK remove a sessão do mapa quando o handler do stream SSE retorna, e
 	// qualquer POST posterior passa a receber 400 "Invalid session ID". Sem
 	// registrar abertura e fechamento do stream, uma sessão que morre cedo é
 	// indistinguível de um cliente que usa a sessão errada.
-	sseHandler := sse.SSEHandler()
-	router.GET("/mcp/sse", func(c *gin.Context) {
+	sseHandler := sseServer.SSEHandler()
+	mcpGroup.GET("/sse", func(c *gin.Context) {
 		sessao := c.Query("sessionId")
 		inicio := time.Now()
 		logger.Info("sse stream abrindo", "session_id", sessao)
@@ -2138,8 +2284,8 @@ func main() {
 		sseHandler.ServeHTTP(c.Writer, c.Request)
 	})
 
-	mensagensHandler := sse.MessageHandler()
-	router.POST("/mcp/messages", func(c *gin.Context) {
+	mensagensHandler := sseServer.MessageHandler()
+	mcpGroup.POST("/messages", func(c *gin.Context) {
 		// Lê o corpo para registrar o método JSON-RPC e o nome da ferramenta, e
 		// devolve o corpo ao request para o handler do SDK não ver um stream
 		// vazio. É o que responde a pergunta que faltava: o cliente chega a
@@ -2166,29 +2312,5 @@ func main() {
 		mensagensHandler.ServeHTTP(c.Writer, c.Request)
 	})
 
-	srv := &http.Server{
-		Addr:    ":" + port,
-		Handler: router,
-	}
-
-	go func() {
-		logger.Info("Server started", "port", port)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("Failed to start server", "error", err)
-			os.Exit(1)
-		}
-	}()
-
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-	logger.Info("Shutting down toca-mcp server...")
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
-		logger.Error("Server forced to shutdown", "error", err)
-	}
-
-	logger.Info("toca-mcp server exiting")
+	return router
 }

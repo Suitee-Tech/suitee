@@ -1,15 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useNavigate } from 'react-router';
 import { motion } from 'motion/react';
 import { Lock, AlertCircle, CheckCircle2, ChevronRight, XCircle } from 'lucide-react';
-import { getRecoverySessionFromUrl, resetPassword, resetPasswordWithRecoverySession, verifyResetToken } from '../services/auth.service';
+import { getRecoverySessionFromUrl, resetPasswordWithRecoverySession } from '../services/auth.service';
 import suiteeLogo from "../../assets/logo.png";
 import { Button } from '../ui/button';
 import { Spinner } from '../ui/spinner';
 
+// P1/A14 — a tela tem UM caminho de redefinição: a sessão de recuperação do
+// Supabase (fragmento `#access_token=…&type=recovery` do link enviado por
+// e-mail). O caminho antigo por `?token=` (token local em `toca_auth.
+// password_resets`) foi removido: o backend nunca criava esse token, então a
+// tela só sabia dizer "link inválido" — e manter um segundo emissor de token de
+// recuperação seria uma credencial mais fraca que a do provedor.
 export const ResetPassword = () => {
-  const [searchParams] = useSearchParams();
-  const token = searchParams.get('token');
   const navigate = useNavigate();
   const [recoverySession, setRecoverySession] = useState<{ accessToken: string; refreshToken: string } | null>(null);
 
@@ -22,13 +26,6 @@ export const ResetPassword = () => {
   const [success, setSuccess] = useState(false);
 
   useEffect(() => {
-    if (token) {
-      verifyResetToken(token).then((isValid) => {
-        setValidToken(isValid);
-        setVerifying(false);
-      });
-      return;
-    }
     getRecoverySessionFromUrl()
       .then((sess) => {
         if (sess) {
@@ -42,7 +39,7 @@ export const ResetPassword = () => {
         setValidToken(false);
       })
       .finally(() => setVerifying(false));
-  }, [token]);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,10 +52,7 @@ export const ResetPassword = () => {
     setError('');
     
     try {
-      if (token) {
-        await resetPassword(token, password);
-        setSuccess(true);
-      } else if (recoverySession) {
+      if (recoverySession) {
         await resetPasswordWithRecoverySession(recoverySession.accessToken, recoverySession.refreshToken, password);
         setSuccess(true);
       }

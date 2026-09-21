@@ -4,19 +4,21 @@ import { Button } from "../../../shared/ui/button";
 import { Skeleton } from "../../../shared/ui/skeleton";
 import { DealSwitcher } from "../components/DealSwitcher";
 import { usePortalDeals } from "../context/PortalDealsContext";
+import { PortalPage } from "../shell/PortalPage";
+import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 export function PortalSupport() {
   const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
 
   if (isLoading) {
     return (
-      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
-        <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Suporte</h1>
+      <PortalPage className="px-5">
+        <PortalPageHeader title="Suporte" className="-mx-5" />
         <div className="flex flex-col gap-3">
           <Skeleton className="h-32 w-full rounded-3xl" />
           <Skeleton className="h-48 w-full rounded-3xl mt-4" />
         </div>
-      </div>
+      </PortalPage>
     );
   }
 
@@ -28,8 +30,8 @@ export function PortalSupport() {
   const whatsappUrl = `https://wa.me/5511999999999`;
 
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
-      <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Suporte</h1>
+    <PortalPage className="px-5">
+      <PortalPageHeader title="Suporte" className="-mx-5" />
 
       {deals.length > 1 && (
         <div className="mb-5">
@@ -123,6 +125,6 @@ export function PortalSupport() {
           </div>
         </div>
       </div>
-    </div>
+    </PortalPage>
   );
 }

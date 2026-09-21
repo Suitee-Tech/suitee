@@ -103,17 +103,17 @@ type Leg struct {
 
 // Entry é um lançamento contábil imutável de dupla entrada.
 type Entry struct {
-	ID            string    `json:"id"`
-	TenantID      string    `json:"tenant_id"`
-	ContractID    string    `json:"contract_id,omitempty"`
-	OperationID   string    `json:"operation_id,omitempty"`
-	SourceEventID string    `json:"source_event_id,omitempty"`
+	ID            string `json:"id"`
+	TenantID      string `json:"tenant_id"`
+	ContractID    string `json:"contract_id,omitempty"`
+	OperationID   string `json:"operation_id,omitempty"`
+	SourceEventID string `json:"source_event_id,omitempty"`
 	// CashFlowSource marca entradas cujo movimento de caixa não tem documento
 	// operacional (cobrança, repasse, transação) — o relatório de fluxo de
 	// caixa passa a lê-las do razão. Vazio nas entradas que já são contadas por
 	// outra fonte, evitando duplicidade.
-	CashFlowSource string `json:"cash_flow_source,omitempty"`
-	Date          time.Time `json:"date"`
+	CashFlowSource string    `json:"cash_flow_source,omitempty"`
+	Date           time.Time `json:"date"`
 	// ReconciliationDate marca quando o lançamento foi conciliado com uma
 	// fonte externa (extrato/manual). Nulo enquanto não conciliado — ausente
 	// nos fluxos que ainda dependem de conciliação manual (FIN-E2E-35).

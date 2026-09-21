@@ -1,0 +1,26 @@
+== P1/A8 (continuação) — autorização por tool do agente ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A8
+Comando: cd toca-ai && go test ./internal/services/ -run 'TestAuthorizeToolCall|TestEveryWriteTool' -count=1
+
+M1 — a checagem sempre permite (estado antigo: o agente executava a tool
+     independentemente da permissão do papel)
+################################################################
+mutação aplicada
+--- FAIL: TestAuthorizeToolCall_DeniesWriteToolWithoutPermission (0.00s)
+    tool_permissions_test.go:62: corretor sem leads:write executaria create_lead: <nil>
+FAIL
+FAIL	github.com/oginoino/toca/toca-ai/internal/services	0.335s
+FAIL
+
+M2 — uma tool de escrita nova entra no MCP sem permissão mapeada
+     (comportamento antigo: entrava sem decisão)
+################################################################
+mutação aplicada (mapa sem a tool nova)
+tool de escrita adicionada ao MCP
+--- FAIL: TestEveryWriteToolHasAPermission (0.00s)
+    tool_permissions_test.go:177: tool de escrita "qa_tool_de_escrita_sem_mapa" não tem permissão mapeada — decida o domínio dela em toolWritePermissions
+FAIL
+FAIL	github.com/oginoino/toca/toca-ai/internal/services	0.399s
+FAIL
+
+### restaurado — suítes de volta ###

@@ -1,0 +1,97 @@
+== P1/A9 — membership de canal e histórico cross-tenant ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A9
+Comandos:
+  cd toca-comm && go test ./internal/service/ ./internal/api/v1/handlers/ -count=1
+  cd toca-comm && COMM_REVIEW_TEST_DATABASE_URL='postgres://postgres:postgres@localhost:54322/toca_review_qa_comm_p1?sslmode=disable' go test ./internal/repository/ -run TestCommP1 -count=1
+Cada bloco aplica a MUTAÇÃO (comportamento antigo), roda os testes que a cobrem e restaura.
+
+################################################################
+M1 — checkParticipant volta a autorizar sem account id
+     ("system call or no user context" -> return nil)
+################################################################
+mutação aplicada
+--- FAIL: TestCheckParticipant_FailsClosedWithoutAccountInContext (0.00s)
+    message_service_a9_test.go:150: AUTORIZAÇÃO VAZIA: canal liberado sem account id no contexto
+FAIL
+FAIL	github.com/oginoino/toca/toca-comm/internal/service	0.278s
+FAIL
+  -> restaurado
+
+################################################################
+M2 — resolveChannel mascara erro de infraestrutura no fallback
+     (o fallback por id acontece em QUALQUER erro, não só em not-found)
+################################################################
+mutação aplicada
+--- FAIL: TestResolveChannel_DoesNotFallBackOnInfrastructureError (0.00s)
+    message_service_a9_test.go:173: erro de infraestrutura foi mascarado pelo fallback: <nil>
+FAIL
+FAIL	github.com/oginoino/toca/toca-comm/internal/service	0.394s
+FAIL
+  -> restaurado
+
+################################################################
+M3 — AddParticipant deixa de validar o tenant do novo participante
+################################################################
+mutação aplicada
+--- FAIL: TestAddParticipant_RejectsAccountUnknownInChannelTenant (0.24s)
+    portal_chat_p1_test.go:313: VAZAMENTO CROSS-TENANT: membro adicionou conta de outro tenant ao canal (200): {"success":true,"message":"Participant added successfully","statusCode":200,"data":null}
+FAIL
+FAIL	github.com/oginoino/toca/toca-comm/internal/api/v1/handlers	1.175s
+FAIL
+  -> restaurado
+
+################################################################
+M4 — grupo /channels volta a rejeitar 'cliente' (a regressão do P0/A11
+     que apagava o chat do portal)
+################################################################
+mutação aplicada
+--- FAIL: TestPortalChat_ClientReadsOwnChannelMessages (0.11s)
+    portal_chat_p1_test.go:199: chat do portal quebrado: cliente participante recebeu 403 ao ler o próprio canal: {"success":false,"message":"permission denied: insufficient permissions","statusCode":403,"data":null}
+--- FAIL: TestPortalChat_ClientSendsOwnChannelMessage (0.12s)
+FAIL
+FAIL	github.com/oginoino/toca/toca-comm/internal/api/v1/handlers	1.041s
+FAIL
+  -> restaurado
+
+################################################################
+M5a — SQL: listagem por participante perde o predicado de TENANT
+      (o dublê em memória aplica o filtro sozinho: só o teste contra
+       Postgres descartável pega isto)
+################################################################
+mutação aplicada
+--- FAIL: TestCommP1ChannelTenantScope (0.11s)
+    --- FAIL: TestCommP1ChannelTenantScope/listagem_por_participante_com_tenant_não_vaza_outro_tenant (0.00s)
+        channel_tenant_scope_p1_test.go:102: esperava 1 canal de 935b3366-61d2-4510-a405-53be2319311b, veio 2: [0x1abcca000ea0 0x1abcca000fc0]
+FAIL
+FAIL	github.com/oginoino/toca/toca-comm/internal/repository	0.449s
+FAIL
+  -> restaurado
+
+################################################################
+M5b — SQL: GetChannelForParticipant perde o predicado de PARTICIPAÇÃO
+################################################################
+mutação aplicada
+--- FAIL: TestCommP1ChannelTenantScope (0.08s)
+    --- FAIL: TestCommP1ChannelTenantScope/GetChannelForParticipant_exige_participação (0.00s)
+        channel_tenant_scope_p1_test.go:127: VAZAMENTO: não-participante alcançou o canal pelo id
+FAIL
+FAIL	github.com/oginoino/toca/toca-comm/internal/repository	0.382s
+FAIL
+  -> restaurado
+
+################################################################
+ESTADO FINAL (sem mutação)
+################################################################
+ok  	github.com/oginoino/toca/toca-comm/cmd/server	0.666s
+ok  	github.com/oginoino/toca/toca-comm/internal/api/v1/handlers	1.294s
+ok  	github.com/oginoino/toca/toca-comm/internal/repository	0.372s
+ok  	github.com/oginoino/toca/toca-comm/internal/service	1.006s
+--- teste de SQL (banco descartável toca_review_qa_comm_p1):
+--- PASS: TestCommP1ChannelTenantScope (0.09s)
+    --- PASS: TestCommP1ChannelTenantScope/listagem_por_participante_com_tenant_não_vaza_outro_tenant (0.00s)
+    --- PASS: TestCommP1ChannelTenantScope/listagem_por_participante_sem_tenant_é_o_caminho_do_cliente_do_portal (0.00s)
+    --- PASS: TestCommP1ChannelTenantScope/GetChannel_exige_o_tenant_do_canal (0.00s)
+    --- PASS: TestCommP1ChannelTenantScope/GetChannelForParticipant_exige_participação (0.00s)
+    --- PASS: TestCommP1ChannelTenantScope/escrita_de_participantes_não_toca_canal_de_outro_tenant (0.00s)
+    --- PASS: TestCommP1ChannelTenantScope/validação_de_participante_usa_as_fontes_do_tenant (0.01s)
+ok  	github.com/oginoino/toca/toca-comm/internal/repository	0.252s

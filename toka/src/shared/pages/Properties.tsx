@@ -68,7 +68,9 @@ export function Properties() {
   const navigate = useNavigate();
   const { properties, fetchProperties } = usePropertiesContext();
   const { can } = usePermissionsContext();
-  const canWrite = can("properties:write") || can("properties:capture") || can("properties:create");
+  // `properties:create` nunca existiu no catálogo: a criação de imóvel é a
+  // captação, gated por `properties:capture` (toca-core/router.go:93).
+  const canWrite = can("properties:write") || can("properties:capture");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -196,7 +198,7 @@ export function Properties() {
               <span className="hidden sm:inline">Recarregar</span>
             </Button>
 
-            <Can anyOf={["properties:write", "properties:create", "properties:capture"]}>
+            <Can anyOf={["properties:write", "properties:capture"]}>
               <Button onClick={() => setCreateOpen(true)}>
                 <Plus className="w-4 h-4" />
                 <span className="hidden sm:inline">Novo Cadastro</span>

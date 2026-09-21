@@ -74,8 +74,15 @@ func (r *contractPostgresRepository) GetByDealID(ctx context.Context, tenantID, 
 func (r *contractPostgresRepository) Update(ctx context.Context, c *contract.Contract) error {
 	c.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
-	_, err := r.db.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1 WHERE id = $2", string(metadata), c.ID)
-	return err
+	// B12: predicado de tenant como defesa em profundidade.
+	res, err := r.db.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), c.ID, c.TenantID)
+	if err != nil {
+		return err
+	}
+	if n, rowsErr := res.RowsAffected(); rowsErr == nil && n == 0 {
+		return fmt.Errorf("contract not updated: id=%s tenant=%s not found", c.ID, c.TenantID)
+	}
+	return nil
 }
 
 // Compare the revision timestamp so a regeneration and a send cannot both
@@ -129,8 +136,14 @@ func (r *contractPostgresRepository) UpdateInTx(ctx context.Context, tx *sqlx.Tx
 	}
 	c.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
-	_, err := tx.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1 WHERE id = $2", string(metadata), c.ID)
-	return err
+	res, err := tx.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), c.ID, c.TenantID)
+	if err != nil {
+		return err
+	}
+	if n, rowsErr := res.RowsAffected(); rowsErr == nil && n == 0 {
+		return fmt.Errorf("contract not updated in tx: id=%s tenant=%s not found", c.ID, c.TenantID)
+	}
+	return nil
 }
 
 func (r *contractPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {

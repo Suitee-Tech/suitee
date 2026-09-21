@@ -17,7 +17,18 @@ type channelLeadRepo struct {
 	item *lead.Lead
 }
 
-func (r *channelLeadRepo) GetByID(context.Context, string) (*lead.Lead, error) {
+func (r *channelLeadRepo) GetByID(_ context.Context, tenantID, _ string) (*lead.Lead, error) {
+	// Espelha o contrato tenant-scoped do repositório real (achado C9).
+	if r.item == nil {
+		return nil, nil
+	}
+	if tenantID != "" && r.item.TenantID != "" && r.item.TenantID != tenantID {
+		return nil, nil
+	}
+	return r.item, nil
+}
+
+func (r *channelLeadRepo) GetByIDAnyTenant(context.Context, string) (*lead.Lead, error) {
 	return r.item, nil
 }
 

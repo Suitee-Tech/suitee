@@ -217,3 +217,98 @@ test.describe('Login (UI)', () => {
     await expect(page.getByRole('heading', { name: 'Seus dados de contato' })).toBeVisible();
   });
 });
+
+// White label do painel esquerdo (desktop). A tela de login é
+// PRÉ-AUTENTICAÇÃO: não há chamada ao servidor para descobrir a imobiliária, o
+// tema vem da última sessão gravada em localStorage pelo ThemeContext — o mesmo
+// caminho das cores. A imobiliária edita isso em Configurações > Aparência
+// (`settings:manage_appearance` = admin e marketing).
+test.describe('Login - white label da ultima sessao', () => {
+  // 1x1 transparente: uma URL de imagem própria sem sair para a rede. Uma URL
+  // externa real viraria CONNECT no servidor de contenção e faria o teardown do
+  // gate falhar — que é justamente o que estes testes querem evitar.
+  const CUSTOM_BANNER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const THEME_KEY = 'suitee-theme-settings';
+
+  async function seedTheme(page: Page, theme: Record<string, unknown>) {
+    await page.addInitScript(
+      ([key, value]) => window.localStorage.setItem(key, JSON.stringify(value)),
+      [THEME_KEY, theme] as const,
+    );
+    await page.goto('/login');
+  }
+
+  // @marca @banner
+  test('sem sessao anterior usa a imagem padrao da plataforma', async ({ page }) => {
+    await page.goto('/login');
+    await expect(page.getByTestId('login-banner')).toHaveAttribute('src', /equipe/);
+  });
+
+  // @marca @banner
+  test('preset escolhido pela imobiliaria substitui o padrao', async ({ page }) => {
+    await seedTheme(page, { loginBannerPreset: 'cliente' });
+    await expect(page.getByTestId('login-banner')).toHaveAttribute('src', /cliente/);
+  });
+
+  // @marca @banner @upload
+  test('imagem enviada pela imobiliaria vence o preset', async ({ page }) => {
+    await seedTheme(page, {
+      loginBannerPreset: 'cliente',
+      loginBannerUrl: CUSTOM_BANNER,
+    });
+    await expect(page.getByTestId('login-banner')).toHaveAttribute('src', CUSTOM_BANNER);
+  });
+
+  // Troca entre a imagem enviada e um modelo do sistema (Configurações >
+  // Aparência). As DUAS ficam gravadas e `loginBannerSource` decide — antes,
+  // escolher um preset apagava a imagem enviada.
+  // @marca @banner @troca
+  test('preset ativo com imagem guardada mostra o preset, nao a imagem', async ({ page }) => {
+    await seedTheme(page, {
+      loginBannerPreset: 'room',
+      loginBannerUrl: CUSTOM_BANNER,
+      loginBannerSource: 'preset',
+    });
+    await expect(page.getByTestId('login-banner')).toHaveAttribute('src', /room/);
+  });
+
+  // @marca @banner @troca
+  test('voltar a fonte para a imagem enviada mostra a imagem de novo', async ({ page }) => {
+    await seedTheme(page, {
+      loginBannerPreset: 'room',
+      loginBannerUrl: CUSTOM_BANNER,
+      loginBannerSource: 'custom',
+    });
+    await expect(page.getByTestId('login-banner')).toHaveAttribute('src', CUSTOM_BANNER);
+  });
+
+  // Sessao gravada antes do campo existir: a imagem enviada continua vencendo,
+  // como sempre foi.
+  // @marca @banner @troca
+  test('sem a fonte definida mantem a regra antiga', async ({ page }) => {
+    await seedTheme(page, {
+      loginBannerPreset: 'room',
+      loginBannerUrl: CUSTOM_BANNER,
+    });
+    await expect(page.getByTestId('login-banner')).toHaveAttribute('src', CUSTOM_BANNER);
+  });
+
+  // @marca @textos
+  test('titulo e subtitulo da imobiliaria aparecem no painel', async ({ page }) => {
+    await seedTheme(page, {
+      loginTagline: 'Imobiliaria Aurora',
+      loginSubtitle: 'O imovel dos seus sonhos esta aqui',
+    });
+    await expect(page.getByRole('heading', { name: 'Imobiliaria Aurora' })).toBeVisible();
+    await expect(page.getByText('O imovel dos seus sonhos esta aqui')).toBeVisible();
+  });
+
+  // @marca @textos
+  test('sem configuracao mostra os textos padrao da plataforma', async ({ page }) => {
+    await page.goto('/login');
+    await expect(page.getByRole('heading', { name: 'Sua plataforma imobiliária' })).toBeVisible();
+    await expect(
+      page.getByText('Gerencie leads, automatize sua esteira digital e feche mais negócios com inteligência de dados.'),
+    ).toBeVisible();
+  });
+});

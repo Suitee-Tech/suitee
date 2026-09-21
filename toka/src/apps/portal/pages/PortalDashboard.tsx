@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { usePortalOverview } from "../hooks/usePortalOverview";
 import { portalKeys } from "../hooks/queryKeys";
 import { isVisitClosed } from "./portalVisitPresentation";
+import { describeListingPrice, isRentListing } from "../../../shared/utils/listingPrice";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
@@ -43,6 +44,7 @@ import { usePortalDealFavorites, usePortalDealProperty, usePortalDealChecklist, 
 import { useToggleDealFavorite } from "../hooks/useDealMutations";
 import { getStageMeta } from "../../../shared/deals/dealStages";
 import { format } from "date-fns";
+import { PortalPage } from "../shell/PortalPage";
 
 const STAGE_LABELS: Record<DealStatus, string> = {
   NEGOTIATION: "Em Negociação",
@@ -71,11 +73,6 @@ function getStageProgress(status: DealStatus) {
     total: STAGE_ORDER.length,
     pct: Math.round(((idx + 1) / STAGE_ORDER.length) * 100),
   };
-}
-
-function formatCurrencyBRL(value: number) {
-  if (!Number.isFinite(value)) return "—";
-  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
 function matchLabel(score?: number) {
@@ -267,12 +264,12 @@ export function PortalDashboard() {
 
   if (error && deals.length === 0) {
     return (
-      <div className="mx-auto min-h-screen max-w-3xl px-5 pt-8 overflow-x-hidden">
+      <PortalPage width="xl" className="px-5 pt-8 overflow-x-hidden">
         <h1 className="text-[24px] font-bold text-foreground tracking-tight">{greeting}</h1>
         <div className="mt-6">
           <PortalError onRetry={retry} />
         </div>
-      </div>
+      </PortalPage>
     );
   }
 
@@ -282,7 +279,7 @@ export function PortalDashboard() {
     // contato) e deixamos claro que, quando um negócio for aberto, ele aparece
     // aqui — sem perder o contexto do convite.
     return (
-      <div className="mx-auto min-h-screen max-w-3xl px-5 pb-24 pt-8 overflow-x-hidden">
+      <PortalPage width="xl" className="px-5 pt-8 overflow-x-hidden">
         <header className="max-w-2xl">
           <p className="text-sm font-semibold text-primary">Sua jornada imobiliária</p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{greeting}</h1>
@@ -349,7 +346,14 @@ export function PortalDashboard() {
               if (!recId) return null;
               const recMatch = lead?.matched_properties?.find((m) => m.property.id === recId);
               const rec = lead?.recommended_property || recMatch?.property;
-              const price = rec ? rec.sale_price || rec.rent_price || 0 : 0;
+              // O overview pode trazer o ID da recomendação SEM o objeto (imóvel
+              // excluído depois, ou snapshot que não foi gravado). Sem esta
+              // guarda o card lê `rec.title` de undefined e derruba a tela.
+              if (!rec) return null;
+              const valor = describeListingPrice(
+                rec ? (isRentListing((rec as any).listing_type) ? (rec as any).rent_price : (rec as any).sale_price) : 0,
+                (rec as any)?.listing_type,
+              );
               const recScore = recMatch?.score;
               return (
                 <div className="rounded-2xl border-2 border-primary/40 bg-card overflow-hidden shadow-sm">
@@ -369,7 +373,7 @@ export function PortalDashboard() {
                       <div className="w-full h-full flex items-center justify-center text-muted-foreground"><Home className="w-8 h-8" /></div>
                     )}
                     {typeof recScore === "number" && (
-                      <span className="absolute top-3 right-3 bg-primary-600/90 text-white text-[11px] font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">
+                      <span className="absolute top-3 right-3 bg-primary/90 text-primary-foreground text-[11px] font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">
                         {recScore.toFixed(0)}% compatível
                       </span>
                     )}
@@ -385,8 +389,12 @@ export function PortalDashboard() {
                           {[rec.neighborhood, rec.city, rec.state].filter(Boolean).join(", ")}
                         </p>
                         <div className="flex items-center justify-between mt-2">
-                          <p className="text-xl font-bold text-foreground tabular-nums">
-                            {price > 0 ? formatCurrencyBRL(price) : "Preço sob consulta"}
+                          <p className="flex items-baseline gap-1.5 text-xl font-bold text-foreground tabular-nums">
+                            {valor.label && (
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
+                            )}
+                            <span>{valor.amount}</span>
+                            {valor.period && <span className="text-xs font-normal text-muted-foreground">{valor.period}</span>}
                           </p>
                           {typeof recScore === "number" && (
                             <span className="text-xs font-bold text-status-ok">{matchLabel(recScore)}</span>
@@ -426,6 +434,7 @@ export function PortalDashboard() {
                     </button>
                     <Link
                       to={`/portal/imoveis/${recId}`}
+                      state={{ property: lead?.recommended_property, leadId: lead?.id }}
                       className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors"
                     >
                       <Eye className="w-4 h-4 text-muted-foreground" /> Ver imóvel
@@ -461,11 +470,15 @@ export function PortalDashboard() {
               <div className="mt-3 space-y-2">
                 {activeOverviewLead.matched_properties.slice(0, 3).map((mp, i) => {
                   const p = mp.property;
-                  const price = p.sale_price || p.rent_price || 0;
+                  const valor = describeListingPrice(
+                    isRentListing(p.listing_type) ? p.rent_price : p.sale_price,
+                    p.listing_type,
+                  );
                   return (
                     <Link
                       key={p.id || i}
                       to={`/portal/imoveis/${p.id}`}
+                      state={{ property: p, leadId: activeOverviewLead.id }}
                       className="flex items-start justify-between gap-3 rounded-xl border border-border bg-muted/50 px-3 py-2.5"
                     >
                       <div className="min-w-0">
@@ -475,7 +488,13 @@ export function PortalDashboard() {
                         </p>
                       </div>
                       <div className="text-right shrink-0">
-                        {price > 0 && <p className="text-sm font-bold text-foreground">{formatCurrencyBRL(price)}</p>}
+                        {valor.hasPrice && (
+                          <p className="text-sm font-bold text-foreground">
+                            {valor.label && <span className="mr-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>}
+                            {valor.amount}
+                            {valor.period && <span className="text-[10px] font-normal text-muted-foreground">{valor.period}</span>}
+                          </p>
+                        )}
                         {mp.score != null && (
                           <p className="text-xs font-bold text-status-ok">{Math.round(mp.score)}% match</p>
                         )}
@@ -491,7 +510,7 @@ export function PortalDashboard() {
             imóveis, financeiro e documentos.
           </p>
         </div>
-      </div>
+      </PortalPage>
     );
   }
 
@@ -519,7 +538,7 @@ export function PortalDashboard() {
   const stageMeta = getStageMeta(activeDeal.status);
 
   return (
-    <div className="mx-auto min-h-screen max-w-5xl pb-24 overflow-x-hidden">
+    <PortalPage width="xl" className="overflow-x-hidden">
       <header className="relative flex items-start justify-between gap-4 px-5 pb-6 pt-8 sm:px-8">
         <div className="max-w-2xl">
           <p className="text-sm font-semibold text-primary">Visão geral</p>
@@ -779,10 +798,18 @@ export function PortalDashboard() {
                   </p>
                   <h4 className="text-sm font-bold text-foreground mb-1 truncate">{buildPropertyTitle(prop)}</h4>
                   <p className="text-micro text-status-ok font-semibold mb-2 truncate">{matchLabel(prop.match_score)} · {matchReason(prop)}</p>
-                  <p className="text-sm font-bold text-foreground mb-3">
-                    {formatCurrencyBRL(prop.price)}{" "}
-                    {prop.listing_type === "rent" && <span className="text-micro font-normal text-muted-foreground">/mês</span>}
-                  </p>
+                  {(() => {
+                    const valor = describeListingPrice(prop.price, prop.listing_type);
+                    return (
+                      <p className="mb-3 flex items-baseline gap-1.5 text-sm font-bold text-foreground">
+                        {valor.label && (
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>
+                        )}
+                        <span>{valor.amount}</span>
+                        {valor.period && <span className="text-micro font-normal text-muted-foreground">{valor.period}</span>}
+                      </p>
+                    );
+                  })()}
                   <div className="flex items-center gap-3 text-caption text-muted-foreground font-medium">
                     <span className="flex items-center gap-1">🛏 {prop.bedrooms ?? 0}</span>
                     <span className="flex items-center gap-1">🚿 {prop.bathrooms ?? 0}</span>
@@ -801,6 +828,6 @@ export function PortalDashboard() {
           )}
         </section>
       )}
-    </div>
+    </PortalPage>
   );
 }

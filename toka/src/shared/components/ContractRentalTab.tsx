@@ -190,7 +190,7 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
               className={clsx(
                 "px-4 py-2 rounded-xl text-sm font-medium border transition-colors flex items-center gap-2",
                 active
-                  ? "bg-primary-600 border-primary-600 text-white"
+                  ? "bg-primary border-primary text-primary-foreground"
                   : "bg-card border-border text-foreground hover:bg-muted",
               )}
             >

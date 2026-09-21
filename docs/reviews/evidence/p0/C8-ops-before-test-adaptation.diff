@@ -1,0 +1,21 @@
+--- toca-ops/internal/handlers/inspection_tenant_isolation_test.go	2026-09-19 06:38:08
++++ /tmp/toca-before/toca-ops/internal/handlers/inspection_tenant_isolation_test.go	2026-09-19 06:41:39
+@@ -46,16 +46,11 @@
+ 	return nil
+ }
+ 
+-func (r *tenantScopedInspectionRepo) GetByID(_ context.Context, tenantID, id string) (*inspection.Inspection, error) {
++func (r *tenantScopedInspectionRepo) GetByID(_ context.Context, id string) (*inspection.Inspection, error) {
+ 	r.mu.Lock()
+ 	defer r.mu.Unlock()
+-	r.lastTenant = tenantID
+-	if strings.TrimSpace(tenantID) == "" {
+-		return nil, fmt.Errorf("inspection not found: tenant context required")
+-	}
+ 	rec, ok := r.records[id]
+-	if !ok || rec.TenantID != tenantID {
+-		// Mesmo erro do Postgres para "não existe" e "é de outro tenant".
++	if !ok {
+ 		return nil, fmt.Errorf("inspection not found: sql: no rows in result set")
+ 	}
+ 	cp := *rec

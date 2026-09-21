@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -62,15 +61,22 @@ func (h *SMSWebhookHandler) Receive(c *gin.Context) {
 		return
 	}
 
-	if secret := os.Getenv("SMS_ZENVIA_WEBHOOK_SECRET"); secret != "" {
+	// P2/M10: idem WhatsApp — sem segredo em produção o evento é recusado.
+	secret, requireSignature, release := webhookSignatureMode("SMS_ZENVIA_WEBHOOK_SECRET")
+	if !requireSignature {
+		if release {
+			rejectUnsignedWebhook("sms", "SMS_ZENVIA_WEBHOOK_SECRET", "missing_secret_in_release")
+			c.Status(http.StatusOK)
+			return
+		}
+		rejectUnsignedWebhook("sms", "SMS_ZENVIA_WEBHOOK_SECRET", "missing_secret_dev")
+	} else {
 		sig := c.GetHeader("X-ZENVIA-SIGNATURE")
 		if !verifyZenviaSignature(secret, body, sig) {
 			logger.WarnContext(c.Request.Context(), "sms webhook: signature mismatch", "received_sig", sig)
 			c.Status(http.StatusOK)
 			return
 		}
-	} else {
-		logger.WarnContext(c.Request.Context(), "sms webhook: SMS_ZENVIA_WEBHOOK_SECRET not set; skipping signature validation (dev mode)")
 	}
 
 	// Zenvia pode mandar um objeto único OU um array, dependendo do tipo
@@ -100,12 +106,12 @@ func (h *SMSWebhookHandler) Receive(c *gin.Context) {
 			EntityType: "SMSMessage",
 			EntityID:   ev.MessageID,
 			Metadata: map[string]any{
-				"status":           ev.MessageStatus.Code,
-				"timestamp":        ev.MessageStatus.Timestamp,
-				"description":      ev.MessageStatus.Description,
-				"channel":          ev.Channel,
-				"subscription_id":  ev.SubscriptionID,
-				"content_index":    ev.ContentIndex,
+				"status":          ev.MessageStatus.Code,
+				"timestamp":       ev.MessageStatus.Timestamp,
+				"description":     ev.MessageStatus.Description,
+				"channel":         ev.Channel,
+				"subscription_id": ev.SubscriptionID,
+				"content_index":   ev.ContentIndex,
 			},
 		})
 		// Próximo PR: lookup Charge.RemindersSent por messageID → atualiza

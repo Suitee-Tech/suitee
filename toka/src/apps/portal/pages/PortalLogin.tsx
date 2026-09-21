@@ -111,7 +111,7 @@ export function PortalLogin() {
         </div>
 
         <div className="bg-card rounded-2xl shadow-xl border border-border overflow-hidden">
-          <div className="bg-primary-600 px-6 py-4 text-white">
+          <div className="bg-primary px-6 py-4 text-primary-foreground">
             <div className="flex items-center gap-3">
               <ShieldCheck className="w-6 h-6" />
               <div>

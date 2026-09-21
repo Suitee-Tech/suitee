@@ -58,7 +58,7 @@ func (h *PartnershipHandler) Create(c *gin.Context) {
 	// I'll update the service in a bit. For now let's proceed.
 
 	if err := h.service.CreatePartnership(c.Request.Context(), p); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -100,7 +100,7 @@ func (h *PartnershipHandler) List(c *gin.Context) {
 		if isNotImplemented(err) {
 			asRequester = []*partnership.Partnership{}
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 			return
 		}
 	}
@@ -110,7 +110,7 @@ func (h *PartnershipHandler) List(c *gin.Context) {
 		if isNotImplemented(err) {
 			asTarget = []*partnership.Partnership{}
 		} else {
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 			return
 		}
 	}
@@ -188,7 +188,7 @@ func (h *PartnershipHandler) UpdateFinancialConfig(c *gin.Context) {
 			response.Forbidden(c, "access denied")
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -222,7 +222,7 @@ func (h *PartnershipHandler) UpdatePermissions(c *gin.Context) {
 			response.Forbidden(c, "access denied")
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -261,7 +261,7 @@ func (h *PartnershipHandler) UpdateSharingConfig(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -305,7 +305,7 @@ func (h *PartnershipHandler) Accept(c *gin.Context) {
 		case "partnership is not pending":
 			response.Conflict(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -350,7 +350,7 @@ func (h *PartnershipHandler) Reject(c *gin.Context) {
 		case "partnership is not pending":
 			response.Conflict(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -390,7 +390,7 @@ func (h *PartnershipHandler) SharedPortfolio(c *gin.Context) {
 		case errors.Is(err, service.ErrSharedPortfolioUnavailable):
 			response.Forbidden(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -422,7 +422,7 @@ func (h *PartnershipHandler) AllSharedProperties(c *gin.Context) {
 			response.Forbidden(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

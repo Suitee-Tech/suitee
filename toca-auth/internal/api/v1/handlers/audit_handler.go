@@ -1,12 +1,13 @@
 package handlers
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/audit"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 )
 
@@ -35,9 +36,11 @@ func NewAuditHandler() *AuditHandler {
 // ListAuditTrail godoc
 // @Summary      Audit trail global (cross-domain)
 // @Description  Lista de eventos de audit com filtros. Cross-tenant
-//               quando o tenant_id query param é vazio (use só com
-//               perfil auditor). Ordem: created_at DESC, paginação por
-//               cursor via `created_before`.
+//
+//	quando o tenant_id query param é vazio (use só com
+//	perfil auditor). Ordem: created_at DESC, paginação por
+//	cursor via `created_before`.
+//
 // @Tags         audit
 // @Accept       json
 // @Produce      json
@@ -55,21 +58,29 @@ func NewAuditHandler() *AuditHandler {
 // @Success      200 {object} response.Response{data=[]audit.LogEntry}
 // @Failure      403 {object} response.Response
 // @Router       /audit-trail [get]
-func (h *AuditHandler) ListAuditTrail(c *gin.Context) {
-	// O middleware system:view_audit_trail (gate na rota) já validou
-	// que o caller tem permissão. Aqui só montamos os filtros do query
-	// param e delegamos pro pkg/audit.List.
-	//
-	// Por que aceitamos tenant_id como filtro opcional em vez de
-	// derivar do JWT? Auditor é um perfil cross-tenant — precisa
-	// inspecionar eventos de qualquer tenant. Pra perfis menos
-	// privilegiados (operacoes, gestor), o gate de permission no
-	// catalog garante que só admin/auditor/operacoes possam chegar
-	// aqui, e operacoes geralmente só atua dentro do próprio tenant —
-	// mas se mandar tenant_id vazio, devolve cross-tenant mesmo.
-	// Confiamos no permission gate, não no campo manualmente.
+// ErrCrossTenantAuditDenied é devolvido quando um principal de tenant tenta ler
+// a trilha de outro tenant (ou sem tenant algum).
+var ErrCrossTenantAuditDenied = errors.New("cross-tenant audit trail requires an internal service credential")
+
+// auditFiltersFromRequest monta os filtros do GET /audit-trail decidindo o
+// ESCOPO DE TENANT no servidor.
+//
+// SECURITY (achado A4 da revisão de permissões de 2026-09-19): antes o
+// `tenant_id` do query string era repassado cru ao `pkg/audit.List` e, quando
+// omitido, a consulta devolvia TODOS os tenants — o próprio comentário do código
+// admitia ("se mandar tenant_id vazio, devolve cross-tenant mesmo"). Como o gate
+// `system:view_audit_trail` inclui papéis DE TENANT (`auditor`, `operacoes`),
+// qualquer auditor lia eventos de outros tenants, inclusive `auth.banking_updated`
+// e `lgpd.*`.
+//
+// Regra nova:
+//   - principal de tenant (JWT): o tenant do token é OBRIGATÓRIO; pedir outro
+//     tenant (ou omitir) é 403;
+//   - principal de serviço (X-Internal-Key, `type=service`): pode escolher o
+//     tenant, mas precisa dizer qual (sem tenant explícito é 403) — é o caminho
+//     do auditor de plataforma/forense.
+func auditFiltersFromRequest(c *gin.Context) (audit.ListFilters, error) {
 	f := audit.ListFilters{
-		TenantID:      strings.TrimSpace(c.Query("tenant_id")),
 		Action:        strings.TrimSpace(c.Query("action")),
 		ActionPrefix:  strings.TrimSpace(c.Query("action_prefix")),
 		EntityType:    strings.TrimSpace(c.Query("entity_type")),
@@ -85,9 +96,38 @@ func (h *AuditHandler) ListAuditTrail(c *gin.Context) {
 		}
 	}
 
+	requested := strings.TrimSpace(c.Query("tenant_id"))
+	ctxTenant, _ := pkgcontext.GetTenantID(c.Request.Context())
+	isInternalService := c.GetString("type") == "service" || c.GetString("functional_role") == "service"
+
+	switch {
+	case isInternalService:
+		if requested == "" {
+			return f, ErrCrossTenantAuditDenied
+		}
+		f.TenantID = requested
+	case ctxTenant == "":
+		return f, ErrCrossTenantAuditDenied
+	case requested == "" || requested == ctxTenant:
+		f.TenantID = ctxTenant
+	default:
+		return f, ErrCrossTenantAuditDenied
+	}
+	return f, nil
+}
+
+func (h *AuditHandler) ListAuditTrail(c *gin.Context) {
+	// O gate de permission na rota (`system:view_audit_trail`) autoriza a
+	// LEITURA; o escopo de tenant é decidido aqui (ver auditFiltersFromRequest).
+	f, err := auditFiltersFromRequest(c)
+	if err != nil {
+		response.Forbidden(c, err.Error())
+		return
+	}
+
 	entries, err := audit.List(c.Request.Context(), f)
 	if err != nil {
-		response.InternalServerError(c, "failed to list audit trail: "+err.Error())
+		response.InternalError(c, err)
 		return
 	}
 

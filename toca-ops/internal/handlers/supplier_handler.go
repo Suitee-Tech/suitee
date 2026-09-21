@@ -96,7 +96,7 @@ func (h *SupplierHandler) List(c *gin.Context) {
 		Offset:      int64(offset),
 	})
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	page := offset/limit + 1
@@ -113,7 +113,7 @@ func (h *SupplierHandler) ServiceTypes(c *gin.Context) {
 	}
 	types, err := h.service.ServiceTypes(c.Request.Context(), tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Tipos de serviço listados com sucesso", types)

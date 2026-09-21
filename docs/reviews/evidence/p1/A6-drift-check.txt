@@ -1,0 +1,10 @@
+=== A6 — drift backend×frontend detectado no CI ===
+Data: 2026-09-19T10:13:51Z
+
+--- catálogo Go alterado (auditor ganhou leads:read) SEM regerar o TS ---
+Rode: go run ./pkg/cmd/gen-permission-catalog
+exit status 1
+make: *** [check-permission-catalog] Error 1
+
+--- após regerar ---
+gen-permission-catalog: /Users/macbookair/toca/toka/src/shared/permissions/catalog.generated.ts está atualizado (64 permissões, 9 papéis)

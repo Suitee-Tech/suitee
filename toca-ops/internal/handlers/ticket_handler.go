@@ -58,12 +58,8 @@ func (h *TicketHandler) Create(c *gin.Context) {
 		return
 	}
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = req.TenantID
-	}
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := tenantForRequest(c, req.TenantID)
+	if !ok {
 		return
 	}
 
@@ -117,7 +113,7 @@ func (h *TicketHandler) List(c *gin.Context) {
 			response.Paginated(c, "Tickets retrieved successfully", []*ticket.Ticket{}, page, int(limit), 0)
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	page := int((offset / limit) + 1)
@@ -144,12 +140,8 @@ func (h *TicketHandler) GetByID(c *gin.Context) {
 
 func (h *TicketHandler) GetByIDInternal(c *gin.Context) {
 	id := c.Param("id")
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = c.Query("tenant_id")
-	}
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := internalTenant(c)
+	if !ok {
 		return
 	}
 	t, err := h.service.GetByIDInternal(c.Request.Context(), tenantID, id)
@@ -215,12 +207,8 @@ func (h *TicketHandler) AddComment(c *gin.Context) {
 		return
 	}
 
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = c.Query("tenant_id")
-	}
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := tenantForRequest(c, c.Query("tenant_id"))
+	if !ok {
 		return
 	}
 
@@ -243,18 +231,14 @@ func (h *TicketHandler) AddComment(c *gin.Context) {
 
 func (h *TicketHandler) ListByRequester(c *gin.Context) {
 	accountID := c.Param("accountID")
-	tenantID, err := context.GetTenantID(c.Request.Context())
-	if err != nil {
-		tenantID = c.Query("tenant_id")
-	}
-	if tenantID == "" {
-		response.Forbidden(c, "tenant context required")
+	tenantID, ok := internalTenant(c)
+	if !ok {
 		return
 	}
 
 	tickets, err := h.service.ListByRequester(c.Request.Context(), tenantID, accountID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Tickets retrieved successfully", tickets)

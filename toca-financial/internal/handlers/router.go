@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/apidocs"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
@@ -34,6 +35,10 @@ func SetupRouter(
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
+
+	// P1/A2: registra no boot se o serviço está no modelo antigo (chave
+	// compartilhada, sem allowlist de tenant) — em produção isso é alarme.
+	auth.LogServiceKeyRollout()
 
 	_ = validation.InitGin()
 
@@ -287,14 +292,23 @@ func SetupRouter(
 
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 
+	// P2/M11 — gate de aprovação por valor em ajustes financeiros: os handlers
+	// de cobrança e comissão avaliam `finance:approve_adjustment` in-handler
+	// quando o ajuste passa do limiar.
+	chargeHandler.WithPermissionProvider(permissionProvider)
+	commHandler.WithPermissionProvider(permissionProvider)
+
 	// API V1
 	v1 := r.Group("/api/v1")
 
-	// Swagger
-	v1.GET("/swagger/*any", auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"), ginSwagger.WrapHandler(swaggerFiles.Handler))
+	// Swagger — P2/M16: só fora de release (pkg/apidocs); quando montado, mantém
+	// a autenticação de operador que já tinha.
+	apidocs.Register(v1, "/swagger/*any", auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"), ginSwagger.WrapHandler(swaggerFiles.Handler))
 
+	// P1/A3: aceita chave de serviço OU JWT de usuário; o tenant deixa de vir cru
+	// do chamador (antes esta rota não tinha predicado de tenant na consulta).
 	internalFinancial := v1.Group("/financial/internal")
-	internalFinancial.Use(auth.RequireInternalKey())
+	internalFinancial.Use(auth.InternalOrUserMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 	internalFinancial.Use(pkgmw.RequestTimeout(15 * time.Second))
 	{
 		internalFinancial.GET("/deals/:id/charges", chargeHandler.ListInternalCharges)
@@ -410,14 +424,14 @@ func SetupRouter(
 
 	reports := secured.Group("/reports")
 	{
-		reports.GET("/financial/summary", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.Summary)
+		reports.GET("/financial/summary", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.Summary)
 		// Phase 6 — dashboard (DRE + cashflow + KPIs)
-		reports.GET("/financial/dre", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.DRE)
-		reports.GET("/financial/cashflow", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.CashFlow)
-		reports.GET("/financial/chart-of-accounts", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.ChartOfAccounts)
-		reports.GET("/financial/kpis", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.KPIs)
+		reports.GET("/financial/dre", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.DRE)
+		reports.GET("/financial/cashflow", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.CashFlow)
+		reports.GET("/financial/chart-of-accounts", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.ChartOfAccounts)
+		reports.GET("/financial/kpis", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), financialReportHandler.KPIs)
 		// FIN-COM-14: reconciliation dry-run report
-		reports.GET("/financial/reconciliation", auth.RequirePermission(permissionProvider, "finance:read"), reconciliationHandler.Run)
+		reports.GET("/financial/reconciliation", auth.RequireAnyPermission(permissionProvider, "reports:read", "finance:read"), reconciliationHandler.Run)
 	}
 
 	invoices := securedFast.Group("/invoices")
@@ -438,7 +452,12 @@ func SetupRouter(
 		transactions.POST("/:id/settle", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Settle)
 		transactions.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Cancel)
 		transactions.POST("/:id/reverse", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Reverse)
-		transactions.DELETE("/:id", auth.RequirePermission(permissionProvider, "finance:delete"), txHandler.Delete)
+		// P1/A7-M3: a rota exigia `finance:delete`, que NÃO existe no catálogo —
+		// ou seja, `DELETE /transactions/:id` era inalcançável para todo papel
+		// funcional (só perfil root passava). As demais transições da mesma
+		// entidade (settle/cancel/reverse) usam `finance:write`, que é a
+		// capacidade documentada na matriz ("Financeiro — editar").
+		transactions.DELETE("/:id", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Delete)
 	}
 
 	charges := securedFast.Group("/charges")
@@ -467,8 +486,11 @@ func SetupRouter(
 		contractsRoutes.GET("/:id/security-deposit-balance", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.SecurityDepositBalance)
 	}
 
-	// Phase 4 admin rental endpoints. Reuses existing `rentals:read` /
-	// `rentals:write` permissions defined in pkg/auth/permission_catalog.go.
+	// Phase 4 admin rental endpoints. Somente LEITURA: a permissão é
+	// `rentals:read`. Não existe rota de escrita de locação — as escritas que a
+	// tela dispara (contas de consumo, régua, config de cobrança) são cobrança e
+	// usam `charges:write` (P1/A7 removeu `rentals:write`, que não governava
+	// nada).
 	rentals := securedFast.Group("/rentals")
 	{
 		rentals.GET("", auth.RequirePermission(permissionProvider, "rentals:read"), rentalHandler.List)

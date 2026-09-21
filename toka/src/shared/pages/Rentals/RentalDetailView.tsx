@@ -597,7 +597,7 @@ export function RentalDetailView({
  {['Todos', 'Pago', 'Parcial', 'A Vencer', 'Em Atraso', 'Encerrada', 'A apurar'].map(filter => (
  <button key={filter} onClick={() => setChargeFilter(filter)} className={clsx(
  "px-3 py-1.5 text-xs font-bold rounded-lg transition-all border",
- chargeFilter === filter ? "bg-primary-600 text-white border-primary-600" : "bg-card text-muted-foreground border-border hover:bg-muted"
+ chargeFilter === filter ? "bg-primary text-primary-foreground border-primary" : "bg-card text-muted-foreground border-border hover:bg-muted"
  )}>
  {filter} {filter !== 'Todos' && `(${charges.filter(c => c.filterStatus === filter).length})`}
  </button>
@@ -883,7 +883,7 @@ export function RentalDetailView({
  onClick={() => setRepasseStatusFilter(opt)}
  className={clsx(
  "px-3 py-1.5 text-xs font-bold rounded-lg transition-all border",
- repasseStatusFilter === opt ? "bg-primary-600 text-white border-primary-600" : "bg-card text-muted-foreground border-border hover:bg-muted"
+ repasseStatusFilter === opt ? "bg-primary text-primary-foreground border-primary" : "bg-card text-muted-foreground border-border hover:bg-muted"
  )}
  >
  {opt} {opt !== 'Todos' && `(${repasses.filter(r => r.status === opt).length})`}

@@ -73,6 +73,7 @@ export function SettingsInput({
   disabled = false,
   icon,
   error,
+  ariaLabel,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -83,6 +84,7 @@ export function SettingsInput({
   disabled?: boolean;
   icon?: React.ReactNode;
   error?: string;
+  ariaLabel?: string;
 }) {
   const inputClassName = clsx(
     "w-full px-3 py-2.5 bg-card border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 transition-colors disabled:bg-muted disabled:text-muted-foreground",
@@ -123,6 +125,7 @@ export function SettingsInput({
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
             placeholder={placeholder}
             disabled={disabled}
+            aria-label={ariaLabel}
             className={inputClassName}
           />
         )}

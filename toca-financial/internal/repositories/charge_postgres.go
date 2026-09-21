@@ -629,26 +629,33 @@ func (r *chargePostgresRepository) ListDistinctTenantIDs(ctx context.Context) ([
 	return out, nil
 }
 
-func (r *chargePostgresRepository) ListByDealAndCustomer(ctx context.Context, dealID, accountID, role string) ([]*charge.Charge, error) {
-	if dealID == "" || accountID == "" {
+// ListByDealAndCustomer lista cobranças de um deal para uma parte.
+//
+// SECURITY (achado A3 da revisão de permissões de 2026-09-19): a consulta
+// filtrava só por deal + parte, SEM tenant — quem alcançasse a rota interna
+// (chave compartilhada) lia cobranças de qualquer tenant informando um deal/parte.
+// O tenant agora é obrigatório e vem do predicado SQL.
+func (r *chargePostgresRepository) ListByDealAndCustomer(ctx context.Context, tenantID, dealID, accountID, role string) ([]*charge.Charge, error) {
+	if strings.TrimSpace(tenantID) == "" || dealID == "" || accountID == "" {
 		return []*charge.Charge{}, nil
 	}
 
-	whereRole := "(metadata->>'tenant_party_id') = $2"
+	whereRole := "(metadata->>'tenant_party_id') = $3"
 	if strings.EqualFold(role, "owner") {
-		whereRole = "(metadata->>'owner_id') = $2"
+		whereRole = "(metadata->>'owner_id') = $3"
 	}
 
 	query := fmt.Sprintf(`
 		SELECT metadata
 		FROM financial.charges
 		WHERE deleted_at IS NULL
+		  AND tenant_id = $2
 		  AND ((metadata->>'contract_id') = $1 OR (metadata->>'deal_id') = $1)
 		  AND %s
 		ORDER BY (metadata->>'due_date')::timestamptz DESC
 	`, whereRole)
 
-	rows, err := r.db.Query(ctx, query, dealID, accountID)
+	rows, err := r.db.Query(ctx, query, dealID, tenantID, accountID)
 	if err != nil {
 		return nil, err
 	}

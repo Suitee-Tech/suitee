@@ -15,10 +15,10 @@ import (
 // financial records (transactions, commissions) as the first delivery.
 //
 // Scenarios covered:
-//   1. Same source_event_id → only one set of transactions created.
-//   2. Same source_event_id → only one set of commissions created.
-//   3. Different source_event_id → new records created (not a duplicate, new contract).
-//   4. Cross-company delivery after broker resolution → plan hash unchanged.
+//  1. Same source_event_id → only one set of transactions created.
+//  2. Same source_event_id → only one set of commissions created.
+//  3. Different source_event_id → new records created (not a duplicate, new contract).
+//  4. Cross-company delivery after broker resolution → plan hash unchanged.
 func TestIdempotency_ContractSigned_DoubleDelivery_SameResult(t *testing.T) {
 	dealType := "SALE"
 	participants := []contracts.BrokerParticipation{

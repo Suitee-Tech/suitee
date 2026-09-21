@@ -1,0 +1,11 @@
+== M1 — integração: dois pools, dois papéis (QA descartável) ==
+
+-- role de aplicação sem BYPASSRLS (DATABASE_URI_TEST=toca_rls_app) --
+=== RUN   TestRLSBackstopReportsApplicationPoolCapability
+--- PASS: TestRLSBackstopReportsApplicationPoolCapability (0.06s)
+ok  	github.com/oginoino/toca/pkg/database	0.219s
+
+-- role com BYPASSRLS + REQUIRE_RLS_BACKSTOP=true (release) --
+=== RUN   TestRLSBackstopFailsBootWhenRequired
+--- PASS: TestRLSBackstopFailsBootWhenRequired (0.03s)
+ok  	github.com/oginoino/toca/pkg/database	0.187s

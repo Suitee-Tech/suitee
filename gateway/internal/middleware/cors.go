@@ -4,10 +4,13 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+
+	"github.com/oginoino/toca/pkg/config"
 )
 
 func AllowedCORSOrigins(appEnv string, appMode string, allowedOrigins string, frontendCORSURL string) ([]string, error) {
-	isRelease := strings.EqualFold(appMode, "release") || strings.EqualFold(appEnv, "production") || strings.EqualFold(appEnv, "prod")
+	// P2/M16: critério único de release (pkg/config), sem cópias divergentes.
+	isRelease := config.IsReleaseEnv(appEnv, appMode)
 
 	parsedOrigins := make([]string, 0)
 	for _, o := range strings.Split(allowedOrigins, ",") {

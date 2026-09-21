@@ -1,0 +1,50 @@
+== Verificação do incremento P2/M11+M19+M20 (item 35, parte 1) — 2026-09-19 ==
+
+Entrega:
+  P2.14 (M11) segunda assinatura em ajuste de valor: permissão dedicada
+              `finance:approve_adjustment` (default só admin) + limiar
+              FINANCIAL_ADJUSTMENT_APPROVAL_THRESHOLD_BRL (default R$ 5.000) em
+              PUT /charges/:id e POST /commissions/:id/deductions, com fail-closed,
+              trilha de negação/aprovação e magnitude = max(Δtotal, Σ|Δwaive|).
+  P2.14 (M19) rotas do cliente: /inteligencia com RequirePermission(ai:use) na
+              rota; catch-all fora do Layout (NotFoundRoute no ProtectedRoute);
+              rotas universais explícitas e documentadas; invariante nova no CI.
+  P2.14 (M20) /parceiros declara `partnerships:read` além do módulo do menu.
+
+--- Suítes Go por módulo (GOWORK=off go test ./... -count=1) ---
+pkg              ok=22  fail=0
+gateway          ok=4   fail=0
+toca-auth        ok=6   fail=0
+toca-core        ok=5   fail=0
+toca-crm         ok=6   fail=0
+toca-deal        ok=6   fail=0
+toca-comm        ok=4   fail=0
+toca-financial   ok=17  fail=0
+toca-ops         ok=4   fail=0
+toca-calendar    ok=3   fail=0
+toca-portal      ok=3   fail=0
+toca-signature   ok=4   fail=0
+toca-ai          ok=2   fail=0
+toca-mcp         ok=1   fail=0
+total            87 pacotes ok, 0 falhas
+
+--- make check ---
+OK: 66 multi-tenant tables checked, 8 identity tables checked, 2 allowlisted, 1 dropped, 87 migration files scanned.
+check-route-guards: ok (agora com as invariantes M19/M20 de rota do cliente)
+gen-permission-catalog: catalog.generated.ts atualizado (65 permissões, 9 papéis)
+[stack] Compose válido em local, test, beta e prod
+[stack] sintaxe válida em 22 script(s) shell
+
+--- Testes novos ---
+toca-financial 12 (gate de ajuste: fail-closed, limiar, magnitude, cobrança nos
+                  dois sentidos, dedução de comissão nos dois sentidos)
+frontend       3  (registry: declaração de permissões, /parceiros, catch-all fora
+                  do Layout)
+
+--- Prova por mutação ---
+8 mutações, 8 vermelhos comprovados, 0 falhas
+docs/reviews/evidence/p2/M11-M19-M20-mutations.txt
+
+--- Frontend ---
+tsc --build --noEmit: ok (exit 0)
+vitest run --maxWorkers=2: 180 arquivos / 1266 testes, 0 falhas

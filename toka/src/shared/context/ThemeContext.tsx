@@ -1,6 +1,9 @@
 import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
 import { useOptionalAuth } from "./AuthContext";
 import { settingsService } from "../services/settings.service";
+import { DEFAULT_LOGIN_BANNER_ID } from "../loginBanners";
+import { contrastRatio, generatePalette, hexToHSL, pickPrimaryTokens } from "./themeContrast";
+import { mergeServerAppearance, readPendingAppearance } from "../lib/pendingAppearance";
 
 // ============================================================
 // TOKEN CONTRACT
@@ -49,6 +52,20 @@ export interface ThemeSettings {
   customDomain: string;
   domainVerified: boolean;
   loginTagline: string;
+  // Painel esquerdo da tela de login (desktop). White-label: a imobiliária
+  // edita em Configurações > Aparência (`settings:manage_appearance` = admin e
+  // marketing) e o valor vale para todos os usuários do tenant.
+  //
+  // A tela de login é pré-autenticação, então não há como buscar o tema no
+  // servidor: ela lê a última sessão gravada no localStorage — o mesmo caminho
+  // que o resto do tema já usa (STORAGE_KEY, abaixo).
+  loginSubtitle: string;
+  loginBannerPreset: string;
+  loginBannerUrl: string;
+  // Qual das duas imagens acima está ativa ("custom" | "preset"). As duas ficam
+  // guardadas, para a troca entre elas ser um clique; vazio = sessão gravada
+  // antes deste campo, resolvido por `effectiveLoginBannerSource`.
+  loginBannerSource: string;
   emailFooter: string;
   logoUrl?: string;
 }
@@ -74,7 +91,19 @@ export const DEFAULT_THEME: ThemeSettings = {
   darkModeEnabled: true,
   customDomain: "crm.suaimobiliaria.com.br",
   domainVerified: false,
-  loginTagline: "O CRM Imobiliario mais inteligente do mercado.",
+  // Os três textos abaixo são os MESMOS defaults de toca-core
+  // (settings_service.GetAppearance). Antes divergiam: o frontend trazia
+  // "O CRM Imobiliario mais inteligente do mercado." e o Login tinha um
+  // fallback próprio, então a primeira visita (sem localStorage) mostrava um
+  // texto diferente do que a imobiliária via depois de logar.
+  loginTagline: "Sua plataforma imobiliária",
+  loginSubtitle:
+    "Gerencie leads, automatize sua esteira digital e feche mais negócios com inteligência de dados.",
+  loginBannerPreset: DEFAULT_LOGIN_BANNER_ID,
+  loginBannerUrl: "",
+  // Vazio de propósito: `effectiveLoginBannerSource` decide (URL preenchida →
+  // custom), mantendo o comportamento de quem já tem sessão gravada.
+  loginBannerSource: "",
   emailFooter: "Enviado por suitee - Gestao Inteligente",
 };
 
@@ -83,69 +112,9 @@ const STORAGE_KEY = "suitee-theme-settings";
 // ============================================================
 // COLOR UTILITIES
 // ============================================================
-
-function hexToHSL(hex: string): { h: number; s: number; l: number } {
-  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  if (!result) return { h: 210, s: 40, l: 40 };
-
-  let r = parseInt(result[1], 16) / 255;
-  let g = parseInt(result[2], 16) / 255;
-  let b = parseInt(result[3], 16) / 255;
-
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  let h = 0;
-  let s = 0;
-  const l = (max + min) / 2;
-
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    switch (max) {
-    case r: h = ((g - b) / d + (g < b ? 6 : 0)) / 6; break;
-    case g: h = ((b - r) / d + 2) / 6; break;
-    case b: h = ((r - g) / d + 4) / 6; break;
-    }
-  }
-
-  return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) };
-}
-
-function hslToHex(h: number, s: number, l: number): string {
-  s /= 100;
-  l /= 100;
-  const a = s * Math.min(l, 1 - l);
-  const f = (n: number) => {
-    const k = (n + h / 30) % 12;
-    const color = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
-    return Math.round(255 * color).toString(16).padStart(2, "0");
-  };
-  return `#${f(0)}${f(8)}${f(4)}`;
-}
-
-export function generatePalette(hex: string): Record<string, string> {
-  const { h, s } = hexToHSL(hex);
-
-  const shades: [string, number, number][] = [
-    ["50", Math.min(s, 30), 96],
-    ["100", Math.min(s, 35), 92],
-    ["200", Math.min(s + 5, 50), 82],
-    ["300", Math.min(s + 5, 55), 72],
-    ["400", Math.min(s + 5, 60), 60],
-    ["500", s, 48],
-    ["600", s, 38],
-    ["700", s, 30],
-    ["800", s, 22],
-    ["900", Math.max(s - 5, 15), 15],
-    ["950", Math.max(s - 10, 10), 8],
-  ];
-
-  const palette: Record<string, string> = {};
-  for (const [shade, colorSat, light] of shades) {
-    palette[shade] = hslToHex(h, colorSat, light);
-  }
-  return palette;
-}
+//
+// A matemática de cor e a escolha por contraste vivem em `themeContrast.ts`,
+// onde são testáveis sem DOM. Aqui só se aplica o resultado ao documento.
 
 // ============================================================
 // APPLY THEME TO DOM
@@ -159,12 +128,20 @@ function applyThemeToDOM(settings: ThemeSettings, resolvedMode: "light" | "dark"
     root.style.setProperty(`--color-primary-${shade}`, color);
   }
 
-  const { h, s, l } = hexToHSL(settings.primaryColor);
-  root.style.setProperty("--primary", `${h} ${s}% ${l}%`);
-  root.style.setProperty("--ring", `${h} ${s}% ${l}%`);
- 
-  const fgLightness = l > 60 ? "11%" : "100%";
-  root.style.setProperty("--primary-foreground", `0 0% ${fgLightness}`);
+  // `--primary` acumula DUAS funções (fundo de botão e texto de destaque) que
+  // pedem tons diferentes; `pickPrimaryTokens` percorre a escala da própria
+  // marca até achar tons que passem em AA nas duas — a explicação e os testes
+  // estão em themeContrast.ts.
+  const { fill, fillForeground, accentText } = pickPrimaryTokens(settings.primaryColor, resolvedMode);
+  const hslTriple = (hex: string) => {
+    const hsl = hexToHSL(hex);
+    return `${hsl.h} ${hsl.s}% ${hsl.l}%`;
+  };
+
+  root.style.setProperty("--primary", hslTriple(fill));
+  root.style.setProperty("--ring", hslTriple(fill));
+  root.style.setProperty("--primary-text", hslTriple(accentText));
+  root.style.setProperty("--primary-foreground", fillForeground);
 
   const fontStack = `"${settings.fontFamily}", ui-sans-serif, system-ui, sans-serif`;
   root.style.setProperty("--font-sans", fontStack);
@@ -208,13 +185,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         settingsService.getCompanySettings().catch(() => null),
       ]).then(([apiSettings, companySettings]) => {
         if (apiSettings && Object.keys(apiSettings).length > 0 && apiSettings.primaryColor) {
+          // O rascunho local da aba Aparência vence o valor do servidor: a aba
+          // aplica as mudanças na hora e só as envia no "Salvar Alterações",
+          // então uma recarga antes de salvar devolvia o valor do tenant e a
+          // configuração parecia não persistir. Salvar limpa o rascunho e o
+          // valor do tenant volta a mandar (é o que propaga mudança do admin).
+          const pending = readPendingAppearance() as Partial<ThemeSettings> | null;
           setSettings(prev => ({
-            ...prev,
-            ...apiSettings,
-            theme: (["light", "dark", "auto"].includes(String(apiSettings.theme))
-              ? (apiSettings.theme as ThemeSettings["theme"])
-              : prev.theme),
-            sidebarStyle: (apiSettings.sidebarStyle as "default" | "compact" | "minimal") || prev.sidebarStyle,
+            ...mergeServerAppearance(prev, apiSettings as Partial<ThemeSettings>, pending, (candidate, previous) => {
+              // Campos que precisam de normalização: o tema só aceita
+              // light/dark/auto e o estilo da sidebar tem três valores.
+              if (["light", "dark", "auto"].includes(String(candidate))) return candidate;
+              return previous;
+            }),
+            sidebarStyle: ((pending?.sidebarStyle ?? apiSettings.sidebarStyle) as "default" | "compact" | "minimal") || prev.sidebarStyle,
             logoUrl: companySettings?.logoPreview || prev.logoUrl,
           }));
         } else if (companySettings?.logoPreview) {

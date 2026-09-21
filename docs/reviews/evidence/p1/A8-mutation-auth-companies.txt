@@ -1,0 +1,32 @@
+== P1/A8 (toca-auth) — gestão de empresa/membros/convites/grupos sem permissão ==
+Revisão: docs/reviews/2026-09-19-permissoes-acesso-review.md, achado A8
+Comando: cd toca-auth && go test ./internal/api/v1/routes/ -run TestCompanyRoutes -count=1
+
+MUTAÇÃO — remove os guards (comportamento antigo: só autenticação + não-cliente)
+################################################################
+16 guards removidos
+--- FAIL: TestCompanyRoutes_RequireManageMembersPermission (0.05s)
+        company_permission_a8_test.go:204: rota de gestão sem `company:manage_members` respondeu 400: {"success":false,"message":"validation error","statusCode":400,"data":{"fields":[{"field":"legal_name","message":"campo obrigatório","code":"required"},{"field":"tax_i_d","message":"campo obrigatório","code":"required"},{"field":"email","message":"campo obrigatório","code":"required"},{"field":"phone","message":"campo obrigatório","code":"required"},{"field":"street","message":"campo obrigatório","code":"required"},{"field":"number","message":"campo obrigatório","code":"required"},{"field":"district","message":"campo obrigatório","code":"required"},{"field":"city","message":"campo obrigatório","code":"required"},{"field":"state","message":"campo obrigatório","code":"required"},{"field":"zip_code","message":"campo obrigatório","code":"required"}]}}
+        company_permission_a8_test.go:204: rota de gestão sem `company:manage_members` respondeu 400: {"success":false,"message":"validation error","statusCode":400,"data":{"fields":[{"field":"first_name","message":"campo obrigatório","code":"required"},{"field":"last_name","message":"campo obrigatório","code":"required"},{"field":"password","message":"campo obrigatório","code":"required"}]}}
+        company_permission_a8_test.go:204: rota de gestão sem `company:manage_members` respondeu 500: {"error":"Internal Server Error"}
+        company_permission_a8_test.go:204: rota de gestão sem `company:manage_members` respondeu 500: {"error":"Internal Server Error"}
+        company_permission_a8_test.go:204: rota de gestão sem `company:manage_members` respondeu 500: {"error":"Internal Server Error"}
+        company_permission_a8_test.go:204: rota de gestão sem `company:manage_members` respondeu 500: {"error":"Internal Server Error"}
+        company_permission_a8_test.go:204: rota de gestão sem `company:manage_members` respondeu 500: {"error":"Internal Server Error"}
+        company_permission_a8_test.go:204: rota de gestão sem `company:manage_members` respondeu 500: {"error":"Internal Server Error"}
+        company_permission_a8_test.go:204: rota de gestão sem `company:manage_members` respondeu 500: {"error":"Internal Server Error"}
+        company_permission_a8_test.go:204: rota de gestão sem `company:manage_members` respondeu 500: {"error":"Internal Server Error"}
+--- FAIL: TestCompanyRoutes_ListMembersRequiresReadPermission (0.10s)
+    company_permission_a8_test.go:227: lista de membros sem `company:read_members` respondeu 500: {"error":"Internal Server Error"}
+--- FAIL: TestCompanyRoutes_GuardUsesTenantMatrix (0.09s)
+
+### restaurado ###
+ok  	github.com/oginoino/toca-auth/internal/api/v1/handlers	0.312s
+ok  	github.com/oginoino/toca-auth/internal/api/v1/routes	0.688s
+ok  	github.com/oginoino/toca-auth/internal/domain/preferences	0.067s
+ok  	github.com/oginoino/toca-auth/internal/domain/user	0.156s
+ok  	github.com/oginoino/toca-auth/internal/infrastructure/supabase	0.105s
+ok  	github.com/oginoino/toca-auth/internal/service	0.242s
+
+### CI: check-route-guards ###
+check-route-guards: ok

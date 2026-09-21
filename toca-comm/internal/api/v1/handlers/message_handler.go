@@ -68,7 +68,7 @@ func (h *MessageHandler) CreateChannel(c *gin.Context) {
 
 	ch, err := h.service.CreateChannel(c.Request.Context(), req.Name, req.Type, req.Participants, req.EntityID, req.EntityType)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -88,9 +88,14 @@ func (h *MessageHandler) EnsureChannelForDeal(c *gin.Context) {
 		return
 	}
 
-	ch, err := h.service.EnsureChannelForDeal(c.Request.Context(), req.TenantID, req.DealID, req.Participants)
+	tenantID, ok := internalTenantRequested(c, req.TenantID)
+	if !ok {
+		return
+	}
+
+	ch, err := h.service.EnsureChannelForDeal(c.Request.Context(), tenantID, req.DealID, req.Participants)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -104,25 +109,50 @@ func (h *MessageHandler) EnsureDirectChannel(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
-	ch, err := h.service.EnsureDirectChannel(c.Request.Context(), req.TenantID, req.Name, req.Participants)
+	tenantID, ok := internalTenantRequested(c, req.TenantID)
+	if !ok {
+		return
+	}
+	ch, err := h.service.EnsureDirectChannel(c.Request.Context(), tenantID, req.Name, req.Participants)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	response.Success(c, "Channel ensured successfully", ch)
 }
 
+// ListChannelsByParticipant lista os canais de um participante.
+//
+// SECURITY (achados A3/A9 da revisão de permissões de 2026-09-19): a listagem
+// filtrava só por participante — sem nenhum predicado de tenant — e o
+// `?participant=` vinha do chamador. Com a chave interna compartilhada, isso
+// listava canais de qualquer tenant. Agora a autorização vem da credencial:
+//
+//   - JWT de usuário: só os PRÓPRIOS canais. O participante pedido precisa ser o
+//     account do token (pedir outro é 403) e não há recorte de tenant — o
+//     cliente do portal tem `tenant_id` igual à própria conta e participa de
+//     canais do tenant do negócio; a autorização é a participação;
+//   - credencial de serviço: tenant explícito obrigatório (allowlist da chave) e
+//     o recorte de tenant entra na consulta.
 func (h *MessageHandler) ListChannelsByParticipant(c *gin.Context) {
-	accountID := c.Query("participant")
+	accountID := strings.TrimSpace(c.Query("participant"))
 	if accountID == "" {
 		response.ValidationError(c, "participant query parameter is required")
 		return
 	}
 
-	channels, err := h.service.ListChannelsByParticipant(c.Request.Context(), accountID)
-	if err != nil {
-		response.InternalServerError(c, err.Error())
+	tenantFilter, ok := resolveParticipantListingScope(c, accountID)
+	if !ok {
 		return
+	}
+
+	channels, err := h.service.ListChannelsByParticipant(c.Request.Context(), tenantFilter, accountID)
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	if channels == nil {
+		channels = []*message.Channel{}
 	}
 
 	response.Success(c, "Channels retrieved successfully", channels)
@@ -148,7 +178,7 @@ func (h *MessageHandler) ListChannels(c *gin.Context) {
 			response.Success(c, "Channels retrieved successfully", []*message.Channel{})
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	if channels == nil {
@@ -232,7 +262,7 @@ func (h *MessageHandler) UpdateChannel(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -277,7 +307,7 @@ func (h *MessageHandler) EditMessage(c *gin.Context) {
 		case "only the sender can edit this message":
 			response.Forbidden(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -310,7 +340,7 @@ func (h *MessageHandler) DeleteMessage(c *gin.Context) {
 		case "only the sender can delete this message":
 			response.Forbidden(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			response.InternalError(c, err)
 		}
 		return
 	}
@@ -378,7 +408,7 @@ func (h *MessageHandler) SendMessage(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -409,7 +439,7 @@ func (h *MessageHandler) GetMessages(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 	if msgs == nil {
@@ -443,7 +473,7 @@ func (h *MessageHandler) MarkRead(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -484,7 +514,7 @@ func (h *MessageHandler) AddReaction(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -514,7 +544,7 @@ func (h *MessageHandler) RemoveReaction(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -540,7 +570,7 @@ func (h *MessageHandler) SendTyping(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -664,7 +694,7 @@ func (h *MessageHandler) UploadAttachment(c *gin.Context) {
 		multiFile,
 	)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -677,7 +707,7 @@ func (h *MessageHandler) DownloadAttachment(c *gin.Context) {
 
 	url, err := h.service.GetAttachmentDownloadURL(c.Request.Context(), channelID, attachmentID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -712,7 +742,7 @@ func (h *MessageHandler) CreateTemplate(c *gin.Context) {
 
 	tmpl, err := h.service.CreateTemplate(c.Request.Context(), req.Name, req.Category, req.Content, req.Variables)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -739,7 +769,7 @@ func (h *MessageHandler) ListTemplates(c *gin.Context) {
 			response.Success(c, "Templates retrieved successfully", []*message.Template{})
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -775,7 +805,7 @@ func (h *MessageHandler) SearchMessages(c *gin.Context) {
 
 	msgs, total, err := h.service.SearchMessages(c.Request.Context(), query, channelID, hashtag, mention, limit, offset)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -811,7 +841,7 @@ func (h *MessageHandler) TogglePinMessage(c *gin.Context) {
 	}
 
 	if err := h.service.TogglePinMessage(c.Request.Context(), channelID, messageID, req.IsPinned); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -842,7 +872,7 @@ func (h *MessageHandler) TogglePinChannel(c *gin.Context) {
 	}
 
 	if err := h.service.TogglePinChannel(c.Request.Context(), channelID, req.IsPinned); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -873,7 +903,7 @@ func (h *MessageHandler) ToggleMuteChannel(c *gin.Context) {
 	}
 
 	if err := h.service.ToggleMuteChannel(c.Request.Context(), channelID, req.IsMuted); err != nil {
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
@@ -897,7 +927,7 @@ func (h *MessageHandler) GetMetrics(c *gin.Context) {
 			response.Success(c, "Metrics retrieved successfully", &message.Metrics{})
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		response.InternalError(c, err)
 		return
 	}
 
