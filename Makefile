@@ -182,7 +182,14 @@ check-jwks-env:
 check-permission-enforcement:
 	cd scripts/check-permission-enforcement && GOWORK=off go run . -root ../..
 
-check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env
+# Serviço que checa permissão sem o endereço do core nega TUDO para quem não é
+# owner/admin (o middleware nega quando o provider falha). Foi o que aconteceu
+# com a agenda do corretor em 2026-09-21: `toca-calendar` (e mais quatro
+# serviços) sem `CORE_SERVICE_URL` no compose.
+check-core-url:
+	cd scripts/check-core-service-url && GOWORK=off go run . -root ../..
+
+check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env check-core-url
 
 ## Go tests and lint ----------------------------------------------------------
 
