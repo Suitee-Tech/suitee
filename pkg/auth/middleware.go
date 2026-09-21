@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -932,7 +933,32 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 		}
 
 		rolesMap, err := provider.GetRolesMap(c.Request.Context(), tenantID, requiredPermission)
-		if err != nil || rolesMap == nil {
+		if err != nil {
+			// FALHA DE INFRAESTRUTURA não é decisão de autorização.
+			//
+			// O ramo respondia 403 com "no permissions configured for tenant" e
+			// ENGOLIA o erro do provider: o operador via "acesso negado" (e o
+			// incidente dos agendamentos de 2026-09-21 ficou 50 minutos sem causa
+			// visível) quando a verdade era "não foi possível verificar". A
+			// resposta continua fechada — nada passa —, mas com 503 e o erro
+			// registrado. Mesmo princípio do incidente 3 (`ErrPortalUpstreamUnavailable`):
+			// falha de destino nunca vira "você não tem permissão".
+			recordAuthzDenial(c, "permission provider failed", requiredPermission)
+			logger.Error("authz.provider_failed",
+				"event", "authz.provider_failed",
+				"error", err.Error(),
+				"permission", requiredPermission,
+				"tenant_id", tenantID,
+				"actor_id", c.GetString("user_id"),
+				"functional_role", functionalRole,
+				"path", c.Request.URL.Path,
+				"method", c.Request.Method,
+			)
+			response.Error(c, http.StatusServiceUnavailable, "permission check unavailable: try again")
+			c.Abort()
+			return
+		}
+		if rolesMap == nil {
 			denyAuthz(c, "no permissions configured for tenant", requiredPermission)
 			c.Abort()
 			return
@@ -1030,7 +1056,26 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 
 		for _, p := range perms {
 			rolesMap, err := provider.GetRolesMap(c.Request.Context(), tenantID, p)
-			if err != nil || rolesMap == nil {
+			if err != nil {
+				// Mesmo critério do RequirePermission: falha do provider é
+				// infraestrutura, não ausência de permissão. Segue negando
+				// (fail-closed), mas com 503 e o erro no log.
+				recordAuthzDenial(c, "permission provider failed", p)
+				logger.Error("authz.provider_failed",
+					"event", "authz.provider_failed",
+					"error", err.Error(),
+					"permission", p,
+					"tenant_id", tenantID,
+					"actor_id", c.GetString("user_id"),
+					"functional_role", functionalRole,
+					"path", c.Request.URL.Path,
+					"method", c.Request.Method,
+				)
+				response.Error(c, http.StatusServiceUnavailable, "permission check unavailable: try again")
+				c.Abort()
+				return
+			}
+			if rolesMap == nil {
 				continue
 			}
 			if allowed, ok := rolesMap[functionalRole]; ok && allowed {
