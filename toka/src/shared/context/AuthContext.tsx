@@ -12,7 +12,14 @@ import {
   switchContext,
 } from '../services/auth.service';
 import { clearAgentsCache } from '../lib/agentsCache';
-import { getAccessToken, setAccessToken } from '../services/api';
+import {
+  clearAuthRestoreFailure,
+  getAccessToken,
+  hasRecentAuthRestoreFailure,
+  hasSessionHint,
+  markAuthRestoreFailed,
+  setAccessToken,
+} from '../services/api';
 import { settingsService } from '../services/settings.service';
 import { publishTenantChange } from '../lib/dataSync';
 import { useDataChangeRefresh } from '../hooks/useDataChangeRefresh';
@@ -144,7 +151,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const status = error?.response?.status;
         if (status === 401 || status === 404) {
-          performLogout();
+          // Encerra a sessão SEM recarregar a página.
+          //
+          // Antes isto chamava `performLogout`, que faz `window.location.href =
+          // '/login'`. Com o vínculo recém-trocado (perfil de acesso alterado), o
+          // reload refazia o refresh — que passava —, a chamada autenticada
+          // seguinte era recusada de novo e a página recarregava em loop, sempre
+          // no "Carregando..." (incidente de 2026-09-21). Limpar o estado aqui
+          // deixa o roteador mostrar o login e o usuário retomar o controle.
+          markAuthRestoreFailed();
+          setAccessToken(null);
+          setUser(null);
+          setCompanies([]);
+          setIsAuthenticated(false);
+          localStorage.removeItem('current_company_id');
+          clearAgentsCache();
+          wsManager.disconnect();
           return;
         }
 
@@ -185,6 +207,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
+        // Sem dica de sessão (visita nova, logout explícito, refresh já falhou)
+        // NÃO se tenta restaurar: mostra o formulário. E se a restauração falhou
+        // há poucos segundos, também não se tenta de novo — é o que impede o
+        // ciclo refresh → 401 → reload → refresh.
+        if (!hasSessionHint() || hasRecentAuthRestoreFailure()) {
+          setAccessToken(null);
+          setIsLoading(false);
+          return;
+        }
+
         const { access_token } = await refreshTokenRequest();
         if (access_token) {
           setAccessToken(access_token);
@@ -193,6 +225,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setAccessToken(null);
         }
       } catch {
+        markAuthRestoreFailed();
         setAccessToken(null);
         setUser(null);
         setCompanies([]);
@@ -208,6 +241,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const { access_token } = await apiLogin(email, password);
       setAccessToken(access_token);
+      clearAuthRestoreFailure();
       await fetchUserData();
     } finally {
       setIsLoading(false);
@@ -217,6 +251,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = async () => {
     await apiLogout();
     authChannel?.postMessage('logout');
+    clearAuthRestoreFailure();
     performLogout();
   };
 

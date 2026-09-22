@@ -2,7 +2,9 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,11 +39,42 @@ const (
 
 	revocationKeyPrefix = "revoked:"
 	revocationTTLEnv    = "MEMBERSHIP_REVOCATION_TTL"
+
+	// SuspendedMembershipValue é a marca DURÁVEL de vínculo suspenso: bloqueia
+	// qualquer token enquanto existir (é limpa na reativação). Papel/perfil
+	// trocado grava TIMESTAMP (ver RevokeMembership).
+	SuspendedMembershipValue = "suspended"
+
+	// minRevocationTimestamp separa um TIMESTAMP de uma marca LEGADA.
+	//
+	// As versões anteriores gravavam "1" (revogação) — um valor que `ParseInt`
+	// aceita como número, mas que como timestamp significa 1970 e não cortaria
+	// token nenhum. Qualquer valor abaixo de 2001-09-09 é, por construção, marca
+	// antiga: bloqueia enquanto existir, como sempre fez.
+	minRevocationTimestamp = 1_000_000_000
 )
 
 // RevocationChecker informa se o vínculo (tenant, account) foi revogado.
 type RevocationChecker interface {
 	IsRevoked(ctx context.Context, tenantID, accountID string) (bool, error)
+}
+
+// RevocationSinceChecker decide a revogação OLHANDO QUANDO O TOKEN FOI EMITIDO.
+//
+// Por que existe (incidente de 2026-09-21, "loop infinito no /login"): a marca
+// do A15 dizia apenas "este vínculo mudou" e valia para QUALQUER token enquanto
+// estivesse no Redis (TTL 1h). Consequência: depois de o admin trocar o perfil
+// de acesso de alguém, o login NOVO daquela pessoa também era recusado por até
+// uma hora — o front não conseguia restaurar a sessão, caía de volta no /login e
+// repetia. A semântica correta do A15 é "credenciais emitidas ANTES da mudança
+// não valem mais"; uma credencial emitida depois é, por definição, do contexto
+// novo.
+//
+// Implementado como interface separada para não quebrar dublês existentes: quem
+// não implementa cai no `IsRevoked` (bloqueia sempre), que é o comportamento
+// conservador.
+type RevocationSinceChecker interface {
+	IsRevokedSince(ctx context.Context, tenantID, accountID string, issuedAt time.Time) (bool, error)
 }
 
 // MembershipRevocationKey é a chave usada pelo gravador e pelo verificador.
@@ -133,7 +166,38 @@ func RevokeMembership(ctx context.Context, revoker MembershipRevoker, tenantID, 
 	if revoker == nil || strings.TrimSpace(tenantID) == "" || strings.TrimSpace(accountID) == "" {
 		return nil
 	}
-	return revoker.Set(ctx, MembershipRevocationKey(tenantID, accountID), "1", MembershipRevocationTTL())
+	// Timestamp do CORTE, arredondado para CIMA: um token emitido no mesmo
+	// segundo da mudança fica com `iat` <= agora e, portanto, é revogado (sem o
+	// +1 ele escaparia). Um token do segundo seguinte já é do contexto novo.
+	return revoker.Set(ctx, MembershipRevocationKey(tenantID, accountID),
+		strconv.FormatInt(time.Now().Unix()+1, 10), MembershipRevocationTTL())
+}
+
+// revocationMarkRevokesUntil lê a marca e responde se ela ainda corta um token
+// emitido em `issuedAt`.
+//
+//   - valor ausente            -> não revoga;
+//   - "suspended" ou não-numérico (marca legada "1") -> revoga SEMPRE;
+//   - número (unix)            -> revoga tokens emitidos ANTES dele;
+//   - `issuedAt` desconhecido  -> revoga (fail-closed: sem saber quando o token
+//     foi emitido, vale o comportamento conservador).
+func revocationMarkRevokesUntil(raw string, issuedAt time.Time) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false
+	}
+	if raw == SuspendedMembershipValue {
+		return true
+	}
+	revokedAt, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || revokedAt < minRevocationTimestamp {
+		// Marca legada ("1"/"revoked"): sem timestamp, bloqueia enquanto existir.
+		return true
+	}
+	if issuedAt.IsZero() {
+		return true
+	}
+	return issuedAt.Unix() < revokedAt
 }
 
 // RedisRevocationChecker consulta o Redis.
@@ -156,6 +220,21 @@ func (r *RedisRevocationChecker) IsRevoked(ctx context.Context, tenantID, accoun
 		return false, err
 	}
 	return n > 0, nil
+}
+
+// IsRevokedSince decide a revogação pelo momento de emissão do token.
+func (r *RedisRevocationChecker) IsRevokedSince(ctx context.Context, tenantID, accountID string, issuedAt time.Time) (bool, error) {
+	if r == nil || r.client == nil || strings.TrimSpace(tenantID) == "" || strings.TrimSpace(accountID) == "" {
+		return false, nil
+	}
+	raw, err := r.client.Get(ctx, MembershipRevocationKey(tenantID, accountID)).Result()
+	if errors.Is(err, redis.Nil) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return revocationMarkRevokesUntil(raw, issuedAt), nil
 }
 
 var (
