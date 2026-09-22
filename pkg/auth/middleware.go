@@ -282,7 +282,16 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			// seria pior que a janela de até 1h que o mecanismo cobre. A falha fica
 			// registrada para alarme.
 			if checker := RevocationCheckerFromEnv(); checker != nil && tenantID != "" && accountID != "" {
-				revoked, rerr := checker.IsRevoked(c.Request.Context(), tenantID, accountID)
+				// A decisão olha QUANDO ESTE token foi emitido quando o checker
+				// sabe fazer isso (`RevocationSinceChecker`): papel/perfil trocado
+				// grava um timestamp de corte, e um login feito DEPOIS da troca
+				// precisa passar — senão o usuário legítimo fica preso no /login
+				// até a marca expirar (incidente de 2026-09-21).
+				var issuedAt time.Time
+				if claims.IssuedAt != nil {
+					issuedAt = claims.IssuedAt.Time
+				}
+				revoked, rerr := isRevokedForToken(c.Request.Context(), checker, tenantID, accountID, issuedAt)
 				if rerr != nil {
 					logger.Warn("auth.revocation_check_failed", map[string]interface{}{
 						"event":      "auth.revocation_check_failed",
@@ -868,6 +877,17 @@ func HasPermission(c *gin.Context, provider PermissionProvider, permission strin
 	}
 	allowed, ok := rolesMap[functionalRole]
 	return ok && allowed
+}
+
+// isRevokedForToken consulta o checker preferindo a decisão por instante de
+// emissão. Checkers que não implementam `RevocationSinceChecker` (dublês
+// antigos, implantações parciais) caem no `IsRevoked`, que bloqueia enquanto a
+// marca existir — o comportamento conservador.
+func isRevokedForToken(ctx context.Context, checker RevocationChecker, tenantID, accountID string, issuedAt time.Time) (bool, error) {
+	if since, ok := checker.(RevocationSinceChecker); ok {
+		return since.IsRevokedSince(ctx, tenantID, accountID, issuedAt)
+	}
+	return checker.IsRevoked(ctx, tenantID, accountID)
 }
 
 func RequirePermission(provider PermissionProvider, requiredPermission string) gin.HandlerFunc {

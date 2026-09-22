@@ -140,8 +140,8 @@
     "semantic_hash": "fd5d4e3f7da5b0e401b619e3d08d88ad"
   },
   "pkg/auth/middleware.go": {
-    "mtime": 1790012773.46458,
-    "ast_hash": "ab2a35dde72a236750c0f2ae776b8e8c",
+    "mtime": 1790034225.2821846,
+    "ast_hash": "e845dd8171d13c88d70145185e40664a",
     "semantic_hash": ""
   },
   "pkg/auth/permission_catalog.go": {
@@ -7585,8 +7585,8 @@
     "semantic_hash": "17a4182c86c691e9784202d95e424f74"
   },
   "toka/src/shared/context/AuthContext.tsx": {
-    "mtime": 1785033641.6326764,
-    "ast_hash": "4cc222dce6cc93ab3a5f4ed52c44a18e",
+    "mtime": 1790034261.2721052,
+    "ast_hash": "6bfb3e29478710d48d33e86b24bab457",
     "semantic_hash": ""
   },
   "toka/src/shared/context/AuthUserContext.tsx": {
@@ -8205,8 +8205,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/services/api.ts": {
-    "mtime": 1789614728.6488345,
-    "ast_hash": "45f0f34c72ba6d44a5bb8c33dd9385fd",
+    "mtime": 1790034252.8735788,
+    "ast_hash": "30c83bc9c11c15a489c831ef4acfe1a1",
     "semantic_hash": ""
   },
   "toka/src/shared/services/auth.service.ts": {
@@ -13155,8 +13155,8 @@
     "semantic_hash": ""
   },
   "docs/reviews/2026-09-19-permissoes-acesso-review.md": {
-    "mtime": 1790013088.3532994,
-    "ast_hash": "a815b50012d27e1814604ea9375f9601",
+    "mtime": 1790034702.498126,
+    "ast_hash": "b2fe5dcbd802aef2e548c42bf0b378d7",
     "semantic_hash": ""
   },
   "gateway/internal/handlers/internal_paths_integration_test.go": {
@@ -13465,8 +13465,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/PermissionsTab.test.tsx": {
-    "mtime": 1790006197.3398533,
-    "ast_hash": "8478bac26f148f045f0a7489cd10a18f",
+    "mtime": 1790034844.4611466,
+    "ast_hash": "f0b3f63597b6d69291ee02a8227ccf9c",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/catalog.generated.ts": {
@@ -13940,8 +13940,8 @@
     "semantic_hash": ""
   },
   "pkg/auth/revocation.go": {
-    "mtime": 1789924379.7574923,
-    "ast_hash": "75a016fdaca0acf078a52bdfdf7a1bbd",
+    "mtime": 1790034296.6388404,
+    "ast_hash": "b960274ac9f6076463770a5b049cd121",
     "semantic_hash": ""
   },
   "pkg/auth/revocation_test.go": {
@@ -14980,13 +14980,38 @@
     "semantic_hash": ""
   },
   "docs/reviews/evidence/p2/incidente-agenda-403-core-service-url.md": {
-    "mtime": 1790013073.514837,
-    "ast_hash": "b39174b8b99113f8b8ebe3cd74035c2f",
+    "mtime": 1790019872.2486646,
+    "ast_hash": "11794bb609e8ca6f2afbe8ed6bd65301",
     "semantic_hash": ""
   },
   "docs/reviews/evidence/p2/incidente-agenda-probe.txt": {
     "mtime": 1790013062.5446014,
     "ast_hash": "b26a104516da8961be5a339591fe61e5",
+    "semantic_hash": ""
+  },
+  "pkg/auth/revocation_mark_semantics_test.go": {
+    "mtime": 1790034286.374065,
+    "ast_hash": "a45acf077e99dfb5c69f0a3fe65a214a",
+    "semantic_hash": ""
+  },
+  "scripts/review/membership_change_login_probe.sh": {
+    "mtime": 1790034341.6682775,
+    "ast_hash": "d16e7768fb84e66e49d8fc8d63601296",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/services/api.sessionRestore.test.ts": {
+    "mtime": 1790034325.0174673,
+    "ast_hash": "21aafc2f30fbcd15d8ac297602c1793d",
+    "semantic_hash": ""
+  },
+  "docs/reviews/evidence/p2/incidente-acesso-login-loop-probe.txt": {
+    "mtime": 1790034654.5181532,
+    "ast_hash": "453be06cbb4a40195063d9fe3c45cf0f",
+    "semantic_hash": ""
+  },
+  "docs/reviews/evidence/p2/incidente-acesso-login-loop.md": {
+    "mtime": 1790034690.104134,
+    "ast_hash": "1a71bc6ccf5ce41d4e59bd13ec4f6994",
     "semantic_hash": ""
   }
 }
