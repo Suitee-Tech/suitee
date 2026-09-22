@@ -85,7 +85,7 @@ export function LeadsProvider({
   isAuthenticated,
   companyId,
   userId,
-  role,
+  tenantWideScope,
   permissionsLoading,
   canReadLeads,
   canReadSharedContent,
@@ -96,7 +96,8 @@ export function LeadsProvider({
   isAuthenticated: boolean;
   companyId?: string;
   userId?: string;
-  role?: string;
+  /** Mesmo critério do servidor: perfil + papel + papel base do perfil. */
+  tenantWideScope?: boolean;
   permissionsLoading: boolean;
   canReadLeads: boolean;
   canReadSharedContent: boolean;
@@ -138,8 +139,10 @@ export function LeadsProvider({
   const leadStatusMutationQueueRef = useRef<Map<string, Promise<void>>>(new Map());
   const rouletteEnabledRef = useRef(isRouletteEnabled);
 
-  const lowerRole = String(role || "").toLowerCase();
-  const isAdmin = lowerRole.includes("admin") || lowerRole.includes("owner") || lowerRole.includes("gestor") || lowerRole.includes("operacoes");
+  // Visão de tenant vem do critério compartilhado (AdminProviders), que espelha
+  // `pkg/auth.HasTenantWideScope`. Antes era `role.includes("admin")` sobre o
+  // PERFIL — `member` para um membro comum, mesmo com papel `admin`.
+  const isAdmin = Boolean(tenantWideScope);
 
   const pendingLeadRefreshes = useRef<Map<string, number[]>>(new Map());
 

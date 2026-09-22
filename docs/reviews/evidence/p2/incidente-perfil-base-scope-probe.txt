@@ -1,0 +1,22 @@
+== 1) admin cria o perfil personalizado baseado em gestor
+{"id":"cr_f8b7a3da-c6fd-4e99-8eb1-1d30c1133d51","base":"gestor","perms":48}
+== 2) membro se cadastra e entra na empresa JÁ com o perfil
+add member status=201
+== 3) login + switch-context (o token leva functional_role e base_role)
+claims -> functional_role=cr_f8b7a3da-c6fd-4e99-8eb1-1d30c1133d51 base_role=gestor permission=member
+scope do token (base_role reconhecido?): tenant
+== 4) o que o perfil personalizado enxerga agora
+GET /leads?limit=100&offset=0 -> status=200 itens=2
+GET /deals?limit=100 -> status=200 itens=1
+-- permissões efetivas (as do perfil)
+{"perms":48,"role":"cr_f8b7a3da-c6fd-4e99-8eb1-1d30c1133d51"}
+== limpeza
+removido fb19021b-39c3-440e-8573-fd38b74d2af0
+removido 58e61689-df5f-4c9c-8267-88fa7c85bff6
+
+== verificação com o PERFIL REAL do relato (cr_3fd39ef5 "Gestor Comercial", base gestor)
+add member (perfil Gestor Comercial) status=201
+claims: cr_3fd39ef5-6d9c-4f1a-af33-4a7cfa6f6301 | base_role: gestor
+GET /leads?limit=100 -> 200 itens=2
+GET /deals?limit=100 -> 200 itens=1
+(antes: 0 e 0 — o perfil tinha as mesmas 48 permissões do gestor, mas o id não casava com papel nenhum)

@@ -7,9 +7,9 @@ package handlers
 import (
 	"errors"
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/exports"
 	"github.com/oginoino/toca/pkg/response"
@@ -138,15 +138,8 @@ func callerOwnsExport(c *gin.Context, requestedBy string) bool {
 	}
 	profile, _ := pkgcontext.GetUserPermission(c.Request.Context())
 	role, _ := pkgcontext.GetFunctionalRole(c.Request.Context())
-	switch strings.ToLower(strings.TrimSpace(profile)) {
-	case "admin", "owner", "manager":
-		return true
-	}
-	switch strings.ToLower(strings.TrimSpace(role)) {
-	case "admin", "gestor", "operacoes":
-		return true
-	}
-	return false
+	baseRole, _ := pkgcontext.GetBaseRole(c.Request.Context())
+	return pkgAuth.HasTenantWideScope(profile, role, baseRole)
 }
 
 // ListMyExports godoc
