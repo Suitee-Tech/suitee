@@ -61,9 +61,14 @@ function AdminDomainProviders({
   companyId?: string;
 }) {
   const { user } = useAuth();
-  const { can, isLoading: permissionsLoading } = usePermissionsContext();
+  const { can, isLoading: permissionsLoading, hasTenantWideScope } = usePermissionsContext();
 
-  const role = (user?.permission ?? user?.role ?? "").toLowerCase();
+  // `tenantWideScope` substitui o antigo `role` (que era só o PERFIL): é o mesmo
+  // critério do servidor — perfil, papel funcional e papel base do perfil de
+  // acesso. Sem os três eixos, um admin com perfil `member` era tratado como
+  // corretor e o contexto ignorava leads de outros corretores (incidente de
+  // 2026-09-21).
+  const tenantWideScope = !permissionsLoading && hasTenantWideScope;
 
   const resolveSharedCompanyName = useCallback(async (id: string) => {
     const company = await getCompany(id);
@@ -79,7 +84,7 @@ function AdminDomainProviders({
       isAuthenticated={isAuthenticated}
       companyId={companyId}
       userId={user?.id}
-      role={role}
+      tenantWideScope={tenantWideScope}
       permissionsLoading={permissionsLoading}
       canReadLeads={can("leads:read")}
       canReadSharedContent={canReadSharedContent}

@@ -68,6 +68,40 @@ func (r *tenantSettingsPostgresRepository) GetDefaultRole(ctx context.Context, t
 	return role.String, nil
 }
 
+// GetAccessProfileBaseRole devolve o PAPEL DO CATÁLOGO em que um PERFIL DE
+// ACESSO personalizado se baseia (`customRoles[].baseRole`), ou "" quando o id
+// não é um perfil do tenant.
+//
+// Por que o toca-auth lê isto: é ele quem EMITE o token do contexto da empresa
+// (`functional_role`). Quando o papel do membro é um perfil (`cr_…`), o papel
+// base precisa viajar junto — é o que permite aos serviços decidirem
+// VISIBILIDADE (carteira x tenant) para quem tem perfil personalizado, sem uma
+// consulta ao core por requisição. Mesmo padrão cross-schema já usado por
+// GetDefaultRole.
+func (r *tenantSettingsPostgresRepository) GetAccessProfileBaseRole(ctx context.Context, tenantID, profileID string) (string, error) {
+	if profileID == "" {
+		return "", nil
+	}
+	var base sql.NullString
+	err := r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(profile->>'baseRole', profile->>'base_role')
+		FROM core.role_permissions rp
+		CROSS JOIN LATERAL jsonb_array_elements(COALESCE(rp.metadata->'customRoles', '[]'::jsonb)) AS profile
+		WHERE rp.tenant_id = $1::uuid AND profile->>'id' = $2
+		LIMIT 1
+	`, tenantID, profileID).Scan(&base)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil
+		}
+		return "", nil
+	}
+	if !base.Valid {
+		return "", nil
+	}
+	return base.String, nil
+}
+
 // GetApprovalPolicy reads the typed, versioned policy stored inside
 // toca_auth.tenant_settings.metadata. The bool distinguishes a persisted
 // tenant policy from the platform default selected by the service layer.

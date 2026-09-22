@@ -23,9 +23,11 @@ type CoreClient struct {
 }
 
 type MyPermissions struct {
-	FunctionalRole string   `json:"functional_role"`
-	Profile        string   `json:"profile"`
-	Permissions    []string `json:"permissions"`
+	FunctionalRole string `json:"functional_role"`
+	// BaseRole é o papel do catálogo de onde um PERFIL DE ACESSO (`cr_…`) partiu.
+	BaseRole    string   `json:"base_role,omitempty"`
+	Profile     string   `json:"profile"`
+	Permissions []string `json:"permissions"`
 }
 
 func NewCoreClient() *CoreClient {

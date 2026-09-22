@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
@@ -537,12 +538,13 @@ func (h *LeadHandler) List(c *gin.Context) {
 	requestedScope := c.DefaultQuery("scope", "broker")
 	userProfile, _ := pkgcontext.GetUserPermission(c.Request.Context())
 	functionalRole, _ := pkgcontext.GetFunctionalRole(c.Request.Context())
+	baseRole, _ := pkgcontext.GetBaseRole(c.Request.Context())
 	accountID, _ := pkgcontext.GetAccountID(c.Request.Context())
 
-	profile := strings.ToLower(strings.TrimSpace(userProfile))
-	funcRole := strings.ToLower(strings.TrimSpace(functionalRole))
-	isElevated := profile == "admin" || profile == "owner" || profile == "manager" || profile == "gestor" || profile == "operacoes" ||
-		funcRole == "admin" || funcRole == "owner" || funcRole == "manager" || funcRole == "gestor" || funcRole == "operacoes"
+	// A regra de "quem vê o tenant inteiro" vive em pkg/auth e é a MESMA usada
+	// pelo toca-deal (negócios, contratos, documentos). Antes cada serviço tinha
+	// a sua — e elas discordavam (incidente de 2026-09-21).
+	isElevated := pkgAuth.HasTenantWideScope(userProfile, functionalRole, baseRole)
 
 	// Papel não elevado nunca alcança o tenant inteiro, mesmo pedindo: o pedido
 	// é rebaixado para o escopo da própria carteira.
@@ -1120,14 +1122,11 @@ func (h *LeadHandler) GetStats(c *gin.Context) {
 
 	userProfile, _ := pkgcontext.GetUserPermission(c.Request.Context())
 	functionalRole, _ := pkgcontext.GetFunctionalRole(c.Request.Context())
+	baseRole, _ := pkgcontext.GetBaseRole(c.Request.Context())
 	accountID, _ := pkgcontext.GetAccountID(c.Request.Context())
 
 	var brokerID string
-	profile := strings.ToLower(strings.TrimSpace(userProfile))
-	funcRole := strings.ToLower(strings.TrimSpace(functionalRole))
-	isElevated := profile == "admin" || profile == "owner" || profile == "manager" || profile == "gestor" || profile == "operacoes" ||
-		funcRole == "admin" || funcRole == "owner" || funcRole == "manager" || funcRole == "gestor" || funcRole == "operacoes"
-	if !isElevated {
+	if !pkgAuth.HasTenantWideScope(userProfile, functionalRole, baseRole) {
 		brokerID = accountID
 	}
 

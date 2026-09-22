@@ -45,15 +45,15 @@ type Consent struct {
 }
 
 type UserPreferences struct {
-	ID               string                    `json:"id" bson:"-"`
-	AccountID        string                    `json:"account_id" bson:"account_id"`
-	Language         string                    `json:"language" bson:"language"`
-	Timezone         string                    `json:"timezone" bson:"timezone"`
-	DateFormat       string                    `json:"date_format" bson:"date_format"`
-	SessionTimeout int  `json:"session_timeout" bson:"session_timeout"`
-	FocusMode      bool `json:"focus_mode" bson:"focus_mode"`
-	LastCompanyID    string                    `json:"last_company_id,omitempty" bson:"last_company_id,omitempty"`
-	ViewPreferences  map[string]ViewPreference `json:"view_preferences,omitempty" bson:"view_preferences,omitempty"`
+	ID              string                    `json:"id" bson:"-"`
+	AccountID       string                    `json:"account_id" bson:"account_id"`
+	Language        string                    `json:"language" bson:"language"`
+	Timezone        string                    `json:"timezone" bson:"timezone"`
+	DateFormat      string                    `json:"date_format" bson:"date_format"`
+	SessionTimeout  int                       `json:"session_timeout" bson:"session_timeout"`
+	FocusMode       bool                      `json:"focus_mode" bson:"focus_mode"`
+	LastCompanyID   string                    `json:"last_company_id,omitempty" bson:"last_company_id,omitempty"`
+	ViewPreferences map[string]ViewPreference `json:"view_preferences,omitempty" bson:"view_preferences,omitempty"`
 	// Consent — registro LGPD de aceites do usuário. Issue #478.
 	Consent Consent `json:"consent" bson:"consent"`
 }

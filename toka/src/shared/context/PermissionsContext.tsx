@@ -1,9 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { hasTenantWideScope } from "../permissions/accessScope";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 
 export type PermissionsPayload = {
   functional_role: string;
+  /** Papel base do perfil de acesso (`cr_…`); "" quando o papel é do catálogo. */
+  base_role?: string;
   profile: string;
   permissions: string[];
 };
@@ -19,6 +22,10 @@ export type PermissionsUserLike =
 
 type PermissionsContextValue = {
   functionalRole: string | null;
+  /** Papel base do perfil de acesso (`cr_…`) — "" quando o papel é do catálogo. */
+  baseRole: string | null;
+  /** Mesma regra do servidor (`pkg/auth.HasTenantWideScope`): vê o tenant inteiro. */
+  hasTenantWideScope: boolean;
   profile: string | null;
   permissions: Set<string>;
   can: (permissionId: string) => boolean;
@@ -28,6 +35,8 @@ type PermissionsContextValue = {
 
 export const PermissionsContext = createContext<PermissionsContextValue>({
   functionalRole: null,
+  baseRole: null,
+  hasTenantWideScope: false,
   profile: null,
   permissions: new Set(),
   can: () => false,
@@ -50,6 +59,7 @@ export function PermissionsProvider({
   getMyPermissions?: () => Promise<PermissionsPayload>;
 }) {
   const [functionalRole, setFunctionalRole] = useState<string | null>(null);
+  const [baseRole, setBaseRole] = useState<string | null>(null);
   const [profile, setProfile] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(true);
@@ -67,6 +77,7 @@ export function PermissionsProvider({
     if (!getMyPermissions || !currentScope) {
       if (!isCurrent()) return;
       setFunctionalRole(null);
+      setBaseRole(null);
       setProfile(null);
       setPermissions(new Set());
       setLoadedScope(currentScope);
@@ -79,6 +90,7 @@ export function PermissionsProvider({
       const data = await getMyPermissions();
       if (!isCurrent()) return;
       setFunctionalRole(data.functional_role);
+      setBaseRole(data.base_role ?? "");
       setProfile(data.profile);
       setPermissions(new Set(data.permissions));
       setLoadedScope(currentScope);
@@ -86,6 +98,7 @@ export function PermissionsProvider({
       if (!isCurrent()) return;
       console.error("Failed to fetch permissions", error);
       setFunctionalRole(null);
+      setBaseRole(null);
       setProfile(null);
       setPermissions(new Set());
       setLoadedScope(currentScope);
@@ -104,6 +117,7 @@ export function PermissionsProvider({
 
   const hasCurrentScope = loadedScope === currentScope;
   const effectiveFunctionalRole = hasCurrentScope ? functionalRole : null;
+  const effectiveBaseRole = hasCurrentScope ? baseRole : null;
   const effectiveProfile = hasCurrentScope ? profile : null;
   const effectivePermissions = hasCurrentScope ? permissions : EMPTY_PERMISSIONS;
   const effectiveIsLoading = !hasCurrentScope || isLoading;
@@ -130,6 +144,8 @@ export function PermissionsProvider({
     <PermissionsContext.Provider
       value={{
         functionalRole: effectiveFunctionalRole,
+        baseRole: effectiveBaseRole,
+        hasTenantWideScope: hasTenantWideScope(effectiveProfile, effectiveFunctionalRole, effectiveBaseRole),
         profile: effectiveProfile,
         permissions: effectivePermissions,
         can,

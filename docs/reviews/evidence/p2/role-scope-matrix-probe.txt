@@ -1,0 +1,14 @@
+PAPEL        leads          deals        contracts    appointments  
+admin        200/2          200/1        200/0        200/2         
+gestor       200/2          200/1        200/0        200/2         
+operacoes    200/2          200/1        200/0        200/2         
+corretor     200/0          200/0        403/0        200/2         
+auditor      200/0          200/0        403/0        200/2         
+
+formato: HTTP/total de itens | todos com PERFIL=member (papel vindo do Grupo de Usuários)
+== limpeza
+removido 4094fea0-8f9b-4007-80a2-65adcd2068af
+removido 791d08ab-3c30-4aca-9e6e-8c260e678c9f
+removido df8658d8-18d8-4317-9743-92aea35aa5d8
+removido 50215e3b-329c-48cf-8e93-6ab82389d11f
+removido 98eb1007-36a1-4ca2-a209-b4fb8ab6c2f3

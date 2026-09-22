@@ -62,6 +62,27 @@ func (s *SettingsService) permissionsDocument(ctx context.Context, tenantID stri
 	return doc, nil
 }
 
+// GetAccessProfileBaseRole devolve o papel do catálogo em que o PERFIL DE
+// ACESSO se baseia, ou "" quando o id não é um perfil do tenant (papel do
+// catálogo, perfil apagado, etc.).
+//
+// É o que permite ao frontend decidir visibilidade (carteira x tenant) com a
+// MESMA regra do servidor (`pkg/auth.HasTenantWideScope`) para quem tem perfil
+// personalizado.
+func (s *SettingsService) GetAccessProfileBaseRole(ctx context.Context, tenantID, profileID string) (string, error) {
+	if !auth.IsAccessProfileID(profileID) {
+		return "", nil
+	}
+	doc, err := s.permissionsDocument(ctx, tenantID)
+	if err != nil {
+		return "", err
+	}
+	if profile, ok := settings.FindCustomRole(doc.CustomRoles, profileID); ok {
+		return profile.BaseRole, nil
+	}
+	return "", nil
+}
+
 // ListAccessProfiles devolve os perfis de acesso do tenant.
 func (s *SettingsService) ListAccessProfiles(ctx context.Context, tenantID string) ([]settings.CustomRole, error) {
 	doc, err := s.permissionsDocument(ctx, tenantID)
