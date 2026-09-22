@@ -41,6 +41,8 @@ const items = [
 const renderWithPermissions = () => render(
   <PermissionsContext.Provider value={{
     functionalRole: "financeiro",
+    baseRole: "",
+    hasTenantWideScope: false,
     profile: "member",
     permissions: new Set(["finance:read", "finance:write", "finance:approve_transfer"]),
     can: () => true,

@@ -93,6 +93,51 @@ let cachedAccessToken: string | null = null
 // That's harmless but pollutes the console and burns one round-trip.
 const SESSION_HINT_KEY = 'auth_has_session';
 
+// AUTH_RESTORE_FAILED_KEY evita o CICLO DE RECARGA no /login.
+//
+// Incidente de 2026-09-21 ("depois de trocar o perfil de acesso de um usuário e
+// sair, a página ficou em loop infinito"): o bootstrap do AuthContext SEMPRE
+// tentava `POST /auth/refresh` quando não havia token em memória — ignorando a
+// dica de sessão que existe exatamente para isso. Quando o refresh passava mas
+// a primeira chamada autenticada era recusada (vínculo trocado), o app limpava o
+// estado e fazia `window.location.href = '/login'`; o reload refazia o refresh
+// (cookie ainda válido), falhava de novo e recarregava — indefinidamente, com o
+// Suspense mostrando "Carregando...".
+//
+// A marca registra "acabamos de falhar ao restaurar" por alguns segundos. Nesse
+// intervalo o boot NÃO tenta restaurar sozinho: mostra o formulário de login.
+const AUTH_RESTORE_FAILED_KEY = 'auth_restore_failed_at';
+const AUTH_RESTORE_BACKOFF_MS = 15_000;
+
+/** markAuthRestoreFailed registra que a restauração de sessão falhou agora. */
+export const markAuthRestoreFailed = () => {
+  try {
+    sessionStorage.setItem(AUTH_RESTORE_FAILED_KEY, String(Date.now()));
+  } catch {
+  }
+};
+
+/** hasRecentAuthRestoreFailure evita tentar de novo em loop. */
+export const hasRecentAuthRestoreFailure = (): boolean => {
+  try {
+    const raw = sessionStorage.getItem(AUTH_RESTORE_FAILED_KEY);
+    if (!raw) return false;
+    const at = Number(raw);
+    if (!Number.isFinite(at)) return false;
+    return Date.now() - at < AUTH_RESTORE_BACKOFF_MS;
+  } catch {
+    return false;
+  }
+};
+
+/** clearAuthRestoreFailure é chamado quando um login dá certo. */
+export const clearAuthRestoreFailure = () => {
+  try {
+    sessionStorage.removeItem(AUTH_RESTORE_FAILED_KEY);
+  } catch {
+  }
+};
+
 export const setAccessToken = (token: string | null) => {
  cachedAccessToken = token
  try {
@@ -114,7 +159,7 @@ export const getAccessToken = (): string | null => {
 /** hasSessionHint returns true when a previous login was recorded in this
  *  browser. False on a fresh visit, after explicit logout, or after the
  *  refresh-token cookie is known to have failed. */
-const hasSessionHint = (): boolean => {
+export const hasSessionHint = (): boolean => {
  if (cachedAccessToken) return true;
  try {
    return localStorage.getItem(SESSION_HINT_KEY) === '1';
@@ -188,11 +233,16 @@ const api = createHttpClient({
   },
   onRefreshFailure: () => {
     setAccessToken(null);
+    markAuthRestoreFailed();
     try {
       localStorage.removeItem("current_company_id");
     } catch {
     }
-    window.location.href = "/login";
+    // Sem reload quando já estamos no /login: recarregar ali refaz o refresh,
+    // falha e recarrega de novo (o ciclo que travou a tela em "Carregando...").
+    if (typeof window !== "undefined" && window.location?.pathname !== "/login") {
+      window.location.href = "/login";
+    }
   },
 });
 

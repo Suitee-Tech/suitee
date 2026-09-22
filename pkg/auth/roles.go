@@ -88,6 +88,56 @@ func IsAccessProfileID(id string) bool {
 		len(strings.TrimSpace(id)) > len(AccessProfilePrefix)
 }
 
+// tenantWideProfiles / tenantWideRoles são os eixos em que um principal vê o
+// TENANT INTEIRO (e não só a própria carteira).
+//
+// Os dois eixos existem porque o mesmo valor chega por caminhos diferentes: o
+// EIXO DE PERFIL (`permission`: owner/admin/manager — e, em tokens legados,
+// também o nome do papel) e o EIXO DE PAPEL FUNCIONAL (`functional_role`:
+// admin/gestor/operacoes). Quem decide visibilidade precisa olhar os DOIS.
+var (
+	tenantWideProfiles = map[string]bool{
+		"admin": true, "owner": true, "manager": true, "gestor": true, "operacoes": true,
+	}
+	tenantWideRoles = map[string]bool{
+		"admin": true, "owner": true, "manager": true, "gestor": true, "operacoes": true,
+	}
+)
+
+// HasTenantWideScope informa se o principal enxerga o tenant inteiro — o que
+// separa "gestão" de "a própria carteira".
+//
+// `baseRole` é o papel do catálogo de onde um PERFIL DE ACESSO personalizado
+// partiu (claim `base_role`). Ele entra como TERCEIRO eixo porque um perfil
+// "Gestor Comercial" (base `gestor`) concede as mesmas permissões do gestor, mas
+// o id do perfil (`cr_…`) não casa com nenhum papel do catálogo: sem este eixo o
+// usuário com perfil personalizado via a Esteira e os leads vazios, mesmo com
+// permissão de leitura para tudo (incidente de 2026-09-21 — "o novo
+// administrador não vê leads de corretores que deveria ver").
+//
+// FONTE ÚNICA (incidente de 2026-09-21: "Operações não está vendo nada" e
+// "gestor e administrador atribuído depois não tem acesso a leads e esteiras
+// criadas anteriormente"): cada serviço tinha a SUA versão da regra e elas
+// discordavam. O CRM olhava perfil E papel; o `toca-deal` (negócios, contratos
+// e documentos) olhava SÓ o perfil (`admin/owner/manager`). Como atribuir um
+// papel pelo Grupo de Usuários grava `functional_role` e deixa o PERFIL do
+// vínculo como `member`, quem era promovido a gestor/operações continuava
+// recortado pela própria carteira: via a Esteira vazia, contratos de outros
+// corretoras invisíveis e nenhum negócio criado antes da promoção.
+//
+// Vale para VISIBILIDADE. Escrever continua sendo decidido pela matriz de
+// permissões (`RequirePermission`), que é por rota e por tenant — um `auditor`
+// com acesso amplo de leitura continua sem as permissões de escrita.
+func HasTenantWideScope(profile, functionalRole, baseRole string) bool {
+	if tenantWideProfiles[strings.ToLower(strings.TrimSpace(profile))] {
+		return true
+	}
+	if tenantWideRoles[strings.ToLower(strings.TrimSpace(functionalRole))] {
+		return true
+	}
+	return tenantWideRoles[strings.ToLower(strings.TrimSpace(baseRole))]
+}
+
 // IsAssignableRole aceita o que pode ser ATRIBUÍDO a um membro (e apontado por
 // um grupo): um papel do catálogo ou um perfil de acesso personalizado do
 // tenant.

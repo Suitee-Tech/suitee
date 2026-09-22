@@ -1,0 +1,16 @@
+== 1) membro entra na empresa como corretor
+add member status=201
+== 2) token ANTES da troca (contexto da empresa)
+me/permissions status=200
+== 3) o admin troca o perfil de acesso (corretor -> gestor)
+PATCH member status=200
+== 4) A15 preservado: token ANTIGO é recusado
+me/permissions (antigo) status=401
+{"success":false,"message":"membership revoked: sign in again","statusCode":401,"data":null}
+== 5) CORREÇÃO: login NOVO entra normalmente (o loop vinha daqui)
+me/permissions (novo) status=200
+{"role":"gestor"}
+GET /leads (rota com permissão) status=200
+== limpeza
+removido 2ec8f4af-3971-4403-bd90-7e0df4161c92
+removido 458fdcca-7438-46c7-abf9-5fb593b35e03

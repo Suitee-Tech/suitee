@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -37,19 +38,27 @@ type AppMetadata struct {
 	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
 	Permission       string   `json:"permission,omitempty"`
 	FunctionalRole   string   `json:"functional_role,omitempty"`
-	Type             string   `json:"type,omitempty"`
+	// BaseRole é o papel do catálogo de onde um PERFIL DE ACESSO (`cr_…`) partiu.
+	// Vem no app_metadata junto do `functional_role` e é copiado para o claim
+	// equivalente — sem esta cópia o token chega com o campo e o serviço não o vê
+	// (foi o que manteve o perfil personalizado recortado na primeira tentativa).
+	BaseRole string `json:"base_role,omitempty"`
+	Type     string `json:"type,omitempty"`
 }
 
 // Claims defines the JWT claims structure
 type Claims struct {
 	jwt.RegisteredClaims
-	AccountID        string       `json:"account_id"` // Legacy
-	Email            string       `json:"email"`
-	Name             string       `json:"name,omitempty"`
-	AvatarURL        string       `json:"avatar_url,omitempty"`
-	Role             string       `json:"role"`
-	Permission       string       `json:"permission"`
-	FunctionalRole   string       `json:"functional_role"`              // NOVO (do CompanyMember)
+	AccountID      string `json:"account_id"` // Legacy
+	Email          string `json:"email"`
+	Name           string `json:"name,omitempty"`
+	AvatarURL      string `json:"avatar_url,omitempty"`
+	Role           string `json:"role"`
+	Permission     string `json:"permission"`
+	FunctionalRole string `json:"functional_role"` // NOVO (do CompanyMember)
+	// BaseRole é o papel do catálogo de onde um PERFIL DE ACESSO (`cr_…`) partiu.
+	// Vem no token (emitido por toca-auth a partir de core.role_permissions).
+	BaseRole         string       `json:"base_role,omitempty"`
 	Type             string       `json:"type"`                         // individual or company
 	TenantID         string       `json:"tenant_id,omitempty"`          // Legacy
 	PartnerTenantIDs []string     `json:"partner_tenant_ids,omitempty"` // Legacy
@@ -264,6 +273,9 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				if claims.AppMetadata.FunctionalRole != "" {
 					claims.FunctionalRole = claims.AppMetadata.FunctionalRole
 				}
+				if claims.AppMetadata.BaseRole != "" {
+					claims.BaseRole = claims.AppMetadata.BaseRole
+				}
 				if claims.AppMetadata.Type != "" {
 					claims.Type = claims.AppMetadata.Type
 				}
@@ -281,7 +293,16 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			// seria pior que a janela de até 1h que o mecanismo cobre. A falha fica
 			// registrada para alarme.
 			if checker := RevocationCheckerFromEnv(); checker != nil && tenantID != "" && accountID != "" {
-				revoked, rerr := checker.IsRevoked(c.Request.Context(), tenantID, accountID)
+				// A decisão olha QUANDO ESTE token foi emitido quando o checker
+				// sabe fazer isso (`RevocationSinceChecker`): papel/perfil trocado
+				// grava um timestamp de corte, e um login feito DEPOIS da troca
+				// precisa passar — senão o usuário legítimo fica preso no /login
+				// até a marca expirar (incidente de 2026-09-21).
+				var issuedAt time.Time
+				if claims.IssuedAt != nil {
+					issuedAt = claims.IssuedAt.Time
+				}
+				revoked, rerr := isRevokedForToken(c.Request.Context(), checker, tenantID, accountID, issuedAt)
 				if rerr != nil {
 					logger.Warn("auth.revocation_check_failed", map[string]interface{}{
 						"event":      "auth.revocation_check_failed",
@@ -315,6 +336,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			c.Set("role", claims.Role)
 			c.Set("permission", claims.Permission)
 			c.Set("functional_role", claims.FunctionalRole)
+			c.Set("base_role", claims.BaseRole)
 			c.Set("type", claims.Type)
 			c.Set("tenant_id", tenantID)
 			c.Set("partner_tenant_ids", partnerTenantIDs)
@@ -334,6 +356,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			reqCtx = appCtx.WithUserRole(reqCtx, claims.Role)
 			reqCtx = appCtx.WithUserPermission(reqCtx, claims.Permission)
 			reqCtx = appCtx.WithFunctionalRole(reqCtx, claims.FunctionalRole)
+			reqCtx = appCtx.WithBaseRole(reqCtx, claims.BaseRole)
 			reqCtx = appCtx.WithUserType(reqCtx, claims.Type)
 			reqCtx = appCtx.WithTenantID(reqCtx, tenantID)
 			reqCtx = appCtx.WithPartnerTenantIDs(reqCtx, partnerTenantIDs)
@@ -869,6 +892,17 @@ func HasPermission(c *gin.Context, provider PermissionProvider, permission strin
 	return ok && allowed
 }
 
+// isRevokedForToken consulta o checker preferindo a decisão por instante de
+// emissão. Checkers que não implementam `RevocationSinceChecker` (dublês
+// antigos, implantações parciais) caem no `IsRevoked`, que bloqueia enquanto a
+// marca existir — o comportamento conservador.
+func isRevokedForToken(ctx context.Context, checker RevocationChecker, tenantID, accountID string, issuedAt time.Time) (bool, error) {
+	if since, ok := checker.(RevocationSinceChecker); ok {
+		return since.IsRevokedSince(ctx, tenantID, accountID, issuedAt)
+	}
+	return checker.IsRevoked(ctx, tenantID, accountID)
+}
+
 func RequirePermission(provider PermissionProvider, requiredPermission string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantIDVal, exists := c.Get("tenant_id")
@@ -932,7 +966,32 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 		}
 
 		rolesMap, err := provider.GetRolesMap(c.Request.Context(), tenantID, requiredPermission)
-		if err != nil || rolesMap == nil {
+		if err != nil {
+			// FALHA DE INFRAESTRUTURA não é decisão de autorização.
+			//
+			// O ramo respondia 403 com "no permissions configured for tenant" e
+			// ENGOLIA o erro do provider: o operador via "acesso negado" (e o
+			// incidente dos agendamentos de 2026-09-21 ficou 50 minutos sem causa
+			// visível) quando a verdade era "não foi possível verificar". A
+			// resposta continua fechada — nada passa —, mas com 503 e o erro
+			// registrado. Mesmo princípio do incidente 3 (`ErrPortalUpstreamUnavailable`):
+			// falha de destino nunca vira "você não tem permissão".
+			recordAuthzDenial(c, "permission provider failed", requiredPermission)
+			logger.Error("authz.provider_failed",
+				"event", "authz.provider_failed",
+				"error", err.Error(),
+				"permission", requiredPermission,
+				"tenant_id", tenantID,
+				"actor_id", c.GetString("user_id"),
+				"functional_role", functionalRole,
+				"path", c.Request.URL.Path,
+				"method", c.Request.Method,
+			)
+			response.Error(c, http.StatusServiceUnavailable, "permission check unavailable: try again")
+			c.Abort()
+			return
+		}
+		if rolesMap == nil {
 			denyAuthz(c, "no permissions configured for tenant", requiredPermission)
 			c.Abort()
 			return
@@ -1030,7 +1089,26 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 
 		for _, p := range perms {
 			rolesMap, err := provider.GetRolesMap(c.Request.Context(), tenantID, p)
-			if err != nil || rolesMap == nil {
+			if err != nil {
+				// Mesmo critério do RequirePermission: falha do provider é
+				// infraestrutura, não ausência de permissão. Segue negando
+				// (fail-closed), mas com 503 e o erro no log.
+				recordAuthzDenial(c, "permission provider failed", p)
+				logger.Error("authz.provider_failed",
+					"event", "authz.provider_failed",
+					"error", err.Error(),
+					"permission", p,
+					"tenant_id", tenantID,
+					"actor_id", c.GetString("user_id"),
+					"functional_role", functionalRole,
+					"path", c.Request.URL.Path,
+					"method", c.Request.Method,
+				)
+				response.Error(c, http.StatusServiceUnavailable, "permission check unavailable: try again")
+				c.Abort()
+				return
+			}
+			if rolesMap == nil {
 				continue
 			}
 			if allowed, ok := rolesMap[functionalRole]; ok && allowed {
