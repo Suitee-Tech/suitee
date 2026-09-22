@@ -38,19 +38,27 @@ type AppMetadata struct {
 	PartnerTenantIDs []string `json:"partner_tenant_ids,omitempty"`
 	Permission       string   `json:"permission,omitempty"`
 	FunctionalRole   string   `json:"functional_role,omitempty"`
-	Type             string   `json:"type,omitempty"`
+	// BaseRole é o papel do catálogo de onde um PERFIL DE ACESSO (`cr_…`) partiu.
+	// Vem no app_metadata junto do `functional_role` e é copiado para o claim
+	// equivalente — sem esta cópia o token chega com o campo e o serviço não o vê
+	// (foi o que manteve o perfil personalizado recortado na primeira tentativa).
+	BaseRole string `json:"base_role,omitempty"`
+	Type     string `json:"type,omitempty"`
 }
 
 // Claims defines the JWT claims structure
 type Claims struct {
 	jwt.RegisteredClaims
-	AccountID        string       `json:"account_id"` // Legacy
-	Email            string       `json:"email"`
-	Name             string       `json:"name,omitempty"`
-	AvatarURL        string       `json:"avatar_url,omitempty"`
-	Role             string       `json:"role"`
-	Permission       string       `json:"permission"`
-	FunctionalRole   string       `json:"functional_role"`              // NOVO (do CompanyMember)
+	AccountID      string `json:"account_id"` // Legacy
+	Email          string `json:"email"`
+	Name           string `json:"name,omitempty"`
+	AvatarURL      string `json:"avatar_url,omitempty"`
+	Role           string `json:"role"`
+	Permission     string `json:"permission"`
+	FunctionalRole string `json:"functional_role"` // NOVO (do CompanyMember)
+	// BaseRole é o papel do catálogo de onde um PERFIL DE ACESSO (`cr_…`) partiu.
+	// Vem no token (emitido por toca-auth a partir de core.role_permissions).
+	BaseRole         string       `json:"base_role,omitempty"`
 	Type             string       `json:"type"`                         // individual or company
 	TenantID         string       `json:"tenant_id,omitempty"`          // Legacy
 	PartnerTenantIDs []string     `json:"partner_tenant_ids,omitempty"` // Legacy
@@ -265,6 +273,9 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				if claims.AppMetadata.FunctionalRole != "" {
 					claims.FunctionalRole = claims.AppMetadata.FunctionalRole
 				}
+				if claims.AppMetadata.BaseRole != "" {
+					claims.BaseRole = claims.AppMetadata.BaseRole
+				}
 				if claims.AppMetadata.Type != "" {
 					claims.Type = claims.AppMetadata.Type
 				}
@@ -325,6 +336,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			c.Set("role", claims.Role)
 			c.Set("permission", claims.Permission)
 			c.Set("functional_role", claims.FunctionalRole)
+			c.Set("base_role", claims.BaseRole)
 			c.Set("type", claims.Type)
 			c.Set("tenant_id", tenantID)
 			c.Set("partner_tenant_ids", partnerTenantIDs)
@@ -344,6 +356,7 @@ func Middleware(cfg Config) gin.HandlerFunc {
 			reqCtx = appCtx.WithUserRole(reqCtx, claims.Role)
 			reqCtx = appCtx.WithUserPermission(reqCtx, claims.Permission)
 			reqCtx = appCtx.WithFunctionalRole(reqCtx, claims.FunctionalRole)
+			reqCtx = appCtx.WithBaseRole(reqCtx, claims.BaseRole)
 			reqCtx = appCtx.WithUserType(reqCtx, claims.Type)
 			reqCtx = appCtx.WithTenantID(reqCtx, tenantID)
 			reqCtx = appCtx.WithPartnerTenantIDs(reqCtx, partnerTenantIDs)

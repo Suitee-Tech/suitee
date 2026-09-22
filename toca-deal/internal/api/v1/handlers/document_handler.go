@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
+	pkgauth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
@@ -55,15 +56,6 @@ func NewDocumentHandler(svc *service.DocumentService, dealChecker DealAccessChec
 	return &DocumentHandler{service: svc, dealChecker: dealChecker}
 }
 
-// privilegedRoles match the existing DealHandler.scopedBrokerID convention —
-// admin/owner/manager bypass party-level checks; everyone else must prove
-// they're a party of the deal whose documents they query.
-var privilegedRoles = map[string]bool{
-	"admin":   true,
-	"owner":   true,
-	"manager": true,
-}
-
 // canAccessDeal reports whether the requester can read documents tied to the
 // given deal. Returns (allowed, error). An error here is *internal* (e.g.
 // deal lookup failed) and should yield 500; `false` with nil error means
@@ -75,8 +67,11 @@ func (h *DocumentHandler) canAccessDeal(c *gin.Context, tenantID, dealID string)
 		// behavior. Production wiring always passes a checker.
 		return true, nil
 	}
-	role, _ := context.GetUserPermission(c.Request.Context())
-	if privilegedRoles[role] {
+	if pkgauth.HasTenantWideScope(
+		mustUserPermission(c),
+		mustFunctionalRole(c),
+		mustBaseRole(c),
+	) {
 		return true, nil
 	}
 	accountID, err := context.GetAccountID(c.Request.Context())

@@ -28,6 +28,14 @@ const (
 	UserPermissionKey contextKey = "user_permission"
 	// FunctionalRoleKey is the key for functional role in context
 	FunctionalRoleKey contextKey = "functional_role"
+	// BaseRoleKey é o papel do catálogo em que o PERFIL DE ACESSO se baseia.
+	//
+	// Quando `functional_role` é um perfil personalizado (`cr_…`), este é o
+	// papel de onde ele partiu (ex.: um perfil "Gestor Comercial" baseado em
+	// `gestor`). Quem decide VISIBILIDADE precisa dele: sem isso, um usuário com
+	// perfil personalizado ficava recortado pela própria carteira mesmo tendo as
+	// mesmas permissões do gestor (incidente de 2026-09-21).
+	BaseRoleKey contextKey = "base_role"
 	// AuthTokenKey is the raw bearer token extracted from Authorization header
 	AuthTokenKey contextKey = "auth_token"
 	// RequestIDKey is the unique id assigned to one inbound HTTP request,
@@ -107,6 +115,25 @@ func WithUserPermission(ctx context.Context, permission string) context.Context 
 // WithFunctionalRole adds the functional role to the context
 func WithFunctionalRole(ctx context.Context, role string) context.Context {
 	return context.WithValue(ctx, FunctionalRoleKey, role)
+}
+
+// GetBaseRole devolve o papel base do perfil de acesso ("" quando o papel
+// funcional já é um papel do catálogo).
+func GetBaseRole(ctx context.Context) (string, error) {
+	val := ctx.Value(BaseRoleKey)
+	if val == nil {
+		return "", errors.New("base role not found in context")
+	}
+	role, ok := val.(string)
+	if !ok {
+		return "", errors.New("base role is not a string")
+	}
+	return role, nil
+}
+
+// WithBaseRole adds the access profile's base role to the context
+func WithBaseRole(ctx context.Context, role string) context.Context {
+	return context.WithValue(ctx, BaseRoleKey, role)
 }
 
 // WithUserType adds the user type to the context

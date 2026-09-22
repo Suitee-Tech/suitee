@@ -107,7 +107,7 @@ func (r *fakeAccountRepo) GetCompanyByTaxIDOrEmail(ctx context.Context, taxID, e
 type fakeSupabase struct {
 	mu           sync.Mutex
 	recoveryLink string
-	sent []struct {
+	sent         []struct {
 		email, phone, channel string
 		createUser            bool
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca/pkg/audit"
+	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
@@ -27,6 +28,9 @@ import (
 type TenantSettingsRepository interface {
 	GetByTenantID(ctx context.Context, tenantID string) (map[string]interface{}, error)
 	GetDefaultRole(ctx context.Context, tenantID string) (string, error)
+	// GetAccessProfileBaseRole resolve o papel do catálogo em que um PERFIL DE
+	// ACESSO personalizado se baseia ("" quando não é um perfil do tenant).
+	GetAccessProfileBaseRole(ctx context.Context, tenantID, profileID string) (string, error)
 }
 
 type AuthService struct {
@@ -500,6 +504,19 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID, refr
 		}
 	}
 
+	// Papel BASE do perfil de acesso: quando o membro tem um perfil
+	// personalizado (`cr_…`), o token leva também o papel do catálogo de onde ele
+	// partiu. É o que faz um perfil "Gestor Comercial" (base gestor) enxergar o
+	// tenant inteiro como o gestor enxerga — sem isso, o id do perfil não casa
+	// com nenhum papel e o usuário fica recortado pela própria carteira
+	// (incidente de 2026-09-21).
+	baseRole := ""
+	if pkgAuth.IsAccessProfileID(functionalRole) && s.tenantSettingsRepo != nil {
+		if resolved, err := s.tenantSettingsRepo.GetAccessProfileBaseRole(ctx, companyID, functionalRole); err == nil {
+			baseRole = resolved
+		}
+	}
+
 	name := ""
 	avatarURL := ""
 	if userAcc.Individual != nil {
@@ -515,6 +532,7 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID, refr
 		"tenant_id":          companyID,
 		"permission":         permission,
 		"functional_role":    functionalRole,
+		"base_role":          baseRole,
 		"type":               string(userAcc.Type),
 		"partner_tenant_ids": []string{},
 		"name":               name,

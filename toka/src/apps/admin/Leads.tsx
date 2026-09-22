@@ -63,7 +63,11 @@ export function Leads() {
   const { leads, addLead, updateLead, updateLeadStatus, movingLeadIds } = useLeadsContext();
   const { agents } = useAgentsContext();
   const { user } = useAuthUser();
-  const { can, isLoading: permissionsLoading } = usePermissionsContext();
+  const { can, isLoading: permissionsLoading, hasTenantWideScope } = usePermissionsContext();
+  // Enquanto as permissões carregam, NÃO se recorta a lista: o servidor já
+  // devolveu o que o usuário pode ver, e filtrar por "não é elevado" no escuro
+  // esconderia tudo por um instante.
+  const isElevated = !permissionsLoading && hasTenantWideScope;
 
   const [leadsView, setLeadsView] = useViewPreferences<{
     viewMode: ViewMode;
@@ -95,8 +99,6 @@ export function Leads() {
 
   const filteredLeads = useMemo(() => {
     const normalizedSearch = (deferredSearchTerm || "").trim().toLowerCase();
-    const role = user?.permission?.toLowerCase() || user?.role?.toLowerCase() || "";
-    const isAdmin = role.includes("admin") || role.includes("owner") || role.includes("gestor") || role.includes("operacoes");
 
     return leads.filter((lead) => {
       const matchesSearch =
@@ -112,11 +114,11 @@ export function Leads() {
 
       const matchesShared = sharedTab === "todos" || !!lead.sharedFrom;
 
-      const matchesAgent = isAdmin || lead.agentId === user?.id || !!lead.sharedFrom;
+      const matchesAgent = leadMatchesAgentScope(lead, user?.id, isElevated);
 
       return matchesSearch && matchesStatus && matchesClient && matchesLeadType && matchesShared && matchesAgent;
     });
-  }, [deferredSearchTerm, isClientFilter, leadTypeFilter, leads, sharedTab, statusFilter, user]);
+  }, [deferredSearchTerm, isClientFilter, isElevated, leadTypeFilter, leads, sharedTab, statusFilter, user]);
 
   const moveLead = (leadId: string, newStatus: LeadStatus) => {
     void updateLeadStatus(leadId, newStatus).catch(() => undefined);
@@ -731,6 +733,26 @@ const leadTypeConfig: Record<
   },
 };
 
+/**
+ * Recorte por corretor na LISTA de leads.
+ *
+ * `tenantWideScope` vem do critério compartilhado (perfil + papel funcional +
+ * papel base do perfil de acesso), o mesmo do servidor. Antes a tela decidia por
+ * `user.permission` — o eixo do PERFIL, que num membro comum é `member` mesmo
+ * com papel `admin` — e a lista aparecia vazia mesmo com a API devolvendo os
+ * leads ("O perfil de Yuri mesmo sendo administrador não vê leads", incidente de
+ * 2026-09-21). Lead compartilhado por parceria continua visível para todos.
+ */
+export function leadMatchesAgentScope(
+  lead: { agentId?: string; sharedFrom?: unknown },
+  userId: string | undefined,
+  tenantWideScope: boolean,
+): boolean {
+  if (tenantWideScope) return true;
+  if (lead.sharedFrom) return true;
+  return Boolean(userId) && lead.agentId === userId;
+}
+
 function NewLeadPanel({
   onClose,
   onCreate,
@@ -744,6 +766,8 @@ function NewLeadPanel({
   const { agents } = useAgentsContext();
   const { isRouletteEnabled } = useLeadsContext();
   const { user } = useAuthUser();
+  const { isLoading: permissionsLoading, hasTenantWideScope } = usePermissionsContext();
+  const isAdmin = !permissionsLoading && hasTenantWideScope;
   const [selectedLeadType, setSelectedLeadType] = useState<LeadType | null>(null);
   const [leadMode, setLeadMode] = useState<"new" | "existing">("new");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -788,9 +812,6 @@ function NewLeadPanel({
 
   useEffect(() => {
     if (user && !hasPreSelected.current) {
-      const role = user.permission?.toLowerCase() || user.role?.toLowerCase() || "";
-      const isAdmin = role.includes("admin") || role.includes("owner") || role.includes("gestor") || role.includes("operacoes");
-
       if (isRouletteEnabled && isAdmin) {
         setValue("agentId", "", { shouldDirty: true, shouldValidate: true });
       } else if (!isAdmin) {
