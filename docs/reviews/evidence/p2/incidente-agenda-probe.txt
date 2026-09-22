@@ -1,0 +1,11 @@
+== 0) o container do toca-calendar recebe o endereço do core?
+CORE_SERVICE_URL presentes: 1
+== 1) identidade do corretor (papel corretor, não-root)
+== 2) a tela: lista, detalhe e o PUT do drawer de edição
+GET  /appointments        status=200
+GET  /appointments/:id    status=200
+PUT  /appointments/:id    status=200
+== 3) negações registradas pelo serviço desde a correção (0 = nenhuma)
+negações: 0
+== limpeza
+removido 045a10a9-1e05-4f65-8baf-019a4e492db5

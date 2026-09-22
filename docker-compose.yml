@@ -196,6 +196,7 @@ services:
       - "${AUTH_PORT}:8081"
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+      - CORE_SERVICE_URL=http://toca-core:8082
       - PORT=8081
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
@@ -526,6 +527,7 @@ services:
     environment:
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+      - CORE_SERVICE_URL=http://toca-core:8082
       - PORT=8086
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
@@ -576,6 +578,7 @@ services:
     environment:
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+      - CORE_SERVICE_URL=http://toca-core:8082
       - PORT=8087
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
@@ -611,6 +614,7 @@ services:
     environment:
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+      - CORE_SERVICE_URL=http://toca-core:8082
       - PORT=8088
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
@@ -800,6 +804,7 @@ services:
     environment:
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
+      - CORE_SERVICE_URL=http://toca-core:8082
       - PORT=8092
       - DATABASE_URI=${DATABASE_URI:?required}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:?required}

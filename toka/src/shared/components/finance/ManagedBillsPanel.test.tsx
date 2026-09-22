@@ -158,6 +158,8 @@ const panelWithPermissions = (
   <PermissionsContext.Provider
     value={{
       functionalRole: null,
+      baseRole: null,
+      hasTenantWideScope: false,
       profile: null,
       permissions: new Set(permissions),
       can: (permissionId) => permissions.includes(permissionId),

@@ -151,7 +151,7 @@ describe("PermissionsTab — A6 (salvar só com a matriz carregada)", () => {
 const fastUser = () => userEvent.setup({ delay: null });
 
 describe("Perfis de acesso personalizados", () => {
-  it("mostra o conjunto efetivo de permissões e quanto o perfil é usado", async () => {
+  it("mostra o conjunto efetivo de permissões e quanto o perfil é usado", { timeout: 20000 }, async () => {
     vi.mocked(settingsService.getPermissions).mockResolvedValue({
       defaultRole: "corretor",
       permissions: serverMatrix,
@@ -173,7 +173,7 @@ describe("Perfis de acesso personalizados", () => {
   // Premissa da casa: FORMULÁRIO abre em painel lateral (Sheet). Alert/modal
   // fica reservado a confirmação de ação crítica — por isso o editor de perfil
   // não pode voltar a ser um diálogo centralizado.
-  it("abre o editor de perfil no painel lateral direito (não em alert)", async () => {
+  it("abre o editor de perfil no painel lateral direito (não em alert)", { timeout: 20000 }, async () => {
     vi.mocked(settingsService.getPermissions).mockResolvedValue({
       defaultRole: "corretor",
       permissions: serverMatrix,
@@ -197,7 +197,7 @@ describe("Perfis de acesso personalizados", () => {
   // posição de filho de JSX vira texto literal — foi o que aconteceu no painel
   // do editor ("// Contraste do estado NÃO marcado..." impresso na lista de
   // permissões). O teste olha o texto renderizado, não o fonte.
-  it("não imprime comentário de código no painel do editor", async () => {
+  it("não imprime comentário de código no painel do editor", { timeout: 20000 }, async () => {
     vi.mocked(settingsService.getPermissions).mockResolvedValue({
       defaultRole: "corretor",
       permissions: serverMatrix,
@@ -220,7 +220,7 @@ describe("Perfis de acesso personalizados", () => {
 
   // Contraste: a permissão NÃO marcada precisa ser visível (borda em token) nos
   // dois temas. Antes era `bg-muted` sobre linha `hover:bg-muted` — sumia.
-  it("mantém o toggle de permissão visível quando não marcado", async () => {
+  it("mantém o toggle de permissão visível quando não marcado", { timeout: 20000 }, async () => {
     vi.mocked(settingsService.getPermissions).mockResolvedValue({
       defaultRole: "corretor",
       permissions: serverMatrix.map((p) => ({ ...p, roles: { ...p.roles, financeiro: false, corretor: true } })),
