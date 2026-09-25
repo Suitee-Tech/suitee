@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
@@ -155,6 +156,24 @@ func (h *MessageHandler) ListChannelsByParticipant(c *gin.Context) {
 		channels = []*message.Channel{}
 	}
 
+	response.Success(c, "Channels retrieved successfully", channels)
+}
+
+// ListMyChannels authorizes exclusively by the authenticated participant.
+func (h *MessageHandler) ListMyChannels(c *gin.Context) {
+	accountID, err := pkgcontext.GetAccountID(c.Request.Context())
+	if err != nil || accountID == "" {
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
+	channels, err := h.service.ListChannelsByParticipant(c.Request.Context(), "", accountID)
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	if channels == nil {
+		channels = []*message.Channel{}
+	}
 	response.Success(c, "Channels retrieved successfully", channels)
 }
 

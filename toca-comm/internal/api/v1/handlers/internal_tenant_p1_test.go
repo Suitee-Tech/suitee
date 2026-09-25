@@ -74,7 +74,16 @@ func (r *recordingMessageRepo) ListChannels(_ context.Context, tenantID, _, _ st
 	return nil, nil
 }
 
-func (r *recordingMessageRepo) FindDirectChannel(_ context.Context, _ []string) (*message.Channel, error) {
+func (r *recordingMessageRepo) ClientAccountForLead(context.Context, string, string) (string, error) {
+	return "", nil
+}
+
+func (r *recordingMessageRepo) GetChannelByReference(_ context.Context, tenantID, _, _ string) (*message.Channel, error) {
+	r.record(&r.listChannelTenants, tenantID)
+	return nil, message.ErrChannelNotFound
+}
+
+func (r *recordingMessageRepo) FindDirectChannel(_ context.Context, _ string, _ []string) (*message.Channel, error) {
 	return nil, nil
 }
 

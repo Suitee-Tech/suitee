@@ -89,8 +89,8 @@ func (s *stubMessageRepo) LeadIDsForAccount(ctx context.Context, tenantID, accou
 func (s *stubMessageRepo) ReplaceChannelParticipant(ctx context.Context, channelID, tenantID, fromID, toID string) error {
 	return nil
 }
-func (s *stubMessageRepo) FindDirectChannel(ctx context.Context, participants []string) (*message.Channel, error) {
-	return nil, errors.New("not found")
+func (s *stubMessageRepo) FindDirectChannel(ctx context.Context, tenantID string, participants []string) (*message.Channel, error) {
+	return nil, message.ErrChannelNotFound
 }
 func (s *stubMessageRepo) ListChannels(ctx context.Context, tenantID, accountID, role string) ([]*message.Channel, error) {
 	return nil, nil

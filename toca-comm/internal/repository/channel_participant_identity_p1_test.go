@@ -2,6 +2,8 @@ package repository
 
 import (
 	"context"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -106,6 +108,20 @@ func TestCommP1ParticipantIdentity(t *testing.T) {
 	if err := repo.CreateChannel(ctx, canalDaOutraImobiliaria); err != nil {
 		t.Fatalf("seed channel: %v", err)
 	}
+
+	t.Run("direct contact reuses legacy channel within the agency", func(t *testing.T) {
+		ch, err := repo.FindDirectChannel(ctx, tenantDaImobiliaria, []string{corretor, contaDoPortal})
+		if err != nil || ch.ID != canalDoIncidente.ID {
+			t.Fatalf("legacy match: %+v %v", ch, err)
+		}
+		ch, err = repo.FindDirectChannel(ctx, outraImobiliaria, []string{corretor, contaDoPortal})
+		if err != nil || ch.ID != canalDaOutraImobiliaria.ID {
+			t.Fatalf("tenant match: %+v %v", ch, err)
+		}
+		if _, err = repo.FindDirectChannel(ctx, uuid.NewString(), []string{corretor, contaDoPortal}); err == nil {
+			t.Fatal("matched another agency")
+		}
+	})
 
 	t.Run("ClientAccountForLead traduz lead → conta e respeita o tenant", func(t *testing.T) {
 		got, err := repo.ClientAccountForLead(ctx, tenantDaImobiliaria, leadDoCliente)
@@ -247,4 +263,59 @@ func TestCommP1ParticipantIdentity(t *testing.T) {
 			t.Fatalf("canal de outro tenant foi alterado: %+v", atual.Participants)
 		}
 	})
+	t.Run("portal participation works with tenant RLS enabled", func(t *testing.T) {
+		role := "contact_qa_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+		password := uuid.NewString()
+		if _, err := db.ExecContext(ctx, "CREATE ROLE "+role+" LOGIN NOBYPASSRLS PASSWORD '"+password+"'"); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			// This role owns no objects. Revoke its explicit grants without
+			// granting the test runner membership in the temporary role.
+			_, err := db.ExecContext(ctx, "REVOKE ALL ON comm.channels, crm.leads FROM "+role+"; REVOKE ALL ON SCHEMA comm, crm FROM "+role+"; DROP ROLE "+role)
+			if err != nil {
+				t.Errorf("clean up temporary RLS role: %v", err)
+			}
+		}()
+		if _, err := db.ExecContext(ctx, "GRANT USAGE ON SCHEMA comm, crm TO "+role+"; GRANT SELECT, UPDATE ON comm.channels TO "+role+"; GRANT SELECT ON crm.leads TO "+role); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `ALTER TABLE comm.channels ENABLE ROW LEVEL SECURITY;
+   CREATE POLICY contact_tenant_scope ON comm.channels USING
+    (tenant_id::text = current_setting('request.jwt.claims', true)::jsonb->'app_metadata'->>'tenant_id');`); err != nil {
+			t.Fatal(err)
+		}
+		appURL, err := url.Parse(uri)
+		if err != nil {
+			t.Fatal(err)
+		}
+		appURL.User = url.UserPassword(role, password)
+		scopedDB, err := database.ConnectPostgres(ctx, config.DatabaseConfig{URI: appURL.String(), ServiceURI: uri, MaxPoolSize: 2, MinPoolSize: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer scopedDB.Close()
+		scopedRepo := NewMessagePostgresRepository(scopedDB)
+		portalCtx := pkgcontext.WithTenantID(pkgcontext.WithAccountID(ctx, contaDoPortal), contaDoPortal)
+		// The application pool is genuinely blocked by the portal token's tenant.
+		if _, err := scopedRepo.GetChannel(portalCtx, canalDoIncidente.ID, tenantDaImobiliaria); err == nil {
+			t.Fatal("fixture bypasses RLS")
+		}
+		channels, err := scopedRepo.ListChannelsByParticipant(portalCtx, "", []string{contaDoPortal, leadDoCliente})
+		if err != nil || len(channels) != 2 {
+			t.Fatalf("participant discovery under RLS: %v %v", channels, err)
+		}
+		ch, err := scopedRepo.GetChannelForParticipant(portalCtx, canalDoIncidente.ID, []string{contaDoPortal, leadDoCliente})
+		if err != nil || ch.ID != canalDoIncidente.ID {
+			t.Fatalf("participant lookup under RLS: %+v %v", ch, err)
+		}
+		if _, err := scopedRepo.GetChannelForParticipant(portalCtx, canalDeOutroCliente.ID, []string{contaDoPortal, leadDoCliente}); err == nil {
+			t.Fatal("other client's channel disclosed")
+		}
+		channelCtx := pkgcontext.WithTenantID(portalCtx, tenantDaImobiliaria)
+		if _, err := scopedRepo.GetChannel(channelCtx, canalDoIncidente.ID, tenantDaImobiliaria); err != nil {
+			t.Fatalf("authorized channel scope: %v", err)
+		}
+	})
+
 }

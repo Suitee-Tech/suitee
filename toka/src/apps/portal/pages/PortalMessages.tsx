@@ -1,3 +1,5 @@
+import { useSearchParams } from "react-router";
+import { PortalContactChooser } from "../components/PortalContactChooser";
 import { getMediaUrl } from '../../../shared/media';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -70,6 +72,8 @@ function formatFileSize(size?: number) {
 }
 
 export function PortalMessages() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedChannel = searchParams.get("channel");
   const goBack = usePortalBack("/portal");
   const {
     channels,
@@ -111,7 +115,7 @@ export function PortalMessages() {
   const [channelSearch, setChannelSearch] = useState('');
   const [messageSearch, setMessageSearch] = useState('');
   const [showMessageSearch, setShowMessageSearch] = useState(false);
-  const [showMobileChannels, setShowMobileChannels] = useState(false);
+  const [showMobileChannels, setShowMobileChannels] = useState(searchParams.get("contact") === "1");
   const [viewer, setViewer] = useState<{ url: string; title: string; contentType?: string } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -158,12 +162,21 @@ export function PortalMessages() {
   }, [messages]);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const channelId = params.get('channel');
-    if (!channelId || channels.length === 0) return;
-    const target = channels.find((channel) => channel.id === channelId);
-    if (target && target.id !== activeChannel?.id) setActiveChannel(target);
-  }, [activeChannel?.id, channels, setActiveChannel]);
+    if (!requestedChannel) return;
+    const target = channels.find((channel) => channel.id === requestedChannel);
+    if (target && target.id !== activeChannel?.id) {
+      setActiveChannel(target);
+      setShowMobileChannels(false);
+    }
+  }, [requestedChannel, channels, setActiveChannel, activeChannel?.id]);
+
+  useEffect(() => {
+    if (requestedChannel) void refreshChannels().catch(() => {});
+  }, [requestedChannel, refreshChannels]);
+
+  useEffect(() => {
+    if (searchParams.get('contact') === '1') setShowMobileChannels(true);
+  }, [searchParams]);
 
   useEffect(() => {
     setInput('');
@@ -178,9 +191,7 @@ export function PortalMessages() {
   const selectChannel = (channel: Channel) => {
     setActiveChannel(channel);
     setShowMobileChannels(false);
-    const url = new URL(window.location.href);
-    url.searchParams.set('channel', channel.id);
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    setSearchParams({ channel: channel.id }, { replace: true });
   };
 
   const handleInputChange = (value: string) => {
@@ -381,13 +392,14 @@ export function PortalMessages() {
       </div>
 
       <div className="flex-1 overflow-y-auto">
+        <PortalContactChooser onOpened={() => setShowMobileChannels(false)} />
         {isLoadingChannels && channels.length === 0 ? (
           <div className="flex justify-center py-16"><Loader2 className="size-6 animate-spin text-primary-500" /></div>
         ) : filteredChannels.length === 0 ? (
           <PortalEmpty
             icon={MessageSquare}
             title={channelSearch ? 'Nenhuma conversa encontrada' : 'Nenhuma conversa disponível'}
-            description={channelSearch ? 'Tente buscar por outro termo.' : 'Quando a equipe iniciar um atendimento, ele aparecerá aqui.'}
+            description={channelSearch ? 'Tente buscar por outro termo.' : 'Use Falar com a imobiliária para iniciar uma conversa.'}
             className="border-0 py-14 shadow-none"
           />
         ) : (
@@ -893,9 +905,10 @@ export function PortalMessages() {
               <div className="mb-4 flex size-16 items-center justify-center rounded-2xl bg-primary-50 text-primary-500"><MessageSquare className="size-8" /></div>
               <h2 className="text-lg font-bold text-foreground">Suas conversas</h2>
               <p className="mt-1 max-w-sm text-sm text-muted-foreground">Selecione uma conversa para falar com a imobiliária e acompanhar seu atendimento.</p>
-              {channels.length > 0 && (
-                <Button type="button" variant="outline" onClick={() => setShowMobileChannels(true)} className="mt-5 md:hidden">Ver conversas</Button>
-              )}
+              <Button type="button" variant="outline" onClick={() => {
+                setShowMobileChannels(true);
+                if (!channels.length) setSearchParams({ contact: '1' }, { replace: true });
+              }} className="mt-5 md:hidden">{channels.length ? 'Ver conversas' : 'Falar com a imobiliária'}</Button>
             </div>
           )}
         </main>

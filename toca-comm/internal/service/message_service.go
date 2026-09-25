@@ -70,6 +70,10 @@ func (s *MessageService) CreateChannel(ctx context.Context, name string, channel
 		participants = append(participants, senderID)
 	}
 
+	if channelType == message.ChannelTypeDirect && len(participants) > 1 {
+		return s.EnsureDirectChannel(ctx, tenantID, name, participants)
+	}
+
 	ch := message.NewChannel(tenantID, name, channelType, senderID, participants)
 	ch.EntityID = entityID
 	ch.EntityType = entityType
@@ -86,33 +90,43 @@ func (s *MessageService) CreateChannel(ctx context.Context, name string, channel
 }
 
 func (s *MessageService) EnsureChannelForDeal(ctx context.Context, tenantID, dealID string, participants []string) (*message.Channel, error) {
-	// First check if channel exists
-	channels, err := s.repo.ListChannels(ctx, tenantID, "", dealID)
+	if tenantID == "" || dealID == "" {
+		return nil, errors.New("tenant and deal IDs are required")
+	}
+	ctx = pkgcontext.WithTenantID(ctx, tenantID)
+	participants, err := s.canonicalParticipants(ctx, tenantID, participants)
 	if err != nil {
 		return nil, err
 	}
 
-	for _, ch := range channels {
-		if ch.Type == message.ChannelTypeDeal {
-			// Ensure participants
-			needsUpdate := false
-			currentParticipants := make(map[string]bool)
-			for _, p := range ch.Participants {
-				currentParticipants[p] = true
-			}
-
-			for _, p := range participants {
-				if !currentParticipants[p] {
-					ch.Participants = append(ch.Participants, p)
-					needsUpdate = true
-				}
-			}
-
-			if needsUpdate {
-				_ = s.repo.UpdateChannelParticipants(ctx, ch.ID, ch.TenantID, ch.Participants)
-			}
-			return ch, nil
+	// A tenant's channel list is participant-scoped; an empty account cannot
+	// find the deal's channel. Resolve its explicit reference instead.
+	existing, err := s.repo.GetChannelByReference(ctx, tenantID, dealID, "deal")
+	if err != nil && !errors.Is(err, message.ErrChannelNotFound) {
+		return nil, err
+	}
+	if existing != nil {
+		changed := false
+		present := make(map[string]bool)
+		for _, p := range existing.Participants {
+			present[p] = true
 		}
+		for _, p := range participants {
+			if !present[p] {
+				existing.Participants = append(existing.Participants, p)
+				present[p] = true
+				changed = true
+			}
+		}
+		if changed {
+			if err := s.repo.UpdateChannelParticipants(ctx, existing.ID, tenantID, existing.Participants); err != nil {
+				return nil, err
+			}
+			if s.hub != nil {
+				s.hub.BroadcastEvent(tenantID, existing.Participants, "channel_created", existing)
+			}
+		}
+		return existing, nil
 	}
 
 	// Create new channel
@@ -123,6 +137,10 @@ func (s *MessageService) EnsureChannelForDeal(ctx context.Context, tenantID, dea
 
 	if err := s.repo.CreateChannel(ctx, ch); err != nil {
 		return nil, err
+	}
+
+	if s.hub != nil {
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "channel_created", ch)
 	}
 
 	return ch, nil
@@ -221,6 +239,15 @@ func (s *MessageService) EnsureChannelForSupport(ctx context.Context, tenantID, 
 // participantes (ex. cliente + corretor). Se já existir um canal "direct"
 // com exatamente os mesmos participantes (em qualquer ordem), retorna ele.
 func (s *MessageService) EnsureDirectChannel(ctx context.Context, tenantID string, name string, participants []string) (*message.Channel, error) {
+	if tenantID == "" {
+		return nil, errors.New("tenant ID is required")
+	}
+	ctx = pkgcontext.WithTenantID(ctx, tenantID)
+	var err error
+	participants, err = s.canonicalParticipants(ctx, tenantID, participants)
+	if err != nil {
+		return nil, err
+	}
 	if len(participants) == 0 {
 		return nil, errors.New("participants are required")
 	}
@@ -238,8 +265,22 @@ func (s *MessageService) EnsureDirectChannel(ctx context.Context, tenantID strin
 
 	// Reutiliza o canal direct já existente entre os MESMOS participantes
 	// (mesmo corretor + mesmo cliente) — não cria um canal por sessão.
-	if existing, ferr := s.repo.FindDirectChannel(ctx, participants); ferr == nil && existing != nil {
+	existing, err := s.repo.FindDirectChannel(ctx, tenantID, participants)
+	if err == nil && existing != nil {
+		for _, p := range existing.Participants {
+			canonical, resolveErr := s.canonicalParticipant(ctx, tenantID, p)
+			if resolveErr != nil {
+				return nil, resolveErr
+			}
+			if canonical != p {
+				s.healParticipantIdentity(ctx, existing, p, canonical)
+			}
+		}
+		s.enrichChannels(ctx, []*message.Channel{existing})
 		return existing, nil
+	}
+	if err != nil && !errors.Is(err, message.ErrChannelNotFound) {
+		return nil, err
 	}
 
 	ch := message.NewChannel(tenantID, name, message.ChannelTypeDirect, senderID, participants)
@@ -273,6 +314,17 @@ func (s *MessageService) ListChannelsByParticipant(ctx context.Context, tenantID
 	if err != nil {
 		return nil, err
 	}
+	for _, ch := range channels {
+		for _, p := range ch.Participants {
+			for _, identity := range identities {
+				if p == identity && p != accountID {
+					s.healParticipantIdentity(ctx, ch, p, accountID)
+					break
+				}
+			}
+		}
+	}
+
 	s.enrichChannels(ctx, channels)
 	return channels, nil
 }
@@ -355,7 +407,7 @@ func (s *MessageService) healParticipantIdentity(ctx context.Context, ch *messag
 	if ch == nil || leadID == "" || accountID == "" || ch.TenantID == "" {
 		return
 	}
-	if err := s.repo.ReplaceChannelParticipant(ctx, ch.ID, ch.TenantID, leadID, accountID); err != nil {
+	if err := s.repo.ReplaceChannelParticipant(pkgcontext.WithTenantID(ctx, ch.TenantID), ch.ID, ch.TenantID, leadID, accountID); err != nil {
 		// 0 linhas = o canal não nomeia mais o lead (cura concorrente ou já
 		// feita): a cópia em memória ainda precisa acompanhar o banco.
 		if !errors.Is(err, message.ErrChannelNotFound) {
@@ -447,6 +499,7 @@ func (s *MessageService) GetChannel(ctx context.Context, channelID string) (*mes
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return nil, err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	// Self-healing: ensure creator is in participants
 	hasCreator := false
@@ -517,14 +570,15 @@ func (s *MessageService) UpdateChannel(ctx context.Context, channelID string, up
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return nil, err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
-	updated, err := s.repo.UpdateChannel(ctx, channelID, tenantID, updates)
+	updated, err := s.repo.UpdateChannel(ctx, channelID, ch.TenantID, updates)
 	if err != nil {
 		return nil, err
 	}
 
 	if s.hub != nil {
-		s.hub.BroadcastEvent(tenantID, ch.Participants, "channel_updated", map[string]interface{}{
+		s.hub.BroadcastEvent(ch.TenantID, ch.Participants, "channel_updated", map[string]interface{}{
 			"channel_id": channelID,
 		})
 	}
@@ -548,6 +602,7 @@ func (s *MessageService) EditMessage(ctx context.Context, channelID, messageID, 
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return nil, err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	msg, err := s.repo.GetMessage(ctx, messageID, ch.TenantID, senderID)
 	if err != nil {
@@ -592,6 +647,7 @@ func (s *MessageService) DeleteMessage(ctx context.Context, channelID, messageID
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	msg, err := s.repo.GetMessage(ctx, messageID, ch.TenantID, senderID)
 	if err != nil {
@@ -669,6 +725,7 @@ func (s *MessageService) SendMessage(ctx context.Context, channelID, content str
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return nil, err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 	if ch.Status == message.ChannelStatusClosed {
 		return nil, errors.New("channel is closed")
 	}
@@ -792,6 +849,7 @@ func (s *MessageService) GetMessages(ctx context.Context, channelID string, limi
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return nil, 0, err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	// Usa sempre o tenant do canal p/ listar (chamador pode ter tenant diferente).
 	tenantID = ch.TenantID
@@ -834,6 +892,7 @@ func (s *MessageService) MarkRead(ctx context.Context, channelID string) error {
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	tenantID = ch.TenantID
 	if err := s.repo.MarkMessagesAsRead(ctx, channelID, tenantID, userID); err != nil {
@@ -863,6 +922,7 @@ func (s *MessageService) AddReaction(ctx context.Context, channelID, messageID, 
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	msg, err := s.repo.GetMessage(ctx, messageID, ch.TenantID, userID)
 	if err != nil {
@@ -938,6 +998,7 @@ func (s *MessageService) UploadAttachment(ctx context.Context, channelID string,
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return nil, err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	// Upload to storage
 	bucket := "toca-message-attachments"
@@ -970,6 +1031,7 @@ func (s *MessageService) GetAttachmentDownloadURL(ctx context.Context, channelID
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return "", err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	storageURL, err := s.storage.GetPresignedURL(ctx, "toca-message-attachments", attachmentID, 15*time.Minute)
 	if err != nil {
@@ -1020,6 +1082,7 @@ func (s *MessageService) SearchMessages(ctx context.Context, query, channelID, h
 		if err := s.checkParticipant(ctx, ch); err != nil {
 			return nil, 0, err
 		}
+		ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 		effectiveTenantID = ch.TenantID
 		channelIDs = []string{channelID}
 	} else {
@@ -1054,6 +1117,7 @@ func (s *MessageService) TogglePinMessage(ctx context.Context, channelID, messag
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	if err := s.repo.UpdateMessagePinStatus(ctx, messageID, ch.TenantID, userID, pin); err != nil {
 		return err
@@ -1139,6 +1203,7 @@ func (s *MessageService) TogglePinChannel(ctx context.Context, channelID string,
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	return s.repo.UpdateChannelPinned(ctx, channelID, ch.TenantID, userID, pin)
 }
@@ -1158,6 +1223,7 @@ func (s *MessageService) ToggleMuteChannel(ctx context.Context, channelID string
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	return s.repo.UpdateChannelMuted(ctx, channelID, ch.TenantID, userID, mute)
 }
@@ -1226,6 +1292,7 @@ func (s *MessageService) RemoveReaction(ctx context.Context, channelID, messageI
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	tenantID = ch.TenantID
 	msg, err := s.repo.GetMessage(ctx, messageID, tenantID, userID)
@@ -1292,6 +1359,7 @@ func (s *MessageService) SendTyping(ctx context.Context, channelID string) error
 	if err := s.checkParticipant(ctx, ch); err != nil {
 		return err
 	}
+	ctx = pkgcontext.WithTenantID(ctx, ch.TenantID)
 
 	if s.hub != nil {
 		s.hub.BroadcastEvent(ch.TenantID, ch.Participants, "typing", map[string]interface{}{
