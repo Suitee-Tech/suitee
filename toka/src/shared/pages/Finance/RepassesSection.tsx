@@ -97,6 +97,8 @@ export function RepassesSection({
     : presentation.status;
  return {
  id: tr.id,
+ type: 'repasse',
+ categoria: 'Repasse',
  prop: contract?.client || tr.owner_id || 'Proprietário',
  imovel: contract?.property_title || tr.property_id || 'Imóvel',
  modalidade: origin.label,
@@ -111,6 +113,10 @@ export function RepassesSection({
    : tr.admin_fee_amount + tr.maintenance_deductions + tr.other_deductions,
  liquido: tr.net_amount,
  data: tr.processed_at ? formatISODateBR(tr.processed_at) : (mappedStatus === 'Concluído' ? formatISODateBR(tr.updated_at) : '-'),
+ _beneficiaryLabel: contract?.client || tr.owner_id || 'Proprietário não identificado',
+ _beneficiaryKind: 'Proprietário',
+ _expectedDueAt: undefined,
+ _settledAt: tr.processed_at,
  sortDate: tr.created_at.split('T')[0],
  status: mappedStatus,
  _transferId: tr.id,
@@ -138,6 +144,8 @@ export function RepassesSection({
 
  return {
  id: tx.id,
+ type: 'repasse',
+ categoria: 'Repasse legado',
  prop: contract?.client || 'Proprietário não identificado',
  imovel: contract?.property_title || 'Imóvel avulso',
  modalidade: getOwnerTransferOrigin({}, contract?.type).label,
@@ -150,6 +158,10 @@ export function RepassesSection({
  taxa: taxa,
  liquido: valorLiquido,
  data: canonicalStatus === 'pago' ? formatISODateBR(((tx as any).paymentDate || tx.date)) : '-',
+ _beneficiaryLabel: contract?.client || 'Proprietário não identificado',
+ _beneficiaryKind: 'Proprietário',
+ _expectedDueAt: (tx as any).dueDate || (tx as any).due_date,
+ _settledAt: canonicalStatus === 'pago' ? ((tx as any).paymentDate || tx.date) : undefined,
  sortDate: tx.date,
  status: legacyStatus,
  _transferId: null as string | null,
