@@ -24,7 +24,7 @@ export function financeListBucket(status: string | null | undefined): FinanceLis
   if (["em atraso", "vencido", "atrasado", "overdue"].includes(s)) return "overdue";
   if (
     ["pago", "processado", "concluído", "concluido", "cancelado", "cancelada",
-     "revertido", "reversado", "reversada", "sem saldo"].includes(s)
+     "revertido", "reversado", "reversada", "sem saldo", "liquidado sem saldo"].includes(s)
   ) return "done";
   // pendente, parcial, aprovado e demais estados abertos
   return "upcoming";

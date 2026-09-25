@@ -2945,13 +2945,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/transfer/transfer.go": {
-    "mtime": 1789766527.418384,
-    "ast_hash": "9a845f5144198e559c0a544ade641197",
+    "mtime": 1790357298.138875,
+    "ast_hash": "16dc0e1e7bc5960487fffff51d4b0e26",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/transfer/transfer_test.go": {
-    "mtime": 1788972292.8499348,
-    "ast_hash": "239681366c51b8b10c80d07b81931dd0",
+    "mtime": 1790357230.833687,
+    "ast_hash": "d7f20493197f52930074e0598ad54be5",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/utility_account/repository.go": {
@@ -3525,8 +3525,8 @@
     "semantic_hash": "b3437ad452da2682827b9531a95b59ba"
   },
   "toca-financial/internal/services/transfer_service.go": {
-    "mtime": 1789818032.8591387,
-    "ast_hash": "288117da54ab8cd6e1cd451605f5d40d",
+    "mtime": 1790357298.2115812,
+    "ast_hash": "396b693ebfe4fb5e844430b50921f9c6",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/utility_account_service.go": {
@@ -10145,8 +10145,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/RepassesSection.tsx": {
-    "mtime": 1790354717.0681586,
-    "ast_hash": "ce4ce90911cefd206e43e737125debce",
+    "mtime": 1790357230.9934537,
+    "ast_hash": "7450b84651b00ccd3ce4d129aaa176f9",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/presentation.test.ts": {
@@ -10935,8 +10935,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/transfer_payment_gate_test.go": {
-    "mtime": 1789718415.7950213,
-    "ast_hash": "208b1f4705d1ff67b0654e12aa8aed6c",
+    "mtime": 1790357230.9223301,
+    "ast_hash": "682ca597b70a3cdfb69e897bedaa60b5",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260810_232115_revise_o_fluxo_financeiro_de_ponta_a_ponta_para_co.md": {
@@ -11980,13 +11980,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/listGroups.test.ts": {
-    "mtime": 1788465854.852112,
-    "ast_hash": "7781c69c25ae79b473e6bc262826b0f4",
+    "mtime": 1790357231.1395183,
+    "ast_hash": "420147a9ae6139b9560a23b97070e41c",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/listGroups.tsx": {
-    "mtime": 1788465845.1947367,
-    "ast_hash": "ae5a0ab7fad5fe824d9ade5dd1a4cbac",
+    "mtime": 1790357231.0697696,
+    "ast_hash": "0b8f3a0254eddac8f8991f7b4f60c4da",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/PainelFinanceiroPage.tsx": {
@@ -12115,8 +12115,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/RepassesSection.test.tsx": {
-    "mtime": 1788781430.1083941,
-    "ast_hash": "72d16b2fa68e6f41b472e31c04fc7681",
+    "mtime": 1790357231.2139866,
+    "ast_hash": "b32d4eef6b802f6b4f317d36b072adc9",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/TransactionDetailSlideover.test.tsx": {
@@ -15107,6 +15107,11 @@
   "toka/src/shared/components/finance/FinancialPartyTimeline.tsx": {
     "mtime": 1790355039.941097,
     "ast_hash": "ec266f4672ad894e0b2993e2723ca80a",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260925143000_settle_zero_owner_transfers.sql": {
+    "mtime": 1790357298.2830431,
+    "ast_hash": "222b4ac45705ec571a1e10a827007d34",
     "semantic_hash": ""
   }
 }

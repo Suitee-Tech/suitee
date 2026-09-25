@@ -88,8 +88,10 @@ export function RepassesSection({
  const contract = contracts.find(c => c.id === tr.contract_id);
  const presentation = getOwnerTransferPresentation(tr);
  const origin = getOwnerTransferOrigin(tr, contract?.type);
- const mappedStatus = tr.net_amount <= 0
-  ? 'Sem saldo'
+ const mappedStatus = tr.net_amount <= 0 && presentation.status === 'Processado'
+  ? 'Liquidado sem saldo'
+  : tr.net_amount <= 0
+   ? 'Sem saldo'
   : presentation.status === 'Processado'
    ? 'Concluído'
    : presentation.status === 'Cancelado'
@@ -371,7 +373,7 @@ export function RepassesSection({
  </Button>
  {repasseStatusOpen && (
  <div className="absolute top-full right-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
- {['Todos', 'Pendente', 'Aprovado', 'Concluído', 'A apurar', 'Sem saldo', 'Encerrado'].map(s => (
+ {['Todos', 'Pendente', 'Aprovado', 'Concluído', 'Liquidado sem saldo', 'A apurar', 'Sem saldo', 'Encerrado'].map(s => (
  <Button
  key={s}
  variant="ghost"
@@ -437,7 +439,7 @@ export function RepassesSection({
  </td>
  <td className="px-6 py-4 text-sm font-bold text-foreground">
   {formatCurrency(item.liquido)}
-  {item.status === 'Sem saldo' && <span className="mt-1 block text-[11px] font-normal text-muted-foreground">Nada a transferir nesta competência</span>}
+  {(item.status === 'Sem saldo' || item.status === 'Liquidado sem saldo') && <span className="mt-1 block text-[11px] font-normal text-muted-foreground">Nada a transferir nesta competência</span>}
  </td>
  <td className="px-6 py-4 text-sm text-muted-foreground">
  {item._ownerBalance ? (
@@ -456,6 +458,7 @@ export function RepassesSection({
  "px-2.5 py-1 text-caption font-bold rounded-full",
  item.status === 'Concluído' ? "bg-primary-900 text-white" :
  item.status === 'Aprovado' ? "bg-status-ok-soft text-status-ok" :
+ item.status === 'Liquidado sem saldo' ? "bg-status-ok-soft text-status-ok" :
  item.status === 'Sem saldo' || item.status === 'Encerrado' ? "bg-muted text-muted-foreground" :
  "bg-status-warning-soft text-status-warning"
  )}>
