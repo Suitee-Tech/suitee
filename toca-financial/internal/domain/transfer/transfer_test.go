@@ -81,6 +81,48 @@ func TestProcess_requiresApproved(t *testing.T) {
 	}
 }
 
+func TestSettleIfNoPayableBalance_closesZeroWithoutApprovalOrCash(t *testing.T) {
+	tr := New("c-1", "o-1", "p-1", "t-1", "2026-10", 3200, 100, 0, 0, nil, "")
+	settledAt := tr.CreatedAt.Add(time.Minute)
+
+	if !tr.SettleIfNoPayableBalance(settledAt) {
+		t.Fatal("expected a zero transfer to settle automatically")
+	}
+	if tr.Status != StatusProcessed || tr.ProcessedAt == nil || !tr.ProcessedAt.Equal(settledAt) || tr.ProcessedBy != "system" {
+		t.Fatalf("automatic settlement not recorded: %+v", tr)
+	}
+	if tr.ApprovedAt != nil || tr.ApprovedBy != "" {
+		t.Fatalf("zero settlement must not invent an approval: %+v", tr)
+	}
+	last := tr.History[len(tr.History)-1]
+	if last.Action != "processed" || last.Actor != "system" || last.Note == "" {
+		t.Fatalf("expected auditable automatic settlement history, got %+v", last)
+	}
+	if tr.SettleIfNoPayableBalance(settledAt.Add(time.Minute)) {
+		t.Fatal("automatic settlement must be idempotent")
+	}
+}
+
+func TestSettleIfNoPayableBalance_keepsReservedObligationOpen(t *testing.T) {
+	tr := New("c-1", "o-1", "p-1", "t-1", "2026-10", 1000, 0, 0, 0, nil, "")
+	balance, err := NewOwnerBalance(100000, 100000, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.SetAllocatedOwnerBalance(balance, 0); err != nil {
+		t.Fatal(err)
+	}
+	if tr.NetAmount != 0 {
+		t.Fatalf("fixture must have zero available balance, got %.2f", tr.NetAmount)
+	}
+	if tr.SettleIfNoPayableBalance(time.Now()) {
+		t.Fatal("reserved obligation must stay open until its managed bills settle")
+	}
+	if tr.Status != StatusPending {
+		t.Fatalf("reserved obligation changed status to %s", tr.Status)
+	}
+}
+
 func TestOwnerBalance_AvailableIsDerived(t *testing.T) {
 	b, err := NewOwnerBalance(5000, 1000, 500)
 	if err != nil {
