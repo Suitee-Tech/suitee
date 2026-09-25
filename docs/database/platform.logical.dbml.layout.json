@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "positions": {
+    "table-ai.conversations": {
+      "x": 11.5,
+      "y": 1382
+    },
+    "table-ai.messages": {
+      "x": 0,
+      "y": 1074
+    },
+    "table-ai.tool_invocations": {
+      "x": 700.25,
+      "y": 1059
+    },
+    "table-calendar.appointments": {
+      "x": 2506.25,
+      "y": 706
+    },
+    "table-comm.channels": {
+      "x": 291.25,
+      "y": 1750
+    },
+    "table-comm.inapp_notifications": {
+      "x": 261.5,
+      "y": 1382
+    },
+    "table-comm.messages": {
+      "x": 555.5,
+      "y": 1352
+    },
+    "table-core.partnerships": {
+      "x": 2278.25,
+      "y": 1397
+    },
+    "table-core.properties": {
+      "x": 3691.25,
+      "y": 2028
+    },
+    "table-crm.brokers": {
+      "x": 4595.5,
+      "y": 2028
+    },
+    "table-crm.leads": {
+      "x": 4939.5,
+      "y": 1044
+    },
+    "table-deal.contracts": {
+      "x": 4064.25,
+      "y": 1322
+    },
+    "table-deal.deals": {
+      "x": 4112,
+      "y": 1660
+    },
+    "table-deal.documents": {
+      "x": 1112.25,
+      "y": 1059
+    },
+    "table-financial.charges": {
+      "x": 5435.5,
+      "y": 691
+    },
+    "table-financial.collections": {
+      "x": 1379.25,
+      "y": 1074
+    },
+    "table-financial.commissions": {
+      "x": 4020.5,
+      "y": 676
+    },
+    "table-financial.journal_entries": {
+      "x": 1649.25,
+      "y": 1044
+    },
+    "table-financial.managed_bills": {
+      "x": 5691.75,
+      "y": 0
+    },
+    "table-financial.partner_royalties": {
+      "x": 2099.25,
+      "y": 1044
+    },
+    "table-financial.payout_orders": {
+      "x": 3525,
+      "y": 1074
+    },
+    "table-financial.rental_charge_configs": {
+      "x": 2548.25,
+      "y": 1059
+    },
+    "table-financial.rentals": {
+      "x": 5147.5,
+      "y": 676
+    },
+    "table-financial.sale_billing_plan_drafts": {
+      "x": 974.25,
+      "y": 1382
+    },
+    "table-financial.transactions": {
+      "x": 4449.75,
+      "y": 1044
+    },
+    "table-financial.transfer_deduction_claims": {
+      "x": 4532,
+      "y": 45
+    },
+    "table-financial.transfers": {
+      "x": 4574.5,
+      "y": 338
+    },
+    "table-financial.utility_accounts": {
+      "x": 2918.25,
+      "y": 1059
+    },
+    "table-ops.inspections": {
+      "x": 3845,
+      "y": 1720
+    },
+    "table-ops.keys": {
+      "x": 1984.75,
+      "y": 1735
+    },
+    "table-ops.maintenance": {
+      "x": 5159.25,
+      "y": 338
+    },
+    "table-ops.suppliers": {
+      "x": 4830.5,
+      "y": 766
+    },
+    "table-ops.tickets": {
+      "x": 1348.25,
+      "y": 1352
+    },
+    "table-signature.envelopes": {
+      "x": 3228.25,
+      "y": 1059
+    },
+    "table-toca_auth.accounts": {
+      "x": 728.5221592636482,
+      "y": 2002.6735897753663
+    },
+    "table-toca_auth.credentials": {
+      "x": 1678.25,
+      "y": 1382
+    },
+    "table-toca_auth.user_preferences": {
+      "x": 1948.25,
+      "y": 1397
+    }
+  }
+}

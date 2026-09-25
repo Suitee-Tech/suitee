@@ -23,6 +23,7 @@ Esta seção descreve como a plataforma foi desenhada, as escolhas tecnológicas
 - **[Auditoria de Consistência e Confiabilidade Enterprise](./architecture/data-consistency-audit.md)**: snapshot histórico de maio, com adendo de estado atual para os achados de projeções, eventos e RLS.
 - **[Inventário gerado de rotas e eventos](./architecture/generated/routes-events.md)**: snapshot produzido pelo checker versionado a partir do código atual; o workflow correspondente volta a protegê-lo quando o Actions estiver operacional.
 - **[Contratos de integrações externas](./architecture/external-integration-contracts.md)**: providers, timeouts, circuit breakers, testes locais e lacunas de homologação.
+- **[Schemas e relacionamentos em DBML](./database/README.md)**: modelo físico completo, visão lógica dos vínculos JSONB e inventário por schema.
 - **[Arquitetura de Storage e Banco de Dados](./architecture/storage.md)**: Postgres (local ou Supabase Postgres) com JSONB + RLS (quando aplicável) e armazenamento via provider (Supabase Storage opcional, MinIO em dev/local).
 - **[Permissões (RBAC)](./architecture/permissions.md)**: Como o catálogo de permissões e o middleware se conectam.
 - **[Política de aprovação de deals](../toca-deal/docs/approval-policy.md)**: contrato versionado por tenant, cache/fallback, APIs e eventos de auditoria.
