@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "positions": {
+    "table-toca_auth.accounts": {
+      "x": 0,
+      "y": 0
+    },
+    "table-toca_auth.credentials": {
+      "x": 520,
+      "y": 0
+    },
+    "table-toca_auth.user_preferences": {
+      "x": 0,
+      "y": 264
+    },
+    "table-comm.channels": {
+      "x": 0,
+      "y": 616
+    },
+    "table-comm.inapp_notifications": {
+      "x": 520,
+      "y": 616
+    },
+    "table-comm.messages": {
+      "x": 0,
+      "y": 880
+    },
+    "table-ai.conversations": {
+      "x": 0,
+      "y": 1328
+    },
+    "table-ai.messages": {
+      "x": 520,
+      "y": 1328
+    },
+    "table-ai.tool_invocations": {
+      "x": 0,
+      "y": 1592
+    }
+  }
+}
