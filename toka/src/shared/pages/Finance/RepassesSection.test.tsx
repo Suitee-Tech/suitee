@@ -99,6 +99,23 @@ describe("RepassesSection", () => {
     expect(onProcess).toHaveBeenCalledWith("transfer-1", approved);
   });
 
+  it("mostra o repasse zero processado como liquidado e sem ação de baixa", () => {
+    renderSection({
+      transfers: [transfer({
+        status: "PROCESSED",
+        net_amount: 0,
+        processed_at: "2026-09-25T14:17:00Z",
+        processed_by: "system",
+        owner_balance: { total_cents: 0, reserved_cents: 0, blocked_cents: 0, available_cents: 0 },
+      })],
+    });
+
+    expect(screen.getByText("Liquidado sem saldo")).toBeInTheDocument();
+    expect(screen.getByText("Nada a transferir nesta competência")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Aprovar" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Processar" })).not.toBeInTheDocument();
+  });
+
   it("não permite baixa nem edição de um espelho legado sem vínculo", () => {
     renderSection({ transactions: [legacyTransfer] });
 

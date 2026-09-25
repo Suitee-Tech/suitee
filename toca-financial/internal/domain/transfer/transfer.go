@@ -223,6 +223,48 @@ func (t *OwnerTransfer) ProcessWithProof(actor, actorLabel, proofURL, note strin
 	return nil
 }
 
+// HasNoPayableBalance reports that this transfer has no cash payable to the
+// owner and no reserved obligation still waiting for its own settlement. A
+// zero available balance alone is not enough: when ReservedCents is positive,
+// managed bills can still consume or release that reserve.
+func (t *OwnerTransfer) HasNoPayableBalance() bool {
+	if t == nil || amountToCents(t.NetAmount) != 0 {
+		return false
+	}
+	if t.OwnerBalance == nil {
+		return true
+	}
+	return t.OwnerBalance.AvailableCents() == 0 && t.OwnerBalance.ReservedCents == 0
+}
+
+// SettleIfNoPayableBalance closes a system-generated zero transfer without
+// inventing a bank payment or settlement journal. The row remains available
+// for economic history, but no longer participates in pending approvals or
+// payouts. It returns true only when it performs the transition.
+func (t *OwnerTransfer) SettleIfNoPayableBalance(at time.Time) bool {
+	if t == nil || (t.Status != StatusPending && t.Status != StatusApproved) || !t.HasNoPayableBalance() {
+		return false
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	if at.Before(t.CreatedAt) {
+		at = t.CreatedAt
+	}
+	t.Status = StatusProcessed
+	t.ProcessedAt = &at
+	t.ProcessedBy = "system"
+	t.UpdatedAt = at
+	t.History = append(t.History, HistoryEntry{
+		At:         at,
+		Action:     "processed",
+		Actor:      "system",
+		ActorLabel: "Sistema",
+		Note:       "Liquidado automaticamente sem saldo a repassar.",
+	})
+	return true
+}
+
 // Cancel voids an unbanked transfer (PENDING or APPROVED). A PROCESSED
 // transfer is a cash movement already completed and cannot be cancelled
 // here — it requires an explicit estorno of the owner settlement.
