@@ -17,6 +17,7 @@ interface ApiAppointmentRaw {
   property_id?: string;
   agent?: string;
   agent_id?: string;
+  visibility?: "team" | "private";
   customer_account_id?: string;
   deal_id?: string;
   status: string;
@@ -40,6 +41,8 @@ export interface ApiAppointment {
   propertyId?: string;
   agent?: string;
   agentId?: string;
+  agentName?: string;
+  visibility?: "team" | "private";
   customerAccountId?: string;
   dealId?: string;
   requestedByClient?: boolean;
@@ -67,6 +70,7 @@ export interface CreateAppointmentDTO {
   priority?: string;
   description?: string;
   status?: string;
+  visibility?: "team" | "private";
 }
 
 export interface UpdateAppointmentDTO {
@@ -86,6 +90,7 @@ export interface UpdateAppointmentDTO {
   priority?: string;
   description?: string;
   status?: string;
+  visibility?: "team" | "private";
 }
 
 function fromApi(raw: ApiAppointmentRaw): ApiAppointment {
@@ -105,6 +110,8 @@ function fromApi(raw: ApiAppointmentRaw): ApiAppointment {
     propertyId: raw.property_id,
     agent: raw.agent,
     agentId: raw.agent_id,
+    agentName: raw.agent,
+    visibility: raw.visibility,
     customerAccountId: raw.customer_account_id,
     dealId: raw.deal_id,
     requestedByClient: Boolean(raw.customer_account_id || (raw.lead_id && /^Portal/i.test(raw.agent ?? ""))),
@@ -133,17 +140,19 @@ function toApiPayload(data: CreateAppointmentDTO | UpdateAppointmentDTO): Record
   if (data.leadId !== undefined) payload.lead_id = data.leadId;
   if (data.description !== undefined) payload.description = data.description;
   if ((data as UpdateAppointmentDTO).status !== undefined) payload.status = (data as UpdateAppointmentDTO).status;
+  if (data.visibility !== undefined) payload.visibility = data.visibility;
   return payload;
 }
 
 class CalendarService {
   private readonly baseUrl = "/appointments";
 
-  async getAll(params?: { startDate?: string; endDate?: string; agentId?: string }, options: { signal?: AbortSignal } = {}) {
+  async getAll(params?: { startDate?: string; endDate?: string; agentId?: string; scope?: "mine" | "team" }, options: { signal?: AbortSignal } = {}) {
     const snakeParams: Record<string, string> = {};
     if (params?.startDate) snakeParams.start_date = params.startDate;
     if (params?.endDate) snakeParams.end_date = params.endDate;
     if (params?.agentId) snakeParams.agent_id = params.agentId;
+    if (params?.scope === "team") snakeParams.scope = "team";
     const items = await collectPages<ApiAppointmentRaw>(async (paging) => {
       const response = await api.get<{ data: ApiAppointmentRaw[]; meta?: { total?: number; limit?: number } }>(this.baseUrl, {
         params: { ...snakeParams, ...paging }, signal: options.signal,

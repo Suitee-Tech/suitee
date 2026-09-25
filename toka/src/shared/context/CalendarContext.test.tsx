@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarProvider, useCalendarContext } from "./CalendarContext";
 import { calendarService, type ApiAppointment } from "../services/calendar.service";
@@ -7,8 +7,8 @@ vi.mock("../hooks/useDataChangeRefresh", () => ({ useDataChangeRefresh: () => un
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const empty: any[] = [];
 let calendar: ReturnType<typeof useCalendarContext>;
-function Harness() { calendar = useCalendarContext(); return <div>{calendar.appointments.map((a) => <p key={a.id}>{a.status}</p>)}{calendar.error && <p role="alert">{calendar.error}</p>}</div>; }
-function page() { return <CalendarProvider isAuthenticated companyId="agency" permissionsLoading={false} agents={empty} properties={empty} leads={empty} setLeads={vi.fn()}><Harness /></CalendarProvider>; }
+function Harness() { calendar = useCalendarContext(); return <div><button onClick={() => calendar.setScope("team")}>Equipe</button>{calendar.appointments.map((a) => <p key={a.id}>{a.status}</p>)}{calendar.error && <p role="alert">{calendar.error}</p>}</div>; }
+function page(canViewTeam = false) { return <CalendarProvider isAuthenticated companyId="agency" permissionsLoading={false} agents={empty} properties={empty} leads={empty} setLeads={vi.fn()} canViewTeam={canViewTeam}><Harness /></CalendarProvider>; }
 const appointment: ApiAppointment = { id: "visit", title: "Visita", type: "Visita", client: "Lucas", date: "2099-10-20", time: "14:00", endTime: "15:30", status: "Pendente", requestedByClient: true, customerAccountId: "client" };
 describe("CalendarContext mutation results", () => {
   beforeEach(() => { vi.clearAllMocks(); vi.mocked(calendarService.getAll).mockResolvedValue({ data: [appointment], meta: {} }); vi.spyOn(console, "error").mockImplementation(() => {}); });
@@ -64,6 +64,15 @@ describe("CalendarContext mutation results", () => {
     const view = render(page()); await screen.findByText("Pendente");
     const signal = vi.mocked(calendarService.getAll).mock.calls[0][1]?.signal;
     expect(signal?.aborted).toBe(false); view.unmount(); expect(signal?.aborted).toBe(true);
+  });
+
+  it("loads the team scope only after a manager explicitly selects it", async () => {
+    render(page(true));
+    await screen.findByText("Pendente");
+    expect(calendarService.getAll).toHaveBeenCalledWith({ scope: "mine" }, expect.anything());
+    fireEvent.click(screen.getByRole("button", { name: "Equipe" }));
+    await waitFor(() => expect(calendarService.getAll).toHaveBeenCalledWith({ scope: "team" }, expect.anything()));
+    expect(calendar.scope).toBe("team");
   });
 
 });

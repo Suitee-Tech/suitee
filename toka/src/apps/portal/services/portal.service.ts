@@ -462,6 +462,10 @@ export const portalService = {
     const response = await portalApi.delete(`/client-portal/leads/${leadId}/visit`);
     return unwrapPortalData(response);
   },
+  openDealChannel: async (dealId: string): Promise<{ id: string }> => {
+    const response = await portalApi.get(`/client-portal/deals/${encodeURIComponent(dealId)}/channel`);
+    return unwrapPortalData<{ id: string }>(response);
+  },
   openDirectChannel: async (leadId: string): Promise<{ channel_id?: string }> => {
     const response = await portalApi.post(`/client-portal/leads/${leadId}/channel`);
     return unwrapPortalData<{ channel_id?: string }>(response);

@@ -6,6 +6,7 @@ import type { Channel, UIMessage } from '../hooks/usePortalChannels';
 import { PortalMessages } from './PortalMessages';
 
 const mocks = vi.hoisted(() => ({
+  emptyChannels: false,
   channelOverrides: {} as Partial<Channel>,
   messagesOverride: null as UIMessage[] | null,
   setActiveChannel: vi.fn(),
@@ -26,7 +27,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../hooks/usePortalChannels', () => ({
   usePortalChannels: () => ({
-    channels: [
+    channels: mocks.emptyChannels ? [] : [
       {
         id: 'channel-1',
         name: 'Conversa com Cliente do Portal',
@@ -46,7 +47,7 @@ vi.mock('../hooks/usePortalChannels', () => ({
         ...mocks.channelOverrides,
       },
     ],
-    activeChannel: {
+    activeChannel: mocks.emptyChannels ? null : {
       id: 'channel-1',
       name: 'Conversa com Cliente do Portal',
       type: 'direct',
@@ -95,10 +96,17 @@ vi.mock('../hooks/usePortalChannels', () => ({
 describe('PortalMessages', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.emptyChannels = false;
     mocks.channelOverrides = {};
     mocks.messagesOverride = null;
     mocks.sendMessage.mockResolvedValue({ id: 'sent-message' });
     mocks.editMessage.mockResolvedValue({ id: 'message-1', content: 'Atualizada' });
+  });
+
+  it('offers contact on mobile even when the client has no conversations', () => {
+    mocks.emptyChannels = true;
+    render(page());
+    expect(within(screen.getByRole('main')).getByRole('button', { name: 'Falar com a imobiliária' })).toBeInTheDocument();
   });
 
   it('presents the broker-facing conversation and exposes the same message actions as the admin chat', () => {
