@@ -38,6 +38,9 @@ func (a *Appointment) Validate(previous *Appointment) error {
 	if (previous == nil || a.Priority != previous.Priority) && !slices.Contains([]Priority{PriorityAlta, PriorityMedia, PriorityBaixa}, a.Priority) {
 		return fmt.Errorf("%w: prioridade desconhecida", ErrInvalid)
 	}
+	if (previous == nil || a.Visibility != previous.Visibility) && !slices.Contains([]Visibility{"", VisibilityTeam, VisibilityPrivate}, a.Visibility) {
+		return fmt.Errorf("%w: visibilidade desconhecida", ErrInvalid)
+	}
 	return nil
 }
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -26,45 +27,67 @@ func NewAppointmentHandler(svc *services.AppointmentService) *AppointmentHandler
 }
 
 type CreateAppointmentRequest struct {
-	ID                string               `json:"id,omitempty"`
-	TenantID          string               `json:"tenant_id,omitempty"`
-	Title             string               `json:"title" binding:"required"`
-	Date              string               `json:"date" binding:"required"`
-	Time              string               `json:"time" binding:"required"`
-	EndTime           string               `json:"end_time" binding:"required"`
-	Type              appointment.Type     `json:"type" binding:"required"`
-	Priority          appointment.Priority `json:"priority"`
-	Client            string               `json:"client" binding:"required"`
-	LeadID            string               `json:"lead_id,omitempty"`
-	Property          string               `json:"property"`
-	PropertyID        string               `json:"property_id,omitempty"`
-	Agent             string               `json:"agent" binding:"required"`
-	AgentID           string               `json:"agent_id,omitempty"`
-	DealID            string               `json:"deal_id,omitempty"`
-	CustomerAccountID string               `json:"customer_account_id,omitempty"`
-	Description       string               `json:"description,omitempty"`
-	Status            appointment.Status   `json:"status,omitempty"`
+	ID                string                 `json:"id,omitempty"`
+	TenantID          string                 `json:"tenant_id,omitempty"`
+	Title             string                 `json:"title" binding:"required"`
+	Date              string                 `json:"date" binding:"required"`
+	Time              string                 `json:"time" binding:"required"`
+	EndTime           string                 `json:"end_time" binding:"required"`
+	Type              appointment.Type       `json:"type" binding:"required"`
+	Priority          appointment.Priority   `json:"priority"`
+	Client            string                 `json:"client"`
+	LeadID            string                 `json:"lead_id,omitempty"`
+	Property          string                 `json:"property"`
+	PropertyID        string                 `json:"property_id,omitempty"`
+	Agent             string                 `json:"agent"`
+	AgentID           string                 `json:"agent_id,omitempty"`
+	DealID            string                 `json:"deal_id,omitempty"`
+	CustomerAccountID string                 `json:"customer_account_id,omitempty"`
+	Description       string                 `json:"description,omitempty"`
+	Status            appointment.Status     `json:"status,omitempty"`
+	Visibility        appointment.Visibility `json:"visibility,omitempty"`
 }
 
 type UpdateAppointmentRequest struct {
-	TenantID          string               `json:"tenant_id,omitempty"`
-	CustomerAccountID string               `json:"customer_account_id,omitempty"`
-	Title             string               `json:"title"`
-	Date              string               `json:"date"`
-	Time              string               `json:"time"`
-	EndTime           string               `json:"end_time"`
-	Type              appointment.Type     `json:"type"`
-	Priority          appointment.Priority `json:"priority"`
-	Client            string               `json:"client"`
-	LeadID            string               `json:"lead_id,omitempty"`
-	Property          *string              `json:"property"`
-	PropertyID        *string              `json:"property_id,omitempty"`
-	Agent             string               `json:"agent"`
-	AgentID           string               `json:"agent_id,omitempty"`
-	Status            appointment.Status   `json:"status"`
-	DealID            *string              `json:"deal_id,omitempty"`
-	ExpectedUpdatedAt *time.Time           `json:"expected_updated_at,omitempty"`
-	Description       *string              `json:"description,omitempty"`
+	TenantID          string                 `json:"tenant_id,omitempty"`
+	CustomerAccountID string                 `json:"customer_account_id,omitempty"`
+	Title             string                 `json:"title"`
+	Date              string                 `json:"date"`
+	Time              string                 `json:"time"`
+	EndTime           string                 `json:"end_time"`
+	Type              appointment.Type       `json:"type"`
+	Priority          appointment.Priority   `json:"priority"`
+	Client            string                 `json:"client"`
+	LeadID            string                 `json:"lead_id,omitempty"`
+	Property          *string                `json:"property"`
+	PropertyID        *string                `json:"property_id,omitempty"`
+	Agent             string                 `json:"agent"`
+	AgentID           string                 `json:"agent_id,omitempty"`
+	Status            appointment.Status     `json:"status"`
+	DealID            *string                `json:"deal_id,omitempty"`
+	ExpectedUpdatedAt *time.Time             `json:"expected_updated_at,omitempty"`
+	Description       *string                `json:"description,omitempty"`
+	Visibility        appointment.Visibility `json:"visibility,omitempty"`
+}
+
+func appointmentTeamScope(c *gin.Context) bool {
+	return auth.HasTenantWideScope(c.GetString("permission"), c.GetString("functional_role"), c.GetString("base_role"))
+}
+
+func isLegacyPrivate(appt *appointment.Appointment) bool {
+	return appt.Visibility == "" && appt.LeadID == "" && appt.DealID == "" &&
+		appt.CustomerAccountID == "" && appt.PropertyID == ""
+}
+
+func canAccessAppointment(c *gin.Context, appt *appointment.Appointment) bool {
+	accountID, err := context.GetAccountID(c.Request.Context())
+	if err != nil || accountID == "" || appt == nil {
+		return false
+	}
+	if appt.AgentID == accountID {
+		return true
+	}
+	return appointmentTeamScope(c) && appt.Visibility != appointment.VisibilityPrivate && !isLegacyPrivate(appt)
 }
 
 func (h *AppointmentHandler) Create(c *gin.Context) {
@@ -102,6 +125,20 @@ func (h *AppointmentHandler) create(c *gin.Context, internal bool) {
 	appt.DealID = req.DealID
 	appt.CustomerAccountID = req.CustomerAccountID
 	appt.Description = req.Description
+	appt.Visibility = req.Visibility
+	if appt.Visibility == "" {
+		appt.Visibility = appointment.VisibilityTeam
+	}
+	if !internal {
+		accountID, err := context.GetAccountID(c.Request.Context())
+		if err != nil || accountID == "" {
+			response.Forbidden(c, "account context required")
+			return
+		}
+		if !appointmentTeamScope(c) || appt.AgentID == "" {
+			appt.AgentID = accountID
+		}
+	}
 	if req.Status != "" {
 		appt.Status = req.Status
 	}
@@ -175,6 +212,10 @@ func (h *AppointmentHandler) GetByID(c *gin.Context) {
 		response.Forbidden(c, "access denied")
 		return
 	}
+	if !canAccessAppointment(c, appt) {
+		response.Forbidden(c, "access denied")
+		return
+	}
 
 	response.Success(c, "Appointment retrieved successfully", appt)
 }
@@ -199,6 +240,10 @@ func (h *AppointmentHandler) Update(c *gin.Context) {
 	}
 
 	if existing.TenantID != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+	if !canAccessAppointment(c, existing) {
 		response.Forbidden(c, "access denied")
 		return
 	}
@@ -249,13 +294,18 @@ func (h *AppointmentHandler) Update(c *gin.Context) {
 		existing.Agent = req.Agent
 	}
 	if req.AgentID != "" {
-		existing.AgentID = req.AgentID
+		if appointmentTeamScope(c) {
+			existing.AgentID = req.AgentID
+		}
 	}
 	if req.Status != "" {
 		existing.Status = req.Status
 	}
 	if req.Description != nil {
 		existing.Description = *req.Description
+	}
+	if req.Visibility != "" {
+		existing.Visibility = req.Visibility
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
@@ -282,6 +332,15 @@ func (h *AppointmentHandler) Delete(c *gin.Context) {
 		return
 	}
 
+	existing, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	if existing.TenantID != tenantID || !canAccessAppointment(c, existing) {
+		response.Forbidden(c, "access denied")
+		return
+	}
 	if err := h.service.Delete(c.Request.Context(), id, tenantID); err != nil {
 		response.InternalError(c, err)
 		return
@@ -344,6 +403,17 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 		Limit:      limit,
 		Offset:     offset,
 	}
+	accountID, err := context.GetAccountID(c.Request.Context())
+	if err != nil || accountID == "" {
+		response.Forbidden(c, "account context required")
+		return
+	}
+	filters.AccessAgentID = accountID
+	filters.TeamScope = c.Query("scope") == "team" && appointmentTeamScope(c)
+	if !filters.TeamScope {
+		// A visão padrão e todo corretor são sempre recortados para a própria agenda.
+		filters.AgentID = accountID
+	}
 
 	appointments, total, err := h.service.List(c.Request.Context(), tenantID, filters)
 	if err != nil {
@@ -388,7 +458,7 @@ func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
 				return
 			}
 			for _, a := range appointments {
-				if a == nil || seen[a.ID] {
+				if a == nil || seen[a.ID] || a.Visibility == appointment.VisibilityPrivate {
 					continue
 				}
 				// A lead can participate in several deals. Only bring unassigned earlier visits.
