@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "positions": {
+    "table-crm.leads": {
+      "x": 0,
+      "y": 270
+    },
+    "table-core.properties": {
+      "x": 0,
+      "y": 0
+    },
+    "table-deal.contracts": {
+      "x": 1040,
+      "y": 130
+    },
+    "table-deal.deals": {
+      "x": 520,
+      "y": 130
+    },
+    "table-signature.envelopes": {
+      "x": 1560,
+      "y": 0
+    },
+    "table-financial.charges": {
+      "x": 1560,
+      "y": 300
+    },
+    "table-financial.commissions": {
+      "x": 1560,
+      "y": 600
+    },
+    "table-financial.payout_orders": {
+      "x": 2080,
+      "y": 600
+    },
+    "table-financial.transfers": {
+      "x": 2080,
+      "y": 300
+    }
+  }
+}

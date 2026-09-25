@@ -8,6 +8,8 @@ import json
 import re
 from pathlib import Path
 
+from layout_dbml import decorate
+
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(__file__).resolve().parent
 
@@ -74,7 +76,7 @@ def render(tables):
     lines+=refs+['']
     for schema in sorted({t['schema'] for t in tables}):
         lines+=['TableGroup '+schema+' {']+['  '+schema+'.'+t['name'] for t in tables if t['schema']==schema]+['}', '']
-    return '\n'.join(lines)
+    return decorate('\n'.join(lines))
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
