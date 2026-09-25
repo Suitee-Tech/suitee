@@ -78,7 +78,7 @@ describe('usePortalChannels delivery and sender identity', () => {
     mocks.user = { id: 'local-client-account' };
     mocks.listener = null;
     mocks.get.mockImplementation(async (url: string) => ({
-      data: url === '/client-portal/channels' ? channels : [],
+      data: url === '/channels/mine' ? channels : [],
     }));
     mocks.post.mockResolvedValue({ data: undefined });
     mocks.delete.mockResolvedValue({ data: undefined });
@@ -250,4 +250,27 @@ describe('usePortalChannels delivery and sender identity', () => {
     expect(view.result.current.messages).toEqual([]);
     expect(view.result.current.channels.find((item) => item.id === 'deal-channel')?.last_message?.id).toBe('persisted-message');
   });
+});
+
+describe('portal conversation discovery', () => {
+ beforeEach(() => {
+  vi.clearAllMocks(); mocks.user = { id: 'local-client-account' };
+  mocks.onMessage.mockImplementation((listener) => { mocks.listener = listener; return () => {}; });
+  mocks.get.mockImplementation(async (url: string) => ({ data: url === '/channels/mine' ? channels : [] }));
+  mocks.post.mockResolvedValue({ data: {} });
+ });
+ afterEach(cleanup);
+ it('fetches an unknown conversation announced by a message', async () => {
+  const view = await openConversation();
+  const newChannel = { ...channels[0], id:'broker-initiated' };
+  mocks.get.mockImplementation(async (url: string) => ({ data: url === '/channels/mine' ? [...channels,newChannel] : [] }));
+  receive(message({channel_id:newChannel.id,sender_id:'broker-account'}));
+  await waitFor(() => expect(view.result.current.channels.some(channel => channel.id===newChannel.id)).toBe(true));
+ });
+ it('recovers conversations missed while the portal was away', async () => {
+  const view = await openConversation();
+  mocks.get.mockImplementation(async (url: string) => ({ data: url === '/channels/mine' ? [...channels,{...channels[0],id:'missed'}] : [] }));
+  act(() => window.dispatchEvent(new Event('focus')));
+  await waitFor(() => expect(view.result.current.channels.some(channel => channel.id==='missed')).toBe(true));
+ });
 });

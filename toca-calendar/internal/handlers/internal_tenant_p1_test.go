@@ -122,6 +122,9 @@ func (r *recordingAppointmentRepo) Create(_ context.Context, a *appointment.Appo
 	r.record(&r.createdTenants, a.TenantID)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.rows == nil {
+		r.rows = map[string]*appointment.Appointment{}
+	}
 	cp := *a
 	r.rows[a.ID] = &cp
 	return nil

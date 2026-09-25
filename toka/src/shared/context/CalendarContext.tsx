@@ -41,6 +41,10 @@ type CalendarContextValue = {
   addAppointment: (apt: Omit<Appointment, "id" | "createdAt">) => Promise<Appointment | null>;
   updateAppointment: (id: string, updates: Partial<Appointment>) => Promise<Appointment | null>;
   deleteAppointment: (id: string) => Promise<boolean>;
+  scope: "mine" | "team";
+  setScope: (scope: "mine" | "team") => void;
+  canViewTeam: boolean;
+  currentUserId?: string;
 };
 
 const CalendarContext = createContext<CalendarContextValue | null>(null);
@@ -54,6 +58,8 @@ export function CalendarProvider({
   properties,
   leads,
   setLeads,
+  canViewTeam = false,
+  currentUserId,
 }: {
   children: ReactNode;
   isAuthenticated: boolean;
@@ -63,11 +69,16 @@ export function CalendarProvider({
   properties: Property[];
   leads: Lead[];
   setLeads: Dispatch<SetStateAction<Lead[]>>;
+  canViewTeam?: boolean;
+  currentUserId?: string;
 }) {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
+  const [scope, setScopeState] = useState<"mine" | "team">("mine");
+  const effectiveScope = canViewTeam ? scope : "mine";
+  const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}:${effectiveScope}`);
+  const setScope = useCallback((next: "mine" | "team") => setScopeState(canViewTeam ? next : "mine"), [canViewTeam]);
 
   // WS reconciliation protection for optimistic updates
   const calendarMutationRef = useRef<Promise<unknown> | null>(null);
@@ -111,6 +122,8 @@ export function CalendarProvider({
         description: apiApt.description ?? fallback?.description,
         notes: fallback?.notes,
         agentId: apiApt.agentId || fallback?.agentId,
+        agentName: apiApt.agentName || fallback?.agentName,
+        visibility: apiApt.visibility || fallback?.visibility || "team",
         propertyId: apiApt.propertyId,
         contractId: apiApt.dealId,
         leadId: apiApt.leadId || fallback?.leadId,
@@ -149,6 +162,7 @@ export function CalendarProvider({
       if (updates.priority !== undefined) dto.priority = updates.priority;
       if (updates.status !== undefined) dto.status = updates.status;
       if (updates.description !== undefined) dto.description = updates.description;
+      if (updates.visibility !== undefined) dto.visibility = updates.visibility;
       return dto;
     },
     [agents, properties],
@@ -170,7 +184,7 @@ export function CalendarProvider({
     const fetchVersion = calendarVersionRef.current;
 
     try {
-      const response = await calendarService.getAll(undefined, { signal: controller.signal });
+      const response = await calendarService.getAll({ scope: effectiveScope }, { signal: controller.signal });
       const appointmentsData = unwrapApiData<ApiAppointment[]>(response);
       if (!isCurrent()) return;
 
@@ -190,7 +204,7 @@ export function CalendarProvider({
     } finally {
       if (isCurrent()) setIsLoading(false);
     }
-  }, [beginScopedRequest, normalizeAppointment]);
+  }, [beginScopedRequest, effectiveScope, normalizeAppointment]);
 
   useDataChangeRefresh(["calendar"], fetchAppointments, {
     enabled: isAuthenticated && Boolean(companyId) && !permissionsLoading,
@@ -251,6 +265,7 @@ export function CalendarProvider({
           priority: apt.priority,
           description: apt.description,
           status: apt.status,
+          visibility: apt.visibility,
         };
 
         const response = await calendarService.create(dto);
@@ -369,8 +384,12 @@ export function CalendarProvider({
       addAppointment,
       updateAppointment,
       deleteAppointment,
+      scope: effectiveScope,
+      setScope,
+      canViewTeam,
+      currentUserId,
     }),
-    [addAppointment, appointments, deleteAppointment, updateAppointment, error, isLoading, fetchAppointments],
+    [addAppointment, appointments, canViewTeam, currentUserId, deleteAppointment, effectiveScope, updateAppointment, error, isLoading, fetchAppointments, setScope],
   );
 
   return <CalendarContext.Provider value={value}>{children}</CalendarContext.Provider>;

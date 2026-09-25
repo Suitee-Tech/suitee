@@ -1,3 +1,4 @@
+import { usePortalContact } from "../hooks/usePortalContact";
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { ArrowLeft, CalendarDays, Eye, Heart, Home, Loader2, MessageSquareText, Sparkles } from "lucide-react";
@@ -12,7 +13,7 @@ import { usePortalOverview } from "../hooks/usePortalOverview";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { useQuery } from "@tanstack/react-query";
 import { portalKeys } from "../hooks/queryKeys";
-import { visitStatusLabel } from "./portalVisitPresentation";
+import { isVisitClosed, visitPickerDefaults, visitStatusLabel } from "./portalVisitPresentation";
 import { formatCurrencyBRL } from "../../../shared/utils/format";
 import { describeListingPrice, isRentListing } from "../../../shared/utils/listingPrice";
 import { PortalPage } from "../shell/PortalPage";
@@ -89,7 +90,7 @@ export function PortalImovelDetail() {
 
   const lead = overviewQuery.data?.find((item) => item.recommended_property_id === id || item.matched_properties?.some((match) => match.property.id === id)) ?? null;
   const [visitOpen, setVisitOpen] = useState(false);
-  const [chatLoading, setChatLoading] = useState(false);
+  const { openContact, opening: chatLoading } = usePortalContact();
 
   const recMatch = useMemo(() => (lead?.matched_properties || []).find((m) => m.property.id === id), [lead, id]);
   const rec = navigationProperty || dealPropertyQuery.data || (lead?.recommended_property_id === id ? lead?.recommended_property : undefined) || recMatch?.property;
@@ -99,6 +100,10 @@ export function PortalImovelDetail() {
     (rec as any)?.listing_type,
   );
   const leadForActions = lead ?? (stateLeadId ? ({ id: stateLeadId } as any) : null);
+  const currentVisit = lead?.visit_request;
+  const activeVisit = currentVisit?.property_id === id && !isVisitClosed(currentVisit)
+    ? currentVisit
+    : undefined;
 
   // Consulta DESABILITADA fica `isPending` para sempre no React Query: sem
   // negócio ativo, esperar a busca do negócio travaria a tela no spinner.
@@ -110,11 +115,13 @@ export function PortalImovelDetail() {
   const handleScheduleVisit = async (values: AppointmentPickerValues) => {
     if (!leadForActions) throw new Error("Oportunidade não encontrada.");
     try {
-      await portalService.requestLeadVisit(leadForActions.id, {
-        property_id: id, date: formatDate(values.date, "yyyy-MM-dd"),
-        time: values.startTime, end_time: values.endTime, note: values.note?.trim(),
-      });
-      toast.success("Visita solicitada! Seu corretor confirmará o horário.");
+      const request = { date: formatDate(values.date, "yyyy-MM-dd"), time: values.startTime, end_time: values.endTime, note: values.note?.trim() };
+      if (activeVisit) {
+        await portalService.updateLeadVisit(leadForActions.id, request);
+      } else {
+        await portalService.requestLeadVisit(leadForActions.id, { property_id: id, ...request });
+      }
+      toast.success(activeVisit ? "Novo horário solicitado. Seu corretor fará a confirmação." : "Visita solicitada! Seu corretor confirmará o horário.");
       void overviewQuery.refetch();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Não foi possível solicitar a visita.");
@@ -122,24 +129,7 @@ export function PortalImovelDetail() {
     }
   };
 
-  const handleOpenChat = async () => {
-    // Entrada pela vitrine não tem lead vinculado (o imóvel não é de um
-    // atendimento): abrir canal exige lead com dono, então vamos para a lista
-    // de conversas, que o servidor resolve por participante.
-    if (!leadForActions?.id) {
-      navigate("/portal/mensagens");
-      return;
-    }
-    setChatLoading(true);
-    try {
-      const res = await portalService.openDirectChannel(leadForActions.id);
-      const channelId = res?.channel_id;
-      window.location.href = `/portal/mensagens${channelId ? '?channel=' + encodeURIComponent(channelId) : ''}`;
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível abrir o chat.");
-      setChatLoading(false);
-    }
-  };
+  const handleOpenChat = () => openContact({ leadId: leadForActions?.id });
 
   if (loading) return <PortalPage variant="full" className="items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></PortalPage>;
   if (error) return <PortalPage variant="full" className="px-5 pt-8"><PortalError description={error} /></PortalPage>;
@@ -217,7 +207,7 @@ export function PortalImovelDetail() {
               {chatLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquareText className="w-4 h-4" />} Falar com corretor
             </button>
             <button onClick={() => setVisitOpen(true)} className="h-11 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5">
-              <CalendarDays className="w-4 h-4" /> Agendar visita
+              <CalendarDays className="w-4 h-4" /> {activeVisit ? "Alterar horário" : "Agendar visita"}
             </button>
           </div>
         </div>
@@ -226,6 +216,8 @@ export function PortalImovelDetail() {
       <AppointmentPickerDialog
         open={visitOpen} onOpenChange={setVisitOpen}
         propertyLabel={rec.title} onSubmit={handleScheduleVisit}
+        mode={activeVisit ? "reschedule" : "create"}
+        defaultValues={visitPickerDefaults(activeVisit)}
       />
     </PortalPage>
   );

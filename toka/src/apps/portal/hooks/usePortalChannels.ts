@@ -192,7 +192,10 @@ export function usePortalChannels() {
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
   const [brokerInfo, setBrokerInfo] = useState<{ name?: string; avatar?: string } | null>(null);
   const { onMessage, isConnected } = usePortalWebSocket();
+  const channelsRef = useRef(channels);
+  channelsRef.current = channels;
   const activeChannelIdRef = useRef<string | null>(null);
+  const loadChannelsRequestRef = useRef(0);
   const loadMessagesRequestRef = useRef(0);
   const deletedMessageIdsRef = useRef(new Set<string>());
   const typingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -209,14 +212,16 @@ export function usePortalChannels() {
   }, []);
 
   const loadChannels = useCallback(async () => {
+    const requestId = ++loadChannelsRequestRef.current;
     try {
       setIsLoadingChannels(true);
       setChannelsError(null);
-      const res = await portalApi.get('/client-portal/channels');
+      const res = await portalApi.get('/channels/mine');
       const list = unwrapPortalData<Channel[]>(res) || [];
       const normalized = sortPortalChannels(
         (Array.isArray(list) ? list : []).map((channel) => normalizePortalChannel(channel, myAccountId)),
       );
+      if (requestId !== loadChannelsRequestRef.current) return normalized;
       setChannels(normalized);
       setActiveChannelState((current) => {
         const currentChannel = current && normalized.find((channel) => channel.id === current.id);
@@ -232,10 +237,10 @@ export function usePortalChannels() {
       });
       return normalized;
     } catch (error) {
-      setChannelsError(error);
+      if (requestId === loadChannelsRequestRef.current) setChannelsError(error);
       throw error;
     } finally {
-      setIsLoadingChannels(false);
+      if (requestId === loadChannelsRequestRef.current) setIsLoadingChannels(false);
     }
   }, [myAccountId]);
 
@@ -285,6 +290,18 @@ export function usePortalChannels() {
 
   useEffect(() => {
     void loadChannels().catch(() => {});
+  }, [loadChannels, isConnected]);
+
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState !== 'hidden') void loadChannels().catch(() => {}); };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const timer = window.setInterval(refresh, 30000);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      window.clearInterval(timer);
+    };
   }, [loadChannels]);
 
   useEffect(() => {
@@ -311,6 +328,9 @@ export function usePortalChannels() {
 
       if (type === 'new_message' && payload) {
         const incoming = payload as Message;
+        if (!channelsRef.current.some((channel) => channel.id === incoming.channel_id)) {
+          void loadChannels().catch(() => {});
+        }
         if (deletedMessageIdsRef.current.has(incoming.id)) return;
         setChannels((current) =>
           sortPortalChannels(

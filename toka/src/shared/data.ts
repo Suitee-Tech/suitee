@@ -39,6 +39,7 @@ export interface Lead {
  avatar?: string;
  date: string;
  agentId?: string;
+ agentName?: string;
   role?: string;
   isClient?: boolean;
   accountId?: string;
@@ -190,6 +191,8 @@ export interface Appointment {
  description?: string;
  notes?: string;
  agentId?: string;
+ agentName?: string;
+ visibility?: 'team' | 'private';
  propertyId?: string;
  contractId?: string;
  leadId?: string;

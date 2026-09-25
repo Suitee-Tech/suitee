@@ -212,10 +212,11 @@ const EMPTY_FORM = {
   leadId: "",
   isAllDay: false,
   reminder: 30,
+  visibility: "team" as "team" | "private",
 };
 
 export function Calendar() {
-  const { appointments, isLoading, error, refreshAppointments, addAppointment, updateAppointment, deleteAppointment } = useCalendarContext();
+  const { appointments, isLoading, error, refreshAppointments, addAppointment, updateAppointment, deleteAppointment, scope = "mine", setScope = () => {}, canViewTeam = false, currentUserId } = useCalendarContext();
   const { agents } = useAgentsContext();
   const { properties } = usePropertiesContext();
   const { leads } = useLeadsContext();
@@ -243,6 +244,10 @@ export function Calendar() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [visitsOnly, setVisitsOnly] = useState(false);
+  const assignableAgents = useMemo(
+    () => scope === "team" && canViewTeam ? agents : agents.filter((agent) => agent.id === currentUserId),
+    [agents, canViewTeam, currentUserId, scope],
+  );
 
   useEffect(() => {
     const refresh = () => { if (document.visibilityState !== "hidden") void refreshAppointments(); };
@@ -313,7 +318,7 @@ export function Calendar() {
   };
 
   const openCreate = (date?: Date) => {
-    setForm({ ...EMPTY_FORM, date: format(date || selectedDate, "yyyy-MM-dd") });
+    setForm({ ...EMPTY_FORM, date: format(date || selectedDate, "yyyy-MM-dd"), agentId: currentUserId || "" });
     setEditMode(false);
     setShowCreatePanel(true);
   };
@@ -338,6 +343,7 @@ export function Calendar() {
       leadId: apt.leadId || "",
       isAllDay: apt.isAllDay || false,
       reminder: apt.reminder ?? 30,
+      visibility: apt.visibility || "team",
     });
     setEditMode(true);
     setShowCreatePanel(true);
@@ -364,7 +370,7 @@ export function Calendar() {
     if (saving) return;
     const errors: string[] = [];
     if (!form.title.trim()) errors.push("Título");
-    if (!form.client.trim()) errors.push("Cliente");
+    if (form.visibility !== "private" && !form.client.trim()) errors.push("Cliente");
     if (!form.date) errors.push("Data");
     if (!form.time) errors.push("Hora");
     if (form.time && form.endTime && form.time >= form.endTime) {
@@ -483,6 +489,12 @@ export function Calendar() {
           </div>
 
           <div className="flex items-center gap-3 w-full sm:w-auto">
+            {canViewTeam ? (
+              <div className="flex rounded-lg border border-border bg-muted p-1" aria-label="Escopo da agenda">
+                <button type="button" onClick={() => setScope("mine")} className={clsx("rounded-md px-3 py-1.5 text-xs font-semibold", scope === "mine" && "bg-card shadow-sm text-primary-700")}>Minha agenda</button>
+                <button type="button" onClick={() => setScope("team")} className={clsx("rounded-md px-3 py-1.5 text-xs font-semibold", scope === "team" && "bg-card shadow-sm text-primary-700")}>Agenda da equipe</button>
+              </div>
+            ) : null}
             <div className="relative w-full sm:w-72">
               <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -613,6 +625,7 @@ export function Calendar() {
             getAppointmentsForDate={getAppointmentsForDate}
             onOpenCreate={(d) => openCreate(d)}
             onOpenDetail={(apt) => setDetailApt(apt)}
+            showAgent={scope === "team"}
           />
         ) : viewMode === "semana" ? (
           <WeekView
@@ -623,6 +636,7 @@ export function Calendar() {
             getAppointmentsForDate={getAppointmentsForDate}
             onOpenCreate={(d) => openCreate(d)}
             onOpenDetail={(apt) => setDetailApt(apt)}
+            showAgent={scope === "team"}
           />
         ) : viewMode === "dia" ? (
           <DayView
@@ -631,12 +645,14 @@ export function Calendar() {
             getAppointmentsForDate={getAppointmentsForDate}
             onOpenCreate={() => openCreate(selectedDate)}
             onOpenDetail={(apt) => setDetailApt(apt)}
+            showAgent={scope === "team"}
           />
         ) : (
           <ListView
             appointments={filteredAppointments}
             onOpenDetail={(apt) => setDetailApt(apt)}
             onOpenCreate={() => openCreate()}
+            showAgent={scope === "team"}
           />
         )}
       </div>
@@ -661,7 +677,7 @@ export function Calendar() {
         {detailApt ? (
           <EventDetail
             apt={detailApt}
-            agents={agents}
+            agents={assignableAgents}
             properties={properties}
             leads={leads}
             deals={deals}
@@ -698,7 +714,7 @@ export function Calendar() {
           <EventForm
             form={form}
             updateField={updateField}
-            agents={agents}
+            agents={assignableAgents}
             properties={properties}
             leads={leads}
           />
@@ -734,6 +750,7 @@ function MonthView({
   getAppointmentsForDate,
   onOpenCreate,
   onOpenDetail,
+  showAgent,
 }: {
   days: Date[];
   currentDate: Date;
@@ -742,6 +759,7 @@ function MonthView({
   getAppointmentsForDate: (d: Date) => Appointment[];
   onOpenCreate: (d: Date) => void;
   onOpenDetail: (apt: Appointment) => void;
+  showAgent: boolean;
 }) {
   return (
     <div className="grid grid-cols-7 gap-px bg-border rounded-2xl overflow-hidden border border-border">
@@ -796,7 +814,7 @@ function MonthView({
                       cfg.color,
                     )}
                   >
-                    {apt.time} {apt.title}
+                    {apt.time} {apt.title}{showAgent && apt.agentName ? ` · ${apt.agentName}` : ""}
                   </button>
                 );
               })}
@@ -821,6 +839,7 @@ function WeekView({
   getAppointmentsForDate,
   onOpenCreate,
   onOpenDetail,
+  showAgent,
 }: {
   days: Date[];
   selectedDate: Date;
@@ -829,6 +848,7 @@ function WeekView({
   getAppointmentsForDate: (d: Date) => Appointment[];
   onOpenCreate: (d: Date) => void;
   onOpenDetail: (apt: Appointment) => void;
+  showAgent: boolean;
 }) {
   return (
     <div className="bg-card rounded-2xl border border-border overflow-hidden">
@@ -881,7 +901,7 @@ function WeekView({
                             cfg.color,
                           )}
                         >
-                          {apt.time} {apt.title}
+                          {apt.time} {apt.title}{showAgent && apt.agentName ? ` · ${apt.agentName}` : ""}
                         </button>
                       );
                     })}
@@ -902,12 +922,14 @@ function DayView({
   getAppointmentsForDate,
   onOpenCreate,
   onOpenDetail,
+  showAgent,
 }: {
   date: Date;
   hours: number[];
   getAppointmentsForDate: (d: Date) => Appointment[];
   onOpenCreate: () => void;
   onOpenDetail: (apt: Appointment) => void;
+  showAgent: boolean;
 }) {
   const dayApts = getAppointmentsForDate(date);
   return (
@@ -948,7 +970,7 @@ function DayView({
                             cfg.color,
                           )}
                         >
-                          {apt.time} {apt.title} • {apt.client}
+                          {apt.time} {apt.title}{apt.client ? ` • ${apt.client}` : ""}{showAgent && apt.agentName ? ` · ${apt.agentName}` : ""}
                         </button>
                       );
                     })}
@@ -967,10 +989,12 @@ function ListView({
   appointments,
   onOpenDetail,
   onOpenCreate,
+  showAgent,
 }: {
   appointments: Appointment[];
   onOpenDetail: (apt: Appointment) => void;
   onOpenCreate: () => void;
+  showAgent: boolean;
 }) {
   return (
     <div className="bg-card rounded-2xl border border-border overflow-hidden">
@@ -1006,6 +1030,7 @@ function ListView({
                     </div>
                     <p className="mt-2 text-sm font-bold text-foreground truncate">{apt.title}</p>
                     <p className="text-xs text-muted-foreground truncate">{apt.client}</p>
+                    {showAgent && apt.agentName ? <p className="text-xs font-medium text-primary-700 truncate">Corretor: {apt.agentName}</p> : null}
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-xs font-bold text-foreground">
@@ -1091,6 +1116,9 @@ function EventDetail({
             <span className={clsx("inline-block w-2 h-2 rounded-full mr-1", prioCfg.dot)} />
             {apt.priority === "Media" ? "Média" : apt.priority}
           </span>
+          {apt.visibility === "private" ? (
+            <span className="px-2.5 py-1 rounded-md border border-border bg-muted text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Particular · somente responsável</span>
+          ) : null}
         </div>
 
         <div className="space-y-2">
@@ -1393,6 +1421,19 @@ function EventForm({
           />
         </div>
 
+        <label className="sm:col-span-2 flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-4 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={form.visibility === "private"}
+            onChange={(event) => updateField("visibility", event.target.checked ? "private" : "team")}
+            className="mt-0.5 h-4 w-4 rounded border-border text-primary-600"
+          />
+          <span>
+            <span className="block text-sm font-semibold text-foreground">Compromisso particular</span>
+            <span className="block text-xs text-muted-foreground">Visível somente para o corretor responsável, inclusive para gestores.</span>
+          </span>
+        </label>
+
         <div>
           <label htmlFor={`${fieldId}-date`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
             Data *
@@ -1448,7 +1489,7 @@ function EventForm({
 
         <div className="sm:col-span-2">
           <label htmlFor={`${fieldId}-client`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
-            Cliente *
+            Cliente{form.visibility === "private" ? " (opcional)" : " *"}
           </label>
           <div className="space-y-2">
             <Popover open={leadComboOpen} onOpenChange={setLeadComboOpen}>

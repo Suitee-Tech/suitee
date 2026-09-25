@@ -16,8 +16,12 @@ type ListFilters struct {
 	AgentName  string
 	Priority   string
 	Search     string
-	Limit      int64
-	Offset     int64
+	// AccessAgentID and TeamScope are authorization filters, applied before
+	// COUNT/LIMIT so pagination can never reveal or skip inaccessible events.
+	AccessAgentID string
+	TeamScope     bool
+	Limit         int64
+	Offset        int64
 }
 
 type Repository interface {

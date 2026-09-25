@@ -132,7 +132,7 @@ func (r *a9Repo) UpdateMessageReactions(context.Context, string, string, string,
 }
 func (r *a9Repo) DeleteMessage(context.Context, string, string, string) error { return nil }
 func (r *a9Repo) SaveMessage(context.Context, *message.Message) error         { return nil }
-func (r *a9Repo) FindDirectChannel(context.Context, []string) (*message.Channel, error) {
+func (r *a9Repo) FindDirectChannel(context.Context, string, []string) (*message.Channel, error) {
 	return nil, errors.New("not implemented")
 }
 func (r *a9Repo) GetChannelByReference(context.Context, string, string, string) (*message.Channel, error) {

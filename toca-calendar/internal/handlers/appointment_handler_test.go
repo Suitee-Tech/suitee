@@ -24,10 +24,12 @@ func TestInvalidAppointmentWritesReturnBadRequest(t *testing.T) {
 			t.Run(method+" internal="+fmt.Sprint(internal), func(t *testing.T) {
 				repo := &visitHandlerRepo{items: map[string]*appointment.Appointment{"appointment": appointment.New("agency", "Entrega", "2099-10-20", "09:00", "10:00", appointment.TypeEntrega, appointment.PriorityMedia, "Cliente", "Corretor")}}
 				repo.items["appointment"].ID = "appointment"
+				repo.items["appointment"].AgentID = "acc-1"
 				h := NewAppointmentHandler(services.NewAppointmentService(repo, nil))
 				r := gin.New()
 				r.Use(func(c *gin.Context) {
-					c.Request = c.Request.WithContext(pkgcontext.WithTenantID(c.Request.Context(), "agency"))
+					ctx := pkgcontext.WithTenantID(c.Request.Context(), "agency")
+					c.Request = c.Request.WithContext(pkgcontext.WithAccountID(ctx, "acc-1"))
 					c.Next()
 				})
 				if internal {
@@ -161,6 +163,7 @@ func TestCalendarConcurrentStatusPatchDoesNotOverwriteTitle(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	a := appointment.New("agency", "Original", "2099-10-20", "09:00", "10:00", appointment.TypeVisita, appointment.PriorityMedia, "Cliente", "Corretor")
 	a.ID = "appointment"
+	a.AgentID = "acc-1"
 	repo := &visitHandlerRepo{items: map[string]*appointment.Appointment{a.ID: a}}
 	repo.onRead = func(n int) {
 		if n == 2 {
@@ -170,7 +173,8 @@ func TestCalendarConcurrentStatusPatchDoesNotOverwriteTitle(t *testing.T) {
 	}
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
-		c.Request = c.Request.WithContext(pkgcontext.WithTenantID(c.Request.Context(), "agency"))
+		ctx := pkgcontext.WithTenantID(c.Request.Context(), "agency")
+		c.Request = c.Request.WithContext(pkgcontext.WithAccountID(ctx, "acc-1"))
 		c.Next()
 	})
 	router.PUT("/appointments/:id", NewAppointmentHandler(services.NewAppointmentService(repo, nil)).Update)
@@ -188,6 +192,7 @@ func TestCalendarExplicitClearAndDealLink(t *testing.T) {
 	for _, portal := range []bool{false, true} {
 		a := appointment.New("agency", "Visita", "2099-10-20", "09:00", "10:00", appointment.TypeVisita, appointment.PriorityMedia, "Cliente", "Corretor")
 		a.ID = "appointment"
+		a.AgentID = "acc-1"
 		a.PropertyID = "property"
 		a.Property = "Imóvel"
 		a.DealID = "original"
@@ -198,7 +203,8 @@ func TestCalendarExplicitClearAndDealLink(t *testing.T) {
 		repo := &visitHandlerRepo{items: map[string]*appointment.Appointment{a.ID: a}}
 		router := gin.New()
 		router.Use(func(c *gin.Context) {
-			c.Request = c.Request.WithContext(pkgcontext.WithTenantID(c.Request.Context(), "agency"))
+			ctx := pkgcontext.WithTenantID(c.Request.Context(), "agency")
+			c.Request = c.Request.WithContext(pkgcontext.WithAccountID(ctx, "acc-1"))
 			c.Next()
 		})
 		router.PUT("/appointments/:id", NewAppointmentHandler(services.NewAppointmentService(repo, nil)).Update)
@@ -257,6 +263,7 @@ func TestInternalDealAppointmentsPreserveLeadVisitsAndTenant(t *testing.T) {
 		{ID: "other-deal", TenantID: "agency", DealID: "another-deal", LeadID: "client-lead"},
 		{ID: "another-client", TenantID: "agency", LeadID: "other-lead"},
 		{ID: "another-agency", TenantID: "other-agency", DealID: "deal", LeadID: "client-lead"},
+		{ID: "private-linked", TenantID: "agency", DealID: "deal", LeadID: "client-lead", Visibility: appointment.VisibilityPrivate},
 	}}
 	// Exercise more than one agenda page, preserving every pre-deal appointment.
 	for i := 0; i < 101; i++ {
@@ -288,6 +295,9 @@ func TestInternalDealAppointmentsPreserveLeadVisitsAndTenant(t *testing.T) {
 		}
 		ids[a.ID] = true
 	}
+	if ids["private-linked"] {
+		t.Fatal("private appointment leaked into the client portal")
+	}
 	if !ids["lead-visit"] || !ids["deal-visit"] || len(repo.calls) != 3 {
 		t.Fatalf("visits=%v calls=%+v", ids, repo.calls)
 	}
@@ -316,6 +326,71 @@ func TestInternalDealAppointmentsRejectMissingTenantAndReportAgendaFailure(t *te
 		r.ServeHTTP(w, httptest.NewRequest("GET", "/deals/deal/appointments"+tc.query, nil))
 		if w.Code != tc.status {
 			t.Fatalf("agenda failure hidden: %d %s", w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestPublicCalendarScopesOwnAgendaAndManagerTeamView(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name, profile, query string
+		wantTeam             bool
+	}{
+		{name: "broker cannot expand scope", profile: "member", query: "?scope=team"},
+		{name: "manager defaults to own", profile: "manager"},
+		{name: "manager explicitly views team", profile: "manager", query: "?scope=team", wantTeam: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &portalAppointmentListRepo{}
+			router := gin.New()
+			router.Use(func(c *gin.Context) {
+				ctx := pkgcontext.WithTenantID(c.Request.Context(), "agency")
+				c.Request = c.Request.WithContext(pkgcontext.WithAccountID(ctx, "acc-1"))
+				c.Set("permission", tc.profile)
+				c.Set("functional_role", map[bool]string{true: "gestor", false: "corretor"}[tc.profile == "manager"])
+				c.Next()
+			})
+			router.GET("/appointments", NewAppointmentHandler(services.NewAppointmentService(repo, nil)).List)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/appointments"+tc.query, nil))
+			if w.Code != http.StatusOK || len(repo.calls) != 1 {
+				t.Fatalf("list failed: %d %s", w.Code, w.Body.String())
+			}
+			got := repo.calls[0]
+			if got.AccessAgentID != "acc-1" || got.TeamScope != tc.wantTeam {
+				t.Fatalf("wrong access scope: %+v", got)
+			}
+			if tc.wantTeam && got.AgentID != "" {
+				t.Fatalf("team view was still restricted to one agent: %+v", got)
+			}
+			if !tc.wantTeam && got.AgentID != "acc-1" {
+				t.Fatalf("own view was not restricted: %+v", got)
+			}
+		})
+	}
+}
+
+func TestManagerCannotOpenAnotherBrokersPrivateAppointment(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	private := appointment.New("agency", "Consulta médica", "2099-10-20", "09:00", "10:00", appointment.Type("Outro"), appointment.PriorityMedia, "", "Outro corretor")
+	private.ID, private.AgentID, private.Visibility = "private", "acc-2", appointment.VisibilityPrivate
+	team := appointment.New("agency", "Visita", "2099-10-20", "10:00", "11:00", appointment.TypeVisita, appointment.PriorityMedia, "Cliente", "Outro corretor")
+	team.ID, team.AgentID, team.Visibility = "team", "acc-2", appointment.VisibilityTeam
+	repo := &visitHandlerRepo{items: map[string]*appointment.Appointment{"private": private, "team": team}}
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		ctx := pkgcontext.WithTenantID(c.Request.Context(), "agency")
+		c.Request = c.Request.WithContext(pkgcontext.WithAccountID(ctx, "manager"))
+		c.Set("permission", "manager")
+		c.Set("functional_role", "gestor")
+		c.Next()
+	})
+	router.GET("/appointments/:id", NewAppointmentHandler(services.NewAppointmentService(repo, nil)).GetByID)
+	for id, want := range map[string]int{"private": http.StatusForbidden, "team": http.StatusOK} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/appointments/"+id, nil))
+		if w.Code != want {
+			t.Fatalf("%s: got %d want %d: %s", id, w.Code, want, w.Body.String())
 		}
 	}
 }
