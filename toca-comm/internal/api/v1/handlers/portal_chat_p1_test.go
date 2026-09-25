@@ -537,3 +537,27 @@ func (p *chatPermissionsServer) start(t *testing.T) *httptest.Server {
 		})
 	}))
 }
+
+func TestPortalChat_MyChannelsUsesAuthenticatedParticipantWithoutDeal(t *testing.T) {
+	jwks := newCommTestJWKS(t)
+	own := newPortalClientChannel()
+	other := &message.Channel{ID: "other", TenantID: "other-tenant", Participants: []string{"other-client"}}
+	repo := newChatRepo(own, other)
+	router := commRouterWithRepo(t, jwks.server.URL, repo)
+	token := jwks.tokenWithRole(t, portalClientID, portalClientID, "cliente")
+	w := doCommRequest(t, router, http.MethodGet, "/api/v1/channels/mine?participant=other-client&tenant_id=other-tenant", "", map[string]string{"Authorization": "Bearer " + token})
+	if w.Code != http.StatusOK {
+		t.Fatalf("%d: %s", w.Code, w.Body.String())
+	}
+	channels := decodeChannels(t, w.Body.Bytes())
+	if len(channels) != 1 || channels[0]["id"] != own.ID {
+		t.Fatalf("wrong conversations: %v", channels)
+	}
+	if repo.lastParticipantTenant != "" {
+		t.Fatal("portal token tenant hid participant channel")
+	}
+	w = doCommRequest(t, router, http.MethodGet, "/api/v1/channels/mine", "", nil)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous status %d", w.Code)
+	}
+}

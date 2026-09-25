@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"log"
 )
@@ -15,7 +16,7 @@ func (s *MessageService) participantProfiles(ctx context.Context, tenantID strin
 	if !ok {
 		return nil
 	}
-	profiles, err := repo.GetParticipantProfiles(ctx, tenantID, ids)
+	profiles, err := repo.GetParticipantProfiles(pkgcontext.WithTenantID(ctx, tenantID), tenantID, ids)
 	if err != nil {
 		log.Printf("Unable to load chat participant profiles: %v", err)
 		return nil

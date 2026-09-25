@@ -143,6 +143,7 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	// passa, e quem participa só vê o canal em que está.
 	channels := v1.Group("/channels", authMiddleware)
 	{
+		channels.GET("/mine", msgHandler.ListMyChannels)
 		channels.GET("/:id", msgHandler.GetChannel)
 		channels.PATCH("/:id", msgHandler.UpdateChannel)
 		channels.POST("/:id/messages", msgHandler.SendMessage)

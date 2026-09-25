@@ -1,3 +1,4 @@
+import { usePortalContact } from "../hooks/usePortalContact";
 import { useQueryClient } from "@tanstack/react-query";
 import { portalKeys } from "../hooks/queryKeys";
 import { newestDeal } from "../../../shared/deals/revisions";
@@ -453,44 +454,17 @@ export function PortalDealDetail() {
     } finally { setBusyAppointmentId(null); }
   };
 
-  const [chatLoadingDeal, setChatLoadingDeal] = useState(false);
+  const { openContact, opening: chatLoadingDeal } = usePortalContact();
 
-  /**
-   * Canal direto com o corretor DO NEGÓCIO.
-   *
-   * O canal é por LEAD, e o lead tem dono: abrir com `deal.customer_id` só
-   * funciona para quem é o cliente (locatário/comprador) daquele negócio. Para
-   * o proprietário — que também é cliente e vê o mesmo negócio no portal — isso
-   * mandava o lead do OUTRO para a checagem de posse, e o servidor respondia
-   * 403 ("não tem acesso a esta oportunidade"). Agora usamos o lead do PRÓPRIO
-   * assinante (`my_party_id`, com o primeiro party como fallback documentado do
-   * payload do portal); sem lead próprio, a lista de conversas resolve os
-   * canais do usuário no servidor.
-   */
+  // Only an explicitly identified party can select a lead. Otherwise the
+  // deal endpoint resolves access and the responsible broker server-side.
   const myLeadId = useMemo(() => {
     const parties = deal?.parties ?? [];
-    const mine = parties.find((party) => party.id === deal?.my_party_id) ?? parties[0];
+    const mine = parties.find((party) => party.id === deal?.my_party_id);
     return mine?.lead_id ?? "";
   }, [deal?.my_party_id, deal?.parties]);
 
-  const handleOpenChatDeal = async () => {
-    if (!myLeadId) {
-      // Sem lead próprio não há com quem abrir canal por aqui: a lista de
-      // mensagens é resolvida por participante no servidor.
-      navigate("/portal/mensagens");
-      return;
-    }
-    setChatLoadingDeal(true);
-    try {
-      const res = await portalService.openDirectChannel(myLeadId);
-      const channelId = res?.channel_id;
-      navigate(`/portal/mensagens${channelId ? `?channel=${encodeURIComponent(channelId)}` : ""}`);
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível abrir o chat com o corretor.");
-    } finally {
-      setChatLoadingDeal(false);
-    }
-  };
+  const handleOpenChatDeal = () => openContact({ leadId: myLeadId, dealId: deal?.id });
 
   const currentIdx = useMemo(() => {
     if (!deal) return -1;

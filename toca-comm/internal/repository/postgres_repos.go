@@ -50,7 +50,7 @@ type MessageRepository interface {
 	// o lead, e o portal autentica pela conta — a igualdade exata de id negava o
 	// canal ao próprio dono.
 	GetChannelForParticipant(ctx context.Context, id string, participantIDs []string) (*message.Channel, error)
-	FindDirectChannel(ctx context.Context, participants []string) (*message.Channel, error)
+	FindDirectChannel(ctx context.Context, tenantID string, participants []string) (*message.Channel, error)
 	GetChannelByReference(ctx context.Context, tenantID, refID, refType string) (*message.Channel, error)
 	ListChannels(ctx context.Context, tenantID, accountID, role string) ([]*message.Channel, error)
 	// ListChannelsByParticipant lista os canais em que alguma identidade do
@@ -291,7 +291,7 @@ func (r *messagePostgresRepository) GetChannelForParticipant(ctx context.Context
 		return nil, message.ErrChannelNotFound
 	}
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryServiceRow(ctx, `
 		SELECT metadata
 		FROM comm.channels
 		WHERE id = $1 AND deleted_at IS NULL AND (metadata->'participants') ?| $2::text[]
@@ -318,20 +318,32 @@ func channelLookupError(err error) error {
 
 // FindDirectChannel busca um canal "direct" com EXATAMENTE os participantes
 // dados (conversa corretor+cliente já existente — reutiliza em vez de criar).
-func (r *messagePostgresRepository) FindDirectChannel(ctx context.Context, participants []string) (*message.Channel, error) {
+func (r *messagePostgresRepository) FindDirectChannel(ctx context.Context, tenantID string, participants []string) (*message.Channel, error) {
+	if tenantID == "" || len(participants) == 0 {
+		return nil, message.ErrChannelNotFound
+	}
 	partJSON, _ := json.Marshal(participants)
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
-		SELECT metadata
-		FROM comm.channels
-		WHERE deleted_at IS NULL
-		  AND metadata->>'type' = 'direct'
-		  AND metadata->'participants' @> $1::jsonb
-		  AND jsonb_array_length(metadata->'participants') = $2
-		LIMIT 1
-	`, string(partJSON), len(participants)).Scan(&metadata)
+  SELECT c.metadata FROM comm.channels c
+  CROSS JOIN LATERAL (
+   SELECT jsonb_agg(DISTINCT COALESCE(NULLIF(l.metadata->>'AccountID', ''), p.id)) AS ids
+   FROM jsonb_array_elements_text(c.metadata->'participants') AS p(id)
+   LEFT JOIN crm.leads l ON l.id::text = p.id
+    AND l.tenant_id = c.tenant_id AND l.deleted_at IS NULL
+  ) normalized
+  WHERE c.tenant_id = $1 AND c.deleted_at IS NULL
+   AND c.metadata->>'type' = 'direct'
+   AND COALESCE(c.metadata->>'status', 'open') = 'open'
+   AND normalized.ids @> $2::jsonb AND normalized.ids <@ $2::jsonb
+  ORDER BY c.created_at, c.id
+  LIMIT 1
+ `, tenantID, string(partJSON)).Scan(&metadata)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, message.ErrChannelNotFound
+	}
 	if err != nil {
-		return nil, fmt.Errorf("channel not found: %w", err)
+		return nil, err
 	}
 	var c message.Channel
 	if err := json.Unmarshal(metadata, &c); err != nil {
@@ -350,7 +362,7 @@ func (r *messagePostgresRepository) GetChannelByReference(ctx context.Context, t
 		LIMIT 1
 	`, tenantID, refID, refType).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("channel not found: %w", err)
+		return nil, channelLookupError(err)
 	}
 	var c message.Channel
 	if err := json.Unmarshal(metadata, &c); err != nil {
@@ -390,6 +402,7 @@ func (r *messagePostgresRepository) ListChannels(ctx context.Context, tenantID, 
 }
 
 func (r *messagePostgresRepository) ListChannelsByParticipant(ctx context.Context, tenantID string, participantIDs []string) ([]*message.Channel, error) {
+	// Participation is checked in SQL across tenants using the service pool.
 	// P1/A3: o `?participant=` interno não tinha predicado de tenant — uma
 	// credencial de serviço listava canais de qualquer tenant. $1 vazio mantém o
 	// recorte por participação (chamador pedindo os PRÓPRIOS canais, caso do
@@ -398,7 +411,7 @@ func (r *messagePostgresRepository) ListChannelsByParticipant(ctx context.Contex
 	// O casamento é por CONJUNTO de identidades (`?|`): o canal criado pelo
 	// painel nomeia o lead e o portal autentica pela conta — as duas são o mesmo
 	// principal (incidente das mensagens do portal, 2026-09-21).
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT metadata
 		FROM comm.channels
 		WHERE deleted_at IS NULL

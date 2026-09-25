@@ -1,3 +1,4 @@
+import { usePortalContact } from "../hooks/usePortalContact";
 import { PortalVisitActions } from "../components/PortalVisitActions";
 import { supportErrorMessage } from "../../../shared/lib/errorDiagnostics";
 import { isAxiosError } from "axios";
@@ -216,18 +217,8 @@ export function PortalDashboard() {
       throw err;
     }
   };
-  const [chatLoading, setChatLoading] = useState<string | null>(null);
-  const handleOpenChat = async (le: PortalOverviewLead) => {
-    setChatLoading(le.id);
-    try {
-      const res = await portalService.openDirectChannel(le.id);
-      const channelId = res?.channel_id;
-      navigate(channelId ? `/portal/mensagens?channel=${encodeURIComponent(channelId)}` : "/portal/mensagens");
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível abrir o chat com o corretor.");
-      setChatLoading(null);
-    }
-  };
+  const { openContact, opening: chatOpening } = usePortalContact();
+  const handleOpenChat = (le: PortalOverviewLead) => openContact({ leadId: le.id });
   const [cancelLoading, setCancelLoading] = useState<string | null>(null);
   const handleCancelVisit = async (le: PortalOverviewLead) => {
     setCancelLoading(le.id);
@@ -304,7 +295,7 @@ export function PortalDashboard() {
                 <Search className="w-4 h-4 text-muted-foreground" /> Conhecer imóveis
               </Link>
               <Link
-                to="/portal/mensagens"
+                to="/portal/mensagens?contact=1"
                 className="rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground flex items-center gap-2 transition-colors"
               >
                 <MessageSquareText className="w-4 h-4 text-muted-foreground" /> Falar com meu corretor
@@ -427,10 +418,10 @@ export function PortalDashboard() {
                     <button
                       type="button"
                       onClick={() => handleOpenChat(lead)}
-                      disabled={!!chatLoading}
+                      disabled={chatOpening}
                       className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors disabled:opacity-60"
                     >
-                      {chatLoading ? <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /> : <MessageSquareText className="w-4 h-4 text-muted-foreground" />} Falar com meu corretor
+                      {chatOpening ? <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /> : <MessageSquareText className="w-4 h-4 text-muted-foreground" />} Falar com meu corretor
                     </button>
                     <Link
                       to={`/portal/imoveis/${recId}`}
@@ -723,7 +714,7 @@ export function PortalDashboard() {
             <Wrench className="w-5 h-5 text-muted-foreground mb-3" />
             <span className="text-sm font-medium text-foreground">Chamado</span>
           </Link>
-          <Link to="/portal/mensagens" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
+          <Link to="/portal/mensagens?contact=1" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
             <MessageSquareText className="w-5 h-5 text-muted-foreground mb-3" />
             <span className="text-sm font-medium text-foreground">Falar com meu corretor</span>
           </Link>
