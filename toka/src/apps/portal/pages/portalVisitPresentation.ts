@@ -1,7 +1,16 @@
 import type { PortalVisitRequest } from "../services/portal.service";
+import { parseISO } from "date-fns";
+import type { AppointmentDraft } from "../components/AppointmentPickerDialog.utils";
 
 export function isVisitClosed(visit?: PortalVisitRequest) {
   return ["Cancelado", "Concluido", "Concluído"].includes(visit?.status ?? "");
+}
+
+export function visitPickerDefaults(visit?: PortalVisitRequest): AppointmentDraft | undefined {
+  if (!visit?.date || !visit.time || !visit.end_time) return undefined;
+  const date = parseISO(`${visit.date}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return undefined;
+  return { date, startTime: visit.time.slice(0, 5), endTime: visit.end_time.slice(0, 5), note: visit.note || "" };
 }
 
 export function visitStatusLabel(visit: PortalVisitRequest) {

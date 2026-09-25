@@ -117,6 +117,29 @@ func (r *appointmentPostgresRepository) List(ctx context.Context, tenantID strin
 	args := []any{tenantID}
 	argN := 2
 
+	if filters.AccessAgentID != "" {
+		if filters.TeamScope {
+			// Gestores veem a equipe, mas compromissos particulares continuam
+			// exclusivos do responsável. Registros legados sem visibility só são
+			// compartilhados quando têm um vínculo profissional verificável.
+			where = append(where, fmt.Sprintf(`(
+				(metadata->>'agent_id') = $%d OR (
+					COALESCE(metadata->>'visibility', '') <> 'private' AND (
+						(metadata->>'visibility') = 'team' OR
+						COALESCE(metadata->>'lead_id', '') <> '' OR
+						COALESCE(metadata->>'deal_id', '') <> '' OR
+						COALESCE(metadata->>'customer_account_id', '') <> '' OR
+						COALESCE(metadata->>'property_id', '') <> ''
+					)
+				)
+			)`, argN))
+		} else {
+			where = append(where, fmt.Sprintf("(metadata->>'agent_id') = $%d", argN))
+		}
+		args = append(args, filters.AccessAgentID)
+		argN++
+	}
+
 	if filters.AgentID != "" {
 		where = append(where, fmt.Sprintf("(metadata->>'agent_id') = $%d", argN))
 		args = append(args, filters.AgentID)

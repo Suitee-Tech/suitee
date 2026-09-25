@@ -13,7 +13,7 @@ import { usePortalOverview } from "../hooks/usePortalOverview";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { useQuery } from "@tanstack/react-query";
 import { portalKeys } from "../hooks/queryKeys";
-import { visitStatusLabel } from "./portalVisitPresentation";
+import { isVisitClosed, visitPickerDefaults, visitStatusLabel } from "./portalVisitPresentation";
 import { formatCurrencyBRL } from "../../../shared/utils/format";
 import { describeListingPrice, isRentListing } from "../../../shared/utils/listingPrice";
 import { PortalPage } from "../shell/PortalPage";
@@ -100,6 +100,10 @@ export function PortalImovelDetail() {
     (rec as any)?.listing_type,
   );
   const leadForActions = lead ?? (stateLeadId ? ({ id: stateLeadId } as any) : null);
+  const currentVisit = lead?.visit_request;
+  const activeVisit = currentVisit?.property_id === id && !isVisitClosed(currentVisit)
+    ? currentVisit
+    : undefined;
 
   // Consulta DESABILITADA fica `isPending` para sempre no React Query: sem
   // negócio ativo, esperar a busca do negócio travaria a tela no spinner.
@@ -111,11 +115,13 @@ export function PortalImovelDetail() {
   const handleScheduleVisit = async (values: AppointmentPickerValues) => {
     if (!leadForActions) throw new Error("Oportunidade não encontrada.");
     try {
-      await portalService.requestLeadVisit(leadForActions.id, {
-        property_id: id, date: formatDate(values.date, "yyyy-MM-dd"),
-        time: values.startTime, end_time: values.endTime, note: values.note?.trim(),
-      });
-      toast.success("Visita solicitada! Seu corretor confirmará o horário.");
+      const request = { date: formatDate(values.date, "yyyy-MM-dd"), time: values.startTime, end_time: values.endTime, note: values.note?.trim() };
+      if (activeVisit) {
+        await portalService.updateLeadVisit(leadForActions.id, request);
+      } else {
+        await portalService.requestLeadVisit(leadForActions.id, { property_id: id, ...request });
+      }
+      toast.success(activeVisit ? "Novo horário solicitado. Seu corretor fará a confirmação." : "Visita solicitada! Seu corretor confirmará o horário.");
       void overviewQuery.refetch();
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Não foi possível solicitar a visita.");
@@ -201,7 +207,7 @@ export function PortalImovelDetail() {
               {chatLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquareText className="w-4 h-4" />} Falar com corretor
             </button>
             <button onClick={() => setVisitOpen(true)} className="h-11 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5">
-              <CalendarDays className="w-4 h-4" /> Agendar visita
+              <CalendarDays className="w-4 h-4" /> {activeVisit ? "Alterar horário" : "Agendar visita"}
             </button>
           </div>
         </div>
@@ -210,6 +216,8 @@ export function PortalImovelDetail() {
       <AppointmentPickerDialog
         open={visitOpen} onOpenChange={setVisitOpen}
         propertyLabel={rec.title} onSubmit={handleScheduleVisit}
+        mode={activeVisit ? "reschedule" : "create"}
+        defaultValues={visitPickerDefaults(activeVisit)}
       />
     </PortalPage>
   );

@@ -3,6 +3,7 @@ package repositories
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -46,6 +47,13 @@ func TestAppointmentPostgresAtomicReservation(t *testing.T) {
 	}
 	if _, err := db.Exec(string(migration)); err != nil {
 		t.Fatalf("apply reservation index migration: %v", err)
+	}
+	visibilityMigration, err := os.ReadFile("../../../supabase/migrations/20260925090000_calendar_visibility_indexes.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(string(visibilityMigration)); err != nil {
+		t.Fatalf("apply visibility index migration: %v", err)
 	}
 	repo := NewAppointmentPostgresRepository(&database.PostgresDB{DB: db})
 	tenant, agent := uuid.NewString(), uuid.NewString()
@@ -168,5 +176,46 @@ func TestAppointmentPostgresAtomicReservation(t *testing.T) {
 	if err := repo.Update(ctx, current); err != nil {
 		t.Fatalf("fresh revision cannot update: %v", err)
 	}
+
+	// Access filters run in SQL before count/pagination: brokers only see their
+	// own agenda; managers see professional team events, never private ones.
+	accessTenant, owner, colleague := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	accessHour := 9
+	addAccessAppointment := func(id, agentID string, visibility appointment.Visibility, professional bool) {
+		startTime, endTime := fmt.Sprintf("%02d:00", accessHour), fmt.Sprintf("%02d:00", accessHour+1)
+		accessHour++
+		a := appointment.New(accessTenant, id, "2099-11-20", startTime, endTime, appointment.Type("Outro"), appointment.PriorityMedia, "", "Corretor")
+		a.ID, a.AgentID, a.Visibility = id, agentID, visibility
+		if professional {
+			a.PropertyID = uuid.NewString()
+		}
+		if err := repo.Create(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	addAccessAppointment(uuid.NewString(), owner, appointment.VisibilityPrivate, false)
+	teamID, privateID, legacyProfessionalID, legacyPrivateID := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	addAccessAppointment(teamID, colleague, appointment.VisibilityTeam, false)
+	addAccessAppointment(privateID, colleague, appointment.VisibilityPrivate, true)
+	addAccessAppointment(legacyProfessionalID, colleague, "", true)
+	addAccessAppointment(legacyPrivateID, colleague, "", false)
+	assertVisible := func(teamScope bool, want int, forbidden ...string) {
+		rows, total, err := repo.List(ctx, accessTenant, appointment.ListFilters{AccessAgentID: owner, TeamScope: teamScope, Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != want || total != int64(want) {
+			t.Fatalf("team=%v rows=%d total=%d want=%d", teamScope, len(rows), total, want)
+		}
+		for _, row := range rows {
+			for _, id := range forbidden {
+				if row.ID == id {
+					t.Fatalf("team=%v leaked private appointment %s", teamScope, id)
+				}
+			}
+		}
+	}
+	assertVisible(false, 1, teamID, privateID, legacyProfessionalID, legacyPrivateID)
+	assertVisible(true, 3, privateID, legacyPrivateID)
 
 }

@@ -25,4 +25,13 @@ describe('calendar API completeness and editing', () => {
   await calendarService.update('1', { dealId: 'deal', propertyId: '', property: '', expectedUpdatedAt: '2026-09-17T10:00:00Z' });
   expect(api.put).toHaveBeenCalledWith('/appointments/1', { deal_id: 'deal', property_id: '', property: '', expected_updated_at: '2026-09-17T10:00:00Z' });
  });
+ it('requests team scope explicitly and preserves privacy metadata', async () => {
+  vi.mocked(api.get).mockResolvedValue({ data: { data: [{ ...raw(1), agent: 'Ana', agent_id: 'agent-1', visibility: 'private' }], meta: { total: 1 } } } as never);
+  const result = await calendarService.getAll({ scope: 'team' });
+  expect(api.get).toHaveBeenCalledWith('/appointments', { params: { scope: 'team', limit: 100, offset: 0 }, signal: undefined });
+  expect(result.data[0]).toMatchObject({ agentId: 'agent-1', agentName: 'Ana', visibility: 'private' });
+  vi.mocked(api.post).mockResolvedValue({ data: { data: raw(2) } } as never);
+  await calendarService.create({ title: 'Médico', date: '2099-10-20', time: '14:00', endTime: '15:00', type: 'Outro', client: '', agent: 'Ana', visibility: 'private' });
+  expect(api.post).toHaveBeenCalledWith('/appointments', expect.objectContaining({ visibility: 'private' }));
+ });
 });
