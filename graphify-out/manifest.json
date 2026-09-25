@@ -8950,8 +8950,8 @@
     "semantic_hash": ""
   },
   "docs/README.md": {
-    "mtime": 1784395831.0426052,
-    "ast_hash": "85dcd4d9c59c176f400fe59858fdef17",
+    "mtime": 1790372846.1447031,
+    "ast_hash": "a0757037d8c6ac24dc9a025b9dc10b38",
     "semantic_hash": ""
   },
   "docs/TODO.md": {
@@ -15117,6 +15117,36 @@
   "toka/src/features/esteira/components/esteira/FinanceiroTab.test.tsx": {
     "mtime": 1790358700.691749,
     "ast_hash": "af451cc5d4aa687a68075e6c02f087ba",
+    "semantic_hash": ""
+  },
+  "docs/database/catalog.sql": {
+    "mtime": 1790372632.790131,
+    "ast_hash": "25a0006214b87c27d7cd6ba80e5ece6a",
+    "semantic_hash": ""
+  },
+  "docs/database/generate_dbml.py": {
+    "mtime": 1790372632.7947335,
+    "ast_hash": "081919b5dbf38619e4fea4d070cebcaa",
+    "semantic_hash": ""
+  },
+  "docs/database/sources.json": {
+    "mtime": 1790372772.3155043,
+    "ast_hash": "1cf433c0e05d77aba5116a146d872f36",
+    "semantic_hash": ""
+  },
+  "docs/database/README.md": {
+    "mtime": 1790372865.7644365,
+    "ast_hash": "2ababbf9e42f47fc4e048e14d298c772",
+    "semantic_hash": ""
+  },
+  "docs/database/inventory.md": {
+    "mtime": 1790372772.315944,
+    "ast_hash": "fec57f8a0bbb5ffe2d086d922af12c2e",
+    "semantic_hash": ""
+  },
+  "docs/database/relationships.md": {
+    "mtime": 1790372721.871706,
+    "ast_hash": "edd7148093e1fa11d4a51886ae162cf1",
     "semantic_hash": ""
   }
 }
