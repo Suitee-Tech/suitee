@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "positions": {
+    "table-core.properties": {
+      "x": 0,
+      "y": 0
+    },
+    "table-deal.contracts": {
+      "x": 1100,
+      "y": 0
+    },
+    "table-financial.charges": {
+      "x": 1100,
+      "y": 416
+    },
+    "table-financial.collections": {
+      "x": 1620,
+      "y": 416
+    },
+    "table-financial.rental_charge_configs": {
+      "x": 1100,
+      "y": 712
+    },
+    "table-financial.rentals": {
+      "x": 1620,
+      "y": 712
+    },
+    "table-financial.utility_accounts": {
+      "x": 1100,
+      "y": 1008
+    }
+  }
+}
