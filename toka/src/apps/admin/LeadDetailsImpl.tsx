@@ -83,10 +83,13 @@ import { getAvatarThumbUrl } from "../../shared/media";
 import { useQuery } from "@tanstack/react-query";
 import { fetchRentalsList, rentalsListQueryKey } from "../../shared/rentals/queries";
 import { chargeService, type Charge } from "../../shared/services/charge.service";
+import { commissionService, type Commission } from "../../shared/services/commission.service";
 import { maintenanceService, type MaintenanceTicket } from "../../shared/services/maintenance.service";
 import { unwrapApiData } from "../../shared/services/api";
+import { collectPages } from "../../shared/services/collectPages";
 import { formatBRL, formatLeadDate } from "../../shared/lib/leads/format";
 import { leadStatusLabel } from "../../shared/lib/leads/labels";
+import { resolveContractCommissionPct, resolveLeadChargeAmount } from "./leadFinancialReferences";
 
 const PIPELINE_STAGES: LeadStatus[] = [
   "Novo",
@@ -275,6 +278,27 @@ export function LeadDetails() {
 
   const relatedAppointments = useMemo(() => appointments.filter((a) => a.leadId === id), [appointments, id]);
 
+  const relatedContractDealIds = useMemo(
+    () => [...new Set(relatedContracts.map((contract) => contract.deal_id).filter((dealId): dealId is string => Boolean(dealId)))].sort(),
+    [relatedContracts],
+  );
+  const relatedContractIds = useMemo(
+    () => [...new Set(relatedContracts.map((contract) => contract.id))].sort(),
+    [relatedContracts],
+  );
+
+  const contractCommissionsQuery = useQuery({
+    queryKey: ["lead-contract-commissions", id, relatedContractDealIds.join(",")],
+    queryFn: async () => {
+      const groups = await Promise.all(
+        relatedContractDealIds.map((dealId) => commissionService.listByDeal(dealId)),
+      );
+      return groups.flat();
+    },
+    enabled: Boolean(id && relatedContractDealIds.length > 0),
+    staleTime: 60_000,
+  });
+
   const leadRole = (apiLead?.role ?? "").toLowerCase();
   const rentalRole: "tenant" | "owner" | undefined = leadRole === "tenant" ? "tenant" : leadRole === "owner" ? "owner" : undefined;
 
@@ -286,12 +310,16 @@ export function LeadDetails() {
   });
 
   const chargesQuery = useQuery({
-    queryKey: ["lead-charges", id],
+    queryKey: ["lead-charges", id, relatedContractIds.join(",")],
     queryFn: async () => {
-      const res = await chargeService.getAll({ lead_id: id, limit: 50 });
-      return unwrapApiData<Charge[]>(res);
+      const groups = await Promise.all(
+        relatedContractIds.map((contractId) => collectPages<Charge>(
+          ({ limit, offset }) => chargeService.getAll({ contract_id: contractId, limit, offset }),
+        )),
+      );
+      return groups.flat();
     },
-    enabled: Boolean(id),
+    enabled: Boolean(id && relatedContractIds.length > 0),
     staleTime: 60_000,
   });
 
@@ -307,6 +335,7 @@ export function LeadDetails() {
 
   const rentals = rentalsQuery.data ?? [];
   const charges = chargesQuery.data ?? [];
+  const contractCommissions: Commission[] = contractCommissionsQuery.data ?? [];
   const maintenanceTickets = maintenanceQuery.data ?? [];
 
   const handleAddNote = async () => {
@@ -1062,45 +1091,50 @@ export function LeadDetails() {
                 <EmptyState icon={FileText} message="Nenhum contrato vinculado a este lead." />
               ) : (
                 <div className="space-y-3">
-                  {relatedContracts.map((c) => (
-                    <div key={c.id} className="bg-card rounded-xl border border-border p-5">
-                      <div className="flex items-center justify-between mb-3">
-                        <div>
-                          <p className="text-base font-bold text-foreground">{c.property_title || "Contrato"}</p>
-                          <p className="text-xs text-muted-foreground mt-1">Ref: {c.display_id || c.id.substring(0, 8)}</p>
+                  {relatedContracts.map((c) => {
+                    const commissionPct = resolveContractCommissionPct(c, relatedDeals, contractCommissions);
+                    return (
+                      <div key={c.id} className="bg-card rounded-xl border border-border p-5">
+                        <div className="flex items-center justify-between mb-3">
+                          <div>
+                            <p className="text-base font-bold text-foreground">{c.property_title || "Contrato"}</p>
+                            <p className="text-xs text-muted-foreground mt-1">Ref: {c.display_id || c.id.substring(0, 8)}</p>
+                          </div>
+                          <span className={clsx("px-3 py-1 text-xs font-bold rounded-full", c.status === ContractStatus.ACTIVE ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground")}>
+                            {c.status === ContractStatus.ACTIVE ? "Ativo" : c.status}
+                          </span>
                         </div>
-                        <span className={clsx("px-3 py-1 text-xs font-bold rounded-full", c.status === ContractStatus.ACTIVE ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground")}>
-                          {c.status === ContractStatus.ACTIVE ? "Ativo" : c.status}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-4 text-sm">
-                        <div>
-                          <Label>Tipo</Label>
-                          <p className="font-bold text-foreground">{c.type === "SALE" || c.type === "venda" ? "Venda" : "Locação"}</p>
-                        </div>
-                        <div>
-                          <Label>Valor</Label>
-                          <p className="font-bold text-foreground">{fmt(c.value || 0)}</p>
-                        </div>
-                        <div>
-                          <Label>Comissao</Label>
-                          <p className="font-bold text-foreground">{c.commission_pct || 0}%</p>
-                        </div>
-                      </div>
-                      {c.signatories && c.signatories.length > 0 && (
-                        <div className="mt-4 pt-3 border-t border-border">
-                          <Label>Signatarios</Label>
-                          <div className="flex flex-wrap gap-2 mt-1">
-                            {c.signatories.map((s) => (
-                              <span key={s.id} className={clsx("px-2.5 py-1 text-xs font-bold rounded-full border", s.signed_at ? "bg-status-ok-soft border-status-ok/30 text-status-ok" : "bg-muted border-border text-muted-foreground")}>
-                                {s.name} ({s.role}) {s.signed_at ? "✓" : "⏳"}
-                              </span>
-                            ))}
+                        <div className="grid grid-cols-3 gap-4 text-sm">
+                          <div>
+                            <Label>Tipo</Label>
+                            <p className="font-bold text-foreground">{c.type === "SALE" || c.type === "venda" ? "Venda" : "Locação"}</p>
+                          </div>
+                          <div>
+                            <Label>Valor</Label>
+                            <p className="font-bold text-foreground">{fmt(c.value || 0)}</p>
+                          </div>
+                          <div>
+                            <Label>Comissão</Label>
+                            <p className="font-bold text-foreground">
+                              {commissionPct === null ? "A apurar" : `${commissionPct}%`}
+                            </p>
                           </div>
                         </div>
-                      )}
-                    </div>
-                  ))}
+                        {c.signatories && c.signatories.length > 0 && (
+                          <div className="mt-4 pt-3 border-t border-border">
+                            <Label>Signatarios</Label>
+                            <div className="flex flex-wrap gap-2 mt-1">
+                              {c.signatories.map((s) => (
+                                <span key={s.id} className={clsx("px-2.5 py-1 text-xs font-bold rounded-full border", s.signed_at ? "bg-status-ok-soft border-status-ok/30 text-status-ok" : "bg-muted border-border text-muted-foreground")}>
+                                  {s.name} ({s.role}) {s.signed_at ? "✓" : "⏳"}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1148,23 +1182,28 @@ export function LeadDetails() {
                 <EmptyState icon={Wallet} message="Nenhuma cobrança encontrada para este lead." />
               ) : (
                 <div className="space-y-2">
-                  {charges.map((c) => (
-                    <div key={c.id} className="bg-card rounded-xl border border-border p-4 flex items-center justify-between">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-bold text-foreground truncate">{c.description || c.type}</p>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                          Vencimento: {c.due_date ? new Date(c.due_date).toLocaleDateString("pt-BR") : "—"}
-                          {c.reference_month && ` · Ref: ${c.reference_month}`}
-                        </p>
+                  {charges.map((c) => {
+                    const chargeAmount = resolveLeadChargeAmount(c);
+                    return (
+                      <div key={c.id} className="bg-card rounded-xl border border-border p-4 flex items-center justify-between">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold text-foreground truncate">{c.description || c.type}</p>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            Vencimento: {c.due_date ? new Date(c.due_date).toLocaleDateString("pt-BR") : "—"}
+                            {c.reference_month && ` · Ref: ${c.reference_month}`}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="font-bold text-foreground">
+                            {chargeAmount === null ? "A apurar" : fmt(chargeAmount)}
+                          </span>
+                          <span className={clsx("px-2.5 py-1 text-xs font-bold rounded-full", c.status === "PAID" ? "bg-status-ok-soft text-status-ok" : c.status === "OVERDUE" ? "bg-status-critical-soft text-status-critical" : c.status === "CANCELLED" ? "bg-muted text-muted-foreground" : "bg-status-warning-soft text-status-warning")}>
+                            {c.status === "PAID" ? "Pago" : c.status === "OVERDUE" ? "Vencido" : c.status === "CANCELLED" ? "Cancelado" : c.status === "PARTIALLY_PAID" ? "Parcial" : "Pendente"}
+                          </span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="font-bold text-foreground">{fmt(((c.total_amount as any)?.current_amount ?? (c.amount as any)?.current_amount ?? 0) / 100)}</span>
-                        <span className={clsx("px-2.5 py-1 text-xs font-bold rounded-full", c.status === "PAID" ? "bg-status-ok-soft text-status-ok" : c.status === "OVERDUE" ? "bg-status-critical-soft text-status-critical" : c.status === "CANCELLED" ? "bg-muted text-muted-foreground" : "bg-status-warning-soft text-status-warning")}>
-                          {c.status === "PAID" ? "Pago" : c.status === "OVERDUE" ? "Vencido" : c.status === "CANCELLED" ? "Cancelado" : c.status === "PARTIALLY_PAID" ? "Parcial" : "Pendente"}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
