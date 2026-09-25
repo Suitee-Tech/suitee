@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   getOverview: vi.fn(),
   searchProperties: vi.fn(),
   requestLeadVisit: vi.fn(),
+  updateLeadVisit: vi.fn(),
   openDirectChannel: vi.fn(),
   activeDeal: { id: "deal-1" } as { id: string } | null,
 }));
@@ -29,6 +30,9 @@ vi.mock("../hooks/usePortalOverview", () => ({
 }));
 vi.mock("../hooks/usePortalWebSocket", () => ({ usePortalWebSocket: () => ({ onMessage: vi.fn(() => () => {}) }) }));
 vi.mock("../../../shared/hooks/useDataChangeRefresh", () => ({ useDataChangeRefresh: vi.fn() }));
+vi.mock("../components/AppointmentPickerDialog", () => ({
+  AppointmentPickerDialog: ({ open, mode, onSubmit }: any) => open ? <div><span>{mode}</span><button onClick={() => onSubmit({ date: new Date("2099-10-21T00:00:00"), startTime: "16:00", endTime: "17:00", note: "" })}>Enviar horário</button></div> : null,
+}));
 
 const imovel = {
   id: "property-1",
@@ -93,5 +97,20 @@ describe("detalhe do imóvel no portal", () => {
     render(page());
     expect(await screen.findByText("Imóvel não encontrado.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Ver imóveis disponíveis" })).toBeInTheDocument();
+  });
+
+  it("reagenda a visita existente em vez de criar outra", async () => {
+    mocks.activeDeal = null;
+    mocks.getOverview.mockReturnValue([{
+      id: "lead-1", recommended_property_id: imovel.id, recommended_property: imovel, matched_properties: [],
+      visit_request: { property_id: imovel.id, date: "2099-10-20", time: "14:00", end_time: "15:00", status: "Confirmado" },
+    }]);
+    mocks.updateLeadVisit.mockResolvedValue({});
+    render(page());
+    fireEvent.click(await screen.findByRole("button", { name: "Alterar horário" }));
+    expect(screen.getByText("reschedule")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar horário" }));
+    await waitFor(() => expect(mocks.updateLeadVisit).toHaveBeenCalledWith("lead-1", expect.objectContaining({ date: "2099-10-21", time: "16:00", end_time: "17:00" })));
+    expect(mocks.requestLeadVisit).not.toHaveBeenCalled();
   });
 });

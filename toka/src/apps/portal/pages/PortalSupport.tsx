@@ -1,5 +1,6 @@
+import { usePortalContact } from "../hooks/usePortalContact";
 import { Link } from "react-router";
-import { ChevronRight, Info, Mail, MessageCircle, Phone } from "lucide-react";
+import { ChevronRight, Info, MessageCircle } from "lucide-react";
 import { Button } from "../../../shared/ui/button";
 import { Skeleton } from "../../../shared/ui/skeleton";
 import { DealSwitcher } from "../components/DealSwitcher";
@@ -9,6 +10,8 @@ import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 export function PortalSupport() {
   const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
+
+  const { openContact, opening } = usePortalContact();
 
   if (isLoading) {
     return (
@@ -21,13 +24,6 @@ export function PortalSupport() {
       </PortalPage>
     );
   }
-
-  void activeDeal;
-
-  const brokerName = "Equipe Toca";
-  const brokerPhone = "0800 123 4567";
-  const brokerEmail = "suporte@toca.com.br";
-  const whatsappUrl = `https://wa.me/5511999999999`;
 
   return (
     <PortalPage className="px-5">
@@ -45,42 +41,11 @@ export function PortalSupport() {
       )}
 
       <div className="bg-status-ok-soft border border-status-ok/20 rounded-3xl p-6 shadow-sm mb-6">
-        <h2 className="text-[16px] font-bold text-status-ok mb-1">Seu Corretor</h2>
-        <p className="text-[14px] text-status-ok mb-6">{brokerName} está acompanhando seu processo. Entre em contato pelos canais abaixo:</p>
-
-        <div className="grid grid-cols-3 gap-3">
-          <a
-            href={`tel:${brokerPhone}`}
-            className="flex flex-col items-center justify-center gap-2 p-3 bg-card rounded-2xl border border-status-ok/20 hover:border-status-ok/30 transition-colors shadow-sm"
-          >
-            <div className="w-10 h-10 rounded-full bg-status-ok-soft flex items-center justify-center text-status-ok">
-              <Phone className="w-5 h-5" />
-            </div>
-            <span className="text-caption font-bold text-foreground/80">Ligar</span>
-          </a>
-
-          <a
-            href={`mailto:${brokerEmail}`}
-            className="flex flex-col items-center justify-center gap-2 p-3 bg-card rounded-2xl border border-status-ok/20 hover:border-status-ok/30 transition-colors shadow-sm"
-          >
-            <div className="w-10 h-10 rounded-full bg-status-ok-soft flex items-center justify-center text-status-ok">
-              <Mail className="w-5 h-5" />
-            </div>
-            <span className="text-caption font-bold text-foreground/80">E-mail</span>
-          </a>
-
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex flex-col items-center justify-center gap-2 p-3 bg-status-ok rounded-2xl border border-status-ok hover:bg-status-ok/90 transition-colors shadow-sm"
-          >
-            <div className="w-10 h-10 rounded-full bg-status-ok/80 flex items-center justify-center text-white">
-              <MessageCircle className="w-5 h-5" />
-            </div>
-            <span className="text-caption font-bold text-white">WhatsApp</span>
-          </a>
-        </div>
+        <h2 className="text-[16px] font-bold text-status-ok mb-1">Fale com a imobiliária</h2>
+        <p className="text-[14px] text-status-ok mb-6">Converse com a equipe responsável pelo seu atendimento.</p>
+        <Button disabled={opening} onClick={() => void openContact({ dealId: activeDeal?.id })} className="w-full h-11 rounded-xl">
+          <MessageCircle className="size-4 mr-2" /> {opening ? 'Abrindo conversa…' : 'Falar com o corretor'}
+        </Button>
       </div>
 
       <div className="bg-card border border-border rounded-3xl shadow-sm mb-6 overflow-hidden">
