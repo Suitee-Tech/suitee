@@ -5,6 +5,7 @@ import { Button } from "../../ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../ui/sheet";
 import { formatCurrency, StatusBadge } from "./presentation";
 import { normalizeStatus } from "../../lib/lancamentos/status";
+import { FinancialPartyTimeline } from "../../components/finance/FinancialPartyTimeline";
 
 /**
  * Slide-over de detalhe de uma transação/cobrança selecionada no Financeiro.
@@ -42,6 +43,24 @@ export function TransactionDetailSlideover({
     (canonicalStatus === "pendente" || canonicalStatus === "vencido" || canonicalStatus === "parcial"),
   );
   const showRegisterPayment = canRegisterPayment ?? inferredCanRegister;
+  const beneficiaryLabel = transaction?.beneficiaryLabel
+    ?? transaction?._beneficiaryLabel
+    ?? transaction?.beneficiary
+    ?? transaction?.prop
+    ?? transaction?.cliente
+    ?? transaction?.counterparty?.label;
+  const beneficiaryKind = transaction?.beneficiaryKind
+    ?? transaction?._beneficiaryKind
+    ?? (transaction?.type === "repasse" ? "Proprietário" : undefined);
+  const expectedDueAt = transaction?.expectedDueAt
+    ?? transaction?._expectedDueAt
+    ?? transaction?.due_at
+    ?? transaction?.due_date;
+  const settledAt = transaction?.settledAt
+    ?? transaction?._settledAt
+    ?? transaction?.settled_at
+    ?? transaction?.processed_at
+    ?? transaction?.payment_date;
 
   return (
     // Primitiva compartilhada (Radix Dialog via Sheet): papel de diálogo,
@@ -105,6 +124,13 @@ export function TransactionDetailSlideover({
                   <p className="leading-relaxed">{operationalNotice}</p>
                 </div>
               )}
+
+              <FinancialPartyTimeline
+                beneficiaryLabel={beneficiaryLabel}
+                beneficiaryKind={beneficiaryKind}
+                expectedDueAt={expectedDueAt}
+                settledAt={settledAt}
+              />
 
               <div className="grid grid-cols-2 gap-6">
                 <div>
