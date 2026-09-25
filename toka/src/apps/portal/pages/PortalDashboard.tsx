@@ -5,7 +5,7 @@ import { isAxiosError } from "axios";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePortalOverview } from "../hooks/usePortalOverview";
 import { portalKeys } from "../hooks/queryKeys";
-import { isVisitClosed } from "./portalVisitPresentation";
+import { isVisitClosed, visitPickerDefaults } from "./portalVisitPresentation";
 import { describeListingPrice, isRentListing } from "../../../shared/utils/listingPrice";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -452,6 +452,8 @@ export function PortalDashboard() {
             onOpenChange={setVisitOpen}
             onSubmit={handleRequestVisit}
             propertyLabel={visitLead?.recommended_property?.title}
+            mode={visitLead?.visit_request && !isVisitClosed(visitLead.visit_request) ? "reschedule" : "create"}
+            defaultValues={visitPickerDefaults(visitLead?.visit_request)}
           />
           {!overviewLoading && activeOverviewLead?.matched_properties?.length > 0 && (
             <div className="rounded-2xl border border-border bg-card p-5">

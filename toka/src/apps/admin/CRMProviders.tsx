@@ -49,7 +49,7 @@ function CRMProvidersInner({ children }: { children: ReactNode }) {
       >
         <SharedDealChecklistsProviderBridge isAuthenticated={isAuthenticated} companyId={companyId}>
           <FinanceProvider>
-            <SharedCalendarProviderBridge isAuthenticated={isAuthenticated} companyId={companyId}>
+            <SharedCalendarProviderBridge isAuthenticated={isAuthenticated} companyId={companyId} currentUserId={user?.id}>
               <MaintenanceProvider>
                 <InspectionsProvider>
                   <KeysProvider>
@@ -101,12 +101,14 @@ function SharedCalendarProviderBridge({
   children,
   isAuthenticated,
   companyId,
+  currentUserId,
 }: {
   children: ReactNode;
   isAuthenticated: boolean;
   companyId?: string;
+  currentUserId?: string;
 }) {
-  const { isLoading: permissionsLoading } = usePermissionsContext();
+  const { isLoading: permissionsLoading, hasTenantWideScope } = usePermissionsContext();
   const { agents } = useAgentsContext();
   const { properties } = usePropertiesContext();
   const { leads, setLeads } = useLeadsContext();
@@ -120,6 +122,8 @@ function SharedCalendarProviderBridge({
       properties={properties}
       leads={leads}
       setLeads={setLeads}
+      canViewTeam={hasTenantWideScope}
+      currentUserId={currentUserId}
     >
       {children}
     </SharedCalendarProvider>
