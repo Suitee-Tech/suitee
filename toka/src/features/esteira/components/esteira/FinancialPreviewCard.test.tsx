@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   financialPreviewService,
@@ -18,6 +18,21 @@ function renderPreview(preview: FinancialPreview) {
       <FinancialPreviewCard dealId={preview.deal_id} />
     </QueryClientProvider>,
   );
+}
+
+function renderPreviewError(error: unknown) {
+  const request = vi.spyOn(financialPreviewService, "getByDeal").mockRejectedValue(error);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <FinancialPreviewCard dealId="deal-error" />
+    </QueryClientProvider>,
+  );
+
+  return request;
 }
 
 const salePreview: FinancialPreview = {
@@ -55,6 +70,32 @@ afterEach(() => {
 });
 
 describe("FinancialPreviewCard", () => {
+  it("trata a negativa do servidor como acesso restrito sem expor o erro HTTP", async () => {
+    const request = renderPreviewError({
+      message: "Request failed with status code 403",
+      response: { status: 403 },
+    });
+
+    expect(await screen.findByText("Área financeira restrita")).toBeInTheDocument();
+    expect(screen.getByText(/Seu perfil não possui acesso/)).toBeInTheDocument();
+    expect(screen.queryByText(/status code 403/i)).not.toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("oferece nova tentativa para falhas operacionais sem mostrar detalhes técnicos", async () => {
+    const request = renderPreviewError({
+      message: "Request failed with status code 503",
+      response: { status: 503 },
+    });
+
+    expect(await screen.findByText("Não foi possível calcular a projeção")).toBeInTheDocument();
+    expect(screen.getByText(/Houve uma falha ao carregar/)).toBeInTheDocument();
+    expect(screen.queryByText(/status code 503/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  });
+
   it("mantém os totais econômicos da venda visíveis sem inventar cobranças", async () => {
     renderPreview(salePreview);
 

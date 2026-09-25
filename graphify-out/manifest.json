@@ -6880,13 +6880,13 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/FinanceiroTab.tsx": {
-    "mtime": 1788265722.7079515,
-    "ast_hash": "ba62aedcec68d06091e1b865a67c954d",
+    "mtime": 1790358667.2112188,
+    "ast_hash": "2d481c81b9f68e776cefa95b88089f0f",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/FinancialPreviewCard.tsx": {
-    "mtime": 1788478852.8489501,
-    "ast_hash": "600289f00276955447d61dd4efdf16d7",
+    "mtime": 1790358667.2990663,
+    "ast_hash": "bd19b1a8b0d11508aee257e3c765545d",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/PanelPrimitives.tsx": {
@@ -11715,8 +11715,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/FinancialPreviewCard.test.tsx": {
-    "mtime": 1788266752.4422681,
-    "ast_hash": "18459690b6dac07654f3253830cfe062",
+    "mtime": 1790358700.5796459,
+    "ast_hash": "5b8bb1b0e5bb877aeb48553881956a81",
     "semantic_hash": ""
   },
   "supabase/migrations/20260904000000_audit_events_tenant_id_nullable.sql": {
@@ -15112,6 +15112,11 @@
   "supabase/migrations/20260925143000_settle_zero_owner_transfers.sql": {
     "mtime": 1790357298.2830431,
     "ast_hash": "222b4ac45705ec571a1e10a827007d34",
+    "semantic_hash": ""
+  },
+  "toka/src/features/esteira/components/esteira/FinanceiroTab.test.tsx": {
+    "mtime": 1790358700.691749,
+    "ast_hash": "af451cc5d4aa687a68075e6c02f087ba",
     "semantic_hash": ""
   }
 }
