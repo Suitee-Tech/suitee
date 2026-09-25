@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
+  Eye,
   FileCheck2,
   Loader2,
   ReceiptText,
@@ -32,6 +33,8 @@ import {
   DialogFooter,
   DialogTitle,
 } from "../../ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../ui/sheet";
+import { FinancialPartyTimeline } from "./FinancialPartyTimeline";
 
 export type ManagedBillAction = "approve" | "pay" | "reconcile" | "reverse" | "cancel";
 
@@ -180,6 +183,7 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [openAction, setOpenAction] = useState<OpenAction | null>(null);
+  const [selectedBill, setSelectedBill] = useState<ManagedBill | null>(null);
   const [pendingBillId, setPendingBillId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [paymentReference, setPaymentReference] = useState("");
@@ -467,6 +471,14 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
                     </td>
                     <td className="px-5 py-4">
                       <div className="flex justify-end gap-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setSelectedBill(bill)}
+                          aria-label={`Ver detalhes da conta de ${bill.creditor_name || bill.component}`}
+                        >
+                          <Eye className="h-3.5 w-3.5" /> Detalhes
+                        </Button>
                         {actions.map((action) => (
                           <Button
                             key={action}
@@ -557,7 +569,96 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
         onClose={closeAction}
         onSubmit={submitAction}
       />
+
+      <ManagedBillDetailDrawer
+        bill={selectedBill}
+        propertyLabel={selectedBill ? propertyLabels[selectedBill.property_id] : undefined}
+        onClose={() => setSelectedBill(null)}
+      />
     </section>
+  );
+}
+
+function ManagedBillDetailDrawer({
+  bill,
+  propertyLabel,
+  onClose,
+}: {
+  bill: ManagedBill | null;
+  propertyLabel?: string;
+  onClose: () => void;
+}) {
+  const status = bill ? STATUS_PRESENTATION[bill.status] : null;
+
+  return (
+    <Sheet open={Boolean(bill)} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <SheetContent side="right" expandable className="w-full gap-0 overflow-hidden p-0 sm:max-w-lg" data-testid="managed-bill-detail-drawer">
+        {bill && status && (
+          <>
+            <div className="border-b border-border px-6 py-4 pr-20">
+              <SheetTitle className="flex items-center gap-2 text-xl font-bold text-foreground">
+                <ReceiptText className="h-5 w-5 text-primary-600" /> Detalhes da conta
+              </SheetTitle>
+              <SheetDescription className="mt-1 truncate font-mono text-xs text-muted-foreground">
+                Código: {bill.id}
+              </SheetDescription>
+            </div>
+
+            <div className="flex-1 space-y-6 overflow-y-auto p-6">
+              <div className="flex justify-end">
+                <span className={`inline-flex rounded-lg border px-2.5 py-1 text-xs font-bold ${status.className}`}>
+                  {status.label}
+                </span>
+              </div>
+
+              <FinancialPartyTimeline
+                beneficiaryLabel={bill.creditor_name}
+                beneficiaryKind={bill.component ? `Credor · ${bill.component}` : "Credor"}
+                expectedDueAt={bill.due_date}
+                settledAt={bill.paid_at}
+              />
+
+              <div className="rounded-xl border border-border bg-muted/20 p-5">
+                <div className="flex items-center justify-between gap-4">
+                  <span className="text-sm text-muted-foreground">Valor da obrigação</span>
+                  <span className="text-lg font-bold text-foreground">{formatCents(bill.amount_cents)}</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <DetailFact label="Imóvel" value={propertyLabel || bill.property_id} />
+                <DetailFact label="Competência" value={formatCompetence(bill.competence_month)} />
+                <DetailFact label="Contrato" value={bill.contract_id} />
+                <DetailFact label="Referência do pagamento" value={bill.payment_reference || "—"} />
+                {bill.reconciled_at && <DetailFact label="Conciliação" value={formatDateTime(bill.reconciled_at)} />}
+              </div>
+
+              {bill.description && (
+                <div>
+                  <p className="text-sm font-bold text-foreground">Descrição</p>
+                  <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{bill.description}</p>
+                </div>
+              )}
+
+              <ManagedBillAuditDetails bill={bill} />
+            </div>
+
+            <div className="flex justify-end border-t border-border bg-muted/30 px-6 py-4">
+              <Button variant="outline" onClick={onClose}>Fechar</Button>
+            </div>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function DetailFact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-xs font-bold text-muted-foreground">{label}</p>
+      <p className="mt-1 truncate text-sm font-bold text-foreground" title={value}>{value || "—"}</p>
+    </div>
   );
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeAll, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 
@@ -88,9 +88,15 @@ describe("CommissionDetailDrawer · contrato de diálogo", () => {
   });
 
   it("mostra a composição da comissão", async () => {
-    renderDrawer();
-    await screen.findByRole("dialog");
-    expect(screen.getByText("broker-1")).toBeInTheDocument();
+    renderDrawer({ brokerLabel: "Cauã de Souza" });
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Beneficiário")).toBeInTheDocument();
+    expect(within(dialog).getByText("Cauã de Souza")).toBeInTheDocument();
+    expect(within(dialog).getByText("Corretor · Captador")).toBeInTheDocument();
+    expect(within(dialog).getByText("Vencimento esperado")).toBeInTheDocument();
+    expect(within(dialog).getByText("Não definido")).toBeInTheDocument();
+    expect(within(dialog).getByText("Liquidação")).toBeInTheDocument();
+    expect(within(dialog).getByText("Pendente")).toBeInTheDocument();
     expect(screen.getByText(/Aprovada/)).toBeInTheDocument();
   });
 });
