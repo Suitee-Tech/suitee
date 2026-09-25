@@ -227,3 +227,28 @@ func TestListMyChannelsSurfacesCommFailureWhenNothingCouldBeRead(t *testing.T) {
 		t.Fatal("falha do toca-comm foi apresentada como lista vazia")
 	}
 }
+
+func TestMyDealContactIncludesClientAndResponsibleBroker(t *testing.T) {
+	const tenant = "11111111-1111-4111-8111-111111111111"
+	selected := &deal.Deal{ID: "my-deal", TenantID: tenant, BrokerID: "responsible-broker"}
+	var request clients.EnsureChannelRequest
+	base := clients.NewBaseClient("http://comm.test")
+	base.InternalAPIKey = "test-key"
+	base.HTTPClient.Transport = portalVisitTransport(func(r *http.Request) (*http.Response, error) {
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"data":{"id":"channel"}}`)), Header: make(http.Header)}, nil
+	})
+	svc := &DealService{repo: portalVisitDeals{selected: selected}, commClient: &clients.CommClient{BaseClient: base}}
+	ch, err := svc.GetMyDealChannel(context.Background(), "portal-client", "", "my-deal")
+	if err != nil || ch.ID != "channel" {
+		t.Fatalf("contact failed: %+v %v", ch, err)
+	}
+	if len(request.Participants) != 2 || request.Participants[0] != "portal-client" || request.Participants[1] != "responsible-broker" {
+		t.Fatalf("conversation missing recipient: %v", request.Participants)
+	}
+	if _, err = svc.GetMyDealChannel(context.Background(), "portal-client", "", "other-deal"); err == nil {
+		t.Fatal("opened unrelated deal")
+	}
+}

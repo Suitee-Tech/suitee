@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   getDeal: vi.fn(), fetchDeal: vi.fn(), updateDeal: vi.fn(), invalidateDeal: vi.fn(),
   updateDealAppointment: vi.fn(), cancelDealAppointment: vi.fn(), createDealAppointment: vi.fn(),
   getDealAppointments: vi.fn(), getDealProperty: vi.fn(), getDealChecklist: vi.fn(), getDealSignature: vi.fn(),
-  openDirectChannel: vi.fn(),
+  openDirectChannel: vi.fn(), openDealChannel: vi.fn(),
   listeners: new Set<(type: string, payload: Record<string, unknown>) => void>(),
   onMessage: vi.fn(),
 }));
@@ -41,6 +41,7 @@ beforeEach(() => {
   vi.clearAllMocks(); mocks.listeners.clear();
   mocks.getDealById.mockResolvedValue(deal); mocks.getDeal.mockReturnValue(deal); mocks.fetchDeal.mockResolvedValue(deal);
   mocks.openDirectChannel.mockReset();
+  mocks.openDealChannel.mockResolvedValue({ id: "deal-channel" });
   mocks.getDealAppointments.mockResolvedValue([visit]); mocks.getDealChecklist.mockResolvedValue([]);
   mocks.getDealProperty.mockResolvedValue({ id: "property", title: "Imóvel da negociação" });
   mocks.getDealSignature.mockResolvedValue(null);
@@ -209,7 +210,7 @@ describe("canal direto com o corretor", () => {
     expect(mocks.openDirectChannel).not.toHaveBeenCalledWith("lead-do-locatario");
   });
 
-  it("sem lead próprio, vai para a lista de conversas em vez de abrir com o lead alheio", async () => {
+  it("sem lead próprio, abre o canal autorizado do negócio", async () => {
     const semLead: DealDTO = { ...deal, customer_id: "lead-do-locatario", my_party_id: "", parties: [] };
     mocks.getDealById.mockResolvedValue(semLead);
     mocks.getDeal.mockReturnValue(semLead);
@@ -220,5 +221,6 @@ describe("canal direto com o corretor", () => {
 
     await waitFor(() => expect(screen.getByText("Mensagens do portal")).toBeInTheDocument());
     expect(mocks.openDirectChannel).not.toHaveBeenCalled();
+    expect(mocks.openDealChannel).toHaveBeenCalledWith("active-deal");
   });
 });

@@ -487,7 +487,7 @@ export function PortalBuscar() {
             {!query && !dealId && (
               <div className="mt-4 flex justify-center">
                 <Button asChild variant="outline" className="rounded-xl">
-                  <Link to="/portal/mensagens"><MessageSquareText className="mr-2 size-4" aria-hidden="true" /> Falar com meu corretor</Link>
+                  <Link to="/portal/mensagens?contact=1"><MessageSquareText className="mr-2 size-4" aria-hidden="true" /> Falar com meu corretor</Link>
                 </Button>
               </div>
             )}

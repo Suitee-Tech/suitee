@@ -1,3 +1,4 @@
+import { usePortalContact } from "../hooks/usePortalContact";
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { ArrowLeft, CalendarDays, Eye, Heart, Home, Loader2, MessageSquareText, Sparkles } from "lucide-react";
@@ -89,7 +90,7 @@ export function PortalImovelDetail() {
 
   const lead = overviewQuery.data?.find((item) => item.recommended_property_id === id || item.matched_properties?.some((match) => match.property.id === id)) ?? null;
   const [visitOpen, setVisitOpen] = useState(false);
-  const [chatLoading, setChatLoading] = useState(false);
+  const { openContact, opening: chatLoading } = usePortalContact();
 
   const recMatch = useMemo(() => (lead?.matched_properties || []).find((m) => m.property.id === id), [lead, id]);
   const rec = navigationProperty || dealPropertyQuery.data || (lead?.recommended_property_id === id ? lead?.recommended_property : undefined) || recMatch?.property;
@@ -122,24 +123,7 @@ export function PortalImovelDetail() {
     }
   };
 
-  const handleOpenChat = async () => {
-    // Entrada pela vitrine não tem lead vinculado (o imóvel não é de um
-    // atendimento): abrir canal exige lead com dono, então vamos para a lista
-    // de conversas, que o servidor resolve por participante.
-    if (!leadForActions?.id) {
-      navigate("/portal/mensagens");
-      return;
-    }
-    setChatLoading(true);
-    try {
-      const res = await portalService.openDirectChannel(leadForActions.id);
-      const channelId = res?.channel_id;
-      window.location.href = `/portal/mensagens${channelId ? '?channel=' + encodeURIComponent(channelId) : ''}`;
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Não foi possível abrir o chat.");
-      setChatLoading(false);
-    }
-  };
+  const handleOpenChat = () => openContact({ leadId: leadForActions?.id });
 
   if (loading) return <PortalPage variant="full" className="items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></PortalPage>;
   if (error) return <PortalPage variant="full" className="px-5 pt-8"><PortalError description={error} /></PortalPage>;

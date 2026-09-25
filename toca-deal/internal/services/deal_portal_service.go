@@ -265,6 +265,9 @@ func (s *DealService) GetMyDealChannel(ctx context.Context, accountID, email, de
 
 	var participants []string
 	participants = append(participants, accountID)
+	if foundDeal.BrokerID != "" {
+		participants = append(participants, foundDeal.BrokerID)
+	}
 
 	tenantID, err := domain.NewTenantID(foundDeal.TenantID)
 	if err != nil {
