@@ -1,3 +1,4 @@
+import { useConfirmAction } from "../../../shared/hooks/useConfirmAction";
 import { useSearchParams } from "react-router";
 import { PortalContactChooser } from "../components/PortalContactChooser";
 import { getMediaUrl } from '../../../shared/media';
@@ -72,6 +73,7 @@ function formatFileSize(size?: number) {
 }
 
 export function PortalMessages() {
+  const { confirmAction, confirmationDialog } = useConfirmAction();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedChannel = searchParams.get("channel");
   const goBack = usePortalBack("/portal");
@@ -297,15 +299,19 @@ export function PortalMessages() {
     }
   };
 
-  const handleDelete = async (message: UIMessage) => {
+  const handleDelete = (message: UIMessage) => {
     setMessageMenu(null);
-    if (!activeChannel || !window.confirm('Apagar esta mensagem? Esta ação não pode ser desfeita.')) return;
-    try {
-      await deleteMessage(activeChannel.id, message.id);
-      toast.success('Mensagem apagada.');
-    } catch {
-      toast.error('Não foi possível apagar a mensagem.');
-    }
+    if (!activeChannel) return;
+    const channelId = activeChannel.id;
+    confirmAction("Apagar esta mensagem? Esta ação não pode ser desfeita.", async () => {
+      try {
+        await deleteMessage(channelId, message.id);
+        toast.success("Mensagem apagada.");
+      } catch (error) {
+        toast.error("Não foi possível apagar a mensagem.");
+        throw error;
+      }
+    }, { title: "Apagar mensagem", confirmLabel: "Apagar", variant: "danger" });
   };
 
   const handleToggleMessagePin = async (message: UIMessage) => {
@@ -431,7 +437,7 @@ export function PortalMessages() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className={clsx('truncate text-sm text-foreground', unreadCount ? 'font-bold' : 'font-semibold')}>{name}</span>
-                    <span className={clsx('shrink-0 text-[10px]', unreadCount ? 'font-bold text-primary-600' : 'text-muted-foreground')}>
+                    <span className={clsx('shrink-0 text-micro', unreadCount ? 'font-bold text-primary-600' : 'text-muted-foreground')}>
                       {formatPortalConversationTime(channel.last_message?.sent_at || channel.updated_at)}
                     </span>
                   </div>
@@ -441,7 +447,7 @@ export function PortalMessages() {
                       {channel.last_message?.content || getPortalChannelSubtitle(channel, brokerInfo?.name)}
                     </span>
                     {unreadCount > 0 && (
-                      <span className="flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
+                      <span className="flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-micro font-bold text-primary-foreground">
                         {unreadCount > 99 ? '99+' : unreadCount}
                       </span>
                     )}
@@ -511,7 +517,7 @@ export function PortalMessages() {
                     {activeChannel.is_pinned && <Pin className="size-3.5 shrink-0 text-status-warning" />}
                     {activeChannel.is_muted && <BellOff className="size-3.5 shrink-0 text-muted-foreground" />}
                   </div>
-                  <p className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+                  <p className="flex items-center gap-1.5 truncate text-caption text-muted-foreground">
                     {isConnected ? <Wifi className="size-3 text-status-ok" /> : <WifiOff className="size-3 text-status-warning" />}
                     {isConnected ? channelSubtitle : 'Reconectando em tempo real…'}
                   </p>
@@ -582,7 +588,7 @@ export function PortalMessages() {
                     </button>
                   </label>
                   {messageSearch.trim() && (
-                    <p className="mt-1.5 px-1 text-[11px] text-muted-foreground">
+                    <p className="mt-1.5 px-1 text-caption text-muted-foreground">
                       {visibleMessages.length} resultado{visibleMessages.length === 1 ? '' : 's'}
                     </p>
                   )}
@@ -626,7 +632,7 @@ export function PortalMessages() {
                     return (
                       <div key={item.id} className="my-5 flex items-center gap-3" role="separator">
                         <span className="h-px flex-1 bg-border" />
-                        <span className="rounded-full border border-border bg-card px-3 py-1 text-[10px] font-semibold text-muted-foreground shadow-sm">
+                        <span className="rounded-full border border-border bg-card px-3 py-1 text-micro font-semibold text-muted-foreground shadow-sm">
                           {formatPortalMessageDate(item.date)}
                         </span>
                         <span className="h-px flex-1 bg-border" />
@@ -642,7 +648,7 @@ export function PortalMessages() {
                   return (
                     <div key={item.id} className={clsx('group mb-3 flex items-end gap-2', isMe ? 'justify-end' : 'justify-start')}>
                       {!isMe && (
-                        <div className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-100 text-[10px] font-bold text-primary-700">
+                        <div className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary-100 text-micro font-bold text-primary-700">
                           {senderAvatar ? <img src={getMediaUrl(senderAvatar)} alt="" className="size-full object-cover" /> : getPortalInitials(senderName)}
                         </div>
                       )}
@@ -658,7 +664,7 @@ export function PortalMessages() {
                             {message.reply_to && (
                               <div
                                 className={clsx(
-                                  'mb-2 block w-full rounded-lg border-l-2 px-2 py-1.5 text-left text-[11px]',
+                                  'mb-2 block w-full rounded-lg border-l-2 px-2 py-1.5 text-left text-caption',
                                   isMe ? 'border-l-primary-200 bg-primary-700/50' : 'border-l-primary-500 bg-muted',
                                 )}
                               >
@@ -666,7 +672,7 @@ export function PortalMessages() {
                                 <span className="block truncate opacity-80">{message.reply_to.content}</span>
                               </div>
                             )}
-                            {!isMe && <p className="mb-0.5 text-[11px] font-bold text-primary-600">{senderName}</p>}
+                            {!isMe && <p className="mb-0.5 text-caption font-bold text-primary-600">{senderName}</p>}
                             {message.content && <p className="whitespace-pre-wrap break-words">{message.content}</p>}
                             {message.attachments?.length ? (
                               <div className="mt-2 space-y-1.5">
@@ -690,7 +696,7 @@ export function PortalMessages() {
                                     >
                                       <FileText className="size-4 shrink-0" />
                                       <span className="min-w-0 flex-1">
-                                        <span className="block truncate text-[11px] font-semibold">{attachment.name || 'Arquivo'}</span>
+                                        <span className="block truncate text-caption font-semibold">{attachment.name || 'Arquivo'}</span>
                                         {attachment.size ? <span className="block text-[9px] opacity-70">{formatFileSize(attachment.size)}</span> : null}
                                       </span>
                                     </button>
@@ -731,7 +737,7 @@ export function PortalMessages() {
                                   type="button"
                                   onClick={() => void handleReaction(message, reaction.emoji)}
                                   className={clsx(
-                                    'rounded-full border px-2 py-0.5 text-[11px] font-semibold shadow-sm transition',
+                                    'rounded-full border px-2 py-0.5 text-caption font-semibold shadow-sm transition',
                                     mine ? 'border-primary-300 bg-primary-50 text-primary-700' : 'border-border bg-card text-foreground hover:border-primary-200',
                                   )}
                                   aria-label={`${mine ? 'Remover' : 'Adicionar'} reação ${reaction.emoji}`}
@@ -760,7 +766,7 @@ export function PortalMessages() {
                 })}
 
                 {Object.keys(typingUsers).length > 0 && (
-                  <div className="mb-2 flex items-center gap-2 pl-9 text-[11px] text-muted-foreground">
+                  <div className="mb-2 flex items-center gap-2 pl-9 text-caption text-muted-foreground">
                     <span className="flex gap-0.5">
                       <span className="size-1.5 animate-bounce rounded-full bg-primary-400 [animation-delay:-0.2s]" />
                       <span className="size-1.5 animate-bounce rounded-full bg-primary-400 [animation-delay:-0.1s]" />
@@ -774,7 +780,7 @@ export function PortalMessages() {
 
               <div className="border-t border-border bg-card px-3 py-3 md:px-5">
                 {(replyTo || editingMessage) && (
-                  <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-[11px]">
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-caption">
                     <div className="min-w-0 border-l-2 border-primary-500 pl-2">
                       <strong className="block text-primary-700">{editingMessage ? 'Editando mensagem' : `Respondendo a ${replyTo?.sender_name || 'mensagem'}`}</strong>
                       <span className="block truncate text-muted-foreground">{(editingMessage || replyTo)?.content}</span>
@@ -797,7 +803,7 @@ export function PortalMessages() {
                 {(pendingAttachments.length > 0 || uploading) && (
                   <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
                     {pendingAttachments.map((attachment, index) => (
-                      <div key={`${attachment.name}-${index}`} className="flex max-w-[220px] shrink-0 items-center gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-[11px]">
+                      <div key={`${attachment.name}-${index}`} className="flex max-w-[220px] shrink-0 items-center gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-caption">
                         <Paperclip className="size-3.5 shrink-0 text-primary-600" />
                         <span className="truncate font-medium">{attachment.name}</span>
                         <button type="button" onClick={() => setPendingAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remover ${attachment.name}`}>
@@ -806,7 +812,7 @@ export function PortalMessages() {
                       </div>
                     ))}
                     {uploading && (
-                      <div className="flex shrink-0 items-center gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-[11px] text-muted-foreground">
+                      <div className="flex shrink-0 items-center gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-caption text-muted-foreground">
                         <Loader2 className="size-3.5 animate-spin" /> Enviando arquivo…
                       </div>
                     )}
@@ -946,6 +952,7 @@ export function PortalMessages() {
         {channelMenuOpen && <button type="button" className="fixed inset-0 z-30" onClick={() => setChannelMenuOpen(false)} aria-label="Fechar opções" />}
       </div>
 
+      {confirmationDialog}
       {viewer && (
         <DocumentViewerDialog
           open={Boolean(viewer)}

@@ -10,6 +10,7 @@
     "new-lead.spec.ts",
     "onboarding.spec.ts",
     "runtime-smoke.spec.ts",
+    "settings-consistency.spec.ts",
     "signup-step1.spec.ts",
     "signup-step2.spec.ts",
     "signup-step3.spec.ts",

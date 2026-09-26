@@ -1,8 +1,8 @@
-import { useState, useMemo, useEffect, forwardRef, useImperativeHandle } from "react";
+import { useState, useMemo, useCallback, forwardRef, useImperativeHandle } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Mail, Smartphone, Send, Check, ChevronRight, BellRing, Volume2, VolumeX } from "lucide-react";
 import { clsx } from "clsx";
-import { toast } from "sonner";
+import { useSettingsLoad, SettingsLoadState, UnavailableSetting } from "./useSettingsLoad";
 import { Button } from "../../ui/button";
 import { settingsService, type NotificationChannel } from "../../services/settings.service";
 import { SectionCard, FieldRow, Toggle, SettingsSelect, Badge, type TabRef } from "./_shared";
@@ -10,20 +10,17 @@ import { INITIAL_NOTIFICATIONS } from "./_constants";
 
 export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const [channels, setChannels] = useState<NotificationChannel[]>(INITIAL_NOTIFICATIONS);
-  const [globalEmail, setGlobalEmail] = useState(true);
-  const [globalWhatsapp, setGlobalWhatsapp] = useState(true);
-  const [globalInApp, setGlobalInApp] = useState(true);
   const [quietHoursEnabled, setQuietHoursEnabled] = useState(false);
   const [quietStart, setQuietStart] = useState("22:00");
   const [quietEnd, setQuietEnd] = useState("07:00");
   const [digestFrequency, setDigestFrequency] = useState("realtime");
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
 
-  useEffect(() => {
-    settingsService
+  const load = useSettingsLoad(useCallback(async () => {
+    await settingsService
       .getNotifications()
       .then((apiSettings) => {
-        if (apiSettings.channels && apiSettings.channels.length > 0) {
+        if (apiSettings.channels) {
           setChannels(apiSettings.channels);
         }
         if (apiSettings.deliveryFreq) setDigestFrequency(apiSettings.deliveryFreq);
@@ -32,12 +29,12 @@ export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ 
         if (apiSettings.quietHoursStart || apiSettings.quietHoursEnd) {
           setQuietHoursEnabled(true);
         }
-      })
-      .catch(console.error);
-  }, []);
+      });
+  }, []));
 
   useImperativeHandle(ref, () => ({
     save: async () => {
+      load.requireReady();
       await settingsService.updateNotifications({
         channels: channels,
         deliveryFreq: digestFrequency,
@@ -55,27 +52,25 @@ export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ 
   };
 
   const toggleGlobal = (channel: "email" | "whatsapp" | "inApp", value: boolean) => {
-    if (channel === "email") setGlobalEmail(value);
-    else if (channel === "whatsapp") setGlobalWhatsapp(value);
-    else setGlobalInApp(value);
-
     setChannels((prev) => prev.map((c) => ({ ...c, [channel]: value })));
     onChange();
   };
 
-  const handleTestNotification = () => {
-    toast.success("Notificacao de teste enviada! Verifique seus canais.");
+  const channelState = (channel: "email" | "whatsapp" | "inApp") => {
+    const count = channels.filter(item => item[channel]).length;
+    return { enabled: count > 0 && count === channels.length, mixed: count > 0 && count < channels.length };
   };
+  if (!load.ready) return <SettingsLoadState error={load.error} retry={load.retry} />;
 
   return (
     <div className="space-y-6">
       <SectionCard title="Canais de Notificacao" subtitle="Habilite ou desabilite canais globalmente">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
           {([
-            { channel: "email" as const, label: "E-mail", icon: Mail, enabled: globalEmail, desc: "Receba no e-mail" },
-            { channel: "whatsapp" as const, label: "WhatsApp", icon: Smartphone, enabled: globalWhatsapp, desc: "Alertas no celular" },
-            { channel: "inApp" as const, label: "No Painel", icon: BellRing, enabled: globalInApp, desc: "Notificacoes no CRM" },
-          ]).map(({ channel, label, icon: Icon, enabled, desc }) => (
+            { channel: "email" as const, label: "E-mail", icon: Mail, ...channelState("email"), desc: "Receba no e-mail" },
+            { channel: "whatsapp" as const, label: "WhatsApp", icon: Smartphone, ...channelState("whatsapp"), desc: "Alertas no celular" },
+            { channel: "inApp" as const, label: "No Painel", icon: BellRing, ...channelState("inApp"), desc: "Notificacoes no CRM" },
+          ]).map(({ channel, label, icon: Icon, enabled, mixed, desc }) => (
             <div
               key={channel}
               className={clsx(
@@ -88,27 +83,16 @@ export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ 
                   <Icon className={clsx("w-4.5 h-4.5", enabled ? "text-primary-600" : "text-muted-foreground")} />
                   <span className="text-sm font-bold text-foreground">{label}</span>
                 </div>
-                <Toggle checked={enabled} onChange={(v) => toggleGlobal(channel, v)} size="sm" />
+                <Button variant="outline" size="sm" role="checkbox" aria-checked={mixed ? "mixed" : enabled} aria-label={`Todas as notificações por ${label}`} disabled={channels.length === 0} onClick={() => toggleGlobal(channel, !enabled)}>
+                  {mixed ? "Parcial" : enabled ? "Ligado" : "Desligado"}
+                </Button>
               </div>
               <p className="text-xs text-muted-foreground">{desc}</p>
             </div>
           ))}
         </div>
 
-        <div className="flex items-center justify-between py-3 border-t border-border">
-          <div>
-            <p className="text-sm font-bold text-foreground">Enviar notificacao de teste</p>
-            <p className="text-xs text-muted-foreground">Dispara uma mensagem de teste em todos os canais ativos</p>
-          </div>
-          <Button
-            onClick={handleTestNotification}
-            variant="outline"
-            className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
-          >
-            <Send className="w-3.5 h-3.5" />
-            Testar
-          </Button>
-        </div>
+        <UnavailableSetting title="Enviar notificação de teste">O envio de teste ainda não está disponível. Nenhuma mensagem será enviada por esta tela.</UnavailableSetting>
       </SectionCard>
 
       <SectionCard title="Regras de Notificacao" subtitle="Configure gatilhos individuais por canal" delay={0.05}>
@@ -140,16 +124,16 @@ export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ 
                       <table className="w-full text-sm">
                         <thead>
                           <tr className="border-b border-border bg-card">
-                            <th className="text-left px-4 py-2.5 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                            <th className="text-left px-4 py-2.5 text-caption font-bold text-muted-foreground uppercase tracking-wider">
                               Gatilho
                             </th>
-                            <th className="px-3 py-2.5 text-center text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-20">
+                            <th className="px-3 py-2.5 text-center text-caption font-bold text-muted-foreground uppercase tracking-wider w-20">
                               <Mail className="w-3.5 h-3.5 mx-auto" />
                             </th>
-                            <th className="px-3 py-2.5 text-center text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-20">
+                            <th className="px-3 py-2.5 text-center text-caption font-bold text-muted-foreground uppercase tracking-wider w-20">
                               <Smartphone className="w-3.5 h-3.5 mx-auto" />
                             </th>
-                            <th className="px-3 py-2.5 text-center text-[11px] font-bold text-muted-foreground uppercase tracking-wider w-20">
+                            <th className="px-3 py-2.5 text-center text-caption font-bold text-muted-foreground uppercase tracking-wider w-20">
                               <BellRing className="w-3.5 h-3.5 mx-auto" />
                             </th>
                           </tr>
@@ -160,7 +144,7 @@ export const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ 
                               <td className="px-4 py-3 text-foreground text-sm">{ch.label}</td>
                               {(["email", "whatsapp", "inApp"] as const).map((channel) => (
                                 <td key={channel} className="px-3 py-3 text-center">
-                                  <button onClick={() => toggleChannel(ch.id, channel)} className="mx-auto flex justify-center">
+                                  <button type="button" aria-label={`${ch.label}: ${channel === "inApp" ? "No painel" : channel === "email" ? "E-mail" : "WhatsApp"}`} aria-pressed={ch[channel]} onClick={() => toggleChannel(ch.id, channel)} className="mx-auto flex justify-center">
                                     <div
                                       className={clsx(
                                         "w-5 h-5 rounded-md flex items-center justify-center transition-colors",

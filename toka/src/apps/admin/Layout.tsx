@@ -13,7 +13,7 @@ import {
   UserCog,
   Plus,
 } from "lucide-react";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, lazy, Suspense } from "react";
 import { clsx } from "clsx";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "../../shared/ui/tooltip";
 import { Button } from "../../shared/ui/button";
@@ -28,13 +28,15 @@ import { AcceptLeadModal } from "../../shared/components/AcceptLeadModal";
 import { useTheme } from "../../shared/context/ThemeContext";
 import { useAuth } from "../../shared/context/AuthContext";
 import { useFocusMode } from "../../shared/context/FocusModeContext";
-import { AIChat } from "../../shared/components/ai/AIChat";
+const AIChat = lazy(() => import("../../shared/components/ai/AIChat").then(module => ({ default: module.AIChat })));
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
 
 export function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isAIPanelOpen, setIsAIPanelOpen] = useState(false);
+  const [hasOpenedAI, setHasOpenedAI] = useState(false);
+  useEffect(() => { if (isAIPanelOpen) setHasOpenedAI(true); }, [isAIPanelOpen]);
   const [isScanning, setIsScanning] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -539,7 +541,7 @@ export function Layout() {
           {/* P1/A8: o servidor exige `ai:use` nas rotas do assistente; o painel
               só aparece para quem tem a permissão (antes aparecia para todos e o
               botão viraria 403 depois de uma revogação por tenant). */}
-          {canUseAI && <AIChat isOpen={isAIPanelOpen} onClose={() => setIsAIPanelOpen(false)} />}
+          {canUseAI && (isAIPanelOpen || hasOpenedAI) && <Suspense fallback={<p role="status">Carregando assistente…</p>}><AIChat isOpen={isAIPanelOpen} onClose={() => setIsAIPanelOpen(false)} /></Suspense>}
         </div>
       </div>
     </div>

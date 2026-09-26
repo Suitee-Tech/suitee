@@ -12,7 +12,7 @@ import { GeneralTab } from "./GeneralTab";
 //
 // Contrato novo: nenhum controle que minta. A linha continua existindo para o
 // usuário não procurar em vão, mas diz que o recurso não está disponível.
-vi.mock("../../../services/settings.service", () => ({
+vi.mock("../../services/settings.service", () => ({
   settingsService: {
     getPreferences: vi.fn().mockResolvedValue({
       id: "p1",

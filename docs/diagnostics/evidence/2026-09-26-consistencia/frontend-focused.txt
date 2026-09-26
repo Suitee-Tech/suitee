@@ -1,0 +1,108 @@
+Resumo extraido do log local. Logs de fixtures e dados de requisicao omitidos.
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > offers contact on mobile even when the client has no conversations 67ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > presents the broker-facing conversation and exposes the same message actions as the admin chat 140ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > replies, emits typing and sends with Enter 95ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > keeps client messages in the deal as their own after persistence 68ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > shows another deal client with their own profile and without author-only actions 57ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > never gives an unresolved deal participant the overview broker name or photo 11ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > voltar do chat > expõe o botão Voltar no cabeçalho da conversa 33ms
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > composição da cobrança de aluguel > exibe aluguel bruto e mantém administração incluída e líquido separados do total cobrado 106ms
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > composição da cobrança de aluguel > preserva centavos, total e itens econômicos originais na projeção proporcional 4ms
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > composição da cobrança de aluguel > mantém administração explicitamente cobrada além do aluguel como item adicional 0ms
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > composição da cobrança de aluguel > não infere desconto de administração para composição sem origem confiável: {"source_event_id":"manual-charge"} 0ms
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > composição da cobrança de aluguel > não infere desconto de administração para composição sem origem confiável: {"type":"SALE"} 0ms
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > composição da cobrança de aluguel > não infere desconto de administração para composição sem origem confiável: {"owner_id":"agency"} 0ms
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > composição da cobrança de aluguel > não infere desconto de administração para composição sem origem confiável: {"line_items":[{"description":"Aluguel","amount_cents":288000,"source_type":"rental_base","source_id":"cfg","economic_owner_id":"owner","settlement_mode":"arrecadacao","rule_version_id":"rule"},{"description":"Taxa de administração","amount_cents":32000,"source_type":"rental_bundled_item","source_id":"admin_fee","economic_owner_id":"agency","settlement_mode":"arrecadacao","allocation_type":"revenue","rule_version_id":"another-rule"},{"description":"Condomínio","amount_cents":65000,"source_type":"rental_bundled_item","source_id":"condominio"},{"description":"IPTU","amount_cents":18000,"source_type":"rental_bundled_item","source_id":"iptu"},{"description":"Seguro Fiança","amount_cents":9800,"source_type":"rental_bundled_item","source_id":"seguro_fianca"}]} 0ms
+ ✓ src/shared/pages/Messages/presentation.test.tsx > message presentation helpers > formats participant initials and attachment sizes 1ms
+ ✓ src/shared/pages/Messages/presentation.test.tsx > message presentation helpers > selects a deterministic avatar color 0ms
+ ✓ src/shared/pages/Messages/presentation.test.tsx > message presentation helpers > treats search text as literal text when highlighting 98ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > cobre as páginas internas esperadas 1ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalBuscar.tsx usa o contêiner compartilhado (PortalPage) 12ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalChamados.tsx usa o contêiner compartilhado (PortalPage) 10ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalDashboard.tsx usa o contêiner compartilhado (PortalPage) 9ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalDealDetail.tsx usa o contêiner compartilhado (PortalPage) 16ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalFinance.tsx usa o contêiner compartilhado (PortalPage) 1ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalImoveis.tsx usa o contêiner compartilhado (PortalPage) 8ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalImovelDetail.tsx usa o contêiner compartilhado (PortalPage) 4ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalInformeRendimentos.tsx usa o contêiner compartilhado (PortalPage) 1ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalLeads.tsx usa o contêiner compartilhado (PortalPage) 3ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalMenu.tsx usa o contêiner compartilhado (PortalPage) 3ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalMessages.tsx usa o contêiner compartilhado (PortalPage) 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalNotifications.tsx usa o contêiner compartilhado (PortalPage) 4ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalProfile.tsx usa o contêiner compartilhado (PortalPage) 6ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalRentalDetails.tsx usa o contêiner compartilhado (PortalPage) 4ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalRentals.tsx usa o contêiner compartilhado (PortalPage) 2ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalSupport.tsx usa o contêiner compartilhado (PortalPage) 4ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalBuscar.tsx tem cabeçalho com caminho de volta acessível 1ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalChamados.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalDashboard.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalDealDetail.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalFinance.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalImoveis.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalImovelDetail.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalInformeRendimentos.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalLeads.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalMenu.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalMessages.tsx tem cabeçalho com caminho de volta acessível 1ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalNotifications.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalProfile.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalRentalDetails.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalRentals.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalSupport.tsx tem cabeçalho com caminho de volta acessível 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalBuscar.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalChamados.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalDashboard.tsx não usa cor fixa nem altura que cubra a barra inferior 1ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalDealDetail.tsx não usa cor fixa nem altura que cubra a barra inferior 1ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalFinance.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalImoveis.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalImovelDetail.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalInformeRendimentos.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalLeads.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalMenu.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalMessages.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalNotifications.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalProfile.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalRentalDetails.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalRentals.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > PortalSupport.tsx não usa cor fixa nem altura que cubra a barra inferior 0ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > o cabeçalho compartilhado expõe um botão de voltar acessível 1ms
+ ✓ src/apps/portal/shell/portalPageShell.test.ts > shell das páginas internas do portal > voltar prioriza o histórico e só então o destino padrão 0ms
+ ✓ src/shared/services/collectPages.test.ts > complete financial lists > includes older records beyond all former limits, including server-clamped pages 3ms
+ ✓ src/shared/services/collectPages.test.ts > complete financial lists > rejects a later page failure instead of publishing a partial total 1ms
+ ✓ src/shared/services/collectPages.test.ts > complete financial lists > detects a server ignoring offset and an empty incomplete page 0ms
+ ✓ src/shared/services/collectPages.test.ts > complete financial lists > does not mistake a changing total for a complete snapshot 0ms
+ ✓ src/shared/services/collectPages.test.ts > complete financial lists > recusa publicar sem total e sem limite informado pelo servidor 0ms
+ ✓ src/shared/services/collectPages.test.ts > complete financial lists > encerra quando o servidor informa o limite e devolve página incompleta 0ms
+ ✓ src/shared/services/collectPages.test.ts > complete financial lists > interrompe a coleta quando o chamador cancela 0ms
+ ✓ src/shared/services/collectPages.test.ts > complete financial lists > não inicia a coleta quando o sinal já está abortado 0ms
+ ✓ src/shared/services/calendar.service.test.ts > calendar API completeness and editing > collects every page with stable totals 3ms
+ ✓ src/shared/services/calendar.service.test.ts > calendar API completeness and editing > rejects a shrinking total instead of publishing a partial list 1ms
+ ✓ src/shared/services/calendar.service.test.ts > calendar API completeness and editing > cancels collection before starting the next page 0ms
+ ✓ src/shared/services/calendar.service.test.ts > calendar API completeness and editing > sends selected deal, explicit property clear and the observed revision 1ms
+ ✓ src/shared/services/calendar.service.test.ts > calendar API completeness and editing > requests team scope explicitly and preserves privacy metadata 1ms
+ ✓ src/shared/context/themeContrast.test.ts > contrastRatio > mede os extremos conhecidos 3ms
+ ✓ src/shared/context/themeContrast.test.ts > contrastRatio > bate com o caso que originou a correção 0ms
+ ✓ src/shared/context/themeContrast.test.ts > readableForeground > escolhe o lado de maior contraste, não o limiar de lightness 0ms
+ ✓ src/shared/context/themeContrast.test.ts > readableForeground > prefere branco em fundo escuro 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca padrão da plataforma > o preenchimento comporta o texto do botão em AA 1ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca padrão da plataforma > o texto de destaque passa em AA sobre a superfície do modo 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca escura (tenant real) > o preenchimento comporta o texto do botão em AA 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca escura (tenant real) > o texto de destaque passa em AA sobre a superfície do modo 1ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca clara (amarelo) > o preenchimento comporta o texto do botão em AA 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca clara (amarelo) > o texto de destaque passa em AA sobre a superfície do modo 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca cinza médio (pior caso) > o preenchimento comporta o texto do botão em AA 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca cinza médio (pior caso) > o texto de destaque passa em AA sobre a superfície do modo 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca azul > o preenchimento comporta o texto do botão em AA 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca azul > o texto de destaque passa em AA sobre a superfície do modo 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca roxo > o preenchimento comporta o texto do botão em AA 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca roxo > o texto de destaque passa em AA sobre a superfície do modo 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca vermelho > o preenchimento comporta o texto do botão em AA 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > marca vermelho > o texto de destaque passa em AA sobre a superfície do modo 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > mantém marca e preenchimento coerentes quando possível 1ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > no tema claro mantém o comportamento quando a marca já passa 0ms
+ ✓ src/shared/context/themeContrast.test.ts > pickPrimaryTokens > não recicla o heurístico de lightness 0ms
+ ✓ src/shared/context/themeContrast.test.ts > hexToHSL > preserva o tom da marca na escala gerada 0ms
+ Test Files  7 passed (7)
+      Tests  103 passed (103)
+   Start at  00:36:24
+   Duration  8.89s (transform 353ms, setup 719ms, import 1.15s, tests 808ms, environment 5.05s)

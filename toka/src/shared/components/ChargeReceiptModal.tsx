@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef } from "react";
+import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
+import { useCallback, useRef } from "react";
 import { Printer, X, Download } from "lucide-react";
 import { Charge } from "../services/charge.service";
 import { formatMoneyBR, formatCompetencia, formatISODateBR, formatDateTimeBR as _formatDateTimeBR } from "../utils/format";
@@ -27,10 +28,10 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const STATUS_TONE: Record<string, string> = {
-  PAID: "text-emerald-700 border-emerald-400 bg-emerald-50",
-  PENDING: "text-amber-700 border-amber-400 bg-amber-50",
-  PARTIALLY_PAID: "text-amber-700 border-amber-400 bg-amber-50",
-  OVERDUE: "text-red-700 border-red-400 bg-red-50",
+  PAID: "text-status-ok border-status-ok/40 bg-status-ok-soft",
+  PENDING: "text-status-warning border-status-warning/40 bg-status-warning-soft",
+  PARTIALLY_PAID: "text-status-warning border-status-warning/40 bg-status-warning-soft",
+  OVERDUE: "text-status-critical border-status-critical/40 bg-status-critical-soft",
   CANCELLED: "text-muted-foreground border-border bg-muted/40",
   REVERSED: "text-muted-foreground border-border bg-muted/40",
 };
@@ -73,8 +74,8 @@ function formatDateTimeBR(iso?: string): string {
 //     thermal width.
 //   - Action buttons stay outside the receipt itself so they disappear
 //     in print mode (`@media print { .no-print { display: none; } }`).
-//   - The modal traps focus on open and restores it on close (handled
-//     via the focusable Close button); the receipt body has role=document
+//   - The shared Dialog traps focus on open and restores it on close;
+//     the receipt body has role=document
 //     so screen readers announce a coherent block.
 export function ChargeReceiptModal({
   charge,
@@ -86,16 +87,7 @@ export function ChargeReceiptModal({
 }: ChargeReceiptModalProps) {
   const receiptRef = useRef<HTMLDivElement>(null);
 
-  // Esc closes the modal — same affordance as Dialog/Sheet for
-  // consistency. We can't reuse Radix here because the receipt needs to
-  // remain in the print DOM, so we wire the listener manually.
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [onClose]);
+  const opener = useRef<HTMLElement | null>(null);
 
   const handlePrint = useCallback(() => {
     // window.print() prints the entire document — the print CSS below
@@ -115,12 +107,16 @@ export function ChargeReceiptModal({
     : null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:static print:bg-transparent print:p-0"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="receipt-title"
-    >
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+      <DialogContent
+        showCloseButton={false}
+        aria-describedby={undefined}
+        className="gap-0 border-0 p-0 sm:max-w-md print:top-0 print:left-0 print:w-full print:max-w-none print:translate-x-0 print:translate-y-0 print:shadow-none"
+        onOpenAutoFocus={() => { opener.current = document.activeElement as HTMLElement | null; }}
+        onCloseAutoFocus={event => {
+          if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus(); }
+        }}
+      >
       {/* Print-time CSS: hides everything except the receipt body and
           centers the receipt on the page. Inline so we don't pollute the
           global stylesheet. */}
@@ -146,9 +142,9 @@ export function ChargeReceiptModal({
         {/* Toolbar — hidden on print */}
         <div className="no-print flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2.5 print:hidden">
           <div className="flex items-center gap-2">
-            <h2 id="receipt-title" className="text-sm font-bold text-foreground">
+            <DialogTitle className="text-sm font-bold text-foreground">
               Recibo de Cobrança
-            </h2>
+            </DialogTitle>
             <span
               className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${statusClass}`}
             >
@@ -316,7 +312,8 @@ export function ChargeReceiptModal({
           </div>
         </div>
       </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

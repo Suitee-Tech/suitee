@@ -1,3 +1,4 @@
+import { useConfirmAction } from "../hooks/useConfirmAction";
 import React, { useState, useMemo, useEffect, useDeferredValue, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -80,6 +81,7 @@ import { normalizeStatus } from "../lib/lancamentos/status";
 import { getOwnerTransferPresentation } from "../lib/finance/ownerTransferFlow";
 
 export function Rentals() {
+ const { confirmAction, confirmationDialog } = useConfirmAction();
  const { leads } = useLeadsContext();
  const { properties, fetchProperties } = usePropertiesContext();
  const { transactions } = useFinanceContext();
@@ -744,11 +746,7 @@ export function Rentals() {
  };
 
  const handleRemoveUtilityAccount = (account: UtilityAccount) => {
-   const ok = typeof window !== 'undefined'
-     ? window.confirm(`Remover ${utilityTypeLabel(account.type)} (${account.provider})?`)
-     : true;
-   if (!ok) return;
-   deleteUtilityAccountMutation.mutate(account.id);
+   confirmAction(`Remover ${utilityTypeLabel(account.type)} (${account.provider})?`, () => deleteUtilityAccountMutation.mutateAsync(account.id), { title: "Remover conta", confirmLabel: "Remover", variant: "danger" });
  };
 
  const {
@@ -932,11 +930,7 @@ export function Rentals() {
      toast.error("Salve o plano-base antes de emitir cobranças.");
      return;
    }
-   const confirmed = typeof window === 'undefined'
-     ? true
-     : window.confirm("Emitir agora as cobranças previstas pelo plano? O sistema não duplicará competências já emitidas.");
-   if (!confirmed) return;
-   generateRentalChargesMutation.mutate(rentalChargeConfig.id);
+   confirmAction("Emitir agora as cobranças previstas pelo plano? O sistema não duplicará competências já emitidas.", () => generateRentalChargesMutation.mutateAsync(rentalChargeConfig.id), { title: "Emitir cobranças", confirmLabel: "Emitir" });
  };
 
  const handleOpenRentalComposition = () => {
@@ -1115,19 +1109,12 @@ export function Rentals() {
  // --- Encerrar contrato ---
  const handleTerminateContract = () => {
    if (!selectedContract) return;
-   const ok = typeof window !== 'undefined'
-     ? window.confirm(`Encerrar o contrato ${selectedContract.display_id ?? selectedContract.id}? Esta ação não pode ser desfeita.`)
-     : true;
-   if (!ok) return;
-   terminateContractMutation.mutate(
-     { id: selectedContract.id },
-     {
-       onSuccess: () => {
-         setView('list');
-         setSelectedContract(null);
-       },
-     }
-   );
+   const contractId = selectedContract.id;
+   confirmAction(`Encerrar o contrato ${selectedContract.display_id ?? contractId}? Esta ação não pode ser desfeita.`, async () => {
+     await terminateContractMutation.mutateAsync({ id: contractId });
+     setView('list');
+     setSelectedContract(null);
+   }, { title: "Encerrar contrato", confirmLabel: "Encerrar", variant: "danger" });
  };
 
  // --- Download repasse receipt PDF ---
@@ -1174,14 +1161,11 @@ export function Rentals() {
      const lastTs = new Date(charge.lastReminderAt).getTime();
      const hoursSince = (Date.now() - lastTs) / (1000 * 60 * 60);
      if (hoursSince < REMINDER_DEBOUNCE_HOURS) {
-       const ok = typeof window !== 'undefined'
-         ? window.confirm(
-             `Último lembrete enviado há ${Math.floor(hoursSince)}h. Reenviar agora?`,
-           )
-         : true;
-       if (!ok) return;
+       confirmAction(`Último lembrete enviado há ${Math.floor(hoursSince)}h. Reenviar agora?`, () => notifyChargeMutation.mutateAsync(chargeId), { title: "Reenviar lembrete", confirmLabel: "Reenviar" });
+       return;
      }
    }
+   if (options.skipConfirm) return notifyChargeMutation.mutateAsync(chargeId);
    notifyChargeMutation.mutate(chargeId);
  };
 
@@ -1313,14 +1297,15 @@ export function Rentals() {
      toast.error("Nenhuma cobrança elegível selecionada.");
      return;
    }
-   const ok = typeof window !== 'undefined'
-     ? window.confirm(`Enviar lembrete para ${ids.length} cobrança(s)?`)
-     : true;
-   if (!ok) return;
-   // skipConfirm=true to avoid one 24h prompt per item — operator already
-   // confirmed the batch.
-   ids.forEach((id) => handleSendChargeReminder(id, { skipConfirm: true }));
-   clearChargeSelection();
+   const remaining = new Set(ids);
+   confirmAction(`Enviar lembrete para ${ids.length} cobrança(s)?`, async () => {
+     const results = await Promise.allSettled([...remaining].map(async id => {
+       await notifyChargeMutation.mutateAsync(id);
+       remaining.delete(id);
+     }));
+     if (results.some(result => result.status === "rejected")) throw new Error("Alguns lembretes falharam. Tente novamente para reenviar apenas os pendentes.");
+     clearChargeSelection();
+   }, { title: "Enviar lembretes", confirmLabel: "Enviar" });
  };
 
  const chargeStats = charges.reduce(
@@ -1350,6 +1335,7 @@ export function Rentals() {
  // ====== MAIN RETURN ======
  return (
  <div className="flex flex-col h-full bg-muted/50 font-sans relative overflow-hidden">
+ {confirmationDialog}
  <RentalContractActionLauncher
  action={headerAction}
  contracts={activeContracts}
