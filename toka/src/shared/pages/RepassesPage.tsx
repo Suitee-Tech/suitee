@@ -100,7 +100,12 @@ export default function RepassesPage() {
         onRegisterPayment={() => {}}
         title="Detalhes do repasse"
         canRegisterPayment={false}
-        operationalNotice="A apurar: este registro legado não possui vínculo econômico confiável e permanece somente leitura até a conciliação da origem."
+        operationalNotice={
+          modals.state.modal === "transaction"
+            && (modals.state.transaction as typeof modals.state.transaction & { _includedInTotals?: boolean })?._includedInTotals === false
+            ? "A apurar: este registro legado não possui vínculo econômico confiável e permanece somente leitura até a conciliação da origem."
+            : undefined
+        }
       />
 
       {/* Processar repasse (com upload de comprovante — fluxo externo) */}

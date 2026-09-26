@@ -88,8 +88,10 @@ export function RepassesSection({
  const contract = contracts.find(c => c.id === tr.contract_id);
  const presentation = getOwnerTransferPresentation(tr);
  const origin = getOwnerTransferOrigin(tr, contract?.type);
- const mappedStatus = tr.net_amount <= 0
-  ? 'Sem saldo'
+ const mappedStatus = tr.net_amount <= 0 && presentation.status === 'Processado'
+  ? 'Liquidado sem saldo'
+  : tr.net_amount <= 0
+   ? 'Sem saldo'
   : presentation.status === 'Processado'
    ? 'Concluído'
    : presentation.status === 'Cancelado'
@@ -97,6 +99,8 @@ export function RepassesSection({
     : presentation.status;
  return {
  id: tr.id,
+ type: 'repasse',
+ categoria: 'Repasse',
  prop: contract?.client || tr.owner_id || 'Proprietário',
  imovel: contract?.property_title || tr.property_id || 'Imóvel',
  modalidade: origin.label,
@@ -111,6 +115,10 @@ export function RepassesSection({
    : tr.admin_fee_amount + tr.maintenance_deductions + tr.other_deductions,
  liquido: tr.net_amount,
  data: tr.processed_at ? formatISODateBR(tr.processed_at) : (mappedStatus === 'Concluído' ? formatISODateBR(tr.updated_at) : '-'),
+ _beneficiaryLabel: contract?.client || tr.owner_id || 'Proprietário não identificado',
+ _beneficiaryKind: 'Proprietário',
+ _expectedDueAt: undefined,
+ _settledAt: tr.processed_at,
  sortDate: tr.created_at.split('T')[0],
  status: mappedStatus,
  _transferId: tr.id,
@@ -138,6 +146,8 @@ export function RepassesSection({
 
  return {
  id: tx.id,
+ type: 'repasse',
+ categoria: 'Repasse legado',
  prop: contract?.client || 'Proprietário não identificado',
  imovel: contract?.property_title || 'Imóvel avulso',
  modalidade: getOwnerTransferOrigin({}, contract?.type).label,
@@ -150,6 +160,10 @@ export function RepassesSection({
  taxa: taxa,
  liquido: valorLiquido,
  data: canonicalStatus === 'pago' ? formatISODateBR(((tx as any).paymentDate || tx.date)) : '-',
+ _beneficiaryLabel: contract?.client || 'Proprietário não identificado',
+ _beneficiaryKind: 'Proprietário',
+ _expectedDueAt: (tx as any).dueDate || (tx as any).due_date,
+ _settledAt: canonicalStatus === 'pago' ? ((tx as any).paymentDate || tx.date) : undefined,
  sortDate: tx.date,
  status: legacyStatus,
  _transferId: null as string | null,
@@ -359,7 +373,7 @@ export function RepassesSection({
  </Button>
  {repasseStatusOpen && (
  <div className="absolute top-full right-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
- {['Todos', 'Pendente', 'Aprovado', 'Concluído', 'A apurar', 'Sem saldo', 'Encerrado'].map(s => (
+ {['Todos', 'Pendente', 'Aprovado', 'Concluído', 'Liquidado sem saldo', 'A apurar', 'Sem saldo', 'Encerrado'].map(s => (
  <Button
  key={s}
  variant="ghost"
@@ -425,7 +439,7 @@ export function RepassesSection({
  </td>
  <td className="px-6 py-4 text-sm font-bold text-foreground">
   {formatCurrency(item.liquido)}
-  {item.status === 'Sem saldo' && <span className="mt-1 block text-[11px] font-normal text-muted-foreground">Nada a transferir nesta competência</span>}
+  {(item.status === 'Sem saldo' || item.status === 'Liquidado sem saldo') && <span className="mt-1 block text-[11px] font-normal text-muted-foreground">Nada a transferir nesta competência</span>}
  </td>
  <td className="px-6 py-4 text-sm text-muted-foreground">
  {item._ownerBalance ? (
@@ -444,6 +458,7 @@ export function RepassesSection({
  "px-2.5 py-1 text-caption font-bold rounded-full",
  item.status === 'Concluído' ? "bg-primary-900 text-white" :
  item.status === 'Aprovado' ? "bg-status-ok-soft text-status-ok" :
+ item.status === 'Liquidado sem saldo' ? "bg-status-ok-soft text-status-ok" :
  item.status === 'Sem saldo' || item.status === 'Encerrado' ? "bg-muted text-muted-foreground" :
  "bg-status-warning-soft text-status-warning"
  )}>

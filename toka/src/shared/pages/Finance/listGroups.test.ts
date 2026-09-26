@@ -10,6 +10,7 @@ describe("financeListBucket", () => {
     expect(financeListBucket("aprovado")).toBe("upcoming");
     expect(financeListBucket("Pago")).toBe("done");
     expect(financeListBucket("processado")).toBe("done");
+    expect(financeListBucket("Liquidado sem saldo")).toBe("done");
     expect(financeListBucket("Cancelada")).toBe("done");
   });
 });

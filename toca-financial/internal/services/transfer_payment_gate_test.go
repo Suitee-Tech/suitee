@@ -487,6 +487,38 @@ func TestTransferServiceBuildsOwnerBalanceFromAccumulatedAllocations(t *testing.
 	}
 }
 
+func TestTransferServiceAutomaticallySettlesChargeWithNoOwnerResidual(t *testing.T) {
+	items := []charge.LineItem{{
+		ID: "rent-item", Description: "Primeiro aluguel", AmountCents: 320000,
+		SourceType: "rental_base", EconomicOwnerID: "owner-transfer",
+		SettlementMode: charge.SettlementModeCollection, RuleVersionID: "rule-v1",
+	}}
+	admin := allocatedSlice("allocation-admin", "rent-item", 32000, charge.AllocationTypeRevenue, "tenant-transfer")
+	admin.Purpose = charge.AllocationPurposeAdminFee
+	broker := allocatedSlice("allocation-broker", "rent-item", 288000, charge.AllocationTypeRevenue, "tenant-transfer")
+	broker.Purpose = charge.AllocationPurposeRentalIntermediationBroker
+	c := newAllocatedPaidRentCharge(t, "charge-zero-owner-residual", 320000, items, []charge.Allocation{admin, broker})
+	repo := &chargeIdentityTransferRepo{}
+
+	created, wasCreated, err := NewTransferService(repo).EnsureMonthlyForChargePaid(context.Background(), c, 10)
+	require.NoError(t, err)
+	require.True(t, wasCreated)
+	require.NotNil(t, created.OwnerBalance)
+	assert.Zero(t, created.OwnerBalance.TotalCents)
+	assert.Zero(t, created.NetAmount)
+	assert.Equal(t, transfer.StatusProcessed, created.Status)
+	assert.Equal(t, "system", created.ProcessedBy)
+	require.NotNil(t, created.ProcessedAt)
+	assert.Equal(t, []string{"created", "processed"}, []string{created.History[0].Action, created.History[1].Action})
+
+	retry, wasCreated, err := NewTransferService(repo).EnsureMonthlyForChargePaid(context.Background(), c, 10)
+	require.NoError(t, err)
+	require.False(t, wasCreated)
+	assert.Equal(t, created.ID, retry.ID)
+	assert.Equal(t, transfer.StatusProcessed, retry.Status)
+	assert.Len(t, retry.History, 2)
+}
+
 func TestTransferServiceBuildsSaleSettlementFromEconomicAllocations(t *testing.T) {
 	items := []charge.LineItem{
 		{ID: "owner", Description: "Saldo do proprietário", AmountCents: 92120000, SourceType: "sale_owner_proceeds", EconomicOwnerID: "owner-transfer", SettlementMode: charge.SettlementModeCollection, AllocationType: charge.AllocationTypeOwnerPayable, RuleVersionID: "rule-v1"},

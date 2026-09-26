@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "positions": {
+    "table-crm.leads": {
+      "x": 0,
+      "y": 0
+    },
+    "table-core.properties": {
+      "x": 0,
+      "y": 384
+    },
+    "table-deal.contracts": {
+      "x": 1100,
+      "y": 0
+    },
+    "table-financial.rentals": {
+      "x": 1100,
+      "y": 480
+    },
+    "table-ops.inspections": {
+      "x": 2200,
+      "y": 0
+    },
+    "table-ops.keys": {
+      "x": 2720,
+      "y": 0
+    },
+    "table-ops.maintenance": {
+      "x": 2200,
+      "y": 296
+    },
+    "table-ops.suppliers": {
+      "x": 2720,
+      "y": 296
+    },
+    "table-calendar.appointments": {
+      "x": 2200,
+      "y": 808
+    }
+  }
+}

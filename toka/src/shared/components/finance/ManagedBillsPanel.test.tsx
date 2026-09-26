@@ -32,7 +32,7 @@ const approvedBill: ManagedBill = {
   creditor_name: "Condomínio Palmeiras",
   description: "Condomínio de agosto/2026",
   amount_cents: 70_000,
-  due_date: "2026-08-08",
+  due_date: "2026-08-08T00:00:00Z",
   competence_month: "2026-08",
   status: "APPROVED",
   version: 2,
@@ -210,6 +210,32 @@ describe("getManagedBillActions", () => {
 });
 
 describe("ManagedBillsPanel", () => {
+  it("abre o detalhe lateral com credor, vencimento esperado e liquidação", async () => {
+    vi.spyOn(managedBillService, "list").mockResolvedValue({
+      data: [paidBill],
+      meta: { total: 1, limit: 25, page: 1, totalPages: 1 },
+    });
+    const user = userEvent.setup();
+
+    render(panelWithPermissions({
+      contractId: "ctr-palmeiras",
+      propertyLabels: { "property-palmeiras": "Rua das Palmeiras, 245" },
+    }));
+
+    expect(await screen.findByText("Condomínio Palmeiras")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Ver detalhes da conta de Condomínio Palmeiras" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Detalhes da conta" });
+    expect(within(dialog).getByText("Beneficiário")).toBeInTheDocument();
+    expect(within(dialog).getByText("Condomínio Palmeiras")).toBeInTheDocument();
+    expect(within(dialog).getByText("Credor · Condomínio")).toBeInTheDocument();
+    expect(within(dialog).getByText("Vencimento esperado")).toBeInTheDocument();
+    expect(within(dialog).getByText("08/08/2026")).toBeInTheDocument();
+    expect(within(dialog).getByText("Liquidação")).toBeInTheDocument();
+    expect(within(dialog).getByText("Pagamento registrado")).toBeInTheDocument();
+    expect(within(dialog).getByText("PIX-E2E-700")).toBeInTheDocument();
+  });
+
   it("paga R$ 700, mostra o impacto autoritativo e mantém a conta PAID, não RECONCILED", async () => {
     vi.spyOn(managedBillService, "list").mockResolvedValue({
       data: [approvedBill],

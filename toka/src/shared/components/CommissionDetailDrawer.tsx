@@ -22,6 +22,7 @@ import { CommissionDeductionsEditor } from "./CommissionDeductionsEditor";
 import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
 import { FinancialProofCard } from "./lancamentos/FinancialProofCard";
 import { RentalFundingProgressCard } from "./lancamentos/RentalFundingProgressCard";
+import { FinancialPartyTimeline } from "./finance/FinancialPartyTimeline";
 import { commissionToLancamento } from "../lib/lancamentos/mappers";
 import { computeDivergence } from "../lib/lancamentos/divergence";
 import type { Commission, CommissionStatus } from "../services/commission.service";
@@ -144,18 +145,20 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
             </div>
 
             <div className="flex-1 overflow-y-auto p-6 space-y-6">
-              <div className="flex items-start justify-between gap-3 flex-wrap">
-                <div>
-                  <p className="text-xs font-bold text-muted-foreground mb-1">Corretor</p>
-                  <p className="text-base font-bold text-foreground">{brokerLabel || commission.broker_id}</p>
-                  {commission.role && <p className="text-xs text-muted-foreground mt-0.5">{ROLE_LABEL[commission.role] || commission.role}</p>}
-                </div>
+              <div className="flex justify-end">
                 {statusMeta && (
                   <span className={clsx("inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border", statusMeta.cls)}>
                     <statusMeta.icon className="w-3.5 h-3.5" /> {statusMeta.label}
                   </span>
                 )}
               </div>
+
+              <FinancialPartyTimeline
+                beneficiaryLabel={brokerLabel || commission.broker_id}
+                beneficiaryKind={commission.role ? `Corretor · ${ROLE_LABEL[commission.role] || commission.role}` : "Corretor"}
+                beneficiaryId={commission.broker_id}
+                settledAt={commission.paid_at}
+              />
 
               {lancamento && (
                 <DivergenceResolutionCard

@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "positions": {
+    "table-toca_auth.accounts": {
+      "x": 0,
+      "y": 0
+    },
+    "table-crm.brokers": {
+      "x": 0,
+      "y": 352
+    },
+    "table-crm.leads": {
+      "x": 520,
+      "y": 352
+    },
+    "table-core.properties": {
+      "x": 0,
+      "y": 800
+    },
+    "table-deal.contracts": {
+      "x": 1100,
+      "y": 0
+    },
+    "table-deal.deals": {
+      "x": 1620,
+      "y": 0
+    },
+    "table-deal.documents": {
+      "x": 1100,
+      "y": 424
+    },
+    "table-signature.envelopes": {
+      "x": 1100,
+      "y": 840
+    }
+  }
+}

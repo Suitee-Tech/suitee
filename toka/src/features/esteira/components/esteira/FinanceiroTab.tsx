@@ -1,8 +1,9 @@
 import { useMemo } from "react";
-import { ArrowRight, CheckCircle2, Info } from "lucide-react";
+import { ArrowRight, CheckCircle2, Info, Loader2 } from "lucide-react";
 import { DealDTO } from "../../../../shared/services/deal.service";
-import { FinancialPreviewCard } from "./FinancialPreviewCard";
+import { FinancialAccessRestricted, FinancialPreviewCard } from "./FinancialPreviewCard";
 import { useContractsContext } from "../../../../shared/context/ContractsContext";
+import { usePermissionsContext } from "../../../../shared/context/PermissionsContext";
 import { Button } from "../../../../shared/ui/button";
 
 interface FinanceiroTabProps {
@@ -23,6 +24,7 @@ interface FinanceiroTabProps {
 export function FinanceiroTab({ dealDetails, onGoToContract }: FinanceiroTabProps) {
   const isConverted = dealDetails?.status === "CONVERTED";
   const { contracts: crmContracts } = useContractsContext();
+  const { can, isLoading: isLoadingPermissions } = usePermissionsContext();
 
   // Resolve o contract id a partir do CRM context (indexa por dealId).
   const contractId = useMemo(() => {
@@ -35,6 +37,21 @@ export function FinanceiroTab({ dealDetails, onGoToContract }: FinanceiroTabProp
 
   if (!dealDetails) {
     return <div className="p-6 text-sm text-muted-foreground">Carregando deal...</div>;
+  }
+
+  if (isLoadingPermissions) {
+    return (
+      <div className="flex items-center gap-2 rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        Verificando acesso à área financeira...
+      </div>
+    );
+  }
+
+  // A guia permanece visível para explicar a restrição, mas não dispara uma
+  // requisição que o servidor já recusará para perfis sem finance:read.
+  if (!can("finance:read")) {
+    return <FinancialAccessRestricted />;
   }
 
   return (
