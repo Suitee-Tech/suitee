@@ -83,3 +83,49 @@ Próximas entregas, em ordem:
 
 Evidências: `docs/diagnostics/evidence/2026-09-26-implementacao/` e snapshots em
 `toka/e2e/settings-consistency.spec.ts-snapshots/`.
+
+## Continuidade — configurações e ações de chat
+
+Segunda entrega, após a implementação inicial:
+
+- Notificações: categorias podem ser recolhidas de forma independente, com
+  `aria-expanded` e vínculo ao conteúdo. Cabeçalhos dos canais e campos do horário
+  silencioso têm nomes acessíveis. A grade e os horários se adaptam a telas
+  estreitas, e as ações de canal têm área de clique e foco visível maiores.
+- Aparência: seis controles associados aos seus rótulos; seletores de cor e
+  estilo de navegação anunciam o estado selecionado. Títulos de grupos/prévia
+  deixaram de ser labels sem controle.
+- Chat administrativo e portal: menu de mensagem usa o Dialog compartilhado,
+  contém foco, fecha com Escape e restaura o acionador. Responder/editar levam ao
+  compositor. Cancelar uma exclusão volta ao menu; falha mantém confirmação;
+  sucesso fecha os dois diálogos. No admin, os botões aparecem ao receber foco
+  e a cópia só anuncia sucesso depois da confirmação da área de transferência.
+- Admin: busca de participante e seletor de emoji têm nome/foco explícitos;
+  efeitos usam dependências completas. A leitura de membros descarta respostas
+  de uma empresa anterior e limpa os dados ao mudar o contexto.
+- Contraste: descrição dos canais desligados corrigida. Tokens de ação
+  destrutiva e status crítico claro escurecidos após o axe detectar contraste
+  insuficiente no menu de exclusão e no botão de confirmação.
+
+Validações desta segunda entrega:
+
+- **28 testes em 5 arquivos**: configurações gerais/notificações, aparência,
+  portal e apresentação de mensagens.
+- **10 testes de navegador** com APIs locais simuladas: menu e exclusão nos
+  chats admin/portal em 360/1440 px; configurações gerais e persistência de
+  notificações em 360/claro, 768/escuro e 1440/marca alternativa. Cobrem
+  cancelamento sem DELETE, falha seguida de retry, foco, recarga com preferências
+  preservadas e axe nos menus/diálogos/região de notificações.
+- TypeScript, ESLint dos quatro consumidores, fronteiras, regras do design
+  system e classificação das specs passaram. Baseline reduzida de **489 para
+  468 ocorrências**, sem novos débitos ou desativação de regras.
+- Build de produção e orçamento agregado revalidados. O relatório da suíte
+  completa acima pertence à primeira entrega; nesta rodada foram executados
+  os testes focados e de navegador descritos aqui.
+
+A cobertura de acessibilidade ainda não representa certificação da aplicação
+inteira. Permanecem as demais telas com dívida na baseline, impressão real,
+editor/PDF, leitor de tela, runtime Node fixado e busca de documentos no servidor.
+Não houve alteração de APIs, banco, envio real de mensagens ou deploy.
+
+Evidências: `docs/diagnostics/evidence/2026-09-26-continuidade/`.
