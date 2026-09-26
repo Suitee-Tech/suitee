@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
@@ -173,7 +174,7 @@ describe('PortalMessages', () => {
     expect(mocks.deleteMessage).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(mocks.deleteMessage).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Ações da mensagem' }));
+    expect(screen.getByRole('dialog', { name: 'Ações da mensagem' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Apagar' }));
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Apagar' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível concluir');
@@ -181,6 +182,23 @@ describe('PortalMessages', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(mocks.deleteMessage).toHaveBeenCalledTimes(2);
     expect(mocks.deleteMessage).toHaveBeenLastCalledWith('channel-1', 'client-message');
+  });
+
+  it('contém o foco das ações, restaura ao fechar e leva ao compositor ao responder', async () => {
+    const user = userEvent.setup();
+    render(page());
+    const opener = screen.getByRole('button', { name: 'Ações da mensagem' });
+    await user.click(opener);
+    const dialog = screen.getByRole('dialog', { name: 'Ações da mensagem' });
+    for (let i = 0; i < 14; i++) {
+      await user.tab();
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    }
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(opener).toHaveFocus());
+    await user.click(opener);
+    await user.click(screen.getByRole('button', { name: 'Responder' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Mensagem' })).toHaveFocus());
   });
 
   it('shows another deal client with their own profile and without author-only actions', () => {

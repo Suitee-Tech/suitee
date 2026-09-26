@@ -76,6 +76,7 @@ export function SettingsInput({
   icon,
   error,
   ariaLabel,
+  id,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -87,6 +88,7 @@ export function SettingsInput({
   icon?: React.ReactNode;
   error?: string;
   ariaLabel?: string;
+  id?: string;
 }) {
   const fieldLabel = useContext(FieldLabelContext);
   const inputClassName = clsx(
@@ -116,13 +118,14 @@ export function SettingsInput({
           </div>
         )}
         {type === "phone" ? (
-          <PhoneInput aria-label={ariaLabel ?? fieldLabel} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+          <PhoneInput id={id} aria-label={ariaLabel ?? fieldLabel} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
         ) : type === "cep" ? (
-          <CepInput aria-label={ariaLabel ?? fieldLabel} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+          <CepInput id={id} aria-label={ariaLabel ?? fieldLabel} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
         ) : docMode ? (
-          <DocumentInput aria-label={ariaLabel ?? fieldLabel} mode={docMode} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+          <DocumentInput id={id} aria-label={ariaLabel ?? fieldLabel} mode={docMode} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
         ) : (
           <input
+            id={id}
             type={type}
             value={value}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
@@ -187,14 +190,17 @@ export function SettingsSelect({
   value,
   onChange,
   options,
+  id,
 }: {
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
+  id?: string;
 }) {
   const fieldLabel = useContext(FieldLabelContext);
   return (
     <select
+      id={id}
       aria-label={fieldLabel}
       value={value}
       onChange={(e) => onChange(e.target.value)}

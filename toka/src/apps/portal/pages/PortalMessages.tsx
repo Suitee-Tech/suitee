@@ -1,3 +1,4 @@
+import { Dialog, DialogContent, DialogTitle } from "../../../shared/ui/dialog";
 import { useConfirmAction } from "../../../shared/hooks/useConfirmAction";
 import { useSearchParams } from "react-router";
 import { PortalContactChooser } from "../components/PortalContactChooser";
@@ -113,6 +114,9 @@ export function PortalMessages() {
   const [uploading, setUploading] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [channelMenuOpen, setChannelMenuOpen] = useState(false);
+  const menuOpener = useRef<HTMLButtonElement | null>(null);
+  const menuFocusComposer = useRef(false);
+  const messageSearchRef = useRef<HTMLInputElement | null>(null);
   const [messageMenu, setMessageMenu] = useState<UIMessage | null>(null);
   const [channelSearch, setChannelSearch] = useState('');
   const [messageSearch, setMessageSearch] = useState('');
@@ -123,6 +127,7 @@ export function PortalMessages() {
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const lastTypingAtRef = useRef(0);
+  useEffect(() => { if (showMessageSearch) messageSearchRef.current?.focus(); }, [showMessageSearch]);
 
   const channelName = getPortalChannelName(activeChannel, myAccountId, brokerInfo?.name);
   const channelSubtitle = getPortalChannelSubtitle(activeChannel, brokerInfo?.name);
@@ -274,6 +279,7 @@ export function PortalMessages() {
   };
 
   const startReply = (message: UIMessage) => {
+    menuFocusComposer.current = true;
     setReplyTo(message);
     setEditingMessage(null);
     setMessageMenu(null);
@@ -281,6 +287,7 @@ export function PortalMessages() {
   };
 
   const startEdit = (message: UIMessage) => {
+    menuFocusComposer.current = true;
     setEditingMessage(message);
     setReplyTo(null);
     setInput(message.content);
@@ -300,12 +307,12 @@ export function PortalMessages() {
   };
 
   const handleDelete = (message: UIMessage) => {
-    setMessageMenu(null);
     if (!activeChannel) return;
     const channelId = activeChannel.id;
     confirmAction("Apagar esta mensagem? Esta ação não pode ser desfeita.", async () => {
       try {
         await deleteMessage(channelId, message.id);
+        setMessageMenu(null);
         toast.success("Mensagem apagada.");
       } catch (error) {
         toast.error("Não foi possível apagar a mensagem.");
@@ -569,7 +576,8 @@ export function PortalMessages() {
                   <label className="relative block">
                     <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                     <input
-                      autoFocus
+                      ref={messageSearchRef}
+                      aria-label="Buscar nesta conversa"
                       value={messageSearch}
                       onChange={(event) => setMessageSearch(event.target.value)}
                       placeholder="Buscar nesta conversa"
@@ -718,8 +726,9 @@ export function PortalMessages() {
                           {isInteractive && (
                             <button
                               type="button"
-                              onClick={() => setMessageMenu(message)}
-                              className="mt-1 rounded-full p-1 text-muted-foreground opacity-70 transition hover:bg-muted hover:opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                              onClick={(event) => { menuOpener.current = event.currentTarget; menuFocusComposer.current = false; setMessageMenu(message); }}
+                              aria-haspopup="dialog"
+                              className="mt-1 rounded-full p-1 text-muted-foreground opacity-70 transition hover:bg-muted hover:opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100"
                               aria-label="Ações da mensagem"
                             >
                               <MoreHorizontal className="size-4" />
@@ -920,10 +929,15 @@ export function PortalMessages() {
         </main>
 
         {messageMenu && activeChannel && (
-          <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/25 p-3 md:items-center" onClick={() => setMessageMenu(null)}>
-            <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-border bg-card shadow-2xl" onClick={(event) => event.stopPropagation()}>
+          <Dialog open onOpenChange={open => { if (!open) setMessageMenu(null); }}>
+            <DialogContent showCloseButton={false} aria-describedby={undefined} className="sm:max-w-sm gap-0 overflow-hidden p-0" onCloseAutoFocus={event => {
+              event.preventDefault();
+              const target = menuFocusComposer.current ? textareaRef.current : menuOpener.current;
+              if (target?.isConnected) target.focus();
+              else textareaRef.current?.focus();
+            }}>
               <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                <span className="text-sm font-bold text-foreground">Ações da mensagem</span>
+                <DialogTitle className="text-sm font-bold text-foreground">Ações da mensagem</DialogTitle>
                 <button type="button" onClick={() => setMessageMenu(null)} className="rounded-full p-1 text-muted-foreground hover:bg-muted" aria-label="Fechar"><X className="size-4" /></button>
               </div>
               <div className="flex justify-center gap-1 border-b border-border px-3 py-2">
@@ -945,8 +959,8 @@ export function PortalMessages() {
                   </>
                 )}
               </div>
-            </div>
-          </div>
+            </DialogContent>
+          </Dialog>
         )}
 
         {channelMenuOpen && <button type="button" className="fixed inset-0 z-30" onClick={() => setChannelMenuOpen(false)} aria-label="Fechar opções" />}

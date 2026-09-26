@@ -6780,8 +6780,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMessages.tsx": {
-    "mtime": 1790425674.6833827,
-    "ast_hash": "4df75900e2a02849cb5b11a8284c2d01",
+    "mtime": 1790444465.6963384,
+    "ast_hash": "d56deda13117131a4dda3d76dd879774",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalNotifications.tsx": {
@@ -8025,8 +8025,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Messages.tsx": {
-    "mtime": 1790425674.6819985,
-    "ast_hash": "d4d56bf450650bcbc4c7eaae4ec4d3e7",
+    "mtime": 1790444443.790222,
+    "ast_hash": "10b8f6b119c2b6f01b65b4e85a27677c",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Notifications.tsx": {
@@ -8090,8 +8090,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/AppearanceTab.tsx": {
-    "mtime": 1790425674.6789188,
-    "ast_hash": "23d09210edaade04d5bfba8cceee7f88",
+    "mtime": 1790444070.5251415,
+    "ast_hash": "27efecea9866410b6e8a240a2d01ab6c",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/CompanyTab.tsx": {
@@ -8110,8 +8110,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/NotificationsTab.tsx": {
-    "mtime": 1790425674.6803844,
-    "ast_hash": "1409ac079094ba42bb5d54e1446eb6d3",
+    "mtime": 1790444126.9257593,
+    "ast_hash": "80bfbc3f7627eaf30e8c7edb5ba9b317",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/PermissionsTab.tsx": {
@@ -8135,8 +8135,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/_shared.tsx": {
-    "mtime": 1790425764.141855,
-    "ast_hash": "e3999b4bab43398cfaebb491de3a5208",
+    "mtime": 1790443881.886941,
+    "ast_hash": "b12b84cf8d31d26bf1fad97096be3ff2",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/company/BusinessHoursSection.tsx": {
@@ -10095,8 +10095,8 @@
     "semantic_hash": ""
   },
   "toka/e2e/suites.json": {
-    "mtime": 1790425822.9897392,
-    "ast_hash": "7bc253f1a4b10d273eb5f0a52cb09076",
+    "mtime": 1790444443.7915623,
+    "ast_hash": "b1ae6fd1931124bdc72307aa7edbc09f",
     "semantic_hash": ""
   },
   "toka/playwright.ci.config.ts": {
@@ -11895,8 +11895,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMessages.test.tsx": {
-    "mtime": 1790426045.7748775,
-    "ast_hash": "3e819c170511ec47bb5650281346ef9b",
+    "mtime": 1790443989.9663217,
+    "ast_hash": "9ff5d03e4c31a5d22578b18fb68b5149",
     "semantic_hash": ""
   },
   "toka/src/shared/components/ProcessRepasseModal.test.tsx": {
@@ -14735,8 +14735,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/AppearanceTab.preview.test.tsx": {
-    "mtime": 1789932371.7205462,
-    "ast_hash": "1f5e26bab8caab4eb00f384d162d5730",
+    "mtime": 1790444070.5254507,
+    "ast_hash": "876e3f08936b602781e49303e687422c",
     "semantic_hash": ""
   },
   "toka/src/shared/utils/listingPrice.test.ts": {
@@ -15200,8 +15200,8 @@
     "semantic_hash": ""
   },
   "toka/e2e/settings-consistency.spec.ts": {
-    "mtime": 1790426179.715837,
-    "ast_hash": "48ea84054ea97d2b073b0f79527c6de8",
+    "mtime": 1790444070.5270343,
+    "ast_hash": "19f27ff9c00703d8cae5ddbcfe0047a7",
     "semantic_hash": ""
   },
   "toka/eslint.config.mjs": {
@@ -15225,8 +15225,8 @@
     "semantic_hash": ""
   },
   "toka/scripts/code-quality-baseline.json": {
-    "mtime": 1790425881.6085875,
-    "ast_hash": "477a1e89c5140d6d1ae122356bc2aeb4",
+    "mtime": 1790444247.8606002,
+    "ast_hash": "0572fa002bced854e8793ec0ab2aa960",
     "semantic_hash": ""
   },
   "toka/scripts/design-system-baseline.json": {
@@ -15255,8 +15255,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/settingsSafety.test.tsx": {
-    "mtime": 1790394625.9282336,
-    "ast_hash": "045d56b9ce3cbe9aac6fa690f9f795d7",
+    "mtime": 1790444126.9255054,
+    "ast_hash": "54f79c8d5885436aa53a99bec7d78852",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/useSettingsLoad.tsx": {
@@ -15310,28 +15310,28 @@
     "semantic_hash": ""
   },
   "docs/diagnostics/2026-09-26-implementacao-consistencia.md": {
-    "mtime": 1790426275.5576227,
-    "ast_hash": "47ac96ddb112b108aa02db4f59f7b48c",
+    "mtime": 1790444552.351648,
+    "ast_hash": "1ba62a9ea9eae7b841bee893da6a86b1",
     "semantic_hash": ""
   },
   "docs/diagnostics/evidence/2026-09-26-implementacao/bundle-inicial.txt": {
-    "mtime": 1790426275.5601213,
+    "mtime": 1790443495.3720167,
     "ast_hash": "affde266cf8cb653df39d79e984beb5c",
     "semantic_hash": ""
   },
   "docs/diagnostics/evidence/2026-09-26-implementacao/navegador.txt": {
-    "mtime": 1790426275.5598996,
-    "ast_hash": "d8ac12779a13917e4aed91e84852a941",
+    "mtime": 1790443495.3718092,
+    "ast_hash": "bd304474e162c12ac60d2538aaed6766",
     "semantic_hash": ""
   },
   "docs/diagnostics/evidence/2026-09-26-implementacao/vitest-chat-recibo.txt": {
-    "mtime": 1790426275.5596745,
-    "ast_hash": "7fd01292aef2ffcafccd4a22ab81dbea",
+    "mtime": 1790443495.3714354,
+    "ast_hash": "c5c2c9761e0727cc29daede53a71784e",
     "semantic_hash": ""
   },
   "docs/diagnostics/evidence/2026-09-26-implementacao/vitest-completo.txt": {
-    "mtime": 1790426275.5593426,
-    "ast_hash": "e6e830e1afd68ad6b172c4697eb70696",
+    "mtime": 1790443495.3716989,
+    "ast_hash": "1441129c42325aa085ba81c328872da1",
     "semantic_hash": ""
   },
   "toka/e2e/settings-consistency.spec.ts-snapshots/settings-confirm-1440-light-chromium-darwin.png": {
@@ -15347,6 +15347,21 @@
   "toka/e2e/settings-consistency.spec.ts-snapshots/settings-confirm-768-dark-chromium-darwin.png": {
     "mtime": 1790426121.5500848,
     "ast_hash": "eaa635137a762ac2708a8658e8e12e1f",
+    "semantic_hash": ""
+  },
+  "toka/e2e/chat-message-actions.spec.ts": {
+    "mtime": 1790444443.7910564,
+    "ast_hash": "b89427d42d5d16f251a4a3198fcb9cda",
+    "semantic_hash": ""
+  },
+  "docs/diagnostics/evidence/2026-09-26-implementacao/checks.txt": {
+    "mtime": 1790443495.3719156,
+    "ast_hash": "3318df99c302149d8bd5ef683d0d8c26",
+    "semantic_hash": ""
+  },
+  "docs/diagnostics/evidence/2026-09-26-implementacao/vitest-final-focado.txt": {
+    "mtime": 1790443495.3715677,
+    "ast_hash": "862ea3f7955803eec99c2fdd19cf2bd0",
     "semantic_hash": ""
   }
 }

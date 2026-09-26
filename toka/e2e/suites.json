@@ -9,6 +9,7 @@
     "login.spec.ts",
     "new-lead.spec.ts",
     "onboarding.spec.ts",
+    "chat-message-actions.spec.ts",
     "runtime-smoke.spec.ts",
     "settings-consistency.spec.ts",
     "signup-step1.spec.ts",

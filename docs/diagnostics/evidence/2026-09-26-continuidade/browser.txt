@@ -1,0 +1,16 @@
+Running 10 tests using 1 worker
+
+(node:15641) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 [chromium] › e2e/chat-message-actions.spec.ts:6:3 › portal: ações por teclado e exclusão confirmada 360 (3.6s)
+  ✓   2 [chromium] › e2e/chat-message-actions.spec.ts:6:3 › portal: ações por teclado e exclusão confirmada 1440 (3.4s)
+  ✓   3 [chromium] › e2e/chat-message-actions.spec.ts:6:3 › admin: ações por teclado e exclusão confirmada 360 (3.0s)
+  ✓   4 [chromium] › e2e/chat-message-actions.spec.ts:6:3 › admin: ações por teclado e exclusão confirmada 1440 (3.5s)
+  ✓   5 [chromium] › e2e/settings-consistency.spec.ts:46:3 › configurações: erro, recuperação e confirmação acessível 360-light (3.5s)
+  ✓   6 [chromium] › e2e/settings-consistency.spec.ts:78:3 › notificações: teclado, persistência e layout 360-light (4.9s)
+  ✓   7 [chromium] › e2e/settings-consistency.spec.ts:46:3 › configurações: erro, recuperação e confirmação acessível 768-dark (2.3s)
+  ✓   8 [chromium] › e2e/settings-consistency.spec.ts:78:3 › notificações: teclado, persistência e layout 768-dark (3.7s)
+  ✓   9 [chromium] › e2e/settings-consistency.spec.ts:46:3 › configurações: erro, recuperação e confirmação acessível 1440-light (2.1s)
+  ✓  10 [chromium] › e2e/settings-consistency.spec.ts:78:3 › notificações: teclado, persistência e layout 1440-light (3.6s)
+
+  10 passed (47.7s)

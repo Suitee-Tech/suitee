@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from "react";
+import { useState, useId, useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import {
   Globe,
   Mail,
@@ -37,6 +37,7 @@ import {
 } from "../../loginBanners";
 
 export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
+  const fieldId = useId();
   const { theme: themeCtx, updateTheme } = useTheme();
 
   const [settings, setSettings] = useState<AppearanceSettings>({
@@ -246,7 +247,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
         </div>
         <div className="space-y-6">
           <div>
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 block">
+            <label htmlFor={`${fieldId}-primaryColor`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 block">
               Cor Principal (Primary)
             </label>
             <div className="flex items-center gap-4 mb-4">
@@ -256,7 +257,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
               />
               <div className="space-y-1">
                 <SettingsInput
-                  value={settings.primaryColor}
+                  id={`${fieldId}-primaryColor`} value={settings.primaryColor}
                   onChange={(v) => update("primaryColor", v)}
                   mono
                   className="w-36"
@@ -268,6 +269,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
               {COLOR_PRESETS.map((c) => (
                 <button
                   key={c.value}
+                  aria-pressed={settings.primaryColor === c.value}
                   onClick={() => update("primaryColor", c.value)}
                   className={clsx(
                     "group flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all",
@@ -287,14 +289,14 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
           </div>
 
           <div>
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 block">
+            <label htmlFor={`${fieldId}-accentColor`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 block">
               Cor de Acento (Accent)
             </label>
             <div className="flex items-center gap-4 mb-4">
               <div className="w-14 h-14 rounded-2xl shadow-inner border border-border" style={{ backgroundColor: settings.accentColor }} />
               <div className="space-y-1">
                 <SettingsInput
-                  value={settings.accentColor}
+                  id={`${fieldId}-accentColor`} value={settings.accentColor}
                   onChange={(v) => update("accentColor", v)}
                   mono
                   className="w-36"
@@ -306,6 +308,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
               {ACCENT_PRESETS.map((c) => (
                 <button
                   key={c.value}
+                  aria-pressed={settings.accentColor === c.value}
                   onClick={() => update("accentColor", c.value)}
                   className={clsx(
                     "group flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-all",
@@ -362,18 +365,18 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
       <SectionCard title="Tipografia & Layout" subtitle="Fonte e estilo visual do painel" delay={0.05}>
         <div className="space-y-5">
           <div>
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2 block">
+            <label htmlFor={`${fieldId}-fontFamily`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2 block">
               Familia Tipografica
             </label>
             <div className="max-w-xs">
-              <SettingsSelect value={settings.fontFamily} onChange={(v) => update("fontFamily", v)} options={FONT_OPTIONS} />
+              <SettingsSelect id={`${fieldId}-fontFamily`} value={settings.fontFamily} onChange={(v) => update("fontFamily", v)} options={FONT_OPTIONS} />
             </div>
           </div>
 
           <div>
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 block">
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 block">
               Estilo da Sidebar
-            </label>
+            </p>
             <div className="flex gap-3">
               {([
                 { value: "default", label: "Padrao", icon: Monitor, desc: "Completa com rotulos" },
@@ -382,6 +385,8 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
               ] as const).map((opt) => (
                 <button
                   key={opt.value}
+                  aria-label={`${opt.label}: ${opt.desc}`}
+                  aria-pressed={settings.sidebarStyle === opt.value}
                   onClick={() => update("sidebarStyle", opt.value)}
                   className={clsx(
                     "flex-1 flex flex-col items-center gap-2 p-4 rounded-2xl border transition-all text-center",
@@ -472,27 +477,27 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
       <SectionCard title="Personalizacao da Marca" subtitle="Textos e identidade em telas publicas e e-mails" delay={0.15}>
         <div className="space-y-5">
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Titulo do Login</label>
+            <label htmlFor={`${fieldId}-loginTagline`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Titulo do Login</label>
             <SettingsInput
-              value={settings.loginTagline}
+              id={`${fieldId}-loginTagline`} value={settings.loginTagline}
               onChange={(v) => update("loginTagline", v)}
               placeholder="Texto exibido na tela de login"
               icon={<Type className="w-4 h-4" />}
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Subtitulo do Login</label>
+            <label htmlFor={`${fieldId}-loginSubtitle`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Subtitulo do Login</label>
             <SettingsInput
-              value={settings.loginSubtitle}
+              id={`${fieldId}-loginSubtitle`} value={settings.loginSubtitle}
               onChange={(v) => update("loginSubtitle", v)}
               placeholder="Segunda linha, abaixo do titulo"
               icon={<Type className="w-4 h-4" />}
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Rodape dos E-mails</label>
+            <label htmlFor={`${fieldId}-emailFooter`} className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Rodape dos E-mails</label>
             <SettingsInput
-              value={settings.emailFooter}
+              id={`${fieldId}-emailFooter`} value={settings.emailFooter}
               onChange={(v) => update("emailFooter", v)}
               placeholder="Texto do rodape nos e-mails enviados"
               icon={<Mail className="w-4 h-4" />}
@@ -510,9 +515,9 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
           {resolvedBanner && (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3">
-                <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                   Pre-visualizacao no desktop
-                </label>
+                </p>
                 <span className="text-[11px] font-medium text-muted-foreground">{previewSourceLabel}</span>
               </div>
               {/* Espelha o painel esquerdo de `Login.tsx`: mesma imagem, mesmo

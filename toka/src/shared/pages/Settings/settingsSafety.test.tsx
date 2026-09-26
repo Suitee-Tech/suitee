@@ -66,3 +66,20 @@ describe("configurações carregadas antes de editar ou salvar", () => {
     expect(email).toHaveAttribute("aria-checked", "false");
   });
 });
+
+
+it("recolhe cada categoria independentemente e nomeia os horários silenciosos", async () => {
+  api.getNotifications.mockResolvedValue({ channels: [...channels, { ...channels[0], id: 'c', category: 'Vistorias', label: 'Vistoria' }] });
+  render(<NotificationsTab onChange={vi.fn()} />);
+  const category = await screen.findByRole("button", { name: "Leads (2 gatilhos)" });
+  expect(category).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(category);
+  expect(category).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("button", { name: "Lead: E-mail" })).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Vistoria: E-mail" })).toBeVisible());
+  fireEvent.click(category);
+  expect(screen.getByRole("button", { name: "Lead: E-mail" })).toBeVisible();
+  fireEvent.click(screen.getByRole("switch", { name: "Horario silencioso" }));
+  expect(screen.getByLabelText("Início do horário silencioso")).toHaveValue("22:00");
+  expect(screen.getByLabelText("Fim do horário silencioso")).toHaveValue("07:00");
+});
