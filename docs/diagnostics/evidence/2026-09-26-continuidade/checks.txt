@@ -1,0 +1,18 @@
+Validação local da segunda entrega — 2026-09-26
+
+TypeScript: tsc --build --noEmit aprovado.
+ESLint: Messages, PortalMessages, AppearanceTab e NotificationsTab sem ocorrências.
+check-code-quality: aprovado, 468 ocorrências legadas (antes: 489).
+check-design-system: sem regressão de cores, tipografia ou confirmações.
+check-feature-boundaries --all: aprovado.
+check-e2e-classification: 16 CI-critical, 0 deferred mocked UI, 5 full-stack.
+check-docs: aprovado, 198 Markdown, 619 rotas, 136 eventos; 198 links legados na baseline.
+Build Vite: aprovado; bundle inicial 344.4 KiB gzip, limite 400 KiB.
+Vitest: 28 testes em 5 arquivos aprovados; execução serial.
+Playwright Chromium: 10 testes aprovados, APIs locais simuladas; execução serial.
+Graphify: atualizado por AST; avisos de arquivos sem nós registrados em graphify.txt.
+
+Escopo: não houve deploy, banco ou envio real. A suíte completa da primeira
+entrega não foi repetida nesta rodada. Runtime usado Node 26.3.1; Node 24.18.0
+fixado pelo projeto segue pendente. Leitor de tela, impressão real e jornadas
+completas de editor/PDF permanecem pendentes.

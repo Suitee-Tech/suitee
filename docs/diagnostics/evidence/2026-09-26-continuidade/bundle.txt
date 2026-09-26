@@ -1,0 +1,4 @@
+0.1 kB gzip  assets/logo-Du5SqORS.js
+Total inicial: 344.4 KiB gzip (limite 400 KiB).
+
+Bundle inicial aprovado: 80 chunks, limite 500 kB gzip por chunk.

@@ -1,0 +1,8 @@
+AST extraction: 1338/1338 uncached files (100%) [8 workers]
+  warning: 42 source file(s) produced zero nodes and are absent from the graph: .linkcheck-baseline.json, platform.dbml.layout.json, platform.logical.dbml.layout.json, sources.json, 01-overview.dbml.layout.json (+37 more). A re-run will retry them (empties are no longer cached); if it persists, please report the file(s) (#1666).
+[graphify] backed up curated graph (5 files) -> 2026-09-26/
+[graphify watch] Skipped graph.html: Graph has 24756 nodes - too large for HTML viz (limit: 5000). Use --no-viz, raise GRAPHIFY_VIZ_NODE_LIMIT, or reduce input size.
+[graphify watch] Rebuilt: 24756 nodes, 59081 edges, 1273 communities
+[graphify watch] graph.json and GRAPH_REPORT.md updated in graphify-out
+Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.
+Tip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.

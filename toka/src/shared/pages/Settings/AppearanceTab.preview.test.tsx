@@ -197,3 +197,17 @@ describe("AppearanceTab — troca entre a imagem enviada e os modelos", () => {
     });
   });
 });
+
+
+it("associa rótulos aos controles de aparência e anuncia a seleção", async () => {
+  await renderTab();
+  expect(screen.getByLabelText("Cor Principal (Primary)")).toHaveValue("#2563EB");
+  expect(screen.getByLabelText("Cor de Acento (Accent)")).toHaveValue("#10B981");
+  expect(screen.getByLabelText("Familia Tipografica")).toHaveValue("Inter");
+  expect(screen.getByLabelText("Titulo do Login")).toHaveValue("Sua plataforma imobiliaria");
+  expect(screen.getByLabelText("Subtitulo do Login")).toHaveValue("Gestao completa");
+  expect(screen.getByLabelText("Rodape dos E-mails")).toBeInTheDocument();
+  const compact = screen.getByRole("button", { name: /Compacta: Icones com tooltip/ });
+  fireEvent.click(compact);
+  expect(compact).toHaveAttribute("aria-pressed", "true");
+});
