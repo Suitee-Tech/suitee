@@ -1,3 +1,4 @@
+import { useConfirmAction } from "../hooks/useConfirmAction";
 import { useState, type ReactNode } from "react";
 import { useParams, useNavigate, Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -65,6 +66,7 @@ import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
 import { getOwnerTransferPresentation } from "../lib/finance/ownerTransferFlow";
 
 export function RentalDetails() {
+  const { confirmAction, confirmationDialog } = useConfirmAction();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { leads } = useLeadsContext();
@@ -203,15 +205,11 @@ export function RentalDetails() {
   const endFmt = rental.end_date ? new Date(rental.end_date).toLocaleDateString("pt-BR") : "—";
 
   const handleRemoveUtility = (account: UtilityAccount) => {
-    const ok = typeof window !== "undefined" ? window.confirm(`Remover ${utilityTypeLabel(account.type)} (${account.provider})?`) : true;
-    if (!ok) return;
-    deleteUtility.mutate(account.id);
+    confirmAction(`Remover ${utilityTypeLabel(account.type)} (${account.provider})?`, () => deleteUtility.mutateAsync(account.id), { title: "Remover conta", confirmLabel: "Remover", variant: "danger" });
   };
 
   const handleRemoveRule = (rule: ReminderRule) => {
-    const ok = typeof window !== "undefined" ? window.confirm(`Remover a regra "${rule.name}"?`) : true;
-    if (!ok) return;
-    deleteRule.mutate(rule.id);
+    confirmAction(`Remover a regra "${rule.name}"?`, () => deleteRule.mutateAsync(rule.id), { title: "Remover regra", confirmLabel: "Remover", variant: "danger" });
   };
 
   const handleDownloadReceipt = async (transferId: string) => {
@@ -254,6 +252,7 @@ export function RentalDetails() {
 
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
+      {confirmationDialog}
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">

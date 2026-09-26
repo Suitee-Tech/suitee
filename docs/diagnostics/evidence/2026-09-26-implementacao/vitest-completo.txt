@@ -1,0 +1,14 @@
+ ✓ src/styles/darkModeColorScheme.test.ts > color-scheme dos controles nativos > declara dark no tema escuro 1ms
+ ✓ src/styles/darkModeColorScheme.test.ts > color-scheme dos controles nativos > declara light na raiz (o tema claro não herda o escuro do sistema) 0ms
+ ✓ src/apps/portal/navigation.test.ts > portal navigation state > keeps Início active while the client follows a deal 1ms
+ ✓ src/apps/portal/navigation.test.ts > portal navigation state > keeps Imóveis active in search and property details 0ms
+ ✓ src/apps/portal/navigation.test.ts > portal navigation state > does not mark Início active for unrelated portal pages 0ms
+ ✓ src/apps/admin/leadsAgentScope.test.ts > recorte por corretor na lista de leads > admin/gestor (visão de tenant) vê o lead de qualquer corretor 1ms
+ ✓ src/apps/admin/leadsAgentScope.test.ts > recorte por corretor na lista de leads > corretor vê o próprio lead e o compartilhado por parceria 0ms
+ ✓ src/apps/admin/leadsAgentScope.test.ts > recorte por corretor na lista de leads > corretor não vê lead de outro corretor 0ms
+ ✓ src/apps/admin/leadsAgentScope.test.ts > recorte por corretor na lista de leads > lead sem responsável não aparece para corretor (mas aparece para gestão) 0ms
+
+ Test Files  203 passed (203)
+      Tests  1470 passed (1470)
+   Start at  09:30:36
+   Duration  228.41s (transform 5.74s, setup 16.42s, import 39.24s, tests 48.06s, environment 90.74s)

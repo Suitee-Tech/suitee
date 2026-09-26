@@ -211,7 +211,7 @@
   --status-ok-foreground: 0 0% 100%;
   --status-ok-soft: 160 50% 16%;
   --status-warning: 38 92% 58%;
-  --status-warning-foreground: 26 90% 96%;
+  --status-warning-foreground: 26 90% 14%;
   --status-warning-soft: 38 60% 16%;
   --status-pending: 38 92% 58%;
   --status-pending-foreground: 26 90% 96%;

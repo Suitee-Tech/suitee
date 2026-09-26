@@ -164,6 +164,25 @@ describe('PortalMessages', () => {
     expect(screen.getByRole('button', { name: 'Apagar' })).toBeInTheDocument();
   });
 
+  it('só apaga após confirmação e mantém o diálogo quando a API falha', async () => {
+    mocks.messagesOverride = [{ id: 'client-message', channel_id: 'channel-1', sender_id: 'portal-client', sender_name: 'Cliente', content: 'Minha mensagem', sent_at: '2026-09-06T13:00:00.000Z', _status: 'sent' }];
+    mocks.deleteMessage.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined);
+    render(page());
+    fireEvent.click(screen.getByRole('button', { name: 'Ações da mensagem' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apagar' }));
+    expect(mocks.deleteMessage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(mocks.deleteMessage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Ações da mensagem' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apagar' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Apagar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não foi possível concluir');
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Apagar' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(mocks.deleteMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.deleteMessage).toHaveBeenLastCalledWith('channel-1', 'client-message');
+  });
+
   it('shows another deal client with their own profile and without author-only actions', () => {
     mocks.channelOverrides = {
       type: 'deal',

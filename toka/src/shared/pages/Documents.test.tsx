@@ -315,3 +315,21 @@ describe("Central de Documentos — drive por origem", () => {
     expect(within(sidebar).getByText("Mostrar pastas vazias")).toBeInTheDocument();
   });
 });
+
+it("busca documentos além do antigo limite de mil registros", async () => {
+  const docs = Array.from({ length: 1001 }, (_, index) => makeDto({ id: `doc-${index}`, name: index === 1000 ? 'Arquivo histórico localizado' : `Arquivo ${index}` }));
+  mocks.getAll.mockImplementation(({ limit, offset }: { limit: number; offset: number }) => Promise.resolve({ data: docs.slice(offset, offset + limit), meta: { total: docs.length } }));
+  renderPage();
+  fireEvent.change(screen.getByPlaceholderText(/Buscar/), { target: { value: 'Arquivo histórico localizado' } });
+  expect(await screen.findByText('Arquivo histórico localizado')).toBeInTheDocument();
+  expect(mocks.getAll).toHaveBeenLastCalledWith({ limit: 100, offset: 1000 });
+});
+
+it("mostra falha de paginação e permite recarregar sem apresentar acervo parcial", async () => {
+  mocks.getAll.mockRejectedValueOnce(new Error('offline'));
+  renderPage();
+  expect(await screen.findByRole('alert')).toHaveTextContent('acervo completo');
+  expect(screen.queryByText('Nenhum documento na central')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+  expect(await screen.findByText('Contrato assinado — locação')).toBeInTheDocument();
+});
