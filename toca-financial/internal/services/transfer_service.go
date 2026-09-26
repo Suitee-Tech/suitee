@@ -592,6 +592,7 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 		return nil, false, err
 	}
 	t.SourceChargeID = c.ID
+	t.SettleIfNoPayableBalance(paidChargeSettlementTime(c))
 	err = s.repo.Create(ctx, t)
 	if err != nil {
 		if errors.Is(err, transfer.ErrTransferAlreadyExists) {
@@ -686,6 +687,7 @@ func (s *TransferService) EnsureForManualSaleReceipt(ctx context.Context, receip
 		DiscountCents:          b.DiscountCents,
 	}
 	item.Calculate()
+	item.SettleIfNoPayableBalance(manualReceiptSettlementTime(receipt))
 	if err := s.repo.Create(ctx, item); err != nil {
 		if errors.Is(err, transfer.ErrTransferAlreadyExists) {
 			existing, lookupErr := identityRepo.GetBySourceTransactionID(ctx, receipt.TenantID, receipt.ID)
@@ -782,6 +784,7 @@ func (s *TransferService) EnsureForManualRentReceipt(ctx context.Context, receip
 		DiscountCents:              b.DiscountCents,
 	}
 	item.Calculate()
+	item.SettleIfNoPayableBalance(manualReceiptSettlementTime(receipt))
 	if err := s.repo.Create(ctx, item); err != nil {
 		if errors.Is(err, transfer.ErrTransferAlreadyExists) {
 			existing, lookupErr := identityRepo.GetBySourceTransactionID(ctx, receipt.TenantID, receipt.ID)
@@ -871,7 +874,24 @@ func reconcileTransferForPaidCharge(existing *transfer.OwnerTransfer, c *charge.
 		}
 		changed = true
 	}
+	if existing.SettleIfNoPayableBalance(paidChargeSettlementTime(c)) {
+		changed = true
+	}
 	return changed, nil
+}
+
+func paidChargeSettlementTime(c *charge.Charge) time.Time {
+	if c != nil && c.PaidAt != nil {
+		return *c.PaidAt
+	}
+	return time.Now()
+}
+
+func manualReceiptSettlementTime(receipt *transaction.Transaction) time.Time {
+	if receipt != nil && receipt.PaymentDate != nil {
+		return *receipt.PaymentDate
+	}
+	return time.Now()
 }
 
 func updateTransferIfCurrent(ctx context.Context, repo transfer.RepositoryInterface, item *transfer.OwnerTransfer, expected time.Time) error {
@@ -1280,6 +1300,15 @@ func ownerTransferSettlementSourceEventID(tenantID, transferID string) string {
 }
 
 func (s *TransferService) validateProcessedTransferSettlement(ctx context.Context, item *transfer.OwnerTransfer) error {
+	// A zero transfer closed automatically has no cash leg. Requiring a journal
+	// here would recreate the false R$ 0,00 payment that the automatic closure
+	// deliberately avoids.
+	if item.HasNoPayableBalance() && item.ProcessedBy == "system" {
+		if strings.TrimSpace(item.SettlementJournalSourceID) != "" {
+			return journal.ErrSourceEventConflict
+		}
+		return nil
+	}
 	sourceEventID := ownerTransferSettlementSourceEventID(item.TenantID, item.ID)
 	if strings.TrimSpace(item.SettlementJournalSourceID) == "" {
 		return ErrTransferSettlementJournalMissing

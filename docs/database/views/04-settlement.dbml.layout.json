@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "positions": {
+    "table-deal.contracts": {
+      "x": 0,
+      "y": 0
+    },
+    "table-financial.charges": {
+      "x": 0,
+      "y": 384
+    },
+    "table-financial.commissions": {
+      "x": 0,
+      "y": 800
+    },
+    "table-financial.managed_bills": {
+      "x": 520,
+      "y": 800
+    },
+    "table-financial.payout_orders": {
+      "x": 0,
+      "y": 1160
+    },
+    "table-financial.transfer_deduction_claims": {
+      "x": 520,
+      "y": 1160
+    },
+    "table-financial.transfers": {
+      "x": 0,
+      "y": 1456
+    },
+    "table-financial.journal_entries": {
+      "x": 0,
+      "y": 1936
+    },
+    "table-financial.transactions": {
+      "x": 520,
+      "y": 1936
+    }
+  }
+}

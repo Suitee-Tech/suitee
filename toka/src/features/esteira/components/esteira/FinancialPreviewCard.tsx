@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, BookOpenCheck, Calendar, ChevronDown, ChevronUp, Coins, Receipt, TrendingUp, Users, Wallet } from "lucide-react";
+import { AlertCircle, BookOpenCheck, Calendar, ChevronDown, ChevronUp, Coins, Loader2, Receipt, RefreshCw, ShieldAlert, TrendingUp, Users, Wallet } from "lucide-react";
 import { financialPreviewService, FinancialPreview } from "../../../../shared/services/financialPreview.service";
 import { formatMoneyBR, formatCompetencia } from "../../../../shared/utils/format";
 import { allocationTypeLabel } from "../../../../shared/lib/finance/allocationLabels";
+import { Button } from "../../../../shared/ui/button";
 
 interface FinancialPreviewCardProps {
  dealId: string;
@@ -22,9 +23,39 @@ interface FinancialPreviewCardProps {
  * ResolveBrokerCommissionShares, então o que aparece aqui é
  * literalmente o que será materializado no contract.signed.
  */
+export function FinancialAccessRestricted() {
+ return (
+ <section
+ aria-labelledby="financial-access-restricted-title"
+ className="rounded-2xl border border-border bg-card p-6"
+ >
+ <div className="flex items-start gap-3">
+ <div className="rounded-xl bg-status-warning-soft p-2 text-status-warning" aria-hidden="true">
+ <ShieldAlert className="size-5" />
+ </div>
+ <div className="max-w-xl">
+ <h3 id="financial-access-restricted-title" className="font-bold text-foreground">
+ Área financeira restrita
+ </h3>
+ <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+ Seu perfil não possui acesso às projeções, recebíveis, comissões e repasses desta negociação.
+ </p>
+ <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+ Se precisar consultar esses dados, solicite acesso a um gestor, administrador ou responsável financeiro da imobiliária.
+ </p>
+ </div>
+ </div>
+ </section>
+ );
+}
+
+function getHttpStatus(error: unknown) {
+ return (error as { response?: { status?: number } })?.response?.status;
+}
+
 export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCardProps) {
  const [showAllCharges, setShowAllCharges] = useState(false);
- const { data, isLoading, isError, error } = useQuery<FinancialPreview>({
+ const { data, isLoading, isError, error, isFetching, refetch } = useQuery<FinancialPreview>({
  queryKey: ["financial-preview", contractId ? { contractId } : { dealId }],
  queryFn: () => (contractId
  ? financialPreviewService.getByContract(contractId)
@@ -33,8 +64,8 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  // Don't retry a gateway timeout/overload — surface the error fast instead
  // of leaving "Calculando…" spinning while we re-hammer a slow backend.
  retry: (count: number, err: unknown) => {
- const status = (err as { response?: { status?: number } })?.response?.status;
- if (status === 503 || status === 504) return false;
+ const status = getHttpStatus(err);
+ if (status === 401 || status === 403 || status === 404 || status === 503 || status === 504) return false;
  return count < 1;
  },
  });
@@ -51,14 +82,31 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  );
  }
  if (isError || !data) {
+ const status = getHttpStatus(error);
+
+ if (status === 403) {
+ return <FinancialAccessRestricted />;
+ }
+
  return (
- <div className="bg-card rounded-2xl border border-status-critical/30 p-6 flex items-start gap-3 text-sm">
+ <div role="alert" className="bg-card rounded-2xl border border-status-critical/30 p-6 flex items-start gap-3 text-sm">
  <AlertCircle className="w-4 h-4 text-status-critical mt-0.5" />
- <div>
+ <div className="min-w-0">
  <p className="font-bold text-status-critical">Não foi possível calcular a projeção</p>
  <p className="text-muted-foreground mt-1">
- {(error as Error)?.message ?? "Erro desconhecido ao consultar /financial-preview."}
+ Houve uma falha ao carregar os dados financeiros. Tente novamente em instantes.
  </p>
+ <Button
+ type="button"
+ variant="outline"
+ size="sm"
+ className="mt-4 gap-2"
+ disabled={isFetching}
+ onClick={() => void refetch()}
+ >
+ {isFetching ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+ {isFetching ? "Tentando novamente..." : "Tentar novamente"}
+ </Button>
  </div>
  </div>
  );
