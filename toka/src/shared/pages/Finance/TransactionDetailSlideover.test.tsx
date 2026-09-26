@@ -57,7 +57,14 @@ describe("TransactionDetailSlideover", () => {
   });
 
   it("permite tornar o detalhe canônico de repasse explicitamente somente leitura", () => {
-    renderSlideover(baseTransaction, {
+    renderSlideover({
+      ...baseTransaction,
+      type: "repasse",
+      _beneficiaryLabel: "Marisa Almeida",
+      _beneficiaryKind: "Proprietária",
+      _expectedDueAt: "2026-09-08",
+      _settledAt: "2026-09-09T14:30:00Z",
+    }, {
       title: "Detalhes do repasse",
       canRegisterPayment: false,
       operationalNotice: "A apurar: vínculo econômico ainda não conciliado.",
@@ -65,6 +72,11 @@ describe("TransactionDetailSlideover", () => {
 
     expect(screen.getByRole("heading", { name: "Detalhes do repasse" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/A apurar/);
+    expect(screen.getByText("Beneficiário")).toBeInTheDocument();
+    expect(screen.getByText("Marisa Almeida")).toBeInTheDocument();
+    expect(screen.getByText("Vencimento esperado")).toBeInTheDocument();
+    expect(screen.getByText("08/09/2026")).toBeInTheDocument();
+    expect(screen.getByText("Liquidação")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Registrar pagamento/i })).not.toBeInTheDocument();
   });
 
