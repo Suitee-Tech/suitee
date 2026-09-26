@@ -1,3 +1,4 @@
+import { useConfirmAction } from "../../hooks/useConfirmAction";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
@@ -43,6 +44,7 @@ interface InspectionChecklistDialogProps {
 }
 
 export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }: InspectionChecklistDialogProps) {
+  const { confirmAction, confirmationDialog } = useConfirmAction();
   const [findings, setFindings] = useState<FindingState[]>([]);
   const [notes, setNotes] = useState(inspection.notes || "");
   const [saving, setSaving] = useState(false);
@@ -223,19 +225,20 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
   }, [dirty, saving, completing, autosaving, isReadOnly, findings, notes]);
 
   const handleComplete = async () => {
-    const missing = findings.filter((f) => f.room && f.description && !f.condition).length;
+    const complete = async () => {
+      setCompleting(true);
+      try {
+        const updated = await persist({ status: "Concluída", completedDate: new Date().toISOString() });
+        if (!updated) throw new Error("Não foi possível concluir a vistoria.");
+        toast.success("Vistoria concluída.");
+        onSaved?.(updated);
+        onClose();
+      } finally { setCompleting(false); }
+    };
+    const missing = findings.filter(f => f.room && f.description && !f.condition).length;
     if (missing > 0) {
-      const ok = window.confirm(`${missing} ite${missing === 1 ? "m" : "ns"} sem condição preenchida. Concluir mesmo assim?`);
-      if (!ok) return;
-    }
-    setCompleting(true);
-    const updated = await persist({ status: "Concluída", completedDate: new Date().toISOString() });
-    setCompleting(false);
-    if (updated) {
-      toast.success("Vistoria concluída.");
-      onSaved?.(updated);
-      onClose();
-    }
+      confirmAction(`${missing} item(ns) sem condição preenchida. Concluir mesmo assim?`, complete, { title: "Concluir vistoria", confirmLabel: "Concluir" });
+    } else { await complete().catch(() => {}); }
   };
 
   const handleUpload = async (findingId: string, files: FileList | null) => {
@@ -283,6 +286,7 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
 
   return (
     <>
+      {confirmationDialog}
       <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
         <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
           <DialogHeader>

@@ -1,3 +1,4 @@
+import { useConfirmAction } from "../../hooks/useConfirmAction";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import {
  AlertCircle,
@@ -75,8 +76,8 @@ export interface RentalSettingsPanelProps {
  reminderRules: ReminderRule[];
  reminderRulesLoading: boolean;
  updateReminderRuleMutation: MutationState;
- deleteReminderRuleMutation: MutationState;
- runRemindersNowMutation: MutationState;
+ deleteReminderRuleMutation: MutationState & { mutateAsync: (id: string) => Promise<unknown> };
+ runRemindersNowMutation: MutationState & { mutateAsync: () => Promise<unknown> };
  setEditingRule: Dispatch<SetStateAction<ReminderRule | null>>;
  setReminderRuleModalOpen: Dispatch<SetStateAction<boolean>>;
  editingPaymentForAccount: string | null;
@@ -170,6 +171,7 @@ export function RentalSettingsPanel({
  reajustePreviewValue,
  handleApplyReajuste,
 }: RentalSettingsPanelProps) {
+ const { confirmAction, confirmationDialog } = useConfirmAction();
  if (!selectedContract || (activeModal !== 'cobrancas' && activeModal !== 'reajuste')) return null;
  const monthlyBase = rentalChargeConfig
    ? rentalChargeConfig.monthly_amount / 100
@@ -189,6 +191,8 @@ export function RentalSettingsPanel({
    return 'Somente acompanhamento';
  };
  return (
+ <>
+ {confirmationDialog}
  <ExpandableSidePanel
  open={true}
  onClose={() => setActiveModal('none')}
@@ -616,10 +620,7 @@ export function RentalSettingsPanel({
  <Button
  variant="outline"
  onClick={() => {
-   const ok = typeof window !== 'undefined'
-     ? window.confirm("Executar a régua agora? Vai avaliar todas as regras ativas e disparar lembretes para as cobranças que dão match hoje.")
-     : true;
-   if (ok) runRemindersNowMutation.mutate();
+   confirmAction("Executar a régua agora? Vai avaliar todas as regras ativas e disparar lembretes para as cobranças elegíveis hoje.", () => runRemindersNowMutation.mutateAsync(), { title: "Executar régua", confirmLabel: "Executar" });
  }}
  loading={runRemindersNowMutation.isPending}
  loadingText="Executando…"
@@ -700,10 +701,7 @@ export function RentalSettingsPanel({
  variant="ghost"
  size="icon"
  onClick={() => {
-   const ok = typeof window !== 'undefined'
-     ? window.confirm(`Remover a regra "${rule.name}"?`)
-     : true;
-   if (ok) deleteReminderRuleMutation.mutate(rule.id);
+   confirmAction(`Remover a regra "${rule.name}"?`, () => deleteReminderRuleMutation.mutateAsync(rule.id), { title: "Remover regra", confirmLabel: "Remover", variant: "danger" });
  }}
  disabled={deleteReminderRuleMutation.isPending}
  className="size-8 text-status-critical hover:text-status-critical"
@@ -782,5 +780,6 @@ export function RentalSettingsPanel({
  )}
  </div>
  </ExpandableSidePanel>
+ </>
  );
 }

@@ -41,6 +41,7 @@ import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { useFocusMode } from "../context/FocusModeContext";
 import { documentService, type DocumentDTO } from "../services/document.service";
+import { collectPages } from "../services/collectPages";
 import { settingsService } from "../services/settings.service";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { MultiSelectTagPicker } from "../components/MultiSelectTagPicker";
@@ -76,20 +77,18 @@ import { toGatewayUrl } from "../services/api";
  * contar pastas, buscar por nome de cliente/imóvel e agrupar por origem sem
  * uma chamada por filtro — o comportamento de "drive" que a operação espera.
  */
-const PAGE_SIZE = 200;
-const MAX_DOCUMENTS = 1000;
 
 const ORIGIN_TONES: Record<DocumentOriginId, string> = {
   contract: "bg-primary-50 text-primary-700 border-primary-200",
-  deal: "bg-indigo-50 text-indigo-700 border-indigo-200",
-  property: "bg-sky-50 text-sky-700 border-sky-200",
-  client: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  deal: "bg-status-info-soft text-status-info border-status-info/30",
+  property: "bg-status-info-soft text-status-info border-status-info/30",
+  client: "bg-status-ok-soft text-status-ok border-status-ok/30",
   inspection: "bg-status-warning-soft text-status-warning border-status-warning/30",
-  checklist: "bg-teal-50 text-teal-700 border-teal-200",
-  analysis: "bg-violet-50 text-violet-700 border-violet-200",
-  fiscal: "bg-amber-50 text-amber-700 border-amber-200",
-  financial: "bg-cyan-50 text-cyan-700 border-cyan-200",
-  maintenance: "bg-orange-50 text-orange-700 border-orange-200",
+  checklist: "bg-status-ok-soft text-status-ok border-status-ok/30",
+  analysis: "bg-status-info-soft text-status-info border-status-info/30",
+  fiscal: "bg-status-warning-soft text-status-warning border-status-warning/30",
+  financial: "bg-status-info-soft text-status-info border-status-info/30",
+  maintenance: "bg-status-warning-soft text-status-warning border-status-warning/30",
   unassigned: "bg-muted text-muted-foreground border-border",
 };
 
@@ -202,22 +201,9 @@ export function Documents() {
 
   const documentsQuery = useQuery({
     queryKey: ["documents", tenantId ?? "no-tenant", "drive"],
-    queryFn: async () => {
-      const first = await documentService.getAll({ limit: PAGE_SIZE, offset: 0 });
-      const firstBatch = (first?.data ?? []) as DocumentDTO[];
-      const total = first?.meta?.total ?? firstBatch.length;
-      let raw = firstBatch;
-      let offset = firstBatch.length;
-
-      while (raw.length < Math.min(total, MAX_DOCUMENTS) && firstBatch.length === PAGE_SIZE) {
-        const next = await documentService.getAll({ limit: PAGE_SIZE, offset });
-        const batch = (next?.data ?? []) as DocumentDTO[];
-        if (batch.length === 0) break;
-        raw = raw.concat(batch);
-        offset += batch.length;
-      }
-
-      return { documents: raw.map(mapDtoToDocument), total, truncated: total > raw.length };
+    queryFn: async ({ signal }) => {
+      const raw = await collectPages<DocumentDTO>(paging => documentService.getAll(paging), { signal });
+      return { documents: raw.map(mapDtoToDocument) };
     },
     enabled: Boolean(tenantId),
     staleTime: 30_000,
@@ -419,6 +405,12 @@ export function Documents() {
 
   const renderResults = () => {
     if (documentsQuery.isLoading) return <ListSkeleton />;
+    if (documentsQuery.isError) return (
+      <div role="alert" className="rounded-xl border border-status-critical/30 bg-card p-6 space-y-3">
+        <p className="text-sm text-status-critical">Não foi possível carregar o acervo completo. Tente novamente para consultar os documentos.</p>
+        <Button variant="outline" onClick={() => void documentsQuery.refetch()} loading={documentsQuery.isFetching}>Tentar novamente</Button>
+      </div>
+    );
 
     if (visibleEntries.length === 0) {
       return (
@@ -621,14 +613,7 @@ export function Documents() {
                 {visibleEntries.length} de {facets.counts.total}{" "}
                 {facets.counts.total === 1 ? "documento" : "documentos"}
               </span>
-              {documentsQuery.data?.truncated && (
-                <>
-                  <span>·</span>
-                  <span className="text-status-warning font-bold">
-                    Mostrando os {loadedDocuments.length} mais recentes de {documentsQuery.data.total}
-                  </span>
-                </>
-              )}
+
             </div>
           </div>
 

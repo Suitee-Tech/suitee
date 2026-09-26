@@ -162,10 +162,10 @@ export function Settings() {
                   {activeTab === "company" && <CompanyTab ref={tabRef} onChange={markChanged} />}
                   {activeTab === "appearance" && <AppearanceTab ref={tabRef} onChange={markChanged} />}
                   {activeTab === "permissions" && <PermissionsTab ref={tabRef} onChange={markChanged} />}
-                  {activeTab === "notifications" && <NotificationsTab ref={tabRef} onChange={markChanged} />}
+                  {activeTab === "notifications" && <NotificationsTab key={`${user?.id}:${user?.current_company_id}`} ref={tabRef} onChange={markChanged} />}
                   {activeTab === "integrations" && <IntegrationsTab ref={tabRef} onChange={markChanged} />}
                   {activeTab === "commission" && <CommissionTab ref={tabRef} onChange={markChanged} />}
-                  {activeTab === "general" && <GeneralTab ref={tabRef} onChange={markChanged} />}
+                  {activeTab === "general" && <GeneralTab key={`${user?.id}:${user?.current_company_id}`} ref={tabRef} onChange={markChanged} />}
                 </motion.div>
               </AnimatePresence>
             </div>

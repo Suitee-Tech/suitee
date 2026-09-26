@@ -174,7 +174,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
 
   // Troca rápida: nenhuma das duas apaga a outra.
   const useUploadedBanner = () => updateMany({ loginBannerSource: LOGIN_BANNER_SOURCE_CUSTOM });
-  const usePresetBanner = (id: string) =>
+  const applyPresetBanner = (id: string) =>
     updateMany({ loginBannerPreset: id, loginBannerSource: LOGIN_BANNER_SOURCE_PRESET });
   // Única ação destrutiva, explícita: sem a URL não há o que alternar, então a
   // fonte volta para o preset escolhido.
@@ -597,7 +597,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                   type="button"
                   aria-pressed={selected}
                   aria-label={`Usar imagem: ${banner.label}`}
-                  onClick={() => usePresetBanner(banner.id)}
+                  onClick={() => applyPresetBanner(banner.id)}
                   className={clsx(
                     "relative overflow-hidden rounded-xl border-2 aspect-[4/3] text-left transition-colors",
                     selected ? "border-primary-500" : "border-border hover:border-primary-300",

@@ -77,7 +77,6 @@ export function ClientContextDrawer({
       .finally(() => setLoadingTab(false));
   }, [open, clientId, activeTab, tabData]);
 
-  if (!open) return null;
 
   const customerIsClient = !!summary?.customer?.is_client;
   const customerRoleRaw = (summary?.customer?.role as string | undefined) || "";
@@ -173,6 +172,8 @@ export function ClientContextDrawer({
 
     return statusFiltered;
   }, [tabData.deals, dealsSearch, dealsStatus]);
+
+  if (!open) return null;
 
   return (
     <ExpandableSidePanel
