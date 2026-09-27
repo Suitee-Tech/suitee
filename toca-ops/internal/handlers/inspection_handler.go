@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
@@ -34,6 +35,7 @@ func NewInspectionHandler(svc *services.InspectionService) *InspectionHandler {
 }
 
 type CreateInspectionRequest struct {
+	TimeZone      string               `json:"time_zone"`
 	PropertyID    string               `json:"property_id" binding:"required"`
 	ContractID    string               `json:"contract_id"`
 	Type          string               `json:"type" binding:"required"`
@@ -46,13 +48,14 @@ type CreateInspectionRequest struct {
 }
 
 type UpdateInspectionRequest struct {
+	TimeZone      string               `json:"time_zone"`
 	Type          string               `json:"type"`
 	ScheduledDate *time.Time           `json:"scheduled_date"`
 	CompletedDate *time.Time           `json:"completed_date"`
 	InspectorID   string               `json:"inspector_id"`
 	InspectorName string               `json:"inspector_name"`
 	Status        string               `json:"status"`
-	Notes         string               `json:"notes"`
+	Notes         *string              `json:"notes"`
 	ReportURL     string               `json:"report_url"`
 	Findings      []inspection.Finding `json:"findings"`
 }
@@ -74,13 +77,26 @@ func (h *InspectionHandler) Create(c *gin.Context) {
 		req.InspectorID, req.InspectorName, tenantID,
 		req.ScheduledDate,
 	)
+	if req.TimeZone == "" {
+		req.TimeZone = "America/Sao_Paulo"
+	}
+	if _, err := time.LoadLocation(req.TimeZone); err != nil {
+		response.ValidationError(c, "Fuso horário inválido")
+		return
+	}
+	insp.TimeZone = req.TimeZone
+	insp.ScheduledBy, _ = context.GetAccountID(c.Request.Context())
 	insp.Notes = req.Notes
 	insp.ReportURL = req.ReportURL
 	if req.Findings != nil {
 		insp.Findings = req.Findings
 	}
 
-	if err := h.service.Create(c.Request.Context(), insp); err != nil {
+	if err := h.service.CreateAssigned(c.Request.Context(), insp); err != nil {
+		if errors.Is(err, services.ErrInvalidInspector) {
+			response.ValidationError(c, err.Error())
+			return
+		}
 		response.InternalError(c, err)
 		return
 	}
@@ -209,8 +225,15 @@ func (h *InspectionHandler) Update(c *gin.Context) {
 	if req.Status != "" {
 		existing.Status = req.Status
 	}
-	if req.Notes != "" {
-		existing.Notes = req.Notes
+	if req.Notes != nil {
+		existing.Notes = *req.Notes
+	}
+	if req.TimeZone != "" {
+		if _, err := time.LoadLocation(req.TimeZone); err != nil {
+			response.ValidationError(c, "Fuso horário inválido")
+			return
+		}
+		existing.TimeZone = req.TimeZone
 	}
 	if req.ReportURL != "" {
 		existing.ReportURL = req.ReportURL
@@ -220,6 +243,10 @@ func (h *InspectionHandler) Update(c *gin.Context) {
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
+		if errors.Is(err, services.ErrInvalidInspector) {
+			response.ValidationError(c, err.Error())
+			return
+		}
 		response.InternalError(c, err)
 		return
 	}

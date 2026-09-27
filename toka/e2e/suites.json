@@ -15,7 +15,9 @@
     "signup-step1.spec.ts",
     "signup-step2.spec.ts",
     "signup-step3.spec.ts",
-    "signup-step4.spec.ts"
+    "signup-step4.spec.ts",
+    "inspection-suppliers.spec.ts",
+    "partnership-agreements.spec.ts"
   ],
   "mockedUiDeferred": [],
   "fullStack": [

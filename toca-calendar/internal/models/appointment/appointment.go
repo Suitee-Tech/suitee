@@ -44,6 +44,12 @@ const (
 )
 
 type Appointment struct {
+	InspectorName        string    `json:"inspector_name,omitempty"`
+	InspectionID         string    `json:"inspection_id,omitempty"`
+	InspectionContractID string    `json:"inspection_contract_id,omitempty"`
+	InspectorID          string    `json:"inspector_id,omitempty"`
+	SourceUpdatedAt      time.Time `json:"source_updated_at,omitempty"`
+
 	ID                string     `json:"id" bson:"_id"`
 	DisplayID         string     `json:"display_id" bson:"display_id"`
 	TenantID          string     `json:"tenant_id" bson:"tenant_id"`

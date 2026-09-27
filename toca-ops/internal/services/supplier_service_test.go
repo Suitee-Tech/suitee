@@ -133,7 +133,7 @@ func TestSupplierServiceTypesComeFromRegistry(t *testing.T) {
 func TestSupplierUpdatePreservesFieldsNotInformed(t *testing.T) {
 	repo := &fakeSupplierRepo{}
 	svc := service.NewSupplierService(repo)
-	created, _, err := svc.Create(context.Background(), supplier.New("Carlos Silva", "Elétrica", "externo", "123", "carlos@ex.com", "11999990000", "Atende zona sul", "São Paulo", "tenant-1"))
+	created, _, err := svc.Create(context.Background(), supplier.New("Carlos Silva", "Elétrica", "externo", "52998224725", "carlos@ex.com", "11999990000", "Atende zona sul", "São Paulo", "tenant-1"))
 	require.NoError(t, err)
 
 	notes := "Agora atende também zona norte"
@@ -143,7 +143,7 @@ func TestSupplierUpdatePreservesFieldsNotInformed(t *testing.T) {
 	assert.Equal(t, "Agora atende também zona norte", updated.Notes)
 	assert.Equal(t, "Carlos Silva", updated.Name)
 	assert.Equal(t, "Elétrica", updated.ServiceType)
-	assert.Equal(t, "11999990000", updated.Phone, "contato permanece")
+	assert.Equal(t, "+5511999990000", updated.Phone, "contato permanece")
 	assert.True(t, updated.Active)
 }
 

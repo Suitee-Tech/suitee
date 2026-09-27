@@ -1,3 +1,4 @@
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -18,6 +19,8 @@ import { PropertyMap } from "./PropertyMap";
 import { MediaImage } from "./MediaImage";
 import {
   partnershipService,
+  grantFrom,
+  counterpart,
   type Partnership,
   type PermissionScope,
   type AccessLevel,
@@ -53,6 +56,7 @@ const ACCESS_LABELS: Record<AccessLevel, string> = {
 
 interface SharedPortfolioModalProps {
   partnership: Partnership;
+  companyId: string;
   partnerName: string;
   onClose: () => void;
 }
@@ -61,13 +65,16 @@ function RuleRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
       <span className="text-xs text-muted-foreground shrink-0">{label}</span>
-      <span className="text-xs font-medium text-foreground text-right">{value}</span>
+      <span className="text-xs font-medium text-foreground text-right">
+        {value}
+      </span>
     </div>
   );
 }
 
 export function SharedPortfolioModal({
   partnership,
+  companyId,
   partnerName,
   onClose,
 }: SharedPortfolioModalProps) {
@@ -77,13 +84,17 @@ export function SharedPortfolioModal({
 
   const load = useCallback(async () => {
     setLoading(true);
+    setProperties([]);
     setError(null);
     try {
       const dtos = await partnershipService.getSharedPortfolio(partnership.id);
-      setProperties(Array.isArray(dtos) ? dtos.map(mapPropertyDtoToProperty) : []);
+      setProperties(
+        Array.isArray(dtos) ? dtos.map(mapPropertyDtoToProperty) : [],
+      );
     } catch (err: any) {
       setError(
-        err?.response?.data?.message ?? "Não foi possível carregar o portfólio compartilhado.",
+        err?.response?.data?.message ??
+          "Não foi possível carregar o portfólio compartilhado.",
       );
     } finally {
       setLoading(false);
@@ -94,10 +105,13 @@ export function SharedPortfolioModal({
     load();
   }, [load]);
 
-  const sharing = partnership.sharing_config;
+  useDataChangeRefresh(["partnerships", "properties"], load);
+
+  const grant = grantFrom(partnership, counterpart(partnership, companyId));
+  const sharing = grant.sharing_config;
   const sharedTypes = sharing?.shared_property_types ?? [];
   const sharedRegions = sharing?.shared_regions ?? [];
-  const permissions = partnership.permissions ?? [];
+  const permissions = grant.permissions;
 
   const hasProperties = properties.length > 0;
   const located = useMemo(
@@ -105,14 +119,26 @@ export function SharedPortfolioModal({
       properties.filter((p) => {
         const lat = parseFloat(String(p.address?.latitude ?? ""));
         const lng = parseFloat(String(p.address?.longitude ?? ""));
-        return Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+        return (
+          Number.isFinite(lat) &&
+          Number.isFinite(lng) &&
+          !(lat === 0 && lng === 0)
+        );
       }),
     [properties],
   );
 
   return (
-    <Sheet open onOpenChange={(next) => { if (!next) onClose(); }}>
-      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-2xl flex flex-col">
+    <Sheet
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <SheetContent
+        side="right"
+        className="w-full gap-0 p-0 sm:max-w-2xl flex flex-col"
+      >
         <div className="bg-card px-6 py-4 border-b border-border flex items-center gap-3 flex-shrink-0 pr-12">
           <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
             <Building2 className="w-5 h-5" />
@@ -121,7 +147,9 @@ export function SharedPortfolioModal({
             <SheetTitle className="text-lg font-bold text-foreground">
               Portfólio Compartilhado
             </SheetTitle>
-            <SheetDescription className="text-sm truncate">{partnerName}</SheetDescription>
+            <SheetDescription className="text-sm truncate">
+              {partnerName}
+            </SheetDescription>
           </div>
         </div>
 
@@ -140,15 +168,25 @@ export function SharedPortfolioModal({
             />
             <RuleRow
               label="Regiões"
-              value={sharedRegions.length ? sharedRegions.join(", ") : "Todas as regiões"}
+              value={
+                sharedRegions.length
+                  ? sharedRegions.join(", ")
+                  : "Todas as regiões"
+              }
             />
             <RuleRow
               label="Contato do proprietário"
-              value={sharing?.share_owner_contact ? "Visível ao parceiro" : "Oculto por privacidade"}
+              value={
+                sharing?.share_owner_contact
+                  ? "Visível ao parceiro"
+                  : "Oculto por privacidade"
+              }
             />
             <RuleRow
               label="Co-corretagem"
-              value={sharing?.allow_co_brokering ? "Permitida" : "Não permitida"}
+              value={
+                sharing?.allow_co_brokering ? "Permitida" : "Não permitida"
+              }
             />
             <RuleRow
               label="Permissões concedidas"
@@ -168,8 +206,11 @@ export function SharedPortfolioModal({
           <div className="flex items-start gap-2.5 p-3 rounded-xl bg-primary-50 border border-primary-100">
             <ShieldCheck className="w-4 h-4 text-primary-700 shrink-0 mt-0.5" />
             <p className="text-xs text-primary-900 leading-relaxed">
-              Por privacidade, os dados do proprietário foram ocultados e a localização é aproximada
-              (apenas bairro). Para negociar, entre em contato com a imobiliária parceira.
+              {sharing.share_owner_contact
+                ? "O parceiro autorizou compartilhar a identificação do proprietário."
+                : "A identificação do proprietário está oculta."}{" "}
+              A localização é aproximada. Para negociar, entre em contato com a
+              imobiliária parceira.
             </p>
           </div>
 
@@ -199,12 +240,16 @@ export function SharedPortfolioModal({
             />
           ) : (
             <>
-              {located.length > 0 && <PropertyMap properties={properties} height={300} />}
+              {located.length > 0 && (
+                <PropertyMap properties={properties} height={300} />
+              )}
 
               <div>
                 <h3 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">
                   {properties.length}{" "}
-                  {properties.length === 1 ? "imóvel compartilhado" : "imóveis compartilhados"}
+                  {properties.length === 1
+                    ? "imóvel compartilhado"
+                    : "imóveis compartilhados"}
                 </h3>
                 <ul className="space-y-3">
                   {properties.map((property) => (

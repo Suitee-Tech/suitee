@@ -1,0 +1,3 @@
+import { defineConfig } from '@playwright/test';
+import base from './playwright.ci.config';
+export default defineConfig({ ...base, testMatch: ['**/partnership-review-probe.spec.ts'] });

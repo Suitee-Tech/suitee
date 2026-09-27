@@ -133,16 +133,17 @@ func SetupRouter(
 			// `/:id` param routes so gin does not capture "shared" as an :id.
 			partnerships.GET("/shared/properties", pkgAuth.RequirePermission(permissionAdapter, "shared_content:read"), partnershipHandler.AllSharedProperties)
 			partnerships.GET("/:id", pkgAuth.RequirePermission(permissionAdapter, "partnerships:read"), partnershipHandler.GetByID)
-			partnerships.POST("/:id/accept", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.Accept)
-			partnerships.POST("/:id/reject", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.Reject)
-			partnerships.PUT("/:id/financial-config", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.UpdateFinancialConfig)
-			partnerships.PUT("/:id/permissions", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.UpdatePermissions)
-			partnerships.PUT("/:id/sharing-config", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.UpdateSharingConfig)
+			partnerships.PUT("/:id/agreement", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.ChangeAgreement)
+			partnerships.POST("/:id/accept", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
+			partnerships.POST("/:id/reject", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
+			partnerships.PUT("/:id/financial-config", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
+			partnerships.PUT("/:id/permissions", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
+			partnerships.PUT("/:id/sharing-config", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.LegacyMutation)
 			// Shared portfolio — returns the counterpart company's shared
 			// properties. No extra permission middleware: the service
 			// enforces the partnership-level shared_portfolio permission and
 			// verifies the caller participates in the partnership.
-			partnerships.GET("/:id/shared-portfolio", partnershipHandler.SharedPortfolio)
+			partnerships.GET("/:id/shared-portfolio", pkgAuth.RequirePermission(permissionAdapter, "shared_content:read"), partnershipHandler.SharedPortfolio)
 		}
 
 		companySettings := v1.Group("/company-settings")

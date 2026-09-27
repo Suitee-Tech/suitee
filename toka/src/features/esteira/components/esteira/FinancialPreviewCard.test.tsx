@@ -159,3 +159,19 @@ describe("FinancialPreviewCard", () => {
     expect(within(owner as HTMLElement).getByText("1 item")).toBeInTheDocument();
   });
 });
+
+
+it("sinaliza acordo a revisar sem repetir a consulta nem sugerir erro operacional", async () => {
+ const request = renderPreviewError({ response: { status: 409 } });
+ expect(await screen.findByText("Condições da parceria a revisar")).toBeInTheDocument();
+ expect(screen.queryByRole("button", {name: "Tentar novamente"})).not.toBeInTheDocument();
+ expect(request).toHaveBeenCalledTimes(1);
+});
+
+it.each(["payable", "receivable"] as const)("mostra taxa %s sem descontar do proprietário", async direction => {
+ renderPreview({...salePreview, partnership_fees: [{direction, kind: "admin_fee", label: "Taxa administrativa da parceria", amount_cents: 12345, payer_tenant: "payer", payee_tenant: "payee"}]});
+ expect(await screen.findByText("Taxa administrativa da parceria")).toBeInTheDocument();
+ expect(screen.getByText("R$ 123,45")).toBeInTheDocument();
+ expect(screen.getByText(direction === "payable" ? "A pagar à parceira de origem" : "A receber da parceira de origem")).toBeInTheDocument();
+ expect(screen.getAllByText("R$ 3.713.000,00").length).toBeGreaterThan(0);
+});

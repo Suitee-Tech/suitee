@@ -1,3 +1,5 @@
+import { contractLabel } from "../../contracts/contractLabel";
+import { RentalInspectionsPanel } from "../../components/ContractRentalTab";
 import { useConfirmAction } from "../../hooks/useConfirmAction";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Link } from "react-router";
@@ -1105,7 +1107,7 @@ export function RentalDetailView({
  <span>/</span>
  <Button variant="link" size="sm" onClick={() => setView('list')} className="h-auto p-0">Contratos Ativos</Button>
  <span>/</span>
- <span className="text-foreground font-medium">{selectedContract.id}</span>
+ <span className="text-foreground font-medium">{contractLabel(selectedContract)}</span>
  </div>
 
  {/* Header */}
@@ -1113,7 +1115,7 @@ export function RentalDetailView({
  <div>
  <Button variant="ghost" size="sm" onClick={() => setView('list')} className="mb-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Voltar</Button>
  <div className="flex items-center gap-3">
- <h1 className="text-2xl font-bold text-foreground">{selectedContract.id}</h1>
+ <h1 className="text-2xl font-bold text-foreground">{selectedContract.display_id || "Contrato de locação"}</h1>
  <span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-[11px] font-bold uppercase tracking-wider rounded-md border border-status-ok/20 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> {selectedContract.status === ContractStatus.ACTIVE ? 'Ativo' : 'Encerrado'}</span>
  </div>
  <p className="text-sm text-muted-foreground mt-1">{selectedContract.client} - {selectedContract.property_title}</p>
@@ -1140,6 +1142,8 @@ export function RentalDetailView({
  </div>
  </div>
 
+ <Button asChild variant="outline"><Link to={`/manutencao?contrato=${encodeURIComponent(selectedContract.id)}`}>Nova manutenção deste contrato</Link></Button>
+
  {/* Tabs */}
  <div className="flex bg-card border border-border rounded-xl p-1 shadow-sm overflow-x-auto">
  {DETAIL_TABS.map(tab => (
@@ -1165,6 +1169,7 @@ export function RentalDetailView({
  {detailTab === 'contas' && renderTabContas()}
  {detailTab === 'cobrancas' && renderTabCobrancas()}
  {detailTab === 'repasses' && renderTabRepasses()}
+ {detailTab === 'vistorias' && <RentalInspectionsPanel contract={selectedContract} />}
  {detailTab === 'documentos' && <DocumentsTab contract={selectedContract} />}
  </div>
  </div>

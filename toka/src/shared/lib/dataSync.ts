@@ -25,6 +25,7 @@ const tabId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 let channel: BroadcastChannel | null = null;
 
 const RESOURCE_RULES: Array<{ pattern: RegExp; resources: string[] }> = [
+  { pattern: /\b(suppliers?|fornecedores?|prestadores?)\b/i, resources: ["suppliers"] },
   { pattern: /\b(leads?|prospects?)\b/i, resources: ["leads", "deals"] },
   { pattern: /\b(roulette|roleta)\b/i, resources: ["roulette", "leads"] },
   { pattern: /\b(properties|property|imoveis|imovel)\b/i, resources: ["properties", "deals"] },
@@ -93,6 +94,7 @@ const CANONICAL_RESOURCES = new Set([
   "roulette",
   "settings",
   "signatures",
+  "suppliers",
   "transactions",
   "transfers",
   "users",
