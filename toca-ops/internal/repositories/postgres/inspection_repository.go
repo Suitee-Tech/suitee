@@ -2,13 +2,18 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
 )
 
@@ -25,9 +30,18 @@ func (r *inspectionRepository) Create(ctx context.Context, i *inspection.Inspect
 		i.ID = uuid.NewString()
 	}
 	i.CreatedAt = time.Now()
-	metadata, _ := json.Marshal(i)
-	query := `INSERT INTO ops.inspections (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt)
+	i.UpdatedAt = i.CreatedAt
+	metadata, err := json.Marshal(i)
+	if err != nil {
+		return err
+	}
+	return r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		if err := tx.QueryRowContext(ctx, `INSERT INTO ops.inspections (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt); err != nil {
+			return err
+		}
+		_, err := events.EnqueueOutboxInTx(pkgctx.WithTenantID(ctx, i.TenantID), tx, i.CalendarEvent())
+		return err
+	})
 }
 
 // inspectionGetByIDQuery é tenant-scoped de propósito (auditoria C8): a tabela
@@ -60,10 +74,22 @@ func (r *inspectionRepository) GetByID(ctx context.Context, tenantID, id string)
 }
 
 func (r *inspectionRepository) Update(ctx context.Context, i *inspection.Inspection) error {
-	i.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(i)
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.inspections SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), i.ID, i.TenantID)
-	return err
+	return r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		var lockedID string
+		if err := tx.QueryRowContext(ctx, `SELECT id FROM ops.inspections WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR UPDATE`, i.ID, i.TenantID).Scan(&lockedID); err != nil {
+			return err
+		}
+		i.UpdatedAt = time.Now()
+		metadata, err := json.Marshal(i)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE ops.inspections SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL`, string(metadata), i.ID, i.TenantID); err != nil {
+			return err
+		}
+		_, err = events.EnqueueOutboxInTx(pkgctx.WithTenantID(ctx, i.TenantID), tx, i.CalendarEvent())
+		return err
+	})
 }
 
 func (r *inspectionRepository) List(ctx context.Context, f inspection.ListFilter) ([]*inspection.Inspection, int64, error) {
@@ -139,10 +165,21 @@ func (r *inspectionRepository) Delete(ctx context.Context, tenantID, id string) 
 		// GetByID desta tabela).
 		return fmt.Errorf("inspection not found: tenant context required")
 	}
-	// P2/item 36: a escrita carrega o tenant. Antes o handler fazia um GetByID
-	// escopado e chamava Delete(id) — a segurança dependia do chamador, e uma
-	// regressão de wiring (ou um novo call site) apagava a vistoria de outro
-	// tenant.
-	_, err := r.db.ExecContext(ctx, "UPDATE ops.inspections SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
-	return err
+	return r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		var metadata []byte
+		if err := tx.QueryRowContext(ctx, `UPDATE ops.inspections SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL RETURNING metadata`, id, tenantID).Scan(&metadata); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return err
+		}
+		var i inspection.Inspection
+		if err := json.Unmarshal(metadata, &i); err != nil {
+			return err
+		}
+		i.Status = inspection.StatusCancelada
+		i.UpdatedAt = time.Now()
+		_, err := events.EnqueueOutboxInTx(pkgctx.WithTenantID(ctx, i.TenantID), tx, i.CalendarEvent())
+		return err
+	})
 }

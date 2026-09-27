@@ -71,7 +71,9 @@ func (r *appointmentPostgresRepository) Update(ctx context.Context, appt *appoin
 // agency/agent/day, and is released on commit/rollback without a lease.
 func (r *appointmentPostgresRepository) reserveSlot(ctx context.Context, appt *appointment.Appointment, excludeID string, write func(*sqlx.Tx) error) error {
 	return r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-		if appt.AgentID != "" && appt.Status != appointment.StatusCancelado {
+		// Inspection snapshots mirror a schedule already accepted by operations.
+		// ScheduledBy is the organizer, not the external professional reserving a slot.
+		if appt.InspectionID == "" && appt.AgentID != "" && appt.Status != appointment.StatusCancelado {
 			key := appt.TenantID + "/" + appt.AgentID + "/" + appt.Date
 			if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", key); err != nil {
 				return err

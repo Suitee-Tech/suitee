@@ -1,3 +1,4 @@
+import { RentalInspectionsPanel } from "../components/ContractRentalTab";
 import { useConfirmAction } from "../hooks/useConfirmAction";
 import { useState, type ReactNode } from "react";
 import { useParams, useNavigate, Link } from "react-router";
@@ -385,6 +386,7 @@ export function RentalDetails() {
             <div className="bg-card rounded-2xl border border-border p-5">
               <h3 className="text-base font-bold text-foreground flex items-center gap-2 mb-4">
                 <Wrench className="w-4 h-4 text-primary" /> Manutenção
+                <Link className="ml-auto text-label text-primary" to={`/manutencao?contrato=${encodeURIComponent(rental.contract_id)}`}>Novo chamado</Link>
               </h3>
               {ticketsQuery.isLoading ? (
                 <p className="text-sm text-muted-foreground">Carregando…</p>
@@ -620,6 +622,8 @@ export function RentalDetails() {
           )}
         </div>
       </div>
+
+      {rental.contract_id && <RentalInspectionsPanel contract={{ id: rental.contract_id, property_id: rental.property_id } as Contract} />}
 
       {utilityModalOpen && (
         <UtilityAccountModal

@@ -3,8 +3,8 @@
 > Gerado por `node scripts/docs/check-docs.mjs --write`. Não editar manualmente.
 > Os paths são os literais registrados no arquivo; prefixos de grupos Gin devem ser lidos no router indicado.
 
-- Rotas declaradas: **619**
-- Publishers/subscribers declarados: **136**
+- Rotas declaradas: **621**
+- Publishers/subscribers declarados: **138**
 
 ## Rotas HTTP
 
@@ -308,20 +308,20 @@
 | ANY | `/api/v1/fiscal` | [gateway/internal/handlers/financial.go:29](../../../gateway/internal/handlers/financial.go#L29) |
 | ANY | `/api/v1/fiscal/*path` | [gateway/internal/handlers/financial.go:30](../../../gateway/internal/handlers/financial.go#L30) |
 | ANY | `/api/v1/health` | [gateway/internal/handlers/core.go:34](../../../gateway/internal/handlers/core.go#L34) |
-| ANY | `/api/v1/inspections` | [gateway/internal/handlers/ops.go:17](../../../gateway/internal/handlers/ops.go#L17) |
-| ANY | `/api/v1/inspections/*path` | [gateway/internal/handlers/ops.go:18](../../../gateway/internal/handlers/ops.go#L18) |
+| ANY | `/api/v1/inspections` | [gateway/internal/handlers/ops.go:19](../../../gateway/internal/handlers/ops.go#L19) |
+| ANY | `/api/v1/inspections/*path` | [gateway/internal/handlers/ops.go:20](../../../gateway/internal/handlers/ops.go#L20) |
 | ANY | `/api/v1/integrations` | [gateway/internal/handlers/portal.go:13](../../../gateway/internal/handlers/portal.go#L13) |
 | ANY | `/api/v1/integrations/*path` | [gateway/internal/handlers/portal.go:14](../../../gateway/internal/handlers/portal.go#L14) |
 | ANY | `/api/v1/invoices` | [gateway/internal/handlers/financial.go:13](../../../gateway/internal/handlers/financial.go#L13) |
 | ANY | `/api/v1/invoices/*path` | [gateway/internal/handlers/financial.go:14](../../../gateway/internal/handlers/financial.go#L14) |
-| ANY | `/api/v1/keys` | [gateway/internal/handlers/ops.go:15](../../../gateway/internal/handlers/ops.go#L15) |
-| ANY | `/api/v1/keys/*path` | [gateway/internal/handlers/ops.go:16](../../../gateway/internal/handlers/ops.go#L16) |
+| ANY | `/api/v1/keys` | [gateway/internal/handlers/ops.go:17](../../../gateway/internal/handlers/ops.go#L17) |
+| ANY | `/api/v1/keys/*path` | [gateway/internal/handlers/ops.go:18](../../../gateway/internal/handlers/ops.go#L18) |
 | ANY | `/api/v1/leads` | [gateway/internal/handlers/crm.go:11](../../../gateway/internal/handlers/crm.go#L11) |
 | ANY | `/api/v1/leads/*path` | [gateway/internal/handlers/crm.go:12](../../../gateway/internal/handlers/crm.go#L12) |
 | ANY | `/api/v1/lgpd` | [gateway/internal/handlers/auth.go:17](../../../gateway/internal/handlers/auth.go#L17) |
 | ANY | `/api/v1/lgpd/*path` | [gateway/internal/handlers/auth.go:18](../../../gateway/internal/handlers/auth.go#L18) |
-| ANY | `/api/v1/maintenance` | [gateway/internal/handlers/ops.go:11](../../../gateway/internal/handlers/ops.go#L11) |
-| ANY | `/api/v1/maintenance/*path` | [gateway/internal/handlers/ops.go:12](../../../gateway/internal/handlers/ops.go#L12) |
+| ANY | `/api/v1/maintenance` | [gateway/internal/handlers/ops.go:13](../../../gateway/internal/handlers/ops.go#L13) |
+| ANY | `/api/v1/maintenance/*path` | [gateway/internal/handlers/ops.go:14](../../../gateway/internal/handlers/ops.go#L14) |
 | ANY | `/api/v1/managed-bills` | [gateway/internal/handlers/financial.go:41](../../../gateway/internal/handlers/financial.go#L41) |
 | ANY | `/api/v1/managed-bills/*path` | [gateway/internal/handlers/financial.go:42](../../../gateway/internal/handlers/financial.go#L42) |
 | ANY | `/api/v1/me/permissions` | [gateway/internal/handlers/core.go:32](../../../gateway/internal/handlers/core.go#L32) |
@@ -364,10 +364,12 @@
 | ANY | `/api/v1/settings/*path` | [gateway/internal/handlers/auth.go:16](../../../gateway/internal/handlers/auth.go#L16) |
 | ANY | `/api/v1/signature` | [gateway/internal/handlers/signature.go:11](../../../gateway/internal/handlers/signature.go#L11) |
 | ANY | `/api/v1/signature/*path` | [gateway/internal/handlers/signature.go:12](../../../gateway/internal/handlers/signature.go#L12) |
+| ANY | `/api/v1/suppliers` | [gateway/internal/handlers/ops.go:11](../../../gateway/internal/handlers/ops.go#L11) |
+| ANY | `/api/v1/suppliers/*path` | [gateway/internal/handlers/ops.go:12](../../../gateway/internal/handlers/ops.go#L12) |
 | ANY | `/api/v1/templates` | [gateway/internal/handlers/comm.go:15](../../../gateway/internal/handlers/comm.go#L15) |
 | ANY | `/api/v1/templates/*path` | [gateway/internal/handlers/comm.go:16](../../../gateway/internal/handlers/comm.go#L16) |
-| ANY | `/api/v1/tickets` | [gateway/internal/handlers/ops.go:13](../../../gateway/internal/handlers/ops.go#L13) |
-| ANY | `/api/v1/tickets/*path` | [gateway/internal/handlers/ops.go:14](../../../gateway/internal/handlers/ops.go#L14) |
+| ANY | `/api/v1/tickets` | [gateway/internal/handlers/ops.go:15](../../../gateway/internal/handlers/ops.go#L15) |
+| ANY | `/api/v1/tickets/*path` | [gateway/internal/handlers/ops.go:16](../../../gateway/internal/handlers/ops.go#L16) |
 | ANY | `/api/v1/transactions` | [gateway/internal/handlers/financial.go:15](../../../gateway/internal/handlers/financial.go#L15) |
 | ANY | `/api/v1/transactions/*path` | [gateway/internal/handlers/financial.go:16](../../../gateway/internal/handlers/financial.go#L16) |
 | ANY | `/api/v1/transfers` | [gateway/internal/handlers/financial.go:23](../../../gateway/internal/handlers/financial.go#L23) |
@@ -688,6 +690,8 @@
 | `deal.status_changed` | subscriber | [toca-core/cmd/toca-core/main.go:151](../../../toca-core/cmd/toca-core/main.go#L151) |
 | `document.uploaded` | publisher | [pkg/events/contracts/document_events.go:33](../../../pkg/events/contracts/document_events.go#L33) |
 | `document.uploaded` | subscriber | [toca-deal/cmd/server/main.go:198](../../../toca-deal/cmd/server/main.go#L198) |
+| `inspection.calendar_changed` | publisher | [pkg/events/contracts/inspection_calendar_events.go:27](../../../pkg/events/contracts/inspection_calendar_events.go#L27) |
+| `inspection.calendar_changed` | subscriber | [toca-calendar/cmd/server/main.go:64](../../../toca-calendar/cmd/server/main.go#L64) |
 | `inspection.cancelled` | publisher | [pkg/events/contracts/inspection_events.go:106](../../../pkg/events/contracts/inspection_events.go#L106) |
 | `inspection.completed` | publisher | [pkg/events/contracts/inspection_events.go:70](../../../pkg/events/contracts/inspection_events.go#L70) |
 | `inspection.completed` | subscriber | [toca-deal/cmd/server/main.go:261](../../../toca-deal/cmd/server/main.go#L261) |

@@ -1,0 +1,2 @@
+ok  	github.com/oginoino/toca/pkg/events	0.362s
+ok  	github.com/oginoino/toca/pkg/events/contracts	0.280s

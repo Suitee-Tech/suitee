@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"fmt"
+	"github.com/oginoino/toca/toca-financial/internal/repositories"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -207,4 +209,21 @@ func TestAuditLogging_CompileCheck(t *testing.T) {
 		// Se o import de audit não fosse usado, o compilador rejeitaria.
 		// Como o teste compilou, sabemos que audit.Record está sendo chamado.
 	})
+}
+
+func TestPartnershipReviewReturnsConflictForDealAndContract(t *testing.T) {
+	for _, cause := range []error{repositories.ErrHistoricalPartnershipRequired, services.ErrPartnershipFeesReview} {
+		for _, byDeal := range []bool{true, false} {
+			w, c := setupTestContext("id")
+			h := NewFinancialPreviewHandler(&mockFinancialPreviewService{err: fmt.Errorf("wrapped: %w", cause)})
+			if byDeal {
+				h.PreviewByDeal(c)
+			} else {
+				h.PreviewByContract(c)
+			}
+			if w.Code != http.StatusConflict {
+				t.Fatalf("expected conflict: %d %s", w.Code, w.Body.String())
+			}
+		}
+	}
 }

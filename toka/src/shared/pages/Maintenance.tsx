@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import {
  Wrench,
  ClipboardCheck,
@@ -38,6 +38,7 @@ import type { AdvancedBy, BillingTarget, MaintenanceTicket, PayerRole } from "..
 import { maintenanceService } from "../services/maintenance.service";
 import { chargeService, type Charge } from "../services/charge.service";
 import { transferService, type OwnerTransfer } from "../services/transfer.service";
+import { contractLabel } from "../contracts/contractLabel";
 import { SupplierPicker } from "../components/suppliers/SupplierPicker";
 import type { Supplier } from "../services/supplier.service";
 import { useQuery } from "@tanstack/react-query";
@@ -100,6 +101,8 @@ export function Maintenance() {
  const { focusMode } = useFocusMode();
  const isMobile = useIsMobile();
  const navigate = useNavigate();
+ const [searchParams] = useSearchParams();
+ const openedContractRef = useRef<string | null>(null);
  const [activeModal, setActiveModal] = useState<ModalState>(() => readPanelDraft()?.activeModal ?? 'none');
  const [selectedItemId, setSelectedItemId] = useState<string | null>(() => readPanelDraft()?.ticket?.id ?? null);
  // Qualquer mutação na aplicação recarrega a lista de chamados. Enquanto ela
@@ -128,6 +131,8 @@ export function Maintenance() {
  const [selectedPropertyId, setSelectedPropertyId] = useState<string>('');
  const [selectedContractId, setSelectedContractId] = useState<string>('');
  const [selectedRequesterId, setSelectedRequesterId] = useState<string>('');
+ const describeContract = (contract: (typeof contracts)[number]) => contractLabel(contract, leads.find((lead) => lead.id === contract.customer_id)?.name, properties.find((property) => property.id === contract.property_id)?.title);
+ const contractText = (id?: string) => { const contract = contracts.find((item) => item.id === id); return contract ? describeContract(contract) : "Contrato não disponível"; };
  const [contractSearchOpen, setContractSearchOpen] = useState(false);
  const [requesterSearchOpen, setRequesterSearchOpen] = useState(false);
  const [newTicketSubmitting, setNewTicketSubmitting] = useState(false);
@@ -142,6 +147,16 @@ export function Maintenance() {
   () => contracts.find((item) => item.id === selectedContractId),
   [contracts, selectedContractId],
  );
+
+ useEffect(() => {
+  const contractId = searchParams.get("contrato");
+  if (!contractId || openedContractRef.current === contractId || !contracts.some((contract) => contract.id === contractId)) return;
+  openedContractRef.current = contractId;
+  setSelectedItemId(null);
+  setSelectedItemSnapshot(null);
+  setSelectedContractId(contractId);
+  setActiveModal('nova');
+ }, [searchParams, contracts]);
 
  const contractProperty = useMemo(() => {
   const propertyId = selectedContract?.property_id;
@@ -280,8 +295,8 @@ export function Maintenance() {
  const billingContractLabel = useMemo(() => {
   if (!selectedItem) return '—';
   const contract = contracts.find((item) => item.id === selectedItem.contract_id);
-  if (!contract) return selectedItem.contract_id || '—';
-  return contract.display_id || contract.id;
+  if (!contract) return 'Contrato não disponível';
+  return contractLabel(contract);
  }, [contracts, selectedItem]);
 
  const billingPartyLabel = useMemo(() => {
@@ -854,7 +869,7 @@ export function Maintenance() {
  <div className="text-xs text-muted-foreground mt-1">{item.type} • {item.category}</div>
  <div className="mt-2">
  <div className="text-sm font-medium text-foreground truncate" title={item.property_title}>{item.property_title}</div>
- <div className="text-xs text-primary-600 font-bold mt-0.5">{item.contract_id}</div>
+ <div className="text-xs text-primary-600 font-bold mt-0.5">{contractText(item.contract_id)}</div>
  </div>
  <div className="mt-2 text-xs text-muted-foreground">{item.requester} • {item.profile}</div>
  <div className="text-xs text-muted-foreground mt-0.5">{item.created_at ? new Date(item.created_at).toLocaleDateString('pt-BR') : ''}</div>
@@ -922,7 +937,7 @@ export function Maintenance() {
  </td>
  <td className="px-6 py-4">
  <div className="text-sm font-medium text-foreground truncate max-w-[200px]" title={item.property_title}>{item.property_title}</div>
- <div className="text-xs text-primary-600 font-bold mt-0.5">{item.contract_id}</div>
+ <div className="text-xs text-primary-600 font-bold mt-0.5">{contractText(item.contract_id)}</div>
  </td>
  <td className="px-6 py-4">
  <div className="text-sm font-bold text-foreground">{item.requester}</div>
@@ -1090,7 +1105,7 @@ export function Maintenance() {
  >
  {selectedContractId ? (
  <span className="truncate">
- {contracts.find(c => c.id === selectedContractId)?.display_id || contracts.find(c => c.id === selectedContractId)?.id}
+ {contractText(selectedContractId)}
  </span>
  ) : (
  <span className="text-muted-foreground">Opcional</span>
@@ -1100,14 +1115,15 @@ export function Maintenance() {
  </PopoverTrigger>
  <PopoverContent className="w-(--radix-popover-trigger-width) p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
  <Command className="w-full">
- <CommandInput placeholder="Buscar por código..." className="h-10 text-sm border-b-0 focus:ring-0" />
+ <CommandInput placeholder="Buscar por cliente, imóvel ou código..." className="h-10 text-sm border-b-0 focus:ring-0" />
  <CommandList className="max-h-[200px] overflow-y-auto">
  <CommandEmpty className="py-3 text-sm text-muted-foreground text-center">Nenhum contrato encontrado.</CommandEmpty>
  <CommandGroup>
  {contracts.map((ctr) => (
  <CommandItem
  key={ctr.id}
- value={ctr.display_id || ctr.id}
+ value={ctr.id}
+ keywords={[describeContract(ctr)]}
  onSelect={() => {
  setSelectedContractId(ctr.id);
  setContractSearchOpen(false);
@@ -1115,8 +1131,8 @@ export function Maintenance() {
  className="px-3 py-2 text-sm text-foreground hover:bg-primary-50 hover:text-primary-700 cursor-pointer flex items-center justify-between group"
  >
  <div className="min-w-0">
- <p className="font-medium text-foreground truncate">{ctr.display_id || ctr.id} - {ctr.type}</p>
- <p className="text-micro text-muted-foreground truncate">{ctr.customer_id}</p>
+ <p className="font-medium text-foreground truncate">{describeContract(ctr)}</p>
+ <p className="text-micro text-muted-foreground truncate">{ctr.type || "Contrato"}</p>
  </div>
  <Check className={clsx("w-4 h-4 shrink-0", selectedContractId === ctr.id ? "opacity-100 text-primary-600" : "opacity-0")} />
  </CommandItem>
@@ -1492,7 +1508,7 @@ export function Maintenance() {
  <div className="bg-muted border border-border p-4 rounded-xl flex items-center justify-between">
  <div>
  <p className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Contrato Vinculado</p>
- <p className="text-sm font-bold text-primary-600 mt-1">{selectedItem.contract_id}</p>
+ <p className="text-sm font-bold text-primary-600 mt-1">{contractText(selectedItem.contract_id)}</p>
  </div>
  {(() => {
  const linkedContract = contracts.find(c => c.id === selectedItem.contract_id || c.display_id === selectedItem.contract_id);

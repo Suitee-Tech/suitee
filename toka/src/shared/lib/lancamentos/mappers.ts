@@ -194,7 +194,7 @@ export function payoutOrderToRoyaltyLancamento(payout: PayoutOrder): RoyaltyLanc
     origin: {
       entity_kind: "partnership",
       entity_id: payout.source_id,
-      label: "Royalty de franquia",
+      label: payout.source_ref?.obligation_kind === "admin_fee" ? "Taxa administrativa da parceria" : payout.source_ref?.obligation_kind === "transaction_fee" ? "Taxa por negócio da parceria" : "Royalty de franquia",
     },
     timeline_summary: {
       last_event_at: payout.updated_at,
@@ -204,7 +204,8 @@ export function payoutOrderToRoyaltyLancamento(payout: PayoutOrder): RoyaltyLanc
     created_at: payout.created_at,
     updated_at: payout.updated_at,
     kind_data: {
-      source_deal_id: payout.contract_id,
+      source_deal_id: payout.source_ref?.deal_id,
+      obligation_kind: payout.source_ref?.obligation_kind,
       recipient_label: payout.recipient_label,
       proof_url: payout.proof_url,
     },
