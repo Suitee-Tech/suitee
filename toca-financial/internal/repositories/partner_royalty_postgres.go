@@ -207,7 +207,7 @@ func (r *partnerRoyaltyPostgresRepository) ListPendingByPayerAndContract(ctx con
 		return nil, nil
 	}
 	rows, err := r.db.Query(ctx, `
-		SELECT id, payee_tenant, percentage, amount, contract_id, status
+		SELECT id, payee_tenant, percentage, amount, contract_id, status, COALESCE(metadata->>'kind','royalty')
 		FROM financial.partner_royalties
 		WHERE payer_tenant = $1
 		  AND deal_id = $2
@@ -223,12 +223,13 @@ func (r *partnerRoyaltyPostgresRepository) ListPendingByPayerAndContract(ctx con
 
 	out := make([]map[string]any, 0)
 	for rows.Next() {
-		var id, payee, contractID, status string
+		var id, payee, contractID, status, kind string
 		var pct, amount float64
-		if err := rows.Scan(&id, &payee, &pct, &amount, &contractID, &status); err != nil {
+		if err := rows.Scan(&id, &payee, &pct, &amount, &contractID, &status, &kind); err != nil {
 			return nil, err
 		}
 		out = append(out, map[string]any{
+			"kind":         kind,
 			"id":           id,
 			"payee_tenant": payee,
 			"percentage":   pct,

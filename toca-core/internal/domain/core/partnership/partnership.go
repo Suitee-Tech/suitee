@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	access "github.com/oginoino/toca/pkg/partnershipaccess"
 	"github.com/oginoino/toca/pkg/validation"
 )
 
@@ -51,6 +52,7 @@ func (m CommissionModel) IsZero() bool {
 }
 
 type FinancialConfig struct {
+	FeePayer          string  `json:"fee_payer,omitempty"`
 	RoyaltyPercentage float64 `json:"royalty_percentage" bson:"royalty_percentage" validate:"gte=0,lte=100"`
 	AdminFee          float64 `json:"admin_fee" bson:"admin_fee" validate:"gte=0"`
 	// CommissionSplit is the legacy "X/Y" string. No longer required — kept
@@ -106,21 +108,16 @@ func parseCommissionSplit(s string) (owner, closing float64, ok bool) {
 // feature: whether owner contact PII is shared, whether co-brokering is
 // allowed, and optional whitelists narrowing which property types/regions
 // are exposed to the partner.
-type SharingConfig struct {
-	ShareOwnerContact   bool     `json:"share_owner_contact" bson:"share_owner_contact"`
-	AllowCoBrokering    bool     `json:"allow_co_brokering" bson:"allow_co_brokering"`
-	SharedPropertyTypes []string `json:"shared_property_types,omitempty" bson:"shared_property_types,omitempty"`
-	SharedRegions       []string `json:"shared_regions,omitempty" bson:"shared_regions,omitempty"`
-}
+type SharingConfig = access.Sharing
 
-type PermissionScope string
+type PermissionScope = string
 
 const (
 	PermissionScopeSharedPortfolio PermissionScope = "shared_portfolio"
 	PermissionScopeLeads           PermissionScope = "leads"
 )
 
-type AccessLevel string
+type AccessLevel = string
 
 const (
 	AccessLevelView   AccessLevel = "view"
@@ -129,12 +126,13 @@ const (
 	AccessLevelDelete AccessLevel = "delete"
 )
 
-type Permission struct {
-	Scope       PermissionScope `json:"scope" bson:"scope" validate:"required"`
-	AccessLevel AccessLevel     `json:"access_level" bson:"access_level" validate:"required"`
-}
+type Permission = access.Permission
 
 type AuditLog struct {
+	TenantID  string    `json:"tenant_id"`
+	Version   int       `json:"version"`
+	Before    any       `json:"before,omitempty"`
+	After     any       `json:"after,omitempty"`
 	Action    string    `json:"action" bson:"action"`
 	UserID    string    `json:"user_id" bson:"user_id"`
 	Timestamp time.Time `json:"timestamp" bson:"timestamp"`
@@ -142,40 +140,36 @@ type AuditLog struct {
 }
 
 type Partnership struct {
-	ID              string            `json:"id" bson:"_id,omitempty"`
-	RequesterID     string            `json:"requester_id" bson:"requester_id" validate:"required"` // Franchisor or Initiator
-	TargetID        string            `json:"target_id" bson:"target_id" validate:"required"`       // Franchisee or Partner
-	Type            PartnershipType   `json:"type" bson:"type" validate:"required"`
-	Status          PartnershipStatus `json:"status" bson:"status" validate:"required"`
-	FinancialConfig FinancialConfig   `json:"financial_config" bson:"financial_config"`
-	SharingConfig   SharingConfig     `json:"sharing_config" bson:"sharing_config"`
-	Permissions     []Permission      `json:"permissions" bson:"permissions"`
-	AuditLogs       []AuditLog        `json:"audit_logs,omitempty" bson:"audit_logs,omitempty"`
-	CreatedAt       time.Time         `json:"created_at" bson:"created_at"`
-	UpdatedAt       time.Time         `json:"updated_at" bson:"updated_at"`
+	Version          int                     `json:"version"`
+	FinancialVersion int                     `json:"financial_version"`
+	Grants           map[string]access.Grant `json:"grants,omitempty"`
+	PendingFinancial *FinancialProposal      `json:"pending_financial,omitempty"`
+	Companies        map[string]Company      `json:"companies,omitempty"`
+	EventAction      string                  `json:"-"`
+	ID               string                  `json:"id" bson:"_id,omitempty"`
+	RequesterID      string                  `json:"requester_id" bson:"requester_id" validate:"required"` // Franchisor or Initiator
+	TargetID         string                  `json:"target_id" bson:"target_id" validate:"required"`       // Franchisee or Partner
+	Type             PartnershipType         `json:"type" bson:"type" validate:"required"`
+	Status           PartnershipStatus       `json:"status" bson:"status" validate:"required"`
+	FinancialConfig  FinancialConfig         `json:"financial_config" bson:"financial_config"`
+	SharingConfig    SharingConfig           `json:"sharing_config" bson:"sharing_config"`
+	Permissions      []Permission            `json:"permissions" bson:"permissions"`
+	AuditLogs        []AuditLog              `json:"audit_logs,omitempty" bson:"audit_logs,omitempty"`
+	CreatedAt        time.Time               `json:"created_at" bson:"created_at"`
+	UpdatedAt        time.Time               `json:"updated_at" bson:"updated_at"`
 }
 
 func (p *Partnership) Validate() error {
+	if p.RequesterID == p.TargetID {
+		return errors.New("a empresa parceira deve ser diferente da sua empresa")
+	}
+	if p.Type != PartnershipTypePartner && p.Type != PartnershipTypeFranchise {
+		return errors.New("tipo de parceria inválido")
+	}
 	if err := validate.Struct(p); err != nil {
 		return err
 	}
-	model := p.FinancialConfig.EffectiveCommissionModel()
-	if math.Abs(model.OwnerCompanyPct+model.ClosingCompanyPct-100) > 0.01 {
-		return errors.New("commission_model percentages must sum to 100")
-	}
-	return nil
-}
-
-// HasPermission reports whether the partnership's Permissions grant the given
-// scope at the given access level. Direction-agnostic: a granted permission
-// applies to either participant.
-func (p *Partnership) HasPermission(scope PermissionScope, access AccessLevel) bool {
-	for _, perm := range p.Permissions {
-		if perm.Scope == scope && perm.AccessLevel == access {
-			return true
-		}
-	}
-	return false
+	return p.FinancialConfig.Validate()
 }
 
 // Counterpart returns the OTHER participant id given one participant. Returns
@@ -195,4 +189,55 @@ func (p *Partnership) Counterpart(callerID string) string {
 // partnership.
 func (p *Partnership) IsParticipant(tenantID string) bool {
 	return tenantID != "" && (tenantID == p.RequesterID || tenantID == p.TargetID)
+}
+
+func (c FinancialConfig) Validate() error {
+	if err := access.ValidateFees(c.AdminFee, c.TransactionFee, c.FeePayer); err != nil {
+		return err
+	}
+	if err := validate.Struct(c); err != nil {
+		return errors.New("valores financeiros inválidos")
+	}
+	model := c.EffectiveCommissionModel()
+	if math.IsNaN(model.OwnerCompanyPct) || math.IsNaN(model.ClosingCompanyPct) || math.IsInf(model.OwnerCompanyPct, 0) || math.IsInf(model.ClosingCompanyPct, 0) || model.OwnerCompanyPct < 0 || model.OwnerCompanyPct > 100 || model.ClosingCompanyPct < 0 || model.ClosingCompanyPct > 100 || math.Abs(model.OwnerCompanyPct+model.ClosingCompanyPct-100) > 0.01 {
+		return errors.New("a divisão da comissão deve somar 100%")
+	}
+	return nil
+}
+func (p *Partnership) GrantFrom(owner string) access.Grant {
+	if !p.IsParticipant(owner) {
+		return access.Grant{}
+	}
+	return access.Resolve(p.Grants, owner, p.SharingConfig, p.Permissions)
+}
+func (p *Partnership) FreezeGrants() {
+	if p.Grants == nil {
+		p.Grants = map[string]access.Grant{p.RequesterID: p.GrantFrom(p.RequesterID), p.TargetID: p.GrantFrom(p.TargetID)}
+	}
+}
+
+type Company struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	TaxID  string `json:"tax_id"`
+	City   string `json:"city"`
+	State  string `json:"state"`
+	Active bool   `json:"active"`
+}
+type FinancialProposal struct {
+	ProposedBy string          `json:"proposed_by"`
+	Version    int             `json:"version"`
+	Config     FinancialConfig `json:"financial_config"`
+}
+
+var ErrConflict = errors.New("o acordo foi alterado; recarregue antes de continuar")
+var ErrNotFound = errors.New("parceria não encontrada")
+var ErrDuplicate = errors.New("já existe convite ou parceria vigente entre estas empresas")
+var ErrCompany = errors.New("empresa parceira inexistente ou inativa")
+
+// Equivalent compares effective terms, including defaults used by legacy agreements.
+func (c FinancialConfig) Equivalent(other FinancialConfig) bool {
+	return c.FeePayer == other.FeePayer && c.RoyaltyPercentage == other.RoyaltyPercentage && c.AdminFee == other.AdminFee &&
+		c.TransactionFee == other.TransactionFee && c.EffectiveCommissionModel() == other.EffectiveCommissionModel() &&
+		c.EffectiveRoyaltyBase() == other.EffectiveRoyaltyBase()
 }

@@ -15,7 +15,7 @@ const KIND_LABEL: Record<string, string> = {
   charge: "Cobranças",
   commission: "Comissões",
   transfer: "Repasses",
-  royalty: "Royalties",
+  royalty: "Parcerias",
   transaction: "Caixa",
 };
 

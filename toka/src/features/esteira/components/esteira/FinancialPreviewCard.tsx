@@ -65,7 +65,7 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  // of leaving "Calculando…" spinning while we re-hammer a slow backend.
  retry: (count: number, err: unknown) => {
  const status = getHttpStatus(err);
- if (status === 401 || status === 403 || status === 404 || status === 503 || status === 504) return false;
+ if (status === 401 || status === 403 || status === 404 || status === 409 || status === 503 || status === 504) return false;
  return count < 1;
  },
  });
@@ -86,6 +86,9 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
 
  if (status === 403) {
  return <FinancialAccessRestricted />;
+ }
+ if (status === 409) {
+ return <div role="alert" className="rounded-2xl border border-status-warning/30 bg-card p-6 text-sm"><p className="font-bold text-foreground">Condições da parceria a revisar</p><p className="mt-2 text-muted-foreground">Solicite ao responsável financeiro a conferência do acordo aceito e do histórico deste negócio. Os valores ficam a apurar até que as condições registradas sejam confirmadas.</p></div>;
  }
 
  return (
@@ -272,6 +275,7 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  </Section>
  )}
 
+ {data.partnership_fees && data.partnership_fees.length>0 && <Section icon={Users} title="Taxas do acordo de parceria"><p className="px-3 text-sm text-muted-foreground">Valores fixos por negócio, provisionados na assinatura e liquidados separadamente. Não reduzem a comissão nem o repasse do proprietário.</p>{data.partnership_fees.map(fee=><div key={fee.kind} className="flex items-center justify-between gap-3 px-3 py-2 text-sm"><div><p className="font-medium">{fee.label}</p><p className="text-muted-foreground">{fee.direction==="receivable"?"A receber da parceira de origem":"A pagar à parceira de origem"}</p></div><strong>{fmt(fee.amount_cents)}</strong></div>)}</Section>}
  {/* Commissions */}
  {commissions.length > 0 && (
  <Section icon={Users} title={`Comissões (${commissions.length})`}>
@@ -280,7 +284,7 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  <div key={`${c.broker_id || "broker"}-${i}`} className="flex items-center justify-between gap-3 py-2 px-3 text-sm">
  <div className="min-w-0 flex-1">
  <p className="font-medium text-foreground">
- {c.retained ? "Receita retida pela imobiliária" : c.role || c.broker_id || "Corretor"}
+ {c.retained ? "Receita retida pela imobiliária" : (c.role === "empresa_captadora" ? "Parceira de origem" : c.role) || c.broker_id || "Corretor"}
  </p>
  <p className="text-xs text-muted-foreground">
  {c.percentage.toFixed(1)}% · {c.retained ? "resultado próprio" : "obrigação a pagar"}

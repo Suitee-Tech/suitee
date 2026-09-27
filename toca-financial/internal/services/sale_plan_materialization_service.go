@@ -9,6 +9,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/toca-financial/internal/repositories"
 )
 
 // SalePlanMaterializationService materializes the frozen commission snapshot
@@ -72,14 +73,13 @@ func (s *SalePlanMaterializationService) EnsureMaterialized(ctx context.Context,
 	}
 	// Cross-company deals are resolved by the signed pipeline with the
 	// partnership split; the wizard must not freeze a wrong commission base.
-	if s.crossRepo != nil && strings.TrimSpace(deal.PropertyID) != "" {
-		ownerTenant, lookupErr := s.crossRepo.PropertyOwnerTenant(ctx, deal.PropertyID)
+	if s.crossRepo != nil {
+		partnership, source, lookupErr := repositories.ResolveDealPartnership(ctx, s.crossRepo, dealID, deal.PropertyID, tenantID)
 		if lookupErr != nil {
-			return fmt.Errorf("cross-company owner lookup for plan materialization: %w", lookupErr)
+			return fmt.Errorf("partnership lookup for plan materialization: %w", lookupErr)
 		}
-		if ownerTenant != "" && ownerTenant != tenantID {
-			log.Printf("[INFO] sale plan materialization skipped for cross-company deal %s (owner tenant=%s): the signed pipeline owns the split",
-				dealID, ownerTenant)
+		if partnership != nil || source != "" {
+			log.Printf("[INFO] sale plan materialization skipped for partner deal %s: the signed pipeline owns the split", dealID)
 			return nil
 		}
 	}

@@ -73,7 +73,7 @@ func main() {
 	keyService := services.NewKeyService(keyRepo)
 	supplierRepo := postgres.NewSupplierRepository(pgDB)
 	supplierService := services.NewSupplierService(supplierRepo)
-	inspectionService := services.NewInspectionService(inspectionRepo, eventBus)
+	inspectionService := services.NewInspectionService(inspectionRepo, eventBus).WithSuppliers(supplierRepo)
 	ticketService := services.NewTicketService(ticketRepo, eventBus)
 	// Issue #440 — wire storage for inspection photo uploads. Quando o
 	// ambiente não configurou storage (dev local), o serviço continua

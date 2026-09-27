@@ -177,7 +177,7 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 		amount := settlement.OwnerAmountCents
 		label := fmt.Sprintf("Comissão parceria (%.1f%%)", settlement.OwnerPercentage)
 		sourceEventID := events.DeriveNotificationID(
-			in.EventID, "commission_payout", p.ContractID,
+			"partnership_commission_payout", p.DealID,
 			string(payout_order.RecipientPartnerTenant), settlement.RecipientTenant, "cross_company",
 		)
 		if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
@@ -249,6 +249,24 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 	splitPct float64,
 	sourceEventID, linkRole, planHash string,
 ) error {
+	if recipientType == payout_order.RecipientPartnerTenant {
+		orders, total, err := s.repo.List(ctx, tenantID, payout_order.ListFilter{DealID: dealID, RecipientType: string(recipientType), RecipientID: recipientID, Limit: 1000})
+		if err != nil {
+			return fmt.Errorf("consultar comissão de parceria existente: %w", err)
+		}
+		if total > 1000 {
+			return fmt.Errorf("histórico de comissões de parceria excede o limite de revisão")
+		}
+		for _, old := range orders {
+			if old == nil || old.SourceRef["trigger"] != "contract.signed" {
+				continue
+			}
+			if old.AmountCents != amountCents {
+				return fmt.Errorf("comissão de parceria divergente: reconcilie o histórico antes de provisionar")
+			}
+			return nil
+		}
+	}
 	linkedCommissionID := ""
 	if recipientType == payout_order.RecipientBroker {
 		if s.commissionService == nil {
@@ -376,45 +394,61 @@ func (s *PayoutOrchestrationService) ensurePayoutFundingGate(ctx context.Context
 // rails and visible in the inbox's royalty bucket.
 func (s *PayoutOrchestrationService) provisionRoyaltiesAtSigning(ctx context.Context, in ContractFinancialsInput) error {
 	p := in.Payload
+	if s.partnerRoyaltyRepo == nil && in.CrossCompany != nil && in.CrossCompany.FeePayerTenant != "" {
+		return fmt.Errorf("consulta de obrigações de parceria obrigatória para provisionar as taxas")
+	}
 	if s.partnerRoyaltyRepo == nil || p == nil || p.TenantID == "" || p.DealID == "" || p.ContractID == "" {
 		return nil
 	}
-	royalties, err := s.partnerRoyaltyRepo.ListPendingByPayerAndContract(ctx, p.TenantID, p.DealID, p.ContractID)
-	if err != nil {
-		return fmt.Errorf("royalty payout lookup failed: %w", err)
+	payers := []string{p.TenantID}
+	if in.CrossCompany != nil && in.CrossCompany.FeePayerTenant != "" && in.CrossCompany.FeePayerTenant != p.TenantID {
+		payers = append(payers, in.CrossCompany.FeePayerTenant)
 	}
-	for _, r := range royalties {
-		royaltyID := asString(r["id"])
-		payee := asString(r["payee_tenant"])
-		amount := asFloat(r["amount"])
-		if royaltyID == "" || payee == "" || amount <= 0 {
-			return fmt.Errorf("invalid pending royalty payout row for contract %s", p.ContractID)
-		}
-		cents := int64(math.Round(amount * 100))
-		if cents <= 0 {
-			return fmt.Errorf("pending royalty %s rounds to a non-payable amount", royaltyID)
-		}
-		label := fmt.Sprintf("Royalty %s", payee)
-		order, err := payout_order.New(p.TenantID, payout_order.SourceRoyaltySettlement, royaltyID, payout_order.RecipientRoyaltyPayee, payee, label, cents, "system")
+	for _, payerTenant := range payers {
+		royalties, err := s.partnerRoyaltyRepo.ListPendingByPayerAndContract(ctx, payerTenant, p.DealID, p.ContractID)
 		if err != nil {
-			return fmt.Errorf("build royalty payout %s: %w", royaltyID, err)
+			return fmt.Errorf("royalty payout lookup failed: %w", err)
 		}
-		order.ContractID = p.ContractID
-		order.SourceRef = map[string]any{
-			"royalty_id": royaltyID,
-			"deal_id":    p.DealID,
-			"percentage": asFloat(r["percentage"]),
-			"trigger":    "contract.signed",
-		}
-		order.SourceEventID = events.DeriveNotificationID(
-			"payout_order", p.TenantID, p.ContractID,
-			string(payout_order.RecipientRoyaltyPayee), payee, royaltyID,
-		)
-		if err := s.repo.Create(ctx, order); err != nil {
-			if errors.Is(err, payout_order.ErrPayoutOrderAlreadyExists) {
-				continue
+		for _, r := range royalties {
+			royaltyID := asString(r["id"])
+			payee := asString(r["payee_tenant"])
+			amount := asFloat(r["amount"])
+			if royaltyID == "" || payee == "" || amount <= 0 {
+				return fmt.Errorf("invalid pending royalty payout row for contract %s", p.ContractID)
 			}
-			return fmt.Errorf("persist royalty payout %s: %w", royaltyID, err)
+			cents := int64(math.Round(amount * 100))
+			if cents <= 0 {
+				return fmt.Errorf("pending royalty %s rounds to a non-payable amount", royaltyID)
+			}
+			label := fmt.Sprintf("Royalty %s", payee)
+			kind := asString(r["kind"])
+			if kind == "admin_fee" {
+				label = "Taxa administrativa da parceria"
+			} else if kind == "transaction_fee" {
+				label = "Taxa por negócio da parceria"
+			}
+			order, err := payout_order.New(payerTenant, payout_order.SourceRoyaltySettlement, royaltyID, payout_order.RecipientRoyaltyPayee, payee, label, cents, "system")
+			if err != nil {
+				return fmt.Errorf("build royalty payout %s: %w", royaltyID, err)
+			}
+			order.ContractID = p.ContractID
+			order.SourceRef = map[string]any{
+				"obligation_kind": kind,
+				"royalty_id":      royaltyID,
+				"deal_id":         p.DealID,
+				"percentage":      asFloat(r["percentage"]),
+				"trigger":         "contract.signed",
+			}
+			order.SourceEventID = events.DeriveNotificationID(
+				"payout_order", payerTenant, p.ContractID,
+				string(payout_order.RecipientRoyaltyPayee), payee, royaltyID,
+			)
+			if err := s.repo.Create(ctx, order); err != nil {
+				if errors.Is(err, payout_order.ErrPayoutOrderAlreadyExists) {
+					continue
+				}
+				return fmt.Errorf("persist royalty payout %s: %w", royaltyID, err)
+			}
 		}
 	}
 	return nil

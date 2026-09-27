@@ -178,6 +178,10 @@ export type AppointmentStatus = 'Pendente' | 'Confirmado' | 'Concluido' | 'Cance
 export type AppointmentPriority = 'Alta' | 'Media' | 'Baixa';
 
 export interface Appointment {
+ inspectionId?: string;
+ inspectionContractId?: string;
+ inspectorId?: string;
+ inspectorName?: string;
  id: string;
  title: string;
  client: string;

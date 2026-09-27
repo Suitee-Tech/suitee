@@ -17,6 +17,7 @@ import (
 	"github.com/oginoino/toca/pkg/pdf"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
+	"github.com/oginoino/toca/toca-ops/internal/models/supplier"
 )
 
 const InspectionBucket = "toca-inspections"
@@ -31,6 +32,7 @@ var ErrTooManyPhotos = errors.New("max 5 photos per upload request")
 var ErrInspectionNotFound = errors.New("inspection not found")
 
 type InspectionService struct {
+	suppliers   supplier.Repository
 	repo        inspection.Repository
 	eventBus    events.EventBus
 	storage     storage.Service
@@ -39,6 +41,40 @@ type InspectionService struct {
 
 func NewInspectionService(repo inspection.Repository, eventBus events.EventBus) *InspectionService {
 	return &InspectionService{repo: repo, eventBus: eventBus}
+}
+
+// WithSuppliers validates selected professionals within the authenticated company.
+func (s *InspectionService) WithSuppliers(repo supplier.Repository) *InspectionService {
+	s.suppliers = repo
+	return s
+}
+
+var ErrInvalidInspector = errors.New("selecione um profissional ativo do tipo Vistoria ou Vistoriador")
+
+func (s *InspectionService) validateInspector(ctx context.Context, insp *inspection.Inspection) error {
+	if s.suppliers == nil {
+		return nil
+	}
+	v, err := s.suppliers.GetByID(ctx, insp.TenantID, insp.InspectorID)
+	if err != nil || v == nil || !v.Active {
+		return ErrInvalidInspector
+	}
+	switch strings.ToLower(strings.TrimSpace(v.ServiceType)) {
+	case "vistoria", "vistorias", "vistoriador", "vistoriadora":
+	default:
+		return ErrInvalidInspector
+	}
+	insp.InspectorName = v.Name
+	return nil
+}
+
+// Public creation requires a registered supplier. Internal contract automation
+// may still create unassigned inspections through CreateScheduled.
+func (s *InspectionService) CreateAssigned(ctx context.Context, insp *inspection.Inspection) error {
+	if err := s.validateInspector(ctx, insp); err != nil {
+		return err
+	}
+	return s.Create(ctx, insp)
 }
 
 func (s *InspectionService) WithStorage(st storage.Service) *InspectionService {
@@ -111,6 +147,15 @@ func (s *InspectionService) Update(ctx context.Context, insp *inspection.Inspect
 			return err
 		}
 		insp.Type = inspection.NormalizeType(insp.Type)
+	}
+	if insp.InspectorID != existing.InspectorID || insp.InspectorName != existing.InspectorName || !insp.ScheduledDate.Equal(existing.ScheduledDate) {
+		if err := s.validateInspector(ctx, insp); err != nil {
+			return err
+		}
+	}
+	insp.ScheduledBy = existing.ScheduledBy
+	if insp.TimeZone == "" {
+		insp.TimeZone = existing.TimeZone
 	}
 	insp.TenantID = existing.TenantID
 	insp.CreatedAt = existing.CreatedAt

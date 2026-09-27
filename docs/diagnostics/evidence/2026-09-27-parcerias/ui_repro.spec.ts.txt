@@ -1,0 +1,57 @@
+// Diagnostic probes: passing confirms current UX gaps, not a safe-flow regression suite.
+import { test, expect, type Page } from '@playwright/test';
+async function seed(page: Page, status: 'pending' | 'active') {
+  await page.addInitScript(() => localStorage.setItem('auth_has_session', '1'));
+  const writes: string[] = [];
+  const partnership = { id: 'partnership-qa', requester_id: 'company-other', target_id: 'company-1', type: 'partner', status,
+    financial_config: { royalty_percentage: 10, admin_fee: 100, transaction_fee: 50, commission_model: { owner_company_pct: 60, closing_company_pct: 40 } },
+    sharing_config: { share_owner_contact: false, allow_co_brokering: false, shared_property_types: [], shared_regions: [] },
+    permissions: [{ scope: 'shared_portfolio', access_level: 'view' }], audit_logs: [] };
+  await page.route('**/api/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    const method = route.request().method();
+    if (path === '/client-errors') { await route.fulfill({ status: 204 }); return; }
+    if (path === '/companies/company-other') { await route.fulfill({ status: 404, json: { message: 'company not found' } }); return; }
+    if (method === 'PUT' && path.startsWith('/partnerships/')) {
+      writes.push(path);
+      if (path.endsWith('/sharing-config')) { await route.fulfill({ status: 503, json: { message: 'Falha de teste no compartilhamento' } }); return; }
+      await route.fulfill({ json: { success: true, data: null } }); return;
+    }
+    if (method === 'POST' && path.endsWith('/accept')) { writes.push(path); partnership.status = 'active'; await route.fulfill({ json: { success: true, data: partnership } }); return; }
+    let data: unknown = [];
+    const user = { id: 'fake-user-id', email: 'qa@example.test', firstname: 'Ana', lastname: 'QA', role: 'user', functional_role: 'admin', permission: 'owner', account_type: 'individual', current_company_id: 'company-1' };
+    if (/^\/auth\/(refresh|switch-)/.test(path)) data = { access_token: 'synthetic-qa-token' };
+    if (path === '/auth/me') data = user;
+    if (path === '/auth/companies') data = [{ id: 'company-1', type: 'company', company: { id: 'company-1', name: 'Imobiliária QA', type: 'imobiliaria', is_active: true, owner_id: user.id, members: [{ account_id: user.id, profile: 'owner' }] } }];
+    if (path === '/me/permissions') data = { functional_role: 'admin', profile: 'owner', permissions: [] };
+    if (path === '/settings/preferences') data = { consent: { terms_version: '1.0' } };
+    if (path === '/partnerships') data = [partnership];
+    await route.fulfill({ json: { success: true, data, meta: { total: Array.isArray(data) ? data.length : 1 } } });
+  });
+  return writes;
+}
+for (const width of [390, 1440]) {
+  test(`revisão: convite sem identidade e sem revisão do acordo ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const writes = await seed(page, 'pending');
+    await page.goto('/parceiros');
+    await expect(page.getByText('Empresa não identificada', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Gerenciar Acordo', exact: true })).toHaveCount(0);
+    await expect(page.getByText('60/40', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Aceitar', exact: true }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `../docs/diagnostics/evidence/2026-09-27-parcerias/convite-${width}.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Aceitar', exact: true }).click();
+    await expect.poll(() => writes).toContain('/partnerships/partnership-qa/accept');
+  });
+  test(`revisão: gravação parcial do acordo ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const writes = await seed(page, 'active');
+    await page.goto('/parceiros');
+    await page.getByRole('button', { name: 'Gerenciar Acordo', exact: true }).click();
+    const panel = page.getByRole('dialog');
+    await panel.getByRole('button', { name: /Salvar/ }).click();
+    await expect(page.getByText('Falha de teste no compartilhamento')).toBeVisible();
+    expect(writes).toEqual(['/partnerships/partnership-qa/financial-config', '/partnerships/partnership-qa/sharing-config']);
+    await expect(panel).toBeVisible();
+  });
+}

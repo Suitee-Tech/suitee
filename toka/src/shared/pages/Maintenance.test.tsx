@@ -133,7 +133,7 @@ function openNewTicketModal() {
 /** Popover de contrato: campo é um botão com o texto "Opcional". */
 function selectContract() {
   fireEvent.click(screen.getByRole("button", { name: /Opcional/ }));
-  fireEvent.click(screen.getByText("CTR-2026-014 - locacao"));
+  fireEvent.click(screen.getByText("CTR-2026-014 · Vanessa Rodrigues Melo · Apartamento dos Ipês"));
 }
 
 /** Combobox do imóvel (PropertyPicker). */

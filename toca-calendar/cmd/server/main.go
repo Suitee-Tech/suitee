@@ -60,6 +60,12 @@ func main() {
 	// Setup services
 	apptService := services.NewAppointmentService(apptRepo, eventBus)
 
+	if rb != nil {
+		if err := rb.SubscribeWithQueue("toca-calendar.inspection.calendar_changed", "inspection.calendar_changed", services.NewInspectionCalendarHandler(apptRepo)); err != nil {
+			log.Fatalf("Failed to subscribe inspection calendar sync: %v", err)
+		}
+	}
+
 	// Setup Router
 	r := handlers.SetupRouter(cfg, apptService)
 	r.Use(pkgmw.RequestID())

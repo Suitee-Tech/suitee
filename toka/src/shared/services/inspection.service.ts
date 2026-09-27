@@ -29,6 +29,7 @@ export interface Inspection {
 }
 
 export interface CreateInspectionDTO {
+ time_zone?: string;
  property_id: string;
  contract_id: string;
  type: string;

@@ -23,7 +23,7 @@ const KIND_META: Record<LancamentoKind, { label: string; icon: typeof FileText; 
   charge: { label: "Cobrança", icon: FileText, bg: "bg-status-info-soft", text: "text-status-info" },
   commission: { label: "Comissão", icon: Briefcase, bg: "bg-primary-50", text: "text-primary-700" },
   transfer: { label: "Repasse", icon: Home, bg: "bg-status-warning-soft", text: "text-status-warning" },
-  royalty: { label: "Royalty", icon: Crown, bg: "bg-accent", text: "text-accent-foreground" },
+  royalty: { label: "Parceria", icon: Crown, bg: "bg-accent", text: "text-accent-foreground" },
   transaction: { label: "Caixa", icon: Wallet, bg: "bg-muted", text: "text-muted-foreground" },
 };
 

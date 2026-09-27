@@ -88,7 +88,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.getAll.mockResolvedValue({ data: [electrician, inspector, retired], meta: {} });
+  mocks.getAll.mockResolvedValue({ data: [electrician, inspector, retired], meta: { total: 3 } });
   mocks.getServiceTypes.mockResolvedValue({ data: ["Elétrica", "Vistoria"] });
   mocks.create.mockResolvedValue({ data: electrician });
 });
@@ -175,7 +175,7 @@ describe("SupplierPicker", () => {
       name: "João Santos",
       service_type: "Hidráulica",
       kind: "externo",
-      phone: "(11) 98888-1111",
+      phone: "11988881111",
       email: "",
       document: "",
       city: "",
@@ -254,4 +254,67 @@ describe("validateSupplierForm", () => {
     expect(validateSupplierForm(base)).toBeNull();
     expect(validateSupplierForm({ ...base, phone: "", email: "c@x.com" })).toBeNull();
   });
+});
+
+it("vistorias só oferecem profissionais ativos do tipo correspondente e preenchem o novo cadastro", async () => {
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><SupplierPicker value="" onChange={vi.fn()} inspectorsOnly label="Vistoriador" /></QueryClientProvider>);
+  await user.click(await screen.findByRole("combobox", { name: "Vistoriador" }));
+  expect(await screen.findByRole("option", { name: /Roberto Alves/ })).toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: /Carlos Silva/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: /Fornecedor Antigo/ })).not.toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: /Novo/ }));
+  expect(screen.getByLabelText("Tipo de serviço *")).toHaveValue("Vistoria");
+});
+
+it("aplica máscaras e impede envio de e-mail/documento inválidos mesmo com telefone válido", async () => {
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  renderPicker();
+  await user.click(await screen.findByRole("button", { name: /Novo/i }));
+  await user.type(screen.getByLabelText(/^Nome/), "Ana Parceira");
+  await user.type(screen.getByLabelText(/Tipo de serviço/), "Vistoria");
+  const phone = screen.getByLabelText("Telefone");
+  const document = screen.getByLabelText("CPF/CNPJ");
+  const email = screen.getByLabelText("E-mail");
+  await user.type(phone, "11988887777");
+  expect(phone).toHaveValue("(11) 98888-7777");
+  await user.type(document, "11111111111");
+  expect(document).toHaveValue("111.111.111-11");
+  await user.type(email, "ana@invalido");
+  await user.click(screen.getByRole("button", { name: /Cadastrar profissional/ }));
+  expect(mocks.create).not.toHaveBeenCalled();
+  expect(email).toHaveFocus();
+  expect(email).toHaveAttribute("aria-invalid", "true");
+  expect(document).toHaveAccessibleDescription("Informe um CPF ou CNPJ válido.");
+  await user.clear(email);
+  await user.type(email, "Ana@Example.com");
+  await user.clear(document);
+  await user.type(document, "52998224725");
+  expect(document).toHaveValue("529.982.247-25");
+  expect(document).toHaveAttribute("aria-invalid", "false");
+  await user.click(screen.getByRole("button", { name: /Cadastrar profissional/ }));
+  await waitFor(() => expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
+    phone: "11988887777", document: "52998224725", email: "ana@example.com",
+  })));
+});
+
+it("valida o contato ao sair do campo e aceita telefone fixo com CNPJ", async () => {
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  renderPicker();
+  await user.click(await screen.findByRole("button", { name: /Novo/i }));
+  await user.type(screen.getByLabelText(/^Nome/), "Empresa 123");
+  await user.type(screen.getByLabelText(/Tipo de serviço/), "Hidráulica");
+  const phone = screen.getByLabelText("Telefone");
+  await user.type(phone, "00999998888");
+  await user.tab();
+  expect(phone).toHaveAccessibleDescription("Informe um telefone válido com DDD.");
+  await user.clear(phone);
+  await user.type(phone, "1133334444");
+  expect(phone).toHaveValue("(11) 3333-4444");
+  await user.type(screen.getByLabelText("CPF/CNPJ"), "04252011000110");
+  expect(screen.getByLabelText("CPF/CNPJ")).toHaveValue("04.252.011/0001-10");
+  await user.click(screen.getByRole("button", { name: /Cadastrar profissional/ }));
+  await waitFor(() => expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ phone: "1133334444", document: "04252011000110", email: "" })));
 });
