@@ -257,6 +257,7 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 		if total > 1000 {
 			return fmt.Errorf("histórico de comissões de parceria excede o limite de revisão")
 		}
+		matched := 0
 		for _, old := range orders {
 			if old == nil || old.SourceRef["trigger"] != "contract.signed" {
 				continue
@@ -264,6 +265,12 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 			if old.AmountCents != amountCents {
 				return fmt.Errorf("comissão de parceria divergente: reconcilie o histórico antes de provisionar")
 			}
+			matched++
+		}
+		if matched > 1 {
+			return fmt.Errorf("comissões de parceria duplicadas: reconcilie o histórico antes de provisionar")
+		}
+		if matched == 1 {
 			return nil
 		}
 	}
