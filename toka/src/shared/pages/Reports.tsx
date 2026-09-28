@@ -285,9 +285,9 @@ function RC({ height, children }: { height: number; children: React.ReactElement
   const chart =
     dims && dims.w > 0 && dims.h > 0
       ? (() => {
-          const { type: Chart, props } = children;
-          return <Chart {...props} width={dims.w} height={dims.h} />;
-        })()
+        const { type: Chart, props } = children;
+        return <Chart {...props} width={dims.w} height={dims.h} />;
+      })()
       : null;
 
   return (
@@ -1021,7 +1021,7 @@ export function Reports() {
                     initial={{ opacity: 0, y: -4 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -4 }}
-                    className="absolute right-0 top-full mt-1 bg-card border border-border rounded-xl shadow-lg py-1 min-w-[140px] z-50"
+                    className="absolute right-0 top-full mt-1 bg-card border border-border rounded-xl shadow-lg py-1 min-w-35 z-50"
                   >
                     {PERIODS.map((p) => (
                       <Button
@@ -1068,7 +1068,7 @@ export function Reports() {
           </div>
         </div>
 
-        <div className="mt-4 -mb-[1px] flex gap-1 overflow-x-auto scrollbar-hide">
+        <div className="mt-4 -mb-px flex gap-1 overflow-x-auto scrollbar-hide">
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1277,8 +1277,8 @@ function OverviewTab({
               <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(value) => currency(Number(value))} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="receita" name="Receita" fill={COLORS.primary} radius={[4, 4, 0, 0]} className="cursor-pointer"  isAnimationActive={false} />
-              <Bar dataKey="despesa" name="Despesa" fill={COLORS.rose} radius={[4, 4, 0, 0]} className="cursor-pointer"  isAnimationActive={false} />
+              <Bar dataKey="receita" name="Receita" fill={COLORS.primary} radius={[4, 4, 0, 0]} className="cursor-pointer" isAnimationActive={false} />
+              <Bar dataKey="despesa" name="Despesa" fill={COLORS.rose} radius={[4, 4, 0, 0]} className="cursor-pointer" isAnimationActive={false} />
             </BarChart>
           </RC>
         </ChartCard>
@@ -1296,7 +1296,7 @@ function OverviewTab({
                 dataKey="value"
                 onClick={(entry: any) => onDrillDownPropertyType(entry.name)}
                 className="cursor-pointer"
- isAnimationActive={false}>
+                isAnimationActive={false}>
                 {propertyTypeData.map((_: any, i: number) => (
                   <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                 ))}
@@ -1328,7 +1328,7 @@ function OverviewTab({
                 contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
                 formatter={(value, name) => [name === "valor" ? currency(Number(value)) : value, name === "valor" ? "Valor" : "Quantidade"]}
               />
-              <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]}  isAnimationActive={false} />
+              <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]} isAnimationActive={false} />
             </BarChart>
           </RC>
         </ChartCard>
@@ -1488,14 +1488,14 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
               <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Area type="monotone" dataKey="vendas" name="Vendas" stroke={COLORS.primary} fill="url(#gradVendas)" strokeWidth={2}  isAnimationActive={false} />
-              <Area type="monotone" dataKey="locacoes" name="Locações" stroke={COLORS.emerald} fill="url(#gradLocacoes)" strokeWidth={2}  isAnimationActive={false} />
+              <Area type="monotone" dataKey="vendas" name="Vendas" stroke={COLORS.primary} fill="url(#gradVendas)" strokeWidth={2} isAnimationActive={false} />
+              <Area type="monotone" dataKey="locacoes" name="Locações" stroke={COLORS.emerald} fill="url(#gradLocacoes)" strokeWidth={2} isAnimationActive={false} />
             </AreaChart>
           </RC>
         </ChartCard>
 
         <ChartCard title="Imóveis por Status" subtitle="Distribuição do portfolio" delay={0.15}>
-          <div className="flex h-[300px] items-center justify-center">
+          <div className="flex h-75 items-center justify-center">
             <Donut data={propertyStatusData} colors={PIE_COLORS} />
           </div>
         </ChartCard>
@@ -1509,8 +1509,8 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
             <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000000).toFixed(1)}M`} />
             <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar dataKey="valorVendas" name="Volume Vendas" fill={COLORS.primary} radius={[4, 4, 0, 0]}  isAnimationActive={false} />
-            <Bar dataKey="valorLocacoes" name="Volume Locações" fill={COLORS.teal} radius={[4, 4, 0, 0]}  isAnimationActive={false} />
+            <Bar dataKey="valorVendas" name="Volume Vendas" fill={COLORS.primary} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+            <Bar dataKey="valorLocacoes" name="Volume Locações" fill={COLORS.teal} radius={[4, 4, 0, 0]} isAnimationActive={false} />
           </BarChart>
         </RC>
       </ChartCard>
@@ -1531,7 +1531,7 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
       </div>
 
       <ChartCard title="Distribuição por Tipo de Imóvel" subtitle="Segmentação do portfólio" delay={0.25}>
-        <div className="flex h-[280px] items-center justify-center">
+        <div className="flex h-70 items-center justify-center">
           <Donut data={propertyTypeData} colors={PIE_COLORS} />
         </div>
       </ChartCard>
@@ -1648,7 +1648,7 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
                 paddingAngle={3}
                 dataKey="value"
                 label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
- isAnimationActive={false}>
+                isAnimationActive={false}>
                 {leadSourceData.map((_: any, i: number) => (
                   <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                 ))}
@@ -1679,8 +1679,8 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
               formatter={(v, name) => [name === "valor" ? currency(Number(v)) : v, name === "valor" ? "Valor" : "Quantidade"]}
             />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]}  isAnimationActive={false} />
-            <Bar dataKey="valor" name="Valor" fill={COLORS.emerald} radius={[0, 4, 4, 0]}  isAnimationActive={false} />
+            <Bar dataKey="qtd" name="Quantidade" fill={COLORS.primary} radius={[0, 4, 4, 0]} isAnimationActive={false} />
+            <Bar dataKey="valor" name="Valor" fill={COLORS.emerald} radius={[0, 4, 4, 0]} isAnimationActive={false} />
           </BarChart>
         </RC>
       </ChartCard>
@@ -1708,7 +1708,7 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
                     <td className="px-5 py-3 text-right text-foreground">{count}</td>
                     <td className="px-5 py-3 text-right text-foreground">{pctVal.toFixed(1)}%</td>
                     <td className="px-5 py-3">
-                      <div className="h-2 bg-muted rounded-full overflow-hidden max-w-[200px]">
+                      <div className="h-2 bg-muted rounded-full overflow-hidden max-w-50">
                         <div className="h-full bg-primary-500 rounded-full" style={{ width: `${pctVal}%` }} />
                       </div>
                     </td>
@@ -1837,9 +1837,9 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
               <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
               <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Area type="monotone" dataKey="entradas" name="Entradas" stroke={COLORS.emerald} fill="url(#gradEntrada)" strokeWidth={2}  isAnimationActive={false} />
-              <Area type="monotone" dataKey="saidas" name="Saidas" stroke={COLORS.rose} fill="url(#gradSaida)" strokeWidth={2}  isAnimationActive={false} />
-              <Line type="monotone" dataKey="saldo" name="Saldo" stroke={COLORS.primary} strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 3, fill: COLORS.primary }}  isAnimationActive={false} />
+              <Area type="monotone" dataKey="entradas" name="Entradas" stroke={COLORS.emerald} fill="url(#gradEntrada)" strokeWidth={2} isAnimationActive={false} />
+              <Area type="monotone" dataKey="saidas" name="Saidas" stroke={COLORS.rose} fill="url(#gradSaida)" strokeWidth={2} isAnimationActive={false} />
+              <Line type="monotone" dataKey="saldo" name="Saldo" stroke={COLORS.primary} strokeWidth={2.5} strokeDasharray="6 3" dot={{ r: 3, fill: COLORS.primary }} isAnimationActive={false} />
             </AreaChart>
           </RC>
         </ChartCard>
@@ -1858,7 +1858,7 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
                 label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
                 onClick={(entry: any) => onDrillDownRevenueStatus(entry.name)}
                 className="cursor-pointer"
- isAnimationActive={false}>
+                isAnimationActive={false}>
                 {revenueByStatusData.map((entry: any, i: number) => (
                   <Cell key={i} fill={entry.fill} />
                 ))}
@@ -1877,9 +1877,9 @@ function FinanceTab({ analytics, prevAnalytics, showComparison, monthlyRevenueDa
             <YAxis tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
             <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v) => currency(Number(v))} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Line type="monotone" dataKey="receita" name="Receita" stroke={COLORS.emerald} strokeWidth={2.5} dot={{ r: 3 }}  isAnimationActive={false} />
-            <Line type="monotone" dataKey="despesa" name="Despesa" stroke={COLORS.rose} strokeWidth={2.5} dot={{ r: 3 }}  isAnimationActive={false} />
-            <Line type="monotone" dataKey="lucro" name="Lucro" stroke={COLORS.primary} strokeWidth={2.5} dot={{ r: 3 }}  isAnimationActive={false} />
+            <Line type="monotone" dataKey="receita" name="Receita" stroke={COLORS.emerald} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive={false} />
+            <Line type="monotone" dataKey="despesa" name="Despesa" stroke={COLORS.rose} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive={false} />
+            <Line type="monotone" dataKey="lucro" name="Lucro" stroke={COLORS.primary} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive={false} />
           </LineChart>
         </RC>
       </ChartCard>
@@ -1926,7 +1926,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
               {agent.avatar ? (
                 <MediaImage src={agent.avatar} alt={agent.name} className="w-11 h-11 rounded-full object-cover border border-border shrink-0" />
               ) : (
-                <div className="w-11 h-11 rounded-full bg-gradient-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-sm shrink-0">
+                <div className="w-11 h-11 rounded-full bg-linear-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-sm shrink-0">
                   {agent.name
                     .split(" ")
                     .map((n: string) => n[0])
@@ -1981,7 +1981,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
             </div>
 
             <div className="mt-3 h-1.5 bg-muted rounded-full overflow-hidden">
-              <div className="h-full rounded-full bg-gradient-to-r from-primary-500 to-emerald-500" style={{ width: `${Math.min(agent.conversionRate * 4, 100)}%` }} />
+              <div className="h-full rounded-full bg-linear-to-r from-primary-500 to-emerald-500" style={{ width: `${Math.min(agent.conversionRate * 4, 100)}%` }} />
             </div>
           </motion.div>
         ))}
@@ -2057,7 +2057,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
                         {agent.avatar ? (
                           <MediaImage src={agent.avatar} alt={agent.name} className="w-8 h-8 rounded-full object-cover border border-border shrink-0" />
                         ) : (
-                          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-xs shrink-0">
+                          <div className="w-8 h-8 rounded-full bg-linear-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-xs shrink-0">
                             {agent.name
                               .split(" ")
                               .map((n: string) => n[0])
