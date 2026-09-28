@@ -54,29 +54,22 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 		return nil
 	}
 	p := in.Payload
-	if p.PropertyID == "" {
-		return nil
-	}
-
-	ownerTenant, err := h.crossRepo.PropertyOwnerTenant(ctx, p.PropertyID)
+	pf, ownerTenant, err := repository.ResolveDealPartnership(ctx, h.crossRepo, p.DealID, p.PropertyID, p.TenantID)
 	if err != nil {
-		log.Printf("[WARN] cross-company: failed to resolve owner tenant for property %s: %v", p.PropertyID, err)
-		return fmt.Errorf("cross-company owner lookup for property %s: %w", p.PropertyID, err)
-	}
-	if ownerTenant == "" || ownerTenant == p.TenantID {
-		return nil
-	}
-
-	pf, err := h.crossRepo.ActivePartnershipBetween(ctx, ownerTenant, p.TenantID)
-	if err != nil {
-		log.Printf("[WARN] cross-company: failed to look up partnership between %s and %s: %v", ownerTenant, p.TenantID, err)
-		return fmt.Errorf("cross-company partnership lookup between %s and %s: %w", ownerTenant, p.TenantID, err)
+		return fmt.Errorf("condições financeiras da parceria: %w", err)
 	}
 	if pf == nil {
 		log.Printf("[INFO] cross-company deal %s (owner=%s, closer=%s) has no active partnership — no split applied", p.DealID, ownerTenant, p.TenantID)
 		return nil
 	}
 
+	fees, err := partnershipFees(pf, ownerTenant, p.TenantID)
+	if err != nil {
+		return err
+	}
+	if len(fees) > 0 && (h.partnerRoyaltyService == nil || in.CrossCompany == nil) {
+		return fmt.Errorf("serviço de obrigações de parceria obrigatório para as taxas")
+	}
 	dealValueCents := valueobjects.NewMoneyFromFloat(p.Value).Cents()
 	commissionCents := valueobjects.NewMoney(dealValueCents).Percentage(p.CommissionPct).Cents()
 	ownerPct, closingPct := pf.EffectiveCommissionModel()
@@ -106,6 +99,16 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 		}
 	}
 
+	for _, fee := range fees {
+		sourceID := events.DeriveNotificationID("partnership_fixed_fee", pf.ID, p.DealID, fee.Kind)
+		obligation, err := h.partnerRoyaltyService.CreateFromEvent(ctx, sourceID, pf.ID, p.DealID, p.ContractID, fee.PayerTenant, fee.PayeeTenant, float64(fee.AmountCents)/100, 100, fee.Kind)
+		if err != nil {
+			return fmt.Errorf("provisionar %s: %w", fee.Label, err)
+		}
+		if obligation == nil {
+			return fmt.Errorf("taxa de parceria não persistida")
+		}
+	}
 	if ownerShareCents > 0 {
 		if err := h.writeOwnerShare(ctx, in.EventID, p.ContractID, p.DealID, ownerTenant, commissionCents, ownerPct); err != nil {
 			return fmt.Errorf("cross-company owner share for partnership %s: %w", pf.ID, err)
@@ -115,6 +118,9 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 	// Publish the settlement only after every monetary write succeeded. The
 	// payout step must never observe a share that failed to reach the ledger.
 	if in.CrossCompany != nil {
+		if len(fees) > 0 {
+			in.CrossCompany.FeePayerTenant = fees[0].PayerTenant
+		}
 		in.CrossCompany.PartnershipID = pf.ID
 		in.CrossCompany.RecipientTenant = ownerTenant
 		in.CrossCompany.OwnerPercentage = ownerPct
@@ -141,11 +147,11 @@ func (h *CrossCompanyHandler) writeOwnerShare(ctx context.Context, eventID, cont
 	if ownerShareCents <= 0 {
 		return nil
 	}
-	desc := fmt.Sprintf("Comissão parceria (empresa captadora — %.1f%%)", ownerPct)
+	desc := fmt.Sprintf("Comissão parceria (empresa parceira de origem — %.1f%%)", ownerPct)
 	tx := transaction.New(contractID, transaction.TypeComissao, desc, float64(ownerShareCents)/100.0, time.Now(), ownerTenant)
 	tx.Category = "Comissão Parceria"
-	sourceEventID := events.DeriveNotificationID(eventID, "cross_company_owner_share", contractID, dealID, ownerTenant)
-	if err := h.txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {
+	tx.DealID = dealID
+	if err := h.txService.createPartnershipShare(ctx, tx); err != nil {
 		log.Printf("[WARN] cross-company: failed to record owner-company commission share for deal %s tenant %s: %v", dealID, ownerTenant, err)
 		return err
 	}

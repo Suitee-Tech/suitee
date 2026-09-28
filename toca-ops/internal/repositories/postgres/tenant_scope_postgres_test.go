@@ -45,7 +45,9 @@ func TestOpsP0TenantIsolation(t *testing.T) {
 	}
 
 	if _, err := db.ExecContext(ctx, `
-		CREATE SCHEMA IF NOT EXISTS ops;
+		CREATE SCHEMA IF NOT EXISTS events;
+ CREATE TABLE IF NOT EXISTS events.outbox_events(id uuid DEFAULT gen_random_uuid() PRIMARY KEY, tenant_id uuid, event_name text NOT NULL, payload jsonb NOT NULL, status text NOT NULL);
+ CREATE SCHEMA IF NOT EXISTS ops;
 		CREATE TABLE IF NOT EXISTS ops.inspections (
 			id UUID PRIMARY KEY, tenant_id UUID NOT NULL, metadata JSONB NOT NULL,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

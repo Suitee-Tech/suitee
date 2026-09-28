@@ -1,5 +1,9 @@
 import api from "./api";
 
+export function isInspectorService(serviceType: string): boolean {
+  return /^(vistoria|vistorias|vistoriador|vistoriadora)$/i.test(serviceType.trim());
+}
+
 /**
  * Tipo de prestador: externo (terceirizado) ou interno (equipe da imobiliária).
  */
@@ -61,7 +65,7 @@ class SupplierService {
     limit?: number;
     offset?: number;
   }) {
-    const response = await api.get<{ data: Supplier[]; meta: unknown }>(this.baseUrl, { params });
+    const response = await api.get<{ data: Supplier[]; meta: { total?: number; limit?: number } }>(this.baseUrl, { params });
     return response.data;
   }
 

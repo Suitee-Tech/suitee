@@ -1,0 +1,11 @@
+TypeScript: passou.
+Fronteiras por AST: passou.
+Qualidade hooks/JSX: passou, 489 ocorrências legadas sem aumento; zero violações de ordem de hooks.
+Design system: passou, zero regressões.
+Testes de tooling: 3 passaram.
+Classificação E2E: 15 specs CI, 0 diferidas, 5 full-stack.
+Documentação: 198 Markdown, 619 rotas, 136 vínculos de eventos.
+Build de produção: passou, JavaScript inicial 344,4 KiB gzip.
+Graphify: extração AST concluída.
+Runtime: Node 26.3.1; Node 24.18.0 fixado no projeto ainda pendente.
+Launcher pnpm lint: fetch failed; todos os comandos internos executados diretamente e aprovados.

@@ -1,4 +1,4 @@
-import { useParams, useNavigate } from "react-router";
+import { useParams, useNavigate, useSearchParams } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import {
   AlertCircle,
@@ -66,7 +66,8 @@ export function ContractDetails() {
   const [planLoading, setPlanLoading] = useState(false);
   const [documents, setDocuments] = useState<DocumentDTO[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"geral" | "locacao" | "financeiro" | "assinatura" | "documentos">("geral");
+  const [searchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<"geral" | "locacao" | "financeiro" | "assinatura" | "documentos">(() => searchParams.get("aba") === "locacao" ? "locacao" : "geral");
   const [showBillingPlanWizard, setShowBillingPlanWizard] = useState(false);
   const [showAddDoc, setShowAddDoc] = useState(false);
   const [addingDoc, setAddingDoc] = useState(false);

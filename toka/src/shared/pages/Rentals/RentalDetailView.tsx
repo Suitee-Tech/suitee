@@ -1,3 +1,6 @@
+import { contractLabel } from "../../contracts/contractLabel";
+import { RentalInspectionsPanel } from "../../components/ContractRentalTab";
+import { useConfirmAction } from "../../hooks/useConfirmAction";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -142,7 +145,7 @@ export interface RentalDetailViewProps {
  setAuditChargeId: Dispatch<SetStateAction<string | null>>;
  handleMarkAsPaid: (chargeId: string) => void | Promise<void>;
  handleViewChargeReceipt: (chargeId: string) => void;
- handleSendChargeReminder: (chargeId: string, options?: { skipConfirm?: boolean }) => void;
+ handleSendChargeReminder: (chargeId: string, options?: { skipConfirm?: boolean }) => void | Promise<unknown>;
  realTransfers: any[];
  repasses: any[];
  filteredRepasses: any[];
@@ -250,6 +253,7 @@ export function RentalDetailView({
  handleApproveRepasse,
  handleProcessRepasse,
 }: RentalDetailViewProps) {
+ const { confirmAction, confirmationDialog } = useConfirmAction();
  const renderTabGeral = () => (
  <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -550,13 +554,14 @@ export function RentalDetailView({
      toast.message("Nenhuma cobrança em atraso elegível para lembrete.");
      return;
    }
-   const ok = typeof window !== 'undefined'
-     ? window.confirm(`Disparar lembrete para ${overdue.length} cobrança(s) em atraso?`)
-     : true;
-   if (!ok) return;
-   // Bulk dispatch: pass skipConfirm so we don't show the 24h prompt for
-   // each one. Operators expect a single confirm before the batch starts.
-   overdue.forEach((c) => handleSendChargeReminder(c.id, { skipConfirm: true }));
+   const remaining = new Set(overdue.map(charge => charge.id));
+   confirmAction(`Disparar lembrete para ${overdue.length} cobrança(s) em atraso?`, async () => {
+     const results = await Promise.allSettled([...remaining].map(async id => {
+       await handleSendChargeReminder(id, { skipConfirm: true });
+       remaining.delete(id);
+     }));
+     if (results.some(result => result.status === "rejected")) throw new Error("Alguns lembretes falharam. Tente novamente para reenviar apenas os pendentes.");
+   }, { title: "Enviar lembretes", confirmLabel: "Enviar" });
  }}
  ><Send className="w-4 h-4" /> Enviar Lembrete</Button>
  <Button onClick={() => setActiveModal('novaCobranca')}><Plus className="w-4 h-4" /> Nova Cobrança</Button>
@@ -1092,6 +1097,8 @@ export function RentalDetailView({
 
  // ====== DETAIL VIEW (with tabs) ======
  return (
+ <>
+ {confirmationDialog}
  <div className="flex-1 overflow-y-auto bg-muted p-6 lg:p-8">
  <div className="max-w-6xl mx-auto space-y-6">
  {/* Breadcrumb */}
@@ -1100,7 +1107,7 @@ export function RentalDetailView({
  <span>/</span>
  <Button variant="link" size="sm" onClick={() => setView('list')} className="h-auto p-0">Contratos Ativos</Button>
  <span>/</span>
- <span className="text-foreground font-medium">{selectedContract.id}</span>
+ <span className="text-foreground font-medium">{contractLabel(selectedContract)}</span>
  </div>
 
  {/* Header */}
@@ -1108,7 +1115,7 @@ export function RentalDetailView({
  <div>
  <Button variant="ghost" size="sm" onClick={() => setView('list')} className="mb-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Voltar</Button>
  <div className="flex items-center gap-3">
- <h1 className="text-2xl font-bold text-foreground">{selectedContract.id}</h1>
+ <h1 className="text-2xl font-bold text-foreground">{selectedContract.display_id || "Contrato de locação"}</h1>
  <span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-[11px] font-bold uppercase tracking-wider rounded-md border border-status-ok/20 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> {selectedContract.status === ContractStatus.ACTIVE ? 'Ativo' : 'Encerrado'}</span>
  </div>
  <p className="text-sm text-muted-foreground mt-1">{selectedContract.client} - {selectedContract.property_title}</p>
@@ -1135,6 +1142,8 @@ export function RentalDetailView({
  </div>
  </div>
 
+ <Button asChild variant="outline"><Link to={`/manutencao?contrato=${encodeURIComponent(selectedContract.id)}`}>Nova manutenção deste contrato</Link></Button>
+
  {/* Tabs */}
  <div className="flex bg-card border border-border rounded-xl p-1 shadow-sm overflow-x-auto">
  {DETAIL_TABS.map(tab => (
@@ -1160,8 +1169,10 @@ export function RentalDetailView({
  {detailTab === 'contas' && renderTabContas()}
  {detailTab === 'cobrancas' && renderTabCobrancas()}
  {detailTab === 'repasses' && renderTabRepasses()}
+ {detailTab === 'vistorias' && <RentalInspectionsPanel contract={selectedContract} />}
  {detailTab === 'documentos' && <DocumentsTab contract={selectedContract} />}
  </div>
  </div>
+ </>
  );
 }

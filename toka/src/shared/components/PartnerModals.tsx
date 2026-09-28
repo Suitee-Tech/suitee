@@ -1,15 +1,11 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   AlertCircle,
   Building2,
   Handshake,
-  History,
   Loader2,
   MapPin,
-  Percent,
   Search,
-  Share2,
-  ShieldCheck,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -18,36 +14,26 @@ import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import {
   partnershipService,
+  effectiveFinancial,
+  grantFrom,
+  counterpart,
+  type AgreementChange,
+  type SharingGrant,
   type Partnership,
   type PartnershipType,
   type FinancialConfig,
   type SharingConfig,
   type RoyaltyBase,
-  type Permission,
   type PermissionScope,
-  type AccessLevel,
   type CompanyLookup,
 } from "../services/partnership.service";
 import { isValidCnpj, parseCnpj } from "../utils/masks";
 import { DocumentInput } from "../ui/document-input";
 import { MoneyInput } from "../ui/money-input";
+import { useConfirmAction } from "../hooks/useConfirmAction";
+import { Input } from "../ui/input";
+import { useAuth } from "../context/AuthContext";
 import { PercentInput } from "../ui/percent-input";
-
-const EMPTY_CONFIG: FinancialConfig = {
-  royalty_percentage: 0,
-  admin_fee: 0,
-  transaction_fee: 0,
-  commission_split: "",
-  royalty_base: "gross_commission",
-  commission_model: { owner_company_pct: 50, closing_company_pct: 50 },
-};
-
-const EMPTY_SHARING: SharingConfig = {
-  share_owner_contact: false,
-  allow_co_brokering: false,
-  shared_property_types: [],
-  shared_regions: [],
-};
 
 const ROYALTY_BASE_OPTIONS: { value: RoyaltyBase; label: string }[] = [
   { value: "gross_commission", label: "Comissão bruta" },
@@ -82,12 +68,19 @@ function LabeledInput({
 }) {
   // Bridge string state <-> number for the masked inputs, preserving the
   // external (v: string) => void contract so call sites stay unchanged.
+  const inputId = useId();
   const numValue = value === "" ? undefined : Number(value);
   return (
     <div>
-      <label className="block text-xs font-medium text-foreground mb-1">{label}</label>
+      <label
+        htmlFor={inputId}
+        className="block text-xs font-medium text-foreground mb-1"
+      >
+        {label}
+      </label>
       {type === "percent" ? (
         <PercentInput
+          id={inputId}
           value={numValue}
           onChange={(v) => onChange(v == null ? "" : String(v))}
           placeholder={placeholder}
@@ -96,6 +89,7 @@ function LabeledInput({
         />
       ) : type === "money" ? (
         <MoneyInput
+          id={inputId}
           withSymbol
           value={numValue}
           onChange={(v) => onChange(v == null ? "" : String(v))}
@@ -105,6 +99,7 @@ function LabeledInput({
         />
       ) : (
         <input
+          id={inputId}
           type={type}
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -122,7 +117,11 @@ interface NovoParceiroModalProps {
   onCreated: () => void;
 }
 
-export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps) {
+export function NovoParceiroModal({
+  onClose,
+  onCreated,
+}: NovoParceiroModalProps) {
+  const { user } = useAuth();
   const [cnpj, setCnpj] = useState("");
   const [searching, setSearching] = useState(false);
   const [found, setFound] = useState<CompanyLookup | null>(null);
@@ -133,6 +132,7 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
     royaltyPercentage: "",
     adminFee: "",
     transactionFee: "",
+    feePayer: "" as NonNullable<FinancialConfig["fee_payer"]> | "",
     ownerCompanyPct: "50",
     closingCompanyPct: "50",
   });
@@ -160,7 +160,8 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
         setLookupError("Nenhuma empresa encontrada para este CNPJ.");
       } else {
         setLookupError(
-          error?.response?.data?.message ?? "Não foi possível buscar a empresa.",
+          error?.response?.data?.message ??
+            "Não foi possível buscar a empresa.",
         );
       }
     } finally {
@@ -169,13 +170,29 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
   };
 
   const handleSubmit = async () => {
-    if (!found) return;
+    if (!found || saving) return;
+    if (found.id === user?.current_company_id || !found.is_active) {
+      toast.error("Escolha outra empresa ativa.");
+      return;
+    }
+    if (Math.abs(commissionSum - 100) > 0.01) {
+      toast.error("A divisão da comissão deve somar 100%.");
+      return;
+    }
+    if (
+      (Number(form.adminFee) > 0 || Number(form.transactionFee) > 0) &&
+      !form.feePayer
+    ) {
+      toast.error("Defina quem paga as taxas da parceria.");
+      return;
+    }
     setSaving(true);
     try {
       await partnershipService.create({
         target_id: found.id,
         type: form.type,
         financial_config: {
+          fee_payer: form.feePayer || undefined,
           royalty_percentage: Number(form.royaltyPercentage) || 0,
           admin_fee: Number(form.adminFee) || 0,
           transaction_fee: Number(form.transactionFee) || 0,
@@ -193,7 +210,9 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
       onCreated();
       onClose();
     } catch (error: any) {
-      toast.error(error?.response?.data?.message ?? "Não foi possível enviar o convite.");
+      toast.error(
+        error?.response?.data?.message ?? "Não foi possível enviar o convite.",
+      );
     } finally {
       setSaving(false);
     }
@@ -202,16 +221,27 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
   const typeNoun = form.type === "franchise" ? "franquia" : "parceria";
 
   return (
-    <Sheet open onOpenChange={(next) => { if (!next) onClose(); }}>
-      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-lg flex flex-col">
+    <Sheet
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <SheetContent
+        side="right"
+        className="w-full gap-0 p-0 sm:max-w-lg flex flex-col"
+      >
         <div className="bg-card px-6 py-4 border-b border-border flex items-center gap-3 flex-shrink-0 pr-12">
           <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
             <Handshake className="w-5 h-5" />
           </div>
           <div>
-            <SheetTitle className="text-lg font-bold text-foreground">Convidar Parceiro</SheetTitle>
+            <SheetTitle className="text-lg font-bold text-foreground">
+              Convidar Parceiro
+            </SheetTitle>
             <SheetDescription className="text-sm">
-              Busque a empresa pelo CNPJ e envie um convite de parceria ou franquia.
+              Busque a empresa pelo CNPJ e envie um convite de parceria ou
+              franquia.
             </SheetDescription>
           </div>
         </div>
@@ -245,7 +275,9 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
               </Button>
             </div>
             {cnpj.length > 0 && !cnpjValid && (
-              <p className="text-[11px] text-status-critical mt-1">CNPJ inválido.</p>
+              <p className="text-[11px] text-status-critical mt-1">
+                CNPJ inválido.
+              </p>
             )}
             {lookupError && (
               <p className="text-xs text-status-critical mt-2 flex items-center gap-1.5">
@@ -260,9 +292,13 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
                 <Building2 className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <p className="text-sm font-bold text-foreground truncate">{found.name}</p>
+                <p className="text-sm font-bold text-foreground truncate">
+                  {found.name}
+                </p>
                 {found.legal_name && found.legal_name !== found.name && (
-                  <p className="text-xs text-muted-foreground truncate">{found.legal_name}</p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {found.legal_name}
+                  </p>
                 )}
                 <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1">
                   <MapPin className="w-3 h-3" />{" "}
@@ -285,14 +321,22 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
                   Tipo de vínculo *
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {([
-                    { value: "partner" as PartnershipType, label: "Imobiliária Parceira" },
-                    { value: "franchise" as PartnershipType, label: "Franquia" },
-                  ]).map((opt) => (
+                  {[
+                    {
+                      value: "partner" as PartnershipType,
+                      label: "Imobiliária Parceira",
+                    },
+                    {
+                      value: "franchise" as PartnershipType,
+                      label: "Franquia",
+                    },
+                  ].map((opt) => (
                     <button
                       key={opt.value}
                       type="button"
-                      onClick={() => setForm((f) => ({ ...f, type: opt.value }))}
+                      onClick={() =>
+                        setForm((f) => ({ ...f, type: opt.value }))
+                      }
                       className={
                         "px-3 py-2.5 rounded-xl border text-sm font-medium transition-all " +
                         (form.type === opt.value
@@ -315,43 +359,59 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
                     label="Royalty (%)"
                     type="percent"
                     value={form.royaltyPercentage}
-                    onChange={(v) => setForm((f) => ({ ...f, royaltyPercentage: v }))}
+                    onChange={(v) =>
+                      setForm((f) => ({ ...f, royaltyPercentage: v }))
+                    }
                   />
                   <LabeledInput
-                    label="Taxa Adm. (%)"
-                    type="percent"
+                    label="Taxa administrativa (R$)"
+                    type="money"
                     value={form.adminFee}
                     onChange={(v) => setForm((f) => ({ ...f, adminFee: v }))}
                   />
                   <LabeledInput
-                    label="Comissão Captadora (%)"
+                    label="Comissão da parceira de origem (%)"
                     type="percent"
                     value={form.ownerCompanyPct}
-                    onChange={(v) => setForm((f) => ({ ...f, ownerCompanyPct: v }))}
+                    onChange={(v) =>
+                      setForm((f) => ({ ...f, ownerCompanyPct: v }))
+                    }
                   />
                   <LabeledInput
                     label="Comissão Fechamento (%)"
                     type="percent"
                     value={form.closingCompanyPct}
-                    onChange={(v) => setForm((f) => ({ ...f, closingCompanyPct: v }))}
+                    onChange={(v) =>
+                      setForm((f) => ({ ...f, closingCompanyPct: v }))
+                    }
                   />
                   <LabeledInput
                     label="Taxa por Transação"
                     type="money"
                     value={form.transactionFee}
-                    onChange={(v) => setForm((f) => ({ ...f, transactionFee: v }))}
+                    onChange={(v) =>
+                      setForm((f) => ({ ...f, transactionFee: v }))
+                    }
                   />
                 </div>
+                {(Number(form.adminFee) > 0 ||
+                  Number(form.transactionFee) > 0) && (
+                  <FeePayerSelect
+                    value={form.feePayer}
+                    onChange={(v) => setForm((f) => ({ ...f, feePayer: v }))}
+                  />
+                )}
                 {commissionSum !== 100 && (
                   <p className="text-[11px] text-status-warning mt-1.5">
-                    A soma das comissões é {commissionSum}%. O ideal é que somem 100%.
+                    A soma das comissões é {commissionSum}%. O ideal é que somem
+                    100%.
                   </p>
                 )}
               </div>
 
               <p className="text-[11px] text-muted-foreground">
-                Um convite será enviado ao administrador da empresa. A {typeNoun} é criada quando o
-                convite for aceito.
+                Um convite será enviado ao administrador da empresa. A{" "}
+                {typeNoun} é criada quando o convite for aceito.
               </p>
             </>
           )}
@@ -361,7 +421,19 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
           <Button variant="outline" onClick={onClose} className="flex-1">
             Cancelar
           </Button>
-          <Button onClick={handleSubmit} disabled={!found || saving} className="flex-1">
+          <Button
+            onClick={handleSubmit}
+            disabled={
+              !found ||
+              saving ||
+              Math.abs(commissionSum - 100) > 0.01 ||
+              ((Number(form.adminFee) > 0 || Number(form.transactionFee) > 0) &&
+                !form.feePayer) ||
+              !found.is_active ||
+              found.id === user?.current_company_id
+            }
+            className="flex-1"
+          >
             {saving && <Loader2 className="w-4 h-4 animate-spin" />}
             Enviar Convite
           </Button>
@@ -374,381 +446,667 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
 interface GerenciarAcordoModalProps {
   partnership: Partnership;
   partnerName: string;
+  companyId: string;
   canEdit: boolean;
   onClose: () => void;
   onUpdated: () => void;
 }
+const actionLabels: Record<string, string> = {
+  created: "Convite enviado",
+  accept: "Convite aceito",
+  save: "Compartilhamento atualizado",
+  reject: "Convite recusado",
+  cancel: "Convite cancelado",
+  suspend: "Parceria suspensa",
+  terminate: "Parceria encerrada",
+  accept_financial: "Proposta financeira aceita",
+  reject_financial: "Proposta financeira recusada",
+};
 
-const PERMISSION_TOGGLES: {
-  scope: PermissionScope;
-  access_level: AccessLevel;
-  label: string;
-}[] = [
-  { scope: "shared_portfolio", access_level: "view", label: "Portfólio compartilhado — visualizar" },
-  { scope: "leads", access_level: "view", label: "Leads — visualizar" },
-];
-
-const hasPermission = (perms: Permission[], scope: PermissionScope, level: AccessLevel) =>
-  perms.some((p) => p.scope === scope && p.access_level === level);
-
+function GrantSummary({ grant }: { grant: SharingGrant }) {
+  return (
+    <div className="space-y-1 text-label">
+      <p>
+        Portfólio:{" "}
+        {grant.permissions.some((p) => p.scope === "shared_portfolio")
+          ? "Compartilhado"
+          : "Não compartilhado"}
+      </p>
+      <p>
+        Leads:{" "}
+        {grant.permissions.some((p) => p.scope === "leads")
+          ? "Compartilhados"
+          : "Não compartilhados"}
+      </p>
+      <p>
+        Contato de proprietários:{" "}
+        {grant.sharing_config.share_owner_contact ? "Visível" : "Oculto"}
+      </p>
+      <p>
+        Contato de leads:{" "}
+        {grant.sharing_config.share_lead_contact ? "Visível" : "Oculto"}
+      </p>
+      <p>
+        Co-corretagem:{" "}
+        {grant.sharing_config.allow_co_brokering
+          ? "Permitida"
+          : "Não permitida"}
+      </p>
+      <p>
+        Tipos:{" "}
+        {grant.sharing_config.shared_property_types
+          ?.map(
+            (t) => PROPERTY_TYPE_OPTIONS.find((o) => o.value === t)?.label ?? t,
+          )
+          .join(", ") || "Todos"}
+      </p>
+      <p>
+        Regiões: {grant.sharing_config.shared_regions?.join(", ") || "Todas"}
+      </p>
+    </div>
+  );
+}
+function FinancialSummary({ config: rawConfig }: { config: FinancialConfig }) {
+  const config = effectiveFinancial(rawConfig);
+  return (
+    <div className="space-y-1 text-label">
+      <p>
+        Divisão da comissão (parceira de origem / fechamento):{" "}
+        {config.commission_model
+          ? `${config.commission_model.owner_company_pct}% / ${config.commission_model.closing_company_pct}%`
+          : config.commission_split || "50% / 50%"}
+      </p>
+      <p>
+        Royalties: {config.royalty_percentage}% sobre{" "}
+        {ROYALTY_BASE_OPTIONS.find(
+          (o) => o.value === (config.royalty_base || "gross_commission"),
+        )?.label.toLowerCase()}
+      </p>
+      <p>
+        Taxa administrativa:{" "}
+        {Number(config.admin_fee).toLocaleString("pt-BR", {
+          style: "currency",
+          currency: "BRL",
+        })}
+      </p>
+      <p>
+        Taxa por transação:{" "}
+        {Number(config.transaction_fee).toLocaleString("pt-BR", {
+          style: "currency",
+          currency: "BRL",
+        })}
+      </p>
+      {(config.admin_fee > 0 || config.transaction_fee > 0) && (
+        <p className="text-caption">
+          {config.fee_payer
+            ? FEE_PAYER_LABELS[config.fee_payer]
+            : "Responsável pelas taxas não definido. Solicite a revisão das condições."}{" "}
+          · Valores fixos por negócio, cobrados separadamente na assinatura.
+        </p>
+      )}
+    </div>
+  );
+}
 export function GerenciarAcordoModal({
-  partnership,
+  partnership: p,
   partnerName,
+  companyId,
   canEdit,
   onClose,
   onUpdated,
 }: GerenciarAcordoModalProps) {
+  const [config, setConfig] = useState<FinancialConfig>(
+    effectiveFinancial(p.financial_config),
+  );
+  const [grant, setGrant] = useState<SharingGrant>(() =>
+    grantFrom(p, companyId),
+  );
+  const [region, setRegion] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [config, setConfig] = useState<FinancialConfig>(() => {
-    const fc = partnership.financial_config ?? EMPTY_CONFIG;
-    return {
-      ...EMPTY_CONFIG,
-      ...fc,
-      commission_model: fc.commission_model ?? EMPTY_CONFIG.commission_model,
-    };
-  });
-  const [sharing, setSharing] = useState<SharingConfig>(() => ({
-    ...EMPTY_SHARING,
-    ...(partnership.sharing_config ?? {}),
-  }));
-  const [permissions, setPermissions] = useState<Permission[]>(partnership.permissions ?? []);
-  const [regionInput, setRegionInput] = useState("");
-  const auditLogs = partnership.audit_logs ?? [];
-
-  const toggleSharedType = (value: string) =>
-    setSharing((s) => ({
-      ...s,
-      shared_property_types: s.shared_property_types.includes(value)
-        ? s.shared_property_types.filter((t) => t !== value)
-        : [...s.shared_property_types, value],
+  const { confirmAction, confirmationDialog } = useConfirmAction();
+  const receiving = grantFrom(p, counterpart(p, companyId));
+  const invited = p.status === "pending" && p.target_id === companyId;
+  const editable = canEdit && (p.status === "active" || invited) && !saving;
+  const model = config.commission_model ?? {
+    owner_company_pct: 50,
+    closing_company_pct: 50,
+  };
+  const financialValid =
+    [
+      config.royalty_percentage,
+      config.admin_fee,
+      config.transaction_fee,
+      model.owner_company_pct,
+      model.closing_company_pct,
+    ].every((v) => Number.isFinite(v) && v >= 0) &&
+    config.royalty_percentage <= 100 &&
+    Math.abs(model.owner_company_pct + model.closing_company_pct - 100) <
+      0.01 &&
+    (!(config.admin_fee > 0 || config.transaction_fee > 0) ||
+      Boolean(config.fee_payer));
+  const changeSharing = (patch: Partial<SharingConfig>) =>
+    setGrant((g) => ({
+      ...g,
+      sharing_config: { ...g.sharing_config, ...patch },
     }));
-
-  const addRegion = () => {
-    const v = regionInput.trim();
-    if (v && !sharing.shared_regions.includes(v)) {
-      setSharing((s) => ({ ...s, shared_regions: [...s.shared_regions, v] }));
+  const togglePermission = (scope: PermissionScope, value: boolean) =>
+    setGrant((g) => ({
+      ...g,
+      permissions: value
+        ? [
+            ...g.permissions.filter((p) => p.scope !== scope),
+            { scope, access_level: "view" },
+          ]
+        : g.permissions.filter((p) => p.scope !== scope),
+    }));
+  const execute = async (action: AgreementChange["action"]) => {
+    if (saving) return;
+    if (action === "save" && !financialValid) {
+      setError(
+        "Verifique as taxas e a divisão da comissão, que deve somar 100%.",
+      );
+      return;
     }
-    setRegionInput("");
-  };
-
-  const removeRegion = (region: string) =>
-    setSharing((s) => ({ ...s, shared_regions: s.shared_regions.filter((r) => r !== region) }));
-
-  const commissionModel = config.commission_model ?? {
-    owner_company_pct: 0,
-    closing_company_pct: 0,
-  };
-  const commissionSum =
-    (Number(commissionModel.owner_company_pct) || 0) +
-    (Number(commissionModel.closing_company_pct) || 0);
-
-  const setCommission = (key: "owner_company_pct" | "closing_company_pct", v: string) =>
-    setConfig((c) => ({
-      ...c,
-      commission_model: {
-        owner_company_pct: c.commission_model?.owner_company_pct ?? 0,
-        closing_company_pct: c.commission_model?.closing_company_pct ?? 0,
-        [key]: Number(v) || 0,
-      },
-    }));
-
-  const togglePermission = (scope: PermissionScope, level: AccessLevel) =>
-    setPermissions((prev) =>
-      hasPermission(prev, scope, level)
-        ? prev.filter((p) => !(p.scope === scope && p.access_level === level))
-        : [...prev, { scope, access_level: level }],
-    );
-
-  const handleSave = async () => {
+    if ((action === "suspend" || action === "terminate") && !reason.trim()) {
+      setError("Informe o motivo antes de continuar.");
+      return;
+    }
     setSaving(true);
+    setError(null);
     try {
-      await partnershipService.updateFinancialConfig(partnership.id, {
-        royalty_percentage: Number(config.royalty_percentage) || 0,
-        admin_fee: Number(config.admin_fee) || 0,
-        transaction_fee: Number(config.transaction_fee) || 0,
-        royalty_base: config.royalty_base ?? "gross_commission",
-        commission_model: {
-          owner_company_pct: Number(commissionModel.owner_company_pct) || 0,
-          closing_company_pct: Number(commissionModel.closing_company_pct) || 0,
-        },
-        ...(config.commission_split ? { commission_split: config.commission_split } : {}),
+      await partnershipService.change(p.id, {
+        expected_version: p.version ?? 0,
+        action,
+        ...(action === "save" || action === "accept" ? { grant } : {}),
+        ...(action === "save" && !p.pending_financial
+          ? { financial_config: config }
+          : {}),
+        reason: reason.trim(),
       });
-      await partnershipService.updateSharingConfig(partnership.id, sharing);
-      await partnershipService.updatePermissions(partnership.id, permissions);
-      toast.success("Acordo atualizado.");
+      toast.success(
+        action === "save"
+          ? "Compartilhamento salvo. Mudanças financeiras aguardam aceite da outra empresa."
+          : "Acordo atualizado.",
+      );
       onUpdated();
       onClose();
-    } catch (error: any) {
-      toast.error(error?.response?.data?.message ?? "Não foi possível atualizar o acordo.");
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { message?: string } } };
+      setError(
+        e.response?.data?.message ??
+          "Não foi possível atualizar. Seus dados foram mantidos.",
+      );
     } finally {
       setSaving(false);
     }
   };
-
+  const confirm = (action: AgreementChange["action"], label: string) =>
+    confirmAction(
+      action === "accept"
+        ? "Confirme as condições financeiras do convite e o que sua empresa compartilhará com este parceiro."
+        : action === "accept_financial"
+          ? "Estas condições serão aplicadas aos novos negócios após o aceite. Negócios com termos registrados preservam suas condições."
+          : "A ação será registrada no histórico. Suspender ou encerrar bloqueia novos acessos; negócios com termos registrados preservam suas condições.",
+      () => execute(action),
+      { title: label, confirmLabel: label, variant: "warning" },
+    );
   return (
-    <Sheet open onOpenChange={(next) => { if (!next) onClose(); }}>
-      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-lg flex flex-col">
-        <div className="bg-card px-6 py-4 border-b border-border flex items-center gap-3 flex-shrink-0 pr-12">
-          <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
-            <Percent className="w-5 h-5" />
-          </div>
-          <div>
-            <SheetTitle className="text-lg font-bold text-foreground">Gerenciar Acordo</SheetTitle>
-            <SheetDescription className="text-sm">{partnerName}</SheetDescription>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          <div>
-            <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
-              <Percent className="w-4 h-4 text-primary-600" /> Modelo de Comissão
+    <>
+      <Sheet
+        open
+        onOpenChange={(open) => {
+          if (!open && !saving) onClose();
+        }}
+      >
+        <SheetContent className="flex w-full flex-col overflow-y-auto p-4 sm:max-w-2xl sm:p-6">
+          <SheetTitle>
+            {invited ? "Revisar convite" : "Acordo de parceria"}
+          </SheetTitle>
+          <SheetDescription>
+            {partnerName} · versão {p.version ?? 0}
+          </SheetDescription>
+          <section className="space-y-2 rounded-xl border border-border p-4">
+            <h3 className="text-label font-bold">
+              O que recebo de {partnerName}
             </h3>
-            <div className="grid grid-cols-2 gap-3">
-              <LabeledInput
-                label="Captadora (%)"
-                type="percent"
-                value={String(commissionModel.owner_company_pct ?? 0)}
-                onChange={(v) => setCommission("owner_company_pct", v)}
-                disabled={!canEdit}
-              />
-              <LabeledInput
-                label="Fechamento (%)"
-                type="percent"
-                value={String(commissionModel.closing_company_pct ?? 0)}
-                onChange={(v) => setCommission("closing_company_pct", v)}
-                disabled={!canEdit}
-              />
-            </div>
-            <p
-              className={
-                "text-[11px] mt-1.5 " +
-                (commissionSum === 100 ? "text-muted-foreground" : "text-status-warning")
-              }
-            >
-              {commissionSum === 100
-                ? "Captadora + Fechamento somam 100%."
-                : `A soma é ${commissionSum}%. O ideal é que somem 100%.`}
+            <GrantSummary grant={receiving} />
+          </section>
+          <section className="space-y-3 rounded-xl border border-border p-4">
+            <h3 className="text-label font-bold">
+              O que minha empresa compartilha
+            </h3>
+            <p className="text-caption text-muted-foreground">
+              Estas opções controlam somente os seus dados. Cada imóvel e lead
+              também precisa estar marcado para compartilhamento.
             </p>
-          </div>
-
-          <div>
-            <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
-              <Percent className="w-4 h-4 text-primary-600" /> Royalty e Taxas
-            </h3>
-            <div className="grid grid-cols-2 gap-3">
-              <LabeledInput
-                label="Royalty (%)"
-                type="percent"
-                value={String(config.royalty_percentage ?? 0)}
-                onChange={(v) => setConfig((c) => ({ ...c, royalty_percentage: Number(v) || 0 }))}
-                disabled={!canEdit}
-              />
-              <div>
-                <label className="block text-xs font-medium text-foreground mb-1">
-                  Base do Royalty
-                </label>
-                <select
-                  value={config.royalty_base ?? "gross_commission"}
-                  onChange={(e) =>
-                    setConfig((c) => ({ ...c, royalty_base: e.target.value as RoyaltyBase }))
+            {(
+              [
+                ["shared_portfolio", "Compartilhar portfólio"],
+                ["leads", "Compartilhar leads"],
+              ] as const
+            ).map(([scope, label]) => (
+              <div
+                key={scope}
+                className="flex items-center justify-between gap-4 text-label"
+              >
+                {label}
+                <Switch
+                  aria-label={label}
+                  disabled={!editable}
+                  checked={grant.permissions.some(
+                    (p) => p.scope === scope && p.access_level === "view",
+                  )}
+                  onCheckedChange={(v) => togglePermission(scope, v)}
+                />
+              </div>
+            ))}
+            {(
+              [
+                [
+                  "share_owner_contact",
+                  "Compartilhar contato de proprietários",
+                ],
+                ["share_lead_contact", "Compartilhar contato de leads"],
+                ["allow_co_brokering", "Permitir co-corretagem nos meus dados"],
+              ] as const
+            ).map(([key, label]) => (
+              <div
+                key={key}
+                className="flex items-center justify-between gap-4 text-label"
+              >
+                {label}
+                <Switch
+                  aria-label={label}
+                  disabled={!editable}
+                  checked={Boolean(grant.sharing_config[key])}
+                  onCheckedChange={(v) => changeSharing({ [key]: v })}
+                />
+              </div>
+            ))}
+            <p className="text-caption text-muted-foreground">
+              Tipos de imóvel. Nenhum selecionado permite todos os tipos.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {PROPERTY_TYPE_OPTIONS.map((o) => (
+                <Button
+                  key={o.value}
+                  size="sm"
+                  variant={
+                    grant.sharing_config.shared_property_types?.includes(
+                      o.value,
+                    )
+                      ? "default"
+                      : "outline"
                   }
-                  disabled={!canEdit}
-                  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                  disabled={!editable}
+                  aria-pressed={grant.sharing_config.shared_property_types?.includes(
+                    o.value,
+                  )}
+                  onClick={() =>
+                    changeSharing({
+                      shared_property_types:
+                        grant.sharing_config.shared_property_types?.includes(
+                          o.value,
+                        )
+                          ? grant.sharing_config.shared_property_types.filter(
+                              (v) => v !== o.value,
+                            )
+                          : [
+                              ...(grant.sharing_config.shared_property_types ??
+                                []),
+                              o.value,
+                            ],
+                    })
+                  }
                 >
-                  {ROYALTY_BASE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <LabeledInput
-                label="Taxa Adm. (%)"
-                type="percent"
-                value={String(config.admin_fee ?? 0)}
-                onChange={(v) => setConfig((c) => ({ ...c, admin_fee: Number(v) || 0 }))}
-                disabled={!canEdit}
-              />
-              <LabeledInput
-                label="Taxa por Transação"
-                type="money"
-                value={String(config.transaction_fee ?? 0)}
-                onChange={(v) =>
-                  setConfig((c) => ({ ...c, transaction_fee: Number(v) || 0 }))
-                }
-                disabled={!canEdit}
-              />
-            </div>
-          </div>
-
-          <div>
-            <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
-              <Share2 className="w-4 h-4 text-primary-600" /> Compartilhamento
-            </h3>
-            <div className="space-y-2">
-              <div className="flex items-start justify-between gap-4 p-3 rounded-xl border border-border bg-background/50">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground">
-                    Compartilhar contato do proprietário
-                  </p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Expõe os dados de contato do proprietário ao parceiro.
-                  </p>
-                </div>
-                <Switch
-                  checked={sharing.share_owner_contact}
-                  disabled={!canEdit}
-                  onCheckedChange={(v) => setSharing((s) => ({ ...s, share_owner_contact: v }))}
-                />
-              </div>
-              <div className="flex items-start justify-between gap-4 p-3 rounded-xl border border-border bg-background/50">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground">Permitir co-corretagem</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                    Habilita o parceiro a atuar em conjunto nos imóveis compartilhados.
-                  </p>
-                </div>
-                <Switch
-                  checked={sharing.allow_co_brokering}
-                  disabled={!canEdit}
-                  onCheckedChange={(v) => setSharing((s) => ({ ...s, allow_co_brokering: v }))}
-                />
-              </div>
-            </div>
-
-            <div className="mt-3">
-              <p className="text-xs font-medium text-foreground mb-1">
-                Tipos de imóvel compartilhados
-              </p>
-              <p className="text-[11px] text-muted-foreground mb-2">
-                Nenhum selecionado = todos os tipos são compartilhados.
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {PROPERTY_TYPE_OPTIONS.map((opt) => {
-                  const active = sharing.shared_property_types.includes(opt.value);
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      disabled={!canEdit}
-                      onClick={() => toggleSharedType(opt.value)}
-                      className={
-                        "px-2.5 py-1 rounded-lg text-xs font-medium border transition-all disabled:opacity-60 disabled:cursor-not-allowed " +
-                        (active
-                          ? "bg-primary-50 border-primary-300 text-primary-700"
-                          : "bg-card border-border text-muted-foreground hover:bg-muted")
-                      }
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="mt-3">
-              <p className="text-xs font-medium text-foreground mb-1">Regiões compartilhadas</p>
-              <p className="text-[11px] text-muted-foreground mb-2">
-                Cidade ou bairro. Vazio = todas as regiões.
-              </p>
-              {sharing.shared_regions.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 mb-2">
-                  {sharing.shared_regions.map((region) => (
-                    <span
-                      key={region}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs bg-muted text-foreground"
-                    >
-                      {region}
-                      {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => removeRegion(region)}
-                          aria-label={`Remover ${region}`}
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      )}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {canEdit && (
-                <input
-                  type="text"
-                  value={regionInput}
-                  onChange={(e) => setRegionInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addRegion();
-                    }
-                  }}
-                  placeholder="Digite uma região e pressione Enter"
-                  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
-                />
-              )}
-            </div>
-          </div>
-
-          <div>
-            <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-primary-600" /> Permissões Compartilhadas
-            </h3>
-            <div className="space-y-2">
-              {PERMISSION_TOGGLES.map((perm) => (
-                <label
-                  key={`${perm.scope}-${perm.access_level}`}
-                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50 cursor-pointer"
-                >
-                  <span className="text-sm font-medium text-foreground">{perm.label}</span>
-                  <Switch
-                    checked={hasPermission(permissions, perm.scope, perm.access_level)}
-                    disabled={!canEdit}
-                    onCheckedChange={() => togglePermission(perm.scope, perm.access_level)}
-                  />
-                </label>
+                  {o.label}
+                </Button>
               ))}
             </div>
-          </div>
-
-          <div>
-            <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
-              <History className="w-4 h-4 text-primary-600" /> Histórico
+            <div className="block text-label">
+              Regiões (cidade ou bairro)
+              <Input
+                aria-label="Nova região"
+                value={region}
+                disabled={!editable}
+                onChange={(e) => setRegion(e.target.value)}
+              />
+            </div>
+            <Button
+              variant="outline"
+              disabled={!editable || !region.trim()}
+              onClick={() => {
+                changeSharing({
+                  shared_regions: [
+                    ...new Set([
+                      ...(grant.sharing_config.shared_regions ?? []),
+                      region.trim(),
+                    ]),
+                  ],
+                });
+                setRegion("");
+              }}
+            >
+              Adicionar região
+            </Button>
+            <p className="text-caption text-muted-foreground">
+              Sem regiões, todos os locais são permitidos.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {grant.sharing_config.shared_regions?.map((r) => (
+                <Button
+                  key={r}
+                  variant="outline"
+                  size="sm"
+                  disabled={!editable}
+                  aria-label={`Remover região ${r}`}
+                  onClick={() =>
+                    changeSharing({
+                      shared_regions:
+                        grant.sharing_config.shared_regions.filter(
+                          (v) => v !== r,
+                        ),
+                    })
+                  }
+                >
+                  {r} ×
+                </Button>
+              ))}
+            </div>
+          </section>
+          <section className="space-y-3 rounded-xl border border-border p-4">
+            <h3 className="text-label font-bold">
+              Condições financeiras {invited ? "do convite" : "aceitas"}
             </h3>
-            {auditLogs.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Sem histórico registrado.</p>
-            ) : (
-              <ul className="space-y-2">
-                {auditLogs.map((log, idx) => (
-                  <li key={idx} className="p-3 rounded-xl border border-border bg-background/50">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm font-medium text-foreground">{log.action}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {log.timestamp ? new Date(log.timestamp).toLocaleString("pt-BR") : "—"}
-                      </span>
-                    </div>
-                    {log.details && (
-                      <p className="text-xs text-muted-foreground mt-1">{log.details}</p>
+            <FinancialSummary config={p.financial_config} />
+            {p.status === "active" && canEdit && !p.pending_financial && (
+              <>
+                <p className="text-caption text-muted-foreground">
+                  Alterações abaixo geram uma proposta. As condições aceitas
+                  continuam vigentes até a confirmação da outra empresa.
+                </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <LabeledInput
+                    label="Comissão da parceira de origem (%)"
+                    type="percent"
+                    value={String(model.owner_company_pct)}
+                    onChange={(v) =>
+                      setConfig((c) => ({
+                        ...c,
+                        commission_model: {
+                          ...model,
+                          owner_company_pct: Number(v),
+                        },
+                      }))
+                    }
+                  />
+                  <LabeledInput
+                    label="Comissão do fechamento (%)"
+                    type="percent"
+                    value={String(model.closing_company_pct)}
+                    onChange={(v) =>
+                      setConfig((c) => ({
+                        ...c,
+                        commission_model: {
+                          ...model,
+                          closing_company_pct: Number(v),
+                        },
+                      }))
+                    }
+                  />
+                  <LabeledInput
+                    label="Royalties (%)"
+                    type="percent"
+                    value={String(config.royalty_percentage)}
+                    onChange={(v) =>
+                      setConfig((c) => ({
+                        ...c,
+                        royalty_percentage: Number(v),
+                      }))
+                    }
+                  />
+                  <label className="text-label">
+                    Base dos royalties
+                    <select
+                      className={LABELED_INPUT_CLS}
+                      aria-label="Base dos royalties"
+                      value={config.royalty_base}
+                      onChange={(e) =>
+                        setConfig((c) => ({
+                          ...c,
+                          royalty_base: e.target.value as RoyaltyBase,
+                        }))
+                      }
+                    >
+                      {ROYALTY_BASE_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <LabeledInput
+                    label="Taxa administrativa"
+                    type="money"
+                    value={String(config.admin_fee)}
+                    onChange={(v) =>
+                      setConfig((c) => ({ ...c, admin_fee: Number(v) }))
+                    }
+                  />
+                  <LabeledInput
+                    label="Taxa por transação"
+                    type="money"
+                    value={String(config.transaction_fee)}
+                    onChange={(v) =>
+                      setConfig((c) => ({ ...c, transaction_fee: Number(v) }))
+                    }
+                  />
+                </div>
+                {(config.admin_fee > 0 || config.transaction_fee > 0) && (
+                  <FeePayerSelect
+                    value={config.fee_payer ?? ""}
+                    onChange={(v) =>
+                      setConfig((c) => ({ ...c, fee_payer: v || undefined }))
+                    }
+                  />
+                )}
+                {!financialValid && (
+                  <p role="alert" className="text-label text-status-critical">
+                    A divisão deve somar 100%. Para taxas maiores que zero,
+                    defina quem paga.
+                  </p>
+                )}
+              </>
+            )}
+            {p.pending_financial && (
+              <div className="space-y-3 rounded-lg border border-border p-3">
+                <h4 className="text-label font-bold">
+                  Proposta financeira aguardando aceite
+                </h4>
+                <FinancialSummary
+                  config={p.pending_financial.financial_config}
+                />
+                {canEdit && p.pending_financial.proposed_by !== companyId ? (
+                  <div className="flex gap-2">
+                    <Button
+                      disabled={
+                        saving ||
+                        ((p.pending_financial.financial_config.admin_fee > 0 ||
+                          p.pending_financial.financial_config.transaction_fee >
+                            0) &&
+                          !p.pending_financial.financial_config.fee_payer)
+                      }
+                      onClick={() =>
+                        confirm(
+                          "accept_financial",
+                          "Aceitar proposta financeira",
+                        )
+                      }
+                    >
+                      Aceitar proposta financeira
+                    </Button>
+                    <Button
+                      variant="outline"
+                      disabled={saving}
+                      onClick={() =>
+                        confirm(
+                          "reject_financial",
+                          "Recusar proposta financeira",
+                        )
+                      }
+                    >
+                      Recusar proposta financeira
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="text-caption text-muted-foreground">
+                    A outra empresa precisa revisar esta proposta.
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+          {canEdit && (
+            <section className="space-y-3">
+              <h3 className="text-label font-bold">Situação da parceria</h3>
+              {(p.status === "active" || p.status === "suspended") && (
+                <>
+                  <div className="block text-label">
+                    Motivo da suspensão ou encerramento
+                    <Input
+                      aria-label="Motivo"
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex gap-2">
+                    {p.status === "active" && (
+                      <Button
+                        variant="outline"
+                        disabled={saving || !reason.trim()}
+                        onClick={() => confirm("suspend", "Suspender parceria")}
+                      >
+                        Suspender parceria
+                      </Button>
                     )}
-                  </li>
-                ))}
-              </ul>
+                    <Button
+                      variant="outline"
+                      disabled={saving || !reason.trim()}
+                      onClick={() => confirm("terminate", "Encerrar parceria")}
+                    >
+                      Encerrar parceria
+                    </Button>
+                  </div>
+                </>
+              )}
+              {p.status === "pending" && (
+                <Button
+                  variant="outline"
+                  disabled={saving}
+                  onClick={() =>
+                    confirm(
+                      invited ? "reject" : "cancel",
+                      invited ? "Recusar convite" : "Cancelar convite",
+                    )
+                  }
+                >
+                  {invited ? "Recusar convite" : "Cancelar convite"}
+                </Button>
+              )}
+            </section>
+          )}
+          <section className="space-y-2">
+            <h3 className="text-label font-bold">Histórico</h3>
+            {p.audit_logs?.length ? (
+              p.audit_logs.map((entry, index) => (
+                <p className="text-caption" key={`${entry.timestamp}-${index}`}>
+                  {actionLabels[entry.action] ?? entry.action} ·{" "}
+                  {new Date(entry.timestamp).toLocaleString("pt-BR")}
+                  {entry.details ? ` · ${entry.details}` : ""}
+                </p>
+              ))
+            ) : (
+              <p className="text-caption text-muted-foreground">
+                Sem histórico registrado.
+              </p>
+            )}
+          </section>
+          {error && (
+            <p role="alert" className="text-label text-status-critical">
+              {error}{" "}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  onUpdated();
+                  onClose();
+                }}
+              >
+                Recarregar acordo
+              </Button>
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+            <Button variant="outline" disabled={saving} onClick={onClose}>
+              Fechar
+            </Button>
+            {editable && (
+              <Button
+                disabled={saving || !financialValid}
+                onClick={() =>
+                  invited
+                    ? confirm("accept", "Aceitar condições e parceria")
+                    : execute("save")
+                }
+              >
+                {invited ? "Aceitar condições e parceria" : "Salvar acordo"}
+              </Button>
             )}
           </div>
-        </div>
+        </SheetContent>
+      </Sheet>
+      {confirmationDialog}
+    </>
+  );
+}
 
-        <div className="border-t border-border p-4 flex gap-3 bg-muted flex-shrink-0">
-          <Button variant="outline" onClick={onClose} className="flex-1">
-            Fechar
-          </Button>
-          {canEdit && (
-            <Button onClick={handleSave} disabled={saving} className="flex-1">
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              Salvar Alterações
-            </Button>
-          )}
-        </div>
-      </SheetContent>
-    </Sheet>
+const FEE_PAYER_LABELS = {
+  closing_pays_source: "Empresa do fechamento paga à parceira de origem",
+  source_pays_closing: "Parceira de origem paga à empresa do fechamento",
+};
+function FeePayerSelect({
+  value,
+  onChange,
+}: {
+  value: NonNullable<FinancialConfig["fee_payer"]> | "";
+  onChange: (v: NonNullable<FinancialConfig["fee_payer"]> | "") => void;
+}) {
+  const id = useId();
+  return (
+    <div className="mt-3 space-y-2">
+      <label htmlFor={id} className="text-label font-medium">
+        Quem paga as taxas?
+      </label>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value as typeof value)}
+        className="w-full rounded-lg border border-border bg-card p-2 text-label"
+      >
+        <option value="">Selecione a regra de cobrança</option>
+        {Object.entries(FEE_PAYER_LABELS).map(([v, label]) => (
+          <option key={v} value={v}>
+            {label}
+          </option>
+        ))}
+      </select>
+      <p className="text-caption text-muted-foreground">
+        Taxas fixas em reais, uma vez por negócio, na assinatura. São obrigações
+        separadas: não descontam a comissão nem o repasse do proprietário. A
+        outra empresa precisa aceitar esta regra.
+      </p>
+    </div>
   );
 }

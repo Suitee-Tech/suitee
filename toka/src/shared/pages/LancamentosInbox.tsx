@@ -110,7 +110,7 @@ function kindLabel(kind: ActiveTab) {
     case "transfer":
       return "Repasses";
     case "royalty":
-      return "Royalties";
+      return "Parcerias";
     case "transaction":
       return "Caixa";
     case "pagadores":
@@ -755,7 +755,7 @@ export function LancamentosInbox() {
               <TabsTrigger value="all">Operações ({operations.length})</TabsTrigger>
               <TabsTrigger value="mensal">Mensal</TabsTrigger>
               <TabsTrigger value="ledger">Livro ({allCount})</TabsTrigger>
-              <TabsTrigger value="royalty">Royalties ({grouped.royalty.length})</TabsTrigger>
+              <TabsTrigger value="royalty">Parcerias ({grouped.royalty.length})</TabsTrigger>
               <TabsTrigger value="transaction">Caixa ({grouped.transaction.length})</TabsTrigger>
               <TabsTrigger value="pagadores">Partes</TabsTrigger>
             </TabsList>

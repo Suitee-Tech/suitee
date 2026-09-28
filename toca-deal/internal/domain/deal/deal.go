@@ -2,6 +2,7 @@ package deal
 
 import (
 	"fmt"
+	access "github.com/oginoino/toca/pkg/partnershipaccess"
 	"strings"
 	"time"
 
@@ -210,7 +211,8 @@ type Deal struct {
 	// CoBrokering is true when this deal was opened against a resource
 	// (property or lead) SHARED by a partner company — a cross-company
 	// co-brokering deal. Set once at creation; persisted in the deal JSONB.
-	CoBrokering bool `json:"co_brokering,omitempty" bson:"co_brokering,omitempty"`
+	PartnershipSnapshot *access.Snapshot `json:"-"`
+	CoBrokering         bool             `json:"co_brokering,omitempty" bson:"co_brokering,omitempty"`
 	// SourceCompanyID is the tenant that OWNS the shared resource the deal
 	// was started from. Only set when CoBrokering is true. Lets the Esteira
 	// and the financial split identify the owner company.

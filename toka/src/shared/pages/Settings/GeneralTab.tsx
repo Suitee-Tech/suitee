@@ -1,10 +1,11 @@
-import { useState, useEffect, forwardRef, useImperativeHandle } from "react";
+import { useState, useCallback, forwardRef, useImperativeHandle } from "react";
 import { motion } from "motion/react";
-import { Shield, FileDown, FileUp, RotateCcw } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { settingsService } from "../../services/settings.service";
 import { SectionCard, FieldRow, Toggle, SettingsSelect, type TabRef } from "./_shared";
+import { useSettingsLoad, SettingsLoadState, UnavailableSetting } from "./useSettingsLoad";
 import type { GeneralSettings } from "./_constants";
 
 export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
@@ -21,8 +22,8 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
 
   const [showResetConfirm, setShowResetConfirm] = useState(false);
 
-  useEffect(() => {
-    Promise.all([settingsService.getPreferences(), settingsService.getCompanySettings()])
+  const load = useSettingsLoad(useCallback(async () => {
+    await Promise.all([settingsService.getPreferences(), settingsService.getCompanySettings()])
       .then(([userPrefs, companySettings]) => {
         setSettings((prev) => ({
           ...prev,
@@ -35,12 +36,12 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
           autoSave: companySettings.autoSave ?? prev.autoSave,
           compactTables: companySettings.compactTables ?? prev.compactTables,
         }));
-      })
-      .catch(console.error);
-  }, []);
+      });
+  }, []));
 
   useImperativeHandle(ref, () => ({
     save: async () => {
+      load.requireReady();
       await Promise.all([
         settingsService.updatePreferences({
           timezone: settings.timezone,
@@ -63,14 +64,6 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
     onChange();
   };
 
-  const handleExportData = () => {
-    toast.success("Exportacao de dados iniciada! Voce recebera um e-mail quando estiver pronta.");
-  };
-
-  const handleImportData = () => {
-    toast.info("Funcionalidade de importacao em preparacao.");
-  };
-
   const handleResetSettings = () => {
     setSettings({
       timezone: "America/Sao_Paulo",
@@ -84,8 +77,10 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
     });
     setShowResetConfirm(false);
     onChange();
-    toast.success("Configuracoes restauradas para o padrao!");
+    toast.info("Valores padrão preenchidos. Salve para aplicar as alterações.");
   };
+
+  if (!load.ready) return <SettingsLoadState error={load.error} retry={load.retry} />;
 
   return (
     <div className="space-y-6">
@@ -186,30 +181,8 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
 
       <SectionCard title="Dados & Backup" subtitle="Exportacao, importacao e restauracao" delay={0.15}>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <button
-            onClick={handleExportData}
-            className="flex flex-col items-center gap-3 p-5 bg-card border border-border rounded-2xl hover:border-primary-300 hover:bg-primary-50/30 transition-colors group"
-          >
-            <div className="w-12 h-12 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center group-hover:bg-primary-100 transition-colors">
-              <FileDown className="w-6 h-6" />
-            </div>
-            <div className="text-center">
-              <p className="text-sm font-bold text-foreground">Exportar Dados</p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">CSV, JSON ou XLSX</p>
-            </div>
-          </button>
-          <button
-            onClick={handleImportData}
-            className="flex flex-col items-center gap-3 p-5 bg-card border border-border rounded-2xl hover:border-status-ok/40 hover:bg-status-ok-soft/30 transition-colors group"
-          >
-            <div className="w-12 h-12 rounded-xl bg-status-ok-soft text-status-ok flex items-center justify-center group-hover:bg-status-ok-soft transition-colors">
-              <FileUp className="w-6 h-6" />
-            </div>
-            <div className="text-center">
-              <p className="text-sm font-bold text-foreground">Importar Dados</p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">CSV ou planilha</p>
-            </div>
-          </button>
+          <UnavailableSetting title="Exportar dados">A exportação completa da conta ainda não está disponível. Use as exportações nas telas de relatórios.</UnavailableSetting>
+          <UnavailableSetting title="Importar dados">A importação de arquivos ainda não está disponível nesta tela.</UnavailableSetting>
           <button
             onClick={() => setShowResetConfirm(true)}
             className="flex flex-col items-center gap-3 p-5 bg-card border border-border rounded-2xl hover:border-status-critical/40 hover:bg-status-critical-soft/30 transition-colors group"
@@ -219,7 +192,7 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
             </div>
             <div className="text-center">
               <p className="text-sm font-bold text-foreground">Restaurar Padrao</p>
-              <p className="text-[11px] text-muted-foreground mt-0.5">Resetar configuracoes</p>
+              <p className="text-caption text-muted-foreground mt-0.5">Resetar configuracoes</p>
             </div>
           </button>
         </div>
@@ -228,7 +201,7 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       <ConfirmDialog
         open={showResetConfirm}
         title="Restaurar configuracoes padrao"
-        description="Tem certeza que deseja restaurar todas as configuracoes para o padrao do sistema? As configuracoes da empresa e integracoes nao serao afetadas."
+        description="Tem certeza que deseja restaurar todas as configuracoes para o padrao do sistema? Os valores desta aba serão preenchidos com os padrões e só serão aplicados ao salvar."
         confirmLabel="Restaurar Padrao"
         variant="warning"
         doubleConfirm

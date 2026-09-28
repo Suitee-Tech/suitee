@@ -66,3 +66,13 @@ describe("dataSync cache matching", () => {
     expect(dataChangeMatchesResources({ resources: ["calendar"] }, ["leads"])).toBe(false);
   });
 });
+
+it("cadastrar profissional não recarrega permissões nem desmonta o agendamento", () => {
+  expect(resourcesForApiMutation("post", "/suppliers")).toEqual(["suppliers"]);
+  expect(queryKeyMatchesResources(["suppliers", "list"], ["suppliers"])).toBe(true);
+  expect(queryKeyMatchesResources(["permissions"], ["suppliers"])).toBe(false);
+});
+
+it("atualiza parcerias e dados compartilhados após mudança do acordo", () => {
+  expect(resourcesForRealtimeEvent("partnership_changed")).toEqual(expect.arrayContaining(["partnerships", "properties", "leads"]));
+});

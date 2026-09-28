@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	access "github.com/oginoino/toca/pkg/partnershipaccess"
 	"log"
 	"os"
 	"strconv"
@@ -315,6 +316,7 @@ type PartyProfileHints struct {
 
 // coBrokeringDecision is the outcome of the cross-tenant resource check.
 type coBrokeringDecision struct {
+	snapshot        *access.Snapshot
 	coBrokering     bool
 	sourceCompanyID string
 }
@@ -352,13 +354,26 @@ func (s *DealService) authorizeCrossTenantProperty(ctx context.Context, property
 	if err != nil {
 		return coBrokeringDecision{}, err
 	}
-	if p == nil || !p.GrantsScope("shared_portfolio") || !p.Sharing.AllowCoBrokering {
+	if p == nil || !p.GrantFrom(ownerTenant).Allows("shared_portfolio") || !p.GrantFrom(ownerTenant).Sharing.AllowCoBrokering {
 		return coBrokeringDecision{}, ErrCrossTenantResourceDenied
 	}
 	if !allowOperate {
 		return coBrokeringDecision{}, ErrSharedContentOperateDenied
 	}
-	return coBrokeringDecision{coBrokering: true, sourceCompanyID: ownerTenant}, nil
+	checker, ok := s.crossRepo.(interface {
+		EligibleSharedResource(context.Context, string, string, string, access.Grant) (bool, error)
+	})
+	if !ok {
+		return coBrokeringDecision{}, ErrCrossTenantResourceDenied
+	}
+	eligible, err := checker.EligibleSharedResource(ctx, "property", propertyID, ownerTenant, p.GrantFrom(ownerTenant))
+	if err != nil {
+		return coBrokeringDecision{}, err
+	}
+	if !eligible {
+		return coBrokeringDecision{}, ErrCrossTenantResourceDenied
+	}
+	return coBrokeringDecision{coBrokering: true, sourceCompanyID: ownerTenant, snapshot: p.Snapshot()}, nil
 }
 
 // authorizeCrossTenantLead is the lead-shared counterpart of
@@ -379,13 +394,26 @@ func (s *DealService) authorizeCrossTenantLead(ctx context.Context, leadID, call
 	if err != nil {
 		return coBrokeringDecision{}, err
 	}
-	if p == nil || !p.GrantsScope("leads") || !p.Sharing.AllowCoBrokering {
+	if p == nil || !p.GrantFrom(ownerTenant).Allows("leads") || !p.GrantFrom(ownerTenant).Sharing.AllowCoBrokering {
 		return coBrokeringDecision{}, ErrCrossTenantResourceDenied
 	}
 	if !allowOperate {
 		return coBrokeringDecision{}, ErrSharedContentOperateDenied
 	}
-	return coBrokeringDecision{coBrokering: true, sourceCompanyID: ownerTenant}, nil
+	checker, ok := s.crossRepo.(interface {
+		EligibleSharedResource(context.Context, string, string, string, access.Grant) (bool, error)
+	})
+	if !ok {
+		return coBrokeringDecision{}, ErrCrossTenantResourceDenied
+	}
+	eligible, err := checker.EligibleSharedResource(ctx, "lead", leadID, ownerTenant, p.GrantFrom(ownerTenant))
+	if err != nil {
+		return coBrokeringDecision{}, err
+	}
+	if !eligible {
+		return coBrokeringDecision{}, ErrCrossTenantResourceDenied
+	}
+	return coBrokeringDecision{coBrokering: true, sourceCompanyID: ownerTenant, snapshot: p.Snapshot()}, nil
 }
 
 func (s *DealService) Create(
@@ -412,6 +440,7 @@ func (s *DealService) Create(
 	// when nil we skip — production wiring always passes them.
 	coBrokering := false
 	sourceCompanyID := ""
+	var partnershipSnapshot *access.Snapshot
 	if s.propertyRepo != nil && strings.TrimSpace(propertyID) != "" {
 		if _, err := s.propertyRepo.GetSummaryByID(ctx, tenantID, propertyID, dealType); err != nil {
 			// Property is not in the caller tenant — allow only if a
@@ -426,6 +455,7 @@ func (s *DealService) Create(
 			if decision.coBrokering {
 				coBrokering = true
 				sourceCompanyID = decision.sourceCompanyID
+				partnershipSnapshot = decision.snapshot
 			}
 		}
 	}
@@ -459,9 +489,13 @@ func (s *DealService) Create(
 						return fmt.Errorf("invalid %s for tenant: lead %s not found", label, id)
 					}
 					if decision.coBrokering {
+						if partnershipSnapshot != nil && partnershipSnapshot.ID != decision.snapshot.ID {
+							return ErrCrossTenantResourceDenied
+						}
 						coBrokering = true
 						if sourceCompanyID == "" {
 							sourceCompanyID = decision.sourceCompanyID
+							partnershipSnapshot = decision.snapshot
 						}
 					}
 					return nil
@@ -488,6 +522,7 @@ func (s *DealService) Create(
 	if coBrokering {
 		d.CoBrokering = true
 		d.SourceCompanyID = sourceCompanyID
+		d.PartnershipSnapshot = partnershipSnapshot
 	}
 
 	// Override lead ID if explicitly provided (e.g., after lead/customer separation)
@@ -728,9 +763,13 @@ func (s *DealService) CreateWithParties(
 	// tenant — same-tenant deals are unaffected. crossRepo nil → skip (tests).
 	coBrokering := false
 	sourceCompanyID := ""
+	var partnershipSnapshot *access.Snapshot
 	if s.crossRepo != nil && strings.TrimSpace(propertyID) != "" {
 		ownerTenant, lookupErr := s.crossRepo.PropertyOwnerTenant(ctx, strings.TrimSpace(propertyID))
-		if lookupErr == nil && ownerTenant != "" && ownerTenant != tenantID {
+		if lookupErr != nil || ownerTenant == "" {
+			return nil, ErrCrossTenantResourceDenied
+		}
+		if ownerTenant != tenantID {
 			decision, authErr := s.authorizeCrossTenantProperty(ctx, strings.TrimSpace(propertyID), tenantID, allowCrossTenantOperate)
 			if authErr != nil {
 				return nil, authErr
@@ -738,7 +777,27 @@ func (s *DealService) CreateWithParties(
 			if decision.coBrokering {
 				coBrokering = true
 				sourceCompanyID = decision.sourceCompanyID
+				partnershipSnapshot = decision.snapshot
 			}
+		}
+	}
+
+	if s.crossRepo != nil && strings.TrimSpace(leadID) != "" {
+		owner, err := s.crossRepo.LeadOwnerTenant(ctx, leadID)
+		if err != nil || owner == "" {
+			return nil, ErrCrossTenantResourceDenied
+		}
+		if owner != tenantID {
+			decision, err := s.authorizeCrossTenantLead(ctx, leadID, tenantID, allowCrossTenantOperate)
+			if err != nil {
+				return nil, err
+			}
+			if partnershipSnapshot != nil && partnershipSnapshot.ID != decision.snapshot.ID {
+				return nil, ErrCrossTenantResourceDenied
+			}
+			coBrokering = true
+			sourceCompanyID = owner
+			partnershipSnapshot = decision.snapshot
 		}
 	}
 
@@ -749,6 +808,7 @@ func (s *DealService) CreateWithParties(
 	if coBrokering {
 		d.CoBrokering = true
 		d.SourceCompanyID = sourceCompanyID
+		d.PartnershipSnapshot = partnershipSnapshot
 	}
 
 	if leadID != "" {

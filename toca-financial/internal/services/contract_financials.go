@@ -34,6 +34,7 @@ type ContractFinancialsInput struct {
 // the partnership context so the broker step can fold it into the PlanHash
 // and keep preview and materialisation fingerprints identical.
 type CrossCompanySettlement struct {
+	FeePayerTenant     string
 	PartnershipID      string
 	RecipientTenant    string
 	OwnerPercentage    float64

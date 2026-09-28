@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-ops/internal/models/supplier"
 )
@@ -48,7 +47,7 @@ func (r *supplierRepository) GetByID(ctx context.Context, tenantID, id string) (
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
 	`, id, tenantID).Scan(&metadata)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, supplier.ErrNotFound
 		}
 		return nil, fmt.Errorf("get supplier: %w", err)
@@ -171,17 +170,18 @@ func (r *supplierRepository) FindDuplicate(ctx context.Context, tenantID, docume
 	args := []any{tenantID}
 	argN := 2
 	if document != "" {
-		conditions = append(conditions, fmt.Sprintf("metadata->>'document' = $%d", argN))
+		conditions = append(conditions, fmt.Sprintf("regexp_replace(metadata->>'document', '[^0-9]', '', 'g') = $%d", argN))
 		args = append(args, document)
 		argN++
 	}
 	if phone != "" {
-		conditions = append(conditions, fmt.Sprintf("metadata->>'phone' = $%d", argN))
-		args = append(args, phone)
-		argN++
+		// Compatibilidade com cadastros antigos, com máscara ou sem o país.
+		conditions = append(conditions, fmt.Sprintf("regexp_replace(metadata->>'phone', '[^0-9]', '', 'g') IN ($%d, $%d)", argN, argN+1))
+		args = append(args, strings.TrimPrefix(phone, "+55"), strings.TrimPrefix(phone, "+"))
+		argN += 2
 	}
 	if email != "" {
-		conditions = append(conditions, fmt.Sprintf("lower(metadata->>'email') = lower($%d)", argN))
+		conditions = append(conditions, fmt.Sprintf("lower(trim(metadata->>'email')) = lower($%d)", argN))
 		args = append(args, email)
 		argN++
 	}
@@ -194,7 +194,7 @@ func (r *supplierRepository) FindDuplicate(ctx context.Context, tenantID, docume
 		LIMIT 1
 	`, args...).Scan(&metadata)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("find supplier duplicate: %w", err)

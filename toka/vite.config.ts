@@ -53,23 +53,8 @@ export default defineConfig({
   build: {
     // Ensure clean builds
     manifest: true,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          // Rollup's CommonJS bridge is imported by React and several vendor
-          // chunks. Keeping it in the application entry creates a cycle
-          // (entry -> react -> entry) that can compile successfully but fail
-          // at runtime before React initializes.
-          if (id.includes('commonjsHelpers')) return 'runtime'
-
-          if (!id.includes('node_modules')) return
-
-          if (id.includes('/node_modules/react-pdf/') || id.includes('/node_modules/pdfjs-dist/')) return 'pdf'
-          if (id.includes('/node_modules/@superdoc-dev/') || id.includes('/node_modules/superdoc/')) return 'editor'
-          if (id.includes('/node_modules/@mui/') || id.includes('/node_modules/@emotion/')) return 'mui'
-        },
-      },
-    },
+    // Let the bundler isolate dependencies of lazy routes. Grouping all editor
+    // and PDF modules manually also pulled their shared helpers into the entry.
     // Sometimes build cache is corrupted
     minify: buildMinifier,
   },

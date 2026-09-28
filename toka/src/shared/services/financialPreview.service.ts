@@ -48,6 +48,14 @@ export interface EconomicCompositionPreview {
 }
 
 export interface FinancialPreview {
+  partnership_fees?: Array<{
+    kind: string;
+    label: string;
+    amount_cents: number;
+    payer_tenant: string;
+    payee_tenant: string;
+    direction: "payable" | "receivable";
+  }>;
   deal_id: string;
   contract_id?: string;
   deal_type: string;
@@ -66,12 +74,16 @@ class FinancialPreviewService {
   private readonly baseUrl = "/financial-preview";
 
   async getByDeal(dealId: string): Promise<FinancialPreview> {
-    const response = await api.get<{ data: FinancialPreview }>(`${this.baseUrl}/deals/${dealId}`);
+    const response = await api.get<{ data: FinancialPreview }>(
+      `${this.baseUrl}/deals/${dealId}`,
+    );
     return response.data.data;
   }
 
   async getByContract(contractId: string): Promise<FinancialPreview> {
-    const response = await api.get<{ data: FinancialPreview }>(`${this.baseUrl}/contracts/${contractId}`);
+    const response = await api.get<{ data: FinancialPreview }>(
+      `${this.baseUrl}/contracts/${contractId}`,
+    );
     return response.data.data;
   }
 }

@@ -1,0 +1,4 @@
+ok  	github.com/oginoino/toca/toca-ops/internal/services	(cached)
+ok  	github.com/oginoino/toca/toca-ops/internal/handlers	2.038s
+ok  	github.com/oginoino/toca/toca-ops/internal/repositories/postgres	1.394s
+?   	github.com/oginoino/toca/toca-ops/cmd/server	[no test files]

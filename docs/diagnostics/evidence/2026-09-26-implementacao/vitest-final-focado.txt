@@ -1,0 +1,14 @@
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > composição da cobrança de aluguel > mantém administração explicitamente cobrada além do aluguel como item adicional 0ms
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > composição da cobrança de aluguel > não infere desconto de administração para composição sem origem confiável: {"source_event_id":"manual-charge"} 0ms
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > composição da cobrança de aluguel > não infere desconto de administração para composição sem origem confiável: {"type":"SALE"} 0ms
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > composição da cobrança de aluguel > não infere desconto de administração para composição sem origem confiável: {"owner_id":"agency"} 0ms
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > composição da cobrança de aluguel > não infere desconto de administração para composição sem origem confiável: {"line_items":[{"description":"Aluguel","amount_cents":288000,"source_type":"rental_base","source_id":"cfg","economic_owner_id":"owner","settlement_mode":"arrecadacao","rule_version_id":"rule"},{"description":"Taxa de administração","amount_cents":32000,"source_type":"rental_bundled_item","source_id":"admin_fee","economic_owner_id":"agency","settlement_mode":"arrecadacao","allocation_type":"revenue","rule_version_id":"another-rule"},{"description":"Condomínio","amount_cents":65000,"source_type":"rental_bundled_item","source_id":"condominio"},{"description":"IPTU","amount_cents":18000,"source_type":"rental_bundled_item","source_id":"iptu"},{"description":"Seguro Fiança","amount_cents":9800,"source_type":"rental_bundled_item","source_id":"seguro_fianca"}]} 0ms
+ ✓ src/shared/components/ChargeReceiptModal.test.tsx > contém o foco do recibo e o devolve ao fechar com Escape 145ms
+ ✓ src/shared/ui/responsive-table.test.tsx > ResponsiveTable > permite abrir por teclado em table sem ativar ao clicar em ação interna 115ms
+ ✓ src/shared/ui/responsive-table.test.tsx > ResponsiveTable > permite abrir por teclado em cards sem ativar ao clicar em ação interna 19ms
+ ✓ src/shared/pages/Settings/GeneralTab.m12.test.tsx > GeneralTab (P2/M12) > não oferece toggle de 2FA nem afirma que o 2FA está ativado 66ms
+
+ Test Files  6 passed (6)
+      Tests  25 passed (25)
+   Start at  09:38:10
+   Duration  13.88s (transform 1.32s, setup 832ms, import 4.33s, tests 2.88s, environment 4.30s)

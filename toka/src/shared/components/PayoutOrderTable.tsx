@@ -205,7 +205,7 @@ export function PayoutOrderTable() {
                   <td className="px-3 py-2 text-right font-mono">
                     {formatMoneyBR(order.amount_cents / 100)}
                     {fundingRequired > 0 && (
-                      <div className="mt-0.5 text-[11px] font-sans text-muted-foreground">
+                      <div className="mt-0.5 text-caption font-sans text-muted-foreground">
                         {fundingOutstanding > 0
                           ? `${formatMoneyBR(fundingAmount / 100)} coberto`
                           : 'Cobertura concluída'}
@@ -216,14 +216,14 @@ export function PayoutOrderTable() {
                     <span
                       className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${
                         order.status === 'PAID'
-                          ? 'bg-emerald-100 text-emerald-700'
+                          ? 'bg-status-ok-soft text-status-ok'
                           : order.status === 'APPROVED'
-                            ? 'bg-blue-100 text-blue-700'
+                            ? 'bg-status-info-soft text-status-info'
                             : order.status === 'DRAFT'
-                              ? 'bg-amber-100 text-amber-800'
+                              ? 'bg-status-warning-soft text-status-warning'
                             : order.status === 'CANCELLED'
-                              ? 'bg-red-100 text-red-700'
-                              : 'bg-amber-100 text-amber-700'
+                              ? 'bg-status-critical-soft text-status-critical'
+                              : 'bg-status-pending-soft text-status-pending'
                       }`}
                     >
                       {STATUS_LABEL[order.status]}

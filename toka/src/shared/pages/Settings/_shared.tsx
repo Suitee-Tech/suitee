@@ -1,4 +1,6 @@
-import React from "react";
+import React, { createContext, useContext } from "react";
+
+const FieldLabelContext = createContext<string | undefined>(undefined);
 import { motion } from "motion/react";
 import { AlertTriangle } from "lucide-react";
 import { clsx } from "clsx";
@@ -58,7 +60,7 @@ export function FieldRow({
         <p className="text-sm font-bold text-foreground">{label}</p>
         {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
       </div>
-      <div className="shrink-0 w-full sm:w-auto">{children}</div>
+      <FieldLabelContext.Provider value={label}><div className="shrink-0 w-full sm:w-auto">{children}</div></FieldLabelContext.Provider>
     </div>
   );
 }
@@ -74,6 +76,7 @@ export function SettingsInput({
   icon,
   error,
   ariaLabel,
+  id,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -85,7 +88,9 @@ export function SettingsInput({
   icon?: React.ReactNode;
   error?: string;
   ariaLabel?: string;
+  id?: string;
 }) {
+  const fieldLabel = useContext(FieldLabelContext);
   const inputClassName = clsx(
     "w-full px-3 py-2.5 bg-card border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 transition-colors disabled:bg-muted disabled:text-muted-foreground",
     error
@@ -113,19 +118,20 @@ export function SettingsInput({
           </div>
         )}
         {type === "phone" ? (
-          <PhoneInput value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+          <PhoneInput id={id} aria-label={ariaLabel ?? fieldLabel} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
         ) : type === "cep" ? (
-          <CepInput value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+          <CepInput id={id} aria-label={ariaLabel ?? fieldLabel} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
         ) : docMode ? (
-          <DocumentInput mode={docMode} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+          <DocumentInput id={id} aria-label={ariaLabel ?? fieldLabel} mode={docMode} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
         ) : (
           <input
+            id={id}
             type={type}
             value={value}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
             placeholder={placeholder}
             disabled={disabled}
-            aria-label={ariaLabel}
+            aria-label={ariaLabel ?? fieldLabel}
             className={inputClassName}
           />
         )}
@@ -149,6 +155,7 @@ export function Toggle({
   onChange: (v: boolean) => void;
   size?: "sm" | "md";
 }) {
+  const fieldLabel = useContext(FieldLabelContext);
   const w = size === "sm" ? "w-9" : "w-11";
   const h = size === "sm" ? "h-5" : "h-6";
   const dot = size === "sm" ? "w-3.5 h-3.5" : "w-4.5 h-4.5";
@@ -157,6 +164,9 @@ export function Toggle({
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={fieldLabel}
       onClick={() => onChange(!checked)}
       className={clsx(
         "relative inline-flex shrink-0 rounded-full transition-colors duration-200 ease-in-out cursor-pointer",
@@ -180,13 +190,18 @@ export function SettingsSelect({
   value,
   onChange,
   options,
+  id,
 }: {
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string }[];
+  id?: string;
 }) {
+  const fieldLabel = useContext(FieldLabelContext);
   return (
     <select
+      id={id}
+      aria-label={fieldLabel}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       className="w-full sm:w-auto px-3 py-2.5 bg-card border border-border rounded-xl text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-400 transition-colors cursor-pointer appearance-none pr-8 bg-[url('data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%2394a3b8%22%20stroke-width%3D%222.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[right_0.75rem_center]"

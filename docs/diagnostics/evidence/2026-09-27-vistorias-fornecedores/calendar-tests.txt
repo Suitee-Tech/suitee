@@ -1,0 +1,4 @@
+ok  	github.com/oginoino/toca/toca-calendar/internal/services	0.476s
+ok  	github.com/oginoino/toca/toca-calendar/internal/handlers	1.264s
+ok  	github.com/oginoino/toca/toca-calendar/internal/repositories	0.353s
+?   	github.com/oginoino/toca/toca-calendar/cmd/server	[no test files]

@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { findBoundaryViolations } from "./import-boundaries.mjs";
 
 const ROOT = path.resolve(process.cwd());
 const FEATURES_DIR = path.join(ROOT, "src", "features");
@@ -44,34 +45,6 @@ async function listFiles(dir) {
   return out;
 }
 
-function isForbiddenSpecifier(spec) {
-  if (!spec) return false;
-  if (spec.startsWith("src/") || spec.startsWith("./") || spec.startsWith("../")) {
-    const parts = spec.split("/").filter(Boolean);
-    return forbiddenRoots.some((root) => parts.includes(root));
-  }
-  return false;
-}
-
-function findViolations(text) {
-  const out = [];
-  const patterns = [
-    /(?:import|export)\s+[\s\S]*?\sfrom\s+["']([^"']+)["']/g,
-    /import\(\s*["']([^"']+)["']\s*\)/g,
-  ];
-  for (const pattern of patterns) {
-    let match;
-    while ((match = pattern.exec(text))) {
-      const spec = match[1];
-      if (!isForbiddenSpecifier(spec)) continue;
-      const before = text.slice(0, match.index);
-      const line = before.split("\n").length;
-      out.push({ spec, line });
-    }
-  }
-  return out;
-}
-
 const config = await readConfig();
 const forbiddenRoots = config.forbidden_roots;
 
@@ -94,7 +67,7 @@ for (const relPath of enforcedPaths) {
   const files = await listFiles(targetDir);
   for (const file of files) {
     const content = await readFile(file, "utf8");
-    const violations = findViolations(content);
+    const violations = findBoundaryViolations(content, file, ROOT, forbiddenRoots);
     for (const v of violations) {
       failures.push({ file, ...v });
     }

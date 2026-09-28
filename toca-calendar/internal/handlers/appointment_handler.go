@@ -309,6 +309,10 @@ func (h *AppointmentHandler) Update(c *gin.Context) {
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
+		if errors.Is(err, services.ErrInspectionManaged) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
 		if errors.Is(err, appointment.ErrInvalid) {
 			response.ValidationError(c, err.Error())
 			return
@@ -342,6 +346,10 @@ func (h *AppointmentHandler) Delete(c *gin.Context) {
 		return
 	}
 	if err := h.service.Delete(c.Request.Context(), id, tenantID); err != nil {
+		if errors.Is(err, services.ErrInspectionManaged) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
 		response.InternalError(c, err)
 		return
 	}
@@ -561,6 +569,10 @@ func (h *AppointmentHandler) InternalUpdate(c *gin.Context) {
 		existing.Priority = appointment.Priority(req.Priority)
 	}
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
+		if errors.Is(err, services.ErrInspectionManaged) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
 		if errors.Is(err, appointment.ErrInvalid) {
 			response.ValidationError(c, err.Error())
 			return
@@ -592,6 +604,10 @@ func (h *AppointmentHandler) InternalDelete(c *gin.Context) {
 		return
 	}
 	if err := h.service.Delete(c.Request.Context(), id, tenantID); err != nil {
+		if errors.Is(err, services.ErrInspectionManaged) {
+			response.Error(c, http.StatusConflict, err.Error())
+			return
+		}
 		response.InternalError(c, err)
 		return
 	}

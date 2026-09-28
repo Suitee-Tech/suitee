@@ -256,6 +256,12 @@ const basePayoutOrder: PayoutOrder = {
 };
 
 describe("payoutOrderToRoyaltyLancamento", () => {
+ it.each([["admin_fee", "Taxa administrativa da parceria"], ["transaction_fee", "Taxa por negócio da parceria"]])("identifica %s separadamente de royalties", (kind,label) => {
+ const l=payoutOrderToRoyaltyLancamento({...basePayoutOrder, source_ref:{obligation_kind:kind,deal_id:"deal-origin"}, contract_id:"contract"});
+ expect(l?.origin.label).toBe(label);
+ expect(l?.kind_data.source_deal_id).toBe("deal-origin");
+ expect(l?.kind_data.obligation_kind).toBe(kind);
+ });
   it("maps royalty_settlement payouts to royalty lancamentos", () => {
     const l = payoutOrderToRoyaltyLancamento(basePayoutOrder);
     expect(l).not.toBeNull();

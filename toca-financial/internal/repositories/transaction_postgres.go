@@ -420,3 +420,31 @@ func (r *transactionPostgresRepository) Search(ctx context.Context, tenantID str
 	}
 	return out, total, nil
 }
+
+// PartnershipShare reuses historical commission mirrors, including rows created
+// before deal_id was stored, so a signed amendment cannot accrue the same debt.
+func (r *transactionPostgresRepository) PartnershipShare(ctx context.Context, tenantID, dealID, contractID string) (*transaction.Transaction, error) {
+	rows, err := r.db.Query(ctx, `SELECT t.metadata FROM financial.transactions t
+ WHERE t.tenant_id=$1 AND t.deleted_at IS NULL AND t.metadata->>'category'='Comissão Parceria'
+ AND (t.metadata->>'deal_id'=$2 OR t.metadata->>'contract_id'=$3 OR t.metadata->>'contract_id' IN
+ (SELECT c.id::text FROM deal.contracts c WHERE c.metadata->>'deal_id'=$2)) LIMIT 2`, tenantID, dealID, contractID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var found *transaction.Transaction
+	for rows.Next() {
+		if found != nil {
+			return nil, fmt.Errorf("comissão de parceria duplicada: reconcilie o histórico antes de provisionar")
+		}
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		found = &transaction.Transaction{}
+		if err := json.Unmarshal(raw, found); err != nil {
+			return nil, err
+		}
+	}
+	return found, rows.Err()
+}

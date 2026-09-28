@@ -24,6 +24,7 @@ const (
 // the tenant that owns the row and against which it is listed. PayerTenant is
 // the franchisee that closed the deal.
 type PartnerRoyalty struct {
+	Kind          string     `json:"kind,omitempty"`
 	ID            string     `json:"id" bson:"_id"`
 	TenantID      string     `json:"tenant_id" bson:"tenant_id"`
 	PartnershipID string     `json:"partnership_id" bson:"partnership_id"`

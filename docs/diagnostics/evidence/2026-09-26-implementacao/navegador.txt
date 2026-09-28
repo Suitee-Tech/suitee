@@ -1,0 +1,15 @@
+[WebServer]   - import "./vite.config" without a file extension (vite.e2e.config.ts:2:24). Add the file extension
+[WebServer]   - `__dirname` (vite.config.ts:49:25). Use `import.meta.dirname` instead
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (node:94980) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 3 tests using 1 worker
+
+(node:94984) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 [chromium] › e2e/settings-consistency.spec.ts:37:3 › configurações: erro, recuperação e confirmação acessível 360-light (2.8s)
+  ✓  2 [chromium] › e2e/settings-consistency.spec.ts:37:3 › configurações: erro, recuperação e confirmação acessível 768-dark (2.1s)
+  ✓  3 [chromium] › e2e/settings-consistency.spec.ts:37:3 › configurações: erro, recuperação e confirmação acessível 1440-light (2.1s)
+
+  3 passed (29.4s)

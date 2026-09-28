@@ -5,10 +5,12 @@
 package supplier
 
 import (
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
 // Kind distingue o prestador externo do profissional interno da imobiliária.
@@ -45,9 +47,14 @@ type Supplier struct {
 func (v *Supplier) Normalize() {
 	v.Name = strings.TrimSpace(v.Name)
 	v.ServiceType = strings.TrimSpace(v.ServiceType)
-	v.Document = strings.TrimSpace(v.Document)
-	v.Email = strings.TrimSpace(v.Email)
+	v.Document = strings.NewReplacer(".", "", "-", "", "/", "", " ", "").Replace(strings.TrimSpace(v.Document))
+	v.Email = strings.ToLower(strings.TrimSpace(v.Email))
 	v.Phone = strings.TrimSpace(v.Phone)
+	if phoneCharacters.MatchString(v.Phone) {
+		if canonical, err := validation.NormalizeBRPhone(v.Phone); err == nil {
+			v.Phone = canonical
+		}
+	}
 	v.Notes = strings.TrimSpace(v.Notes)
 	v.City = strings.TrimSpace(v.City)
 	v.Kind = strings.ToLower(strings.TrimSpace(v.Kind))
@@ -55,6 +62,10 @@ func (v *Supplier) Normalize() {
 		v.Kind = KindExternal
 	}
 }
+
+var phoneCharacters = regexp.MustCompile(`^[+0-9().\s-]+$`)
+var documentCharacters = regexp.MustCompile(`^[0-9]+$`)
+var supplierValidator = validation.New()
 
 // Validate exige o mínimo para o prestador ser reutilizável: nome, tipo de
 // serviço e ao menos um contato — sem contato o cadastro não serve para
@@ -68,6 +79,17 @@ func (v *Supplier) Validate() error {
 	}
 	if v.Phone == "" && v.Email == "" {
 		return ErrContactRequired
+	}
+	if v.Phone != "" {
+		if _, err := validation.NormalizeBRPhone(v.Phone); err != nil || !phoneCharacters.MatchString(v.Phone) {
+			return ErrInvalidPhone
+		}
+	}
+	if v.Email != "" && supplierValidator.Var(v.Email, "email") != nil {
+		return ErrInvalidEmail
+	}
+	if v.Document != "" && (!documentCharacters.MatchString(v.Document) || (!validation.IsValidCPF(v.Document) && !validation.IsValidCNPJ(v.Document))) {
+		return ErrInvalidDocument
 	}
 	if v.Kind != KindExternal && v.Kind != KindInternal {
 		return ErrInvalidKind

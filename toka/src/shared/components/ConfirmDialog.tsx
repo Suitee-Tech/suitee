@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { AlertTriangle, ShieldAlert } from "lucide-react";
 import { clsx } from "clsx";
 import {
@@ -45,7 +45,10 @@ export function ConfirmDialog({
   onCancel,
   input,
 }: ConfirmDialogProps) {
+  const inputId = useId();
+  const pendingRef = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [step, setStep] = useState(0);
   const [isPending, setIsPending] = useState(false);
   const [inputValue, setInputValue] = useState("");
@@ -58,7 +61,7 @@ export function ConfirmDialog({
     : false;
 
   const handleConfirm = async () => {
-    if (isPending) return;
+    if (pendingRef.current) return;
     if (input && inputInvalid) {
       setInputTouched(true);
       return;
@@ -67,20 +70,22 @@ export function ConfirmDialog({
       setStep(1);
       return;
     }
+    setActionError(null);
+    pendingRef.current = true;
     setIsPending(true);
     try {
       await onConfirm(input ? inputTrimmed : undefined);
       setStep(0);
     } catch {
-      // The action owner is responsible for user-facing error feedback.
-      // Keeping the dialog open lets the operator retry safely.
+      setActionError("Não foi possível concluir a ação. Verifique os dados e tente novamente.");
     } finally {
+      pendingRef.current = false;
       setIsPending(false);
     }
   };
 
   const handleCancel = () => {
-    if (isPending) return;
+    if (pendingRef.current) return;
     setStep(0);
     onCancel();
   };
@@ -91,6 +96,7 @@ export function ConfirmDialog({
       setIsPending(false);
       setInputValue("");
       setInputTouched(false);
+      setActionError(null);
     }
   }, [open]);
 
@@ -136,14 +142,17 @@ export function ConfirmDialog({
           </div>
           <div className="flex-1 min-w-0">
             <AlertDialogTitle className="text-lg font-bold text-foreground">{title}</AlertDialogTitle>
-            <AlertDialogDescription className="mt-1">{description}</AlertDialogDescription>
+            <AlertDialogDescription className="mt-1 text-foreground/80">{description}</AlertDialogDescription>
           </div>
         </div>
 
         {input && (
           <div className="space-y-1.5">
-            <label className="block text-sm font-bold text-foreground">{input.label}</label>
+            <label htmlFor={inputId} className="block text-sm font-bold text-foreground">{input.label}</label>
             <input
+              id={inputId}
+              aria-invalid={inputInvalid && inputTouched}
+              aria-describedby={inputInvalid && inputTouched ? `${inputId}-error` : undefined}
               type="text"
               value={inputValue}
               onChange={(e) => { setInputValue(e.target.value); setInputTouched(false); }}
@@ -157,7 +166,7 @@ export function ConfirmDialog({
               }`}
             />
             {inputInvalid && inputTouched && (
-              <p className="text-xs text-status-critical">
+              <p id={`${inputId}-error`} role="alert" className="text-xs text-status-critical">
                 {input.required !== false && !inputTrimmed ? "Campo obrigatório." : `Informe no mínimo ${inputMin} caracteres.`}
               </p>
             )}
@@ -179,6 +188,8 @@ export function ConfirmDialog({
             </div>
           </div>
         )}
+
+        {actionError && <p role="alert" className="text-sm text-status-critical">{actionError}</p>}
 
         <AlertDialogFooter>
           <Button variant="outline" onClick={handleCancel} disabled={isPending}>

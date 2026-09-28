@@ -45,20 +45,9 @@ func (h *PartnershipHandler) Create(c *gin.Context) {
 	}
 
 	p := req.ToDomain(requesterID)
-	// Add initial audit log user info manually since ToDomain doesn't know about user
-	// Service adds the log entry but needs userID passed if we want it to be accurate
-	// Current service implementation takes UserID from RequesterID for creation log, which might be wrong if RequesterID is company.
-	// I should update service to accept UserID or handle it there.
-	// For now, let's stick to the service implementation which uses RequesterID as UserID in Create.
-	// Wait, I should fix the service to use the actual UserID.
 
-	// Let's modify the service call?
-	// The service.CreatePartnership method uses p.RequesterID as UserID for the audit log.
-	// p.RequesterID is the CompanyID. Ideally we want the UserID.
-	// I'll update the service in a bit. For now let's proceed.
-
-	if err := h.service.CreatePartnership(c.Request.Context(), p); err != nil {
-		response.InternalError(c, err)
+	if err := h.service.CreatePartnership(c.Request.Context(), p, c.GetString("user_id")); err != nil {
+		respondAgreementError(c, err)
 		return
 	}
 
@@ -427,4 +416,34 @@ func (h *PartnershipHandler) AllSharedProperties(c *gin.Context) {
 	}
 
 	response.Success(c, "Shared properties retrieved successfully", props)
+}
+
+func respondAgreementError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrAgreementAccess):
+		response.Forbidden(c, "Sem permissão para alterar este acordo.")
+	case errors.Is(err, partnership.ErrConflict), errors.Is(err, partnership.ErrDuplicate), errors.Is(err, service.ErrAgreementVersion):
+		response.Conflict(c, err.Error())
+	case errors.Is(err, partnership.ErrNotFound):
+		response.NotFound(c, err.Error())
+	case errors.Is(err, service.ErrAgreementValidation), errors.Is(err, partnership.ErrCompany):
+		response.ValidationError(c, err.Error())
+	default:
+		response.InternalError(c, err)
+	}
+}
+func (h *PartnershipHandler) ChangeAgreement(c *gin.Context) {
+	var req service.AgreementChange
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	p, err := h.service.ChangeAgreement(c.Request.Context(), c.Param("id"), c.GetString("tenant_id"), c.GetString("user_id"), req)
+	if err != nil {
+		respondAgreementError(c, err)
+		return
+	}
+	response.Success(c, "Acordo atualizado", p)
+}
+func (h *PartnershipHandler) LegacyMutation(c *gin.Context) {
+	response.Conflict(c, "Recarregue a página para revisar e enviar a versão atual do acordo.")
 }

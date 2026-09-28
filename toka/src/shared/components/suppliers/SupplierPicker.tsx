@@ -1,13 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Briefcase, Loader2, Pencil, Phone, Plus, UserRoundCheck } from "lucide-react";
 import { toast } from "sonner";
 
+import { collectPages } from "../../services/collectPages";
 import { Button } from "../../ui/button";
-import { Input } from "../../ui/input";
+import { Input, inputClassNames } from "../../ui/input";
+import { PhoneInput } from "../../ui/phone-input";
+import { DocumentInput } from "../../ui/document-input";
+import { isValidCpfCnpj, parsePhoneBR, parseCpfCnpj } from "../../utils/masks";
+import { zEmail } from "../../validation/fields";
 import { SearchableSelect, type SearchableSelectOption } from "../../ui/searchable-select";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../ui/sheet";
 import {
+  isInspectorService,
   supplierContact,
   supplierDisplayName,
   supplierService,
@@ -63,9 +69,9 @@ function toDTO(form: SupplierFormState): CreateSupplierDTO {
     name: form.name.trim(),
     service_type: form.serviceType.trim(),
     kind: form.kind,
-    phone: form.phone.trim(),
-    email: form.email.trim(),
-    document: form.document.trim(),
+    phone: parsePhoneBR(form.phone),
+    email: form.email.trim().toLowerCase(),
+    document: parseCpfCnpj(form.document),
     city: form.city.trim(),
     notes: form.notes.trim(),
   };
@@ -75,11 +81,29 @@ function toDTO(form: SupplierFormState): CreateSupplierDTO {
  * Validação local espelhando a do serviço: sem tipo de serviço o prestador não
  * é reutilizável e sem contato ninguém consegue acioná-lo.
  */
+const validAreaCodes = new Set("11 12 13 14 15 16 17 18 19 21 22 24 27 28 31 32 33 34 35 37 38 41 42 43 44 45 46 47 48 49 51 53 54 55 61 62 63 64 65 66 67 68 69 71 73 74 75 77 79 81 82 83 84 85 86 87 88 89 91 92 93 94 95 96 97 98 99".split(" "));
+type SupplierFormErrors = Partial<Record<keyof SupplierFormState, string>>;
+export function supplierFormErrors(form: SupplierFormState): SupplierFormErrors {
+  const errors: SupplierFormErrors = {};
+  if (!form.name.trim()) errors.name = "Informe o nome do profissional.";
+  if (!form.serviceType.trim()) errors.serviceType = "Informe o tipo de serviço.";
+  if (!form.phone.trim() && !form.email.trim()) {
+    errors.phone = "Informe telefone ou e-mail de contato.";
+    errors.email = errors.phone;
+  }
+  if (form.phone.trim()) {
+    let phone = form.phone.replace(/\D/g, "");
+    if (phone.length > 11 && phone.startsWith("55")) phone = phone.slice(2);
+    if (!validAreaCodes.has(phone.slice(0, 2)) || !/^(?:\d{2}[2-5]\d{7}|\d{2}9\d{8})$/.test(phone)) {
+      errors.phone = "Informe um telefone válido com DDD.";
+    }
+  }
+  if (form.email.trim() && !zEmail().safeParse(form.email.trim()).success) errors.email = "Informe um e-mail válido.";
+  if (form.document.trim() && !isValidCpfCnpj(form.document)) errors.document = "Informe um CPF ou CNPJ válido.";
+  return errors;
+}
 export function validateSupplierForm(form: SupplierFormState): string | null {
-  if (!form.name.trim()) return "Informe o nome do profissional.";
-  if (!form.serviceType.trim()) return "Informe o tipo de serviço.";
-  if (!form.phone.trim() && !form.email.trim()) return "Informe telefone ou e-mail de contato.";
-  return null;
+  return Object.values(supplierFormErrors(form))[0] ?? null;
 }
 
 export function SupplierFields({
@@ -87,12 +111,23 @@ export function SupplierFields({
   onChange,
   serviceTypeOptions,
   idPrefix = "supplier",
+  submitted = false,
 }: {
   form: SupplierFormState;
   onChange: (form: SupplierFormState) => void;
   serviceTypeOptions: string[];
   idPrefix?: string;
+  submitted?: boolean;
 }) {
+  const [touched, setTouched] = useState<Set<keyof SupplierFormState>>(new Set());
+  const errors = supplierFormErrors(form);
+  const visibleError = (field: keyof SupplierFormState) => (submitted || touched.has(field)) ? errors[field] : undefined;
+  const fieldProps = (field: keyof SupplierFormState) => ({
+    onBlur: () => setTouched((current) => new Set([...current, field])),
+    "aria-invalid": Boolean(visibleError(field)),
+    "aria-describedby": visibleError(field) ? `${idPrefix}-${field}-error` : undefined,
+  });
+  const fieldError = (field: keyof SupplierFormState) => visibleError(field) ? <p id={`${idPrefix}-${field}-error`} role="alert" className="mt-1 text-caption text-status-critical">{visibleError(field)}</p> : null;
   const update = (patch: Partial<SupplierFormState>) => onChange({ ...form, ...patch });
 
   return (
@@ -103,10 +138,12 @@ export function SupplierFields({
         </label>
         <Input
           id={`${idPrefix}-name`}
+          {...fieldProps("name")}
           value={form.name}
           onChange={(event) => update({ name: event.target.value })}
           placeholder="Ex.: Carlos Silva"
         />
+        {fieldError("name")}
       </div>
 
       <div>
@@ -115,11 +152,13 @@ export function SupplierFields({
         </label>
         <Input
           id={`${idPrefix}-service-type`}
+          {...fieldProps("serviceType")}
           value={form.serviceType}
           onChange={(event) => update({ serviceType: event.target.value })}
           placeholder="Elétrica, Hidráulica, Vistoria…"
           list={`${idPrefix}-service-types`}
         />
+        {fieldError("serviceType")}
         <datalist id={`${idPrefix}-service-types`}>
           {serviceTypeOptions.map((type) => (
             <option key={type} value={type} />
@@ -149,13 +188,16 @@ export function SupplierFields({
         <label htmlFor={`${idPrefix}-phone`} className="mb-1 block text-label font-bold text-foreground">
           Telefone
         </label>
-        <Input
+        <PhoneInput
+          className={inputClassNames}
+          autoComplete="tel-national"
           id={`${idPrefix}-phone`}
+          {...fieldProps("phone")}
           value={form.phone}
-          onChange={(event) => update({ phone: event.target.value })}
+          onChange={(phone) => update({ phone })}
           placeholder="(11) 99999-0000"
-          inputMode="tel"
         />
+        {fieldError("phone")}
       </div>
 
       <div>
@@ -164,23 +206,29 @@ export function SupplierFields({
         </label>
         <Input
           id={`${idPrefix}-email`}
+          {...fieldProps("email")}
           type="email"
+          autoComplete="email"
           value={form.email}
           onChange={(event) => update({ email: event.target.value })}
           placeholder="contato@prestador.com"
         />
+        {fieldError("email")}
       </div>
 
       <div>
         <label htmlFor={`${idPrefix}-document`} className="mb-1 block text-label font-bold text-foreground">
           CPF/CNPJ
         </label>
-        <Input
+        <DocumentInput
+          className={inputClassNames}
           id={`${idPrefix}-document`}
+          {...fieldProps("document")}
           value={form.document}
-          onChange={(event) => update({ document: event.target.value })}
+          onChange={(document) => update({ document })}
           placeholder="Opcional"
         />
+        {fieldError("document")}
       </div>
 
       <div>
@@ -226,23 +274,26 @@ export function SupplierPicker({
   label = "Profissional / Fornecedor",
   required = false,
   onSupplierSelected,
+  inspectorsOnly = false,
 }: {
   value: string;
   onChange: (supplierId: string) => void;
   label?: string;
   required?: boolean;
+  inspectorsOnly?: boolean;
   onSupplierSelected?: (supplier: Supplier | undefined) => void;
 }) {
   const queryClient = useQueryClient();
+  const selectId = useId();
   const [form, setForm] = useState<SupplierFormState>(EMPTY_FORM);
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
 
   const suppliersQuery = useQuery({
     queryKey: [SUPPLIER_QUERY_KEY, "list"],
     queryFn: async () => {
-      const response = await supplierService.getAll({ limit: 200 });
-      return (response?.data ?? []) as Supplier[];
+      return collectPages<Supplier>((paging) => supplierService.getAll(paging));
     },
     staleTime: 30_000,
   });
@@ -254,7 +305,7 @@ export function SupplierPicker({
   });
 
   const suppliers = suppliersQuery.data ?? [];
-  const activeVendors = useMemo(() => suppliers.filter((supplier) => supplier.active), [suppliers]);
+  const activeVendors = useMemo(() => suppliers.filter((supplier) => supplier.active && (!inspectorsOnly || isInspectorService(supplier.service_type))), [suppliers, inspectorsOnly]);
   const options = useMemo<SearchableSelectOption[]>(
     () =>
       activeVendors.map((supplier) => ({
@@ -293,7 +344,12 @@ export function SupplierPicker({
     onSuccess: (response) => {
       const saved = response?.data as Supplier | undefined;
       queryClient.invalidateQueries({ queryKey: [SUPPLIER_QUERY_KEY] });
-      if (saved?.id) {
+      if (inspectorsOnly && saved && (!saved.active || !isInspectorService(saved.service_type))) {
+        toast.error("Este contato já pertence a um profissional inativo ou de outro serviço. Atualize o cadastro antes de selecioná-lo como vistoriador.");
+        return;
+      }
+      if (saved?.id && (!inspectorsOnly || (saved.active && isInspectorService(saved.service_type)))) {
+        queryClient.setQueryData<Supplier[]>([SUPPLIER_QUERY_KEY, "list"], (current = []) => [saved, ...current.filter((item) => item.id !== saved.id)]);
         onChange(saved.id);
         onSupplierSelected?.(saved);
       }
@@ -316,21 +372,32 @@ export function SupplierPicker({
   });
 
   const openCreate = useCallback(() => {
+    setSubmitted(false);
     setEditing(null);
-    setForm(EMPTY_FORM);
+    setForm({ ...EMPTY_FORM, serviceType: inspectorsOnly ? "Vistoria" : "" });
     setFormOpen(true);
-  }, []);
+  }, [inspectorsOnly]);
 
   const openEdit = useCallback((supplier: Supplier) => {
+    setSubmitted(false);
     setEditing(supplier);
     setForm(formFromSupplier(supplier));
     setFormOpen(true);
   }, []);
 
   const submitForm = () => {
+    if (saveMutation.isPending) return;
+    setSubmitted(true);
     const invalid = validateSupplierForm(form);
     if (invalid) {
       toast.error(invalid);
+      const field = Object.keys(supplierFormErrors(form))[0];
+      const suffix = field === "serviceType" ? "service-type" : field;
+      document.getElementById(`${selectId}-${suffix}`)?.focus();
+      return;
+    }
+    if (inspectorsOnly && !isInspectorService(form.serviceType)) {
+      toast.error("Escolha o tipo Vistoria ou Vistoriador para este agendamento.");
       return;
     }
     saveMutation.mutate(toDTO(form));
@@ -339,7 +406,7 @@ export function SupplierPicker({
   return (
     <div className="space-y-2">
       <div className="flex items-end justify-between gap-2">
-        <label className="block text-label font-bold text-foreground">
+        <label htmlFor={selectId} className="block text-label font-bold text-foreground">
           {label}
           {required ? " *" : ""}
         </label>
@@ -354,6 +421,7 @@ export function SupplierPicker({
         </div>
       ) : (
         <SearchableSelect
+          id={selectId}
           value={value}
           onValueChange={onChange}
           options={options}
@@ -460,7 +528,7 @@ export function SupplierPicker({
           </div>
 
           <div className="flex-1 overflow-y-auto px-6 py-5">
-            <SupplierFields form={form} onChange={setForm} serviceTypeOptions={serviceTypeOptions} />
+            <SupplierFields form={form} onChange={setForm} serviceTypeOptions={serviceTypeOptions} idPrefix={selectId} submitted={submitted} />
           </div>
 
           <div className="flex justify-end gap-2 border-t border-border bg-muted px-6 py-4">

@@ -1,0 +1,5 @@
+COMMAND: go test ./pkg/propertymatch ./toca-crm/internal/service ./toca-calendar/internal/services ./toca-deal/internal/services
+ok  	github.com/oginoino/toca/pkg/propertymatch	(cached)
+ok  	github.com/oginoino/toca/toca-crm/internal/service	(cached)
+ok  	github.com/oginoino/toca/toca-calendar/internal/services	0.271s
+ok  	github.com/oginoino/toca/toca-deal/internal/services	1.377s

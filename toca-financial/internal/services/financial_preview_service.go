@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
 	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
+	"github.com/oginoino/toca/toca-financial/internal/repositories"
 )
 
 // FinancialPreviewService projeta — sem persistir e sem chamar o
@@ -59,6 +60,17 @@ func (s *FinancialPreviewService) ResolvePlanForDeal(ctx context.Context, tenant
 	}
 	if d == nil {
 		return nil, nil
+	}
+	// A pre-signature receipt cannot synthesize a local-only allocation for a
+	// partner deal. Signing freezes both company obligations on the charge.
+	if s.crossCompany != nil {
+		partnership, source, lookupErr := repositories.ResolveDealPartnership(ctx, s.crossCompany, dealID, d.PropertyID, tenantID)
+		if lookupErr != nil {
+			return nil, lookupErr
+		}
+		if partnership != nil || source != "" {
+			return nil, errors.New("assine o contrato e confira a composição financeira da parceria antes de registrar este recebimento")
+		}
 	}
 	rules, settings, err := s.loadResolutionInputs(ctx, tenantID)
 	if err != nil {
@@ -188,6 +200,7 @@ type EconomicCompositionPreview struct {
 // FinancialPreviewDTO é o snapshot devolvido pelo handler GET
 // /financial-preview/deals/:id. Totais agregam por categoria.
 type FinancialPreviewDTO struct {
+	PartnershipFees      []PartnershipFeePreview     `json:"partnership_fees,omitempty"`
 	DealID               string                      `json:"deal_id"`
 	ContractID           string                      `json:"contract_id,omitempty"`
 	DealType             string                      `json:"deal_type"`
@@ -347,49 +360,48 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 		return nil, fmt.Errorf("invalid commission plan: %w", err)
 	}
 	plan := basePlan
-	if s.crossCompany != nil && d.PropertyID != "" {
-		ownerTenant, err := s.crossCompany.PropertyOwnerTenant(ctx, d.PropertyID)
+	if s.crossCompany != nil {
+		partnership, sourceTenant, err := repositories.ResolveDealPartnership(ctx, s.crossCompany, d.ID, d.PropertyID, tenantID)
 		if err != nil {
-			return nil, fmt.Errorf("cross-company owner lookup: %w", err)
+			return nil, fmt.Errorf("condições financeiras da parceria: %w", err)
 		}
-		if ownerTenant != "" && ownerTenant != tenantID {
-			partnership, err := s.crossCompany.ActivePartnershipBetween(ctx, ownerTenant, tenantID)
+		if partnership != nil {
+			fees, err := partnershipFees(partnership, sourceTenant, tenantID)
 			if err != nil {
-				return nil, fmt.Errorf("cross-company partnership lookup: %w", err)
+				return nil, err
 			}
-			if partnership != nil {
-				ownerPct, closingPct := partnership.EffectiveCommissionModel()
-				if ownerPct < 0 || closingPct < 0 || math.Abs(ownerPct+closingPct-100) > 0.02 {
-					return nil, fmt.Errorf("invalid cross-company commission split %.2f/%.2f", ownerPct, closingPct)
-				}
-				ownerAmountCents := valueobjects.NewMoney(basePlan.TotalAmountCents).Percentage(ownerPct).Cents()
-				if ownerAmountCents > 0 {
-					out.Commissions = append(out.Commissions, CommissionPreview{
-						Role: "empresa_captadora", Percentage: ownerPct,
-						AmountCents: ownerAmountCents,
-					})
-				}
-				planInput.CrossCompany = &CrossCompanyPlanInput{
-					OwnerPercentage:   ownerPct,
-					ClosingPercentage: closingPct,
-					RoyaltyPercentage: partnership.RoyaltyPercentage,
-					RoyaltyBaseMode:   partnership.EffectiveRoyaltyBase(),
-				}
-				planInput.CommissionPct = basePlan.CommissionPct * closingPct / 100
-				plan, err = ResolveCommissionPlan(planInput)
-				if err != nil {
-					return nil, fmt.Errorf("invalid closing-company commission plan: %w", err)
-				}
-				if partnership.IsFranchise() && partnership.RoyaltyPercentage > 0 {
-					base := royaltyBaseAmount(partnership.EffectiveRoyaltyBase(), d.Value, float64(basePlan.TotalAmountCents)/100.0, 0)
-					royalty := base * partnership.RoyaltyPercentage / 100
-					out.Commissions = append(out.Commissions, CommissionPreview{
-						Role: "royalty_franquia", Percentage: partnership.RoyaltyPercentage,
-						AmountCents: int64(math.Round(royalty * 100)),
-					})
-				}
-				out.Notes = append(out.Notes, fmt.Sprintf("Parceria cross-company aplicada: %.2f%% captadora / %.2f%% fechadora.", ownerPct, closingPct))
+			out.PartnershipFees = fees
+			ownerPct, closingPct := partnership.EffectiveCommissionModel()
+			if ownerPct < 0 || closingPct < 0 || math.Abs(ownerPct+closingPct-100) > 0.02 {
+				return nil, fmt.Errorf("invalid cross-company commission split %.2f/%.2f", ownerPct, closingPct)
 			}
+			ownerAmountCents := valueobjects.NewMoney(basePlan.TotalAmountCents).Percentage(ownerPct).Cents()
+			if ownerAmountCents > 0 {
+				out.Commissions = append(out.Commissions, CommissionPreview{
+					Role: "empresa_captadora", Percentage: ownerPct,
+					AmountCents: ownerAmountCents,
+				})
+			}
+			planInput.CrossCompany = &CrossCompanyPlanInput{
+				OwnerPercentage:   ownerPct,
+				ClosingPercentage: closingPct,
+				RoyaltyPercentage: partnership.RoyaltyPercentage,
+				RoyaltyBaseMode:   partnership.EffectiveRoyaltyBase(),
+			}
+			planInput.CommissionPct = basePlan.CommissionPct * closingPct / 100
+			plan, err = ResolveCommissionPlan(planInput)
+			if err != nil {
+				return nil, fmt.Errorf("invalid closing-company commission plan: %w", err)
+			}
+			if partnership.IsFranchise() && partnership.RoyaltyPercentage > 0 {
+				base := royaltyBaseAmount(partnership.EffectiveRoyaltyBase(), d.Value, float64(basePlan.TotalAmountCents)/100.0, 0)
+				royalty := base * partnership.RoyaltyPercentage / 100
+				out.Commissions = append(out.Commissions, CommissionPreview{
+					Role: "royalty_franquia", Percentage: partnership.RoyaltyPercentage,
+					AmountCents: int64(math.Round(royalty * 100)),
+				})
+			}
+			out.Notes = append(out.Notes, fmt.Sprintf("Parceria cross-company aplicada: %.2f%% parceira de origem / %.2f%% fechamento.", ownerPct, closingPct))
 		}
 	}
 	if isRentalDealType(d.Type) {
