@@ -33,7 +33,7 @@ func TestPartnershipFeesPostgresLifecycle(t *testing.T) {
 	var name string
 	require.NoError(t, db.Get(&name, "SELECT current_database()"))
 	require.True(t, strings.HasPrefix(name, "toca_partnership_review_qa_"), "refusing non-QA database")
-	_, err = db.Exec(ctx, `CREATE SCHEMA financial; CREATE SCHEMA deal; CREATE TABLE deal.deals(id uuid,tenant_id uuid,metadata jsonb)`)
+	_, err = db.Exec(ctx, `CREATE SCHEMA financial; CREATE SCHEMA deal; CREATE TABLE deal.deals(id uuid,tenant_id uuid,metadata jsonb); CREATE TABLE deal.contracts(id uuid,tenant_id uuid,metadata jsonb); CREATE TABLE financial.transactions(id uuid PRIMARY KEY,tenant_id text,metadata jsonb,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),deleted_at timestamptz); CREATE UNIQUE INDEX transaction_source ON financial.transactions(tenant_id,((metadata->>'source_event_id'))) WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL`)
 	require.NoError(t, err)
 	defer db.Exec(ctx, "DROP SCHEMA financial CASCADE; DROP SCHEMA deal CASCADE")
 	for _, filename := range []string{"20260522120001_partner_royalties.sql", "20260526120100_create_payout_orders.sql"} {
@@ -47,7 +47,7 @@ func TestPartnershipFeesPostgresLifecycle(t *testing.T) {
 	obligations := repositories.NewPartnerRoyaltyPostgresRepository(db)
 	orders := repositories.NewPayoutOrderPostgresRepository(db)
 	royalties := NewPartnerRoyaltyService(obligations)
-	handler := NewCrossCompanyHandler(repositories.NewCrossPostgresRepository(db), nil, nil, royalties)
+	handler := NewCrossCompanyHandler(repositories.NewCrossPostgresRepository(db), NewTransactionService(repositories.NewTransactionPostgresRepository(db)), nil, royalties)
 	orchestration := NewPayoutOrchestrationService(orders, nil, nil)
 	orchestration.SetRoyaltyLookup(obligations)
 	transitions := NewPayoutOrderService(orders)
@@ -55,19 +55,30 @@ func TestPartnershipFeesPostgresLifecycle(t *testing.T) {
 	for _, rule := range []string{access.FeeClosingPaysSource, access.FeeSourcePaysClosing} {
 		t.Run(rule, func(t *testing.T) {
 			closing, source, deal, contract, agreement := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
-			meta, err := json.Marshal(map[string]any{"source_company_id": source, "partnership_snapshot": map[string]any{"id": agreement, "type": "partner", "requester_id": source, "target_id": closing, "financial_config": map[string]any{"commission_model": map[string]any{"owner_company_pct": 0, "closing_company_pct": 100}, "admin_fee": 12.34, "transaction_fee": 56.78, "fee_payer": rule}}})
+			meta, err := json.Marshal(map[string]any{"source_company_id": source, "partnership_snapshot": map[string]any{"id": agreement, "type": "partner", "requester_id": source, "target_id": closing, "financial_config": map[string]any{"commission_model": map[string]any{"owner_company_pct": 30, "closing_company_pct": 70}, "admin_fee": 12.34, "transaction_fee": 56.78, "fee_payer": rule}}})
 			require.NoError(t, err)
 			_, err = db.Exec(ctx, `INSERT INTO deal.deals VALUES($1,$2,$3)`, deal, closing, string(meta))
 			require.NoError(t, err)
+			_, err = db.Exec(ctx, `INSERT INTO deal.contracts VALUES($1,$2,jsonb_build_object('deal_id',$3::text))`, contract, closing, deal)
+			require.NoError(t, err)
+			dealValue := 2000.0
 			run := func(event string) error {
 				return db.RunInServiceContext(ctx, func(txctx context.Context) error {
-					in := ContractFinancialsInput{EventID: event, Payload: &contracts.ContractSignedEventPayload{DealID: deal, ContractID: contract, TenantID: closing, Type: "SALE"}, CrossCompany: &CrossCompanySettlement{}}
+					in := ContractFinancialsInput{EventID: event, Payload: &contracts.ContractSignedEventPayload{DealID: deal, ContractID: contract, TenantID: closing, Type: "SALE", Value: dealValue, CommissionPct: 10}, CrossCompany: &CrossCompanySettlement{}}
 					if err := handler.Handle(txctx, in); err != nil {
 						return err
 					}
-					return orchestration.provisionRoyaltiesAtSigning(txctx, in)
+					return orchestration.OnContractSigned(txctx, in)
 				})
 			}
+			orchestration.SetRoyaltyLookup(nil)
+			require.Error(t, run("injected-failure"))
+			var before int
+			require.NoError(t, db.Get(&before, `SELECT count(*) FROM financial.partner_royalties WHERE deal_id=$1`, deal))
+			require.Zero(t, before, "failed payout provisioning must roll back fees")
+			require.NoError(t, db.Get(&before, `SELECT count(*) FROM financial.transactions WHERE tenant_id=$1`, source))
+			require.Zero(t, before, "failed payout provisioning must roll back commission")
+			orchestration.SetRoyaltyLookup(obligations)
 			require.NoError(t, run("first"))
 			require.NoError(t, run("redelivery"))
 			payer, payee := closing, source
@@ -79,7 +90,11 @@ func TestPartnershipFeesPostgresLifecycle(t *testing.T) {
 			require.Equal(t, int64(2), total)
 			payable, count, err := orders.List(ctx, payer, payout_order.ListFilter{ContractID: contract, Limit: 100})
 			require.NoError(t, err)
-			require.Equal(t, int64(2), count)
+			expected := int64(2)
+			if payer == closing {
+				expected = 3
+			}
+			require.Equal(t, expected, count)
 			wrong, count, err := orders.List(ctx, uuid.NewString(), payout_order.ListFilter{Limit: 100})
 			require.NoError(t, err)
 			require.Zero(t, count)
@@ -89,6 +104,10 @@ func TestPartnershipFeesPostgresLifecycle(t *testing.T) {
 				byID[r.ID] = r
 			}
 			for _, order := range payable {
+				if order.RecipientType == payout_order.RecipientPartnerTenant {
+					require.Equal(t, int64(6000), order.AmountCents)
+					continue
+				}
 				r := byID[order.SourceID]
 				require.NotNil(t, r)
 				require.Equal(t, r.Kind, order.SourceRef["obligation_kind"])
@@ -113,7 +132,26 @@ func TestPartnershipFeesPostgresLifecycle(t *testing.T) {
 			require.NoError(t, run("after-terminal-states"))
 			_, count, err = orders.List(ctx, payer, payout_order.ListFilter{ContractID: contract, Limit: 100})
 			require.NoError(t, err)
-			require.Equal(t, int64(2), count, "terminal states cannot resurrect fee obligations")
+			require.Equal(t, expected, count, "terminal states cannot resurrect fee obligations")
+			// An amendment and a new event reuse the economic obligations. Also
+			// exercise mirrors written before deal_id was stored on transactions.
+			_, err = db.Exec(ctx, `UPDATE financial.transactions SET metadata=metadata-'deal_id' WHERE tenant_id=$1`, source)
+			require.NoError(t, err)
+			contract = uuid.NewString()
+			_, err = db.Exec(ctx, `INSERT INTO deal.contracts VALUES($1,$2,jsonb_build_object('deal_id',$3::text))`, contract, closing, deal)
+			require.NoError(t, err)
+			require.NoError(t, run("amendment"))
+			_, count, err = orders.List(ctx, payer, payout_order.ListFilter{Limit: 100})
+			require.NoError(t, err)
+			require.Equal(t, expected, count)
+			var mirrors int
+			require.NoError(t, db.Get(&mirrors, `SELECT count(*) FROM financial.transactions WHERE tenant_id=$1`, source))
+			require.Equal(t, 1, mirrors)
+			dealValue = 3000
+			require.ErrorContains(t, run("changed-amendment"), "divergente")
+			require.NoError(t, db.Get(&mirrors, `SELECT count(*) FROM financial.transactions WHERE tenant_id=$1`, source))
+			require.Equal(t, 1, mirrors)
+
 		})
 	}
 }

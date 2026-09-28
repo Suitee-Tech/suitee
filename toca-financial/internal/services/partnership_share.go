@@ -24,5 +24,12 @@ func (s *TransactionService) createPartnershipShare(ctx context.Context, tx *tra
 			return nil
 		}
 	}
-	return s.CreateWithSourceEventID(ctx, events.DeriveNotificationID("partnership_commission", tx.DealID, tx.TenantID), tx)
+	persisted, err := s.CreateFromRequest(ctx, events.DeriveNotificationID("partnership_commission", tx.DealID, tx.TenantID), tx)
+	if err != nil {
+		return err
+	}
+	if persisted == nil || math.Round(persisted.Value*100) != math.Round(tx.Value*100) {
+		return fmt.Errorf("comissão de parceria divergente: reconcilie o histórico antes de provisionar")
+	}
+	return nil
 }
