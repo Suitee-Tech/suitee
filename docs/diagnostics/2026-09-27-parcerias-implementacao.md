@@ -47,7 +47,7 @@ Ações: `save`, `accept`, `reject`, `cancel`, `accept_financial`, `reject_finan
 - Sem nova migração: concessões, versões, propostas e termos dos negócios usam os metadados JSON existentes; eventos usam a outbox existente.
 - Acordos legados preservam as concessões existentes até a primeira alteração, que as fixa por direção. Consentimento antigo de proprietário **não** libera contato de lead.
 - Divisões financeiras legadas como `60/40` são mantidas. Materializar valores padrão equivalentes não gera proposta financeira artificial.
-- Negócios antigos sem termos registrados continuam usando a consulta financeira legada. Não foi fabricado histórico nem feita reconciliação retroativa. A preservação independente do acordo vigente vale para negócios criados com `partnership_snapshot`.
+- Negócios antigos de parceria sem termos registrados ficam **a apurar**, com conflito 409 na prévia. Não usam o acordo vigente como substituto do histórico. A conferência dos documentos originais e a reconciliação retroativa continuam sendo necessárias; nenhum histórico foi fabricado.
 - Publicar `toca-core`, `toca-crm`, `toca-deal`, `toca-financial`, `toca-comm` e frontend em janela coordenada. Serviços antigos não interpretam concessões direcionais. Antes de liberar o tráfego, verificar o consumidor da outbox e a assinatura de `partnership.changed`.
 - A deduplicação dos convites é garantida pelo bloqueio transacional por par de empresas no repositório; não foi criada restrição que altere duplicidades históricas preexistentes.
 
@@ -65,3 +65,29 @@ Ações: `save`, `accept`, `reject`, `cancel`, `accept_financial`, `reject_finan
 - Capturas da interface final: [celular](evidence/2026-09-27-parcerias/acordo-validado-390.png) e [desktop](evidence/2026-09-27-parcerias/acordo-validado-1440.png).
 
 Os testes de navegador usam API simulada e não comprovam entrega real por RabbitMQ/WebSocket/e-mail. Não houve envio externo, deploy, alteração de dados da aplicação ou homologação com duas empresas reais. Os bancos de teste são descartáveis. Runtime frontend disponível: Node 26.3.1; versão fixada no projeto: 24.18.0.
+
+
+## Complemento financeiro — 28/09/2026
+
+- A origem financeira passa a ser o parceiro registrado no negócio. Leads de parceiros com imóveis locais usam o mesmo caminho de divisão e termos aceitos que imóveis compartilhados. A consulta valida a empresa do fechamento e os participantes do registro histórico.
+- O assistente de cobrança reconhece essa origem e aguarda o fluxo de assinatura para materializar a divisão entre empresas. Recebimentos sem composição não inventam uma distribuição exclusivamente local para negócios de parceria.
+- Taxa administrativa e taxa por negócio são valores fixos em reais. O acordo exige a escolha explícita entre `closing_pays_source` e `source_pays_closing`; alterações exigem aceite da contraparte. Nenhuma regra foi selecionada automaticamente para acordos existentes. As taxas são provisionadas uma vez por negócio na assinatura, separadas da comissão e dos valores do proprietário.
+- A prévia mostra o sentido e o valor das taxas; os lançamentos identificam taxa administrativa, taxa por negócio e royalty. A categoria agregada foi nomeada “Parcerias”.
+- As taxas usam obrigações e ordens vinculadas por identidade estável de acordo, negócio e tipo. Aprovação, baixa manual com comprovante e cancelamento seguem a transação e o controle de revisão existentes, atualizando também o registro da empresa recebedora. Isso não representa transferência bancária automática.
+- A comissão entre empresas usa identidade por negócio/beneficiário e consulta os registros históricos, inclusive contratos anteriores do negócio. Reentregas e aditivos com os mesmos valores reutilizam o provisionamento. Valores divergentes ou duplicidades históricas impedem nova provisão até a reconciliação.
+- Acordos antigos com taxas sem responsável e negócios de parceria sem termos aceitos registrados retornam estado de revisão, sem tratar uma pendência comercial como erro operacional passível de repetição.
+
+### Evidência complementar
+
+- Go: serviços, repositórios e handlers financeiros; serviços, handlers e domínio de parcerias do core; política compartilhada.
+- Vitest: 42 testes em quatro arquivos, incluindo indicação de revisão, taxas a pagar/a receber, preservação dos valores do proprietário e classificação dos lançamentos.
+- Chromium isolado: oito cenários de acordos, em telas de 390/1440 px, incluindo seleção obrigatória de quem paga as taxas.
+- PostgreSQL descartável: origem por lead com imóvel local, isolamento por empresa, termos preservados após revogação e bloqueio dos negócios legados sem histórico.
+- PostgreSQL descartável com repositórios reais: taxas nos dois sentidos, ordem da empresa pagadora e registro da recebedora, aprovação, baixa, cancelamento, reentrega de evento, aditivo e reutilização de comissão antiga sem `deal_id` no lançamento. O teste também injeta falha para verificar rollback da comissão e das taxas e rejeita aditivo de valor divergente.
+- TypeScript, build de produção, orçamento de bundle, design system e fronteiras de módulos aprovados; qualidade sem aumento das 461 ocorrências legadas.
+
+### Limites da conclusão
+
+A validação acima é local. O teste SQL usa um banco descartável com role de serviço e não constitui auditoria das políticas RLS do ambiente de publicação. Os testes de interface usam API simulada; não comprovam o percurso real entre convite, CRM, criação do negócio, assinatura externa, RabbitMQ e liquidação bancária. Não houve publicação, assinatura externa nem movimentação real de dinheiro.
+
+Os acordos históricos sem evidência continuam dependendo de conferência e reconciliação; esta entrega não cria uma importação automática do acordo atual para esses negócios. O ciclo de franquia com royalties percentuais e os relatórios consolidados de recebíveis da contraparte requerem homologação própria. As provas de idempotência deste complemento cobrem taxas fixas e comissão entre empresas.
