@@ -1,4 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import userEvent from "@testing-library/user-event";
+import { render, screen, within, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Charge } from "../services/charge.service";
 import { getChargeComposition } from "../utils/chargeComposition";
@@ -56,4 +58,24 @@ describe("composição da cobrança de aluguel", () => {
     const charge = { ...rentalCharge, ...changes };
     expect(getChargeComposition(charge).rentalSplit).toBeUndefined();
   });
+});
+
+
+it("contém o foco do recibo e o devolve ao fechar com Escape", async () => {
+  function Harness() {
+    const [open, setOpen] = useState(false);
+    return <><button onClick={() => setOpen(true)}>Ver recibo</button>{open && <ChargeReceiptModal charge={rentalCharge} onClose={() => setOpen(false)} />}</>;
+  }
+  const user = userEvent.setup();
+  render(<Harness />);
+  const opener = screen.getByRole("button", { name: "Ver recibo" });
+  await user.click(opener);
+  const dialog = screen.getByRole("dialog", { name: "Recibo de Cobrança" });
+  for (let i = 0; i < 8; i++) {
+    await user.tab();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  }
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(opener).toHaveFocus();
 });

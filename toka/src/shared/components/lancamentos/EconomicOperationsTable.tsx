@@ -38,7 +38,7 @@ const KIND_META: Record<LancamentoKind, { label: string; icon: typeof FileText }
   charge: { label: "Cobrança", icon: FileText },
   commission: { label: "Comissão", icon: Briefcase },
   transfer: { label: "Repasse", icon: Home },
-  royalty: { label: "Royalty", icon: Crown },
+  royalty: { label: "Parceria", icon: Crown },
   transaction: { label: "Caixa", icon: Wallet },
 };
 

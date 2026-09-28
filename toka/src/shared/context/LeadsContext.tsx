@@ -53,7 +53,7 @@ async function resolveCompanyName(companyId: string, resolver?: (companyId: stri
 async function mapSharedLeadsToLeads(shared: SharedLead[], resolver?: (companyId: string) => Promise<string>): Promise<Lead[]> {
   if (!Array.isArray(shared) || shared.length === 0) return [];
 
-  const uniqueCompanyIds = Array.from(new Set(shared.map((s) => s.source_company_id).filter(Boolean)));
+  const uniqueCompanyIds = Array.from(new Set(shared.filter((s) => !s.source_company_name?.trim()).map((s) => s.source_company_id).filter(Boolean)));
   const nameById = new Map<string, string>();
   await Promise.all(
     uniqueCompanyIds.map(async (id) => {

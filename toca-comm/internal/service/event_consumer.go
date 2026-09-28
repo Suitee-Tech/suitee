@@ -1248,6 +1248,32 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		return err
 	}
 
+	// Each committed agreement change refreshes partner and shared-content views.
+	err = c.eventBus.SubscribeWithQueue("comm_partnership_changed", "partnership.changed", func(ctx context.Context, evt events.Event) error {
+		var p struct {
+			RequesterID string `json:"requester_id"`
+			TargetID    string `json:"target_id"`
+		}
+		b, err := json.Marshal(evt.Payload())
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(b, &p); err != nil {
+			return err
+		}
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			for _, tenant := range []string{p.RequesterID, p.TargetID} {
+				if tenant != "" {
+					c.msgService.Hub().BroadcastEventToTenantInternal(tenant, "partnership_changed", evt.Payload())
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// partnership.invited — a company invited another company into a
 	// partnership/franchise. Notify the TARGET company's admins (in-app +
 	// email) so they can accept or reject. Idempotent: the in-app insert is
@@ -1273,7 +1299,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		noun := partnershipTypeNoun(payload.Type)
 		title := fmt.Sprintf("Novo convite de %s", noun)
 		content := fmt.Sprintf("Você recebeu um convite de %s. Acesse para aceitar ou recusar.", noun)
-		link := "/parcerias"
+		link := "/parceiros?acordo=" + payload.PartnershipID + "&empresa=" + payload.TargetID
 		data := map[string]interface{}{
 			"tenant_id":      payload.TargetID,
 			"partnership_id": payload.PartnershipID,
@@ -1335,7 +1361,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		noun := partnershipTypeNoun(payload.Type)
 		title := fmt.Sprintf("Convite de %s aceito", noun)
 		content := fmt.Sprintf("Seu convite de %s foi aceito.", noun)
-		link := "/parcerias"
+		link := "/parceiros?acordo=" + payload.PartnershipID + "&empresa=" + payload.RequesterID
 		data := map[string]interface{}{
 			"tenant_id":      payload.RequesterID,
 			"partnership_id": payload.PartnershipID,
@@ -1400,7 +1426,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		title := "Parceiro iniciou um negócio"
 		content := fmt.Sprintf("Um parceiro iniciou um negócio com seu %s.", resourceNoun)
-		link := "/parcerias"
+		link := "/parceiros"
 		data := map[string]interface{}{
 			"tenant_id":           payload.OwnerTenantID,
 			"deal_id":             payload.DealID,

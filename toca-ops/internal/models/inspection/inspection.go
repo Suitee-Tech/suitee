@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/events/contracts"
 )
 
 const (
@@ -94,6 +95,8 @@ type Deduction struct {
 }
 
 type Inspection struct {
+	TimeZone      string      `json:"time_zone,omitempty"`
+	ScheduledBy   string      `json:"scheduled_by,omitempty"`
 	ID            string      `json:"id" bson:"_id"`
 	TenantID      string      `json:"tenant_id" bson:"tenant_id"`
 	PropertyID    string      `json:"property_id" bson:"property_id"`
@@ -128,4 +131,13 @@ func New(propertyID, contractID, inspType, inspectorID, inspectorName, tenantID 
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
+}
+
+// CalendarEvent is persisted alongside the inspection, including cancellation.
+func (i *Inspection) CalendarEvent() contracts.InspectionCalendarEvent {
+	return contracts.InspectionCalendarEvent{ID: uuid.NewString(), Data: contracts.InspectionCalendarPayload{
+		InspectionID: i.ID, TenantID: i.TenantID, ContractID: i.ContractID, PropertyID: i.PropertyID,
+		Type: i.Type, ScheduledDate: i.ScheduledDate, TimeZone: i.TimeZone, ScheduledBy: i.ScheduledBy,
+		InspectorID: i.InspectorID, InspectorName: i.InspectorName, Status: i.Status, UpdatedAt: i.UpdatedAt,
+	}}
 }

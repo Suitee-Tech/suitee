@@ -1,0 +1,22 @@
+// Diagnostic probe: passing means the current authorization gap was reproduced.
+// Copy to toca-deal/internal/services/partnership_review_probe_test.go to run.
+package services
+import (
+ "context"
+ "testing"
+ "github.com/oginoino/toca/toca-deal/internal/repositories"
+)
+type reviewCrossLookup struct{CrossTenantLookup}
+func (*reviewCrossLookup) PropertyOwnerTenant(context.Context,string)(string,error){return "owner-company",nil}
+func (*reviewCrossLookup) LeadOwnerTenant(context.Context,string)(string,error){return "owner-company",nil}
+func (*reviewCrossLookup) ActivePartnershipBetween(context.Context,string,string)(*repositories.CrossPartnership,error){
+ return &repositories.CrossPartnership{Status:"active",Permissions:[]repositories.CrossPartnershipPermission{{Scope:"shared_portfolio",AccessLevel:"view"},{Scope:"leads",AccessLevel:"view"}},Sharing:repositories.CrossPartnershipSharing{AllowCoBrokering:true,SharedPropertyTypes:[]string{"house"},SharedRegions:[]string{"Recife"}}},nil
+}
+func TestReviewProbeCoBrokeringHasNoResourceEligibilityCheck(t *testing.T){
+ s:=&DealService{crossRepo:&reviewCrossLookup{}}
+ property,err:=s.authorizeCrossTenantProperty(context.Background(),"not-shared-exclusive-apartment-outside-region","partner-company",true)
+ if err!=nil||!property.coBrokering{t.Fatal("not reproduced",err)}
+ lead,err:=s.authorizeCrossTenantLead(context.Background(),"lead-without-sharing-opt-in","partner-company",true)
+ if err!=nil||!lead.coBrokering{t.Fatal("not reproduced",err)}
+ t.Log("REPRODUCED at authorization layer: only tenant and agreement queried; resource opt-in, exclusivity, type and region never checked")
+}

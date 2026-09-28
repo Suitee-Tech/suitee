@@ -922,7 +922,7 @@ func (s *LeadService) SharedLeadsForCompany(ctx context.Context, callerTenantID 
 		seen[p.ID] = struct{}{}
 
 		// Only partnerships that grant the leads/view scope expose leads.
-		if !p.HasPermission("leads", "view") {
+		if !p.GrantFrom(p.Counterpart(callerTenantID)).Allows("leads") {
 			continue
 		}
 		ownerTenantID := p.Counterpart(callerTenantID)
@@ -936,10 +936,10 @@ func (s *LeadService) SharedLeadsForCompany(ctx context.Context, callerTenantID 
 		}
 		for _, l := range leads {
 			out = append(out, SharedLead{
-				Lead:            lead.ProjectLeadForPartner(l, p.Sharing.ShareOwnerContact),
-				PartnershipID:   p.ID,
-				SourceCompanyID: ownerTenantID,
-				// SourceCompanyName intentionally empty — see type doc.
+				Lead:              lead.ProjectLeadForPartner(l, p.GrantFrom(ownerTenantID).Sharing.ShareLeadContact),
+				PartnershipID:     p.ID,
+				SourceCompanyID:   ownerTenantID,
+				SourceCompanyName: p.CompanyNames[ownerTenantID],
 			})
 		}
 	}
@@ -1159,11 +1159,11 @@ func (s *LeadService) InviteClient(ctx context.Context, id string) error {
 // Para um cliente convidado (account_id), devolve o(s) lead(s) ligado(s) e,
 // quando houver preferências de busca, os imóveis recomendados (match #415).
 type ClientPortalOverviewLead struct {
-	ID                    string               `json:"id"`
-	Name                  string               `json:"name"`
-	Email                 string               `json:"email"`
-	Phone                 string               `json:"phone"`
-	Interest              *lead.LeadProperty   `json:"interest,omitempty"`
+	ID       string             `json:"id"`
+	Name     string             `json:"name"`
+	Email    string             `json:"email"`
+	Phone    string             `json:"phone"`
+	Interest *lead.LeadProperty `json:"interest,omitempty"`
 	// Role é o papel do cliente no atendimento (buyer/tenant/owner): é o que
 	// permite abrir a busca na finalidade certa para quem não tem negócio
 	// aberto (comprador → venda, locatário → locação).

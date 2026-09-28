@@ -16,12 +16,16 @@
     "bundle:check": "node scripts/check-bundle-budget.mjs",
     "check": "pnpm lint && pnpm test && pnpm build:ci",
     "dev": "vite",
-    "lint": "pnpm lint:types && pnpm lint:boundaries",
+    "lint": "pnpm lint:types && pnpm lint:boundaries && pnpm lint:quality && pnpm lint:design && pnpm test:tooling",
     "lint:types": "tsc --build --noEmit",
     "lint:boundaries": "node scripts/check-feature-boundaries.mjs --all",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:e2e:ci": "node scripts/check-e2e-classification.mjs && CI=1 playwright test --config=playwright.ci.config.ts"
+    "test:e2e:ci": "node scripts/check-e2e-classification.mjs && CI=1 playwright test --config=playwright.ci.config.ts",
+    "lint:quality": "node scripts/check-code-quality.mjs",
+    "lint:design": "node scripts/check-design-system.mjs",
+    "test:tooling": "node --test scripts/*.test.mjs",
+    "test:e2e:visual": "E2E_VISUAL=1 playwright test --config=playwright.ci.config.ts settings-consistency"
   },
   "dependencies": {
     "@emotion/react": "11.14.0",
@@ -105,6 +109,10 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
+    "@babel/eslint-parser": "^7.29.9",
+    "@babel/parser": "7.29.7",
+    "@babel/preset-typescript": "^7.29.7",
     "@tailwindcss/vite": "4.3.3",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^7.0.0",
@@ -115,6 +123,9 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "6.0.5",
     "esbuild": "0.28.1",
+    "eslint": "^9.39.5",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^30.0.1",
     "sharp": "^0.35.3",
     "tailwindcss": "4.3.3",

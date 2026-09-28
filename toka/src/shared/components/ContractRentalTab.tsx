@@ -1,3 +1,8 @@
+import { useConfirmAction } from "../hooks/useConfirmAction";
+import { usePermissionsContext } from "../context/PermissionsContext";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useSearchParams } from "react-router";
+import { InspectionScheduleForm } from "./inspection/InspectionScheduleForm";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { motion } from "motion/react";
 import {
@@ -30,7 +35,7 @@ import {
   type UtilityAccountType,
   type CreateUtilityAccountDTO,
 } from "../services/utilityAccount.service";
-import { inspectionService, type Inspection, type CreateInspectionDTO } from "../services/inspection.service";
+import { inspectionService, type Inspection } from "../services/inspection.service";
 import { InspectionChecklistDialog } from "./inspection/InspectionChecklistDialog";
 import { InspectionDiffDialog } from "./inspection/InspectionDiffDialog";
 import { maintenanceService, type MaintenanceTicket } from "../services/maintenance.service";
@@ -88,7 +93,8 @@ const INSPECTION_TYPE_LABELS: Record<string, string> = {
 type Section = "previsibilidade" | "recorrentes" | "vistorias" | "manutencao";
 
 export function ContractRentalTab({ contract }: ContractRentalTabProps) {
-  const [section, setSection] = useState<Section>("previsibilidade");
+  const [searchParams] = useSearchParams();
+  const [section, setSection] = useState<Section>(() => searchParams.get("secao") === "vistorias" ? "vistorias" : "previsibilidade");
   const [charges, setCharges] = useState<Charge[]>([]);
   const [utilityAccounts, setUtilityAccounts] = useState<UtilityAccount[]>([]);
   const [inspections, setInspections] = useState<Inspection[]>([]);
@@ -229,7 +235,7 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
         <RecorrentesSection contract={contract} utilityAccounts={utilityAccounts} onChange={reload} loading={loading} />
       )}
       {section === "vistorias" && <VistoriasSection contract={contract} inspections={inspections} onChange={reload} loading={loading} />}
-      {section === "manutencao" && <ManutencaoSection tickets={maintenance} loading={loading} />}
+      {section === "manutencao" && <ManutencaoSection contractId={contract.id} tickets={maintenance} loading={loading} />}
     </motion.div>
   );
 }
@@ -657,58 +663,17 @@ function VistoriasSection({
   onChange: () => void;
   loading: boolean;
 }) {
+  const { confirmAction, confirmationDialog } = useConfirmAction();
+  const [editingInspection, setEditingInspection] = useState<Inspection>();
   const [showForm, setShowForm] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
   const [selectedInspection, setSelectedInspection] = useState<Inspection | null>(null);
   const [diffOpen, setDiffOpen] = useState<{ entryId: string; exitId: string } | null>(null);
-  const [form, setForm] = useState<Partial<CreateInspectionDTO>>({
-    type: "ENTRY",
-    scheduled_date: new Date().toISOString().slice(0, 10),
-    inspector_name: "",
-    inspector_id: "",
-  });
-
   const hasEntry = inspections.some((i) => i.type === "ENTRY" && i.status === "Concluída");
   const hasExit = inspections.some((i) => i.type === "EXIT" && i.status === "Concluída");
 
-  const handleAdd = async () => {
-    if (!form.inspector_name || !form.scheduled_date) {
-      toast.error("Informe vistoriador e data agendada.");
-      return;
-    }
-    if (!contract.property_id) {
-      toast.error("Contrato sem property_id — vincule um imóvel antes.");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await inspectionService.create({
-        property_id: contract.property_id,
-        contract_id: contract.id,
-        type: form.type!,
-        scheduled_date: new Date(form.scheduled_date + "T09:00:00").toISOString(),
-        inspector_id: form.inspector_id || "manual",
-        inspector_name: form.inspector_name!,
-        notes: form.notes,
-      });
-      toast.success("Vistoria agendada.");
-      setShowForm(false);
-      setForm({
-        type: "ENTRY",
-        scheduled_date: new Date().toISOString().slice(0, 10),
-        inspector_name: "",
-        inspector_id: "",
-      });
-      onChange();
-    } catch {
-      toast.error("Erro ao agendar vistoria.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   return (
     <div className="space-y-4">
+      {confirmationDialog}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <ChecklistItem done={hasEntry} label="Vistoria de entrada concluída" hint="Registra o estado do imóvel quando o locatário recebe as chaves." />
         <ChecklistItem done={hasExit} label="Vistoria de saída concluída" hint="Pré-requisito para encerrar o contrato (quando exigido)." />
@@ -736,74 +701,14 @@ function VistoriasSection({
                 </Button>
               );
             })()}
-            <Button onClick={() => setShowForm((v) => !v)}>
+            <Button onClick={() => { setEditingInspection(undefined); setShowForm((v) => !v); }}>
               <Plus className="w-4 h-4" />
               Agendar
             </Button>
           </div>
         </div>
 
-        {showForm && (
-          <div className="p-5 border-b border-border bg-primary-50/40 dark:bg-primary-950/10 grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold uppercase mb-1">Tipo</label>
-              <select
-                value={form.type}
-                onChange={(e) => setForm({ ...form, type: e.target.value })}
-                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm"
-              >
-                <option value="ENTRY">Entrada</option>
-                <option value="EXIT">Saída</option>
-                <option value="PERIODIC">Periódica</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold uppercase mb-1">Data</label>
-              <input
-                type="date"
-                value={form.scheduled_date}
-                onChange={(e) => setForm({ ...form, scheduled_date: e.target.value })}
-                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold uppercase mb-1">Vistoriador</label>
-              <input
-                type="text"
-                value={form.inspector_name || ""}
-                onChange={(e) => setForm({ ...form, inspector_name: e.target.value })}
-                placeholder="Nome completo"
-                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold uppercase mb-1">ID interno (opcional)</label>
-              <input
-                type="text"
-                value={form.inspector_id || ""}
-                onChange={(e) => setForm({ ...form, inspector_id: e.target.value })}
-                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm"
-              />
-            </div>
-            <div className="col-span-2">
-              <label className="block text-xs font-bold uppercase mb-1">Observações</label>
-              <input
-                type="text"
-                value={form.notes || ""}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm"
-              />
-            </div>
-            <div className="col-span-2 flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setShowForm(false)}>
-                Cancelar
-              </Button>
-              <Button onClick={handleAdd} loading={submitting}>
-                Agendar
-              </Button>
-            </div>
-          </div>
-        )}
+        {showForm && <InspectionScheduleForm key={editingInspection?.id ?? "new"} inspection={editingInspection} contract={contract} onCancel={() => setShowForm(false)} onSaved={() => { setShowForm(false); onChange(); }} />}
 
         {loading ? (
           <div className="p-8 flex items-center justify-center text-muted-foreground">
@@ -822,9 +727,9 @@ function VistoriasSection({
               const itemCount = i.findings?.length || 0;
               const photoCount = (i.findings || []).reduce((acc, f) => acc + (f.photos?.length || 0), 0);
               return (
+                <div key={i.id}>
                 <button
                   type="button"
-                  key={i.id}
                   onClick={() => setSelectedInspection(i)}
                   className="w-full px-5 py-3 flex items-center gap-3 text-left hover:bg-muted/40 transition-colors"
                 >
@@ -843,13 +748,18 @@ function VistoriasSection({
                   <div className="flex-1 min-w-0">
                     <p className="font-medium text-foreground">{INSPECTION_TYPE_LABELS[i.type] || i.type}</p>
                     <p className="text-xs text-muted-foreground">
-                      {formatDate(i.scheduled_date)} · {i.inspector_name} · {i.status}
+                      {new Date(i.scheduled_date).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} · {i.inspector_name} · {i.status}
                       {itemCount > 0 && ` · ${itemCount} item${itemCount === 1 ? "" : "s"}`}
                       {photoCount > 0 && ` · ${photoCount} foto${photoCount === 1 ? "" : "s"}`}
                     </p>
                   </div>
                   <ChevronRight className="w-4 h-4 text-muted-foreground" />
                 </button>
+                {!['Concluída', 'Cancelada'].includes(i.status) && <div className="px-5 pb-3 flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={() => { setEditingInspection(i); setShowForm(true); }}>Reagendar vistoria</Button>
+                  <Button variant="outline" size="sm" onClick={() => confirmAction("Cancelar esta vistoria e atualizar seu compromisso na agenda?", async () => { await inspectionService.update(i.id, { status: "Cancelada" }); onChange(); }, { title: "Cancelar vistoria", confirmLabel: "Cancelar vistoria" })}>Cancelar vistoria</Button>
+                </div>}
+                </div>
               );
             })}
           </div>
@@ -889,7 +799,7 @@ function ChecklistItem({ done, label, hint }: { done: boolean; label: string; hi
   );
 }
 
-function ManutencaoSection({ tickets, loading }: { tickets: MaintenanceTicket[]; loading: boolean }) {
+function ManutencaoSection({ tickets, loading, contractId }: { tickets: MaintenanceTicket[]; loading: boolean; contractId: string }) {
   return (
     <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
       <div className="p-5 border-b border-border bg-muted/40 flex items-center justify-between">
@@ -897,9 +807,9 @@ function ManutencaoSection({ tickets, loading }: { tickets: MaintenanceTicket[];
           <Wrench className="w-5 h-5 text-primary-600" />
           Manutenções
         </h3>
-        <a href="/manutencao" className="text-sm text-primary-600 hover:text-primary-700 font-medium flex items-center gap-1">
+        <Link to={`/manutencao?contrato=${encodeURIComponent(contractId)}`} className="text-sm text-primary-600 hover:text-primary-700 font-medium flex items-center gap-1">
           Abrir tela completa <ChevronRight className="w-4 h-4" />
-        </a>
+        </Link>
       </div>
       {loading ? (
         <div className="p-8 flex items-center justify-center text-muted-foreground">
@@ -942,4 +852,15 @@ function ManutencaoSection({ tickets, loading }: { tickets: MaintenanceTicket[];
       )}
     </div>
   );
+}
+
+/** Mesmo fluxo de vistoria nas duas apresentações de gestão do aluguel. */
+export function RentalInspectionsPanel({ contract }: { contract: Contract }) {
+  const { can } = usePermissionsContext();
+  const allowed = can("rentals:inspect");
+  const query = useQuery({ enabled: allowed, queryKey: ["rental-inspections", contract.id], queryFn: async () =>
+    (await inspectionService.getAll({ contract_id: contract.id, limit: 100 })).data });
+  if (!allowed) return null;
+  if (query.isError) return <div role="alert" className="p-4"><p>Não foi possível carregar as vistorias.</p><Button onClick={() => void query.refetch()}>Tentar novamente</Button></div>;
+  return <VistoriasSection contract={contract} inspections={query.data ?? []} loading={query.isLoading} onChange={() => void query.refetch()} />;
 }

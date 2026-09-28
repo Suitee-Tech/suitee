@@ -10,6 +10,7 @@ import (
 	pkgevents "github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
+	"github.com/oginoino/toca/toca-ops/internal/models/supplier"
 	"github.com/oginoino/toca/toca-ops/internal/services"
 	"github.com/stretchr/testify/assert"
 )
@@ -223,4 +224,23 @@ func TestInspectionService_Update_RejectsForeignTenant(t *testing.T) {
 	if assert.NotNil(t, stored) {
 		assert.Empty(t, stored.ReportURL, "vistoria de outro tenant não pode ser sobrescrita")
 	}
+}
+
+func TestAssignedInspectionUsesCompanySupplier(t *testing.T) {
+	supplierRepo := &fakeSupplierRepo{items: []*supplier.Supplier{
+		{ID: "inspector", TenantID: "company", Name: "Ana", ServiceType: "Vistoriador", Active: true},
+		{ID: "electrician", TenantID: "company", Name: "Bia", ServiceType: "Elétrica", Active: true},
+		{ID: "inactive", TenantID: "company", Name: "Cris", ServiceType: "Vistoria", Active: false},
+		{ID: "foreign", TenantID: "other", Name: "Dora", ServiceType: "Vistoria", Active: true},
+	}}
+	repo := newInMemoryInspectionRepo()
+	svc := services.NewInspectionService(repo, nil).WithSuppliers(supplierRepo)
+	for _, id := range []string{"electrician", "inactive", "foreign", "manual"} {
+		i := inspection.New("property", "contract", "ENTRY", id, "forged", "company", time.Now())
+		assert.ErrorIs(t, svc.CreateAssigned(context.Background(), i), services.ErrInvalidInspector)
+	}
+	i := inspection.New("property", "contract", "ENTRY", "inspector", "forged", "company", time.Now())
+	assert.NoError(t, svc.CreateAssigned(context.Background(), i))
+	assert.Equal(t, "Ana", i.InspectorName)
+	assert.Len(t, repo.inspections, 1)
 }

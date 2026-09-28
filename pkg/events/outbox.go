@@ -91,6 +91,12 @@ func (b *RabbitMQEventBus) EnqueueOutboxInTx(ctx context.Context, tx *sqlx.Tx, e
 	if b == nil {
 		return "", fmt.Errorf("event bus is nil")
 	}
+	return EnqueueOutboxInTx(ctx, tx, event)
+}
+
+// EnqueueOutboxInTx persists an event even when a broker connection is offline.
+// Only a database transaction is required; the drainer delivers it later.
+func EnqueueOutboxInTx(ctx context.Context, tx *sqlx.Tx, event Event) (string, error) {
 	if tx == nil {
 		return "", fmt.Errorf("transaction is nil; use EnqueueOutbox for non-tx callers")
 	}

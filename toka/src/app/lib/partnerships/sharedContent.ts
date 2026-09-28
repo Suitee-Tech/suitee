@@ -59,7 +59,7 @@ export async function mapSharedPropertiesToProperties(
 
  // Pré-resolve os nomes únicos numa só passada (dedup via cache).
  const uniqueCompanyIds = Array.from(
- new Set(shared.map((s) => s.source_company_id).filter(Boolean)),
+ new Set(shared.filter((s) => !s.source_company_name?.trim()).map((s) => s.source_company_id).filter(Boolean)),
  );
  const nameById = new Map<string, string>();
  await Promise.all(
@@ -90,7 +90,7 @@ export async function mapSharedLeadsToLeads(shared: SharedLead[]): Promise<Lead[
  if (!Array.isArray(shared) || shared.length === 0) return [];
 
  const uniqueCompanyIds = Array.from(
- new Set(shared.map((s) => s.source_company_id).filter(Boolean)),
+ new Set(shared.filter((s) => !s.source_company_name?.trim()).map((s) => s.source_company_id).filter(Boolean)),
  );
  const nameById = new Map<string, string>();
  await Promise.all(

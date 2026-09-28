@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode } from "react";
+import { Button } from "./button";
 import { clsx } from "clsx";
 
 import { useIsAtLeastMd } from "../hooks/useMediaQuery";
@@ -21,6 +22,7 @@ export interface ResponsiveTableProps<T> {
   mobileCard?: (row: T) => ReactNode;
   empty?: ReactNode;
   onRowClick?: (row: T) => void;
+  getRowLabel?: (row: T) => string;
   className?: string;
   forceLayout?: "table" | "cards";
 }
@@ -32,11 +34,16 @@ export function ResponsiveTable<T>({
   mobileCard,
   empty,
   onRowClick,
+  getRowLabel,
   className,
   forceLayout,
 }: ResponsiveTableProps<T>) {
   const isAtLeastMd = useIsAtLeastMd();
   const useTableLayout = forceLayout ? forceLayout === "table" : isAtLeastMd;
+
+  const action = (row: T) => onRowClick ? (
+    <Button variant="ghost" size="sm" aria-label={`Abrir ${getRowLabel?.(row) ?? "registro"}`} onClick={() => onRowClick(row)}>Abrir</Button>
+  ) : null;
 
   if (data.length === 0) {
     return (
@@ -75,6 +82,7 @@ export function ResponsiveTable<T>({
                     {c.header}
                   </th>
                 ))}
+                {onRowClick && <th scope="col" className="px-3 py-2"><span className="sr-only">Ações</span></th>}
               </tr>
             </thead>
             <tbody>
@@ -86,7 +94,9 @@ export function ResponsiveTable<T>({
                     onRowClick &&
                       "cursor-pointer hover:bg-muted/40 transition-colors",
                   )}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  onClick={onRowClick ? (event) => {
+                    if (!(event.target as Element).closest('button, a, input, select, textarea, [role="button"]')) onRowClick(row);
+                  } : undefined}
                 >
                   {columns.map((c) => (
                     <td
@@ -99,6 +109,7 @@ export function ResponsiveTable<T>({
                       {c.cell(row)}
                     </td>
                   ))}
+                  {onRowClick && <td className="px-3 py-2">{action(row)}</td>}
                 </tr>
               ))}
             </tbody>
@@ -116,10 +127,9 @@ export function ResponsiveTable<T>({
           return (
             <div
               key={getRowKey(row)}
-              onClick={onRowClick ? () => onRowClick(row) : undefined}
-              className={onRowClick ? "cursor-pointer" : undefined}
             >
               {card}
+              {action(row)}
             </div>
           );
         }
@@ -128,7 +138,7 @@ export function ResponsiveTable<T>({
             key={getRowKey(row)}
             row={row}
             columns={columns}
-            onClick={onRowClick}
+            action={action(row)}
           />
         );
       })}
@@ -139,11 +149,11 @@ export function ResponsiveTable<T>({
 function AutoMobileCard<T>({
   row,
   columns,
-  onClick,
+  action,
 }: {
   row: T;
   columns: ResponsiveTableColumn<T>[];
-  onClick?: (row: T) => void;
+  action?: ReactNode;
 }) {
   const visibleColumns = columns.filter((c) => !c.hideOnMobile);
   const primary = visibleColumns.find((c) => c.primary) ?? visibleColumns[0];
@@ -151,11 +161,9 @@ function AutoMobileCard<T>({
 
   return (
     <article
-      onClick={onClick ? () => onClick(row) : undefined}
       className={clsx(
         "rounded-xl border border-border bg-card p-3 flex flex-col gap-2",
-        onClick &&
-          "cursor-pointer hover:border-muted-foreground/30 transition-colors",
+
       )}
     >
       {primary && (
@@ -177,6 +185,7 @@ function AutoMobileCard<T>({
           ))}
         </dl>
       )}
+      {action}
     </article>
   );
 }

@@ -4,6 +4,8 @@ import { resolve } from "node:path";
 
 const distDir = resolve(process.cwd(), process.env.BUNDLE_DIST_DIR || "dist");
 const manifestPath = resolve(distDir, ".vite/manifest.json");
+const totalBudgetKb = Number(process.env.INITIAL_TOTAL_BUDGET_KB || 400);
+if (!Number.isFinite(totalBudgetKb) || totalBudgetKb <= 0) throw new Error("INITIAL_TOTAL_BUDGET_KB inválido");
 const budgetKb = Number(process.env.INITIAL_CHUNK_BUDGET_KB || 500);
 
 if (!Number.isFinite(budgetKb) || budgetKb <= 0) {
@@ -39,6 +41,13 @@ const rows = [...initialKeys]
 
 for (const row of rows) {
   console.log(`${row.gzipKb.toFixed(1).padStart(7)} kB gzip  ${row.file}`);
+}
+
+const totalKb = rows.reduce((sum, row) => sum + row.gzipKb, 0);
+console.log(`Total inicial: ${totalKb.toFixed(1)} KiB gzip (limite ${totalBudgetKb} KiB).`);
+if (totalKb > totalBudgetKb) {
+  console.error("A soma dos chunks iniciais excede o orçamento.");
+  process.exit(1);
 }
 
 const violations = rows.filter((row) => row.gzipKb > budgetKb);

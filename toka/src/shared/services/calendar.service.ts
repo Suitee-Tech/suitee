@@ -2,6 +2,10 @@ import api from "./api";
 import { collectPages } from "./collectPages";
 
 interface ApiAppointmentRaw {
+  inspection_id?: string;
+  inspection_contract_id?: string;
+  inspector_id?: string;
+  inspector_name?: string;
   id: string;
   display_id?: string;
   title: string;
@@ -27,6 +31,10 @@ interface ApiAppointmentRaw {
 }
 
 export interface ApiAppointment {
+  inspectionId?: string;
+  inspectionContractId?: string;
+  inspectorId?: string;
+  inspectorName?: string;
   id: string;
   displayId?: string;
   title: string;
@@ -96,6 +104,10 @@ export interface UpdateAppointmentDTO {
 function fromApi(raw: ApiAppointmentRaw): ApiAppointment {
   return {
     id: raw.id,
+    inspectionId: raw.inspection_id,
+    inspectionContractId: raw.inspection_contract_id,
+    inspectorId: raw.inspector_id,
+    inspectorName: raw.inspector_name,
     displayId: raw.display_id,
     title: raw.title,
     date: raw.date,

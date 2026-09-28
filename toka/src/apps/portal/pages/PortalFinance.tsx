@@ -63,9 +63,7 @@ export function PortalFinance() {
     return activeDeal.my_role === "owner";
   }, [activeDeal]);
 
-  if (isOwnerView) {
-    return <PortalRepassesView />;
-  }
+
 
   const filteredBills = charges.filter((bill) => {
     if (filter === "OPEN") return bill.status === "PENDING" || bill.status === "OVERDUE";
@@ -78,6 +76,10 @@ export function PortalFinance() {
     if (open.length === 0) return null;
     return open.reduce((prev, curr) => (new Date(prev.due_date) < new Date(curr.due_date) ? prev : curr));
   }, [charges]);
+
+  if (isOwnerView) {
+    return <PortalRepassesView />;
+  }
 
   const nextDueDays = nextDue ? differenceInCalendarDays(new Date(nextDue.due_date), new Date()) : null;
   const nextDueLabel =

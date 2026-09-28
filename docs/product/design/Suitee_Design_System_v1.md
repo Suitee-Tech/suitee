@@ -1,6 +1,11 @@
 # Suitee — Design System & Token Specification
 
-**Versão 1.0 · Março 2026**
+**Referência visual v1.0 · Março 2026 — instruções operacionais revisadas em 26/09/2026**
+
+A implementação atual, os caminhos canônicos e as regras executáveis estão em
+[Design system operacional](../../../toka/src/shared/tokens/README.md).
+Os valores históricos abaixo são referência de marca; os tokens CSS e o
+`ThemeContext` definem o comportamento efetivo do produto.
 CRM Imobiliário com Inteligência Artificial
 
 ---
@@ -171,7 +176,7 @@ Todos os componentes interativos utilizam `transition-colors` do Tailwind para h
 
 ## 7. Dark Mode
 
-Sistema suporta dark mode via classe `.dark` no root element (`next-themes`). Todos os tokens possuem variantes dark:
+Sistema suporta dark mode via classe `.dark` no root element (gerenciada pelo `ThemeContext`). Todos os tokens possuem variantes dark:
 
 | Token | Light | Dark | Descrição |
 |---|---|---|---|

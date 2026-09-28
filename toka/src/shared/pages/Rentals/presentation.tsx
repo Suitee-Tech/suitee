@@ -47,7 +47,7 @@ export function RC({ height, children }: { height: number; children: ReactElemen
 
 export type ViewState = "list" | "detail";
 export type ModalState = "none" | "cobrancas" | "reajuste" | "novaCobranca" | "vincularConta";
-export type DetailTab = "geral" | "financeiro" | "contas" | "cobrancas" | "repasses" | "documentos";
+export type DetailTab = "geral" | "financeiro" | "contas" | "cobrancas" | "repasses" | "documentos" | "vistorias";
 
 export const DETAIL_TABS: { id: DetailTab; label: string; icon: ReactNode }[] = [
  { id: "geral", label: "Visão Geral", icon: <Eye className="w-4 h-4" /> },
@@ -55,5 +55,6 @@ export const DETAIL_TABS: { id: DetailTab; label: string; icon: ReactNode }[] = 
  { id: "contas", label: "Contas", icon: <Droplet className="w-4 h-4" /> },
  { id: "cobrancas", label: "Cobranças", icon: <Receipt className="w-4 h-4" /> },
  { id: "repasses", label: "Repasses", icon: <Banknote className="w-4 h-4" /> },
+ { id: "vistorias", label: "Vistorias", icon: <Eye className="w-4 h-4" /> },
  { id: "documentos", label: "Documentos", icon: <FileText className="w-4 h-4" /> },
 ];

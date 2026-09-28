@@ -1,0 +1,60 @@
+// Diagnostic probes: passing means the documented undesirable behavior was reproduced.
+// Copy to toca-core/internal/services/partnership_review_probe_test.go to run.
+package services
+
+import (
+ "context"
+ "encoding/json"
+ "testing"
+
+ "github.com/oginoino/toca-core/internal/domain/core/partnership"
+ "github.com/oginoino/toca-core/internal/domain/core/property"
+ repository "github.com/oginoino/toca-core/internal/repositories"
+)
+
+type reviewPartnershipRepo struct {
+ repository.PartnershipRepository
+ saved *partnership.Partnership
+ created int
+}
+func reviewClone(p *partnership.Partnership) *partnership.Partnership {
+ b, _ := json.Marshal(p)
+ var clone partnership.Partnership
+ _ = json.Unmarshal(b, &clone)
+ return &clone
+}
+func (r *reviewPartnershipRepo) GetByID(context.Context,string)(*partnership.Partnership,error){ return reviewClone(r.saved),nil }
+func (r *reviewPartnershipRepo) Update(_ context.Context,_ string,p *partnership.Partnership)error{ r.saved=reviewClone(p); return nil }
+func (r *reviewPartnershipRepo) AddAuditLog(_ context.Context,_,_ string,l partnership.AuditLog)error{ r.saved.AuditLogs=append(r.saved.AuditLogs,l); return nil }
+func (r *reviewPartnershipRepo) Create(_ context.Context,p *partnership.Partnership)error{ r.created++;r.saved=reviewClone(p);return nil }
+type reviewPropertyRepo struct{ repository.PropertyRepository }
+func (*reviewPropertyRepo) ListSharedForPartner(context.Context,string,[]string,[]string)([]*property.Property,error){ return []*property.Property{{ID:"synthetic-property",Owner:property.OwnerRef{ID:"synthetic-private-owner"}}},nil }
+func reviewAgreement()*partnership.Partnership { return &partnership.Partnership{ID:"agreement",RequesterID:"company-a",TargetID:"company-b",Type:partnership.PartnershipTypePartner,Status:partnership.PartnershipStatusActive,Permissions:[]partnership.Permission{{Scope:partnership.PermissionScopeSharedPortfolio,AccessLevel:partnership.AccessLevelView}}} }
+
+func TestReviewProbeRecipientCanExpandOwnAccess(t *testing.T){
+ ctx:=context.Background();r:=&reviewPartnershipRepo{saved:reviewAgreement()};s:=NewPartnershipService(r);s.SetPropertyRepository(&reviewPropertyRepo{})
+ before,err:=s.SharedPortfolioForPartnership(ctx,"agreement","company-b");if err!=nil||before[0].Owner.ID!=""{t.Fatal("precondition",err)}
+ if err:=s.UpdateSharingConfig(ctx,"agreement",partnership.SharingConfig{ShareOwnerContact:true,AllowCoBrokering:true},"user-b","company-b");err!=nil{t.Fatal(err)}
+ if err:=s.UpdatePermissions(ctx,"agreement",[]partnership.Permission{{Scope:partnership.PermissionScopeSharedPortfolio,AccessLevel:partnership.AccessLevelView},{Scope:partnership.PermissionScopeLeads,AccessLevel:partnership.AccessLevelView}},"user-b","company-b");err!=nil{t.Fatal(err)}
+ after,err:=s.SharedPortfolioForPartnership(ctx,"agreement","company-b");if err!=nil||after[0].Owner.ID!="synthetic-private-owner"{t.Fatal("not reproduced",err)}
+ t.Log("REPRODUCED: recipient enabled owner identity, leads/view and co-brokering without owner acceptance")
+}
+func TestReviewProbeAuditOverwritten(t *testing.T){
+ r:=&reviewPartnershipRepo{saved:reviewAgreement()};s:=NewPartnershipService(r)
+ if err:=s.UpdateSharingConfig(context.Background(),"agreement",partnership.SharingConfig{},"user-b","company-b");err!=nil{t.Fatal(err)}
+ if len(r.saved.AuditLogs)!=0{t.Fatal("not reproduced")}
+ t.Log("REPRODUCED: audit append overwritten by subsequent full metadata update")
+}
+func TestReviewProbeInvalidFinancialUpdateAccepted(t *testing.T){
+ r:=&reviewPartnershipRepo{saved:reviewAgreement()};s:=NewPartnershipService(r)
+ c:=partnership.FinancialConfig{RoyaltyPercentage:200,AdminFee:-1,CommissionModel:partnership.CommissionModel{OwnerCompanyPct:80,ClosingCompanyPct:80}}
+ if err:=s.UpdateFinancialConfig(context.Background(),"agreement",c,"user-b","company-b");err!=nil{t.Fatal(err)}
+ if r.saved.FinancialConfig.RoyaltyPercentage!=200{t.Fatal("not reproduced")}
+ t.Log("REPRODUCED: update accepts 200 percent royalties, negative fee and 160 percent split")
+}
+func TestReviewProbeSelfAndDuplicateInvitesAccepted(t *testing.T){
+ r:=&reviewPartnershipRepo{};s:=NewPartnershipService(r)
+ for i:=0;i<2;i++{p:=reviewAgreement();p.ID="";p.TargetID=p.RequesterID;if err:=s.CreatePartnership(context.Background(),p);err!=nil{t.Fatal(err)}}
+ if r.created!=2{t.Fatal("not reproduced")}
+ t.Log("REPRODUCED at service layer: self invitation and repeated pair accepted")
+}

@@ -3,7 +3,9 @@ package repositories
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	access "github.com/oginoino/toca/pkg/partnershipaccess"
 	"strings"
 	"time"
 
@@ -26,9 +28,18 @@ func (r *dealPostgresRepository) Create(ctx context.Context, d *deal.Deal) error
 		d.ID = uuid.NewString()
 	}
 	d.CreatedAt = time.Now()
-	metadata, _ := json.Marshal(d)
-	query := `INSERT INTO deal.deals (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, d.ID, d.TenantID, string(metadata)).Scan(&d.CreatedAt)
+	return r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		if d.CoBrokering {
+			if err := validatePartnershipForCreation(ctx, tx, d); err != nil {
+				return err
+			}
+		}
+		metadata, err := marshalStoredDeal(d)
+		if err != nil {
+			return err
+		}
+		return tx.QueryRowContext(ctx, `INSERT INTO deal.deals (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`, d.ID, d.TenantID, string(metadata)).Scan(&d.CreatedAt)
+	})
 }
 
 func (r *dealPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*deal.Deal, error) {
@@ -38,7 +49,7 @@ func (r *dealPostgresRepository) GetByID(ctx context.Context, tenantID, id strin
 		return nil, fmt.Errorf("deal not found: %w", err)
 	}
 	var d deal.Deal
-	_ = json.Unmarshal(metadata, &d)
+	_ = unmarshalStoredDeal(metadata, &d)
 	return &d, nil
 }
 
@@ -58,13 +69,13 @@ func (r *dealPostgresRepository) GetByIDInTx(ctx context.Context, tx *sqlx.Tx, t
 		return nil, fmt.Errorf("deal not found: %w", err)
 	}
 	var d deal.Deal
-	_ = json.Unmarshal(metadata, &d)
+	_ = unmarshalStoredDeal(metadata, &d)
 	return &d, nil
 }
 
 func (r *dealPostgresRepository) Update(ctx context.Context, d *deal.Deal) error {
 	d.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(d)
+	metadata, _ := marshalStoredDeal(d)
 	// B12: `AND tenant_id` como defesa em profundidade — um agregado montado a
 	// partir de corpo de requisição (sem leitura prévia) não pode sobrescrever a
 	// linha de outro tenant.
@@ -90,7 +101,7 @@ func (r *dealPostgresRepository) UpdateInTx(ctx context.Context, tx *sqlx.Tx, d 
 		return fmt.Errorf("transaction is nil; use Update for non-tx callers")
 	}
 	d.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(d)
+	metadata, _ := marshalStoredDeal(d)
 	res, err := tx.ExecContext(ctx, "UPDATE deal.deals SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), d.ID, d.TenantID)
 	if err != nil {
 		return err
@@ -121,7 +132,7 @@ func (r *dealPostgresRepository) GetByIDScoped(ctx context.Context, tenantID, id
 		return nil, fmt.Errorf("deal not found: %w", err)
 	}
 	var d deal.Deal
-	_ = json.Unmarshal(metadata, &d)
+	_ = unmarshalStoredDeal(metadata, &d)
 	return &d, nil
 }
 
@@ -265,7 +276,7 @@ func (r *dealPostgresRepository) Search(ctx context.Context, tenantID string, fi
 			return nil, 0, err
 		}
 		var d deal.Deal
-		if err := json.Unmarshal(metadata, &d); err != nil {
+		if err := unmarshalStoredDeal(metadata, &d); err != nil {
 			return nil, 0, err
 		}
 		out = append(out, &d)
@@ -295,7 +306,7 @@ func (r *dealPostgresRepository) FindBySignerEmail(ctx context.Context, email st
 			return nil, err
 		}
 		var d deal.Deal
-		if err := json.Unmarshal(metadata, &d); err != nil {
+		if err := unmarshalStoredDeal(metadata, &d); err != nil {
 			return nil, err
 		}
 		out = append(out, &d)
@@ -339,7 +350,7 @@ func (r *dealPostgresRepository) FindBySignerIdentity(ctx context.Context, docum
 			return nil, err
 		}
 		var d deal.Deal
-		if err := json.Unmarshal(metadata, &d); err != nil {
+		if err := unmarshalStoredDeal(metadata, &d); err != nil {
 			return nil, err
 		}
 		out = append(out, &d)
@@ -383,7 +394,7 @@ func (r *dealPostgresRepository) FindByPartyAccountID(ctx context.Context, accou
 			return nil, err
 		}
 		var d deal.Deal
-		if err := json.Unmarshal(metadata, &d); err != nil {
+		if err := unmarshalStoredDeal(metadata, &d); err != nil {
 			return nil, err
 		}
 		out = append(out, &d)
@@ -419,7 +430,7 @@ func (r *dealPostgresRepository) FindByPartyEmail(ctx context.Context, email str
 			return nil, err
 		}
 		var d deal.Deal
-		if err := json.Unmarshal(metadata, &d); err != nil {
+		if err := unmarshalStoredDeal(metadata, &d); err != nil {
 			return nil, err
 		}
 		out = append(out, &d)
@@ -452,7 +463,7 @@ func (r *dealPostgresRepository) FindByPartyLeadID(ctx context.Context, leadID s
 			return nil, err
 		}
 		var d deal.Deal
-		if err := json.Unmarshal(metadata, &d); err != nil {
+		if err := unmarshalStoredDeal(metadata, &d); err != nil {
 			return nil, err
 		}
 		out = append(out, &d)
@@ -506,7 +517,7 @@ func (r *dealPostgresRepository) list(ctx context.Context, tenantID string, brok
 			return nil, 0, err
 		}
 		var d deal.Deal
-		if err := json.Unmarshal(metadata, &d); err != nil {
+		if err := unmarshalStoredDeal(metadata, &d); err != nil {
 			return nil, 0, err
 		}
 		out = append(out, &d)
@@ -541,4 +552,93 @@ func (r *dealPostgresRepository) getStats(ctx context.Context, tenantID string, 
 	`, args...).Scan(&sales)
 
 	return proposals, sales, nil
+}
+
+// Keep the agreement and shared resources locked until the new deal commits.
+// A concurrent revocation either wins before this check, or waits until the
+// already-authorized deal (and its accepted financial snapshot) is persisted.
+func validatePartnershipForCreation(ctx context.Context, tx *sqlx.Tx, d *deal.Deal) error {
+	denied := errors.New("o compartilhamento foi alterado; revise os dados antes de criar o negócio")
+	if d.PartnershipSnapshot == nil {
+		return denied
+	}
+	var metadata []byte
+	if err := tx.QueryRowContext(ctx, `SELECT metadata FROM core.partnerships WHERE id=$1 AND status='active' AND deleted_at IS NULL FOR SHARE`, d.PartnershipSnapshot.ID).Scan(&metadata); err != nil {
+		return fmt.Errorf("partnership unavailable: %w", err)
+	}
+	var p CrossPartnership
+	if err := json.Unmarshal(metadata, &p); err != nil {
+		return err
+	}
+	if !((p.RequesterID == d.TenantID && p.TargetID == d.SourceCompanyID) || (p.TargetID == d.TenantID && p.RequesterID == d.SourceCompanyID)) || p.FinancialVersion != d.PartnershipSnapshot.Version {
+		return denied
+	}
+	grant := p.GrantFrom(d.SourceCompanyID)
+	if !grant.Sharing.AllowCoBrokering {
+		return denied
+	}
+	foundShared := false
+	for _, item := range []struct{ kind, id string }{{"property", d.PropertyID}, {"lead", d.LeadID}} {
+		if item.id == "" {
+			continue
+		}
+		query := `SELECT tenant_id::text,metadata FROM core.properties WHERE id=$1 AND deleted_at IS NULL FOR SHARE`
+		if item.kind == "lead" {
+			query = `SELECT tenant_id::text,metadata FROM crm.leads WHERE id=$1 AND deleted_at IS NULL FOR SHARE`
+		}
+		var owner string
+		if err := tx.QueryRowContext(ctx, query, item.id).Scan(&owner, &metadata); err != nil {
+			return err
+		}
+		if owner == d.TenantID {
+			continue
+		}
+		if owner != d.SourceCompanyID {
+			return denied
+		}
+		foundShared = true
+		if item.kind == "property" {
+			var property access.Property
+			if err := json.Unmarshal(metadata, &property); err != nil {
+				return err
+			}
+			if !grant.IncludesProperty(property) {
+				return denied
+			}
+		} else {
+			var lead struct {
+				Shared bool `json:"partnership_shared"`
+			}
+			if err := json.Unmarshal(metadata, &lead); err != nil {
+				return err
+			}
+			if !lead.Shared || !grant.Allows("leads") {
+				return denied
+			}
+		}
+	}
+	if !foundShared {
+		return denied
+	}
+	d.PartnershipSnapshot = p.Snapshot()
+	return nil
+}
+
+// Financial agreement terms are storage-only; ordinary deal API responses must
+// not expose this internal snapshot to users who can read deals.
+type storedDeal struct {
+	*deal.Deal
+	PartnershipSnapshot *access.Snapshot `json:"partnership_snapshot,omitempty"`
+}
+
+func marshalStoredDeal(d *deal.Deal) ([]byte, error) {
+	return json.Marshal(storedDeal{Deal: d, PartnershipSnapshot: d.PartnershipSnapshot})
+}
+func unmarshalStoredDeal(data []byte, d *deal.Deal) error {
+	stored := storedDeal{Deal: d}
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return err
+	}
+	d.PartnershipSnapshot = stored.PartnershipSnapshot
+	return nil
 }

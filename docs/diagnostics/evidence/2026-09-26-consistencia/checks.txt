@@ -1,0 +1,24 @@
+Data: 2026-09-26
+Commit: 867568db
+Node local: v26.3.1; Node fixado: 24.18.0; Go: go1.26.3 darwin/arm64
+CWD frontend: /Users/macbookair/toca/toka
+
+PASS ./node_modules/.bin/tsc --build --noEmit
+PASS node scripts/check-feature-boundaries.mjs --all
+PASS node scripts/check-e2e-classification.mjs (14 critical, 0 deferred, 5 full-stack)
+PASS ./node_modules/.bin/vite build (19.47s)
+PASS node scripts/check-bundle-budget.mjs (500 KiB por chunk)
+PASS ./node_modules/.bin/vitest run --maxWorkers=1 --fileParallelism=false --reporter=verbose
+PASS focused Vitest (7 files / 103 tests): collectPages, calendar.service, portalPageShell, themeContrast, ChargeReceiptModal, PortalMessages, Messages/presentation.
+
+Primeira tentativa full Vitest interrompida com Ctrl+C, exit 130; nao usada como resultado final.
+Primeiro Go bloqueou httptest no sandbox; segunda execucao autorizada permitiu fixture HTTP local e passou.
+
+Sonda usando corpo real de isForbiddenSpecifier, forbiddenRoots=[app]:
+../../app/context/AuthContext -> true (bloqueado)
+@/app/context/AuthContext -> false (nao bloqueado)
+
+Log GeneralTab.m12.test.tsx: AxiosError: Network Error; XMLHttpRequest; GET http://localhost:8080/api/v1/company-settings.
+Mock no teste: ../../../services/settings.service.
+Import no componente: ../../services/settings.service.
+Nenhuma operacao de exportacao, exclusao ou envio foi acionada na aplicacao em uso.

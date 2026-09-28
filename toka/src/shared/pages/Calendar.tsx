@@ -1,5 +1,5 @@
 import { useState, useId, useMemo, useCallback, useEffect, useRef } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import {
   ChevronLeft,
   ChevronRight,
@@ -325,6 +325,7 @@ export function Calendar() {
 
   const openEdit = (apt: Appointment) => {
     setDetailApt(apt);
+    if (apt.inspectionId) return;
     setForm({
       title: apt.title,
       client: apt.client,
@@ -1100,7 +1101,7 @@ function EventDetail({
             <p className="text-sm font-bold text-foreground">{apt.title}</p>
             <p className="text-xs text-muted-foreground">{apt.client}</p>
           </div>
-          <button type="button" onClick={onEdit} className="text-primary-600 hover:text-primary-700">
+          <button type="button" disabled={Boolean(apt.inspectionId)} aria-label="Editar compromisso" onClick={onEdit} className="text-primary-600 hover:text-primary-700 disabled:hidden">
             <Edit3 className="w-4 h-4" />
           </button>
         </div>
@@ -1192,7 +1193,11 @@ function EventDetail({
           </div>
         </div>
       )}
-      <div className="mt-auto px-6 py-4 border-t border-border flex items-center justify-end gap-2 flex-shrink-0">
+      {apt.inspectionId ? <div className="mt-auto border-t border-border px-6 py-4 space-y-2">
+        <p className="text-label text-muted-foreground">Este compromisso acompanha a vistoria. Alterações devem ser feitas no contrato de origem.</p>
+        <p className="text-label">Vistoriador: {apt.inspectorName || "A definir"}</p>
+        {apt.inspectionContractId && <Button asChild><Link to={`/contratos/${apt.inspectionContractId}?aba=locacao&secao=vistorias`}>Abrir contrato da vistoria</Link></Button>}
+      </div> : <div className="mt-auto px-6 py-4 border-t border-border flex items-center justify-end gap-2 flex-shrink-0">
         <Button
           variant="outline"
           size="icon"
@@ -1204,7 +1209,7 @@ function EventDetail({
         <Button onClick={onEdit}>
           <Edit3 className="w-4 h-4" /> Editar
         </Button>
-      </div>
+      </div>}
     </div>
   );
 }
