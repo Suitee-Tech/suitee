@@ -127,6 +127,7 @@ export interface TransferKindData {
 }
 
 export interface RoyaltyKindData {
+  obligation_kind?: "royalty" | "admin_fee" | "transaction_fee";
   royalty_base?: "gross_commission" | "net_commission" | "revenue";
   source_deal_id?: string;
   recipient_label?: string;

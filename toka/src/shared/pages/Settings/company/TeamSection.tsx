@@ -1,3 +1,4 @@
+import { useConfirmAction } from "../../../hooks/useConfirmAction";
 import { useEffect, useState } from "react";
 import { Trash2, RefreshCw, Send, Settings2, User, UserCheck, UserPlus, UserX } from "lucide-react";
 import { toast } from "sonner";
@@ -44,6 +45,7 @@ interface Props {
 }
 
 export function TeamSection({ companyId, user, teamMembers, invitations, groups, canManageGroupMembers, onReload }: Props) {
+  const { confirmAction, confirmationDialog } = useConfirmAction();
   const { refreshBrokers } = useAgentsContext();
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -110,38 +112,38 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
     }
   };
 
-  const handleRemoveMember = async (memberId: string) => {
-    if (!window.confirm("Tem certeza que deseja remover este membro da empresa?")) return;
+  const handleRemoveMember = (memberId: string) => {
     if (!companyId) return;
-    try {
-      await settingsService.removeCompanyMember(companyId, memberId);
-      toast.success("Membro removido com sucesso!");
-      await onReload();
-      refreshBrokers().catch(() => {});
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || error.message || "Erro ao remover membro");
-    }
+    confirmAction("Remover este membro da empresa?", async () => {
+      try {
+        await settingsService.removeCompanyMember(companyId, memberId);
+        toast.success("Membro removido com sucesso!");
+        await Promise.resolve().then(onReload).catch(() => { toast.error("A alteração foi salva, mas a lista não atualizou. Recarregue a página."); });
+        void refreshBrokers().catch(() => {});
+      } catch (error: any) {
+        toast.error(error.response?.data?.message || error.message || "Erro ao remover membro");
+        throw error;
+      }
+    }, { title: "Remover membro", confirmLabel: "Remover", variant: "danger" });
   };
 
-  /**
-   * P2/M7 — suspender/reativar vínculo. O backend grava a marca de revogação
-   * (o token do suspenso para de funcionar na requisição seguinte) e o login/
-   * switch-context recusam emitir token novo.
-   */
   const handleToggleMemberActive = async (member: any) => {
     if (!companyId) return;
     const willSuspend = member.is_active !== false;
-    if (willSuspend && !window.confirm("Suspender o acesso deste membro? Ele continua na empresa, mas perde o acesso imediatamente.")) {
-      return;
-    }
-    try {
-      await settingsService.updateCompanyMember(companyId, member.account_id, { is_active: !willSuspend });
-      toast.success(willSuspend ? "Acesso suspenso!" : "Acesso reativado!");
-      await onReload();
-      refreshBrokers().catch(() => {});
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || error.message || "Erro ao alterar o acesso do membro");
-    }
+    const apply = async () => {
+      try {
+        await settingsService.updateCompanyMember(companyId, member.account_id, { is_active: !willSuspend });
+        toast.success(willSuspend ? "Acesso suspenso!" : "Acesso reativado!");
+        await Promise.resolve().then(onReload).catch(() => { toast.error("A alteração foi salva, mas a lista não atualizou. Recarregue a página."); });
+        void refreshBrokers().catch(() => {});
+      } catch (error: any) {
+        toast.error(error.response?.data?.message || error.message || "Erro ao alterar o acesso do membro");
+        throw error;
+      }
+    };
+    if (willSuspend) {
+      confirmAction("Suspender o acesso deste membro? Ele continua na empresa, mas perde o acesso imediatamente.", apply, { title: "Suspender acesso", confirmLabel: "Suspender", variant: "danger" });
+    } else { await apply().catch(() => {}); }
   };
 
   const handleMoveMember = async () => {
@@ -161,6 +163,7 @@ export function TeamSection({ companyId, user, teamMembers, invitations, groups,
 
   return (
     <>
+      {confirmationDialog}
       <SectionCard title="Equipe da Empresa" subtitle="Gerencie os usuários que têm acesso a esta empresa" delay={0.15}>
         <div className="space-y-4">
           <div className="flex justify-between items-center">

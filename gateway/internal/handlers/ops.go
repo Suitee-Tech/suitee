@@ -8,6 +8,8 @@ import (
 )
 
 func RegisterOps(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
+	r.Any("/api/v1/suppliers", pxy.ReverseProxy(cfg.OpsServiceURL))
+	r.Any("/api/v1/suppliers/*path", pxy.ReverseProxy(cfg.OpsServiceURL))
 	r.Any("/api/v1/maintenance", pxy.ReverseProxy(cfg.OpsServiceURL))
 	r.Any("/api/v1/maintenance/*path", pxy.ReverseProxy(cfg.OpsServiceURL))
 	r.Any("/api/v1/tickets", pxy.ReverseProxy(cfg.OpsServiceURL))

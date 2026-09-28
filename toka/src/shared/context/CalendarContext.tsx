@@ -110,6 +110,10 @@ export function CalendarProvider({
 
       return {
         id: apiApt.id,
+        inspectionId: apiApt.inspectionId,
+        inspectionContractId: apiApt.inspectionContractId,
+        inspectorId: apiApt.inspectorId,
+        inspectorName: apiApt.inspectorName,
         title: apiApt.title || fallback?.title || "",
         client: apiApt.client || fallback?.client || "",
         type,
@@ -206,7 +210,7 @@ export function CalendarProvider({
     }
   }, [beginScopedRequest, effectiveScope, normalizeAppointment]);
 
-  useDataChangeRefresh(["calendar"], fetchAppointments, {
+  useDataChangeRefresh(["calendar", "inspections"], fetchAppointments, {
     enabled: isAuthenticated && Boolean(companyId) && !permissionsLoading,
   });
 

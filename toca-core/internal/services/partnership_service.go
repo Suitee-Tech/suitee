@@ -3,7 +3,10 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
+	access "github.com/oginoino/toca/pkg/partnershipaccess"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,7 +14,6 @@ import (
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	repository "github.com/oginoino/toca-core/internal/repositories"
 	"github.com/oginoino/toca/pkg/events"
-	"github.com/oginoino/toca/pkg/events/contracts"
 )
 
 // ErrSharedPortfolioUnavailable is returned by SharedPortfolioForPartnership
@@ -39,62 +41,37 @@ func (s *PartnershipService) SetPropertyRepository(repo repository.PropertyRepos
 	s.propertyRepo = repo
 }
 
-// SetEventBus wires the event bus used to publish partnership.invited /
-// partnership.accepted events for downstream services (toca-comm notifies the
-// involved companies). Optional — when nil, publish calls are skipped and the
-// partnership lifecycle works as before. Kept as a setter (mirroring
-// propertyService.SetEventBus) so existing call sites keep compiling.
+// SetEventBus preserves the application wiring contract. Partnership mutations
+// are persisted through the repository outbox in the same transaction.
 func (s *PartnershipService) SetEventBus(bus events.EventBus) {
 	s.eventBus = bus
 }
 
-func (s *PartnershipService) CreatePartnership(ctx context.Context, p *partnership.Partnership) error {
-	if err := p.Validate(); err != nil {
-		return err
-	}
-	// core.partnerships.id is a UUID PRIMARY KEY with no DB default, and the
-	// request DTO does not carry an ID — generate one here, otherwise the
-	// INSERT fails with "invalid input syntax for type uuid" and every
-	// POST /partnerships returns 500.
-	if p.ID == "" {
-		p.ID = uuid.New().String()
+func (s *PartnershipService) CreatePartnership(ctx context.Context, p *partnership.Partnership, userID ...string) error {
+	if p == nil {
+		return fmt.Errorf("%w: parceria obrigatória", ErrAgreementValidation)
 	}
 	p.Status = partnership.PartnershipStatusPending
+	if err := p.Validate(); err != nil {
+		return fmt.Errorf("%w: %v", ErrAgreementValidation, err)
+	}
+	grant := access.Grant{Sharing: p.SharingConfig, Permissions: p.Permissions}
+	if err := grant.Validate(); err != nil {
+		return fmt.Errorf("%w: %v", ErrAgreementValidation, err)
+	}
+	p.ID = uuid.NewString()
+	p.Version = 1
+	p.FinancialVersion = 1
 	p.CreatedAt = time.Now()
-	p.UpdatedAt = time.Now()
-
-	// Add initial audit log
-	p.AuditLogs = append(p.AuditLogs, partnership.AuditLog{
-		Action:    "created",
-		UserID:    p.RequesterID,
-		Timestamp: time.Now(),
-		Details:   "Partnership created",
-	})
-
-	if err := s.repo.Create(ctx, p); err != nil {
-		return err
+	p.UpdatedAt = p.CreatedAt
+	p.Grants = map[string]access.Grant{p.RequesterID: grant, p.TargetID: {}}
+	actor := ""
+	if len(userID) > 0 {
+		actor = userID[0]
 	}
-
-	// Emit partnership.invited so toca-comm can notify the target company's
-	// administrator. Failure to enqueue is logged but does not fail the
-	// request — the partnership is already persisted and the target company
-	// can still see the pending invite via the API.
-	if s.eventBus != nil {
-		evt := contracts.PartnershipInvitedEvent{
-			Data: contracts.PartnershipInvitedEventPayload{
-				PartnershipID: p.ID,
-				RequesterID:   p.RequesterID,
-				TargetID:      p.TargetID,
-				Type:          string(p.Type),
-				CreatedAt:     p.CreatedAt.UTC().Format(time.RFC3339),
-			},
-		}
-		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
-			log.Printf("WARN: failed to enqueue partnership.invited event for partnership=%s: %v", p.ID, err)
-		}
-	}
-
-	return nil
+	p.AuditLogs = []partnership.AuditLog{{Action: "created", UserID: actor, TenantID: p.RequesterID, Version: 1, Timestamp: p.CreatedAt, After: p.FinancialConfig}}
+	p.EventAction = "invited"
+	return s.repo.Create(ctx, p)
 }
 
 func (s *PartnershipService) GetPartnership(ctx context.Context, id string) (*partnership.Partnership, error) {
@@ -105,177 +82,140 @@ func (s *PartnershipService) ListPartnerships(ctx context.Context, filter map[st
 	return s.repo.List(ctx, filter)
 }
 
-// AcceptPartnership transitions a pending partnership to active. Only the
-// TARGET company (the invited party) may accept. On success it publishes
-// partnership.accepted so toca-comm notifies the requester company.
-func (s *PartnershipService) AcceptPartnership(ctx context.Context, id, actorTenantID, userID string) (*partnership.Partnership, error) {
+var ErrAgreementConflict = partnership.ErrConflict
+var ErrAgreementAccess = errors.New("access denied")
+var ErrAgreementValidation = errors.New("acordo inválido")
+var ErrAgreementVersion = errors.New("recarregue o acordo e envie a versão revisada")
+
+type AgreementChange struct {
+	ExpectedVersion *int                         `json:"expected_version"`
+	Action          string                       `json:"action"`
+	Grant           *access.Grant                `json:"grant,omitempty"`
+	FinancialConfig *partnership.FinancialConfig `json:"financial_config,omitempty"`
+	Reason          string                       `json:"reason,omitempty"`
+}
+
+// ChangeAgreement applies one reviewed command. Repository Update uses version
+// compare-and-set and persists the change, audit and outbox in one transaction.
+func (s *PartnershipService) ChangeAgreement(ctx context.Context, id, tenant, user string, c AgreementChange) (*partnership.Partnership, error) {
 	p, err := s.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if p == nil {
-		return nil, errors.New("partnership not found")
+		return nil, partnership.ErrNotFound
 	}
-	if actorTenantID == "" || actorTenantID != p.TargetID {
-		return nil, errors.New("access denied")
+	if !p.IsParticipant(tenant) {
+		return nil, ErrAgreementAccess
 	}
-	if p.Status != partnership.PartnershipStatusPending {
-		return nil, errors.New("partnership is not pending")
+	if c.ExpectedVersion == nil {
+		return nil, ErrAgreementVersion
 	}
-
-	now := time.Now()
-	p.Status = partnership.PartnershipStatusActive
-	p.UpdatedAt = now
-	p.AuditLogs = append(p.AuditLogs, partnership.AuditLog{
-		Action:    "accepted",
-		UserID:    userID,
-		Timestamp: now,
-		Details:   "Partnership invitation accepted",
-	})
-
-	if err := s.repo.Update(ctx, actorTenantID, p); err != nil {
+	if *c.ExpectedVersion != p.Version {
+		return nil, ErrAgreementConflict
+	}
+	if c.Grant != nil {
+		if err := c.Grant.Validate(); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrAgreementValidation, err)
+		}
+	}
+	if c.FinancialConfig != nil {
+		if err := c.FinancialConfig.Validate(); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrAgreementValidation, err)
+		}
+	}
+	before := map[string]any{"status": p.Status, "financial_config": p.FinancialConfig, "grant": p.GrantFrom(tenant), "pending_financial": p.PendingFinancial}
+	p.FreezeGrants()
+	switch c.Action {
+	case "save":
+		if p.Status != partnership.PartnershipStatusActive {
+			return nil, fmt.Errorf("%w: somente parcerias ativas podem ser alteradas", ErrAgreementValidation)
+		}
+		if c.Grant != nil {
+			p.Grants[tenant] = *c.Grant
+		}
+		if c.FinancialConfig != nil && !c.FinancialConfig.Equivalent(p.FinancialConfig) {
+			if p.PendingFinancial != nil {
+				return nil, fmt.Errorf("%w: resolva a proposta financeira pendente antes de enviar outra", ErrAgreementValidation)
+			}
+			p.PendingFinancial = &partnership.FinancialProposal{ProposedBy: tenant, Version: p.Version + 1, Config: *c.FinancialConfig}
+		}
+	case "accept":
+		if err := p.FinancialConfig.Validate(); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrAgreementValidation, err)
+		}
+		if p.Status != partnership.PartnershipStatusPending || tenant != p.TargetID {
+			return nil, ErrAgreementAccess
+		}
+		if c.Grant == nil {
+			return nil, fmt.Errorf("%w: revise o que sua empresa compartilhará", ErrAgreementValidation)
+		}
+		p.Grants[tenant] = *c.Grant
+		p.Status = partnership.PartnershipStatusActive
+	case "accept_financial", "reject_financial":
+		if p.Status != partnership.PartnershipStatusActive || p.PendingFinancial == nil || p.PendingFinancial.ProposedBy == tenant {
+			return nil, ErrAgreementAccess
+		}
+		if c.Action == "accept_financial" {
+			if err := p.PendingFinancial.Config.Validate(); err != nil {
+				return nil, fmt.Errorf("%w: %v", ErrAgreementValidation, err)
+			}
+			p.FinancialConfig = p.PendingFinancial.Config
+			p.FinancialVersion = p.Version + 1
+		}
+		p.PendingFinancial = nil
+	case "cancel", "reject":
+		if p.Status != partnership.PartnershipStatusPending {
+			return nil, ErrAgreementConflict
+		}
+		if (c.Action == "cancel" && tenant != p.RequesterID) || (c.Action == "reject" && tenant != p.TargetID) {
+			return nil, ErrAgreementAccess
+		}
+		p.Status = partnership.PartnershipStatusInactive
+	case "suspend", "terminate":
+		if p.Status != partnership.PartnershipStatusActive && string(p.Status) != "suspended" {
+			return nil, ErrAgreementConflict
+		}
+		if strings.TrimSpace(c.Reason) == "" {
+			return nil, fmt.Errorf("%w: informe o motivo", ErrAgreementValidation)
+		}
+		p.Status = partnership.PartnershipStatusInactive
+		if c.Action == "suspend" {
+			p.Status = "suspended"
+		}
+		p.PendingFinancial = nil
+	default:
+		return nil, fmt.Errorf("%w: ação de parceria inválida", ErrAgreementValidation)
+	}
+	p.Version++
+	p.UpdatedAt = time.Now()
+	p.EventAction = "changed"
+	if c.Action == "accept" {
+		p.EventAction = "accepted"
+	}
+	after := map[string]any{"status": p.Status, "financial_config": p.FinancialConfig, "grant": p.GrantFrom(tenant), "pending_financial": p.PendingFinancial}
+	p.AuditLogs = append(p.AuditLogs, partnership.AuditLog{Action: c.Action, UserID: user, TenantID: tenant, Version: p.Version, Timestamp: p.UpdatedAt, Details: strings.TrimSpace(c.Reason), Before: before, After: after})
+	if err := s.repo.Update(ctx, tenant, p); err != nil {
 		return nil, err
 	}
-
-	// Notify the requester company that the invite was accepted. Best-effort:
-	// a publish failure is logged but does not fail the accept.
-	if s.eventBus != nil {
-		evt := contracts.PartnershipAcceptedEvent{
-			Data: contracts.PartnershipAcceptedEventPayload{
-				PartnershipID: p.ID,
-				RequesterID:   p.RequesterID,
-				TargetID:      p.TargetID,
-				Type:          string(p.Type),
-				AcceptedAt:    now.UTC().Format(time.RFC3339),
-			},
-		}
-		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
-			log.Printf("WARN: failed to enqueue partnership.accepted event for partnership=%s: %v", p.ID, err)
-		}
-	}
-
 	return p, nil
 }
 
-// RejectPartnership transitions a pending partnership to inactive. Only the
-// TARGET company (the invited party) may reject. No event is published on
-// reject.
-func (s *PartnershipService) RejectPartnership(ctx context.Context, id, actorTenantID, userID string) (*partnership.Partnership, error) {
-	p, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if p == nil {
-		return nil, errors.New("partnership not found")
-	}
-	if actorTenantID == "" || actorTenantID != p.TargetID {
-		return nil, errors.New("access denied")
-	}
-	if p.Status != partnership.PartnershipStatusPending {
-		return nil, errors.New("partnership is not pending")
-	}
-
-	now := time.Now()
-	p.Status = partnership.PartnershipStatusInactive
-	p.UpdatedAt = now
-	p.AuditLogs = append(p.AuditLogs, partnership.AuditLog{
-		Action:    "rejected",
-		UserID:    userID,
-		Timestamp: now,
-		Details:   "Partnership invitation rejected",
-	})
-
-	if err := s.repo.Update(ctx, actorTenantID, p); err != nil {
-		return nil, err
-	}
-
-	return p, nil
+// Legacy mutation paths fail closed: clients must send one versioned command.
+func (s *PartnershipService) AcceptPartnership(context.Context, string, string, string) (*partnership.Partnership, error) {
+	return nil, ErrAgreementVersion
 }
-
-func (s *PartnershipService) UpdateFinancialConfig(ctx context.Context, id string, config partnership.FinancialConfig, userID, actorTenantID string) error {
-	p, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	if p == nil {
-		return errors.New("partnership not found")
-	}
-	if actorTenantID == "" || (p.RequesterID != actorTenantID && p.TargetID != actorTenantID) {
-		return errors.New("access denied")
-	}
-
-	p.FinancialConfig = config
-	p.UpdatedAt = time.Now()
-
-	log := partnership.AuditLog{
-		Action:    "updated_financial_config",
-		UserID:    userID,
-		Timestamp: time.Now(),
-		Details:   "Financial configuration updated",
-	}
-	if err := s.repo.AddAuditLog(ctx, actorTenantID, id, log); err != nil {
-		return err
-	}
-
-	return s.repo.Update(ctx, actorTenantID, p)
+func (s *PartnershipService) RejectPartnership(context.Context, string, string, string) (*partnership.Partnership, error) {
+	return nil, ErrAgreementVersion
 }
-
-// UpdateSharingConfig replaces the partnership's shared-portfolio rules.
-// Either participant company may update it.
-func (s *PartnershipService) UpdateSharingConfig(ctx context.Context, id string, config partnership.SharingConfig, userID, actorTenantID string) error {
-	p, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	if p == nil {
-		return errors.New("partnership not found")
-	}
-	if actorTenantID == "" || !p.IsParticipant(actorTenantID) {
-		return errors.New("access denied")
-	}
-
-	p.SharingConfig = config
-	p.UpdatedAt = time.Now()
-
-	logEntry := partnership.AuditLog{
-		Action:    "updated_sharing_config",
-		UserID:    userID,
-		Timestamp: time.Now(),
-		Details:   "Sharing configuration updated",
-	}
-	if err := s.repo.AddAuditLog(ctx, actorTenantID, id, logEntry); err != nil {
-		return err
-	}
-
-	return s.repo.Update(ctx, actorTenantID, p)
+func (s *PartnershipService) UpdateFinancialConfig(context.Context, string, partnership.FinancialConfig, string, string) error {
+	return ErrAgreementVersion
 }
-
-func (s *PartnershipService) UpdatePermissions(ctx context.Context, id string, permissions []partnership.Permission, userID, actorTenantID string) error {
-	p, err := s.repo.GetByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	if p == nil {
-		return errors.New("partnership not found")
-	}
-	if actorTenantID == "" || (p.RequesterID != actorTenantID && p.TargetID != actorTenantID) {
-		return errors.New("access denied")
-	}
-
-	p.Permissions = permissions
-	p.UpdatedAt = time.Now()
-
-	log := partnership.AuditLog{
-		Action:    "updated_permissions",
-		UserID:    userID,
-		Timestamp: time.Now(),
-		Details:   "Permissions updated",
-	}
-	if err := s.repo.AddAuditLog(ctx, actorTenantID, id, log); err != nil {
-		return err
-	}
-
-	return s.repo.Update(ctx, actorTenantID, p)
+func (s *PartnershipService) UpdateSharingConfig(context.Context, string, partnership.SharingConfig, string, string) error {
+	return ErrAgreementVersion
+}
+func (s *PartnershipService) UpdatePermissions(context.Context, string, []partnership.Permission, string, string) error {
+	return ErrAgreementVersion
 }
 
 // SharedPortfolioForPartnership returns the COUNTERPART company's shared
@@ -308,7 +248,7 @@ func (s *PartnershipService) SharedPortfolioForPartnership(ctx context.Context, 
 		return nil, ErrSharedPortfolioUnavailable
 	}
 
-	if !p.HasPermission(partnership.PermissionScopeSharedPortfolio, partnership.AccessLevelView) {
+	if !p.GrantFrom(p.Counterpart(callerTenantID)).Allows("shared_portfolio") {
 		return nil, ErrSharedPortfolioUnavailable
 	}
 
@@ -328,8 +268,8 @@ func (s *PartnershipService) SharedPortfolioForPartnership(ctx context.Context, 
 	props, err := s.propertyRepo.ListSharedForPartner(
 		ctx,
 		ownerTenantID,
-		p.SharingConfig.SharedPropertyTypes,
-		p.SharingConfig.SharedRegions,
+		p.GrantFrom(ownerTenantID).Sharing.SharedPropertyTypes,
+		p.GrantFrom(ownerTenantID).Sharing.SharedRegions,
 	)
 	if err != nil {
 		return nil, err
@@ -337,7 +277,7 @@ func (s *PartnershipService) SharedPortfolioForPartnership(ctx context.Context, 
 
 	projected := make([]*property.Property, 0, len(props))
 	for _, prop := range props {
-		projected = append(projected, property.ProjectForPartner(prop, p.SharingConfig.ShareOwnerContact))
+		projected = append(projected, property.ProjectForPartner(prop, p.GrantFrom(ownerTenantID).Sharing.ShareOwnerContact))
 	}
 
 	// Audit the cross-tenant access. Best-effort — the read already
@@ -420,7 +360,7 @@ func (s *PartnershipService) AllSharedPropertiesForCompany(ctx context.Context, 
 			if !p.IsParticipant(callerTenantID) {
 				continue
 			}
-			if !p.HasPermission(partnership.PermissionScopeSharedPortfolio, partnership.AccessLevelView) {
+			if !p.GrantFrom(p.Counterpart(callerTenantID)).Allows("shared_portfolio") {
 				continue
 			}
 			ownerTenantID := p.Counterpart(callerTenantID)
@@ -431,18 +371,18 @@ func (s *PartnershipService) AllSharedPropertiesForCompany(ctx context.Context, 
 			props, err := s.propertyRepo.ListSharedForPartner(
 				ctx,
 				ownerTenantID,
-				p.SharingConfig.SharedPropertyTypes,
-				p.SharingConfig.SharedRegions,
+				p.GrantFrom(ownerTenantID).Sharing.SharedPropertyTypes,
+				p.GrantFrom(ownerTenantID).Sharing.SharedRegions,
 			)
 			if err != nil {
 				return err
 			}
 			for _, prop := range props {
 				out = append(out, SharedProperty{
-					Property:        property.ProjectForPartner(prop, p.SharingConfig.ShareOwnerContact),
-					PartnershipID:   p.ID,
-					SourceCompanyID: ownerTenantID,
-					// SourceCompanyName intentionally empty — see type doc.
+					Property:          property.ProjectForPartner(prop, p.GrantFrom(ownerTenantID).Sharing.ShareOwnerContact),
+					PartnershipID:     p.ID,
+					SourceCompanyID:   ownerTenantID,
+					SourceCompanyName: p.Companies[ownerTenantID].Name,
 				})
 			}
 
@@ -472,28 +412,15 @@ func (s *PartnershipService) AllSharedPropertiesForCompany(ctx context.Context, 
 
 // CheckPermission verifies if a partnership allows a specific action
 func (s *PartnershipService) CheckPermission(ctx context.Context, requesterID, targetID string, scope partnership.PermissionScope, access partnership.AccessLevel) (bool, error) {
-	// Find active partnership
-	partnerships, err := s.repo.List(ctx, map[string]interface{}{
-		"requester_id": requesterID,
-		"target_id":    targetID,
-		"status":       partnership.PartnershipStatusActive,
-	})
+	// requesterID consumes data owned by targetID, regardless of who invited whom.
+	partnerships, err := s.repo.List(ctx, map[string]interface{}{"status": partnership.PartnershipStatusActive})
 	if err != nil {
 		return false, err
 	}
-
-	if len(partnerships) == 0 {
-		return false, nil
-	}
-
-	// Check if any partnership grants the permission
 	for _, p := range partnerships {
-		for _, perm := range p.Permissions {
-			if perm.Scope == scope && perm.AccessLevel == access {
-				return true, nil
-			}
+		if requesterID != targetID && p.IsParticipant(requesterID) && p.IsParticipant(targetID) && access == partnership.AccessLevelView && p.GrantFrom(targetID).Allows(scope) {
+			return true, nil
 		}
 	}
-
 	return false, nil
 }

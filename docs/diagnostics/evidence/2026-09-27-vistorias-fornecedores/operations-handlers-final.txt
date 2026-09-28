@@ -1,0 +1,3 @@
+ok  	github.com/oginoino/toca/toca-ops/internal/services	(cached)
+ok  	github.com/oginoino/toca/toca-ops/internal/handlers	3.275s
+?   	github.com/oginoino/toca/toca-ops/cmd/server	[no test files]

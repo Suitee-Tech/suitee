@@ -1,0 +1,44 @@
+✓ src/shared/pages/Settings/AppearanceTab.preview.test.tsx > AppearanceTab — prévia da imagem de login > mostra o preset quando não há imagem enviada 1046ms
+ ✓ src/shared/pages/Settings/AppearanceTab.preview.test.tsx > AppearanceTab — prévia da imagem de login > avisa quando a imagem não carrega, em vez de mostrar um painel vazio 64ms
+ ✓ src/shared/pages/Settings/AppearanceTab.preview.test.tsx > AppearanceTab — troca entre a imagem enviada e os modelos > oferece a imagem enviada como uma opção ao lado dos modelos 48ms
+ ✓ src/shared/pages/Settings/AppearanceTab.preview.test.tsx > AppearanceTab — troca entre a imagem enviada e os modelos > troca para o modelo escolhido sem apagar a imagem enviada 80ms
+ ✓ src/shared/pages/Settings/AppearanceTab.preview.test.tsx > AppearanceTab — troca entre a imagem enviada e os modelos > volta para a imagem enviada com um clique 94ms
+ ✓ src/shared/pages/Settings/AppearanceTab.preview.test.tsx > AppearanceTab — troca entre a imagem enviada e os modelos > salva as duas imagens, mudando só a fonte ativa 93ms
+ ✓ src/shared/pages/Settings/AppearanceTab.preview.test.tsx > AppearanceTab — troca entre a imagem enviada e os modelos > remove a imagem enviada só quando isso é pedido, e volta para o preset 258ms
+ ✓ src/shared/pages/Settings/AppearanceTab.preview.test.tsx > AppearanceTab — troca entre a imagem enviada e os modelos > trata a imagem enviada como ativa quando a fonte não está definida 59ms
+ ✓ src/shared/pages/Settings/AppearanceTab.preview.test.tsx > AppearanceTab — troca entre a imagem enviada e os modelos > lembra o preset escolhido quando a imagem enviada está ativa 79ms
+ ✓ src/shared/pages/Settings/AppearanceTab.preview.test.tsx > associa rótulos aos controles de aparência e anuncia a seleção 1065ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > offers contact on mobile even when the client has no conversations 120ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > presents the broker-facing conversation and exposes the same message actions as the admin chat 381ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > replies, emits typing and sends with Enter 408ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > keeps client messages in the deal as their own after persistence 235ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > só apaga após confirmação e mantém o diálogo quando a API falha 792ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > contém o foco das ações, restaura ao fechar e leva ao compositor ao responder 484ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > shows another deal client with their own profile and without author-only actions 68ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > PortalMessages > never gives an unresolved deal participant the overview broker name or photo 13ms
+ ✓ src/apps/portal/pages/PortalMessages.test.tsx > voltar do chat > expõe o botão Voltar no cabeçalho da conversa 34ms
+stderr | src/shared/pages/Settings/settingsSafety.test.tsx > configurações carregadas antes de editar ou salvar > bloqueia gravação durante a leitura e após erro de notificações
+An update to ForwardRef inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ ✓ src/shared/pages/Settings/settingsSafety.test.tsx > configurações carregadas antes de editar ou salvar > bloqueia defaults após leitura parcial, recupera e salva os valores canônicos 108ms
+ ✓ src/shared/pages/Settings/settingsSafety.test.tsx > configurações carregadas antes de editar ou salvar > bloqueia gravação durante a leitura e após erro de notificações 30ms
+ ✓ src/shared/pages/Settings/settingsSafety.test.tsx > configurações carregadas antes de editar ou salvar > deriva globais desligado, misto e ligado dos canais persistidos 25ms
+ ✓ src/shared/pages/Settings/settingsSafety.test.tsx > recolhe cada categoria independentemente e nomeia os horários silenciosos 124ms
+ ✓ src/shared/pages/Settings/GeneralTab.m12.test.tsx > GeneralTab (P2/M12) > não oferece toggle de 2FA nem afirma que o 2FA está ativado 64ms
+ ✓ src/shared/pages/Messages/presentation.test.tsx > message presentation helpers > formats participant initials and attachment sizes 1ms
+ ✓ src/shared/pages/Messages/presentation.test.tsx > message presentation helpers > selects a deterministic avatar color 0ms
+ ✓ src/shared/pages/Messages/presentation.test.tsx > message presentation helpers > treats search text as literal text when highlighting 21ms
+
+ Test Files  5 passed (5)
+      Tests  28 passed (28)
+   Start at  14:41:11
+   Duration  13.07s (transform 614ms, setup 560ms, import 2.18s, tests 5.97s, environment 3.18s)

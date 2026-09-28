@@ -51,9 +51,15 @@ func (s *PartnerRoyaltyService) Create(ctx context.Context, partnershipID, dealI
 	return pr, nil
 }
 
-func (s *PartnerRoyaltyService) CreateFromEvent(ctx context.Context, sourceEventID, partnershipID, dealID, contractID, payerTenant, payeeTenant string, baseAmount, percentage float64) (*partner_royalty.PartnerRoyalty, error) {
+func (s *PartnerRoyaltyService) CreateFromEvent(ctx context.Context, sourceEventID, partnershipID, dealID, contractID, payerTenant, payeeTenant string, baseAmount, percentage float64, kind ...string) (*partner_royalty.PartnerRoyalty, error) {
 	pr := partner_royalty.New(partnershipID, dealID, contractID, payerTenant, payeeTenant, baseAmount, percentage)
 	pr.SourceEventID = sourceEventID
+	if len(kind) > 0 {
+		pr.Kind = kind[0]
+		if pr.Kind != "admin_fee" && pr.Kind != "transaction_fee" {
+			return nil, fmt.Errorf("invalid partnership obligation kind")
+		}
+	}
 	if err := s.repo.Create(ctx, pr); err != nil {
 		if errors.Is(err, partner_royalty.ErrPartnerRoyaltyAlreadyExists) && sourceEventID != "" {
 			existing, gerr := s.repo.GetBySourceEventID(ctx, pr.TenantID, sourceEventID)
@@ -61,6 +67,9 @@ func (s *PartnerRoyaltyService) CreateFromEvent(ctx context.Context, sourceEvent
 				return nil, gerr
 			}
 			if existing != nil {
+				if pr.Kind != "" && (existing.Kind != pr.Kind || existing.PayerTenant != pr.PayerTenant || existing.PayeeTenant != pr.PayeeTenant || existing.DealID != pr.DealID || existing.PartnershipID != pr.PartnershipID || math.Round(existing.Amount*100) != math.Round(pr.Amount*100)) {
+					return nil, fmt.Errorf("partnership fee conflicts with existing obligation")
+				}
 				return existing, nil
 			}
 		}

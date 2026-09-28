@@ -12,6 +12,8 @@ import (
 	"github.com/oginoino/toca/toca-calendar/internal/models/appointment"
 )
 
+var ErrInspectionManaged = errors.New("Gerencie esta vistoria pelo contrato de origem")
+
 type appointmentEvent struct {
 	name    string
 	payload interface{}
@@ -113,6 +115,9 @@ func (s *AppointmentService) Update(ctx context.Context, appt *appointment.Appoi
 	if existing == nil {
 		return fmt.Errorf("appointment not found")
 	}
+	if existing.InspectionID != "" {
+		return ErrInspectionManaged
+	}
 	if !appt.UpdatedAt.Equal(existing.UpdatedAt) {
 		return appointment.ErrConcurrentModification
 	}
@@ -192,6 +197,9 @@ func (s *AppointmentService) Delete(ctx context.Context, id, tenantID string) er
 	}
 	if existing == nil {
 		return fmt.Errorf("appointment not found")
+	}
+	if existing.InspectionID != "" {
+		return ErrInspectionManaged
 	}
 	if existing.TenantID != tenantID {
 		return fmt.Errorf("access denied")

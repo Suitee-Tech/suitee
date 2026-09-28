@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	access "github.com/oginoino/toca/pkg/partnershipaccess"
 	"strings"
 
 	"github.com/oginoino/toca/pkg/database"
@@ -20,42 +21,23 @@ import (
 // partnership domain struct: requester_id / target_id / type / status /
 // permissions[] / sharing_config{}.
 type PartnershipSharing struct {
-	ID          string                  `json:"id"`
-	RequesterID string                  `json:"requester_id"`
-	TargetID    string                  `json:"target_id"`
-	Type        string                  `json:"type"`
-	Status      string                  `json:"status"`
-	Permissions []PartnershipPermission `json:"permissions"`
-	Sharing     PartnershipSharingConf  `json:"sharing_config"`
+	CompanyNames map[string]string       `json:"company_names"`
+	Grants       map[string]access.Grant `json:"grants"`
+	ID           string                  `json:"id"`
+	RequesterID  string                  `json:"requester_id"`
+	TargetID     string                  `json:"target_id"`
+	Type         string                  `json:"type"`
+	Status       string                  `json:"status"`
+	Permissions  []PartnershipPermission `json:"permissions"`
+	Sharing      PartnershipSharingConf  `json:"sharing_config"`
 }
 
 // PartnershipPermission mirrors partnership.Permission — a (scope, level)
 // pair. Scope is "shared_portfolio" | "leads"; AccessLevel is "view" etc.
-type PartnershipPermission struct {
-	Scope       string `json:"scope"`
-	AccessLevel string `json:"access_level"`
-}
+type PartnershipPermission = access.Permission
 
 // PartnershipSharingConf mirrors partnership.SharingConfig.
-type PartnershipSharingConf struct {
-	ShareOwnerContact   bool     `json:"share_owner_contact"`
-	AllowCoBrokering    bool     `json:"allow_co_brokering"`
-	SharedPropertyTypes []string `json:"shared_property_types"`
-	SharedRegions       []string `json:"shared_regions"`
-}
-
-// HasPermission reports whether the agreement grants the given scope/level.
-func (p *PartnershipSharing) HasPermission(scope, accessLevel string) bool {
-	if p == nil {
-		return false
-	}
-	for _, perm := range p.Permissions {
-		if perm.Scope == scope && perm.AccessLevel == accessLevel {
-			return true
-		}
-	}
-	return false
-}
+type PartnershipSharingConf = access.Sharing
 
 // Counterpart returns the OTHER participant id given one participant, or "".
 func (p *PartnershipSharing) Counterpart(companyID string) string {
@@ -162,7 +144,7 @@ func (r *crossPostgresRepository) ActivePartnershipsForCompany(ctx context.Conte
 		return nil, nil
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT metadata
+		SELECT metadata || jsonb_build_object('company_names',jsonb_build_object(requester_id::text,(SELECT a.metadata#>>'{Company,Name}' FROM toca_auth.accounts a WHERE a.id=requester_id),target_id::text,(SELECT a.metadata#>>'{Company,Name}' FROM toca_auth.accounts a WHERE a.id=target_id)))
 		FROM core.partnerships
 		WHERE status = 'active'
 		  AND deleted_at IS NULL
@@ -321,4 +303,8 @@ func mediaURLs(raw []byte) []string {
 		}
 	}
 	return out
+}
+
+func (p *PartnershipSharing) GrantFrom(owner string) access.Grant {
+	return access.Resolve(p.Grants, owner, p.Sharing, p.Permissions)
 }

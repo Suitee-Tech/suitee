@@ -281,7 +281,7 @@ function TransferSection({ l }: { l: TransferLancamento }) {
 
 function RoyaltySection({ l }: { l: RoyaltyLancamento }) {
   return (
-    <Section title="Royalty">
+    <Section title={l.origin.label || "Obrigação de parceria"}>
       {l.kind_data.royalty_base && <Fact icon={DollarSign} label="Base de cálculo" value={l.kind_data.royalty_base} />}
       {l.kind_data.recipient_label && <Fact icon={User} label="Recebedor" value={l.kind_data.recipient_label} />}
       {l.kind_data.source_deal_id && <Fact icon={FileText} label="Negócio origem" value={l.kind_data.source_deal_id} />}

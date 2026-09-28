@@ -55,3 +55,13 @@ func (e PartnershipAcceptedEvent) EventID() string {
 
 func (e PartnershipAcceptedEvent) Name() string         { return "partnership.accepted" }
 func (e PartnershipAcceptedEvent) Payload() interface{} { return e.Data }
+
+// PartnershipChangedEvent invalidates agreement and shared-content views for both companies.
+type PartnershipChangedEvent struct {
+	ID   string
+	Data map[string]interface{}
+}
+
+func (e PartnershipChangedEvent) EventID() string      { return e.ID }
+func (e PartnershipChangedEvent) Name() string         { return "partnership.changed" }
+func (e PartnershipChangedEvent) Payload() interface{} { return e.Data }

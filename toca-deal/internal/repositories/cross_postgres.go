@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	access "github.com/oginoino/toca/pkg/partnershipaccess"
 	"strings"
 
 	"github.com/oginoino/toca/pkg/database"
@@ -477,42 +478,23 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 // ─────────────────────────────────────────────────────────────────────────
 
 type CrossPartnership struct {
-	ID          string                       `json:"id"`
-	RequesterID string                       `json:"requester_id"`
-	TargetID    string                       `json:"target_id"`
-	Type        string                       `json:"type"`
-	Status      string                       `json:"status"`
-	Permissions []CrossPartnershipPermission `json:"permissions"`
-	Sharing     CrossPartnershipSharing      `json:"sharing_config"`
+	Grants           map[string]access.Grant      `json:"grants"`
+	FinancialVersion int                          `json:"financial_version"`
+	FinancialConfig  json.RawMessage              `json:"financial_config"`
+	ID               string                       `json:"id"`
+	RequesterID      string                       `json:"requester_id"`
+	TargetID         string                       `json:"target_id"`
+	Type             string                       `json:"type"`
+	Status           string                       `json:"status"`
+	Permissions      []CrossPartnershipPermission `json:"permissions"`
+	Sharing          CrossPartnershipSharing      `json:"sharing_config"`
 }
 
 // CrossPartnershipPermission mirrors partnership.Permission.
-type CrossPartnershipPermission struct {
-	Scope       string `json:"scope"`
-	AccessLevel string `json:"access_level"`
-}
+type CrossPartnershipPermission = access.Permission
 
 // CrossPartnershipSharing mirrors partnership.SharingConfig.
-type CrossPartnershipSharing struct {
-	ShareOwnerContact   bool     `json:"share_owner_contact"`
-	AllowCoBrokering    bool     `json:"allow_co_brokering"`
-	SharedPropertyTypes []string `json:"shared_property_types"`
-	SharedRegions       []string `json:"shared_regions"`
-}
-
-// GrantsScope reports whether the agreement grants the given scope at the
-// `view` access level (the level the shared-content feature requires).
-func (p *CrossPartnership) GrantsScope(scope string) bool {
-	if p == nil {
-		return false
-	}
-	for _, perm := range p.Permissions {
-		if perm.Scope == scope && perm.AccessLevel == "view" {
-			return true
-		}
-	}
-	return false
-}
+type CrossPartnershipSharing = access.Sharing
 
 // CrossTenantRepository exposes minimal cross-schema lookups against schemas
 // owned by other services. Same pilot pattern as toca-financial's cross repo:
@@ -650,4 +632,40 @@ func (r *crossPostgresRepository) BrokersInTenant(ctx context.Context, tenantID 
 		found[id] = struct{}{}
 	}
 	return found, rows.Err()
+}
+
+func (p *CrossPartnership) GrantFrom(owner string) access.Grant {
+	return access.Resolve(p.Grants, owner, p.Sharing, p.Permissions)
+}
+func (p *CrossPartnership) Snapshot() *access.Snapshot {
+	return &access.Snapshot{ID: p.ID, Version: p.FinancialVersion, Type: p.Type, RequesterID: p.RequesterID, TargetID: p.TargetID, FinancialConfig: p.FinancialConfig}
+}
+
+// Reuse the same item policy as the shared portfolio, never authorize by tenant alone.
+func (r *crossPostgresRepository) EligibleSharedResource(ctx context.Context, kind, id, owner string, g access.Grant) (bool, error) {
+	var metadata []byte
+	query := `SELECT metadata FROM core.properties WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`
+	if kind == "lead" {
+		query = `SELECT metadata FROM crm.leads WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`
+	}
+	if err := r.db.QueryRowContext(ctx, query, id, owner).Scan(&metadata); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	if kind == "lead" {
+		var l struct {
+			Shared bool `json:"partnership_shared"`
+		}
+		if err := json.Unmarshal(metadata, &l); err != nil {
+			return false, err
+		}
+		return l.Shared && g.Allows("leads"), nil
+	}
+	var p access.Property
+	if err := json.Unmarshal(metadata, &p); err != nil {
+		return false, err
+	}
+	return g.IncludesProperty(p), nil
 }

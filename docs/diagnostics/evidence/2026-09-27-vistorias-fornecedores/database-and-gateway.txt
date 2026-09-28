@@ -1,0 +1,16 @@
+Resultados locais observados em 26/27-09-2026:
+
+TestSuppliersDispatchToOperations: PASS (gateway, HTTP com upstream local).
+TestInspectionCalendarAtomicOutbox: PASS (PostgreSQL 17.6 local).
+TestInspectionProjectionPostgres: PASS (PostgreSQL 17.6 local).
+
+Banco descartável exclusivo: toca_inspection_review_qa_20260926.
+Removido após a validação. Os dados da aplicação não foram alterados.
+Os testes de banco são opt-in via INSPECTION_REVIEW_TEST_DATABASE_URL;
+recusam bancos cujo nome não comece com toca_inspection_review_qa_.
+
+TypeScript: aprovado.
+Qualidade: aprovado sem novas violações, 463 ocorrências legadas.
+Design system: aprovado.
+Fronteiras: aprovado.
+E2E: 17 specs CI-critical, 0 deferred, 5 full-stack.

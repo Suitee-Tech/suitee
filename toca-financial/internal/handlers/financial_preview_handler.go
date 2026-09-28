@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	stdctx "context"
+	"errors"
+	"github.com/oginoino/toca/toca-financial/internal/repositories"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -14,10 +17,15 @@ import (
 // financeira consumidos pela aba "Financeiro" da esteira (antes do
 // CONVERTED). Não persiste, não chama o gateway.
 type FinancialPreviewHandler struct {
-	service *service.FinancialPreviewService
+	service financialPreviewReader
 }
 
-func NewFinancialPreviewHandler(s *service.FinancialPreviewService) *FinancialPreviewHandler {
+type financialPreviewReader interface {
+	PreviewByDeal(stdctx.Context, string, string) (*service.FinancialPreviewDTO, error)
+	PreviewByContract(stdctx.Context, string, string) (*service.FinancialPreviewDTO, error)
+}
+
+func NewFinancialPreviewHandler(s financialPreviewReader) *FinancialPreviewHandler {
 	return &FinancialPreviewHandler{service: s}
 }
 
@@ -46,6 +54,10 @@ func (h *FinancialPreviewHandler) PreviewByDeal(c *gin.Context) {
 	}
 	preview, err := h.service.PreviewByDeal(ctx, tenantID, dealID)
 	if err != nil {
+		if errors.Is(err, repositories.ErrHistoricalPartnershipRequired) || errors.Is(err, service.ErrPartnershipFeesReview) {
+			response.Conflict(c, "Condições da parceria a revisar: solicite ao responsável financeiro a conferência do acordo aceito e do histórico deste negócio antes de provisionar valores.")
+			return
+		}
 		if isNotFoundFinancialPreviewErr(err) {
 			response.NotFound(c, err.Error())
 			return
@@ -81,6 +93,10 @@ func (h *FinancialPreviewHandler) PreviewByContract(c *gin.Context) {
 	}
 	preview, err := h.service.PreviewByContract(ctx, tenantID, contractID)
 	if err != nil {
+		if errors.Is(err, repositories.ErrHistoricalPartnershipRequired) || errors.Is(err, service.ErrPartnershipFeesReview) {
+			response.Conflict(c, "Condições da parceria a revisar: solicite ao responsável financeiro a conferência do acordo aceito e do histórico deste negócio antes de provisionar valores.")
+			return
+		}
 		if isNotFoundFinancialPreviewErr(err) {
 			response.NotFound(c, err.Error())
 			return

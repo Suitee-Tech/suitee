@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -18,6 +19,7 @@ import (
 // needs these fields to apply the cross-company commission split and the
 // franchise royalty.
 type PartnershipFinancials struct {
+	FeePayer        string `json:"fee_payer,omitempty"`
 	ID              string `json:"id"`
 	Type            string `json:"type"` // "franchise" | "partner"
 	Status          string `json:"status"`
@@ -39,6 +41,7 @@ type PartnershipFinancials struct {
 // financialConfigJSON mirrors the shape of metadata.financial_config so the
 // commission model nesting decodes cleanly.
 type financialConfigJSON struct {
+	FeePayer          string  `json:"fee_payer,omitempty"`
 	RoyaltyPercentage float64 `json:"royalty_percentage"`
 	RoyaltyBase       string  `json:"royalty_base"`
 	AdminFee          float64 `json:"admin_fee"`
@@ -208,10 +211,125 @@ func (r *crossPostgresRepository) ActivePartnershipBetween(ctx context.Context, 
 		TargetTenant:      targetTenant,
 		RoyaltyPercentage: raw.FinancialConfig.RoyaltyPercentage,
 		RoyaltyBase:       raw.FinancialConfig.RoyaltyBase,
+		FeePayer:          raw.FinancialConfig.FeePayer,
 		AdminFee:          raw.FinancialConfig.AdminFee,
 		TransactionFee:    raw.FinancialConfig.TransactionFee,
 		OwnerCompanyPct:   raw.FinancialConfig.CommissionModel.OwnerCompanyPct,
 		ClosingCompanyPct: raw.FinancialConfig.CommissionModel.ClosingCompanyPct,
 		LegacySplit:       raw.FinancialConfig.CommissionSplit,
 	}, nil
+}
+
+// PartnershipForDeal freezes the accepted terms of existing deals even after
+// the agreement is changed or revoked. Old partner deals without a snapshot
+// require historical review; no current agreement is substituted.
+func (r *crossPostgresRepository) PartnershipForDeal(ctx context.Context, dealID, owner, closing string) (*PartnershipFinancials, error) {
+	var snapshot []byte
+	err := r.db.QueryRow(ctx, `SELECT metadata->'partnership_snapshot' FROM deal.deals WHERE id::text=$1 AND tenant_id::text=$2`, dealID, closing).Scan(&snapshot)
+	if err != nil {
+		return nil, err
+	}
+	if len(snapshot) == 0 || string(snapshot) == "null" {
+		return nil, ErrHistoricalPartnershipRequired
+	}
+	var raw struct {
+		ID              string              `json:"id"`
+		Type            string              `json:"type"`
+		RequesterID     string              `json:"requester_id"`
+		TargetID        string              `json:"target_id"`
+		FinancialConfig financialConfigJSON `json:"financial_config"`
+	}
+	if err := json.Unmarshal(snapshot, &raw); err != nil {
+		return nil, err
+	}
+	if raw.ID == "" || !((raw.RequesterID == owner && raw.TargetID == closing) || (raw.TargetID == owner && raw.RequesterID == closing)) {
+		return nil, fmt.Errorf("deal partnership snapshot does not match companies")
+	}
+	return &PartnershipFinancials{ID: raw.ID, Type: raw.Type, Status: "accepted_snapshot", RequesterTenant: raw.RequesterID, TargetTenant: raw.TargetID, RoyaltyPercentage: raw.FinancialConfig.RoyaltyPercentage, RoyaltyBase: raw.FinancialConfig.RoyaltyBase, FeePayer: raw.FinancialConfig.FeePayer, AdminFee: raw.FinancialConfig.AdminFee, TransactionFee: raw.FinancialConfig.TransactionFee, OwnerCompanyPct: raw.FinancialConfig.CommissionModel.OwnerCompanyPct, ClosingCompanyPct: raw.FinancialConfig.CommissionModel.ClosingCompanyPct, LegacySplit: raw.FinancialConfig.CommissionSplit}, nil
+}
+
+func ResolvePartnershipForDeal(ctx context.Context, repo interface {
+	ActivePartnershipBetween(context.Context, string, string) (*PartnershipFinancials, error)
+}, dealID, owner, closing string) (*PartnershipFinancials, error) {
+	if resolver, ok := repo.(interface {
+		PartnershipForDeal(context.Context, string, string, string) (*PartnershipFinancials, error)
+	}); ok && dealID != "" {
+		return resolver.PartnershipForDeal(ctx, dealID, owner, closing)
+	}
+	return repo.ActivePartnershipBetween(ctx, owner, closing)
+}
+
+// ErrHistoricalPartnershipRequired prevents today's agreement from rewriting
+// the economics of an old deal for which accepted terms were never recorded.
+var ErrHistoricalPartnershipRequired = errors.New("condições da parceria a apurar: este negócio não possui um acordo financeiro registrado; revise o histórico antes de provisionar valores")
+
+// FinancialPartnershipForDeal resolves the origin recorded when the deal was
+// authorized. A shared lead is a partner contribution even with a local property.
+func (r *crossPostgresRepository) FinancialPartnershipForDeal(ctx context.Context, dealID, closing string) (*PartnershipFinancials, string, error) {
+	var metadata []byte
+	if err := r.db.QueryRow(ctx, `SELECT metadata FROM deal.deals WHERE id::text=$1 AND tenant_id::text=$2`, dealID, closing).Scan(&metadata); err != nil {
+		return nil, "", err
+	}
+	var d struct {
+		SourceCompanyID string `json:"source_company_id"`
+		CoBrokering     bool   `json:"co_brokering"`
+		PropertyID      string `json:"property_id"`
+		Snapshot        *struct {
+			RequesterID string `json:"requester_id"`
+			TargetID    string `json:"target_id"`
+		} `json:"partnership_snapshot"`
+	}
+	if err := json.Unmarshal(metadata, &d); err != nil {
+		return nil, "", err
+	}
+	if d.Snapshot != nil {
+		source := ""
+		if d.Snapshot.RequesterID == closing {
+			source = d.Snapshot.TargetID
+		} else if d.Snapshot.TargetID == closing {
+			source = d.Snapshot.RequesterID
+		}
+		if source == "" || source == closing || (d.SourceCompanyID != "" && d.SourceCompanyID != source) {
+			return nil, "", fmt.Errorf("origem da parceria incompatível com o negócio")
+		}
+		p, err := r.PartnershipForDeal(ctx, dealID, source, closing)
+		return p, source, err
+	}
+	if d.CoBrokering || d.SourceCompanyID != "" {
+		return nil, "", ErrHistoricalPartnershipRequired
+	}
+	if d.PropertyID != "" {
+		owner, err := r.PropertyOwnerTenant(ctx, d.PropertyID)
+		if err != nil {
+			return nil, "", err
+		}
+		if owner != "" && owner != closing {
+			return nil, "", ErrHistoricalPartnershipRequired
+		}
+	}
+	return nil, "", nil
+}
+
+func ResolveDealPartnership(ctx context.Context, repo interface {
+	PropertyOwnerTenant(context.Context, string) (string, error)
+	ActivePartnershipBetween(context.Context, string, string) (*PartnershipFinancials, error)
+}, dealID, propertyID, closing string) (*PartnershipFinancials, string, error) {
+	if resolver, ok := repo.(interface {
+		FinancialPartnershipForDeal(context.Context, string, string) (*PartnershipFinancials, string, error)
+	}); ok && dealID != "" {
+		return resolver.FinancialPartnershipForDeal(ctx, dealID, closing)
+	}
+	// Compatibility for adapters that have not adopted persisted deal origins.
+	if propertyID == "" {
+		return nil, "", nil
+	}
+	owner, err := repo.PropertyOwnerTenant(ctx, propertyID)
+	if err != nil {
+		return nil, "", err
+	}
+	if owner == "" || owner == closing {
+		return nil, "", nil
+	}
+	p, err := ResolvePartnershipForDeal(ctx, repo, dealID, owner, closing)
+	return p, owner, err
 }

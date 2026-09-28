@@ -115,7 +115,7 @@
   --muted-foreground: 220 9% 46%;
   --accent: 149 80% 90%;
   --accent-foreground: 222 47% 11%;
-  --destructive: 0 84% 60%;
+  --destructive: 0 72% 42%;
   --destructive-foreground: 0 0% 100%;
   --border: 220 13% 91%;
   --input: 220 13% 91%;
@@ -133,7 +133,7 @@
   --status-pending: 38 92% 50%;
   --status-pending-foreground: 26 90% 14%;
   --status-pending-soft: 38 92% 95%;
-  --status-critical: 0 84% 60%;
+  --status-critical: 0 72% 42%;
   --status-critical-foreground: 0 0% 100%;
   --status-critical-soft: 0 84% 96%;
   --status-info: 217 91% 60%;
@@ -200,7 +200,7 @@
   --muted-foreground: 220 15% 65%;
   --accent: 220 15% 15%;
   --accent-foreground: 0 0% 95%;
-  --destructive: 0 84% 60%;
+  --destructive: 0 72% 42%;
   --destructive-foreground: 0 0% 100%;
   --border: 220 15% 18%;
   --input: 220 15% 18%;
@@ -211,7 +211,7 @@
   --status-ok-foreground: 0 0% 100%;
   --status-ok-soft: 160 50% 16%;
   --status-warning: 38 92% 58%;
-  --status-warning-foreground: 26 90% 96%;
+  --status-warning-foreground: 26 90% 14%;
   --status-warning-soft: 38 60% 16%;
   --status-pending: 38 92% 58%;
   --status-pending-foreground: 26 90% 96%;
