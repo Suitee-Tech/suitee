@@ -284,7 +284,7 @@ export function Dashboard() {
             </div>
             <div className="p-5 flex-1">
               {dashboardTasks.length > 0 ? (
-                <div className="space-y-6 relative before:absolute before:inset-0 before:ml-2 before:-translate-x-px before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-200 dark:before:via-slate-700 before:to-transparent">
+                <div className="space-y-6 relative before:absolute before:inset-0 before:ml-2 before:-translate-x-px before:h-full before:w-0.5 before:bg-linear-to-b before:from-transparent before:via-slate-200 dark:before:via-slate-700 before:to-transparent">
                   {dashboardTasks.map((task) => (
                     <div
                       key={task.id}
@@ -327,7 +327,7 @@ export function Dashboard() {
                         <h4
                           title={task.title}
                           className={clsx(
-                            "text-sm font-semibold text-foreground break-words [overflow-wrap:anywhere] line-clamp-2",
+                            "text-sm font-semibold text-foreground [wrap:anywhere] line-clamp-2",
                             task.status === "completed" && "line-through text-muted-foreground",
                           )}
                         >
