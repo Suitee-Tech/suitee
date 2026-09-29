@@ -283,7 +283,9 @@ bootstrap_current_local_image_manifest() {
     die "referencia duplicada aponta para IDs diferentes no bootstrap: $duplicate"
   while IFS=$'\t' read -r service image image_id extra; do
     [[ -z "${extra:-}" ]] || die "linha invalida no bootstrap local"
-    docker image tag "$image_id" "$image"
+    if [[ "$image" != *"@sha256:"* ]]; then
+      docker image tag "$image_id" "$image"
+    fi
     [[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$image_id" ]] || \
       die "nao foi possivel congelar a imagem legada de $service"
   done < "$manifest_tmp"
@@ -337,7 +339,9 @@ prepare_local_release_images() {
     inspected_id="$(docker image inspect --format '{{.Id}}' "$image_id" 2>/dev/null || true)"
     [[ "$inspected_id" == "$image_id" ]] || \
       die "imagem local $image_id de $service nao esta disponivel para rollback/deploy"
-    docker image tag "$image_id" "$image"
+    if [[ "$image" != *"@sha256:"* ]]; then
+      docker image tag "$image_id" "$image"
+    fi
     [[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$image_id" ]] || \
       die "nao foi possivel restaurar a tag local registrada de $service"
     (( count += 1 ))
