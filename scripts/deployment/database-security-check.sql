@@ -87,7 +87,7 @@ BEGIN
        AND pg_get_userbyid(p.proowner) = expected_migration_role
        AND l.lanname = 'plpgsql'
        AND array_position(p.proconfig, 'search_path=""') IS NOT NULL
-       AND regexp_replace(btrim(p.prosrc), '[[:space:]]+', ' ', 'g') =
+       AND btrim(regexp_replace(p.prosrc, '[[:space:]]+', ' ', 'g')) =
            'BEGIN RAISE EXCEPTION ''ops.deployment_migration_checksums is append-only''; RETURN NULL; END;';
     IF invariant_count <> 1 THEN
         RAISE EXCEPTION 'checksum append-only trigger function definition drifted';
