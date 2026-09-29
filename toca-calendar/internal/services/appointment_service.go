@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-calendar/internal/models/appointment"
@@ -51,6 +52,17 @@ func (s *AppointmentService) Create(ctx context.Context, appt *appointment.Appoi
 	if err := s.repo.Create(ctx, appt); err != nil {
 		return fmt.Errorf("failed to create appointment: %w", err)
 	}
+
+	// Auditoria central: criação de agenda/visita. Sem PII — IDs e horário
+	// apenas (description pode carregar nome de cliente e fica de fora).
+	audit.Record(ctx, audit.Entry{
+		Action:     "appointment.created",
+		EntityType: "Appointment",
+		EntityID:   appt.ID,
+		After: audit.Snapshot(appt,
+			"date", "time", "end_time", "status", "agent_id", "lead_id",
+			"customer_account_id", "property_id", "deal_id"),
+	})
 
 	s.publishEvent(ctx, "appointment.created", appt)
 	return nil
@@ -160,6 +172,26 @@ func (s *AppointmentService) Update(ctx context.Context, appt *appointment.Appoi
 		return fmt.Errorf("failed to update appointment: %w", err)
 	}
 
+	// Auditoria central: quando o status mudou, o evento é de transição
+	// (before→after); senão, é o diff de agenda (data/hora/agente).
+	if statusChanged {
+		audit.Record(ctx, audit.Entry{
+			Action:     "appointment.status_changed",
+			EntityType: "Appointment",
+			EntityID:   appt.ID,
+			Before:     audit.Snapshot(existing, "status"),
+			After:      audit.Snapshot(appt, "status"),
+		})
+	} else if agentChanged || dateChanged || timeChanged {
+		audit.Record(ctx, audit.Entry{
+			Action:     "appointment.updated",
+			EntityType: "Appointment",
+			EntityID:   appt.ID,
+			Before:     audit.Snapshot(existing, "date", "time", "end_time", "agent_id"),
+			After:      audit.Snapshot(appt, "date", "time", "end_time", "agent_id"),
+		})
+	}
+
 	if s.eventBus != nil {
 		evt := contracts.AppointmentUpdatedEvent{
 			Data: contracts.AppointmentUpdatedEventPayload{
@@ -211,6 +243,15 @@ func (s *AppointmentService) Delete(ctx context.Context, id, tenantID string) er
 	if err := s.repo.Delete(ctx, tenantID, id); err != nil {
 		return fmt.Errorf("failed to delete appointment: %w", err)
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "appointment.deleted",
+		EntityType: "Appointment",
+		EntityID:   existing.ID,
+		Before: audit.Snapshot(existing,
+			"date", "time", "end_time", "status", "agent_id", "lead_id",
+			"customer_account_id", "property_id", "deal_id"),
+	})
 
 	if s.eventBus != nil {
 		evt := contracts.AppointmentCancelledEvent{
