@@ -23,9 +23,43 @@ type CompanyService struct {
 	credentialRepo auth.Repository
 	groupRepo      group.Repository
 	groupService   *GroupService
+	// Superfícies de serviço (BYPASSRLS) para ler o detalhe de OUTROS membros:
+	// `toca_auth.accounts`/`credentials` só permitem ao pool de aplicação
+	// (toca_app) a própria linha (`id = auth.uid()`), então a lista de equipe
+	// ficava vazia/sem nome/avatar para os colegas.
+	accountServiceRepo    account.ServiceRepository
+	credentialServiceRepo auth.ServiceRepository
 	// membershipRevoker grava a marca de revogação do vínculo (P1/A15). Nil cai
 	// para o Redis do ambiente.
 	membershipRevoker pkgAuth.MembershipRevoker
+}
+
+// WithServiceRepos injeta as superfícies de serviço para leitura do detalhe de
+// outros membros. Sem elas o serviço cai no pool de aplicação (testes).
+func (s *CompanyService) WithServiceRepos(
+	accountServiceRepo account.ServiceRepository,
+	credentialServiceRepo auth.ServiceRepository,
+) *CompanyService {
+	s.accountServiceRepo = accountServiceRepo
+	s.credentialServiceRepo = credentialServiceRepo
+	return s
+}
+
+// memberAccount lê a conta de um membro da empresa pela pool de serviço.
+func (s *CompanyService) memberAccount(ctx context.Context, accountID string) (*account.Account, error) {
+	if s.accountServiceRepo != nil {
+		return s.accountServiceRepo.GetByIDService(ctx, accountID)
+	}
+	return s.accountRepo.GetByID(ctx, accountID)
+}
+
+// memberCredential lê a credencial (e-mail) de um membro da empresa pela pool
+// de serviço.
+func (s *CompanyService) memberCredential(ctx context.Context, accountID string) (*auth.Credential, error) {
+	if s.credentialServiceRepo != nil {
+		return s.credentialServiceRepo.GetByAccountIDService(ctx, accountID)
+	}
+	return s.credentialRepo.GetByAccountID(ctx, accountID)
 }
 
 // WithMembershipRevoker injeta o gravador de revogação (Redis ou dublê).
@@ -310,12 +344,12 @@ func (s *CompanyService) ListCompanyMembers(ctx context.Context, requestorID, co
 
 	var details []CompanyMemberDetail
 	for _, m := range compAcc.Company.Members {
-		userAcc, err := s.accountRepo.GetByID(ctx, m.AccountID)
+		userAcc, err := s.memberAccount(ctx, m.AccountID)
 		if err != nil || userAcc == nil || userAcc.Individual == nil {
 			continue // Skip if corrupted
 		}
 
-		cred, err := s.credentialRepo.GetByAccountID(ctx, m.AccountID)
+		cred, err := s.memberCredential(ctx, m.AccountID)
 		email := ""
 		if err == nil && cred != nil {
 			email = cred.Email
@@ -350,12 +384,12 @@ func (s *CompanyService) ListCompanyMembersInternal(ctx context.Context, company
 
 	var details []CompanyMemberDetail
 	for _, m := range compAcc.Company.Members {
-		userAcc, err := s.accountRepo.GetByID(ctx, m.AccountID)
+		userAcc, err := s.memberAccount(ctx, m.AccountID)
 		if err != nil || userAcc == nil || userAcc.Individual == nil {
 			continue
 		}
 
-		cred, err := s.credentialRepo.GetByAccountID(ctx, m.AccountID)
+		cred, err := s.memberCredential(ctx, m.AccountID)
 		email := ""
 		if err == nil && cred != nil {
 			email = cred.Email
@@ -651,7 +685,7 @@ func (s *CompanyService) memberDetail(ctx context.Context, companyID string, mem
 		Role:      member.FunctionalRole,
 		IsActive:  member.Active(),
 	}
-	if acc, err := s.accountRepo.GetByID(ctx, member.AccountID); err == nil && acc != nil && acc.Individual != nil {
+	if acc, err := s.memberAccount(ctx, member.AccountID); err == nil && acc != nil && acc.Individual != nil {
 		detail.Email = acc.Individual.Email
 		detail.Name = acc.Individual.FullName
 		detail.AvatarURL = acc.Individual.AvatarURL
@@ -699,7 +733,7 @@ func (s *CompanyService) AddUserToCompany(ctx context.Context, companyID string,
 	}
 
 	// Ensure user exists
-	userAcc, err := s.accountRepo.GetByID(ctx, req.AccountID)
+	userAcc, err := s.memberAccount(ctx, req.AccountID)
 	if err != nil || userAcc == nil {
 		return nil, errors.New("user not found")
 	}

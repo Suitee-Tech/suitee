@@ -97,14 +97,18 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		cfg,
 	)
 
-	groupService := service.NewGroupService(groupRepo, accountRepo)
+	// A lista de equipe e os avatares dos membros dos grupos precisam ler a
+	// conta/credencial de OUTROS membros — o que a RLS nega ao pool de aplicação
+	// (`id = auth.uid()`). Essas leituras passam pela pool de serviço.
+	groupService := service.NewGroupService(groupRepo, accountRepo).
+		WithAccountServiceRepo(accountServiceRepo)
 
 	companyService := service.NewCompanyService(
 		accountRepo,
 		credentialRepo,
 		groupRepo,
 		groupService,
-	)
+	).WithServiceRepos(accountServiceRepo, credentialServiceRepo)
 
 	invitationService := service.NewInvitationService(
 		accountRepo,
