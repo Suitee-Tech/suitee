@@ -113,8 +113,12 @@ export function Layout() {
 
   const filteredNavGroups = getVisibleAdminNavGroups({ user, can });
 
+  // `h-dvh` (dynamic viewport height) em vez de `h-screen` (100vh): no mobile o
+  // 100vh é maior que a área visível enquanto a barra de endereço aparece, então
+  // a página inteira rolava e empurrava o cabeçalho e o input do chat para fora
+  // da tela. Com dvh o shell acompanha o viewport visível.
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-muted text-foreground">
+    <div className="flex h-dvh w-full overflow-hidden bg-muted text-foreground">
       {sidebarOpen && (
         <div className="fixed inset-0 z-40 bg-foreground/50 lg:hidden" onClick={() => setSidebarOpen(false)} />
       )}
