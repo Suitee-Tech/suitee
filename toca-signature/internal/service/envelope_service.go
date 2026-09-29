@@ -13,6 +13,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
@@ -49,6 +50,10 @@ func recordEnvelopeAudit(ctx context.Context, action string, env *envelope.Signa
 	if extra == nil {
 		extra = map[string]any{}
 	}
+	// Webhooks/reconcile rodam fora de uma sessão de usuário, então o contexto
+	// não carrega tenant. O envelope é a fonte autoritativa — injetar aqui
+	// garante que o evento fique listável no escopo do tenant.
+	ctx = pkgcontext.WithTenantID(ctx, env.TenantID)
 	audit.Record(ctx, audit.Entry{
 		Action:     action,
 		EntityType: "Envelope",
