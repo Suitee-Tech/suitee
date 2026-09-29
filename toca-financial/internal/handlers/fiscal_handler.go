@@ -418,11 +418,12 @@ func (h *FiscalHandler) DownloadReport(c *gin.Context) {
 	}
 
 	if report.FileURL == "" {
-		// Return a placeholder response indicating the file is not yet available
-		c.JSON(http.StatusOK, gin.H{
-			"message": "Report file not yet generated",
-			"data":    report,
-		})
+		// O arquivo do relatório ainda não foi gerado. Antes devolvíamos
+		// 200 + JSON: o frontend salva a resposta como arquivo (o endpoint é
+		// um download), então o usuário baixava um ".txt"/".json" com a
+		// mensagem de placeholder em vez do relatório. Um 409 é honesto e o
+		// cliente mostra o erro em vez de baixar lixo.
+		response.Conflict(c, "report file not yet generated")
 		return
 	}
 
