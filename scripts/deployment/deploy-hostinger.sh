@@ -125,7 +125,7 @@ rsync -az --delete \
 
 # Publicacao atomica e write-once por SHA. Antes de aceitar um replay, compare
 # integralmente a arvore recem-extraida com a fonte ja publicada. O rsync local
-# ao host compara paths, tipos, modes e checksum SHA-256; --links preserva o
+# ao host compara paths, tipos, modes e checksum xxh128; --links preserva o
 # objeto symlink e nunca segue seu alvo.
 ssh "$ssh_target" "bash -s -- '$remote_incoming' '$remote_source_dir' '$tag' '$remote_source_lock'" <<'REMOTE_PUBLISH'
 set -euo pipefail
@@ -207,7 +207,7 @@ if [[ -e "$source_dir" || -L "$source_dir" ]]; then
       --links \
       --perms \
       --checksum \
-      --checksum-choice=sha256 \
+      --checksum-choice=xxh128 \
       --dry-run \
       --itemize-changes \
       --delete \
