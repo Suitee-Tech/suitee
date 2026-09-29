@@ -23,6 +23,7 @@ import {
 } from "../services/fiscal.service";
 import { Button } from "../ui/button";
 import { Can } from "../../lib/permissions/Can";
+import { toGatewayUrl } from "../services/api";
 
 const currentYear = new Date().getFullYear();
 
@@ -142,12 +143,22 @@ export function FiscalReports() {
 
   const handleDownloadReport = async (report: FiscalReportHistoryDTO) => {
     if (report.file_url) {
-      window.open(report.file_url, "_blank");
+      // `toGatewayUrl` resolve URL relativa contra o gateway — sem ele, um
+      // caminho relativo cairia no fallback do SPA e baixaria o index.html.
+      window.open(toGatewayUrl(report.file_url), "_blank");
       return;
     }
     try {
-      const blob = await fiscalService.downloadReport(report.id);
-      const url = URL.createObjectURL(blob as Blob);
+      const blob = (await fiscalService.downloadReport(report.id)) as Blob;
+      // Este endpoint é um download: quando o arquivo não existe, a API (ou um
+      // proxy) pode responder JSON/HTML. Salvar isso como "relatório" fazia o
+      // browser baixar um .txt — melhor avisar que o arquivo não está pronto.
+      const type = (blob?.type || "").toLowerCase();
+      if (!blob || blob.size === 0 || type.includes("json") || type.includes("html") || type.includes("text/plain")) {
+        toast.error("O arquivo deste relatório ainda não foi gerado.");
+        return;
+      }
+      const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = report.name;
