@@ -43,7 +43,7 @@ BASE_HTML = """<!DOCTYPE html>
         <table role="presentation" class="container" style="max-width: 600px; margin: 0 auto;">
           <tr>
             <td align="center" style="padding-bottom: 24px;">
-              <img src="https://suitee.com.br/email/suitee-logo.png" alt="Suitee Logo" width="160" style="display: block; width: 160px; max-width: 100%; height: auto;">
+              <img src="{{{LOGO_URL}}}" alt="Suitee Logo" width="160" style="display: block; width: 160px; max-width: 100%; height: auto;">
             </td>
           </tr>
           <tr>

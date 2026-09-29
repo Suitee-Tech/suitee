@@ -103,6 +103,7 @@ func (s *EmailService) SendWelcomeEmail(ctx context.Context, email, name, appURL
 	variables := map[string]interface{}{
 		"NAME":       name,
 		"SUITEE_URL": appURL,
+		"LOGO_URL":   s.logoURL(),
 	}
 	return s.sendTemplateEmail(ctx, email, "fc0c800d-ebad-46bf-96f5-279b9f08ef5b", variables)
 }
@@ -111,6 +112,7 @@ func (s *EmailService) SendPasswordResetEmail(ctx context.Context, email, resetU
 	// Template ID: 91bf153d-a3d5-4f84-af68-9e49ee710613
 	variables := map[string]interface{}{
 		"SUITEE_URL": resetURL,
+		"LOGO_URL":   s.logoURL(),
 	}
 	if err := s.sendTemplateEmail(ctx, email, "91bf153d-a3d5-4f84-af68-9e49ee710613", variables); err == nil {
 		return nil
@@ -132,6 +134,7 @@ func (s *EmailService) SendInvitationEmail(ctx context.Context, email, companyNa
 		"NAME":         "Convidado(a)",
 		"COMPANY_NAME": companyName,
 		"SUITEE_URL":   inviteURL,
+		"LOGO_URL":     s.logoURL(),
 	}
 	return s.sendTemplateEmail(ctx, email, "0551da37-6822-4675-b08f-9d2b9d0ee87b", variables)
 }
@@ -242,7 +245,21 @@ func (s *EmailService) SendRawEmail(ctx context.Context, to string, subject stri
 	return nil
 }
 
+// logoURL devolve a URL absoluta do logo para e-mails. Segue o frontend do
+// ambiente (FRONTEND_URL) para que beta/produção apontem para os próprios
+// assets; e-mails não resolvem URL relativa, então sem base configurada cai
+// para o domínio de produção.
+func (s *EmailService) logoURL() string {
+	logoURL := s.frontendLink("/email/suitee-logo.png")
+	if logoURL == "/email/suitee-logo.png" {
+		logoURL = "https://suitee.com.br/email/suitee-logo.png"
+	}
+	return logoURL
+}
+
 func (s *EmailService) buildEmailHTML(title, bodyContent, btnText, btnURL, disclaimer string) string {
+	logoURL := s.logoURL()
+
 	btnHTML := ""
 	if btnText != "" && btnURL != "" {
 		btnHTML = fmt.Sprintf(`
@@ -298,7 +315,7 @@ func (s *EmailService) buildEmailHTML(title, bodyContent, btnText, btnURL, discl
         <table role="presentation" class="container" style="max-width: 600px; margin: 0 auto;">
           <tr>
             <td align="center" style="padding-bottom: 24px;">
-              <img src="https://suitee.com.br/email/suitee-logo.png" alt="Suitee Logo" width="160" style="display: block; width: 160px; max-width: 100%%; height: auto;">
+              <img src="%s" alt="Suitee Logo" width="160" style="display: block; width: 160px; max-width: 100%%; height: auto;">
             </td>
           </tr>
           <tr>
@@ -332,5 +349,5 @@ func (s *EmailService) buildEmailHTML(title, bodyContent, btnText, btnURL, discl
     </tr>
   </table>
 </body>
-</html>`, title, title, bodyContent, btnHTML, disclaimer, time.Now().Year())
+</html>`, title, logoURL, title, bodyContent, btnHTML, disclaimer, time.Now().Year())
 }

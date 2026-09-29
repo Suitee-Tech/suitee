@@ -454,7 +454,7 @@ do_hold_lock() {
     die "MIGRATION_DB_LOCK_TIMEOUT_SECONDS invalido"
   lock_container_name="suitee-migration-lock-${database_target_digest:0:12}-${release_tag:0:12}-$$"
   rm -f "$db_lock_release_request_file" "$db_lock_released_file"
-  container_command='printf '\''%s\n'\'' '\''BEGIN;'\'' '\''SET LOCAL statement_timeout = 0;'\'' '\''SELECT pg_advisory_xact_lock(1937006964, 20260721);'\'' '\''\echo MIGRATION_DB_LOCK_ACQUIRED'\'' '\''SELECT pg_sleep(2147483647);'\'' '\''COMMIT;'\'' | exec psql "$MIGRATION_DATABASE_URI" -X -v ON_ERROR_STOP=1'
+  container_command='printf '\''%s\n'\'' '\''BEGIN;'\'' '\''SET LOCAL statement_timeout = 0;'\'' '\''SELECT pg_advisory_xact_lock(1937006964, 20260721);'\'' '\''\echo MIGRATION_DB_LOCK_ACQUIRED'\'' '\''SELECT pg_sleep(60);'\'' '\''\watch 60'\'' | exec psql "$MIGRATION_DATABASE_URI" -X -v ON_ERROR_STOP=1'
 
   log "aguardando advisory lock compartilhado do Postgres"
   MIGRATION_DATABASE_URI="$migration_database_uri" "$docker_bin" run -d --rm \
@@ -673,7 +673,7 @@ insert_remote_checksum() {
   local migration_name="$3"
   local container_command
 
-  container_command='exec psql "$MIGRATION_DATABASE_URI" -X -v ON_ERROR_STOP=1 -v version="$MIGRATION_VERSION" -v digest="$MIGRATION_SHA256" -v migration_name="$MIGRATION_NAME" -v release_tag="$MIGRATION_RELEASE_TAG" -c "INSERT INTO ops.deployment_migration_checksums (version, sha256, migration_name, provenance, release_tag) VALUES (:'\''version'\'', :'\''digest'\'', :'\''migration_name'\'', '\''gate'\'', :'\''release_tag'\'');"'
+  container_command='exec psql "$MIGRATION_DATABASE_URI" -X -v ON_ERROR_STOP=1 -c "INSERT INTO ops.deployment_migration_checksums (version, sha256, migration_name, provenance, release_tag) VALUES ('\''$MIGRATION_VERSION'\'', '\''$MIGRATION_SHA256'\'', '\''$MIGRATION_NAME'\'', '\''gate'\'', '\''$MIGRATION_RELEASE_TAG'\'');"'
   MIGRATION_VERSION="$version" \
   MIGRATION_SHA256="$digest" \
   MIGRATION_NAME="$migration_name" \
