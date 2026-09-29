@@ -13,15 +13,24 @@ recomendadas (web.dev / MDN).
 - `toka/src/shared/components/SystemNotificationControls.tsx` — controles no
   dropdown do sino (admin e portal): ligar/desligar, som, teste e orientação
   quando bloqueado.
+- `toka/src/shared/components/SystemNotificationPermissionPrompt.tsx` — soft
+  ask: diálogo in-app que explica o benefício e dispara o prompt do navegador
+  só no clique de "Ativar" (padrão duplo de permissão do web.dev). Montado no
+  Layout admin e no dashboard do portal, com atraso (~15s) para não empilhar
+  com os modais de login/termos, e mostrado **uma única vez por dispositivo**.
 - Integrações: `NotificationBell.tsx` (app admin) e `NotificationCenter.tsx`
   (portal) — ambos reagem a cada notificação recebida via WebSocket.
 
 ## Comportamento contratado
 
-1. **Permissão só por gesto explícito.** O prompt do navegador dispara apenas
-   no clique do toggle "Notificações do sistema" — nunca no load. Com
-   `denied`, a UI mostra orientação ("habilite nas configurações do site")
-   em vez de re-prompt (o browser não permite).
+1. **Permissão por gesto explícito, com soft ask antes.** O diálogo contextual
+   (`SystemNotificationPermissionPrompt`) explica o benefício ~15s após a
+   chegada do usuário; o prompt do navegador dispara apenas no clique de
+   "Ativar notificações". Aceitou/recusou/"Agora não" → nunca mais incomoda
+   naquele dispositivo (flag `suitee.system-notifications.asked.v1`); o toggle
+   no sino continua como caminho manual. Com `denied`, a UI mostra orientação
+   ("habilite nas configurações do site") em vez de re-prompt (o browser não
+   permite).
 2. **Canal certo por contexto.**
    - Aba em segundo plano (`document.hidden`): notificação de sistema
      (`silent:false` → o Chrome toca o som padrão do OS).
@@ -48,8 +57,10 @@ recomendadas (web.dev / MDN).
 
 | Prática | Onde |
 |---|---|
-| Prompt só com user activation | toggle → `requestPermission()` |
-| Nunca pedir permissão no load | `enabled` default `false` |
+| Soft ask contextual antes do prompt nativo | `SystemNotificationPermissionPrompt` |
+| Prompt só com user activation | toggle / botão "Ativar" → `requestPermission()` |
+| Nunca pedir permissão no load | prompt com atraso + `enabled` default `false` |
+| Perguntar uma única vez (sem nagging) | `asked.v1` por dispositivo |
 | UI in-app quando a página está visível | gate `document.hidden` |
 | Som do sistema via `silent:false` | `showSystemNotification` |
 | Sem som customizado na notificação (limite da API) | doc + ding in-app |
@@ -71,6 +82,7 @@ com foco/navegação) e persistir as subscriptions no toca-comm.
 ## Testes
 
 `toka/src/shared/notifications/systemNotifications.test.ts` +
-`useSystemNotifications.test.ts` (24 casos): permissão, preferências
-persistidas, flags `silent`, gate `document.hidden`, clique → navegação SPA
-com fallback, e degradação sem WebAudio/Notification.
+`useSystemNotifications.test.ts` (24 casos) + `SystemNotificationPermissionPrompt.test.tsx`
+(6 casos: soft ask, uma-vez-por-dispositivo, granted/denied/"Agora não"):
+permissão, preferências persistidas, flags `silent`, gate `document.hidden`,
+clique → navegação SPA com fallback, e degradação sem WebAudio/Notification.

@@ -40,6 +40,7 @@ export interface SystemNotificationPrefs {
 }
 
 const PREFS_KEY = "suitee.system-notifications.v1";
+const ASKED_KEY = "suitee.system-notifications.asked.v1";
 const CLICK_EVENT = "suitee:system-notification-click";
 
 const DEFAULT_ICON = "/icon-192x192.png";
@@ -90,6 +91,28 @@ export function savePrefs(prefs: SystemNotificationPrefs): void {
     window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {
     // Sem storage: prefere degradar silenciosamente a quebrar o fluxo.
+  }
+}
+
+// ── Solicitação de permissão (soft ask, por dispositivo) ──────────────────────
+//
+// O prompt in-app (SystemNotificationPermissionPrompt) só é mostrado uma vez
+// por dispositivo: depois de aceitar, recusar ou dispensar, o flag evita que o
+// app volte a incomodar. O toggle no sino continua sendo o caminho manual.
+
+export function hasAskedSystemNotificationPermission(): boolean {
+  try {
+    return window.localStorage.getItem(ASKED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markSystemNotificationPermissionAsked(): void {
+  try {
+    window.localStorage.setItem(ASKED_KEY, "1");
+  } catch {
+    // Sem storage: o prompt reaparece na próxima sessão — aceitável.
   }
 }
 
