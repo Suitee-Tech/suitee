@@ -132,8 +132,40 @@ salve no `.env` nem no shell permanente.
 | 3 | Gate de migrations exige `session_user == role`; pooler quebra isso | `MIGRATION_DATABASE_URI`/`DATABASE_URI_SERVICE` em conexão direta |
 | 4 | Containers sem IPv6 não alcançam o host direto (IPv6-only) | habilitar IPv6 no Docker (daemon.json + forwarding) |
 | 5 | Grafana: hash de basic auth cru / `GRAFANA_ALLOWED_IPS` vazio | hash apr1 + CIDR |
+| 6 | `docker image tag` recusa referência por digest (`@sha256:`) no freeze de infra | só re-etiquetar refs sem digest |
+| 7 | Normalização do corpo da trigger (`btrim` só remove espaço, não `\n`) | `btrim(regexp_replace(...))` |
+| 8 | `ALTER DEFAULT PRIVILEGES` vazava `toca_app`/`toca_service` no ledger | migration forward-only revogando |
+| 9 | Re-build da mesma SHA diverge (build Go não reproduzível) | sempre commitar antes de re-deployar |
 
-Os itens 1 e 2 estão nos commits `3185c4fd` e `833ab88b` do branch `develop`.
+Correções 1–2 nos commits `3185c4fd`/`833ab88b`; as demais nos commits seguintes do `develop`.
+
+## Troubleshooting
+
+### Advisory lock de migrations preso
+
+Se o deploy falhar com `timeout aguardando advisory lock compartilhado do Postgres`,
+uma execução anterior deixou uma conexão `pg_sleep` segurando
+`pg_advisory_xact_lock(1937006964, 20260721)`:
+
+```sql
+SELECT l.pid, a.query FROM pg_locks l
+LEFT JOIN pg_stat_activity a ON a.pid = l.pid
+WHERE l.locktype = 'advisory' AND l.classid = 1937006964 AND l.objid = 20260721;
+-- encerre o holder (pg_sleep); a role postgres é membro de pg_signal_backend:
+SELECT pg_terminate_backend(<pid>);
+```
+
+### Ledger de checksums incompleto (apply interrompido)
+
+Se `schema_migrations` tem mais versões que `ops.deployment_migration_checksums`
+(migrations aplicadas mas checksums não gravados), o preflight falha com
+`ledger de checksums nao cobre exatamente as migrations aplicadas`. Reconcilie
+inserindo os checksums faltantes (role `postgres`, owner do ledger):
+
+```sql
+INSERT INTO ops.deployment_migration_checksums (version, sha256, migration_name, provenance, release_tag)
+VALUES ('<version>', '<sha256-do-arquivo>', '<nome.sql>', 'gate', '<sha-da-release>');
+```
 
 ## Pendências conhecidas
 
