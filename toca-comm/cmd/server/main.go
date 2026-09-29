@@ -11,6 +11,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/tracing"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
@@ -60,6 +61,10 @@ func main() {
 	}
 	defer pgDB.Close()
 	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
+
+	// Auditoria central: persiste os audit.Record do serviço (mensagens,
+	// notificações) e as negações de autorização do pkg/auth em audit.events.
+	audit.SetDefault(audit.NewRecorder(pgDB))
 
 	// Dependencies
 	emailService := service.NewEmailService(cfg.Email)
