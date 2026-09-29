@@ -1,0 +1,145 @@
+# Provisionamento de ambiente Hostinger (beta/produção)
+
+Runbook operacional para subir um ambiente Suitee (beta ou produção) do zero numa
+VPS Hostinger. Complementa `docs/deployment/hostinger.md` (arquitetura/pipeline) e
+`docs/operations/runbooks/deploy-rollback.md` (rollback). Este documento consolida o
+que foi validado no primeiro deploy real do beta e os ajustes que ele exigiu.
+
+## Pré-requisitos na máquina do operador
+
+- `git`, `ssh`, `rsync` (o `openrsync` do macOS serve para o envio do snapshot), `jq`.
+- Chave SSH pessoal (`~/.ssh/id_ed25519`) — a mesma que o pipeline usa por padrão.
+- A árvore git deve estar **limpa** (o pipeline recusa alterações não commitadas).
+
+---
+
+## 1. Criar a VPS (Hostinger hPanel)
+
+1. Criar a VPS com **Alpine Linux 3.22.x** (plano KVM com ≥ 4 GB de RAM).
+2. Na aba **SSH Keys** (ou no console VNC), autorizar a chave pública
+   `~/.ssh/id_ed25519.pub`. Sem isso, o `ssh` só aceita senha de root.
+3. Anotar o IP e o hostname (`srv<id>.hstgr.cloud`).
+
+> ⚠️ Recriar uma VPS no mesmo IP **troca a host key SSH**. Se o `ssh` reclamar de
+> `REMOTE HOST IDENTIFICATION HAS CHANGED`, limpe a entrada antiga:
+> `ssh-keygen -R <ip> && ssh-keygen -R <hostname-antigo>`.
+
+## 2. DNS (painel de DNS do domínio)
+
+Criar registros **A** apontando para o IP da VPS, com **proxy Cloudflare desativado**
+(nuvem cinza — caso contrário o Traefik não emite o certificado Let's Encrypt).
+
+| Ambiente | Registros A |
+|---|---|
+| beta | `cloud-beta`, `app-beta`, `api-beta`, `grafana-beta` |
+| produção | `app`, `api`, `grafana` |
+
+## 3. Bootstrap da VPS (via SSH como root)
+
+```bash
+ssh root@<IP> 'sh -s' <<'EOF'
+set -eu
+apk update
+apk add bash curl vim htop git make rsync docker docker-cli-compose postgresql-client openssl jq
+rc-update add docker boot
+service docker start
+mkdir -p /root/toca-beta   # ou /root/toca em produção
+EOF
+```
+
+### 3.1. Habilitar IPv6 no Docker (obrigatório)
+
+O gate de migrations roda `psql`/`supabase db push` **dentro de containers**, e a
+conexão **direta** do Supabase (`db.<ref>.supabase.co`) é **IPv6-only**. O bridge
+padrão do Docker é IPv4-only; sem IPv6 os containers não alcançam o host direto.
+
+```bash
+ssh root@<IP> 'bash -s' <<'EOF'
+set -eu
+mkdir -p /etc/docker
+cat > /etc/docker/daemon.json <<'JSON'
+{ "ipv6": true, "fixed-cidr-v6": "fd00:172:17::/80", "ip6tables": true }
+JSON
+sysctl -w net.ipv6.conf.all.forwarding=1
+printf 'net.ipv6.conf.all.forwarding = 1\n' > /etc/sysctl.d/99-docker-ipv6.conf
+service docker restart
+EOF
+```
+
+Validar que um container alcança o host direto:
+
+```bash
+ssh root@<IP> 'docker run --rm postgres:16-alpine sh -ceu \
+  "exec psql \"postgresql://postgres:<senha>@db.<ref>.supabase.co:5432/postgres?sslmode=require\" -X -Atqc \"SELECT 1\""'
+```
+
+## 4. Preparar o `.env.<ambiente>`
+
+Copiar o arquivo e fixar permissões (o pipeline rejeita symlink, owner divergente ou
+bits de grupo/outros):
+
+```bash
+scp .env.beta root@<IP>:/root/toca-beta/.env.beta
+ssh root@<IP> 'chmod 600 /root/toca-beta/.env.beta && chown root:root /root/toca-beta/.env.beta'
+```
+
+### Regras obrigatórias do `.env` (validadas no beta)
+
+1. **`DATABASE_URI` (app)** → **pooler SESSION** (`aws-<region>.pooler.supabase.com:5432`),
+   usuário `<role>.<ref>`. É a conexão de runtime; não é inspecionada pelo gate.
+2. **`DATABASE_URI_SERVICE` e `MIGRATION_DATABASE_URI`** → **conexão DIRETA**
+   (`db.<ref>.supabase.co:5432`), usuário **sem** o sufixo `.ref`. O gate de migrations
+   compara `session_user` com o nome da role; no pooler o usuário vira `postgres.<ref>`
+   mas o `session_user` real é `postgres`, o que faz a checagem falhar. As duas URIs
+   precisam apontar para o **mesmo host/porta/database**, só com roles distintas.
+3. **`GRAFANA_BASIC_AUTH_USERS`** → hash **htpasswd** (não senha crua). Gerar com
+   `openssl passwd -apr1 'SENHA'` (ou `htpasswd -nbB user SENHA`) e **escapar o `$`**
+   como `$$` no `.env` (o compose interpola o env-file). Formato final:
+   `admin:$$apr1$$<salt>$$<hash>`.
+4. **`GRAFANA_ALLOWED_IPS`** → CIDR obrigatório (ex.: `200.100.50.10/32`). Vazio faz o
+   compose falhar (`GRAFANA_ALLOWED_IPS_required`).
+5. **`ACME_EMAIL`** → e-mail real, **sem** `<>`.
+6. **`CLICKSIGN_WEBHOOK_SECRET`** → segredo **HMAC** do Clicksign, **não** a URL do
+   webhook (o `toca-signature` faz `VerifyHMAC` com ele).
+7. Porta `6543` (transaction pooling) é **proibida** em qualquer URI.
+8. Não declarar `IMAGE_TAG` (injetado pelo pipeline).
+
+## 5. Deploy
+
+```bash
+export HOSTINGER_BETA_HOST=<IP-ou-host>     # HOSTINGER_PROD_HOST em produção
+make deploy-beta                            # make deploy-prod em produção
+```
+
+Se o preflight listar migrations pendentes, ele **para de propósito** e pede aprovação
+operacional (não é erro). Revise o dry-run e repita:
+
+```bash
+MIGRATION_APPROVAL_SHA="$(git rev-parse HEAD)" make deploy-beta
+```
+
+`MIGRATION_APPROVAL_SHA` é por ambiente/execução: gere uma nova a cada deploy e nunca a
+salve no `.env` nem no shell permanente.
+
+---
+
+## Correções aplicadas ao pipeline (histórico)
+
+| # | Problema | Correção |
+|---|---|---|
+| 1 | `rsync --checksum-choice=sha256` não existe (sha256 é só para *daemon-auth*; file checksums suportam md4/md5/sha1/xxhash) | `sha256` → `xxh128` em `deploy-hostinger.sh` |
+| 2 | `docker compose config --images <svc>` (v2.36.x) retorna o serviço **+** as imagens dos `depends_on` (multi-linha, ordem não determinística) | extrair via `config --format json` + `jq` em `deploy-environment.sh` e `release.sh` |
+| 3 | Gate de migrations exige `session_user == role`; pooler quebra isso | `MIGRATION_DATABASE_URI`/`DATABASE_URI_SERVICE` em conexão direta |
+| 4 | Containers sem IPv6 não alcançam o host direto (IPv6-only) | habilitar IPv6 no Docker (daemon.json + forwarding) |
+| 5 | Grafana: hash de basic auth cru / `GRAFANA_ALLOWED_IPS` vazio | hash apr1 + CIDR |
+
+Os itens 1 e 2 estão nos commits `3185c4fd` e `833ab88b` do branch `develop`.
+
+## Pendências conhecidas
+
+- **`CLICKSIGN_WEBHOOK_SECRET` do beta** ainda contém a URL no lugar do segredo HMAC
+  (não bloqueia o deploy, mas os webhooks do Clicksign falham na verificação de
+  assinatura até ser trocado pelo token real).
+- `scripts/stack.sh` (caminho de `make build-beta`/build local) ainda usa
+  `config --images`; não afeta `make deploy-beta` (que usa `deploy-environment.sh`), mas
+  convém aplicar a mesma correção ao build local antes de usá-lo.
