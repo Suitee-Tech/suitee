@@ -454,7 +454,7 @@ do_hold_lock() {
     die "MIGRATION_DB_LOCK_TIMEOUT_SECONDS invalido"
   lock_container_name="suitee-migration-lock-${database_target_digest:0:12}-${release_tag:0:12}-$$"
   rm -f "$db_lock_release_request_file" "$db_lock_released_file"
-  container_command='printf '\''%s\n'\'' '\''BEGIN;'\'' '\''SET LOCAL statement_timeout = 0;'\'' '\''SELECT pg_advisory_xact_lock(1937006964, 20260721);'\'' '\''\echo MIGRATION_DB_LOCK_ACQUIRED'\'' '\''SELECT pg_sleep(2147483647);'\'' '\''COMMIT;'\'' | exec psql "$MIGRATION_DATABASE_URI" -X -v ON_ERROR_STOP=1'
+  container_command='printf '\''%s\n'\'' '\''BEGIN;'\'' '\''SET LOCAL statement_timeout = 0;'\'' '\''SELECT pg_advisory_xact_lock(1937006964, 20260721);'\'' '\''\echo MIGRATION_DB_LOCK_ACQUIRED'\'' '\''SELECT pg_sleep(60);'\'' '\''\watch 60'\'' | exec psql "$MIGRATION_DATABASE_URI" -X -v ON_ERROR_STOP=1'
 
   log "aguardando advisory lock compartilhado do Postgres"
   MIGRATION_DATABASE_URI="$migration_database_uri" "$docker_bin" run -d --rm \

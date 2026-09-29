@@ -136,6 +136,8 @@ salve no `.env` nem no shell permanente.
 | 7 | Normalização do corpo da trigger (`btrim` só remove espaço, não `\n`) | `btrim(regexp_replace(...))` |
 | 8 | `ALTER DEFAULT PRIVILEGES` vazava `toca_app`/`toca_service` no ledger | migration forward-only revogando |
 | 9 | Re-build da mesma SHA diverge (build Go não reproduzível) | sempre commitar antes de re-deployar |
+| 10 | psql não interpola `:'var'` em `-c` (só stdin/`-f`) | inline das variáveis via shell no `insert_remote_checksum` |
+| 11 | `pg_sleep(2147483647)` não detecta desconexão → advisory lock órfão | `pg_sleep(60)` + `\watch 60` no holder |
 
 Correções 1–2 nos commits `3185c4fd`/`833ab88b`; as demais nos commits seguintes do `develop`.
 
