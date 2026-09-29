@@ -122,6 +122,12 @@
   --ring: 152 68% 34%;
   --radius: 1rem;
 
+  /* Trilho do switch DESLIGADO. Precisa de contraste >= 3:1 contra as
+   * superfícies onde aparece (popover/card brancos, fundo creme, rodapé
+   * muted) — WCAG 1.4.11 (contraste de componente não textual). Guardado
+   * pelo teste src/styles/switchContrast.test.ts. */
+  --switch-background: 220 9% 52%;
+
   /* Status tokens (light). HSL triples so we can compose with /opacity if needed.
    * Fixed across tenants — "erro" is always rose, "ok" is always emerald, etc. */
   --status-ok: 152 68% 34%;
@@ -205,6 +211,9 @@
   --border: 220 15% 18%;
   --input: 220 15% 18%;
   --ring: 160 84% 45%;
+
+  /* Trilho do switch DESLIGADO no escuro — mesmo invariante de contraste. */
+  --switch-background: 220 15% 45%;
 
   /* Status tokens (dark) — slightly desaturated/lifted for low-light. */
   --status-ok: 160 84% 45%;

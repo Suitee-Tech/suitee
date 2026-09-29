@@ -22,16 +22,43 @@ import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { notificationService, type InAppNotification } from "../services/notification.service";
 import { useWsSubscription } from "../ws/useWsSubscription";
+import { SystemNotificationControls } from "./SystemNotificationControls";
+import { useSystemNotifications } from "../notifications/useSystemNotifications";
+import {
+  playAlertChime,
+  shouldNotifyFromDocumentState,
+  showSystemNotification,
+  subscribeSystemNotificationClick,
+} from "../notifications/systemNotifications";
 
 type NotificationBellProps = {
   userId?: string | null;
 };
+
+/** Rota interna da notificação — compartilhada entre o clique no sino e o clique na notificação de sistema. */
+function linkForInAppNotification(notif: InAppNotification): string | undefined {
+  if (notif.type === "chat_message" && (notif.data as any)?.channel_id) {
+    return `/mensagens?channel=${(notif.data as any).channel_id}`;
+  }
+  if (notif.type && notif.type.startsWith("ticket_")) {
+    const ticketID = (notif.data as any)?.ticket_id;
+    if (typeof ticketID === "string" && ticketID !== "") {
+      return `/chamados/${ticketID}`;
+    }
+    return notif.link || "/chamados";
+  }
+  return notif.link;
+}
 
 export function NotificationBell({ userId }: NotificationBellProps) {
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
   const navigate = useNavigate();
+  const sys = useSystemNotifications();
+
+  // Clique numa notificação de sistema navega pelo router (SPA, sem reload).
+  useEffect(() => subscribeSystemNotificationClick((to) => navigate(to)), [navigate]);
 
   const fetchInitialData = useCallback(async () => {
     try {
@@ -67,12 +94,25 @@ export function NotificationBell({ userId }: NotificationBellProps) {
     setNotifications((prev) => [newNotif, ...prev]);
     setUnreadCount((prev) => prev + 1);
 
-    if (newNotif.priority === "urgent" || newNotif.priority === "important" || audibleTypes.has(newNotif.type)) {
-      try {
-        const audio = new Audio("/notification.mp3");
-        audio.play().catch(() => {});
-      } catch {
-      }
+    const audible = newNotif.priority === "urgent" || newNotif.priority === "important" || audibleTypes.has(newNotif.type);
+    const hidden = shouldNotifyFromDocumentState();
+
+    // Aba visível: alerta sonoro in-app (Web Notifications não aceita som
+    // customizado — só o som padrão do sistema, que toca quando hidden).
+    if (audible && sys.sound && !hidden) {
+      playAlertChime();
+    }
+
+    // Melhor prática: notificação de sistema apenas com a aba em segundo
+    // plano; com a página visível o toast in-app é o canal certo.
+    if (hidden && sys.enabled) {
+      void showSystemNotification({
+        title: newNotif.title,
+        body: newNotif.content,
+        tag: `inapp:${newNotif.type}:${newNotif.id}`,
+        link: linkForInAppNotification(newNotif),
+        sound: sys.sound,
+      });
     }
 
     switch (newNotif.type) {
@@ -149,24 +189,9 @@ export function NotificationBell({ userId }: NotificationBellProps) {
       handleMarkAsRead(notif.id);
     }
     setIsOpen(false);
-
-    if (notif.type === "chat_message" && (notif.data as any)?.channel_id) {
-      navigate(`/mensagens?channel=${(notif.data as any).channel_id}`);
-      return;
-    }
-
-    if (notif.type && notif.type.startsWith("ticket_")) {
-      const ticketID = (notif.data as any)?.ticket_id;
-      if (typeof ticketID === "string" && ticketID !== "") {
-        navigate(`/chamados/${ticketID}`);
-        return;
-      }
-      navigate(notif.link || "/chamados");
-      return;
-    }
-
-    if (notif.link) {
-      navigate(notif.link);
+    const link = linkForInAppNotification(notif);
+    if (link) {
+      navigate(link);
     }
   };
 
@@ -295,6 +320,25 @@ export function NotificationBell({ userId }: NotificationBellProps) {
             )}
           </div>
         </ScrollArea>
+
+        <SystemNotificationControls
+          supported={sys.supported}
+          permission={sys.permission}
+          enabled={sys.enabled}
+          sound={sys.sound}
+          onEnable={sys.enable}
+          onSetEnabled={sys.setEnabled}
+          onSetSound={sys.setSound}
+          onTest={() => {
+            void showSystemNotification({
+              title: "Suitee",
+              body: "Notificações do sistema ativadas com sucesso.",
+              tag: "suitee:test",
+              sound: sys.sound,
+            });
+            if (sys.sound) playAlertChime();
+          }}
+        />
       </PopoverContent>
     </Popover>
   );

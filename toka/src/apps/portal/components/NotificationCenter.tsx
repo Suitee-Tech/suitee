@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Bell, Check, ExternalLink, Loader2, RefreshCw } from "lucide-react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../shared/ui/popover";
@@ -8,6 +8,14 @@ import { Button } from "../../../shared/ui/button";
 import { Badge } from "../../../shared/ui/badge";
 import { getPortalNotificationLink, portalNotificationService, PortalNotification } from "../services/portal-notification.service";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
+import { SystemNotificationControls } from "../../../shared/components/SystemNotificationControls";
+import { useSystemNotifications } from "../../../shared/notifications/useSystemNotifications";
+import {
+  playAlertChime,
+  shouldNotifyFromDocumentState,
+  showSystemNotification,
+  subscribeSystemNotificationClick,
+} from "../../../shared/notifications/systemNotifications";
 
 export function NotificationCenter() {
   const [notifications, setNotifications] = useState<PortalNotification[]>([]);
@@ -16,6 +24,11 @@ export function NotificationCenter() {
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const { onNotification } = usePortalWebSocket();
+  const navigate = useNavigate();
+  const sys = useSystemNotifications();
+
+  // Clique numa notificação de sistema navega pelo router (SPA, sem reload).
+  useEffect(() => subscribeSystemNotificationClick((to) => navigate(to)), [navigate]);
 
   const fetchNotifications = async () => {
     setIsLoading(true);
@@ -36,12 +49,25 @@ export function NotificationCenter() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onNotification((payload) => {
+    const unsubscribe = onNotification((payload: PortalNotification) => {
       setNotifications((prev) => [payload, ...prev].slice(0, 10));
       setUnreadCount((prev) => prev + 1);
+
+      const hidden = shouldNotifyFromDocumentState();
+      if (sys.sound && !hidden) playAlertChime();
+      if (hidden && sys.enabled) {
+        const to = getPortalNotificationLink(payload);
+        void showSystemNotification({
+          title: payload.title,
+          body: payload.message || payload.content || "",
+          tag: `portal:${payload.type}:${payload.id}`,
+          link: to ? to.pathname + (to.search || "") : payload.link,
+          sound: sys.sound,
+        });
+      }
     });
     return () => unsubscribe();
-  }, [onNotification]);
+  }, [onNotification, sys.enabled, sys.sound]);
 
   const handleMarkAsRead = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -162,6 +188,25 @@ export function NotificationCenter() {
             </Link>
           </Button>
         </div>
+
+        <SystemNotificationControls
+          supported={sys.supported}
+          permission={sys.permission}
+          enabled={sys.enabled}
+          sound={sys.sound}
+          onEnable={sys.enable}
+          onSetEnabled={sys.setEnabled}
+          onSetSound={sys.setSound}
+          onTest={() => {
+            void showSystemNotification({
+              title: "Suitee",
+              body: "Notificações do sistema ativadas com sucesso.",
+              tag: "suitee:test",
+              sound: sys.sound,
+            });
+            if (sys.sound) playAlertChime();
+          }}
+        />
       </PopoverContent>
     </Popover>
   );
