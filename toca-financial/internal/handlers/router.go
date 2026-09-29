@@ -289,6 +289,9 @@ func SetupRouter(
 	} else {
 		logger.Warn("proof storage init failed; proofs upload disabled", "error", sErr.Error())
 	}
+	// Centralização de comprovantes: publica financial.proof_uploaded para o
+	// toca-deal materializar o Document na Central de Documentos.
+	proofUploadHandler.WithEventBus(eventBus)
 
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 

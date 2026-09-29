@@ -138,7 +138,12 @@ const (
 	// (comprovantes que validam a análise agregada: relatório Serasa/SPC,
 	// certidão CND, parecer jurídico assinado etc.).
 	EntityAnalysis EntityType = "analysis"
-	EntityGeneral  EntityType = "general"
+	// EntityFinancial liga o documento a um comprovante financeiro
+	// (payout/charge/commission/transaction). Materializado a partir do
+	// evento financial.proof_uploaded; sem entity_id específico, os
+	// comprovantes se agrupam na origem "financeiro" da Central.
+	EntityFinancial EntityType = "financial"
+	EntityGeneral   EntityType = "general"
 )
 
 // AnalysisCriterion identifies the Due Diligence question supported by an

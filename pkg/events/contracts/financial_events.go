@@ -6,6 +6,38 @@ import (
 	"github.com/google/uuid"
 )
 
+// FinancialProofUploadedEventPayload — emitido quando um comprovante
+// financeiro (payout/charge/commission/transaction) é enviado ao bucket
+// privado `financial-proofs`. O subscriber do toca-deal materializa um
+// Document de categoria `comprovante` para que o arquivo apareça
+// centralizado e classificado na Central de Documentos (/documentos), sob a
+// origem "financeiro".
+type FinancialProofUploadedEventPayload struct {
+	TenantID    string `json:"tenant_id"`
+	Kind        string `json:"kind"`         // payout | charge | commission | transaction
+	URL         string `json:"url"`          // caminho interno /api/v1/proofs/content/<token>
+	Filename    string `json:"filename"`     // nome original enviado pelo operador
+	ContentType string `json:"content_type"` // MIME detectado (application/pdf, image/png...)
+	SizeBytes   int64  `json:"size_bytes"`
+	ObjectKey   string `json:"object_key"` // chave no bucket financial-proofs (fonte dos bytes)
+	UploadedBy  string `json:"uploaded_by,omitempty"`
+}
+
+type FinancialProofUploadedEvent struct {
+	EventIDVal string                             `json:"event_id"`
+	Data       FinancialProofUploadedEventPayload `json:"payload"`
+}
+
+func (e FinancialProofUploadedEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e FinancialProofUploadedEvent) Name() string         { return "financial.proof_uploaded" }
+func (e FinancialProofUploadedEvent) Payload() interface{} { return e.Data }
+
 // ChargePaidEventPayload represents the full settlement of the canonical
 // receivable. It deliberately has no invoice_id: a Charge may be settled by
 // several invoices, a manual reconciliation, or a future PSP webhook.
