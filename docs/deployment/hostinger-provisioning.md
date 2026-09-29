@@ -138,6 +138,7 @@ salve no `.env` nem no shell permanente.
 | 9 | Re-build da mesma SHA diverge (build Go não reproduzível) | sempre commitar antes de re-deployar |
 | 10 | psql não interpola `:'var'` em `-c` (só stdin/`-f`) | inline das variáveis via shell no `insert_remote_checksum` |
 | 11 | `pg_sleep(2147483647)` não detecta desconexão → advisory lock órfão | `pg_sleep(60)` + `\watch 60` no holder |
+| 12 | `OCR_CPU_LIMIT` > CPUs da VPS (1 CPU) → container `toca-ocr` não sobe | ajustar `OCR_CPU_LIMIT` ≤ `nproc` da VPS |
 
 Correções 1–2 nos commits `3185c4fd`/`833ab88b`; as demais nos commits seguintes do `develop`.
 
