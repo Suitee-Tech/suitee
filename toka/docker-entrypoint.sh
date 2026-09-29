@@ -62,10 +62,24 @@ write_indexing_policy() {
     } >"$ROBOTS_TXT_PATH"
 
     # O robots.txt impede o rastreamento; o meta `noindex` impede a indexação
-    # caso a página ainda seja buscada ou o robots.txt seja ignorado.
-    if [ -f "$INDEX_HTML_PATH" ] && ! grep -q 'name="robots"' "$INDEX_HTML_PATH"; then
-      meta='  <meta name="robots" content="noindex, nofollow" />'
-      awk -v m="$meta" '{ sub(/<\/head>/, m "\n</head>"); print }' "$INDEX_HTML_PATH" >"$INDEX_HTML_PATH.tmp"
+    # caso a página ainda seja buscada ou o robots.txt seja ignorado. O build já
+    # traz `<meta name="robots" content="index, follow">` (padrão de produção):
+    # o conteúdo é SUBSTITUÍDO quando o meta existe, ou injetado antes de
+    # `</head>` quando não existe. Só `awk` (o `sed -i` diverge entre busybox e
+    # BSD/macOS).
+    if [ -f "$INDEX_HTML_PATH" ]; then
+      awk -v m='  <meta name="robots" content="noindex, nofollow" />' '
+        {
+          if (!replaced && $0 ~ /<meta[^>]*name="robots"/) {
+            sub(/content="[^"]*"/, "content=\"noindex, nofollow\"")
+            replaced = 1
+          } else if (!replaced && !injected && $0 ~ /<\/head>/) {
+            sub(/<\/head>/, m "\n</head>")
+            injected = 1
+          }
+          print
+        }
+      ' "$INDEX_HTML_PATH" >"$INDEX_HTML_PATH.tmp"
       mv "$INDEX_HTML_PATH.tmp" "$INDEX_HTML_PATH"
     fi
   else
