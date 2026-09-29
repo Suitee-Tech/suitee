@@ -134,7 +134,7 @@ fake_ssh_main() {
       '--links' \
       '--perms' \
       '--checksum' \
-      '--checksum-choice=sha256' \
+      '--checksum-choice=xxh128' \
       '--dry-run' \
       '--itemize-changes' \
       '--delete'; do
