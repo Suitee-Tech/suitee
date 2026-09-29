@@ -5,6 +5,11 @@ VPS Hostinger. Complementa `docs/deployment/hostinger.md` (arquitetura/pipeline)
 `docs/operations/runbooks/deploy-rollback.md` (rollback). Este documento consolida o
 que foi validado no primeiro deploy real do beta e os ajustes que ele exigiu.
 
+> **Guia consolidado de produção:** para o fluxo linear completo (Supabase → VPS →
+> `.env.prod` → pipeline → verificação), consulte
+> [`production-deploy.md`](./production-deploy.md). Este arquivo segue como referência
+> detalhada de provisionamento e histórico de correções.
+
 ## Pré-requisitos na máquina do operador
 
 - `git`, `ssh`, `rsync` (o `openrsync` do macOS serve para o envio do snapshot), `jq`.
