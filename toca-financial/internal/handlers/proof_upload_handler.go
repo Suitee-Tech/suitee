@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
@@ -25,8 +27,9 @@ import (
 // Storage: bucket "financial-proofs" via pkg/storage.SupabaseStorage.
 // LGPD: bucket é privado; o conteúdo só sai pelo endpoint autenticado.
 type ProofUploadHandler struct {
-	storage storage.Service
-	bucket  string
+	storage  storage.Service
+	bucket   string
+	eventBus events.EventBus
 }
 
 const (
@@ -53,6 +56,13 @@ var proofExtensionByContentType = map[string]string{
 
 func NewProofUploadHandler(s storage.Service) *ProofUploadHandler {
 	return &ProofUploadHandler{storage: s, bucket: ProofBucket}
+}
+
+// WithEventBus liga o barramento para publicar financial.proof_uploaded
+// após o upload. Nil-safe: sem bus a publicação vira no-op (testes/dev).
+func (h *ProofUploadHandler) WithEventBus(bus events.EventBus) *ProofUploadHandler {
+	h.eventBus = bus
+	return h
 }
 
 type ProofUploadResponse struct {
@@ -155,6 +165,32 @@ func (h *ProofUploadHandler) Upload(c *gin.Context) {
 			"bucket":       h.bucket,
 		},
 	})
+
+	// Centralização: notifica o toca-deal para materializar o comprovante
+	// como Document (origem "financeiro", categoria "comprovante") na Central
+	// de Documentos. Best-effort — uma falha de publish não desfaz o upload.
+	if h.eventBus != nil {
+		actorID, _ := context.GetAccountID(ctx)
+		evt := contracts.FinancialProofUploadedEvent{
+			EventIDVal: events.DeriveNotificationID(objName, "financial", "proof"),
+			Data: contracts.FinancialProofUploadedEventPayload{
+				TenantID:    tenantID,
+				Kind:        kind,
+				URL:         proofContentURL(objName),
+				Filename:    file.Filename,
+				ContentType: contentType,
+				SizeBytes:   file.Size,
+				ObjectKey:   objName,
+				UploadedBy:  actorID,
+			},
+		}
+		if err := h.eventBus.PublishReliable(ctx, evt); err != nil {
+			logger.ErrorContext(ctx, "financial proof uploaded but document materialization event failed",
+				"object_key", objName,
+				"error", err.Error(),
+			)
+		}
+	}
 
 	response.Created(c, "Proof uploaded successfully", ProofUploadResponse{
 		URL:       proofContentURL(objName),
