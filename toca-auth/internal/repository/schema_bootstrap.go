@@ -2,11 +2,34 @@ package repository
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/oginoino/toca/pkg/database"
 )
 
+// BootstrapAuthSchema ensures the toca_auth schema and its tables exist.
+//
+// In production the schema is created and owned by the migration role
+// (postgres) via supabase/migrations; the runtime role (toca_app) has no
+// CREATE privilege on the database, and PostgreSQL checks that privilege even
+// for `CREATE SCHEMA IF NOT EXISTS` when the schema already exists — so the
+// unconditional DDL below crashes the boot with
+// "permission denied for database postgres". We only run the DDL when the
+// schema is actually missing (local dev, where migrations may not have run and
+// the dev role can CREATE); otherwise we skip it and rely on the migrations.
 func BootstrapAuthSchema(ctx context.Context, db *database.PostgresDB) error {
+	var exists bool
+	if err := db.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM pg_namespace WHERE nspname = 'toca_auth'
+		)
+	`).Scan(&exists); err != nil {
+		return fmt.Errorf("check toca_auth schema existence: %w", err)
+	}
+	if exists {
+		return nil
+	}
+
 	_, err := db.ExecContext(ctx, `
 		CREATE EXTENSION IF NOT EXISTS pgcrypto;
 		CREATE SCHEMA IF NOT EXISTS toca_auth;

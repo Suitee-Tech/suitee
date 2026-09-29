@@ -8,6 +8,11 @@ deploy_die() {
   exit 2
 }
 
+compose_service_image() {
+  local json="$1" service="$2"
+  printf '%s' "$json" | jq -r --arg s "$service" '.services[$s].image // empty'
+}
+
 read_env_literal() {
   local source_file="$1"
   local key="$2"
@@ -52,6 +57,8 @@ safe_state_path() {
   [[ "$candidate" =~ ^/?[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || return 1
   [[ ! "$candidate" =~ (^|/)\.\.?(/|$) ]]
 }
+
+command -v jq >/dev/null 2>&1 || deploy_die "jq e obrigatorio para resolver as imagens do Compose"
 
 environment="${1:-}"
 tag="${2:-}"
@@ -241,12 +248,14 @@ release_compose=(
   DEPLOY_ENV="$environment"
   docker compose --env-file "$env_file" "${compose_files[@]}"
 )
+build_config_json="$("${build_compose[@]}" config --format json)"
+release_config_json="$("${release_compose[@]}" config --format json)"
 all_services=()
 services=()
 while IFS= read -r service; do
   [[ -n "$service" ]] || continue
   all_services+=("$service")
-  candidate_service_image="$("${build_compose[@]}" config --images "$service")"
+  candidate_service_image="$(compose_service_image "$build_config_json" "$service")"
   if [[ "$candidate_service_image" == "ghcr.io/${github_repository}/"* ]]; then
     services+=("$service")
   fi
@@ -273,8 +282,8 @@ mkdir -p "$local_image_manifest_dir"
 chmod 700 "$state_dir/state" "$state_dir/state/releases" "$local_image_manifest_dir"
 local_image_manifest_candidate="$(mktemp "$local_image_manifest_dir/.local-images.XXXXXX")"
 for service in "${services[@]}"; do
-  candidate_image_ref="$("${build_compose[@]}" config --images "$service")"
-  final_image_ref="$("${release_compose[@]}" config --images "$service")"
+  candidate_image_ref="$(compose_service_image "$build_config_json" "$service")"
+  final_image_ref="$(compose_service_image "$release_config_json" "$service")"
   [[ -n "$candidate_image_ref" && "$candidate_image_ref" != *$'\n'* && \
      -n "$final_image_ref" && "$final_image_ref" != *$'\n'* && \
      "$candidate_image_ref" == *":$candidate_image_tag" && \
@@ -298,7 +307,7 @@ for service in "${all_services[@]}"; do
     fi
   done
   [[ "$built_service" == false ]] || continue
-  final_image_ref="$("${release_compose[@]}" config --images "$service")"
+  final_image_ref="$(compose_service_image "$release_config_json" "$service")"
   [[ -n "$final_image_ref" && "$final_image_ref" != *$'\n'* ]] || \
     deploy_die "referencia de infraestrutura invalida para $service"
   printf '[deploy:%s] pull/freeze %s\n' "$environment" "$service"
@@ -317,7 +326,9 @@ duplicate_image_ref="$(awk -F '\t' 'seen[$2] && seen[$2] != $3 { print $2; exit 
 while IFS=$'\t' read -r service final_image_ref image_id extra; do
   [[ -n "$service" && -n "$final_image_ref" && "$image_id" =~ ^sha256:[0-9a-f]{64}$ && -z "${extra:-}" ]] || \
     deploy_die "manifesto local de imagens invalido para $tag"
-  "${base_process_env[@]}" docker image tag "$image_id" "$final_image_ref"
+  if [[ "$final_image_ref" != *"@sha256:"* ]]; then
+    "${base_process_env[@]}" docker image tag "$image_id" "$final_image_ref"
+  fi
   [[ "$("${base_process_env[@]}" docker image inspect --format '{{.Id}}' "$final_image_ref")" == "$image_id" ]] || \
     deploy_die "tag final nao corresponde ao digest registrado para $service"
 done < "$local_image_manifest_candidate"
