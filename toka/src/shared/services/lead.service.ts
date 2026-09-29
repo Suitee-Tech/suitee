@@ -448,9 +448,13 @@ class LeadService {
  return this.update(id, { status });
  }
 
- async getStats() {
- const response = await api.get<LeadStats>(`${this.baseUrl}/stats`);
- return response.data;
+ async getStats(): Promise<LeadStats> {
+  // O backend responde com o envelope `{ success, message, statusCode, data }`.
+  // Antes isto devolvia `response.data` (o envelope inteiro) tipado como
+  // LeadStats — o tipo mentia e o Dashboard lia `stats.conversion_rate`
+  // (undefined) em vez de `stats.data.conversion_rate`, exibindo 0%.
+  const response = await api.get<{ data: LeadStats }>(`${this.baseUrl}/stats`);
+  return response.data.data;
  }
 
  async addNote(id: string, content: string) {
