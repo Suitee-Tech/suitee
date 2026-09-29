@@ -1,5 +1,6 @@
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { useConfirmAction } from "../hooks/useConfirmAction";
+import { useLongPress } from "../hooks/useLongPress";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useLocation } from "react-router";
 import {
@@ -215,6 +216,16 @@ export function Messages() {
   const [contextMenu, setContextMenu] = useState<Message | null>(null);
   const menuOpener = useRef<HTMLElement | null>(null);
   const menuFocusComposer = useRef(false);
+  // Long-press no mobile: cada linha grava a própria mensagem antes do toque, e
+  // o callback (um só, no topo — hooks não podem ser chamados dentro do .map)
+  // abre o mesmo menu de ações do clique-direito/hover do desktop.
+  const longPressTarget = useRef<Message | null>(null);
+  const longPress = useLongPress(() => {
+    if (!longPressTarget.current) return;
+    menuOpener.current = null;
+    menuFocusComposer.current = false;
+    setContextMenu(longPressTarget.current);
+  });
   const [viewer, setViewer] = useState<{ url: string; title?: string; contentType?: string | null } | null>(null);
 
   const [autocomplete, setAutocomplete] = useState<{
@@ -1358,7 +1369,18 @@ export function Messages() {
                 return (
                   <div
                     key={msg.id}
-                    className={clsx("flex flex-col group mb-1", isMe ? "items-end" : "items-start")}
+                    className={clsx(
+                      "flex flex-col group mb-1 select-none [-webkit-touch-callout:none]",
+                      isMe ? "items-end" : "items-start",
+                    )}
+                    onTouchStart={(event) => {
+                      longPressTarget.current = msg;
+                      longPress.onTouchStart(event);
+                    }}
+                    onTouchMove={longPress.onTouchMove}
+                    onTouchEnd={longPress.onTouchEnd}
+                    onTouchCancel={longPress.onTouchCancel}
+                    onClickCapture={longPress.onClickCapture}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       menuOpener.current = document.activeElement as HTMLElement | null;
