@@ -208,6 +208,13 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 			return err
 		}
+		recordEnvelopeAudit(ctx, "signature.signer_signed", env, map[string]any{
+			"source":    "webhook",
+			"signer_id": signer.SignerID,
+		})
+		if allSigned {
+			recordEnvelopeAudit(ctx, "signature.envelope_finished", env, map[string]any{"source": "webhook"})
+		}
 
 	case "auto_close":
 		// auto_close fires after every signer has signed. If we somehow
@@ -238,6 +245,7 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 			return err
 		}
+		recordEnvelopeAudit(ctx, "signature.envelope_finished", env, map[string]any{"source": "webhook", "event": "auto_close"})
 
 	case "refusal":
 		signerKey := ""
@@ -256,6 +264,11 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 			return err
 		}
+		recordEnvelopeAudit(ctx, "signature.signer_refused", env, map[string]any{
+			"source":    "webhook",
+			"signer_id": signerID,
+			"reason":    reason,
+		})
 
 	case "cancel":
 		env.MarkCanceled()
@@ -266,6 +279,7 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 			return err
 		}
+		recordEnvelopeAudit(ctx, "signature.envelope_canceled", env, map[string]any{"source": "webhook"})
 
 	case "deadline", "expired":
 		// Both events terminate the envelope as EXPIRED. A dedicated
@@ -278,6 +292,7 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 			return err
 		}
+		recordEnvelopeAudit(ctx, "signature.envelope_expired", env, map[string]any{"source": "webhook", "event": eventName})
 
 	case "signature_started":
 		// Envelope went from DRAFT to RUNNING — first signers are being
@@ -293,6 +308,7 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 			return err
 		}
+		recordEnvelopeAudit(ctx, "signature.envelope_started", env, map[string]any{"source": "webhook"})
 
 	case "view":
 		// Signer opened the signing link. Useful UX signal (admin sees
