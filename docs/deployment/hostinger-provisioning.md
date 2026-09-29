@@ -170,6 +170,7 @@ salve no `.env` nem no shell permanente.
 | 18 | `/auth/me` e queries tenant-scoped → 404/deny: `toca_app` não era membro de `authenticated` | migration `GRANT authenticated TO toca_app` (políticas RLS são `FOR ALL TO authenticated`) |
 | 19 | criar imobiliária (`POST /companies`) → 500 `new row violates row-level security policy for table "accounts"` | migration corrige `account_isolation` para tratar contas de EMPRESA (dono/membro), não só `id = auth.uid()` |
 | 20 | assets estáticos do frontend 403 (`env.js`/`site.webmanifest`/`favicon`) | `umask 077` + `chmod a-w` do pipeline deixavam a source 0400; `normalize_read_only` agora usa `a-w,a+rX` + chmod defensivo no Dockerfile/entrypoint |
+| 21 | link público de convite (`GET /auth/invitations/:token`) → 400 "inválido/expirado" | fluxo público de convite (link + aceite) roteado pela pool de serviço (`invitation.ServiceRepository`) |
 
 Correções 1–2 nos commits `3185c4fd`/`833ab88b`; as demais nos commits seguintes do `develop`.
 
@@ -256,12 +257,6 @@ GRANT authenticated TO toca_app;
 
 ## Pendências conhecidas
 
-- **Fluxo de convite público ainda usa a pool tenant** (`toca_app`, RLS
-  deny-by-default). `GET /auth/invitations/:token`, `POST /auth/invitations/:token/accept`
-  e `POST /auth/accept-invite` leem `toca_auth.invitations`/`toca_auth.accounts`
-  sem JWT e vão devolver "invalid invitation token"/500 até migrarem para uma
-  `invitation.ServiceRepository` (mesmo padrão da correção 17). Não bloqueia
-  register/login por senha.
 - **`CLICKSIGN_WEBHOOK_SECRET` do beta** ainda contém a URL no lugar do segredo HMAC
   (não bloqueia o deploy, mas os webhooks do Clicksign falham na verificação de
   assinatura até ser trocado pelo token real).
