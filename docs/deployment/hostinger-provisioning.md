@@ -169,6 +169,7 @@ salve no `.env` nem no shell permanente.
 | 17 | register/login → 500: `new row violates row-level security policy for table "accounts"` | fluxos pré-auth (register/login/OTP) usam a pool de serviço (BYPASSRLS) via `account.ServiceRepository`/`auth.ServiceRepository` |
 | 18 | `/auth/me` e queries tenant-scoped → 404/deny: `toca_app` não era membro de `authenticated` | migration `GRANT authenticated TO toca_app` (políticas RLS são `FOR ALL TO authenticated`) |
 | 19 | criar imobiliária (`POST /companies`) → 500 `new row violates row-level security policy for table "accounts"` | migration corrige `account_isolation` para tratar contas de EMPRESA (dono/membro), não só `id = auth.uid()` |
+| 20 | assets estáticos do frontend 403 (`env.js`/`site.webmanifest`/`favicon`) | `umask 077` + `chmod a-w` do pipeline deixavam a source 0400; `normalize_read_only` agora usa `a-w,a+rX` + chmod defensivo no Dockerfile/entrypoint |
 
 Correções 1–2 nos commits `3185c4fd`/`833ab88b`; as demais nos commits seguintes do `develop`.
 
