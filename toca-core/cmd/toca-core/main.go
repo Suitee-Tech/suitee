@@ -18,6 +18,7 @@ import (
 	"github.com/oginoino/toca-core/internal/handlers"
 	repository "github.com/oginoino/toca-core/internal/repositories"
 	service "github.com/oginoino/toca-core/internal/services"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
@@ -65,6 +66,11 @@ func main() {
 	}
 	defer pgDB.Close()
 	logger.Info("Connected to Postgres database", "name", cfg.Database.Name)
+
+	// Auditoria central: persiste os audit.Record do serviço (ex.: mutações
+	// de propriedade e de settings) e as negações de autorização do pkg/auth
+	// em audit.events via pool de serviço.
+	audit.SetDefault(audit.NewRecorder(pgDB))
 
 	storageService, err := storage.NewFromEnv()
 	if err != nil {

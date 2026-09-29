@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
@@ -29,6 +31,37 @@ var (
 	ErrEnvelopeNotFound = errors.New("envelope not found")
 	ErrSignerNotFound   = errors.New("signer not found")
 )
+
+// recordEnvelopeAudit emite um evento de ciclo de vida do envelope na
+// auditoria central (audit.events). É o ponto único usado pelos caminhos de
+// criação, webhook e reconciliação — o actor sai como "service" quando o
+// contexto não carrega conta autenticada (webhooks/reconcile rodam fora de
+// uma sessão de usuário).
+//
+// Nenhum dado PII: o After carrega apenas status, IDs e kind. E-mails de
+// signatários ficam de fora de propósito (audit.events tem retenção de 5 anos).
+func recordEnvelopeAudit(ctx context.Context, action string, env *envelope.SignatureEnvelope, extra map[string]any) {
+	after := map[string]any{
+		"status":               string(env.Status),
+		"contract_id":          env.ContractID,
+		"external_envelope_id": env.ExternalEnvelopeID,
+		"kind":                 string(env.Kind),
+	}
+	if extra == nil {
+		extra = map[string]any{}
+	}
+	// Webhooks/reconcile rodam fora de uma sessão de usuário, então o contexto
+	// não carrega tenant. O envelope é a fonte autoritativa — injetar aqui
+	// garante que o evento fique listável no escopo do tenant.
+	ctx = pkgcontext.WithTenantID(ctx, env.TenantID)
+	audit.Record(ctx, audit.Entry{
+		Action:     action,
+		EntityType: "Envelope",
+		EntityID:   env.ID,
+		After:      after,
+		Metadata:   extra,
+	})
+}
 
 // PDFFetcher is kept as a tiny alias around pdf.Renderer so the rest of the
 // service package (and tests) don't need to import the pdf package. New
@@ -393,6 +426,10 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 		return env, fmt.Errorf("persist running envelope: %w", err)
 	}
 	log.Info("envelope running — pipeline complete", "signers_notified", len(env.Signers))
+	recordEnvelopeAudit(ctx, "signature.envelope_created", env, map[string]any{
+		"signers":     len(env.Signers),
+		"environment": creds.Environment,
+	})
 
 	return env, nil
 }
@@ -538,6 +575,10 @@ func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contr
 		return env, fmt.Errorf("persist running envelope: %w", err)
 	}
 	log.Info("distrato envelope running — pipeline complete", "signers_notified", len(env.Signers))
+	recordEnvelopeAudit(ctx, "signature.envelope_created", env, map[string]any{
+		"signers":     len(env.Signers),
+		"environment": creds.Environment,
+	})
 	return env, nil
 }
 
@@ -873,6 +914,7 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 		if err := s.saveEnvelopeAndPublish(ctx, env, evts...); err != nil {
 			return env, err
 		}
+		recordEnvelopeAudit(ctx, "signature.envelope_reconciled", env, map[string]any{"source": "reconcile", "remote_status": remoteStatus})
 	case "canceled":
 		if env.Status == envelope.StatusCanceled {
 			return env, nil
@@ -882,6 +924,7 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
 			return env, err
 		}
+		recordEnvelopeAudit(ctx, "signature.envelope_reconciled", env, map[string]any{"source": "reconcile", "remote_status": remoteStatus})
 	case "running":
 		// Remote says running and local says something else — promote local
 		// to RUNNING + emit envelope_started so toca-deal can move the
@@ -1138,6 +1181,7 @@ func (s *EnvelopeService) Cancel(ctx context.Context, tenantID, envelopeID strin
 	if err := s.repo.Update(ctx, env); err != nil {
 		return nil, err
 	}
+	recordEnvelopeAudit(ctx, "signature.envelope_canceled", env, map[string]any{"source": "operator"})
 	return env, nil
 }
 

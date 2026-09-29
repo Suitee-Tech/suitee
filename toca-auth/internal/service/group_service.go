@@ -19,6 +19,12 @@ import (
 type GroupService struct {
 	groupRepo   group.Repository
 	accountRepo account.Repository
+	// accountServiceRepo é a superfície de serviço (BYPASSRLS) usada para ler a
+	// conta de OUTROS membros da empresa. O pool de aplicação (toca_app) é
+	// RLS-restrito a `id = auth.uid()` em `toca_auth.accounts`, então ler um
+	// colega pelo pool de aplicação devolve zero linhas — era por isso que o
+	// nome/avatar dos demais membros sumia na tela de Grupos.
+	accountServiceRepo account.ServiceRepository
 	// membershipRevoker grava a marca de revogação quando o PAPEL do membro muda
 	// (P1/A15). Nil cai para o Redis do ambiente.
 	membershipRevoker pkgAuth.MembershipRevoker
@@ -35,6 +41,22 @@ func NewGroupService(groupRepo group.Repository, accountRepo account.Repository)
 func (s *GroupService) WithMembershipRevoker(revoker pkgAuth.MembershipRevoker) *GroupService {
 	s.membershipRevoker = revoker
 	return s
+}
+
+// WithAccountServiceRepo injeta a superfície de serviço para ler o detalhe de
+// outros membros. Sem ela o serviço cai no pool de aplicação (testes).
+func (s *GroupService) WithAccountServiceRepo(repo account.ServiceRepository) *GroupService {
+	s.accountServiceRepo = repo
+	return s
+}
+
+// memberAccount lê a conta de um membro da empresa pela pool de serviço (RLS
+// não permite ao pool de aplicação ler a conta de terceiros).
+func (s *GroupService) memberAccount(ctx context.Context, accountID string) (*account.Account, error) {
+	if s.accountServiceRepo != nil {
+		return s.accountServiceRepo.GetByIDService(ctx, accountID)
+	}
+	return s.accountRepo.GetByID(ctx, accountID)
 }
 
 // defaultGroupFunctionalRole é o papel aplicado quando o cliente cria um grupo
@@ -397,7 +419,7 @@ func (s *GroupService) ListGroups(ctx context.Context, requestorID, companyID st
 		})
 
 		for _, m := range compAcc.Company.Members {
-			if acc, err := s.accountRepo.GetByID(ctx, m.AccountID); err == nil && acc != nil && acc.Individual != nil {
+			if acc, err := s.memberAccount(ctx, m.AccountID); err == nil && acc != nil && acc.Individual != nil {
 				userDetails[m.AccountID] = struct {
 					Name      string
 					AvatarURL string
@@ -482,7 +504,7 @@ func (s *GroupService) GetGroup(ctx context.Context, requestorID, companyID, gro
 				role = "corretor"
 			}
 			if role == g.RoleID {
-				userAcc, err := s.accountRepo.GetByID(ctx, m.AccountID)
+				userAcc, err := s.memberAccount(ctx, m.AccountID)
 				if err != nil || userAcc == nil || userAcc.Individual == nil {
 					continue
 				}

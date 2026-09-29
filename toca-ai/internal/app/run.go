@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
 	"log"
@@ -38,6 +39,11 @@ func Run() {
 		log.Fatalf("Failed to connect to Postgres: %v", err)
 	}
 	defer pgDB.Close()
+
+	// Auditoria central: persiste as negações de autorização do pkg/auth em
+	// audit.events (o serviço em si delega mutações ao gateway/MCP, que já
+	// auditam na origem).
+	audit.SetDefault(audit.NewRecorder(pgDB))
 
 	deepseekAPIKey := config.GetEnv("DEEPSEEK_API_KEY", "")
 	deepseekBaseURL := config.GetEnv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1")
