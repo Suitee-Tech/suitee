@@ -20,6 +20,12 @@ func NewInvitationPostgresRepository(db *database.PostgresDB) invitation.Reposit
 	return &invitationPostgresRepository{db: db}
 }
 
+// NewInvitationServicePostgresRepository returns the pre-authentication
+// (service-role) surface of the invitation store. See invitation.ServiceRepository.
+func NewInvitationServicePostgresRepository(db *database.PostgresDB) invitation.ServiceRepository {
+	return &invitationPostgresRepository{db: db}
+}
+
 func (r *invitationPostgresRepository) Create(ctx context.Context, invite *invitation.Invitation) error {
 	if invite.ID == "" {
 		invite.ID = uuid.New().String()
@@ -34,6 +40,19 @@ func (r *invitationPostgresRepository) Create(ctx context.Context, invite *invit
 func (r *invitationPostgresRepository) GetByToken(ctx context.Context, token string) (*invitation.Invitation, error) {
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM toca_auth.invitations WHERE token = $1 AND deleted_at IS NULL", token).Scan(&metadata)
+	if err != nil {
+		return nil, nil
+	}
+	var invite invitation.Invitation
+	_ = json.Unmarshal(metadata, &invite)
+	return &invite, nil
+}
+
+// GetByTokenService lê o convite pela pool de serviço (BYPASSRLS) — usado no
+// link público de convite, que não tem JWT de tenant.
+func (r *invitationPostgresRepository) GetByTokenService(ctx context.Context, token string) (*invitation.Invitation, error) {
+	var metadata []byte
+	err := r.db.QueryServiceRow(ctx, "SELECT metadata FROM toca_auth.invitations WHERE token = $1 AND deleted_at IS NULL", token).Scan(&metadata)
 	if err != nil {
 		return nil, nil
 	}
@@ -60,6 +79,16 @@ func (r *invitationPostgresRepository) UpdateStatus(ctx context.Context, company
 	}
 	_, err := r.db.ExecContext(ctx, "UPDATE toca_auth.invitations SET status = $1, metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)), updated_at = NOW() WHERE id = $2 AND company_id = $3 AND deleted_at IS NULL", status, id, companyID)
 	return err
+}
+
+// UpdateStatusService marca o status do convite pela pool de serviço (BYPASSRLS)
+// — usado no aceite público, sem JWT de tenant.
+func (r *invitationPostgresRepository) UpdateStatusService(ctx context.Context, companyID, id, status string) error {
+	companyID = strings.TrimSpace(companyID)
+	if companyID == "" {
+		return fmt.Errorf("invitation not found: tenant context required")
+	}
+	return r.db.ExecService(ctx, "UPDATE toca_auth.invitations SET status = $1, metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)), updated_at = NOW() WHERE id = $2 AND company_id = $3 AND deleted_at IS NULL", status, id, companyID)
 }
 
 func (r *invitationPostgresRepository) ListByCompany(ctx context.Context, companyID string) ([]*invitation.Invitation, error) {

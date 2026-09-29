@@ -24,5 +24,6 @@ type ServiceRepository interface {
 	GetByIDService(ctx context.Context, id string) (*Account, error)
 	GetByIndividualEmailService(ctx context.Context, email string) (*Account, error)
 	GetByIndividualPhoneService(ctx context.Context, phone string) (*Account, error)
+	UpdateService(ctx context.Context, acc *Account) error
 	DeleteService(ctx context.Context, id string) error
 }

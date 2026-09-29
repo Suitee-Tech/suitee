@@ -34,6 +34,11 @@ type InvitationService struct {
 	eventBus       events.EventBus
 	config         *app.Config
 	groupService   *GroupService
+	// Service-role (BYPASSRLS) surfaces for the public invite flow, which runs
+	// before/outside a JWT for the target company (no tenant_id claim).
+	accountServiceRepo    account.ServiceRepository
+	credentialServiceRepo auth.ServiceRepository
+	invitationServiceRepo invitation.ServiceRepository
 }
 
 func NewInvitationService(
@@ -45,16 +50,22 @@ func NewInvitationService(
 	eventBus events.EventBus,
 	cfg *app.Config,
 	groupService *GroupService,
+	accountServiceRepo account.ServiceRepository,
+	credentialServiceRepo auth.ServiceRepository,
+	invitationServiceRepo invitation.ServiceRepository,
 ) *InvitationService {
 	return &InvitationService{
-		accountRepo:    accRepo,
-		credentialRepo: credRepo,
-		invitationRepo: inviteRepo,
-		authService:    authSvc,
-		regService:     regSvc,
-		eventBus:       eventBus,
-		config:         cfg,
-		groupService:   groupService,
+		accountRepo:           accRepo,
+		credentialRepo:        credRepo,
+		invitationRepo:        inviteRepo,
+		authService:           authSvc,
+		regService:            regSvc,
+		eventBus:              eventBus,
+		config:                cfg,
+		groupService:          groupService,
+		accountServiceRepo:    accountServiceRepo,
+		credentialServiceRepo: credentialServiceRepo,
+		invitationServiceRepo: invitationServiceRepo,
 	}
 }
 
@@ -395,7 +406,7 @@ func (s *InvitationService) CancelInvitation(ctx context.Context, requestorID, c
 }
 
 func (s *InvitationService) GetInvitation(ctx context.Context, token string) (*invitation.Invitation, bool, error) {
-	invite, err := s.invitationRepo.GetByToken(ctx, token)
+	invite, err := s.invitationServiceRepo.GetByTokenService(ctx, token)
 	if err != nil {
 		return nil, false, err
 	}
@@ -410,7 +421,7 @@ func (s *InvitationService) GetInvitation(ctx context.Context, token string) (*i
 	}
 
 	isRegistered := false
-	cred, err := s.credentialRepo.GetByEmail(ctx, invite.Email)
+	cred, err := s.credentialServiceRepo.GetByEmailService(ctx, invite.Email)
 	if err == nil && cred != nil {
 		isRegistered = true
 	}
@@ -443,7 +454,7 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 	}
 
 	userID := sess.UserID
-	userAcc, err := s.accountRepo.GetByID(ctx, userID)
+	userAcc, err := s.accountServiceRepo.GetByIDService(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -465,7 +476,7 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 				IsActive:  true,
 			},
 		}
-		if err := s.accountRepo.Create(ctx, userAcc); err != nil {
+		if err := s.accountServiceRepo.CreateService(ctx, userAcc); err != nil {
 			return nil, err
 		}
 	}
@@ -521,7 +532,7 @@ func (s *InvitationService) AcceptPublicInvitation(ctx context.Context, token st
 }
 
 func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string, req *invitation.AcceptInvitationRequest) error {
-	invite, err := s.invitationRepo.GetByToken(ctx, req.Token)
+	invite, err := s.invitationServiceRepo.GetByTokenService(ctx, req.Token)
 	if err != nil {
 		return err
 	}
@@ -532,11 +543,11 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 		return errors.New("invitation is not pending")
 	}
 	if time.Now().After(invite.ExpiresAt) {
-		_ = s.invitationRepo.UpdateStatus(ctx, invite.CompanyID, invite.ID, "expired")
+		_ = s.invitationServiceRepo.UpdateStatusService(ctx, invite.CompanyID, invite.ID, "expired")
 		return errors.New("invitation expired")
 	}
 
-	userAcc, err := s.accountRepo.GetByID(ctx, userID)
+	userAcc, err := s.accountServiceRepo.GetByIDService(ctx, userID)
 	if err != nil {
 		return err
 	}
@@ -551,7 +562,7 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 		return errors.New("email mismatch")
 	}
 
-	compAcc, err := s.accountRepo.GetByID(ctx, invite.CompanyID)
+	compAcc, err := s.accountServiceRepo.GetByIDService(ctx, invite.CompanyID)
 	if err != nil {
 		return err
 	}
@@ -594,12 +605,12 @@ func (s *InvitationService) AcceptInvitation(ctx context.Context, userID string,
 			Profile:        profile,
 			FunctionalRole: functionalRole,
 		})
-		if err := s.accountRepo.Update(ctx, compAcc); err != nil {
+		if err := s.accountServiceRepo.UpdateService(ctx, compAcc); err != nil {
 			return err
 		}
 	}
 
-	if err := s.invitationRepo.UpdateStatus(ctx, invite.CompanyID, invite.ID, "accepted"); err != nil {
+	if err := s.invitationServiceRepo.UpdateStatusService(ctx, invite.CompanyID, invite.ID, "accepted"); err != nil {
 		return err
 	}
 

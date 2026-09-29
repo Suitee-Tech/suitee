@@ -209,6 +209,12 @@ func (r *accountPostgresRepository) GetByIndividualPhoneService(ctx context.Cont
 	return &acc, nil
 }
 
+func (r *accountPostgresRepository) UpdateService(ctx context.Context, acc *account.Account) error {
+	acc.UpdatedAt = time.Now()
+	metadata, _ := json.Marshal(acc)
+	return r.db.ExecService(ctx, "UPDATE toca_auth.accounts SET metadata = $1 WHERE id = $2", string(metadata), acc.ID)
+}
+
 func (r *accountPostgresRepository) DeleteService(ctx context.Context, id string) error {
 	return r.db.ExecService(ctx, "DELETE FROM toca_auth.accounts WHERE id = $1", id)
 }
