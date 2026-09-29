@@ -191,16 +191,28 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           // configuração parecia não persistir. Salvar limpa o rascunho e o
           // valor do tenant volta a mandar (é o que propaga mudança do admin).
           const pending = readPendingAppearance() as Partial<ThemeSettings> | null;
-          setSettings(prev => ({
-            ...mergeServerAppearance(prev, apiSettings as Partial<ThemeSettings>, pending, (candidate, previous) => {
-              // Campos que precisam de normalização: o tema só aceita
-              // light/dark/auto e o estilo da sidebar tem três valores.
-              if (["light", "dark", "auto"].includes(String(candidate))) return candidate;
-              return previous;
-            }),
-            sidebarStyle: ((pending?.sidebarStyle ?? apiSettings.sidebarStyle) as "default" | "compact" | "minimal") || prev.sidebarStyle,
-            logoUrl: companySettings?.logoPreview || prev.logoUrl,
-          }));
+          setSettings(prev => {
+            // O merge já resolve a precedência correta (rascunho > servidor >
+            // valor anterior) e NÃO deve normalizar nada aqui: `mergeServerAppearance`
+            // sem `pickOne` devolve `{ ...prev, ...apiSettings, ...pending }`.
+            // Só o campo `theme` precisa de normalização (aceita apenas
+            // light/dark/auto) — os demais (primaryColor, accentColor,
+            // fontFamily...) devem adotar o valor do servidor da NOVA empresa.
+            //
+            // Regressão corrigida: o `pickOne` anterior era aplicado a TODOS os
+            // campos, e como ele só deixava passar "light/dark/auto", cores e
+            // fontes eram revertidas para o valor anterior — ao trocar de
+            // imobiliária o tema ficava o da empresa anterior.
+            const merged = mergeServerAppearance(prev, apiSettings as Partial<ThemeSettings>, pending);
+            return {
+              ...merged,
+              theme: (["light", "dark", "auto"].includes(String(merged.theme))
+                ? (merged.theme as ThemeSettings["theme"])
+                : prev.theme),
+              sidebarStyle: ((pending?.sidebarStyle ?? apiSettings.sidebarStyle) as "default" | "compact" | "minimal") || prev.sidebarStyle,
+              logoUrl: companySettings?.logoPreview || prev.logoUrl,
+            };
+          });
         } else if (companySettings?.logoPreview) {
           setSettings(prev => ({
             ...prev,
