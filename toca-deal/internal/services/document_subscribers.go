@@ -3,11 +3,13 @@ package services
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 )
 
@@ -210,5 +212,142 @@ func decodeMaintenanceCompletedPayloadForDocs(event events.Event) (contracts.Mai
 		return out, nil
 	default:
 		return contracts.MaintenanceCompletedEventPayload{}, fmt.Errorf("unsupported payload type %T", raw)
+	}
+}
+
+// FinancialProofDownloader baixa os bytes de um comprovante do bucket
+// `financial-proofs`. Implementado pelos providers de pkg/storage (Supabase/S3)
+// que já satisfazem storage.DownloadService; definido como interface própria
+// para os testes não precisarem subir storage.
+type FinancialProofDownloader interface {
+	Download(ctx context.Context, bucket, filename string) (io.ReadCloser, string, int64, error)
+}
+
+// NewFinancialProofDocumentHandler materializa um Document de categoria
+// `comprovante` para cada comprovante financeiro enviado via /proofs. É o que
+// faz o arquivo aparecer centralizado e classificado na Central de Documentos
+// (/documentos) sob a origem "financeiro".
+//
+// Sem downloader (nil), o handler cria apenas o registro de metadados
+// apontando para o caminho interno do comprovante; com downloader, os bytes
+// são copiados para o bucket de documentos para que o preview/download da
+// Central funcione sem depender do endpoint autenticado /proofs.
+//
+// Idempotente: o ID do documento é derivado do object_key, então uma
+// redelivery do RabbitMQ (at-least-once) vira no-op.
+func NewFinancialProofDocumentHandler(docService *DocumentService, proofDownloader FinancialProofDownloader) events.EventHandler {
+	return func(ctx context.Context, event events.Event) error {
+		payload, err := decodeFinancialProofUploadedPayload(event)
+		if err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.ObjectKey == "" || payload.URL == "" {
+			return nil
+		}
+
+		id := events.DeriveNotificationID(payload.ObjectKey, "financial", "proof")
+		if existing, gerr := docService.GetByID(ctx, payload.TenantID, id); gerr == nil && existing != nil {
+			return nil // já materializado
+		}
+
+		kind := strings.ToLower(strings.TrimSpace(payload.Kind))
+		if kind == "" {
+			kind = "financeiro"
+		}
+		uploadedBy := strings.TrimSpace(payload.UploadedBy)
+		if uploadedBy == "" {
+			uploadedBy = "system:toca-financial"
+		}
+		fileType := strings.TrimSpace(payload.ContentType)
+		if fileType == "" {
+			fileType = inferFileType(payload.Filename)
+		}
+
+		now := time.Now()
+		doc := &document.Document{
+			ID:                id,
+			TenantID:          payload.TenantID,
+			Name:              fmt.Sprintf("Comprovante %s — %s", financialProofKindLabel(kind), payload.Filename),
+			FileURL:           payload.URL,
+			FileType:          fileType,
+			FileSize:          payload.SizeBytes,
+			Category:          document.CategoryComprovante,
+			Status:            document.StatusPendente, // sem fluxo de assinatura → "não exige assinatura"
+			EntityType:        document.EntityFinancial,
+			Source:            document.SourceFinancial,
+			UploadedBy:        uploadedBy,
+			UploadDate:        now,
+			PersistenceStatus: document.PersistencePending,
+			Signers:           []document.DocumentSigner{},
+			Tags:              []string{"financeiro", kind},
+			Version:           1,
+			CreatedAt:         now,
+			UpdatedAt:         now,
+		}
+		if err := docService.Create(ctx, doc); err != nil {
+			return fmt.Errorf("create comprovante document for proof %s: %w", payload.ObjectKey, err)
+		}
+
+		// Materialização dos bytes: copia do bucket de comprovantes para o
+		// bucket de documentos. Best-effort — sem downloader ou falha de
+		// download/upload, o metadata permanece (referência pelo FileURL).
+		if proofDownloader == nil {
+			return nil
+		}
+		body, contentType, size, derr := proofDownloader.Download(ctx, storage.FinancialProofsBucket, payload.ObjectKey)
+		if derr != nil {
+			return nil
+		}
+		defer drainAndClose(body)
+		if contentType == "" {
+			contentType = fileType
+		}
+		if uerr := docService.Upload(ctx, doc, payload.Filename, contentType, size, body); uerr != nil {
+			// Upload já carimbou PersistenceFailed/LastPersistError; persiste
+			// o marcador para o backfill/operador enxergarem o documento.
+			_ = docService.Update(ctx, doc)
+			return nil
+		}
+		return docService.Update(ctx, doc)
+	}
+}
+
+func financialProofKindLabel(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "payout":
+		return "Payout"
+	case "charge":
+		return "Cobrança"
+	case "commission":
+		return "Comissão"
+	case "transaction":
+		return "Lançamento"
+	default:
+		return kind
+	}
+}
+
+func decodeFinancialProofUploadedPayload(event events.Event) (contracts.FinancialProofUploadedEventPayload, error) {
+	switch raw := event.Payload().(type) {
+	case contracts.FinancialProofUploadedEventPayload:
+		return raw, nil
+	case contracts.FinancialProofUploadedEvent:
+		return raw.Data, nil
+	case map[string]interface{}:
+		out := contracts.FinancialProofUploadedEventPayload{
+			TenantID:    dealGetStr(raw, "tenant_id"),
+			Kind:        dealGetStr(raw, "kind"),
+			URL:         dealGetStr(raw, "url"),
+			Filename:    dealGetStr(raw, "filename"),
+			ContentType: dealGetStr(raw, "content_type"),
+			ObjectKey:   dealGetStr(raw, "object_key"),
+			UploadedBy:  dealGetStr(raw, "uploaded_by"),
+		}
+		if v, ok := raw["size_bytes"].(float64); ok {
+			out.SizeBytes = int64(v)
+		}
+		return out, nil
+	default:
+		return contracts.FinancialProofUploadedEventPayload{}, fmt.Errorf("unsupported payload type %T", raw)
 	}
 }

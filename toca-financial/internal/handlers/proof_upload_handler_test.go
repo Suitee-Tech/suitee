@@ -14,6 +14,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	appcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 )
 
 type proofStorageStub struct {
@@ -129,6 +131,64 @@ func TestProofUploadStoresPrivateTenantScopedObject(t *testing.T) {
 	}
 	if !strings.Contains(response.Body.String(), `"filename":"comprovante.exe"`) {
 		t.Fatalf("response should preserve the original filename: %s", response.Body.String())
+	}
+}
+
+// recordingEventBus captura publicações para o teste do publish.
+type recordingEventBus struct {
+	published  []events.Event
+	publishErr error
+}
+
+func (b *recordingEventBus) Publish(_ context.Context, _ events.Event) error { return nil }
+func (b *recordingEventBus) Subscribe(_ string, _ events.EventHandler) error { return nil }
+func (b *recordingEventBus) SubscribeWithQueue(_, _ string, _ events.EventHandler) error {
+	return nil
+}
+func (b *recordingEventBus) PublishReliable(_ context.Context, evt events.Event) error {
+	b.published = append(b.published, evt)
+	return b.publishErr
+}
+
+func TestProofUploadPublishesDocumentMaterializationEvent(t *testing.T) {
+	storage := &proofStorageStub{}
+	bus := &recordingEventBus{}
+	pdf := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF")
+
+	handler := NewProofUploadHandler(storage).WithEventBus(bus)
+	response := runProofUpload(t, handler, proofUploadRequest(t, "commission", "comprovante.pdf", pdf))
+
+	if response.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+	}
+	if len(bus.published) != 1 {
+		t.Fatalf("published events = %d, want 1", len(bus.published))
+	}
+	evt, ok := bus.published[0].(contracts.FinancialProofUploadedEvent)
+	if !ok {
+		t.Fatalf("event type = %T, want contracts.FinancialProofUploadedEvent", bus.published[0])
+	}
+	if evt.Name() != "financial.proof_uploaded" {
+		t.Errorf("event name = %q", evt.Name())
+	}
+	if evt.Data.TenantID != "tenant-a" || evt.Data.Kind != "commission" || evt.Data.ObjectKey == "" {
+		t.Errorf("payload incomplete: %+v", evt.Data)
+	}
+	if !strings.HasPrefix(evt.Data.URL, ProofContentRoute) {
+		t.Errorf("url = %q, want internal content route", evt.Data.URL)
+	}
+}
+
+func TestProofUploadPublishFailureDoesNotFailUpload(t *testing.T) {
+	storage := &proofStorageStub{}
+	bus := &recordingEventBus{publishErr: errors.New("rabbitmq down")}
+	pdf := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF")
+
+	handler := NewProofUploadHandler(storage).WithEventBus(bus)
+	response := runProofUpload(t, handler, proofUploadRequest(t, "payout", "comprovante.pdf", pdf))
+	// O publish é best-effort: falha de barramento não desfaz o upload.
+	if response.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
 	}
 }
 
