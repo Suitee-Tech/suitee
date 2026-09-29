@@ -125,7 +125,7 @@ rsync -az --delete \
 
 # Publicacao atomica e write-once por SHA. Antes de aceitar um replay, compare
 # integralmente a arvore recem-extraida com a fonte ja publicada. O rsync local
-# ao host compara paths, tipos, modes e checksum SHA-256; --links preserva o
+# ao host compara paths, tipos, modes e checksum xxh128; --links preserva o
 # objeto symlink e nunca segue seu alvo.
 ssh "$ssh_target" "bash -s -- '$remote_incoming' '$remote_source_dir' '$tag' '$remote_source_lock'" <<'REMOTE_PUBLISH'
 set -euo pipefail
@@ -174,8 +174,15 @@ normalize_read_only() {
   local tree="$1" entry
   # O find nao recebe -L e, portanto, nao percorre symlinks. Normalizar somente
   # arquivos regulares/diretorios nao toca nos alvos dos links.
+  #
+  # write-once = sem escrita (a-w), MAS com leitura preservada (a+rX). O umask
+  # 077 do topo faz o `git archive`/rsync criar os arquivos como 0600; um
+  # `chmod a-w` puro os deixaria 0400 (ilegível para processos não-root), o que
+  # quebrava os assets estáticos do frontend servidos pelo worker `nginx`
+  # (403 em env.js/site.webmanifest/favicon). a+rX devolve leitura/execução sem
+  # reintroduzir escrita.
   while IFS= read -r -d '' entry; do
-    chmod a-w "$entry"
+    chmod a-w,a+rX "$entry"
   done < <(find "$tree" \( -type d -o -type f \) -print0)
 }
 
@@ -207,7 +214,7 @@ if [[ -e "$source_dir" || -L "$source_dir" ]]; then
       --links \
       --perms \
       --checksum \
-      --checksum-choice=sha256 \
+      --checksum-choice=xxh128 \
       --dry-run \
       --itemize-changes \
       --delete \

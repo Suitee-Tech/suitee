@@ -44,6 +44,11 @@ type AuthService struct {
 	config             *app.Config
 	redis              otpStore
 	supabaseAuth       supabaseauth.Client
+	// accountServiceRepo/credentialServiceRepo are the service-role (BYPASSRLS)
+	// surfaces used by pre-authentication flows (login, OTP, e-mail availability)
+	// that run before a JWT exists and are otherwise RLS-denied.
+	accountServiceRepo    account.ServiceRepository
+	credentialServiceRepo auth.ServiceRepository
 	// otpLimiter aplica a cota POR CONTATO do /auth/otp/request (M14).
 	otpLimiter *OTPContactLimiter
 }
@@ -66,18 +71,22 @@ func NewAuthService(
 	cfg *app.Config,
 	redis otpStore,
 	supabaseClient supabaseauth.Client,
+	accountServiceRepo account.ServiceRepository,
+	credentialServiceRepo auth.ServiceRepository,
 ) *AuthService {
 	svc := &AuthService{
-		accountRepo:        accRepo,
-		credentialRepo:     credRepo,
-		invitationRepo:     inviteRepo,
-		preferencesRepo:    prefsRepo,
-		tenantSettingsRepo: tenantSettingsRepo,
-		storage:            storageService,
-		eventBus:           eventBus,
-		config:             cfg,
-		redis:              redis,
-		supabaseAuth:       supabaseClient,
+		accountRepo:           accRepo,
+		credentialRepo:        credRepo,
+		invitationRepo:        inviteRepo,
+		preferencesRepo:       prefsRepo,
+		tenantSettingsRepo:    tenantSettingsRepo,
+		storage:               storageService,
+		eventBus:              eventBus,
+		config:                cfg,
+		redis:                 redis,
+		supabaseAuth:          supabaseClient,
+		accountServiceRepo:    accountServiceRepo,
+		credentialServiceRepo: credentialServiceRepo,
 	}
 	// M14: cota por contato do OTP. Usa o mesmo store do OTP (Redis quando
 	// configurado) e cai para memória do processo quando não há.
@@ -240,7 +249,7 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 		return nil, errors.New("invalid credentials")
 	}
 
-	acc, err := s.accountRepo.GetByID(ctx, session.UserID)
+	acc, err := s.accountServiceRepo.GetByIDService(ctx, session.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -257,7 +266,7 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 				IsActive: true,
 			},
 		}
-		if err := s.accountRepo.Create(ctx, acc); err != nil {
+		if err := s.accountServiceRepo.CreateService(ctx, acc); err != nil {
 			return nil, err
 		}
 	}
@@ -323,7 +332,7 @@ func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginReques
 		return nil, err
 	}
 
-	acc, err := s.accountRepo.GetByID(ctx, session.UserID)
+	acc, err := s.accountServiceRepo.GetByIDService(ctx, session.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -340,7 +349,7 @@ func (s *AuthService) OAuthLogin(ctx context.Context, req *auth.OAuthLoginReques
 				IsActive: true,
 			},
 		}
-		if err := s.accountRepo.Create(ctx, acc); err != nil {
+		if err := s.accountServiceRepo.CreateService(ctx, acc); err != nil {
 			return nil, err
 		}
 	}
@@ -652,13 +661,13 @@ func normalizePhone(phone string) string {
 
 func (s *AuthService) lookupClientByContact(ctx context.Context, contact string) (*account.Account, error) {
 	if strings.Contains(contact, "@") {
-		cred, err := s.credentialRepo.GetByEmail(ctx, contact)
+		cred, err := s.credentialServiceRepo.GetByEmailService(ctx, contact)
 		if err != nil || cred == nil {
 			return nil, err
 		}
-		return s.accountRepo.GetByID(ctx, cred.AccountID)
+		return s.accountServiceRepo.GetByIDService(ctx, cred.AccountID)
 	}
-	return s.accountRepo.GetByIndividualPhone(ctx, contact)
+	return s.accountServiceRepo.GetByIndividualPhoneService(ctx, contact)
 }
 
 // RequestOTP generates a 6-digit OTP, stores it in Redis, and emits an event.
@@ -778,7 +787,7 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 		return nil, errors.New("invalid or expired code")
 	}
 
-	acc, err := s.accountRepo.GetByID(ctx, sess.UserID)
+	acc, err := s.accountServiceRepo.GetByIDService(ctx, sess.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -786,8 +795,8 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 		// Reusa a conta criada pelo convite (ensure-client) para o mesmo email —
 		// evita DUAS contas por cliente (a do invite e a do OTP), o que quebrava
 		// a associação do canal de chat no portal.
-		if cred, cerr := s.credentialRepo.GetByEmail(ctx, sess.Email); cerr == nil && cred != nil {
-			if existing, eerr := s.accountRepo.GetByID(ctx, cred.AccountID); eerr == nil && existing != nil {
+		if cred, cerr := s.credentialServiceRepo.GetByEmailService(ctx, sess.Email); cerr == nil && cred != nil {
+			if existing, eerr := s.accountServiceRepo.GetByIDService(ctx, cred.AccountID); eerr == nil && existing != nil {
 				acc = existing
 			}
 		}
@@ -805,7 +814,7 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 				IsActive: true,
 			},
 		}
-		if err := s.accountRepo.Create(ctx, acc); err != nil {
+		if err := s.accountServiceRepo.CreateService(ctx, acc); err != nil {
 			return nil, err
 		}
 	}
@@ -857,14 +866,14 @@ func (s *AuthService) IsEmailAvailable(ctx context.Context, email string) (bool,
 	if email == "" {
 		return false, errors.New("email is required")
 	}
-	acc, err := s.accountRepo.GetByIndividualEmail(ctx, email)
+	acc, err := s.accountServiceRepo.GetByIndividualEmailService(ctx, email)
 	if err != nil {
 		return false, err
 	}
 	if acc != nil {
 		return false, nil
 	}
-	cred, err := s.credentialRepo.GetByEmail(ctx, email)
+	cred, err := s.credentialServiceRepo.GetByEmailService(ctx, email)
 	if err != nil {
 		return false, err
 	}
@@ -878,7 +887,7 @@ func (s *AuthService) IsPhoneAvailable(ctx context.Context, phone string) (bool,
 	if phone == "" {
 		return false, errors.New("phone is required")
 	}
-	acc, err := s.accountRepo.GetByIndividualPhone(ctx, phone)
+	acc, err := s.accountServiceRepo.GetByIndividualPhoneService(ctx, phone)
 	if err != nil {
 		return false, err
 	}
@@ -888,7 +897,7 @@ func (s *AuthService) IsPhoneAvailable(ctx context.Context, phone string) (bool,
 // EnsureClientAccount checks if an account exists for the email/phone. If not, creates it.
 func (s *AuthService) EnsureClientAccount(ctx context.Context, email, name, phone string) (string, error) {
 	// Check if exists by email
-	cred, err := s.credentialRepo.GetByEmail(ctx, email)
+	cred, err := s.credentialServiceRepo.GetByEmailService(ctx, email)
 	if err == nil && cred != nil {
 		return cred.AccountID, nil
 	}
@@ -915,7 +924,7 @@ func (s *AuthService) EnsureClientAccount(ctx context.Context, email, name, phon
 		UpdatedAt: time.Now(),
 	}
 
-	if err := s.accountRepo.Create(ctx, acc); err != nil {
+	if err := s.accountServiceRepo.CreateService(ctx, acc); err != nil {
 		return "", fmt.Errorf("failed to create account: %w", err)
 	}
 
@@ -929,7 +938,7 @@ func (s *AuthService) EnsureClientAccount(ctx context.Context, email, name, phon
 		UpdatedAt:    time.Now(),
 	}
 
-	if err := s.credentialRepo.Create(ctx, newCred); err != nil {
+	if err := s.credentialServiceRepo.CreateService(ctx, newCred); err != nil {
 		return "", fmt.Errorf("failed to create credential: %w", err)
 	}
 

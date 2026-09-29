@@ -19,14 +19,14 @@ import (
 )
 
 type RegistrationService struct {
-	accountRepo  account.Repository
+	accountRepo  account.ServiceRepository
 	supabaseAuth supabaseauth.Client
 	eventBus     events.EventBus
 	config       *app.Config
 }
 
 func NewRegistrationService(
-	accRepo account.Repository,
+	accRepo account.ServiceRepository,
 	supabaseClient supabaseauth.Client,
 	eventBus events.EventBus,
 	cfg *app.Config,
@@ -51,12 +51,12 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 	// instead of relying on Supabase signup error parsing.
 	emailLower := strings.ToLower(strings.TrimSpace(req.Email))
 	if emailLower != "" {
-		if existing, _ := s.accountRepo.GetByIndividualEmail(ctx, emailLower); existing != nil {
+		if existing, _ := s.accountRepo.GetByIndividualEmailService(ctx, emailLower); existing != nil {
 			return nil, errors.New("email already exists")
 		}
 	}
 	if req.Type == "individual" && strings.TrimSpace(req.Phone) != "" {
-		if existing, _ := s.accountRepo.GetByIndividualPhone(ctx, req.Phone); existing != nil {
+		if existing, _ := s.accountRepo.GetByIndividualPhoneService(ctx, req.Phone); existing != nil {
 			return nil, errors.New("phone already exists")
 		}
 	}
@@ -69,7 +69,7 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 	userID := session.UserID
 	now := time.Now()
 
-	if existing, _ := s.accountRepo.GetByID(ctx, userID); existing != nil {
+	if existing, _ := s.accountRepo.GetByIDService(ctx, userID); existing != nil {
 		return nil, errors.New("email already exists")
 	}
 
@@ -80,7 +80,7 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 
 	rollback := func() {
 		for _, id := range createdAccountIDs {
-			_ = s.accountRepo.Delete(ctx, id)
+			_ = s.accountRepo.DeleteService(ctx, id)
 		}
 		_ = s.supabaseAuth.DeleteUser(ctx, userID)
 	}
@@ -134,7 +134,7 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 			},
 		}
 
-		if err := s.accountRepo.Create(ctx, compAcc); err != nil {
+		if err := s.accountRepo.CreateService(ctx, compAcc); err != nil {
 			rollback()
 			return nil, err
 		}
@@ -144,7 +144,7 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 		return nil, errors.New("invalid account type")
 	}
 
-	if err := s.accountRepo.Create(ctx, userAcc); err != nil {
+	if err := s.accountRepo.CreateService(ctx, userAcc); err != nil {
 		rollback()
 		return nil, err
 	}

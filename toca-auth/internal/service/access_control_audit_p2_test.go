@@ -235,6 +235,6 @@ func newInvitationServiceForAudit(t *testing.T) (*InvitationService, *auditInvit
 	inviteRepo := &auditInvitationRepo{}
 	// AuthService vazio (não nil): CreateInvitation consulta tenantSettingsRepo
 	// para o papel padrão e cai no default "corretor" quando ele é nil.
-	svc := NewInvitationService(accRepo, &fakeCredentialRepo{}, inviteRepo, &AuthService{}, nil, nil, &app.Config{}, nil)
+	svc := NewInvitationService(accRepo, &fakeCredentialRepo{}, inviteRepo, &AuthService{}, nil, nil, &app.Config{}, nil, nil, nil, nil)
 	return svc, inviteRepo, acc.ID
 }
