@@ -134,6 +134,10 @@ func (r *fakeAccountRepo) GetByIndividualPhoneService(ctx context.Context, phone
 	return r.GetByIndividualPhone(ctx, phone)
 }
 
+func (r *fakeAccountRepo) UpdateService(ctx context.Context, acc *account.Account) error {
+	return r.Update(ctx, acc)
+}
+
 func (r *fakeAccountRepo) DeleteService(ctx context.Context, id string) error {
 	return r.Delete(ctx, id)
 }
