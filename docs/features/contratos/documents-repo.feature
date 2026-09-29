@@ -290,6 +290,34 @@ Então `queryClient.invalidateQueries({queryKey: ["documents"]})` é chamado
 E a lista é re-buscada
 
 # ────────────────────────────────────────────────────────────────────────────
+# COMPROVANTES FINANCEIROS CENTRALIZADOS
+# ────────────────────────────────────────────────────────────────────────────
+
+@financeiro @comprovante
+Cenário: Comprovante financeiro aparece na Central
+Dado que um comprovante é enviado via POST /proofs (toca-financial)
+Quando o evento "financial.proof_uploaded" é consumido pelo toca-deal
+Então um Document é materializado com:
+  | campo        | valor                                        |
+  | category     | comprovante                                  |
+  | source       | toca-financial                               |
+  | entity_type  | financial                                    |
+  | status       | pendente (não exige assinatura)              |
+  | tags         | ["financeiro", <kind>]                       |
+E o comprovante aparece na origem "financeiro" com nome "Comprovante <kind> — <filename>"
+
+@financeiro @materializacao
+Cenário: Bytes do comprovante são copiados para o bucket de documentos
+Dado que o serviço de storage implementa DownloadService
+Então os bytes do bucket financial-proofs são copiados para o bucket de documentos
+E o Document fica com persistence_status "stored" (preview/download funcionam sem depender do endpoint /proofs autenticado)
+
+@financeiro @idempotencia
+Cenário: Redelivery do evento não duplica o comprovante
+Dado que o mesmo "financial.proof_uploaded" é entregue duas vezes
+Então apenas um Document é criado (id derivado do object_key)
+
+# ────────────────────────────────────────────────────────────────────────────
 # PERMISSÕES
 # ────────────────────────────────────────────────────────────────────────────
 

@@ -285,6 +285,21 @@ func main() {
 			} else {
 				log.Println("Subscribed to maintenance.completed[comprovante_document]")
 			}
+
+			// financial.proof_uploaded → Comprovante Document (origem financeiro).
+			// Com downloader (storage implementa DownloadService em Supabase/S3),
+			// os bytes do comprovante são copiados para o bucket de documentos;
+			// sem ele, o handler materializa apenas o metadata.
+			var proofDownloader service.FinancialProofDownloader
+			if ds, ok := storageService.(storage.DownloadService); ok {
+				proofDownloader = ds
+			}
+			financialProofHandler := service.NewFinancialProofDocumentHandler(services.Document, proofDownloader)
+			if err := rb.SubscribeWithQueue("toca-deal.financial.proof_uploaded.comprovante_document", "financial.proof_uploaded", financialProofHandler); err != nil {
+				log.Printf("Failed to subscribe to financial.proof_uploaded[comprovante_document]: %v", err)
+			} else {
+				log.Println("Subscribed to financial.proof_uploaded[comprovante_document]")
+			}
 		}
 
 		// FASE 4 (integração total) — audit collection escalations

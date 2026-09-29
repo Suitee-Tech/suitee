@@ -35,6 +35,7 @@ export type EntityType =
   | "checklist"
   | "analysis"
   | "maintenance"
+  | "financial"
   | "general";
 
 export type DocumentSource =
