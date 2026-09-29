@@ -23,6 +23,7 @@ import { CompanyLogo } from "../../shared/components/CompanyLogo";
 import { UserAvatar } from "../../shared/components/UserAvatar";
 import { useGlobalSearch } from "../../shared/hooks/useGlobalSearch";
 import { NotificationBell } from "../../shared/components/NotificationBell";
+import { SystemNotificationPermissionPrompt } from "../../shared/components/SystemNotificationPermissionPrompt";
 import { TermsAcceptanceModal } from "../../shared/components/TermsAcceptanceModal";
 import { AcceptLeadModal } from "../../shared/components/AcceptLeadModal";
 import { useTheme } from "../../shared/context/ThemeContext";
@@ -393,6 +394,7 @@ export function Layout() {
               </Tooltip>
             </TooltipProvider>
             <NotificationBell userId={user?.id} />
+            <SystemNotificationPermissionPrompt />
             <Button onClick={() => navigate("/leads")} className="hidden sm:flex" variant="default">
               <Plus className="w-4 h-4" />
               Novo Lead
