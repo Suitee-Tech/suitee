@@ -209,9 +209,18 @@ export function Properties() {
 
         <div className="mt-4">
           <Tabs value={statusTab} onValueChange={(v) => setStatusTab(v as StatusTab)}>
-            <TabsList className="grid grid-cols-2 sm:grid-cols-5 w-full">
+            {/* Mobile: 2 colunas com o rótulo podendo quebrar linha. O
+                `whitespace-nowrap` + altura fixa (h-9) do TabsTrigger base
+                fazia os rótulos longos ("Captação & Portfólio", "Em
+                Negociação") transbordarem a célula e estourarem a largura da
+                tela. De `sm` para cima volta à linha única de 5 colunas. */}
+            <TabsList className="grid h-auto w-full grid-cols-2 items-stretch gap-1 sm:h-9 sm:grid-cols-5 sm:gap-0">
               {STATUS_TABS.map((t) => (
-                <TabsTrigger key={t.value} value={t.value}>
+                <TabsTrigger
+                  key={t.value}
+                  value={t.value}
+                  className="h-auto min-h-8 whitespace-normal px-2 py-1.5 text-center text-xs leading-tight sm:h-[calc(100%-1px)] sm:whitespace-nowrap sm:text-sm"
+                >
                   {t.label}
                 </TabsTrigger>
               ))}
