@@ -158,6 +158,18 @@ WHERE l.locktype = 'advisory' AND l.classid = 1937006964 AND l.objid = 20260721;
 SELECT pg_terminate_backend(<pid>);
 ```
 
+### Release pendente/promovendo órfã
+
+Se o deploy falhar com `release pendente/promovendo existente; conclua ou reverta
+antes de novo deploy`, uma tentativa anterior gravou `pending-sha`/`promoting-sha`
+e não conseguiu reverter (comum no **primeiro** deploy, em que não há release
+anterior para rollback). Limpe o estado órfão e recomece:
+
+```bash
+ssh root@<IP> 'rm -f /root/toca-beta/.deploy/beta/state/pending-sha \
+                    /root/toca-beta/.deploy/beta/state/promoting-sha'
+```
+
 ### Ledger de checksums incompleto (apply interrompido)
 
 Se `schema_migrations` tem mais versões que `ops.deployment_migration_checksums`
