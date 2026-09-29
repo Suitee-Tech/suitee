@@ -143,6 +143,7 @@ salve no `.env` nem no shell permanente.
 | 14 | containers de app sem IPv6 (rede `toca-network`) não alcançam o host direto | `enable_ipv6: true` + subnet ULA na rede |
 | 15 | `max_connections` do Supabase direto (60) esgotado por 15 containers × pool direto | reduzir `DATABASE_MAX_POOL_SIZE`/`MIN` (pool direto) |
 | 16 | `toca-auth` crash-loop: `Failed to bootstrap auth schema: permission denied for database postgres` (register → 502) | `BootstrapAuthSchema` só roda o DDL quando o schema `toca_auth` não existe; em produção ele vem das migrations (owner `postgres`) |
+| 17 | register/login → 500: `new row violates row-level security policy for table "accounts"` | fluxos pré-auth (register/login/OTP) usam a pool de serviço (BYPASSRLS) via `account.ServiceRepository`/`auth.ServiceRepository` |
 
 Correções 1–2 nos commits `3185c4fd`/`833ab88b`; as demais nos commits seguintes do `develop`.
 
@@ -214,6 +215,12 @@ SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'toca_auth'); -- deve 
 
 ## Pendências conhecidas
 
+- **Fluxo de convite público ainda usa a pool tenant** (`toca_app`, RLS
+  deny-by-default). `GET /auth/invitations/:token`, `POST /auth/invitations/:token/accept`
+  e `POST /auth/accept-invite` leem `toca_auth.invitations`/`toca_auth.accounts`
+  sem JWT e vão devolver "invalid invitation token"/500 até migrarem para uma
+  `invitation.ServiceRepository` (mesmo padrão da correção 17). Não bloqueia
+  register/login por senha.
 - **`CLICKSIGN_WEBHOOK_SECRET` do beta** ainda contém a URL no lugar do segredo HMAC
   (não bloqueia o deploy, mas os webhooks do Clicksign falham na verificação de
   assinatura até ser trocado pelo token real).

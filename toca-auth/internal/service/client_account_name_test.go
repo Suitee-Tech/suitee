@@ -17,6 +17,13 @@ func (r *clientNameAccountRepo) Create(ctx context.Context, acc *account.Account
 	return r.fakeAccountRepo.Create(ctx, acc)
 }
 
+// CreateService delegates to the overridden Create so the fixed "client-account"
+// ID also applies on the pre-auth (service-role) path exercised by
+// EnsureClientAccount.
+func (r *clientNameAccountRepo) CreateService(ctx context.Context, acc *account.Account) error {
+	return r.Create(ctx, acc)
+}
+
 type clientNameCredentialRepo struct {
 	fakeCredentialRepo
 }
@@ -27,6 +34,10 @@ func (r *clientNameCredentialRepo) Create(_ context.Context, cred *auth.Credenti
 	}
 	r.byEmail[cred.Email] = cred
 	return nil
+}
+
+func (r *clientNameCredentialRepo) CreateService(ctx context.Context, cred *auth.Credential) error {
+	return r.Create(ctx, cred)
 }
 
 func TestEnsureClientAccountSeparatesName(t *testing.T) {
@@ -41,7 +52,12 @@ func TestEnsureClientAccountSeparatesName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			accounts := &clientNameAccountRepo{}
 			credentials := &clientNameCredentialRepo{}
-			svc := &AuthService{accountRepo: accounts, credentialRepo: credentials}
+			svc := &AuthService{
+				accountRepo:           accounts,
+				credentialRepo:        credentials,
+				accountServiceRepo:    accounts,
+				credentialServiceRepo: credentials,
+			}
 			id, err := svc.EnsureClientAccount(context.Background(), "client@example.test", tc.name, "")
 			if err != nil {
 				t.Fatal(err)

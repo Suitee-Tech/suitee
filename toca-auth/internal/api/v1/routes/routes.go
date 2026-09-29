@@ -69,6 +69,11 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	invitationRepo := repository.NewInvitationPostgresRepository(pgDB)
 	preferencesRepo := repository.NewPreferencesPostgresRepository(pgDB)
 
+	// Service-role (BYPASSRLS) surfaces for pre-authentication flows
+	// (register/login/OTP/e-mail availability) that run before a JWT exists.
+	accountServiceRepo := repository.NewAccountServicePostgresRepository(pgDB)
+	credentialServiceRepo := repository.NewCredentialServicePostgresRepository(pgDB)
+
 	// Como TenantSettings e Groups não foram inteiramente convertidos pro Postgres no piloto (precisam existir)
 	// Vamos stubbá-los com nil ou criar implementações stub para compilar, pois a ordem foi focar na eliminação do Mongo.
 	tenantSettingsRepo := repository.NewTenantSettingsPostgresRepository(pgDB)
@@ -80,11 +85,11 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		panic(err)
 	}
 
-	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, rdb, supabaseClient)
+	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, rdb, supabaseClient, accountServiceRepo, credentialServiceRepo)
 	approvalPolicyService := service.NewApprovalPolicyService(tenantSettingsRepo)
 
 	regService := service.NewRegistrationService(
-		accountRepo,
+		accountServiceRepo,
 		supabaseClient,
 		eventBus,
 		cfg,
