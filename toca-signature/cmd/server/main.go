@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
@@ -65,6 +66,11 @@ func main() {
 	}
 	defer pgDB.Close()
 	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
+
+	// Auditoria central: persiste os audit.Record do ciclo de vida dos
+	// envelopes (criação, status do provedor, reconciliação) e as negações
+	// de autorização do pkg/auth em audit.events.
+	audit.SetDefault(audit.NewRecorder(pgDB))
 
 	// Event bus — required for publishing signature.* events back to the rest
 	// of the platform. We tolerate misconfigured RabbitMQ for local dev but

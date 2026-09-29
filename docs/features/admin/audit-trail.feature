@@ -2,139 +2,101 @@
 
 Funcionalidade: Trilha de Auditoria (Audit Trail)
 Como admin, gestor, operações, financeiro ou auditor
-Quero consultar o histórico completo de alterações da plataforma
+Quero consultar o histórico central de mutações da plataforma
 Para investigar incidentes, compliance e analisar comportamento
+
+A página consome o endpoint central `GET /api/v1/audit-trail` (toca-auth),
+que lê `audit.events` — o schema único onde TODOS os serviços gravam via
+`pkg/audit.Record` (writes pós-commit pelo pool de serviço, particionamento
+mensal, retenção de 5 anos). A página não usa mais o log client-side.
 
 Contexto: Acessar a trilha de auditoria
 Dado que estou autenticado com permissão "system:view_audit_trail"
 E acesso "https://app.suitee.com.br/audit-trail"
 Então vejo o título "Audit Trail" com ícone History
-E vejo o subtítulo "Histórico completo de alterações do sistema"
+E vejo o subtítulo "Auditoria centralizada do sistema — todas as mutações de todos os serviços"
 
 # ────────────────────────────────────────────────────────────────────────────
-# CARDS DE ESTATÍSTICAS
+# CARREGAMENTO E PAGINAÇÃO (CURSOR)
 # ────────────────────────────────────────────────────────────────────────────
 
-@stats @cards
-Cenário: 7 cards de stats no topo
-Dado que existem entries no audit log
-Então vejo os cards:
-  | card        | conteudo                                        |
-  | Total       | total de entries com filtros aplicados          |
-  | Transações  | count de `entityType="transaction"`             |
-  | Contratos   | count de `entityType="contract"`                |
-  | Documentos  | count de `entityType="document"`                |
-  | Tickets     | count de `entityType="ticket"`                  |
-  | Negociações | count de `entityType="deal"`                    |
-  | Imóveis     | count de `entityType="property"`                |
+@carregar
+Cenário: Primeira página vem do servidor
+Quando a página abre
+Então `GET /api/v1/audit-trail?limit=50` é chamado
+E a lista mostra os 50 eventos mais recentes primeiro (created_at DESC)
 
-@stats @click-card
-Cenário: Clicar em card de stat reseta paginação
-Dado que estou na página 3
-Quando clico em um card
-Então `setCurrentPage(1)` é chamado
-E vejo a primeira página dos resultados filtrados
+@carregar @falha
+Cenário: Falha de carregamento mostra estado de erro
+Dado que o endpoint responde erro
+Então vejo "Não foi possível carregar" com a mensagem do erro
+E a timeline não renderiza parcial
+
+@paginacao @cursor
+Cenário: "Carregar mais" usa cursor created_before
+Dado que a primeira página veio cheia (50 registros)
+Então vejo o botão "Carregar mais"
+Quando clico
+Então `GET /api/v1/audit-trail?created_before=<created_at do último item>&limit=50` é chamado
+E os registros são anexados sem duplicar IDs já carregados
+
+@paginacao @contador
+Cenário: Contador reflete a página carregada
+Dado que 50 registros foram carregados
+Então vejo "50 registros carregados (mais antigos disponíveis)"
 
 # ────────────────────────────────────────────────────────────────────────────
 # FILTROS
 # ────────────────────────────────────────────────────────────────────────────
 
 @filtros @busca
-Cenário: Buscar por usuário, ID, campo ou valor
-Dado que o campo de busca tem placeholder "Buscar por usuario, ID, campo ou valor..."
+Cenário: Busca textual filtra a página carregada
+Dado que o campo de busca tem placeholder "Buscar na página por ação, entidade, ID ou valor..."
 Quando digito um termo
-Então a lista filtra em tempo real
+Então a lista filtra em tempo real (ação, label da entidade, entity_id, ator e valores de before/after)
 
 @filtros @entidade
-Esquema do Cenário: Filtro de entidade
-Quando seleciono "<entidade_raw>" no dropdown
-Então a lista mostra apenas eventos daquela entidade
-Exemplos:
-  | entidade_raw | label                |
-  | (todos)      | Todos                |
-  | transaction  | Transação            |
-  | contract     | Contrato             |
-  | document     | Documento            |
-  | ticket       | Ticket               |
-  | deal         | Negociação           |
-  | property     | Imóvel               |
+Cenário: Filtro de entidade é servidor-side
+Quando seleciono uma entidade no dropdown "Todas as entidades"
+Então `GET /api/v1/audit-trail?entity_type=<tipo>` é chamado
+E o dropdown lista os entity_type distintos da página carregada, com labels traduzidos
+E a página recarrega da primeira posição
 
 @filtros @acao
-Esquema do Cenário: Filtro de tipo de ação
-Quando seleciono "<acao_raw>"
-Então a lista mostra apenas aquele tipo
-Exemplos:
-  | acao_raw       | label                  |
-  | (todos)        | Todos                  |
-  | criacao        | Criacao                |
-  | edicao         | Edicao                 |
-  | status_change  | Alteracao de Status    |
-  | exclusao       | Exclusao               |
-
-@filtros @usuario
-Cenário: Filtro de usuário com dropdown dinâmico
-Dado que existem usuários no log
-Então vejo um dropdown com a lista de usuários extraída do audit log
-E posso filtrar por usuário específico
+Cenário: Filtro de ação é servidor-side (match exato)
+Quando seleciono uma ação no dropdown "Todas as ações"
+Então `GET /api/v1/audit-trail?action=<acao>` é chamado
+E o dropdown lista as ações distintas (formato dot-notation, ex.: "deal.status_changed")
 
 @filtros @data
 Cenário: Range de datas via inputs separados
-Então vejo dois inputs type="date" separados por " ate "
-E o filtro casa quando `timestamp >= dateFrom && timestamp <= dateTo`
+Então vejo dois inputs type="date" separados por "até"
+E o filtro envia `from=<data>` e `to=<data>T23:59:59` ao servidor
 
 @filtros @limpar
 Cenário: Botão "Limpar" só aparece com filtros ativos
 Dado que tenho ao menos um filtro aplicado
-Então vejo o botão "Limpar todos os filtros"
+Então vejo o botão "Limpar"
 Quando clico
-Então todos os filtros resetam
+Então todos os filtros resetam e a primeira página recarrega
 
 # ────────────────────────────────────────────────────────────────────────────
 # TIMELINE DE EVENTOS
 # ────────────────────────────────────────────────────────────────────────────
 
-@timeline @colunas
-Cenário: Cada entry mostra campos consolidados
+@timeline @badges
+Cenário: Cada entry mostra os campos consolidados
 Dado que existe uma entry
 Então observo:
-  | campo       | conteudo                                                       |
-  | Timestamp   | data + hora ("{date} as {time}")                               |
-  | Autor       | usuário ou "sistema"                                            |
-  | Ação        | label localizada                                                |
-  | Entidade    | tipo + ID                                                       |
-  | Diff        | resumo ou "{N} campos alterados"                                 |
-
-@timeline @timestamp-relativo
-Esquema do Cenário: Timestamps relativos legíveis
-Dado que a entry foi criada "<intervalo>" atrás
-Então o timestamp relativo mostra "<texto>"
-Exemplos:
-  | intervalo       | texto              |
-  | < 1 minuto      | Agora mesmo        |
-  | 5 minutos       | Ha 5 min           |
-  | 2 horas         | Ha 2h              |
-  | 3 dias          | Ha 3 dias          |
-  | > 7 dias        | data formatada     |
+  | campo     | conteudo                                  |
+  | ação      | dot-notation (ex.: "deal.status_changed") com ícone por tipo (create/update/delete/status) |
+  | entidade  | label traduzido + entity_id               |
+  | resumo    | "Campo X alterado" ou "N campos alterados" |
+  | relativo  | "Agora mesmo", "Há 5 min", "Há 2h", "Há 3 dias", ou data formatada |
 
 @timeline @ordenacao
 Cenário: Ordenação fixa por data desc
 Então vejo "Ordenado por data (mais recente)"
-
-@timeline @paginacao
-Cenário: 25 entries por página
-Dado que existem 100 entries
-Então vejo "Mostrando 1-25 de 100 registros"
-E vejo botões "Anterior" / "Próximo"
-
-@timeline @paginacao @singular-plural
-Esquema do Cenário: Contador respeita singular/plural
-Dado que existem "<count>" entries
-Então vejo "<texto>"
-Exemplos:
-  | count | texto                       |
-  | 0     | Nenhum registro encontrado  |
-  | 1     | 1 registro encontrado       |
-  | 25    | 25 registros encontrados    |
 
 # ────────────────────────────────────────────────────────────────────────────
 # DETALHE EXPANDIDO
@@ -144,33 +106,24 @@ Exemplos:
 Cenário: Clicar em entry expande o detalhe
 Dado que clico em uma entry
 Então vejo:
-  | bloco       | conteudo                                              |
-  | Usuário     | nome + email                                          |
-  | Timestamp   | data + hora completa                                  |
-  | Campos      | lista de campos alterados                             |
+  | bloco     | conteudo                                  |
+  | Ator      | actor_id (actor_type) + request_id quando presente |
+  | Timestamp | data + hora completa                      |
+  | Diff      | campos alterados entre before/after       |
 
 @detalhe @diff
 Cenário: Diff mostra oldValue → newValue
 Dado que uma entry tem campo alterado
 Então observo:
-  | elemento         | estilo                              |
-  | oldValue         | strike-through + bg-status-critical  |
-  | seta             | ícone ArrowRight                    |
-  | newValue         | bg-status-ok                        |
+  | elemento | estilo                             |
+  | oldValue | strike-through + bg-status-critical |
+  | seta     | ícone ArrowRight                   |
+  | newValue | bg-status-ok                       |
 
 @detalhe @criacao
-Cenário: Entry de criação mostra apenas newValue
-Dado que a ação é "criacao"
+Cenário: Criação mostra apenas newValue
+Dado que a entry não tem before para um campo
 Então vejo apenas o newValue (sem oldValue/seta)
-
-@detalhe @label
-Esquema do Cenário: Label do detalhe varia conforme campos
-Dado que existem "<n>" campos alterados
-Então vejo "<texto>"
-Exemplos:
-  | n  | texto                     |
-  | 1  | Campo 'nome' alterado     |
-  | 3  | 3 campos alterados        |
 
 # ────────────────────────────────────────────────────────────────────────────
 # EXPORTAÇÃO
@@ -178,25 +131,12 @@ Exemplos:
 
 @exportar @csv
 Cenário: Exportar CSV com BOM e separador `;`
-Dado que tenho filtros aplicados
+Dado que há registros carregados na página
 Quando clico em "Exportar CSV"
-Então o arquivo é gerado com BOM `﻿`
-E separador `;`
+Então o arquivo é gerado com BOM `﻿` e separador `;`
 E o filename é `audit-trail-global-{data}.csv`
-
-@exportar @pdf
-Cenário: Exportar PDF com cabeçalho Suitee
-Quando clico em "Exportar PDF"
-Então um popup de impressão abre
-E o cabeçalho é "Historico de Alteracoes Completo"
-E a metadata mostra "Gerado em {dateStr} as {timeStr} | {N} registro(s)"
-E o rodapé é "Documento gerado automaticamente pelo suitee - Audit Trail Global"
-
-@exportar @async
-Cenário: Período grande move exportação para fila assíncrona
-Dado que o período exportado excede o limite síncrono
-Então a UI mostra "Processando em segundo plano..."
-E recebo notificação quando o arquivo está pronto
+E o CSV tem uma linha por campo alterado: Data/Hora, Usuário, Entidade, ID, Ação, Campo, Valor Anterior, Novo Valor
+E valores PII são mascarados via `maskAuditValue`
 
 # ────────────────────────────────────────────────────────────────────────────
 # EMPTY STATE
@@ -206,45 +146,28 @@ E recebo notificação quando o arquivo está pronto
 Cenário: Sem registros e sem filtros
 Dado que o audit log está vazio
 Então vejo "Nenhum registro de alteração encontrado"
-E vejo "O histórico será preenchido automaticamente"
+E vejo "As mutações do sistema aparecerão aqui"
 
 @vazio @com-filtros
 Cenário: Sem registros após filtros
 Dado que apliquei filtros que retornam vazio
 Então vejo "Nenhum registro de alteração encontrado"
-E vejo "Tente ajustar os filtros ou busca"
-
-# ────────────────────────────────────────────────────────────────────────────
-# RETENÇÃO E LGPD
-# ────────────────────────────────────────────────────────────────────────────
-
-@retencao
-Cenário: Política de retenção arquiva entries antigas
-Dado que o sistema tem política definida
-Quando o período expira
-Então as entries são marcadas como arquivadas
-E podem ser restauradas sob solicitação
-
-@lgpd @mascarar
-Cenário: Dados sensíveis aparecem mascarados
-Dado que uma entry contém CPF/dados pessoais
-Então o campo aparece mascarado (ex.: "***.***.***-XX")
+E vejo "Tente ajustar os filtros ou busca" com ação "Limpar todos os filtros"
 
 # ────────────────────────────────────────────────────────────────────────────
 # PERMISSÕES E ISOLAMENTO
 # ────────────────────────────────────────────────────────────────────────────
 
-@permissoes @auditor
-Cenário: Auditor tem acesso completo (read-only)
-Dado que sou auditor
-Então vejo todas as entries da minha empresa
-E posso filtrar, exportar e expandir detalhes
-
 @permissoes @tenant-isolation
-Cenário: Cada empresa vê apenas suas próprias entries
+Cenário: Escopo de tenant é decidido no servidor
 Dado que pertenço à empresa A
-Então o backend filtra `tenant_id` automaticamente
-E nunca vejo entries da empresa B
+Então o backend deriva o tenant do token JWT (nunca do query string)
+E nunca vejo events da empresa B
+
+@permissoes @meta-audit
+Cenário: Consultar a própria auditoria é auditado
+Quando a página carrega
+Então o servidor grava o evento "audit.trail_queried" (EntityType "AuditTrail")
 
 @permissoes @sem-acesso
 Cenário: Perfis sem "system:view_audit_trail" são redirecionados
