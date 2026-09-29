@@ -673,7 +673,7 @@ insert_remote_checksum() {
   local migration_name="$3"
   local container_command
 
-  container_command='exec psql "$MIGRATION_DATABASE_URI" -X -v ON_ERROR_STOP=1 -v version="$MIGRATION_VERSION" -v digest="$MIGRATION_SHA256" -v migration_name="$MIGRATION_NAME" -v release_tag="$MIGRATION_RELEASE_TAG" -c "INSERT INTO ops.deployment_migration_checksums (version, sha256, migration_name, provenance, release_tag) VALUES (:'\''version'\'', :'\''digest'\'', :'\''migration_name'\'', '\''gate'\'', :'\''release_tag'\'');"'
+  container_command='exec psql "$MIGRATION_DATABASE_URI" -X -v ON_ERROR_STOP=1 -c "INSERT INTO ops.deployment_migration_checksums (version, sha256, migration_name, provenance, release_tag) VALUES ('\''$MIGRATION_VERSION'\'', '\''$MIGRATION_SHA256'\'', '\''$MIGRATION_NAME'\'', '\''gate'\'', '\''$MIGRATION_RELEASE_TAG'\'');"'
   MIGRATION_VERSION="$version" \
   MIGRATION_SHA256="$digest" \
   MIGRATION_NAME="$migration_name" \
