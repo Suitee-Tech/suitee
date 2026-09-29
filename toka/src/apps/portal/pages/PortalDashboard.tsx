@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { NotificationCenter } from "../components/NotificationCenter";
+import { SystemNotificationPermissionPrompt } from "../../../shared/components/SystemNotificationPermissionPrompt";
 import { DealSwitcher } from "../components/DealSwitcher";
 import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
 import { PortalError, PortalLoading } from "../components/PortalState";
@@ -542,6 +543,7 @@ export function PortalDashboard() {
         </div>
         <div className="relative mt-1">
           <NotificationCenter />
+          <SystemNotificationPermissionPrompt />
         </div>
       </header>
 
