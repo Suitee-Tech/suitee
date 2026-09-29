@@ -42,6 +42,19 @@ func (r *fakeCredentialRepo) VerifyEmail(ctx context.Context, email string) erro
 	return nil
 }
 
+// Service-role (pre-auth) variants mirror the tenant-scoped methods above.
+func (r *fakeCredentialRepo) CreateService(ctx context.Context, cred *auth.Credential) error {
+	return r.Create(ctx, cred)
+}
+
+func (r *fakeCredentialRepo) GetByEmailService(ctx context.Context, email string) (*auth.Credential, error) {
+	return r.GetByEmail(ctx, email)
+}
+
+func (r *fakeCredentialRepo) GetByAccountIDService(ctx context.Context, accountID string) (*auth.Credential, error) {
+	return r.GetByAccountID(ctx, accountID)
+}
+
 type fakeAccountRepo struct {
 	mu          sync.Mutex
 	byID        map[string]*account.Account
@@ -102,6 +115,27 @@ func (r *fakeAccountRepo) GetCompaniesByMemberID(ctx context.Context, memberID s
 
 func (r *fakeAccountRepo) GetCompanyByTaxIDOrEmail(ctx context.Context, taxID, email string) (*account.Account, error) {
 	return nil, nil
+}
+
+// Service-role (pre-auth) variants mirror the tenant-scoped methods above.
+func (r *fakeAccountRepo) CreateService(ctx context.Context, acc *account.Account) error {
+	return r.Create(ctx, acc)
+}
+
+func (r *fakeAccountRepo) GetByIDService(ctx context.Context, id string) (*account.Account, error) {
+	return r.GetByID(ctx, id)
+}
+
+func (r *fakeAccountRepo) GetByIndividualEmailService(ctx context.Context, email string) (*account.Account, error) {
+	return r.GetByIndividualEmail(ctx, email)
+}
+
+func (r *fakeAccountRepo) GetByIndividualPhoneService(ctx context.Context, phone string) (*account.Account, error) {
+	return r.GetByIndividualPhone(ctx, phone)
+}
+
+func (r *fakeAccountRepo) DeleteService(ctx context.Context, id string) error {
+	return r.Delete(ctx, id)
 }
 
 type fakeSupabase struct {
@@ -256,12 +290,21 @@ func (b *fakeEventBus) SubscribeWithQueue(queueName string, eventName string, ha
 }
 
 func newTestAuthService(accRepo account.Repository, credRepo auth.Repository, sb supabaseauth.Client) *AuthService {
-	return &AuthService{
+	svc := &AuthService{
 		accountRepo:    accRepo,
 		credentialRepo: credRepo,
 		supabaseAuth:   sb,
 		config:         &app.Config{},
 	}
+	// Wire the service-role (pre-auth) surfaces when the fakes implement them,
+	// so login/OTP/e-mail availability tests exercise the same code paths as prod.
+	if ar, ok := accRepo.(account.ServiceRepository); ok {
+		svc.accountServiceRepo = ar
+	}
+	if cr, ok := credRepo.(auth.ServiceRepository); ok {
+		svc.credentialServiceRepo = cr
+	}
+	return svc
 }
 
 func TestRequestOTP_Email_GeneratesOTPAndPublishesEvent(t *testing.T) {
