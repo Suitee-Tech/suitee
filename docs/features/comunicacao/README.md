@@ -10,6 +10,8 @@ contract, team, partner) com integração a Slack e WebSocket em tempo real.
   → [messages.feature](./messages.feature)
 - `/notificacoes` — centro de notificações da plataforma (alertas, menções, eventos).
   → [notifications.feature](./notifications.feature)
+- Notificações de sistema do navegador (Chrome) com som — comportamento e melhores práticas.
+  → [system-notifications.md](./system-notifications.md)
 
 ## Permissões relevantes
 
