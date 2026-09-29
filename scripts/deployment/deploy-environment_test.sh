@@ -42,14 +42,19 @@ if [[ "$mode" == "docker" ]]; then
       toca-ops toca-calendar toca-portal toca-signature toca-mcp toca-ocr toca-ai toka-frontend
     exit 0
   fi
-  if [[ "$*" == *"compose "*" config --images "* ]]; then
-    service="${*: -1}"
-    case "$service" in
-      gateway) image_name=toca-gateway ;;
-      toka-frontend) image_name=toca-frontend ;;
-      *) image_name="$service" ;;
-    esac
-    printf 'ghcr.io/%s/%s:%s\n' "${GITHUB_REPOSITORY:?}" "$image_name" "${IMAGE_TAG:?}"
+  if [[ "$*" == *"compose "*" config --format json"* ]]; then
+    printf '{"services":{'
+    first=1
+    for svc in gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-signature toca-mcp toca-ocr toca-ai toka-frontend; do
+      case "$svc" in
+        gateway) img=toca-gateway ;;
+        toka-frontend) img=toca-frontend ;;
+        *) img="$svc" ;;
+      esac
+      if [[ $first -eq 1 ]]; then first=0; else printf ','; fi
+      printf '"%s":{"image":"ghcr.io/%s/%s:%s"}' "$svc" "${GITHUB_REPOSITORY:?}" "$img" "${IMAGE_TAG:?}"
+    done
+    printf '}}\n'
     exit 0
   fi
   if [[ "$*" == "ps -q "* ]]; then
