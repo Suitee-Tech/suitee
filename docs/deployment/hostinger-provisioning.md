@@ -104,7 +104,30 @@ ssh root@<IP> 'chmod 600 /root/toca-beta/.env.beta && chown root:root /root/toca
 7. Porta `6543` (transaction pooling) é **proibida** em qualquer URI.
 8. Não declarar `IMAGE_TAG` (injetado pelo pipeline).
 
-## 5. Deploy
+## 5. Provisionar as roles do Supabase (obrigatório)
+
+As roles `toca_app`/`toca_service` **não** estão nas migrations (carregam senha de
+login). Crie-as no SQL editor do Supabase, em ordem, **antes** do primeiro deploy:
+
+```sql
+-- 1. Role de aplicação (tenant-scoped, SEM BYPASSRLS — o backstop de RLS depende disso)
+CREATE ROLE toca_app LOGIN PASSWORD '<senha-forte>';
+-- 2. Role de serviço (cross-tenant/outbox/DLQ, COM BYPASSRLS)
+CREATE ROLE toca_service LOGIN BYPASSRLS PASSWORD '<senha-forte>';
+-- 3. Membership em authenticated: SEM isto as políticas RLS (`FOR ALL TO authenticated`)
+--    não se aplicam a toca_app e ele vira deny-by-default em toda tabela com RLS.
+GRANT authenticated TO toca_app;
+-- 4. Grants de DML nas tabelas (runtime). Repita para os schemas core/crm/financial/…
+GRANT USAGE ON SCHEMA toca_auth TO toca_app, toca_service;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA toca_auth TO toca_app, toca_service;
+```
+
+> ⚠️ A `GRANT authenticated TO toca_app` também é reproduzida pela migration
+> `20260929010000_grant_authenticated_to_toca_app.sql` (idempotente), então não é
+> crítico repeti-la à mão — mas crie as roles e os grants de tabela aqui, pois a
+> migration só faz o `GRANT`, não cria a role nem os grants.
+
+## 6. Deploy
 
 ```bash
 export HOSTINGER_BETA_HOST=<IP-ou-host>     # HOSTINGER_PROD_HOST em produção
@@ -144,6 +167,7 @@ salve no `.env` nem no shell permanente.
 | 15 | `max_connections` do Supabase direto (60) esgotado por 15 containers × pool direto | reduzir `DATABASE_MAX_POOL_SIZE`/`MIN` (pool direto) |
 | 16 | `toca-auth` crash-loop: `Failed to bootstrap auth schema: permission denied for database postgres` (register → 502) | `BootstrapAuthSchema` só roda o DDL quando o schema `toca_auth` não existe; em produção ele vem das migrations (owner `postgres`) |
 | 17 | register/login → 500: `new row violates row-level security policy for table "accounts"` | fluxos pré-auth (register/login/OTP) usam a pool de serviço (BYPASSRLS) via `account.ServiceRepository`/`auth.ServiceRepository` |
+| 18 | `/auth/me` e queries tenant-scoped → 404/deny: `toca_app` não era membro de `authenticated` | migration `GRANT authenticated TO toca_app` (políticas RLS são `FOR ALL TO authenticated`) |
 
 Correções 1–2 nos commits `3185c4fd`/`833ab88b`; as demais nos commits seguintes do `develop`.
 
@@ -211,6 +235,21 @@ SELECT rolname,
 FROM pg_roles WHERE rolname IN ('postgres','toca_app','toca_service');
 -- toca_app/toca_service => db_create = f (esperado)
 SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'toca_auth'); -- deve ser t
+```
+
+### `/auth/me` e endpoints autenticados devolvem "account not found"/vazio (RLS deny-by-default)
+
+Se o register/login funcionam mas **toda** leitura tenant-scoped devolve 404/vazio,
+`toca_app` provavelmente não é membro de `authenticated`. As políticas RLS são
+`FOR ALL TO authenticated`; uma role que não é membro de `authenticated` não recebe
+política nenhuma e fica deny-by-default em toda tabela com RLS.
+
+```sql
+-- deve devolver UMA linha (member=toca_app):
+SELECT roleid::regrole, member::regrole FROM pg_auth_members
+WHERE roleid = 'authenticated'::regrole AND member = 'toca_app'::regrole;
+-- correção (idempotente; role postgres tem admin option sobre authenticated):
+GRANT authenticated TO toca_app;
 ```
 
 ## Pendências conhecidas
