@@ -261,6 +261,25 @@ curl -sS -o /dev/null -w "list %{http_code}\n" -H "Authorization: Bearer $TOKEN"
 - **Convite**: criar convite na UI → abrir o link → deve renderizar (não "inválido/expirado") → aceitar.
 - **E-mail**: conferir que o logo/ícones carregam (o logo vem de `https://app.suitee.com.br/email/suitee-logo.png`).
 
+### 5.3 Indexação (beta vs produção)
+
+O frontend é a **mesma imagem** nos dois ambientes; a política de indexação é
+resolvida em runtime pelo entrypoint, a partir de `SITE_NOINDEX`:
+
+| Ambiente | `SITE_NOINDEX` | `robots.txt` | `<meta name="robots">` |
+|---|---|---|---|
+| beta (`docker-compose.beta.yml`) | `true` | `Disallow: /` | `noindex, nofollow` |
+| produção (`docker-compose.prod.yml`) | `false` | `Allow: /` | ausente |
+
+Confirmar após o deploy (beta):
+
+```bash
+curl -sS https://app-beta.suitee.com.br/robots.txt        # Disallow: /
+curl -sS https://app-beta.suitee.com.br/ | grep -i robots # <meta name="robots" ... noindex ...>
+# produção deve ser o oposto:
+curl -sS https://app.suitee.com.br/robots.txt             # Allow: /
+```
+
 ---
 
 ## 6. Rollback
