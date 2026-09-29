@@ -34,4 +34,8 @@ write_env_js() {
 
 write_env_js
 
+# env.js is (re)written at runtime; ensure the unprivileged nginx worker can
+# read it regardless of the mode inherited from the write-once source tree.
+chmod 644 "$ENV_JS_PATH"
+
 exec nginx -g 'daemon off;'

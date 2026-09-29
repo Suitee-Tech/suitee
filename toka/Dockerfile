@@ -42,6 +42,11 @@ FROM nginx:1.31.3-alpine@sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3a
 # Copy optimized nginx config with caching & compression
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
+# The deploy pipeline publishes the source tree write-once (umask 077 +
+# chmod a-w), so copied assets can arrive mode 0400 (root-only). nginx serves
+# as the unprivileged `nginx` user and would 403 on them; make the tree
+# world-readable (and directories traversable).
+RUN chmod -R a+rX /usr/share/nginx/html
 COPY docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh
 
