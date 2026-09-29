@@ -24,7 +24,7 @@ docker() {
   elif [[ "${1:-}" == "compose" ]]; then
     case "$*" in
       *"config --services"*) printf 'gateway\n' ;;
-      *"config --images gateway"*) printf 'ghcr.io/%s/toca-gateway:%s\n' "$GITHUB_REPOSITORY" "$IMAGE_TAG" ;;
+      *"config --format json"*) printf '{"services":{"gateway":{"image":"ghcr.io/%s/toca-gateway:%s"}}}\n' "$GITHUB_REPOSITORY" "$IMAGE_TAG" ;;
       *"ps -q gateway"*) printf 'fake-container-id\n' ;;
       *"logs"*) : ;;
       *) : ;;

@@ -150,6 +150,13 @@ compose() {
       -f "$ACTIVE_COMPOSE_FILE" "$@"
 }
 
+compose_image() {
+  local service="$1"
+  compose config --format json | jq -r --arg s "$service" '.services[$s].image // empty'
+}
+
+command -v jq >/dev/null 2>&1 || die "jq e obrigatorio para resolver as imagens do Compose"
+
 release_local_image_manifest() {
   local tag="$1"
   printf '%s/releases/%s/local-images.tsv' "$DEPLOY_STATE_DIR" "$tag"
@@ -248,7 +255,7 @@ bootstrap_current_local_image_manifest() {
   count=0
   while IFS= read -r service; do
     [[ -n "$service" ]] || continue
-    image="$(compose config --images "$service")"
+    image="$(compose_image "$service")"
     if [[ "$image" == "ghcr.io/${GITHUB_REPOSITORY}/"* ]]; then
       [[ "$image" == *":${ACTIVE_IMAGE_TAG}" ]] || \
         die "imagem legada de $service nao pode ser isolada como ${ACTIVE_IMAGE_TAG}"
@@ -339,7 +346,7 @@ prepare_local_release_images() {
   expected_count=0
   while IFS= read -r service; do
     [[ -n "$service" ]] || continue
-    expected_image="$(compose config --images "$service")"
+    expected_image="$(compose_image "$service")"
     if [[ "$expected_image" == "ghcr.io/${GITHUB_REPOSITORY}/"* ]]; then
       [[ "$expected_image" == *":${ACTIVE_IMAGE_TAG}" ]] || \
         die "servico $service nao usa a tag local isolada ${ACTIVE_IMAGE_TAG}: $expected_image"
@@ -377,7 +384,7 @@ pull_release_images() {
 
   while IFS= read -r service; do
     [[ -n "$service" ]] || continue
-    image="$(compose config --images "$service")"
+    image="$(compose_image "$service")"
     if [[ "$image" == "ghcr.io/${GITHUB_REPOSITORY}/"* ]]; then
       [[ "$image" == *":${ACTIVE_TAG}" ]] || \
         die "servico $service nao usa a tag imutavel ${ACTIVE_TAG}: $image"
