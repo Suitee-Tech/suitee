@@ -142,6 +142,7 @@ salve no `.env` nem no shell permanente.
 | 13 | `redis` sem healthcheck, mas referenciado com `condition: service_healthy` | adicionar `redis-cli ping` ao serviço redis |
 | 14 | containers de app sem IPv6 (rede `toca-network`) não alcançam o host direto | `enable_ipv6: true` + subnet ULA na rede |
 | 15 | `max_connections` do Supabase direto (60) esgotado por 15 containers × pool direto | reduzir `DATABASE_MAX_POOL_SIZE`/`MIN` (pool direto) |
+| 16 | `toca-auth` crash-loop: `Failed to bootstrap auth schema: permission denied for database postgres` (register → 502) | `BootstrapAuthSchema` só roda o DDL quando o schema `toca_auth` não existe; em produção ele vem das migrations (owner `postgres`) |
 
 Correções 1–2 nos commits `3185c4fd`/`833ab88b`; as demais nos commits seguintes do `develop`.
 
@@ -183,6 +184,32 @@ inserindo os checksums faltantes (role `postgres`, owner do ledger):
 ```sql
 INSERT INTO ops.deployment_migration_checksums (version, sha256, migration_name, provenance, release_tag)
 VALUES ('<version>', '<sha256-do-arquivo>', '<nome.sql>', 'gate', '<sha-da-release>');
+```
+
+### `toca-auth` crash-loop com `permission denied for database postgres`
+
+O `toca-auth` executa `repository.BootstrapAuthSchema` no boot (DDL idempotente
+`CREATE SCHEMA toca_auth` + `CREATE TABLE`). No Supabase o schema e as tabelas já
+são criados pelas **migrations** (owner `postgres`), e o runtime conecta com a
+role tenant `toca_app` — que **não tem `CREATE` no banco `postgres`**. O Postgres
+checa a permissão `CREATE` **antes** do `IF NOT EXISTS`, então o bootstrap falha
+mesmo com o schema existente e o container reinicia em loop (register devolve 502).
+
+A correção faz o bootstrap pular o DDL quando `toca_auth` já existe (produção) e só
+rodar quando ele está ausente (dev local). Diagnóstico:
+
+```bash
+ssh root@<IP> 'docker logs toca-auth --tail 60 2>&1 | grep -iE "bootstrap|permission denied"'
+```
+
+Confirmação no banco (role `postgres`, conexão direta):
+
+```sql
+SELECT rolname,
+       has_database_privilege(rolname, 'postgres', 'CREATE') AS db_create
+FROM pg_roles WHERE rolname IN ('postgres','toca_app','toca_service');
+-- toca_app/toca_service => db_create = f (esperado)
+SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'toca_auth'); -- deve ser t
 ```
 
 ## Pendências conhecidas
