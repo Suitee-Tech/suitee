@@ -141,6 +141,7 @@ salve no `.env` nem no shell permanente.
 | 12 | `OCR_CPU_LIMIT` > CPUs da VPS (1 CPU) → container `toca-ocr` não sobe | ajustar `OCR_CPU_LIMIT` ≤ `nproc` da VPS |
 | 13 | `redis` sem healthcheck, mas referenciado com `condition: service_healthy` | adicionar `redis-cli ping` ao serviço redis |
 | 14 | containers de app sem IPv6 (rede `toca-network`) não alcançam o host direto | `enable_ipv6: true` + subnet ULA na rede |
+| 15 | `max_connections` do Supabase direto (60) esgotado por 15 containers × pool direto | reduzir `DATABASE_MAX_POOL_SIZE`/`MIN` (pool direto) |
 
 Correções 1–2 nos commits `3185c4fd`/`833ab88b`; as demais nos commits seguintes do `develop`.
 
