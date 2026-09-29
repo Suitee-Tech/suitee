@@ -140,6 +140,7 @@ salve no `.env` nem no shell permanente.
 | 11 | `pg_sleep(2147483647)` não detecta desconexão → advisory lock órfão | `pg_sleep(60)` + `\watch 60` no holder |
 | 12 | `OCR_CPU_LIMIT` > CPUs da VPS (1 CPU) → container `toca-ocr` não sobe | ajustar `OCR_CPU_LIMIT` ≤ `nproc` da VPS |
 | 13 | `redis` sem healthcheck, mas referenciado com `condition: service_healthy` | adicionar `redis-cli ping` ao serviço redis |
+| 14 | containers de app sem IPv6 (rede `toca-network`) não alcançam o host direto | `enable_ipv6: true` + subnet ULA na rede |
 
 Correções 1–2 nos commits `3185c4fd`/`833ab88b`; as demais nos commits seguintes do `develop`.
 
