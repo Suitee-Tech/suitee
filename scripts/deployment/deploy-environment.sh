@@ -326,7 +326,9 @@ duplicate_image_ref="$(awk -F '\t' 'seen[$2] && seen[$2] != $3 { print $2; exit 
 while IFS=$'\t' read -r service final_image_ref image_id extra; do
   [[ -n "$service" && -n "$final_image_ref" && "$image_id" =~ ^sha256:[0-9a-f]{64}$ && -z "${extra:-}" ]] || \
     deploy_die "manifesto local de imagens invalido para $tag"
-  "${base_process_env[@]}" docker image tag "$image_id" "$final_image_ref"
+  if [[ "$final_image_ref" != *"@sha256:"* ]]; then
+    "${base_process_env[@]}" docker image tag "$image_id" "$final_image_ref"
+  fi
   [[ "$("${base_process_env[@]}" docker image inspect --format '{{.Id}}' "$final_image_ref")" == "$image_id" ]] || \
     deploy_die "tag final nao corresponde ao digest registrado para $service"
 done < "$local_image_manifest_candidate"
