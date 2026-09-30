@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	appCtx "github.com/oginoino/toca/pkg/context"
@@ -25,9 +26,31 @@ type BaseClient struct {
 	breaker        *gobreaker.CircuitBreaker
 }
 
+// internalCallerKey resolve a chave que ESTE serviço apresenta nas chamadas
+// internas.
+//
+// `INTERNAL_CALLER_KEY` tem precedência sobre `INTERNAL_API_KEY` para permitir
+// a migração sem big-bang do modelo de credencial compartilhada
+// (ver pkg/auth/service_identity.go):
+//
+//  1. sem INTERNAL_CALLER_KEY nada muda — o serviço segue apresentando a chave
+//     compartilhada, que os receptores aceitam como identidade "legacy";
+//  2. o operador publica a chave nomeada de cada chamador em
+//     INTERNAL_SERVICE_KEYS nos receptores (a chave compartilhada continua
+//     valendo);
+//  3. só então preenche INTERNAL_CALLER_KEY de cada serviço — a partir daí a
+//     chamada interna chega identificada (`service=<nome>` no log
+//     admin.access) e pode ser restringida por tenant.
+func internalCallerKey() string {
+	if scoped := strings.TrimSpace(os.Getenv("INTERNAL_CALLER_KEY")); scoped != "" {
+		return scoped
+	}
+	return os.Getenv("INTERNAL_API_KEY")
+}
+
 // NewBaseClient creates a new base client for internal calls
 func NewBaseClient(baseURL string) *BaseClient {
-	internalAPIKey := os.Getenv("INTERNAL_API_KEY")
+	internalAPIKey := internalCallerKey()
 	cb := gobreaker.NewCircuitBreaker(gobreaker.Settings{
 		Name:        baseURL,
 		MaxRequests: 3,
