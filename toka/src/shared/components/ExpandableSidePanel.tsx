@@ -137,7 +137,13 @@ export function ExpandableSidePanel({
             transition={{ type: "spring", damping: 28, stiffness: 260 }}
             style={{ zIndex }}
             className={clsx(
-              "fixed right-0 top-0 w-full h-full shadow-2xl flex flex-col overflow-hidden transition-[max-width] duration-300 ease-in-out",
+              // `h-[100dvh]`, não `h-full`: num elemento `position: fixed` o
+              // `height: 100%` mede a viewport GRANDE do mobile (a faixa atrás
+              // da barra do navegador entra na conta), então a última linha do
+              // painel — as ações do formulário — nascia abaixo da área
+              // visível e, como o painel é `overflow-hidden`, não havia scroll
+              // que a alcançasse. `dvh` usa a viewport visível.
+              "fixed right-0 top-0 w-full h-[100dvh] shadow-2xl flex flex-col overflow-hidden transition-[max-width] duration-300 ease-in-out",
               sizeClass, resolvedBg, "dark:border-l dark:border-foreground/30", className,
             )}
           >
@@ -145,7 +151,16 @@ export function ExpandableSidePanel({
             {renderHeader
               ? renderHeader({ isExpanded, onToggleExpand: toggleExpand, onClose, expandButton, closeButton })
               : header ?? null}
-            {children}
+            {/*
+              O conteúdo vive num contêiner flexível de altura limitada. Sem
+              ele, um filho com `h-full` mede 100% do PAINEL — não do espaço que
+              sobra abaixo do header: header + 100% estoura a altura do painel,
+              o excesso é recortado pelo `overflow-hidden` e o rodapé do filho
+              (o botão principal do formulário) fica inalcançável no mobile. Era
+              exatamente o caso do painel de Novo Lead, que por isso também
+              passou a usar `flex-1 min-h-0` na raiz.
+            */}
+            <div className="flex min-h-0 flex-1 flex-col">{children}</div>
           </motion.div>
         </Dialog.Content>
       </Dialog.Portal>

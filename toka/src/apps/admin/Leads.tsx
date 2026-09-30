@@ -91,6 +91,23 @@ export function Leads() {
   const canSeeShared = !permissionsLoading && can("shared_content:read");
   const [sharedTab, setSharedTab] = useState<"todos" | "compartilhados">("todos");
 
+  // No mobile o painel de busca/filtros fica recolhido: sem isso o cabeçalho
+  // consumia ~40% da tela antes de qualquer conteúdo. `mobilePanel` guarda qual
+  // dos dois botões de ícone abriu o painel (o de busca também foca o campo).
+  // Em ≥sm o painel é sempre visível e os botões somem.
+  const [mobilePanel, setMobilePanel] = useState<"search" | "filters" | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (mobilePanel === "search") searchInputRef.current?.focus();
+  }, [mobilePanel]);
+
+  const activeFilterCount =
+    (statusFilter !== "Todos" ? 1 : 0) +
+    (leadTypeFilter !== "Todos" ? 1 : 0) +
+    (isClientFilter !== "Todos" ? 1 : 0) +
+    (canSeeShared && sharedTab !== "todos" ? 1 : 0);
+
   const [isNewLeadModalOpen, setIsNewLeadModalOpen] = useState(false);
   const [isRouletteModalOpen, setIsRouletteModalOpen] = useState(false);
   const [isCaptacaoWizardOpen, setIsCaptacaoWizardOpen] = useState(false);
@@ -191,7 +208,11 @@ export function Leads() {
               <p className="text-sm text-muted-foreground mt-1">Acompanhe e mova seus contatos pelo funil de vendas.</p>
             </div>
 
-            <div className="flex items-center gap-3 w-full sm:w-auto">
+            {/* flex-wrap: no mobile os botões não cabem numa linha só e, sem
+                quebra, o min-content da linha empurrava o `main` do layout
+                para além da viewport — o conteúdo da página inteira ganhava
+                scroll horizontal (o do kanban é interno e não deve vazar). */}
+            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
               <div className="flex bg-muted p-1 rounded-lg border border-border" role="group" aria-label="Modo de visualização">
                 <button
                   type="button"
@@ -219,6 +240,45 @@ export function Leads() {
                   <LayoutGrid className="w-4 h-4" aria-hidden="true" />
                   <span className="hidden sm:inline">Quadro</span>
                 </button>
+              </div>
+
+              {/* Mobile: busca e filtros recolhidos atrás de ícones. O estado
+                  ativo continua visível (ponto no ícone de busca e contador no
+                  de filtros) para ninguém ficar com uma lista filtrada sem
+                  saber. Em ≥sm os dois botões desaparecem. */}
+              <div className="flex items-center gap-1 sm:hidden">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={() => setMobilePanel((prev) => (prev === "search" ? null : "search"))}
+                  aria-expanded={mobilePanel !== null}
+                  aria-controls="leads-search-filters"
+                  aria-label={searchTerm ? `Buscar leads (busca ativa: ${searchTerm})` : "Buscar leads"}
+                  className={clsx("relative", (mobilePanel === "search" || searchTerm) && "border-primary-600 text-primary-700")}
+                >
+                  <Search className="w-4 h-4" aria-hidden="true" />
+                  {searchTerm && (
+                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-primary-600 border-2 border-card" aria-hidden="true" />
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={() => setMobilePanel((prev) => (prev === "filters" ? null : "filters"))}
+                  aria-expanded={mobilePanel !== null}
+                  aria-controls="leads-search-filters"
+                  aria-label={activeFilterCount > 0 ? `Filtrar leads (${activeFilterCount} ${activeFilterCount === 1 ? "filtro ativo" : "filtros ativos"})` : "Filtrar leads"}
+                  className={clsx("relative", (mobilePanel === "filters" || activeFilterCount > 0) && "border-primary-600 text-primary-700")}
+                >
+                  <Filter className="w-4 h-4" aria-hidden="true" />
+                  {activeFilterCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full bg-primary-600 text-primary-foreground text-micro font-bold flex items-center justify-center border-2 border-card" aria-hidden="true">
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </Button>
               </div>
 
               <div className="h-6 w-px bg-muted-foreground/30 hidden sm:block"></div>
@@ -271,10 +331,20 @@ export function Leads() {
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 items-center bg-muted p-3 rounded-lg border border-border">
+          <div
+            id="leads-search-filters"
+            className={clsx(
+              "gap-3 items-center bg-muted p-3 rounded-lg border border-border",
+              // Mobile: só renderiza quando um dos ícones abre o painel.
+              // ≥sm: sempre visível (layout atual, sem botões de ícone).
+              mobilePanel ? "flex flex-col" : "hidden",
+              "sm:flex sm:flex-row",
+            )}
+          >
             <div className="relative flex-1 w-full">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <input
+                ref={searchInputRef}
                 type="text"
                 placeholder="Buscar por nome, email, telefone ou imóvel..."
                 value={searchTerm}
@@ -284,7 +354,10 @@ export function Leads() {
               />
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+            {/* flex-wrap: os três selects usam w-full no mobile; numa linha
+                sem quebra eles somavam ~3× a largura disponível e vazavam
+                para fora do conteúdo do board. */}
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               {canSeeShared && (
                 <div className="flex bg-card p-1 rounded-md border border-border" role="group" aria-label="Origem dos leads">
                   <button
@@ -1041,8 +1114,13 @@ function NewLeadPanel({
   };
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex-1 overflow-y-auto px-6 py-6">
+    // `flex-1 min-h-0`, não `h-full`: o painel já tem um header como irmão, e
+    // `h-full` mede 100% do painel inteiro — com o header, o conteúdo passava da
+    // altura e o excesso era recortado pelo `overflow-hidden` do painel, levando
+    // o rodapé de ações junto. `min-h-0` deixa o flex encolher abaixo do
+    // conteúdo, que é o que permite a rolagem acontecer dentro da área certa.
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-6">
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             <button
@@ -1390,17 +1468,26 @@ function NewLeadPanel({
           </div>
           )}
 
-          <div className="pt-4 border-t border-border flex items-center justify-between">
-            <Button variant="ghost" onClick={onClose}>
-              Cancelar
-            </Button>
-            {selectedLeadType && (
-              <Button onClick={onSubmit} loading={isSubmitting} loadingText="Salvando...">
-                {selectedExistingLead ? "Salvar" : "Criar Lead"}
-              </Button>
-            )}
-          </div>
         </div>
+      </div>
+
+      {/*
+        Ações no rodapé FIXO do painel, fora da área rolável: no mobile o
+        formulário é mais alto que a tela e esta linha era o último item do
+        conteúdo rolável — com o recorte de altura do painel, "Criar Lead" e
+        "Cancelar" ficavam inalcançáveis. Como rodapé `shrink-0` eles não
+        dependem do scroll do formulário, e o `env(safe-area-inset-bottom)`
+        impede que o indicador de home do aparelho cubra os botões.
+      */}
+      <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-card px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <Button variant="ghost" onClick={onClose}>
+          Cancelar
+        </Button>
+        {selectedLeadType && (
+          <Button onClick={onSubmit} loading={isSubmitting} loadingText="Salvando...">
+            {selectedExistingLead ? "Salvar" : "Criar Lead"}
+          </Button>
+        )}
       </div>
     </div>
   );

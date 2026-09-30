@@ -230,3 +230,42 @@ func TestLeadVisitRetryRecoversCalendarCreationAfterCRMFailure(t *testing.T) {
 		t.Fatal("retry duplicated or failed to link the appointment")
 	}
 }
+
+// O overview é o cartão de entrada do portal do cliente e a agenda é apenas
+// ENRIQUECIMENTO dele (reflete o que o corretor confirmou no calendário).
+//
+// Incidente de 2026-09-30: com o calendário inacessível — no beta, a variável
+// CALENDAR_SERVICE_URL não existia no serviço do CRM, então TODA chamada
+// falhava — o overview respondia 503 e o cliente via "Não foi possível
+// carregar sua busca" mesmo com a visita intacta na agenda. O estado
+// persistido da visita é a melhor informação disponível e o portal precisa
+// continuar funcionando.
+func TestPortalOverviewSurvivesCalendarOutageWithStoredVisit(t *testing.T) {
+	svc, repo, calendar, ctx := visitFixture()
+	if err := svc.RequestLeadVisit(ctx, "lead", "property", "2099-10-20", "14:00", VisitDetails{EndTime: "15:00"}); err != nil {
+		t.Fatal(err)
+	}
+	appointmentID := repo.leads["lead"].VisitRequest.AppointmentID
+
+	calendar.fail = errors.New("connection refused")
+
+	overview, err := svc.ClientPortalOverview(ctx, "client", "")
+	if err != nil {
+		t.Fatalf("falha do calendário derrubou o overview do portal: %v", err)
+	}
+	if len(overview) != 1 || overview[0].VisitRequest == nil {
+		t.Fatalf("visita persistida sumiu do overview: %#v", overview)
+	}
+	visit := overview[0].VisitRequest
+	if visit.AppointmentID != appointmentID || visit.Date != "2099-10-20" || visit.Time != "14:00" || visit.Status != "Aguardando" {
+		t.Fatalf("estado persistido da visita não foi preservado: %#v", visit)
+	}
+
+	// Com o calendário de volta, o estado da agenda volta a mandar no overview.
+	calendar.fail = nil
+	calendar.items[appointmentID].Status = "Confirmado"
+	overview, err = svc.ClientPortalOverview(ctx, "client", "")
+	if err != nil || overview[0].VisitRequest.Status != "Confirmado" {
+		t.Fatalf("overview não voltou a refletir a agenda: %#v %v", overview, err)
+	}
+}

@@ -143,7 +143,9 @@ func (r *crossPostgresRepository) ActivePartnershipsForCompany(ctx context.Conte
 	if companyID == "" {
 		return nil, nil
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	// POOL DE SERVIÇO (BYPASSRLS): leitura cross-tenant por definição — a
+	// parceria liga DUAS empresas e o chamador pode ser qualquer uma delas.
+	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT metadata || jsonb_build_object('company_names',jsonb_build_object(requester_id::text,(SELECT a.metadata#>>'{Company,Name}' FROM toca_auth.accounts a WHERE a.id=requester_id),target_id::text,(SELECT a.metadata#>>'{Company,Name}' FROM toca_auth.accounts a WHERE a.id=target_id)))
 		FROM core.partnerships
 		WHERE status = 'active'
@@ -183,7 +185,7 @@ func (r *crossPostgresRepository) PropertySnapshot(ctx context.Context, tenantID
 	}
 	var out PropertySnapshot
 	var mediaRaw []byte
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryServiceRow(ctx, `
 		SELECT id::text, tenant_id::text,
 			COALESCE(metadata->>'title',''),
 			COALESCE(metadata#>>'{address,neighborhood}',''),
@@ -261,7 +263,11 @@ func (r *crossPostgresRepository) AvailableProperties(ctx context.Context, tenan
 		LIMIT $3
 	`, priceExpr, strings.Join(where, " AND "))
 
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	// POOL DE SERVIÇO (BYPASSRLS): a vitrine do portal do cliente lê imóveis
+	// dos tenants das IMOBILIÁRIAS com quem ele se relaciona, enquanto o tenant
+	// do token dele é a própria conta local. Sob RLS o pool de aplicação
+	// devolveria lista vazia.
+	rows, err := r.db.QueryServiceRows(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

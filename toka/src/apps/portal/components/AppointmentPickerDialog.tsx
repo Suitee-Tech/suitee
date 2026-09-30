@@ -80,6 +80,12 @@ export function AppointmentPickerDialog({
 }) {
   const initialValues = useMemo(() => buildDefaultAppointmentValues(), []);
   const [referenceNow, setReferenceNow] = useState(() => new Date());
+  // Mês exibido no calendário. `defaultMonth` só vale na MONTAGEM: se a visita
+  // (ou a data escolhida) chega depois, o calendário ficava num mês sem
+  // relação com a seleção — foi assim que o painel abriu em "julho 2028" com a
+  // visita em setembro. Com o mês controlado a view SEMPRE acompanha a data
+  // selecionada, e as setas continuam navegando.
+  const [visibleMonth, setVisibleMonth] = useState<Date | null>(null);
   const [submissionState, setSubmissionState] = useState<SubmissionState>("editing");
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [submittedValues, setSubmittedValues] = useState<AppointmentPickerValues | null>(null);
@@ -111,6 +117,7 @@ export function AppointmentPickerDialog({
     const now = new Date();
     setReferenceNow(now);
     reset(defaultValues ?? buildDefaultAppointmentValues(now));
+    setVisibleMonth(null);
     setSubmissionState("editing");
     setSubmissionError(null);
     setSubmittedValues(null);
@@ -136,11 +143,15 @@ export function AppointmentPickerDialog({
   };
 
   const selectDate = (selectedDate: Date) => {
-    setValue("date", startOfDay(selectedDate), {
+    const day = startOfDay(selectedDate);
+    setValue("date", day, {
       shouldDirty: true,
       shouldTouch: true,
       shouldValidate: true,
     });
+    // Atalhos "Hoje"/"Amanhã" e a seleção de um dia levam a view do calendário
+    // para o mês da data escolhida (inclusive quando Amanhã cai no mês seguinte).
+    setVisibleMonth(day);
     clearSubmissionFeedback();
   };
 
@@ -283,7 +294,7 @@ export function AppointmentPickerDialog({
                 </div>
                 <div className="min-w-0">
                   <DialogTitle>{mode === "reschedule" ? "Alterar horário da visita" : "Solicitar uma visita"}</DialogTitle>
-                  <DialogDescription className="mt-1 leading-relaxed">
+                  <DialogDescription className="mt-1 leading-relaxed text-foreground/70">
                     {mode === "reschedule" ? "Escolha um novo horário para esta visita." : "Informe sua preferência. O horário será confirmado pelo corretor."}
                   </DialogDescription>
                 </div>
@@ -320,7 +331,7 @@ export function AppointmentPickerDialog({
                           variant={selected ? "default" : "outline"}
                           aria-pressed={selected}
                           onClick={() => selectDate(option.date)}
-                          className="flex-1"
+                          className="flex-1 border-muted-foreground"
                         >
                           {option.label}
                         </Button>
@@ -332,7 +343,8 @@ export function AppointmentPickerDialog({
                     <Calendar
                       mode="single"
                       locale={ptBR}
-                      defaultMonth={defaultValues?.date}
+                      month={visibleMonth ?? date ?? undefined}
+                      onMonthChange={setVisibleMonth}
                       selected={date}
                       onSelect={(selectedDate) => {
                         if (selectedDate) selectDate(selectedDate);
@@ -347,7 +359,7 @@ export function AppointmentPickerDialog({
                       {errors.date.message}
                     </p>
                   )}
-                  <p className="mt-2 text-center text-xs font-medium text-muted-foreground capitalize">
+                  <p className="mt-2 text-center text-xs font-medium text-foreground/70 capitalize">
                     {date ? formatAppointmentDate(date) : "Nenhuma data selecionada"}
                   </p>
                 </section>
@@ -375,7 +387,11 @@ export function AppointmentPickerDialog({
                             aria-pressed={startTime === time}
                             disabled={unavailable}
                             onClick={() => selectQuickTime(time)}
-                            className="px-2 tabular-nums"
+                            // `border-muted-foreground`: a borda padrão
+                            // (`border-input`, #e5e7eb sobre o card) mede 1,13:1
+                            // — o chip não selecionado praticamente não tinha
+                            // limite visível (WCAG 1.4.11 pede 3:1).
+                            className="border-muted-foreground px-2 tabular-nums"
                           >
                             {time}
                           </Button>
@@ -394,6 +410,7 @@ export function AppointmentPickerDialog({
                           step={900}
                           aria-invalid={Boolean(errors.startTime)}
                           aria-describedby={errors.startTime ? "appointment-start-error" : undefined}
+                          className="border-muted-foreground"
                           {...startTimeField}
                         />
                         {errors.startTime?.message && (
@@ -413,6 +430,7 @@ export function AppointmentPickerDialog({
                           step={900}
                           aria-invalid={Boolean(errors.endTime) || hasInvalidRange}
                           aria-describedby={errors.endTime || hasInvalidRange ? "appointment-end-error" : undefined}
+                          className="border-muted-foreground"
                           {...endTimeField}
                         />
                         {(errors.endTime?.message || hasInvalidRange) && (
@@ -423,7 +441,7 @@ export function AppointmentPickerDialog({
                       </div>
                     </div>
 
-                    <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
+                    <p className="mt-2 flex items-center gap-1.5 text-xs text-foreground/70" aria-live="polite">
                       <Clock className="size-3.5" aria-hidden="true" />
                       {durationLabel ? `Duração prevista: ${durationLabel}` : "Defina um intervalo válido no mesmo dia"}
                     </p>
@@ -435,7 +453,7 @@ export function AppointmentPickerDialog({
                         3
                       </span>
                       <h3 id="appointment-notes-heading" className="text-sm font-semibold text-foreground">
-                        Conte algum detalhe <span className="font-normal text-muted-foreground">(opcional)</span>
+                        Conte algum detalhe <span className="font-normal text-foreground/70">(opcional)</span>
                       </h3>
                     </div>
 
@@ -451,7 +469,7 @@ export function AppointmentPickerDialog({
                       aria-describedby="appointment-note-help"
                       {...noteField}
                     />
-                    <div id="appointment-note-help" className="mt-1.5 flex justify-between gap-3 text-xs text-muted-foreground">
+                    <div id="appointment-note-help" className="mt-1.5 flex justify-between gap-3 text-xs text-foreground/70">
                       <span>Não inclua dados sensíveis.</span>
                       <span className="tabular-nums">{note.length}/500</span>
                     </div>

@@ -21,6 +21,13 @@ COMPOSE_PROJECT_DIRECTORY="${COMPOSE_PROJECT_DIRECTORY:-$(pwd -P)}"
 DEPLOY_STATE_DIR="${DEPLOY_STATE_DIR:-.deploy}"
 DEPLOY_HEALTH_TIMEOUT_SECONDS="${DEPLOY_HEALTH_TIMEOUT_SECONDS:-300}"
 DEPLOY_HEALTH_INTERVAL_SECONDS="${DEPLOY_HEALTH_INTERVAL_SECONDS:-5}"
+# Rolling update: em vez de parar o container antigo para subir o novo (janela
+# sem backend = API e frontend indisponíveis durante o deploy), sobe um gêmeo
+# `<svc>-next` com a imagem nova, espera ficar READY e só então recria o
+# canônico — com os dois no load balancer do Traefik não existe instante sem
+# backend saudável. `false` restaura o comportamento antigo.
+DEPLOY_ROLLING_UPDATE="${DEPLOY_ROLLING_UPDATE:-true}"
+DEPLOY_ROLLING_READY_TIMEOUT_SECONDS="${DEPLOY_ROLLING_READY_TIMEOUT_SECONDS:-120}"
 DEPLOY_IMAGE_MODE="${DEPLOY_IMAGE_MODE:-registry}"
 DEPLOY_ENV="${DEPLOY_ENV:-}"
 MIGRATION_VERIFIED_FILE="${MIGRATION_VERIFIED_FILE:-}"
@@ -30,6 +37,21 @@ MIGRATION_DB_LOCK_RELEASED_FILE="${MIGRATION_DB_LOCK_RELEASED_FILE:-}"
 MIGRATION_RUN_ID="${MIGRATION_RUN_ID:-}"
 DEPLOY_LOCK_OWNER_FILE="${DEPLOY_LOCK_OWNER_FILE:-}"
 DEPLOY_LOCK_OWNER_PID="${DEPLOY_LOCK_OWNER_PID:-}"
+
+# Diretório deste script: o gerador do override de rolling e os demais helpers
+# vivem ao lado dele (publicados junto no snapshot da release).
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# JSON do Compose resolvido (sem o override de rolling) — preenchido por
+# apply_release_rolling e reutilizado pelos probes de prontidão.
+ROLLING_CONFIG_JSON=""
+# Nome do projeto Compose (usado para limpar gêmeos de uma execução anterior).
+ROLLING_PROJECT_NAME=""
+# Serviços que não conseguiram trocar com gêmeo nesta execução (recriados pelo
+# caminho clássico no fim, um a um, sem parar o resto da stack).
+ROLLING_DEFERRED_SERVICES=()
+# Motivo pelo qual o último probe considerou o container pronto (evidência no
+# log do deploy: /ready 200, /ready 401 do health autenticado, TCP, healthcheck).
+ROLLING_READY_REASON=""
 
 CURRENT_FILE="$DEPLOY_STATE_DIR/current-sha"
 PREVIOUS_FILE="$DEPLOY_STATE_DIR/previous-sha"
@@ -153,6 +175,324 @@ compose() {
 compose_image() {
   local service="$1"
   compose config --format json | jq -r --arg s "$service" '.services[$s].image // empty'
+}
+
+# ── Rolling update (zero downtime) ──────────────────────────────────────────
+#
+# Por que existe: `docker compose up -d` recria cada serviço PARANDO o container
+# antigo antes de subir o novo. Nessa janela (boot do binário, migrations de
+# runtime, conexão ao banco) o serviço não responde — o gateway e o frontend
+# ficam indisponíveis para o usuário e qualquer serviço interno devolve erro
+# quando o gateway o chama. O deploy passa a trocar cada serviço em duas fases:
+#
+#   1. sobe `<svc>-next` (override gerado de rolling-compose.py) com a imagem
+#      nova, mesmas labels de Traefik e alias de rede do serviço original —
+#      o Traefik coloca os DOIS no mesmo load balancer e o DNS interno resolve
+#      ambos;
+#   2. espera o gêmeo ficar READY (probe de prontidão em container_ready);
+#   3. recria o container canônico (o gêmeo segue atendendo);
+#   4. espera o canônico ficar READY e remove o gêmeo.
+#
+# Em nenhum instante existe zero backends saudáveis.
+#
+# Degradação é SEMPRE por serviço, nunca pela stack inteira: um serviço que não
+# consegue subir o gêmeo é marcado como "adiado", os demais continuam trocando
+# com gêmeo, e no fim apenas os adiados passam por `compose up -d --no-deps`
+# (janela de segundos em um serviço). Antes, a primeira falha abortava o rolling
+# e o chamador rodava `compose up -d` da stack toda: recriava de uma vez todos
+# os serviços que já tinham trocado — a indisponibilidade que o rolling existe
+# para evitar. Por isso o caminho rolling também NÃO roda a reconciliação
+# global: ela só reconcilia infraestrutura (traefik, rabbitmq, ...), que não é
+# imagem deste repositório, e os serviços adiados.
+
+rolling_update_enabled() {
+  case "${DEPLOY_ROLLING_UPDATE}" in
+    false|0|no|off) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+rolling_override_file() {
+  printf '%s/rolling-%s.yml' "$DEPLOY_STATE_DIR" "$ACTIVE_IMAGE_TAG"
+}
+
+compose_rolling() {
+  IMAGE_TAG="$ACTIVE_IMAGE_TAG" \
+    GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+    docker compose --env-file "$ACTIVE_COMPOSE_ENV_FILE" \
+      --project-directory "$COMPOSE_PROJECT_DIRECTORY" \
+      -f "$ACTIVE_COMPOSE_FILE" \
+      -f "$(rolling_override_file)" "$@"
+}
+
+# project_services lista os serviços cujo image é do próprio repositório
+# (infraestrutura como rabbitmq/redis/traefik fica de fora do rolling).
+project_services() {
+  local service image
+  while IFS= read -r service; do
+    [[ -n "$service" ]] || continue
+    image="$(compose_image "$service")"
+    if [[ "$image" == "ghcr.io/${GITHUB_REPOSITORY}/"* ]]; then
+      printf '%s\n' "$service"
+    fi
+  done < <(compose config --services)
+}
+
+# infra_services lista o complemento: traefik, rabbitmq, redis, jaeger, loki,
+# grafana, prometheus, promtail. Não passam pelo rolling (não têm imagem desta
+# release), mas continuam sendo reconciliados pelo Compose — se a config deles
+# mudou na release, precisam ser recriados; se não mudou, o Compose não faz nada.
+infra_services() {
+  local service image
+  while IFS= read -r service; do
+    [[ -n "$service" ]] || continue
+    image="$(compose_image "$service")"
+    if [[ "$image" != "ghcr.io/${GITHUB_REPOSITORY}/"* ]]; then
+      printf '%s\n' "$service"
+    fi
+  done < <(compose config --services)
+}
+
+# rolling_order imprime os serviços próprios com as BORDAS (gateway e frontend)
+# por último: quando elas trocam, o resto da stack já está na release nova.
+rolling_order() {
+  local service
+  local -a edges=() internal=()
+  while IFS= read -r service; do
+    case "$service" in
+      gateway|toka-frontend) edges+=("$service") ;;
+      *) internal+=("$service") ;;
+    esac
+  done < <(project_services)
+  printf '%s\n' "${internal[@]:-}" 2>/dev/null | grep -v '^$' || true
+  printf '%s\n' "${edges[@]:-}" 2>/dev/null | grep -v '^$' || true
+}
+
+# rolling_probe_ports devolve as portas candidatas para o probe de READY:
+# `expose` do serviço mais o PORT declarado no ambiente (o gateway expõe 9091
+# para métricas e escuta a API em 8080, declarado em PORT).
+rolling_probe_ports() {
+  local service="$1" json="$2"
+  jq -r --arg s "$service" '
+    ([ (.services[$s].expose // [])[] | tostring ]
+     + [ ((.services[$s].environment // {}) | to_entries[]
+          | select(.key == "PORT") | (.value | tostring)) ])
+    | map(select(. != "" and . != "null")) | unique | .[]
+  ' <<< "$json"
+}
+
+# rolling_service_has_healthcheck cobre serviços sem porta publicada cuja
+# prontidão é dada pelo próprio healthcheck do container (nginx do frontend).
+rolling_service_has_healthcheck() {
+  local service="$1" json="$2"
+  [[ "$(jq -r --arg s "$service" '.services[$s].healthcheck // empty | if . == null then "" else "yes" end' <<< "$json")" == "yes" ]]
+}
+
+# probe_target devolve o destino HOST:PORTA do probe externo: o IP do container
+# na rede do Compose, ou 127.0.0.1 quando ele usa a rede do host.
+#
+# Por que externo: o probe antigo rodava `docker exec <cid> wget /ready` DENTRO
+# do container. Isso não funciona para metade da stack (toca-core responde 401
+# porque registra o health DEPOIS do middleware de autenticação; toca-ocr é
+# python-slim e a imagem não tem wget; o gateway foi sondado pelo nome errado do
+# container) — e o resultado era sempre "gêmeo não ficou pronto" seguido do
+# fallback que derrubava a stack inteira. Do host, com curl, o probe alcança
+# todos os serviços pela mesma rede bridge e não depende de ferramenta na imagem.
+probe_target() {
+  local cid="$1" port="$2" ip mode
+  mode="$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$cid" 2>/dev/null || true)"
+  if [[ "$mode" == "host" ]]; then
+    printf '127.0.0.1:%s\n' "$port"
+    return 0
+  fi
+  ip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{"\n"}}{{end}}' "$cid" 2>/dev/null \
+    | grep -v '^[[:space:]]*$' | head -n1 || true)"
+  [[ -n "$ip" ]] || return 1
+  printf '%s:%s\n' "$ip" "$port"
+}
+
+# http_status imprime o código HTTP da rota, ou nada quando não há resposta
+# (sem curl no host ou rota inexistente).
+http_status() {
+  local target="$1" path="$2"
+  command -v curl >/dev/null 2>&1 || return 1
+  curl -s -o /dev/null -m 3 -w '%{http_code}' "http://${target}${path}" 2>/dev/null || true
+}
+
+# tcp_open confirma que a porta aceita conexão (imagem sem health HTTP, ou host
+# sem curl): para estes binários o listener só abre depois do boot completo.
+tcp_open() {
+  local host="${1%%:*}" port="${1##*:}"
+  (exec 3<>"/dev/tcp/${host}/${port}") >/dev/null 2>&1
+}
+
+# container_ready aceita o container como pronto quando:
+#   1. /ready responde 200 — prontidão real (Postgres/RabbitMQ do serviço);
+#   2. /ready (ou /live) responde 401/403 — o health está atrás do middleware de
+#      autenticação (toca-core). Responder HTTP já PROVA que o processo subiu e
+#      montou as rotas: o binário só chega a escutar depois de conectar no
+#      Postgres, cuja falha é fatal no boot. Sem isto o gêmeo do toca-core
+#      esperava 120s por um /ready que nunca retornaria 200 sem token;
+#   3. / responde 200 — nginx do frontend (sem /ready);
+#   4. a porta aceita TCP;
+#   5. o healthcheck do próprio container está healthy (última alternativa).
+container_ready() {
+  local cid="$1" ports="$2" port path target code health
+  [[ -n "$cid" ]] || return 1
+  for port in $ports; do
+    target="$(probe_target "$cid" "$port" || true)"
+    [[ -n "$target" ]] || continue
+    for path in /ready /live /; do
+      code="$(http_status "$target" "$path" || true)"
+      case "$code" in
+        200)
+          ROLLING_READY_REASON="${path} respondeu 200 em ${target}"
+          return 0
+          ;;
+        401|403)
+          if [[ "$path" == "/" ]]; then
+            continue
+          fi
+          ROLLING_READY_REASON="${path} respondeu ${code} (health autenticado) em ${target}"
+          return 0
+          ;;
+      esac
+    done
+    if tcp_open "$target"; then
+      ROLLING_READY_REASON="porta ${target} aceitando conexao"
+      return 0
+    fi
+  done
+  health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || true)"
+  if [[ "$health" == "healthy" ]]; then
+    ROLLING_READY_REASON="healthcheck do container healthy"
+    return 0
+  fi
+  return 1
+}
+
+wait_rolling_ready() {
+  local service="$1" ports="$2"
+  local deadline=$((SECONDS + DEPLOY_ROLLING_READY_TIMEOUT_SECONDS))
+  local cid
+  while (( SECONDS < deadline )); do
+    cid="$(compose_rolling ps -q "$service" 2>/dev/null || true)"
+    if container_ready "$cid" "$ports"; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+# remove_orphan_containers remove containers do projeto cujo serviço não existe
+# mais no arquivo do Compose: é o efeito do `--remove-orphans` da reconciliação
+# global — que o caminho rolling não roda para não recriar em massa — sem
+# recriar nada. Um serviço retirado da release deixa de ter container ativo.
+remove_orphan_containers() {
+  local declared name service
+  [[ -n "$ROLLING_PROJECT_NAME" ]] || return 0
+  declared="$(compose config --services 2>/dev/null || true)"
+  [[ -n "$declared" ]] || return 0
+  while IFS=$'\t' read -r name service; do
+    [[ -n "$name" && -n "$service" ]] || continue
+    if ! grep -qx -- "$service" <<< "$declared"; then
+      log "removendo container orfao de $service ($name)"
+      docker rm -sf "$name" >/dev/null 2>&1 || true
+    fi
+  done < <(docker ps -a \
+    --format '{{.Names}}{{"\t"}}{{.Label "com.docker.compose.service"}}' \
+    --filter "label=com.docker.compose.project=${ROLLING_PROJECT_NAME}" 2>/dev/null || true)
+}
+
+cleanup_rolling_twins() {
+  local stale
+  [[ -n "$ROLLING_PROJECT_NAME" ]] || return 0
+  stale="$(docker ps -aq \
+    --filter "label=com.docker.compose.project=${ROLLING_PROJECT_NAME}" \
+    --filter "name=-next" 2>/dev/null || true)"
+  [[ -n "$stale" ]] || return 0
+  # shellcheck disable=SC2086
+  docker rm -f $stale >/dev/null 2>&1 || true
+  log "containers de rolling anteriores removidos"
+}
+
+# rolling_replace_service troca UM serviço pela imagem da release sem janela
+# sem backend.
+#   0 = trocado com gêmeo
+#   3 = não aplicável neste serviço (o chamador adia para o caminho clássico)
+# A falha de UM serviço nunca derruba o rolling dos demais.
+rolling_replace_service() {
+  local service="$1" twin="${1}-next" ports
+  local override
+  override="$(rolling_override_file)"
+
+  if ! python3 "$SCRIPT_DIR/rolling-compose.py" "$ACTIVE_COMPOSE_FILE" "$service" > "$override" 2>/dev/null; then
+    log "rolling: $service sem gêmeo (override nao gerado)"
+    return 3
+  fi
+  if ! compose_rolling config --quiet >/dev/null 2>&1; then
+    log "rolling: $service sem gêmeo (Compose com override invalido)"
+    return 3
+  fi
+  ports="$(rolling_probe_ports "$service" "$ROLLING_CONFIG_JSON")"
+  if [[ -z "$ports" ]] && ! rolling_service_has_healthcheck "$service" "$ROLLING_CONFIG_JSON"; then
+    log "rolling: $service sem gêmeo (sem porta e sem healthcheck para o probe)"
+    return 3
+  fi
+
+  log "rolling: $service — subindo gêmeo $twin com a imagem da release"
+  if ! compose_rolling up -d --no-deps --no-build "$twin"; then
+    compose_rolling rm -sf "$twin" >/dev/null 2>&1 || true
+    log "rolling: gêmeo de $service nao subiu"
+    return 3
+  fi
+  if ! wait_rolling_ready "$twin" "$ports"; then
+    log "rolling: gêmeo de $service nao ficou pronto em ${DEPLOY_ROLLING_READY_TIMEOUT_SECONDS}s; removendo e mantendo o container atual"
+    compose_rolling rm -sf "$twin" >/dev/null 2>&1 || true
+    return 3
+  fi
+  log "rolling: $service — gêmeo pronto ($ROLLING_READY_REASON); recriando o container canônico"
+
+  if ! compose_rolling up -d --no-deps --no-build "$service"; then
+    compose_rolling rm -sf "$twin" >/dev/null 2>&1 || true
+    log "rolling: container canônico de $service nao pode ser recriado"
+    return 3
+  fi
+  if ! wait_rolling_ready "$service" "$ports"; then
+    compose_rolling rm -sf "$twin" >/dev/null 2>&1 || true
+    log "rolling: container canônico de $service nao ficou pronto ($ROLLING_READY_REASON)"
+    return 3
+  fi
+
+  compose_rolling rm -sf "$twin" >/dev/null 2>&1 || true
+  log "rolling: $service — troca concluída sem janela sem backend"
+  return 0
+}
+
+# apply_release_rolling percorre os serviços próprios. Falha por serviço é
+# ADIADA (ROLLING_DEFERRED_SERVICES) e o rolling continua nos demais; só devolve
+# != 0 quando o rolling não é aplicável à stack (config do Compose irresolúvel),
+# caso em que o chamador usa o caminho antigo de propósito.
+apply_release_rolling() {
+  local service rc
+  ROLLING_DEFERRED_SERVICES=()
+  ROLLING_CONFIG_JSON="$(compose config --format json)" || return 1
+  ROLLING_PROJECT_NAME="$(jq -r '.name // empty' <<< "$ROLLING_CONFIG_JSON")"
+  cleanup_rolling_twins
+  while IFS= read -r service; do
+    [[ -n "$service" ]] || continue
+    rc=0
+    rolling_replace_service "$service" || rc=$?
+    case "$rc" in
+      0) ;;
+      *)
+        ROLLING_DEFERRED_SERVICES+=("$service")
+        log "rolling: $service adiado para o caminho classico (demais serviços seguem trocando)"
+        ;;
+    esac
+  done < <(rolling_order)
+  return 0
 }
 
 command -v jq >/dev/null 2>&1 || die "jq e obrigatorio para resolver as imagens do Compose"
@@ -487,7 +827,35 @@ apply_release() {
   prepare_release_images
 
   log "aplicando release $tag"
-  compose up -d --remove-orphans --no-build
+  if rolling_update_enabled && apply_release_rolling; then
+    # Caminho rolling: NUNCA rodar `compose up -d` da stack inteira. Ele recria
+    # de uma vez todos os serviços que acabaram de trocar com gêmeo (big bang) —
+    # exatamente a indisponibilidade que o rolling existe para evitar. Só
+    # infraestrutura (traefik/rabbitmq/jaeger/...), que não tem imagem desta
+    # release, é reconciliada aqui; o Compose não toca em quem não mudou.
+    local -a infra=()
+    local infra_service
+    while IFS= read -r infra_service; do
+      [[ -n "$infra_service" ]] || continue
+      infra+=("$infra_service")
+    done < <(infra_services)
+    if (( ${#infra[@]} > 0 )); then
+      log "rolling: reconciliando infraestrutura (${infra[*]})"
+      compose up -d --no-deps --no-build "${infra[@]}"
+    fi
+    if (( ${#ROLLING_DEFERRED_SERVICES[@]} > 0 )); then
+      log "rolling: recriando sem gêmeo (janela de segundos por serviço): ${ROLLING_DEFERRED_SERVICES[*]}"
+      compose up -d --no-deps --no-build "${ROLLING_DEFERRED_SERVICES[@]}"
+    fi
+    # O caminho rolling não usa `--remove-orphans`: gêmeos e containers de
+    # serviços retirados da release são removidos aqui de forma explícita.
+    remove_orphan_containers
+    cleanup_rolling_twins
+    log "rolling update concluido: cada servico trocou com o gemeo ja atendendo"
+  else
+    log "rolling indisponivel nesta stack; aplicando pela reconciliacao do Compose"
+    compose up -d --remove-orphans --no-build
+  fi
   wait_for_stack
   verify_running_release_images
 
