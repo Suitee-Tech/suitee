@@ -91,6 +91,23 @@ export function Leads() {
   const canSeeShared = !permissionsLoading && can("shared_content:read");
   const [sharedTab, setSharedTab] = useState<"todos" | "compartilhados">("todos");
 
+  // No mobile o painel de busca/filtros fica recolhido: sem isso o cabeçalho
+  // consumia ~40% da tela antes de qualquer conteúdo. `mobilePanel` guarda qual
+  // dos dois botões de ícone abriu o painel (o de busca também foca o campo).
+  // Em ≥sm o painel é sempre visível e os botões somem.
+  const [mobilePanel, setMobilePanel] = useState<"search" | "filters" | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (mobilePanel === "search") searchInputRef.current?.focus();
+  }, [mobilePanel]);
+
+  const activeFilterCount =
+    (statusFilter !== "Todos" ? 1 : 0) +
+    (leadTypeFilter !== "Todos" ? 1 : 0) +
+    (isClientFilter !== "Todos" ? 1 : 0) +
+    (canSeeShared && sharedTab !== "todos" ? 1 : 0);
+
   const [isNewLeadModalOpen, setIsNewLeadModalOpen] = useState(false);
   const [isRouletteModalOpen, setIsRouletteModalOpen] = useState(false);
   const [isCaptacaoWizardOpen, setIsCaptacaoWizardOpen] = useState(false);
@@ -225,6 +242,45 @@ export function Leads() {
                 </button>
               </div>
 
+              {/* Mobile: busca e filtros recolhidos atrás de ícones. O estado
+                  ativo continua visível (ponto no ícone de busca e contador no
+                  de filtros) para ninguém ficar com uma lista filtrada sem
+                  saber. Em ≥sm os dois botões desaparecem. */}
+              <div className="flex items-center gap-1 sm:hidden">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={() => setMobilePanel((prev) => (prev === "search" ? null : "search"))}
+                  aria-expanded={mobilePanel !== null}
+                  aria-controls="leads-search-filters"
+                  aria-label={searchTerm ? `Buscar leads (busca ativa: ${searchTerm})` : "Buscar leads"}
+                  className={clsx("relative", (mobilePanel === "search" || searchTerm) && "border-primary-600 text-primary-700")}
+                >
+                  <Search className="w-4 h-4" aria-hidden="true" />
+                  {searchTerm && (
+                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-primary-600 border-2 border-card" aria-hidden="true" />
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  onClick={() => setMobilePanel((prev) => (prev === "filters" ? null : "filters"))}
+                  aria-expanded={mobilePanel !== null}
+                  aria-controls="leads-search-filters"
+                  aria-label={activeFilterCount > 0 ? `Filtrar leads (${activeFilterCount} ${activeFilterCount === 1 ? "filtro ativo" : "filtros ativos"})` : "Filtrar leads"}
+                  className={clsx("relative", (mobilePanel === "filters" || activeFilterCount > 0) && "border-primary-600 text-primary-700")}
+                >
+                  <Filter className="w-4 h-4" aria-hidden="true" />
+                  {activeFilterCount > 0 && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full bg-primary-600 text-primary-foreground text-micro font-bold flex items-center justify-center border-2 border-card" aria-hidden="true">
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </Button>
+              </div>
+
               <div className="h-6 w-px bg-muted-foreground/30 hidden sm:block"></div>
 
               <Can permission="leads:import_export">
@@ -275,10 +331,20 @@ export function Leads() {
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 items-center bg-muted p-3 rounded-lg border border-border">
+          <div
+            id="leads-search-filters"
+            className={clsx(
+              "gap-3 items-center bg-muted p-3 rounded-lg border border-border",
+              // Mobile: só renderiza quando um dos ícones abre o painel.
+              // ≥sm: sempre visível (layout atual, sem botões de ícone).
+              mobilePanel ? "flex flex-col" : "hidden",
+              "sm:flex sm:flex-row",
+            )}
+          >
             <div className="relative flex-1 w-full">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <input
+                ref={searchInputRef}
                 type="text"
                 placeholder="Buscar por nome, email, telefone ou imóvel..."
                 value={searchTerm}

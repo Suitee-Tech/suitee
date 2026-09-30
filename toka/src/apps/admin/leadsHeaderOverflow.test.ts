@@ -30,3 +30,30 @@ describe("cabeçalho de Leads no mobile", () => {
     ).toBe(true);
   });
 });
+
+// O painel de busca/filtros ocupava ~40% da tela do celular antes de qualquer
+// conteúdo. Ele passa a ficar recolhido atrás de dois ícones no mobile e segue
+// sempre visível em ≥sm (onde há largura de sobra).
+describe("busca e filtros recolhidos no mobile", () => {
+  it("o painel é controlado pelo estado mobilePanel e tem id para o aria-controls", () => {
+    expect(source.includes('id="leads-search-filters"')).toBe(true);
+    expect(
+      source.includes('mobilePanel ? "flex flex-col" : "hidden"'),
+      "o painel de busca/filtros deixou de ser recolhível no mobile",
+    ).toBe(true);
+  });
+
+  it("os dois botões de ícone existem, só no mobile, e apontam para o painel", () => {
+    const toggles = source.match(/aria-controls="leads-search-filters"/g) ?? [];
+    expect(toggles.length).toBe(2);
+    expect(source.includes('prev === "search" ? null : "search"')).toBe(true);
+    expect(source.includes('prev === "filters" ? null : "filters"')).toBe(true);
+  });
+
+  it("o estado ativo continua visível com o painel fechado (ponto e contador)", () => {
+    // Busca ativa → ponto no ícone; filtros ativos → contador com o total.
+    expect(source.includes("activeFilterCount > 0 && (")).toBe(true);
+    expect(source.includes("activeFilterCount > 0 ? `Filtrar leads")).toBe(true);
+    expect(source.includes("{searchTerm && (")).toBe(true);
+  });
+});
