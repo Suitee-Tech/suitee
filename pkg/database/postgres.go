@@ -462,6 +462,15 @@ func (p *PostgresDB) RunInTx(ctx context.Context, fn func(tx *sqlx.Tx) error) er
 	if tx := TxFromCtx(ctx); tx != nil {
 		return fn(tx)
 	}
+	// Contexto marcado com WithServiceScope (consumidores de evento, workers):
+	// a transação tem de abrir no pool service-role. Abrindo no pool de
+	// aplicação, a RLS bloqueia o UPDATE (0 linhas → ErrConcurrentModification)
+	// e, pior, qualquer acesso ctx-based dentro do callback escaparia da
+	// transação e iria para o pool de serviço, commitando fora dela — atomicidade
+	// só no nome. Com a transação de serviço, negócio + outbox caem juntos.
+	if ServiceScopeFromCtx(ctx) && p != nil && p.serviceDB != nil && p.serviceRoleBypassesRLS {
+		return runInSQLXTx(ctx, p.serviceDB, fn)
+	}
 	return runInSQLXTx(ctx, p.DB, fn)
 }
 

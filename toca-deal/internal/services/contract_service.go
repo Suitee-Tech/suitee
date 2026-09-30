@@ -1504,6 +1504,22 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 	// stale ("Pendente" while the contract is SIGNED). This makes redelivery
 	// of envelope_finished a free recovery path for the projection.
 	if c.Status == contract.StatusSigned {
+		// Backfill do vínculo com o envelope: o contrato pode ter chegado a
+		// SIGNED por outro caminho (ex.: operador marcou/reconciliou antes deste
+		// evento) e ficaria sem `external_envelope_id` para sempre, porque o
+		// caminho idempotente abaixo não reescreve o registro. Sem o vínculo,
+		// toda correlação futura depende de um lookup HTTP e a regra "tentativa
+		// anterior não destrava um novo envio" perde a referência local.
+		if c.ExternalEnvelopeID == "" && externalEnvelopeID != "" {
+			copy := *c
+			copy.Signatories = append([]contract.Signatory(nil), c.Signatories...)
+			copy.ExternalEnvelopeID = externalEnvelopeID
+			copy.UpdatedAt = time.Now()
+			if err := s.contractRepo.Update(ctx, &copy); err != nil {
+				return nil, err
+			}
+			c = &copy
+		}
 		if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
 			return nil, err
 		}
