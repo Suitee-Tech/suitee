@@ -41,6 +41,13 @@ const ALICE_BROKER = {
 
 // Bootstrap auth + permissões.
 async function mockAuthBoot(page: Page) {
+  // A borda de sessão do app só tenta restaurar a sessão (`POST /auth/refresh`)
+  // quando `hasSessionHint()` é verdadeiro, ou seja, quando já houve login nesta
+  // origem. Sem este marcador o boot mostra o formulário de login e nenhum dos
+  // mocks abaixo é usado — era o que deixava a suíte inteira deste arquivo
+  // falhando em `gotoLeads`. É o mesmo `addInitScript` das outras suítes
+  // determinísticas (settings-consistency, partnership-agreements, …).
+  await page.addInitScript(() => window.localStorage.setItem('auth_has_session', '1'));
   await page.route(/\/api\/v1\/auth\/refresh\b.*/, (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { access_token: 'fake' } }) }),
   );
@@ -428,6 +435,90 @@ test.describe('Novo Lead — Navegação interna', () => {
   });
 });
 
+// ──────────────────────────────────────────────────────────────────────────
+// Mobile (390×844): no painel de Novo Lead o formulário é mais alto que a tela.
+// As ações principais ("Criar Lead" / "Cancelar") ficavam inalcançáveis por
+// duas somas de altura:
+//   1. o conteúdo do painel era `h-full` — 100% do PAINEL, não do espaço que
+//      sobra abaixo do header — então header + conteúdo passava da altura e o
+//      excesso era recortado pelo `overflow-hidden` do painel (as ações eram o
+//      último item do conteúdo rolável, junto com o resto do recorte);
+//   2. `height: 100%` num elemento `position: fixed` mede a viewport GRANDE do
+//      mobile (a faixa atrás da barra do navegador entra na conta).
+//
+// O invariante aqui é o que o usuário sente: com o painel aberto, o rodapé de
+// ações está DENTRO da área visível e NÃO se move quando o formulário rola —
+// a ação principal não pode depender do scroll do formulário.
+test.describe('Novo Lead — painel no mobile', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  const VIEWPORT = { width: 390, height: 844 };
+
+  async function openBuyerPanel(page: Page) {
+    await gotoLeads(page);
+    await openNewLeadPanel(page);
+    await page.getByRole('button', { name: /Compra e venda/ }).click();
+  }
+
+  function insideViewport(box: { y: number; height: number } | null, label: string) {
+    expect(box, `${label} não foi renderizado`).not.toBeNull();
+    const { y, height } = box!;
+    expect(
+      y >= 0 && y + height <= VIEWPORT.height + 1,
+      `${label} fora da área visível (y=${Math.round(y)}, altura=${Math.round(height)}, viewport=${VIEWPORT.height})`,
+    ).toBe(true);
+  }
+
+  test('as ações ficam na área visível e não se movem com o scroll do formulário', async ({ page }) => {
+    await openBuyerPanel(page);
+
+    const cancelar = page.getByRole('button', { name: 'Cancelar' });
+    const criar = page.getByRole('button', { name: 'Criar Lead' });
+    await expect(criar).toBeVisible();
+
+    insideViewport(await criar.boundingBox(), '"Criar Lead"');
+    insideViewport(await cancelar.boundingBox(), '"Cancelar"');
+
+    // O painel em si não pode passar da viewport (é ele que recorta o conteúdo
+    // que não couber).
+    const panel = page.locator('[role="dialog"]').first();
+    const panelBox = await panel.boundingBox();
+    expect(panelBox, 'o painel não foi renderizado').not.toBeNull();
+    expect(
+      panelBox!.height,
+      'o painel é mais alto que a viewport (o que sobra é recortado e inalcançável)',
+    ).toBeLessThanOrEqual(VIEWPORT.height + 1);
+
+    const before = await criar.boundingBox();
+
+    // Rola a área do formulário até o fim: se as ações estivessem dentro dela
+    // (como antes), o botão sairia do lugar — e no painel recortado, da tela.
+    const scroller = page.locator('[role="dialog"] .overflow-y-auto').first();
+    await scroller.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+
+    const after = await criar.boundingBox();
+    expect(after, '"Criar Lead" sumiu depois de rolar o formulário').not.toBeNull();
+    expect(
+      Math.abs(after!.y - before!.y) <= 1,
+      `"Criar Lead" se moveu com o scroll do formulário (y ${Math.round(before!.y)} → ${Math.round(after!.y)}): a ação voltou para dentro da área rolável`,
+    ).toBe(true);
+    insideViewport(after, '"Criar Lead" (formulário rolado até o fim)');
+  });
+
+  test('a ação principal no mobile submete o lead', async ({ page }) => {
+    const captured = await captureLeadCreate(page, { kind: 'success' });
+    await openBuyerPanel(page);
+    await fillRequiredFields(page, { name: 'Cliente Mobile' });
+    await page.getByRole('button', { name: 'Criar Lead' }).click();
+    await expect(page.getByText('Lead "Cliente Mobile" criado com sucesso!')).toBeVisible();
+    expect(captured.method).toBe('POST');
+    expect(captured.payload?.name).toBe('Cliente Mobile');
+  });
+});
+
+//
 // ──────────────────────────────────────────────────────────────────────────
 // Modo noturno — seta dos <select> crus.
 //
