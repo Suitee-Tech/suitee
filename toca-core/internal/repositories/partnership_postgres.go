@@ -29,7 +29,7 @@ const partnershipProjection = `metadata || jsonb_build_object('companies', jsonb
  requester_id::text, (SELECT jsonb_build_object('id',a.id,'name',a.metadata#>>'{Company,Name}','tax_id',a.metadata#>>'{Company,TaxID}','city',a.metadata#>>'{Company,Address,city}','state',a.metadata#>>'{Company,Address,state}','active',a.metadata#>'{Company,IsActive}') FROM toca_auth.accounts a WHERE a.id=requester_id),
  target_id::text, (SELECT jsonb_build_object('id',a.id,'name',a.metadata#>>'{Company,Name}','tax_id',a.metadata#>>'{Company,TaxID}','city',a.metadata#>>'{Company,Address,city}','state',a.metadata#>>'{Company,Address,state}','active',a.metadata#>'{Company,IsActive}') FROM toca_auth.accounts a WHERE a.id=target_id)))`
 
-func enqueuePartnership(ctx context.Context, tx *sqlx.Tx, p *partnership.Partnership) error {
+func enqueuePartnership(ctx context.Context, db *database.PostgresDB, tx *sqlx.Tx, p *partnership.Partnership) error {
 	var evt events.Event
 	switch p.EventAction {
 	case "invited":
@@ -37,12 +37,14 @@ func enqueuePartnership(ctx context.Context, tx *sqlx.Tx, p *partnership.Partner
 	case "accepted":
 		evt = contracts.PartnershipAcceptedEvent{Data: contracts.PartnershipAcceptedEventPayload{PartnershipID: p.ID, RequesterID: p.RequesterID, TargetID: p.TargetID, Type: string(p.Type), AcceptedAt: p.UpdatedAt.UTC().Format(time.RFC3339)}}
 	}
+	// EnqueueOutboxInTxService roteia a linha do outbox para o pool de serviço
+	// (events.outbox_events é deny-by-default no pool de aplicação).
 	if evt != nil {
-		if _, err := events.EnqueueOutboxInTx(ctx, tx, evt); err != nil {
+		if _, err := events.EnqueueOutboxInTxService(ctx, tx, db, evt); err != nil {
 			return err
 		}
 	}
-	_, err := events.EnqueueOutboxInTx(ctx, tx, contracts.PartnershipChangedEvent{ID: uuid.NewString(), Data: map[string]interface{}{"partnership_id": p.ID, "requester_id": p.RequesterID, "target_id": p.TargetID, "version": p.Version}})
+	_, err := events.EnqueueOutboxInTxService(ctx, tx, db, contracts.PartnershipChangedEvent{ID: uuid.NewString(), Data: map[string]interface{}{"partnership_id": p.ID, "requester_id": p.RequesterID, "target_id": p.TargetID, "version": p.Version}})
 	return err
 }
 func (r *partnershipPostgresRepository) Create(ctx context.Context, p *partnership.Partnership) error {
@@ -71,7 +73,7 @@ func (r *partnershipPostgresRepository) Create(ctx context.Context, p *partnersh
 		if _, err := tx.ExecContext(ctx, `INSERT INTO core.partnerships(id,requester_id,target_id,status,metadata) VALUES($1,$2,$3,$4,$5)`, p.ID, p.RequesterID, p.TargetID, p.Status, string(metadata)); err != nil {
 			return err
 		}
-		return enqueuePartnership(ctx, tx, p)
+		return enqueuePartnership(ctx, r.db, tx, p)
 	})
 }
 
@@ -228,7 +230,7 @@ func (r *partnershipPostgresRepository) Update(ctx context.Context, actor string
 		if n != 1 {
 			return partnership.ErrConflict
 		}
-		return enqueuePartnership(ctx, tx, p)
+		return enqueuePartnership(ctx, r.db, tx, p)
 	})
 }
 

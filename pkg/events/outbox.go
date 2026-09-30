@@ -9,6 +9,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	pkgctx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/metrics"
 )
 
@@ -91,11 +92,26 @@ func (b *RabbitMQEventBus) EnqueueOutboxInTx(ctx context.Context, tx *sqlx.Tx, e
 	if b == nil {
 		return "", fmt.Errorf("event bus is nil")
 	}
-	return EnqueueOutboxInTx(ctx, tx, event)
+	return EnqueueOutboxInTxService(ctx, tx, b.pgDB, event)
 }
+
+// outboxInsertQuery é o INSERT canônico em events.outbox_events — usado tanto
+// pelo caminho in-tx (pool de serviço) quanto pelo caminho adiado pós-commit.
+const outboxInsertQuery = `
+	INSERT INTO events.outbox_events (tenant_id, event_name, payload, status)
+	VALUES ($1, $2, $3, 'PENDING')
+	RETURNING id
+`
 
 // EnqueueOutboxInTx persists an event even when a broker connection is offline.
 // Only a database transaction is required; the drainer delivers it later.
+//
+// ATENÇÃO RLS: events.outbox_events é deny-by-default para roles sem
+// BYPASSRLS (ver .no-rls-allowlist.txt). Esta função escreve NA transação
+// recebida e por isso só é segura quando o caller já está numa transação do
+// pool de serviço (RunInServiceContext). Para transações do pool de aplicação,
+// use EnqueueOutboxInTxService, que adia a escrita para depois do commit via
+// pool de serviço.
 func EnqueueOutboxInTx(ctx context.Context, tx *sqlx.Tx, event Event) (string, error) {
 	if tx == nil {
 		return "", fmt.Errorf("transaction is nil; use EnqueueOutbox for non-tx callers")
@@ -111,22 +127,77 @@ func EnqueueOutboxInTx(ctx context.Context, tx *sqlx.Tx, event Event) (string, e
 
 	tenantID := tenantIDForOutbox(ctx, event)
 
-	query := `
-		INSERT INTO events.outbox_events (tenant_id, event_name, payload, status)
-		VALUES ($1, $2, $3, 'PENDING')
-		RETURNING id
-	`
-
 	var msgID string
 	var tid interface{} = nil
 	if tenantID != "" {
 		tid = tenantID
 	}
-	if err := tx.QueryRowContext(ctx, query, tid, event.Name(), string(payloadBytes)).Scan(&msgID); err != nil {
+	if err := tx.QueryRowContext(ctx, outboxInsertQuery, tid, event.Name(), string(payloadBytes)).Scan(&msgID); err != nil {
 		return "", fmt.Errorf("failed to insert outbox event in tx: %w", err)
 	}
 	return msgID, nil
 }
+
+// EnqueueOutboxInTxService enfileira o evento de forma atômica com a escrita
+// de negócio que compartilha a transação `tx`, escrevendo a linha do outbox no
+// pool CORRETO sob o modelo de RLS da plataforma:
+//
+//   - transação do pool de serviço (RunInServiceContext): o INSERT entra na
+//     própria transação — atômico e sem RLS (BYPASSRLS);
+//   - transação do pool de aplicação (RunInTx): events.outbox_events é
+//     deny-by-default, então o INSERT é ADIADO para imediatamente depois do
+//     commit e executado pelo pool de serviço. Rollback descarta o callback —
+//     a semântica "sem ghost events, sem missed events" é preservada, com a
+//     única janela de risco sendo uma queda do processo entre commit e insert
+//     (a mesma degradação documentada de PublishReliable).
+//   - transação não gerenciada (sem registro de commit): mantém o write in-tx
+//     legado (testes sem RLS).
+func EnqueueOutboxInTxService(ctx context.Context, tx *sqlx.Tx, db *database.PostgresDB, event Event) (string, error) {
+	if tx == nil {
+		return "", fmt.Errorf("transaction is nil; use EnqueueOutbox for non-tx callers")
+	}
+	if event == nil {
+		return "", fmt.Errorf("event is nil")
+	}
+	if db == nil || db.ServicePool == nil {
+		return EnqueueOutboxInTx(ctx, tx, event)
+	}
+
+	// Transação do pool de serviço: write in-tx direto.
+	if database.ServiceTxFromCtx(ctx) {
+		return EnqueueOutboxInTx(ctx, tx, event)
+	}
+
+	payloadBytes, err := json.Marshal(event.Payload())
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal event payload: %w", err)
+	}
+	tenantID := tenantIDForOutbox(ctx, event)
+
+	if database.DeferTxUntilCommit(tx, func() {
+		actx, cancel := context.WithTimeout(context.Background(), postCommitOutboxTimeout)
+		defer cancel()
+		var tid interface{} = nil
+		if tenantID != "" {
+			tid = tenantID
+		}
+		var msgID string
+		if err := db.ServicePool.QueryRow(actx, outboxInsertQuery, tid, event.Name(), string(payloadBytes)).Scan(&msgID); err != nil {
+			log.Printf("outbox deferred insert failed after commit (event=%s): %v", event.Name(), err)
+		}
+	}) {
+		// Enfileirado: a linha entra no pool de serviço logo após o commit.
+		return "", nil
+	}
+
+	// Transação fora do registro gerenciado (ex.: testes): comportamento legado.
+	return EnqueueOutboxInTx(ctx, tx, event)
+}
+
+// postCommitOutboxTimeout limita o insert adiado do outbox: o commit já
+// aconteceu, então uma indisponibilidade do pool de serviço não pode pendurar
+// a resposta do caller indefinidamente.
+const postCommitOutboxTimeout = 5 * time.Second
 
 // tenantIDForOutbox extracts the tenant id used for the outbox row,
 // preferring the context value over the payload's tenant_id field. Kept
@@ -151,28 +222,16 @@ func (b *RabbitMQEventBus) EnqueueOutbox(ctx context.Context, event Event) (stri
 	if event == nil {
 		return "", fmt.Errorf("event is nil")
 	}
+	if b.pgDB.ServicePool == nil {
+		return "", fmt.Errorf("outbox service pool is not configured")
+	}
 
 	payloadBytes, err := json.Marshal(event.Payload())
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal event payload: %w", err)
 	}
 
-	var tenantID string
-	if tid, err := pkgctx.GetTenantID(ctx); err == nil && tid != "" {
-		tenantID = tid
-	} else {
-		if payloadMap, ok := event.Payload().(map[string]interface{}); ok {
-			if tid, ok := payloadMap["tenant_id"].(string); ok {
-				tenantID = tid
-			}
-		}
-	}
-
-	query := `
-		INSERT INTO events.outbox_events (tenant_id, event_name, payload, status)
-		VALUES ($1, $2, $3, 'PENDING')
-		RETURNING id
-	`
+	tenantID := tenantIDForOutbox(ctx, event)
 
 	var msgID string
 	var tid interface{} = nil
@@ -180,7 +239,10 @@ func (b *RabbitMQEventBus) EnqueueOutbox(ctx context.Context, event Event) (stri
 		tid = tenantID
 	}
 
-	err = b.pgDB.QueryRowContext(ctx, query, tid, event.Name(), string(payloadBytes)).Scan(&msgID)
+	// RLS: events.outbox_events é deny-by-default para roles sem BYPASSRLS —
+	// a escrita do outbox SEMPRE sai pelo pool de serviço (ver
+	// .no-rls-allowlist.txt), nunca pelo pool de aplicação.
+	err = b.pgDB.ServicePool.QueryRow(ctx, outboxInsertQuery, tid, event.Name(), string(payloadBytes)).Scan(&msgID)
 	if err != nil {
 		return "", fmt.Errorf("failed to insert outbox event: %w", err)
 	}
