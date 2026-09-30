@@ -628,6 +628,41 @@ func (p *PostgresDB) QueryRow(ctx context.Context, query string, args ...any) *s
 	return p.DB.QueryRowContext(ctx, query, args...)
 }
 
+// ── Variantes ...Context (tx-aware) ────────────────────────────────
+//
+// ATENÇÃO: `PostgresDB` embute `*sqlx.DB`, então `QueryContext`,
+// `QueryRowContext` e `ExecContext` eram os métodos PROMOVIDOS do pool de
+// APLICAÇÃO: participavam da transação do ctx apenas por acidente — nunca.
+// Medido no beta em 2026-09-30: dentro de `RunInServiceContext` a sessão
+// continuava `toca_app` (40 linhas visíveis no pool de serviço contra 0 dentro
+// da transação), e o portal do cliente lia "nada" com a transação de serviço
+// parecendo bem-sucedida. Os repositórios escrevem `r.db.QueryRowContext(ctx,
+// ...)`, então sem estas três declarações a transação de serviço era decorativa.
+
+// QueryContext runs a multi-row query using the transaction in ctx (if any).
+func (p *PostgresDB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if tx := TxFromCtx(ctx); tx != nil {
+		return tx.QueryContext(ctx, query, args...)
+	}
+	return p.DB.QueryContext(ctx, query, args...)
+}
+
+// QueryRowContext returns a single row using the transaction in ctx (if any).
+func (p *PostgresDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if tx := TxFromCtx(ctx); tx != nil {
+		return tx.QueryRowContext(ctx, query, args...)
+	}
+	return p.DB.QueryRowContext(ctx, query, args...)
+}
+
+// ExecContext runs a statement using the transaction in ctx (if any).
+func (p *PostgresDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if tx := TxFromCtx(ctx); tx != nil {
+		return tx.ExecContext(ctx, query, args...)
+	}
+	return p.DB.ExecContext(ctx, query, args...)
+}
+
 // Query runs a multi-row query using the transaction in ctx (if any).
 func (p *PostgresDB) Query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	if tx := TxFromCtx(ctx); tx != nil {
