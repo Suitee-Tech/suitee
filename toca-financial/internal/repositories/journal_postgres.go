@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 )
@@ -34,12 +36,19 @@ func (r *journalPostgresRepository) Create(ctx context.Context, entry *journal.E
 	          WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
 	          DO NOTHING
 	          RETURNING created_at, updated_at`
-	row := r.db.QueryRow(ctx, query, entry.ID, entry.TenantID, string(metadata), entry.CreatedAt, entry.UpdatedAt)
-	if err := row.Scan(&entry.CreatedAt, &entry.UpdatedAt); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+	var scanErr error
+	if tx := serviceTx(ctx); tx != nil {
+		scanErr = tx.QueryRowContext(ctx, query, entry.ID, entry.TenantID, string(metadata), entry.CreatedAt, entry.UpdatedAt).
+			Scan(&entry.CreatedAt, &entry.UpdatedAt)
+	} else {
+		scanErr = r.db.QueryServiceRow(ctx, query, entry.ID, entry.TenantID, string(metadata), entry.CreatedAt, entry.UpdatedAt).
+			Scan(&entry.CreatedAt, &entry.UpdatedAt)
+	}
+	if scanErr != nil {
+		if errors.Is(scanErr, sql.ErrNoRows) || errors.Is(scanErr, pgx.ErrNoRows) {
 			return journal.ErrEntryAlreadyExists
 		}
-		return err
+		return scanErr
 	}
 	return nil
 }
@@ -89,7 +98,7 @@ func (r *journalPostgresRepository) UpdateStatus(ctx context.Context, entry *jou
 	if !expected.IsZero() {
 		expectedStr = expected.UTC().Format(time.RFC3339Nano)
 	}
-	result, err := r.db.Exec(ctx, `
+	query := `
 		UPDATE financial.journal_entries
 		SET metadata = $1, updated_at = $2
 		WHERE id = $3
@@ -99,15 +108,49 @@ func (r *journalPostgresRepository) UpdateStatus(ctx context.Context, entry *jou
 			NULLIF(metadata->>'updated_at', '')::timestamptz = NULLIF($5, '')::timestamptz
 			OR ($6 AND NOT (metadata ? 'updated_at'))
 		  )
-	`, string(metadata), entry.UpdatedAt, entry.ID, entry.TenantID, expectedStr, expected.IsZero())
-	if err != nil {
-		return false, err
-	}
-	rows, err := result.RowsAffected()
-	if err != nil {
-		return false, err
+	`
+	args := []any{string(metadata), entry.UpdatedAt, entry.ID, entry.TenantID, expectedStr, expected.IsZero()}
+	var rows int64
+	if tx := serviceTx(ctx); tx != nil {
+		result, execErr := tx.ExecContext(ctx, query, args...)
+		if execErr != nil {
+			return false, execErr
+		}
+		affected, affectedErr := result.RowsAffected()
+		if affectedErr != nil {
+			return false, affectedErr
+		}
+		rows = affected
+	} else {
+		tag, execErr := r.db.ExecServiceRows(ctx, query, args...)
+		if execErr != nil {
+			return false, execErr
+		}
+		rows = tag.RowsAffected()
 	}
 	return rows == 1, nil
+}
+
+// serviceTx devolve a transação do contexto quando ela é do pool de SERVIÇO.
+//
+// O ledger é append-only por decisão de schema: a migration 20260822123000
+// dropou as policies de escrita e revogou INSERT/UPDATE/DELETE de
+// authenticated/anon, então o pool de aplicação não consegue gravar nesta
+// tabela (SQLSTATE 42501). Quem grava é o escritor privilegiado:
+//
+//   - transação de serviço no contexto (consumidores de evento rodam em
+//     RunInServiceContext) → participa dela, mantendo ledger + comissão atômicos;
+//   - fora disso (requisição de usuário, backfill) → o caller usa o pool de
+//     serviço direto nos métodos abaixo.
+//
+// Uma transação do pool de APLICAÇÃO não serve: ela não tem permissão de
+// escrita aqui, então é ignorada de propósito (o write sai pelo pool de
+// serviço, fora daquela transação).
+func serviceTx(ctx context.Context) *sqlx.Tx {
+	if !database.ServiceTxFromCtx(ctx) {
+		return nil
+	}
+	return database.TxFromCtx(ctx)
 }
 
 func (r *journalPostgresRepository) AccountBalance(ctx context.Context, tenantID string, account journal.Account) (int64, error) {
