@@ -66,7 +66,11 @@ interface CommissionSplitCardProps {
 
 export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: CommissionSplitCardProps) {
   const can = useCan();
-  const canEdit = can("deals:write") && !locked;
+  // A comissão do negócio é decisão de gestão: admin, gestor, operações e
+  // financeiro (`commissions:write`). Antes o gate era `deals:write`, que o
+  // corretor tem — ele conseguia editar o próprio percentual na esteira.
+  // O backend exige a MESMA permissão no PUT/POST das participações.
+  const canEdit = can("commissions:write") && !locked;
   const { updateBrokerParticipations } = useDealsContext();
 
   // ── Parametrização unificada do backend ──────────────────────────

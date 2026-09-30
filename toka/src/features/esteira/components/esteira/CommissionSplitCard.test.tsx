@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   updateBrokerParticipations: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  allowedPermissions: new Set<string>(["deals:write", "commissions:write", "finance:read"]),
 }));
 
 vi.mock("../../../../shared/services/commissionRules.service", () => ({
@@ -46,7 +47,7 @@ vi.mock("../../../../shared/context/DealsContext", () => ({
 }));
 
 vi.mock("../../../../shared/permissions/usePermission", () => ({
-  useCan: () => () => true,
+  useCan: () => (permission: string) => mocks.allowedPermissions.has(permission),
 }));
 
 vi.mock("sonner", () => ({
@@ -182,6 +183,7 @@ describe("CommissionSplitCard", () => {
     });
     mocks.toastSuccess.mockReset();
     mocks.toastError.mockReset();
+    mocks.allowedPermissions = new Set(["deals:write", "commissions:write", "finance:read"]);
   });
 
   it("usa as fontes canônicas e salva o plano configurado sem depender de reload", async () => {
@@ -232,5 +234,20 @@ describe("CommissionSplitCard", () => {
     });
     expect(onUpdated).toHaveBeenCalledTimes(1);
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Distribuição de comissão atualizada");
+  });
+
+  it("corretor (sem commissions:write) não vê o editor de comissão", async () => {
+    // O corretor tem deals:write — era por esse gate que ele conseguia editar o
+    // próprio percentual. A comissão da negociação exige commissions:write
+    // (admin, gestor, operações e financeiro).
+    mocks.allowedPermissions = new Set(["deals:write", "finance:read"]);
+
+    render(<CommissionSplitCard deal={dealDto()} dealValue={980_000} />);
+
+    expect(await screen.findByText(/Comissão total/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Editar" })).toBeNull();
+    });
+    expect(mocks.updateBrokerParticipations).not.toHaveBeenCalled();
   });
 });
