@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -1160,4 +1163,232 @@ func (s *DocumentService) CreateVersion(ctx context.Context, parentID, tenantID 
 		return nil, err
 	}
 	return newDoc, nil
+}
+
+// ChecklistDocumentInput descreve um arquivo que o cliente (ou o operador)
+// anexou a um item do checklist da esteira digital e que precisa aparecer
+// organizado no painel de documentos da imobiliária.
+type ChecklistDocumentInput struct {
+	TenantID     string
+	DealID       string
+	ContractID   string
+	PartyID      string
+	ItemID       string
+	ItemName     string
+	ItemCategory string
+	// RequestedFieldLabels são os rótulos dos campos pedidos no item ("CPF",
+	// "Comprovante de renda"): ajudam a classificar quando o nome do item é
+	// genérico.
+	RequestedFieldLabels []string
+
+	FileName    string
+	StorageKey  string
+	FileSize    int64
+	ContentType string
+	UploadedBy  string
+	UploadedAt  time.Time
+}
+
+// EnsureForChecklistItem materializa (ou atualiza) no painel de documentos o
+// arquivo anexado a um item do checklist.
+//
+// Por que existe: o upload do cliente vive dentro de `deal.deals.metadata.
+// checklist[]`, e o painel lê `deal.documents`. Sem este espelho o documento
+// enviado pela esteira digital simplesmente não existia para a imobiliária.
+//
+// Ordem de operações: o checklist é a fonte da verdade (o cliente já teve o
+// upload confirmado), então a falha aqui deve ser reportada, não silenciosa —
+// mas quem chama decide se derruba a requisição (o portal registra WARN e segue,
+// porque o arquivo já está salvo). O ID é determinístico por item
+// (document.ChecklistDocumentID), então reenvio/replay ATUALIZA a mesma linha em
+// vez de duplicar o documento no painel.
+func (s *DocumentService) EnsureForChecklistItem(ctx context.Context, in ChecklistDocumentInput) (*document.Document, error) {
+	if strings.TrimSpace(in.TenantID) == "" || strings.TrimSpace(in.ItemID) == "" {
+		return nil, nil
+	}
+	if strings.TrimSpace(in.StorageKey) == "" && strings.TrimSpace(in.FileName) == "" {
+		// Item cumprido só com preenchimento de formulário: não há arquivo.
+		return nil, nil
+	}
+
+	classification := document.ClassifyChecklistItem(in.ItemName, in.ItemCategory, in.RequestedFieldLabels...)
+	name := checklistDocumentName(in)
+	fileType := strings.TrimSpace(in.ContentType)
+	if fileType == "" {
+		fileType = mimeForChecklistFile(in.FileName)
+	}
+	entityType := document.EntityDeal
+	entityID := in.DealID
+	if entityID == "" {
+		// Sem negócio não há como organizar por esteira; usa o próprio item,
+		// assim o documento continua rastreável (EntityType = checklist).
+		entityType = document.EntityChecklist
+		entityID = in.ItemID
+	}
+	uploadedBy := strings.TrimSpace(in.UploadedBy)
+	if uploadedBy == "" {
+		uploadedBy = "cliente"
+	}
+	uploadedAt := in.UploadedAt
+	if uploadedAt.IsZero() {
+		uploadedAt = time.Now()
+	}
+	fileURL := fmt.Sprintf("/api/v1/deals/%s/checklist/%s/download", in.DealID, in.ItemID)
+
+	id := document.ChecklistDocumentID(in.ItemID)
+	existing, err := s.repo.GetByID(ctx, in.TenantID, id)
+	if err != nil {
+		// O repositório real devolve "not found" como erro embrulhado
+		// (`fmt.Errorf("document not found: %w", sql.ErrNoRows)`), então
+		// ausência de linha não pode abortar a criação do espelho.
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("lookup checklist document %s: %w", id, err)
+		}
+		existing = nil
+	}
+
+	if existing != nil {
+		changed := false
+		if in.StorageKey != "" && existing.StorageKey != in.StorageKey {
+			existing.StorageKey = in.StorageKey
+			existing.Version++
+			changed = true
+		}
+		if name != "" && existing.Name != name {
+			existing.Name = name
+			changed = true
+		}
+		if existing.Category != classification.Category {
+			existing.Category = classification.Category
+			changed = true
+		}
+		if !sameTags(existing.Tags, classification.Tags) {
+			existing.Tags = classification.Tags
+			changed = true
+		}
+		if in.FileSize > 0 && existing.FileSize != in.FileSize {
+			existing.FileSize = in.FileSize
+			changed = true
+		}
+		if fileType != "" && existing.FileType != fileType {
+			existing.FileType = fileType
+			changed = true
+		}
+		if existing.EntityID != entityID || existing.EntityType != entityType {
+			existing.EntityID, existing.EntityType = entityID, entityType
+			changed = true
+		}
+		if existing.ContractID == "" && in.ContractID != "" {
+			existing.ContractID = in.ContractID
+			changed = true
+		}
+		if !changed {
+			return existing, nil
+		}
+		existing.FileURL = fileURL
+		existing.PersistenceStatus = document.PersistenceStored
+		existing.UploadedBy = uploadedBy
+		existing.UploadDate = uploadedAt
+		existing.UpdatedAt = time.Now()
+		if err := s.repo.Update(ctx, existing); err != nil {
+			return nil, fmt.Errorf("update checklist document %s: %w", id, err)
+		}
+		return existing, nil
+	}
+
+	now := time.Now()
+	doc := &document.Document{
+		ID:                id,
+		TenantID:          in.TenantID,
+		Name:              name,
+		FileURL:           fileURL,
+		FileType:          fileType,
+		FileSize:          in.FileSize,
+		StorageKey:        in.StorageKey,
+		PersistenceStatus: document.PersistenceStored,
+		Category:          classification.Category,
+		// "pendente": o arquivo chegou pelo cliente e aguarda conferência da
+		// imobiliária — o mesmo estado usado nos comprovantes recebidos.
+		Status:     document.StatusPendente,
+		EntityID:   entityID,
+		EntityType: entityType,
+		ContractID: in.ContractID,
+		Source:     document.SourcePortal,
+		UploadedBy: uploadedBy,
+		UploadDate: uploadedAt,
+		Signers:    []document.DocumentSigner{},
+		Tags:       classification.Tags,
+		Version:    1,
+		Notes:      checklistDocumentNote(in),
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	if err := s.repo.Create(ctx, doc); err != nil {
+		return nil, fmt.Errorf("create checklist document %s: %w", id, err)
+	}
+	return doc, nil
+}
+
+// checklistDocumentName compõe o nome exibido no painel: o item da esteira
+// primeiro (é o que o operador reconhece) e o nome do arquivo depois.
+func checklistDocumentName(in ChecklistDocumentInput) string {
+	item := strings.TrimSpace(in.ItemName)
+	file := strings.TrimSpace(in.FileName)
+	switch {
+	case item != "" && file != "" && !strings.EqualFold(item, file):
+		return item + " — " + file
+	case item != "":
+		return item
+	default:
+		return file
+	}
+}
+
+// checklistDocumentNote registra a origem e a parte responsável, para o
+// operador saber de quem é o documento dentro do painel.
+func checklistDocumentNote(in ChecklistDocumentInput) string {
+	parts := []string{"Enviado pela esteira digital"}
+	if strings.TrimSpace(in.PartyID) != "" {
+		parts = append(parts, "parte "+strings.TrimSpace(in.PartyID))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func sameTags(current, want []string) bool {
+	if len(current) != len(want) {
+		return false
+	}
+	seen := make(map[string]int, len(current))
+	for _, tag := range current {
+		seen[tag]++
+	}
+	for _, tag := range want {
+		seen[tag]--
+		if seen[tag] < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// mimeForChecklistFile cobre o caso em que o upload não informa o content-type.
+func mimeForChecklistFile(name string) string {
+	switch strings.ToLower(path.Ext(strings.TrimSpace(name))) {
+	case ".pdf":
+		return "application/pdf"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	case ".heic":
+		return "image/heic"
+	case ".doc":
+		return "application/msword"
+	case ".docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	default:
+		return "application/octet-stream"
+	}
 }
