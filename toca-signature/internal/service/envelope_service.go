@@ -890,11 +890,17 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 // pelo pool service-role.
 //
 // Sem isso a rede de segurança é decorativa: a política de RLS de
-// signature.envelopes compara tenant_id com auth.jwt() e, sem JWT, o pool de
-// aplicação não enxerga linha nenhuma. Medido no beta em 30/09/2026:
-// `ListStaleActive` devolvia 0 envelopes pelo pool de app e 2 pelo de serviço —
-// por isso o envelope 9d5bd37a continuou RUNNING do nosso lado com o contrato em
-// PENDING_SIGNATURE e o envelope já fechado na Clicksign.
+// signature.envelopes compara tenant_id com auth.jwt() e o pool de aplicação
+// preenche essa claim a partir do tenant do CONTEXTO (applyJWTClaimsHook) — na
+// varredura não existe tenant nenhum, então a claim vai vazia e a query devolve
+// zero linhas. Medido no beta em 30/09/2026: `ListStaleActive` devolvia 0
+// envelopes pelo pool de app e 2 pelo de serviço — por isso o envelope 9d5bd37a
+// continuou RUNNING do nosso lado com o contrato em PENDING_SIGNATURE e o
+// envelope já fechado na Clicksign.
+//
+// (Handler que recebe o tenant no contexto — consumidores de evento, requisição
+// de usuário — NÃO precisa deste caminho: ali a claim é preenchida e a RLS
+// segue filtrando por tenant.)
 func (s *EnvelopeService) ReconcileServiceScope(ctx context.Context, tenantID, envelopeID string) (*envelope.SignatureEnvelope, error) {
 	return s.reconcile(ctx, tenantID, envelopeID, reconcileServiceScope)
 }
