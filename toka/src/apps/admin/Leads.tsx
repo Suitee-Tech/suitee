@@ -1114,8 +1114,13 @@ function NewLeadPanel({
   };
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex-1 overflow-y-auto px-6 py-6">
+    // `flex-1 min-h-0`, não `h-full`: o painel já tem um header como irmão, e
+    // `h-full` mede 100% do painel inteiro — com o header, o conteúdo passava da
+    // altura e o excesso era recortado pelo `overflow-hidden` do painel, levando
+    // o rodapé de ações junto. `min-h-0` deixa o flex encolher abaixo do
+    // conteúdo, que é o que permite a rolagem acontecer dentro da área certa.
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-6">
         <div className="space-y-4">
           <div className="flex items-center gap-2">
             <button
@@ -1463,17 +1468,26 @@ function NewLeadPanel({
           </div>
           )}
 
-          <div className="pt-4 border-t border-border flex items-center justify-between">
-            <Button variant="ghost" onClick={onClose}>
-              Cancelar
-            </Button>
-            {selectedLeadType && (
-              <Button onClick={onSubmit} loading={isSubmitting} loadingText="Salvando...">
-                {selectedExistingLead ? "Salvar" : "Criar Lead"}
-              </Button>
-            )}
-          </div>
         </div>
+      </div>
+
+      {/*
+        Ações no rodapé FIXO do painel, fora da área rolável: no mobile o
+        formulário é mais alto que a tela e esta linha era o último item do
+        conteúdo rolável — com o recorte de altura do painel, "Criar Lead" e
+        "Cancelar" ficavam inalcançáveis. Como rodapé `shrink-0` eles não
+        dependem do scroll do formulário, e o `env(safe-area-inset-bottom)`
+        impede que o indicador de home do aparelho cubra os botões.
+      */}
+      <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-card px-6 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <Button variant="ghost" onClick={onClose}>
+          Cancelar
+        </Button>
+        {selectedLeadType && (
+          <Button onClick={onSubmit} loading={isSubmitting} loadingText="Salvando...">
+            {selectedExistingLead ? "Salvar" : "Criar Lead"}
+          </Button>
+        )}
       </div>
     </div>
   );
