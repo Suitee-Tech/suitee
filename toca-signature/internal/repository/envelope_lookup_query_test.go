@@ -79,3 +79,47 @@ func TestEnvelopeLookupsPropagateErrors(t *testing.T) {
 		}
 	}
 }
+
+// TestServiceScopeReadsUseServicePool trava os métodos que rodam SEM JWT: a
+// varredura de reconciliação existe justamente para os casos em que o webhook
+// não chegou, mas pelo pool de aplicação a política de RLS de
+// signature.envelopes (tenant_id = auth.jwt()) devolve zero linhas — a rede de
+// segurança fica decorativa e o envelope preso em RUNNING nunca é reconciliado.
+func TestServiceScopeReadsUseServicePool(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "envelope_postgres.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse envelope_postgres.go: %v", err)
+	}
+	bodies := map[string]string{}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
+		}
+		var b bytes.Buffer
+		if err := printer.Fprint(&b, fset, fn); err != nil {
+			t.Fatalf("render %s: %v", fn.Name.Name, err)
+		}
+		bodies[fn.Name.Name] = b.String()
+	}
+
+	serviceScoped := map[string]string{
+		"ListStaleActive":    "QueryServiceRows",
+		"GetByIDService":     "QueryServiceRow",
+		"GetByExternalID":    "QueryServiceRow",
+		"GetByDocumentKey":   "QueryServiceRow",
+		"UpdateService":      "QueryServiceRow",
+		"AppendWebhookEvent": "ExecService",
+	}
+	for fn, want := range serviceScoped {
+		body, ok := bodies[fn]
+		if !ok {
+			t.Errorf("%s não encontrada", fn)
+			continue
+		}
+		if !strings.Contains(body, want) {
+			t.Errorf("%s precisa usar %s (roda sem JWT; pelo pool de app a RLS esconde as linhas)", fn, want)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
@@ -102,5 +103,34 @@ func TestGetByDocumentKeySurvivesLegacyNullDocuments(t *testing.T) {
 	}
 	if byExternal == nil || byExternal.ID != modernID {
 		t.Errorf("GetByExternalID devolveu %v, quero %s", byExternal, modernID)
+	}
+
+	// 4) A varredura de reconciliação precisa ENXERGAR o envelope pelo pool de
+	// serviço. Rodando sem JWT, a mesma query no pool de aplicação devolve zero
+	// linhas (medido no beta: 0 x 2) e a rede de segurança nunca dispara.
+	if err := pg.ExecService(ctx, `UPDATE signature.envelopes SET status = 'RUNNING', updated_at = now() - interval '1 hour' WHERE id = $1`, modernID); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := repo.ListStaleActive(ctx, time.Now().Add(-10*time.Minute), 50)
+	if err != nil {
+		t.Fatalf("ListStaleActive: %v", err)
+	}
+	found := false
+	for _, e := range stale {
+		if e.ID == modernID {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("ListStaleActive não devolveu o envelope %s (%d devolvidos) — a varredura roda sem JWT e precisa do pool de serviço", modernID, len(stale))
+	}
+
+	// 5) A leitura service-scope por id também precisa funcionar sem JWT.
+	fetched, err := repo.GetByIDService(ctx, modernID)
+	if err != nil {
+		t.Fatalf("GetByIDService: %v", err)
+	}
+	if fetched == nil || fetched.ID != modernID {
+		t.Errorf("GetByIDService devolveu %v, quero %s", fetched, modernID)
 	}
 }

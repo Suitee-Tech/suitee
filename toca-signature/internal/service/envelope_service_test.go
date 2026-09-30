@@ -35,6 +35,7 @@ type fakeRepo struct {
 	byExternalID  map[string]*envelope.SignatureEnvelope
 	createCalls   int32
 	updateCalls   int32
+	serviceReads  int32
 	createErr     error
 	updateErr     error
 	// staleActive alimenta ListStaleActive — a varredura de reconciliação.
@@ -82,6 +83,17 @@ func (f *fakeRepo) UpdateInTx(ctx context.Context, _ *sqlx.Tx, e *envelope.Signa
 
 func (f *fakeRepo) GetByID(_ context.Context, _, id string) (*envelope.SignatureEnvelope, error) {
 	return f.byID[id], nil
+}
+
+// GetByIDService é a leitura do caminho de background (sem JWT). O contador
+// serviceReads existe para os testes provarem que a varredura usa esse caminho.
+func (f *fakeRepo) GetByIDService(_ context.Context, id string) (*envelope.SignatureEnvelope, error) {
+	atomic.AddInt32(&f.serviceReads, 1)
+	return f.byID[id], nil
+}
+
+func (f *fakeRepo) UpdateService(ctx context.Context, e *envelope.SignatureEnvelope) error {
+	return f.Update(ctx, e)
 }
 
 func (f *fakeRepo) GetByContractID(_ context.Context, _, contractID string) (*envelope.SignatureEnvelope, error) {
