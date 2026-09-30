@@ -2,9 +2,11 @@ package database
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/config"
 )
 
@@ -95,5 +97,42 @@ func TestServicePoolBypassesRLSInEveryPath(t *testing.T) {
 	}
 	if got := ServiceScopeFromCtx(WithServiceScope(ctx)); !got {
 		t.Fatal("WithServiceScope não marcou o contexto")
+	}
+
+	// RunInTx com escopo de serviço precisa abrir a transação no pool
+	// service-role: sem isso o UPDATE de uma tabela sob RLS afeta 0 linhas (vira
+	// ErrConcurrentModification no caminho de assinatura) e o callback pode
+	// commitar fora da transação. Como nos repositórios *InTx, o teste escreve
+	// pelo tx recebido e exige rollback de verdade.
+	const probeID = "00000000-0000-4000-8000-00000000e1a1"
+	_ = pg.ExecService(ctx, `DELETE FROM signature.envelopes WHERE id = $1`, probeID)
+	if err := pg.ExecService(ctx, `
+		INSERT INTO signature.envelopes (id, tenant_id, contract_id, external_envelope_id, environment, status, metadata, created_at, updated_at, kind)
+		VALUES ($1::uuid, '00000000-0000-4000-8000-00000000e2b2'::uuid, '00000000-0000-4000-8000-00000000e3c3'::uuid,
+		        'rls-probe-tx', 'sandbox', 'RUNNING', '{}'::jsonb, now(), now(), 'CONTRACT')`, probeID); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = pg.ExecService(ctx, `DELETE FROM signature.envelopes WHERE id = $1`, probeID) }()
+
+	rollbackErr := errors.New("rollback proposital")
+	errAppTx := pg.RunInTx(WithServiceScope(ctx), func(tx *sqlx.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE signature.envelopes SET status = 'FINISHED' WHERE id = $1`, probeID)
+		if err != nil {
+			t.Fatalf("UPDATE dentro do RunInTx com escopo de serviço: %v", err)
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			t.Fatalf("UPDATE afetou %d linhas, want 1 (transação abriu no pool errado: a RLS bloqueia)", n)
+		}
+		return rollbackErr
+	})
+	if !errors.Is(errAppTx, rollbackErr) {
+		t.Fatalf("RunInTx devolveu %v, want o erro do callback", errAppTx)
+	}
+	var statusAfter string
+	if err := pg.QueryServiceRow(ctx, `SELECT status FROM signature.envelopes WHERE id = $1`, probeID).Scan(&statusAfter); err != nil {
+		t.Fatal(err)
+	}
+	if statusAfter != "RUNNING" {
+		t.Fatalf("status = %q depois do rollback: a escrita NÃO estava dentro da transação de serviço", statusAfter)
 	}
 }
