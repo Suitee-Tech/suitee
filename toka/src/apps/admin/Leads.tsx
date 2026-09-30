@@ -191,7 +191,11 @@ export function Leads() {
               <p className="text-sm text-muted-foreground mt-1">Acompanhe e mova seus contatos pelo funil de vendas.</p>
             </div>
 
-            <div className="flex items-center gap-3 w-full sm:w-auto">
+            {/* flex-wrap: no mobile os botões não cabem numa linha só e, sem
+                quebra, o min-content da linha empurrava o `main` do layout
+                para além da viewport — o conteúdo da página inteira ganhava
+                scroll horizontal (o do kanban é interno e não deve vazar). */}
+            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
               <div className="flex bg-muted p-1 rounded-lg border border-border" role="group" aria-label="Modo de visualização">
                 <button
                   type="button"
@@ -284,7 +288,10 @@ export function Leads() {
               />
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+            {/* flex-wrap: os três selects usam w-full no mobile; numa linha
+                sem quebra eles somavam ~3× a largura disponível e vazavam
+                para fora do conteúdo do board. */}
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               {canSeeShared && (
                 <div className="flex bg-card p-1 rounded-md border border-border" role="group" aria-label="Origem dos leads">
                   <button
