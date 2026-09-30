@@ -93,6 +93,10 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		// #409 — property.captured promove owner_lead para cliente
 		// automaticamente. Idempotente; pula leads já convertidos.
 		_ = eventBus.SubscribeWithQueue("toca-crm.property.captured.convert", "property.captured", leadService.HandlePropertyCapturedConvert)
+		// Visita agendada pelo OPERADOR na agenda vira visit_request do lead:
+		// sem isto o agendamento fica invisível na home do portal do cliente
+		// quando o lead não tem imóvel recomendado nem contrato.
+		_ = eventBus.SubscribeWithQueue("toca-crm.appointment.created.visit_sync", "appointment.created", service.NewAppointmentVisitSyncHandler(leadRepo))
 	}
 
 	// Worker de SLA (redirecionamentos automáticos). Vinculado ao workerCtx
