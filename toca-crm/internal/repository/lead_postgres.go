@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
@@ -37,6 +39,13 @@ func isMissingUpdatedSeq(err error) bool {
 	msg := err.Error()
 	// pgx retorna mensagens estilo: ERROR: column "updated_seq" does not exist (SQLSTATE 42703)
 	return strings.Contains(msg, "updated_seq") && strings.Contains(strings.ToLower(msg), "does not exist")
+}
+
+// isNoRows cobre o "nenhum registro" dos dois pools: database/sql (pool de
+// aplicação, via sqlx) e pgx (pool de serviço, usado nos fluxos cross-tenant
+// do portal do cliente).
+func isNoRows(err error) bool {
+	return errors.Is(err, sql.ErrNoRows) || errors.Is(err, pgx.ErrNoRows)
 }
 
 func NewLeadPostgresRepository(db *database.PostgresDB) *leadPostgresRepository {
@@ -185,7 +194,12 @@ func (r *leadPostgresRepository) FindByAccountID(ctx context.Context, accountID 
 	if limit <= 0 {
 		limit = 20
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	// POOL DE SERVIÇO (BYPASSRLS): leitura cross-tenant deliberada do portal
+	// do cliente. O tenant do token de um cliente é a conta local dele — não a
+	// empresa dona do lead — então sob RLS o pool de aplicação simplesmente não
+	// enxerga a linha e o portal ficava vazio. A autorização é a posse do
+	// account_id, provada pelo JWT (o handler deriva do token, nunca do corpo).
+	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT metadata
 		FROM crm.leads
 		WHERE (metadata->>'AccountID') = $1 AND deleted_at IS NULL
@@ -217,11 +231,15 @@ func (r *leadPostgresRepository) FindByAccountID(ctx context.Context, accountID 
 // SECURITY (achado A19): caminho cross-tenant deliberado e explícito. O único
 // chamador é o overview do portal do cliente, que prova a posse do e-mail pelo
 // token. Para qualquer rota de operador use List/GetByEmail (tenant-scoped).
+//
+// Roda no POOL DE SERVIÇO (BYPASSRLS) porque o tenant do token do cliente é a
+// conta local dele: sob RLS o pool de aplicação não enxerga o lead da
+// imobiliária e o portal ficava sem nenhum dado.
 func (r *leadPostgresRepository) FindByEmailAnyTenant(ctx context.Context, email string, limit int64) ([]*lead.Lead, error) {
 	if limit <= 0 {
 		limit = 20
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT metadata
 		FROM crm.leads
 		WHERE lower(metadata->>'Email') = lower($1) AND deleted_at IS NULL
@@ -288,23 +306,27 @@ func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error
 
 // GetByIDAnyTenant resolve o lead sem filtro de tenant.
 //
-// SECURITY: caminho cross-tenant deliberado e explícito (achado C9). O único
-// uso hoje é o portal do cliente, que prova a identidade do titular logo em
-// seguida (account id ou e-mail). Para tudo o mais use GetByID com o tenant do
-// chamador.
+// SECURITY: caminho cross-tenant deliberado e explícito (achado C9). Os usos
+// são o portal do cliente (que prova a identidade do titular logo em seguida,
+// por account id ou e-mail) e o worker de eventos que sincroniza visitas. Para
+// tudo o mais use GetByID com o tenant do chamador.
+//
+// POOL DE SERVIÇO (BYPASSRLS): o tenant do token do cliente é a conta local
+// dele, não a empresa dona do lead — sob RLS o pool de aplicação filtraria a
+// linha e o portal não enxergaria nem o próprio cadastro.
 func (r *leadPostgresRepository) GetByIDAnyTenant(ctx context.Context, id string) (*lead.Lead, error) {
 	var metadata []byte
 	var updatedAt time.Time
 	var updatedSeq int64
 	var err error
 	if !r.updateSeqMissing.Load() {
-		err = r.db.QueryRowContext(ctx, "SELECT metadata, updated_at, updated_seq FROM crm.leads WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata, &updatedAt, &updatedSeq)
+		err = r.db.QueryServiceRow(ctx, "SELECT metadata, updated_at, updated_seq FROM crm.leads WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata, &updatedAt, &updatedSeq)
 		if isMissingUpdatedSeq(err) {
 			r.updateSeqMissing.Store(true)
 		}
 	}
 	if r.updateSeqMissing.Load() {
-		err = r.db.QueryRowContext(ctx, "SELECT metadata, updated_at FROM crm.leads WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata, &updatedAt)
+		err = r.db.QueryServiceRow(ctx, "SELECT metadata, updated_at FROM crm.leads WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata, &updatedAt)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("lead not found: %w", err)
@@ -318,6 +340,20 @@ func (r *leadPostgresRepository) GetByIDAnyTenant(ctx context.Context, id string
 }
 
 func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}) (*lead.Lead, bool, error) {
+	return r.patch(ctx, leadID, tenantID, expected, updates, false)
+}
+
+// PatchService é o Patch para os fluxos CROSS-TENANT do portal do cliente
+// (solicitar/reagendar/cancelar visita) e para o worker de recuperação de
+// visitas: o tenant do token do cliente é a conta local dele, então o UPDATE
+// pelo pool de aplicação não encontra a linha sob RLS. A autorização é feita
+// ANTES, no serviço (posse do lead por account_id/e-mail), e o WHERE do patch
+// continua carregando o tenant do lead — nada aqui dispensa o predicado.
+func (r *leadPostgresRepository) PatchService(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}) (*lead.Lead, bool, error) {
+	return r.patch(ctx, leadID, tenantID, expected, updates, true)
+}
+
+func (r *leadPostgresRepository) patch(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}, service bool) (*lead.Lead, bool, error) {
 	if leadID == "" || tenantID == "" {
 		return nil, false, fmt.Errorf("lead_id and tenant_id are required")
 	}
@@ -325,7 +361,16 @@ func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID str
 		// SECURITY (achado C9): propaga o tenant do chamador para a leitura —
 		// era por aqui que um PUT com corpo vazio devolvia o lead de outro
 		// tenant (200 + DTO completo).
-		l, err := r.GetByID(ctx, tenantID, leadID)
+		var l *lead.Lead
+		var err error
+		if service {
+			l, err = r.GetByIDAnyTenant(ctx, leadID)
+			if err == nil && l != nil && l.TenantID != tenantID {
+				return nil, false, nil
+			}
+		} else {
+			l, err = r.GetByID(ctx, tenantID, leadID)
+		}
 		if err != nil {
 			return nil, false, err
 		}
@@ -336,7 +381,7 @@ func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID str
 
 	// Path normal (com updated_seq) — só roda se a coluna existir nesse env.
 	if !r.updateSeqMissing.Load() {
-		l, ok, err := r.patchWithSeq(ctx, leadID, tenantID, expected, updates, now)
+		l, ok, err := r.patchWithSeq(ctx, leadID, tenantID, expected, updates, now, service)
 		if err == nil {
 			return l, ok, nil
 		}
@@ -351,12 +396,12 @@ func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID str
 		)
 	}
 
-	return r.patchWithoutSeq(ctx, leadID, tenantID, expected, updates, now)
+	return r.patchWithoutSeq(ctx, leadID, tenantID, expected, updates, now, service)
 }
 
 // patchWithSeq executes the post-Wave-1.6 UPDATE that bumps updated_seq.
 // Returns isMissingUpdatedSeq(err)==true caller for fallback.
-func (r *leadPostgresRepository) patchWithSeq(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}, now time.Time) (*lead.Lead, bool, error) {
+func (r *leadPostgresRepository) patchWithSeq(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}, now time.Time, service bool) (*lead.Lead, bool, error) {
 	expr, args, argN := buildPatchExpr(updates, now)
 	idArg := argN
 	args = append(args, leadID)
@@ -381,11 +426,14 @@ func (r *leadPostgresRepository) patchWithSeq(ctx context.Context, leadID, tenan
 	var metadata []byte
 	var newSeq int64
 	var persistedAt time.Time
-	err := r.db.QueryRowContext(ctx,
-		"UPDATE crm.leads SET metadata = "+expr+", updated_at = NOW(), updated_seq = updated_seq + 1 "+where+" RETURNING metadata, updated_seq, updated_at",
-		args...,
-	).Scan(&metadata, &newSeq, &persistedAt)
-	if err == sql.ErrNoRows {
+	query := "UPDATE crm.leads SET metadata = " + expr + ", updated_at = NOW(), updated_seq = updated_seq + 1 " + where + " RETURNING metadata, updated_seq, updated_at"
+	var err error
+	if service {
+		err = r.db.QueryServiceRow(ctx, query, args...).Scan(&metadata, &newSeq, &persistedAt)
+	} else {
+		err = r.db.QueryRowContext(ctx, query, args...).Scan(&metadata, &newSeq, &persistedAt)
+	}
+	if isNoRows(err) {
 		return nil, false, nil
 	}
 	if err != nil {
@@ -403,7 +451,7 @@ func (r *leadPostgresRepository) patchWithSeq(ctx context.Context, leadID, tenan
 
 // patchWithoutSeq executes the pre-Wave-1.6 UPDATE without referencing
 // updated_seq. Used when the migration hasn't run yet on this environment.
-func (r *leadPostgresRepository) patchWithoutSeq(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}, now time.Time) (*lead.Lead, bool, error) {
+func (r *leadPostgresRepository) patchWithoutSeq(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}, now time.Time, service bool) (*lead.Lead, bool, error) {
 	expr, args, argN := buildPatchExpr(updates, now)
 	idArg := argN
 	args = append(args, leadID)
@@ -420,11 +468,14 @@ func (r *leadPostgresRepository) patchWithoutSeq(ctx context.Context, leadID, te
 
 	var metadata []byte
 	var persistedAt time.Time
-	err := r.db.QueryRowContext(ctx,
-		"UPDATE crm.leads SET metadata = "+expr+", updated_at = NOW() "+where+" RETURNING metadata, updated_at",
-		args...,
-	).Scan(&metadata, &persistedAt)
-	if err == sql.ErrNoRows {
+	query := "UPDATE crm.leads SET metadata = " + expr + ", updated_at = NOW() " + where + " RETURNING metadata, updated_at"
+	var err error
+	if service {
+		err = r.db.QueryServiceRow(ctx, query, args...).Scan(&metadata, &persistedAt)
+	} else {
+		err = r.db.QueryRowContext(ctx, query, args...).Scan(&metadata, &persistedAt)
+	}
+	if isNoRows(err) {
 		return nil, false, nil
 	}
 	if err != nil {

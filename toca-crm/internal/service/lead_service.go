@@ -22,6 +22,7 @@ import (
 	"github.com/oginoino/toca/pkg/domain"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
@@ -1203,6 +1204,28 @@ func (s *LeadService) SetRecommendedProperty(ctx context.Context, leadID, proper
 	return s.repo.Update(ctx, l)
 }
 
+// lookupBrokerForPortal resolve o corretor no tenant do LEAD pelo pool de
+// serviço. O portal do cliente é cross-tenant por definição (o tenant do token
+// é a conta local do cliente) e, sob RLS, o pool de aplicação não enxergaria o
+// corretor da imobiliária — o card do portal ficava sem nome/avatar.
+func (s *LeadService) lookupBrokerForPortal(ctx context.Context, tenantID, brokerID string) *broker.Broker {
+	if brokerID == "" || s.brokerRepo == nil {
+		return nil
+	}
+	if sr, ok := s.brokerRepo.(interface {
+		GetByIDService(context.Context, string, string) (*broker.Broker, error)
+	}); ok {
+		if b, err := sr.GetByIDService(ctx, tenantID, brokerID); err == nil {
+			return b
+		}
+		return nil
+	}
+	if b, err := s.brokerRepo.GetByID(ctx, tenantID, brokerID); err == nil {
+		return b
+	}
+	return nil
+}
+
 func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email string) ([]ClientPortalOverviewLead, error) {
 	leads, err := s.repo.FindByAccountID(ctx, accountID, 20)
 	if err != nil {
@@ -1224,8 +1247,16 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 	}
 	out := make([]ClientPortalOverviewLead, 0, len(leads))
 	for _, l := range leads {
-		if err := s.refreshVisitFromAgenda(ctx, l); err != nil {
-			return nil, err
+		// A agenda é ENRIQUECIMENTO do cartão de entrada do portal: reflete o
+		// que o corretor confirmou no calendário. Uma indisponibilidade do
+		// calendário não pode derrubar a busca do cliente inteira — era o que
+		// acontecia (o handler traduzia ErrCalendarUnavailable em 503 e o
+		// cliente via "Não foi possível carregar sua busca" mesmo com a visita
+		// intacta no calendário). Mantém o último estado PERSISTIDO da visita e
+		// segue montando o item; a falha fica registrada para o operador.
+		if vErr := s.refreshVisitFromAgenda(ctx, l); vErr != nil {
+			logger.WarnContext(ctx, "portal visit refresh failed; keeping stored visit state",
+				"lead_id", l.ID, "tenant_id", l.TenantID, "error", vErr.Error())
 		}
 		// O snapshot foi gravado no dia da recomendação. Antes de montar a
 		// resposta, confere o estado ATUAL do imóvel: recomendação de imóvel
@@ -1254,7 +1285,10 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 		if l.AssignedBrokerID != "" && s.brokerRepo != nil {
 			// A19: o corretor é resolvido no tenant do lead (não no tenant do
 			// token do portal, que para um cliente OTP é a conta local dele).
-			if b, berr := s.brokerRepo.GetByID(ctx, l.TenantID, l.AssignedBrokerID); berr == nil && b != nil {
+			// Leitura pelo pool de serviço — o portal é cross-tenant por
+			// definição e, sob RLS, o pool de aplicação não enxerga o corretor
+			// da imobiliária.
+			if b := s.lookupBrokerForPortal(ctx, l.TenantID, l.AssignedBrokerID); b != nil {
 				item.BrokerName = b.Name
 				item.BrokerEmail = b.Email
 				item.BrokerAvatar = b.Avatar
@@ -1284,7 +1318,7 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 		}
 		if l.PropertyInterest != nil && hasAnyPreference(*l.PropertyInterest) {
 			item.HasPreferences = true
-			if matches, mErr := s.MatchProperties(ctx, l.TenantID, l.ID, 10); mErr == nil {
+			if matches, mErr := s.MatchPropertiesForLead(ctx, l, 10); mErr == nil {
 				item.MatchedProperties = matches
 			}
 		}

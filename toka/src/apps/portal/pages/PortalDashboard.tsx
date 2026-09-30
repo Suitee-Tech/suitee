@@ -334,14 +334,58 @@ export function PortalDashboard() {
           {!overviewLoading &&
             (() => {
               const lead = activeOverviewLead;
-              const recId = lead?.recommended_property_id;
-              if (!recId) return null;
-              const recMatch = lead?.matched_properties?.find((m) => m.property.id === recId);
-              const rec = lead?.recommended_property || recMatch?.property;
+              if (!lead) return null;
+              const recId = lead.recommended_property_id;
+              const recMatch = recId ? lead.matched_properties?.find((m) => m.property.id === recId) : undefined;
+              const rec = lead.recommended_property || recMatch?.property;
+              // Lead SEM imóvel recomendado (ou com recomendação que sumiu do
+              // portfólio): a visita agendada pelo OPERADOR continua acessível
+              // aqui — o visit_request é sincronizado pelo backend a partir do
+              // evento appointment.created. Antes este card retornava null e o
+              // agendamento ficava invisível até existir recomendação/contrato.
+              if (!recId || !rec) {
+                return (
+                  <div className="rounded-2xl border border-border bg-card p-5">
+                    <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+                      <CalendarDays className="w-4 h-4 text-primary-600" /> Sua visita
+                    </h2>
+                    <p className="text-sm text-muted-foreground mt-2">
+                      Visitas agendadas pela imobiliária aparecem aqui. Você pode alterar o horário ou cancelar quando precisar.
+                    </p>
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                      {lead.broker_name && (
+                        <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                          {lead.broker_avatar ? (
+                            <img src={lead.broker_avatar} alt={lead.broker_name} className="w-6 h-6 rounded-full object-cover" />
+                          ) : (
+                            <div className="w-6 h-6 rounded-full bg-primary/15 text-primary text-micro font-bold flex items-center justify-center"><UserRound className="w-3 h-3" /></div>
+                          )}
+                          Corretor: <strong className="text-foreground">{lead.broker_name}</strong>
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenChat(lead)}
+                        disabled={chatOpening}
+                        className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors disabled:opacity-60"
+                      >
+                        {chatOpening ? <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /> : <MessageSquareText className="w-4 h-4 text-muted-foreground" />} Falar com meu corretor
+                      </button>
+                      {lead.visit_request?.status ? (
+                        <PortalVisitActions lead={lead} cancelLoading={cancelLoading === lead.id}
+                          onReschedule={openVisitPicker} onCancel={handleCancelVisit} />
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          Nenhuma visita agendada. Fale com seu corretor para combinar a melhor data.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
               // O overview pode trazer o ID da recomendação SEM o objeto (imóvel
               // excluído depois, ou snapshot que não foi gravado). Sem esta
               // guarda o card lê `rec.title` de undefined e derruba a tela.
-              if (!rec) return null;
               const valor = describeListingPrice(
                 rec ? (isRentListing((rec as any).listing_type) ? (rec as any).rent_price : (rec as any).sale_price) : 0,
                 (rec as any)?.listing_type,

@@ -247,6 +247,9 @@ frontend: frontend-install
 test-release:
 	bash scripts/deployment/release_test.sh
 
+test-release-rolling:
+	bash scripts/deployment/release_rolling_test.sh
+
 test-migration-gate:
 	bash scripts/deployment/migration-gate_test.sh
 
@@ -256,7 +259,7 @@ test-deployment-pipeline:
 test-deploy-wrapper:
 	bash scripts/deployment/deploy-hostinger_test.sh
 
-test-deployment: test-release test-migration-gate test-deployment-pipeline test-deploy-wrapper
+test-deployment: test-release test-release-rolling test-migration-gate test-deployment-pipeline test-deploy-wrapper
 
 test-stack:
 	bash scripts/test-stack.sh

@@ -1,0 +1,243 @@
+#!/usr/bin/env bash
+# Testa o rolling update do release.sh. O invariante principal é a ORDEM das
+# chamadas ao Compose: a imagem nova sobe como gêmeo (<svc>-next), espera ficar
+# READY e só então o container canônico é recriado — nunca existe janela sem
+# backend saudável.
+#
+# Cobre também as três causas de indisponibilidade encontradas no primeiro
+# deploy em produção:
+#   1. health autenticado: o /ready do toca-core responde 401 (o health é
+#      registrado depois do middleware de auth) e o probe antigo, rodando
+#      `docker exec ... wget /ready`, nunca aceitava o gêmeo como pronto;
+#   2. falha em um serviço não pode abortar o rolling dos demais (antes a
+#      primeira falha caía no `compose up -d` da stack inteira);
+#   3. o caminho rolling não pode terminar com `compose up -d` global — isso
+#      recria de uma vez todos os serviços que acabaram de trocar; só
+#      infraestrutura e os serviços adiados são recriados, e de forma escopada.
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "$tmp_dir"' EXIT
+
+mkdir -p "$tmp_dir/work" "$tmp_dir/bin"
+sha="dddddddddddddddddddddddddddddddddddddddd"
+repo="graphify-labs/graphify"
+
+# Compose "resolvido" com três serviços próprios (probe OK, health 401 e um que
+# nunca fica pronto) e dois de infraestrutura, que não passam pelo rolling.
+cat > "$tmp_dir/work/docker-compose.prod.yml" <<YML
+name: suitee-rolling-test
+networks:
+  toca-network:
+    driver: bridge
+services:
+  gateway:
+    image: ghcr.io/${repo}/toca-gateway:${sha}
+    container_name: toca-gateway
+    environment:
+      - PORT=8080
+    expose:
+      - "9091"
+    networks:
+      toca-network: null
+    restart: unless-stopped
+  toca-core:
+    image: ghcr.io/${repo}/toca-core:${sha}
+    container_name: toca-core
+    environment:
+      - PORT=8082
+    expose:
+      - "8082"
+    networks:
+      toca-network: null
+    restart: unless-stopped
+  toca-broken:
+    image: ghcr.io/${repo}/toca-broken:${sha}
+    container_name: toca-broken
+    environment:
+      - PORT=8085
+    expose:
+      - "8085"
+    networks:
+      toca-network: null
+    restart: unless-stopped
+  traefik:
+    image: traefik:v3.0
+    container_name: toca-traefik
+    ports:
+      - "80:80"
+    networks:
+      toca-network: null
+  redis:
+    image: redis:alpine
+    container_name: toca-redis
+    networks:
+      toca-network: null
+YML
+
+cat > "$tmp_dir/resolved.json" <<JSON
+{"name":"suitee-rolling-test","services":{
+ "gateway":{"image":"ghcr.io/${repo}/toca-gateway:${sha}","expose":["9091"],"environment":{"PORT":"8080"}},
+ "toca-core":{"image":"ghcr.io/${repo}/toca-core:${sha}","expose":["8082"],"environment":{"PORT":"8082"}},
+ "toca-broken":{"image":"ghcr.io/${repo}/toca-broken:${sha}","expose":["8085"],"environment":{"PORT":"8085"}},
+ "traefik":{"image":"traefik:v3.0"},
+ "redis":{"image":"redis:alpine"}}}
+JSON
+
+export DOCKER_CALL_LOG="$tmp_dir/docker.log"
+: > "$DOCKER_CALL_LOG"
+export RESOLVED_JSON="$tmp_dir/resolved.json"
+# IP fixo por serviço: o `curl` falso decide o código HTTP pelo IP sondado.
+#   gateway    -> 200 (serviço Go normal)
+#   toca-core  -> 401 (health atrás do middleware de autenticação)
+#   toca-broken-> 000 (nunca responde: gêmeo nunca fica pronto)
+cat > "$tmp_dir/probe-codes" <<'CODES'
+127.0.0.11 200
+127.0.0.12 401
+127.0.0.13 000
+CODES
+export PROBE_CODES="$tmp_dir/probe-codes"
+
+docker() {
+  printf '%s|%s\n' "${IMAGE_TAG:-none}" "$*" >> "$DOCKER_CALL_LOG"
+
+  if [[ "${1:-}" == "compose" ]]; then
+    case "$*" in
+      *"config --format json"*) cat "$RESOLVED_JSON" ;;
+      *"config --services"*) printf 'gateway\ntoca-core\ntoca-broken\ntraefik\nredis\n' ;;
+      *"config --quiet"*) : ;;
+      *"ps -q"*) printf '%s\n' "$(printf '%s' "$*" | awk '{print $NF}')" ;;
+      *"logs"*) : ;;
+      *) : ;;
+    esac
+  elif [[ "${1:-}" == "inspect" ]]; then
+    name="$(printf '%s' "$*" | awk '{print $NF}')"
+    case "$*" in
+      *"HostConfig.NetworkMode"*) printf 'bridge\n' ;;
+      *"NetworkSettings.Networks"*)
+        case "$name" in
+          gateway*) printf '127.0.0.11\n' ;;
+          toca-core*) printf '127.0.0.12\n' ;;
+          toca-broken*) printf '127.0.0.13\n' ;;
+          *) printf '127.0.0.99\n' ;;
+        esac
+        ;;
+      *".State.Running"*) printf 'true\n' ;;
+      *".State.Health"*) printf 'none\n' ;;
+      *) printf 'healthy\n' ;;
+    esac
+  elif [[ "${1:-}" == "ps" ]]; then
+    # `docker ps -a --format` lista os containers do projeto: inclui um serviço
+    # que não existe mais no Compose (órfão de uma release anterior).
+    case "$*" in
+      *"--format"*) printf 'toca-old\told-service\n' ;;
+      *) : ;; # nenhum gêmeo pendente de limpeza
+    esac
+  elif [[ "${1:-}" == "rm" ]]; then
+    :
+  fi
+}
+export -f docker
+
+# `curl` falso: o release.sh sonda http://<ip>:<porta><rota> de FORA do container.
+cat > "$tmp_dir/bin/curl" <<'SH'
+#!/usr/bin/env bash
+url=""
+for arg in "$@"; do
+  case "$arg" in http://*) url="$arg" ;; esac
+done
+ip="${url#http://}"
+ip="${ip%%:*}"
+code="$(awk -v ip="$ip" '$1 == ip {print $2}' "$PROBE_CODES" | head -1)"
+printf '%s' "${code:-000}"
+SH
+chmod +x "$tmp_dir/bin/curl"
+export PATH="$tmp_dir/bin:$PATH"
+
+export COMPOSE_FILE="$tmp_dir/work/docker-compose.prod.yml"
+export DEPLOY_STATE_DIR="$tmp_dir/work/.deploy"
+export GITHUB_REPOSITORY="$repo"
+export DEPLOY_LOCK_OWNER_FILE="$tmp_dir/deploy-lock.owner"
+export DEPLOY_LOCK_OWNER_PID="$$"
+export DEPLOY_HEALTH_TIMEOUT_SECONDS=30
+export DEPLOY_HEALTH_INTERVAL_SECONDS=1
+export DEPLOY_ROLLING_READY_TIMEOUT_SECONDS=2
+printf 'pid=%s\n' "$$" > "$DEPLOY_LOCK_OWNER_FILE"
+printf 'RELEASE=rolling\n' > "$tmp_dir/prod.env"
+
+COMPOSE_ENV_FILE="$tmp_dir/prod.env" COMPOSE_ENV_SOURCE_FILE="$tmp_dir/prod.env" \
+  "$script_dir/release.sh" deploy "$sha" > "$tmp_dir/release.log" 2>&1
+
+fail() {
+  printf 'release_rolling_test: %s\n' "$1" >&2
+  printf -- '--- docker ---\n' >&2
+  sed -n '1,80p' "$DOCKER_CALL_LOG" >&2
+  printf -- '--- release ---\n' >&2
+  sed -n '1,80p' "$tmp_dir/release.log" >&2
+  exit 1
+}
+
+line_of() {
+  grep -n -F -- "$1" "$DOCKER_CALL_LOG" | head -1 | cut -d: -f1 || true
+}
+
+assert_order() {
+  local service="$1" twin_up canonical_up
+  twin_up="$(line_of "-f $DEPLOY_STATE_DIR/rolling-${sha}.yml up -d --no-deps --no-build ${service}-next")"
+  canonical_up="$(grep -n -E -- "-f .*rolling-${sha}\.yml up -d --no-deps --no-build ${service}$" "$DOCKER_CALL_LOG" | head -1 | cut -d: -f1 || true)"
+  [[ -n "$twin_up" ]] || fail "o gêmeo ${service}-next não foi criado com a release nova"
+  [[ -n "$canonical_up" ]] || fail "o container canônico $service não foi recriado"
+  (( twin_up < canonical_up )) || \
+    fail "o container canônico $service foi recriado ANTES do gêmeo subir (janela sem backend)"
+}
+
+# 1. Ordem gêmeo -> canônico nos serviços que trocaram.
+assert_order gateway
+assert_order toca-core
+grep -Fq -- "rm -sf gateway-next" "$DOCKER_CALL_LOG" || fail "o gêmeo do gateway não foi removido ao fim da troca"
+grep -Fq -- "rm -sf toca-core-next" "$DOCKER_CALL_LOG" || fail "o gêmeo do toca-core não foi removido ao fim da troca"
+
+# 2. Health autenticado (401) conta como pronto: o gêmeo do toca-core segue para
+#    a troca em vez de esperar o timeout e derrubar o rolling.
+grep -Fq "rolling: toca-core — gêmeo pronto" "$tmp_dir/release.log" || \
+  fail "o gêmeo do toca-core não foi aceito como pronto com /ready respondendo 401"
+grep -Fq "401" "$tmp_dir/release.log" || fail "o log não registra a evidência do health autenticado"
+
+# 3. Falha é por serviço: toca-broken nunca fica pronto, é adiado, e os demais
+#    NÃO são abandonados.
+grep -Fq "rolling: toca-broken adiado para o caminho classico" "$tmp_dir/release.log" || \
+  fail "serviço que não subiu não foi marcado como adiado"
+grep -Fq -- "rm -sf toca-broken-next" "$DOCKER_CALL_LOG" || fail "o gêmeo do serviço adiado não foi removido"
+grep -Fq "rolling: recriando sem gêmeo (janela de segundos por serviço): toca-broken" "$tmp_dir/release.log" || \
+  fail "o serviço adiado não foi recriado de forma escopada no fim"
+grep -Eq -- "\|compose .* up -d --no-deps --no-build toca-broken$" "$DOCKER_CALL_LOG" || \
+  fail "o serviço adiado não foi recriado pelo caminho classico escopado"
+grep -Fq "rolling: toca-broken — troca concluída" "$tmp_dir/release.log" && \
+  fail "o serviço que nunca ficou pronto foi marcado como trocado"
+
+# 4. Infraestrutura é reconciliada, mas de forma escopada (os serviços próprios
+#    que já trocaram não podem ser recriados de novo).
+grep -Eq -- "\|compose .* up -d --no-deps --no-build .*traefik" "$DOCKER_CALL_LOG" || \
+  fail "a infraestrutura não foi reconciliada"
+grep -Eq -- "\|compose .* up -d --no-deps --no-build .*redis" "$DOCKER_CALL_LOG" || \
+  fail "nem toda a infraestrutura foi reconciliada"
+
+# 5. Nunca um `compose up -d` da stack inteira no caminho rolling, mas o efeito
+#    do `--remove-orphans` continua acontecendo: container de serviço retirado da
+#    release é removido explicitamente.
+grep -Fq -- "rm -sf toca-old" "$DOCKER_CALL_LOG" || \
+  fail "container órfão de serviço retirado da release não foi removido"
+grep -Fq "removendo container orfao de old-service" "$tmp_dir/release.log" || \
+  fail "o log não registra a remoção do container órfão"
+grep -Fq "up -d --remove-orphans --no-build" "$DOCKER_CALL_LOG" && \
+  fail "o caminho rolling rodou a reconciliação global (recreates em massa)"
+grep -Eq -- "\|compose .* up -d --no-deps --no-build$" "$DOCKER_CALL_LOG" && \
+  fail "o caminho rolling rodou um `compose up -d` sem serviços (stack inteira)"
+
+# O override do gêmeo não pode sobreviver à release nem herdar o container_name.
+if grep -Fq "container_name: toca-gateway" "$DEPLOY_STATE_DIR/rolling-${sha}.yml" 2>/dev/null; then
+  fail "o gêmeo manteve o container_name do serviço canônico"
+fi
+
+printf 'release_rolling_test: OK\n'

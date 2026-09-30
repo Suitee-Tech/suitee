@@ -125,6 +125,11 @@ export function Dashboard() {
   const formatCurrency = (val: number) =>
     new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val);
 
+  // O backend (lead stats e performance do corretor) devolve a taxa de
+  // conversão como FRAÇÃO 0..1 (converted/total); o bloco exibe percentual.
+  // Sem o ×100, 100% aparecia como "1%".
+  const formatConversionRate = (rate: number | undefined) => `${Math.round((rate ?? 0) * 100)}%`;
+
   if (isLoading) {
     return (
       <div className="flex h-full items-center justify-center bg-muted ">
@@ -464,7 +469,7 @@ export function Dashboard() {
                 <div>
                   <div className="flex justify-between text-sm mb-1">
                     <span className="font-medium text-foreground ">Taxa de Conversão</span>
-                    <span className="font-bold text-foreground ">{leadStats?.conversion_rate || 0}%</span>
+                    <span className="font-bold text-foreground ">{formatConversionRate(leadStats?.conversion_rate)}</span>
                   </div>
                 </div>
               </div>
