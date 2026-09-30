@@ -163,14 +163,14 @@ func main() {
 	// ContractSignedEvent that toca-financial consumes to create the Rental
 	// aggregate — keeping the downstream pipeline ignorant of who signed.
 	if rb != nil {
-		signerSignedHandler := service.WithServiceScope(service.NewSignerSignedHandler(services.Contract))
+		signerSignedHandler := service.NewSignerSignedHandler(services.Contract)
 		if err := rb.SubscribeWithQueue("toca-deal.signature.signer_signed", "signature.signer_signed", signerSignedHandler); err != nil {
 			log.Printf("Failed to subscribe to signature.signer_signed: %v", err)
 		} else {
 			log.Println("Subscribed to signature.signer_signed")
 		}
 
-		envelopeFinishedHandler := service.WithServiceScope(service.NewEnvelopeFinishedHandler(services.Contract))
+		envelopeFinishedHandler := service.NewEnvelopeFinishedHandler(services.Contract)
 		if err := rb.SubscribeWithQueue("toca-deal.signature.envelope_finished", "signature.envelope_finished", envelopeFinishedHandler); err != nil {
 			log.Printf("Failed to subscribe to signature.envelope_finished: %v", err)
 		} else {
@@ -182,7 +182,7 @@ func main() {
 		// MinIO via DocumentService. Lives on its own queue so a transient
 		// storage outage retries independently from the contract status flip.
 		if services.Document != nil {
-			persistSignedPDF := service.WithServiceScope(service.NewSignedPDFPersistHandler(services.Document, services.Contract))
+			persistSignedPDF := service.NewSignedPDFPersistHandler(services.Document, services.Contract)
 			if err := rb.SubscribeWithQueue("toca-deal.signature.envelope_finished.persist_signed_pdf", "signature.envelope_finished", persistSignedPDF); err != nil {
 				log.Printf("Failed to subscribe to signature.envelope_finished[persist_signed_pdf]: %v", err)
 			} else {
@@ -202,28 +202,28 @@ func main() {
 			}
 		}
 
-		refusedHandler := service.WithServiceScope(service.NewSignatureRefusedHandler(services.Contract))
+		refusedHandler := service.NewSignatureRefusedHandler(services.Contract)
 		if err := rb.SubscribeWithQueue("toca-deal.signature.refused", "signature.refused", refusedHandler); err != nil {
 			log.Printf("Failed to subscribe to signature.refused: %v", err)
 		} else {
 			log.Println("Subscribed to signature.refused")
 		}
 
-		expiredHandler := service.WithServiceScope(service.NewSignatureExpiredHandler(services.Contract))
+		expiredHandler := service.NewSignatureExpiredHandler(services.Contract)
 		if err := rb.SubscribeWithQueue("toca-deal.signature.expired", "signature.expired", expiredHandler); err != nil {
 			log.Printf("Failed to subscribe to signature.expired: %v", err)
 		} else {
 			log.Println("Subscribed to signature.expired")
 		}
 
-		envelopeStartedHandler := service.WithServiceScope(service.NewEnvelopeStartedHandler(services.Contract))
+		envelopeStartedHandler := service.NewEnvelopeStartedHandler(services.Contract)
 		if err := rb.SubscribeWithQueue("toca-deal.signature.envelope_started", "signature.envelope_started", envelopeStartedHandler); err != nil {
 			log.Printf("Failed to subscribe to signature.envelope_started: %v", err)
 		} else {
 			log.Println("Subscribed to signature.envelope_started")
 		}
 
-		signerViewedHandler := service.WithServiceScope(service.NewSignerViewedHandler(services.Contract))
+		signerViewedHandler := service.NewSignerViewedHandler(services.Contract)
 		if err := rb.SubscribeWithQueue("toca-deal.signature.signer_viewed", "signature.signer_viewed", signerViewedHandler); err != nil {
 			log.Printf("Failed to subscribe to signature.signer_viewed: %v", err)
 		} else {
