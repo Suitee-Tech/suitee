@@ -36,7 +36,7 @@ type ClientLeadResponse struct {
 }
 
 func (s *DealService) GetMyLeads(ctx context.Context, accountID string) ([]ClientLeadResponse, error) {
-	deals, err := s.repo.FindByPartyAccountID(ctx, accountID)
+	deals, err := s.portal().FindByPartyAccountID(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -67,11 +67,11 @@ func (s *DealService) GetMyLeads(ctx context.Context, accountID string) ([]Clien
 }
 
 func (s *DealService) ListBySignerEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
-	return s.repo.FindBySignerEmail(ctx, email)
+	return s.portal().FindBySignerEmail(ctx, email)
 }
 
 func (s *DealService) ListBySignerIdentity(ctx context.Context, accountID, email string) ([]*deal.Deal, error) {
-	return s.repo.FindBySignerIdentity(ctx, accountID, email)
+	return s.portal().FindBySignerIdentity(ctx, accountID, email)
 }
 
 // ErrPortalAccessDenied marca o negócio que não pertence ao cliente autenticado.
@@ -92,7 +92,7 @@ var ErrPortalUpstreamUnavailable = errors.New("portal upstream service unavailab
 var ErrPortalTicketAccessDenied = errors.New("ticket not found or access denied")
 
 func (s *DealService) findMyDeal(ctx context.Context, accountID, email, dealID string) (*deal.Deal, error) {
-	deals, err := s.repo.FindBySignerIdentity(ctx, accountID, email)
+	deals, err := s.portal().FindBySignerIdentity(ctx, accountID, email)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +221,7 @@ func (s *DealService) ListMyChannels(ctx context.Context, accountID string) ([]*
 // pode ter só negócios) e o erro da leitura de NEGÓCIOS (fatal — é a fonte
 // histórica e a falha dela já interrompia a listagem).
 func (s *DealService) clientTenants(ctx context.Context, accountID string) (tenants []string, leadErr error, fatalErr error) {
-	deals, err := s.repo.FindByPartyAccountID(ctx, accountID)
+	deals, err := s.portal().FindByPartyAccountID(ctx, accountID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -372,7 +372,7 @@ func (s *DealService) ListMyDealFavorites(ctx context.Context, accountID, email,
 		return nil, err
 	}
 
-	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +395,7 @@ func (s *DealService) AddMyDealFavorite(ctx context.Context, accountID, email, d
 		return nil, errors.New("property_id is required")
 	}
 
-	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +411,7 @@ func (s *DealService) AddMyDealFavorite(ctx context.Context, accountID, email, d
 		AccountID:  accountID,
 		CreatedAt:  time.Now(),
 	})
-	if err := s.repo.Update(ctx, d); err != nil {
+	if err := s.portal().Update(ctx, d); err != nil {
 		return nil, err
 	}
 	return d, nil
@@ -426,7 +426,7 @@ func (s *DealService) RemoveMyDealFavorite(ctx context.Context, accountID, email
 		return nil, errors.New("property_id is required")
 	}
 
-	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -439,7 +439,7 @@ func (s *DealService) RemoveMyDealFavorite(ctx context.Context, accountID, email
 		filtered = append(filtered, f)
 	}
 	d.Favorites = filtered
-	if err := s.repo.Update(ctx, d); err != nil {
+	if err := s.portal().Update(ctx, d); err != nil {
 		return nil, err
 	}
 	return d, nil
@@ -688,7 +688,7 @@ func (s *DealService) CreateMyDealTicket(ctx context.Context, accountID, email, 
 }
 
 func (s *DealService) GetMyTicket(ctx context.Context, accountID, email, ticketID string) (*clients.Ticket, error) {
-	deals, err := s.repo.FindBySignerIdentity(ctx, accountID, email)
+	deals, err := s.portal().FindBySignerIdentity(ctx, accountID, email)
 	if err != nil {
 		return nil, err
 	}
@@ -1018,7 +1018,7 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 		return nil, err
 	}
 
-	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -1077,7 +1077,7 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 	}
 
 	d.AddHistory(d.Status, accountID, "Checklist item uploaded via client portal")
-	if err := s.repo.Update(ctx, d); err != nil {
+	if err := s.portal().Update(ctx, d); err != nil {
 		return nil, err
 	}
 
@@ -1119,7 +1119,7 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 		return nil, err
 	}
 
-	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -1260,7 +1260,7 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 	}
 
 	d.UpdatedAt = time.Now()
-	if err := s.repo.Update(ctx, d); err != nil {
+	if err := s.portal().Update(ctx, d); err != nil {
 		return nil, err
 	}
 
@@ -1437,7 +1437,7 @@ func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, account
 		return nil, err
 	}
 
-	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -1469,7 +1469,7 @@ func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, account
 	}
 
 	d.AddHistory(d.Status, accountID, "Checklist item uploaded via client portal (presigned)")
-	if err := s.repo.Update(ctx, d); err != nil {
+	if err := s.portal().Update(ctx, d); err != nil {
 		return nil, err
 	}
 
@@ -1492,13 +1492,13 @@ func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, account
 
 // PortalUploadChecklistItem marks an item as uploaded (used by portal without full auth).
 func (s *DealService) PortalUploadChecklistItem(ctx context.Context, tenantID, dealID, itemID string) (*deal.Deal, error) {
-	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	d, err := s.portal().GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}
 	d.UpdateChecklistItemStatus(itemID, deal.ChecklistUploaded, "")
 	d.AddHistory(d.Status, "portal", "Document uploaded via client portal")
-	if err := s.repo.Update(ctx, d); err != nil {
+	if err := s.portal().Update(ctx, d); err != nil {
 		return nil, err
 	}
 	return d, nil
