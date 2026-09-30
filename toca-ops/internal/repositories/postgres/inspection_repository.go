@@ -39,7 +39,9 @@ func (r *inspectionRepository) Create(ctx context.Context, i *inspection.Inspect
 		if err := tx.QueryRowContext(ctx, `INSERT INTO ops.inspections (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt); err != nil {
 			return err
 		}
-		_, err := events.EnqueueOutboxInTx(pkgctx.WithTenantID(ctx, i.TenantID), tx, i.CalendarEvent())
+		// EnqueueOutboxInTxService roteia a linha do outbox para o pool de
+		// serviço (events.outbox_events é deny-by-default no pool de aplicação).
+		_, err := events.EnqueueOutboxInTxService(pkgctx.WithTenantID(ctx, i.TenantID), tx, r.db, i.CalendarEvent())
 		return err
 	})
 }
@@ -87,7 +89,7 @@ func (r *inspectionRepository) Update(ctx context.Context, i *inspection.Inspect
 		if _, err := tx.ExecContext(ctx, `UPDATE ops.inspections SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL`, string(metadata), i.ID, i.TenantID); err != nil {
 			return err
 		}
-		_, err = events.EnqueueOutboxInTx(pkgctx.WithTenantID(ctx, i.TenantID), tx, i.CalendarEvent())
+		_, err = events.EnqueueOutboxInTxService(pkgctx.WithTenantID(ctx, i.TenantID), tx, r.db, i.CalendarEvent())
 		return err
 	})
 }
@@ -179,7 +181,7 @@ func (r *inspectionRepository) Delete(ctx context.Context, tenantID, id string) 
 		}
 		i.Status = inspection.StatusCancelada
 		i.UpdatedAt = time.Now()
-		_, err := events.EnqueueOutboxInTx(pkgctx.WithTenantID(ctx, i.TenantID), tx, i.CalendarEvent())
+		_, err := events.EnqueueOutboxInTxService(pkgctx.WithTenantID(ctx, i.TenantID), tx, r.db, i.CalendarEvent())
 		return err
 	})
 }

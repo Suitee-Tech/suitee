@@ -587,7 +587,15 @@ func ServiceTxFromCtx(ctx context.Context) bool {
 // Nested RunInTx calls share the outer queue and callbacks are discarded on
 // rollback or commit failure.
 func DeferUntilCommit(ctx context.Context, callback func()) bool {
-	tx := TxFromCtx(ctx)
+	return DeferTxUntilCommit(TxFromCtx(ctx), callback)
+}
+
+// DeferTxUntilCommit é a variante de DeferUntilCommit para callers que já têm
+// o *sqlx.Tx em mãos (ex.: EnqueueOutboxInTx). O callback roda DEPOIS do
+// commit e é descartado quando a transação sofre rollback — é o que permite
+// escrever em tabelas deny-by-default sob RLS (events.outbox_events) pelo
+// pool de serviço mantendo a semântica atômica com a escrita de negócio.
+func DeferTxUntilCommit(tx *sqlx.Tx, callback func()) bool {
 	if tx == nil || callback == nil {
 		return false
 	}
