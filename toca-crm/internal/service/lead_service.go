@@ -22,6 +22,7 @@ import (
 	"github.com/oginoino/toca/pkg/domain"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
@@ -1246,8 +1247,16 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 	}
 	out := make([]ClientPortalOverviewLead, 0, len(leads))
 	for _, l := range leads {
-		if err := s.refreshVisitFromAgenda(ctx, l); err != nil {
-			return nil, err
+		// A agenda é ENRIQUECIMENTO do cartão de entrada do portal: reflete o
+		// que o corretor confirmou no calendário. Uma indisponibilidade do
+		// calendário não pode derrubar a busca do cliente inteira — era o que
+		// acontecia (o handler traduzia ErrCalendarUnavailable em 503 e o
+		// cliente via "Não foi possível carregar sua busca" mesmo com a visita
+		// intacta no calendário). Mantém o último estado PERSISTIDO da visita e
+		// segue montando o item; a falha fica registrada para o operador.
+		if vErr := s.refreshVisitFromAgenda(ctx, l); vErr != nil {
+			logger.WarnContext(ctx, "portal visit refresh failed; keeping stored visit state",
+				"lead_id", l.ID, "tenant_id", l.TenantID, "error", vErr.Error())
 		}
 		// O snapshot foi gravado no dia da recomendação. Antes de montar a
 		// resposta, confere o estado ATUAL do imóvel: recomendação de imóvel
