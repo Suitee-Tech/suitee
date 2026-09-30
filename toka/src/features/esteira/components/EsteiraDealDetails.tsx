@@ -173,8 +173,13 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
       expandedSize="full"
       renderHeader={({ expandButton, closeButton }) => (
         <div className="flex-none px-6 py-5 border-b border-border bg-card">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
+          {/* No celular esta linha agrupa título + controles. Sem `flex-wrap`
+              + `min-w-0` no bloco de informação, o título (nome + UUID + tipo)
+              não encolhe e empurrava os controles para fora da tela — o botão
+              de FECHAR ficava em x=455 numa viewport de 390px, sem forma de
+              sair do painel. */}
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-4">
               {contract.avatarUrl ? (
                 <img
                   src={getImgproxyUrl(getMediaUrl(contract.avatarUrl), { width: 48, height: 48 })}
@@ -182,12 +187,12 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                   className="w-12 h-12 rounded-full object-cover border-2 border-white shadow-sm shrink-0"
                 />
               ) : (
-                <div className="w-12 h-12 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold border-2 border-white shadow-sm">
+                <div className="w-12 h-12 shrink-0 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold border-2 border-white shadow-sm">
                   {contract.client?.charAt(0).toUpperCase() || 'C'}
                 </div>
               )}
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   {/* Phase 4.2 — name links to lead detail when clientId is
                       available; falls back to plain text. ExternalLink icon
                       only on hover to keep the visual quiet. */}
@@ -203,7 +208,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                   ) : (
                     <h2 className="text-xl font-bold text-foreground">{contract.client}</h2>
                   )}
-                  <span className="text-[10px] font-mono font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border">
+                  <span className="inline-block max-w-[8rem] truncate align-middle text-[10px] font-mono font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded border border-border sm:max-w-none">
                     {contract.id}
                   </span>
                   <span className={clsx(
@@ -253,7 +258,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
               {loading && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
               {dealDetails && (
                 <button
@@ -283,7 +288,9 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
           </div>
 
           {/* Navigation Tabs */}
-          <div className="flex gap-1 mt-6 bg-muted/50 p-1 rounded-xl">
+          {/* Abas rolam horizontalmente no celular: com as 6 abas a última
+              ("Financeiro"/Prévia) ficava cortada na borda da tela. */}
+          <div className="mt-6 flex gap-1 overflow-x-auto rounded-xl bg-muted/50 p-1 scrollbar-none">
             {[
               { id: 'proposta', label: 'Propostas', icon: FileCheck, badge: proposalsCount, warn: false },
               ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus, badge: partiesCount, warn: hasPrimaryGap }] : []),

@@ -200,7 +200,14 @@ export function Dashboard() {
 
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
-      <div className="flex-none px-6 py-6 lg:px-8 border-b border-border bg-card sticky top-0 z-10">
+      {/*
+        `z-20` (e não `z-10`) porque a linha do tempo da Agenda do Dia usa
+        `z-10` nos marcadores: como eles vêm DEPOIS no DOM, com o mesmo
+        z-index os marcadores pintavam por cima deste cabeçalho sticky quando a
+        Home rolava — o marcador do stepper aparecia solto sobre "Atender Novo
+        Lead". Continua abaixo do cabeçalho do app (`z-40`, em Layout.tsx).
+      */}
+      <div className="flex-none px-6 py-6 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
             <h1 className="text-2xl font-bold text-foreground tracking-tight">Olá, {user?.firstname || "Corretor"}</h1>
