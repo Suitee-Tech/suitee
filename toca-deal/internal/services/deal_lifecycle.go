@@ -307,19 +307,13 @@ func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, 
 			log.Printf("WARN: failed to enqueue deal.status_changed event for deal=%s: %v", d.ID, err)
 		}
 
-		// If deal is CONVERTED, publish DealConvertedEvent for Financial Service
-		if status == deal.StatusConverted {
-			convertedEvt := DealConvertedEvent{
-				DealID:    d.ID,
-				BrokerID:  d.BrokerID,
-				Value:     d.Value,
-				TenantID:  d.TenantID,
-				Timestamp: time.Now(),
-			}
-			if err := s.eventBus.PublishReliable(ctx, convertedEvt); err != nil {
-				log.Printf("WARN: failed to enqueue deal.converted event for deal=%s: %v", d.ID, err)
-			}
-		}
+		// `deal.converted` NÃO é mais publicado. O único consumidor era o
+		// toca-financial, e ele passou a derivar comissão/locação de
+		// `deal.contract.signed` (FIN-01: o antigo deal.converted criava uma
+		// comissão fixa de 6% sem contrato nem split). O publish sobreviveu à
+		// remoção do consumidor e, sem binding em `toca.events`, cada negócio
+		// convertido gerava uma linha de outbox "NO_ROUTE" que só ia para FAILED
+		// depois de esgotar as tentativas.
 	}
 
 	return d, nil

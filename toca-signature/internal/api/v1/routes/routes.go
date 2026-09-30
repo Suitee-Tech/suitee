@@ -79,6 +79,12 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 	// encaminhar o Authorization.
 	internal := r.Group("/api/v1/signature/internal")
 	internal.Use(auth.InternalOrUserMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+	// Leitura/escrita de envelope por contrato precisa do pool de serviço: a
+	// chamada interna não traz claims de JWT e a RLS de signature.envelopes
+	// esconde a linha (404 "envelope not found for contract"), o que fazia o
+	// toca-deal descartar todo signer_signed/envelope_finished com "signature
+	// envelope is not synchronized".
+	internal.Use(internalServiceTx(pgDB))
 	{
 		internal.GET("/envelopes/by-contract/:contractId", envelopeHandler.GetByContractInternal)
 		internal.POST("/envelopes/by-contract/:contractId", envelopeHandler.CreateForContractInternal)

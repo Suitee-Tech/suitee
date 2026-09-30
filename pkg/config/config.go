@@ -98,7 +98,12 @@ func LoadBaseConfig() BaseConfig {
 
 	corsAllowedOrigins := splitAndTrim(GetEnv("CORS_ALLOWED_ORIGINS", "*"))
 	corsAllowedMethods := splitAndTrim(GetEnv("CORS_ALLOWED_METHODS", "GET,POST,PUT,PATCH,DELETE,OPTIONS"))
-	corsAllowedHeaders := splitAndTrim(GetEnv("CORS_ALLOWED_HEADERS", "Authorization,Content-Type,Accept,Origin,X-Tenant-Id"))
+	// O default precisa cobrir os headers que o frontend manda nas chamadas de
+	// API (Idempotency-Key, X-Idempotency-Key, X-Auth-Version, X-Request-ID):
+	// header enviado e não permitido é bloqueado no preflight, antes de sair do
+	// browser. A borda pública (gateway) mantém a própria lista; esta vale para
+	// serviços expostos diretamente em dev/test.
+	corsAllowedHeaders := splitAndTrim(GetEnv("CORS_ALLOWED_HEADERS", "Authorization,Content-Type,Accept,Origin,X-Tenant-Id,X-Auth-Version,Idempotency-Key,X-Idempotency-Key,X-Request-ID"))
 	corsAllowCredentials := GetEnvBool("CORS_ALLOW_CREDENTIALS", true)
 
 	if isRelease(appEnv, appMode) {

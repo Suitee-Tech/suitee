@@ -1,0 +1,109 @@
+# Credencial interna por serviço (`INTERNAL_CALLER_KEY`)
+
+Como sair da chave interna compartilhada sem janela de indisponibilidade e sem
+big-bang. Referência de código: [`pkg/auth/service_identity.go`](../../pkg/auth/service_identity.go)
+(receptores) e [`pkg/clients/client.go`](../../pkg/clients/client.go) (chamadores).
+
+## O problema
+
+Toda a frota compartilha uma `INTERNAL_API_KEY`, aceita por qualquer receptor
+como identidade `legacy`. Quem tem essa chave chama qualquer rota interna de
+qualquer tenant — e o receptor não consegue dizer **qual** serviço chamou.
+
+Existem duas variáveis com papéis distintos:
+
+| Variável | Lado | Efeito |
+|---|---|---|
+| `INTERNAL_API_KEY` | receptor (legacy) e chamador (fallback) | chave compartilhada; aceita como identidade `legacy` |
+| `INTERNAL_SERVICE_KEYS` | receptor | `nome:chave[:tenantA\|tenantB],nome2:chave2` — chaves **nomeadas**, com allowlist opcional de tenant |
+| `INTERNAL_CALLER_KEY_<SERVICO>` | chamador (via compose) | chave que **este** serviço apresenta; vazio = usa a compartilhada |
+
+Sem `INTERNAL_CALLER_KEY`, nada muda: é o que torna a migração incremental.
+
+## Etapas
+
+As duas etapas são deploys separados, nesta ordem. A ordem importa: publicar a
+chave nomeada no receptor **antes** de o chamador passar a usá-la.
+
+### 1. Publicar as chaves nomeadas (sem mudança de comportamento)
+
+No `.env.beta`/`.env.prod`, preencher `INTERNAL_SERVICE_KEYS` com uma entrada
+por serviço. Deixar `INTERNAL_API_KEY` e todos os `INTERNAL_CALLER_KEY_*`
+intocados.
+
+```bash
+# no VPS, no diretório do ambiente (ex.: /root/toca-beta)
+cp .env.beta .env.beta.bak-$(date +%s)
+python3 - <<'PY'
+import secrets, pathlib
+servicos = ["gateway","toca-auth","toca-core","toca-financial","toca-crm","toca-deal",
+            "toca-comm","toca-ops","toca-calendar","toca-portal","toca-mcp","toca-ocr",
+            "toca-ai","toca-signature"]
+chaves = {s: secrets.token_hex(32) for s in servicos}
+registro = ",".join(f"{s}:{chaves[s]}" for s in sorted(servicos))
+p = pathlib.Path(".env.beta")
+linhas = [l for l in p.read_text().split("\n") if not l.startswith("INTERNAL_SERVICE_KEYS=")]
+linhas.append("INTERNAL_SERVICE_KEYS=" + registro)
+p.write_text("\n".join(linhas))
+pathlib.Path(".caller-keys.stage2").write_text(
+    "\n".join(f"INTERNAL_CALLER_KEY_{s.upper().replace('-', '_')}={chaves[s]}" for s in servicos) + "\n")
+PY
+chmod 600 .caller-keys.stage2
+```
+
+Deploy. **Verificação**: o alarme de boot
+`auth.internal_service_keys_missing_in_release` (nível ERROR) vira
+`auth.internal_service_keys`; e as três sondas abaixo têm de responder 200/200/401:
+
+```bash
+IP=$(docker inspect toca-signature --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}')
+URL="http://$IP:8093/api/v1/signature/internal/envelopes/by-contract/<contrato>?tenant_id=<tenant>"
+curl -s -o /dev/null -w '%{http_code}\n' -H "X-Internal-Key: $INTERNAL_API_KEY" "$URL"   # 200 (legacy segue válida)
+curl -s -o /dev/null -w '%{http_code}\n' -H "X-Internal-Key: $CHAVE_NOMEADA"   "$URL"   # 200 (receptor já conhece)
+curl -s -o /dev/null -w '%{http_code}\n' -H "X-Internal-Key: chave-errada"     "$URL"   # 401
+```
+
+### 2. Ligar a chave por chamador
+
+Acrescentar ao mesmo arquivo as linhas de `.caller-keys.stage2` (uma
+`INTERNAL_CALLER_KEY_<SERVICO>` por serviço) e fazer o deploy. A partir daqui as
+chamadas internas chegam identificadas e o aviso
+`auth.internal_legacy_key` deixa de aparecer no tráfego normal.
+
+**Verificação**: `admin.access` com `"service":"<nome>","legacy_key":false` e
+zero `admin.access_denied` nos logs dos receptores.
+
+### 3. (Opcional) Restringir tenant por chamador
+
+A entrada de `INTERNAL_SERVICE_KEYS` aceita allowlist:
+`toca-financial:<chave>:<tenant-1>|<tenant-2>`. Com allowlist, o receptor
+rejeita `?tenant_id=` fora da lista (`ErrInternalCrossTenant`). Fazer isso só
+depois que a etapa 2 estiver estável, começando pelos chamadores cujo conjunto
+de tenants é conhecido.
+
+### 4. (Opcional) Aposentar a chave compartilhada
+
+Quando nenhum serviço apresentar a chave compartilhada (etapa 2 aplicada em
+todos os ambientes), remover `INTERNAL_API_KEY` dos receptores **que já têm o
+registro** — sem o registro, o serviço para de aceitar qualquer chamada interna.
+
+## Rollback
+
+- Etapa 1: remover `INTERNAL_SERVICE_KEYS` do `.env` e fazer deploy (volta ao
+  modelo compartilhado).
+- Etapa 2: esvaziar os `INTERNAL_CALLER_KEY_*` (ou remover as linhas) e fazer
+  deploy — os chamadores voltam à chave compartilhada, que continua aceita
+  enquanto `INTERNAL_API_KEY` existir no receptor.
+
+Guardar sempre o backup do `.env` antes de cada etapa
+(`.env.beta.bak-<timestamp>`), como nas demais mudanças de ambiente.
+
+## Armadilhas conhecidas
+
+- **Ordem invertida**: ligar a etapa 2 antes da 1 faz toda chamada interna
+  responder 401 até o receptor conhecer a chave nomeada.
+- **Mesma SHA**: o pipeline recusa re-aplicar a mesma release; uma mudança só de
+  ambiente precisa de um commit novo para passar pelo deploy.
+- **`check-internal-caller-key`** (`make check`) falha se um serviço que usa
+  `pkg/clients` não tiver `INTERNAL_CALLER_KEY` no compose — é o lembrete de que
+  a variável precisa existir antes de alguém tentar migrar aquele serviço.

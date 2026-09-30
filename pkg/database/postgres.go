@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
@@ -62,10 +63,17 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 		poolConfig.MaxConns = 25
 	}
 
+	// MIN_POOL_SIZE=0 é escolha legítima e o default operacional do beta: sem
+	// conexões ociosas, cada serviço abre conexão sob demanda e as fecha quando
+	// ocioso. Antes, qualquer valor <= 0 viráva 2 — com dois pools por serviço
+	// (aplicação + serviço) isso mantinha ~2 conexões permanentes por serviço e
+	// esgotava os slots do Postgres (incidente de 2026-09-30: "remaining
+	// connection slots are reserved for roles with the SUPERUSER attribute",
+	// com os serviços rodando e nenhuma conexão nova entrando).
 	if cfg.MinPoolSize > 0 {
 		poolConfig.MinConns = int32(cfg.MinPoolSize)
 	} else {
-		poolConfig.MinConns = 2
+		poolConfig.MinConns = 0
 	}
 	// pgxpool requires MinConns <= MaxConns. Local/Supabase-pooler
 	// environments commonly cap each service at one connection; keeping the
@@ -435,7 +443,8 @@ func (p *PostgresDB) QueryServiceRow(ctx context.Context, query string, args ...
 	return pool.QueryRow(ctx, query, args...)
 }
 
-// ExecService runs a statement on the service-role pool.
+// ExecService executes a statement on the service-role pool (pgx). Use
+// ExecServiceRows when the RowsAffected matters.
 func (p *PostgresDB) ExecService(ctx context.Context, query string, args ...interface{}) error {
 	pool := p.ServicePool
 	if pool == nil {
@@ -443,6 +452,21 @@ func (p *PostgresDB) ExecService(ctx context.Context, query string, args ...inte
 	}
 	_, err := pool.Exec(ctx, query, args...)
 	return err
+}
+
+// ExecServiceRows roda um comando no pool service-role e devolve o CommandTag.
+//
+// Existe porque `ExecService` devolve só erro: sem o tag não dá para distinguir
+// "afetou 0 linhas" de "deu certo". Há tabelas em que o escritor privilegiado é
+// o ÚNICO autorizado — `financial.journal_entries` (ledger append-only) ficou só
+// com policy de SELECT depois da migration 20260822123000 — e o RowsAffected é a
+// única forma de saber se a linha alvo existia.
+func (p *PostgresDB) ExecServiceRows(ctx context.Context, query string, args ...interface{}) (pgconn.CommandTag, error) {
+	pool := p.ServicePool
+	if pool == nil {
+		pool = p.pool
+	}
+	return pool.Exec(ctx, query, args...)
 }
 
 // RunInTx executes a function within a SQL transaction using sqlx
@@ -614,24 +638,60 @@ func DeferTxUntilCommit(tx *sqlx.Tx, callback func()) bool {
 // Exec runs a statement using the transaction in ctx (if any), falling
 // back to r.db.ExecContext.
 func (p *PostgresDB) Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	if tx := TxFromCtx(ctx); tx != nil {
-		return tx.ExecContext(ctx, query, args...)
-	}
-	return p.DB.ExecContext(ctx, query, args...)
+	return p.executor(ctx).ExecContext(ctx, query, args...)
 }
 
 // QueryRow returns a single row using the transaction in ctx (if any).
 func (p *PostgresDB) QueryRow(ctx context.Context, query string, args ...any) *sql.Row {
-	if tx := TxFromCtx(ctx); tx != nil {
-		return tx.QueryRowContext(ctx, query, args...)
-	}
-	return p.DB.QueryRowContext(ctx, query, args...)
+	return p.executor(ctx).QueryRowContext(ctx, query, args...)
+}
+
+// ── Variantes ...Context (tx-aware) ────────────────────────────────
+//
+// ATENÇÃO: `PostgresDB` embute `*sqlx.DB`, então `QueryContext`,
+// `QueryRowContext` e `ExecContext` eram os métodos PROMOVIDOS do pool de
+// APLICAÇÃO: participavam da transação do ctx apenas por acidente — nunca.
+// Medido no beta em 2026-09-30: dentro de `RunInServiceContext` a sessão
+// continuava `toca_app` (40 linhas visíveis no pool de serviço contra 0 dentro
+// da transação), e o portal do cliente lia "nada" com a transação de serviço
+// parecendo bem-sucedida. Os repositórios escrevem `r.db.QueryRowContext(ctx,
+// ...)`, então sem estas três declarações a transação de serviço era decorativa.
+
+// QueryContext runs a multi-row query using the transaction in ctx (if any).
+func (p *PostgresDB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return p.executor(ctx).QueryContext(ctx, query, args...)
+}
+
+// QueryRowContext returns a single row using the transaction in ctx (if any).
+func (p *PostgresDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return p.executor(ctx).QueryRowContext(ctx, query, args...)
+}
+
+// ExecContext runs a statement using the transaction in ctx (if any).
+func (p *PostgresDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	return p.executor(ctx).ExecContext(ctx, query, args...)
 }
 
 // Query runs a multi-row query using the transaction in ctx (if any).
 func (p *PostgresDB) Query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return p.executor(ctx).QueryContext(ctx, query, args...)
+}
+
+// ctxExecutor é o que *sqlx.Tx e *sqlx.DB têm em comum para os três acessos
+// usados pelos repositórios.
+type ctxExecutor interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// executor escolhe o pool: a transação carregada no contexto
+// (RunInServiceContext, ou RunInTx aninhado) ou o pool de aplicação — que roda
+// com as claims do tenant do contexto (`applyJWTClaimsHook`) e portanto sob RLS.
+// Num lugar só, para nenhum helper esquecer a transação e escrever fora dela.
+func (p *PostgresDB) executor(ctx context.Context) ctxExecutor {
 	if tx := TxFromCtx(ctx); tx != nil {
-		return tx.QueryContext(ctx, query, args...)
+		return tx
 	}
-	return p.DB.QueryContext(ctx, query, args...)
+	return p.DB
 }
