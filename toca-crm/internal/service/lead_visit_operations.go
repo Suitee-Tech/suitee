@@ -17,6 +17,44 @@ func leadRevision(l *lead.Lead) *lead.LeadExpectedVersion {
 	return &lead.LeadExpectedVersion{UpdatedSeq: &l.UpdatedSeq, UpdatedAt: &l.UpdatedAt}
 }
 
+// visitOperationRepo é a superfície que o repositório de leads precisa expor
+// para as escritas de visita rodarem no POOL DE SERVIÇO. Definida aqui (e não
+// na interface de domínio) para não obrigar todos os fakes de teste a
+// implementá-la — mesmo padrão já usado por ListPendingVisitOperations.
+type visitOperationRepo interface {
+	PatchService(context.Context, string, string, *lead.LeadExpectedVersion, map[string]interface{}) (*lead.Lead, bool, error)
+}
+
+// patchVisitLead escreve o estado da visita pelo pool de serviço.
+//
+// Por quê: o portal do cliente é cross-tenant por definição (o tenant do token
+// do cliente é a conta local dele, não a imobiliária dona do lead) e o pool de
+// aplicação é sujeito a RLS — o UPDATE não encontrava a linha e o cliente não
+// conseguia solicitar, reagendar nem cancelar visita. A autorização continua
+// sendo feita ANTES (posse do lead por account_id/e-mail, em visitLead) e o
+// WHERE do patch segue carregando o tenant do lead.
+func (s *LeadService) patchVisitLead(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}) (*lead.Lead, bool, error) {
+	if sr, ok := s.repo.(visitOperationRepo); ok {
+		return sr.PatchService(ctx, leadID, tenantID, expected, updates)
+	}
+	return s.repo.Patch(ctx, leadID, tenantID, expected, updates)
+}
+
+// getLeadViaService lê o lead pelos caminhos que NÃO podem depender do tenant
+// do chamador: o portal do cliente (tenant = conta local do cliente, não a
+// imobiliária dona do lead) e as máquinas de visita. A leitura sai pelo pool de
+// serviço e o tenant do lead é conferido aqui (fail-closed).
+func (s *LeadService) getLeadViaService(ctx context.Context, leadID, tenantID string) (*lead.Lead, error) {
+	l, err := s.repo.GetByIDAnyTenant(ctx, leadID)
+	if err != nil || l == nil {
+		return nil, err
+	}
+	if tenantID != "" && l.TenantID != tenantID {
+		return nil, nil
+	}
+	return l, nil
+}
+
 // Reserve the operation before HTTP. Its UUID, payload and prior CRM state
 // survive a lost response or process restart. Only the lease holder executes it.
 func (s *LeadService) beginVisitOperation(ctx context.Context, before *lead.Lead, desired *lead.VisitRequest, create bool) error {
@@ -49,7 +87,7 @@ func (s *LeadService) beginVisitOperation(ctx context.Context, before *lead.Lead
 		op.ExpectedAgendaUpdatedAt = &prior.UpdatedAt
 	}
 	for attempt := 0; attempt < 3; attempt++ {
-		saved, ok, err := s.repo.Patch(ctx, before.ID, before.TenantID, leadRevision(before), map[string]interface{}{"visit_operation": op})
+		saved, ok, err := s.patchVisitLead(ctx, before.ID, before.TenantID, leadRevision(before), map[string]interface{}{"visit_operation": op})
 		if err != nil {
 			return err
 		}
@@ -81,7 +119,7 @@ func (s *LeadService) recoverVisitOperation(ctx context.Context, l *lead.Lead) e
 	}
 	op := *l.VisitOperation
 	op.Token, op.LeaseUntil = uuid.NewString(), time.Now().Add(2*time.Minute)
-	saved, ok, err := s.repo.Patch(ctx, l.ID, l.TenantID, leadRevision(l), map[string]interface{}{"visit_operation": &op})
+	saved, ok, err := s.patchVisitLead(ctx, l.ID, l.TenantID, leadRevision(l), map[string]interface{}{"visit_operation": &op})
 	if err != nil {
 		return err
 	}
@@ -152,9 +190,9 @@ func (s *LeadService) executeVisitOperation(ctx context.Context, l *lead.Lead, o
 			released := *op
 			released.LeaseUntil = time.Time{}
 			if errors.Is(err, clients.ErrCalendarConflict) || errors.Is(err, clients.ErrCalendarChanged) {
-				_, _, _ = s.repo.Patch(releaseCtx, l.ID, l.TenantID, leadRevision(current), map[string]interface{}{"visit_operation": nil})
+				_, _, _ = s.patchVisitLead(releaseCtx, l.ID, l.TenantID, leadRevision(current), map[string]interface{}{"visit_operation": nil})
 			} else {
-				_, _, _ = s.repo.Patch(releaseCtx, l.ID, l.TenantID, leadRevision(current), map[string]interface{}{"visit_operation": &released})
+				_, _, _ = s.patchVisitLead(releaseCtx, l.ID, l.TenantID, leadRevision(current), map[string]interface{}{"visit_operation": &released})
 			}
 		}
 		return visitAgendaError(err)
@@ -171,7 +209,7 @@ func (s *LeadService) executeVisitOperation(ctx context.Context, l *lead.Lead, o
 
 func (s *LeadService) finishVisitOperation(ctx context.Context, l *lead.Lead, op *lead.VisitOperation, next *lead.VisitRequest, invalid bool) error {
 	for attempt := 0; attempt < 3; attempt++ {
-		current, err := s.repo.GetByID(ctx, l.TenantID, l.ID)
+		current, err := s.getLeadViaService(ctx, l.ID, l.TenantID)
 		if err != nil {
 			return err
 		}
@@ -209,7 +247,7 @@ func (s *LeadService) finishVisitOperation(ctx context.Context, l *lead.Lead, op
 		} else {
 			updates["visit_request"] = next
 		}
-		_, ok, err := s.repo.Patch(ctx, l.ID, l.TenantID, leadRevision(current), updates)
+		_, ok, err := s.patchVisitLead(ctx, l.ID, l.TenantID, leadRevision(current), updates)
 		if err != nil {
 			return err
 		}

@@ -51,6 +51,25 @@ func (r *brokerPostgresRepository) GetByID(ctx context.Context, tenantID, id str
 	return &b, nil
 }
 
+// GetByIDService resolve o corretor pelo POOL DE SERVIÇO, para os caminhos
+// cross-tenant do portal do cliente: o tenant do token do cliente é a conta
+// local dele, então sob RLS o pool de aplicação não enxerga o corretor da
+// imobiliária dona do lead. O tenant continua explícito na query — o
+// chamador passa o tenant do LEAD (já autorizado), não o do token.
+func (r *brokerPostgresRepository) GetByIDService(ctx context.Context, tenantID, id string) (*broker.Broker, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, fmt.Errorf("broker not found: tenant is required")
+	}
+	var metadata []byte
+	err := r.db.QueryServiceRow(ctx, "SELECT metadata FROM crm.brokers WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("broker not found: %w", err)
+	}
+	var b broker.Broker
+	_ = json.Unmarshal(metadata, &b)
+	return &b, nil
+}
+
 func (r *brokerPostgresRepository) Update(ctx context.Context, b *broker.Broker) error {
 	b.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(b)
