@@ -86,6 +86,12 @@ var PermissionCatalog = []PermissionDef{
 
 	{ID: "finance:read", Label: "Visualizar Financeiro", Module: "Financeiro", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true, "auditor": true}},
 	{ID: "finance:write", Label: "Editar Financeiro", Module: "Financeiro", DefaultRoles: map[string]bool{"admin": true, "financeiro": true}},
+	// A comissão de uma NEGOCIAÇÃO (percentual e divisão por papel) é decisão de
+	// gestão: admin, gestor, operações e financeiro personalizam. O corretor NÃO
+	// entra por padrão — antes o gate era `deals:write`, que o corretor tem, e ele
+	// conseguia editar o próprio percentual na esteira. O tenant pode ajustar na
+	// matriz de permissões.
+	{ID: "commissions:write", Label: "Editar Comissão de Negociação", Module: "Financeiro", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true, "financeiro": true}},
 	// P1/A7 — capacidades de UI, não de servidor: a exportação de cobranças e de
 	// relatórios é gerada no NAVEGADOR (ExportReportModal.tsx monta o CSV/PDF a
 	// partir dos dados que a tela já carregou sob a permissão de leitura). Não

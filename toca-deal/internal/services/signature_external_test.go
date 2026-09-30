@@ -431,3 +431,50 @@ func TestNewSignatureExpiredHandler_IgnoresMissingFields(t *testing.T) {
 		t.Fatalf("handler should not error on incomplete payload, got %v", err)
 	}
 }
+
+// envelopeReturningSignatureClient responde GetByContract com um envelope
+// concreto — necessário para correlacionar o evento quando o contrato ainda não
+// tem `external_envelope_id`.
+type envelopeReturningSignatureClient struct {
+	fakeSignatureClient
+	env *clients.SignatureEnvelopeDTO
+}
+
+func (f *envelopeReturningSignatureClient) GetByContract(_ context.Context, _, _ string) (*clients.SignatureEnvelopeDTO, error) {
+	return f.env, nil
+}
+
+// Regressão do contrato 277b965e (beta, 30/09/2026): o contrato já estava
+// SIGNED quando o envelope_finished foi reprocessado (depois de corrigir a RLS),
+// e o caminho idempotente devolvia sem gravar o vínculo — o contrato ficava sem
+// `external_envelope_id` mesmo com o envelope existindo.
+func TestMarkSignedExternally_BackfillsExternalEnvelopeIDWhenAlreadySigned(t *testing.T) {
+	c := sampleSignedContract()
+	c.Status = contract.StatusSigned
+	c.ExternalEnvelopeID = "" // assinado por outro caminho antes deste evento
+	bus := &recordingBus{}
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
+	repo := &mockContractRepo{c: c}
+	sc := &envelopeReturningSignatureClient{env: &clients.SignatureEnvelopeDTO{
+		ID:                 "env-1",
+		ContractID:         "contract-1",
+		ExternalEnvelopeID: "ext-env-123",
+		Status:             "FINISHED",
+		CreatedAt:          time.Now(),
+	}}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil, sc)
+
+	out, err := svc.MarkSignedExternally(context.Background(), "tenant-1", "contract-1", "ext-env-123", time.Now(), "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.ExternalEnvelopeID != "ext-env-123" {
+		t.Errorf("external_envelope_id = %q, want ext-env-123 (vínculo não gravado)", out.ExternalEnvelopeID)
+	}
+	if repo.c.ExternalEnvelopeID != "ext-env-123" {
+		t.Errorf("repositório não recebeu o vínculo: %q", repo.c.ExternalEnvelopeID)
+	}
+	if len(bus.published) != 0 {
+		t.Errorf("caminho idempotente não pode republicar eventos, publicou %d", len(bus.published))
+	}
+}

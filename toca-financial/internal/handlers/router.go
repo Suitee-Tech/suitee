@@ -323,7 +323,13 @@ func SetupRouter(
 	// permissions. See PortalRentalHandler.ListMine for the resolution
 	// flow (account_id → leads → rentals).
 	clientPortal := v1.Group("/client-portal")
-	clientPortal.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RequireFunctionalRole("cliente"))
+	// Credencial primeiro; depois o contexto do portal (tenant do vínculo do
+	// cliente + pool de serviço) — ver portal_service_context.go.
+	clientPortal.Use(
+		auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}),
+		auth.RequireFunctionalRole("cliente"),
+		portalServiceContext(pgDB, crossRepo),
+	)
 
 	clientPortalFast := clientPortal.Group("")
 	clientPortalFast.Use(pkgmw.RequestTimeout(15 * time.Second))
@@ -398,14 +404,17 @@ func SetupRouter(
 	// Phase 6 — tenant financial settings (defaults aplicados em runtime)
 	financialSettings := securedFast.Group("/financial-settings")
 	{
-		financialSettings.GET("", auth.RequirePermission(permissionProvider, "finance:read"), tenantSettingsHandler.Get)
+		// Leitura liberada também para quem personaliza comissão de negociação
+		// (`commissions:write`, que inclui operações): sem isso o editor via os
+		// padrões da imobiliária caírem no fallback local.
+		financialSettings.GET("", auth.RequireAnyPermission(permissionProvider, "finance:read", "commissions:write"), tenantSettingsHandler.Get)
 		financialSettings.PUT("", auth.RequirePermission(permissionProvider, "finance:write"), tenantSettingsHandler.Update)
 	}
 
 	// Phase 6 — tabela de comissão por role (substitui hardcoded 30/20/50)
 	commissionRules := securedFast.Group("/commission-rules")
 	{
-		commissionRules.GET("", auth.RequirePermission(permissionProvider, "finance:read"), commissionRulesHandler.Get)
+		commissionRules.GET("", auth.RequireAnyPermission(permissionProvider, "finance:read", "commissions:write"), commissionRulesHandler.Get)
 		commissionRules.PUT("", auth.RequirePermission(permissionProvider, "finance:write"), commissionRulesHandler.Update)
 	}
 

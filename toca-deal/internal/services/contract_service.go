@@ -1083,6 +1083,15 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 		return nil, ErrContractLockedForSignature
 	}
 
+	// O envelope só existe se o evento `signature.requested` for publicado e
+	// consumido. Sem barramento, marcar o contrato como enviado deixaria o
+	// operador com um contrato travado em PENDING_SIGNATURE e nenhum envelope no
+	// provedor (incidente de 2026-09-30: documento "enviado" que nunca chegou ao
+	// Clicksign). Falha ALTA e o contrato continua rascunho.
+	if s.eventBus == nil {
+		return nil, errors.New("barramento de eventos indisponível: não é possível enviar para assinatura agora")
+	}
+
 	expectedUpdatedAt := c.UpdatedAt
 	copyContract := *c
 	copyContract.Signatories = append([]contract.Signatory(nil), c.Signatories...)
@@ -1495,6 +1504,22 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 	// stale ("Pendente" while the contract is SIGNED). This makes redelivery
 	// of envelope_finished a free recovery path for the projection.
 	if c.Status == contract.StatusSigned {
+		// Backfill do vínculo com o envelope: o contrato pode ter chegado a
+		// SIGNED por outro caminho (ex.: operador marcou/reconciliou antes deste
+		// evento) e ficaria sem `external_envelope_id` para sempre, porque o
+		// caminho idempotente abaixo não reescreve o registro. Sem o vínculo,
+		// toda correlação futura depende de um lookup HTTP e a regra "tentativa
+		// anterior não destrava um novo envio" perde a referência local.
+		if c.ExternalEnvelopeID == "" && externalEnvelopeID != "" {
+			copy := *c
+			copy.Signatories = append([]contract.Signatory(nil), c.Signatories...)
+			copy.ExternalEnvelopeID = externalEnvelopeID
+			copy.UpdatedAt = time.Now()
+			if err := s.contractRepo.Update(ctx, &copy); err != nil {
+				return nil, err
+			}
+			c = &copy
+		}
 		if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
 			return nil, err
 		}

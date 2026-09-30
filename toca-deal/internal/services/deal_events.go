@@ -43,22 +43,6 @@ func (e DealCreatedEvent) Payload() interface{} {
 	return e
 }
 
-type DealConvertedEvent struct {
-	DealID    string    `json:"deal_id"`
-	BrokerID  string    `json:"broker_id"`
-	Value     float64   `json:"value"`
-	TenantID  string    `json:"tenant_id"`
-	Timestamp time.Time `json:"timestamp"`
-}
-
-func (e DealConvertedEvent) Name() string {
-	return "deal.converted"
-}
-
-func (e DealConvertedEvent) Payload() interface{} {
-	return e
-}
-
 type DealStatusChangedEvent struct {
 	DealID             string      `json:"deal_id"`
 	TenantID           string      `json:"tenant_id"`
@@ -100,10 +84,6 @@ func (e DealDeletedEvent) EventID() string {
 }
 
 func (e DealStatusChangedEvent) EventID() string {
-	return ""
-}
-
-func (e DealConvertedEvent) EventID() string {
 	return ""
 }
 
