@@ -26,6 +26,14 @@ interface ExpandableSidePanelProps {
   className?: string;
   children: ReactNode;
   header?: ReactNode;
+  /**
+   * Cabeçalho do consumidor. No CELULAR o painel ocupa a tela inteira, então o
+   * `closeButton` entregue aqui é a única forma de sair: o cabeçalho precisa
+   * caber em 320–390px. Use `flex-wrap` na linha, `min-w-0` no bloco de texto
+   * (nome/UUID/descrição longos não encolhem sozinhos) e deixe o cluster de
+   * controles ocupar a própria linha no mobile (`w-full justify-end sm:w-auto`).
+   * O painel de detalhes da esteira é a referência.
+   */
   renderHeader?: (props: {
     isExpanded: boolean;
     onToggleExpand: () => void;
