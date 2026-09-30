@@ -134,12 +134,20 @@ func NewCrossPostgresRepository(db *database.PostgresDB) CrossTenantRepository {
 }
 
 func (r *crossPostgresRepository) LeadIDsForAccount(ctx context.Context, tenantID, accountID string) ([]string, error) {
-	rows, err := r.db.Query(ctx, `
+	// A chave da conta no JSON do lead é `AccountID` (PascalCase, como o CRM
+	// serializa); a consulta só olhava `account_id` e por isso NUNCA casava —
+	// medido no beta: 0 leads pela minúscula contra 95 pela PascalCase. Aceitar
+	// as duas mantém compatibilidade com dados antigos.
+	// POOL DE SERVIÇO explícito: chamado tanto pelo operador quanto pelo portal do
+	// cliente. O tenant continua no WHERE (escopo explícito), então o resultado
+	// segue limitado ao tenant pedido — o que muda é não depender da RLS do pool
+	// de aplicação, que para o cliente cross-tenant filtrava tudo.
+	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT id::text
 		FROM crm.leads
 		WHERE tenant_id = $1
 		  AND deleted_at IS NULL
-		  AND (metadata->>'account_id') = $2
+		  AND (metadata->>'AccountID' = $2 OR metadata->>'account_id' = $2)
 	`, tenantID, accountID)
 	if err != nil {
 		return nil, err
@@ -332,4 +340,62 @@ func ResolveDealPartnership(ctx context.Context, repo interface {
 	}
 	p, err := ResolvePartnershipForDeal(ctx, repo, dealID, owner, closing)
 	return p, owner, err
+}
+
+// PortalLeadScope é um vínculo do cliente: o tenant da IMOBILIÁRIA (não o tenant
+// do token, que para um cliente OTP é a conta local dele) e os leads daquele
+// tenant ligados à conta/e-mail do cliente.
+type PortalLeadScope struct {
+	TenantID string
+	LeadIDs  []string
+}
+
+// LeadScopesForAccount lista os vínculos do cliente no POOL DE SERVIÇO.
+//
+// Por que aqui: o portal do cliente é cross-tenant por definição. O token do
+// cliente carrega o tenant da conta dele, e as locações/cobranças/repasses são
+// do tenant da imobiliária — sob a RLS do pool de aplicação (e com o tenant
+// errado) o portal financeiro devolvia vazio. A autorização é a posse da conta
+// (account_id na claim) ou do e-mail pelo token.
+//
+// A chave da conta no JSON do lead é `AccountID` (PascalCase); `account_id` fica
+// aceito por compatibilidade.
+func (r *crossPostgresRepository) LeadScopesForAccount(ctx context.Context, accountID, email string) ([]PortalLeadScope, error) {
+	if accountID == "" && email == "" {
+		return nil, nil
+	}
+	rows, err := r.db.QueryServiceRows(ctx, `
+		SELECT tenant_id::text, id::text
+		FROM crm.leads
+		WHERE deleted_at IS NULL
+		  AND (
+		    ($1 <> '' AND (metadata->>'AccountID' = $1 OR metadata->>'account_id' = $1))
+		    OR ($2 <> '' AND lower(metadata->>'Email') = lower($2))
+		  )
+	`, accountID, email)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	order := make([]string, 0)
+	byTenant := map[string][]string{}
+	for rows.Next() {
+		var tenantID, leadID string
+		if err := rows.Scan(&tenantID, &leadID); err != nil {
+			return nil, err
+		}
+		if _, seen := byTenant[tenantID]; !seen {
+			order = append(order, tenantID)
+		}
+		byTenant[tenantID] = append(byTenant[tenantID], leadID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]PortalLeadScope, 0, len(order))
+	for _, tenantID := range order {
+		out = append(out, PortalLeadScope{TenantID: tenantID, LeadIDs: byTenant[tenantID]})
+	}
+	return out, nil
 }

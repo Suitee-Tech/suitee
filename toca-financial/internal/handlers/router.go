@@ -323,7 +323,13 @@ func SetupRouter(
 	// permissions. See PortalRentalHandler.ListMine for the resolution
 	// flow (account_id → leads → rentals).
 	clientPortal := v1.Group("/client-portal")
-	clientPortal.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RequireFunctionalRole("cliente"))
+	// Credencial primeiro; depois o contexto do portal (tenant do vínculo do
+	// cliente + pool de serviço) — ver portal_service_context.go.
+	clientPortal.Use(
+		auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}),
+		auth.RequireFunctionalRole("cliente"),
+		portalServiceContext(pgDB, crossRepo),
+	)
 
 	clientPortalFast := clientPortal.Group("")
 	clientPortalFast.Use(pkgmw.RequestTimeout(15 * time.Second))
