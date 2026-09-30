@@ -62,10 +62,17 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 		poolConfig.MaxConns = 25
 	}
 
+	// MIN_POOL_SIZE=0 é escolha legítima e o default operacional do beta: sem
+	// conexões ociosas, cada serviço abre conexão sob demanda e as fecha quando
+	// ocioso. Antes, qualquer valor <= 0 viráva 2 — com dois pools por serviço
+	// (aplicação + serviço) isso mantinha ~2 conexões permanentes por serviço e
+	// esgotava os slots do Postgres (incidente de 2026-09-30: "remaining
+	// connection slots are reserved for roles with the SUPERUSER attribute",
+	// com os serviços rodando e nenhuma conexão nova entrando).
 	if cfg.MinPoolSize > 0 {
 		poolConfig.MinConns = int32(cfg.MinPoolSize)
 	} else {
-		poolConfig.MinConns = 2
+		poolConfig.MinConns = 0
 	}
 	// pgxpool requires MinConns <= MaxConns. Local/Supabase-pooler
 	// environments commonly cap each service at one connection; keeping the
