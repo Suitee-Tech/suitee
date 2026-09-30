@@ -98,3 +98,29 @@ func testConfig() gwconfig.Config {
 		FrontendCORSURL: "http://localhost:5173",
 	}
 }
+
+// Regressão de 30/09/2026 — "marcar cobrança como paga" falhava com
+// "Request header field idempotency-key is not allowed by Access-Control-Allow-
+// Headers in preflight response". O axios manda `Idempotency-Key` (grafia
+// canônica) e a lista de CORS só tinha `X-Idempotency-Key`; o backend lê as
+// duas. O browser bloqueia a requisição no preflight, então o erro não aparece
+// em log nenhum do servidor.
+func TestPublicEngineAllowsIdempotencyKeyInPreflight(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := buildPublicEngine(testConfig(), proxy.New(), nil)
+
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/charges/7e0b667e-652b-4777-85eb-8e57c4b9b26b/reconcile-manual", nil)
+	req.Header.Set("Origin", "http://localhost:5173")
+	req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	req.Header.Set("Access-Control-Request-Headers", "idempotency-key,content-type,authorization")
+	engine.ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusNoContent && recorder.Code != http.StatusOK {
+		t.Fatalf("preflight = %d, want 204/200; body=%s", recorder.Code, recorder.Body.String())
+	}
+	allow := strings.ToLower(recorder.Header().Get("Access-Control-Allow-Headers"))
+	if !strings.Contains(allow, "idempotency-key") {
+		t.Fatalf("Access-Control-Allow-Headers = %q, quero idempotency-key (o browser bloqueia a requisição antes de sair)", allow)
+	}
+}
