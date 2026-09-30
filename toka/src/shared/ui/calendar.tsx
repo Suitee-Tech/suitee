@@ -11,15 +11,27 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: R
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
+      // `navLayout="around"` põe as setas DENTRO do mês, ao lado da legenda.
+      // No layout padrão o react-day-picker renderiza a <nav> como IRMÃ do mês
+      // (dentro de .rdp-months) e os botões usam `absolute left-1/right-1`: sem
+      // ancestral posicionado eles se ancoravam no diálogo inteiro e apareciam
+      // ~111px abaixo da linha do mês, nas bordas do modal — o desalinhamento
+      // relatado no painel "Alterar horário da visita".
+      navLayout="around"
       className={cn("p-3", className)}
       classNames={{
         months: "flex flex-col sm:flex-row gap-2",
-        month: "flex flex-col gap-4",
-        month_caption: "flex justify-center pt-1 relative items-center w-full",
+        month: "relative flex flex-col gap-2",
+        // Linha da legenda com a mesma altura das setas: o rótulo centraliza e
+        // as setas (absolute, top-0) ficam na MESMA linha, nas pontas.
+        month_caption: "flex h-9 items-center justify-center w-full",
         caption_label: "text-sm font-medium",
         nav: "flex items-center gap-1",
-        button_previous: cn(buttonVariants({ variant: "outline" }), "absolute left-1 size-7 bg-transparent p-0 opacity-50 hover:opacity-100"),
-        button_next: cn(buttonVariants({ variant: "outline" }), "absolute right-1 size-7 bg-transparent p-0 opacity-50 hover:opacity-100"),
+        // Sem `opacity-50` e com `border-muted-foreground`: a 50% o contorno do
+        // botão ficava em ~1,1:1 e o ícone abaixo de 3:1 (WCAG 1.4.11 pede 3:1
+        // para o limite de um controle).
+        button_previous: cn(buttonVariants({ variant: "outline" }), "absolute left-0 top-0 size-9 border-muted-foreground bg-transparent p-0"),
+        button_next: cn(buttonVariants({ variant: "outline" }), "absolute right-0 top-0 size-9 border-muted-foreground bg-transparent p-0"),
         month_grid: "w-full border-collapse space-x-1",
         weekdays: "flex",
         weekday: "text-muted-foreground rounded-md w-8 font-normal text-[0.8rem]",
