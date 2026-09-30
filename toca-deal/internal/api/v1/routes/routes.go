@@ -156,7 +156,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	v1 := r.Group("/api/v1")
 
 	internal := r.Group("/api/v1/deal/internal")
-	internal.Use(auth.RequireInternalKey())
+	// Credencial primeiro (RequireInternalKey), depois a transação de serviço —
+	// as leituras internas são cross-tenant e chegam sem claims de JWT.
+	internal.Use(auth.RequireInternalKey(), internalServiceTx(pgDB))
 	{
 		internal.GET("/contracts/:id", contractHandler.GetByIDInternal)
 		internal.GET("/documents/:id/content", docHandler.GetContentInternal)
