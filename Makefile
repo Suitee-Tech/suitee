@@ -172,6 +172,9 @@ check-internal-tenant:
 # Serviço que inicializa JWKS precisa da configuração do Supabase no stack local.
 # O `toca-mcp` não tinha e o painel de IA anunciava "servidor desconectado"
 # (incidente de 2026-09-19) — o sintoma aparecia longe da causa.
+check-cors-headers:
+	@cd scripts/check-cors-headers && GOWORK=off go run . -root ../..
+
 check-internal-caller-key:
 	@cd scripts/check-internal-caller-key && GOWORK=off go run . -root ../..
 
@@ -192,7 +195,7 @@ check-permission-enforcement:
 check-core-url:
 	cd scripts/check-core-service-url && GOWORK=off go run . -root ../..
 
-check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env check-internal-caller-key check-core-url
+check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env check-internal-caller-key check-cors-headers check-core-url
 
 ## Go tests and lint ----------------------------------------------------------
 
