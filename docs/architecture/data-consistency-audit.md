@@ -117,7 +117,7 @@ Estas são propriedades que o sistema **assume verdadeiras** mas que **não são
 |---|---|---|---|---|
 | `deal.created` | `toca-deal` | `toca-comm` | ✓ | ✓ |
 | `deal.status_changed` | `toca-deal` | `toca-comm` | ✓ | ✓ |
-| `deal.converted` | `toca-deal` | `toca-financial` | ✓ | ✓ |
+| `deal.converted` | *(removido em 2026-09-30)* | — | — | — |
 | `deal.contract.signed` | `toca-deal` | `toca-financial`, `toca-comm`, `toca-crm` | ✓ | ✓ |
 | `deal.party.due_diligence.updated` | `toca-deal` | **(nenhum)** | ✓ | ✓ |
 | `proposal.sent` | `toca-deal` | `toca-comm` | ✓ | ✓ |

@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +60,13 @@ func TestReconcileSweeper_ReconcilesStaleEnvelopes(t *testing.T) {
 	// faltava quando o webhook não chegava.
 	if env.Status != envelope.StatusFinished {
 		t.Errorf("status = %s, want FINISHED após a varredura", env.Status)
+	}
+	// A varredura precisa ler pelo pool service-role: sem JWT, a mesma leitura
+	// pelo pool de aplicação devolve zero linhas sob RLS (medido no beta:
+	// 0 envelopes de app contra 2 de serviço para o mesmo WHERE), e o sweeper
+	// fica decorativo.
+	if got := atomic.LoadInt32(&repo.serviceReads); got != 1 {
+		t.Errorf("leituras service-scope = %d, want 1 (a varredura roda sem JWT)", got)
 	}
 }
 

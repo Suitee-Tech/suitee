@@ -32,6 +32,21 @@ import (
 // produção/beta (só a rede interna do compose alcança), usada pelo Prometheus.
 const defaultMetricsPort = "9091"
 
+// gatewayCORSAllowedHeaders é a lista que o browser valida no preflight. Header
+// que o frontend envia e não está aqui faz a requisição morrer em "blocked by
+// CORS policy" ANTES de sair do browser (sem log de servidor, sem erro de
+// aplicação — só Network Error no console).
+//
+// `Idempotency-Key` (grafia canônica, a que o axios manda no fio) ficou de fora
+// enquanto só `X-Idempotency-Key` estava na lista: em 30/09/2026 isso quebrou
+// "marcar cobrança como paga" (POST /charges/:id/reconcile-manual) mesmo com o
+// backend lendo as duas grafias. `scripts/check-cors-headers` (make check)
+// compara esta lista com os headers que o frontend envia.
+var gatewayCORSAllowedHeaders = []string{
+	"Origin", "Content-Length", "Content-Type", "Authorization",
+	"X-Auth-Version", "X-Tenant-Id", "Idempotency-Key", "X-Idempotency-Key", "X-Request-ID",
+}
+
 // buildPublicEngine monta a engine que a borda expõe (porta 8080). Nenhuma
 // rota administrativa/de observabilidade é registrada aqui.
 func buildPublicEngine(cfg gwconfig.Config, pxy *proxy.Service, rdb *redis.Client) *gin.Engine {
@@ -72,7 +87,7 @@ func buildPublicEngine(cfg gwconfig.Config, pxy *proxy.Service, rdb *redis.Clien
 
 	r.Use(pkgmw.SetupCORS(pkgconfig.CORSConfig{
 		AllowedOrigins:   origins,
-		AllowedHeaders:   []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version", "X-Tenant-Id", "X-Idempotency-Key", "X-Request-ID"},
+		AllowedHeaders:   gatewayCORSAllowedHeaders,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowCredentials: true,
 	}))

@@ -84,7 +84,9 @@ func (w *ReconcileSweeper) Run(ctx context.Context) int {
 		// Um envelope que falha não pode interromper os outros: o provedor
 		// costuma falhar por instabilidade momentânea, e os demais seguem
 		// precisando de sincronização.
-		if _, err := w.svc.Reconcile(ctx, env.TenantID, env.ID); err != nil {
+		// Escopo de serviço: a varredura roda sem JWT, então leitura e escrita
+		// precisam ir pelo pool service-role (a RLS esconderia a linha).
+		if _, err := w.svc.ReconcileServiceScope(ctx, env.TenantID, env.ID); err != nil {
 			log.Printf("signature reconcile sweep: envelope %s (%s): %v", env.ID, env.ExternalEnvelopeID, err)
 			continue
 		}

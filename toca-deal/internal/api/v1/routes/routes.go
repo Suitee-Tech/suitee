@@ -156,7 +156,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	v1 := r.Group("/api/v1")
 
 	internal := r.Group("/api/v1/deal/internal")
-	internal.Use(auth.RequireInternalKey())
+	// Credencial primeiro (RequireInternalKey), depois a transação de serviço —
+	// as leituras internas são cross-tenant e chegam sem claims de JWT.
+	internal.Use(auth.RequireInternalKey(), internalServiceTx(pgDB))
 	{
 		internal.GET("/contracts/:id", contractHandler.GetByIDInternal)
 		internal.GET("/documents/:id/content", docHandler.GetContentInternal)
@@ -262,13 +264,13 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		// healed immediately, without depending on event redelivery.
 		deals.POST("/:id/reconcile-signers", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.ReconcileSigners)
 		// Broker participation (captador, visitador, fechamento) — single source of truth
-		deals.POST("/:id/broker-participations", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddBrokerParticipation)
+		deals.POST("/:id/broker-participations", auth.RequirePermission(permissionProvider, "commissions:write"), dealHandler.AddBrokerParticipation)
 		// Replace the entire broker_participations array — used by the
 		// commission distribution UI (#420). Sum=100 and CONVERTED-lock
 		// enforced server-side. `deals:write` is the same gate as Add,
 		// but the handler reads scope-by-broker so corretor only
 		// edita deals próprios; admin/gestor pegam sem filtro.
-		deals.PUT("/:id/broker-participations", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.SetBrokerParticipations)
+		deals.PUT("/:id/broker-participations", auth.RequirePermission(permissionProvider, "commissions:write"), dealHandler.SetBrokerParticipations)
 
 		// Document checklist
 		deals.PUT("/:id/checklist", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.InitChecklist)

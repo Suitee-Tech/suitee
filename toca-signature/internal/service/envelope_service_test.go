@@ -24,8 +24,18 @@ type fakeRepo struct {
 	byContract    map[string]*envelope.SignatureEnvelope
 	byID          map[string]*envelope.SignatureEnvelope
 	webhookEvents []envelope.WebhookEventRow
+	reassociated  []webhookRelink
+	// webhookID é o id devolvido por AppendWebhookEvent; vazio reproduz o
+	// comportamento antigo dos testes que não olham auditoria.
+	webhookID string
+	// reassociateErr força falha no relink da auditoria (webhook).
+	reassociateErr error
+	// byDocumentKey/byExternalID alimentam os lookups service-scope do webhook.
+	byDocumentKey map[string]*envelope.SignatureEnvelope
+	byExternalID  map[string]*envelope.SignatureEnvelope
 	createCalls   int32
 	updateCalls   int32
+	serviceReads  int32
 	createErr     error
 	updateErr     error
 	// staleActive alimenta ListStaleActive — a varredura de reconciliação.
@@ -34,8 +44,10 @@ type fakeRepo struct {
 
 func newFakeRepo() *fakeRepo {
 	return &fakeRepo{
-		byContract: map[string]*envelope.SignatureEnvelope{},
-		byID:       map[string]*envelope.SignatureEnvelope{},
+		byContract:    map[string]*envelope.SignatureEnvelope{},
+		byID:          map[string]*envelope.SignatureEnvelope{},
+		byDocumentKey: map[string]*envelope.SignatureEnvelope{},
+		byExternalID:  map[string]*envelope.SignatureEnvelope{},
 	}
 }
 
@@ -73,16 +85,27 @@ func (f *fakeRepo) GetByID(_ context.Context, _, id string) (*envelope.Signature
 	return f.byID[id], nil
 }
 
+// GetByIDService é a leitura do caminho de background (sem JWT). O contador
+// serviceReads existe para os testes provarem que a varredura usa esse caminho.
+func (f *fakeRepo) GetByIDService(_ context.Context, id string) (*envelope.SignatureEnvelope, error) {
+	atomic.AddInt32(&f.serviceReads, 1)
+	return f.byID[id], nil
+}
+
+func (f *fakeRepo) UpdateService(ctx context.Context, e *envelope.SignatureEnvelope) error {
+	return f.Update(ctx, e)
+}
+
 func (f *fakeRepo) GetByContractID(_ context.Context, _, contractID string) (*envelope.SignatureEnvelope, error) {
 	return f.byContract[contractID], nil
 }
 
-func (f *fakeRepo) GetByExternalID(_ context.Context, _ string) (*envelope.SignatureEnvelope, error) {
-	return nil, nil
+func (f *fakeRepo) GetByExternalID(_ context.Context, externalID string) (*envelope.SignatureEnvelope, error) {
+	return f.byExternalID[externalID], nil
 }
 
-func (f *fakeRepo) GetByDocumentKey(_ context.Context, _ string) (*envelope.SignatureEnvelope, error) {
-	return nil, nil
+func (f *fakeRepo) GetByDocumentKey(_ context.Context, documentKey string) (*envelope.SignatureEnvelope, error) {
+	return f.byDocumentKey[documentKey], nil
 }
 
 func (f *fakeRepo) ListStaleActive(_ context.Context, _ time.Time, _ int) ([]*envelope.SignatureEnvelope, error) {
@@ -93,12 +116,24 @@ func (f *fakeRepo) ListByTenant(_ context.Context, _ string, _ *envelope.Status)
 }
 
 func (f *fakeRepo) AppendWebhookEvent(_ context.Context, _, _, _ string, _ []byte, _, _ string) (string, error) {
-	return "", nil
+	return f.webhookID, nil
 }
 
 func (f *fakeRepo) MarkWebhookProcessed(_ context.Context, _ string, _ string) error {
 	return nil
 }
+
+// reassociated registra os relinks de auditoria feitos pelo webhook — usado no
+// teste do fallback por document.key.
+func (f *fakeRepo) ReassociateWebhookEvent(_ context.Context, webhookID, externalEnvelopeID, tenantID string) error {
+	if f.reassociateErr != nil {
+		return f.reassociateErr
+	}
+	f.reassociated = append(f.reassociated, webhookRelink{webhookID, externalEnvelopeID, tenantID})
+	return nil
+}
+
+type webhookRelink struct{ webhookID, externalEnvelopeID, tenantID string }
 
 func (f *fakeRepo) ListWebhookEvents(_ context.Context, _ string) ([]envelope.WebhookEventRow, error) {
 	return f.webhookEvents, nil

@@ -65,10 +65,32 @@ func (r *envelopePostgresRepository) Update(ctx context.Context, e *envelope.Sig
 	return nil
 }
 
+// UpdateService é o Update do caminho sem JWT (varredura de reconciliação):
+// escreve pelo pool service-role. Pelo pool de aplicação o UPDATE não encontra
+// a linha (a política de RLS compara tenant_id com auth.jwt()) e o caller
+// recebe "envelope not found" com o envelope existindo.
+//
+// ExecService devolve só erro (sem RowsAffected), então usamos RETURNING id
+// para preservar a detecção de "não encontrado" do caminho normal.
+func (r *envelopePostgresRepository) UpdateService(ctx context.Context, e *envelope.SignatureEnvelope) error {
+	args, err := updateArgs(e)
+	if err != nil {
+		return err
+	}
+	var id string
+	if err := r.db.QueryServiceRow(ctx, envelopeUpdateQuery+` RETURNING id`, args...).Scan(&id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("envelope %s not found", e.ID)
+		}
+		return err
+	}
+	return nil
+}
+
 // UpdateInTx mirrors Update but executes the SQL on the caller's
 // transaction so the row update lands or rolls back together with any
 // other writes the caller batched in the same tx (typically an
-// EnqueueOutboxInTx call).
+// EnqueueOutboxInTx call). A credencial (app ou serviço) vem da transação.
 func (r *envelopePostgresRepository) UpdateInTx(ctx context.Context, tx *sqlx.Tx, e *envelope.SignatureEnvelope) error {
 	if tx == nil {
 		return fmt.Errorf("transaction is nil; use Update for non-tx callers")
@@ -84,16 +106,9 @@ func (r *envelopePostgresRepository) UpdateInTx(ctx context.Context, tx *sqlx.Tx
 	return nil
 }
 
-// execUpdate builds and runs the UPDATE statement on either the default
-// pool (tx == nil) or the caller-supplied transaction. Keeps the SQL in
-// a single place so the in-tx and non-tx variants can't drift.
-func (r *envelopePostgresRepository) execUpdate(ctx context.Context, tx *sqlx.Tx, e *envelope.SignatureEnvelope) (sql.Result, error) {
-	e.UpdatedAt = time.Now()
-	metadata, err := json.Marshal(e)
-	if err != nil {
-		return nil, fmt.Errorf("marshal envelope: %w", err)
-	}
-	query := `
+// envelopeUpdateQuery fica em constante para que Update e UpdateService não
+// divirjam (o UPDATE é o mesmo; só muda o pool que o executa).
+const envelopeUpdateQuery = `
 		UPDATE signature.envelopes
 		   SET external_envelope_id = NULLIF($1, ''),
 		       status = $2,
@@ -103,14 +118,31 @@ func (r *envelopePostgresRepository) execUpdate(ctx context.Context, tx *sqlx.Tx
 		       updated_at = $6
 		 WHERE id = $7 AND tenant_id = $8
 	`
-	args := []interface{}{
+
+// updateArgs monta os argumentos do UPDATE e carimba UpdatedAt.
+func updateArgs(e *envelope.SignatureEnvelope) ([]interface{}, error) {
+	e.UpdatedAt = time.Now()
+	metadata, err := json.Marshal(e)
+	if err != nil {
+		return nil, fmt.Errorf("marshal envelope: %w", err)
+	}
+	return []interface{}{
 		e.ExternalEnvelopeID, string(e.Status), string(metadata), e.LastError,
 		e.FinishedAt, e.UpdatedAt, e.ID, e.TenantID,
+	}, nil
+}
+
+// execUpdate roda o UPDATE no pool padrão (tx == nil) ou na transação do
+// caller. Mantém o SQL num lugar só para as variantes não divergirem.
+func (r *envelopePostgresRepository) execUpdate(ctx context.Context, tx *sqlx.Tx, e *envelope.SignatureEnvelope) (sql.Result, error) {
+	args, err := updateArgs(e)
+	if err != nil {
+		return nil, err
 	}
 	if tx != nil {
-		return tx.ExecContext(ctx, query, args...)
+		return tx.ExecContext(ctx, envelopeUpdateQuery, args...)
 	}
-	return r.db.ExecContext(ctx, query, args...)
+	return r.db.ExecContext(ctx, envelopeUpdateQuery, args...)
 }
 
 func (r *envelopePostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*envelope.SignatureEnvelope, error) {
@@ -126,6 +158,17 @@ func (r *envelopePostgresRepository) GetByID(ctx context.Context, tenantID, id s
 		return nil, err
 	}
 	return decodeEnvelope(metadata)
+}
+
+// GetByIDService lê o envelope pelo id sem filtro de tenant, no pool
+// service-role. É o caminho do background (varredura de reconciliação), que
+// roda sem JWT: com o pool de aplicação a RLS esconde a linha e o reconcile
+// devolveria "envelope não encontrado" para um envelope que existe.
+func (r *envelopePostgresRepository) GetByIDService(ctx context.Context, id string) (*envelope.SignatureEnvelope, error) {
+	return scanEnvelopeRow(
+		r.db.QueryServiceRow(ctx, `SELECT metadata FROM signature.envelopes WHERE id = $1 AND deleted_at IS NULL`, id),
+		"id="+id,
+	)
 }
 
 func (r *envelopePostgresRepository) GetByContractID(ctx context.Context, tenantID, contractID string) (*envelope.SignatureEnvelope, error) {
@@ -148,53 +191,115 @@ func (r *envelopePostgresRepository) GetByContractID(ctx context.Context, tenant
 	return decodeEnvelope(metadata)
 }
 
+// externalIDLookupQuery busca o envelope pelo id externo da Clicksign. Fica em
+// constante para o teste de forma (envelope_postgres_query_test.go) travar o
+// contrato da query.
+const externalIDLookupQuery = `
+	SELECT metadata
+	  FROM signature.envelopes
+	 WHERE external_envelope_id = $1 AND deleted_at IS NULL
+	 ORDER BY created_at DESC
+	 LIMIT 1
+`
+
 // GetByExternalID usa o pool service-role (bypass RLS) porque o webhook handler
 // chega sem JWT. Caller é responsável por propagar o tenant_id retornado para
 // o ctx antes de qualquer Update().
 func (r *envelopePostgresRepository) GetByExternalID(ctx context.Context, externalEnvelopeID string) (*envelope.SignatureEnvelope, error) {
-	row := r.db.QueryServiceRow(ctx, `
-		SELECT metadata
-		  FROM signature.envelopes
-		 WHERE external_envelope_id = $1 AND deleted_at IS NULL
-		 ORDER BY created_at DESC
-		 LIMIT 1
-	`, externalEnvelopeID)
+	return scanEnvelopeRow(
+		r.db.QueryServiceRow(ctx, externalIDLookupQuery, externalEnvelopeID),
+		"external_envelope_id="+externalEnvelopeID,
+	)
+}
+
+// metadataScanner é o mínimo que *pgx.Row expõe — evita importar pgx aqui só
+// para declarar o parâmetro do helper.
+type metadataScanner interface {
+	Scan(dest ...any) error
+}
+
+// scanEnvelopeRow converte "nenhuma linha" em (nil, nil) e QUALQUER outro erro
+// em erro de verdade.
+//
+// Antes os dois lookups do webhook tratavam TODO erro de Scan como "não
+// encontrado" (o comentário assumia que só existia o sentinela de no-rows).
+// Quando a query do GetByDocumentKey quebrou ("cannot extract elements from a
+// scalar"), o erro foi engolido, o handler acksou 200 com "envelope not found
+// locally" e o evento foi descartado — foi assim que o contrato 277b965e ficou
+// preso em PENDING_SIGNATURE com o envelope já fechado na Clicksign
+// (30/09/2026). Erro real precisa subir para o handler devolver 5xx e o evento
+// ser reentregue, não virar "não existe".
+func scanEnvelopeRow(row metadataScanner, label string) (*envelope.SignatureEnvelope, error) {
 	var metadata []byte
 	if err := row.Scan(&metadata); err != nil {
-		// pgx returns its own no-rows sentinel; treat as not found.
-		return nil, nil
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("lookup envelope by %s: %w", label, err)
 	}
 	return decodeEnvelope(metadata)
 }
 
-// GetByDocumentKey procura pelo clicksign_document_key dentro do JSONB
+// documentKeyLookupQuery procura pelo clicksign_document_key dentro do JSONB
 // metadata — em ambas as posições suportadas:
 //   - metadata->'documents' (array, formato pós multi-doc)
 //   - metadata->'document'   (objeto, formato legado pré multi-doc)
 //
-// Usado como fallback no webhook handler porque o payload v3 da Clicksign
-// envia document.key (que é doc.ID, não envelope.id) — e o envelope.id pode
-// até não vir no webhook. Service-role pelo mesmo motivo que GetByExternalID.
+// O CASE dentro do jsonb_array_elements é obrigatório: `metadata->'documents'`
+// pode ser JSON `null` (3 envelopes antigos no beta em 30/09/2026), e o
+// Postgres não garante a ordem de avaliação de um AND — um
+// `jsonb_typeof(...) = 'array' AND EXISTS (jsonb_array_elements(...))` ainda
+// pode explodir com "cannot extract elements from a scalar". Com o CASE, a
+// função nunca recebe algo que não seja array.
+const documentKeyLookupQuery = `
+	SELECT metadata
+	  FROM signature.envelopes
+	 WHERE deleted_at IS NULL
+	   AND (
+	       metadata->'document'->>'clicksign_document_key' = $1
+	       OR EXISTS (
+	           SELECT 1 FROM jsonb_array_elements(
+	               CASE
+	                   WHEN jsonb_typeof(metadata->'documents') = 'array' THEN metadata->'documents'
+	                   ELSE '[]'::jsonb
+	               END
+	           ) d
+	            WHERE d->>'clicksign_document_key' = $1
+	       )
+	   )
+	 ORDER BY created_at DESC
+	 LIMIT 1
+`
+
+// GetByDocumentKey é o fallback do webhook: o payload v3 da Clicksign envia
+// document.key (que é doc.ID, não envelope.id) — e o envelope.id pode até não
+// vir no webhook. Service-role pelo mesmo motivo do GetByExternalID.
 func (r *envelopePostgresRepository) GetByDocumentKey(ctx context.Context, documentKey string) (*envelope.SignatureEnvelope, error) {
-	row := r.db.QueryServiceRow(ctx, `
-		SELECT metadata
-		  FROM signature.envelopes
-		 WHERE deleted_at IS NULL
+	return scanEnvelopeRow(
+		r.db.QueryServiceRow(ctx, documentKeyLookupQuery, documentKey),
+		"clicksign_document_key="+documentKey,
+	)
+}
+
+// ReassociateWebhookEvent corrige a correlação da linha de auditoria quando o
+// payload v3 trouxe document.key no lugar do envelope.id: reescreve
+// external_envelope_id para o id externo do envelope e estampa tenant_id.
+//
+// Sem isso a linha fica com o doc key e tenant_id NULL — invisível para a tela
+// de webhooks do envelope (que filtra por external_envelope_id) e para
+// qualquer leitura por tenant, justo o rastro que se precisa ter em mãos
+// quando o webhook "some".
+func (r *envelopePostgresRepository) ReassociateWebhookEvent(ctx context.Context, webhookID, externalEnvelopeID, tenantID string) error {
+	return r.db.ExecService(ctx, `
+		UPDATE signature.webhook_events
+		   SET external_envelope_id = $2,
+		       tenant_id = COALESCE(tenant_id, NULLIF($3, '')::uuid)
+		 WHERE id = $1
 		   AND (
-		       metadata->'document'->>'clicksign_document_key' = $1
-		       OR EXISTS (
-		           SELECT 1 FROM jsonb_array_elements(COALESCE(metadata->'documents', '[]'::jsonb)) d
-		            WHERE d->>'clicksign_document_key' = $1
-		       )
+		       external_envelope_id IS DISTINCT FROM $2
+		       OR tenant_id IS DISTINCT FROM NULLIF($3, '')::uuid
 		   )
-		 ORDER BY created_at DESC
-		 LIMIT 1
-	`, documentKey)
-	var metadata []byte
-	if err := row.Scan(&metadata); err != nil {
-		return nil, nil
-	}
-	return decodeEnvelope(metadata)
+	`, webhookID, externalEnvelopeID, tenantID)
 }
 
 func (r *envelopePostgresRepository) ListByTenant(ctx context.Context, tenantID string, status *envelope.Status) ([]*envelope.SignatureEnvelope, error) {
@@ -234,11 +339,17 @@ func (r *envelopePostgresRepository) ListByTenant(ctx context.Context, tenantID 
 // ListStaleActive devolve envelopes ainda não terminais cuja última atualização
 // passou de `olderThan`. Roda sem filtro de tenant: é a varredura de
 // reconciliação, que existe para não depender da entrega do webhook.
+//
+// Pool service-role obrigatório: a varredura roda sem JWT e a política de RLS
+// de signature.envelopes compara tenant_id com auth.jwt() — pelo pool de
+// aplicação a query devolve SEMPRE zero linhas, sem erro, e a rede de segurança
+// fica decorativa. Medido no beta em 30/09/2026: 0 envelopes pelo pool de app e
+// 2 pelo de serviço para o mesmo WHERE.
 func (r *envelopePostgresRepository) ListStaleActive(ctx context.Context, olderThan time.Time, limit int) ([]*envelope.SignatureEnvelope, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT metadata
 		  FROM signature.envelopes
 		 WHERE deleted_at IS NULL

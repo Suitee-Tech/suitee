@@ -2,7 +2,9 @@ package events
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -180,6 +182,21 @@ func (b *RabbitMQEventBus) publishRaw(ctx context.Context, routingKey string, bo
 	)
 }
 
+// dlqReplayLookupQuery busca o payload guardado para replay.
+//
+// A coluna é `created_at`: a versão anterior filtrava por `received_at`, que não
+// existe em events.dlq_events. O erro de SQL era devolvido como 404 "dlq event
+// not found", então o endpoint de replay parecia não achar a mensagem mesmo com
+// ela na tabela — descoberto ao tentar reprocessar os eventos de assinatura do
+// contrato 277b965e (30/09/2026).
+const dlqReplayLookupQuery = `
+	SELECT event_name, tenant_id::text, payload
+	FROM events.dlq_events
+	WHERE message_id = $1
+	ORDER BY created_at DESC
+	LIMIT 1
+`
+
 // RegisterDLQAdminRoutes mounts /admin/events/dlq/* operational endpoints.
 // The group requires the INTERNAL_API_KEY header (auth.RequireInternalKey()).
 // Public path bypass via isPublicEndpoint("/admin/*") was removed — any
@@ -208,15 +225,16 @@ func RegisterDLQAdminRoutes(r *gin.Engine, bus *RabbitMQEventBus) {
 		var tenantID *string
 		var payload []byte
 
-		err := bus.pgDB.QueryServiceRow(c.Request.Context(), `
-			SELECT event_name, tenant_id::text, payload
-			FROM events.dlq_events
-			WHERE message_id = $1
-			ORDER BY received_at DESC
-			LIMIT 1
-		`, messageID).Scan(&eventName, &tenantID, &payload)
+		err := bus.pgDB.QueryServiceRow(c.Request.Context(), dlqReplayLookupQuery, messageID).Scan(&eventName, &tenantID, &payload)
 		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "dlq event not found"})
+			// Erro de SQL NÃO é "não encontrado": foi exatamente essa confusão
+			// (received_at inexistente → 404) que fez o replay parecer que a
+			// mensagem não estava na tabela.
+			if errors.Is(err, sql.ErrNoRows) {
+				c.JSON(http.StatusNotFound, gin.H{"error": "dlq event not found"})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
 

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -77,6 +78,10 @@ type fakeRepo struct {
 	envByExternal map[string]*envelope.SignatureEnvelope
 	updates       []*envelope.SignatureEnvelope
 	webhooks      []string
+	// relinked guarda (webhookID → envelope externo/tenant) depois do fallback
+	// por document key — a linha de auditoria precisa apontar para o envelope
+	// real, senão some da tela de webhooks (tenant_id NULL / doc key).
+	relinked []string
 }
 
 func (f *fakeRepo) Create(_ context.Context, _ *envelope.SignatureEnvelope) error { return nil }
@@ -97,6 +102,21 @@ func (f *fakeRepo) GetByID(_ context.Context, _, _ string) (*envelope.SignatureE
 }
 func (f *fakeRepo) GetByContractID(_ context.Context, _, _ string) (*envelope.SignatureEnvelope, error) {
 	return nil, nil
+}
+
+// GetByIDService é o caminho sem JWT (varredura); o fake serve os mesmos
+// envelopes, ignorando tenant como o pool service-role faz.
+func (f *fakeRepo) GetByIDService(_ context.Context, id string) (*envelope.SignatureEnvelope, error) {
+	for _, e := range f.envByExternal {
+		if e.ID == id {
+			return e, nil
+		}
+	}
+	return nil, nil
+}
+
+func (f *fakeRepo) UpdateService(ctx context.Context, e *envelope.SignatureEnvelope) error {
+	return f.Update(ctx, e)
 }
 func (f *fakeRepo) GetByExternalID(_ context.Context, externalID string) (*envelope.SignatureEnvelope, error) {
 	return f.envByExternal[externalID], nil
@@ -126,6 +146,11 @@ func (f *fakeRepo) AppendWebhookEvent(_ context.Context, externalID, eventType, 
 	return id, nil
 }
 func (f *fakeRepo) MarkWebhookProcessed(_ context.Context, _ string, _ string) error { return nil }
+
+func (f *fakeRepo) ReassociateWebhookEvent(_ context.Context, webhookID, externalEnvelopeID, tenantID string) error {
+	f.relinked = append(f.relinked, webhookID+"→"+externalEnvelopeID+"/"+tenantID)
+	return nil
+}
 func (f *fakeRepo) ListWebhookEvents(_ context.Context, _ string) ([]envelope.WebhookEventRow, error) {
 	return nil, nil
 }
@@ -264,6 +289,11 @@ func TestWebhook_SignEvent_DocumentKeyMismatchFallback(t *testing.T) {
 	names := bus.names()
 	if len(names) != 2 || names[0] != "signature.signer_signed" || names[1] != "signature.envelope_finished" {
 		t.Errorf("expected fallback lookup to publish signer_signed + envelope_finished, got %v", names)
+	}
+	// A linha de auditoria nasceu com o document.key (tenant_id NULL). Depois do
+	// fallback ela tem de apontar para o envelope real.
+	if len(repo.relinked) != 1 || !strings.HasSuffix(repo.relinked[0], "→real-envelope-uuid/tenant-1") {
+		t.Errorf("relink de auditoria = %v, quero terminar em →real-envelope-uuid/tenant-1", repo.relinked)
 	}
 }
 
