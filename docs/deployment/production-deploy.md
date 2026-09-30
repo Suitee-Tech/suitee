@@ -223,6 +223,42 @@ nunca a salve no `.env` nem no shell permanente.
 > Cada execução preserva evidência em `.deploy/prod/migrations/<sha>/`. Para detalhes,
 > veja `hostinger.md` §"Pipeline direto".
 
+### Deploy sem indisponibilidade (rolling update)
+
+O passo 8 **não** para os containers para subir os novos: para cada serviço o
+pipeline sobe um gêmeo `<svc>-next` com a imagem da release (mesmas labels de
+Traefik, mesmas redes e o alias do serviço original), espera o gêmeo ficar
+pronto, só então recria o container canônico e remove o gêmeo. Enquanto a troca
+acontece existem dois backends no ar — a API e o app não têm janela sem backend.
+
+Como a prontidão é medida: do host (IP do container na rede do Compose, com
+`curl`), aceitando como pronto `/ready` 200, `/ready` ou `/live` 401/403 (health
+atrás de autenticação, como o `toca-core`), `/` 200 (nginx do frontend), a porta
+aceitando TCP ou, por último, o healthcheck do próprio container.
+
+Degradação é sempre por serviço, nunca pela stack: um serviço que não sobe o
+gêmeo entra em `ROLLING_DEFERRED_SERVICES`, os demais continuam trocando, e no
+fim só os adiados passam por `compose up -d --no-deps`. O caminho rolling **não**
+roda reconciliação global: só infraestrutura (que não tem imagem da release) e
+os adiados são reconciliados — um `compose up -d` da stack inteira recriaria de
+uma vez todos os serviços que já trocaram.
+
+Controles: `DEPLOY_ROLLING_UPDATE=false` restaura o comportamento antigo (stack
+inteira) e `DEPLOY_ROLLING_READY_TIMEOUT_SECONDS` (padrão 120) é o tempo máximo
+de espera por serviço.
+
+**Janela residual conhecida (sub-segundo, 2 amostras por deploy):** o provider
+Docker do Traefik (v2.10) leva até o `providersThrottleDuration` (~2s) para
+esquecer um container removido. Ao remover o gêmeo da borda (`gateway` e
+`toka-frontend`) o Traefik ainda pode sortear aquele backend morto por um
+instante — uma requisição recebe 502 ou espera o dial. É a única falha de
+disponibilidade medida (0,4% das amostras, contra 5% no deploy clássico). O
+resto da stack (services internos) já é indistinguível de disponibilidade total.
+Para zerar esse resto seria preciso failover no proxy (middleware `retry` ou
+healthcheck ativo do Traefik), o que exige um recarregamento do Traefik e, na
+v2.10, retentativa de métodos não idempotentes (risco de POST duplicado) — por
+isso não está habilitado.
+
 ---
 
 ## 5. Verificação pós-deploy
