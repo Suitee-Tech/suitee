@@ -325,17 +325,20 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
               </div>
             )}
 
-            <div className="mt-4 flex gap-2">
+            {/* Em telas estreitas (≤360px) os dois botões não cabem lado a
+                lado: com `flex-1` fixo o "Histórico" passava da borda da tela.
+                Empilha abaixo de `xs`-like (sm) e mantém lado a lado no resto. */}
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
               <Button
                 onClick={() => setIsAdding(!isAdding)}
                 disabled={savingProposal}
                 loading={savingProposal}
                 loadingText="Enviando…"
-                className="flex-1 gap-2"
+                className="gap-2 sm:flex-1"
               >
                 <Plus className="w-4 h-4" /> Nova Proposta
               </Button>
-              <Button variant="outline" onClick={() => setShowHistory((v) => !v)} className="flex-1 gap-2">
+              <Button variant="outline" onClick={() => setShowHistory((v) => !v)} className="gap-2 sm:flex-1">
                 <History className="w-4 h-4" /> Histórico ({allProposals.length})
               </Button>
             </div>
