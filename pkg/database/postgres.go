@@ -621,18 +621,12 @@ func DeferTxUntilCommit(tx *sqlx.Tx, callback func()) bool {
 // Exec runs a statement using the transaction in ctx (if any), falling
 // back to r.db.ExecContext.
 func (p *PostgresDB) Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	if tx := TxFromCtx(ctx); tx != nil {
-		return tx.ExecContext(ctx, query, args...)
-	}
-	return p.DB.ExecContext(ctx, query, args...)
+	return p.executor(ctx).ExecContext(ctx, query, args...)
 }
 
 // QueryRow returns a single row using the transaction in ctx (if any).
 func (p *PostgresDB) QueryRow(ctx context.Context, query string, args ...any) *sql.Row {
-	if tx := TxFromCtx(ctx); tx != nil {
-		return tx.QueryRowContext(ctx, query, args...)
-	}
-	return p.DB.QueryRowContext(ctx, query, args...)
+	return p.executor(ctx).QueryRowContext(ctx, query, args...)
 }
 
 // ── Variantes ...Context (tx-aware) ────────────────────────────────
@@ -648,32 +642,82 @@ func (p *PostgresDB) QueryRow(ctx context.Context, query string, args ...any) *s
 
 // QueryContext runs a multi-row query using the transaction in ctx (if any).
 func (p *PostgresDB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	if tx := TxFromCtx(ctx); tx != nil {
-		return tx.QueryContext(ctx, query, args...)
-	}
-	return p.DB.QueryContext(ctx, query, args...)
+	return p.executor(ctx).QueryContext(ctx, query, args...)
 }
 
 // QueryRowContext returns a single row using the transaction in ctx (if any).
 func (p *PostgresDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	if tx := TxFromCtx(ctx); tx != nil {
-		return tx.QueryRowContext(ctx, query, args...)
-	}
-	return p.DB.QueryRowContext(ctx, query, args...)
+	return p.executor(ctx).QueryRowContext(ctx, query, args...)
 }
 
 // ExecContext runs a statement using the transaction in ctx (if any).
 func (p *PostgresDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	if tx := TxFromCtx(ctx); tx != nil {
-		return tx.ExecContext(ctx, query, args...)
-	}
-	return p.DB.ExecContext(ctx, query, args...)
+	return p.executor(ctx).ExecContext(ctx, query, args...)
 }
 
 // Query runs a multi-row query using the transaction in ctx (if any).
 func (p *PostgresDB) Query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return p.executor(ctx).QueryContext(ctx, query, args...)
+}
+
+// ── Escopo de serviço sem transação ───────────────────────────────
+//
+// `WithServiceScope` marca o contexto como operação SEM usuário (consumidor de
+// evento, worker, varredura). Diferente de `RunInServiceContext`, NÃO abre
+// transação: cada query pega e devolve a conexão do pool de serviço. Isso
+// importa porque handlers de evento fazem chamadas de rede (Clicksign,
+// storage) e uma transação aberta durante o download seguraria uma conexão do
+// pool pelo tempo todo.
+//
+// Por que existe: os consumidores rodam sem JWT. A RLS compara `tenant_id` com
+// `auth.jwt()`; sem claims o pool de aplicação devolve ZERO linhas SEM erro.
+// Medido no beta em 30/09/2026: `deal.contracts` com o `tenant_id` explícito no
+// WHERE devolvia 0 linhas pelo pool de app (e 1 pelo de serviço), então todo
+// `signature.signer_signed`/`envelope_finished` morria em "contract not found" e
+// ia para a DLQ, deixando o contrato preso em PENDING_SIGNATURE.
+//
+// NUNCA marque um contexto de requisição de usuário: o marcador remove a RLS, e
+// quem o define é responsável por já ter resolvido o tenant (o payload do evento
+// carrega o tenant_id e os repositórios continuam filtrando por ele).
+
+type ctxServiceScopeKey struct{}
+
+// WithServiceScope devolve um contexto cujos acessos ao banco usam o pool
+// service-role (BYPASSRLS).
+func WithServiceScope(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ctxServiceScopeKey{}, true)
+}
+
+// ServiceScopeFromCtx reporta se o contexto foi marcado com WithServiceScope.
+func ServiceScopeFromCtx(ctx context.Context) bool {
+	v, _ := ctx.Value(ctxServiceScopeKey{}).(bool)
+	return v
+}
+
+// ctxExecutor é o que *sqlx.Tx e *sqlx.DB têm em comum para os três acessos
+// usados pelos repositórios.
+type ctxExecutor interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+var serviceScopeWarnOnce sync.Once
+
+// executor escolhe o pool: transação do ctx, depois escopo de serviço, depois
+// o pool de aplicação (sujeito à RLS).
+func (p *PostgresDB) executor(ctx context.Context) ctxExecutor {
 	if tx := TxFromCtx(ctx); tx != nil {
-		return tx.QueryContext(ctx, query, args...)
+		return tx
 	}
-	return p.DB.QueryContext(ctx, query, args...)
+	if ServiceScopeFromCtx(ctx) {
+		if p.serviceDB != nil && p.serviceRoleBypassesRLS {
+			return p.serviceDB
+		}
+		serviceScopeWarnOnce.Do(func() {
+			logger.Warn("contexto marcado com WithServiceScope mas sem pool service-role verificado; a RLS vai esconder linhas",
+				"detail", "defina DATABASE_URI_SERVICE com um papel BYPASSRLS")
+		})
+	}
+	return p.DB
 }

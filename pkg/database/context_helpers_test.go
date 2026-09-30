@@ -27,4 +27,17 @@ func TestContextHelpersAreDeclaredOnPostgresDB(t *testing.T) {
 	if !strings.Contains(string(source), "func (p *PostgresDB) QueryRowContext(ctx context.Context") {
 		t.Error("assinatura de QueryRowContext mudou; confirme se continua tx-aware")
 	}
+	// Depois desta rodada os helpers não escolhem o pool inline: passam pelo
+	// `executor`, que decide transação do ctx → escopo de serviço → pool de
+	// aplicação. Se alguém voltar a chamar p.DB direto, os dois caminhos
+	// (RunInServiceContext e WithServiceScope) morrem em silêncio.
+	for _, method := range []string{"QueryContext", "QueryRowContext", "ExecContext"} {
+		pattern := regexp.MustCompile(`func \(p \*PostgresDB\) ` + method + `\(ctx context.Context[^\{]*\{\s*return p\.executor\(ctx\)`)
+		if !pattern.Match(source) {
+			t.Errorf("%s não delega para p.executor(ctx): a escolha do pool (tx / escopo de serviço / app) precisa ficar num lugar só", method)
+		}
+	}
+	if !strings.Contains(string(source), "if ServiceScopeFromCtx(ctx) {") {
+		t.Error("executor não considera ServiceScopeFromCtx: consumidores sem JWT voltariam a ler com o pool de aplicação sob RLS")
+	}
 }
