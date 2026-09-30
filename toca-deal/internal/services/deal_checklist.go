@@ -307,8 +307,12 @@ func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID
 }
 
 // GetDealChecklist returns checklist items for a deal (used by portal).
+//
+// Lê pelo repositório do PORTAL (pool de serviço): o cliente é cross-tenant por
+// definição e, sob a RLS do pool de aplicação, a leitura voltava vazia —
+// a aba de documentos do negócio não carregava.
 func (s *DealService) GetDealChecklist(ctx context.Context, tenantID, dealID string) ([]deal.ChecklistItem, error) {
-	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	d, err := s.portal().GetByID(ctx, tenantID, dealID)
 	if err != nil {
 		return nil, err
 	}

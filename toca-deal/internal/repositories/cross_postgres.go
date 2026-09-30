@@ -108,10 +108,10 @@ type SearchParams struct {
 	Offset      int64
 }
 
-func (r *propertyPostgresRepository) GetSummaryByID(ctx context.Context, tenantID, id string, dealType deal.Type) (*portal.PropertySummary, error) {
-	dealTypeStr := string(dealType)
-	var out portal.PropertySummary
-	err := r.db.QueryRowContext(ctx, `
+// propertySummaryQuery alimenta as duas leituras do imóvel: a do operador
+// (pool de aplicação, tenant-scoped) e a do portal do cliente (pool de serviço,
+// cross-tenant). Manter uma única consulta evita as duas divergirem.
+const propertySummaryQuery = `
 		SELECT
 			id::text,
 			metadata->>'title',
@@ -131,7 +131,40 @@ func (r *propertyPostgresRepository) GetSummaryByID(ctx context.Context, tenantI
 			CASE WHEN $3 = 'RENT' THEN 'rent' ELSE 'sale' END
 		FROM core.properties
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
-	`, id, tenantID, dealTypeStr).Scan(
+	`
+
+func (r *propertyPostgresRepository) GetSummaryByID(ctx context.Context, tenantID, id string, dealType deal.Type) (*portal.PropertySummary, error) {
+	dealTypeStr := string(dealType)
+	var out portal.PropertySummary
+	err := r.db.QueryRowContext(ctx, propertySummaryQuery, id, tenantID, dealTypeStr).Scan(
+		&out.ID,
+		&out.Title,
+		&out.Address,
+		&out.Neighborhood,
+		&out.City,
+		&out.State,
+		&out.ImageURL,
+		&out.Price,
+		&out.Bedrooms,
+		&out.Bathrooms,
+		&out.ParkingSpaces,
+		&out.TotalAreaM2,
+		&out.ListingType,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("property not found: %w", err)
+	}
+	return &out, nil
+}
+
+// GetSummaryByIDService é a leitura do imóvel para o PORTAL DO CLIENTE: o
+// cliente é cross-tenant por definição (o tenant do token é a conta local dele;
+// o imóvel pertence à imobiliária) e sob a RLS do pool de aplicação a consulta
+// voltava vazia — a tela do negócio ficava sem o imóvel. O tenant usado é o do
+// PRÓPRIO negócio, resolvido no vínculo do signatário.
+func (r *propertyPostgresRepository) GetSummaryByIDService(ctx context.Context, tenantID, id string, dealType deal.Type) (*portal.PropertySummary, error) {
+	var out portal.PropertySummary
+	err := r.db.QueryServiceRow(ctx, propertySummaryQuery, id, tenantID, string(dealType)).Scan(
 		&out.ID,
 		&out.Title,
 		&out.Address,

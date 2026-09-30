@@ -118,6 +118,13 @@ func (s *DealService) GetMyDealProperty(ctx context.Context, accountID, email, d
 	if s.propertyRepo == nil {
 		return nil, errors.New("property repository not configured")
 	}
+	// O portal é cross-tenant: prefere a leitura no pool de serviço (a mesma
+	// consulta do operador, sem o filtro de tenant que não se aplica ao cliente).
+	if serviceReader, ok := s.propertyRepo.(interface {
+		GetSummaryByIDService(context.Context, string, string, deal.Type) (*portal.PropertySummary, error)
+	}); ok {
+		return serviceReader.GetSummaryByIDService(ctx, found.TenantID, found.PropertyID, found.Type)
+	}
 	return s.propertyRepo.GetSummaryByID(ctx, found.TenantID, found.PropertyID, found.Type)
 }
 
