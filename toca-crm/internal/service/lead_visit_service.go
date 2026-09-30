@@ -176,12 +176,6 @@ func (s *LeadService) RequestLeadVisit(ctx context.Context, leadID, propertyID, 
 	if err != nil {
 		return err
 	}
-	if propertyID == "" {
-		propertyID = l.RecommendedPropertyID
-	}
-	if propertyID == "" {
-		return ErrVisitInvalid
-	}
 	if s.calendarClient == nil {
 		return clients.ErrCalendarUnavailable
 	}
@@ -189,6 +183,15 @@ func (s *LeadService) RequestLeadVisit(ctx context.Context, leadID, propertyID, 
 		return err
 	}
 	create := l.VisitRequest == nil || l.VisitRequest.AppointmentID == "" || visitClosed(l.VisitRequest)
+	if propertyID == "" {
+		propertyID = l.RecommendedPropertyID
+	}
+	// CRIAR visita exige um imóvel (a recomendação do corretor). REAGENDAR uma
+	// visita já aberta — inclusive a agendada pelo operador na agenda, que pode
+	// não ter imóvel vinculado — não exige: a visita continua sem imóvel.
+	if propertyID == "" && create {
+		return ErrVisitInvalid
+	}
 	id := ""
 	if !create {
 		id = l.VisitRequest.AppointmentID
