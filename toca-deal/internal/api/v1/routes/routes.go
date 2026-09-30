@@ -183,7 +183,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 	// Client portal routes (authenticated via JWT)
 	clientPortal := v1.Group("/client-portal")
-	clientPortal.Use(auth.RequireFunctionalRole("cliente"))
+	// A ordem importa: a credencial é validada ANTES de abrir a transação de
+	// serviço — o portal é cross-tenant por definição (ver client_portal_tx.go).
+	clientPortal.Use(auth.RequireFunctionalRole("cliente"), clientPortalServiceTx(pgDB))
 	{
 		clientPortal.GET("/channels", dealHandler.ListMyChannels)
 		clientPortal.GET("/deals/:id/channel", dealHandler.GetMyDealChannel)
