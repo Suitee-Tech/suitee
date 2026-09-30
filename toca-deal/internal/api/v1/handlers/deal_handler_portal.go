@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -201,7 +202,8 @@ func (h *DealHandler) GetMyDeals(c *gin.Context) {
 			"account_id", accountID,
 			"email", maskPortalEmail(email),
 			"has_account", accountID != "",
-			"has_email", email != "")
+			"has_email", email != "",
+			"service_tx", database.ServiceTxFromCtx(c.Request.Context()))
 	}
 
 	response.Success(c, "Deals retrieved successfully", out)
