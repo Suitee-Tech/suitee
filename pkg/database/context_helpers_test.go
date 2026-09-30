@@ -37,21 +37,4 @@ func TestContextHelpersAreDeclaredOnPostgresDB(t *testing.T) {
 			t.Errorf("%s não delega para p.executor(ctx): a escolha do pool (tx / escopo de serviço / app) precisa ficar num lugar só", method)
 		}
 	}
-	if !strings.Contains(string(source), "if ServiceScopeFromCtx(ctx) {") {
-		t.Error("executor não considera ServiceScopeFromCtx: consumidores sem JWT voltariam a ler com o pool de aplicação sob RLS")
-	}
-	// RunInTx também precisa respeitar o escopo: abrir a transação no pool de
-	// aplicação sob RLS faz o UPDATE afetar 0 linhas (ErrConcurrentModification
-	// no caminho de assinatura) e, com o marcador ativo, os acessos ctx-based
-	// dentro do callback commitariam fora da transação.
-	runInTx := regexp.MustCompile(`(?s)func \(p \*PostgresDB\) RunInTx\(.*?\n}`).FindString(string(source))
-	if runInTx == "" {
-		t.Fatal("RunInTx não encontrado em postgres.go")
-	}
-	if !strings.Contains(runInTx, "ServiceScopeFromCtx(ctx)") {
-		t.Error("RunInTx ignora ServiceScopeFromCtx: a transação abriria no pool de aplicação mesmo em contexto de serviço")
-	}
-	if !strings.Contains(runInTx, "p.serviceDB") {
-		t.Error("RunInTx precisa abrir a transação no pool service-role quando o contexto está marcado")
-	}
 }

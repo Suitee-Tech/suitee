@@ -462,15 +462,6 @@ func (p *PostgresDB) RunInTx(ctx context.Context, fn func(tx *sqlx.Tx) error) er
 	if tx := TxFromCtx(ctx); tx != nil {
 		return fn(tx)
 	}
-	// Contexto marcado com WithServiceScope (consumidores de evento, workers):
-	// a transação tem de abrir no pool service-role. Abrindo no pool de
-	// aplicação, a RLS bloqueia o UPDATE (0 linhas → ErrConcurrentModification)
-	// e, pior, qualquer acesso ctx-based dentro do callback escaparia da
-	// transação e iria para o pool de serviço, commitando fora dela — atomicidade
-	// só no nome. Com a transação de serviço, negócio + outbox caem juntos.
-	if ServiceScopeFromCtx(ctx) && p != nil && p.serviceDB != nil && p.serviceRoleBypassesRLS {
-		return runInSQLXTx(ctx, p.serviceDB, fn)
-	}
 	return runInSQLXTx(ctx, p.DB, fn)
 }
 
@@ -669,40 +660,6 @@ func (p *PostgresDB) Query(ctx context.Context, query string, args ...any) (*sql
 	return p.executor(ctx).QueryContext(ctx, query, args...)
 }
 
-// ── Escopo de serviço sem transação ───────────────────────────────
-//
-// `WithServiceScope` marca o contexto como operação SEM usuário (consumidor de
-// evento, worker, varredura). Diferente de `RunInServiceContext`, NÃO abre
-// transação: cada query pega e devolve a conexão do pool de serviço. Isso
-// importa porque handlers de evento fazem chamadas de rede (Clicksign,
-// storage) e uma transação aberta durante o download seguraria uma conexão do
-// pool pelo tempo todo.
-//
-// Por que existe: os consumidores rodam sem JWT. A RLS compara `tenant_id` com
-// `auth.jwt()`; sem claims o pool de aplicação devolve ZERO linhas SEM erro.
-// Medido no beta em 30/09/2026: `deal.contracts` com o `tenant_id` explícito no
-// WHERE devolvia 0 linhas pelo pool de app (e 1 pelo de serviço), então todo
-// `signature.signer_signed`/`envelope_finished` morria em "contract not found" e
-// ia para a DLQ, deixando o contrato preso em PENDING_SIGNATURE.
-//
-// NUNCA marque um contexto de requisição de usuário: o marcador remove a RLS, e
-// quem o define é responsável por já ter resolvido o tenant (o payload do evento
-// carrega o tenant_id e os repositórios continuam filtrando por ele).
-
-type ctxServiceScopeKey struct{}
-
-// WithServiceScope devolve um contexto cujos acessos ao banco usam o pool
-// service-role (BYPASSRLS).
-func WithServiceScope(ctx context.Context) context.Context {
-	return context.WithValue(ctx, ctxServiceScopeKey{}, true)
-}
-
-// ServiceScopeFromCtx reporta se o contexto foi marcado com WithServiceScope.
-func ServiceScopeFromCtx(ctx context.Context) bool {
-	v, _ := ctx.Value(ctxServiceScopeKey{}).(bool)
-	return v
-}
-
 // ctxExecutor é o que *sqlx.Tx e *sqlx.DB têm em comum para os três acessos
 // usados pelos repositórios.
 type ctxExecutor interface {
@@ -711,22 +668,13 @@ type ctxExecutor interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-var serviceScopeWarnOnce sync.Once
-
-// executor escolhe o pool: transação do ctx, depois escopo de serviço, depois
-// o pool de aplicação (sujeito à RLS).
+// executor escolhe o pool: a transação carregada no contexto
+// (RunInServiceContext, ou RunInTx aninhado) ou o pool de aplicação — que roda
+// com as claims do tenant do contexto (`applyJWTClaimsHook`) e portanto sob RLS.
+// Num lugar só, para nenhum helper esquecer a transação e escrever fora dela.
 func (p *PostgresDB) executor(ctx context.Context) ctxExecutor {
 	if tx := TxFromCtx(ctx); tx != nil {
 		return tx
-	}
-	if ServiceScopeFromCtx(ctx) {
-		if p.serviceDB != nil && p.serviceRoleBypassesRLS {
-			return p.serviceDB
-		}
-		serviceScopeWarnOnce.Do(func() {
-			logger.Warn("contexto marcado com WithServiceScope mas sem pool service-role verificado; a RLS vai esconder linhas",
-				"detail", "defina DATABASE_URI_SERVICE com um papel BYPASSRLS")
-		})
 	}
 	return p.DB
 }
