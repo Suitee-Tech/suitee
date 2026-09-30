@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
@@ -442,7 +443,8 @@ func (p *PostgresDB) QueryServiceRow(ctx context.Context, query string, args ...
 	return pool.QueryRow(ctx, query, args...)
 }
 
-// ExecService runs a statement on the service-role pool.
+// ExecService executes a statement on the service-role pool (pgx). Use
+// ExecServiceRows when the RowsAffected matters.
 func (p *PostgresDB) ExecService(ctx context.Context, query string, args ...interface{}) error {
 	pool := p.ServicePool
 	if pool == nil {
@@ -450,6 +452,21 @@ func (p *PostgresDB) ExecService(ctx context.Context, query string, args ...inte
 	}
 	_, err := pool.Exec(ctx, query, args...)
 	return err
+}
+
+// ExecServiceRows roda um comando no pool service-role e devolve o CommandTag.
+//
+// Existe porque `ExecService` devolve só erro: sem o tag não dá para distinguir
+// "afetou 0 linhas" de "deu certo". Há tabelas em que o escritor privilegiado é
+// o ÚNICO autorizado — `financial.journal_entries` (ledger append-only) ficou só
+// com policy de SELECT depois da migration 20260822123000 — e o RowsAffected é a
+// única forma de saber se a linha alvo existia.
+func (p *PostgresDB) ExecServiceRows(ctx context.Context, query string, args ...interface{}) (pgconn.CommandTag, error) {
+	pool := p.ServicePool
+	if pool == nil {
+		pool = p.pool
+	}
+	return pool.Exec(ctx, query, args...)
 }
 
 // RunInTx executes a function within a SQL transaction using sqlx
