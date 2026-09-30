@@ -77,9 +77,13 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 	// Dependencies
 	dealRepo := repository.NewDealPostgresRepository(pgDB)
+	// O portal do cliente é cross-tenant: as operações do negócio dele rodam
+	// no pool de serviço (BYPASSRLS), com autorização pelo vínculo do signatário.
+	portalDealRepo := repository.NewPortalDealRepository(pgDB)
 	propertyRepo := repository.NewPropertyPostgresRepository(pgDB)
 	leadRepo := repository.NewLeadPostgresRepository(pgDB)
 	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus, storageService)
+	dealService.WithPortalRepository(portalDealRepo)
 	// Resolve the versioned, tenant-scoped approval gate from toca-auth. The
 	// client provides bounded cache/stale behavior and DealService retains the
 	// historical env/default threshold as an explicit availability fallback.
@@ -183,9 +187,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 	// Client portal routes (authenticated via JWT)
 	clientPortal := v1.Group("/client-portal")
-	// A ordem importa: a credencial é validada ANTES de abrir a transação de
-	// serviço — o portal é cross-tenant por definição (ver client_portal_tx.go).
-	clientPortal.Use(auth.RequireFunctionalRole("cliente"), clientPortalServiceTx(pgDB))
+	clientPortal.Use(auth.RequireFunctionalRole("cliente"))
 	{
 		clientPortal.GET("/channels", dealHandler.ListMyChannels)
 		clientPortal.GET("/deals/:id/channel", dealHandler.GetMyDealChannel)

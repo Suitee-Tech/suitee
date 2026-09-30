@@ -123,7 +123,10 @@ func readApprovalThreshold() float64 {
 }
 
 type DealService struct {
-	repo            deal.Repository
+	repo deal.Repository
+	// portalRepo executa as operações do portal do cliente no pool de serviço
+	// (cross-tenant por definição). Sem wiring explícito cai no repo comum.
+	portalRepo      deal.Repository
 	propertyRepo    PropertyRepository
 	leadRepo        LeadRepository
 	eventBus        events.EventBus
@@ -164,6 +167,7 @@ func (s *DealService) WithCrossRepo(c CrossTenantLookup) *DealService {
 func NewDealService(repo deal.Repository, propertyRepo PropertyRepository, leadRepo LeadRepository, eventBus events.EventBus, storageService storage.Service) *DealService {
 	return &DealService{
 		repo:            repo,
+		portalRepo:      repo,
 		propertyRepo:    propertyRepo,
 		leadRepo:        leadRepo,
 		eventBus:        eventBus,
@@ -1037,4 +1041,23 @@ func (s *DealService) AddProposal(ctx context.Context, tenantID, dealID, brokerI
 	}
 
 	return d, nil
+}
+
+// WithPortalRepository troca o repositório usado pelas rotas do portal do
+// cliente (pool de serviço). As rotas de operador seguem no repositório comum.
+func (s *DealService) WithPortalRepository(repo deal.Repository) *DealService {
+	if repo != nil {
+		s.portalRepo = repo
+	}
+	return s
+}
+
+// portal devolve o repositório do portal do cliente. Em testes e em serviços
+// montados sem wiring explícito cai no repositório comum (mesmo comportamento
+// de antes) — nunca fica nulo.
+func (s *DealService) portal() deal.Repository {
+	if s.portalRepo != nil {
+		return s.portalRepo
+	}
+	return s.repo
 }
