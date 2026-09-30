@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
 
@@ -337,7 +338,14 @@ func (r *dealPostgresRepository) FindBySignerIdentity(ctx context.Context, docum
 	}
 
 	query := "SELECT metadata FROM deal.deals WHERE deleted_at IS NULL AND (" + strings.Join(conds, " OR ") + ")"
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	// POOL DE SERVIÇO (BYPASSRLS) explícito: o portal do cliente é cross-tenant
+	// por definição (o tenant do token é a conta local do cliente, o negócio é
+	// da imobiliária) e a RLS de `deal.deals` filtra por tenant — sob o pool de
+	// aplicação a lista voltava vazia e o cliente perdia o acompanhamento do
+	// negócio. A autorização é a própria identidade do signatário aqui (account
+	// ou e-mail do token), então nada é exposto além do negócio do próprio
+	// cliente. É o mesmo arranjo do toca-crm para as leituras do portal.
+	rows, err := r.db.QueryServiceRows(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -357,6 +365,12 @@ func (r *dealPostgresRepository) FindBySignerIdentity(ctx context.Context, docum
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if len(out) == 0 {
+		logger.Warn("deal portal signer lookup returned no deals",
+			"has_account", document != "", "has_email", email != "",
+			"service_tx", database.ServiceTxFromCtx(ctx),
+			"row_security_bypass", r.db.ServicePool != nil)
 	}
 	return out, nil
 }

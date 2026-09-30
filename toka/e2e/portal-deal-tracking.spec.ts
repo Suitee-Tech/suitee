@@ -1,0 +1,95 @@
+import { test, expect, type Page } from '@playwright/test';
+
+// Regressão do portal do cliente: quando o cliente TEM negócio na esteira, a
+// home tem de mostrar o ACOMPANHAMENTO do negócio (e o link para a tela do
+// negócio). Era o que se perdia com a lista de negócios vazia: o backend lia
+// `deal.deals` no pool de aplicação e a RLS cross-tenant zerava o resultado, o
+// `activeDeal` nunca era definido e a home caía na jornada pré-negócio — sem
+// propostas, sem documentos e sem os fluxos de aceitar proposta/enviar
+// documento.
+//
+// O invariante é do frontend: com `GET /client-portal/deals` respondendo um
+// negócio, a home NÃO pode mostrar a jornada pré-negócio e precisa oferecer o
+// caminho para `/portal/deals/:id`.
+
+const user = {
+  id: 'fake-user-id', email: 'cliente@example.test', firstname: 'Diego', lastname: 'Santos',
+  role: 'user', functional_role: 'cliente', account_type: 'individual',
+  permission: 'owner', current_company_id: 'company-1',
+};
+
+const DEAL = {
+  id: 'ea105a98-38ee-4877-8eed-ef84b9312b0d',
+  display_id: 'NEG-0001',
+  type: 'SALE',
+  status: 'PROPOSAL',
+  property_id: 'prop-casa',
+  owner_id: 'lead-diego',
+  customer_id: 'lead-diego',
+  broker_id: 'broker-1',
+  value: 1400000,
+  commission: 70000,
+  tenant_id: 'company-1',
+  created_at: '2026-09-30T10:00:00Z',
+  updated_at: '2026-09-30T10:00:00Z',
+  my_party_id: 'party-buyer',
+  my_role: 'buyer',
+  parties: [],
+  proposals: [{ id: 'proposal-1', status: 'SENT', value: 1400000, created_at: '2026-09-30T10:00:00Z' }],
+  checklist: [],
+};
+
+async function seedPortal(page: Page, deals: unknown) {
+  await page.addInitScript(() => window.localStorage.setItem('auth_has_session', '1'));
+  await page.route('**/api/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
+    let data: unknown = [];
+    if (path === '/auth/refresh' || path === '/auth/portal/refresh' || /^\/auth\/switch-/.test(path)) data = { access_token: 'synthetic' };
+    if (path === '/auth/me') data = user;
+    if (path === '/auth/companies') data = [];
+    if (path === '/me/permissions') data = { functional_role: 'cliente', profile: 'cliente', permissions: [] };
+    if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '1.0' } };
+    if (path === '/client-portal/deals') data = deals;
+    if (path === `/client-portal/deals/${DEAL.id}`) data = DEAL;
+    if (path === '/client-portal/overview') data = [];
+    if (path === '/client-errors') { await route.fulfill({ status: 204 }); return; }
+    if (route.request().method() !== 'GET' && !/^\/auth\/(refresh|portal\/refresh|switch-)/.test(path)) {
+      await route.fallback(); return;
+    }
+    const list = Array.isArray(data);
+    await route.fulfill({
+      json: { success: true, statusCode: 200, data, meta: { total: list ? (data as unknown[]).length : 1 } },
+    });
+  });
+}
+
+test.describe('portal do cliente: acompanhamento do negócio', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('cliente com negócio vê o acompanhamento e chega na tela do negócio', async ({ page }) => {
+    await seedPortal(page, [DEAL]);
+    await page.goto('/portal');
+
+    // NÃO é a jornada pré-negócio (busca de imóveis) — é o negócio em andamento.
+    await expect(page.getByText('Conhecer imóveis')).toBeHidden();
+
+    // A home do negócio: etapas da esteira + o caminho para a tela do negócio.
+    await expect(page.getByText(/Etapa \d+ de \d+/)).toBeVisible();
+    await expect(page.getByRole('link', { name: /Ver proposta/i }).first()).toBeVisible();
+
+    const dealLink = page.locator(`a[href="/portal/deals/${DEAL.id}"]`).first();
+    await expect(dealLink, 'a home do cliente não ofereceu o caminho para o negócio').toBeVisible();
+
+    // O caminho abre a tela de acompanhamento (propostas/documentos).
+    await dealLink.click();
+    await expect(page).toHaveURL(new RegExp(`/portal/deals/${DEAL.id}`));
+  });
+
+  test('sem negócio, a home mostra a jornada (não quebra)', async ({ page }) => {
+    await seedPortal(page, []);
+    await page.goto('/portal');
+
+    await expect(page.getByText('Conhecer imóveis')).toBeVisible();
+    await expect(page.locator(`a[href="/portal/deals/${DEAL.id}"]`)).toHaveCount(0);
+  });
+});

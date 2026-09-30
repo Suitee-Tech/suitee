@@ -22,7 +22,7 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 		return nil, err
 	}
 
-	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +205,7 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 
 	d.AddHistory(d.Status, email, "Proposal accepted by client")
 
-	if err := s.repo.Update(ctx, d); err != nil {
+	if err := s.portal().Update(ctx, d); err != nil {
 		return nil, err
 	}
 
@@ -292,7 +292,7 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 		return nil, err
 	}
 
-	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +333,7 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 
 	d.AddHistory(d.Status, email, "Proposal rejected by client")
 
-	if err := s.repo.Update(ctx, d); err != nil {
+	if err := s.portal().Update(ctx, d); err != nil {
 		return nil, err
 	}
 
