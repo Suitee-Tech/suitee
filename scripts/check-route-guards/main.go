@@ -493,6 +493,17 @@ func groupHasMiddleware(lines []string, group, middleware string) bool {
 				if strings.Contains(lines[j], middleware) {
 					return true
 				}
+				// `.Use(` multilinha (um middleware por linha, parêntese fechando
+				// depois): segue dentro da MESMA chamada até fechar. Sem isso a
+				// guarda obrigatória era reportada como ausente só por estar numa
+				// linha diferente do `.Use(`.
+				depth := strings.Count(lines[j], "(") - strings.Count(lines[j], ")")
+				for k := j + 1; k < len(lines) && depth > 0; k++ {
+					if strings.Contains(lines[k], middleware) {
+						return true
+					}
+					depth += strings.Count(lines[k], "(") - strings.Count(lines[k], ")")
+				}
 			case routeRe.MatchString(lines[j]), strings.Contains(lines[j], "Group("):
 				// fim do bloco de declaração do grupo
 				j = limit
