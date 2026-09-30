@@ -19,7 +19,8 @@
     "inspection-suppliers.spec.ts",
     "partnership-agreements.spec.ts",
     "portal-appointment-picker.spec.ts",
-    "home-agenda-timeline.spec.ts"
+    "home-agenda-timeline.spec.ts",
+    "esteira-deal-panel.spec.ts"
   ],
   "mockedUiDeferred": [],
   "fullStack": [
