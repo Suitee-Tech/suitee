@@ -28,20 +28,12 @@ func (r *recordingRepository) Update(_ context.Context, _ *deal.Deal) error {
 	return nil
 }
 
-func TestPortalDealRepositoryDelegatesWhenNoServicePool(t *testing.T) {
-	inner := &recordingRepository{}
-	repo := &portalDealRepository{Repository: inner}
-
-	if _, err := repo.GetByID(context.Background(), "tenant", "deal"); err != nil {
-		t.Fatal(err)
+func TestPortalDealRepositoryFailsLoudlyWithoutIdentifiers(t *testing.T) {
+	repo := &portalDealRepository{Repository: &recordingRepository{}}
+	if _, err := repo.GetByID(context.Background(), "", "deal"); err == nil {
+		t.Fatal("leitura sem tenant deveria falhar (não pode cair em varredura cross-tenant)")
 	}
-	if err := repo.Update(context.Background(), &deal.Deal{}); err != nil {
-		t.Fatal(err)
-	}
-	if inner.getByIDCalls != 1 || inner.updateCalls != 1 {
-		t.Fatalf("delegação não aconteceu: get=%d update=%d", inner.getByIDCalls, inner.updateCalls)
-	}
-	if inner.lastCtx == nil {
-		t.Fatal("contexto não foi repassado ao repositório comum")
+	if _, err := repo.GetByID(context.Background(), "tenant", ""); err == nil {
+		t.Fatal("leitura sem id deveria falhar")
 	}
 }
