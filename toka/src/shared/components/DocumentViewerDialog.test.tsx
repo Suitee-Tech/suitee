@@ -2,6 +2,16 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const fetchPrivateContentMock = vi.fn();
+
+vi.mock("../services/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/api")>();
+  return {
+    ...actual,
+    fetchPrivateContent: (...args: Parameters<typeof actual.fetchPrivateContent>) => fetchPrivateContentMock(...args),
+  };
+});
+
 vi.mock("./ExpandableSidePanel", () => ({
   ExpandableSidePanel: ({
     open,
@@ -25,6 +35,18 @@ beforeEach(() => {
   runtimeGlobal.__TOCA_ENV__ = {
     VITE_SUPABASE_URL: "http://localhost:54321",
   };
+  fetchPrivateContentMock.mockReset();
+  fetchPrivateContentMock.mockResolvedValue({
+    blob: new Blob([new Uint8Array([0x25, 0x50, 0x44, 0x46])], { type: "application/pdf" }),
+    contentType: "application/pdf",
+  });
+  // jsdom não implementa createObjectURL/revokeObjectURL.
+  Object.defineProperty(URL, "createObjectURL", {
+    configurable: true,
+    writable: true,
+    value: vi.fn(() => "blob:viewer-conteudo-privado"),
+  });
+  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, writable: true, value: vi.fn() });
 });
 
 afterEach(() => {
@@ -66,38 +88,67 @@ describe("DocumentViewerDialog media URLs", () => {
     ).not.toBeInTheDocument();
   });
 
-  // O comprovante aparecia como "formato não identificado" mesmo existindo: a
-  // detecção buscava a URL sem a autenticação que a API usa, o backend
-  // respondia 403/404 e o viewer concluía que o tipo era desconhecido.
-  it("detecta o formato de uma URL da própria API com a autenticação da sessão", async () => {
+  // Comprovante financeiro e arquivo da esteira são servidos por rota
+  // autenticada. O react-pdf buscava a URL direto, sem o header Authorization, e
+  // recebia 401 — o documento aparecia na lista e não abria. Agora a busca passa
+  // pelo cliente HTTP (token + tenant) e o viewer recebe um blob URL.
+  it("busca conteúdo privado da API com a sessão e renderiza pelo blob", async () => {
     localStorage.setItem("current_company_id", "tenant-1");
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
-        status: 200,
-        headers: { "content-type": "application/pdf" },
-      }),
-    );
+    const objectUrl = "blob:viewer-conteudo-privado";
 
-    // Sem `contentType`: é o caminho em que o viewer precisa detectar sozinho.
     render(
       <DocumentViewerDialog
         open
         onOpenChange={vi.fn()}
         url={`${window.location.origin}/api/v1/proofs/content/abc`}
-        title="Arquivo de comprovante"
+        title="Comprovante de pagamento"
+        contentType="image/png"
       />,
     );
 
-    // Mesma cautela do teste externo: mira a chamada do comprovante, não a
-    // primeira da árvore.
+    // A URL é normalizada para o origin do gateway antes da busca (o viewer
+    // reescreve host interno para a borda pública).
     await waitFor(() =>
-      expect(fetchSpy.mock.calls.some(([target]) => String(target).includes("/proofs/content/"))).toBe(true),
+      expect(fetchPrivateContentMock).toHaveBeenCalledWith(expect.stringContaining("/api/v1/proofs/content/abc")),
     );
-    const apiCall = fetchSpy.mock.calls.find(([target]) => String(target).includes("/proofs/content/"))!;
-    const init = apiCall[1] as RequestInit;
-    expect(init.credentials).toBe("include");
-    expect((init.headers as Record<string, string>)["X-Tenant-Id"]).toBe("tenant-1");
+    // O visualizador não pode voltar a apontar para a rota privada sem token:
+    // renderiza o blob autenticado.
+    await waitFor(() => expect(screen.getByRole("img", { name: "Comprovante de pagamento" })).toHaveAttribute("src", objectUrl));
     localStorage.removeItem("current_company_id");
+  });
+
+  // Falha na busca autenticada precisa virar mensagem, não tela vazia (o 401
+  // silencioso era justamente o sintoma).
+  it("mostra erro quando o conteúdo privado não pode ser baixado", async () => {
+    fetchPrivateContentMock.mockRejectedValueOnce(new Error("Request failed with status code 401"));
+
+    render(
+      <DocumentViewerDialog
+        open
+        onOpenChange={vi.fn()}
+        url={`${window.location.origin}/api/v1/proofs/content/negado`}
+        title="Comprovante negado"
+        contentType="image/png"
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByText("Não foi possível abrir este documento")).toBeInTheDocument());
+  });
+
+  // Storage público/assinado já é portável pelo navegador: não pode passar pelo
+  // cliente autenticado (nem gastar uma chamada de API por visualização).
+  it("não busca via cliente autenticado o conteúdo público do Storage", () => {
+    render(
+      <DocumentViewerDialog
+        open
+        onOpenChange={vi.fn()}
+        url="http://host.docker.internal:54321/storage/v1/object/sign/toca-documents/comprovante.pdf?token=abc"
+        title="Comprovante assinado"
+        contentType="application/pdf"
+      />,
+    );
+
+    expect(fetchPrivateContentMock).not.toHaveBeenCalled();
   });
 
   it("não envia credenciais nem tenant a um domínio externo", async () => {
