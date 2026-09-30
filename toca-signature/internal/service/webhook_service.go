@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -170,6 +171,12 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		// won't retry on 200, and a future retransmit will find it.
 		return s.repo.MarkWebhookProcessed(ctx, webhookID, "envelope not found locally")
 	}
+
+	// A linha de auditoria nasceu apontando para o que veio no payload — no
+	// v3, o document.key. Agora que sabemos o envelope de verdade, religamos a
+	// linha para o id externo + tenant, senão ela fica órfã (tenant_id NULL) e
+	// some da tela de webhooks do envelope.
+	s.relinkWebhookAudit(ctx, webhookID, auditEnvelopeID, env)
 
 	occurredAt := payload.Event.OccurredAt
 	if occurredAt.IsZero() {
@@ -492,6 +499,20 @@ func bodyHash(b []byte) string {
 // under `document.key`; v1 wrappers used `envelope.id`. Falling through means
 // the payload arrived in a shape we don't recognize — the caller persists an
 // audit row anyway and the operator inspects raw_body.
+// relinkWebhookAudit aponta a linha de auditoria para o envelope resolvido.
+//
+// Nunca falha o processamento: o rastro de auditoria é importante, mas perder
+// um webhook por causa dele seria pior. A falha fica no log.
+func (s *WebhookService) relinkWebhookAudit(ctx context.Context, webhookID, auditEnvelopeID string, env *envelope.SignatureEnvelope) {
+	if webhookID == "" || env == nil || env.ExternalEnvelopeID == "" {
+		return
+	}
+	if err := s.repo.ReassociateWebhookEvent(ctx, webhookID, env.ExternalEnvelopeID, env.TenantID); err != nil {
+		log.Printf("clicksign webhook %s: reassociate audit row (payload id %q → envelope %s): %v",
+			webhookID, auditEnvelopeID, env.ExternalEnvelopeID, err)
+	}
+}
+
 func extractExternalEnvelopeID(p clicksign.WebhookPayload) string {
 	if p.Envelope != nil && p.Envelope.ID != "" {
 		return p.Envelope.ID
