@@ -33,6 +33,16 @@ type Repository interface {
 	UpdateInTx(ctx context.Context, tx *sqlx.Tx, e *SignatureEnvelope) error
 
 	GetByID(ctx context.Context, tenantID, id string) (*SignatureEnvelope, error)
+
+	// GetByIDService lê pelo id SEM filtro de tenant, no pool service-role.
+	// É o caminho do background (varredura de reconciliação), que roda sem JWT:
+	// sob RLS o pool de aplicação não enxerga a linha e o reconcile devolveria
+	// "não encontrado" para um envelope que existe.
+	GetByIDService(ctx context.Context, id string) (*SignatureEnvelope, error)
+
+	// UpdateService grava pelo pool service-role, pelo mesmo motivo do
+	// GetByIDService (a varredura não tem JWT para satisfazer a política de RLS).
+	UpdateService(ctx context.Context, e *SignatureEnvelope) error
 	GetByContractID(ctx context.Context, tenantID, contractID string) (*SignatureEnvelope, error)
 
 	// GetByExternalID busca o envelope a partir do ID retornado pela Clicksign.
