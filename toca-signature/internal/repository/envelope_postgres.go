@@ -148,53 +148,115 @@ func (r *envelopePostgresRepository) GetByContractID(ctx context.Context, tenant
 	return decodeEnvelope(metadata)
 }
 
+// externalIDLookupQuery busca o envelope pelo id externo da Clicksign. Fica em
+// constante para o teste de forma (envelope_postgres_query_test.go) travar o
+// contrato da query.
+const externalIDLookupQuery = `
+	SELECT metadata
+	  FROM signature.envelopes
+	 WHERE external_envelope_id = $1 AND deleted_at IS NULL
+	 ORDER BY created_at DESC
+	 LIMIT 1
+`
+
 // GetByExternalID usa o pool service-role (bypass RLS) porque o webhook handler
 // chega sem JWT. Caller é responsável por propagar o tenant_id retornado para
 // o ctx antes de qualquer Update().
 func (r *envelopePostgresRepository) GetByExternalID(ctx context.Context, externalEnvelopeID string) (*envelope.SignatureEnvelope, error) {
-	row := r.db.QueryServiceRow(ctx, `
-		SELECT metadata
-		  FROM signature.envelopes
-		 WHERE external_envelope_id = $1 AND deleted_at IS NULL
-		 ORDER BY created_at DESC
-		 LIMIT 1
-	`, externalEnvelopeID)
+	return scanEnvelopeRow(
+		r.db.QueryServiceRow(ctx, externalIDLookupQuery, externalEnvelopeID),
+		"external_envelope_id="+externalEnvelopeID,
+	)
+}
+
+// metadataScanner é o mínimo que *pgx.Row expõe — evita importar pgx aqui só
+// para declarar o parâmetro do helper.
+type metadataScanner interface {
+	Scan(dest ...any) error
+}
+
+// scanEnvelopeRow converte "nenhuma linha" em (nil, nil) e QUALQUER outro erro
+// em erro de verdade.
+//
+// Antes os dois lookups do webhook tratavam TODO erro de Scan como "não
+// encontrado" (o comentário assumia que só existia o sentinela de no-rows).
+// Quando a query do GetByDocumentKey quebrou ("cannot extract elements from a
+// scalar"), o erro foi engolido, o handler acksou 200 com "envelope not found
+// locally" e o evento foi descartado — foi assim que o contrato 277b965e ficou
+// preso em PENDING_SIGNATURE com o envelope já fechado na Clicksign
+// (30/09/2026). Erro real precisa subir para o handler devolver 5xx e o evento
+// ser reentregue, não virar "não existe".
+func scanEnvelopeRow(row metadataScanner, label string) (*envelope.SignatureEnvelope, error) {
 	var metadata []byte
 	if err := row.Scan(&metadata); err != nil {
-		// pgx returns its own no-rows sentinel; treat as not found.
-		return nil, nil
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("lookup envelope by %s: %w", label, err)
 	}
 	return decodeEnvelope(metadata)
 }
 
-// GetByDocumentKey procura pelo clicksign_document_key dentro do JSONB
+// documentKeyLookupQuery procura pelo clicksign_document_key dentro do JSONB
 // metadata — em ambas as posições suportadas:
 //   - metadata->'documents' (array, formato pós multi-doc)
 //   - metadata->'document'   (objeto, formato legado pré multi-doc)
 //
-// Usado como fallback no webhook handler porque o payload v3 da Clicksign
-// envia document.key (que é doc.ID, não envelope.id) — e o envelope.id pode
-// até não vir no webhook. Service-role pelo mesmo motivo que GetByExternalID.
+// O CASE dentro do jsonb_array_elements é obrigatório: `metadata->'documents'`
+// pode ser JSON `null` (3 envelopes antigos no beta em 30/09/2026), e o
+// Postgres não garante a ordem de avaliação de um AND — um
+// `jsonb_typeof(...) = 'array' AND EXISTS (jsonb_array_elements(...))` ainda
+// pode explodir com "cannot extract elements from a scalar". Com o CASE, a
+// função nunca recebe algo que não seja array.
+const documentKeyLookupQuery = `
+	SELECT metadata
+	  FROM signature.envelopes
+	 WHERE deleted_at IS NULL
+	   AND (
+	       metadata->'document'->>'clicksign_document_key' = $1
+	       OR EXISTS (
+	           SELECT 1 FROM jsonb_array_elements(
+	               CASE
+	                   WHEN jsonb_typeof(metadata->'documents') = 'array' THEN metadata->'documents'
+	                   ELSE '[]'::jsonb
+	               END
+	           ) d
+	            WHERE d->>'clicksign_document_key' = $1
+	       )
+	   )
+	 ORDER BY created_at DESC
+	 LIMIT 1
+`
+
+// GetByDocumentKey é o fallback do webhook: o payload v3 da Clicksign envia
+// document.key (que é doc.ID, não envelope.id) — e o envelope.id pode até não
+// vir no webhook. Service-role pelo mesmo motivo do GetByExternalID.
 func (r *envelopePostgresRepository) GetByDocumentKey(ctx context.Context, documentKey string) (*envelope.SignatureEnvelope, error) {
-	row := r.db.QueryServiceRow(ctx, `
-		SELECT metadata
-		  FROM signature.envelopes
-		 WHERE deleted_at IS NULL
+	return scanEnvelopeRow(
+		r.db.QueryServiceRow(ctx, documentKeyLookupQuery, documentKey),
+		"clicksign_document_key="+documentKey,
+	)
+}
+
+// ReassociateWebhookEvent corrige a correlação da linha de auditoria quando o
+// payload v3 trouxe document.key no lugar do envelope.id: reescreve
+// external_envelope_id para o id externo do envelope e estampa tenant_id.
+//
+// Sem isso a linha fica com o doc key e tenant_id NULL — invisível para a tela
+// de webhooks do envelope (que filtra por external_envelope_id) e para
+// qualquer leitura por tenant, justo o rastro que se precisa ter em mãos
+// quando o webhook "some".
+func (r *envelopePostgresRepository) ReassociateWebhookEvent(ctx context.Context, webhookID, externalEnvelopeID, tenantID string) error {
+	return r.db.ExecService(ctx, `
+		UPDATE signature.webhook_events
+		   SET external_envelope_id = $2,
+		       tenant_id = COALESCE(tenant_id, NULLIF($3, '')::uuid)
+		 WHERE id = $1
 		   AND (
-		       metadata->'document'->>'clicksign_document_key' = $1
-		       OR EXISTS (
-		           SELECT 1 FROM jsonb_array_elements(COALESCE(metadata->'documents', '[]'::jsonb)) d
-		            WHERE d->>'clicksign_document_key' = $1
-		       )
+		       external_envelope_id IS DISTINCT FROM $2
+		       OR tenant_id IS DISTINCT FROM NULLIF($3, '')::uuid
 		   )
-		 ORDER BY created_at DESC
-		 LIMIT 1
-	`, documentKey)
-	var metadata []byte
-	if err := row.Scan(&metadata); err != nil {
-		return nil, nil
-	}
-	return decodeEnvelope(metadata)
+	`, webhookID, externalEnvelopeID, tenantID)
 }
 
 func (r *envelopePostgresRepository) ListByTenant(ctx context.Context, tenantID string, status *envelope.Status) ([]*envelope.SignatureEnvelope, error) {

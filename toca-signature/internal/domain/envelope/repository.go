@@ -63,6 +63,13 @@ type Repository interface {
 	AppendWebhookEvent(ctx context.Context, externalEnvelopeID, eventType, deliveryID string, body []byte, sigHeader, sourceIP string) (string, error)
 	MarkWebhookProcessed(ctx context.Context, webhookID string, processError string) error
 
+	// ReassociateWebhookEvent regrava a correlação da linha de auditoria para o
+	// envelope realmente resolvido. O payload v3 da Clicksign só traz
+	// document.key, então a linha nasce apontando para o doc key (e com
+	// tenant_id NULL); depois do fallback por document key sabemos o envelope
+	// de verdade e a linha precisa refletir isso.
+	ReassociateWebhookEvent(ctx context.Context, webhookID, externalEnvelopeID, tenantID string) error
+
 	// ListWebhookEvents retorna os últimos eventos webhook recebidos para
 	// um envelope externo (Clicksign), ordenados do mais recente para o mais
 	// antigo. Service-scope: não filtra por tenant (auditoria operacional).
