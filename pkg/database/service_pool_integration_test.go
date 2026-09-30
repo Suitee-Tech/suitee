@@ -81,4 +81,19 @@ func TestServicePoolBypassesRLSInEveryPath(t *testing.T) {
 	if inTx != total {
 		t.Fatalf("transação de serviço NÃO bypassa a RLS: %d linhas dentro da transação contra %d no pool", inTx, total)
 	}
+
+	// Escopo de serviço SEM transação: é o caminho dos consumidores de evento,
+	// que rodam sem JWT e não podem segurar uma conexão durante chamadas de rede.
+	// Sem isso o handler lê zero linhas (RLS) e o evento vai para a DLQ.
+	var scoped int
+	if err := pg.QueryRowContext(WithServiceScope(ctx), "SELECT count(*) FROM deal.deals").Scan(&scoped); err != nil {
+		t.Fatalf("QueryRowContext com escopo de serviço: %v", err)
+	}
+	t.Logf("deal.deals com WithServiceScope (sem transação): %d", scoped)
+	if scoped != total {
+		t.Fatalf("escopo de serviço NÃO bypassa a RLS: %d linhas com WithServiceScope contra %d no pool", scoped, total)
+	}
+	if got := ServiceScopeFromCtx(WithServiceScope(ctx)); !got {
+		t.Fatal("WithServiceScope não marcou o contexto")
+	}
 }
