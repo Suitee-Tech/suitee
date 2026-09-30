@@ -153,7 +153,9 @@ func (s *LeadService) buildCalendarVisit(ctx context.Context, l *lead.Lead, prop
 	agentName := "Corretor responsável"
 	if s.brokerRepo != nil && l.AssignedBrokerID != "" {
 		// A19: tenant do próprio lead (fonte de verdade), como no overview.
-		if broker, err := s.brokerRepo.GetByID(ctx, l.TenantID, l.AssignedBrokerID); err == nil && broker != nil {
+		// Leitura pelo pool de serviço: este caminho também é do portal do
+		// cliente, que é cross-tenant por definição.
+		if broker := s.lookupBrokerForPortal(ctx, l.TenantID, l.AssignedBrokerID); broker != nil {
 			agentName = broker.Name
 		}
 	}

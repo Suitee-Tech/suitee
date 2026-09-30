@@ -1203,6 +1203,28 @@ func (s *LeadService) SetRecommendedProperty(ctx context.Context, leadID, proper
 	return s.repo.Update(ctx, l)
 }
 
+// lookupBrokerForPortal resolve o corretor no tenant do LEAD pelo pool de
+// serviço. O portal do cliente é cross-tenant por definição (o tenant do token
+// é a conta local do cliente) e, sob RLS, o pool de aplicação não enxergaria o
+// corretor da imobiliária — o card do portal ficava sem nome/avatar.
+func (s *LeadService) lookupBrokerForPortal(ctx context.Context, tenantID, brokerID string) *broker.Broker {
+	if brokerID == "" || s.brokerRepo == nil {
+		return nil
+	}
+	if sr, ok := s.brokerRepo.(interface {
+		GetByIDService(context.Context, string, string) (*broker.Broker, error)
+	}); ok {
+		if b, err := sr.GetByIDService(ctx, tenantID, brokerID); err == nil {
+			return b
+		}
+		return nil
+	}
+	if b, err := s.brokerRepo.GetByID(ctx, tenantID, brokerID); err == nil {
+		return b
+	}
+	return nil
+}
+
 func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email string) ([]ClientPortalOverviewLead, error) {
 	leads, err := s.repo.FindByAccountID(ctx, accountID, 20)
 	if err != nil {
@@ -1254,7 +1276,10 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 		if l.AssignedBrokerID != "" && s.brokerRepo != nil {
 			// A19: o corretor é resolvido no tenant do lead (não no tenant do
 			// token do portal, que para um cliente OTP é a conta local dele).
-			if b, berr := s.brokerRepo.GetByID(ctx, l.TenantID, l.AssignedBrokerID); berr == nil && b != nil {
+			// Leitura pelo pool de serviço — o portal é cross-tenant por
+			// definição e, sob RLS, o pool de aplicação não enxerga o corretor
+			// da imobiliária.
+			if b := s.lookupBrokerForPortal(ctx, l.TenantID, l.AssignedBrokerID); b != nil {
 				item.BrokerName = b.Name
 				item.BrokerEmail = b.Email
 				item.BrokerAvatar = b.Avatar
@@ -1284,7 +1309,7 @@ func (s *LeadService) ClientPortalOverview(ctx context.Context, accountID, email
 		}
 		if l.PropertyInterest != nil && hasAnyPreference(*l.PropertyInterest) {
 			item.HasPreferences = true
-			if matches, mErr := s.MatchProperties(ctx, l.TenantID, l.ID, 10); mErr == nil {
+			if matches, mErr := s.MatchPropertiesForLead(ctx, l, 10); mErr == nil {
 				item.MatchedProperties = matches
 			}
 		}

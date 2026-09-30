@@ -233,9 +233,6 @@ func (s *LeadService) MatchProperties(ctx context.Context, tenantID, leadID stri
 	if s.propertyClient == nil {
 		return nil, errors.New("property lookup client not configured")
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 10
-	}
 
 	// SECURITY (achado C9): o repositório agora filtra por tenant — antes a
 	// validação abaixo era a ÚNICA barreira contra cross-tenant lookup (o
@@ -251,6 +248,26 @@ func (s *LeadService) MatchProperties(ctx context.Context, tenantID, leadID stri
 	if l.TenantID != "" && tenantID != "" && l.TenantID != tenantID {
 		return nil, errors.New("lead not found")
 	}
+
+	return s.MatchPropertiesForLead(ctx, l, limit)
+}
+
+// MatchPropertiesForLead roda o matching sobre um lead JÁ carregado pelo
+// chamador. Existe para o portal do cliente, que lê o lead pelo pool de serviço
+// (o tenant do token do cliente é a conta local dele, não a imobiliária dona do
+// lead) e não pode reusar MatchProperties, cuja leitura passa pelo pool de
+// aplicação — sob RLS ela não acharia o lead e os matches viriam vazios.
+func (s *LeadService) MatchPropertiesForLead(ctx context.Context, l *lead.Lead, limit int) ([]MatchedProperty, error) {
+	if s.propertyClient == nil {
+		return nil, errors.New("property lookup client not configured")
+	}
+	if l == nil {
+		return nil, errors.New("lead not found")
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 10
+	}
+	tenantID := l.TenantID
 
 	pref := l.PropertyInterest
 	if pref == nil || !hasAnyPreference(*pref) {
