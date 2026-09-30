@@ -5,10 +5,26 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
+
+// maskPortalEmail mantém o e-mail reconhecível no log sem expor o endereço
+// inteiro (o portal é uma superfície de cliente final).
+func maskPortalEmail(email string) string {
+	at := strings.LastIndex(email, "@")
+	if at <= 0 {
+		return ""
+	}
+	local, domain := email[:at], email[at+1:]
+	visible := local
+	if len(visible) > 2 {
+		visible = visible[:2]
+	}
+	return visible + "***@" + domain
+}
 
 // Authenticated client portal deal views, channels, favorites and signature
 // projection live together with their PII-filtering helpers.
@@ -174,6 +190,18 @@ func (h *DealHandler) GetMyDeals(c *gin.Context) {
 			MyPartyID: myID,
 			MyRole:    myRole,
 		})
+	}
+
+	if len(out) == 0 {
+		// Sintoma de suporte: lista vazia significa que nenhum negócio casou a
+		// identidade do token (account_id/e-mail do JWT × metadata->'signers').
+		// Registrar a identidade USADA evita repetir a caçada (RLS × roteamento
+		// × cadastro) a cada relato de "não aparece no portal".
+		logger.Warn("client portal deals resolved empty",
+			"account_id", accountID,
+			"email", maskPortalEmail(email),
+			"has_account", accountID != "",
+			"has_email", email != "")
 	}
 
 	response.Success(c, "Deals retrieved successfully", out)
