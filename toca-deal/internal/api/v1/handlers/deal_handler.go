@@ -854,3 +854,28 @@ func (h *DealHandler) UpdateDueDiligence(c *gin.Context) {
 
 	response.Success(c, "Due diligence updated successfully", d)
 }
+
+// BackfillChecklistDocuments godoc
+// @Summary      Materializa no painel de documentos os arquivos da esteira digital
+// @Description  Varre os negócios do tenant e cria/atualiza a linha de documento
+// @Description  de cada item de checklist já enviado pelo cliente. Idempotente.
+// @Tags         documents
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response{data=service.ChecklistDocumentBackfillStats}
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /deals/backfill-checklist-documents [post]
+func (h *DealHandler) BackfillChecklistDocuments(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	stats, err := h.service.BackfillChecklistDocuments(c.Request.Context(), tenantID)
+	if err != nil {
+		response.InternalError(c, err)
+		return
+	}
+	response.Success(c, "Checklist documents backfilled", stats)
+}
