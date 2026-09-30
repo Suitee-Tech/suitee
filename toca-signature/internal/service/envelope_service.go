@@ -110,22 +110,34 @@ func (s *EnvelopeService) WithDB(db *database.PostgresDB) *EnvelopeService {
 // WebhookService.saveEnvelopeAndPublish (kept per-service to avoid an
 // extra abstraction layer for a two-line helper).
 func (s *EnvelopeService) saveEnvelopeAndPublish(ctx context.Context, env *envelope.SignatureEnvelope, evts ...events.Event) error {
+	return s.saveEnvelopeAndPublishScoped(ctx, reconcileTenantScope, env, evts...)
+}
+
+// saveEnvelopeAndPublishScoped é o save com escopo explícito: o caminho de
+// background (varredura) roda sem JWT e por isso precisa da transação do pool
+// service-role — a de app não enxerga nem atualiza a linha sob RLS.
+func (s *EnvelopeService) saveEnvelopeAndPublishScoped(ctx context.Context, scope reconcileScope, env *envelope.SignatureEnvelope, evts ...events.Event) error {
 	if s.db != nil {
 		if rb, ok := s.eventBus.(*events.RabbitMQEventBus); ok && rb != nil {
-			return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-				if err := s.repo.UpdateInTx(ctx, tx, env); err != nil {
-					return err
-				}
-				for _, evt := range evts {
-					if _, err := rb.EnqueueOutboxInTx(ctx, tx, evt); err != nil {
-						return err
+			if scope == reconcileServiceScope {
+				return s.db.RunInServiceContext(ctx, func(txCtx context.Context) error {
+					tx := database.TxFromCtx(txCtx)
+					if tx == nil {
+						return fmt.Errorf("service transaction ausente no contexto")
 					}
-				}
-				return nil
+					return s.updateAndEnqueue(txCtx, tx, rb, env, evts)
+				})
+			}
+			return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+				return s.updateAndEnqueue(ctx, tx, rb, env, evts)
 			})
 		}
 	}
-	if err := s.repo.Update(ctx, env); err != nil {
+	if scope == reconcileServiceScope {
+		if err := s.repo.UpdateService(ctx, env); err != nil {
+			return err
+		}
+	} else if err := s.repo.Update(ctx, env); err != nil {
 		return err
 	}
 	for _, evt := range evts {
@@ -133,6 +145,20 @@ func (s *EnvelopeService) saveEnvelopeAndPublish(ctx context.Context, env *envel
 			continue
 		}
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// updateAndEnqueue grava o envelope e enfileira os eventos na MESMA transação,
+// seja ela do pool de app (caminho com JWT) ou do pool de serviço (varredura).
+func (s *EnvelopeService) updateAndEnqueue(ctx context.Context, tx *sqlx.Tx, rb *events.RabbitMQEventBus, env *envelope.SignatureEnvelope, evts []events.Event) error {
+	if err := s.repo.UpdateInTx(ctx, tx, env); err != nil {
+		return err
+	}
+	for _, evt := range evts {
+		if _, err := rb.EnqueueOutboxInTx(ctx, tx, evt); err != nil {
 			return err
 		}
 	}
@@ -856,7 +882,44 @@ func (s *EnvelopeService) AddSignerToEnvelope(ctx context.Context, tenantID, env
 // Idempotent: republished events carry deterministic EventIDs derived from
 // the envelope external id so consumers (toca-deal) dedup via processed_events.
 func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID string) (*envelope.SignatureEnvelope, error) {
-	env, err := s.repo.GetByID(ctx, tenantID, envelopeID)
+	return s.reconcile(ctx, tenantID, envelopeID, reconcileTenantScope)
+}
+
+// ReconcileServiceScope é o Reconcile do caminho de background (varredura de
+// reconciliação): roda SEM JWT, então toda leitura/escrita no banco precisa ir
+// pelo pool service-role.
+//
+// Sem isso a rede de segurança é decorativa: a política de RLS de
+// signature.envelopes compara tenant_id com auth.jwt() e, sem JWT, o pool de
+// aplicação não enxerga linha nenhuma. Medido no beta em 30/09/2026:
+// `ListStaleActive` devolvia 0 envelopes pelo pool de app e 2 pelo de serviço —
+// por isso o envelope 9d5bd37a continuou RUNNING do nosso lado com o contrato em
+// PENDING_SIGNATURE e o envelope já fechado na Clicksign.
+func (s *EnvelopeService) ReconcileServiceScope(ctx context.Context, tenantID, envelopeID string) (*envelope.SignatureEnvelope, error) {
+	return s.reconcile(ctx, tenantID, envelopeID, reconcileServiceScope)
+}
+
+// reconcileScope diz qual credencial de banco o Reconcile pode usar.
+type reconcileScope int
+
+const (
+	// reconcileTenantScope é o caminho da API (botão "Sincronizar"): o caller
+	// tem JWT e a RLS filtra pelo tenant dele.
+	reconcileTenantScope reconcileScope = iota
+	// reconcileServiceScope é o caminho sem JWT (varredura).
+	reconcileServiceScope
+)
+
+func (s *EnvelopeService) reconcile(ctx context.Context, tenantID, envelopeID string, scope reconcileScope) (*envelope.SignatureEnvelope, error) {
+	var (
+		env *envelope.SignatureEnvelope
+		err error
+	)
+	if scope == reconcileServiceScope {
+		env, err = s.repo.GetByIDService(ctx, envelopeID)
+	} else {
+		env, err = s.repo.GetByID(ctx, tenantID, envelopeID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -911,7 +974,7 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 		// failure mode as the original webhook race.
 		signedDoc := s.fetchRemoteSignedDocURL(ctx, tenantID, env.ExternalEnvelopeID, env.ContractID)
 		evts = append(evts, s.buildEnvelopeFinishedReconcile(env, now, deliveryID, signedDoc))
-		if err := s.saveEnvelopeAndPublish(ctx, env, evts...); err != nil {
+		if err := s.saveEnvelopeAndPublishScoped(ctx, scope, env, evts...); err != nil {
 			return env, err
 		}
 		recordEnvelopeAudit(ctx, "signature.envelope_reconciled", env, map[string]any{"source": "reconcile", "remote_status": remoteStatus})
@@ -921,7 +984,7 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 		}
 		env.MarkCanceled()
 		evt := s.buildRefusedReconcile(env, "envelope canceled (reconciled)", now, deliveryID)
-		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
+		if err := s.saveEnvelopeAndPublishScoped(ctx, scope, env, evt); err != nil {
 			return env, err
 		}
 		recordEnvelopeAudit(ctx, "signature.envelope_reconciled", env, map[string]any{"source": "reconcile", "remote_status": remoteStatus})
@@ -948,7 +1011,7 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 			if perSignerDirty {
 				env.UpdatedAt = now
 			}
-			if err := s.saveEnvelopeAndPublish(ctx, env, evts...); err != nil {
+			if err := s.saveEnvelopeAndPublishScoped(ctx, scope, env, evts...); err != nil {
 				return env, err
 			}
 		}
