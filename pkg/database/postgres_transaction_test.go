@@ -44,6 +44,33 @@ func TestRunInTxPropagatesNestedErrorToOuterOwner(t *testing.T) {
 	}
 }
 
+func TestDeferTxUntilCommitQueuesOnlyRegisteredTx(t *testing.T) {
+	called := 0
+	if DeferTxUntilCommit(nil, func() { called++ }) {
+		t.Fatal("callback without transaction was queued")
+	}
+
+	tx := &sqlx.Tx{}
+	if DeferTxUntilCommit(tx, func() { called++ }) {
+		t.Fatal("callback for unregistered tx was queued")
+	}
+
+	hooks := &afterCommitCallbacks{}
+	afterCommitByTx.Store(tx, hooks)
+	t.Cleanup(func() { afterCommitByTx.Delete(tx) })
+
+	if !DeferTxUntilCommit(tx, func() { called++ }) {
+		t.Fatal("managed transaction callback was not queued")
+	}
+	if called != 0 {
+		t.Fatalf("callback ran before commit: %d", called)
+	}
+	hooks.run()
+	if called != 1 {
+		t.Fatalf("callback count after commit = %d, want 1", called)
+	}
+}
+
 func TestDeferUntilCommitQueuesOnlyManagedTransactions(t *testing.T) {
 	called := 0
 	if DeferUntilCommit(context.Background(), func() { called++ }) {

@@ -417,7 +417,7 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 			},
 		})
 	}
-	_, useOutbox := s.eventBus.(*events.RabbitMQEventBus)
+	rb, useOutbox := s.eventBus.(*events.RabbitMQEventBus)
 	if useOutbox && s.db != nil {
 		if err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
 			if l.ID == "" {
@@ -444,43 +444,23 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 				Status:           string(l.Status),
 				Timestamp:        time.Now(),
 			}
-			payloadBytes, err := json.Marshal(evt.Payload())
-			if err != nil {
+
+			// RLS: events.outbox_events é deny-by-default no pool de aplicação.
+			// EnqueueOutboxInTx adia o INSERT para depois do commit via pool de
+			// serviço, preservando a atomicidade (rollback descarta a linha).
+			if _, err := rb.EnqueueOutboxInTx(ctx, tx, evt); err != nil {
 				return err
 			}
 
-			var tid interface{} = nil
-			if l.TenantID != "" {
-				tid = l.TenantID
-			}
-			var msgID string
-			if err := tx.QueryRowContext(ctx, `
-				INSERT INTO events.outbox_events (tenant_id, event_name, payload, status)
-				VALUES ($1, $2, $3, 'PENDING')
-				RETURNING id
-			`, tid, evt.Name(), string(payloadBytes)).Scan(&msgID); err != nil {
-				return err
-			}
-
-			if l.AssignedBrokerID != "" {
-				if len(assignedChannels) > 0 {
-					assignedEvt := LeadAssignedEvent{
-						LeadID:   l.ID,
-						TenantID: l.TenantID,
-						BrokerID: l.AssignedBrokerID,
-						Channels: assignedChannels,
-					}
-					assignedPayload, err := json.Marshal(assignedEvt.Payload())
-					if err != nil {
-						return err
-					}
-					if err := tx.QueryRowContext(ctx, `
-						INSERT INTO events.outbox_events (tenant_id, event_name, payload, status)
-						VALUES ($1, $2, $3, 'PENDING')
-						RETURNING id
-					`, tid, assignedEvt.Name(), string(assignedPayload)).Scan(&msgID); err != nil {
-						return err
-					}
+			if l.AssignedBrokerID != "" && len(assignedChannels) > 0 {
+				assignedEvt := LeadAssignedEvent{
+					LeadID:   l.ID,
+					TenantID: l.TenantID,
+					BrokerID: l.AssignedBrokerID,
+					Channels: assignedChannels,
+				}
+				if _, err := rb.EnqueueOutboxInTx(ctx, tx, assignedEvt); err != nil {
+					return err
 				}
 			}
 
