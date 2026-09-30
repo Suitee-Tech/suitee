@@ -16,6 +16,23 @@ export const API_URL = getEnv('VITE_API_URL') || 'http://localhost:8080/api/v1';
 // that aborts all in-flight requests on first page load.
 let activeRefresh: Promise<string> | null = null
 
+// fetchPrivateContent baixa conteúdo privado da API (comprovante financeiro,
+// arquivo da esteira digital, download de documento) pelo cliente autenticado.
+//
+// Por que não usar a URL direto no visualizador: react-pdf e <img> buscam a URL
+// SEM o header Authorization, e as rotas privadas respondem 401 — o documento
+// aparece na lista e não abre ("PDF load error: Unexpected server response (401)"),
+// sem nenhum log no servidor. Aqui o download passa pelos interceptors do
+// cliente HTTP (token, tenant, refresh) e devolve bytes para um blob URL.
+export async function fetchPrivateContent(
+  url: string,
+): Promise<{ blob: Blob; contentType: string | null }> {
+  const response = await api.get<Blob>(url, { responseType: "blob" });
+  const headerType = (response.headers?.["content-type"] as string | undefined) ?? null;
+  const blob = response.data;
+  return { blob, contentType: headerType || blob?.type || null };
+}
+
 export const getGatewayOrigin = (): string => {
  // Suporta API_URL absoluto (http://...) e relativo (/api/v1)
  try {
