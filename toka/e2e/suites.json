@@ -18,7 +18,8 @@
     "signup-step4.spec.ts",
     "inspection-suppliers.spec.ts",
     "partnership-agreements.spec.ts",
-    "portal-appointment-picker.spec.ts"
+    "portal-appointment-picker.spec.ts",
+    "home-agenda-timeline.spec.ts"
   ],
   "mockedUiDeferred": [],
   "fullStack": [
