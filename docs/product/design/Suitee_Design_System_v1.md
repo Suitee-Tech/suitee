@@ -167,6 +167,58 @@ uma tela e painel em outra).
   cancelar a ordem enquanto o painel está aberto): o painel conduz o fluxo e o
   `ConfirmDialog` confirma o passo destrutivo.
 
+### Responsividade: truncar sem estourar o painel
+
+Todo texto longo que precisa conviver com um botão ao lado (seletor com o nome
+completo + ação de remover, por exemplo) vive numa linha flex. Nessa linha, o
+invólucro flexível precisa de **`min-w-0`** junto com `flex-1`: sem ele o item
+não encolhe abaixo do próprio conteúdo (`min-width: auto`), o `truncate` nunca
+age e o painel lateral ganha rolagem horizontal no mobile — o sintoma medido no
+seletor de imóvel da agenda (206px de estouro em 375px de viewport).
+
+Regra prática: `flex-1 min-w-0` no invólucro, `truncate` no texto e `shrink-0`
+no ícone/ação. A verificação vive em `toka/e2e/calendar-portal-ux.spec.ts`
+("seletor de imóvel com rótulo longo não gera overflow horizontal"), que mede a
+caixa de cada elemento contra a borda do painel nos dois viewports.
+
+### Identificação semântica em listas e seletores
+
+Nunca apresente um identificador técnico como rótulo principal. Em qualquer lista,
+card ou dropdown, o item é identificado pelo que uma pessoa reconhece — no
+negócio: imóvel, cliente, tipo, valor e etapa; no imóvel: título + código; no
+lead: nome + papel. O id serve para busca e para o link, não para o rótulo.
+
+- Rótulo do negócio: `shared/lib/deals/dealOptionLabel.ts` (imóvel como título;
+  complemento com tipo · cliente · valor · etapa; `display_id` ou `#<8 chars>`
+  só como último recurso, quando não há nada semântico). A busca usa o mesmo
+  texto normalizado (sem acentos e com espaço comum no lugar do espaço não
+  separável do formatador de moeda) — cobrindo cliente, imóvel e valor.
+- O dropdown de negócio da agenda é o caso de referência: antes exibia
+  `display_id || id` e, sem `display_id`, o operador via um UUID.
+- Verificação: `dealOptionLabel.test.ts` (unidade) e o e2e da agenda
+  ("dropdown de negócio identifica o negócio em vez de mostrar o UUID").
+
+### Listas de seleção com busca no celular
+
+Um dropdown flutuante ancorado ao campo é frágil com o teclado virtual aberto:
+no iOS a viewport de **layout** não encolhe (só a visual), então o conteúdo é
+posicionado para uma faixa que na prática está sob o teclado e as opções ficam
+intocáveis — "o teclado cobre a área impedindo a seleção".
+
+Regra: em tela pequena (`< 640px`) a lista abre como **painel fixo no topo da
+área visível**, com altura máxima = viewport visível (tela menos a altura
+coberta pelo teclado), busca no topo e lista rolável dentro dele. O teclado
+cobre apenas a parte de baixo e qualquer opção continua alcançável. No desktop o
+dropdown ancorado ao campo segue como está.
+
+Implementação: `shared/ui/searchable-select.tsx` (usado por todo
+`SelectField searchable` — contrato, profissional, conta, composição) com
+`useVisibleViewportHeight`/`useIsSmallScreen` de
+`shared/hooks/useVisualViewportInset.ts`. Verificação em
+`toka/e2e/inspection-suppliers.spec.ts` ("seletor com busca permanece
+selecionável com o teclado aberto"), que simula o teclado encolhendo apenas a
+viewport visual e exige o último item alcançável.
+
 ### AI Elements
 
 Elementos relacionados à IA recebem tratamento visual especial:

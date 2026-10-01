@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { clsx } from "clsx";
+import { dealOptionLabel } from "../lib/deals/dealOptionLabel";
 import api, { unwrapApiData } from "../services/api";
 import { User, Briefcase, FileText, MessageSquare, Clock, Calendar, Wallet, Ticket } from "lucide-react";
 import { usePermissionsContext } from "../context/PermissionsContext";
@@ -425,7 +426,9 @@ export function ClientContextDrawer({
                             >
                               <div className="min-w-0">
                                 <div className="flex items-center gap-2">
-                                  <div className="text-sm font-bold text-foreground truncate">{d.display_id || d.id}</div>
+                                  <div className="text-sm font-bold text-foreground truncate">
+                                    {dealOptionLabel({ deal: d }).title}
+                                  </div>
                                   <span
                                     className={clsx(
                                       "text-[10px] font-bold px-2 py-0.5 rounded-full border",

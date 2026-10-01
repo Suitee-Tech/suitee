@@ -7060,8 +7060,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/ClientContextDrawer.tsx": {
-    "mtime": 1790425595.5666063,
-    "ast_hash": "c2874fcff197f600ac15b94152753e8f",
+    "mtime": 1790875452.1988485,
+    "ast_hash": "f3724b9c963358ad78ccf734a77b8ac4",
     "semantic_hash": ""
   },
   "toka/src/shared/components/CommissionDeductionsEditor.tsx": {
@@ -7910,8 +7910,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Calendar.tsx": {
-    "mtime": 1790465786.9249592,
-    "ast_hash": "33319eb23f0670589c0cbc958688f8e4",
+    "mtime": 1790875495.8443503,
+    "ast_hash": "5bd22e56fcf329e9079217487c14d28a",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/CaptacoesPage.tsx": {
@@ -8570,8 +8570,8 @@
     "semantic_hash": "826fb71302b37b7e4965cdcee451dda3"
   },
   "toka/src/shared/ui/dialog.tsx": {
-    "mtime": 1790394625.7943704,
-    "ast_hash": "bb59f60ad8cda5d6204c8ffeeddd67bd",
+    "mtime": 1790870783.167933,
+    "ast_hash": "3c2ab56e37e5a01e7548502b823bedf9",
     "semantic_hash": ""
   },
   "toka/src/shared/ui/document-input.test.tsx": {
@@ -8675,7 +8675,7 @@
     "semantic_hash": "f9445c69e16ad7b5829a118b7ef4cc0a"
   },
   "toka/src/shared/ui/popover.tsx": {
-    "mtime": 1780240442.1975925,
+    "mtime": 1790870768.0003211,
     "ast_hash": "751d2137895e3940b1e1369109725b5a",
     "semantic_hash": "751d2137895e3940b1e1369109725b5a"
   },
@@ -9470,8 +9470,8 @@
     "semantic_hash": ""
   },
   "docs/product/design/Suitee_Design_System_v1.md": {
-    "mtime": 1790826103.3969445,
-    "ast_hash": "e4f9f0ecffa6fdf1b5cd07bda6511093",
+    "mtime": 1790875632.3752284,
+    "ast_hash": "b306bb07f88bae02a943896d87e8d6ef",
     "semantic_hash": ""
   },
   "docs/product/features/README.md": {
@@ -11530,8 +11530,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/ui/searchable-select.tsx": {
-    "mtime": 1788008967.1357877,
-    "ast_hash": "09da5c52cbaaf7e211c52bcbd9821113",
+    "mtime": 1790870894.8607702,
+    "ast_hash": "86e0ef0385caed86cdd9769c3aba80af",
     "semantic_hash": ""
   },
   "toka/src/shared/components/MarkPaidCommissionModal.test.tsx": {
@@ -12850,8 +12850,8 @@
     "semantic_hash": ""
   },
   "toka/e2e/calendar-portal-ux.spec.ts": {
-    "mtime": 1789644707.2558355,
-    "ast_hash": "81417e91546ff8d3eda401c29262c53c",
+    "mtime": 1790875470.4899008,
+    "ast_hash": "e1cf863266cb2e4d4b1b48ba2a17a226",
     "semantic_hash": ""
   },
   "docs/reviews/2026-09-17-preparacao-local-release.md": {
@@ -15395,8 +15395,8 @@
     "semantic_hash": ""
   },
   "toka/e2e/inspection-suppliers.spec.ts": {
-    "mtime": 1790483809.6015713,
-    "ast_hash": "c737998bf14fa6ac7a7ed675b0bf7444",
+    "mtime": 1790870868.2555046,
+    "ast_hash": "61b54bee8afd084b28f86cc6a06b312b",
     "semantic_hash": ""
   },
   "toka/src/shared/components/inspection/InspectionScheduleForm.tsx": {
@@ -15600,12 +15600,12 @@
     "semantic_hash": ""
   },
   "docs/diagnostics/evidence/2026-09-27-parcerias/acordo-validado-1440.png": {
-    "mtime": 1790786995.2966654,
+    "mtime": 1790866606.8376546,
     "ast_hash": "c383cabfccb23aa6c518433c5c182349",
     "semantic_hash": ""
   },
   "docs/diagnostics/evidence/2026-09-27-parcerias/acordo-validado-390.png": {
-    "mtime": 1790787045.19567,
+    "mtime": 1790867334.0653954,
     "ast_hash": "6cbf507387314ad74f43fed563c4172a",
     "semantic_hash": ""
   },
@@ -16102,6 +16102,31 @@
   "toka/src/apps/portal/services/portal-content.ts": {
     "mtime": 1790862970.301138,
     "ast_hash": "ad565a7606bfb7bf15d4b2002e39bda8",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useVisualViewportInset.test.tsx": {
+    "mtime": 1790870495.3204968,
+    "ast_hash": "caf7287182cf1f6db0d9b53c8df52e12",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useVisualViewportInset.ts": {
+    "mtime": 1790871050.1435137,
+    "ast_hash": "f52753b8377b7ad6b64db1607bed5b8d",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/ui/searchable-select.test.tsx": {
+    "mtime": 1790871154.7834342,
+    "ast_hash": "9f0393e5a730266d4dddba550e8bac62",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/deals/dealOptionLabel.test.ts": {
+    "mtime": 1790875375.3056092,
+    "ast_hash": "6846585a20c592cf71c129466a41e594",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/deals/dealOptionLabel.ts": {
+    "mtime": 1790875375.3052812,
+    "ast_hash": "fe35855bd62a2e43e04247da618a3432",
     "semantic_hash": ""
   }
 }
