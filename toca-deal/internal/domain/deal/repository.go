@@ -2,6 +2,7 @@ package deal
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -65,3 +66,21 @@ type Repository interface {
 	GetStatsScoped(ctx context.Context, tenantID, accountID string) (int64, float64, error)
 	Search(ctx context.Context, tenantID string, filter DealFilter) ([]*Deal, int64, error)
 }
+
+// CreationGuardRepository é a parte OPCIONAL do repositório que protege a
+// criação contra duplicação: repetição idempotente (mesma chave) e corrida de
+// janela (mesmo imóvel + cliente + tipo + valor em um intervalo curto).
+// Implementada pelo repositório Postgres; repositórios de teste que não a
+// implementam apenas desligam a proteção (a criação continua funcionando).
+type CreationGuardRepository interface {
+	// GetByIdempotencyKey devolve o negócio ATIVO criado com a chave — linhas
+	// canceladas/removidas liberam a chave para uma nova intenção.
+	GetByIdempotencyKey(ctx context.Context, tenantID, idempotencyKey string) (*Deal, error)
+	// FindRecentDuplicate devolve o negócio ativo mais recente com o mesmo
+	// imóvel, cliente, tipo e valor criado a partir de `since`.
+	FindRecentDuplicate(ctx context.Context, tenantID, propertyID, customerID string, dealType Type, value float64, since time.Time) (*Deal, error)
+}
+
+// ErrIdempotencyConflict sinaliza que a inserção colidiu com a chave de
+// idempotência (ou com a PK) e o vencedor deve ser relido pela chave.
+var ErrIdempotencyConflict = errors.New("deal idempotency conflict: an active deal with this key already exists")

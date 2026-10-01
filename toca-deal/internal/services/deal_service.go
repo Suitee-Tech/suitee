@@ -6,6 +6,7 @@ import (
 	"fmt"
 	access "github.com/oginoino/toca/pkg/partnershipaccess"
 	"log"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -482,6 +483,131 @@ func (s *DealService) authorizeCrossTenantLead(ctx context.Context, leadID, call
 	return coBrokeringDecision{coBrokering: true, sourceCompanyID: ownerTenant, snapshot: p.Snapshot()}, nil
 }
 
+// CreateDealOption ajusta a criação sem quebrar os call sites existentes.
+type CreateDealOption func(*createDealOptions)
+
+type createDealOptions struct {
+	idempotencyKey string
+}
+
+// WithIdempotencyKey identifica a INTENÇÃO de criação: o mesmo formulário
+// reenviado (duplo clique, retry de rede) usa a mesma chave e recebe de volta
+// o negócio já criado em vez de um duplicado.
+func WithIdempotencyKey(key string) CreateDealOption {
+	return func(o *createDealOptions) { o.idempotencyKey = strings.TrimSpace(key) }
+}
+
+func resolveCreateDealOptions(opts []CreateDealOption) createDealOptions {
+	var o createDealOptions
+	for _, apply := range opts {
+		if apply != nil {
+			apply(&o)
+		}
+	}
+	return o
+}
+
+// duplicateWindow é a janela da guarda para clientes sem chave de idempotência:
+// dois envios simultâneos (mesmo imóvel + cliente + tipo + valor) em menos de
+// um minuto são o mesmo evento de negócio, não duas negociações.
+const duplicateWindow = 60 * time.Second
+
+// DuplicateDealError bloqueia uma criação duplicada e carrega o negócio
+// existente para a borda HTTP devolver (409) e o painel apontar o cadastro.
+type DuplicateDealError struct {
+	ExistingID string
+}
+
+func (e *DuplicateDealError) Error() string {
+	return "um negócio ativo com as mesmas partes, imóvel e valor já foi criado agora (existing_deal_id=" + e.ExistingID + ")"
+}
+
+// applyCreationDedup resolve a proteção de duplicação antes da criação.
+// Retorna (nil, nil) quando a criação deve prosseguir; o negócio existente no
+// replay idempotente; ou erro (chave reutilizada com payload diferente /
+// duplicata na janela). Repositórios sem a guarda (testes) seguem sem proteção.
+func (s *DealService) applyCreationDedup(
+	ctx context.Context,
+	o createDealOptions,
+	tenantID, propertyID, customerID string,
+	dealType deal.Type,
+	value float64,
+) (*deal.Deal, error) {
+	guard, ok := s.repo.(deal.CreationGuardRepository)
+	if !ok || guard == nil {
+		return nil, nil
+	}
+	if o.idempotencyKey != "" {
+		existing, err := guard.GetByIdempotencyKey(ctx, tenantID, o.idempotencyKey)
+		if err != nil {
+			return nil, fmt.Errorf("deal idempotency lookup: %w", err)
+		}
+		if existing == nil {
+			return nil, nil
+		}
+		if err := validateCreationReplay(existing, dealType, propertyID, customerID, value); err != nil {
+			return nil, err
+		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "deal.create.idempotent_replay",
+			EntityType: "Deal",
+			EntityID:   existing.ID,
+			Metadata:   map[string]any{"tenant_id": tenantID, "property_id": propertyID, "customer_id": customerID},
+		})
+		return existing, nil
+	}
+	existing, err := guard.FindRecentDuplicate(ctx, tenantID, propertyID, customerID, dealType, value, time.Now().Add(-duplicateWindow))
+	if err != nil {
+		return nil, fmt.Errorf("deal duplicate window lookup: %w", err)
+	}
+	if existing != nil {
+		return nil, &DuplicateDealError{ExistingID: existing.ID}
+	}
+	return nil, nil
+}
+
+// validateCreationReplay protege a chave de idempotência de reúso indevido: a
+// mesma chave com payload diferente é conflito, nunca um replay silencioso.
+func validateCreationReplay(existing *deal.Deal, dealType deal.Type, propertyID, customerID string, value float64) error {
+	if existing == nil {
+		return nil
+	}
+	if existing.Type != dealType || existing.PropertyID != propertyID ||
+		existing.CustomerID != customerID || math.Abs(existing.Value-value) > 0.005 {
+		return fmt.Errorf("idempotency key reused with a different payload (existing deal %s)", existing.ID)
+	}
+	return nil
+}
+
+// resolveIdempotentConflict reexecuta a leitura do vencedor quando a inserção
+// perdeu a corrida para um envio simultâneo com a mesma chave.
+func (s *DealService) resolveIdempotentConflict(
+	ctx context.Context,
+	o createDealOptions,
+	tenantID, propertyID, customerID string,
+	dealType deal.Type,
+	value float64,
+) (*deal.Deal, error) {
+	if o.idempotencyKey == "" {
+		return nil, nil
+	}
+	guard, ok := s.repo.(deal.CreationGuardRepository)
+	if !ok || guard == nil {
+		return nil, nil
+	}
+	winner, err := guard.GetByIdempotencyKey(ctx, tenantID, o.idempotencyKey)
+	if err != nil {
+		return nil, err
+	}
+	if winner == nil {
+		return nil, nil
+	}
+	if err := validateCreationReplay(winner, dealType, propertyID, customerID, value); err != nil {
+		return nil, err
+	}
+	return winner, nil
+}
+
 func (s *DealService) Create(
 	ctx context.Context,
 	dealType deal.Type,
@@ -491,7 +617,13 @@ func (s *DealService) Create(
 	customerName, customerEmail, customerAccountID, customerRole string,
 	ownerHints PartyProfileHints,
 	allowCrossTenantOperate bool,
+	opts ...CreateDealOption,
 ) (*deal.Deal, error) {
+	o := resolveCreateDealOptions(opts)
+	if replay, err := s.applyCreationDedup(ctx, o, tenantID, propertyID, customerID, dealType, value); err != nil || replay != nil {
+		return replay, err
+	}
+
 	// Cross-tenant validation gate. Without this, a tenant could create a deal
 	// referencing a property or lead that belongs to a different tenant by
 	// passing a forged ID — a real risk because Deal stores foreign IDs as
@@ -653,7 +785,13 @@ func (s *DealService) Create(
 	s.hydratePartiesFromLeads(ctx, d)
 	ensureSignersFromParties(d)
 
+	d.IdempotencyKey = o.idempotencyKey
 	if err := s.repo.Create(ctx, d); err != nil {
+		if errors.Is(err, deal.ErrIdempotencyConflict) {
+			if winner, rerr := s.resolveIdempotentConflict(ctx, o, tenantID, propertyID, customerID, dealType, value); rerr != nil || winner != nil {
+				return winner, rerr
+			}
+		}
 		return nil, err
 	}
 
@@ -822,7 +960,13 @@ func (s *DealService) CreateWithParties(
 	parties []deal.Party,
 	ownerHints PartyProfileHints,
 	allowCrossTenantOperate bool,
+	opts ...CreateDealOption,
 ) (*deal.Deal, error) {
+	o := resolveCreateDealOptions(opts)
+	if replay, err := s.applyCreationDedup(ctx, o, tenantID, propertyID, customerID, dealType, value); err != nil || replay != nil {
+		return replay, err
+	}
+
 	// Cross-company co-brokering check for the property the deal carries.
 	// CreateWithParties historically skipped the cross-tenant property gate;
 	// here we only ACT on it when the property is genuinely owned by another
@@ -871,6 +1015,7 @@ func (s *DealService) CreateWithParties(
 	if err != nil {
 		return nil, err
 	}
+	d.IdempotencyKey = o.idempotencyKey
 	if coBrokering {
 		d.CoBrokering = true
 		d.SourceCompanyID = sourceCompanyID
@@ -946,6 +1091,11 @@ func (s *DealService) CreateWithParties(
 	d.SyncLegacyIDsFromParties()
 
 	if err := s.repo.Create(ctx, d); err != nil {
+		if errors.Is(err, deal.ErrIdempotencyConflict) {
+			if winner, rerr := s.resolveIdempotentConflict(ctx, o, tenantID, propertyID, customerID, dealType, value); rerr != nil || winner != nil {
+				return winner, rerr
+			}
+		}
 		return nil, err
 	}
 
