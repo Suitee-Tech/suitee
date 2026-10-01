@@ -50,6 +50,7 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useFocusMode } from "../context/FocusModeContext";
+import { buildMonthlySalesData } from "../reports/monthlySales";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { useContractsContext } from "../context/ContractsContext";
 import { useLeadsContext } from "../context/LeadsContext";
@@ -731,31 +732,11 @@ export function Reports() {
     [analytics.agentPerformance],
   );
 
-  const monthlySalesData = useMemo(() => {
-    const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
-    const grouped: Record<string, { vendas: number; locacoes: number; valorVendas: number; valorLocacoes: number }> = {};
-
-    for (const deal of filteredData.deals) {
-      const d = new Date(deal.date);
-      const key = months[d.getMonth()];
-      if (!grouped[key]) grouped[key] = { vendas: 0, locacoes: 0, valorVendas: 0, valorLocacoes: 0 };
-      if (deal.type === "Venda") {
-        grouped[key].vendas++;
-        grouped[key].valorVendas += deal.value;
-      } else {
-        grouped[key].locacoes++;
-        grouped[key].valorLocacoes += deal.value;
-      }
-    }
-
-    return months.map((m) => ({
-      month: m,
-      vendas: grouped[m]?.vendas || 0,
-      locacoes: grouped[m]?.locacoes || 0,
-      valorVendas: grouped[m]?.valorVendas || 0,
-      valorLocacoes: grouped[m]?.valorLocacoes || 0,
-    }));
-  }, [filteredData.deals]);
+  // Agrupamento por mês dos negócios da esteira. Fica fora do componente (e
+  // testado) porque o `date` do negócio é a data EXIBIDA em pt-BR
+  // ("30/09/2026"): `new Date(deal.date)` devolve Invalid Date e o mês vira NaN,
+  // o que zerava os gráficos de Vendas & Locações.
+  const monthlySalesData = useMemo(() => buildMonthlySalesData(filteredData.deals), [filteredData.deals]);
 
   const leadSourceData = useMemo(() => {
     const grouped: Record<string, number> = {};
