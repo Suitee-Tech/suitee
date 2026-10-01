@@ -30,7 +30,7 @@ type DealsContextValue = {
   dealsError: string | null;
   refreshDeals: () => Promise<void>;
   fetchDealById: (id: string) => Promise<DealDTO>;
-  createDeal: (dto: CreateDealDTO) => Promise<DealDTO>;
+  createDeal: (dto: CreateDealDTO, idempotencyKey?: string) => Promise<DealDTO>;
   deleteDeal: (id: string) => Promise<void>;
   updateDealStatus: (id: string, dto: UpdateDealStatusDTO) => Promise<DealDTO | null>;
   addProposal: (dealId: string, dto: AddProposalDTO) => Promise<DealDTO | null>;
@@ -151,8 +151,8 @@ export function DealsProvider({
   );
 
   const createDeal = useCallback(
-    async (dto: CreateDealDTO) => {
-      const res = await dealService.create(dto);
+    async (dto: CreateDealDTO, idempotencyKey?: string) => {
+      const res = await dealService.create(dto, idempotencyKey);
       const deal = unwrapApiData<DealDTO>(res);
       await upsertDeal(deal);
       return deal;

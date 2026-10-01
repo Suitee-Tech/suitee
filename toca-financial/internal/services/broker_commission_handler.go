@@ -131,6 +131,11 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		// de comissão. A distribuição só é materializada quando o deal
 		// informa participantes reais. O contrato foi assinado sem alocação
 		// de corretores — estado válido que será resolvido posteriormente.
+		//
+		// A comissão não fica sem destino: sem corretor, o plano retém 100% na
+		// imobiliária (ResolveCommissionPlan) e a composição da venda nasce com
+		// o pool inteiro como receita da imobiliária. Os valores ficam no audit
+		// para a operação enxergar o que foi retido por falta de rateio.
 		plan, err := ResolveCommissionPlan(h.commissionPlanInput(in, rules, settings))
 		if err != nil {
 			return fmt.Errorf("resolve consolidated commission plan: %w", err)
@@ -144,10 +149,12 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 			EntityType: "Deal",
 			EntityID:   p.DealID,
 			Metadata: map[string]any{
-				"contract_id": p.ContractID,
-				"tenant_id":   p.TenantID,
-				"value":       p.Value,
-				"plan_hash":   plan.PlanHash,
+				"contract_id":     p.ContractID,
+				"tenant_id":       p.TenantID,
+				"value":           p.Value,
+				"plan_hash":       plan.PlanHash,
+				"retained_pct":    plan.RetainedPercentage,
+				"retained_amount": float64(plan.RetainedAmountCents) / 100.0,
 			},
 		})
 		log.Printf("[INFO] contract %s signed without broker_participations — commission deferred until beneficiaries are configured (plan_hash=%s)",
@@ -183,29 +190,31 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	shares := plan.Shares
 	commissionAmount := float64(plan.TotalAmountCents) / 100.0
 
-	// Audit: resolved percentages must sum to ~100%. Mismatches can occur
-	// when operator sets explicit percentages that don't close or when
-	// a tenant has incomplete override rules. The audit entry allows ops
-	// to identify and backfill the discrepancy without blocking the
-	// contract.signed pipeline.
-	var auditSumPct float64
-	for _, sh := range shares {
-		auditSumPct += sh.Percentage
+	// A distribuição sempre fecha 100%: o resíduo sem corretor vira retenção da
+	// imobiliária (ResolveCommissionPlan). Quando o rateio INFORMADO não fechava,
+	// a operação precisa enxergar isso — o negócio foi assinado com distribuição
+	// incompleta e a diferença ficou retida.
+	var informedPct float64
+	for _, bp := range p.BrokerParticipations {
+		informedPct += bp.Percentage
 	}
-	if len(shares) > 0 && (auditSumPct < 100-0.02 || auditSumPct > 100+0.02) {
-		log.Printf("[WARN] broker commission shares do not sum to 100%%: got %.2f%% across %d participations. Unallocated commission: %.2f",
-			auditSumPct, len(shares), commissionAmount*(1-auditSumPct/100))
+	filledPct := 100 - informedPct
+	if len(p.BrokerParticipations) > 0 && filledPct > 0.02 {
+		log.Printf("[WARN] commission distribution for deal %s was incomplete (informed %.2f%%); %.2f%% stayed with the agency as retention",
+			p.DealID, informedPct, filledPct)
 		audit.Record(ctx, audit.Entry{
-			Action:     "commission.split_mismatch",
+			Action:     "commission.split_filled_by_retention",
 			EntityType: "Deal",
 			EntityID:   p.DealID,
 			Metadata: map[string]any{
 				"contract_id":       p.ContractID,
 				"tenant_id":         p.TenantID,
-				"sum_pct":           auditSumPct,
+				"informed_pct":      informedPct,
+				"filled_pct":        filledPct,
+				"retained_pct":      plan.RetainedPercentage,
+				"retained_amount":   float64(plan.RetainedAmountCents) / 100.0,
 				"commission_pct":    p.CommissionPct,
 				"commission_amount": commissionAmount,
-				"unallocated":       commissionAmount * (1 - auditSumPct/100),
 			},
 		})
 	}

@@ -8,6 +8,12 @@ const patterns = {
   'arbitrary-font-size': /\btext-\[\d+(?:\.\d+)?px\]/g,
   'native-confirm': /\bwindow\.confirm\s*\(/g,
 };
+// Fluxo que coleta comprovante é formulário: roda no painel lateral padrão
+// (FinancialActionPanel). AlertDialog fica reservado à confirmação de ação
+// crítica, e por isso não pode dividir arquivo com upload de comprovante —
+// ConfirmDialog (confirmação crítica sem dado) continua permitido.
+const proofFlow = /\b(?:useProofUpload|ProofAttachmentFields)\b/;
+const alertDialogPrimitive = /from\s+['"][^'"]*ui\/alert-dialog['"]/g;
 function visit(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const file = path.join(dir, entry.name);
@@ -18,11 +24,16 @@ function visit(dir) {
       const count = [...source.matchAll(pattern)].length;
       if (count) counts[`${path.relative(process.cwd(), file)} :: ${rule}`] = count;
     }
+    const alertCount = [...source.matchAll(alertDialogPrimitive)].length;
+    if (alertCount && proofFlow.test(source)) {
+      counts[`${path.relative(process.cwd(), file)} :: proof-flow-in-alert-dialog`] = alertCount;
+    }
   }
 }
 visit(root);
 if (process.argv.includes('--write-baseline')) {
   if (Object.keys(counts).some(key => key.endsWith('native-confirm'))) throw new Error('Confirmações nativas não podem ser aceitas na baseline.');
+  if (Object.keys(counts).some(key => key.endsWith('proof-flow-in-alert-dialog'))) throw new Error('Fluxo de comprovante não pode usar AlertDialog; use o painel lateral padrão.');
   writeFileSync(baselinePath, JSON.stringify(Object.fromEntries(Object.entries(counts).sort()), null, 2) + '\n');
   console.log('Inventário do design system atualizado. Revise o diff.');
 } else {

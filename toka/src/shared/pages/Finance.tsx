@@ -84,6 +84,7 @@ import { RepassesSection } from "./Finance/RepassesSection";
 import { ContasSection } from "./Finance/ContasSection";
 import { ConciliacaoSection } from "./Finance/ConciliacaoSection";
 import { SettleLancamentoModal, type SettleLancamentoTarget } from "../components/lancamentos/SettleLancamentoModal";
+import { resolveReceivableAction } from "../lib/finance/receivableAction";
 import FinanceDashboard from "./FinanceDashboard";
 import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
 
@@ -195,7 +196,6 @@ export function Finance() {
   const {
     addTransactionBatch,
     transactions: contextTransactions,
-    updateTransaction: contextUpdateTx,
     refetchTransactions,
     charges,
     addCharge,
@@ -292,29 +292,6 @@ export function Finance() {
   apiTransactions.forEach(t => { if (!mergedMap.has(t.id)) mergedMap.set(t.id, t); });
   const transactions = Array.from(mergedMap.values());
 
-  const updateTransaction = async (id: string, updates: Partial<Transaction>): Promise<boolean> => {
-    const isApi = apiTransactions.find(t => t.id === id);
-    if (isApi) {
-      if (updates.status === 'Pago') {
-        try {
-          await invoiceService.pay(id);
-          toast.success("Pagamento registrado com sucesso");
-          await loadInvoices();
-          return true;
-        } catch (error: any) {
-          console.error("Failed to pay invoice", error);
-          const errorMessage = error.response?.data?.message || "Erro ao registrar pagamento";
-          toast.error(errorMessage);
-          return false;
-        }
-      } else {
-        toast.info("Apenas o status de pagamento pode ser atualizado via API por enquanto.");
-        return false;
-      }
-    } else {
-      return await contextUpdateTx(id, updates);
-    }
-  };
 
   // Filtros consolidados — search/status/dropdown/date range agrupados
   // em um reducer único (state.ts). Reduz o churn de re-renders e elimina
@@ -2284,6 +2261,46 @@ export function Finance() {
 
 
 
+  /**
+   * Ponto único de "registrar recebimento/baixa" no módulo: qualquer entrada do
+   * painel (detalhe do lançamento, tabela de cobranças/lançamentos) resolve a
+   * mesma UX por origem — cobrança abre o painel de baixa de cobrança e as
+   * demais origens abrem a baixa padronizada de lançamento (método + data +
+   * comprovante + observação). Nenhuma origem cai em AlertDialog de status.
+   */
+  const handleRegisterPayment = (tx: any, defaultAmount?: number) => {
+    const action = resolveReceivableAction(tx, {
+      defaultAmount,
+      readOnly: activeModule === 'repasses',
+    });
+    if (action.kind === 'blocked') {
+      // Sem baixa possível: orienta em vez de abrir painel ou diálogo.
+      toast.warning(
+        action.reason === 'read-only'
+          ? 'Registros a apurar são somente leitura. Concilie a origem antes de movimentar valores.'
+          : 'Esta fatura é uma projeção sem cobrança vinculada. Concilie a origem em Conciliação antes de dar baixa.',
+      );
+      return;
+    }
+    if (action.kind === 'charge') {
+      // Cobrança é o agregado canônico — mesma baixa para a linha de cobrança e
+      // para a projeção de fatura vinculada a ela.
+      setMarkingPaid({ chargeId: action.chargeId, defaultAmount: action.defaultAmount });
+      setSelectedTransaction(null);
+      return;
+    }
+    // Lançamento independente: baixa padronizada (método + data + comprovante +
+    // observação) no painel lateral. Antes a origem "invoice" abria um
+    // AlertDialog que só trocava o status, sem capturar a evidência do
+    // pagamento — a mesma ação tinha duas UX no módulo.
+    setSettleLancamento({
+      id: action.id,
+      type: action.type,
+      description: action.description,
+      value: action.value,
+    });
+  };
+
   return (
     <div className="flex flex-col h-full bg-muted/50 overflow-auto font-sans relative">
       <div className="flex-none px-6 lg:px-8 py-4 border-b border-border bg-card sticky top-0 z-10 space-y-4">
@@ -2338,17 +2355,14 @@ export function Finance() {
                 cobrancaStatusOpen={cobrancaStatusOpen}
                 filtersDispatch={filtersDispatch}
                 navigate={navigate}
-                updateTransaction={updateTransaction}
+                onRegisterPayment={handleRegisterPayment}
                 setSelectedTransaction={setSelectedTransaction}
                 setEditing={setEditing}
                 setShowNovaCobranca={setShowNovaCobranca}
-                setMarkingPaid={setMarkingPaid}
                 setSelectedChargeId={setSelectedChargeId}
                 setExportConfig={setExportConfig}
                 setAudit={setAudit}
                 handleChargeAction={handleChargeAction}
-                openConfirm={openConfirm}
-                closeConfirm={closeConfirm}
               />
             )}
             {activeModule === 'comissoes' && (
@@ -2422,48 +2436,7 @@ export function Finance() {
 			operationalNotice={activeModule === 'repasses'
 				? 'A apurar: este registro legado não possui vínculo econômico confiável e permanece somente leitura até a conciliação da origem.'
 				: undefined}
-			onRegisterPayment={(tx) => {
-				const txId = tx.id;
-				const txDesc = tx.desc || tx.description || txId;
-				const txVal = tx.valor || tx.value;
-				if (activeModule === 'repasses') {
-					toast.warning('Registros a apurar são somente leitura. Concilie a origem antes de movimentar valores.');
-					return;
-				}
-				if (tx._source === 'charge') {
-					setMarkingPaid({ chargeId: tx._chargeId, defaultAmount: txVal });
-					setSelectedTransaction(null);
-					return;
-				}
-				if (tx._source === 'invoice') {
-					openConfirm({
-						title: 'Registrar Pagamento',
-						description: `Deseja registrar o pagamento de ${formatCurrency(txVal)} referente a "${txDesc}"?`,
-						confirmLabel: 'Registrar Pagamento',
-						variant: 'warning',
-						doubleConfirm: true,
-						doubleConfirmLabel: 'Confirme que o pagamento foi efetivamente recebido ou realizado.',
-						onConfirm: async () => {
-							const updated = await updateTransaction(txId, { status: 'Pago' });
-							if (!updated) return;
-							closeConfirm();
-							setSelectedTransaction(null);
-							toast.success('Pagamento registrado e baixado', {
-								description: `${txDesc} - ${formatCurrency(txVal)}`,
-							});
-						},
-					});
-					return;
-				}
-				// Lançamento manual: baixa padronizada — método + data +
-				// comprovante (upload/link) + observação.
-				setSettleLancamento({
-					id: txId,
-					type: tx.kind_data?.transaction_type ?? 'receita',
-					description: txDesc,
-					value: txVal,
-				});
-			}}
+			onRegisterPayment={handleRegisterPayment}
 		/>
 
       {settleLancamento && (
