@@ -168,7 +168,7 @@ describe("detalhe do imóvel no portal", () => {
     expect(screen.queryByText("Imóvel não encontrado.")).not.toBeInTheDocument();
   });
 
-  it("apresenta galeria, características, comodidades, descrição e preço do cadastro", async () => {
+  it("apresenta galeria, características, comodidades e descrição do cadastro", async () => {
     mocks.getDealProperty.mockResolvedValue({ ...imovel });
 
     render(page());
@@ -178,11 +178,6 @@ describe("detalhe do imóvel no portal", () => {
     expect(screen.getByText("1/3")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Ver foto 2: Sala de estar/ })).toBeInTheDocument();
     expect(screen.getByText("Fachada")).toBeInTheDocument();
-
-    // Preço vem de `price` + `listing_type` (antes chegava 0 e virava
-    // "Preço sob consulta").
-    expect(screen.getByText("R$ 450.000")).toBeInTheDocument();
-    expect(screen.queryByText("Preço sob consulta")).not.toBeInTheDocument();
 
     // Características e comodidades legíveis.
     expect(screen.getByText("3")).toBeInTheDocument();
@@ -194,6 +189,20 @@ describe("detalhe do imóvel no portal", () => {
     expect(screen.getByText("Piscina")).toBeInTheDocument();
     expect(screen.getByText("Sala de estar")).toBeInTheDocument();
     expect(screen.getByText("Apartamento reformado, sol da manhã.")).toBeInTheDocument();
+  });
+
+  it("não anuncia valor de venda/aluguel no detalhe do imóvel", async () => {
+    // O cadastro TEM preço (R$ 450.000, venda), mas o detalhe do portal não
+    // anuncia valor: quem conduz o valor é a negociação, não o anúncio.
+    mocks.getDealProperty.mockResolvedValue({ ...imovel, price: 450000, sale_price: 450000, rent_price: 2500, listing_type: "sale" });
+
+    render(page());
+
+    expect(await screen.findByText("Apartamento no Centro")).toBeInTheDocument();
+    expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Preço sob consulta")).not.toBeInTheDocument();
+    expect(screen.queryByText(/VENDA/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aluguel/i)).not.toBeInTheDocument();
   });
 
   it("sem endereço liberado, mostra o bairro e explica como liberar (privacidade)", async () => {
