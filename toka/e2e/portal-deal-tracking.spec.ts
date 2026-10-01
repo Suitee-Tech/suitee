@@ -159,7 +159,7 @@ test.describe('portal do cliente: acompanhamento do negócio', () => {
     await expect(page.locator(`a[href="/portal/deals/${DEAL.id}"]`)).toHaveCount(0);
   });
 
-  test('detalhe do imóvel do negócio mostra galeria, características, comodidades, descrição e preço', async ({ page }) => {
+  test('detalhe do imóvel do negócio mostra galeria, características, comodidades e descrição', async ({ page }) => {
     await seedPortal(page, [DEAL]);
     await page.route('**/api/v1/client-portal/deals/*/property', (route) =>
       route.fulfill({ json: { success: true, statusCode: 200, data: RICH_PROPERTY, meta: { total: 1 } } }));
@@ -168,24 +168,51 @@ test.describe('portal do cliente: acompanhamento do negócio', () => {
 
     // Galeria com contador, legenda cadastrada e miniaturas navegáveis.
     await expect(page.getByText('1/3')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Ver foto 2: Piscina' })).toBeVisible();
     await expect(page.getByText('Fachada')).toBeVisible();
 
-    // Preço do cadastro (`price` + `listing_type`) — não "Preço sob consulta".
-    await expect(page.getByText('R$ 1.400.000')).toBeVisible();
-    await expect(page.getByText('Preço sob consulta')).toHaveCount(0);
+    // A miniatura está FORA da caixa da foto: clicar nela é possível (antes o
+    // `overflow-hidden` da caixa com altura fixa cortava a faixa inteira).
+    await page.getByRole('button', { name: 'Ver foto 2: Piscina' }).click();
+    await expect(page.getByText('2/3')).toBeVisible();
+    await page.getByRole('button', { name: 'Ver foto 3: Sala de estar' }).click();
+    await expect(page.getByText('3/3')).toBeVisible();
+    // A legenda acompanha a foto atual ("Sala de estar" não é comodidade do
+    // cadastro, então a asserção é inequívoca).
+    await expect(page.getByText('Sala de estar')).toBeVisible();
 
     // Características e comodidades legíveis.
     await expect(page.getByText('quartos')).toBeVisible();
     await expect(page.getByText('suítes')).toBeVisible();
     await expect(page.getByText('vagas')).toBeVisible();
-    await expect(page.getByText('Piscina')).toBeVisible();
     await expect(page.getByText('Sobre o imóvel')).toBeVisible();
     await expect(page.getByText('Casa Vitória Régia')).toBeVisible();
 
     // Negócio do próprio cliente: o endereço completo é dele, então aparece.
     await expect(page.getByText('Rua Vitória Régia, 152')).toBeVisible();
     await expect(page.getByText('Endereço completo liberado após agendar a visita.')).toHaveCount(0);
+
+    // O cadastro TEM preço (R$ 1.400.000): a tela do portal não o anuncia.
+    await expect(page.getByText(/R\$/)).toHaveCount(0);
+    await expect(page.getByText('Preço sob consulta')).toHaveCount(0);
+  });
+
+  test('a foto abre em tela cheia, com contador, legenda e fechamento', async ({ page }) => {
+    await seedPortal(page, [DEAL]);
+    await page.route('**/api/v1/client-portal/deals/*/property', (route) =>
+      route.fulfill({ json: { success: true, statusCode: 200, data: RICH_PROPERTY, meta: { total: 1 } } }));
+
+    await page.goto('/portal/imoveis/prop-casa');
+
+    await page.getByRole('button', { name: /Ampliar/ }).click();
+
+    const viewer = page.getByRole('dialog');
+    await expect(viewer).toBeVisible();
+    await expect(viewer.getByText('1/3')).toBeVisible();
+    await expect(viewer.getByText('Fachada')).toBeVisible();
+    await expect(viewer.getByRole('button', { name: 'Ir para foto 3' })).toBeVisible();
+
+    await viewer.getByRole('button', { name: 'Fechar' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
   test('na vitrine o endereço exato não aparece: a tela explica como liberar', async ({ page }) => {
