@@ -1,6 +1,8 @@
 package managed_bill
 
 import (
+	"github.com/oginoino/toca/pkg/timeutil"
+
 	"encoding/json"
 	"errors"
 	"testing"
@@ -33,9 +35,16 @@ func TestNewReserved_NormalizesDateAndPublicJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewReserved: %v", err)
 	}
-	wantDueDate := time.Date(2026, time.August, 15, 0, 0, 0, 0, time.UTC)
-	if !bill.DueDate.Equal(wantDueDate) {
-		t.Fatalf("DueDate = %v, want %v", bill.DueDate, wantDueDate)
+	// O vencimento é normalizado para a meia-noite do DIA CIVIL no fuso
+	// configurado (Brasília por padrão). O valor de entrada é 15/08 18:30 BRT:
+	// converter para UTC ANTES de ler os componentes (comportamento antigo) dava
+	// 21:30 UTC do dia 15 — mas para um valor às 21h BRT o vencimento ia para o
+	// dia 16. A asserção é sobre o dia civil, não sobre a parede de relógio UTC.
+	if got := timeutil.DateOnly(bill.DueDate); got != "2026-08-15" {
+		t.Fatalf("DueDate = %v (dia civil %s), want 2026-08-15", bill.DueDate, got)
+	}
+	if local := bill.DueDate.In(timeutil.Location()); local.Hour() != 0 || local.Minute() != 0 {
+		t.Fatalf("DueDate = %v, want meia-noite do fuso configurado", bill.DueDate)
 	}
 	if bill.Status != StatusReserved || bill.Version != 1 || len(bill.History) != 1 {
 		t.Fatalf("unexpected initial lifecycle: status=%s version=%d history=%+v", bill.Status, bill.Version, bill.History)

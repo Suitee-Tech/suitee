@@ -2,10 +2,10 @@ package handlers
 
 import (
 	"errors"
-	"os"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/oginoino/toca/pkg/timeutil"
 )
 
 // FinancialDayLocation devolve o fuso usado para interpretar o dia civil dos
@@ -15,21 +15,11 @@ import (
 // em São Paulo (UTC-3) um movimento às 22h do dia 9 pertencia ao dia 10 — o
 // operador conciliava o próprio dia e o sistema mostrava outro.
 //
-// O padrão é São Paulo porque o produto é operado no Brasil e, para um horário
-// que é UTC-3 o ano inteiro, o deslocamento fixo mantém o resultado correto sem
-// depender da base tzdata existir no contêiner. `FINANCIAL_TZ_OFFSET_MINUTES`
-// permite ajustar sem recompilar; fusos com horário de verão exigiriam
-// `time.LoadLocation` e tzdata embarcada, o que fica como evolução.
+// A fonte da verdade é `pkg/timeutil`: `APP_TIMEZONE` (nome IANA, padrão
+// America/Sao_Paulo) com `FINANCIAL_TZ_OFFSET_MINUTES` como compatibilidade. A
+// tzdata vai embarcada no binário, então fusos com horário de verão funcionam.
 func FinancialDayLocation() *time.Location {
-	const defaultOffsetMinutes = -3 * 60
-
-	offset := defaultOffsetMinutes
-	if raw := strings.TrimSpace(os.Getenv("FINANCIAL_TZ_OFFSET_MINUTES")); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil {
-			offset = parsed
-		}
-	}
-	return time.FixedZone("financial", offset*60)
+	return timeutil.Location()
 }
 
 var errInvertedRange = errors.New("'to' must be >= 'from'")

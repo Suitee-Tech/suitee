@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/invoice"
@@ -147,7 +148,9 @@ func (h *InvoiceHandler) List(c *gin.Context) {
 		if t, err := time.Parse(time.RFC3339, v); err == nil {
 			return &t, nil
 		}
-		if t, err := time.Parse("2006-01-02", v); err == nil {
+		if t, err := timeutil.ParseDateOnly(v); err == nil {
+			// Dia civil no fuso configurado: `time.Parse` devolveria meia-noite
+			// UTC e o filtro "a partir de 30/09" começaria às 21h do dia 29.
 			return &t, nil
 		}
 		return nil, err
