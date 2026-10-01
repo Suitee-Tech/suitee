@@ -18,6 +18,7 @@ import (
 	"github.com/oginoino/toca/pkg/domain"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 	repository "github.com/oginoino/toca/toca-deal/internal/repositories"
@@ -308,7 +309,8 @@ func (s *DealService) GetMyDealAppointments(ctx context.Context, accountID, emai
 	}
 	for _, a := range appointments {
 		if a != nil {
-			a.CanManage = portalAppointmentOwned(foundDeal, a, accountID, email) && portalAppointmentEditable(a)
+			a.CanManage = portalAppointmentOwned(foundDeal, a, accountID, email) &&
+				portalAppointmentEditableIn(timeutil.LocationForTenant(ctx, foundDeal.TenantID), a)
 		}
 	}
 	return appointments, nil
@@ -789,10 +791,9 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 	if strings.TrimSpace(req.Date) == "" || strings.TrimSpace(req.Time) == "" || strings.TrimSpace(req.EndTime) == "" {
 		return nil, errors.New("date, time and end_time are required")
 	}
-	location, err := time.LoadLocation("America/Sao_Paulo")
-	if err != nil {
-		return nil, err
-	}
+	// Fuso configurado pela imobiliária (Configurações → "Fuso horário"): a
+	// data/hora do agendamento é um dia civil local, não UTC.
+	location := timeutil.LocationForTenant(ctx, foundDeal.TenantID)
 	start, err := time.ParseInLocation("2006-01-02 15:04", req.Date+" "+req.Time, location)
 	if err != nil || !start.After(time.Now()) {
 		return nil, clients.ErrCalendarInvalid

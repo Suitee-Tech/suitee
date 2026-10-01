@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/domain"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
@@ -79,14 +80,14 @@ func (s *LeadService) visitLead(ctx context.Context, id string, client bool) (*l
 	return &copy, nil
 }
 
-func visitDetails(date, start string, extras []VisitDetails) (VisitDetails, error) {
+func visitDetails(loc *time.Location, date, start string, extras []VisitDetails) (VisitDetails, error) {
 	details := VisitDetails{}
 	if len(extras) > 0 {
 		details = extras[0]
 	}
-	location, err := time.LoadLocation("America/Sao_Paulo")
-	if err != nil {
-		return details, err
+	location := loc
+	if location == nil {
+		location = timeutil.Location()
 	}
 	begins, err := time.ParseInLocation("2006-01-02 15:04", date+" "+start, location)
 	if err != nil || !begins.After(time.Now()) {
@@ -174,7 +175,7 @@ func (s *LeadService) RequestLeadVisit(ctx context.Context, leadID, propertyID, 
 		return err
 	}
 	before := visitSnapshot(l) // Preserve persisted visit/version before hydrating agenda state.
-	details, err := visitDetails(date, start, extras)
+	details, err := visitDetails(timeutil.LocationForTenant(ctx, l.TenantID), date, start, extras)
 	if err != nil {
 		return err
 	}

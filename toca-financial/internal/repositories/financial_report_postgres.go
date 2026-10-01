@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-financial/internal/domain/report"
 )
 
@@ -191,6 +192,17 @@ func unlinkedManualRevenuePredicate(alias string) string {
 		  AND NULLIF(` + alias + `.metadata->>'source_event_id', '') IS NOT NULL
 		  AND linked_charge.metadata->>'source_event_id' = ` + alias + `.metadata->>'source_event_id'
 	)`
+}
+
+// dayBucketSQL converte um instante para o DIA CIVIL no fuso configurado
+// ("$4" é o nome do fuso, vindo de timeutil.TimezoneName()).
+//
+// O banco roda em UTC: sem o AT TIME ZONE, uma baixa às 22h em Brasília caía no
+// dia seguinte (e, na virada do mês, no mês seguinte) — medido no beta em
+// 01/10/2026 00:55 UTC, quando o dia civil local ainda era 30/09. O nome do fuso
+// vem por parâmetro para o SQL não depender da configuração do servidor.
+func dayBucketSQL(timestampExpr string) string {
+	return "DATE_TRUNC('day', (" + timestampExpr + ") AT TIME ZONE $4)"
 }
 
 // cashFlowByDaySQL uniformiza as fontes de caixa em (day, inflow, outflow):
@@ -634,12 +646,12 @@ func transactionCashOutflowCentsSQL(alias string) string {
 		ABS(ROUND(COALESCE(NULLIF(` + alias + `.metadata->>'value', '')::numeric, 0) * 100))::bigint)`
 }
 
-// CashFlowByDay devolve buckets diários (UTC) com inflow (charges PAID)
+// CashFlowByDay devolve buckets diários no fuso configurado com inflow (charges PAID)
 // e outflow (transfers PROCESSED + withdrawals COMPLETE + lançamentos de
 // despesa/repasse/comissão liquidados). Granularidade
 // week/month é responsabilidade do service (ele reagrega a série diária).
 func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, tenantID string, from, to time.Time) ([]report.CashFlowEntry, error) {
-	rows, err := r.db.QueryContext(ctx, cashFlowByDaySQL(), tenantID, from, to)
+	rows, err := r.db.QueryContext(ctx, cashFlowByDaySQL(), tenantID, from, to, timeutil.TimezoneNameForTenant(ctx, tenantID))
 	if err != nil {
 		return nil, err
 	}
@@ -667,7 +679,7 @@ func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, t
 func cashFlowByDaySQL() string {
 	return `
 		WITH inflows AS (
-			SELECT DATE_TRUNC('day', receipt.paid_at) AS day,
+			SELECT ` + dayBucketSQL("receipt.paid_at") + ` AS day,
 			       receipt.cents
 			FROM financial.charges c
 			` + chargeReceiptLateralSQL("c") + `
@@ -677,7 +689,7 @@ func cashFlowByDaySQL() string {
 			  AND receipt.paid_at BETWEEN $2 AND $3
 		),
 		outflows_transfers AS (
-			SELECT DATE_TRUNC('day', COALESCE(NULLIF(t.metadata->>'processed_at', '')::timestamptz, t.created_at)) AS day,
+			SELECT ` + dayBucketSQL("COALESCE(NULLIF(t.metadata->>'processed_at', '')::timestamptz, t.created_at)") + ` AS day,
 			       ABS(ROUND(COALESCE(NULLIF(t.metadata->>'net_amount', '')::numeric, 0) * 100))::bigint AS cents
 			FROM financial.transfers t
 			WHERE t.tenant_id::text = $1::text
@@ -686,10 +698,10 @@ func cashFlowByDaySQL() string {
 			  AND COALESCE(NULLIF(t.metadata->>'processed_at', '')::timestamptz, t.created_at) BETWEEN $2 AND $3
 		),
 		outflows_withdrawals AS (
-			SELECT DATE_TRUNC('day', COALESCE(
+			SELECT ` + dayBucketSQL(`COALESCE(
 			         NULLIF(w.metadata->>'settled_at', '')::timestamptz,
 			         NULLIF(w.metadata->>'completed_at', '')::timestamptz,
-			         w.created_at)) AS day,
+			         w.created_at)`) + ` AS day,
 			       ABS(COALESCE(NULLIF(w.metadata->>'amount_cents', '')::bigint, 0)) AS cents
 			FROM financial.withdrawals w
 			WHERE w.tenant_id::text = $1::text
@@ -701,7 +713,7 @@ func cashFlowByDaySQL() string {
 			        w.created_at) BETWEEN $2 AND $3
 		),
 		inflows_manual AS (
-			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("manual_tx") + `) AS day,
+			SELECT ` + dayBucketSQL(transactionCashDateSQL("manual_tx")) + ` AS day,
 			       ROUND(COALESCE(NULLIF(manual_tx.metadata->>'value', '')::numeric, 0) * 100)::bigint AS cents
 			FROM financial.transactions manual_tx
 			WHERE manual_tx.tenant_id::text = $1::text
@@ -715,7 +727,7 @@ func cashFlowByDaySQL() string {
 		-- Nota de crédito avulsa (estorno sem transação original): devolução de
 		-- valor de terceiro retido a maior, saída de caixa quando liquidada.
 		outflows_credit_notes AS (
-			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("credit_tx") + `) AS day,
+			SELECT ` + dayBucketSQL(transactionCashDateSQL("credit_tx")) + ` AS day,
 			       ABS(ROUND(COALESCE(NULLIF(credit_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
 			FROM financial.transactions credit_tx
 			WHERE credit_tx.tenant_id::text = $1::text
@@ -729,7 +741,7 @@ func cashFlowByDaySQL() string {
 		-- manutenção a reembolsar): entram pelo marcador explícito da entrada,
 		-- para não duplicar o que já vem de cobranças, repasses e transações.
 		inflows_ledger AS (
-			SELECT DATE_TRUNC('day', ` + journalEntryDateSQL("entry") + `) AS day,
+			SELECT ` + dayBucketSQL(journalEntryDateSQL("entry")) + ` AS day,
 			       SUM(COALESCE(NULLIF(leg->>'amount_cents', '')::bigint, 0)) AS cents
 			FROM financial.journal_entries entry
 			CROSS JOIN LATERAL jsonb_array_elements(
@@ -745,7 +757,7 @@ func cashFlowByDaySQL() string {
 			GROUP BY 1
 		),
 		outflows_ledger AS (
-			SELECT DATE_TRUNC('day', ` + journalEntryDateSQL("entry") + `) AS day,
+			SELECT ` + dayBucketSQL(journalEntryDateSQL("entry")) + ` AS day,
 			       SUM(COALESCE(NULLIF(leg->>'amount_cents', '')::bigint, 0)) AS cents
 			FROM financial.journal_entries entry
 			CROSS JOIN LATERAL jsonb_array_elements(
@@ -761,7 +773,7 @@ func cashFlowByDaySQL() string {
 			GROUP BY 1
 		),
 		inflow_reversals AS (
-			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("reversal_tx") + `) AS day,
+			SELECT ` + dayBucketSQL(transactionCashDateSQL("reversal_tx")) + ` AS day,
 			       -` + transactionCashOutflowCentsSQL("original_tx") + ` AS cents
 			FROM financial.transactions reversal_tx
 			JOIN financial.transactions original_tx
@@ -777,7 +789,7 @@ func cashFlowByDaySQL() string {
 			  AND ` + unlinkedManualRevenuePredicate("original_tx") + `
 		),
 		outflows_manual AS (
-			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("expense_tx") + `) AS day,
+			SELECT ` + dayBucketSQL(transactionCashDateSQL("expense_tx")) + ` AS day,
 			       ` + transactionCashOutflowCentsSQL("expense_tx") + ` AS cents
 			FROM financial.transactions expense_tx
 			WHERE expense_tx.tenant_id::text = $1::text
@@ -787,7 +799,7 @@ func cashFlowByDaySQL() string {
 			  AND ` + transactionCashDateSQL("expense_tx") + ` BETWEEN $2 AND $3
 		),
 		outflow_reversals AS (
-			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("reversal_tx") + `) AS day,
+			SELECT ` + dayBucketSQL(transactionCashDateSQL("reversal_tx")) + ` AS day,
 			       -` + transactionCashOutflowCentsSQL("original_tx") + ` AS cents
 			FROM financial.transactions reversal_tx
 			JOIN financial.transactions original_tx
@@ -833,9 +845,14 @@ func cashFlowByDaySQL() string {
 // Receita usa a mesma fronteira de titularidade econômica da DRE; cobrança e
 // inadimplência continuam baseadas nos recebimentos brutos das charges.
 func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, tenantID string) (report.KPIs, error) {
-	now := time.Now().UTC()
-	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	last30 := now.AddDate(0, 0, -30)
+	// As janelas do KPI são DIAS CIVIS no fuso configurado: em UTC, entre 21h e
+	// meia-noite de Brasília o "mês" já virou e a receita do mês aparecia zerada
+	// (medido no beta em 01/10/2026 00:58 UTC com o movimento de 30/09 21:58 BRT).
+	now := time.Now()
+	loc := timeutil.LocationForTenant(ctx, tenantID)
+	local := now.In(loc)
+	monthStart := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, loc)
+	last30 := timeutil.StartOfDayIn(loc, now).AddDate(0, 0, -30)
 
 	out := report.KPIs{TenantID: tenantID, GeneratedAt: now}
 

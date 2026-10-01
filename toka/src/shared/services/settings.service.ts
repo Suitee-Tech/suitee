@@ -60,6 +60,12 @@ export interface CompanyBusinessHours {
 export interface CompanySettings {
   id?: string;
   tenant_id: string;
+  /**
+   * Fuso da imobiliária (Configurações → "Fuso horário"). Manda nos dias civis
+   * dos fluxos — lançamentos, relatórios, agendamentos — via rota interna do
+   * core. Vazio significa o padrão do produto (Brasília, GMT-3).
+   */
+  timezone?: string;
   creci: string;
   website: string;
   horarioAbertura: string;

@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"github.com/oginoino/toca/pkg/timeutil"
+
 	"testing"
 	"time"
 )
@@ -54,10 +56,19 @@ func TestFinancialRangeRejectsInvertedRange(t *testing.T) {
 }
 
 // O deslocamento é configurável para não ficar preso a um fuso no código.
+// (O NOME da zona é detalhe da implementação — a asserção é sobre o
+// comportamento: com deslocamento zero o dia civil volta a coincidir com UTC.)
 func TestFinancialDayLocationIsConfigurable(t *testing.T) {
+	t.Setenv("APP_TIMEZONE", "")
 	t.Setenv("FINANCIAL_TZ_OFFSET_MINUTES", "0")
-	if offset := FinancialDayLocation().String(); offset != "financial" {
-		t.Fatalf("nome do fuso = %q", offset)
+	// Location() é resolvida uma vez por processo: sem recarregar aqui, o valor
+	// já cacheado pelos outros testes venceria o ambiente deste.
+	timeutil.ReloadLocation()
+	t.Cleanup(func() {
+		timeutil.ReloadLocation()
+	})
+	if _, offset := time.Now().In(FinancialDayLocation()).Zone(); offset != 0 {
+		t.Fatalf("offset do fuso = %d, want 0", offset)
 	}
 	_, to, err := resolveFinancialRange("2026-09-09", "2026-09-09", FinancialDayLocation())
 	if err != nil {
