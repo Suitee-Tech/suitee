@@ -63,6 +63,22 @@ async function seedPortal(page: Page, deals: unknown) {
   });
 }
 
+// Imóvel da negociação: a busca do negócio devolve as SUGESTÕES e pode não
+// conter o imóvel negociado (foi assim que o detalhe caiu em "Imóvel não
+// encontrado" com a API respondendo 200).
+const DEAL_PROPERTY = {
+  id: 'prop-casa',
+  title: 'Casa da Negociação',
+  neighborhood: 'Centro',
+  city: 'Curitiba',
+  state: 'PR',
+  listing_type: 'sale',
+  sale_price: 1400000,
+  rent_price: 0,
+  media_images: [],
+  thumbnail_url: '',
+};
+
 test.describe('portal do cliente: acompanhamento do negócio', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -83,6 +99,20 @@ test.describe('portal do cliente: acompanhamento do negócio', () => {
     // O caminho abre a tela de acompanhamento (propostas/documentos).
     await dealLink.click();
     await expect(page).toHaveURL(new RegExp(`/portal/deals/${DEAL.id}`));
+  });
+
+  test('abre o imóvel da negociação mesmo quando ele não está nas sugestões', async ({ page }) => {
+    await seedPortal(page, [DEAL]);
+    await page.route('**/api/v1/client-portal/deals/*/properties', (route) =>
+      route.fulfill({ json: { success: true, statusCode: 200, data: [{ id: 'outro', title: 'Sugestão' }], meta: { total: 1 } } }));
+    await page.route('**/api/v1/client-portal/deals/*/property', (route) =>
+      route.fulfill({ json: { success: true, statusCode: 200, data: DEAL_PROPERTY, meta: { total: 1 } } }));
+
+    // Link direto/recarga: sem estado de navegação, a página depende da API.
+    await page.goto('/portal/imoveis/prop-casa');
+
+    await expect(page.getByText('Casa da Negociação')).toBeVisible();
+    await expect(page.getByText('Imóvel não encontrado.')).toHaveCount(0);
   });
 
   test('sem negócio, a home mostra a jornada (não quebra)', async ({ page }) => {
