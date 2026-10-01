@@ -1088,6 +1088,12 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 		return nil, err
 	}
 
+	// Espelha o arquivo no painel de documentos da imobiliária (o upload vive
+	// no metadata do negócio; o painel lê deal.documents).
+	if item := d.ChecklistItemByID(itemID); item != nil {
+		s.mirrorChecklistDocument(ctx, d, item, uploadedBy)
+	}
+
 	audit.Record(ctx, audit.Entry{
 		Action:     "checklist.uploaded",
 		EntityType: "ChecklistItem",
@@ -1478,6 +1484,10 @@ func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, account
 	d.AddHistory(d.Status, accountID, "Checklist item uploaded via client portal (presigned)")
 	if err := s.portal().Update(ctx, d); err != nil {
 		return nil, err
+	}
+
+	if item := d.ChecklistItemByID(itemID); item != nil {
+		s.mirrorChecklistDocument(ctx, d, item, uploadedBy)
 	}
 
 	if s.eventBus != nil {
