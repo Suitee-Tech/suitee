@@ -17,6 +17,7 @@ import (
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 	repository "github.com/oginoino/toca/toca-deal/internal/repositories"
 )
@@ -140,6 +141,67 @@ type DealService struct {
 	crossRepo       CrossTenantLookup
 	approvalPolicy  ApprovalPolicyProvider
 	auditRecorder   dealAuditRecorder
+	// checklistDocs espelha no painel de documentos os arquivos anexados a itens
+	// do checklist da esteira digital (o upload vive no metadata do negócio; o
+	// painel lê deal.documents). Opcional — sem wiring o espelho é no-op.
+	checklistDocs ChecklistDocumentSyncer
+}
+
+// ChecklistDocumentSyncer é o que o DealService precisa para materializar no
+// painel de documentos um arquivo enviado pela esteira digital. Implementado por
+// DocumentService; interface local para os testes injetarem um dublê.
+type ChecklistDocumentSyncer interface {
+	EnsureForChecklistItem(ctx context.Context, in ChecklistDocumentInput) (*document.Document, error)
+}
+
+// WithChecklistDocumentSync liga o espelho dos documentos da esteira no painel
+// de documentos da imobiliária. Wired em routes.go a partir do DocumentService.
+func (s *DealService) WithChecklistDocumentSync(syncer ChecklistDocumentSyncer) *DealService {
+	s.checklistDocs = syncer
+	return s
+}
+
+// mirrorChecklistDocument grava (ou atualiza) o documento no painel. Best-effort
+// de propósito: o upload do cliente já está confirmado e o checklist é a fonte
+// da verdade — derrubar a resposta por causa do espelho faria o cliente reenviar
+// um arquivo que já subiu. A falha fica no log e o backfill
+// (DealService.BackfillChecklistDocuments) reconcilia depois.
+func (s *DealService) mirrorChecklistDocument(ctx context.Context, d *deal.Deal, item *deal.ChecklistItem, uploadedBy string) {
+	if s.checklistDocs == nil || d == nil || item == nil {
+		return
+	}
+	labels := make([]string, 0, len(item.RequestedFields))
+	for _, f := range item.RequestedFields {
+		if label := strings.TrimSpace(f.Label); label != "" {
+			labels = append(labels, label)
+			continue
+		}
+		if key := strings.TrimSpace(f.Key); key != "" {
+			labels = append(labels, key)
+		}
+	}
+	uploadedAt := time.Now()
+	if item.UploadedAt != nil {
+		uploadedAt = *item.UploadedAt
+	}
+	in := ChecklistDocumentInput{
+		TenantID:             d.TenantID,
+		DealID:               d.ID,
+		PartyID:              item.PartyID,
+		ItemID:               item.ID,
+		ItemName:             item.Name,
+		ItemCategory:         string(item.Category),
+		RequestedFieldLabels: labels,
+		FileName:             item.FileName,
+		StorageKey:           item.StorageKey,
+		FileSize:             item.FileSize,
+		ContentType:          item.ContentType,
+		UploadedBy:           uploadedBy,
+		UploadedAt:           uploadedAt,
+	}
+	if _, err := s.checklistDocs.EnsureForChecklistItem(ctx, in); err != nil {
+		log.Printf("WARN: checklist document mirror failed for deal=%s item=%s: %v", d.ID, item.ID, err)
+	}
 }
 
 // CrossTenantLookup is the subset of repository.CrossTenantRepository the deal
@@ -1060,4 +1122,77 @@ func (s *DealService) portal() deal.Repository {
 		return s.portalRepo
 	}
 	return s.repo
+}
+
+// ChecklistDocumentBackfillStats resume o backfill dos documentos da esteira.
+type ChecklistDocumentBackfillStats struct {
+	DealsScanned int `json:"deals_scanned"`
+	ItemsScanned int `json:"items_scanned"`
+	Documents    int `json:"documents"`
+}
+
+// BackfillChecklistDocuments varre os negócios do tenant e materializa no painel
+// de documentos os arquivos que os clientes já tinham enviado pela esteira antes
+// deste espelho existir (ou cujo espelho falhou). Idempotente: o ID do documento
+// é derivado do item, então rodar de novo atualiza em vez de duplicar.
+func (s *DealService) BackfillChecklistDocuments(ctx context.Context, tenantID string) (ChecklistDocumentBackfillStats, error) {
+	stats := ChecklistDocumentBackfillStats{}
+	if s.checklistDocs == nil {
+		return stats, errors.New("checklist document sync is not wired")
+	}
+	const pageSize int64 = 200
+	for offset := int64(0); ; offset += pageSize {
+		deals, total, err := s.repo.List(ctx, tenantID, pageSize, offset)
+		if err != nil {
+			return stats, err
+		}
+		for _, d := range deals {
+			stats.DealsScanned++
+			if d == nil {
+				continue
+			}
+			for i := range d.Checklist {
+				item := &d.Checklist[i]
+				if item.Status != deal.ChecklistUploaded || strings.TrimSpace(item.StorageKey) == "" {
+					continue
+				}
+				stats.ItemsScanned++
+				labels := make([]string, 0, len(item.RequestedFields))
+				for _, f := range item.RequestedFields {
+					if label := strings.TrimSpace(f.Label); label != "" {
+						labels = append(labels, label)
+					} else if key := strings.TrimSpace(f.Key); key != "" {
+						labels = append(labels, key)
+					}
+				}
+				uploadedAt := time.Now()
+				if item.UploadedAt != nil {
+					uploadedAt = *item.UploadedAt
+				}
+				in := ChecklistDocumentInput{
+					TenantID:             tenantID,
+					DealID:               d.ID,
+					PartyID:              item.PartyID,
+					ItemID:               item.ID,
+					ItemName:             item.Name,
+					ItemCategory:         string(item.Category),
+					RequestedFieldLabels: labels,
+					FileName:             item.FileName,
+					StorageKey:           item.StorageKey,
+					FileSize:             item.FileSize,
+					ContentType:          item.ContentType,
+					UploadedBy:           item.UploadedBy,
+					UploadedAt:           uploadedAt,
+				}
+				if _, err := s.checklistDocs.EnsureForChecklistItem(ctx, in); err != nil {
+					return stats, fmt.Errorf("backfill checklist document for deal %s item %s: %w", d.ID, item.ID, err)
+				}
+				stats.Documents++
+			}
+		}
+		if int64(len(deals)) == 0 || offset+pageSize >= total {
+			break
+		}
+	}
+	return stats, nil
 }

@@ -121,6 +121,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 	docRepo := repository.NewDocumentPostgresRepository(pgDB)
 	docService := service.NewDocumentService(docRepo, storageService)
+	// Espelha no painel de documentos os arquivos anexados aos itens do checklist
+	// da esteira digital (o upload vive no metadata do negócio).
+	dealService.WithChecklistDocumentSync(docService)
 	// Mirror contract.Status onto the Document records linked to it so the
 	// Central de Documentos screen reflects signature lifecycle changes.
 	contractService.WithDocumentSyncer(docService)
@@ -293,6 +296,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		// Documents within Deals context — party-aware (admin/broker/party only).
 		// See DocumentHandler.canAccessDeal for the gate logic.
 		deals.GET("/:id/documents", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.ListByDeal)
+		// Documentos enviados pelo cliente na esteira digital: o upload vive no
+		// metadata do negócio e precisa aparecer no painel de documentos. A rota
+		// existe para reconciliar o que foi enviado antes do espelho (idempotente).
+		deals.POST("/backfill-checklist-documents", auth.RequirePermission(permissionProvider, "documents:write"), dealHandler.BackfillChecklistDocuments)
 	}
 
 	contracts := v1.Group("/contracts", auth.RejectFunctionalRole("cliente"))

@@ -1055,6 +1055,21 @@ func (d *Deal) RemoveChecklistItem(itemID string) {
 }
 
 // UpdateChecklistItemStatus updates the status of a checklist item.
+// ChecklistItemByID devolve o item do checklist com o id informado, ou nil.
+// Ponteiro para o item DENTRO do slice (callers leem os campos já atualizados,
+// como o StorageKey que acabou de ser gravado no upload).
+func (d *Deal) ChecklistItemByID(itemID string) *ChecklistItem {
+	if d == nil {
+		return nil
+	}
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			return &d.Checklist[i]
+		}
+	}
+	return nil
+}
+
 func (d *Deal) UpdateChecklistItemStatus(itemID string, status ChecklistItemStatus, rejectionReason string) {
 	now := time.Now()
 	for i, item := range d.Checklist {
