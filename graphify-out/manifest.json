@@ -2355,8 +2355,8 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/api/v1/handlers/deal_handler.go": {
-    "mtime": 1790811063.6724932,
-    "ast_hash": "63912674c17e2056a05aa6ebcb6d1e50",
+    "mtime": 1790859715.0457845,
+    "ast_hash": "8e8c141cd603a32a71d8704f337a363b",
     "semantic_hash": ""
   },
   "toca-deal/internal/api/v1/handlers/document_handler.go": {
@@ -2435,8 +2435,8 @@
     "semantic_hash": "ddf562708b996976b2460f941b208c99"
   },
   "toca-deal/internal/domain/deal/deal.go": {
-    "mtime": 1790811039.2319183,
-    "ast_hash": "387a4694b69de211869799c8b418ea58",
+    "mtime": 1790859479.1105487,
+    "ast_hash": "0bdf484b74f445c5bd11ddb7f67cceb4",
     "semantic_hash": ""
   },
   "toca-deal/internal/domain/deal/deal_test.go": {
@@ -2445,9 +2445,9 @@
     "semantic_hash": "7152592b15b3b2e5fc37bddee7a4e608"
   },
   "toca-deal/internal/domain/deal/repository.go": {
-    "mtime": 1778854013.4237144,
-    "ast_hash": "9f571b40c88b3a18634015b4ad18fcdb",
-    "semantic_hash": "9f571b40c88b3a18634015b4ad18fcdb"
+    "mtime": 1790859560.7759814,
+    "ast_hash": "2bdaa6c8abd9c8abf5f7a68c5ed66a32",
+    "semantic_hash": ""
   },
   "toca-deal/internal/domain/deal/signer_metadata_test.go": {
     "mtime": 1779067683.393758,
@@ -2530,8 +2530,8 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/repositories/deal_postgres.go": {
-    "mtime": 1790787877.3835878,
-    "ast_hash": "ecbd45bd0925c773396c03c39b8a97c3",
+    "mtime": 1790859595.0622833,
+    "ast_hash": "6a9ea923d0b31cd19ab07abe1e0ec3bd",
     "semantic_hash": ""
   },
   "toca-deal/internal/repositories/document_postgres.go": {
@@ -2605,8 +2605,8 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/services/deal_service.go": {
-    "mtime": 1790811049.57435,
-    "ast_hash": "6dae6c00850abc9bdb210233347ec309",
+    "mtime": 1790859697.9935539,
+    "ast_hash": "453915023d47c6f66a8281b9008a5fd5",
     "semantic_hash": ""
   },
   "toca-deal/internal/services/deal_set_broker_participations_test.go": {
@@ -6850,8 +6850,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/EsteiraDealModal.tsx": {
-    "mtime": 1790856735.8166425,
-    "ast_hash": "eea22e24305528355900094f5d066bca",
+    "mtime": 1790859953.9907353,
+    "ast_hash": "f7ae89fd033660431e1e3b5b9e1c99a6",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/PartiesPanel.tsx": {
@@ -7625,8 +7625,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/context/DealsContext.tsx": {
-    "mtime": 1789614248.3075476,
-    "ast_hash": "1dcb9062355c13dc640bb3d533e5e270",
+    "mtime": 1790859791.5879464,
+    "ast_hash": "b07c4e7a390bf4785a4bc0b0167272af",
     "semantic_hash": ""
   },
   "toka/src/shared/context/DocumentsContext.tsx": {
@@ -8255,8 +8255,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/services/deal.service.ts": {
-    "mtime": 1789614287.3338263,
-    "ast_hash": "abb118d44443859c80d6f3f20f86339c",
+    "mtime": 1790859791.5872433,
+    "ast_hash": "79970aa3afcd9d0da5a13597e76fa473",
     "semantic_hash": ""
   },
   "toka/src/shared/services/document.service.ts": {
@@ -16082,6 +16082,16 @@
   "toka/src/features/esteira/utils/dealBrokerParticipations.ts": {
     "mtime": 1790856721.5753458,
     "ast_hash": "0f469b1c95ee82a695fefea19eed5607",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20261001120000_deal_creation_dedup.sql": {
+    "mtime": 1790859577.6072412,
+    "ast_hash": "f8d62b9a5e5b001f33e973aa194a8cb0",
+    "semantic_hash": ""
+  },
+  "toca-deal/internal/services/deal_creation_dedup_test.go": {
+    "mtime": 1790859752.0184221,
+    "ast_hash": "c3fc6c34029344690a24888bc659a7d7",
     "semantic_hash": ""
   }
 }
