@@ -933,6 +933,27 @@ deploy_release() {
   log "release $target aplicada e pendente de smoke/promocao"
 }
 
+# prune_release_images remove as imagens -beta que não pertencem às releases a
+# manter (current + previous) e limpa cache de build antigo + volumes órfãos.
+#
+# Roda APÓS a promoção (builds já concluídos): nunca disputa cache com um build
+# em andamento e nunca remove a imagem do container que acabou de subir.
+prune_release_images() {
+  local keep_current="${1:-}" keep_previous="${2:-}"
+
+  # 1) Tags -beta de releases antigas (por repo:tag; -f resolve imagens com
+  #    múltiplas tags, que `docker image rm <id>` recusaria).
+  docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null     | grep -E ':[0-9a-f]{40}-beta$'     | grep -vF ":${keep_current}-beta"     | ( [[ -n "$keep_previous" ]] && grep -vF ":${keep_previous}-beta" || cat )     | xargs -r -n1 docker image rm -f >/dev/null 2>&1 || true
+
+  # 2) Cache de build: mantém o das últimas 72h (build incremental) e descarta o
+  #    resto — era o segundo maior vilão (GB por deploy).
+  docker builder prune -a -f --filter 'until=72h' >/dev/null 2>&1 || true
+
+  # 3) Camadas dangling e volumes órfãos (anônimos de builds/composes antigos).
+  docker image prune -f >/dev/null 2>&1 || true
+  docker volume prune -f >/dev/null 2>&1 || true
+}
+
 promote_release() {
   local target="$1"
   local pending promoting
@@ -1002,9 +1023,12 @@ confirm_promote_release() {
   clear_pending
   log "release $target promovida como ultima imagem conhecida e saudavel"
 
-  # Remove somente camadas dangling antigas. Tags por SHA permanecem disponiveis
-  # localmente e no GHCR para rollback.
-  docker image prune -f --filter 'until=168h' >/dev/null || true
+  # Retenção de disco: mantém as imagens da release ATUAL e da ANTERIOR (rollback
+  # rápido) e remove as demais tags -beta — que continuam disponíveis no GHCR.
+  # Também limpa o cache de build antigo e volumes órfãos. É o que impede o disco
+  # da VPS de crescer a cada deploy (antes só camadas dangling eram podadas, e as
+  # imagens por SHA acumulavam).
+  prune_release_images "$target"
 }
 
 rollback_release() {
