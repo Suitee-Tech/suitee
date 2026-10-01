@@ -14,9 +14,9 @@ O banco é o Supabase (fora da VPS); quem consome o disco é o **Docker** e os
 ## Retenção (aplicada)
 
 1. **No pipeline** — `scripts/deployment/release.sh`, `prune_release_images()`:
-   ao promover uma release, mantém só as imagens da release **atual** e da
-   **anterior** (rollback rápido; as demais seguem no GHCR), remove as outras
-   tags `-beta`, limpa cache de build com mais de 72 h e volumes órfãos.
+   ao promover uma release, mantém **só a atual** e remove as demais tags
+   `-beta` (a anterior continua no GHCR — rollback puxa de lá, alguns segundos a
+   mais), limpa cache de build com mais de 72 h e volumes órfãos.
 2. **Rotação de logs** — âncora `x-logging` no `docker-compose.prod.yml`
    (`json-file`, 10 MB × 3 arquivos por serviço). Vale a partir do próximo deploy.
 3. **Rede de segurança diária** — cron no host (4h da manhã) poda cache antigo,
@@ -39,10 +39,9 @@ docker image prune -f
 docker volume prune -f
 ```
 
-Nunca rode `docker image prune -a` à mão sem filtrar por SHA: ele removeria a
-imagem da release **anterior**, usada no rollback (que passaria a puxar do GHCR —
-mais lento, mas não quebra). A função do pipeline mantém `current` + `previous`
-justamente para o rollback continuar instantâneo.
+Nunca rode `docker image prune -a` à mão sem filtrar por SHA: removeria a
+imagem em execução. A função do pipeline mantém apenas a release **atual**;
+qualquer rollback puxa a imagem do GHCR (alguns segundos a mais).
 
 ## Cron instalado
 

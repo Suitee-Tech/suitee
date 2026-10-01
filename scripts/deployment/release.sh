@@ -1028,7 +1028,7 @@ confirm_promote_release() {
   # Também limpa o cache de build antigo e volumes órfãos. É o que impede o disco
   # da VPS de crescer a cada deploy (antes só camadas dangling eram podadas, e as
   # imagens por SHA acumulavam).
-  prune_release_images "$target" "${previous:-}"
+  prune_release_images "$target"
 }
 
 rollback_release() {
