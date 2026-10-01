@@ -1663,7 +1663,13 @@ function EventForm({
             Imóvel (opcional)
           </label>
           <div className="flex items-center gap-2">
-            <div className="flex-1">
+            {/*
+              `min-w-0` é obrigatório: sem ele um item flex não encolhe abaixo do
+              conteúdo (min-width: auto), o `truncate` do seletor nunca age e o
+              rótulo longo do imóvel empurra o botão de remover para fora do
+              painel — o corpo rolável ganhava scroll horizontal no mobile.
+            */}
+            <div className="flex-1 min-w-0">
               <PropertyPicker
                 id={`${fieldId}-property`}
                 properties={propertyOptions}

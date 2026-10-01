@@ -167,6 +167,20 @@ uma tela e painel em outra).
   cancelar a ordem enquanto o painel está aberto): o painel conduz o fluxo e o
   `ConfirmDialog` confirma o passo destrutivo.
 
+### Responsividade: truncar sem estourar o painel
+
+Todo texto longo que precisa conviver com um botão ao lado (seletor com o nome
+completo + ação de remover, por exemplo) vive numa linha flex. Nessa linha, o
+invólucro flexível precisa de **`min-w-0`** junto com `flex-1`: sem ele o item
+não encolhe abaixo do próprio conteúdo (`min-width: auto`), o `truncate` nunca
+age e o painel lateral ganha rolagem horizontal no mobile — o sintoma medido no
+seletor de imóvel da agenda (206px de estouro em 375px de viewport).
+
+Regra prática: `flex-1 min-w-0` no invólucro, `truncate` no texto e `shrink-0`
+no ícone/ação. A verificação vive em `toka/e2e/calendar-portal-ux.spec.ts`
+("seletor de imóvel com rótulo longo não gera overflow horizontal"), que mede a
+caixa de cada elemento contra a borda do painel nos dois viewports.
+
 ### AI Elements
 
 Elementos relacionados à IA recebem tratamento visual especial:
