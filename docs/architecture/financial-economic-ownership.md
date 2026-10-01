@@ -15,6 +15,8 @@ Os novos lançamentos de intermediação usam receita bruta e despesa de comiss�
 
 O plano de comissão é congelado na contratação. Recebimentos financiam as obrigações existentes e geram os repasses correspondentes, sem provisionar a mesma comissão outra vez. Na locação manual, a composição registra separadamente a administração, a comissão coberta naquele recebimento, a parcela retida e o valor do proprietário. O saldo de comissão financiado por outros meses não reduz novamente a margem do mês exibido.
 
+A distribuição da comissão **sempre fecha 100%**, dos dois lados (criação do negócio no painel e resolução do plano financeiro): cada papel com corretor recebe o percentual configurado em Configurações › Comissões e o restante é retido pela imobiliária como receita retida. Rateio informado incompleto é completado pela retenção — com registro em audit (`commission.split_filled_by_retention`) — e negócio sem nenhum participante retém 100% (`commission.no_participants` com o valor retido). Só uma soma **acima** de 100% falha a materialização: não existe retenção negativa e nenhum corretor recebe acima do configurado. Corrigir um rateio já congelado (venda assinada e recebida) é operação explícita: `cmd/repair-sale-commission` cancela a obrigação errada e materializa o rateio correto com o mesmo lastro de caixa.
+
 A DRE operacional considera recebimentos e pagamentos do período. Para recebimentos manuais com razão vinculado, usa a receita efetivamente registrada nele; lançamentos antigos sem essa evidência preservam o tratamento líquido anterior. Comissões entram como despesa quando a receita é bruta. Repasses de terceiros não entram como despesa da imobiliária.
 
 Cobranças recebidas sem alocação econômica permanecem no fluxo de caixa e são exibidas como **recebimentos a classificar**, fora da receita própria. Não há atribuição automática do aluguel inteiro ou do preço de venda à imobiliária.
@@ -27,3 +29,5 @@ Retenções de comissões não são saídas bancárias: a despesa pode ser maior
 - `manual_rent_financial_journey_postgres_integration_test.go`: composição por recebimento, financiamento parcial, repetição sem duplicação e receita de administração.
 - `financial_reporting_postgres_integration_test.go`: exclusão de repasses da DRE, preservação do legado e recebimentos sem classificação.
 - `presentation.test.ts` e `EconomicResults.test.tsx`: apresentação da margem, despesas e valores a classificar.
+- `commission_resolver_test.go`: retenção residual fecha o plano em 100% (rateio parcial e negócio sem participantes).
+- `dealBrokerParticipations.test.ts`: rateio inicial do negócio pela configuração de comissões, sempre fechando 100%.

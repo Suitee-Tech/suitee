@@ -3245,8 +3245,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/broker_commission_handler.go": {
-    "mtime": 1789851166.2296407,
-    "ast_hash": "6b823e73bc34a5bf67372daccaa2a75e",
+    "mtime": 1790857710.806592,
+    "ast_hash": "1e7f49a2d5e7afad0ad0c2944978fe36",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/broker_commission_handler_test.go": {
@@ -6850,8 +6850,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/EsteiraDealModal.tsx": {
-    "mtime": 1790829005.643007,
-    "ast_hash": "ea54069e54fb7649775916af59fdb661",
+    "mtime": 1790856735.8166425,
+    "ast_hash": "eea22e24305528355900094f5d066bca",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/PartiesPanel.tsx": {
@@ -10750,13 +10750,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/commission_resolver.go": {
-    "mtime": 1786797509.747059,
-    "ast_hash": "795d41d4c9b883337229b78e0bb92daa",
+    "mtime": 1790857608.5326276,
+    "ast_hash": "85bf96291735a161af4e6a02d3d2322c",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/commission_resolver_test.go": {
-    "mtime": 1786797886.9806526,
-    "ast_hash": "0fe48561394ac2b6a9a97e13fc1a2acb",
+    "mtime": 1790857632.364014,
+    "ast_hash": "f5ba5dc2ee495e52b20bf65f144daffb",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/commission_rules_service_test.go": {
@@ -10775,8 +10775,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/financial_preview_service_test.go": {
-    "mtime": 1788213081.9060197,
-    "ast_hash": "87e8d8015095ba73f0000148c5ab5a05",
+    "mtime": 1790857680.034944,
+    "ast_hash": "072716fd86a738a06553b532c7c09259",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/payout_orchestration_retry_test.go": {
@@ -12210,8 +12210,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/financial-economic-ownership.md": {
-    "mtime": 1788907350.1277907,
-    "ast_hash": "2979cace75bb251251ac9fd9f4396689",
+    "mtime": 1790857737.3096066,
+    "ast_hash": "f5f0011de1d556419135f89305c6afee",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/sale_plan_materialization_service.go": {
@@ -16075,13 +16075,13 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/utils/dealBrokerParticipations.test.ts": {
-    "mtime": 1790828978.4901268,
-    "ast_hash": "1dddc17f9b19e90bbcfec00579338656",
+    "mtime": 1790856728.0422041,
+    "ast_hash": "de40d9a34510309fb36eaeb5c37f8784",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/utils/dealBrokerParticipations.ts": {
-    "mtime": 1790828970.4489536,
-    "ast_hash": "4d1e1b65739af264f750ba68e88f3c07",
+    "mtime": 1790856721.5753458,
+    "ast_hash": "0f469b1c95ee82a695fefea19eed5607",
     "semantic_hash": ""
   }
 }

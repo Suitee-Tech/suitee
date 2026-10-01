@@ -64,8 +64,11 @@ type ResolvedCommissionShare struct {
 // inputs. Downstream consumers (payout, inbox) read only the frozen plan;
 // they must never re-resolve the commission independently.
 type ResolvedCommissionPlan struct {
-	CommissionPct       float64
-	TotalAmountCents    int64
+	CommissionPct    float64
+	TotalAmountCents int64
+	// RetainedPercentage/RetainedAmountCents são o que a imobiliária retém:
+	// a fatia declarada como imobiliária MAIS o resíduo que não foi atribuído a
+	// nenhum corretor (o rateio sempre fecha 100%).
 	RetainedPercentage  float64
 	RetainedAmountCents int64
 	Shares              []ResolvedCommissionShare
@@ -158,8 +161,22 @@ func ResolveCommissionPlan(in CommissionPlanInput) (ResolvedCommissionPlan, erro
 			AmountCents: valueobjects.NewMoney(totalCents).Percentage(sharePct).Cents(),
 		})
 	}
-	if len(in.BrokerParticipations) > 0 && math.Abs(distributedPct-100) > 0.02 {
-		return ResolvedCommissionPlan{}, fmt.Errorf("commission distribution must sum to 100%%: got %.2f%%", distributedPct)
+	// Regra fechada dos dois lados (Configurações › Comissões): a distribuição
+	// SEMPRE fecha 100%, e o que não for atribuído a corretor fica retido pela
+	// imobiliária. É a mesma leitura da tela de configuração ("os papéis somam
+	// X%; o restante é atribuído à imobiliária como receita retida") e o que a
+	// criação de negócio no painel já faz.
+	//
+	// Só a soma ACIMA de 100% continua sendo erro: não existe retenção negativa
+	// e nenhum corretor pode receber além do que foi configurado. Nesse caso a
+	// materialização falha alto (o operador corrige o rateio) em vez de reduzir
+	// silenciosamente o valor de alguém.
+	if distributedPct > 100+0.02 {
+		return ResolvedCommissionPlan{}, fmt.Errorf("commission distribution must not exceed 100%%: got %.2f%%", distributedPct)
+	}
+	if math.Abs(distributedPct-100) > 0.02 {
+		retainedPct += 100 - distributedPct
+		distributedPct = 100
 	}
 
 	return ResolvedCommissionPlan{
