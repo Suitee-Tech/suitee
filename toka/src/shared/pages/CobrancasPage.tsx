@@ -2,12 +2,14 @@ import { FinanceLoadError } from "../components/finance/FinanceLoadError";
 import { useCallback, useEffect, useMemo, useState, type Dispatch } from "react";
 import { Receipt } from "lucide-react";
 import { useNavigate } from "react-router";
-import { toast } from "sonner";
 
 import { CobrancasSection } from "./Finance/CobrancasSection";
 import type { FilterAction } from "./Finance/state";
 import { mapInvoiceToTransaction, formatCurrency } from "./Finance/presentation";
 import { useFinanceContext } from "../context/FinanceContext";
+import { SettleLancamentoModal, type SettleLancamentoTarget } from "../components/lancamentos/SettleLancamentoModal";
+import { resolveReceivableAction } from "../lib/finance/receivableAction";
+import { toast } from "sonner";
 import { useContractsContext } from "../context/ContractsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { useLeadsContext } from "../context/LeadsContext";
@@ -54,7 +56,6 @@ export default function CobrancasPage() {
     loading: financeLoading,
     refetchCharges,
     refetchTransactions,
-    updateTransaction: contextUpdateTx,
   } = useFinanceContext();
   const modals = useFinancialModals();
 
@@ -85,26 +86,6 @@ export default function CobrancasPage() {
     return Array.from(merged.values());
   }, [contextTransactions, apiTransactions]);
 
-  const updateTransaction = useCallback(async (id: string, updates: Partial<Transaction>): Promise<boolean> => {
-    const isApi = apiTransactions.find((t) => t.id === id);
-    if (isApi) {
-      if (updates.status === "Pago") {
-        try {
-          await invoiceService.pay(id);
-          toast.success("Pagamento registrado com sucesso");
-          await loadApiInvoices();
-          return true;
-        } catch (error: any) {
-          toast.error(error?.response?.data?.message || "Erro ao registrar pagamento");
-          return false;
-        }
-      }
-      toast.info("Apenas o status de pagamento pode ser atualizado via API por enquanto.");
-      return false;
-    }
-    return await contextUpdateTx(id, updates);
-  }, [apiTransactions, loadApiInvoices, contextUpdateTx]);
-
   // Filtros do módulo de cobranças.
   const [activeTab, setActiveTab] = useState<"todas" | "cobrancas">("todas");
   const [cobrancaSearch, setCobrancaSearch] = useState("");
@@ -130,30 +111,38 @@ export default function CobrancasPage() {
     else if (action === "receipt") modals.openReceipt(charge.id);
   }, [modals, notifyCharge]);
 
-  const handleRegisterPayment = useCallback((tx: any) => {
-    const txId = tx.id;
-    const txVal = tx.valor || tx.value;
-    const txDesc = tx.desc || tx.description || txId;
-    modals.openConfirm({
-      title: "Registrar Pagamento",
-      description: `Deseja registrar o pagamento de ${formatCurrency(txVal)} referente a "${txDesc}"?`,
-      confirmLabel: "Registrar Pagamento",
-      variant: "warning",
-      doubleConfirm: true,
-      doubleConfirmLabel: "Confirme que o pagamento foi efetivamente recebido ou realizado.",
-      onConfirm: async () => {
-        const updated = await updateTransaction(txId, { status: "Pago" });
-        if (!updated) return;
-        modals.closeConfirm();
-        modals.close();
-        toast.success("Pagamento registrado e baixado", {
-          description: `${txDesc} - ${formatCurrency(txVal)}`,
-        });
-      },
+  // Baixa padronizada: abre o MESMO painel lateral dos demais fluxos do
+  // financeiro (método + data + comprovante + observação). Antes esta tela
+  // abria um AlertDialog que só trocava o status, sem capturar a evidência.
+  const handleRegisterPayment = useCallback((tx: any, defaultAmount?: number) => {
+    // Mesma decisão por origem do módulo Financeiro (uma regra só, testada em
+    // lib/finance/receivableAction): cobrança — linha de cobrança ou fatura
+    // vinculada a ela — usa o painel de baixa de cobrança; lançamento
+    // independente usa a baixa padronizada; sem vínculo, orienta conciliação.
+    const action = resolveReceivableAction(tx, { defaultAmount });
+    if (action.kind === "blocked") {
+      toast.warning(
+        action.reason === "read-only"
+          ? "Registros a apurar são somente leitura. Concilie a origem antes de movimentar valores."
+          : "Esta fatura é uma projeção sem cobrança vinculada. Concilie a origem antes de dar baixa.",
+      );
+      return;
+    }
+    if (action.kind === "charge") {
+      modals.openMarkPaid(action.chargeId, action.defaultAmount);
+      return;
+    }
+    setSettleTarget({
+      id: action.id,
+      type: action.type,
+      description: action.description,
+      value: action.value,
     });
-  }, [modals, updateTransaction]);
+  }, [modals]);
 
   // Payloads de modais derivados do estado do hook.
+  const [settleTarget, setSettleTarget] = useState<SettleLancamentoTarget | null>(null);
+
   const detailChargeId = modals.state.modal === "chargeDetail" ? modals.state.chargeId : null;
   const detailCharge = detailChargeId ? charges.find((c) => c.id === detailChargeId) : null;
   const markingPaid = modals.state.modal === "markPaid" ? modals.state : null;
@@ -198,18 +187,28 @@ export default function CobrancasPage() {
         cobrancaStatusOpen={cobrancaStatusOpen}
         filtersDispatch={dispatchCobranca}
         navigate={navigate}
-        updateTransaction={updateTransaction}
+        onRegisterPayment={handleRegisterPayment}
         setSelectedTransaction={(tx) => { if (tx) modals.openTransaction(tx); else modals.close(); }}
         setEditing={(sel: any) => { if (sel) modals.openEditTransaction(sel.tx, sel.mode); else modals.close(); }}
         setShowNovaCobranca={(open) => { if (open) modals.openNovaCobranca(); else modals.close(); }}
-        setMarkingPaid={(sel: any) => { if (sel) modals.openMarkPaid(sel.chargeId, sel.defaultAmount, sel.charge); else modals.close(); }}
         setSelectedChargeId={(id: any) => { const c = typeof id === "function" ? null : id; if (c) modals.openChargeDetail(c); else modals.close(); }}
         setExportConfig={(cfg: any) => { const c = typeof cfg === "function" ? null : cfg; if (c) modals.openExport(c); else modals.close(); }}
         setAudit={(sel: any) => { if (sel) modals.openAudit(sel.entityId, sel.label); else modals.close(); }}
         handleChargeAction={handleChargeAction}
-        openConfirm={modals.openConfirm}
-        closeConfirm={modals.closeConfirm}
       />
+
+      {settleTarget && (
+        <SettleLancamentoModal
+          lancamento={settleTarget}
+          onClose={() => setSettleTarget(null)}
+          onSaved={() => {
+            setSettleTarget(null);
+            modals.close();
+            void refetchTransactions();
+            void refetchCharges();
+          }}
+        />
+      )}
 
       <TransactionDetailSlideover
         transaction={modals.state.modal === "transaction" ? modals.state.transaction : null}

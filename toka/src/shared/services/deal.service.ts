@@ -450,8 +450,15 @@ class DealService {
     });
   }
 
-  async create(data: CreateDealDTO) {
-    return api.post<{ data: DealDTO }>(this.baseUrl, data);
+  /**
+   * Idempotency-Key identifica a INTENÇÃO de criação: reenvio do mesmo
+   * formulário (duplo clique, retry de rede) devolve o negócio já criado em
+   * vez de duplicar — o backend responde com o registro existente.
+   */
+  async create(data: CreateDealDTO, idempotencyKey?: string) {
+    return api.post<{ data: DealDTO }>(this.baseUrl, data, {
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+    });
   }
 
   async updateStatus(id: string, data: UpdateDealStatusDTO) {

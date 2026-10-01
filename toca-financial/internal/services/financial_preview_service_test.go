@@ -99,7 +99,13 @@ func TestFinancialPreviewUsesTenantDefaultCommissionPercentage(t *testing.T) {
 
 			require.NoError(t, err)
 			require.Len(t, preview.Commissions, 1)
-			assert.InDelta(t, tt.expectedPct, preview.Commissions[0].Percentage, 0.0001)
+			// Negócio sem participantes: a comissão inteira fica retida pela
+			// imobiliária (a distribuição sempre fecha 100%). O que este teste
+			// protege continua sendo o percentual padrão do tenant — ele define o
+			// VALOR da comissão, e é isso que as asserções de valor verificam.
+			assert.True(t, preview.Commissions[0].Retained)
+			assert.Equal(t, "imobiliaria", preview.Commissions[0].Role)
+			assert.InDelta(t, 100, preview.Commissions[0].Percentage, 0.0001)
 			assert.Equal(t, tt.expectedCents, preview.Commissions[0].AmountCents)
 			assert.Equal(t, tt.expectedCents, preview.TotalCommissionCents)
 		})
