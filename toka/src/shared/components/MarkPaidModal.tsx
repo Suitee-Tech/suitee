@@ -8,8 +8,6 @@ import { toast } from "sonner";
 import type { Charge, MarkPaidDTO } from "../services/charge.service";
 import { useProofUpload } from "../hooks/useProofUpload";
 import { useProofPolicy } from "../hooks/useProofPolicy";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../ui/dialog";
-import { Button } from "../ui/button";
 import { Form } from "../ui/form";
 import { DateField, MoneyField, SelectField } from "../ui/fields";
 import { computeEconomicBreakdown } from "./ChargeDetailDrawer";
@@ -18,6 +16,11 @@ import type { SettlementEffectRow, SettlementEffectsData } from "../lib/lancamen
 import { formatCurrencyBRL } from "../utils/format";
 import { isLikelyProofURL, proofErrorStageMessage } from "../utils/proof";
 import { ProofAttachmentFields } from "./lancamentos/ProofAttachmentFields";
+import {
+  FinancialActionNotice,
+  FinancialActionPanel,
+  PanelSection,
+} from "./finance/FinancialActionPanel";
 
 interface MarkPaidModalProps {
   chargeId: string;
@@ -172,89 +175,77 @@ export function MarkPaidModal({ chargeId, defaultAmount, charge, onClose, onSave
     }
   };
 
+  const formId = `mark-paid-${chargeId}`;
+
   return (
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
+    <FinancialActionPanel
+      onClose={onClose}
+      title="Registrar pagamento"
+      subtitle={charge ? `${charge.description} · ${formatCurrencyBRL(defaultAmount)}` : "Confirme o recebimento da cobrança"}
+      icon={<CheckCircle2 className="size-5" />}
+      iconClassName="bg-status-ok-soft text-status-ok"
+      formId={formId}
+      submitLabel="Confirmar recebimento"
+      submitIcon={<FileCheck2 className="size-4" />}
+      submitting={form.formState.isSubmitting}
+      submittingLabel={proof.uploading ? "Enviando comprovante…" : "Confirmando…"}
+      error={submitError}
+      ariaLabel="Registrar pagamento"
     >
-      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
-        <div className="flex items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-12">
-          <div className="p-2 bg-status-ok-soft rounded-xl">
-            <CheckCircle2 className="w-5 h-5 text-status-ok" />
-          </div>
-          <div>
-            <DialogTitle className="text-lg font-bold text-foreground">Registrar Pagamento</DialogTitle>
-            <DialogDescription className="text-xs">Confirme o recebimento da cobrança</DialogDescription>
-          </div>
-        </div>
+      <Form {...form}>
+        <form id={formId} onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+          <PanelSection
+            title="Dados do recebimento"
+            description="Valor, data e forma de pagamento conferidos com o comprovante."
+          >
+            <SelectField
+              control={form.control}
+              name="payment_method"
+              label="Método de pagamento"
+              required
+              options={PAYMENT_METHODS}
+            />
 
-        <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="flex-1 overflow-y-auto p-6 space-y-5">
-            <div className="space-y-4">
-              <SelectField
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <MoneyField control={form.control} name="paid_amount" label="Valor recebido (R$)" required />
+              <DateField
                 control={form.control}
-                name="payment_method"
-                label="Método de Pagamento"
+                name="paid_at"
+                label="Data do pagamento"
                 required
-                options={PAYMENT_METHODS}
+                max={todayISODate()}
               />
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <MoneyField control={form.control} name="paid_amount" label="Valor Recebido (R$)" required />
-                <DateField
-                  control={form.control}
-                  name="paid_at"
-                  label="Data do Pagamento"
-                  required
-                  max={todayISODate()}
-                />
-              </div>
-
-              {/* Comprovante: upload de arquivo OU link — componente padrão
-                  compartilhado com os demais fluxos de baixa, agora alimentado
-                  pelo hook de comprovante (N-06). */}
-              <ProofAttachmentFields
-                control={form.control as Control<any>}
-                setValue={form.setValue as UseFormSetValue<any>}
-                upload={proof}
-              />
-
-              <div className="p-3 bg-status-warning-soft border border-status-warning/30 rounded-xl text-xs text-status-warning flex gap-2">
-                <span className="font-bold">Atenção:</span>
-                <p>
-                  Quando você fornece comprovante, observação ou data, o registro vai pelo endpoint{" "}
-                  <strong>/reconcile-manual</strong> e grava evidência no audit trail (operador + proof_url + paid_at).
-                </p>
-              </div>
-
-              {submitError && (
-                <div role="alert" className="rounded-xl border border-status-critical/30 bg-status-critical-soft p-3 text-xs text-status-critical">
-                  <p className="font-bold">Não foi possível concluir</p>
-                  <p className="mt-1 leading-relaxed">{submitError}</p>
-                </div>
-              )}
-
-              {settlementData && (
-                <div className="space-y-2">
-                  <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Destinos do valor</p>
-                  <SettlementEffects data={settlementData} />
-                </div>
-              )}
             </div>
+          </PanelSection>
 
-            <DialogFooter className="pt-4 border-t border-border">
-              <Button type="button" variant="outline" onClick={onClose}>
-                Cancelar
-              </Button>
-              <Button type="submit" variant="success" loading={form.formState.isSubmitting} loadingText={proof.uploading ? "Enviando..." : "Confirmando..."}>
-                <FileCheck2 className="w-4 h-4" /> Confirmar Recebimento
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
+          <PanelSection
+            title="Comprovante"
+            description="Anexe o arquivo (ou informe o link) para o registro ficar auditável."
+          >
+            {/* Componente padrão compartilhado por TODOS os fluxos de baixa. */}
+            <ProofAttachmentFields
+              control={form.control as Control<any>}
+              setValue={form.setValue as UseFormSetValue<any>}
+              upload={proof}
+            />
+          </PanelSection>
+
+          <FinancialActionNotice>
+            <span className="font-bold">Atenção: </span>
+            com comprovante, observação ou data, o registro grava evidência no audit trail (operador + comprovante +
+            data do pagamento).
+          </FinancialActionNotice>
+
+          {settlementData && (
+            <PanelSection
+              title="Destinos do valor"
+              description="Prévia do que será gravado com o valor informado acima."
+            >
+              <SettlementEffects data={settlementData} />
+            </PanelSection>
+          )}
+        </form>
+      </Form>
+    </FinancialActionPanel>
   );
 }

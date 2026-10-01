@@ -206,10 +206,11 @@ export function LancamentosInbox() {
   const [cancelCommission, setCancelCommission] = useState<Commission | null>(null);
   const [reverseCommission, setReverseCommission] = useState<Commission | null>(null);
 
-  // Confirmações que não exigem evidência. O processamento do repasse usa um
-  // fluxo próprio, com comprovante obrigatório.
+  // Confirmações que não exigem evidência: cancelamento e estorno são ações
+  // críticas e destrutivas. A baixa do lançamento e o processamento do repasse
+  // usam o painel lateral padrão, com comprovante.
   const [pendingLancAction, setPendingLancAction] = useState<{
-    action: "settle" | "approve" | "cancel" | "reverse";
+    action: "approve" | "cancel" | "reverse";
     lancamento: Lancamento;
   } | null>(null);
 
@@ -859,7 +860,9 @@ export function LancamentosInbox() {
             settling: settlingTransactionId === selectedLancamento.id,
             onApprove: () => setPendingLancAction({ action: "approve", lancamento: selectedLancamento }),
             onProcess: () => setProcessingTransfer(selectedLancamento.source as OwnerTransfer),
-            onSettle: () => setPendingLancAction({ action: "settle", lancamento: selectedLancamento }),
+            // Baixa de lançamento é formulário (método + data + comprovante):
+            // abre direto o painel lateral padrão, sem confirmação intermediária.
+            onSettle: () => void handleSettleTransaction(selectedLancamento),
             onCancel: () => setPendingLancAction({ action: "cancel", lancamento: selectedLancamento }),
             onReverse: () => setPendingLancAction({ action: "reverse", lancamento: selectedLancamento }),
           }}
@@ -979,16 +982,14 @@ export function LancamentosInbox() {
               ? "Cancelar lançamento"
               : pendingLancAction.action === "reverse"
                 ? "Estornar recebimento"
-                : deriveSettlementEffects(pendingLancAction.action, pendingLancAction.lancamento).title
+                : "Aprovar repasse"
           }
           description={
             pendingLancAction.action === "cancel"
               ? "O lançamento será marcado como CANCELADO e as comissões vinculadas pendentes também serão canceladas. Depois, você pode criar um novo lançamento."
               : pendingLancAction.action === "reverse"
                 ? "O recebimento será estornado (valor negativo), as comissões vinculadas serão revertidas/canceladas e o repasse ao proprietário pendente será cancelado. Depois, você pode criar um novo lançamento."
-                : pendingLancAction.action === "settle"
-                  ? "Confirme a baixa manual deste lançamento."
-                  : "Confirme a aprovação do repasse."
+                : "A aprovação autoriza o repasse ao proprietário. O processamento (com comprovante) é a etapa seguinte."
           }
           contextLine={settlementContextLabel(pendingLancAction.lancamento)}
           variant="default"
@@ -999,21 +1000,17 @@ export function LancamentosInbox() {
               ? "Cancelar lançamento"
               : pendingLancAction.action === "reverse"
                 ? "Estornar recebimento"
-                : pendingLancAction.action === "settle"
-                  ? "Confirmar baixa"
-                  : "Aprovar repasse"
+                : "Aprovar repasse"
           }
           loadingText={
             pendingLancAction.action === "cancel"
               ? "Cancelando..."
               : pendingLancAction.action === "reverse"
                 ? "Estornando..."
-                : pendingLancAction.action === "settle"
-                  ? "Baixando..."
-                  : "Aprovando..."
+                : "Aprovando..."
           }
           effects={
-            pendingLancAction.action === "settle" || pendingLancAction.action === "approve" ? (
+            pendingLancAction.action === "approve" ? (
               <SettlementEffects data={deriveSettlementEffects(pendingLancAction.action, pendingLancAction.lancamento)} />
             ) : undefined
           }
@@ -1021,8 +1018,7 @@ export function LancamentosInbox() {
           onConfirm={async () => {
             const target = pendingLancAction;
             setPendingLancAction(null);
-            if (target.action === "settle") await handleSettleTransaction(target.lancamento);
-            else if (target.action === "cancel") await handleCancelTransaction(target.lancamento);
+            if (target.action === "cancel") await handleCancelTransaction(target.lancamento);
             else if (target.action === "reverse") await handleReverseTransaction(target.lancamento);
             else await handleApproveTransfer(target.lancamento);
           }}

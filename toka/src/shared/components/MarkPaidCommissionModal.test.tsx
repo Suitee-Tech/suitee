@@ -20,22 +20,23 @@ vi.mock("../services/proof.service", () => ({
 }));
 
 /**
- * Captura o contrato de fechamento do sheet. Escape, clique fora e o X passam
- * todos por `onOpenChange`; interceptá-lo exercita o guard exatamente onde ele é
- * decidido, sem depender de foco sintético que o jsdom não reproduz.
+ * Captura o contrato de fechamento do painel. Escape, clique fora e o X passam
+ * todos pelo mesmo `onClose` do `ExpandableSidePanel` (o `FinancialActionPanel`
+ * repassa para lá o guard do fluxo); interceptá-lo exercita o guard exatamente
+ * onde ele é decidido, sem depender de foco sintético que o jsdom não reproduz.
  */
-const sheetCapture: { onOpenChange?: (next: boolean) => void } = {};
+const panelCapture: { onClose?: () => void } = {};
 
-vi.mock("../ui/sheet", async () => {
-  const actual = await vi.importActual<typeof import("../ui/sheet")>("../ui/sheet");
+vi.mock("./ExpandableSidePanel", async () => {
+  const actual = await vi.importActual<typeof import("./ExpandableSidePanel")>("./ExpandableSidePanel");
   return {
     ...actual,
-    // Mantém o Sheet real (o Content depende do provider do Radix) e apenas
-    // registra o onOpenChange para exercitar o guard de fechamento.
-    Sheet: (props: { onOpenChange?: (next: boolean) => void } & Record<string, unknown>) => {
-      sheetCapture.onOpenChange = props.onOpenChange;
-      const RealSheet = actual.Sheet as unknown as (p: Record<string, unknown>) => ReactNode;
-      return RealSheet(props);
+    // Mantém o painel real (o Content depende do provider do Radix) e apenas
+    // registra o onClose para exercitar o guard de fechamento.
+    ExpandableSidePanel: (props: { onClose: () => void } & Record<string, unknown>) => {
+      panelCapture.onClose = props.onClose;
+      const RealPanel = actual.ExpandableSidePanel as unknown as (p: Record<string, unknown>) => ReactNode;
+      return RealPanel(props);
     },
   };
 });
@@ -97,7 +98,7 @@ describe("MarkPaidCommissionModal", () => {
     );
 
     const file = new File(["proof"], "commission-proof.pdf", { type: "application/pdf" });
-    await user.upload(screen.getByLabelText(/arquivo do comprovante/i), file);
+    await user.upload(screen.getByLabelText(/selecionar PDF/i), file);
     await user.click(screen.getByRole("button", { name: /anexar e resolver/i }));
 
     await waitFor(() => {
@@ -131,7 +132,7 @@ describe("MarkPaidCommissionModal", () => {
     );
 
     const file = new File(["%PDF-1.4\n%%EOF"], "proof.pdf", { type: "application/pdf" });
-    await user.upload(screen.getByLabelText(/arquivo do comprovante/i), file);
+    await user.upload(screen.getByLabelText(/selecionar PDF/i), file);
     await user.click(screen.getByRole("button", { name: /anexar e resolver/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/temporariamente indisponível/i);
@@ -186,7 +187,7 @@ describe("MarkPaidCommissionModal", () => {
     );
 
     const file = new File(["proof"], "commission-proof.pdf", { type: "application/pdf" });
-    await user.upload(screen.getByLabelText(/arquivo do comprovante/i), file);
+    await user.upload(screen.getByLabelText(/selecionar PDF/i), file);
     await user.click(screen.getByRole("button", { name: /anexar e resolver/i }));
 
     // O upload concluiu: um 500 da mutação não é indisponibilidade do storage.
@@ -197,7 +198,7 @@ describe("MarkPaidCommissionModal", () => {
   });
 
   // ── FIN-06: não descartar o modal durante o envio ──
-  it("não fecha pelo sheet enquanto o envio do comprovante está em curso", async () => {
+  it("não fecha pelo painel enquanto o envio do comprovante está em curso", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     const onSave = vi.fn().mockResolvedValue(undefined);
     const onClose = vi.fn();
@@ -221,15 +222,19 @@ describe("MarkPaidCommissionModal", () => {
     );
 
     const file = new File(["proof"], "commission-proof.pdf", { type: "application/pdf" });
-    await user.upload(screen.getByLabelText(/arquivo do comprovante/i), file);
+    await user.upload(screen.getByLabelText(/selecionar PDF/i), file);
     await user.click(screen.getByRole("button", { name: /anexar e resolver/i }));
 
     // Envio em andamento: o guard tem de cobrir a etapa de upload, não só a
     // gravação — senão Escape/clique fora/X descartam a operação em curso.
     await waitFor(() => expect(proofService.upload).toHaveBeenCalledTimes(1));
-    act(() => { sheetCapture.onOpenChange?.(false); });
+    // Sem o ponto de fechamento capturado o teste passaria em falso: o guard só
+    // é exercitado se o painel realmente tiver sido montado.
+    expect(panelCapture.onClose).toBeTypeOf("function");
+    act(() => { panelCapture.onClose?.(); });
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByText("Resolver: comprovante ausente")).toBeInTheDocument();
+    // O painel continua aberto com o próprio título (nome acessível do diálogo).
+    expect(screen.getByRole("dialog", { name: /resolver: comprovante ausente/i })).toBeInTheDocument();
 
     // Conclui o envio para não deixar promessa pendente ao fim do teste.
     await act(async () => {
