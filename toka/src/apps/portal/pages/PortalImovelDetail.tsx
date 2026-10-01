@@ -83,6 +83,21 @@ export function PortalImovelDetail() {
     queryKey: portalKeys.detailProperty(id ?? ""),
     enabled: Boolean(dealId && id && !navigationProperty),
     queryFn: async () => {
+      // 1) O imóvel DO NEGÓCIO tem endpoint dedicado. A busca do negócio
+      //    (`/deals/:id/properties`) devolve as SUGESTÕES feitas ao cliente e
+      //    pode não conter o imóvel que está sendo negociado — era isso que
+      //    fazia o detalhe do imóvel da negociação cair em "Imóvel não
+      //    encontrado" mesmo com a API respondendo 200.
+      if (dealId) {
+        try {
+          const dealProperty = await portalService.getDealProperty(dealId);
+          if (dealProperty && (dealProperty as { id?: string }).id === id) return dealProperty;
+        } catch {
+          // Negócio sem imóvel vinculado (ou indisponível no momento): segue
+          // para a busca, que cobre as sugestões listadas no contexto do negócio.
+        }
+      }
+      // 2) Sugestões do negócio (imóvel aberto a partir da lista de sugestões).
       const properties = await portalService.searchProperties(dealId!, {});
       return properties.find((property) => property.id === id) ?? null;
     },
@@ -109,8 +124,13 @@ export function PortalImovelDetail() {
   // negócio ativo, esperar a busca do negócio travaria a tela no spinner.
   const awaitingDealSearch = Boolean(dealId && id) && !navigationProperty && dealPropertyQuery.isPending;
   const loading = !navigationProperty && !rec && (overviewQuery.isPending || awaitingDealSearch);
-  // Falha do overview só importa quando NENHUMA outra fonte entregou o imóvel.
-  const error = !rec && overviewQuery.isError && !awaitingDealSearch ? "Não foi possível carregar os dados da visita." : null;
+  // Falha de leitura NÃO pode se disfarçar de "não encontrado": quando o
+  // imóvel existe e a fonte falhou (sessão, rede, 5xx), a tela mostra erro com
+  // "Tentar novamente" — antes o operador via "não faz parte das sugestões".
+  const loadFailed = overviewQuery.isError || dealPropertyQuery.isError;
+  const error = !rec && loadFailed && !awaitingDealSearch
+    ? "Não foi possível carregar este imóvel."
+    : null;
 
   const handleScheduleVisit = async (values: AppointmentPickerValues) => {
     if (!leadForActions) throw new Error("Oportunidade não encontrada.");
@@ -132,7 +152,17 @@ export function PortalImovelDetail() {
   const handleOpenChat = () => openContact({ leadId: leadForActions?.id });
 
   if (loading) return <PortalPage variant="full" className="items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></PortalPage>;
-  if (error) return <PortalPage variant="full" className="px-5 pt-8"><PortalError description={error} /></PortalPage>;
+  if (error) return (
+    <PortalPage variant="full" className="px-5 pt-8">
+      <PortalError
+        description={error}
+        onRetry={() => {
+          void overviewQuery.refetch();
+          void dealPropertyQuery.refetch();
+        }}
+      />
+    </PortalPage>
+  );
   if (!rec) return (
     <PortalPage variant="full" className="items-center justify-center gap-3 px-8 text-center">
       <p className="text-sm text-muted-foreground">Imóvel não encontrado.</p>

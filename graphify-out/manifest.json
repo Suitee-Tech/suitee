@@ -11880,8 +11880,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalImovelDetail.tsx": {
-    "mtime": 1790334821.0072966,
-    "ast_hash": "960a8a71519648c2608b2d0e6f346d99",
+    "mtime": 1790878530.3832612,
+    "ast_hash": "d87aea06d1570485d508486a4683488a",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMessages.presentation.test.ts": {
@@ -14675,8 +14675,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalImovelDetail.test.tsx": {
-    "mtime": 1790335020.9275737,
-    "ast_hash": "cb2d9ac8abed2426809fefc0ce434755",
+    "mtime": 1790878451.0341828,
+    "ast_hash": "295304b5493750f98a20844aafc833ca",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/shell/PortalPage.tsx": {
@@ -15845,8 +15845,8 @@
     "semantic_hash": ""
   },
   "toka/e2e/portal-deal-tracking.spec.ts": {
-    "mtime": 1790787078.6647608,
-    "ast_hash": "c74c86c43cad9aa5231ab63e327c4d1f",
+    "mtime": 1790878490.1086216,
+    "ast_hash": "6ccbfd1d9bb916c39d05840e6d825781",
     "semantic_hash": ""
   },
   "toka/src/apps/admin/leadsHeaderOverflow.test.ts": {
