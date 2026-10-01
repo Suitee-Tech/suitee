@@ -17,6 +17,18 @@ const appointment = {
   date: '2099-10-20', time: '14:00', end_time: '15:00', status: 'Pendente',
   priority: 'Media', agent: 'Portal', customer_account_id: user.id, lead_id: 'lead-qa',
 };
+// Imóvel com rótulo longo (título + ID de exibição). É o caso do defeito: no
+// seletor de imóvel o texto empurrava o botão de remover para fora do painel e
+// o corpo rolável ganhava scroll horizontal no mobile.
+const longProperty = {
+  id: 'property-long',
+  display_id: '712ddc85-7980-4d80-be24-d13659605885',
+  title: 'Casa Vitória Régia - Condomínio Alto da Serra',
+  description: '',
+  address: { street: 'Rua das Acácias', neighborhood: 'Jardim Botânico', city: 'São Paulo', state_code: 'SP' },
+  owners: [],
+};
+
 const overviewLead = {
   id: 'lead-qa', name: 'Cliente QA', has_preferences: true,
   recommended_property_id: 'property-qa', recommended_property: {
@@ -29,6 +41,9 @@ const overviewLead = {
 async function seed(page: Page) {
   const runtimeErrors: string[] = [];
   page.on('pageerror', error => runtimeErrors.push(error.message));
+  // Mesma dica de sessão usada pelos outros specs: sem ela o bootstrap do app
+  // não tenta retomar a sessão sintética e a tela de login aparece.
+  await page.addInitScript(() => window.localStorage.setItem('auth_has_session', '1'));
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '');
     let data: unknown = [];
@@ -38,6 +53,7 @@ async function seed(page: Page) {
     if (path === '/me/permissions') data = { functional_role: 'admin', profile: 'owner', permissions: [] };
     if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '1.0' } };
     if (path === '/appointments') data = [appointment];
+    if (path === '/properties') data = [longProperty];
     if (path === '/client-portal/overview') data = [overviewLead];
     if (path === '/client-errors') { await route.fulfill({ status: 204 }); return; }
     // Unknown reads get an explicit empty fixture; unknown writes remain denied
@@ -96,6 +112,43 @@ for (const viewport of [{ name: 'desktop', width: 1280, height: 900 }, { name: '
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
       await expect(opener).toBeFocused();
+      expect(errors).toEqual([]);
+    });
+
+    test('agenda: seletor de imóvel com rótulo longo não gera overflow horizontal', async ({ page }) => {
+      const errors = await seed(page);
+      await page.goto('/agenda');
+      await page.getByRole('button', { name: 'Novo', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Novo compromisso' });
+      await expect(dialog).toBeVisible();
+
+      const picker = dialog.getByRole('combobox', { name: 'Imóvel (opcional)' });
+      await picker.click();
+      await page.getByRole('option', { name: /Casa Vitória Régia/ }).click();
+      await expect(picker).toContainText('Casa Vitória Régia');
+
+      // Nada dentro do painel pode passar da borda direita: era exatamente o que
+      // acontecia (o rótulo longo empurrava o botão de remover para fora).
+      const overflowers = await dialog.evaluate((root) => {
+        const limit = root.getBoundingClientRect().right;
+        return Array.from(root.querySelectorAll('*'))
+          .filter((el) => el.getBoundingClientRect().right > limit + 1)
+          .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)}`);
+      });
+      expect(overflowers).toEqual([]);
+
+      // O corpo rolável do painel também não pode ter scroll horizontal.
+      const scroller = dialog.locator('div[class*="overflow-y-auto"]').first();
+      const horizontalOverflow = await scroller.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(horizontalOverflow).toBeLessThanOrEqual(0);
+
+      // E o rótulo é truncado (ellipsis), não vazando do campo.
+      const label = picker.locator('span').first();
+      const box = await label.boundingBox();
+      const dialogBox = await dialog.boundingBox();
+      expect(box).not.toBeNull();
+      expect(dialogBox).not.toBeNull();
+      expect(box!.x + box!.width).toBeLessThanOrEqual(dialogBox!.x + dialogBox!.width + 1);
       expect(errors).toEqual([]);
     });
 
