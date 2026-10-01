@@ -57,6 +57,11 @@ services:
     environment:
       - DATABASE_NAME=toca_core_test
       - APP_ENV=test
+      # A2: o core tem rota interna (fuso do tenant, consumido pelos fluxos).
+      # Sem estas variáveis ele fica no modelo antigo, de chave compartilhada e
+      # sem allowlist de tenant.
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:-}
+      - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
       # A5: invalidação do cache de permissões ao salvar a matriz. Opcional —
       # sem isto a revogação propaga apenas pelo TTL de 30s dos consumidores.
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}

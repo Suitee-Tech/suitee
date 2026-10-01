@@ -36,51 +36,59 @@ func portalAppointmentOwned(d *deal.Deal, a *clients.Appointment, accountID, ema
 }
 
 func portalAppointmentEditable(a *clients.Appointment) bool {
+	return portalAppointmentEditableIn(timeutil.Location(), a)
+}
+
+// portalAppointmentEditableIn é a variante que respeita o fuso da imobiliária:
+// "ainda dá tempo de editar" depende do dia civil DELA, não do fuso do processo.
+func portalAppointmentEditableIn(loc *time.Location, a *clients.Appointment) bool {
 	if a.Type != "Visita" || a.UpdatedAt.IsZero() {
 		return false
 	}
 	switch a.Status {
 	case "Pendente", "Agendado", "Confirmado", "Reagendado":
-		location := timeutil.Location()
-		start, err := time.ParseInLocation("2006-01-02 15:04", a.Date+" "+a.Time, location)
+		start, err := time.ParseInLocation("2006-01-02 15:04", a.Date+" "+a.Time, loc)
 		return err == nil && start.After(time.Now())
 	}
 	return false
 }
 
-func (s *DealService) myEditableAppointment(ctx context.Context, accountID, email, dealID, appointmentID string, expected time.Time) (*clients.Appointment, error) {
+// myEditableAppointment devolve o compromisso e o TENANT do negócio: o fuso
+// configurado pela imobiliária é o que decide se ainda dá tempo de editar.
+func (s *DealService) myEditableAppointment(ctx context.Context, accountID, email, dealID, appointmentID string, expected time.Time) (*clients.Appointment, string, error) {
 	d, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if s.calendarClient == nil {
-		return nil, clients.ErrCalendarUnavailable
+		return nil, d.TenantID, clients.ErrCalendarUnavailable
 	}
 	a, err := s.calendarClient.GetAppointment(ctx, appointmentID, d.TenantID)
 	if err != nil {
-		return nil, err
+		return nil, d.TenantID, err
 	}
 	if !portalAppointmentOwned(d, a, accountID, email) {
-		return nil, ErrPortalAppointmentAccess
+		return nil, d.TenantID, ErrPortalAppointmentAccess
 	}
 	if expected.IsZero() {
-		return nil, clients.ErrCalendarInvalid
+		return nil, d.TenantID, clients.ErrCalendarInvalid
 	}
 	if !expected.Equal(a.UpdatedAt) {
-		return nil, clients.ErrCalendarChanged
+		return nil, d.TenantID, clients.ErrCalendarChanged
 	}
-	if !portalAppointmentEditable(a) {
-		return nil, ErrPortalAppointmentClosed
+	if !portalAppointmentEditableIn(timeutil.LocationForTenant(ctx, d.TenantID), a) {
+		return nil, d.TenantID, ErrPortalAppointmentClosed
 	}
-	return a, nil
+	return a, d.TenantID, nil
 }
 
 func (s *DealService) UpdateMyDealAppointment(ctx context.Context, accountID, email, dealID, appointmentID string, req portal.UpdateAppointmentRequest) (*clients.Appointment, error) {
-	a, err := s.myEditableAppointment(ctx, accountID, email, dealID, appointmentID, req.ExpectedUpdatedAt)
+	a, tenantID, err := s.myEditableAppointment(ctx, accountID, email, dealID, appointmentID, req.ExpectedUpdatedAt)
 	if err != nil {
 		return nil, err
 	}
-	location := timeutil.Location()
+	// O dia civil do agendamento é o da imobiliária (dono do negócio).
+	location := timeutil.LocationForTenant(ctx, tenantID)
 	start, err := time.ParseInLocation("2006-01-02 15:04", req.Date+" "+req.Time, location)
 	if err != nil || !start.After(time.Now()) {
 		return nil, clients.ErrCalendarInvalid
@@ -101,13 +109,13 @@ func (s *DealService) UpdateMyDealAppointment(ctx context.Context, accountID, em
 		Date: req.Date, Time: req.Time, EndTime: req.EndTime, Description: req.Description, Status: status,
 	})
 	if err == nil {
-		updated.CanManage = portalAppointmentEditable(updated)
+		updated.CanManage = portalAppointmentEditableIn(timeutil.LocationForTenant(ctx, updated.TenantID), updated)
 	}
 	return updated, err
 }
 
 func (s *DealService) CancelMyDealAppointment(ctx context.Context, accountID, email, dealID, appointmentID string, req portal.CancelAppointmentRequest) (*clients.Appointment, error) {
-	a, err := s.myEditableAppointment(ctx, accountID, email, dealID, appointmentID, req.ExpectedUpdatedAt)
+	a, _, err := s.myEditableAppointment(ctx, accountID, email, dealID, appointmentID, req.ExpectedUpdatedAt)
 	if err != nil {
 		return nil, err
 	}
