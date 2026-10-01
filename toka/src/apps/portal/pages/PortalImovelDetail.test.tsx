@@ -14,6 +14,7 @@ import { PortalImovelDetail } from "./PortalImovelDetail";
 // negócio ativo e, por último, o overview.
 const mocks = vi.hoisted(() => ({
   getOverview: vi.fn(),
+  getDealProperty: vi.fn(),
   searchProperties: vi.fn(),
   requestLeadVisit: vi.fn(),
   updateLeadVisit: vi.fn(),
@@ -65,6 +66,7 @@ function page(state?: Record<string, unknown>) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getOverview.mockReturnValue([]);
+  mocks.getDealProperty.mockResolvedValue(null);
   mocks.searchProperties.mockResolvedValue([]);
   mocks.activeDeal = { id: "deal-1" };
 });
@@ -81,6 +83,41 @@ describe("detalhe do imóvel no portal", () => {
     render(page());
     expect(await screen.findByText(imovel.title)).toBeInTheDocument();
     expect(mocks.searchProperties).toHaveBeenCalledWith("deal-1", {});
+  });
+
+  it("abre o imóvel da negociação pelo endpoint do negócio, mesmo fora das sugestões", async () => {
+    // A busca do negócio devolve as SUGESTÕES ao cliente e pode não conter o
+    // imóvel negociado; era por isso que o detalhe do imóvel da negociação caía
+    // em "Imóvel não encontrado" (API 200, lista sem o imóvel).
+    mocks.getDealProperty.mockResolvedValue({ ...imovel });
+    mocks.searchProperties.mockResolvedValue([{ id: "outro-imovel", title: "Sugestão" }]);
+
+    render(page());
+
+    expect(await screen.findByText(imovel.title)).toBeInTheDocument();
+    expect(mocks.getDealProperty).toHaveBeenCalledWith("deal-1");
+    expect(screen.queryByText("Imóvel não encontrado.")).not.toBeInTheDocument();
+  });
+
+  it("segue para as sugestões quando o imóvel do negócio é outro", async () => {
+    mocks.getDealProperty.mockResolvedValue({ id: "imovel-do-negocio", title: "Imóvel do negócio" });
+    mocks.searchProperties.mockResolvedValue([{ ...imovel }]);
+
+    render(page());
+
+    expect(await screen.findByText(imovel.title)).toBeInTheDocument();
+    expect(mocks.searchProperties).toHaveBeenCalledWith("deal-1", {});
+  });
+
+  it("mostra erro com nova tentativa quando a leitura falha — nunca 'não encontrado'", async () => {
+    mocks.getDealProperty.mockRejectedValue(new Error("401"));
+    mocks.searchProperties.mockRejectedValue(new Error("401"));
+
+    render(page());
+
+    expect(await screen.findByText("Não foi possível carregar este imóvel.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /tentar novamente/i })).toBeInTheDocument();
+    expect(screen.queryByText("Imóvel não encontrado.")).not.toBeInTheDocument();
   });
 
   it("usa o overview quando o imóvel é a recomendação do lead e não há negócio ativo", async () => {
