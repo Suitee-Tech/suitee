@@ -65,6 +65,69 @@ func TestResolveCommissionPlanRejectsOverallocatedAndDuplicateParticipants(t *te
 	}
 }
 
+// O rateio sempre fecha 100%: o que não for atribuído a corretor fica retido
+// pela imobiliária (mesma leitura de Configurações › Comissões, que mostra o
+// restante como receita retida). Nenhuma fatia de corretor é inflada.
+func TestResolveCommissionPlanFillsAgencyRetentionWhenDistributionIsIncomplete(t *testing.T) {
+	plan, err := ResolveCommissionPlan(CommissionPlanInput{
+		DealType:      "SALE",
+		DealValue:     1_400_000,
+		CommissionPct: 6,
+		BrokerParticipations: []contracts.BrokerParticipation{
+			{BrokerID: "broker-captador", Role: "captador", Percentage: 20},
+			{BrokerID: "broker-fechamento", Role: "fechamento", Percentage: 40},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ResolveCommissionPlan() error = %v", err)
+	}
+	if len(plan.Shares) != 2 {
+		t.Fatalf("payable shares = %d, want 2", len(plan.Shares))
+	}
+	if plan.Shares[0].AmountCents != 1_680_000 || plan.Shares[1].AmountCents != 3_360_000 {
+		t.Fatalf("broker shares = %+v, want 1680000 and 3360000 cents", plan.Shares)
+	}
+	if plan.RetainedPercentage != 40 || plan.RetainedAmountCents != 3_360_000 {
+		t.Fatalf("retention = %.2f%% / %d, want 40%% / 3360000", plan.RetainedPercentage, plan.RetainedAmountCents)
+	}
+	// A fatia declarada da imobiliária continua explícita: nada é somado duas vezes.
+	planWithAgency, err := ResolveCommissionPlan(CommissionPlanInput{
+		DealType:      "SALE",
+		DealValue:     1_400_000,
+		CommissionPct: 6,
+		BrokerParticipations: []contracts.BrokerParticipation{
+			{BrokerID: "broker-captador", Role: "captador", Percentage: 20},
+			{BrokerID: "broker-fechamento", Role: "fechamento", Percentage: 40},
+			{Role: "imobiliaria", Percentage: 40},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ResolveCommissionPlan() with explicit agency error = %v", err)
+	}
+	if planWithAgency.RetainedAmountCents != plan.RetainedAmountCents || len(planWithAgency.Shares) != len(plan.Shares) {
+		t.Fatalf("retenção explícita e retenção residual devem coincidir: %+v vs %+v", planWithAgency, plan)
+	}
+}
+
+// Sem nenhum participante não existe beneficiário: a comissão inteira fica
+// retida, em vez de o plano nascer sem destino.
+func TestResolveCommissionPlanWithoutParticipantsRetainsEverything(t *testing.T) {
+	plan, err := ResolveCommissionPlan(CommissionPlanInput{
+		DealType:      "SALE",
+		DealValue:     500_000,
+		CommissionPct: 6,
+	})
+	if err != nil {
+		t.Fatalf("ResolveCommissionPlan() error = %v", err)
+	}
+	if len(plan.Shares) != 0 {
+		t.Fatalf("payable shares = %d, want 0", len(plan.Shares))
+	}
+	if plan.RetainedPercentage != 100 || plan.RetainedAmountCents != 3_000_000 {
+		t.Fatalf("retention = %.2f%% / %d, want 100%% / 3000000", plan.RetainedPercentage, plan.RetainedAmountCents)
+	}
+}
+
 func TestResolveCommissionPlanUsesRulesAndRequiresClosedDistribution(t *testing.T) {
 	plan, err := ResolveCommissionPlan(CommissionPlanInput{
 		DealType:      "SALE",

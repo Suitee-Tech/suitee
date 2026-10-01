@@ -456,6 +456,10 @@ function CommissionSplitEditor({
   // ── Totais calculados ──
   const totalCommissionAmount = dealValue * (commissionPct / 100);
 
+  // Negócio assinado tem o plano de comissão congelado nas cobranças; editar o
+  // rateio depois disso não altera as comissões já materializadas.
+  const planFrozen = deal.status === "CONTRACT" || deal.status === "CONVERTED";
+
   // ── Render ──
   return (
     <>
@@ -474,6 +478,24 @@ function CommissionSplitEditor({
 
           {/* Body com scroll */}
           <div className="px-5 py-3 space-y-5 overflow-y-auto flex-1">
+            {planFrozen && (
+              // O plano de comissão é congelado na assinatura: as cobranças de
+              // venda nascem com o pool daquele rateio e as comissões/payouts
+              // são materializados a partir dele. Alterar aqui depois disso não
+              // recalcula o que já existe — sem este aviso o operador mudava o
+              // rateio achando que corrigia a comissão já gerada.
+              <div className="flex items-start gap-2 rounded-xl border border-status-warning/30 bg-status-warning-soft p-3 text-xs text-status-warning">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <div className="min-w-0 leading-relaxed">
+                  <p className="font-bold">Rateio já congelado na assinatura</p>
+                  <p className="mt-1">
+                    Este negócio já foi assinado e as comissões foram geradas com o rateio vigente naquele
+                    momento. Salvar aqui vale para os próximos negócios; para corrigir este, estorne as
+                    comissões geradas e refaça a distribuição.
+                  </p>
+                </div>
+              </div>
+            )}
             {/* ── Comissão total: percentage + amount ── */}
             <section className="rounded-lg border border-border bg-muted/30 p-4 space-y-3">
               <p className="text-micro font-bold text-muted-foreground uppercase tracking-wide">
