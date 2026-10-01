@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-financial/internal/domain/report"
 )
 
@@ -193,7 +194,10 @@ func rebucket(daily []report.CashFlowEntry, keyOf func(time.Time) string) []repo
 	byKey := make(map[string]report.CashFlowEntry, len(daily))
 	order := make([]string, 0, len(daily))
 	for _, d := range daily {
-		t, _ := time.Parse("2006-01-02", d.Period)
+		// O rótulo diário é um DIA CIVIL no fuso configurado: parsear em UTC
+		// (padrão do time.Parse) jogava o dia para trás em 3h e o agrupamento
+		// semanal/mensal caía na semana/mês anterior.
+		t, _ := timeutil.ParseDateOnly(d.Period)
 		k := keyOf(t)
 		e, ok := byKey[k]
 		if !ok {

@@ -13,12 +13,14 @@ import (
 	"github.com/oginoino/toca/pkg/tracing"
 
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/gdpr"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-crm/internal/service"
 )
@@ -136,6 +138,11 @@ func main() {
 
 	go func() {
 		log.Printf("Starting CRM service on port %s", cfg.Port)
+
+		// Fuso configurado pela imobiliária (Configurações → "Fuso horário") manda
+		// nos dias civis dos fluxos; sem configuração/core, cai no padrão do
+		// ambiente (America/Sao_Paulo).
+		timeutil.SetTenantResolver(clients.NewCoreClient().TenantLocationResolver())
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("listen: %s\n", err)
 		}

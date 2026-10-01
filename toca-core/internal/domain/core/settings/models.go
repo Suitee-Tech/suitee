@@ -28,8 +28,13 @@ type CompanySettings struct {
 	BusinessHours *BusinessHours `json:"businessHours,omitempty" bson:"business_hours,omitempty"`
 	LogoURL       string         `json:"logoPreview" bson:"logo_url"`
 	Currency      string         `json:"currency" bson:"currency"`
-	AutoSave      bool           `json:"autoSave" bson:"auto_save"`
-	CompactTables bool           `json:"compactTables" bson:"compact_tables"`
+	// Timezone é o fuso da IMOBILIÁRIA (Configurações → Geral → "Fuso horário").
+	// Manda nos dias civis dos fluxos (lançamentos, relatórios, agendamentos):
+	// sem ele o sistema usaria o dia UTC e uma baixa às 22h em Brasília cairia
+	// no dia seguinte. Vazio = padrão do ambiente (America/Sao_Paulo).
+	Timezone      string `json:"timezone,omitempty" bson:"timezone,omitempty"`
+	AutoSave      bool   `json:"autoSave" bson:"auto_save"`
+	CompactTables bool   `json:"compactTables" bson:"compact_tables"`
 }
 
 type AppearanceSettings struct {

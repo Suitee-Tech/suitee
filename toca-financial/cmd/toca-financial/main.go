@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/toca-financial/internal/handlers"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
@@ -59,6 +60,12 @@ func main() {
 		Format: "json",
 	})
 	logger.Info("Starting financial service", "port", cfg.Port)
+
+	// Fuso da imobiliária (Configurações → "Fuso horário") manda nos dias civis
+	// dos lançamentos e relatórios. O resolvedor lê o valor do toca-core por
+	// rota interna; sem configuração ou sem core no ar, o timeutil usa o padrão
+	// do ambiente (America/Sao_Paulo).
+	timeutil.SetTenantResolver(clients.NewCoreClient().TenantLocationResolver())
 
 	// Context with cancellation
 	_, cancel := context.WithCancel(context.Background())

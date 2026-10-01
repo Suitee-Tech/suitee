@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
 )
 
@@ -34,7 +35,7 @@ func (r *managedBillPostgresRepository) Create(ctx context.Context, bill *manage
 
 	// PostgreSQL DATE is the canonical representation. Normalizing before the
 	// insert also keeps an idempotent retry comparable with a reloaded row.
-	bill.DueDate = dateOnlyUTC(bill.DueDate)
+	bill.DueDate = civilDateIn(timeutil.LocationForTenant(ctx, bill.TenantID), bill.DueDate)
 	query := `
 		INSERT INTO financial.managed_bills (
 			id, tenant_id, source_transfer_id, source_charge_id, charge_item_id,
@@ -465,9 +466,20 @@ func encodeManagedBillDocuments(bill *managed_bill.ManagedBill) ([]byte, []byte,
 	return evidencePayload, historyPayload, paymentAttemptsPayload, nil
 }
 
-func dateOnlyUTC(value time.Time) time.Time {
-	value = value.UTC()
-	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
+// civilDate normaliza para a meia-noite do DIA CIVIL no fuso configurado.
+//
+// Antes chamava-se dateOnlyUTC e fazia `value.UTC()` antes de ler ano/mês/dia:
+// um vencimento às 21h em Brasília (00h UTC do dia seguinte) era gravado com a
+// data do DIA SEGUINTE. O nome antigo estava no call site, então a mudança de
+// nome é intencional — quem ler o código não deve reintroduzir o `.UTC()`.
+func civilDate(value time.Time) time.Time {
+	return timeutil.StartOfDay(value)
+}
+
+// civilDateIn é a variante por tenant: o vencimento é um dia civil no fuso da
+// imobiliária, não no fuso do processo.
+func civilDateIn(loc *time.Location, value time.Time) time.Time {
+	return timeutil.StartOfDayIn(loc, value)
 }
 
 func nullIfBlank(value string) any {

@@ -1,12 +1,13 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/oginoino/toca/pkg/context"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/report"
@@ -34,7 +35,7 @@ func NewFinancialReportHandler(svc *service.FinancialReportService) *FinancialRe
 // @Failure      403 {object} response.Response
 // @Router       /reports/financial/chart-of-accounts [get]
 func (h *FinancialReportHandler) ChartOfAccounts(c *gin.Context) {
-	if _, err := context.GetTenantID(c.Request.Context()); err != nil {
+	if _, err := pkgcontext.GetTenantID(c.Request.Context()); err != nil {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
@@ -54,7 +55,7 @@ func (h *FinancialReportHandler) ChartOfAccounts(c *gin.Context) {
 // @Failure      403  {object}  response.Response
 // @Router       /reports/financial/summary [get]
 func (h *FinancialReportHandler) Summary(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
 		return
@@ -64,7 +65,7 @@ func (h *FinancialReportHandler) Summary(c *gin.Context) {
 	// era silenciosamente descartado aqui, embora fosse incluído nos outros
 	// relatórios. O mesmo intervalo visível precisa significar a mesma coisa em
 	// todos os endpoints.
-	from, to, err := reportRange(c.Query("from"), c.Query("to"))
+	from, to, err := reportRange(c.Request.Context(), tenantID, c.Query("from"), c.Query("to"))
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -102,12 +103,12 @@ func parseReportDate(v string) (*time.Time, error) {
 // @Success      200 {object} response.Response{data=report.DREReport}
 // @Router       /reports/financial/dre [get]
 func (h *FinancialReportHandler) DRE(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	from, to, err := reportRange(c.Query("from"), c.Query("to"))
+	from, to, err := reportRange(c.Request.Context(), tenantID, c.Query("from"), c.Query("to"))
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -131,12 +132,12 @@ func (h *FinancialReportHandler) DRE(c *gin.Context) {
 // @Success      200 {object} response.Response{data=report.CashFlowReport}
 // @Router       /reports/financial/cashflow [get]
 func (h *FinancialReportHandler) CashFlow(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	from, to, err := reportRange(c.Query("from"), c.Query("to"))
+	from, to, err := reportRange(c.Request.Context(), tenantID, c.Query("from"), c.Query("to"))
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -164,7 +165,7 @@ func (h *FinancialReportHandler) CashFlow(c *gin.Context) {
 // @Success      200 {object} response.Response{data=report.KPIs}
 // @Router       /reports/financial/kpis [get]
 func (h *FinancialReportHandler) KPIs(c *gin.Context) {
-	tenantID, err := context.GetTenantID(c.Request.Context())
+	tenantID, err := pkgcontext.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
 		return
@@ -187,7 +188,8 @@ func parseReportRange(fromStr, toStr string) (time.Time, time.Time, error) {
 }
 
 // reportRange é o intervalo usado pelos relatórios: mesma entrada, mas o dia
-// civil é o do fuso da empresa, não UTC.
-func reportRange(fromStr, toStr string) (time.Time, time.Time, error) {
-	return resolveFinancialRange(fromStr, toStr, FinancialDayLocation())
+// civil é o do fuso configurado pela imobiliária (Configurações → "Fuso
+// horário"), não UTC.
+func reportRange(ctx context.Context, tenantID, fromStr, toStr string) (time.Time, time.Time, error) {
+	return resolveFinancialRange(fromStr, toStr, FinancialDayLocationFor(ctx, tenantID))
 }
