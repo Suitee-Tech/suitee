@@ -27,7 +27,10 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
       .then(([userPrefs, companySettings]) => {
         setSettings((prev) => ({
           ...prev,
-          timezone: userPrefs.timezone || prev.timezone,
+          // O fuso é da IMOBILIÁRIA (company settings): é ele que manda nos
+          // lançamentos e relatórios. A preferência por usuário fica como
+          // fallback para instalações que gravaram o valor antes dessa mudança.
+          timezone: companySettings.timezone || userPrefs.timezone || prev.timezone,
           dateFormat: userPrefs.date_format || prev.dateFormat,
           language: userPrefs.language || prev.language,
           sessionTimeout: userPrefs.session_timeout || prev.sessionTimeout,
@@ -54,6 +57,8 @@ export const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
           currency: settings.currency,
           autoSave: settings.autoSave,
           compactTables: settings.compactTables,
+          // Fuso da imobiliária: grava no tenant para os fluxos usarem.
+          timezone: settings.timezone,
         }),
       ]);
     },

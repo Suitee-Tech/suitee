@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	appCtx "github.com/oginoino/toca/pkg/context"
@@ -421,4 +423,107 @@ func (r rawProperty) toDTO() PropertyDTO {
 		dto.MediaImages = []string{dto.ThumbnailURL}
 	}
 	return dto
+}
+
+// ── Fuso horário do tenant ───────────────────────────────────────────────────
+
+// tenantTimezoneCacheTTL é a validade do fuso em memória. É configuração (muda
+// raramente), então evita uma chamada HTTP por query sem deixar a alteração do
+// operador presa por muito tempo.
+const tenantTimezoneCacheTTL = 5 * time.Minute
+
+var (
+	tenantTimezoneMu    sync.RWMutex
+	tenantTimezoneCache = map[string]tenantTimezoneEntry{}
+)
+
+type tenantTimezoneEntry struct {
+	timezone string
+	expires  time.Time
+}
+
+// GetTenantTimezone lê o fuso configurado da imobiliária (Configurações →
+// "Fuso horário") via rota INTERNA do toca-core.
+//
+// Sem JWT de usuário: usa a credencial interna (INTERNAL_CALLER_KEY, com a
+// compartilhada como fallback) e o tenant explícito. Erro de rede não derruba o
+// fluxo — o caller cai no fuso padrão do ambiente.
+func (c *CoreClient) GetTenantTimezone(ctx context.Context, tenantID string) (string, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return "", fmt.Errorf("tenant id is required")
+	}
+
+	tenantTimezoneMu.RLock()
+	entry, ok := tenantTimezoneCache[tenantID]
+	tenantTimezoneMu.RUnlock()
+	if ok && time.Now().Before(entry.expires) {
+		return entry.timezone, nil
+	}
+
+	if c.BaseURL == "" {
+		return "", fmt.Errorf("CORE_SERVICE_URL is not set")
+	}
+	endpoint := c.BaseURL + "/api/v1/core/internal/tenant-settings?tenant_id=" + url.QueryEscape(tenantID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("X-Internal-Key", internalCallerKey())
+	req.Header.Set("X-Tenant-Id", tenantID)
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("core service returned status: %d", resp.StatusCode)
+	}
+
+	var payload struct {
+		Timezone string `json:"timezone"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(payload.Timezone) == "" {
+		return "", fmt.Errorf("core service returned empty timezone")
+	}
+
+	tenantTimezoneMu.Lock()
+	tenantTimezoneCache[tenantID] = tenantTimezoneEntry{timezone: payload.Timezone, expires: time.Now().Add(tenantTimezoneCacheTTL)}
+	tenantTimezoneMu.Unlock()
+	return payload.Timezone, nil
+}
+
+// TenantLocationResolver é o adaptador usado por pkg/timeutil: devolve a
+// localização configurada do tenant (e se ela existe). Erro de leitura devolve
+// "não configurado" para o timeutil cair no fuso do ambiente.
+func (c *CoreClient) TenantLocationResolver() func(ctx context.Context, tenantID string) (*time.Location, bool) {
+	return func(ctx context.Context, tenantID string) (*time.Location, bool) {
+		name, err := c.GetTenantTimezone(ctx, tenantID)
+		if err != nil || strings.TrimSpace(name) == "" {
+			return nil, false
+		}
+		loc, loadErr := time.LoadLocation(name)
+		if loadErr != nil || loc == nil {
+			return nil, false
+		}
+		return loc, true
+	}
+}
+
+// InvalidateTenantTimezoneCache limpa o cache (testes e troca de configuração).
+func InvalidateTenantTimezoneCache(tenantID ...string) {
+	tenantTimezoneMu.Lock()
+	defer tenantTimezoneMu.Unlock()
+	if len(tenantID) == 0 {
+		tenantTimezoneCache = map[string]tenantTimezoneEntry{}
+		return
+	}
+	for _, id := range tenantID {
+		delete(tenantTimezoneCache, id)
+	}
 }
