@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { cn } from "../ui/utils";
-import { getGatewayOrigin, toGatewayUrl } from "../services/api";
+import { fetchPrivateContent, getGatewayOrigin, toGatewayUrl } from "../services/api";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import {
   DocumentErrorState,
@@ -178,6 +178,79 @@ function inferFromMagicBytes(bytes: Uint8Array): FileKind {
   return "unknown";
 }
 
+// isPrivateApiUrl reconhece conteúdo servido por rota autenticada da API (não
+// Storage público/assinado). Só esse tipo precisa de busca autenticada: as URLs
+// do Storage já são portáveis pelo navegador.
+function isPrivateApiUrl(url: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url, getGatewayOrigin());
+    if (parsed.origin !== getGatewayOrigin()) return false;
+    if (parsed.pathname.startsWith("/storage/v1/")) return false;
+    return parsed.pathname.startsWith("/api/");
+  } catch {
+    return false;
+  }
+}
+
+type PrivateContent = {
+  url: string;
+  contentType: string | null;
+  loading: boolean;
+  error: boolean;
+  retry: () => void;
+};
+
+// usePrivateContent entrega ao visualizador um blob URL quando o documento é
+// privado da API.
+//
+// O sintoma que isto corrige: comprovante financeiro e arquivo da esteira
+// digital aparecem no painel de documentos, mas ao abrir o PDF o react-pdf busca
+// `/api/v1/proofs/content/...` sem o header Authorization e recebe 401 — o
+// viewer mostra "PDF load error" e nada chega ao servidor como requisição
+// autorizada. Buscar pelo cliente HTTP do app resolve para qualquer rota
+// autenticada, sem precisar de token na URL (que vazaria em log/referrer).
+function usePrivateContent(url: string, open: boolean): PrivateContent {
+  const target = useMemo(() => isPrivateApiUrl(url), [url]);
+  const [state, setState] = useState<{ url: string; contentType: string | null; loading: boolean; error: boolean }>({
+    url,
+    contentType: null,
+    loading: false,
+    error: false,
+  });
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    if (!open || !url) {
+      setState({ url, contentType: null, loading: false, error: false });
+      return;
+    }
+    if (!target) {
+      setState({ url, contentType: null, loading: false, error: false });
+      return;
+    }
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    setState({ url: "", contentType: null, loading: true, error: false });
+    fetchPrivateContent(url)
+      .then(({ blob, contentType }) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setState({ url: objectUrl, contentType, loading: false, error: false });
+      })
+      .catch(() => {
+        if (!cancelled) setState({ url: "", contentType: null, loading: false, error: true });
+      });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [url, open, target, nonce]);
+
+  const retry = useCallback(() => setNonce((n) => n + 1), []);
+  return { ...state, retry };
+}
+
 export type SuperDocUser = { name: string; email: string };
 
 export interface DocumentViewerDialogProps {
@@ -191,9 +264,14 @@ export interface DocumentViewerDialogProps {
 
 export function DocumentViewerDialog({ open, onOpenChange, url, title, contentType, superDocUser }: DocumentViewerDialogProps) {
   const effectiveUrl = useMemo(() => toGatewayUrl(url), [url]);
+  const privateContent = usePrivateContent(effectiveUrl, open);
+  // URLs privadas da API só são renderizáveis pelo blob autenticado; as demais
+  // seguem direto para o visualizador.
+  const displayUrl = privateContent.url || (privateContent.loading || privateContent.error ? "" : effectiveUrl);
+  const contentTypeForKind = privateContent.contentType ?? contentType;
 
   const [resolvedContentType, setResolvedContentType] = useState<string | null | undefined>(contentType);
-  const initialKind = effectiveUrl ? inferFileKind(effectiveUrl, contentType) : "unknown";
+  const initialKind = effectiveUrl ? inferFileKind(effectiveUrl, contentTypeForKind) : "unknown";
   const [kind, setKind] = useState<FileKind>(initialKind);
   const [detecting, setDetecting] = useState<boolean>(initialKind === "unknown");
   const [detectionError, setDetectionError] = useState(false);
@@ -220,7 +298,7 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
   const PdfDocument = reactPdf?.Document;
   const PdfPage = reactPdf?.Page;
 
-  const pdfFile = effectiveUrl;
+  const pdfFile = displayUrl;
 
   useEffect(() => {
     if (!open) {
@@ -230,8 +308,8 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
       setPage(1);
       setImgOffset({ x: 0, y: 0 });
       dragRef.current = null;
-      setResolvedContentType(contentType);
-      const reset = effectiveUrl ? inferFileKind(effectiveUrl, contentType) : "unknown";
+      setResolvedContentType(contentTypeForKind);
+      const reset = effectiveUrl ? inferFileKind(effectiveUrl, contentTypeForKind) : "unknown";
       setKind(reset);
       setDetecting(Boolean(effectiveUrl) && reset === "unknown");
       setDetectionError(false);
@@ -246,18 +324,37 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
 
   useEffect(() => {
     if (!open) return;
-    setResolvedContentType(contentType);
-    const next = effectiveUrl ? inferFileKind(effectiveUrl, contentType) : "unknown";
+    setResolvedContentType(contentTypeForKind);
+    const next = effectiveUrl ? inferFileKind(effectiveUrl, contentTypeForKind) : "unknown";
     setKind(next);
     setDetecting(Boolean(effectiveUrl) && next === "unknown");
     setDetectionError(false);
-  }, [open, effectiveUrl, contentType]);
+  }, [open, effectiveUrl, contentTypeForKind]);
+
+  // Conteúdo privado chegou: o content-type do blob decide o formato sem a
+  // detecção heurística (que buscaria a URL sem autenticação).
+  useEffect(() => {
+    if (!privateContent.contentType) return;
+    setResolvedContentType(privateContent.contentType);
+    const fromCt = inferFileKind(displayUrl, privateContent.contentType);
+    if (fromCt !== "unknown") {
+      setKind(fromCt);
+      setDetecting(false);
+      setDetectionError(false);
+    }
+  }, [privateContent.contentType, displayUrl]);
 
   useEffect(() => {
     if (!open) return;
     if (kind !== "unknown") return;
     if (!effectiveUrl) {
       setDetecting(false);
+      return;
+    }
+    // Arquivo privado: os bytes já vieram pelo cliente autenticado (e o blob URL
+    // não responde a fetch com headers da API).
+    if (privateContent.contentType || privateContent.loading || privateContent.error) {
+      setDetecting(privateContent.loading);
       return;
     }
 
@@ -363,7 +460,7 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
       cancelled = true;
       controller.abort();
     };
-  }, [open, kind, effectiveUrl]);
+  }, [open, kind, effectiveUrl, privateContent.contentType, privateContent.loading, privateContent.error]);
 
   const zoomIn = useCallback(() => setZoom((z) => clamp(Number((z * 1.15).toFixed(4)), 0.25, 6)), []);
   const zoomOut = useCallback(() => setZoom((z) => clamp(Number((z / 1.15).toFixed(4)), 0.25, 6)), []);
@@ -409,8 +506,9 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
     setPdfLoaded(false);
     setDetectionError(false);
     setDetecting(false);
+    privateContent.retry();
     setRetryNonce((n) => n + 1);
-  }, []);
+  }, [privateContent]);
 
   useEffect(() => {
     if (!open) return;
@@ -593,12 +691,12 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
 
             <ToolbarGroup label="Arquivo">
               <Button variant="ghost" size="icon" asChild aria-label="Abrir em nova aba" title="Abrir em nova aba">
-                <a href={effectiveUrl} target="_blank" rel="noreferrer">
+                <a href={displayUrl || effectiveUrl} target="_blank" rel="noreferrer">
                   <ExternalLink />
                 </a>
               </Button>
               <Button variant="ghost" size="icon" asChild aria-label="Baixar arquivo" title="Baixar arquivo">
-                <a href={effectiveUrl} target="_blank" rel="noreferrer" download>
+                <a href={displayUrl || effectiveUrl} target="_blank" rel="noreferrer" download>
                   <Download />
                 </a>
               </Button>
@@ -623,7 +721,20 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
       )}
     >
       <div className="flex-1 bg-muted/30 overflow-hidden relative">
-        {kind === "pdf" && (
+        {privateContent.error && (
+          <div className="h-full w-full flex items-center justify-center">
+            <DocumentErrorState
+              title="Não foi possível abrir este documento"
+              description="O arquivo não pôde ser baixado desta rota autenticada. Sua sessão pode ter expirado ou seu perfil não tem permissão de leitura."
+              url={effectiveUrl}
+              onRetry={retry}
+            />
+          </div>
+        )}
+
+        {privateContent.loading && <ImageDocumentSkeleton />}
+
+        {!privateContent.error && kind === "pdf" && (
           <div ref={pdfScrollerRef} className="h-full w-full overflow-auto" onWheel={handleWheelZoom}>
             <div className="min-h-full w-full flex flex-col items-center gap-4 px-4 py-6">
               {reactPdfFailed ? (
@@ -690,7 +801,7 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
           </div>
         )}
 
-        {kind === "image" && (
+        {!privateContent.error && kind === "image" && (
           <div
             className={cn(
               "h-full w-full overflow-hidden flex items-center justify-center",
@@ -712,7 +823,7 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
                 )}
                 <img
                   key={retryNonce}
-                  src={effectiveUrl}
+                  src={displayUrl}
                   alt={title || "Documento"}
                   draggable={false}
                   onLoad={() => setImgLoaded(true)}
@@ -733,12 +844,12 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
           </div>
         )}
 
-        {kind === "docx" && (
+        {!privateContent.error && kind === "docx" && (
           <DocxBody url={effectiveUrl} title={title} retryNonce={retryNonce} onRetry={retry} superDocUser={superDocUser} />
         )}
 
-        {kind === "unknown" && detecting && <ImageDocumentSkeleton />}
-        {kind === "unknown" && !detecting && detectionError && (
+        {!privateContent.error && kind === "unknown" && detecting && <ImageDocumentSkeleton />}
+        {!privateContent.error && kind === "unknown" && !detecting && detectionError && (
           <DocumentErrorState
             title="Não foi possível identificar o formato do documento"
             description="O tipo de arquivo não pôde ser detectado. O link pode estar expirado ou o servidor pode estar indisponível. Você pode tentar novamente ou abrir o arquivo externamente."
@@ -746,7 +857,7 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
             onRetry={retry}
           />
         )}
-        {kind === "unknown" && !detecting && !detectionError && (
+        {!privateContent.error && kind === "unknown" && !detecting && !detectionError && (
           <DocumentUnsupportedState url={effectiveUrl} detectedType={resolvedContentType} />
         )}
       </div>
