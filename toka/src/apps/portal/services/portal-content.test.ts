@@ -46,7 +46,10 @@ describe("fetchPortalContent", () => {
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/v1/channels/c1/messages/attachments/a.png/download?token=t",
-      { credentials: "include" },
+      // `same-origin`: a perna cross-origin (URL assinada do Storage, após o
+      // 302 da rota) precisa sair SEM credenciais, senão o CORS do Storage
+      // (wildcard `*`) bloqueia o download.
+      { credentials: "same-origin" },
     );
     expect(result.blob).toBe(blob);
     expect(result.contentType).toBe("image/png");
