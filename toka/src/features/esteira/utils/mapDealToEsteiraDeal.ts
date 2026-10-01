@@ -39,6 +39,10 @@ export const mapDealToEsteiraDeal = (deal: DealDTO, properties: Property[], lead
     commission: deal.commission,
     brokerParticipations: deal.broker_participations,
     stage: dealStatusReverseMap[deal.status] || "Em Negociação",
+    // ATENÇÃO: esta data é para EXIBIÇÃO ("30/09/2026"). Não passe por
+    // `new Date(deal.date)`: o parser do JavaScript não entende dd/mm/aaaa e
+    // devolve Invalid Date (foi o que zerou os gráficos de Vendas & Locações em
+    // /relatorios). Para agrupar/filtrar use `updated_at`/`created_at` (ISO).
     date: new Date(deal.updated_at).toLocaleDateString("pt-BR"),
     created_at: deal.created_at,
     updated_at: deal.updated_at,
