@@ -79,6 +79,42 @@ const DEAL_PROPERTY = {
   thumbnail_url: '',
 };
 
+// Imóvel do negócio com o cadastro COMPLETO. Antes o detalhe lia nomes de campo
+// da ops (`media_images`, `thumbnail_url`, `sale_price`) que o resumo do portal
+// não devolve: a tela caía em placeholder, sem galeria, sem características e
+// com "Preço sob consulta".
+const RICH_PROPERTY = {
+  id: 'prop-casa',
+  title: 'Casa da Negociação',
+  address: 'Rua Vitória Régia, 152',
+  neighborhood: 'Vila Gardênia',
+  city: 'Atibaia',
+  state: 'SP',
+  listing_type: 'sale',
+  price: 1400000,
+  bedrooms: 3,
+  suites: 4,
+  bathrooms: 3,
+  parking_spaces: 8,
+  total_area_m2: 300,
+  usable_area_m2: 300,
+  amenities: ['piscina'],
+  description: 'Casa Vitória Régia',
+  image_url: '/e2e-fixtures/fachada.jpg',
+  images: [
+    { url: '/e2e-fixtures/fachada.jpg', description: 'Fachada' },
+    { url: '/e2e-fixtures/piscina.jpg', description: 'Piscina' },
+    { url: '/e2e-fixtures/sala.jpg', description: 'Sala de estar' },
+  ],
+};
+
+// A mesma casa na VITRINE (sugestões do atendimento): o backend mascara rua e
+// número antes de responder — privacidade é valor pretendido, não só CSS.
+const MASKED_PROPERTY = {
+  ...RICH_PROPERTY,
+  address: '',
+};
+
 test.describe('portal do cliente: acompanhamento do negócio', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -121,5 +157,46 @@ test.describe('portal do cliente: acompanhamento do negócio', () => {
 
     await expect(page.getByText('Conhecer imóveis')).toBeVisible();
     await expect(page.locator(`a[href="/portal/deals/${DEAL.id}"]`)).toHaveCount(0);
+  });
+
+  test('detalhe do imóvel do negócio mostra galeria, características, comodidades, descrição e preço', async ({ page }) => {
+    await seedPortal(page, [DEAL]);
+    await page.route('**/api/v1/client-portal/deals/*/property', (route) =>
+      route.fulfill({ json: { success: true, statusCode: 200, data: RICH_PROPERTY, meta: { total: 1 } } }));
+
+    await page.goto('/portal/imoveis/prop-casa');
+
+    // Galeria com contador, legenda cadastrada e miniaturas navegáveis.
+    await expect(page.getByText('1/3')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Ver foto 2: Piscina' })).toBeVisible();
+    await expect(page.getByText('Fachada')).toBeVisible();
+
+    // Preço do cadastro (`price` + `listing_type`) — não "Preço sob consulta".
+    await expect(page.getByText('R$ 1.400.000')).toBeVisible();
+    await expect(page.getByText('Preço sob consulta')).toHaveCount(0);
+
+    // Características e comodidades legíveis.
+    await expect(page.getByText('quartos')).toBeVisible();
+    await expect(page.getByText('suítes')).toBeVisible();
+    await expect(page.getByText('vagas')).toBeVisible();
+    await expect(page.getByText('Piscina')).toBeVisible();
+    await expect(page.getByText('Sobre o imóvel')).toBeVisible();
+    await expect(page.getByText('Casa Vitória Régia')).toBeVisible();
+
+    // Negócio do próprio cliente: o endereço completo é dele, então aparece.
+    await expect(page.getByText('Rua Vitória Régia, 152')).toBeVisible();
+    await expect(page.getByText('Endereço completo liberado após agendar a visita.')).toHaveCount(0);
+  });
+
+  test('na vitrine o endereço exato não aparece: a tela explica como liberar', async ({ page }) => {
+    await seedPortal(page, [DEAL]);
+    await page.route('**/api/v1/client-portal/deals/*/properties', (route) =>
+      route.fulfill({ json: { success: true, statusCode: 200, data: [MASKED_PROPERTY], meta: { total: 1 } } }));
+
+    await page.goto('/portal/imoveis/prop-casa');
+
+    await expect(page.getByText('Vila Gardênia, Atibaia, SP')).toBeVisible();
+    await expect(page.getByText('Endereço completo liberado após agendar a visita.')).toBeVisible();
+    await expect(page.getByText('Rua Vitória Régia, 152')).toHaveCount(0);
   });
 });

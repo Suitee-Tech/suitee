@@ -1,11 +1,11 @@
 import { usePortalContact } from "../hooks/usePortalContact";
 import { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { ArrowLeft, CalendarDays, Eye, Heart, Home, Loader2, MessageSquareText, Sparkles } from "lucide-react";
+import { Bath, BedDouble, CalendarDays, Car, Eye, Heart, Loader2, MapPin, MessageSquareText, Ruler, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../shared/ui/button";
 import { portalService } from "../services/portal.service";
-import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
+import { PropertyGallery } from "../components/PropertyGallery";
 import { PortalError } from "../components/PortalState";
 import { format as formatDate } from "date-fns";
 import { AppointmentPickerDialog, type AppointmentPickerValues } from "../components/AppointmentPickerDialog";
@@ -44,6 +44,45 @@ function matchReason(property: any) {
   if (!best) return "Escolhido com base no seu interesse";
   return `Combina com seu interesse por ${best.label}`;
 }
+
+/** Rótulo humano para a comodidade cadastrada (ex.: "sala_de_estar"). */
+/** Metros quadrados sem zeros inúteis (300 em vez de 300.00). */
+function formatArea(value?: number): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "";
+  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, "");
+}
+
+function amenityLabel(value: string): string {
+  const raw = String(value ?? "").replace(/[_-]+/g, " ").trim();
+  if (!raw) return "";
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+/**
+ * Visão do imóvel que esta tela renderiza: a união das três fontes
+ * (estado da navegação, imóvel do negócio e sugestões/recomendações) mais os
+ * detalhes que a projeção do portal expõe.
+ */
+type PortalPropertyView = {
+  id?: string;
+  title?: string;
+  address?: string;
+  neighborhood?: string;
+  city?: string;
+  state?: string;
+  price?: number;
+  listing_type?: string;
+  image_url?: string;
+  bedrooms?: number;
+  suites?: number;
+  bathrooms?: number;
+  parking_spaces?: number;
+  total_area_m2?: number;
+  usable_area_m2?: number;
+  amenities?: string[];
+  description?: string;
+  images?: { url: string; description?: string }[];
+};
 
 type PortalImovelDetailState = {
   property?: { id?: string } & Record<string, any>;
@@ -109,11 +148,20 @@ export function PortalImovelDetail() {
 
   const recMatch = useMemo(() => (lead?.matched_properties || []).find((m) => m.property.id === id), [lead, id]);
   const rec = navigationProperty || dealPropertyQuery.data || (lead?.recommended_property_id === id ? lead?.recommended_property : undefined) || recMatch?.property;
+  const property = rec as PortalPropertyView | undefined;
   // Valor pela finalidade do imóvel — nunca o preço da outra finalidade.
-  const valor = describeListingPrice(
-    rec ? (isRentListing((rec as any).listing_type) ? (rec as any).rent_price : (rec as any).sale_price) : 0,
-    (rec as any)?.listing_type,
-  );
+  // A projeção do portal expõe `price` já resolvido pela finalidade
+  // (`listing_type`); os campos `sale_price`/`rent_price` cobrem as respostas
+  // que ainda trazem o registro completo do imóvel. Sem isso o valor chegava
+  // como 0 e a tela anunciava "Preço sob consulta" mesmo com preço cadastrado.
+  const listingType = property?.listing_type;
+  const listingPrice =
+    typeof property?.price === "number" && property.price > 0
+      ? property.price
+      : isRentListing(listingType)
+        ? Number((property as { rent_price?: number } | undefined)?.rent_price ?? 0)
+        : Number((property as { sale_price?: number } | undefined)?.sale_price ?? 0);
+  const valor = describeListingPrice(listingPrice, listingType);
   const leadForActions = lead ?? (stateLeadId ? ({ id: stateLeadId } as any) : null);
   const currentVisit = lead?.visit_request;
   const activeVisit = currentVisit?.property_id === id && !isVisitClosed(currentVisit)
@@ -149,6 +197,19 @@ export function PortalImovelDetail() {
     }
   };
 
+  // Características que qualificam a decisão, na ordem em que o cliente
+  // costuma comparar imóveis. Só entra o que existe no cadastro.
+  const specs = [
+    property?.bedrooms ? { icon: BedDouble, value: String(property.bedrooms), label: property.bedrooms === 1 ? "quarto" : "quartos" } : null,
+    property?.suites ? { icon: Sparkles, value: String(property.suites), label: property.suites === 1 ? "suíte" : "suítes" } : null,
+    property?.bathrooms ? { icon: Bath, value: String(property.bathrooms), label: property.bathrooms === 1 ? "banheiro" : "banheiros" } : null,
+    property?.parking_spaces ? { icon: Car, value: String(property.parking_spaces), label: property.parking_spaces === 1 ? "vaga" : "vagas" } : null,
+    property?.total_area_m2 ? { icon: Ruler, value: `${formatArea(property.total_area_m2)} m²`, label: "área total" } : null,
+    property?.usable_area_m2 && property.usable_area_m2 !== property.total_area_m2
+      ? { icon: Ruler, value: `${formatArea(property.usable_area_m2)} m²`, label: "área útil" }
+      : null,
+  ].filter((spec): spec is { icon: typeof BedDouble; value: string; label: string } => spec !== null);
+
   const handleOpenChat = () => openContact({ leadId: leadForActions?.id });
 
   if (loading) return <PortalPage variant="full" className="items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></PortalPage>;
@@ -180,30 +241,40 @@ export function PortalImovelDetail() {
       <PortalPageHeader title={rec?.title || "Imóvel"} backTo="/portal/imoveis" />
 
       <div className="flex-1 min-h-0 overflow-y-auto">
-        {/* Imagem cover em tela cheia */}
-        <div className="relative w-full h-56 bg-muted overflow-hidden">
-          {(rec as any).media_images?.length > 0 ? (
-            <PropertyMediaCarousel images={(rec as any).media_images.map((u: string) => ({ url: u }))} fallbackUrl={(rec as any).thumbnail_url} alt={rec.title} className="w-full h-full" imgClassName="w-full h-full object-cover" />
-          ) : (rec as any).thumbnail_url ? (
-            <img src={(rec as any).thumbnail_url} alt={rec.title} className="w-full h-full object-cover" />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-muted-foreground"><Home className="w-8 h-8" /></div>
-          )}
+        {/* Galeria: foto grande com arraste, contador e miniaturas. */}
+        <div className="relative">
+          <PropertyGallery
+            images={property?.images}
+            fallbackUrl={property?.image_url}
+            alt={rec.title}
+            className="w-full h-56 overflow-hidden sm:h-72"
+          />
           {typeof recMatch?.score === "number" && (
-            <span className="absolute top-3 right-3 bg-primary/90 text-primary-foreground text-[11px] font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">
+            <span className="absolute top-3 right-3 bg-primary/90 text-primary-foreground text-caption font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">
               {(recMatch.score).toFixed(0)}% compatível
             </span>
           )}
         </div>
 
-        <div className="p-5">
-          {/* O título do imóvel vive no cabeçalho (padrão de todas as páginas
-              internas): repetir aqui deixava a mesma frase duas vezes na tela. */}
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Heart className="h-4 w-4 text-primary-600" aria-hidden="true" />
-            {[rec.neighborhood, rec.city, rec.state].filter(Boolean).join(", ")}
-          </p>
-          <div className="flex items-center justify-between mt-3">
+        <div className="p-5 space-y-4">
+          {/* Localização por bairro/cidade/UF. A rua e o número só chegam
+              quando a visita está marcada (o backend mascara o endereço nas
+              leituras de vitrine); sem ele, a tela explica como liberar. */}
+          <div>
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <MapPin className="h-4 w-4 text-primary-600" aria-hidden="true" />
+              {[property?.neighborhood, property?.city, property?.state].filter(Boolean).join(", ") || "Localização sob consulta"}
+            </p>
+            {property?.address ? (
+              <p className="mt-1 text-xs text-muted-foreground">{property.address}</p>
+            ) : (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Endereço completo liberado após agendar a visita.
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between">
             <p className="flex items-baseline gap-2 text-2xl font-bold text-foreground tabular-nums">
               {valor.label && <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>}
               <span>{valor.amount}</span>
@@ -211,16 +282,49 @@ export function PortalImovelDetail() {
             </p>
             {typeof recMatch?.score === "number" && <span className="text-xs font-bold text-status-ok">{matchLabel(recMatch.score)}</span>}
           </div>
-          <p className="text-xs text-muted-foreground mt-3 flex items-center gap-1.5">
+          <p className="text-xs text-muted-foreground flex items-center gap-1.5">
             <Sparkles className="w-3.5 h-3.5 text-primary-600" /> {matchReason(rec)}
           </p>
+
+          {/* Características do imóvel: o que o cliente usa para decidir. */}
+          {specs.length > 0 && (
+            <div className="grid grid-cols-3 gap-2">
+              {specs.map((spec) => (
+                <div key={spec.label} className="rounded-xl border border-border bg-muted/30 px-3 py-2">
+                  <spec.icon className="h-4 w-4 text-primary-600" aria-hidden="true" />
+                  <p className="mt-1 text-sm font-bold text-foreground tabular-nums">{spec.value}</p>
+                  <p className="text-caption text-muted-foreground">{spec.label}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {property?.amenities && property.amenities.length > 0 && (
+            <div>
+              <h2 className="text-sm font-bold text-foreground">Características e lazer</h2>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {property.amenities.map((amenity) => (
+                  <span key={amenity} className="rounded-full border border-border bg-card px-2.5 py-1 text-caption font-semibold text-muted-foreground">
+                    {amenityLabel(amenity)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {property?.description && (
+            <div>
+              <h2 className="text-sm font-bold text-foreground">Sobre o imóvel</h2>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{property.description}</p>
+            </div>
+          )}
 
           {lead?.broker_name && (
             <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
               {lead.broker_avatar ? (
                 <img src={lead.broker_avatar} alt={lead.broker_name} className="w-7 h-7 rounded-full object-cover" />
               ) : (
-                <div className="w-7 h-7 rounded-full bg-primary/15 text-primary text-[11px] font-bold flex items-center justify-center">C</div>
+                <div className="w-7 h-7 rounded-full bg-primary/15 text-primary text-caption font-bold flex items-center justify-center">C</div>
               )}
               Corretor: <strong className="text-foreground">{lead.broker_name}</strong>
             </div>
