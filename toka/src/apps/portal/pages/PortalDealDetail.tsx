@@ -49,6 +49,7 @@ import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
 import { getPortalAccessToken } from "../services/portal-api";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
 import { toGatewayUrl, withGatewayToken } from "../../../shared/services/api";
+import { fetchPortalContent, toPortalOwnedFileUrl } from "../services/portal-content";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { AppointmentPickerDialog } from "../components/AppointmentPickerDialog";
@@ -1189,7 +1190,11 @@ function ChecklistRow({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const viewerUrl = useMemo(() => {
     if (!item.file_url) return "";
-    return withGatewayToken(toGatewayUrl(item.file_url), getPortalAccessToken());
+    // O arquivo do checklist é gravado com a rota de OPERADOR
+    // (`/api/v1/deals/:id/checklist/:itemId/download`, gate `deals:read`), que o
+    // cliente não atravessa. A rota do portal autoriza pela identidade dele.
+    const portalUrl = toPortalOwnedFileUrl(item.file_url);
+    return withGatewayToken(toGatewayUrl(portalUrl), getPortalAccessToken());
   }, [item.file_url]);
 
   const partyId = item.party_id;
@@ -1341,6 +1346,7 @@ function ChecklistRow({
                   url={viewerUrl}
                   title={item.name}
                   contentType={item.content_type || null}
+                  fetchContent={fetchPortalContent}
                 />
               )}
             </>
@@ -1475,7 +1481,11 @@ function ChecklistRow({
             )}
             <FileDropzone
               className="mt-1"
-              currentFile={item.status === "UPLOADED" && item.file_url ? { name: item.name, url: toGatewayUrl(item.file_url) } : null}
+              currentFile={
+                item.status === "UPLOADED" && item.file_url
+                  ? { name: item.name, url: withGatewayToken(toGatewayUrl(toPortalOwnedFileUrl(item.file_url)), getPortalAccessToken()) }
+                  : null
+              }
               disabled={!canUpload}
               onUpload={async (file) => onUpload(item.id, file)}
             />

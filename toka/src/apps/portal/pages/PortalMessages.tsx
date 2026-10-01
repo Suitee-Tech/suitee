@@ -41,6 +41,7 @@ import {
 } from '../hooks/usePortalChannels';
 import { getPortalAccessToken } from '../services/portal-api';
 import { withGatewayToken } from '../../../shared/services/api';
+import { fetchPortalContent } from '../services/portal-content';
 import { Button } from '../../../shared/ui/button';
 import { DocumentViewerDialog } from '../../../shared/components/DocumentViewerDialog';
 import { PortalEmpty, PortalError } from '../components/PortalState';
@@ -974,6 +975,7 @@ export function PortalMessages() {
           url={viewer.url}
           title={viewer.title}
           contentType={viewer.contentType}
+          fetchContent={fetchPortalContent}
         />
       )}
     </PortalPage>
