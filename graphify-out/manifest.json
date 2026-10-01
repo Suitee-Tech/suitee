@@ -9470,8 +9470,8 @@
     "semantic_hash": ""
   },
   "docs/product/design/Suitee_Design_System_v1.md": {
-    "mtime": 1790875632.3752284,
-    "ast_hash": "b306bb07f88bae02a943896d87e8d6ef",
+    "mtime": 1790880923.7739456,
+    "ast_hash": "2ed90fa0c0ae260ad27028de22a3591d",
     "semantic_hash": ""
   },
   "docs/product/features/README.md": {
@@ -11880,8 +11880,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalImovelDetail.tsx": {
-    "mtime": 1790879994.9061642,
-    "ast_hash": "282d698808afd3578f0ae35e4cbc1d77",
+    "mtime": 1790880809.7023952,
+    "ast_hash": "ca97e211bc1bdaa5d686cd3704655c81",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMessages.presentation.test.ts": {
@@ -14675,8 +14675,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalImovelDetail.test.tsx": {
-    "mtime": 1790879843.0391445,
-    "ast_hash": "bd98886bbd6039438aabe9f655dd4019",
+    "mtime": 1790880827.949102,
+    "ast_hash": "69752b43f9a6661d1a6a8efeeb987e9f",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/shell/PortalPage.tsx": {
@@ -15845,8 +15845,8 @@
     "semantic_hash": ""
   },
   "toka/e2e/portal-deal-tracking.spec.ts": {
-    "mtime": 1790879948.7213683,
-    "ast_hash": "cae580c0562c8552ea990d023e5548ad",
+    "mtime": 1790881389.4899106,
+    "ast_hash": "961348bda95bd59c6840df3159e1871a",
     "semantic_hash": ""
   },
   "toka/src/apps/admin/leadsHeaderOverflow.test.ts": {
@@ -16135,8 +16135,43 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/components/PropertyGallery.tsx": {
-    "mtime": 1790879994.906539,
-    "ast_hash": "c6496580217949a64006166021beda1e",
+    "mtime": 1790881428.5898557,
+    "ast_hash": "6f0142eeb5b286a5ed6082be42f6b025",
+    "semantic_hash": ""
+  },
+  "docs/diagnostics/evidence/2026-10-01-portal-imovel/spec-verificacao-bundle-publicado.spec.ts": {
+    "mtime": 1790881778.791888,
+    "ast_hash": "c1fede553703825cee24adb46a975cdb",
+    "semantic_hash": ""
+  },
+  "toka/src/apps/portal/components/PropertyGallery.test.tsx": {
+    "mtime": 1790880851.8457854,
+    "ast_hash": "f6c100371033fcfcda5cda881444a855",
+    "semantic_hash": ""
+  },
+  "docs/diagnostics/evidence/2026-10-01-portal-imovel/README.md": {
+    "mtime": 1790881775.1901686,
+    "ast_hash": "1190be9e958919567718c773f324bdeb",
+    "semantic_hash": ""
+  },
+  "docs/diagnostics/evidence/2026-10-01-portal-imovel/bundle-publicado.txt": {
+    "mtime": 1790881755.3972263,
+    "ast_hash": "374bcae46a378510a25b929e409be5af",
+    "semantic_hash": ""
+  },
+  "docs/diagnostics/evidence/2026-10-01-portal-imovel/projecao-no-beta.txt": {
+    "mtime": 1790880508.4859047,
+    "ast_hash": "39b20ce5bfd357163209f962674e1426",
+    "semantic_hash": ""
+  },
+  "docs/diagnostics/evidence/2026-10-01-portal-imovel/depois-bundle-publicado-390x844.png": {
+    "mtime": 1790881749.6100397,
+    "ast_hash": "300210e8ea365ac73319322980b72df9",
+    "semantic_hash": ""
+  },
+  "docs/diagnostics/evidence/2026-10-01-portal-imovel/tela-cheia-bundle-publicado-390x844.png": {
+    "mtime": 1790881752.4583015,
+    "ast_hash": "dd9a9c1338423d050fde95da18cd838a",
     "semantic_hash": ""
   }
 }

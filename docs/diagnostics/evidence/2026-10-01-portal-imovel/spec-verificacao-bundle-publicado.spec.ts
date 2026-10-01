@@ -63,20 +63,43 @@ async function seed(page: Page, property: unknown) {
   });
 }
 
-test('bundle publicado: detalhe do imóvel do negócio traz o cadastro completo', async ({ page }) => {
+test('bundle publicado: detalhe do imóvel do negócio traz o cadastro completo, sem preço', async ({ page }) => {
   await seed(page, PROPERTY);
   await page.goto('/portal/imoveis/prop-casa');
 
   await expect(page.getByText('1/3')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('R$ 1.400.000')).toBeVisible();
-  await expect(page.getByText('Preço sob consulta')).toHaveCount(0);
   await expect(page.getByText('suítes')).toBeVisible();
   await expect(page.getByText('vagas')).toBeVisible();
-  await expect(page.getByText('Piscina')).toBeVisible();
   await expect(page.getByText('Sobre o imóvel')).toBeVisible();
   await expect(page.getByText('Rua Vitória Régia, 152')).toBeVisible();
   await expect(page.getByText('Endereço completo liberado após agendar a visita.')).toHaveCount(0);
+
+  // O cadastro TEM preço; a tela do portal não o anuncia.
+  await expect(page.getByText(/R\$/)).toHaveCount(0);
+  await expect(page.getByText('Preço sob consulta')).toHaveCount(0);
+
   await page.screenshot({ path: '/Users/macbookair/toca/docs/diagnostics/evidence/2026-10-01-portal-imovel/depois-bundle-publicado-390x844.png', fullPage: true });
+});
+
+test('bundle publicado: miniatura navega e a foto abre em tela cheia', async ({ page }) => {
+  await seed(page, PROPERTY);
+  await page.goto('/portal/imoveis/prop-casa');
+
+  await expect(page.getByText('1/3')).toBeVisible({ timeout: 30_000 });
+
+  // Miniatura fora da caixa da foto: clicável (antes o overflow-hidden a cortava).
+  await page.getByRole('button', { name: 'Ver foto 3: Sala de estar' }).click();
+  await expect(page.getByText('3/3')).toBeVisible();
+  await expect(page.getByText('Sala de estar')).toBeVisible();
+
+  // Tela cheia.
+  await page.getByRole('button', { name: /Ampliar/ }).click();
+  const viewer = page.getByRole('dialog');
+  await expect(viewer).toBeVisible();
+  await expect(viewer.getByRole('button', { name: 'Ir para foto 3' })).toBeVisible();
+  await page.screenshot({ path: '/Users/macbookair/toca/docs/diagnostics/evidence/2026-10-01-portal-imovel/tela-cheia-bundle-publicado-390x844.png' });
+  await viewer.getByRole('button', { name: 'Fechar' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('bundle publicado: vitrine mascarada explica como liberar o endereço', async ({ page }) => {
