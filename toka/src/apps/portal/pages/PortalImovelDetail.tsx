@@ -14,8 +14,6 @@ import { usePortalDeals } from "../context/PortalDealsContext";
 import { useQuery } from "@tanstack/react-query";
 import { portalKeys } from "../hooks/queryKeys";
 import { isVisitClosed, visitPickerDefaults, visitStatusLabel } from "./portalVisitPresentation";
-import { formatCurrencyBRL } from "../../../shared/utils/format";
-import { describeListingPrice, isRentListing } from "../../../shared/utils/listingPrice";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
 
@@ -149,19 +147,10 @@ export function PortalImovelDetail() {
   const recMatch = useMemo(() => (lead?.matched_properties || []).find((m) => m.property.id === id), [lead, id]);
   const rec = navigationProperty || dealPropertyQuery.data || (lead?.recommended_property_id === id ? lead?.recommended_property : undefined) || recMatch?.property;
   const property = rec as PortalPropertyView | undefined;
-  // Valor pela finalidade do imóvel — nunca o preço da outra finalidade.
-  // A projeção do portal expõe `price` já resolvido pela finalidade
-  // (`listing_type`); os campos `sale_price`/`rent_price` cobrem as respostas
-  // que ainda trazem o registro completo do imóvel. Sem isso o valor chegava
-  // como 0 e a tela anunciava "Preço sob consulta" mesmo com preço cadastrado.
-  const listingType = property?.listing_type;
-  const listingPrice =
-    typeof property?.price === "number" && property.price > 0
-      ? property.price
-      : isRentListing(listingType)
-        ? Number((property as { rent_price?: number } | undefined)?.rent_price ?? 0)
-        : Number((property as { sale_price?: number } | undefined)?.sale_price ?? 0);
-  const valor = describeListingPrice(listingPrice, listingType);
+  // A tela NÃO anuncia valor de venda/aluguel: a negociação é conduzida pelo
+  // corretor e o valor que vale é o do negócio (tela de acompanhamento), não o
+  // preço de anúncio do cadastro. Exibir o preço aqui abria divergência entre
+  // o que o cliente via e o que estava sendo negociado.
   const leadForActions = lead ?? (stateLeadId ? ({ id: stateLeadId } as any) : null);
   const currentVisit = lead?.visit_request;
   const activeVisit = currentVisit?.property_id === id && !isVisitClosed(currentVisit)
@@ -241,19 +230,14 @@ export function PortalImovelDetail() {
       <PortalPageHeader title={rec?.title || "Imóvel"} backTo="/portal/imoveis" />
 
       <div className="flex-1 min-h-0 overflow-y-auto">
-        {/* Galeria: foto grande com arraste, contador e miniaturas. */}
+        {/* Galeria: foto grande com arraste, contador, miniaturas e tela cheia. */}
         <div className="relative">
           <PropertyGallery
             images={property?.images}
             fallbackUrl={property?.image_url}
             alt={rec.title}
-            className="w-full h-56 overflow-hidden sm:h-72"
+            className="w-full h-56 sm:h-72"
           />
-          {typeof recMatch?.score === "number" && (
-            <span className="absolute top-3 right-3 bg-primary/90 text-primary-foreground text-caption font-bold px-2.5 py-1 rounded-full backdrop-blur-sm">
-              {(recMatch.score).toFixed(0)}% compatível
-            </span>
-          )}
         </div>
 
         <div className="p-5 space-y-4">
@@ -274,16 +258,9 @@ export function PortalImovelDetail() {
             )}
           </div>
 
-          <div className="flex items-center justify-between">
-            <p className="flex items-baseline gap-2 text-2xl font-bold text-foreground tabular-nums">
-              {valor.label && <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">{valor.label}</span>}
-              <span>{valor.amount}</span>
-              {valor.period && <span className="text-sm font-normal text-muted-foreground">{valor.period}</span>}
-            </p>
-            {typeof recMatch?.score === "number" && <span className="text-xs font-bold text-status-ok">{matchLabel(recMatch.score)}</span>}
-          </div>
           <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-primary-600" /> {matchReason(rec)}
+            <Sparkles className="w-3.5 h-3.5 text-primary-600" aria-hidden="true" />
+            {typeof recMatch?.score === "number" ? `${matchLabel(recMatch.score)} · ` : ""}{matchReason(rec)}
           </p>
 
           {/* Características do imóvel: o que o cliente usa para decidir. */}
