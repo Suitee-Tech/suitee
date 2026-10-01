@@ -1,16 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ProcessRepasseModal } from "./ProcessRepasseModal";
 import type { OwnerTransfer } from "../services/transfer.service";
-
-/**
- * Captura o contrato de fechamento do diálogo. O `onOpenChange` é o ponto onde
- * Escape, clique fora e o X pedem fechamento; Radix só o dispara com foco real,
- * que o jsdom não reproduz. Interceptar as props do diálogo permite exercitar o
- * guard exatamente onde ele é decidido, sem depender de foco sintético.
- */
-const dialogCapture: { onOpenChange?: (next: boolean) => void } = {};
 
 // A política de comprovante vem do backend via React Query; aqui é fixada para
 // o teste não precisar de QueryClientProvider e para deixar explícito o cenário
@@ -18,20 +9,6 @@ const dialogCapture: { onOpenChange?: (next: boolean) => void } = {};
 vi.mock("../hooks/useProofPolicy", () => ({
   useProofPolicy: () => ({ proofRequired: true, loading: false }),
 }));
-
-vi.mock("../ui/dialog", async () => {
-  const actual = await vi.importActual<typeof import("../ui/dialog")>("../ui/dialog");
-  return {
-    ...actual,
-    // Mantém o Dialog real (o Content depende do provider do Radix) e apenas
-    // registra o onOpenChange para exercitar o guard de fechamento.
-    Dialog: (props: { onOpenChange?: (next: boolean) => void } & Record<string, unknown>) => {
-      dialogCapture.onOpenChange = props.onOpenChange;
-      const RealDialog = actual.Dialog as unknown as (p: Record<string, unknown>) => ReactNode;
-      return RealDialog(props);
-    },
-  };
-});
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 
@@ -59,10 +36,28 @@ function renderModal(overrides: Partial<OwnerTransfer> = {}, props: { onProcess?
   return { ...result, onClose };
 }
 
+/**
+ * O painel expõe o título duas vezes no DOM: o `h2` sr-only que o Radix usa para
+ * nomear o diálogo e o `h2` visível do cabeçalho. O contrato do shell é "painel
+ * aberto, com esse nome acessível, e cabeçalho visível".
+ */
+const visibleTitle = (name: string) =>
+  screen.getAllByRole("heading", { name }).find((node) => !node.className.includes("sr-only"));
+const panel = () => screen.getByRole("dialog", { name: "Processar Repasse" });
+
+/**
+ * O fechamento do painel (X, Escape e clique fora) converge no mesmo pedido de
+ * fechamento passado ao shell. O X é o ponto determinístico no jsdom — o Escape
+ * do Radix depende de foco real, que o jsdom não reproduz — então é por ele que
+ * o guard é exercitado.
+ */
+const closePanel = () => fireEvent.click(screen.getByRole("button", { name: /Fechar painel/i }));
+
 describe("ProcessRepasseModal", () => {
-  it("renderiza o modal com upload de comprovante e observação", () => {
+  it("renderiza o painel com upload de comprovante e observação", () => {
     renderModal();
-    expect(screen.getByText("Processar Repasse")).toBeInTheDocument();
+    expect(panel()).toBeInTheDocument();
+    expect(visibleTitle("Processar Repasse")).toBeTruthy();
     expect(screen.getByText(/Arquivo do comprovante/i)).toBeInTheDocument();
     expect(screen.getByText(/URL do comprovante/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Observação/i).length).toBeGreaterThan(0);
@@ -89,7 +84,8 @@ describe("ProcessRepasseModal", () => {
 
   it("permite anexar um arquivo pelo input de comprovante", () => {
     renderModal();
-    const fileInput = document.getElementById("repasse-proof-file") as HTMLInputElement;
+    // O input é o da seção compartilhada de comprovante (ProofAttachmentFields).
+    const fileInput = screen.getByLabelText(/Selecionar PDF, JPG ou PNG/i) as HTMLInputElement;
     expect(fileInput).toBeTruthy();
     expect(fileInput.getAttribute("accept")).toBe(".pdf,.jpg,.jpeg,.png");
   });
@@ -124,29 +120,27 @@ describe("ProcessRepasseModal", () => {
     expect(screen.getByText("R$ 100,50")).toBeInTheDocument();
   });
 
-  // ── FIN-06: não descartar o modal durante o envio ──
-  it("não fecha pelo diálogo enquanto o processamento está em curso", async () => {
+  // ── FIN-06: não descartar o painel durante o envio ──
+  it("não fecha o painel enquanto o processamento está em curso", async () => {
     const onClose = vi.fn();
     renderModal({}, { onProcess: () => new Promise<void>(() => {}), onClose });
 
     fireEvent.change(screen.getByLabelText(/URL do comprovante/i), { target: { value: "https://s3.example/recibo.pdf" } });
     fireEvent.click(screen.getByRole("button", { name: /Confirmar Repasse/i }));
-    await waitFor(() => expect(dialogCapture.onOpenChange).toBeTypeOf("function"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Fechar painel/i })).toBeInTheDocument());
 
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-
-    // Pedido de fechamento (Escape / clique fora / X) durante a operação.
-    act(() => { dialogCapture.onOpenChange?.(false); });
+    // Pedido de fechamento (X / clique fora / Escape) durante a operação.
+    closePanel();
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByText("Processar Repasse")).toBeInTheDocument();
+    expect(panel()).toBeInTheDocument();
+    expect(visibleTitle("Processar Repasse")).toBeTruthy();
   });
 
   it("repassa o pedido de fechamento quando nada está em curso", () => {
     const onClose = vi.fn();
     renderModal({}, { onClose });
 
-    expect(dialogCapture.onOpenChange).toBeTypeOf("function");
-    act(() => { dialogCapture.onOpenChange?.(false); });
+    closePanel();
     expect(onClose).toHaveBeenCalled();
   });
 
