@@ -35,7 +35,10 @@ export function toPortalOwnedFileUrl(fileUrl: string | null | undefined): string
 export async function fetchPortalContent(
   url: string,
 ): Promise<{ blob: Blob; contentType: string | null }> {
-  const response = await fetch(url, { credentials: "include" });
+  // `same-origin` (e não `include`): a rota da API pode redirecionar para uma
+  // URL assinada do Storage, e credenciais no redirecionamento cross-origin são
+  // bloqueadas pelo CORS do Storage (wildcard `*`).
+  const response = await fetch(url, { credentials: "same-origin" });
   if (!response.ok) {
     throw new Error(`portal content request failed with status ${response.status}`);
   }
