@@ -191,6 +191,12 @@ type Deal struct {
 	// for history and commission split purposes
 	BrokerParticipations []BrokerParticipation `json:"broker_participations,omitempty" bson:"broker_participations,omitempty"`
 
+	// IdempotencyKey identifica a INTENÇÃO de criação: o mesmo formulário
+	// reenviado (duplo clique, retry de rede) usa a mesma chave e o backend
+	// devolve o negócio já criado em vez de duplicar. Vazio em negócios
+	// criados por clientes sem a chave.
+	IdempotencyKey string `json:"idempotency_key,omitempty" bson:"idempotency_key,omitempty"`
+
 	Documents    []Document      `json:"documents,omitempty" bson:"documents,omitempty"`
 	History      []History       `json:"history,omitempty" bson:"history,omitempty"`
 	Proposals    []Proposal      `json:"proposals,omitempty" bson:"proposals,omitempty"`

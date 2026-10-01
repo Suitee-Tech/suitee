@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -237,6 +238,11 @@ func (h *DealHandler) Create(c *gin.Context) {
 		allowCrossTenantOperate = auth.HasPermission(c, h.permissionProvider, "shared_content:operate")
 	}
 
+	// Idempotency-Key identifica a intenção de criação: reenvio do mesmo
+	// formulário (duplo clique/retry) devolve o negócio já criado em vez de
+	// duplicar. Clientes sem a chave são protegidos pela guarda de janela.
+	idempotencyKey := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+
 	var d *deal.Deal
 	if len(req.Parties) > 0 {
 		parties := make([]deal.Party, 0, len(req.Parties))
@@ -271,6 +277,7 @@ func (h *DealHandler) Create(c *gin.Context) {
 			parties,
 			ownerHints,
 			allowCrossTenantOperate,
+			service.WithIdempotencyKey(idempotencyKey),
 		)
 	} else {
 		d, err = h.service.Create(
@@ -289,10 +296,21 @@ func (h *DealHandler) Create(c *gin.Context) {
 			req.CustomerRole,
 			ownerHints,
 			allowCrossTenantOperate,
+			service.WithIdempotencyKey(idempotencyKey),
 		)
 	}
 	if err != nil {
+		var dupErr *service.DuplicateDealError
 		switch {
+		case errors.As(err, &dupErr):
+			// 409 com o negócio existente: o painel aponta o cadastro em vez de
+			// criar um segundo negócio com as mesmas partes, imóvel e valor.
+			c.JSON(http.StatusConflict, response.Response{
+				Success:    false,
+				Message:    dupErr.Error(),
+				StatusCode: http.StatusConflict,
+				Data:       gin.H{"existing_deal_id": dupErr.ExistingID},
+			})
 		case strings.HasPrefix(err.Error(), "invalid party role") || strings.HasPrefix(err.Error(), "invalid signatory role"):
 			response.ValidationError(c, err.Error())
 		case errors.Is(err, service.ErrCrossTenantResourceDenied), errors.Is(err, service.ErrSharedContentOperateDenied):

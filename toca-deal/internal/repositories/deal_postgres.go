@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,8 +40,70 @@ func (r *dealPostgresRepository) Create(ctx context.Context, d *deal.Deal) error
 		if err != nil {
 			return err
 		}
-		return tx.QueryRowContext(ctx, `INSERT INTO deal.deals (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`, d.ID, d.TenantID, string(metadata)).Scan(&d.CreatedAt)
+		// ON CONFLICT DO NOTHING fecha a corrida de idempotência no banco: dois
+		// envios simultâneos com a mesma chave (uq_deal_deals_idempotency_key)
+		// ou o mesmo UUID inserem uma única linha; o perdedor relê o vencedor
+		// pela chave e o devolve como replay idempotente.
+		err = tx.QueryRowContext(ctx, `INSERT INTO deal.deals (id, tenant_id, metadata) VALUES ($1, $2, $3)
+			ON CONFLICT DO NOTHING
+			RETURNING created_at`, d.ID, d.TenantID, string(metadata)).Scan(&d.CreatedAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			return deal.ErrIdempotencyConflict
+		}
+		return err
 	})
+}
+
+// GetByIdempotencyKey devolve o negócio ativo criado com a chave. A consulta
+// espelha o predicado do índice único: cancelados/removidos liberam a chave.
+func (r *dealPostgresRepository) GetByIdempotencyKey(ctx context.Context, tenantID, idempotencyKey string) (*deal.Deal, error) {
+	if strings.TrimSpace(tenantID) == "" || strings.TrimSpace(idempotencyKey) == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata FROM deal.deals
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		  AND (metadata->>'idempotency_key') = $2
+		  AND COALESCE(metadata->>'status','') <> 'CANCELLED'
+		ORDER BY created_at DESC LIMIT 1`, tenantID, idempotencyKey).Scan(&metadata)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("deal lookup by idempotency key: %w", err)
+	}
+	var d deal.Deal
+	_ = unmarshalStoredDeal(metadata, &d)
+	return &d, nil
+}
+
+// FindRecentDuplicate devolve o negócio ativo mais recente com o mesmo imóvel,
+// cliente, tipo e valor criado a partir de `since` — a guarda de janela para
+// clientes que não enviam chave de idempotência.
+func (r *dealPostgresRepository) FindRecentDuplicate(ctx context.Context, tenantID, propertyID, customerID string, dealType deal.Type, value float64, since time.Time) (*deal.Deal, error) {
+	if strings.TrimSpace(tenantID) == "" || strings.TrimSpace(propertyID) == "" || strings.TrimSpace(customerID) == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata FROM deal.deals
+		WHERE tenant_id = $1 AND deleted_at IS NULL AND created_at >= $2
+		  AND (metadata->>'property_id') = $3
+		  AND (metadata->>'customer_id') = $4
+		  AND (metadata->>'type') = $5
+		  AND ABS(COALESCE((metadata->>'value')::numeric,0) - $6::numeric) < 0.005
+		ORDER BY created_at DESC LIMIT 1`,
+		tenantID, since, propertyID, customerID, string(dealType), value).Scan(&metadata)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("deal duplicate window lookup: %w", err)
+	}
+	var d deal.Deal
+	_ = unmarshalStoredDeal(metadata, &d)
+	return &d, nil
 }
 
 func (r *dealPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*deal.Deal, error) {

@@ -13,6 +13,7 @@ import { getActiveCompanyId } from "../../../shared/utils/tenant";
 import { useRequestScopeGuard } from "../../../shared/hooks/useRequestScopeGuard";
 import { flags } from "../../../shared/config/flags";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
+import { ConfirmDialog } from "../../../shared/components/ConfirmDialog";
 import { Button } from "../../../shared/ui/button";
 import { Checkbox } from "../../../shared/ui/checkbox";
 import { Input } from "../../../shared/ui/input";
@@ -120,7 +121,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
   watch,
   control,
   reset,
-  formState: { errors, isDirty },
+  formState: { errors, isDirty, isSubmitting },
  } = useForm<EsteiraDealFormData>({
   defaultValues: formDefaults,
  });
@@ -169,6 +170,24 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
    ACTIVE_DEAL_STAGES.has(d.stage)
   ) || null;
  }, [deals, watchClient, watchProperty, dealToEdit]);
+
+ // Duplo envio (duplo clique/Enter) criava dois negócios: o RHF não serializa
+ // chamadas concorrentes de handleSubmit. A ref trava o submit em andamento e
+ // o botão desabilita com isSubmitting; a CHAVE de idempotência cobre o resto
+ // (retry de rede com o mesmo formulário devolve o negócio já criado).
+ const submittingRef = useRef<boolean>(false);
+ // Confirmação explícita quando já existe negócio ativo para o mesmo lead e
+ // imóvel — a deduplicação visível, além da guarda silenciosa do backend.
+ const [duplicateConfirmOpen, setDuplicateConfirmOpen] = useState(false);
+ // Depois da confirmação explícita, o reenvio passa direto pela checagem de
+ // duplicata (senão a confirmação abriria em loop).
+ const duplicateOverrideRef = useRef<boolean>(false);
+
+ const createIntentKey = (data: EsteiraDealFormData): string => {
+  const company = getActiveCompanyId(user) ?? "tenant";
+  const value = Number(data.value ?? 0).toFixed(2);
+  return `deal-create:${company}:${data.property}:${data.client}:${data.type}:${value}`;
+ };
 
  // Onda 9 — co-corretagem. Se o imóvel OU o lead selecionado foi
  // compartilhado por um parceiro, o negócio é um deal de co-corretagem:
@@ -287,7 +306,17 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  // If we want to strictly select from DB, we should use IDs.
  
  const onSubmit = async (data: EsteiraDealFormData) => {
+  // Duplo envio (duplo clique/Enter) não pode disparar duas criações; o
+  // backend também tem a chave de idempotência e a guarda de janela.
+  if (submittingRef.current) return;
   const isCurrent = beginScopedRequest();
+  if (!dealToEdit && duplicateDeal && !duplicateConfirmOpen && !duplicateOverrideRef.current) {
+   // Deduplicação visível: já existe negócio ativo para este lead e imóvel.
+   // Só cria outro com confirmação explícita — o caso típico é um duplo envio.
+   setDuplicateConfirmOpen(true);
+   return;
+  }
+  duplicateOverrideRef.current = false;
   if (dealToEdit) {
    const status = getStageMetaByLabel(data.stage)?.key;
    if (status) {
@@ -374,8 +403,11 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
    if (parties && parties.length > 0) {
     dto.parties = parties as unknown as CreatePartyDTO[];
    }
+   submittingRef.current = true;
    try {
-    await createDeal(dto);
+    // Mesma intenção = mesma chave: um retry de rede devolve o negócio já
+    // criado (o backend responde com o registro existente em vez de duplicar).
+    await createDeal(dto, createIntentKey(data));
     if (!isCurrent()) return;
     toast.success("Negócio criado com sucesso!");
     if (participationWarning) {
@@ -392,6 +424,16 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
      error.response?.data?.error ||
      error.message ||
      "Erro ao criar negócio.";
+    if (error.response?.status === 409) {
+     // Guarda de janela do backend: um envio simultâneo criou o mesmo negócio.
+     const existingId = error.response?.data?.data?.existing_deal_id as string | undefined;
+     toast.error("Este negócio já foi criado agora mesmo", {
+      description: existingId
+       ? `As mesmas partes, imóvel e valor já têm um negócio ativo (#${existingId.substring(0, 8)}). O cadastro não foi duplicado.`
+       : "As mesmas partes, imóvel e valor já têm um negócio ativo. O cadastro não foi duplicado.",
+     });
+     return;
+    }
     if (error.response?.status === 403) {
      toast.error(
       "Você não tem permissão para iniciar este negócio. A parceria de co-corretagem com a imobiliária dona não está ativa.",
@@ -408,6 +450,8 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     }
     toast.error(raw);
     return;
+   } finally {
+    submittingRef.current = false;
    }
   }
   if (!isCurrent()) return;
@@ -421,7 +465,8 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  if (!open) return null;
 
  return (
-  <ExpandableSidePanel
+  <>
+   <ExpandableSidePanel
    open={open}
    onClose={onClose}
    defaultSize="lg"
@@ -754,12 +799,53 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
       <Button type="button" variant="outline" onClick={onClose}>
        Cancelar
       </Button>
-      <Button type="submit" disabled={flags.multiPartyUI && !dealToEdit && selectedParties.length === 0}>
+      <Button
+       type="submit"
+       loading={isSubmitting}
+       loadingText={dealToEdit ? "Salvando…" : "Criando…"}
+       disabled={
+        isSubmitting ||
+        submittingRef.current ||
+        (flags.multiPartyUI && !dealToEdit && selectedParties.length === 0)
+       }
+      >
        {dealToEdit ? "Salvar alterações" : "Criar negócio"}
       </Button>
      </div>
     </div>
    </form>
   </ExpandableSidePanel>
+
+  <ConfirmDialog
+   open={duplicateConfirmOpen}
+   title="Já existe um negócio ativo para este lead e imóvel"
+   description={
+    <>
+     {duplicateDeal ? (
+      <span>
+       Negócio existente: <span className="font-semibold">#{duplicateDeal.displayId || duplicateDeal.id.substring(0, 8)}</span>
+       {" — "}
+       {duplicateDeal.stage}. Pode ser o envio duplicado desta mesma tela.
+      </span>
+     ) : (
+      "Já existe um negócio ativo com as mesmas partes, imóvel e valor."
+     )}
+     <br />
+     Criar outro negócio mesmo assim?
+    </>
+   }
+   variant="warning"
+   confirmLabel="Criar outro mesmo assim"
+   cancelLabel="Não criar"
+   onConfirm={() => {
+    setDuplicateConfirmOpen(false);
+    duplicateOverrideRef.current = true;
+    void handleSubmit(onSubmit)();
+   }}
+   onCancel={() => {
+    setDuplicateConfirmOpen(false);
+   }}
+  />
+  </>
  );
 }
