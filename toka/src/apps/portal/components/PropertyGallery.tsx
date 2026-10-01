@@ -245,10 +245,13 @@ export function PropertyGallery({ images, fallbackUrl, alt, className }: Props) 
         <DialogContent
           showCloseButton={false}
           aria-describedby={undefined}
-          className="w-screen max-w-none gap-0 rounded-none border-0 bg-black p-0 text-white sm:max-w-none"
+          // Ocupa a tela inteira: `inset-0` + altura de viewport dinâmica, sem a
+          // animação de zoom/fade padrão (num visualizador de foto ela deixava a
+          // página aparecendo em volta e por baixo durante a abertura).
+          className="inset-0 top-0 left-0 h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 gap-0 rounded-none border-0 bg-black p-0 text-white data-[state=closed]:animate-none data-[state=open]:animate-none sm:max-w-none"
         >
           <DialogTitle className="sr-only">{`Fotos de ${alt || "imóvel"}`}</DialogTitle>
-          <div className="flex h-[100dvh] w-full flex-col">
+          <div className="flex h-full w-full flex-col">
             <div className="flex items-center justify-between px-4 py-3">
               <span className="text-caption font-semibold text-white/70 tabular-nums" aria-live="polite">
                 {`${viewerIndex + 1}/${total}`}

@@ -211,6 +211,12 @@ test.describe('portal do cliente: acompanhamento do negócio', () => {
     await expect(viewer.getByText('Fachada')).toBeVisible();
     await expect(viewer.getByRole('button', { name: 'Ir para foto 3' })).toBeVisible();
 
+    // Tela cheia de verdade: a janela do visualizador cobre a viewport (antes
+    // ela abria menor e a página aparecia em volta e por baixo).
+    const box = await viewer.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(390);
+    expect(box?.height).toBeGreaterThanOrEqual(844);
+
     await viewer.getByRole('button', { name: 'Fechar' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
