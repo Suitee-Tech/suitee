@@ -181,6 +181,27 @@ no ícone/ação. A verificação vive em `toka/e2e/calendar-portal-ux.spec.ts`
 ("seletor de imóvel com rótulo longo não gera overflow horizontal"), que mede a
 caixa de cada elemento contra a borda do painel nos dois viewports.
 
+### Listas de seleção com busca no celular
+
+Um dropdown flutuante ancorado ao campo é frágil com o teclado virtual aberto:
+no iOS a viewport de **layout** não encolhe (só a visual), então o conteúdo é
+posicionado para uma faixa que na prática está sob o teclado e as opções ficam
+intocáveis — "o teclado cobre a área impedindo a seleção".
+
+Regra: em tela pequena (`< 640px`) a lista abre como **painel fixo no topo da
+área visível**, com altura máxima = viewport visível (tela menos a altura
+coberta pelo teclado), busca no topo e lista rolável dentro dele. O teclado
+cobre apenas a parte de baixo e qualquer opção continua alcançável. No desktop o
+dropdown ancorado ao campo segue como está.
+
+Implementação: `shared/ui/searchable-select.tsx` (usado por todo
+`SelectField searchable` — contrato, profissional, conta, composição) com
+`useVisibleViewportHeight`/`useIsSmallScreen` de
+`shared/hooks/useVisualViewportInset.ts`. Verificação em
+`toka/e2e/inspection-suppliers.spec.ts` ("seletor com busca permanece
+selecionável com o teclado aberto"), que simula o teclado encolhendo apenas a
+viewport visual e exige o último item alcançável.
+
 ### AI Elements
 
 Elementos relacionados à IA recebem tratamento visual especial:
