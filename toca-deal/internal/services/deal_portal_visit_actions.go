@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 )
@@ -40,10 +41,7 @@ func portalAppointmentEditable(a *clients.Appointment) bool {
 	}
 	switch a.Status {
 	case "Pendente", "Agendado", "Confirmado", "Reagendado":
-		location, err := time.LoadLocation("America/Sao_Paulo")
-		if err != nil {
-			return false
-		}
+		location := timeutil.Location()
 		start, err := time.ParseInLocation("2006-01-02 15:04", a.Date+" "+a.Time, location)
 		return err == nil && start.After(time.Now())
 	}
@@ -82,10 +80,7 @@ func (s *DealService) UpdateMyDealAppointment(ctx context.Context, accountID, em
 	if err != nil {
 		return nil, err
 	}
-	location, err := time.LoadLocation("America/Sao_Paulo")
-	if err != nil {
-		return nil, err
-	}
+	location := timeutil.Location()
 	start, err := time.ParseInLocation("2006-01-02 15:04", req.Date+" "+req.Time, location)
 	if err != nil || !start.After(time.Now()) {
 		return nil, clients.ErrCalendarInvalid
