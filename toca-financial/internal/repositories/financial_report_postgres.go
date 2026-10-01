@@ -651,7 +651,7 @@ func transactionCashOutflowCentsSQL(alias string) string {
 // despesa/repasse/comissão liquidados). Granularidade
 // week/month é responsabilidade do service (ele reagrega a série diária).
 func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, tenantID string, from, to time.Time) ([]report.CashFlowEntry, error) {
-	rows, err := r.db.QueryContext(ctx, cashFlowByDaySQL(), tenantID, from, to, timeutil.TimezoneName())
+	rows, err := r.db.QueryContext(ctx, cashFlowByDaySQL(), tenantID, from, to, timeutil.TimezoneNameForTenant(ctx, tenantID))
 	if err != nil {
 		return nil, err
 	}
@@ -849,9 +849,10 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 	// meia-noite de Brasília o "mês" já virou e a receita do mês aparecia zerada
 	// (medido no beta em 01/10/2026 00:58 UTC com o movimento de 30/09 21:58 BRT).
 	now := time.Now()
-	local := timeutil.InLocation(now)
-	monthStart := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, local.Location())
-	last30 := timeutil.StartOfDay(now).AddDate(0, 0, -30)
+	loc := timeutil.LocationForTenant(ctx, tenantID)
+	local := now.In(loc)
+	monthStart := time.Date(local.Year(), local.Month(), 1, 0, 0, 0, 0, loc)
+	last30 := timeutil.StartOfDayIn(loc, now).AddDate(0, 0, -30)
 
 	out := report.KPIs{TenantID: tenantID, GeneratedAt: now}
 

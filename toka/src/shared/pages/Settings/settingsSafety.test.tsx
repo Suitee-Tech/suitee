@@ -36,7 +36,14 @@ describe("configurações carregadas antes de editar ou salvar", () => {
     await screen.findByText("Exportar dados");
     await act(() => ref.current!.save());
     expect(api.updatePreferences).toHaveBeenCalledWith(expect.objectContaining({ timezone: "America/Manaus", session_timeout: 60 }));
-    expect(api.updateCompanySettings).toHaveBeenCalledWith({ currency: "BRL", autoSave: false, compactTables: true });
+    // O fuso é da IMOBILIÁRIA: vai junto do restante das configurações da
+    // empresa (é ele que manda nos lançamentos e relatórios).
+    expect(api.updateCompanySettings).toHaveBeenCalledWith({
+      currency: "BRL",
+      autoSave: false,
+      compactTables: true,
+      timezone: "America/Manaus",
+    });
     expect(screen.queryByRole("button", { name: /Exportar|Importar/ })).not.toBeInTheDocument();
   });
 

@@ -96,7 +96,7 @@ func TestSummaryAndDreAgreeOnRange(t *testing.T) {
 
 	// DRE usa reportRange, o mesmo resolvedor do Summary: o intervalo visível
 	// precisa significar a mesma coisa nos dois.
-	_, dreTo, err := reportRange("2026-09-01", "2026-09-09")
+	_, dreTo, err := reportRange(context.Background(), "tenant-1", "2026-09-01", "2026-09-09")
 	if err != nil {
 		t.Fatal(err)
 	}
