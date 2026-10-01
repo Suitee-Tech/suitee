@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { normalizeStorageUrl, toGatewayUrl } from "./api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fetchPrivateContent, normalizeStorageUrl, setAccessToken, toGatewayUrl } from "./api";
 
 type RuntimeEnvGlobal = typeof globalThis & {
   __TOCA_ENV__?: Record<string, string | undefined>;
@@ -99,5 +99,64 @@ describe("normalizeStorageUrl", () => {
 
     runtimeGlobal.__TOCA_ENV__ = { VITE_SUPABASE_URL: "not a URL" };
     expect(normalizeStorageUrl(internalUrl)).toBe(internalUrl);
+  });
+});
+
+// O conteúdo privado (anexo do chat, comprovante, documento) é buscado por
+// fetch cru com `credentials: "same-origin"`: as rotas da API podem responder
+// 302 para uma URL assinada do Supabase Storage, e credenciais no
+// redirecionamento cross-origin são bloqueadas pelo CORS do Storage
+// (Access-Control-Allow-Origin: *). O token/tenant vão por header.
+describe("fetchPrivateContent", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setAccessToken(null);
+    localStorage.clear();
+  });
+
+  it("URL tokenizada é buscada como requisição simples (sem header, sem preflight)", async () => {
+    setAccessToken("access-token");
+    const blob = new Blob(["png"], { type: "image/png" });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: { get: (key: string) => (key === "content-type" ? "image/png" : null) },
+      blob: async () => blob,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await fetchPrivateContent("/api/v1/channels/c1/messages/attachments/a.png/download?token=t");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/channels/c1/messages/attachments/a.png/download?token=t",
+      { credentials: "same-origin", headers: {} },
+    );
+    expect(result.blob).toBe(blob);
+    expect(result.contentType).toBe("image/png");
+  });
+
+  it("sem token na URL, autentica pelo header Authorization", async () => {
+    setAccessToken("access-token");
+    const blob = new Blob(["pdf"], { type: "application/pdf" });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: { get: (key: string) => (key === "content-type" ? "application/pdf" : null) },
+      blob: async () => blob,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await fetchPrivateContent("/api/v1/proofs/content/abc");
+
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/proofs/content/abc", {
+      credentials: "same-origin",
+      headers: { Authorization: "Bearer access-token" },
+    });
+    expect(result.blob).toBe(blob);
+    expect(result.contentType).toBe("application/pdf");
+  });
+
+  it("falha alto quando a rota responde erro", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 403 }));
+
+    await expect(fetchPrivateContent("/api/v1/proofs/content/abc")).rejects.toThrow(/403/);
   });
 });

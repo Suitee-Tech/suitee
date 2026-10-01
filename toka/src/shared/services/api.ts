@@ -16,21 +16,56 @@ export const API_URL = getEnv('VITE_API_URL') || 'http://localhost:8080/api/v1';
 // that aborts all in-flight requests on first page load.
 let activeRefresh: Promise<string> | null = null
 
+// hasQueryAccessToken reconhece a URL que já carrega o token do app na query —
+// o mesmo caminho que a tag <img> da prévia usa, e que dispensa header.
+function hasQueryAccessToken(url: string): boolean {
+  try {
+    const parsed = new URL(url, typeof window !== "undefined" ? window.location.origin : "http://localhost");
+    return parsed.searchParams.has("token");
+  } catch {
+    return false;
+  }
+}
+
 // fetchPrivateContent baixa conteúdo privado da API (comprovante financeiro,
-// arquivo da esteira digital, download de documento) pelo cliente autenticado.
+// arquivo da esteira digital, anexo do chat, download de documento) e devolve
+// bytes para um blob URL.
 //
 // Por que não usar a URL direto no visualizador: react-pdf e <img> buscam a URL
 // SEM o header Authorization, e as rotas privadas respondem 401 — o documento
 // aparece na lista e não abre ("PDF load error: Unexpected server response (401)"),
-// sem nenhum log no servidor. Aqui o download passa pelos interceptors do
-// cliente HTTP (token, tenant, refresh) e devolve bytes para um blob URL.
+// sem nenhum log no servidor.
+//
+// Por que um fetch cru em vez do cliente axios: várias dessas rotas respondem
+// 302 para uma URL ASSINADA do Supabase Storage. O cliente axios manda
+// `withCredentials`, e o navegador aplica o modo de credenciais também ao
+// redirecionamento cross-origin — o Storage responde `Access-Control-Allow-Origin: *`
+// e o CORS bloqueia ("must not be the wildcard '*' when the request's
+// credentials mode is 'include'"), derrubando o anexo do chat. Com
+// `credentials: "same-origin"` a perna cross-origin (a URL assinada) sai SEM
+// credenciais — o wildcard é aceito e o token da própria URL assinada autoriza —
+// e a perna da API continua autenticada pelo token/tenant enviados por header.
 export async function fetchPrivateContent(
   url: string,
 ): Promise<{ blob: Blob; contentType: string | null }> {
-  const response = await api.get<Blob>(url, { responseType: "blob" });
-  const headerType = (response.headers?.["content-type"] as string | undefined) ?? null;
-  const blob = response.data;
-  return { blob, contentType: headerType || blob?.type || null };
+  // URL já tokenizada (o padrão das telas: comGatewayToken) → requisição simples,
+  // sem header nenhum. Sem token na URL, o Authorization autentica — e ele é
+  // removido pelo navegador no redirecionamento cross-origin, mantendo a perna
+  // assinada simples (sem preflight contra o Storage).
+  const tokenizedUrl = hasQueryAccessToken(url);
+  const headers: Record<string, string> = {};
+  const token = getAccessToken();
+  if (!tokenizedUrl && token) headers.Authorization = `Bearer ${token}`;
+
+  const response = await fetch(url, { credentials: "same-origin", headers });
+  if (!response.ok) {
+    throw new Error(`private content request failed with status ${response.status}`);
+  }
+  const blob = await response.blob();
+  return {
+    blob,
+    contentType: response.headers.get("content-type") || blob.type || null,
+  };
 }
 
 export const getGatewayOrigin = (): string => {
