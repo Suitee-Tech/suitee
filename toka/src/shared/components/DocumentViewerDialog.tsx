@@ -201,6 +201,17 @@ type PrivateContent = {
   retry: () => void;
 };
 
+/**
+ * Busca autenticada do conteúdo. O padrão usa o cliente do painel (operadores);
+ * o portal do cliente injeta o próprio fetcher — o token do portal não vale no
+ * cliente de operação, e era isso que fazia as imagens que o cliente enviou
+ * pelo portal falharem ao abrir ("o arquivo não pôde ser baixado desta rota
+ * autenticada").
+ */
+export type DocumentContentFetcher = (
+  url: string,
+) => Promise<{ blob: Blob; contentType: string | null }>;
+
 // usePrivateContent entrega ao visualizador um blob URL quando o documento é
 // privado da API.
 //
@@ -210,7 +221,11 @@ type PrivateContent = {
 // viewer mostra "PDF load error" e nada chega ao servidor como requisição
 // autorizada. Buscar pelo cliente HTTP do app resolve para qualquer rota
 // autenticada, sem precisar de token na URL (que vazaria em log/referrer).
-function usePrivateContent(url: string, open: boolean): PrivateContent {
+function usePrivateContent(
+  url: string,
+  open: boolean,
+  fetchContent: DocumentContentFetcher,
+): PrivateContent {
   const target = useMemo(() => isPrivateApiUrl(url), [url]);
   const [state, setState] = useState<{ url: string; contentType: string | null; loading: boolean; error: boolean }>({
     url,
@@ -232,7 +247,7 @@ function usePrivateContent(url: string, open: boolean): PrivateContent {
     let cancelled = false;
     let objectUrl: string | null = null;
     setState({ url: "", contentType: null, loading: true, error: false });
-    fetchPrivateContent(url)
+    fetchContent(url)
       .then(({ blob, contentType }) => {
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
@@ -245,7 +260,7 @@ function usePrivateContent(url: string, open: boolean): PrivateContent {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [url, open, target, nonce]);
+  }, [url, open, target, nonce, fetchContent]);
 
   const retry = useCallback(() => setNonce((n) => n + 1), []);
   return { ...state, retry };
@@ -260,11 +275,21 @@ export interface DocumentViewerDialogProps {
   title?: string;
   contentType?: string | null;
   superDocUser?: SuperDocUser;
+  /** Cliente autenticado do conteúdo (padrão: painel do operador). */
+  fetchContent?: DocumentContentFetcher;
 }
 
-export function DocumentViewerDialog({ open, onOpenChange, url, title, contentType, superDocUser }: DocumentViewerDialogProps) {
+export function DocumentViewerDialog({
+  open,
+  onOpenChange,
+  url,
+  title,
+  contentType,
+  superDocUser,
+  fetchContent = fetchPrivateContent,
+}: DocumentViewerDialogProps) {
   const effectiveUrl = useMemo(() => toGatewayUrl(url), [url]);
-  const privateContent = usePrivateContent(effectiveUrl, open);
+  const privateContent = usePrivateContent(effectiveUrl, open, fetchContent);
   // URLs privadas da API só são renderizáveis pelo blob autenticado; as demais
   // seguem direto para o visualizador.
   const displayUrl = privateContent.url || (privateContent.loading || privateContent.error ? "" : effectiveUrl);
