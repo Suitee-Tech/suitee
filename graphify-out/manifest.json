@@ -7910,8 +7910,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Calendar.tsx": {
-    "mtime": 1790465786.9249592,
-    "ast_hash": "33319eb23f0670589c0cbc958688f8e4",
+    "mtime": 1790867329.2314153,
+    "ast_hash": "18eaa3a62b567bb4e0e55c25965da139",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/CaptacoesPage.tsx": {
@@ -9470,8 +9470,8 @@
     "semantic_hash": ""
   },
   "docs/product/design/Suitee_Design_System_v1.md": {
-    "mtime": 1790826103.3969445,
-    "ast_hash": "e4f9f0ecffa6fdf1b5cd07bda6511093",
+    "mtime": 1790866264.8416762,
+    "ast_hash": "98d664c280ffe4578efd45269e53e1fb",
     "semantic_hash": ""
   },
   "docs/product/features/README.md": {
@@ -12850,8 +12850,8 @@
     "semantic_hash": ""
   },
   "toka/e2e/calendar-portal-ux.spec.ts": {
-    "mtime": 1789644707.2558355,
-    "ast_hash": "81417e91546ff8d3eda401c29262c53c",
+    "mtime": 1790867329.2302222,
+    "ast_hash": "69f7722043abc2315140762295194a1e",
     "semantic_hash": ""
   },
   "docs/reviews/2026-09-17-preparacao-local-release.md": {
@@ -15600,12 +15600,12 @@
     "semantic_hash": ""
   },
   "docs/diagnostics/evidence/2026-09-27-parcerias/acordo-validado-1440.png": {
-    "mtime": 1790786995.2966654,
+    "mtime": 1790866606.8376546,
     "ast_hash": "c383cabfccb23aa6c518433c5c182349",
     "semantic_hash": ""
   },
   "docs/diagnostics/evidence/2026-09-27-parcerias/acordo-validado-390.png": {
-    "mtime": 1790787045.19567,
+    "mtime": 1790867334.0653954,
     "ast_hash": "6cbf507387314ad74f43fed563c4172a",
     "semantic_hash": ""
   },
