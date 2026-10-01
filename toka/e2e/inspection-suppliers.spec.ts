@@ -104,6 +104,78 @@ for (const width of [390, 1440]) {
     expect(fixture.errors).toEqual([]);
   });
 
+  test(`vistoria: seletor com busca permanece selecionável com o teclado aberto ${width}`, async ({ page }) => {
+    test.skip(width !== 390, 'teclado virtual é um caso do celular');
+    await page.setViewportSize({ width, height: 900 });
+    const fixture = await seed(page);
+
+    // Lista longa: com o teclado aberto a última opção só fica alcançável se a
+    // lista couber na faixa visível e rolar dentro dela.
+    const manySuppliers = Array.from({ length: 12 }, (_, index) => ({
+      id: `inspector-${index + 1}`,
+      tenant_id: 'company-1',
+      name: `Profissional QA ${String(index + 1).padStart(2, '0')}`,
+      service_type: 'Vistoriador',
+      phone: '11999990000',
+      kind: 'externo',
+      active: true,
+    }));
+    await page.route('**/api/v1/suppliers**', (route) =>
+      route.fulfill({ json: { success: true, data: manySuppliers, meta: { total: manySuppliers.length } } }));
+
+    // Teclado virtual simulado: encolhe apenas a viewport VISUAL (como no iOS).
+    await page.addInitScript(() => {
+      const listeners = new Set<() => void>();
+      const state = { height: window.innerHeight };
+      const fake = {
+        get height() { return state.height; },
+        width: window.innerWidth,
+        offsetTop: 0,
+        offsetLeft: 0,
+        scale: 1,
+        addEventListener: (event: string, callback: () => void) => {
+          if (event === 'resize') listeners.add(callback);
+        },
+        removeEventListener: (_event: string, callback: () => void) => { listeners.delete(callback); },
+      };
+      Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => fake });
+      (window as unknown as { __openKeyboard: (px: number) => void }).__openKeyboard = (px: number) => {
+        state.height = window.innerHeight - px;
+        listeners.forEach((callback) => callback());
+      };
+    });
+
+    await page.goto('/contratos/contract-qa?aba=locacao&secao=vistorias');
+    await page.getByRole('button', { name: 'Agendar', exact: true }).click();
+
+    const keyboardInset = 360;
+    await page.getByRole('combobox', { name: 'Vistoriador' }).click();
+    await page.evaluate((px) => (window as unknown as { __openKeyboard: (px: number) => void }).__openKeyboard(px), keyboardInset);
+
+    const picker = page.getByRole('dialog', { name: 'Selecione um profissional cadastrado…' });
+    await expect(picker).toBeVisible();
+    const visibleBottom = 900 - keyboardInset;
+
+    // O seletor inteiro precisa ficar acima da faixa coberta pelo teclado.
+    await expect.poll(async () => {
+      const box = await picker.boundingBox();
+      if (!box) return false;
+      return box.y >= 0 && box.y + box.height <= visibleBottom + 1;
+    }).toBe(true);
+
+    // E a última opção continua alcançável (rolando dentro do painel).
+    const lastOption = picker.getByRole('option').last();
+    await expect(lastOption).toHaveText(/Profissional QA 12/);
+    await lastOption.scrollIntoViewIfNeeded();
+    const optionBox = await lastOption.boundingBox();
+    expect(optionBox).not.toBeNull();
+    expect(optionBox!.y + optionBox!.height).toBeLessThanOrEqual(visibleBottom + 1);
+
+    await lastOption.click();
+    await expect(page.getByRole('combobox', { name: 'Vistoriador' })).toContainText('Profissional QA 12');
+    expect(fixture.errors).toEqual([]);
+  });
+
   test(`manutenção: vínculo preservado e contrato legível ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const fixture = await seed(page);
