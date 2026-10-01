@@ -181,6 +181,23 @@ no ícone/ação. A verificação vive em `toka/e2e/calendar-portal-ux.spec.ts`
 ("seletor de imóvel com rótulo longo não gera overflow horizontal"), que mede a
 caixa de cada elemento contra a borda do painel nos dois viewports.
 
+### Identificação semântica em listas e seletores
+
+Nunca apresente um identificador técnico como rótulo principal. Em qualquer lista,
+card ou dropdown, o item é identificado pelo que uma pessoa reconhece — no
+negócio: imóvel, cliente, tipo, valor e etapa; no imóvel: título + código; no
+lead: nome + papel. O id serve para busca e para o link, não para o rótulo.
+
+- Rótulo do negócio: `shared/lib/deals/dealOptionLabel.ts` (imóvel como título;
+  complemento com tipo · cliente · valor · etapa; `display_id` ou `#<8 chars>`
+  só como último recurso, quando não há nada semântico). A busca usa o mesmo
+  texto normalizado (sem acentos e com espaço comum no lugar do espaço não
+  separável do formatador de moeda) — cobrindo cliente, imóvel e valor.
+- O dropdown de negócio da agenda é o caso de referência: antes exibia
+  `display_id || id` e, sem `display_id`, o operador via um UUID.
+- Verificação: `dealOptionLabel.test.ts` (unidade) e o e2e da agenda
+  ("dropdown de negócio identifica o negócio em vez de mostrar o UUID").
+
 ### Listas de seleção com busca no celular
 
 Um dropdown flutuante ancorado ao campo é frágil com o teclado virtual aberto:
