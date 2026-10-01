@@ -8570,8 +8570,8 @@
     "semantic_hash": "826fb71302b37b7e4965cdcee451dda3"
   },
   "toka/src/shared/ui/dialog.tsx": {
-    "mtime": 1790394625.7943704,
-    "ast_hash": "bb59f60ad8cda5d6204c8ffeeddd67bd",
+    "mtime": 1790870783.167933,
+    "ast_hash": "3c2ab56e37e5a01e7548502b823bedf9",
     "semantic_hash": ""
   },
   "toka/src/shared/ui/document-input.test.tsx": {
@@ -8675,7 +8675,7 @@
     "semantic_hash": "f9445c69e16ad7b5829a118b7ef4cc0a"
   },
   "toka/src/shared/ui/popover.tsx": {
-    "mtime": 1780240442.1975925,
+    "mtime": 1790870768.0003211,
     "ast_hash": "751d2137895e3940b1e1369109725b5a",
     "semantic_hash": "751d2137895e3940b1e1369109725b5a"
   },
@@ -9470,8 +9470,8 @@
     "semantic_hash": ""
   },
   "docs/product/design/Suitee_Design_System_v1.md": {
-    "mtime": 1790866264.8416762,
-    "ast_hash": "98d664c280ffe4578efd45269e53e1fb",
+    "mtime": 1790871161.8746905,
+    "ast_hash": "146bbf1126194003e84676ce960e3d50",
     "semantic_hash": ""
   },
   "docs/product/features/README.md": {
@@ -11530,8 +11530,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/ui/searchable-select.tsx": {
-    "mtime": 1788008967.1357877,
-    "ast_hash": "09da5c52cbaaf7e211c52bcbd9821113",
+    "mtime": 1790870894.8607702,
+    "ast_hash": "86e0ef0385caed86cdd9769c3aba80af",
     "semantic_hash": ""
   },
   "toka/src/shared/components/MarkPaidCommissionModal.test.tsx": {
@@ -12850,7 +12850,7 @@
     "semantic_hash": ""
   },
   "toka/e2e/calendar-portal-ux.spec.ts": {
-    "mtime": 1790867329.2302222,
+    "mtime": 1790870860.137514,
     "ast_hash": "69f7722043abc2315140762295194a1e",
     "semantic_hash": ""
   },
@@ -15395,8 +15395,8 @@
     "semantic_hash": ""
   },
   "toka/e2e/inspection-suppliers.spec.ts": {
-    "mtime": 1790483809.6015713,
-    "ast_hash": "c737998bf14fa6ac7a7ed675b0bf7444",
+    "mtime": 1790870868.2555046,
+    "ast_hash": "61b54bee8afd084b28f86cc6a06b312b",
     "semantic_hash": ""
   },
   "toka/src/shared/components/inspection/InspectionScheduleForm.tsx": {
@@ -16102,6 +16102,21 @@
   "toka/src/apps/portal/services/portal-content.ts": {
     "mtime": 1790862970.301138,
     "ast_hash": "ad565a7606bfb7bf15d4b2002e39bda8",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useVisualViewportInset.test.tsx": {
+    "mtime": 1790870495.3204968,
+    "ast_hash": "caf7287182cf1f6db0d9b53c8df52e12",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useVisualViewportInset.ts": {
+    "mtime": 1790871050.1435137,
+    "ast_hash": "f52753b8377b7ad6b64db1607bed5b8d",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/ui/searchable-select.test.tsx": {
+    "mtime": 1790871154.7834342,
+    "ast_hash": "9f0393e5a730266d4dddba550e8bac62",
     "semantic_hash": ""
   }
 }
