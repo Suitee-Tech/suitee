@@ -379,9 +379,10 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     if (!isCurrent()) return;
     toast.success("Negócio criado com sucesso!");
     if (participationWarning) {
-     // O negócio existe, mas sem rateio de comissão: o pipeline financeiro adia
-     // a materialização. O operador precisa configurar antes de assinar.
-     toast.warning("Negócio criado sem rateio de comissão", { description: participationWarning });
+     // O negócio SEMPRE nasce com rateio (fecha 100%), mas quando a
+     // configuração de comissão não pôde ser aplicada a comissão fica retida na
+     // imobiliária: o operador precisa revisar antes de assinar.
+     toast.warning("Revise o rateio de comissão deste negócio", { description: participationWarning });
     }
    } catch (error: any) {
     if (!isCurrent()) return;

@@ -64,7 +64,7 @@ describe("buildDealBrokerParticipations", () => {
     ]);
   });
 
-  it("cria o negócio sem rateio quando o tenant não tem regras de papel", () => {
+  it("sem configuração de papéis, retém a comissão na imobiliária em vez de nascer sem rateio", () => {
     const { participations, warning } = buildDealBrokerParticipations({
       dealType: "SALE",
       capturingBrokers: [{ id: JAQUELINE, role: "captador" }],
@@ -72,8 +72,8 @@ describe("buildDealBrokerParticipations", () => {
       rolePercentages: {},
     });
 
-    expect(participations).toEqual([]);
-    expect(warning).toMatch(/regras de comissão por papel/i);
+    expect(participations).toEqual([{ broker_id: "", role: "imobiliaria", percentage: 100 }]);
+    expect(warning).toMatch(/Configurações › Comissões/);
   });
 
   it("usa o responsável pelo negócio como fechamento quando o lead não tem corretor", () => {
@@ -99,7 +99,7 @@ describe("buildDealBrokerParticipations", () => {
     expect(participations).toEqual([{ broker_id: "", role: "imobiliaria", percentage: 100 }]);
   });
 
-  it("recusa rateio cuja soma de papéis passa de 100%", () => {
+  it("com soma de papéis acima de 100%, retém tudo na imobiliária e avisa", () => {
     const { participations, warning } = buildDealBrokerParticipations({
       dealType: "SALE",
       capturingBrokers: [{ id: JAQUELINE, role: "captador" }],
@@ -107,7 +107,7 @@ describe("buildDealBrokerParticipations", () => {
       rolePercentages: { ...TENANT_RULES, captador: 80, fechamento: 60 },
     });
 
-    expect(participations).toEqual([]);
+    expect(participations).toEqual([{ broker_id: "", role: "imobiliaria", percentage: 100 }]);
     expect(warning).toMatch(/passa de 100%/);
   });
 
@@ -135,6 +135,17 @@ describe("buildDealBrokerParticipations", () => {
       { broker_id: "a", role: "captador", percentage: 75 },
       { broker_id: "b", role: "captador", percentage: 25 },
     ]);
+  });
+
+  it("locação sem captador cadastrado também nasce com rateio (retenção da imobiliária)", () => {
+    const { participations, warning } = buildDealBrokerParticipations({
+      dealType: "RENT",
+      capturingBrokers: [],
+      rolePercentages: TENANT_RULES,
+    });
+
+    expect(participations).toEqual([{ broker_id: "", role: "imobiliaria", percentage: 100 }]);
+    expect(warning).toMatch(/captação/i);
   });
 
   it("fecha a soma em 100% quando o rateio não divide exato", () => {

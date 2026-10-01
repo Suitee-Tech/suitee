@@ -12,14 +12,19 @@
  * a um corretor, sem retenção da imobiliária, e as cobranças de venda nasciam
  * com o pool de comissão inteiro devido a ele.
  *
- * Regra atual:
+ * Regra atual (SEMPRE fecha 100%, e um negócio nunca nasce sem rateio):
+ *  - VENDA: cada papel com corretor conhecido recebe o percentual configurado
+ *    em Configurações › Comissões (o corretor de captação do imóvel para
+ *    captador/co-captador/visitador/atendente; o corretor do atendimento, ou o
+ *    responsável, para fechamento). O que não tem corretor identificado fica
+ *    com a imobiliária, como receita retida — mesma leitura da própria tela de
+ *    configuração ("os papéis somam X%; o restante é atribuído à imobiliária").
  *  - LOCAÇÃO: mantém o comportamento anterior (rateio do pool entre os
- *    captadores do imóvel);
- *  - VENDA: papéis com corretor conhecido recebem o percentual da regra do
- *    tenant; o que não tem corretor (ou o que sobra da regra da imobiliária)
- *    fica com a imobiliária, explicitamente. Sem regra de papel configurada, o
- *    negócio é criado SEM rateio (o pipeline financeiro adia a materialização)
- *    em vez de inventar 100% para um corretor.
+ *    captadores do imóvel); sem captador, a comissão fica retida na
+ *    imobiliária.
+ *  - Configuração indisponível ou impossível (soma dos papéis acima de 100%):
+ *    a comissão é retida integralmente pela imobiliária, com aviso ao operador
+ *    — nunca sobra para um corretor sem regra que o ampare.
  */
 
 export type DealParticipationRole =
@@ -79,6 +84,9 @@ const BROKER_ROLES: DealParticipationRole[] = [
 
 const TOLERANCE = 0.02;
 
+/** Retenção integral: usada quando não há como distribuir com segurança. */
+const AGENCY_ONLY: DealBrokerParticipation = { broker_id: "", role: "imobiliaria", percentage: 100 };
+
 const cleanId = (value?: string | null): string => (value ?? "").trim();
 
 const isRole = (value?: string | null): value is DealParticipationRole =>
@@ -95,16 +103,27 @@ export function buildDealBrokerParticipations(
   const capturingBrokers = (input.capturingBrokers ?? []).filter((broker) => cleanId(broker.id));
 
   if (input.dealType === "RENT") {
-    return { participations: buildRentalParticipations(capturingBrokers) };
+    const participations = buildRentalParticipations(capturingBrokers);
+    if (participations.length > 0) return { participations };
+    // Locação sem captador cadastrado: a comissão fica retida na imobiliária em
+    // vez de o negócio nascer sem rateio.
+    return {
+      participations: [AGENCY_ONLY],
+      warning:
+        "Nenhum corretor de captação vinculado ao imóvel: a comissão ficou retida na imobiliária. Ajuste a captação ou o rateio do negócio antes de assinar.",
+    };
   }
 
   const rules = input.rolePercentages ?? {};
   const hasBrokerRule = BROKER_ROLES.some((role) => positive(rules[role]) > 0);
   if (!hasBrokerRule) {
+    // Configuração indisponível (leitura falhou ou papéis todos zerados): a
+    // comissão fica retida na imobiliária e o operador é avisado. O rateio
+    // existe e fecha 100% — o negócio nunca nasce sem distribuição.
     return {
-      participations: [],
+      participations: [AGENCY_ONLY],
       warning:
-        "Sem regras de comissão por papel configuradas. Defina a distribuição em Comissões por papel e no rateio do negócio antes de assinar — o negócio foi criado sem rateio para não pagar a comissão inteira a um corretor.",
+        "Não foi possível carregar a distribuição de comissão de Configurações › Comissões: a comissão ficou retida na imobiliária. Revise o rateio do negócio antes de assinar.",
     };
   }
 
@@ -132,10 +151,12 @@ export function buildDealBrokerParticipations(
 
   const brokerSum = rows.reduce((sum, row) => sum + row.percentage, 0);
   if (brokerSum > 100 + TOLERANCE) {
+    // Configuração impossível: nenhum corretor recebe acima do configurado e a
+    // comissão fica retida até o operador corrigir os percentuais.
     return {
-      participations: [],
+      participations: [AGENCY_ONLY],
       warning:
-        "A soma das regras de comissão por papel passa de 100%. Revise Comissões por papel antes de assinar.",
+        "A soma das regras de comissão por papel passa de 100%: a comissão ficou retida na imobiliária. Revise Configurações › Comissões antes de assinar.",
     };
   }
 
