@@ -13,7 +13,6 @@
   "src/apps/portal/pages/PortalDealDetail.tsx :: arbitrary-font-size": 3,
   "src/apps/portal/pages/PortalFinance.tsx :: arbitrary-font-size": 2,
   "src/apps/portal/pages/PortalImoveis.tsx :: arbitrary-font-size": 4,
-  "src/apps/portal/pages/PortalImovelDetail.tsx :: arbitrary-font-size": 2,
   "src/apps/portal/pages/PortalInformeRendimentos.tsx :: arbitrary-font-size": 1,
   "src/apps/portal/pages/PortalLogin.tsx :: arbitrary-font-size": 1,
   "src/apps/portal/pages/PortalMessages.tsx :: arbitrary-font-size": 4,

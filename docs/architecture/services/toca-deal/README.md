@@ -25,6 +25,10 @@ Fonte: `toca-deal/internal/api/v1/routes/routes.go`.
 - Client portal (JWT role `cliente`):
   - `GET /api/v1/client-portal/deals/mine`
   - `GET /api/v1/client-portal/deals/:id`
+  - `GET /api/v1/client-portal/deals/:id/property` (imóvel DO negócio)
+  - `GET /api/v1/client-portal/deals/:id/properties` (sugestões ao cliente)
+  - `GET /api/v1/client-portal/deals/:id/recommendations`
+  - `GET /api/v1/client-portal/deals/:id/checklist` (+ `:itemId/download` e uploads)
   - `GET /api/v1/client-portal/proposals/mine`
   - `POST /api/v1/client-portal/proposals/:id/respond`
   - `POST /api/v1/client-portal/uploads/presign`
@@ -43,6 +47,14 @@ Fonte: `toca-deal/internal/api/v1/routes/routes.go`.
   - CRUD em `/api/v1/contract-templates` e `/api/v1/checklist-templates`
 - Documents:
   - CRUD, upload/download, versionamento e listagem por entidade em `/api/v1/documents`
+
+## Projeção de imóvel no portal do cliente
+
+Fonte: `internal/domain/portal/property_summary.go`, `internal/repositories/cross_postgres.go` (`propertySummaryColumns`, `propertySummaryQuery`).
+
+- Uma única projeção (`PropertySummary`) alimenta busca, recomendações e o imóvel do negócio: id, título, bairro/cidade/UF, preço pela finalidade (`price` + `listing_type`), quartos, suítes, banheiros, vagas, área total/útil, comodidades, descrição e galeria (`images[]` com legenda). O detalhe do portal não lê mais nomes de campo da ops (`media_images`, `thumbnail_url`, `sale_price`) — era isso que rendia placeholder e "Preço sob consulta".
+- **Privacidade como valor pretendido, não como CSS**: `portal.MaskPropertyPrivacy` zera `Address` (rua, número, CEP) nas leituras de VITRINE — `Search` (sugestões) e `ListRecommendations`. O cliente navega por bairro/cidade/UF; o endereço completo só sai no endpoint do imóvel do próprio negócio (`GetMyDealProperty`), onde ele já é parte e a visita está sendo combinada. A máscara fica no backend para a lista de sugestões não carregar o endereço até o navegador.
+- Cobertura: `internal/domain/portal/property_summary_test.go` (máscara zera só o endereço) e `toka/e2e/portal-deal-tracking.spec.ts` (galeria/contador/características/comodidades/descrição/preço e o endereço mascarado na vitrine).
 
 ## Eventos (RabbitMQ)
 
