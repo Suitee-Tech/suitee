@@ -7060,8 +7060,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/ClientContextDrawer.tsx": {
-    "mtime": 1790425595.5666063,
-    "ast_hash": "c2874fcff197f600ac15b94152753e8f",
+    "mtime": 1790875452.1988485,
+    "ast_hash": "f3724b9c963358ad78ccf734a77b8ac4",
     "semantic_hash": ""
   },
   "toka/src/shared/components/CommissionDeductionsEditor.tsx": {
@@ -7910,8 +7910,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Calendar.tsx": {
-    "mtime": 1790867329.2314153,
-    "ast_hash": "18eaa3a62b567bb4e0e55c25965da139",
+    "mtime": 1790875495.8443503,
+    "ast_hash": "5bd22e56fcf329e9079217487c14d28a",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/CaptacoesPage.tsx": {
@@ -9470,8 +9470,8 @@
     "semantic_hash": ""
   },
   "docs/product/design/Suitee_Design_System_v1.md": {
-    "mtime": 1790871161.8746905,
-    "ast_hash": "146bbf1126194003e84676ce960e3d50",
+    "mtime": 1790875632.3752284,
+    "ast_hash": "b306bb07f88bae02a943896d87e8d6ef",
     "semantic_hash": ""
   },
   "docs/product/features/README.md": {
@@ -12850,8 +12850,8 @@
     "semantic_hash": ""
   },
   "toka/e2e/calendar-portal-ux.spec.ts": {
-    "mtime": 1790870860.137514,
-    "ast_hash": "69f7722043abc2315140762295194a1e",
+    "mtime": 1790875470.4899008,
+    "ast_hash": "e1cf863266cb2e4d4b1b48ba2a17a226",
     "semantic_hash": ""
   },
   "docs/reviews/2026-09-17-preparacao-local-release.md": {
@@ -16117,6 +16117,16 @@
   "toka/src/shared/ui/searchable-select.test.tsx": {
     "mtime": 1790871154.7834342,
     "ast_hash": "9f0393e5a730266d4dddba550e8bac62",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/deals/dealOptionLabel.test.ts": {
+    "mtime": 1790875375.3056092,
+    "ast_hash": "6846585a20c592cf71c129466a41e594",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/deals/dealOptionLabel.ts": {
+    "mtime": 1790875375.3052812,
+    "ast_hash": "fe35855bd62a2e43e04247da618a3432",
     "semantic_hash": ""
   }
 }

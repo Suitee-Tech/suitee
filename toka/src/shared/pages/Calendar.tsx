@@ -73,6 +73,7 @@ import {
   CommandSeparator,
 } from "../ui/command";
 import { PropertyPicker } from "../components/PropertyPicker";
+import { dealOptionLabel } from "../lib/deals/dealOptionLabel";
 import { leadService, ApiLead } from "../services/lead.service";
 import { propertyService } from "../services/property.service";
 import { dealService, DealDTO } from "../services/deal.service";
@@ -1168,7 +1169,11 @@ function EventDetail({
               Negócio
             </p>
             <p className="text-sm font-bold text-foreground truncate">
-              {deal.display_id || deal.id} • {deal.type}
+              {dealOptionLabel({
+                deal,
+                propertyTitle: property?.title,
+                customerName: lead?.name,
+              }).full}
             </p>
           </div>
         ) : null}
@@ -1326,12 +1331,9 @@ function EventForm({
       dealService
         .getAll()
         .then((data) => {
-          const deals = data.data.data || [];
+          const deals: DealDTO[] = data.data.data || [];
           const term = searchDealTerm.toLowerCase();
-          const filtered = deals.filter(
-            (d: any) =>
-              d.display_id?.toLowerCase().includes(term) || d.type.toLowerCase().includes(term),
-          );
+          const filtered = deals.filter((d) => dealLabelFor(d).searchText.includes(term));
           setSuggestedDeals(filtered);
         })
         .catch((err) => console.error("Error searching deals:", err))
@@ -1392,10 +1394,28 @@ function EventForm({
     }
   };
 
+  // O rótulo do negócio é montado com dados identificáveis (imóvel, cliente,
+  // tipo, valor, etapa) — antes o dropdown mostrava `display_id || id`, ou seja
+  // um UUID, quando o negócio não tinha display_id.
+  const dealLabelContext = (deal: DealDTO) => {
+    const property = properties.find((p: any) => p.id === deal.property_id);
+    const customer = leads.find(
+      (l: any) => l.id === deal.customer_id || (deal.lead_id && l.id === deal.lead_id),
+    );
+    const owner = leads.find((l: any) => l.id === deal.owner_id);
+    return {
+      propertyTitle: (property as any)?.title || "",
+      customerName: (customer as any)?.name || "",
+      ownerName: (owner as any)?.name || "",
+    };
+  };
+
+  const dealLabelFor = (deal: DealDTO) => dealOptionLabel({ deal, ...dealLabelContext(deal) });
+
   const selectedLeadLabel = selectedLead?.name || form.client || "";
 
   const selectedDealLabel = selectedDeal
-    ? `${selectedDeal.display_id || selectedDeal.id} • ${selectedDeal.type}`
+    ? dealLabelFor(selectedDeal).full
     : form.contractId
       ? form.contractId
       : "";
@@ -1727,17 +1747,24 @@ function EventForm({
                         <Loader2 className="w-4 h-4 animate-spin" /> Buscando...
                       </div>
                     ) : (
-                      suggestedDeals.map((d) => (
-                        <CommandItem
-                          key={d.id}
-                          value={`${d.display_id || d.id}`}
-                          onSelect={() => handleSelectDeal(d)}
-                          className="cursor-pointer"
-                        >
-                          <span className="truncate">{d.display_id || d.id}</span>
-                          <span className="ml-auto text-xs text-muted-foreground">{d.type}</span>
-                        </CommandItem>
-                      ))
+                      suggestedDeals.map((d) => {
+                        const label = dealLabelFor(d);
+                        return (
+                          <CommandItem
+                            key={d.id}
+                            value={label.full}
+                            onSelect={() => handleSelectDeal(d)}
+                            className="cursor-pointer"
+                          >
+                            <div className="flex min-w-0 flex-col">
+                              <span className="truncate font-medium">{label.title}</span>
+                              <span className="truncate text-xs text-muted-foreground">
+                                {label.detail}
+                              </span>
+                            </div>
+                          </CommandItem>
+                        );
+                      })
                     )}
                   </CommandGroup>
                   {selectedDealLabel ? (

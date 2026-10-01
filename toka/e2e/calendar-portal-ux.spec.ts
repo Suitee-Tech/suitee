@@ -29,6 +29,21 @@ const longProperty = {
   owners: [],
 };
 
+// Negócio SEM display_id: era exatamente o caso em que o dropdown mostrava o
+// UUID cru em vez de algo identificável para um humano.
+const longDeal = {
+  id: '3fb8df23-d5b7-4c5c-a0ac-d0fe3459de87',
+  type: 'SALE',
+  status: 'CONTRACT',
+  value: 1400000,
+  property_id: 'property-long',
+  customer_id: 'lead-qa',
+  owner_id: 'owner-qa',
+  broker_id: 'fake-user-id',
+  created_at: '2026-10-01T03:42:03Z',
+  updated_at: '2026-10-01T03:42:03Z',
+};
+
 const overviewLead = {
   id: 'lead-qa', name: 'Cliente QA', has_preferences: true,
   recommended_property_id: 'property-qa', recommended_property: {
@@ -54,6 +69,8 @@ async function seed(page: Page) {
     if (path === '/settings/preferences') data = { last_company_id: null, consent: { terms_version: '1.0' } };
     if (path === '/appointments') data = [appointment];
     if (path === '/properties') data = [longProperty];
+    if (path === '/deals') data = [longDeal];
+    if (path === '/leads') data = [{ id: 'lead-qa', name: 'João Neto', role: 'buyer', is_client: true }];
     if (path === '/client-portal/overview') data = [overviewLead];
     if (path === '/client-errors') { await route.fulfill({ status: 204 }); return; }
     // Unknown reads get an explicit empty fixture; unknown writes remain denied
@@ -149,6 +166,28 @@ for (const viewport of [{ name: 'desktop', width: 1280, height: 900 }, { name: '
       expect(box).not.toBeNull();
       expect(dialogBox).not.toBeNull();
       expect(box!.x + box!.width).toBeLessThanOrEqual(dialogBox!.x + dialogBox!.width + 1);
+      expect(errors).toEqual([]);
+    });
+
+    test('agenda: dropdown de negócio identifica o negócio em vez de mostrar o UUID', async ({ page }) => {
+      const errors = await seed(page);
+      await page.goto('/agenda');
+      await page.getByRole('button', { name: 'Novo', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Novo compromisso' });
+      const dealField = dialog.getByLabel('Negócio (opcional)', { exact: true });
+      await dealField.click();
+
+      const option = page.getByRole('option').filter({ hasText: 'Casa Vitória Régia' });
+      await expect(option).toBeVisible();
+      await expect(option).toContainText('Venda');
+      await expect(option).toContainText(/R\$\s*1\.400\.000/);
+      await expect(option).toContainText('João Neto');
+      // O identificador cru do negócio não é rótulo para humano.
+      await expect(option).not.toContainText('3fb8df23');
+
+      await option.click();
+      await expect(dealField).toContainText('Casa Vitória Régia');
+      await expect(dealField).not.toContainText('3fb8df23');
       expect(errors).toEqual([]);
     });
 
