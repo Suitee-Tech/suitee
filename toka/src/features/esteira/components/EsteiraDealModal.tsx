@@ -26,6 +26,8 @@ import { getStageMetaByLabel } from "../../../shared/deals/dealStages";
 import { useQueryClient } from "@tanstack/react-query";
 import { dealQueryKey } from "../../../shared/deals/queries";
 import { moveDealErrorMessage } from "../utils/moveDealError";
+import { buildDealBrokerParticipations } from "../utils/dealBrokerParticipations";
+import { commissionRulesService } from "../../../shared/services/commissionRules.service";
 import type { CreateDealDTO, CreatePartyDTO, DealDTO } from "../../../shared/services/deal.service";
 
 interface EsteiraDealModalProps {
@@ -127,6 +129,34 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
  const watchClient = watch("client");
  const watchProperty = watch("property");
+
+ // Regras de comissão por papel do tenant: definem o rateio inicial de uma
+ // VENDA (captador / fechamento / imobiliária). Sem elas, o negócio nasce sem
+ // rateio e o pipeline financeiro adia a materialização, em vez de dar 100% da
+ // comissão ao captador — o defeito que originou este fluxo.
+ const [rolePercentages, setRolePercentages] = useState<Record<string, number>>({});
+ useEffect(() => {
+  if (!open || dealToEdit) return;
+  let cancelled = false;
+  commissionRulesService
+   .get()
+   .then((rules) => {
+    if (cancelled) return;
+    const map: Record<string, number> = {};
+    (rules || []).forEach((rule) => {
+     map[rule.role] = rule.default_percentage;
+    });
+    setRolePercentages(map);
+   })
+   .catch(() => {
+    // Leitura que falhou não vira percentual inventado: o negócio é criado sem
+    // rateio e o operador é avisado para configurá-lo antes de assinar.
+    if (!cancelled) setRolePercentages({});
+   });
+  return () => {
+   cancelled = true;
+  };
+ }, [open, dealToEdit]);
 
  // Detecta deal ativo duplicado (mesmo lead — como customer OU owner — para a
  // mesma propriedade). Não bloqueia o submit; apenas avisa.
@@ -295,16 +325,20 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     return;
    }
    const ownerLead = ownerId ? leads.find((l) => l.id === ownerId) : undefined;
-   const capturingBrokers = (property.capturingBrokers ?? []).filter((b) => !!b.id);
-   const informedTotal = capturingBrokers.reduce((sum, broker) => sum + Math.max(0, broker.commissionPct ?? 0), 0);
-   const brokerParticipations = capturingBrokers.map((broker) => ({
-    broker_id: broker.id,
-    role: broker.role as "captador" | "co_captador" | "visitador" | "atendente" | "fechamento" | "imobiliaria",
-    percentage:
-     informedTotal > 0
-      ? (Math.max(0, broker.commissionPct ?? 0) * 100) / informedTotal
-      : 100 / capturingBrokers.length,
-   }));
+   // Rateio inicial do negócio. VENDA segue as regras por papel do tenant
+   // (captador / fechamento / imobiliária); LOCAÇÃO mantém o rateio entre os
+   // captadores do imóvel. Um imóvel com um único captador sem percentual
+   // informado NÃO pode mais gerar `captador 100%` numa venda: a comissão
+   // inteira ia para um corretor, sem retenção, e ficava congelada assim na
+   // assinatura. Ver features/esteira/utils/dealBrokerParticipations.ts.
+   const { participations: brokerParticipations, warning: participationWarning } =
+    buildDealBrokerParticipations({
+     dealType: data.type === "Venda" ? "SALE" : "RENT",
+     capturingBrokers: property.capturingBrokers,
+     closingBrokerId: (client as { assigned_broker_id?: string }).assigned_broker_id,
+     responsibleBrokerId: userId,
+     rolePercentages,
+    });
    const dto: CreateDealDTO = {
     type: data.type === "Venda" ? "SALE" : "RENT",
     property_id: property.id,
@@ -344,6 +378,11 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     await createDeal(dto);
     if (!isCurrent()) return;
     toast.success("Negócio criado com sucesso!");
+    if (participationWarning) {
+     // O negócio existe, mas sem rateio de comissão: o pipeline financeiro adia
+     // a materialização. O operador precisa configurar antes de assinar.
+     toast.warning("Negócio criado sem rateio de comissão", { description: participationWarning });
+    }
    } catch (error: any) {
     if (!isCurrent()) return;
     console.error("Erro ao criar negócio:", error);
