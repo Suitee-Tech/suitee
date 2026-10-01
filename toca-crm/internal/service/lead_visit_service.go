@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/domain"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
@@ -84,10 +85,7 @@ func visitDetails(date, start string, extras []VisitDetails) (VisitDetails, erro
 	if len(extras) > 0 {
 		details = extras[0]
 	}
-	location, err := time.LoadLocation("America/Sao_Paulo")
-	if err != nil {
-		return details, err
-	}
+	location := timeutil.Location()
 	begins, err := time.ParseInLocation("2006-01-02 15:04", date+" "+start, location)
 	if err != nil || !begins.After(time.Now()) {
 		return details, ErrVisitInvalid

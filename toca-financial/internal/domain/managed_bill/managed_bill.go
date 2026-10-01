@@ -1,6 +1,8 @@
 package managed_bill
 
 import (
+	"github.com/oginoino/toca/pkg/timeutil"
+
 	"errors"
 	"fmt"
 	"strings"
@@ -166,7 +168,7 @@ func NewReserved(in NewReservedInput) (*ManagedBill, error) {
 		PropertyID: strings.TrimSpace(in.PropertyID), OwnerID: strings.TrimSpace(in.OwnerID),
 		Component: strings.TrimSpace(in.Component), Creditor: strings.TrimSpace(in.Creditor),
 		Description: strings.TrimSpace(in.Description), AmountCents: in.AmountCents,
-		DueDate: dateOnlyUTC(in.DueDate), CompetenceMonth: strings.TrimSpace(in.CompetenceMonth),
+		DueDate: civilDate(in.DueDate), CompetenceMonth: strings.TrimSpace(in.CompetenceMonth),
 		Status: StatusReserved, Version: 1, ReservedBy: strings.TrimSpace(in.ReservedBy), ReservedAt: now,
 		Evidence: append([]Evidence(nil), in.Evidence...), CreatedAt: now, UpdatedAt: now,
 	}
@@ -408,7 +410,7 @@ func (b *ManagedBill) SameEconomicIdentity(other *ManagedBill) bool {
 		b.SourceChargeItemID == other.SourceChargeItemID && b.ContractID == other.ContractID &&
 		b.PropertyID == other.PropertyID && b.OwnerID == other.OwnerID && b.Component == other.Component &&
 		b.Creditor == other.Creditor && b.Description == other.Description && b.AmountCents == other.AmountCents &&
-		b.CompetenceMonth == other.CompetenceMonth && dateOnlyUTC(b.DueDate).Equal(dateOnlyUTC(other.DueDate))
+		b.CompetenceMonth == other.CompetenceMonth && civilDate(b.DueDate).Equal(civilDate(other.DueDate))
 }
 
 func normalizedTime(at time.Time) time.Time {
@@ -421,9 +423,11 @@ func normalizedTime(at time.Time) time.Time {
 	return at.UTC().Truncate(time.Microsecond)
 }
 
-func dateOnlyUTC(value time.Time) time.Time {
-	year, month, day := value.Date()
-	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+// civilDate normaliza para a meia-noite do DIA CIVIL no fuso configurado (ver
+// o mesmo helper no repositório: `.UTC()` antes de ler os componentes deslocava
+// o vencimento para o dia seguinte).
+func civilDate(value time.Time) time.Time {
+	return timeutil.StartOfDay(value)
 }
 
 func validCompetenceMonth(value string) bool {
