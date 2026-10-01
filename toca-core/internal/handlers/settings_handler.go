@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	service "github.com/oginoino/toca-core/internal/services"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
@@ -44,6 +45,27 @@ func (h *SettingsHandler) GetCompanySettings(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
+// GetTenantTimezoneInternal devolve o fuso configurado da imobiliária para os
+// serviços de fluxo (financeiro, negócios, agenda) montarem dias civis.
+//
+// Rota INTERNA: chega com a credencial de serviço e sem JWT de usuário (o fluxo
+// não tem usuário na ponta — consumidor de evento, job, chamada serviço-a-
+// serviço). O tenant vem da credencial/allowlist via
+// auth.ResolveTenantForInternalRequest, nunca de um JWT.
+func (h *SettingsHandler) GetTenantTimezoneInternal(c *gin.Context) {
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		return
+	}
+	timezone, err := h.settingsService.TenantTimezone(c.Request.Context(), tenantID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"tenant_id": tenantID, "timezone": timezone})
+}
+
 func (h *SettingsHandler) UpdateCompanySettings(c *gin.Context) {
 	tenantID := getTenantID(c)
 	var req settings.CompanySettings
@@ -51,6 +73,10 @@ func (h *SettingsHandler) UpdateCompanySettings(c *gin.Context) {
 		return
 	}
 	if err := h.settingsService.UpdateCompanySettings(c.Request.Context(), tenantID, &req); err != nil {
+		if errors.Is(err, service.ErrInvalidTimezone) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

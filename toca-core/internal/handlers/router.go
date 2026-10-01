@@ -146,6 +146,15 @@ func SetupRouter(
 			partnerships.GET("/:id/shared-portfolio", pkgAuth.RequirePermission(permissionAdapter, "shared_content:read"), partnershipHandler.SharedPortfolio)
 		}
 
+		// Rotas INTERNAS (serviço-a-serviço): chegam com a credencial interna e
+		// sem JWT de usuário — é o caso dos fluxos que montam dias civis
+		// (financeiro, negócios, agenda) sem usuário na ponta.
+		coreInternal := v1.Group("/core/internal")
+		coreInternal.Use(pkgAuth.RequireInternalKey())
+		{
+			coreInternal.GET("/tenant-settings", settingsHandler.GetTenantTimezoneInternal)
+		}
+
 		companySettings := v1.Group("/company-settings")
 		{
 			// P0/A1 — as leituras que expõem SEGREDO ou o MAPA DE AUTORIZAÇÃO

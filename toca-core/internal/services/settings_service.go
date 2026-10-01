@@ -13,6 +13,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	"github.com/oginoino/toca/pkg/audit"
@@ -78,8 +79,48 @@ func (s *SettingsService) GetCompanySettings(ctx context.Context, tenantID strin
 	return result, nil
 }
 
+// DefaultTimezone é o fuso padrão do produto (Brasília, GMT-3) — o mesmo de
+// pkg/timeutil. Duplicado de propósito: o core não deve depender do runtime dos
+// serviços de fluxo para responder o fuso do tenant.
+const DefaultTimezone = "America/Sao_Paulo"
+
+// ErrInvalidTimezone recusa um fuso que o sistema operacional não conhece: sem
+// essa validação o valor inválido seria aceito, o serviço cairia no padrão em
+// silêncio e o operador acharia que configurou.
+var ErrInvalidTimezone = errors.New("invalid timezone")
+
+func normalizeTimezone(value string) (string, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return "", nil
+	}
+	if _, err := time.LoadLocation(trimmed); err != nil {
+		return "", fmt.Errorf("%w: %q", ErrInvalidTimezone, trimmed)
+	}
+	return trimmed, nil
+}
+
+// TenantTimezone devolve o fuso configurado da imobiliária, com o padrão do
+// produto quando não houver configuração. Consumido pela rota interna que os
+// serviços de fluxo usam para montar dias civis.
+func (s *SettingsService) TenantTimezone(ctx context.Context, tenantID string) (string, error) {
+	company, err := s.GetCompanySettings(ctx, tenantID)
+	if err != nil {
+		return DefaultTimezone, err
+	}
+	if company != nil && strings.TrimSpace(company.Timezone) != "" {
+		return strings.TrimSpace(company.Timezone), nil
+	}
+	return DefaultTimezone, nil
+}
+
 func (s *SettingsService) UpdateCompanySettings(ctx context.Context, tenantID string, req *settings.CompanySettings) error {
 	req.TenantID = tenantID
+	normalized, err := normalizeTimezone(req.Timezone)
+	if err != nil {
+		return err
+	}
+	req.Timezone = normalized
 	if idStr, ok := req.ID.(string); ok && idStr == "" {
 		req.ID = nil
 	}

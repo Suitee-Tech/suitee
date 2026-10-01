@@ -309,7 +309,8 @@ func (s *DealService) GetMyDealAppointments(ctx context.Context, accountID, emai
 	}
 	for _, a := range appointments {
 		if a != nil {
-			a.CanManage = portalAppointmentOwned(foundDeal, a, accountID, email) && portalAppointmentEditable(a)
+			a.CanManage = portalAppointmentOwned(foundDeal, a, accountID, email) &&
+				portalAppointmentEditableIn(timeutil.LocationForTenant(ctx, foundDeal.TenantID), a)
 		}
 	}
 	return appointments, nil
@@ -790,9 +791,9 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 	if strings.TrimSpace(req.Date) == "" || strings.TrimSpace(req.Time) == "" || strings.TrimSpace(req.EndTime) == "" {
 		return nil, errors.New("date, time and end_time are required")
 	}
-	// Fuso configurado do produto (padrão Brasília): a data/hora do agendamento
-	// é um dia civil local, não UTC.
-	location := timeutil.Location()
+	// Fuso configurado pela imobiliária (Configurações → "Fuso horário"): a
+	// data/hora do agendamento é um dia civil local, não UTC.
+	location := timeutil.LocationForTenant(ctx, foundDeal.TenantID)
 	start, err := time.ParseInLocation("2006-01-02 15:04", req.Date+" "+req.Time, location)
 	if err != nil || !start.After(time.Now()) {
 		return nil, clients.ErrCalendarInvalid

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -20,6 +21,13 @@ import (
 // tzdata vai embarcada no binário, então fusos com horário de verão funcionam.
 func FinancialDayLocation() *time.Location {
 	return timeutil.Location()
+}
+
+// FinancialDayLocationFor devolve o fuso aplicável ao tenant da requisição: o
+// que ele configurou (Configurações → "Fuso horário"), com o padrão do produto
+// como fallback. É o que faz o campo da tela mandar no dia civil dos relatórios.
+func FinancialDayLocationFor(ctx context.Context, tenantID string) *time.Location {
+	return timeutil.LocationForTenant(ctx, tenantID)
 }
 
 var errInvertedRange = errors.New("'to' must be >= 'from'")

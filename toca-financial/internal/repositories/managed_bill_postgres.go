@@ -35,7 +35,7 @@ func (r *managedBillPostgresRepository) Create(ctx context.Context, bill *manage
 
 	// PostgreSQL DATE is the canonical representation. Normalizing before the
 	// insert also keeps an idempotent retry comparable with a reloaded row.
-	bill.DueDate = civilDate(bill.DueDate)
+	bill.DueDate = civilDateIn(timeutil.LocationForTenant(ctx, bill.TenantID), bill.DueDate)
 	query := `
 		INSERT INTO financial.managed_bills (
 			id, tenant_id, source_transfer_id, source_charge_id, charge_item_id,
@@ -474,6 +474,12 @@ func encodeManagedBillDocuments(bill *managed_bill.ManagedBill) ([]byte, []byte,
 // nome é intencional — quem ler o código não deve reintroduzir o `.UTC()`.
 func civilDate(value time.Time) time.Time {
 	return timeutil.StartOfDay(value)
+}
+
+// civilDateIn é a variante por tenant: o vencimento é um dia civil no fuso da
+// imobiliária, não no fuso do processo.
+func civilDateIn(loc *time.Location, value time.Time) time.Time {
+	return timeutil.StartOfDayIn(loc, value)
 }
 
 func nullIfBlank(value string) any {

@@ -20,6 +20,7 @@
 package timeutil
 
 import (
+	"context"
 	"os"
 	"strconv"
 	"strings"
@@ -150,4 +151,169 @@ func pad2(value int) string {
 		return "0" + strconv.Itoa(value)
 	}
 	return strconv.Itoa(value)
+}
+
+// ── Fuso por tenant ──────────────────────────────────────────────────────────
+//
+// O fuso configurado na imobiliária (Configurações → Geral → "Fuso horário")
+// manda nos fluxos: cada serviço registra no boot um resolvedor que lê esse
+// valor (tipicamente do toca-core) e o timeutil o aplica por requisição.
+//
+// Precedência, da mais forte para a mais fraca:
+//
+//  1. fuso já carregado no CONTEXTO (WithLocation) — quem resolveu antes não
+//     paga outra consulta;
+//  2. fuso do tenant, pelo resolvedor registrado (com cache);
+//  3. fuso do ambiente (APP_TIMEZONE, padrão Brasília).
+//
+// Sem resolvedor registrado (testes, workers simples) cai no ambiente — nunca
+// quebra, e o pior caso é o padrão Brasília, que já é o comportamento correto
+// para a operação brasileira.
+
+// TenantResolver resolve o fuso configurado de um tenant. O segundo retorno diz
+// se o tenant tem configuração própria; `false` faz o timeutil usar o padrão do
+// ambiente.
+type TenantResolver func(ctx context.Context, tenantID string) (*time.Location, bool)
+
+type ctxLocationKey struct{}
+
+var (
+	tenantResolverMu sync.RWMutex
+	tenantResolver   TenantResolver
+
+	tenantCacheMu sync.RWMutex
+	tenantCache   = map[string]tenantCacheEntry{}
+)
+
+// tenantCacheTTL é a validade do fuso por tenant na memória do processo. O valor
+// muda raramente (é configuração), então 5 minutos evitam uma consulta por query
+// sem deixar a mudança do operador "presa" por muito tempo.
+const tenantCacheTTL = 5 * time.Minute
+
+type tenantCacheEntry struct {
+	location *time.Location
+	found    bool
+	expires  time.Time
+}
+
+// SetTenantResolver registra o resolvedor por tenant (chamado no boot de cada
+// serviço). Passar nil volta ao comportamento só-ambiente.
+func SetTenantResolver(resolver TenantResolver) {
+	tenantResolverMu.Lock()
+	tenantResolver = resolver
+	tenantResolverMu.Unlock()
+	ResetTenantCache()
+}
+
+// ResetTenantCache limpa o cache de fusos por tenant (testes e troca de
+// configuração).
+func ResetTenantCache() {
+	tenantCacheMu.Lock()
+	tenantCache = map[string]tenantCacheEntry{}
+	tenantCacheMu.Unlock()
+}
+
+// WithLocation carrega o fuso já resolvido no contexto.
+func WithLocation(ctx context.Context, loc *time.Location) context.Context {
+	if loc == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, ctxLocationKey{}, loc)
+}
+
+// LocationFromCtx devolve o fuso carregado no contexto, se houver.
+func LocationFromCtx(ctx context.Context) (*time.Location, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	loc, ok := ctx.Value(ctxLocationKey{}).(*time.Location)
+	return loc, ok && loc != nil
+}
+
+// LocationForTenant resolve o fuso aplicável ao tenant (ver precedência no
+// comentário do bloco acima).
+func LocationForTenant(ctx context.Context, tenantID string) *time.Location {
+	if loc, ok := LocationFromCtx(ctx); ok {
+		return loc
+	}
+	if loc, ok := resolveTenantLocation(ctx, tenantID); ok {
+		return loc
+	}
+	return Location()
+}
+
+// TimezoneNameForTenant devolve o nome IANA do fuso aplicável ao tenant, no
+// formato aceito pelo `AT TIME ZONE` do Postgres.
+func TimezoneNameForTenant(ctx context.Context, tenantID string) string {
+	if loc, ok := LocationFromCtx(ctx); ok {
+		return renderLocationName(loc)
+	}
+	if loc, ok := resolveTenantLocation(ctx, tenantID); ok {
+		return renderLocationName(loc)
+	}
+	return TimezoneName()
+}
+
+func resolveTenantLocation(ctx context.Context, tenantID string) (*time.Location, bool) {
+	tenantID = strings.TrimSpace(tenantID)
+	if tenantID == "" {
+		return nil, false
+	}
+	tenantResolverMu.RLock()
+	resolver := tenantResolver
+	tenantResolverMu.RUnlock()
+	if resolver == nil {
+		return nil, false
+	}
+
+	tenantCacheMu.RLock()
+	entry, cached := tenantCache[tenantID]
+	tenantCacheMu.RUnlock()
+	if cached && time.Now().Before(entry.expires) {
+		return entry.location, entry.found
+	}
+
+	loc, found := resolver(ctx, tenantID)
+	if loc == nil {
+		found = false
+	}
+	tenantCacheMu.Lock()
+	tenantCache[tenantID] = tenantCacheEntry{location: loc, found: found, expires: time.Now().Add(tenantCacheTTL)}
+	tenantCacheMu.Unlock()
+	return loc, found
+}
+
+// renderLocationName devolve o nome a usar em SQL. Zonas fixas criadas por
+// deslocamento (FixedZone) não têm nome IANA: nesse caso devolvemos o
+// deslocamento no formato aceito pelo Postgres ("-03:00").
+func renderLocationName(loc *time.Location) string {
+	if loc == nil {
+		return TimezoneName()
+	}
+	name := loc.String()
+	if name == "UTC" || name == "Local" {
+		return name
+	}
+	if strings.Contains(name, "/") || name == DefaultTimezone {
+		return name
+	}
+	_, offset := time.Now().In(loc).Zone()
+	return offsetZoneName(offset / 60)
+}
+
+// StartOfDayIn devolve a meia-noite do dia civil do instante NO fuso informado.
+func StartOfDayIn(loc *time.Location, t time.Time) time.Time {
+	if loc == nil {
+		loc = Location()
+	}
+	local := t.In(loc)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+}
+
+// ParseDateOnlyIn interpreta "2006-01-02" no fuso informado.
+func ParseDateOnlyIn(loc *time.Location, value string) (time.Time, error) {
+	if loc == nil {
+		loc = Location()
+	}
+	return time.ParseInLocation("2006-01-02", strings.TrimSpace(value), loc)
 }
