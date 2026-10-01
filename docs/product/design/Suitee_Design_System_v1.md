@@ -142,6 +142,31 @@ Componente base com CVA (class-variance-authority). Suporta composição via `as
 
 **Sizes:** `default` (h-10 px-4) · `sm` (h-9 px-3) · `lg` (h-11 px-8) · `icon` (h-10 w-10)
 
+### Ação que coleta dados × confirmação crítica (regra vinculante)
+
+Uma única superfície para **formulário** e uma única para **confirmação**. A mesma
+ação não pode aparecer com duas UX no produto (ex.: baixa abrindo AlertDialog em
+uma tela e painel em outra).
+
+| Situação | Superfície obrigatória |
+|---|---|
+| Coleta qualquer dado (valor, data, método, destino, comprovante, motivo, observação) — inclusive baixa de cobrança, baixa de lançamento, comprovante de ordem de pagamento e repasse | **Painel lateral direito padrão** |
+| Confirmação de ação crítica/destrutiva **sem** coleta de dados (cancelar, estornar, aprovar em lote, excluir) | `ConfirmDialog` / `AlertDialog` |
+
+- Painel padrão: `toka/src/shared/components/finance/FinancialActionPanel.tsx`
+  (shell: cabeçalho com ícone/título/subtítulo, corpo rolável em `PanelSection`,
+  rodapé fixo com Cancelar + ação primária ligada por `formId`, erro com
+  `role="alert"`, safe-area no mobile). Comprovante sempre pelos campos
+  compartilhados `lancamentos/ProofAttachmentFields.tsx` + `useProofUpload`
+  + `useProofPolicy`.
+- `ConfirmDialog`/`AlertDialog` **nunca** substituem formulário: não são o lugar
+  de capturar comprovante, valor ou motivo de baixa.
+- Fluxo de comprovante não pode importar `ui/alert-dialog` diretamente — regra
+  verificada por `pnpm lint:design` (`proof-flow-in-alert-dialog`).
+- Confirmação crítica pode existir **dentro** de um fluxo de painel (ex.:
+  cancelar a ordem enquanto o painel está aberto): o painel conduz o fluxo e o
+  `ConfirmDialog` confirma o passo destrutivo.
+
 ### AI Elements
 
 Elementos relacionados à IA recebem tratamento visual especial:

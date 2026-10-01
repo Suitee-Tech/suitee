@@ -27,7 +27,6 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { clsx } from "clsx";
-import { toast } from "sonner";
 
 import type { Contract } from "../../contracts/types";
 import type { Transaction } from "../../types/transaction";
@@ -49,9 +48,7 @@ import {
  transactionReceivableAmounts,
 } from "../../lib/finance/economicRecords";
 import { normalizeStatus } from "../../lib/lancamentos/status";
-import type { FinanceAuditSelection, FinanceConfirmOptions, FinanceEditSelection } from "./sectionTypes";
-
-type MarkingPaidSelection = { chargeId: string; defaultAmount: number };
+import type { FinanceAuditSelection, FinanceEditSelection } from "./sectionTypes";
 
 type CobrancasSectionProps = {
  charges: Charge[];
@@ -65,17 +62,20 @@ type CobrancasSectionProps = {
  cobrancaStatusOpen: boolean;
  filtersDispatch: Dispatch<FilterAction>;
  navigate: NavigateFunction;
- updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<boolean>;
+ /**
+  * Registra o recebimento da linha. É o mesmo fluxo do detalhe do lançamento:
+  * cobrança abre a baixa de cobrança (comprovante/destinos) e as demais origens
+  * abrem a baixa padronizada de lançamento (método + data + comprovante +
+  * observação) no painel lateral — nunca um AlertDialog que só troca o status.
+  */
+ onRegisterPayment: (tx: any, defaultAmount?: number) => void;
  setSelectedTransaction: Dispatch<SetStateAction<any>>;
  setEditing: Dispatch<SetStateAction<FinanceEditSelection | null>>;
  setShowNovaCobranca: Dispatch<SetStateAction<boolean>>;
- setMarkingPaid: Dispatch<SetStateAction<MarkingPaidSelection | null>>;
  setSelectedChargeId: Dispatch<SetStateAction<string | null>>;
  setExportConfig: Dispatch<SetStateAction<ExportConfig | null>>;
  setAudit: Dispatch<SetStateAction<FinanceAuditSelection | null>>;
  handleChargeAction: (action: "pay" | "edit" | "cancel" | "notify" | "receipt", charge: Charge) => Promise<void>;
- openConfirm: (options: FinanceConfirmOptions) => void;
- closeConfirm: () => void;
 };
 
 const chargeStatusPriority = (status: string): number => {
@@ -106,17 +106,14 @@ export function CobrancasSection({
  cobrancaStatusOpen,
  filtersDispatch,
  navigate,
- updateTransaction,
+ onRegisterPayment,
  setSelectedTransaction,
  setEditing,
  setShowNovaCobranca,
- setMarkingPaid,
  setSelectedChargeId,
  setExportConfig,
  setAudit,
  handleChargeAction,
- openConfirm,
- closeConfirm,
 }: CobrancasSectionProps) {
  const handleTabChange = (tab: string) => {
   filtersDispatch({ type: "SET_COBRANCA_SUB_TAB", tab: tab as "todas" | "cobrancas" });
@@ -490,26 +487,10 @@ export function CobrancasSection({
  size="sm"
  className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft border-status-ok/20"
  onClick={() => {
- if (tx._source === 'charge' && tx._chargeId) {
- setMarkingPaid({ chargeId: tx._chargeId, defaultAmount: tx._pendingAmount + tx._lateAmount });
- } else {
- openConfirm({
- title: 'Confirmar Baixa de Pagamento',
- description: `Deseja registrar o pagamento de ${formatCurrency(tx.valor)} referente a "${tx.desc || tx.id}"?`,
- confirmLabel: 'Confirmar Baixa',
- variant: 'warning',
- doubleConfirm: true,
- doubleConfirmLabel: 'Esta ação altera o status financeiro deste lançamento.',
- onConfirm: async () => {
- const updated = await updateTransaction(tx.id, { status: 'Pago' });
- if (!updated) return;
- closeConfirm();
- toast.success('Pagamento registrado', {
- description: `${tx.desc || tx.id} - ${formatCurrency(tx.valor)} baixado como pago.`,
- });
- },
- });
- }
+ // Baixa é formulário (valor/destinos ou método + data + comprovante),
+ // resolvida pelo mesmo handler do detalhe do lançamento: cobrança abre a
+ // baixa de cobrança e as demais origens, a baixa padronizada de lançamento.
+ onRegisterPayment(tx, tx._pendingAmount + tx._lateAmount);
  }}
  >
  <CheckCircle2 className="w-3.5 h-3.5" /> Baixar
