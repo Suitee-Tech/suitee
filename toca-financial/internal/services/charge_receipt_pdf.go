@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jung-kurt/gofpdf"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 )
 
@@ -35,7 +34,7 @@ func RenderChargeReceiptPDF(ctx ChargeReceiptContext) ([]byte, error) {
 	}
 	c := ctx.Charge
 
-	pdf := gofpdf.New("P", "mm", "A4", "")
+	pdf := newPDFDoc()
 	pdf.SetMargins(15, 15, 15)
 	pdf.AddPage()
 

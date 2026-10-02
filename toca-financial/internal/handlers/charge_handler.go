@@ -779,6 +779,35 @@ type ReconcileManualRequest struct {
 	Note          string    `json:"note"`
 }
 
+// CheckRepairRentalAllocations godoc
+//
+//	@Summary      Elegibilidade do reparo de alocação de locação
+//	@Description  Read-only: informa se a cobrança de locação quitada tem algo a reparar (gate do botão no painel).
+//	@Tags         charges
+//	@Produce      json
+//	@Param        id  path      string  true  "Charge ID"
+//	@Success      200  {object}  response.Response
+//	@Router       /charges/{id}/repair-rental-allocations/eligibility [get]
+func (h *ChargeHandler) CheckRepairRentalAllocations(c *gin.Context) {
+	ctx := c.Request.Context()
+	chargeID := c.Param("id")
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	result, err := h.service.CheckRentalIntermediationRepairEligibility(ctx, tenantID, chargeID)
+	if err != nil {
+		if errors.Is(err, charge.ErrNotFound) || strings.Contains(err.Error(), "not found") {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalError(c, err)
+		return
+	}
+	response.Success(c, "Elegibilidade do reparo", result)
+}
+
 // RepairRentalAllocationsRequest é o corpo do reparo de alocações de locação.
 type RepairRentalAllocationsRequest struct {
 	// TenantID é aceito apenas em chamadas internas (credencial de serviço com

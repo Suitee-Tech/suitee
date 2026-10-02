@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { downloadCsv } from "../utils/csvExport";
 import {
   AlertTriangle,
   ArrowRight,
@@ -232,7 +233,6 @@ export function AuditTrail() {
   };
 
   const handleExportCSV = () => {
-    const BOM = "\uFEFF";
     const sep = ";";
     const lines: string[] = [];
     lines.push(["Data/Hora", "Usuário", "Entidade", "ID", "Ação", "Campo", "Valor Anterior", "Novo Valor"].map((h) => `"${h}"`).join(sep));
@@ -246,16 +246,8 @@ export function AuditTrail() {
         );
       }
     });
-    const content = BOM + lines.join("\r\n");
-    const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `audit-trail-global-${new Date().toISOString().split("T")[0]}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const content = lines.join("\r\n");
+    downloadCsv(`audit-trail-global-${new Date().toISOString().split("T")[0]}.csv`, content);
   };
 
   return (
