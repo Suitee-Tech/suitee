@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/jung-kurt/gofpdf"
 )
 
 // OwnerStatementPDFContext acrescenta nomes ao MonthlyStatement antes da
@@ -29,18 +27,17 @@ func RenderMonthlyOwnerStatementPDF(ctx OwnerStatementPDFContext) ([]byte, error
 	}
 	st := ctx.Statement
 
-	pdf := gofpdf.New("P", "mm", "A4", "")
+	pdf := newPDFDoc()
 	pdf.SetMargins(15, 15, 15)
 	pdf.SetAutoPageBreak(true, 30)
-	tr := pdf.UnicodeTranslatorFromDescriptor("")
 	cell := func(w, h float64, text, border string, ln int, align string, fill bool, link int, url string) {
-		pdf.CellFormat(w, h, tr(text), border, ln, align, fill, link, url)
+		pdf.CellFormat(w, h, (text), border, ln, align, fill, link, url)
 	}
 	pdf.SetFooterFunc(func() {
 		pdf.SetY(-23)
 		pdf.SetFont("Arial", "I", 8)
 		pdf.SetTextColor(100, 116, 139)
-		pdf.MultiCell(0, 4, tr("Documento informativo. Valores das ordens de repasse da competência; não representam saldo bancário. O status indica o processamento de cada ordem."), "", "L", false)
+		pdf.MultiCell(0, 4, ("Documento informativo. Valores das ordens de repasse da competência; não representam saldo bancário. O status indica o processamento de cada ordem."), "", "L", false)
 		cell(0, 4, fmt.Sprintf("Página %d", pdf.PageNo()), "", 1, "R", false, 0, "")
 	})
 	pdf.AddPage()

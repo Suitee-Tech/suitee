@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jung-kurt/gofpdf"
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
 )
 
@@ -19,7 +18,7 @@ func RenderInformePDF(inf *fiscal.Informe) ([]byte, error) {
 		return nil, fmt.Errorf("informe is required")
 	}
 
-	pdf := gofpdf.New("P", "mm", "A4", "")
+	pdf := newPDFDoc()
 	pdf.SetMargins(15, 15, 15)
 	pdf.AddPage()
 
