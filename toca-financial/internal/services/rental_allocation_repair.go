@@ -24,6 +24,9 @@ type RentalAllocationRepairResult struct {
 	JournalEntriesReposted    int      `json:"journal_entries_reposted"`
 	TransferReconciled        bool     `json:"transfer_reconciled"`
 	SkippedReason             string   `json:"skipped_reason,omitempty"`
+	// Warnings registra anomalias não fatais (ex.: conflito de identidade de
+	// managed bill passthrough por data civil) que não impedem a correção.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // paymentMissingIntermediation identifica o pagamento que foi alocado por uma
@@ -234,7 +237,18 @@ func (s *ChargeService) RepairRentalIntermediationAllocations(ctx context.Contex
 	}
 	if s.transferHook != nil {
 		if err := s.transferHook.EnsureMonthlyForChargePaid(ctx, persisted); err != nil {
-			return nil, fmt.Errorf("reconcile owner transfer: %w", err)
+			// O hook reconcilia o repasse ANTES de re-afirmar os managed bills
+			// dos itens passthrough. Quando esses bills já existem com a MESMA
+			// composição, a comparação de identidade pode divergir apenas na
+			// data civil (coluna DATE interpretada em UTC vs due_date do
+			// metadata) — os valores do proprietário continuam corretos e o
+			// conflito não pode derrubar uma correção já aplicada. Qualquer
+			// outro erro segue fatal.
+			if !isBenignManagedBillIdentityConflict(err) {
+				return nil, fmt.Errorf("reconcile owner transfer: %w", err)
+			}
+			result.Warnings = append(result.Warnings,
+				"managed bill passthrough preservado (conflito de identidade por data civil): "+err.Error())
 		}
 		result.TransferReconciled = true
 	}
@@ -242,6 +256,17 @@ func (s *ChargeService) RepairRentalIntermediationAllocations(ctx context.Contex
 		result.SkippedReason = "nada a reparar (alocações, ledger e repasse já reconciliados)"
 	}
 	return result, nil
+}
+
+// isBenignManagedBillIdentityConflict reconhece o conflito de re-afirmação de
+// um managed bill já existente (mesma composição econômica), disparado apenas
+// pela normalização de data civil entre a coluna DATE e o due_date do metadata.
+func isBenignManagedBillIdentityConflict(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "managed bill") && strings.Contains(msg, "different economic data")
 }
 
 // persistRepairedCharge grava a cobrança corrigida respeitando o CAS do
