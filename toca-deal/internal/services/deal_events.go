@@ -2,10 +2,39 @@ package services
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
+
+// CustomerEmailsWithoutAccount devolve os e-mails das partes cliente
+// (buyer/tenant) que ainda NÃO têm conta de portal. Complementa os
+// customer_account_ids nos eventos de negócio: o toca-comm notifica essas
+// partes por e-mail direto (sem in-app) até o convite ao portal existir.
+// Deduplicado e sem vazios.
+func CustomerEmailsWithoutAccount(d *deal.Deal) []string {
+	if d == nil {
+		return nil
+	}
+	emails := []string{}
+	seen := map[string]bool{}
+	for _, p := range d.Parties {
+		if p.Role != deal.PartyRoleBuyer && p.Role != deal.PartyRoleTenant {
+			continue
+		}
+		if p.AccountID != "" {
+			continue
+		}
+		e := strings.TrimSpace(p.Email)
+		if e == "" || seen[e] {
+			continue
+		}
+		seen[e] = true
+		emails = append(emails, e)
+	}
+	return emails
+}
 
 // Deal and portal event contracts are kept together so publishers remain
 // discoverable without coupling their schemas to service orchestration.
@@ -51,6 +80,10 @@ type DealStatusChangedEvent struct {
 	NewStatus          deal.Status `json:"new_status"`
 	DealType           string      `json:"deal_type,omitempty"`
 	CustomerAccountIDs []string    `json:"customer_account_ids,omitempty"`
+	// CustomerEmails carrega os e-mails das partes cliente (buyer/tenant) que
+	// AINDA não têm conta de portal — o consumidor notifica por e-mail direto,
+	// sem in-app (beta de e-mail transacional, F4).
+	CustomerEmails []string `json:"customer_emails,omitempty"`
 	// ActorUserID is the user who triggered the transition. The Esteira's
 	// realtime hook uses it to skip the "X moveu para Y" toast on the
 	// originating browser (no self-notifications).

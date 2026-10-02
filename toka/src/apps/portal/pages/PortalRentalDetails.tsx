@@ -8,6 +8,7 @@ import { portalService, type PortalRental, type PortalRentalDTO } from "../servi
 import { formatCurrencyBRL0 } from "../../../shared/utils/format";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { rentalRoleLabel } from "../lib/portalPersona";
 
 export function PortalRentalDetails() {
   const navigate = useNavigate();
@@ -64,14 +65,12 @@ export function PortalRentalDetails() {
   }
 
   const { rental: r, my_role } = item;
-  const isOwner = my_role === "owner" || my_role === "both";
-  const isTenant = my_role === "tenant" || my_role === "both";
 
   return (
     <PortalPage>
       <PortalPageHeader
         title={`Locação #${r.id.slice(0, 8)}`}
-        subtitle={isTenant && isOwner ? "Inquilino e proprietário" : isTenant ? "Você é o inquilino" : "Você é o proprietário"}
+        subtitle={rentalRoleLabel(my_role)}
       />
       <div className="px-5 pt-4 space-y-4">
         <RentalSummaryCard rental={r} />

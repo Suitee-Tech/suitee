@@ -27,6 +27,7 @@ import { Button } from "../../../shared/ui/button";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { usePortalPersona } from "../hooks/usePortalPersona";
 
 interface MenuItem {
   label: string;
@@ -93,39 +94,55 @@ export function PortalMenu() {
     );
   }, [openMaintenanceCount, openTicketsCount]);
 
+  // Itens de locação (boletos, manutenção, reajuste) não são fluxo de compra e
+  // venda; e um locador não paga boleto do próprio imóvel — ele recebe repasse.
+  const { persona, copy } = usePortalPersona();
+  const isRentJourney = persona.isRent || persona.actor === "tenant" || persona.actor === "landlord";
+  const isSeeker = persona.isSeeker || persona.isUnidentified;
+
   const rawSections: MenuSection[] = [
     {
       title: "MINHA CONTA",
       items: [
         { label: "Dados pessoais", icon: User, onClick: () => navigate("/portal/perfil") },
-        { label: "Preferências de busca", icon: Settings, onClick: () => navigate("/portal/buscar") },
+        ...(isSeeker
+          ? [{ label: "Preferências de busca", icon: Settings, onClick: () => navigate("/portal/buscar") }]
+          : []),
         { label: "Notificações", icon: Bell, onClick: () => navigate("/portal/notificacoes") },
         { label: "Segurança e senha", icon: Lock, onClick: () => navigate("/portal/perfil?tab=seguranca") },
       ],
     },
     {
-      title: "MEU IMÓVEL",
+      title: isRentJourney || persona.isOwnerSide ? "MEU IMÓVEL" : "MEU NEGÓCIO",
       items: [
         {
           label: "Dados do contrato",
           icon: FileText,
           onClick: () => (activeDeal ? navigate(`/portal/deals/${activeDeal.id}`) : navigate("/portal")),
         },
-        { label: "Histórico de pagamentos", icon: CreditCard, onClick: () => navigate("/portal/finance") },
-        {
-          label: "Manutenção",
-          icon: Wrench,
-          onClick: () => navigate("/portal/chamados?tab=maintenance"),
-          badge: maintenanceBadge,
-        },
-        { label: "Reajuste e renovação", icon: RefreshCw, disabled: true },
+        { label: copy.financeEntryLabel, icon: CreditCard, onClick: () => navigate("/portal/finance") },
+        ...(isRentJourney
+          ? [
+              {
+                label: "Manutenção",
+                icon: Wrench,
+                onClick: () => navigate("/portal/chamados?tab=maintenance"),
+                badge: maintenanceBadge,
+              },
+              { label: "Reajuste e renovação", icon: RefreshCw, disabled: true },
+            ]
+          : []),
       ],
     },
     {
       title: "FINANCEIRO",
       items: [
-        { label: "Boletos e 2ª via", icon: Wallet, onClick: () => navigate("/portal/finance") },
-        { label: "Extrato de pagamentos", icon: FileSpreadsheet, onClick: () => navigate("/portal/finance?tab=pagos") },
+        { label: copy.financeEntryLabel, icon: Wallet, onClick: () => navigate("/portal/finance") },
+        {
+          label: persona.isOwnerSide ? `Extrato de ${copy.financeEntryLabel.toLowerCase().replace("meus ", "")}` : "Extrato de pagamentos",
+          icon: FileSpreadsheet,
+          onClick: () => navigate("/portal/finance?tab=pagos"),
+        },
         { label: "Declaração para IR", icon: FileBarChart, onClick: () => navigate("/portal/informe-rendimentos") },
       ],
     },
