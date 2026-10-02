@@ -482,22 +482,28 @@ func (r *dealPostgresRepository) FindByPartyAccountID(ctx context.Context, accou
 	return out, nil
 }
 
-// ListProposalsAwaitingResponse devolve, cross-tenant pelo pool de serviço, os
+// ListProposalsAwaitingResponse devolve, cross-tenant pelo POOL DE SERVIÇO, os
 // negócios com pelo menos uma proposta aguardando resposta (SENT ou
-// COUNTER_OFFER) enviada antes de `olderThan`. O filtro é deliberadamente
-// largo: o motor §F6 decide em Go qual estágio da cadência está devido, porque
-// o estágio depende de `follow_ups`/`follow_up_last_at` gravados no próprio
-// JSONB da proposta.
+// COUNTER_OFFER) enviada dentro da janela [notOlderThan, olderThan]. O filtro é
+// deliberadamente largo: o motor §F6 decide em Go qual estágio da cadência está
+// devido, porque o estágio depende de `follow_ups`/`follow_up_last_at` gravados
+// no próprio JSONB da proposta.
 //
 // `olderThan` normalmente é now - stage1Days: nada mais novo que isso pode ter
 // lembrete devido, o que evita varrer a base inteira a cada tick. `notOlderThan`
 // é o teto de idade (now - maxAgeDays): proposta parada há meses não recebe
 // lembrete nenhum — evita rajada de e-mails antigos no primeiro deploy.
+//
+// RLS: este é um worker sem tenant no contexto (roda no boot, com
+// context.Background). Como `deal.deals` é deny-by-default para o pool de
+// aplicação, a leitura PRECISA sair pelo pool de serviço — do contrário a
+// varredura volta vazia e a régua nunca dispara (foi exatamente o que o smoke
+// no beta pegou).
 func (r *dealPostgresRepository) ListProposalsAwaitingResponse(ctx context.Context, olderThan, notOlderThan time.Time, limit int) ([]*deal.Deal, error) {
 	if limit <= 0 {
 		limit = 200
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT d.metadata
 		FROM deal.deals d
 		WHERE d.deleted_at IS NULL
@@ -533,6 +539,47 @@ func (r *dealPostgresRepository) ListProposalsAwaitingResponse(ctx context.Conte
 		return nil, err
 	}
 	return out, nil
+}
+
+// MarkProposalFollowUp grava o estágio disparado direto no elemento da proposta
+// (`follow_ups` + `follow_up_last_at`), pelo pool de serviço.
+//
+// Dois motivos para não reusar Update:
+//   - RLS: o worker não tem tenant no contexto, então um UPDATE pelo pool de
+//     aplicação não afetaria linha nenhuma;
+//   - concorrência: reescrever o documento inteiro a partir do agregado lido no
+//     início do tick sobrescreveria mudanças feitas nesse meio-tempo (aceite da
+//     proposta, novo signatário, etc.). O jsonb_set toca só a proposta alvo.
+func (r *dealPostgresRepository) MarkProposalFollowUp(ctx context.Context, tenantID, dealID, proposalID string, followUps int, at time.Time) error {
+	if tenantID == "" || dealID == "" || proposalID == "" {
+		return fmt.Errorf("mark proposal follow-up: missing ids")
+	}
+	tag, err := r.db.ExecServiceRows(ctx, `
+		WITH target AS (
+		  SELECT (ord - 1)::int AS idx
+		  FROM deal.deals d
+		  CROSS JOIN LATERAL jsonb_array_elements(COALESCE(d.metadata->'proposals', '[]'::jsonb))
+		    WITH ORDINALITY AS t(p, ord)
+		  WHERE d.id = $1 AND d.tenant_id = $2 AND p->>'id' = $3
+		  LIMIT 1
+		)
+		UPDATE deal.deals d
+		SET metadata = jsonb_set(
+		      d.metadata,
+		      ARRAY['proposals', target.idx::text],
+		      (d.metadata->'proposals'->target.idx)
+		        || jsonb_build_object('follow_ups', $4::int, 'follow_up_last_at', $5::text),
+		      false)
+		FROM target
+		WHERE d.id = $1 AND d.tenant_id = $2
+	`, dealID, tenantID, proposalID, followUps, at.UTC().Format(time.RFC3339))
+	if err != nil {
+		return fmt.Errorf("mark proposal follow-up: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("mark proposal follow-up: deal=%s proposal=%s not found", dealID, proposalID)
+	}
+	return nil
 }
 
 func (r *dealPostgresRepository) FindByPartyEmail(ctx context.Context, email string) ([]*deal.Deal, error) {

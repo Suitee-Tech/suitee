@@ -21,12 +21,16 @@ import (
 const proposalFollowUpLockKey = "toca-deal.proposal-followup.tick"
 
 // ProposalFollowUpRepository é a superfície mínima que o motor precisa: a
-// varredura cross-tenant (pool de serviço) e o Update para gravar o estágio
-// disparado. Interface estreita de propósito, para os fakes de teste não
-// precisarem do repositório inteiro.
+// varredura cross-tenant (pool de serviço) e o registro do estágio disparado.
+// Interface estreita de propósito, para os fakes de teste não precisarem do
+// repositório inteiro.
+//
+// O mark é uma escrita pontual por (deal, proposta) — e não um Update do
+// agregado — para o worker sem tenant no contexto escrever pelo pool de serviço
+// sem reescrever o documento inteiro (ver deal_postgres.go).
 type ProposalFollowUpRepository interface {
 	ListProposalsAwaitingResponse(ctx context.Context, olderThan, notOlderThan time.Time, limit int) ([]*deal.Deal, error)
-	Update(ctx context.Context, d *deal.Deal) error
+	MarkProposalFollowUp(ctx context.Context, tenantID, dealID, proposalID string, followUps int, at time.Time) error
 }
 
 // ProposalFollowUpTickResult resume uma varredura (para log e testes).
@@ -137,17 +141,18 @@ func (e *ProposalFollowUpEngine) tickLocked(ctx context.Context) ProposalFollowU
 			// Marca DEPOIS de publicar: se o processo cair no meio, o próximo
 			// tick republica o MESMO event_id (chave estável) e o dedup do
 			// consumidor garante um único e-mail por grupo.
+			nextFollowUps := p.FollowUps + 1
+			if err := e.repo.MarkProposalFollowUp(ctx, d.TenantID, d.ID, p.ID, nextFollowUps, now); err != nil {
+				// O evento já está no outbox; sem o mark o próximo tick
+				// republica o mesmo event_id, que é inofensivo (dedup).
+				result.Errors++
+				log.Printf("[ProposalFollowUp] mark failed deal=%s proposal=%s: %v", d.ID, p.ID, err)
+				continue
+			}
 			p.MarkFollowUpSent(now)
 			enqueuedForDeal++
 		}
 		if enqueuedForDeal == 0 {
-			continue
-		}
-		if err := e.repo.Update(ctx, d); err != nil {
-			// O evento já está no outbox; sem o mark o próximo tick reenvia o
-			// mesmo event_id, que é inofensivo (dedup). Registra e segue.
-			result.Errors++
-			log.Printf("[ProposalFollowUp] mark failed deal=%s: %v", d.ID, err)
 			continue
 		}
 		result.Enqueued += enqueuedForDeal
@@ -229,9 +234,9 @@ func (e *ProposalFollowUpEngine) logTick(ctx context.Context) {
 		log.Printf("[ProposalFollowUp] tick failed: %v", err)
 		return
 	}
-	if result.Scanned == 0 {
-		return
-	}
+	// Loga TODO tick, inclusive scanned=0: um sweep que "não acha nada" é
+	// indistinguível de um sweep quebrado (foi assim que a varredura rodando
+	// pelo pool de aplicação, filtrada por RLS, passou despercebida).
 	log.Printf("[ProposalFollowUp] tick done: scanned=%d enqueued=%d skipped=%d errors=%d",
 		result.Scanned, result.Enqueued, result.Skipped, result.Errors)
 }
