@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -268,6 +269,53 @@ func TestRepairRentalIntermediationAllocations_SkipsFundedPlan(t *testing.T) {
 	if result.SkippedReason == "" || len(result.RepairedPayments) != 0 {
 		t.Fatalf("plano já financiado deveria ser skip: %+v", result)
 	}
+}
+
+func TestRepairRentalIntermediationAllocations_ToleratesBenignManagedBillConflict(t *testing.T) {
+	// O hook reconcilia o repasse antes de re-afirmar os managed bills; um
+	// conflito de identidade (data civil) nesses bills não pode derrubar uma
+	// correção já aplicada — deve virar aviso.
+	repo := &fakeChargeRepo{charge: rentalRepairCharge()}
+	svc := &ChargeService{
+		repo:               repo,
+		rentalConfigRepo:   &fakeConfigRepo{cfg: frozenPlan(280000)},
+		allocationResolver: &fakeAllocationRebuilder{intermediation: 200000},
+		transferHook:       &failingManagedBillHook{},
+	}
+	result, err := svc.RepairRentalIntermediationAllocations(context.Background(), "tenant-1", "charge-1", "operator-1", "reparo")
+	if err != nil {
+		t.Fatalf("conflito benigno de managed bill não deve ser fatal: %v", err)
+	}
+	if !result.TransferReconciled {
+		t.Fatal("repasse deveria constar reconciliado")
+	}
+	if len(result.Warnings) != 1 {
+		t.Fatalf("esperado 1 aviso, veio %v", result.Warnings)
+	}
+}
+
+func TestRepairRentalIntermediationAllocations_FatalTransferErrorStillFails(t *testing.T) {
+	svc := &ChargeService{
+		repo:               &fakeChargeRepo{charge: rentalRepairCharge()},
+		rentalConfigRepo:   &fakeConfigRepo{cfg: frozenPlan(280000)},
+		allocationResolver: &fakeAllocationRebuilder{intermediation: 200000},
+		transferHook:       &failingTransferHook{},
+	}
+	if _, err := svc.RepairRentalIntermediationAllocations(context.Background(), "tenant-1", "charge-1", "operator-1", "reparo"); err == nil {
+		t.Fatal("erro real de repasse deve continuar fatal")
+	}
+}
+
+type failingManagedBillHook struct{}
+
+func (f *failingManagedBillHook) EnsureMonthlyForChargePaid(context.Context, *charge.Charge) error {
+	return errors.New("ensure managed bill for charge item x: managed bill source key reused with different economic data: managed bill already exists")
+}
+
+type failingTransferHook struct{}
+
+func (f *failingTransferHook) EnsureMonthlyForChargePaid(context.Context, *charge.Charge) error {
+	return errors.New("database offline")
 }
 
 func TestRepairRentalIntermediationAllocations_RequiresPaidRentCharge(t *testing.T) {
