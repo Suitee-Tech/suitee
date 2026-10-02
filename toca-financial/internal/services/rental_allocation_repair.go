@@ -194,11 +194,10 @@ func (s *ChargeService) RepairRentalIntermediationAllocations(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
-	if len(result.RepairedPayments) == 0 {
-		return result, nil
-	}
-
-	// ---- Fase 2: ledger e repasse (idempotentes, fora da transação) ----
+	// ---- Fase 2: ledger e repasse (idempotentes) ----
+	// Roda mesmo quando a fase 1 não mudou nada: uma execução anterior pode ter
+	// commitado as alocações e falhado no ledger/repasse (retry precisa
+	// completar o que faltou).
 	persisted, err := s.repo.GetByID(ctx, tenantID, chargeID)
 	if err != nil {
 		return nil, err
@@ -206,23 +205,41 @@ func (s *ChargeService) RepairRentalIntermediationAllocations(ctx context.Contex
 	if persisted == nil {
 		return nil, fmt.Errorf("charge %s vanished after repair", chargeID)
 	}
-	for i := range persisted.Payments {
-		payment := &persisted.Payments[i]
-		if payment.AmountCents <= 0 || intermediationAllocatedCents(payment) <= 0 {
-			continue
+	runJournalRepair := func(journalCtx context.Context) error {
+		for i := range persisted.Payments {
+			payment := &persisted.Payments[i]
+			if payment.AmountCents <= 0 || intermediationAllocatedCents(payment) <= 0 {
+				continue
+			}
+			reversed, reposted, journalErr := s.repairAllocatedPaymentJournal(journalCtx, tenantID, persisted, payment, operatorID, reason)
+			if journalErr != nil {
+				return journalErr
+			}
+			result.JournalEntriesReversed += reversed
+			result.JournalEntriesReposted += reposted
 		}
-		reversed, reposted, journalErr := s.repairAllocatedPaymentJournal(ctx, tenantID, persisted, payment, operatorID, reason)
-		if journalErr != nil {
-			return nil, journalErr
+		return nil
+	}
+	if s.paymentJournal != nil {
+		// O ledger é append-only e só aceita escrita pelo pool de SERVIÇO: uma
+		// transação do pool de aplicação é ignorada de propósito pelo repositório
+		// e o estorno commitaria sem o lançamento compensatório (SQLSTATE 23514).
+		if s.db != nil {
+			if err := s.db.RunInServiceContext(ctx, runJournalRepair); err != nil {
+				return nil, err
+			}
+		} else if err := runJournalRepair(ctx); err != nil {
+			return nil, err
 		}
-		result.JournalEntriesReversed += reversed
-		result.JournalEntriesReposted += reposted
 	}
 	if s.transferHook != nil {
 		if err := s.transferHook.EnsureMonthlyForChargePaid(ctx, persisted); err != nil {
 			return nil, fmt.Errorf("reconcile owner transfer: %w", err)
 		}
 		result.TransferReconciled = true
+	}
+	if len(result.RepairedPayments) == 0 && result.JournalEntriesReversed == 0 && result.JournalEntriesReposted == 0 {
+		result.SkippedReason = "nada a reparar (alocações, ledger e repasse já reconciliados)"
 	}
 	return result, nil
 }
