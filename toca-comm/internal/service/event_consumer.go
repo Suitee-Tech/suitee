@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/oginoino/toca/pkg/clients"
@@ -689,6 +688,10 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		if stage <= 0 {
 			stage = 1
 		}
+		// Chave de dedup LÓGICA (proposta + estágio), derivada do payload: o
+		// EventID de um evento que passou pelo outbox é o id da linha do
+		// outbox, novo a cada publicação. Ver proposalFollowUpGroupID.
+		groupID := proposalFollowUpGroupID(payload.ProposalID, stage)
 		where := proposalFollowUpWhere(payload.AwaitingFor, payload.Value, payload.CounterValue, payload.DaysPending)
 		link := fmt.Sprintf("/esteira/deals/%s", payload.DealID)
 
@@ -696,13 +699,13 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			// Contraproposta do cliente aguardando o corretor: a bola está
 			// com o operador.
 			if c.emailNotifier != nil && payload.BrokerID != "" {
-				c.notifyOperatorEmail(ctx, evt.EventID(), payload.TenantID, payload.BrokerID,
+				c.notifyOperatorEmail(ctx, groupID, payload.TenantID, payload.BrokerID,
 					CategoryProposals, proposalFollowUpBrokerSubject(payload.DaysPending),
 					proposalFollowUpBrokerBody(where), "Ver negociação", link)
 			}
 			if payload.BrokerID != "" {
 				data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "proposal_id": payload.ProposalID, "stage": stage}
-				dedupID := events.DeriveNotificationID(evt.EventID(), payload.BrokerID, "proposal_followup", strconv.Itoa(stage))
+				dedupID := events.DeriveNotificationID(groupID, payload.BrokerID, "proposal_followup_inapp")
 				_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.BrokerID, notification.InAppTypeSystem, notification.PriorityImportant, "Contraproposta sem resposta", proposalFollowUpBrokerInApp(payload.DaysPending), link, data)
 			}
 			return nil
@@ -713,10 +716,10 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		portalLink := fmt.Sprintf("/portal/deals/%s", payload.DealID)
 		for _, accountID := range payload.CustomerAccountIDs {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "proposal_id": payload.ProposalID, "stage": stage}
-			dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "proposal_followup", strconv.Itoa(stage))
+			dedupID := events.DeriveNotificationID(groupID, accountID, "proposal_followup_inapp")
 			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Proposta aguardando sua resposta", proposalFollowUpClientInApp(payload.DaysPending), portalLink, data)
 			if c.emailNotifier != nil {
-				c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, accountID,
+				c.notifyClientEmail(ctx, groupID, payload.TenantID, accountID,
 					CategoryProposals, subject, body, "Ver proposta", portalLink, false)
 			}
 		}
@@ -725,13 +728,13 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				if email == "" {
 					continue
 				}
-				c.notifyEmailDirect(ctx, evt.EventID(), payload.TenantID, email,
+				c.notifyEmailDirect(ctx, groupID, payload.TenantID, email,
 					CategoryProposals, subject, body, "Ver proposta", portalLink, false)
 			}
 			// Cópia para o corretor responsável: ele precisa saber que o
 			// cliente foi cobrado (e por qual canal) para agir no telefone.
 			if payload.BrokerID != "" {
-				c.notifyOperatorEmail(ctx, evt.EventID(), payload.TenantID, payload.BrokerID,
+				c.notifyOperatorEmail(ctx, groupID, payload.TenantID, payload.BrokerID,
 					CategoryProposals, proposalFollowUpCopySubject(),
 					proposalFollowUpCopyBody(stage, payload.MaxStages, where), "Ver negociação", link)
 			}

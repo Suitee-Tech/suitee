@@ -1,6 +1,27 @@
 package service
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/oginoino/toca/pkg/events"
+)
+
+// proposalFollowUpGroupID é a chave de idempotência LÓGICA do lembrete:
+// (proposta + estágio). Vale para todos os destinatários do mesmo grupo — o
+// ledger comm.sent_externals é único por (event_id, channel, recipient_id),
+// então o mesmo grupo chega uma vez em cada destinatário e nunca duas vezes no
+// mesmo.
+//
+// Ela NÃO pode vir de evt.EventID(): eventos publicados pelo outbox saem com o
+// id da linha do outbox como MessageId (`publishRaw(ctx, ..., doc.ID)`), um
+// valor novo a cada publicação. Com ele, uma republicação do mesmo grupo
+// (retry do drainer, replay da DLQ, queda entre publish e mark no produtor)
+// viraria um segundo e-mail. Derivando do payload, a chave é a mesma em todas
+// as republicações e o dedup colapsa.
+func proposalFollowUpGroupID(proposalID string, stage int) string {
+	return events.DeriveNotificationID(proposalID, "proposal_followup", strconv.Itoa(stage))
+}
 
 // Copy dos e-mails transacionais do lembrete de proposta (beta §F6).
 //

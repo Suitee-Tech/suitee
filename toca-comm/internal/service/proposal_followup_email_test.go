@@ -3,6 +3,8 @@ package service
 import (
 	"strings"
 	"testing"
+
+	"github.com/oginoino/toca/pkg/events"
 )
 
 func TestProposalFollowUpWhere(t *testing.T) {
@@ -57,5 +59,27 @@ func TestProposalFollowUpCopy(t *testing.T) {
 	}
 	if got := proposalFollowUpBrokerInApp(7); !strings.Contains(got, "7 dia") {
 		t.Errorf("broker in-app: %q", got)
+	}
+}
+
+// A chave de dedup não pode depender do transporte: eventos que passam pelo
+// outbox chegam com o id da linha do outbox como EventID (novo a cada
+// publicação), então a chave precisa derivar do payload para que uma
+// republicação do mesmo grupo não vire um segundo e-mail.
+func TestProposalFollowUpGroupIDIsPayloadAnchored(t *testing.T) {
+	a := proposalFollowUpGroupID("prop-1", 1)
+	b := proposalFollowUpGroupID("prop-1", 1)
+	if a != b {
+		t.Fatalf("mesmo grupo deve ter a mesma chave: %s != %s", a, b)
+	}
+	if want := events.DeriveNotificationID("prop-1", "proposal_followup", "1"); a != want {
+		t.Fatalf("chave inesperada: got %s want %s", a, want)
+	}
+	// Estágio novo (grupo novo) e proposta nova mudam a chave.
+	if a == proposalFollowUpGroupID("prop-1", 2) {
+		t.Fatal("estágios diferentes não podem compartilhar a chave")
+	}
+	if a == proposalFollowUpGroupID("prop-2", 1) {
+		t.Fatal("propostas diferentes não podem compartilhar a chave")
 	}
 }
