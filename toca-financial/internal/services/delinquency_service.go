@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -315,10 +316,16 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 		return result, nil
 	}
 
-	// Collect charges from all tenants
+	// Collect charges from all tenants. O contexto ganha o tenant em cada
+	// iteração: `ListPendingPastDue` sai pelo pool de aplicação e `financial.
+	// charges` é deny-by-default para ele, então sem as claims o motor lia zero
+	// cobranças em TODO tenant (o tick logava "0 overdue" com a base cheia).
+	// A varredura cross-tenant acima usa o pool de serviço; daqui para baixo o
+	// trabalho é sempre de um tenant.
 	var pendingCharges []*charge.Charge
 	for _, tid := range tenantIDs {
-		charges, err := s.chargeRepo.ListPendingPastDue(ctx, tid)
+		tenantCtx := pkgctx.WithTenantID(ctx, tid)
+		charges, err := s.chargeRepo.ListPendingPastDue(tenantCtx, tid)
 		if err != nil {
 			log.Printf("[Delinquency Engine] Failed to list charges for tenant %s: %v", tid, err)
 			continue
@@ -335,10 +342,13 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 		if c == nil {
 			continue
 		}
+		// Mesmo motivo acima: leituras/escritas da cobrança saem pelo pool de
+		// aplicação e precisam das claims do tenant dela.
+		chargeCtx := pkgctx.WithTenantID(ctx, c.TenantID)
 		// Resolve every authoritative monetary input before mutating the
 		// aggregate, even in memory. A transient lookup failure must leave the
 		// charge untouched for a clean retry on the next tick.
-		lateFee, interest, err := s.rateForCharge(ctx, c)
+		lateFee, interest, err := s.rateForCharge(chargeCtx, c)
 		if err != nil {
 			log.Printf("[Delinquency Engine] Skipping charge %s: %v", c.ID, err)
 			continue
@@ -356,7 +366,7 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 		c.CalculateLateFees(lateFee, interest)
 
 		// Update charge with new status and fees
-		persisted, err := updateChargeIfCurrent(ctx, s.chargeRepo, c, expectedVersion)
+		persisted, err := updateChargeIfCurrent(chargeCtx, s.chargeRepo, c, expectedVersion)
 		if err != nil {
 			log.Printf("[Delinquency Engine] Failed to update charge %s: %v", c.ID, err)
 			continue
@@ -386,14 +396,14 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 					Timestamp:   time.Now().UTC().Format(time.RFC3339),
 				},
 			}
-			if err := s.eventBus.Publish(ctx, event); err != nil {
+			if err := s.eventBus.Publish(chargeCtx, event); err != nil {
 				log.Printf("[Delinquency Engine] Failed to publish overdue event for charge %s: %v", c.ID, err)
 			}
 		}
 
 		// 3. Auto-create or update collection case if past threshold
 		if c.DaysOverdue() >= s.config.AutoCreateCollectionAfterDays {
-			if err := s.ensureCollectionCase(ctx, c, result); err != nil {
+			if err := s.ensureCollectionCase(chargeCtx, c, result); err != nil {
 				log.Printf("[Delinquency Engine] Failed to ensure collection for charge %s: %v", c.ID, err)
 			}
 		}
