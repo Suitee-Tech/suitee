@@ -226,8 +226,8 @@ parceria (`partnership.invited` / `partnership.accepted`): resolve destinatário
 | Fonte de dados | `comm.messages` (`sent_at`, `metadata->>'readby'`) + `comm.channels` (`participants`, `muted_by`) |
 | Destinatário | Cada participante que (a) não é o remetente, (b) não está em `readby`, (c) não mutou o canal, (d) está offline, (e) ainda não recebeu lembrete para essa conversa |
 | Conteúdo | "Você tem mensagem não lida de {remetente} em {canal}" + trecho (≤140 chars) + CTA `/messages/:channel` (interno) ou portal (cliente) |
-| Frequência | Varredura a cada **5 min**; **1 lembrete por destinatário por canal por hora**, no máximo 2 lembretes até leitura (ou novo ciclo de 24h) |
-| Idempotência | eventID sintético estável: `chat_reminder:{channel_id}:{recipient_id}:{janela}` em `sent_externals` |
+| Frequência | Varredura a cada **5 min**; **1 lembrete por grupo de mensagens não lidas** (canal + participante + última mensagem não lida). Enquanto o topo do não lido não mudar, o grupo é o mesmo e **nenhum lembrete novo sai**. Mensagem nova depois do lembrete forma um grupo novo e pode ser lembrada de novo, respeitando o cooldown de anti-spam |
+| Idempotência | eventID sintético estável ancorado no grupo: `chat_reminder:{channel_id}:{participant_id}:{latest_unread_message_id}` em `sent_externals` |
 | Motor | `ChatReminderEngine` em toca-comm (`toca-comm/internal/service/chat_reminder_engine.go`): ticker 5 min + `pg_try_advisory_lock` (padrão toca-financial #445) + query de candidatos em `repository/chat_reminders.go` — **implementado (F3 ✅)** |
 | Fase 2 | Resumo diário (digest) em vez de lembretes individuais, para clientes |
 
@@ -343,7 +343,8 @@ ticker 5min (survive a rebuild do router — padrão main.go do toca-financial)
   └─ métricas: mensagens candidatas, lembretes enviados, suprimidos (online/mute)
 ```
 
-- Janela sintética: `chat_reminder:{channel_id}:{participant_id}:{H}` (hora
+- Chave de grupo: `chat_reminder:{channel_id}:{participant_id}:{latest_unread_message_id}`
+  (a mensagem mais recente ainda não lida é a âncora do grupo; a antiga janela
   arredondada) garante idempotência entre ticks concorrentes e após redelivery.
 - Presença: novo helper `Hub.IsUserOnline(tenantID, userID)` (o Hub já mantém
   `clients[tenant][user]`).
@@ -390,8 +391,10 @@ ticker 5min (survive a rebuild do router — padrão main.go do toca-financial)
   3. Operador muda etapa do negócio → cliente recebe; operador não recebe.
   4. Corretor recomenda imóvel → cliente recebe com foto e link do portal.
   5. Corretor agenda/reagenda/cancela visita → cliente recebe os 3.
-  6. Enviar mensagem para cliente offline → 30 min depois chega 1 lembrete
-     (não mais); ao ler, lembretes param.
+  6. Enviar mensagem para cliente offline → 30 min depois chega 1 lembrete.
+     Enquanto a mensagem continuar sem leitura, **não chega outro** (um lembrete
+     por grupo); ao ler, o participante deixa de ser candidato. Mensagem nova
+     depois do lembrete gera um novo grupo (novo lembrete, após o cooldown).
   7. Matar RabbitMQ no meio → replay da DLQ não duplica e-mail.
 
 ---
@@ -403,7 +406,7 @@ ticker 5min (survive a rebuild do router — padrão main.go do toca-financial)
 | **F0 — Fundação** | Dispatcher de e-mail real + `EmailRecipientResolver` + `EmailNotifier` + migração `comm.notification_prefs` (+ `sent_externals.category`) + env flags + helper `SendTransactional` | E-mail de teste por categoria chega; prefs gravam; flags cortam | ✅ implementada |
 | **F1 — Fluxos P0** | E-mails: `lead.assigned` (+ payload enriquecido), `deal.status_changed`, `proposal.sent/responded`, `deal.contract.signed`, `checklist.solicited` | Cenários 1–3 passam; sem duplicatas em replay | ✅ implementada |
 | **F2 — Agenda** | Extensão dos contratos de appointment (`agent_id`), assinatura de `appointment.created`, e-mails de visita (cliente + corretor), `client.visit.requested` por e-mail | Cenários 4 (agenda) passa; corretor e cliente notificados | ✅ implementada |
-| **F3 — Recomendações + chat** | Eventos de recomendação (crm/deal) + e-mail; `ChatReminderEngine` com lock/presença/janelas | Cenários 5–7 passam; <1 lembrete/h por conversa | ✅ implementada |
+| **F3 — Recomendações + chat** | Eventos de recomendação (crm/deal) + e-mail; `ChatReminderEngine` com lock/presença/janelas | Cenários 5–7 passam; 1 lembrete por grupo de não lidas (sem repetição) | ✅ implementada |
 | **F4 — Polimento** | Tela de preferências (admin + portal), cooldown tuning, métricas dash, migração para templates Resend, digest | Opt-out ponta a ponta; dash verde por 2 semanas | ✅ preferências (backend+UI) e métricas; templates/digest pós-beta |
 
 **Rollout**: ligar por tenant (flags no `.env.beta` + prefs), começar com o
@@ -459,7 +462,8 @@ tenant de teste, depois 1 imobiliária piloto, depois geral.
    "Atualização do seu negócio"; operador online não recebe e-mail.
 3. Agendar/confirmar/reagendar/cancelar visita → cliente e corretor recebem.
 4. Recomendar imóvel → cliente recebe "Sugestão do seu corretor".
-5. Mensagem para cliente offline → após 30 min, 1 lembrete por hora.
+5. Mensagem para cliente offline → após 30 min, **1 lembrete por grupo** de
+   mensagens não lidas (não repete enquanto continuar sem leitura).
 6. Sino (admin e portal) → seção "E-mails" lista as 6 categorias; toggles
    travados conforme persona; opt-out corta o envio na hora.
 7. `curl -s .../api/v1/metrics | grep comm_email` (gateway interno) → séries
