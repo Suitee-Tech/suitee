@@ -113,6 +113,9 @@ func (r *managedBillPostgresRepository) GetByID(ctx context.Context, tenantID, i
 func (r *managedBillPostgresRepository) GetBySourceKey(ctx context.Context, tenantID, sourceKey string) (*managed_bill.ManagedBill, error) {
 	bill, err := scanManagedBill(r.db.QueryRow(ctx, managedBillSelect+`
 		WHERE tenant_id = $1 AND source_key = $2`, tenantID, sourceKey))
+	if err == nil && bill != nil {
+		bill.DueDate = civilDateFromDB(timeutil.LocationForTenant(ctx, tenantID), bill.DueDate)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		// Source-key lookup is an idempotency probe. Absence is expected before
 		// the first command and remains indistinguishable across tenants.
@@ -131,6 +134,11 @@ func (r *managedBillPostgresRepository) getOne(ctx context.Context, query string
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get managed bill: %w", err)
+	}
+	if bill != nil && len(args) > 0 {
+		if tenantID, ok := args[0].(string); ok {
+			bill.DueDate = civilDateFromDB(timeutil.LocationForTenant(ctx, tenantID), bill.DueDate)
+		}
 	}
 	return bill, nil
 }
@@ -255,6 +263,9 @@ func (r *managedBillPostgresRepository) List(ctx context.Context, tenantID strin
 		bill, scanErr := scanManagedBill(rows)
 		if scanErr != nil {
 			return nil, 0, fmt.Errorf("scan managed bill list: %w", scanErr)
+		}
+		if bill != nil {
+			bill.DueDate = civilDateFromDB(timeutil.LocationForTenant(ctx, tenantID), bill.DueDate)
 		}
 		bills = append(bills, bill)
 	}
@@ -480,6 +491,26 @@ func civilDate(value time.Time) time.Time {
 // imobiliária, não no fuso do processo.
 func civilDateIn(loc *time.Location, value time.Time) time.Time {
 	return timeutil.StartOfDayIn(loc, value)
+}
+
+// civilDateFromDB reinterpreta o valor lido da coluna DATE (meia-noite UTC)
+// como a DATA CIVIL do tenant — o inverso de civilDateIn, aplicado no write.
+//
+// Sem isso a releitura desloca o vencimento em um dia: DATE 2026-10-09 volta
+// como 2026-10-09T00:00Z e, convertido para America/Sao_Paulo, cai no dia
+// civil 2026-10-08, enquanto o mesmo vencimento no metadata do negócio
+// (2026-10-10T00:00Z) cai em 2026-10-09. A comparação de identidade do
+// managed bill acusava "different economic data" em toda re-afirmação
+// idempotente do mesmo bill.
+func civilDateFromDB(loc *time.Location, value time.Time) time.Time {
+	if value.IsZero() {
+		return value
+	}
+	year, month, day := value.Date()
+	if loc == nil {
+		loc = timeutil.Location()
+	}
+	return time.Date(year, month, day, 0, 0, 0, 0, loc)
 }
 
 func nullIfBlank(value string) any {
