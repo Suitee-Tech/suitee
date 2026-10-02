@@ -315,6 +315,10 @@ func SetupRouter(
 	internalFinancial.Use(pkgmw.RequestTimeout(15 * time.Second))
 	{
 		internalFinancial.GET("/deals/:id/charges", chargeHandler.ListInternalCharges)
+		// Reparo operacional (F4 do financeiro de locação): re-deriva alocações
+		// de uma cobrança quitada antes do plano de intermediação existir.
+		// Credencial de serviço com allowlist de tenant ou JWT com finance:write.
+		internalFinancial.POST("/charges/:id/repair-rental-allocations", chargeHandler.RepairRentalAllocations)
 	}
 
 	// Phase 5.1 — Client portal routes. Distinct from `secured` because
@@ -482,6 +486,10 @@ func SetupRouter(
 		charges.POST("/:id/pay", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Pay)
 		charges.POST("/:id/notify", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Notify)
 		charges.POST("/:id/reconcile-manual", auth.RequirePermission(permissionProvider, "finance:write"), chargeHandler.ReconcileManual)
+		// Reparo de alocação de locação (comissão de intermediação não financiada
+		// porque a baixa aconteceu antes do plano congelar). Operação auditada:
+		// exige reason e estorna/regrava o lançamento do recebimento.
+		charges.POST("/:id/repair-rental-allocations", auth.RequirePermission(permissionProvider, "finance:write"), chargeHandler.RepairRentalAllocations)
 		charges.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), chargeHandler.CancelCharge)
 	}
 
