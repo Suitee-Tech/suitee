@@ -334,6 +334,72 @@ func TestRepairRentalIntermediationAllocations_RequiresPaidRentCharge(t *testing
 	}
 }
 
+func TestCheckRentalIntermediationRepairEligibility(t *testing.T) {
+	base := func(chargeStatus charge.Status, cfg *rental_charge_config.RentalChargeConfig, intermediated bool) *ChargeService {
+		c := rentalRepairCharge()
+		c.Status = chargeStatus
+		if intermediated {
+			c.Payments[0].Allocations = append(c.Payments[0].Allocations, charge.Allocation{
+				ID: "already", PaymentID: "payment-1", ChargeItemID: "item-1", BeneficiaryPartyID: "party-1",
+				RuleVersionID: "rule-1", AmountCents: 0, RelatedEntityID: "commission-1",
+				Purpose: charge.AllocationPurposeRentalIntermediationBroker, AllocationType: charge.AllocationTypeCommissionPayable,
+			})
+		}
+		return &ChargeService{
+			repo:             &fakeChargeRepo{charge: c},
+			rentalConfigRepo: &fakeConfigRepo{cfg: cfg},
+		}
+	}
+
+	t.Run("elegível quando há plano congelado com saldo e pagamento sem intermediação", func(t *testing.T) {
+		result, err := base(charge.StatusPaid, frozenPlan(280000), false).
+			CheckRentalIntermediationRepairEligibility(context.Background(), "tenant-1", "charge-1")
+		if err != nil {
+			t.Fatalf("eligibility: %v", err)
+		}
+		if !result.Eligible || result.PendingPayments != 1 {
+			t.Fatalf("esperado elegível com 1 pagamento pendente: %+v", result)
+		}
+		if result.OutstandingCents != 280000 || result.FundedCents != 0 || result.PlannedCents != 280000 {
+			t.Fatalf("valores do plano inesperados: %+v", result)
+		}
+	})
+
+	cases := []struct {
+		name   string
+		svc    *ChargeService
+		reason string
+	}{
+		{"não quitada", base(charge.StatusPending, frozenPlan(280000), false), "cobrança ainda não foi quitada"},
+		{"plano já financiado", base(charge.StatusPaid, frozenPlan(0), false), "intermediação já integralmente financiada"},
+		{"pagamento já intermedia do", base(charge.StatusPaid, frozenPlan(280000), true), "pagamentos já contemplam a intermediação"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := tc.svc.CheckRentalIntermediationRepairEligibility(context.Background(), "tenant-1", "charge-1")
+			if err != nil {
+				t.Fatalf("eligibility: %v", err)
+			}
+			if result.Eligible {
+				t.Fatalf("não deveria ser elegível: %+v", result)
+			}
+			if result.Reason != tc.reason {
+				t.Fatalf("reason = %q, want %q", result.Reason, tc.reason)
+			}
+		})
+	}
+
+	t.Run("cobrança de venda não é elegível", func(t *testing.T) {
+		c := rentalRepairCharge()
+		c.Type = charge.TypeSale
+		svc := &ChargeService{repo: &fakeChargeRepo{charge: c}, rentalConfigRepo: &fakeConfigRepo{cfg: frozenPlan(280000)}}
+		result, err := svc.CheckRentalIntermediationRepairEligibility(context.Background(), "tenant-1", "charge-1")
+		if err != nil || result.Eligible || result.Reason != "cobrança não é de locação" {
+			t.Fatalf("esperado skip de venda: %+v err=%v", result, err)
+		}
+	})
+}
+
 func TestPaymentMissingIntermediation(t *testing.T) {
 	withIntermediation := &charge.PaymentEntry{AmountCents: 100, Allocations: []charge.Allocation{
 		{AmountCents: 100, Purpose: charge.AllocationPurposeRentalIntermediationAgency},
