@@ -74,6 +74,85 @@ func journalCarriesIntermediationLeg(entry *journal.Entry) bool {
 	return false
 }
 
+// RentalAllocationRepairEligibility responde, sem efeito colateral, se há algo
+// a reparar numa cobrança de locação — é o gate do botão no painel (evita
+// oferecer a ação em cobrança que já está correta).
+type RentalAllocationRepairEligibility struct {
+	ChargeID         string `json:"charge_id"`
+	Eligible         bool   `json:"eligible"`
+	Reason           string `json:"reason,omitempty"`
+	PendingPayments  int    `json:"pending_payments"`
+	OutstandingCents int64  `json:"outstanding_cents"`
+	PlannedCents     int64  `json:"planned_cents"`
+	FundedCents      int64  `json:"funded_cents"`
+}
+
+// CheckRentalIntermediationRepairEligibility devolve eligible=true apenas
+// quando a ação mudaria algo: cobrança de locação quitada, contrato com plano
+// de intermediação congelado e ainda com saldo a financiar, e pelo menos um
+// pagamento alocado sem a fatia de intermediação.
+func (s *ChargeService) CheckRentalIntermediationRepairEligibility(ctx context.Context, tenantID, chargeID string) (*RentalAllocationRepairEligibility, error) {
+	if s == nil || s.repo == nil {
+		return nil, errors.New("charge service is not configured")
+	}
+	tenantID = strings.TrimSpace(tenantID)
+	chargeID = strings.TrimSpace(chargeID)
+	if tenantID == "" || chargeID == "" {
+		return nil, errors.New("tenant_id and charge_id are required")
+	}
+
+	loaded, err := s.repo.GetByID(ctx, tenantID, chargeID)
+	if err != nil {
+		return nil, err
+	}
+	if loaded == nil {
+		return nil, fmt.Errorf("charge %s not found", chargeID)
+	}
+
+	result := &RentalAllocationRepairEligibility{ChargeID: chargeID}
+	if loaded.Type != charge.TypeRent {
+		result.Reason = "cobrança não é de locação"
+		return result, nil
+	}
+	if loaded.Status != charge.StatusPaid {
+		result.Reason = "cobrança ainda não foi quitada"
+		return result, nil
+	}
+	if s.rentalConfigRepo == nil {
+		result.Reason = "configuração de locação indisponível"
+		return result, nil
+	}
+	cfg, err := s.rentalConfigRepo.GetByContractID(ctx, tenantID, loaded.ContractID)
+	if err != nil {
+		return nil, fmt.Errorf("load rental charge config: %w", err)
+	}
+	if cfg == nil || cfg.IntermediationPlan == nil || cfg.IntermediationPlan.TotalAmountCents <= 0 {
+		result.Reason = "contrato sem plano de intermediação congelado"
+		return result, nil
+	}
+	result.PlannedCents = cfg.IntermediationPlan.TotalAmountCents
+	result.FundedCents = cfg.IntermediationPlan.TotalAmountCents - cfg.IntermediationOutstandingCents()
+	result.OutstandingCents = cfg.IntermediationOutstandingCents()
+	if result.OutstandingCents <= 0 {
+		result.Reason = "intermediação já integralmente financiada"
+		return result, nil
+	}
+
+	pending := 0
+	for i := range loaded.Payments {
+		if paymentMissingIntermediation(&loaded.Payments[i]) {
+			pending++
+		}
+	}
+	result.PendingPayments = pending
+	if pending == 0 {
+		result.Reason = "pagamentos já contemplam a intermediação"
+		return result, nil
+	}
+	result.Eligible = true
+	return result, nil
+}
+
 // RepairRentalIntermediationAllocations re-deriva as alocações de uma cobrança
 // de locação JÁ QUITADA cujos pagamentos foram alocados antes de o plano de
 // intermediação ser congelado (cenário do contrato assinado cujo evento
