@@ -331,11 +331,17 @@ func TestLeadAssignedCopy(t *testing.T) {
 	}
 
 	body := leadAssignedBody(leadAssignedPayload{
-		LeadID: "lead-1", LeadName: "Maria Souza", Stage: "inicial", Method: "roulette", Tags: []string{"compra", "urgente"},
+		LeadID: "lead-1", LeadName: "Maria Souza", Stage: "NEW", Method: "sequential",
+		Tags: []string{"MANUAL", "BUYER", "COMPRA_VENDA", "COMPRA E VENDA", "OTHER", "HIGH_PRICE", "INTERESSE GERAL"},
 	})
-	for _, want := range []string{"Maria Souza", "inicial", "roulette", "compra, urgente"} {
+	for _, want := range []string{"Maria Souza", "Etapa:", "Novo", "Distribuição:", "Roleta sequencial", "Comprador"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("body missing %q: %s", want, body)
+		}
+	}
+	for _, unwanted := range []string{"NEW", "sequential", "COMPRA_VENDA", "HIGH_PRICE", "BUYER"} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("body leaked raw enum %q: %s", unwanted, body)
 		}
 	}
 }
