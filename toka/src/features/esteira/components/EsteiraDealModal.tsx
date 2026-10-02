@@ -55,6 +55,27 @@ export interface EsteiraDealFormData {
  avatarUrl: string;
 }
 
+/**
+ * Normaliza um trecho da chave de idempotência para ASCII: remove diacríticos
+ * (NFD), descarta símbolos e limita o tamanho. Navegadores enviam headers em
+ * Latin-1; caracteres acentuados em nomes de cliente/imóvel chegavam como
+ * bytes não-UTF8 e o Postgres rejeitava com SQLSTATE 22021 na criação do
+ * negócio. "Criação" → "Criacao" mantém a mesma intenção de forma estável.
+ */
+export function asciiKeyPart(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9._:-]/g, "")
+    .slice(0, 80);
+}
+
+/** Monta a chave de intenção de criação de negócio (ASCII, determinística). */
+export function buildCreateIntentKey(company: string, data: EsteiraDealFormData): string {
+  const value = Number(data.value ?? 0).toFixed(2);
+  return `deal-create:${asciiKeyPart(company)}:${asciiKeyPart(data.property)}:${asciiKeyPart(data.client)}:${asciiKeyPart(data.type)}:${value}`;
+}
+
 export function buildEsteiraDealFormDefaults({
  dealToEdit,
  initialLeadId,
@@ -185,8 +206,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
  const createIntentKey = (data: EsteiraDealFormData): string => {
   const company = getActiveCompanyId(user) ?? "tenant";
-  const value = Number(data.value ?? 0).toFixed(2);
-  return `deal-create:${company}:${data.property}:${data.client}:${data.type}:${value}`;
+  return buildCreateIntentKey(company, data);
  };
 
  // Onda 9 — co-corretagem. Se o imóvel OU o lead selecionado foi
