@@ -1,21 +1,9 @@
 import { CheckCircle2, Clock, Mail, Phone, Shield, ShieldCheck, ShieldOff, User, XCircle } from "lucide-react";
 import { clsx } from "clsx";
-import type { PartyDTO, PartyRole, Signer } from "../../../shared/services/deal.service";
+import type { PartyDTO, Signer } from "../../../shared/services/deal.service";
 import { PortalSection } from "./PortalState";
 import { SignatureStatusBadge } from "../../../shared/components/signature/SignatureStatusBadge";
-
-const ROLE_LABELS: Record<PartyRole, string> = {
-  tenant: "Inquilino",
-  buyer: "Comprador",
-  owner: "Proprietário",
-  guarantor: "Fiador/Avalista",
-  witness: "Testemunha",
-  spouse: "Cônjuge",
-  attorney: "Procurador(a)",
-  legal_representative: "Representante legal",
-  guardian: "Tutor(a)",
-  curator: "Curador(a)",
-};
+import { portalRoleLabel } from "../lib/portalPersona";
 
 function maskDocument(doc?: string): string | null {
   if (!doc) return null;
@@ -135,7 +123,7 @@ export function DealPartiesSection({ parties, signers, myPartyId, myEmail, signa
                       <span className="text-micro font-bold px-2 py-0.5 rounded-full bg-status-ok text-status-ok-foreground">Você</span>
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground">{ROLE_LABELS[party.role] ?? party.role}</p>
+                  <p className="text-xs text-muted-foreground">{portalRoleLabel(party.role)}</p>
                   {document && <p className="text-caption text-muted-foreground/80 mt-0.5">{document}</p>}
                   <div className="flex items-center gap-3 mt-1 text-caption text-muted-foreground flex-wrap">
                     {party.email && (

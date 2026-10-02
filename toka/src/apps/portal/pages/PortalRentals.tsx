@@ -59,19 +59,19 @@ export function PortalRentals() {
 
         {tenantOf.length > 0 && (
           <RentalSection
-            title="Como inquilino"
+            title="Como locatário"
             subtitle="Locações em que você mora ou usa o imóvel"
             items={tenantOf}
-            roleLabel="Inquilino"
+            roleLabel="Locatário"
           />
         )}
 
         {ownerOf.length > 0 && (
           <RentalSection
-            title="Como proprietário"
+            title="Como locador"
             subtitle="Imóveis seus que estão alugados"
             items={ownerOf}
-            roleLabel="Proprietário"
+            roleLabel="Locador"
           />
         )}
       </div>

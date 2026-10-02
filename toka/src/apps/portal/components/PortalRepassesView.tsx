@@ -30,7 +30,7 @@ const STATUS_LABEL: Record<PortalTransferStatus, { label: string; tone: "warn" |
   CANCELLED: { label: "Cancelado", tone: "fail" },
 };
 
-export function PortalRepassesView() {
+export function PortalRepassesView({ title = "Repasses recebidos" }: { title?: string } = {}) {
   const navigate = useNavigate();
   const [transfers, setTransfers] = useState<PortalTransfer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -125,7 +125,7 @@ export function PortalRepassesView() {
 
   return (
     <PortalPage>
-      <PortalPageHeader title="Repasses recebidos" backTo="/portal/finance" />
+      <PortalPageHeader title={title} backTo="/portal/finance" />
 
       <div className="px-5 mt-2 flex flex-wrap items-center gap-2">
         <button
