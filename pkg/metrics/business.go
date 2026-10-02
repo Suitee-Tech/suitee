@@ -52,6 +52,22 @@ var (
 	// invoicePaidTotal{type} — counter of invoices paid, sliced by type
 	// (charge, commission, etc.). Useful for cash-flow tracking.
 	invoicePaidTotal sync.Map // type -> *atomic.Uint64
+
+	// commEmailSentTotal{category} — transactional emails actually submitted
+	// to Resend, by beta category (lead_assigned, deal_updates, proposals,
+	// appointments, recommendations, chat_reminders). Bounded cardinality.
+	commEmailSentTotal sync.Map // category -> *atomic.Uint64
+
+	// commEmailSkippedTotal{reason} — suppressions/skips by reason
+	// (flag_off, optout, online, cooldown, no_email, dedup, send_failed).
+	commEmailSkippedTotal sync.Map // reason -> *atomic.Uint64
+
+	// commChatReminderCandidatesTotal — unread-chat candidates processed by
+	// the reminder engine across ticks.
+	commChatReminderCandidatesTotal atomic.Uint64
+
+	// commChatReminderSentTotal — chat reminder emails actually dispatched.
+	commChatReminderSentTotal atomic.Uint64
 )
 
 // SetActiveDealsByStage updates the gauge of active deals for one
@@ -143,6 +159,32 @@ func IncInvoicePaid(invoiceType string) {
 	incEventCounter(&invoicePaidTotal, invoiceType)
 }
 
+// IncEmailSent counts a transactional email actually submitted to Resend.
+func IncEmailSent(category string) {
+	if category == "" {
+		category = "unknown"
+	}
+	incEventCounter(&commEmailSentTotal, category)
+}
+
+// IncEmailSkipped counts a suppressed/skipped transactional email by reason.
+func IncEmailSkipped(reason string) {
+	if reason == "" {
+		reason = "unknown"
+	}
+	incEventCounter(&commEmailSkippedTotal, reason)
+}
+
+// AddChatReminderCandidates accumulates unread-chat candidates processed.
+func AddChatReminderCandidates(n uint64) {
+	commChatReminderCandidatesTotal.Add(n)
+}
+
+// IncChatReminderSent counts a dispatched chat reminder email.
+func IncChatReminderSent() {
+	commChatReminderSentTotal.Add(1)
+}
+
 // writeBusinessMetrics emits the business series in Prometheus text format.
 // Called by the main Handler so all business KPIs ship on the same
 // /metrics endpoint as the infra ones.
@@ -227,4 +269,26 @@ func writeBusinessMetrics(write func(string)) {
 		write(fmt.Sprintf("invoice_paid_total{type=\"%s\"} %d\n", escapeLabelValue(invType), n))
 		return true
 	})
+
+	write("# HELP comm_email_sent_total Transactional emails submitted to Resend by category.\n")
+	write("# TYPE comm_email_sent_total counter\n")
+	commEmailSentTotal.Range(func(k, v interface{}) bool {
+		write(fmt.Sprintf("comm_email_sent_total{category=\"%s\"} %d\n", escapeLabelValue(k.(string)), v.(*atomic.Uint64).Load()))
+		return true
+	})
+
+	write("# HELP comm_email_skipped_total Suppressed or skipped transactional emails by reason.\n")
+	write("# TYPE comm_email_skipped_total counter\n")
+	commEmailSkippedTotal.Range(func(k, v interface{}) bool {
+		write(fmt.Sprintf("comm_email_skipped_total{reason=\"%s\"} %d\n", escapeLabelValue(k.(string)), v.(*atomic.Uint64).Load()))
+		return true
+	})
+
+	write("# HELP comm_chat_reminder_candidates_total Unread-chat candidates processed by the reminder engine.\n")
+	write("# TYPE comm_chat_reminder_candidates_total counter\n")
+	write(fmt.Sprintf("comm_chat_reminder_candidates_total %d\n", commChatReminderCandidatesTotal.Load()))
+
+	write("# HELP comm_chat_reminder_sent_total Chat reminder emails dispatched.\n")
+	write("# TYPE comm_chat_reminder_sent_total counter\n")
+	write(fmt.Sprintf("comm_chat_reminder_sent_total %d\n", commChatReminderSentTotal.Load()))
 }

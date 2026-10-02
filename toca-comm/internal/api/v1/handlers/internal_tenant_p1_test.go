@@ -232,12 +232,14 @@ func commRouterFull(t *testing.T, jwksURL string, msgRepo repository.MessageRepo
 
 	inAppSvc := service.NewInAppNotificationService(inAppRepo, nil)
 	msgSvc := service.NewMessageService(msgRepo, nil, nil, inAppSvc)
+	emailPrefsSvc := service.NewEmailPrefsService(nil)
 
 	return routes.SetupRouter(
 		cfg,
 		handlers.NewMessageHandler(msgSvc),
 		handlers.NewNotificationHandler(service.NewNotificationService(nil)),
 		handlers.NewInAppNotificationHandler(inAppSvc),
+		handlers.NewEmailPrefsHandler(emailPrefsSvc),
 		handlers.NewWebSocketHandler(nil, nil),
 	)
 }

@@ -30,6 +30,26 @@ type EmailConfig struct {
 	FromAddress  string
 	FrontendURL  string
 	PortalURL    string
+
+	// Notificações transacionais por e-mail (beta — docs/features/comunicacao/
+	// notificacoes-email-beta.md). COMM_EMAIL_ENABLED é o kill-switch global:
+	// desligado por padrão para que deploys existentes não mudem de
+	// comportamento até o operador ligar explicitamente. As categorias ficam
+	// ligadas por padrão e só disparam com o kill-switch global ligado.
+	TransactionalEmailEnabled bool
+	EmailLeadAssigned         bool
+	EmailDealUpdates          bool
+	EmailProposals            bool
+	EmailAppointments         bool
+	EmailRecommendations      bool
+	EmailChatReminders        bool
+	// EmailCooldownMinutes é o intervalo mínimo entre dois e-mails da MESMA
+	// categoria para o MESMO destinatário (0 = sem cooldown). Marcos críticos
+	// (ex.: lead atribuído) usam Force e ignoram o cooldown.
+	EmailCooldownMinutes int
+	// EmailChatReminderAfterMinutes é a idade mínima de uma mensagem não lida
+	// para o lembrete de chat disparar (beta F3). 0 usa o default do motor.
+	EmailChatReminderAfterMinutes int
 }
 
 type DatabaseConfig struct {
@@ -166,6 +186,16 @@ func LoadBaseConfig() BaseConfig {
 			FromAddress:  GetEnv("RESEND_FROM_ADDRESS", GetEnv("EMAIL_FROM", GetEnv("ACME_EMAIL", "update@suitee.com.br"))),
 			FrontendURL:  GetEnv("FRONTEND_URL", ""),
 			PortalURL:    GetEnv("PORTAL_URL", ""),
+
+			TransactionalEmailEnabled:     GetEnvBool("COMM_EMAIL_ENABLED", false),
+			EmailLeadAssigned:             GetEnvBool("COMM_EMAIL_LEAD_ASSIGNED", true),
+			EmailDealUpdates:              GetEnvBool("COMM_EMAIL_DEAL_UPDATES", true),
+			EmailProposals:                GetEnvBool("COMM_EMAIL_PROPOSALS", true),
+			EmailAppointments:             GetEnvBool("COMM_EMAIL_APPOINTMENTS", true),
+			EmailRecommendations:          GetEnvBool("COMM_EMAIL_RECOMMENDATIONS", true),
+			EmailChatReminders:            GetEnvBool("COMM_EMAIL_CHAT_REMINDERS", true),
+			EmailCooldownMinutes:          GetEnvInt("COMM_EMAIL_COOLDOWN_MINUTES", 60),
+			EmailChatReminderAfterMinutes: GetEnvInt("COMM_EMAIL_CHAT_REMINDER_AFTER_MINUTES", 30),
 		},
 	}
 }
