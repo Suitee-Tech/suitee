@@ -10,9 +10,13 @@ import { describeListingPrice } from "../../../shared/utils/listingPrice";
 import { collectLeadProperties } from "./portalPropertyPresentation";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
+import { usePortalPersona } from "../hooks/usePortalPersona";
 
 export function PortalImoveis() {
   const navigate = useNavigate();
+  // "Meus Imóveis" só descreve o que a tela mostra para quem anuncia. Para quem
+  // procura, os imóveis listados são os do atendimento (sugestões/recomendações).
+  const { copy } = usePortalPersona();
   const [items, setItems] = useState<PortalRentalDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +68,7 @@ export function PortalImoveis() {
 
   return (
     <PortalPage className="overflow-x-hidden">
-      <PortalPageHeader title="Meus Imóveis" />
+      <PortalPageHeader title={copy.propertiesTitle} />
 
       <div className="px-5 pt-4 space-y-4">
         {loading && (
@@ -76,10 +80,14 @@ export function PortalImoveis() {
         {error && <PortalError description={error} />}
 
         {!loading && !error && items.length === 0 && overviewProps.length === 0 && (
-          <PortalEmpty icon={Building2} title="Sem imóveis cadastrados" description="Os imóveis que você captou pelo nosso sistema aparecerão aqui." />
+          <PortalEmpty
+            icon={Building2}
+            title={copy.propertiesEmptyTitle}
+            description={copy.propertiesEmptyBody}
+          />
         )}
 
-        {!loading && !error && overviewProps.length > 0 && (
+        {!loading && !error && copy.recommendationsTitle !== null && overviewProps.length > 0 && (
           <div className="space-y-4">
             {overviewProps.map(({ property: p, score, recommended }, i) => {
               const valor = describeListingPrice(

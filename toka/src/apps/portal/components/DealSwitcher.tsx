@@ -2,6 +2,7 @@ import { ChevronDown, Check } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { DealDTO, DealStatus } from "../../../shared/services/deal.service";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../shared/ui/dialog";
+import { portalRoleLabel } from "../lib/portalPersona";
 
 const STAGE_LABELS: Record<DealStatus, string> = {
   NEGOTIATION: "Em Negociação",
@@ -36,14 +37,6 @@ export function DealSwitcher({
     return `Transação ${id}`;
   }, [activeDeal]);
 
-  const roleLabel: Record<string, string> = {
-    tenant: "Inquilino",
-    buyer: "Comprador",
-    owner: "Proprietário",
-    guarantor: "Fiador/Avalista",
-    witness: "Testemunha",
-  };
-
   return (
     <>
       <button
@@ -53,7 +46,7 @@ export function DealSwitcher({
         <span className="truncate max-w-[220px]">{label}</span>
         {(activeDeal as any)?.my_role && (
           <span className="text-micro font-bold px-2 py-0.5 rounded-full bg-muted text-foreground/80 border border-border">
-            {roleLabel[(activeDeal as any).my_role] ?? (activeDeal as any).my_role}
+            {portalRoleLabel((activeDeal as any).my_role)}
           </span>
         )}
         <ChevronDown className="w-4 h-4 text-muted-foreground/70" />
@@ -86,7 +79,7 @@ export function DealSwitcher({
                         <div className="text-sm font-bold text-foreground truncate">Transação {id}</div>
                         {(d as any).my_role && (
                           <span className="text-micro font-bold px-2 py-0.5 rounded-full bg-muted text-foreground/80 border border-border whitespace-nowrap">
-                            {roleLabel[(d as any).my_role] ?? (d as any).my_role}
+                            {portalRoleLabel((d as any).my_role)}
                           </span>
                         )}
                       </div>
