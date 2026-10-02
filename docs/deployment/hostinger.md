@@ -15,7 +15,23 @@ Beta e produção possuem builds, configuração, projeto Docker e estado de rol
 | Beta | `docker-compose.prod.yml` + `docker-compose.beta.yml` + overlay de build | `.env.beta` | `/root/toca-beta` | `make build-beta`, `make deploy-beta` |
 | Produção | `docker-compose.prod.yml` + overlay de build | `.env.prod` | `/root/toca` | `make build-prod`, `make deploy-prod` |
 
-O wrapper usa `/root/toca-beta` em beta e `/root/toca` em produção por padrão; `HOSTINGER_BETA_DIR` e `HOSTINGER_PROD_DIR` ficam reservadas para instalações com diretórios deliberadamente diferentes. O arquivo `docker-compose.hostinger-build.yml` adiciona os contextos de build sem alterar o Compose de runtime. O bundle frontend é neutro entre ambientes (`VITE_API_URL=/api/v1`, mídia vazia e minificação `esbuild`, igual a local e CI); no startup, o entrypoint gera `env.js` com as URLs de `.env.beta` ou `.env.prod`, evitando compilações diferentes e referências cruzadas entre beta e produção. O ambiente beta usa Clicksign `sandbox` por padrão e produção usa `production`; os exemplos versionados deixam essa escolha explícita. Exemplos: `.env.beta.example` e `.env.prod.example`; os arquivos reais nunca devem entrar no repositório.
+O wrapper usa `/root/toca-beta` em beta e `/root/toca` em produção por padrão; `HOSTINGER_BETA_DIR` e `HOSTINGER_PROD_DIR` ficam reservadas para instalações com diretórios deliberadamente diferentes. O arquivo `docker-compose.hostinger-build.yml` adiciona os contextos de build sem alterar o Compose de runtime. O bundle frontend é neutro entre ambientes (`VITE_API_URL=/api/v1`, mídia vazia e minificação `esbuild`, igual a local e CI); no startup, o entrypoint gera `env.js` com as URLs de `.env.beta` ou `.env.prod`, evitando compilações diferentes e referências cruzadas entre beta e produção.
+
+**Segurança do `env.js`**: o arquivo é público por natureza — ele só recebe
+variáveis de um allowlist explícito no `toka/docker-entrypoint.sh` (URLs,
+flags de UI, versão e a **anon key** do Supabase, um JWT `role=anon` cujo
+acesso é limitado pelas políticas RLS — nunca a `service_role`). Três
+camadas impedem segredo no bundle: (1) o entrypoint **recusa subir** se a
+`VITE_SUPABASE_ANON_KEY` for um JWT com `role != anon` ou se alguma variável
+obrigatória (`VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`)
+estiver ausente — sem isso o container serviria um `env.js` vazio e o app
+cairia nos defaults de build (localhost) silenciosamente; (2) o check de CI
+`check-frontend-env` (via `make check`) falha o build se o allowlist ganhar
+chave com padrão de segredo (`token`/`secret`/`service_role`/…), se qualquer
+compose injetar variável de segredo no serviço de frontend ou se o source
+referenciar `service_role`; (3) os build args do Dockerfile não incluem a
+anon key — ela só entra no browser em runtime, não fica gravada em camada de
+imagem. O ambiente beta usa Clicksign `sandbox` por padrão e produção usa `production`; os exemplos versionados deixam essa escolha explícita. Exemplos: `.env.beta.example` e `.env.prod.example`; os arquivos reais nunca devem entrar no repositório.
 
 ### Pipeline direto, sem GitHub Actions
 
