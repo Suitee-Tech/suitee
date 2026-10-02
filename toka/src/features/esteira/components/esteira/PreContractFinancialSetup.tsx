@@ -5,7 +5,9 @@ import {
   CreditCard,
   Landmark,
   ListTree,
+  Lock,
   ReceiptText,
+  ShieldAlert,
   WalletCards,
 } from "lucide-react";
 import { clsx } from "clsx";
@@ -114,6 +116,52 @@ export function isRentalPreContractPlanReady(plan: RentalPreContractPlan): boole
   const end = Date.parse(`${plan.endDate}T00:00:00Z`);
   const firstCharge = Date.parse(`${plan.firstChargeDate}T00:00:00Z`);
   return end >= start && firstCharge >= start;
+}
+
+/**
+ * FinancialPlanRestricted — estado exibido na aba Assinatura para quem NÃO tem
+ * acesso financeiro (ex.: corretor sem `finance:read`/`charges:write`).
+ *
+ * Antes, o painel "Plano financeiro antes do contrato" era renderizado para
+ * qualquer perfil que enxergasse a aba: o usuário via o plano-base, a taxa de
+ * administração, o mapa de contas e os botões de configuração de recebimento,
+ * mesmo sem permissão — e as chamadas por trás (settings/draft) voltavam 403,
+ * deixando um "Configuração pendente" que ele não tinha como resolver. O
+ * feedback aqui diz o que está restrito, por que a minuta depende disso e a
+ * quem pedir acesso.
+ */
+export function FinancialPlanRestricted() {
+  return (
+    <section
+      aria-labelledby="financial-plan-restricted-title"
+      className="mb-5 overflow-hidden rounded-2xl border border-border bg-card shadow-sm"
+    >
+      <div className="flex items-start gap-3 px-5 py-4">
+        <div className="rounded-xl bg-status-warning-soft p-2.5 text-status-warning" aria-hidden="true">
+          <ShieldAlert className="size-5" />
+        </div>
+        <div className="max-w-2xl">
+          <div className="flex flex-wrap items-center gap-2">
+            <h4 id="financial-plan-restricted-title" className="font-bold text-foreground">
+              Plano financeiro restrito
+            </h4>
+            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+              <Lock className="size-3" /> Área financeira
+            </span>
+          </div>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            Seu perfil não acompanha a configuração financeira desta negociação — forma de recebimento, taxa de
+            administração, comissões e repasses. Esses dados ficam com o time financeiro.
+          </p>
+          <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+            A minuta é liberada quando o plano-base é concluído pela área financeira. Se você precisa configurá-lo,
+            solicite a permissão <span className="font-medium text-foreground">Financeiro</span> (ou{" "}
+            <span className="font-medium text-foreground">Cobranças</span>) a um administrador da imobiliária.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 export function PreContractFinancialSetup({
