@@ -280,6 +280,14 @@ type Proposal struct {
 	CreatedBy     string               `json:"created_by" bson:"created_by"`
 	Notes         string               `json:"notes,omitempty" bson:"notes,omitempty"`
 	AcceptedBy    []ProposalAcceptance `json:"accepted_by,omitempty" bson:"accepted_by,omitempty"`
+	// FollowUps conta os lembretes temporais já disparados para esta proposta
+	// (plano beta §F6). É o "grupo" da régua: cada estágio dispara UMA vez e
+	// só depois do intervalo da cadência, nunca a cada varredura.
+	FollowUps int `json:"follow_ups,omitempty" bson:"follow_ups,omitempty"`
+	// FollowUpLastAt é quando o último lembrete saiu — âncora da cadência
+	// seguinte. Vazio significa que nenhum lembrete saiu ainda e a âncora é
+	// o envio da proposta.
+	FollowUpLastAt *time.Time `json:"follow_up_last_at,omitempty" bson:"follow_up_last_at,omitempty"`
 }
 
 type DueDiligence struct {

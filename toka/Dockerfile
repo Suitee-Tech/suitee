@@ -29,7 +29,11 @@ ENV BUILD_MINIFY=$BUILD_MINIFY
 # Copy source files (exclude node_modules via .dockerignore)
 COPY src ./src
 COPY public ./public
-COPY scripts/check-bundle-budget.mjs ./scripts/check-bundle-budget.mjs
+# Scripts de validação do bundle (budget + guarda de credencial) rodam no
+# build:ci. A pasta inteira vem porque o build depende de scripts novos com
+# frequência — copiar arquivo a arquivo já quebrou o build do frontend quando a
+# guarda de credencial foi adicionada e ficou de fora desta lista.
+COPY scripts ./scripts
 COPY index.html vite.config.ts postcss.config.mjs tsconfig.json tsconfig.node.json tsconfig.app.json ./
 
 # Build and validate the exact release bundle. This keeps the Docker artifact

@@ -15,7 +15,33 @@ Beta e produção possuem builds, configuração, projeto Docker e estado de rol
 | Beta | `docker-compose.prod.yml` + `docker-compose.beta.yml` + overlay de build | `.env.beta` | `/root/toca-beta` | `make build-beta`, `make deploy-beta` |
 | Produção | `docker-compose.prod.yml` + overlay de build | `.env.prod` | `/root/toca` | `make build-prod`, `make deploy-prod` |
 
-O wrapper usa `/root/toca-beta` em beta e `/root/toca` em produção por padrão; `HOSTINGER_BETA_DIR` e `HOSTINGER_PROD_DIR` ficam reservadas para instalações com diretórios deliberadamente diferentes. O arquivo `docker-compose.hostinger-build.yml` adiciona os contextos de build sem alterar o Compose de runtime. O bundle frontend é neutro entre ambientes (`VITE_API_URL=/api/v1`, mídia vazia e minificação `esbuild`, igual a local e CI); no startup, o entrypoint gera `env.js` com as URLs de `.env.beta` ou `.env.prod`, evitando compilações diferentes e referências cruzadas entre beta e produção. O ambiente beta usa Clicksign `sandbox` por padrão e produção usa `production`; os exemplos versionados deixam essa escolha explícita. Exemplos: `.env.beta.example` e `.env.prod.example`; os arquivos reais nunca devem entrar no repositório.
+O wrapper usa `/root/toca-beta` em beta e `/root/toca` em produção por padrão; `HOSTINGER_BETA_DIR` e `HOSTINGER_PROD_DIR` ficam reservadas para instalações com diretórios deliberadamente diferentes. O arquivo `docker-compose.hostinger-build.yml` adiciona os contextos de build sem alterar o Compose de runtime. O bundle frontend é neutro entre ambientes (`VITE_API_URL=/api/v1`, mídia vazia e minificação `esbuild`, igual a local e CI); no startup, o entrypoint gera `env.js` com as URLs de `.env.beta` ou `.env.prod`, evitando compilações diferentes e referências cruzadas entre beta e produção.
+
+**Segurança do `env.js`**: o arquivo é público por natureza e **não carrega
+nenhuma credencial** — só um allowlist explícito do `toka/docker-entrypoint.sh`
+(URLs de infra, flags de UI, versão e a URL pública do projeto Supabase, usada
+para montar links de mídia/documentos). Três camadas garantem isso:
+
+1. o entrypoint **recusa subir** quando uma variável obrigatória
+   (`VITE_API_URL`, `VITE_SUPABASE_URL`) está ausente — sem esse fail-fast o
+   container serve um `env.js` vazio e o app cai nos defaults de build
+   (localhost) silenciosamente;
+2. o check `check-frontend-env` (`make check`) falha se o allowlist ganhar
+   qualquer nome com cara de credencial (`key`/`secret`/`token`/`password`/
+   `service_role`/…), se um compose injetar segredo no serviço de frontend, se o
+   source referenciar `service_role` ou se o navegador voltar a importar
+   `@supabase/supabase-js`;
+3. os build args do Dockerfile não incluem credencial alguma — nada fica gravado
+   em camada de imagem.
+
+A **anon key do Supabase saiu do navegador** quando o reset de senha passou a
+ser mediado pelo backend: `POST /auth/reset-password` recebe a sessão de
+recuperação (par access/refresh do fragmento do link) e aplica a nova senha com
+a service role, no servidor. Antes, quem chamava o Supabase era o próprio browser
+(`supabase.auth.setSession` + `updateUser`) — era o único uso do supabase-js no
+frontend e, portanto, o único motivo para uma chave pública existir em `env.js`.
+A `SUPABASE_ANON_KEY` continua no `.env` da VPS apenas para os **backends**
+(toca-auth fala com o provedor de auth).
 
 ### Pipeline direto, sem GitHub Actions
 
