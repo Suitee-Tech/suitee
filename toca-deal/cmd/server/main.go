@@ -22,6 +22,7 @@ import (
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-deal/internal/api/v1/routes"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
@@ -58,6 +59,35 @@ func autoReadjustInterval() time.Duration {
 		return 0
 	}
 	return time.Duration(n) * time.Hour
+}
+
+// proposalFollowUpInterval reads PROPOSAL_FOLLOWUP_INTERVAL_MINUTES and falls
+// back to 1h. Returns 0 when the value is "0" so ops can disable the sweep
+// without touching the cadence (§F6).
+func proposalFollowUpInterval() time.Duration {
+	raw := os.Getenv("PROPOSAL_FOLLOWUP_INTERVAL_MINUTES")
+	if raw == "" {
+		return time.Hour
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return time.Hour
+	}
+	if n == 0 {
+		return 0
+	}
+	return time.Duration(n) * time.Minute
+}
+
+// proposalFollowUpSchedule lê a cadência da régua de follow-up de proposta.
+// PROPOSAL_FOLLOWUP_MAX_STAGES=0 desliga a régua por completo.
+func proposalFollowUpSchedule() deal.ProposalFollowUpSchedule {
+	return deal.ProposalFollowUpSchedule{
+		Stage1Days: config.GetEnvInt("PROPOSAL_FOLLOWUP_STAGE1_DAYS", deal.DefaultProposalFollowUpStage1Days),
+		GapDays:    config.GetEnvInt("PROPOSAL_FOLLOWUP_GAP_DAYS", deal.DefaultProposalFollowUpGapDays),
+		MaxStages:  config.GetEnvInt("PROPOSAL_FOLLOWUP_MAX_STAGES", deal.DefaultProposalFollowUpMaxStages),
+		MaxAgeDays: config.GetEnvInt("PROPOSAL_FOLLOWUP_MAX_AGE_DAYS", deal.DefaultProposalFollowUpMaxAgeDays),
+	}.Norm()
 }
 
 // autoReadjustDefaultIndex reads AUTO_READJUST_DEFAULT_INDEX_PCT (string with
@@ -356,6 +386,27 @@ func main() {
 		} else {
 			log.Printf("Reconciliation loop disabled (RECONCILIATION_INTERVAL_MINUTES=0)")
 		}
+	}
+
+	// Régua de follow-up de proposta (§F6): varre negócios com proposta
+	// aguardando resposta e enfileira UM lembrete por grupo (proposta +
+	// estágio). Cada varredura reproduz o mesmo event_id enquanto o estágio
+	// não avança, então o dedup do toca-comm garante um único e-mail.
+	// Desligada com PROPOSAL_FOLLOWUP_INTERVAL_MINUTES=0 ou
+	// PROPOSAL_FOLLOWUP_MAX_STAGES=0.
+	if repo, ok := services.DealRepo.(service.ProposalFollowUpRepository); ok && eventBus != nil {
+		sched := proposalFollowUpSchedule()
+		if engine, err := service.NewProposalFollowUpEngine(repo, eventBus, pgDB, sched); err != nil {
+			log.Printf("Proposal follow-up engine not started: %v", err)
+		} else if interval := proposalFollowUpInterval(); interval > 0 && engine.Enabled() {
+			engine.RunLoop(reconcileCtx, interval)
+			log.Printf("Proposal follow-up loop scheduled every %s (stage1=%dd gap=%dd max=%d maxAge=%dd)",
+				interval, sched.Stage1Days, sched.GapDays, sched.MaxStages, sched.MaxAgeDays)
+		} else {
+			log.Println("Proposal follow-up loop disabled (PROPOSAL_FOLLOWUP_INTERVAL_MINUTES=0 or PROPOSAL_FOLLOWUP_MAX_STAGES=0)")
+		}
+	} else {
+		log.Println("Proposal follow-up loop not wired (repository does not implement the cross-tenant scan)")
 	}
 
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))

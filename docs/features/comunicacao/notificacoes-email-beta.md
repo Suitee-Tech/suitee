@@ -231,6 +231,46 @@ parceria (`partnership.invited` / `partnership.accepted`): resolve destinatário
 | Motor | `ChatReminderEngine` em toca-comm (`toca-comm/internal/service/chat_reminder_engine.go`): ticker 5 min + `pg_try_advisory_lock` (padrão toca-financial #445) + query de candidatos em `repository/chat_reminders.go` — **implementado (F3 ✅)** |
 | Fase 2 | Resumo diário (digest) em vez de lembretes individuais, para clientes |
 
+### F6 — Follow-up de proposta sem resposta (lembrete temporal)
+
+Aplica ao follow-up de proposta a mesma semântica do lembrete de chat: **a
+chave de idempotência é o grupo, não a janela de tempo**.
+
+| Item | Detalhe |
+|---|---|
+| Gatilho | Proposta aguardando resposta (`SENT` = cliente deve responder; `COUNTER_OFFER` = corretor deve responder) além do limiar da cadência |
+| Cadência | Estágio 1 **3 dias** após o envio; estágios seguintes **7 dias** após o anterior; teto de **3** lembretes por proposta e idade máxima de **30 dias** da pendência (env: `PROPOSAL_FOLLOWUP_STAGE1_DAYS`, `PROPOSAL_FOLLOWUP_GAP_DAYS`, `PROPOSAL_FOLLOWUP_MAX_STAGES`, `PROPOSAL_FOLLOWUP_MAX_AGE_DAYS`) |
+| Grupo | (proposta + estágio). Enquanto o estágio não avança, toda varredura republica o **mesmo** `event_id` e o dedup de `comm.sent_externals` colapsa — nunca dois e-mails pelo mesmo grupo |
+| Idempotência | `event_id = DeriveNotificationID(proposal_id, "proposal_followup", stage)` (estável) + `comm.sent_externals` por destinatário |
+| Estado no agregado | `Proposal.follow_ups` (contador) e `follow_up_last_at` (âncora da próxima janela). O mark acontece **depois** do publish: queda entre os dois republica o mesmo `event_id` em vez de perder o lembrete |
+| Destinatário | `SENT` → cliente/contraparte (contas de portal + e-mails diretos das partes sem conta); **cópia** para o corretor responsável. `COUNTER_OFFER` → corretor/operador |
+| Motor | `ProposalFollowUpEngine` em toca-deal (`internal/services/proposal_followup_engine.go`): ticker 1h (env `PROPOSAL_FOLLOWUP_INTERVAL_MINUTES`, 0 desliga) + `pg_try_advisory_lock` + varredura cross-tenant `ListProposalsAwaitingResponse` |
+| Consumidor | Fila `comm_proposal_followup_email` (`proposal.followup_due`) no toca-comm, categoria `proposals` (entra no opt-out "Propostas e contrapropostas" e no cooldown) |
+| Métricas | `proposal_followup_scanned_total`, `proposal_followup_enqueued_total`, `comm_email_sent_total{category="proposals"}`, `comm_email_skipped_total{reason}` |
+| Regra | Respondida (`ACCEPTED`/`REJECTED`) ou negócio `CONVERTED`/`CANCELLED`: a régua para. Proposta nova é grupo novo |
+
+### F6.1 — Auditoria dos lembretes temporais (por que só estes repetiam)
+
+Antes de generalizar a correção, todos os produtores periódicos do monorepo
+foram auditados (`time.NewTicker`/timers, réguas e workers com lock). A regra
+adotada é: **lembrete temporal é ancorado no estado do sujeito, nunca na
+janela da varredura**.
+
+| Lembrete temporal | Chave de idempotência | Repetia por janela? |
+|---|---|---|
+| Chat não lido (toca-comm) | era `…:{hora}` → agora `…:{última mensagem não lida}` | **sim — corrigido (F3)** |
+| Follow-up de proposta (toca-deal) | `proposal_followup:{proposal_id}:{stage}` | não (nasceu com a regra — F6) |
+| Régua financeira (`reminder_rule_service.go`) | `alreadyRemindedOn(charge, dia)`; cada regra casa em um único dia do vencimento | não |
+| SLA de 1º contato (toca-crm) | flag de estado `FirstContactSLAViolatedAt` | não |
+| SLA da roleta / escalonamento | transição de estado (`EscalationLevel++`, desatribuição) | não |
+| Inadimplência (`charge.overdue`) | `DeriveNotificationID(charge, tipo)` — estável entre ticks | não |
+| Worker de visitas (30 s) | publica só na transição e limpa `visit_operation` | não |
+| Reajuste / reconciliação / portal sync / signature | não emitem notificação | — |
+
+Regra para código novo: se um lembrete nasce de varredura periódica, a chave
+precisa derivar do estado do sujeito (id + estágio/estado), e não do horário,
+do dia ou do `event_id` gerado a cada publicação.
+
 ---
 
 ## 5. Arquitetura de envio (novos componentes em `toca-comm`)
@@ -373,7 +413,8 @@ ticker 5min (survive a rebuild do router — padrão main.go do toca-financial)
   `comm_email_sent_total{category, tenant}`,
   `comm_email_skipped_total{reason=online|actor|optout|cooldown|no_email}`,
   `comm_email_failed_total{category}`,
-  `comm_chat_reminder_candidates_total`, `comm_chat_reminder_sent_total`.
+  `comm_chat_reminder_candidates_total`, `comm_chat_reminder_sent_total`,
+  `proposal_followup_scanned_total`, `proposal_followup_enqueued_total`.
 - Logs: `resend_id` no sucesso; erro detalhado no fracasso.
 - DLQ já existente: eventos reprocessáveis sem duplicar e-mail (por causa da
   idempotência em `sent_externals`).
@@ -396,6 +437,12 @@ ticker 5min (survive a rebuild do router — padrão main.go do toca-financial)
      por grupo); ao ler, o participante deixa de ser candidato. Mensagem nova
      depois do lembrete gera um novo grupo (novo lembrete, após o cooldown).
   7. Matar RabbitMQ no meio → replay da DLQ não duplica e-mail.
+  8. Proposta sem resposta: escolher um negócio do tenant de teste cuja
+     proposta `SENT` já passou do limiar (`stage1_days`), ou baixar
+     `PROPOSAL_FOLLOWUP_STAGE1_DAYS=1` na VPS antes do teste. O cliente recebe
+     **um** e-mail de follow-up e o corretor a cópia; ticks seguintes com a
+     proposta ainda pendente **não** reenviam. Responder a proposta (ou criar
+     proposta nova) muda o comportamento conforme F6.
 
 ---
 
@@ -408,6 +455,7 @@ ticker 5min (survive a rebuild do router — padrão main.go do toca-financial)
 | **F2 — Agenda** | Extensão dos contratos de appointment (`agent_id`), assinatura de `appointment.created`, e-mails de visita (cliente + corretor), `client.visit.requested` por e-mail | Cenários 4 (agenda) passa; corretor e cliente notificados | ✅ implementada |
 | **F3 — Recomendações + chat** | Eventos de recomendação (crm/deal) + e-mail; `ChatReminderEngine` com lock/presença/janelas | Cenários 5–7 passam; 1 lembrete por grupo de não lidas (sem repetição) | ✅ implementada |
 | **F4 — Polimento** | Tela de preferências (admin + portal), cooldown tuning, métricas dash, migração para templates Resend, digest | Opt-out ponta a ponta; dash verde por 2 semanas | ✅ preferências (backend+UI) e métricas; templates/digest pós-beta |
+| **F6 — Follow-up de proposta** | Régua temporal de proposta sem resposta: motor em toca-deal + `proposal.followup_due` + e-mail ao cliente e cópia ao corretor | 1 lembrete por grupo (proposta + estágio); nenhum reenvio por varredura | ✅ implementada |
 
 **Rollout**: ligar por tenant (flags no `.env.beta` + prefs), começar com o
 tenant de teste, depois 1 imobiliária piloto, depois geral.
@@ -420,6 +468,13 @@ tenant de teste, depois 1 imobiliária piloto, depois geral.
 
 - `.env.beta` na VPS com as novas variáveis (copiar o bloco `COMM_EMAIL_*` do
   `.env.beta.example` — `COMM_EMAIL_ENABLED=true` e as categorias desejadas).
+- Régua de follow-up de proposta (F6, lida pelo **toca-deal**):
+  `PROPOSAL_FOLLOWUP_INTERVAL_MINUTES` (default 60; `0` desliga o sweep),
+  `PROPOSAL_FOLLOWUP_STAGE1_DAYS` (3), `PROPOSAL_FOLLOWUP_GAP_DAYS` (7),
+  `PROPOSAL_FOLLOWUP_MAX_STAGES` (3; `0` desliga a régua) e
+  `PROPOSAL_FOLLOWUP_MAX_AGE_DAYS` (30; régua para de cobrar pendência mais
+  velha que isso, evitando rajada em base antiga no primeiro deploy). O e-mail em si
+  continua sob os gates do toca-comm (categoria `proposals`).
 - `EMAIL_API_KEY` (Resend) já presente no `.env.beta` (o compose mapeia para
   `RESEND_API_KEY`); `FRONTEND_URL`/`PUBLIC_FRONTEND_URL` apontando para
   `https://beta.suitee.com.br` para os links dos e-mails saírem corretos.

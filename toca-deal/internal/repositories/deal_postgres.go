@@ -482,6 +482,59 @@ func (r *dealPostgresRepository) FindByPartyAccountID(ctx context.Context, accou
 	return out, nil
 }
 
+// ListProposalsAwaitingResponse devolve, cross-tenant pelo pool de serviço, os
+// negócios com pelo menos uma proposta aguardando resposta (SENT ou
+// COUNTER_OFFER) enviada antes de `olderThan`. O filtro é deliberadamente
+// largo: o motor §F6 decide em Go qual estágio da cadência está devido, porque
+// o estágio depende de `follow_ups`/`follow_up_last_at` gravados no próprio
+// JSONB da proposta.
+//
+// `olderThan` normalmente é now - stage1Days: nada mais novo que isso pode ter
+// lembrete devido, o que evita varrer a base inteira a cada tick. `notOlderThan`
+// é o teto de idade (now - maxAgeDays): proposta parada há meses não recebe
+// lembrete nenhum — evita rajada de e-mails antigos no primeiro deploy.
+func (r *dealPostgresRepository) ListProposalsAwaitingResponse(ctx context.Context, olderThan, notOlderThan time.Time, limit int) ([]*deal.Deal, error) {
+	if limit <= 0 {
+		limit = 200
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT d.metadata
+		FROM deal.deals d
+		WHERE d.deleted_at IS NULL
+		  AND COALESCE(d.metadata->>'status', '') NOT IN ('CONVERTED', 'CANCELLED')
+		  AND EXISTS (
+		    SELECT 1
+		    FROM jsonb_array_elements(COALESCE(d.metadata->'proposals', '[]'::jsonb)) AS p
+		    WHERE p->>'status' IN ('SENT', 'COUNTER_OFFER')
+		      AND COALESCE(NULLIF(p->>'created_at', '')::timestamptz, d.created_at) <= $1
+		      AND COALESCE(NULLIF(p->>'created_at', '')::timestamptz, d.created_at) > $2
+		  )
+		ORDER BY d.created_at ASC
+		LIMIT $3
+	`, olderThan, notOlderThan, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list proposals awaiting response: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]*deal.Deal, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var d deal.Deal
+		if err := unmarshalStoredDeal(metadata, &d); err != nil {
+			return nil, err
+		}
+		out = append(out, &d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r *dealPostgresRepository) FindByPartyEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
 	if email == "" {
 		return []*deal.Deal{}, nil

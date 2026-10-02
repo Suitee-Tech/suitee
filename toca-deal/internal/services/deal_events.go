@@ -36,6 +36,26 @@ func CustomerEmailsWithoutAccount(d *deal.Deal) []string {
 	return emails
 }
 
+// SignerAccountIDs devolve as contas de portal dos signatários do negócio,
+// deduplicadas e sem vazios. É a fonte canônica do destinatário "cliente" nos
+// eventos de proposta (proposal.sent e o follow-up §F6): manter a mesma função
+// garante que o lembrete chegue exatamente para quem recebeu a proposta.
+func SignerAccountIDs(d *deal.Deal) []string {
+	if d == nil {
+		return nil
+	}
+	ids := make([]string, 0, len(d.Signers))
+	seen := map[string]bool{}
+	for _, signer := range d.Signers {
+		if signer.AccountID == "" || seen[signer.AccountID] {
+			continue
+		}
+		seen[signer.AccountID] = true
+		ids = append(ids, signer.AccountID)
+	}
+	return ids
+}
+
 // Deal and portal event contracts are kept together so publishers remain
 // discoverable without coupling their schemas to service orchestration.
 
