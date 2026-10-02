@@ -218,6 +218,14 @@ class ChargeService {
    * reconcilia o repasse do proprietário. Idempotente — se já estiver correto,
    * o backend responde com skipped_reason.
    */
+  /** Consulta read-only: só oferece o botão quando há de fato o que reparar. */
+  async getRepairRentalAllocationsEligibility(id: string) {
+    const response = await api.get<{ data: RepairRentalAllocationsEligibility }>(
+      `${this.baseUrl}/${id}/repair-rental-allocations/eligibility`,
+    );
+    return response.data;
+  }
+
   async repairRentalAllocations(id: string, reason: string) {
     const response = await api.post<{ data: RepairRentalAllocationsResult }>(
       `${this.baseUrl}/${id}/repair-rental-allocations`,
@@ -232,6 +240,17 @@ class ChargeService {
     });
     return response.data;
   }
+}
+
+/** Elegibilidade do reparo (read-only) — gate do botão no painel. */
+export interface RepairRentalAllocationsEligibility {
+  charge_id: string;
+  eligible: boolean;
+  reason?: string;
+  pending_payments: number;
+  outstanding_cents: number;
+  planned_cents: number;
+  funded_cents: number;
 }
 
 /** Resultado do reparo de alocação da intermediação de uma locação. */

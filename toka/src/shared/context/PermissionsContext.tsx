@@ -20,7 +20,7 @@ export type PermissionsUserLike =
   | null
   | undefined;
 
-type PermissionsContextValue = {
+export type PermissionsContextValue = {
   functionalRole: string | null;
   /** Papel base do perfil de acesso (`cr_…`) — "" quando o papel é do catálogo. */
   baseRole: string | null;
