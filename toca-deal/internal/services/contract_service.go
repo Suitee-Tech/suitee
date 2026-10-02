@@ -862,8 +862,17 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 	// the contract Update + deal-signers mirror + outbox INSERT in one tx.
 	var evts []events.Event
 	if allSigned {
-		d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
-		evts = append(evts, buildContractSignedEvent(c, d, now))
+		// Mesmo invariante do caminho MarkSignedExternally: sem o negócio o
+		// evento sai vazio e o financeiro/ops rejeitam — nunca emitir.
+		d, err := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
+		if err != nil {
+			return nil, fmt.Errorf("load deal %s for contract %s: %w", c.DealID, c.ID, err)
+		}
+		evt, err := buildContractSignedEventFor(c, d, now)
+		if err != nil {
+			return nil, err
+		}
+		evts = append(evts, evt)
 	}
 
 	if err := s.saveContractWithEvents(ctx, c, true, evts...); err != nil {
@@ -1562,8 +1571,19 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 	// in one tx so toca-financial can never observe a SIGNED contract
 	// without the corresponding event (or vice versa). The deal lookup
 	// for the event payload is a pre-tx read — fine, it doesn't write.
-	d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
-	evt := buildContractSignedEvent(c, d, now)
+	//
+	// O lookup NÃO pode falhar em silêncio: sem o negócio o payload sai sem
+	// type/value/parties e todo consumidor rejeita (financeiro: "invalid
+	// contract value"; ops: "missing contract/tenant/property") — a locação,
+	// a comissão de intermediação e o repasse com dedução nunca nascem.
+	d, err := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
+	if err != nil {
+		return nil, fmt.Errorf("load deal %s for contract %s: %w", c.DealID, c.ID, err)
+	}
+	evt, err := buildContractSignedEventFor(c, d, now)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.saveContractRevisionWithEvents(ctx, c, true, &expected, evt); err != nil {
 		// Terminal transition — without successful propagation, the
 		// contract would go SIGNED but the deal's Signers[]/Parties[]
@@ -1701,6 +1721,26 @@ func formatOptionalTime(t *time.Time) string {
 // buildContractSignedEvent mirrors the existing SignContract() logic so the
 // downstream consumer (toca-financial) receives the same payload regardless of
 // whether the signature came from an internal flow or from Clicksign.
+// buildContractSignedEventFor é o único caminho aceito para emitir
+// deal.contract.signed: exige o negócio carregado.
+//
+// Sem o negócio o builder preenche só os campos do contrato (type/vazio,
+// value 0, sem parties/property/owner/customer) e TODO consumidor rejeita o
+// evento — o toca-financial responde "invalid contract value: must be greater
+// than 0" e o toca-ops "missing contract/tenant/property". O resultado
+// observado: contrato de locação assinado sem Rental, sem comissão de
+// intermediação nas duas primeiras cobranças e repasse ao proprietário sem a
+// dedução da comissão. Falhar aqui (e deixar o bus redeliver) é o
+// comportamento correto.
+func buildContractSignedEventFor(c *contract.Contract, d *deal.Deal, now time.Time) (contract.ContractSignedEvent, error) {
+	if d == nil {
+		return contract.ContractSignedEvent{}, fmt.Errorf(
+			"deal %s not found for contract %s: refusing to emit deal.contract.signed without deal data (type/value/parties)",
+			c.DealID, c.ID)
+	}
+	return buildContractSignedEvent(c, d, now), nil
+}
+
 func buildContractSignedEvent(c *contract.Contract, d *deal.Deal, now time.Time) contract.ContractSignedEvent {
 	var event contract.ContractSignedEvent
 	event.Data.ContractID = c.ID
