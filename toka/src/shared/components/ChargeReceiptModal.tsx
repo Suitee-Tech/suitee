@@ -1,11 +1,13 @@
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { useCallback, useRef } from "react";
 import { Printer, X, Download } from "lucide-react";
-import { Charge } from "../services/charge.service";
+import { Charge, chargeService } from "../services/charge.service";
 import { formatMoneyBR, formatCompetencia, formatISODateBR, formatDateTimeBR as _formatDateTimeBR } from "../utils/format";
 import { Button } from "../ui/button";
 import { getChargeComposition } from "../utils/chargeComposition";
+import { normalizeChargeStatus } from "../utils/charge";
 import { printElement } from "../utils/printDocument";
+import { toast } from "sonner";
 
 interface ChargeReceiptModalProps {
   charge: Charge;
@@ -90,13 +92,40 @@ export function ChargeReceiptModal({
 
   const opener = useRef<HTMLElement | null>(null);
 
-  const handlePrint = useCallback(() => {
-    // Imprime o recibo num iframe isolado (printElement copia o CSS do app e
-    // força a largura térmica). O caminho anterior — window.print() + CSS
-    // escondendo `body *` e reposicionando o corpo dentro do dialog — saía em
-    // branco em vários navegadores.
+  const printThermal = useCallback(() => {
     printElement(receiptRef.current, { extraCss: "@page { margin: 0; size: 80mm auto; }" });
   }, []);
+
+  const handlePrint = useCallback(() => {
+    printThermal();
+  }, [printThermal]);
+
+  // "Salvar como PDF": cobrança quitada usa o recibo OFICIAL gerado no backend
+  // (arquivo real, com o encoding corrigido). Pendente ainda não tem recibo —
+  // cai para a impressão térmica, de onde o usuário salva como PDF.
+  const handleSavePdf = useCallback(async () => {
+    if (!charge) return;
+    if (normalizeChargeStatus(charge.status) !== "PAID") {
+      printThermal();
+      return;
+    }
+    try {
+      const blob = await chargeService.downloadReceipt(charge.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `recibo-${charge.id}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error("Não foi possível baixar o recibo em PDF; abrindo a impressão.");
+      printThermal();
+    }
+  }, [charge, printThermal]);
+
+
 
   const { items: lineItems, rentalSplit } = getChargeComposition(charge);
   const hasLineItems = lineItems.length > 0;
@@ -137,7 +166,7 @@ export function ChargeReceiptModal({
             <Button size="sm" variant="ghost" onClick={handlePrint} aria-label="Imprimir recibo">
               <Printer className="h-4 w-4" />
             </Button>
-            <Button size="sm" variant="ghost" onClick={handlePrint} aria-label="Salvar como PDF">
+            <Button size="sm" variant="ghost" onClick={() => void handleSavePdf()} aria-label="Salvar como PDF">
               <Download className="h-4 w-4" />
             </Button>
             <Button size="sm" variant="ghost" onClick={onClose} aria-label="Fechar">
