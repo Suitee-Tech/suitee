@@ -858,6 +858,7 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 
 		s.publishAsync(ctx, LeadAssignedEvent{
 			LeadID:   l.ID,
+			LeadName: l.Name,
 			TenantID: l.TenantID,
 			BrokerID: brokerID,
 			Channels: channels,
@@ -871,7 +872,11 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 }
 
 type LeadAssignedEvent struct {
-	LeadID   string   `json:"lead_id"`
+	LeadID string `json:"lead_id"`
+	// LeadName permite ao consumidor (toca-comm) montar notificação/e-mail
+	// com o nome do lead, sem round-trip ao CRM. Aditivo — consumidores
+	// antigos ignoram. Beta de e-mail transacional (notificacoes-email-beta).
+	LeadName string   `json:"lead_name,omitempty"`
 	TenantID string   `json:"tenant_id"`
 	BrokerID string   `json:"broker_id"`
 	Channels []string `json:"channels"`
