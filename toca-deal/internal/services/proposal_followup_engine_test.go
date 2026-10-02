@@ -14,10 +14,10 @@ import (
 )
 
 type fakeFollowUpRepo struct {
-	deals     []*deal.Deal
-	listErr   error
-	updateErr error
-	updates   int
+	deals   []*deal.Deal
+	listErr error
+	markErr error
+	updates int
 }
 
 // List devolve CÓPIAS dos negócios, como faria uma leitura no banco: sem
@@ -52,16 +52,21 @@ func (f *fakeFollowUpRepo) ListProposalsAwaitingResponse(_ context.Context, olde
 	return out, nil
 }
 
-func (f *fakeFollowUpRepo) Update(_ context.Context, d *deal.Deal) error {
-	if f.updateErr != nil {
-		return f.updateErr
+func (f *fakeFollowUpRepo) MarkProposalFollowUp(_ context.Context, _, dealID, proposalID string, followUps int, at time.Time) error {
+	if f.markErr != nil {
+		return f.markErr
 	}
 	f.updates++
-	for i, stored := range f.deals {
-		if stored != nil && d != nil && stored.ID == d.ID {
-			f.deals[i] = d
-			return nil
+	for _, stored := range f.deals {
+		if stored == nil || stored.ID != dealID {
+			continue
 		}
+		if p := stored.ProposalByID(proposalID); p != nil {
+			p.FollowUps = followUps
+			stamp := at
+			p.FollowUpLastAt = &stamp
+		}
+		return nil
 	}
 	return nil
 }
@@ -151,8 +156,8 @@ func TestProposalFollowUpEngine_EnqueuesGroupAnchoredEvent(t *testing.T) {
 func TestProposalFollowUpEngine_SameGroupNeverGetsASecondEventID(t *testing.T) {
 	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
 	repo := &fakeFollowUpRepo{
-		deals:     []*deal.Deal{followUpDeal(deal.ProposalStatusSent, now.AddDate(0, 0, -10))},
-		updateErr: errors.New("mark indisponível (simula queda entre publish e mark)"),
+		deals:   []*deal.Deal{followUpDeal(deal.ProposalStatusSent, now.AddDate(0, 0, -10))},
+		markErr: errors.New("mark indisponível (simula queda entre publish e mark)"),
 	}
 	engine, got := newCapturingEngine(t, repo, deal.ProposalFollowUpSchedule{Stage1Days: 3, GapDays: 7, MaxStages: 3})
 
