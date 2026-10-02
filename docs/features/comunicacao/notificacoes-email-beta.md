@@ -241,7 +241,7 @@ chave de idempotência é o grupo, não a janela de tempo**.
 | Gatilho | Proposta aguardando resposta (`SENT` = cliente deve responder; `COUNTER_OFFER` = corretor deve responder) além do limiar da cadência |
 | Cadência | Estágio 1 **3 dias** após o envio; estágios seguintes **7 dias** após o anterior; teto de **3** lembretes por proposta e idade máxima de **30 dias** da pendência (env: `PROPOSAL_FOLLOWUP_STAGE1_DAYS`, `PROPOSAL_FOLLOWUP_GAP_DAYS`, `PROPOSAL_FOLLOWUP_MAX_STAGES`, `PROPOSAL_FOLLOWUP_MAX_AGE_DAYS`) |
 | Grupo | (proposta + estágio). Enquanto o estágio não avança, toda varredura republica o **mesmo** `event_id` e o dedup de `comm.sent_externals` colapsa — nunca dois e-mails pelo mesmo grupo |
-| Idempotência | `event_id = DeriveNotificationID(proposal_id, "proposal_followup", stage)` (estável) + `comm.sent_externals` por destinatário |
+| Idempotência | Chave lógica `DeriveNotificationID(proposal_id, "proposal_followup", stage)` + `comm.sent_externals` único por `(event_id, channel, recipient_id)`. O consumidor deriva a chave do **payload**, não de `evt.EventID()`: evento publicado pelo outbox chega com o id da **linha do outbox** como `MessageId` (`publishRaw(..., doc.ID)`), novo a cada publicação — usá-lo faria retry do drainer/replay da DLQ virar segundo e-mail |
 | Estado no agregado | `Proposal.follow_ups` (contador) e `follow_up_last_at` (âncora da próxima janela). O mark acontece **depois** do publish: queda entre os dois republica o mesmo `event_id` em vez de perder o lembrete |
 | Destinatário | `SENT` → cliente/contraparte (contas de portal + e-mails diretos das partes sem conta); **cópia** para o corretor responsável. `COUNTER_OFFER` → corretor/operador |
 | Motor | `ProposalFollowUpEngine` em toca-deal (`internal/services/proposal_followup_engine.go`): ticker 1h (env `PROPOSAL_FOLLOWUP_INTERVAL_MINUTES`, 0 desliga) + `pg_try_advisory_lock` + varredura cross-tenant `ListProposalsAwaitingResponse` |
@@ -267,9 +267,29 @@ janela da varredura**.
 | Worker de visitas (30 s) | publica só na transição e limpa `visit_operation` | não |
 | Reajuste / reconciliação / portal sync / signature | não emitem notificação | — |
 
-Regra para código novo: se um lembrete nasce de varredura periódica, a chave
-precisa derivar do estado do sujeito (id + estágio/estado), e não do horário,
-do dia ou do `event_id` gerado a cada publicação.
+### F6.2 — Achados de execução (a auditoria não era só sobre repetição)
+
+Ao validar a régua no beta apareceram dois motores temporais que **nunca
+rodavam**, pelo mesmo motivo: trabalho de worker sem tenant no contexto saindo
+pelo pool de aplicação, que roda sob RLS (`applyJWTClaimsHook` lê o tenant do
+ctx; sem claims, a policy nega). Ficavam silenciosos porque o log resumia
+"0".
+
+| Motor | Sintoma | Causa | Correção |
+|---|---|---|---|
+| Follow-up de proposta (toca-deal) | `scanned=0` com proposta pendente no banco | varredura + mark no pool de aplicação, `context.Background()` | `ListProposalsAwaitingResponse` no pool de serviço (`QueryServiceRows`) + `MarkProposalFollowUp` (`jsonb_set` pontual via `ExecServiceRows`); tick com `scanned=0` passa a logar |
+| Régua financeira (toca-financial) | `[Reminder Engine] tick complete: tenants=0` com regra ativa no banco | `ListDistinctTenantIDs` no pool de aplicação + iteração sem claims | lista de tenants no pool de serviço + `WithTenantID` por tenant na iteração |
+| Inadimplência (toca-financial) | `0 overdue` mesmo com cobranças vencidas | `ListPendingPastDue(ctx, tenant)` sem claims no contexto do loop | `WithTenantID` por tenant (leitura) e por cobrança (processamento) |
+
+Regra para código novo:
+1. se um lembrete nasce de varredura periódica, a chave de idempotência deriva
+   do **estado do sujeito** (id + estágio/estado), nunca do horário, do dia ou
+   do id da publicação;
+2. se o trabalho nasce de um worker, a leitura **cross-tenant** sai pelo pool de
+   serviço e o **trabalho por tenant** roda com `WithTenantID` no contexto —
+   pool de aplicação sem claims enxerga zero linhas;
+3. um sweep que "não acha nada" precisa logar isso: silêncio é indistinguível de
+   quebra.
 
 ---
 
