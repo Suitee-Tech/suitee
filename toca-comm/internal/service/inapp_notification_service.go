@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-comm/internal/domain/notification"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
 )
@@ -19,9 +20,23 @@ func NewInAppNotificationService(repo repository.InAppNotificationRepository, hu
 	}
 }
 
+// withTenantContext propaga o tenant para o contexto da conexão. O pool de
+// aplicação semeia `request.jwt.claims` a partir do ctx no checkout
+// (applyJWTClaimsHook), e a RLS de comm.inapp_notifications valida por
+// auth.jwt() — consumidores de eventos rodam SEM JWT e vinham gravando com
+// claims vazias (SQLSTATE 42501, lead.assigned indo para DLQ). O tenant já é
+// parâmetro explícito validado pelo chamador; propagar é correto e idempotente
+// para o caminho HTTP (mesmo valor do middleware).
+func withTenantContext(ctx context.Context, tenantID string) context.Context {
+	if tenantID == "" {
+		return ctx
+	}
+	return pkgcontext.WithTenantID(ctx, tenantID)
+}
+
 func (s *InAppNotificationService) Create(ctx context.Context, tenantID, userID string, notifType notification.InAppType, priority notification.Priority, title, content, link string, data map[string]interface{}) error {
 	n := notification.NewInApp(tenantID, userID, notifType, priority, title, content, link, data)
-	err := s.repo.Create(ctx, n)
+	err := s.repo.Create(withTenantContext(ctx, tenantID), n)
 	if err != nil {
 		return err
 	}
@@ -48,7 +63,7 @@ func (s *InAppNotificationService) CreateIdempotent(ctx context.Context, id, ten
 	if id != "" {
 		n.ID = id
 	}
-	created, err := s.repo.CreateIfNotExists(ctx, n)
+	created, err := s.repo.CreateIfNotExists(withTenantContext(ctx, tenantID), n)
 	if err != nil {
 		return false, err
 	}
