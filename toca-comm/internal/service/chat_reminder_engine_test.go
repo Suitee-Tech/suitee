@@ -113,15 +113,60 @@ func TestChatReminderEngine_DedupLatestMessagePerConversation(t *testing.T) {
 	}
 }
 
-func TestChatReminderEngine_SecondTickSameHourDoesNotDuplicate(t *testing.T) {
+// O lembrete sai UMA única vez por grupo de mensagens não lidas: ticks
+// seguintes com o mesmo topo de não lido não geram novo e-mail (antes o dedup
+// era por hora e repetia enquanto a mensagem continuasse sem leitura).
+func TestChatReminderEngine_SameUnreadGroupDoesNotRepeat(t *testing.T) {
 	engine, h, repo, resolver := newReminderHarness(t)
 	resolver.emails["client-1"] = "cliente@example.com"
 	repo.candidates = []repository.ChatReminderCandidate{reminderCandidate("client-1")}
 
 	engine.runTick()
 	engine.runTick()
+	engine.runTick()
 	if got := h.sendCount.Load(); got != 1 {
-		t.Fatalf("sends = %d, want 1 (hourly dedup)", got)
+		t.Fatalf("sends = %d, want 1 (um lembrete por grupo de não lidas)", got)
+	}
+}
+
+// Mensagem NOVA depois do lembrete forma um grupo novo (chave diferente) e
+// pode ser lembrada de novo — aqui com o cooldown desligado para isolar a
+// semântica de grupo.
+func TestChatReminderEngine_NewMessageFormsNewGroup(t *testing.T) {
+	cfg := enabledAllConfig()
+	cfg.EmailCooldownMinutes = 0
+	h := newNotifierHarness(t, cfg)
+	repo := &fakeChatReminderRepo{}
+	resolver := &fakeEmailResolver{emails: map[string]string{"client-1": "cliente@example.com"}}
+	engine := NewChatReminderEngine(repo, resolver, h.notifier, h.notifier.hub, 30*time.Minute)
+
+	first := reminderCandidate("client-1")
+	repo.candidates = []repository.ChatReminderCandidate{first}
+	engine.runTick()
+
+	// Nova mensagem não lida no mesmo canal → grupo novo.
+	newer := reminderCandidate("client-1")
+	newer.MessageID = "m-2"
+	newer.SentAt = first.SentAt.Add(5 * time.Minute)
+	repo.candidates = []repository.ChatReminderCandidate{newer}
+	engine.runTick()
+
+	if got := h.sendCount.Load(); got != 2 {
+		t.Fatalf("sends = %d, want 2 (mensagem nova = grupo novo)", got)
+	}
+}
+
+func TestChatReminderGroupKey(t *testing.T) {
+	// Mesmo topo de não lido = mesmo grupo (não repete).
+	if chatReminderGroupKey("ch-1", "u-1", "m-1") != chatReminderGroupKey("ch-1", "u-1", "m-1") {
+		t.Fatal("mesma mensagem deveria produzir a mesma chave")
+	}
+	// Mensagem nova ou outro destinatário = grupo diferente.
+	if chatReminderGroupKey("ch-1", "u-1", "m-1") == chatReminderGroupKey("ch-1", "u-1", "m-2") {
+		t.Fatal("mensagem nova deveria mudar a chave")
+	}
+	if chatReminderGroupKey("ch-1", "u-1", "m-1") == chatReminderGroupKey("ch-1", "u-2", "m-1") {
+		t.Fatal("outro participante deveria ter chave própria")
 	}
 }
 

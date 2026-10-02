@@ -165,6 +165,13 @@ type fakeSupabase struct {
 	updatePwdErr    error
 	logoutAllErr    error
 	refreshIn       string
+	// Reset de senha mediado pelo backend: dono devolvido por GetUser e erros
+	// injetáveis para cobrir os caminhos de recusa.
+	getUserTokens []string
+	getUserID     string
+	getUserErr    error
+	sessionUserID string
+	refreshErr    error
 }
 
 func (f *fakeSupabase) SignUp(ctx context.Context, email, password string) (*supabaseauth.Session, error) {
@@ -178,6 +185,22 @@ func (f *fakeSupabase) SignInWithPassword(ctx context.Context, email, password s
 		return nil, f.signInErr
 	}
 	return &supabaseauth.Session{AccessToken: "access", RefreshToken: "refresh", UserID: "acc1", Email: email}, nil
+}
+
+func (f *fakeSupabase) GetUser(ctx context.Context, accessToken string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.getUserTokens = append(f.getUserTokens, accessToken)
+	if f.getUserErr != nil {
+		return "", f.getUserErr
+	}
+	if f.getUserID != "" {
+		return f.getUserID, nil
+	}
+	if f.sessionUserID != "" {
+		return f.sessionUserID, nil
+	}
+	return "acc1", nil
 }
 
 func (f *fakeSupabase) UpdateUserPassword(ctx context.Context, userID, password string) error {
@@ -194,10 +217,17 @@ func (f *fakeSupabase) RefreshToken(ctx context.Context, refreshToken string) (*
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.refreshIn = refreshToken
+	if f.refreshErr != nil {
+		return nil, f.refreshErr
+	}
+	userID := f.sessionUserID
+	if userID == "" {
+		userID = "acc1"
+	}
 	return &supabaseauth.Session{
 		AccessToken:  "access-refreshed",
 		RefreshToken: "refresh-refreshed",
-		UserID:       "acc1",
+		UserID:       userID,
 		Email:        "client@example.com",
 	}, nil
 }
