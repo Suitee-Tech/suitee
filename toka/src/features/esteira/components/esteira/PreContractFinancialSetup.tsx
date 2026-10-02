@@ -17,17 +17,32 @@ import type { FirstChargeType } from "../../../../shared/rentals/types";
 import { Button } from "../../../../shared/ui/button";
 import { formatISODateBR, formatMoneyBR } from "../../../../shared/utils/format";
 import { allocationTypeLabel } from "../../../../shared/lib/finance/allocationLabels";
+import {
+  billingMonths,
+  daysBetweenInclusive,
+  DEFAULT_LEASE_TERM_MONTHS,
+  firstChargeCents,
+  firstMonthProRata,
+  lastMonthResidual,
+  MAX_LEASE_TERM_MONTHS,
+  MIN_LEASE_TERM_MONTHS,
+} from "../../../../shared/lib/finance/rentalProration";
 
 export interface RentalPreContractPlan {
   startDate: string;
+  /** Término efetivo do contrato — dirige o residual do último aluguel. */
   endDate: string;
+  /** Término calculado a partir de (início + prazo). */
   suggestedEndDate: string;
+  /** Prazo do contrato em meses (padrão 30). */
+  termMonths: number;
   firstChargeType: FirstChargeType;
   firstChargeDate: string;
   defaultDueDay: number;
   adminFeePct?: number;
   onStartDateChange: (value: string) => void;
   onEndDateChange: (value: string) => void;
+  onTermMonthsChange: (value: number) => void;
   onFirstChargeTypeChange: (value: FirstChargeType) => void;
   onFirstChargeDateChange: (value: string) => void;
   onDefaultDueDayChange: (value: number) => void;
@@ -112,6 +127,13 @@ export function isRentalPreContractPlanReady(plan: RentalPreContractPlan): boole
     return false;
   }
   if (plan.defaultDueDay < 1 || plan.defaultDueDay > 28) return false;
+  if (
+    !Number.isFinite(plan.termMonths) ||
+    plan.termMonths < MIN_LEASE_TERM_MONTHS ||
+    plan.termMonths > MAX_LEASE_TERM_MONTHS
+  ) {
+    return false;
+  }
   const start = Date.parse(`${plan.startDate}T00:00:00Z`);
   const end = Date.parse(`${plan.endDate}T00:00:00Z`);
   const firstCharge = Date.parse(`${plan.firstChargeDate}T00:00:00Z`);
@@ -348,7 +370,7 @@ function RentalPlanForm({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-3">
         <Field label="Início do contrato" hint="Define a primeira competência e o cálculo proporcional.">
           <input
             type="date"
@@ -358,9 +380,20 @@ function RentalPlanForm({
           />
         </Field>
         <Field
-          label="Término do contrato"
-          hint={plan.suggestedEndDate ? `Sugestão de 30 meses: ${formatISODateBR(plan.suggestedEndDate)}` : "Informe a vigência final."}
+          label="Prazo do contrato (meses)"
+          hint={`Padrão de ${DEFAULT_LEASE_TERM_MONTHS} meses. O término é calculado a partir do início.`}
         >
+          <input
+            type="number"
+            min={MIN_LEASE_TERM_MONTHS}
+            max={MAX_LEASE_TERM_MONTHS}
+            inputMode="numeric"
+            value={plan.termMonths}
+            onChange={(event) => plan.onTermMonthsChange(Number(event.target.value))}
+            className="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </Field>
+        <Field label="Término do contrato" hint={endDateHint(plan)}>
           <input
             type="date"
             value={plan.endDate}
@@ -369,6 +402,8 @@ function RentalPlanForm({
           />
         </Field>
       </div>
+
+      <RentalChargeCalendarPreview plan={plan} monthlyAmount={deal.value || 0} />
 
       <div>
         <p className="mb-2 text-xs font-bold text-foreground">Tratamento do primeiro aluguel</p>
@@ -425,12 +460,116 @@ function RentalPlanForm({
 
       {!ready && (
         <InlineNotice tone="critical" title="Revise as datas do plano-base">
-          A vigência deve ser válida, o primeiro vencimento não pode anteceder o início e o dia padrão deve ficar entre
-          1 e 28.
+          A vigência deve ser válida, o prazo precisa ficar entre {MIN_LEASE_TERM_MONTHS} e {MAX_LEASE_TERM_MONTHS} meses,
+          o primeiro vencimento não pode anteceder o início e o dia padrão deve ficar entre 1 e 28.
         </InlineNotice>
       )}
     </div>
   );
+}
+
+/**
+ * Dica do campo "Término": explica de onde veio a data.
+ *
+ * Quando o término bate com (início + prazo) é só confirmar o cálculo; quando o
+ * operador escolhe outra data, a dica mostra quantos dias sobraram (ou faltaram)
+ * em relação ao prazo — são esses dias que o residual do último aluguel cobra.
+ */
+function endDateHint(plan: RentalPreContractPlan): string {
+  const computed = plan.suggestedEndDate;
+  if (!plan.endDate) return computed ? `Calculado pelo prazo: ${formatISODateBR(computed)}` : "Informe a vigência final.";
+  if (computed && plan.endDate === computed) {
+    return `${plan.termMonths} meses a partir do início: ${formatISODateBR(computed)}`;
+  }
+  if (computed) {
+    const diffDays = signedDaysBetween(computed, plan.endDate);
+    if (diffDays > 0) {
+      return `Término ${diffDays} dia(s) depois do prazo de ${plan.termMonths} meses — o último aluguel será proporcional.`;
+    }
+    if (diffDays < 0) {
+      return `Término ${Math.abs(diffDays)} dia(s) antes do prazo de ${plan.termMonths} meses — o último aluguel será proporcional.`;
+    }
+  }
+  return "Data escolhida manualmente; o prazo foi ajustado para os meses inteiros.";
+}
+
+function signedDaysBetween(fromISO: string, toISO: string): number {
+  const forward = daysBetweenInclusive(fromISO, toISO);
+  if (forward > 0) return forward - 1;
+  const backward = daysBetweenInclusive(toISO, fromISO);
+  return backward > 0 ? -(backward - 1) : 0;
+}
+
+/**
+ * RentalChargeCalendarPreview — o que o contrato vai cobrar nas pontas.
+ *
+ * O backend já calcula o primeiro mês (pró-rata) e o último (residual do
+ * término) na geração das cobranças; esta prévia mostra os MESMOS números antes
+ * de gerar a minuta, com a base em dias, para o operador perceber o efeito de
+ * mudar prazo/início/término — e conferir que o residual do fim não virou um mês
+ * cheio nem sumiu.
+ */
+function RentalChargeCalendarPreview({ plan, monthlyAmount }: { plan: RentalPreContractPlan; monthlyAmount: number }) {
+  const monthlyCents = Math.round((monthlyAmount || 0) * 100);
+  const startValid = isValidDate(plan.startDate);
+  const endValid = isValidDate(plan.endDate);
+  if (!startValid || !endValid || monthlyCents <= 0) return null;
+
+  const first = firstMonthProRata(plan.startDate, monthlyCents);
+  const residual = lastMonthResidual(plan.endDate, monthlyCents);
+  const firstCharge = firstChargeCents(plan.startDate, plan.endDate, monthlyCents, plan.firstChargeType);
+  const isSameMonth = plan.startDate.slice(0, 7) === plan.endDate.slice(0, 7);
+  const months = billingMonths(plan.startDate, plan.endDate);
+  const contractDays = daysBetweenInclusive(plan.startDate, plan.endDate);
+  const accumulated = plan.firstChargeType === "next_month_accumulated";
+
+  return (
+    <div className="rounded-2xl border border-border bg-muted/20 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Calendário de cobranças do contrato</p>
+        <span className="rounded-full bg-card px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+          {months} mês(es) de calendário · {contractDays} dia(s) de contrato
+        </span>
+      </div>
+
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Metric
+          label={accumulated ? "1ª cobrança (pró-rata + mês seguinte)" : "1º aluguel (pró-rata)"}
+          value={formatMoneyBR(fromCents(firstCharge))}
+          icon={CalendarDays}
+        />
+        <Metric
+          label="Último aluguel (residual do término)"
+          value={formatMoneyBR(fromCents(residual.cents))}
+          icon={ReceiptText}
+        />
+        <Metric
+          label="Aluguel mensal cheio"
+          value={formatMoneyBR(monthlyAmount || 0)}
+          icon={WalletCards}
+        />
+      </div>
+
+      <ul className="mt-3 space-y-1 text-[11px] leading-relaxed text-muted-foreground">
+        <li>
+          Pró-rata: <strong className="text-foreground">{first.days} de {first.daysInMonth} dia(s)</strong> do mês inicial
+          {accumulated ? " — somado ao mês seguinte, que também entra proporcional se o contrato terminar dentro dele." : "."}
+        </li>
+        <li>
+          Residual: <strong className="text-foreground">{residual.days} de {residual.daysInMonth} dia(s)</strong> do mês final
+          {residual.days === residual.daysInMonth ? " (mês cheio — o término cai no último dia)." : isSameMonth ? " (contrato dentro de um único mês)." : "."}
+        </li>
+        <li>
+          O cálculo usa os dias reais de cada mês (28 a 31) — o mesmo critério que o financeiro aplica ao gerar as
+          cobranças na assinatura.
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+function fromCents(cents: number): number {
+  return (cents || 0) / 100;
 }
 
 function Field({ label, hint, children }: { label: string; hint: string; children: React.ReactNode }) {
