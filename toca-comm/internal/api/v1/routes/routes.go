@@ -17,7 +17,7 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, inappNotifHandler *handlers.InAppNotificationHandler, wsHandler *handlers.WebSocketHandler) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, notifHandler *handlers.NotificationHandler, inappNotifHandler *handlers.InAppNotificationHandler, emailPrefsHandler *handlers.EmailPrefsHandler, wsHandler *handlers.WebSocketHandler) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := pkgauth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
@@ -102,6 +102,15 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 		inappNotifs.GET("/unread-count", inappNotifHandler.GetUnreadCount)
 		inappNotifs.PUT("/read-all", inappNotifHandler.MarkAllAsRead)
 		inappNotifs.PUT("/:id/read", inappNotifHandler.MarkAsRead)
+	}
+
+	// Preferências de e-mail transacional (beta F4): qualquer usuário
+	// autenticado gerencia as próprias preferências — a autorização é a
+	// identidade do token (user_id), não o tenant.
+	emailPrefs := v1.Group("/notifications/email-prefs", authMiddleware)
+	{
+		emailPrefs.GET("", emailPrefsHandler.List)
+		emailPrefs.PUT("", emailPrefsHandler.Update)
 	}
 
 	// WebSocket endpoint
