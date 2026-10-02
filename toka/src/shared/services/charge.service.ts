@@ -218,6 +218,16 @@ class ChargeService {
    * reconcilia o repasse do proprietário. Idempotente — se já estiver correto,
    * o backend responde com skipped_reason.
    */
+  /**
+   * Recibo oficial em PDF gerado pelo backend (agora com o encoding cp1252
+   * correto). Só existe para cobrança quitada — o handler responde 422 para os
+   * demais status. O caller transforma o blob em download.
+   */
+  async downloadReceipt(id: string): Promise<Blob> {
+    const response = await api.get(`${this.baseUrl}/${id}/receipt`, { responseType: "blob" });
+    return response.data as Blob;
+  }
+
   /** Consulta read-only: só oferece o botão quando há de fato o que reparar. */
   async getRepairRentalAllocationsEligibility(id: string) {
     const response = await api.get<{ data: RepairRentalAllocationsEligibility }>(
