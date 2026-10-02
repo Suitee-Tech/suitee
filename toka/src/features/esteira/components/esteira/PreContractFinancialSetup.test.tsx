@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { DealDTO } from "../../../../shared/services/deal.service";
 import {
+  FinancialPlanRestricted,
   isRentalPreContractPlanReady,
   PreContractFinancialSetup,
   type RentalPreContractPlan,
@@ -101,5 +102,25 @@ describe("PreContractFinancialSetup", () => {
     expect(isRentalPreContractPlanReady(rentalPlan({ defaultDueDay: 31 }))).toBe(false);
     expect(isRentalPreContractPlanReady(rentalPlan({ firstChargeDate: "2026-09-01" }))).toBe(false);
     expect(isRentalPreContractPlanReady(rentalPlan({ endDate: "2026-09-01" }))).toBe(false);
+  });
+});
+
+/**
+ * Estado mostrado na aba Assinatura para quem não tem acesso financeiro: diz o
+ * que está restrito, por que a minuta depende disso e a quem pedir acesso —
+ * sem plano-base, valores, mapa de contas ou botões de configuração.
+ */
+describe("FinancialPlanRestricted", () => {
+  it("explica a restrição, o efeito na minuta e como pedir acesso", () => {
+    render(<FinancialPlanRestricted />);
+
+    expect(screen.getByRole("heading", { name: "Plano financeiro restrito" })).toBeInTheDocument();
+    expect(screen.getByText(/não acompanha a configuração financeira desta negociação/)).toBeInTheDocument();
+    expect(screen.getByText(/A minuta é liberada quando o plano-base é concluído/)).toBeInTheDocument();
+    expect(screen.getByText(/solicite a permissão/)).toBeInTheDocument();
+    // Nada do plano em si.
+    expect(screen.queryByText("Plano financeiro antes do contrato")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mapa de lançamentos e contas/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ver projeção estimada/)).not.toBeInTheDocument();
   });
 });

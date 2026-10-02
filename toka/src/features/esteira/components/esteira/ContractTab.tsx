@@ -44,9 +44,26 @@ import { RequirementCard } from "./RequirementCard";
 import { ContractSignatureSection } from "./ContractSignatureSection";
 import { buildContractVariableData } from "../../../../shared/utils/contractVariableData";
 import { useContractSignatureEnvelope } from "./useContractSignatureEnvelope";
-import { isRentalPreContractPlanReady, PreContractFinancialSetup } from "./PreContractFinancialSetup";
+import { FinancialPlanRestricted, isRentalPreContractPlanReady, PreContractFinancialSetup } from "./PreContractFinancialSetup";
+import { usePermissionsContext } from "../../../../shared/context/PermissionsContext";
 
 type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato" | "financeiro";
+
+/**
+ * Texto do botão desabilitado por plano financeiro incompleto.
+ *
+ * Quem não tem acesso financeiro não pode resolver o que está pendente — dizer
+ * "conclua o plano" para esse perfil é um beco sem saída. Nesse caso o texto
+ * aponta quem resolve.
+ */
+function financialReadyBlockedHint(canSeeFinancialPlan: boolean, dealType?: DealDTO["type"]): string {
+  if (!canSeeFinancialPlan) {
+    return "A área financeira ainda não concluiu o plano-base desta negociação";
+  }
+  return dealType === "SALE"
+    ? "Defina a forma de recebimento antes de gerar a minuta"
+    : "Revise a vigência e o primeiro vencimento do plano-base antes de gerar a minuta";
+}
 
 interface CachedRentalPreContractPlan {
   startDate: string;
@@ -109,6 +126,14 @@ export function ContractTab({
   const [sellerLead, setSellerLead] = useState<ApiLead | null>(null);
   const [brokersById, setBrokersById] = useState<Record<string, BrokerDTO>>({});
   const { user: me } = useAuthUser();
+  const { can, isLoading: isLoadingPermissions } = usePermissionsContext();
+  // Quem configura o plano financeiro pré-contrato: quem enxerga o módulo
+  // financeiro (`finance:read`) ou quem edita cobranças/recebimento
+  // (`charges:write`, o caso de Operações). Sem nenhum dos dois — corretor,
+  // marketing, perfis customizados só com contratos — o painel vira o estado
+  // restrito: antes ele era renderizado de qualquer jeito, mostrando plano-base,
+  // taxa de administração e botões que o servidor recusaria com 403.
+  const canSeeFinancialPlan = can("finance:read") || can("charges:write");
   const [ownerLeadsById, setOwnerLeadsById] = useState<Record<string, ApiLead>>({});
 
   const [contract, setContract] = useState<Contract | null>(null);
@@ -128,7 +153,9 @@ export function ContractTab({
   // deal muda ou após o wizard salvar (via refreshBillingDraft).
   const refreshBillingDraft = useMemo(() => {
     return () => {
-      if (!dealDetails?.id || dealDetails?.type !== "SALE") {
+      // O draft de recebimento é dado financeiro: sem acesso, nem busca (o
+      // endpoint exige `charges:read` e devolveria 403).
+      if (!dealDetails?.id || dealDetails?.type !== "SALE" || !canSeeFinancialPlan) {
         setBillingDraft(null);
         return;
       }
@@ -137,7 +164,7 @@ export function ContractTab({
         .then((d) => setBillingDraft(d))
         .catch(() => setBillingDraft(null));
     };
-  }, [dealDetails?.id, dealDetails?.type]);
+  }, [dealDetails?.id, dealDetails?.type, canSeeFinancialPlan]);
 
   useEffect(() => {
     refreshBillingDraft();
@@ -178,7 +205,9 @@ export function ContractTab({
   const financialSettingsQuery = useQuery({
     queryKey: ["financial-settings"],
     queryFn: () => tenantFinancialSettingsService.get(),
-    enabled: dealDetails?.type === "RENT",
+    // Sem acesso financeiro a consulta nem sai: o servidor responderia 403 e a
+    // tela ficaria com um erro de rede que o usuário não pode resolver.
+    enabled: dealDetails?.type === "RENT" && canSeeFinancialPlan,
     staleTime: 5 * 60_000,
   });
 
@@ -545,9 +574,11 @@ export function ContractTab({
     if (!dealDetails || generationBusy.current) return;
     if (!regenerating && !financialReady) {
       toast.error(
-        dealDetails.type === "SALE"
-          ? "Defina uma forma de recebimento compatível com o valor da venda antes de gerar a minuta."
-          : "Revise a vigência e o primeiro vencimento do plano-base antes de gerar a minuta.",
+        !canSeeFinancialPlan
+          ? "O plano financeiro desta negociação é configurado pela área financeira. Peça a ela para concluir o plano-base antes de gerar a minuta."
+          : dealDetails.type === "SALE"
+            ? "Defina uma forma de recebimento compatível com o valor da venda antes de gerar a minuta."
+            : "Revise a vigência e o primeiro vencimento do plano-base antes de gerar a minuta.",
       );
       return;
     }
@@ -930,16 +961,28 @@ export function ContractTab({
           </div>
 
           {dealDetails && !regenerating && (
-            <PreContractFinancialSetup
-              deal={dealDetails}
-              latestProposal={latestProposal}
-              saleDraft={billingDraft}
-              saleDraftCurrent={saleDraftCurrent}
-              rentalPlan={dealDetails.type === "RENT" ? rentalPreContractPlan : undefined}
-              ready={financialReady}
-              onConfigureSale={() => setShowBillingDraftWizard(true)}
-              onOpenFinancialPreview={() => onGoToTab("financeiro")}
-            />
+            isLoadingPermissions ? (
+              // Evita o "flash" do estado restrito enquanto as permissões do
+              // usuário chegam: mostrar restrição por engano é pior do que um
+              // instante de espera.
+              <div className="mb-5 flex items-center gap-2 rounded-2xl border border-border bg-card px-5 py-4 text-sm text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                Verificando acesso à área financeira...
+              </div>
+            ) : canSeeFinancialPlan ? (
+              <PreContractFinancialSetup
+                deal={dealDetails}
+                latestProposal={latestProposal}
+                saleDraft={billingDraft}
+                saleDraftCurrent={saleDraftCurrent}
+                rentalPlan={dealDetails.type === "RENT" ? rentalPreContractPlan : undefined}
+                ready={financialReady}
+                onConfigureSale={() => setShowBillingDraftWizard(true)}
+                onOpenFinancialPreview={() => onGoToTab("financeiro")}
+              />
+            ) : (
+              <FinancialPlanRestricted />
+            )
           )}
 
           {showVariableForm && (
@@ -1012,7 +1055,7 @@ export function ContractTab({
                 loadingText="Gerando contrato..."
                 disabled={regenerating ? !canRegenerate : !financialReady}
                 className="flex-1 font-bold"
-                title={!regenerating && !financialReady ? "Conclua o plano financeiro antes de gerar a minuta" : undefined}
+                title={!regenerating && !financialReady ? financialReadyBlockedHint(canSeeFinancialPlan, dealDetails?.type) : undefined}
               >
                 <FileText className="w-4 h-4" /> {regenerating ? "Salvar nova minuta" : "Finalizar e Gerar Contrato"}
               </Button>
@@ -1085,7 +1128,7 @@ export function ContractTab({
                 >
                   <Download className="w-3.5 h-3.5" /> Baixar DOCX
                 </Button>
-                {contract.status === "DRAFT" && dealDetails?.type === "SALE" && (
+                {contract.status === "DRAFT" && dealDetails?.type === "SALE" && canSeeFinancialPlan && (
                   <Button
                     variant={billingDraft ? "secondary" : "outline"}
                     size="sm"
@@ -1113,7 +1156,13 @@ export function ContractTab({
                     onClick={() => setSendForSignatureOpen(true)}
                     disabled={dealDetails?.type === "SALE" && !saleDraftCurrent}
                     className="gap-1.5 text-xs font-bold"
-                    title={dealDetails?.type === "SALE" && !saleDraftCurrent ? "Revise a forma de recebimento antes de enviar" : undefined}
+                    title={
+                      dealDetails?.type === "SALE" && !saleDraftCurrent
+                        ? canSeeFinancialPlan
+                          ? "Revise a forma de recebimento antes de enviar"
+                          : "A área financeira ainda não concluiu o recebimento desta venda"
+                        : undefined
+                    }
                   >
                     <Send className="w-3.5 h-3.5" />
                     Enviar para Assinatura
@@ -1140,7 +1189,7 @@ export function ContractTab({
                   </ul>
                 </details>
               )}
-              {contract.status === "DRAFT" && dealDetails?.type === "SALE" && !billingDraft && (
+              {contract.status === "DRAFT" && dealDetails?.type === "SALE" && canSeeFinancialPlan && !billingDraft && (
                 <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-xs text-status-warning">
                   <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
                   <p>
@@ -1149,7 +1198,7 @@ export function ContractTab({
                   </p>
                 </div>
               )}
-              {contract.status === "DRAFT" && dealDetails?.type === "SALE" && billingDraft && !saleDraftCurrent && (
+              {contract.status === "DRAFT" && dealDetails?.type === "SALE" && canSeeFinancialPlan && billingDraft && !saleDraftCurrent && (
                 <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-critical/30 bg-status-critical-soft px-3 py-2 text-xs text-status-critical">
                   <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
                   <p>
@@ -1245,8 +1294,10 @@ export function ContractTab({
           </div>
         </div>
         <div className="bg-card rounded-2xl p-5 border border-border flex items-center gap-4 shadow-sm">
-          <div className={clsx("w-12 h-12 rounded-full flex items-center justify-center", financialReady ? "bg-status-ok-soft" : "bg-status-warning-soft")}>
-            {financialReady ? (
+          <div className={clsx("w-12 h-12 rounded-full flex items-center justify-center", financialReady || !canSeeFinancialPlan ? "bg-muted" : "bg-status-warning-soft")}>
+            {!canSeeFinancialPlan ? (
+              <Lock className="w-6 h-6 text-muted-foreground" />
+            ) : financialReady ? (
               <CheckCircle2 className="w-6 h-6 text-status-ok" />
             ) : (
               <AlertCircle className="w-6 h-6 text-status-warning" />
@@ -1255,7 +1306,11 @@ export function ContractTab({
           <div>
             <h4 className="font-bold text-foreground">Materialização após assinatura</h4>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {financialReady ? "Recebíveis e obrigações têm base configurada." : "Plano financeiro ainda pendente."}
+              {!canSeeFinancialPlan
+                ? "Acompanhamento financeiro restrito ao seu perfil."
+                : financialReady
+                  ? "Recebíveis e obrigações têm base configurada."
+                  : "Plano financeiro ainda pendente."}
             </p>
           </div>
         </div>
