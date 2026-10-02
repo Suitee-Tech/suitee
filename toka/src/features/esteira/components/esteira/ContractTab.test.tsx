@@ -8,6 +8,18 @@ import { ContractStatus, type Contract, type SignatureEnvelope } from "../../../
 import type { DealDTO } from "../../../../shared/services/deal.service";
 import { ContractTab } from "./ContractTab";
 
+const permissionMocks = vi.hoisted(() => ({
+  can: vi.fn((_permission?: string) => true),
+  isLoading: false,
+}));
+
+// Chamadas financeiras ficam observáveis: o teste de perfil sem acesso precisa
+// provar que elas NEM SAEM (o endpoint devolveria 403).
+const financialMocks = vi.hoisted(() => ({
+  getSettings: vi.fn(async () => ({ default_due_day: 7, admin_fee_pct: 8 })),
+  getDraft: vi.fn(async () => ({ total_amount_cents: 100000, mode: "CASH", first_due_date: "2026-09-17", down_payment_cents: 0 })),
+}));
+
 const mocks = vi.hoisted(() => ({
   list: vi.fn(), regenerate: vi.fn(), create: vi.fn(), send: vi.fn(), envelope: vi.fn(),
   notify: vi.fn(), success: vi.fn(), configCreate: vi.fn(),
@@ -16,6 +28,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../../../shared/context/DealContractMutationsContext", () => ({ useDealContractMutationsContext: () => ({ createContractFromDeal: mocks.create }) }));
 vi.mock("../../../../shared/context/DealsContext", () => ({ useDealsContext: () => ({ inviteSigner: vi.fn() }) }));
 vi.mock("../../../../shared/context/AuthUserContext", () => ({ useAuthUser: () => ({ user: null }) }));
+vi.mock("../../../../shared/context/PermissionsContext", () => ({ usePermissionsContext: () => permissionMocks }));
 vi.mock("../../../../shared/context/DealChecklistsContext", () => ({ useDealChecklistsContext: () => ({ dealChecklists: {} }) }));
 vi.mock("../../../../shared/ws/useWsSubscription", () => ({ useWsSubscription: vi.fn() }));
 vi.mock("../../../../shared/services/contract.service", () => ({ contractService: { listByDeal: mocks.list, regenerate: mocks.regenerate, sendForSignature: mocks.send } }));
@@ -25,9 +38,9 @@ vi.mock("../../../../shared/services/lead.service", () => ({ leadService: {} }))
 vi.mock("../../../../shared/services/property.service", () => ({ propertyService: {} }));
 vi.mock("../../../../shared/services/broker.service", () => ({ brokerService: {} }));
 vi.mock("../../../../shared/services/template.service", () => ({ templateService: { list: async () => [{ id: "template-1", name: "Modelo de venda", content: mocks.templateContent, variables: [] }] } }));
-vi.mock("../../../../shared/services/saleBillingPlan.service", () => ({ saleBillingPlanService: { getDraft: async () => ({ total_amount_cents: 100000, mode: "CASH", first_due_date: "2026-09-17", down_payment_cents: 0 }) } }));
+vi.mock("../../../../shared/services/saleBillingPlan.service", () => ({ saleBillingPlanService: { getDraft: financialMocks.getDraft, upsertDraft: vi.fn() } }));
 vi.mock("../../../../shared/services/rentalChargeConfig.service", () => ({ rentalChargeConfigService: { create: mocks.configCreate } }));
-vi.mock("../../../../shared/services/tenantFinancialSettings.service", () => ({ tenantFinancialSettingsService: {} }));
+vi.mock("../../../../shared/services/tenantFinancialSettings.service", () => ({ tenantFinancialSettingsService: { get: financialMocks.getSettings, update: vi.fn() } }));
 vi.mock("../../../../shared/services/errorToast", () => ({ notifyApiError: mocks.notify }));
 vi.mock("../../../../shared/services/api", () => ({ unwrapApiData: (v: unknown) => v }));
 vi.mock("../../../../shared/config/flags", () => ({ flags: { multiPartyUI: false } }));
@@ -95,6 +108,10 @@ async function prepare(user: ReturnType<typeof userEvent.setup>) {
 describe("ContractTab regeneration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Perfil com acesso financeiro: os fluxos de recebimento/plano desta suíte
+    // são exercitados por quem pode configurá-los.
+    permissionMocks.can.mockReturnValue(true);
+    permissionMocks.isLoading = false;
     mocks.useRealTemplatePipeline = false;
     mocks.templateContent = "template";
     mocks.list.mockResolvedValue([draft]);
@@ -230,5 +247,56 @@ describe("ContractTab regeneration", () => {
     mount(); await screen.findByText("Minuta Gerada");
     await waitFor(() => expect(mocks.envelope).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Regerar contrato" })).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * Acesso financeiro na aba Assinatura.
+ *
+ * O painel "Plano financeiro antes do contrato" era renderizado para qualquer
+ * perfil que enxergasse a aba — um corretor via o plano-base, a taxa de
+ * administração e os botões de recebimento, e as chamadas por trás voltavam 403
+ * (um "Configuração pendente" que ele não tinha como resolver).
+ */
+describe("ContractTab — acesso financeiro na assinatura", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.useRealTemplatePipeline = false;
+    mocks.list.mockResolvedValue([]);
+    mocks.envelope.mockResolvedValue(null);
+    mocks.create.mockResolvedValue({ ...draft, status: ContractStatus.DRAFT, signature_locked_at: undefined });
+  });
+
+  it("esconde o plano financeiro e explica a restrição sem acesso", async () => {
+    permissionMocks.can.mockReturnValue(false);
+    mount({ ...deal, type: "RENT" } as DealDTO);
+
+    expect(await screen.findByText("Plano financeiro restrito")).toBeInTheDocument();
+    expect(screen.getByText(/não acompanha a configuração financeira desta negociação/)).toBeInTheDocument();
+    expect(screen.getByText(/solicite a permissão/)).toBeInTheDocument();
+    // Nada de plano-base, mapa de contas ou valores estimados.
+    expect(screen.queryByText("Plano financeiro antes do contrato")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mapa de lançamentos e contas/)).not.toBeInTheDocument();
+    expect(screen.getByText("Acompanhamento financeiro restrito ao seu perfil.")).toBeInTheDocument();
+    // O gate é por permissão financeira (módulo) — não por cargo.
+    expect(permissionMocks.can).toHaveBeenCalledWith("finance:read");
+    expect(permissionMocks.can).toHaveBeenCalledWith("charges:write");
+  });
+
+  it("não busca configuração financeira nem recebimento sem permissão", async () => {
+    permissionMocks.can.mockReturnValue(false);
+    mount({ ...deal, type: "RENT" } as DealDTO);
+
+    expect(await screen.findByText("Plano financeiro restrito")).toBeInTheDocument();
+    expect(financialMocks.getSettings).not.toHaveBeenCalled();
+    expect(financialMocks.getDraft).not.toHaveBeenCalled();
+  });
+
+  it("mostra o plano para quem tem acesso a cobranças (Operações)", async () => {
+    permissionMocks.can.mockImplementation((permission?: string) => permission === "charges:write");
+    mount({ ...deal, type: "RENT" } as DealDTO);
+
+    expect(await screen.findByText("Plano financeiro antes do contrato")).toBeInTheDocument();
+    expect(screen.queryByText("Plano financeiro restrito")).not.toBeInTheDocument();
   });
 });
