@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 	"github.com/oginoino/toca/toca-financial/internal/domain/reminder_rule"
@@ -455,7 +456,13 @@ func (s *ReminderRuleService) EvaluateAndDispatchAll(ctx context.Context, refere
 	}
 	out := make([]*EvaluationResult, 0, len(tenants))
 	for _, tid := range tenants {
-		res, err := s.EvaluateAndDispatch(ctx, tid, referenceDay)
+		// O contexto ganha o tenant em cada iteração. A régua lê regras,
+		// cobranças e cobranças-ativas e grava o lembrete pelo pool de
+		// aplicação, que roda SOB RLS: sem as claims o motor voltava
+		// "tenants=0"/zero cobranças e nunca disparava nada (o tick do beta
+		// logava "tenants=0" com regra ativa no banco).
+		tenantCtx := pkgctx.WithTenantID(ctx, tid)
+		res, err := s.EvaluateAndDispatch(tenantCtx, tid, referenceDay)
 		if err != nil {
 			log.Printf("[Reminder Engine] tenant %s failed: %v", tid, err)
 			continue

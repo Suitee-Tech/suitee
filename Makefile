@@ -175,6 +175,9 @@ check-internal-tenant:
 check-cors-headers:
 	@cd scripts/check-cors-headers && GOWORK=off go run . -root ../..
 
+check-frontend-env:
+	@cd scripts/check-frontend-env && GOWORK=off go run . -root ../..
+
 check-internal-caller-key:
 	@cd scripts/check-internal-caller-key && GOWORK=off go run . -root ../..
 
@@ -195,7 +198,7 @@ check-permission-enforcement:
 check-core-url:
 	cd scripts/check-core-service-url && GOWORK=off go run . -root ../..
 
-check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env check-internal-caller-key check-cors-headers check-core-url
+check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env check-internal-caller-key check-cors-headers check-core-url check-frontend-env
 
 ## Go tests and lint ----------------------------------------------------------
 

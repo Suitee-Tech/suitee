@@ -107,8 +107,12 @@ func (r *reminderRulePostgresRepository) Delete(ctx context.Context, tenantID, i
 }
 
 func (r *reminderRulePostgresRepository) ListDistinctTenantIDs(ctx context.Context) ([]string, error) {
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT DISTINCT tenant_id FROM financial.reminder_rules
+	// Pool de SERVIÇO: a pergunta é inerentemente cross-tenant, feita no boot
+	// pelo worker sem tenant no contexto. Pelo pool de aplicação o RLS filtra
+	// tudo e a régua diária não enxerga nenhum tenant (foi o "tenants=0" do
+	// beta, com regra ativa no banco).
+	rows, err := r.db.QueryServiceRows(ctx,
+		`SELECT DISTINCT tenant_id::text FROM financial.reminder_rules
 		WHERE deleted_at IS NULL AND (metadata->>'enabled') = 'true'`,
 	)
 	if err != nil {
@@ -123,5 +127,8 @@ func (r *reminderRulePostgresRepository) ListDistinctTenantIDs(ctx context.Conte
 		}
 		out = append(out, id)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }

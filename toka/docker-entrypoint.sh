@@ -9,8 +9,29 @@ json_escape() {
   printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
+# Chaves de runtime que o navegador pode ver. TUDO aqui é público por
+# definição: URLs de infra, flags de UI e a versão. NENHUMA credencial entra
+# nesta lista — não há chave de API, token ou segredo em /env.js. O CI
+# (check-frontend-env) falha o build se aparecer qualquer nome com cara de
+# segredo aqui, nos compose do frontend ou no source.
+#
+# VITE_SUPABASE_URL é a URL pública do projeto (usada para montar URLs de mídia
+# e documentos); a antiga VITE_SUPABASE_ANON_KEY saiu quando o reset de senha
+# passou a ser mediado pelo backend (POST /auth/reset-password).
+keys="VITE_APP_VERSION VITE_API_URL VITE_MEDIA_URL VITE_WS_URL VITE_IMGPROXY_URL VITE_MULTI_PARTY_UI VITE_SUPABASE_URL VITE_INVOICE_API_URL VITE_API_DEBUG"
+
+# Sem estas o app cai nos defaults de BUILD (localhost) e nada funciona —
+# melhor recusar subir do que servir um env.js vazio.
+required_keys="VITE_API_URL VITE_SUPABASE_URL"
+
 write_env_js() {
-  keys="VITE_APP_VERSION VITE_API_URL VITE_MEDIA_URL VITE_WS_URL VITE_IMGPROXY_URL VITE_MULTI_PARTY_UI VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY VITE_INVOICE_API_URL VITE_API_DEBUG"
+  for key in $required_keys; do
+    value=$(printenv "$key" 2>/dev/null || true)
+    if [ -z "${value:-}" ]; then
+      echo "env.js: $key nao definido no container — recusando subir (servir env.js vazio quebraria o app silenciosamente)" >&2
+      exit 1
+    fi
+  done
 
   printf '%s\n' 'window.__TOCA_ENV__ = {' > "$ENV_JS_PATH"
 

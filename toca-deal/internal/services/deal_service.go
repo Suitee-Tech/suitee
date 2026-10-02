@@ -1224,18 +1224,7 @@ func (s *DealService) AddProposal(ctx context.Context, tenantID, dealID, brokerI
 	}
 
 	if s.eventBus != nil && len(d.Proposals) > 0 {
-		customerAccountIDs := []string{}
-		seen := map[string]bool{}
-		for _, signer := range d.Signers {
-			if signer.AccountID == "" {
-				continue
-			}
-			if seen[signer.AccountID] {
-				continue
-			}
-			seen[signer.AccountID] = true
-			customerAccountIDs = append(customerAccountIDs, signer.AccountID)
-		}
+		customerAccountIDs := SignerAccountIDs(d)
 
 		proposalID := d.Proposals[len(d.Proposals)-1].ID
 		evt := contracts.ProposalSentEvent{

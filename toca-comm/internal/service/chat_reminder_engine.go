@@ -42,6 +42,14 @@ type ChatReminderEngine struct {
 // banco (FNV-1a no pkg/database, estável entre processos).
 const chatReminderLockKey = "toca-comm.chat-reminder.tick"
 
+// chatReminderGroupKey identifica UM grupo de mensagens não lidas de uma
+// conversa/participante: canal + participante + a mensagem mais recente ainda
+// não lida. Enquanto o topo do não lido não mudar, o grupo é o mesmo e o
+// lembrete não se repete.
+func chatReminderGroupKey(channelID, participantID, latestUnreadMessageID string) string {
+	return fmt.Sprintf("%s:%s:%s", channelID, participantID, latestUnreadMessageID)
+}
+
 const (
 	defaultChatReminderTickInterval = 5 * time.Minute
 	defaultChatReminderMinAge       = 30 * time.Minute
@@ -165,12 +173,14 @@ func (e *ChatReminderEngine) sendReminder(ctx context.Context, cand repository.C
 		return false
 	}
 
-	// Idempotência: eventID sintético por (canal, participante, hora). Com o
-	// cooldown por categoria (60 min) do notifier, o resultado é no máximo
-	// 1 lembrete por conversa por hora; quando o participante lê a mensagem,
-	// ele deixa de ser candidato e os lembretes param.
-	hour := time.Now().UTC().Format("2006-01-02T15")
-	eventID := fmt.Sprintf("chat_reminder:%s:%s:%s", cand.ChannelID, cand.ParticipantID, hour)
+	// Idempotência ancorada no GRUPO de mensagens não lidas: a chave usa a
+	// mensagem mais recente que o participante ainda não leu. Assim o lembrete
+	// sai UMA única vez por grupo — ticks seguintes com a mesma mensagem no
+	// topo colapsam na chave já registrada, em vez de repetir a cada janela.
+	// Quando chega mensagem nova, o grupo muda (chave nova) e o participante
+	// pode ser lembrado de novo (respeitando o cooldown de anti-spam).
+	groupKey := chatReminderGroupKey(cand.ChannelID, cand.ParticipantID, cand.MessageID)
+	eventID := "chat_reminder:" + groupKey
 
 	sender := cand.SenderName
 	if sender == "" {
