@@ -321,6 +321,25 @@ func (h *Hub) GetTenantUserIDs(tenantID string) []string {
 	return userIDs
 }
 
+// IsUserOnline reports whether the user has at least one active WebSocket
+// connection for the tenant. Used by the transactional email notifier to
+// suppress emails for users who are seeing the in-app notification in real
+// time (docs/features/comunicacao/notificacoes-email-beta.md, regra 2).
+func (h *Hub) IsUserOnline(tenantID string, userID string) bool {
+	if h == nil || tenantID == "" || userID == "" {
+		return false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	tenantClients, ok := h.clients[tenantID]
+	if !ok {
+		return false
+	}
+	userClients, ok := tenantClients[userID]
+	return ok && len(userClients) > 0
+}
+
 // Write pump for a client
 func (c *Client) WritePump() {
 	defer func() {

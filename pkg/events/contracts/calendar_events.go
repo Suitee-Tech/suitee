@@ -2,6 +2,11 @@ package contracts
 
 import "github.com/google/uuid"
 
+// AppointmentUpdatedEventPayload carrega os campos necessários para notificar
+// as partes (cliente do portal e corretor) quando um compromisso muda.
+// AgentID e Title foram acrescentados no beta de e-mail transacional
+// (notificacoes-email-beta.md, F2): sem eles o corretor nunca era notificado
+// e a copy do e-mail ficava genérica. Aditivo — consumidores antigos ignoram.
 type AppointmentUpdatedEventPayload struct {
 	AppointmentID     string `json:"appointment_id"`
 	DealID            string `json:"deal_id"`
@@ -12,6 +17,8 @@ type AppointmentUpdatedEventPayload struct {
 	EndTime           string `json:"end_time,omitempty"`
 	LeadID            string `json:"lead_id,omitempty"`
 	CustomerAccountID string `json:"customer_account_id"`
+	AgentID           string `json:"agent_id,omitempty"`
+	Title             string `json:"title,omitempty"`
 }
 
 type AppointmentUpdatedEvent struct {
@@ -30,12 +37,19 @@ func (e AppointmentUpdatedEvent) Name() string { return "appointment.updated" }
 
 func (e AppointmentUpdatedEvent) Payload() interface{} { return e.Data }
 
+// AppointmentCancelledEventPayload — AgentID/Title/Date/Time acrescentados no
+// beta de e-mail transacional (F2) para que o corretor seja notificado e o
+// e-mail de cancelamento mostre qual compromisso era. Aditivo.
 type AppointmentCancelledEventPayload struct {
 	AppointmentID     string `json:"appointment_id"`
 	DealID            string `json:"deal_id"`
 	TenantID          string `json:"tenant_id"`
 	Reason            string `json:"reason"`
 	CustomerAccountID string `json:"customer_account_id"`
+	AgentID           string `json:"agent_id,omitempty"`
+	Title             string `json:"title,omitempty"`
+	Date              string `json:"date,omitempty"`
+	Time              string `json:"time,omitempty"`
 }
 
 type AppointmentCancelledEvent struct {
