@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { downloadCsv } from "../utils/csvExport";
 import { brokerService } from "../services/broker.service";
 import { leadService, type QualField, type QualRoutingConfig, type RouletteConfig } from "../services/lead.service";
 import { Button } from "../ui/button";
@@ -238,16 +239,9 @@ export function LeadRoulette() {
       [new Date(e.created_at).toISOString(), e.action, e.actor_id, e.actor_email ?? "", e.target_id ?? "", e.diff ?? {}].map(escapeCSV).join(","),
     );
     const csv = [header.join(","), ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    a.download = `roleta-audit-${stamp}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    // downloadCsv injeta o BOM UTF-8 (Excel sem BOM lê os acentos como ANSI).
+    downloadCsv(`roleta-audit-${stamp}.csv`, csv);
   }, [auditQuery.data]);
 
   const auditToggleExpand = useCallback((id: string) => {

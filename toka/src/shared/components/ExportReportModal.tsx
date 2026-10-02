@@ -15,6 +15,8 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { clsx } from "clsx";
+import { downloadCsv } from "../utils/csvExport";
+import { printHtml } from "../utils/printDocument";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
 
@@ -75,18 +77,6 @@ function generateCSV(config: ExportConfig): string {
   }
 
   return BOM + lines.join("\r\n");
-}
-
-function downloadBlob(content: string, filename: string, mimeType: string) {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
 function generatePDFHTML(config: ExportConfig): string {
@@ -223,7 +213,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
 
   const effectiveConfig = useMemo((): ExportConfig => {
     const dateDesc = isDateRangeActive
-      ? `Periodo: ${dateFrom ? new Date(dateFrom + "T12:00:00").toLocaleDateString("pt-BR") : "inicio"} a ${dateTo ? new Date(dateTo + "T12:00:00").toLocaleDateString("pt-BR") : "hoje"}`
+      ? `Período: ${dateFrom ? new Date(dateFrom + "T12:00:00").toLocaleDateString("pt-BR") : "início"} a ${dateTo ? new Date(dateTo + "T12:00:00").toLocaleDateString("pt-BR") : "hoje"}`
       : null;
     const fullFilterDesc = [config.filterDescription, dateDesc].filter(Boolean).join(" | ") || undefined;
 
@@ -242,26 +232,36 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
   const handleExport = () => {
     setExporting(true);
 
-    setTimeout(() => {
-      const timestamp = new Date().toISOString().split("T")[0];
-      const slug = effectiveConfig.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/, "");
-
-      if (format === "csv") {
-        const csv = generateCSV(effectiveConfig);
-        downloadBlob(csv, `${slug}-${timestamp}.csv`, "text/csv;charset=utf-8");
-      } else {
-        const html = generatePDFHTML(effectiveConfig);
-        const win = window.open("", "_blank");
-        if (win) {
-          win.document.write(html);
-          win.document.close();
-        }
-      }
-
+    const timestamp = new Date().toISOString().split("T")[0];
+    const slug = effectiveConfig.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/, "");
+    const finish = () => {
       setExporting(false);
       setExported(true);
       setTimeout(() => setExported(false), 2500);
-    }, 600);
+    };
+
+    if (format === "csv") {
+      // downloadCsv injeta o BOM UTF-8: sem ele o Excel abre os acentos como
+      // ANSI e "Comissão" vira "ComissÃ£o" no arquivo exportado.
+      downloadCsv(`${slug}-${timestamp}.csv`, generateCSV(effectiveConfig));
+      finish();
+      return;
+    }
+
+    // window.open precisa acontecer no MESMO gesto do clique: dentro do
+    // setTimeout anterior o navegador bloqueava como popup e a exportação
+    // "não fazia nada".
+    const html = generatePDFHTML(effectiveConfig);
+    const win = window.open("", "_blank");
+    if (win) {
+      win.document.write(html);
+      win.document.close();
+    } else {
+      // Popup bloqueado: imprime o relatório num iframe oculto; o usuário
+      // escolhe "Salvar como PDF" na caixa nativa.
+      printHtml(html);
+    }
+    finish();
   };
 
   return (
@@ -302,7 +302,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
                   <CalendarRange className="w-4 h-4 text-muted-foreground" />
-                  <label className="text-sm font-bold text-foreground">Periodo de exportacao</label>
+                  <label className="text-sm font-bold text-foreground">Período de exportação</label>
                 </div>
                 {isDateRangeActive && (
                   <button
