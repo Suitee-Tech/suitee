@@ -34,7 +34,12 @@ func (s *LeadRouletteService) publishAsync(ctx context.Context, evt events.Event
 		return
 	}
 	go func() {
-		ctx2, cancel := context.WithTimeout(ctx, 5*time.Second)
+		// Contexto de FUNDO, nunca o da request: o handler HTTP retorna e
+		// cancela o ctx — o filho derivado morria com "context canceled" e o
+		// insert no outbox falhava (evento lead.assigned nunca publicado;
+		// corrida intermitente com o handler). Mesmo padrão do
+		// LeadService.publishAsync.
+		ctx2, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := s.eventBus.PublishReliable(ctx2, evt); err != nil {
 			logger.Warn("roulette.publish failed",
