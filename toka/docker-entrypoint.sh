@@ -10,29 +10,19 @@ json_escape() {
 }
 
 # Chaves de runtime que o navegador pode ver. TUDO aqui é público por
-# definição: URLs de infra, flags de UI, a versão e a ANON key do Supabase
-# (JWT com role=anon — a chave que qualquer cliente web do Supabase carrega;
-# todo o acesso continua limitado pelas políticas RLS). Nunca adicione chave
-# com token/secret/service_role: o check-frontend-env do CI falha o build se
-# esta lista crescer com segredo.
-keys="VITE_APP_VERSION VITE_API_URL VITE_MEDIA_URL VITE_WS_URL VITE_IMGPROXY_URL VITE_MULTI_PARTY_UI VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY VITE_INVOICE_API_URL VITE_API_DEBUG"
+# definição: URLs de infra, flags de UI e a versão. NENHUMA credencial entra
+# nesta lista — não há chave de API, token ou segredo em /env.js. O CI
+# (check-frontend-env) falha o build se aparecer qualquer nome com cara de
+# segredo aqui, nos compose do frontend ou no source.
+#
+# VITE_SUPABASE_URL é a URL pública do projeto (usada para montar URLs de mídia
+# e documentos); a antiga VITE_SUPABASE_ANON_KEY saiu quando o reset de senha
+# passou a ser mediado pelo backend (POST /auth/reset-password).
+keys="VITE_APP_VERSION VITE_API_URL VITE_MEDIA_URL VITE_WS_URL VITE_IMGPROXY_URL VITE_MULTI_PARTY_UI VITE_SUPABASE_URL VITE_INVOICE_API_URL VITE_API_DEBUG"
 
-# Sem estas três o app cai nos defaults de BUILD (localhost + placeholder de
-# e2e) e nada funciona — melhor recusar subir do que servir um env.js vazio.
-required_keys="VITE_API_URL VITE_SUPABASE_URL VITE_SUPABASE_ANON_KEY"
-
-# supabase_jwt_role devolve o campo `role` do payload quando o valor é um JWT
-# decodificável; vazio quando não é JWT (placeholder local de dev).
-supabase_jwt_role() {
-  payload=$(printf '%s' "$1" | cut -d. -f2 | tr '_-' '/+')
-  case $((${#payload} % 4)) in
-    2) payload="${payload}==" ;;
-    3) payload="${payload}=" ;;
-  esac
-  printf '%s' "$payload" | base64 -d 2>/dev/null \
-    | sed -n 's/.*"role"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
-    | head -n 1
-}
+# Sem estas o app cai nos defaults de BUILD (localhost) e nada funciona —
+# melhor recusar subir do que servir um env.js vazio.
+required_keys="VITE_API_URL VITE_SUPABASE_URL"
 
 write_env_js() {
   for key in $required_keys; do
@@ -42,16 +32,6 @@ write_env_js() {
       exit 1
     fi
   done
-
-  # Defesa em profundidade: a service_role NUNCA pode sair no bundle. Se a
-  # variável receber um JWT cujo role não é `anon` (misconfig de operação, ex.:
-  # colar a service_role no lugar da anon), recusa subir em vez de publicar.
-  anon_value=$(printenv VITE_SUPABASE_ANON_KEY 2>/dev/null || true)
-  anon_role=$(supabase_jwt_role "$anon_value")
-  if [ -n "$anon_role" ] && [ "$anon_role" != "anon" ]; then
-    echo "env.js: VITE_SUPABASE_ANON_KEY nao e a chave anon (role=$anon_role) — recusando publica-la no bundle" >&2
-    exit 1
-  fi
 
   printf '%s\n' 'window.__TOCA_ENV__ = {' > "$ENV_JS_PATH"
 

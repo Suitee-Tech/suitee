@@ -1,5 +1,4 @@
 import api, { setAccessToken } from './api';
-import { supabase } from '../../lib/supabase';
 import { clearAgentsCache } from '../lib/agentsCache';
 
 export interface Company {
@@ -173,12 +172,22 @@ export const forgotPassword = async (email: string): Promise<void> => {
   await api.post('/auth/forgot-password', { email });
 };
 
+/**
+ * Aplica a nova senha a partir da sessão de recuperação do link.
+ *
+ * A troca acontece no NOSSO backend (`POST /auth/reset-password`), que valida o
+ * par access/refresh no provedor e usa a API admin para gravar a senha. O
+ * navegador deixou de falar com o Supabase aqui — era o único uso do
+ * supabase-js que sobrava, e portanto o único motivo para a URL e a anon key do
+ * Supabase existirem em /env.js (um valor com cara de segredo visível para
+ * qualquer usuário). Ver docs/deployment/hostinger.md § env.js.
+ */
 export const resetPasswordWithRecoverySession = async (accessToken: string, refreshToken: string, password: string): Promise<void> => {
-  const { error: sessionError } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
-  if (sessionError) throw sessionError;
-  const { error } = await supabase.auth.updateUser({ password });
-  if (error) throw error;
-  await supabase.auth.signOut();
+  await api.post('/auth/reset-password', {
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    new_password: password,
+  });
 };
 
 /**
@@ -198,16 +207,8 @@ const recoveryHashSnapshot: string = (() => {
 })();
 
 export const getRecoverySessionFromUrl = async (): Promise<{ accessToken: string; refreshToken: string } | null> => {
-  const authAny = supabase.auth as any;
-  if (typeof authAny.getSessionFromUrl === 'function') {
-    const { data, error } = await authAny.getSessionFromUrl({ storeSession: false });
-    if (error) throw error;
-    const sess = data?.session;
-    if (sess?.access_token && sess?.refresh_token) {
-      return { accessToken: sess.access_token, refreshToken: sess.refresh_token };
-    }
-  }
-
+  // Leitura pura do fragmento: o cliente Supabase saiu do navegador, então
+  // ninguém mais limpa o hash antes desta leitura (era o motivo do fallback).
   // Preferência pelo instantâneo: o hash ao vivo já pode ter sido limpo.
   const hash = recoveryHashSnapshot || window.location.hash || '';
   const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);

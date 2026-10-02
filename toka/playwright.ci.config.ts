@@ -60,7 +60,6 @@ export default defineConfig({
         VITE_API_URL: '/api/v1',
         VITE_API_DEBUG: 'false',
         VITE_MEDIA_URL: stubApiUrl,
-        VITE_SUPABASE_ANON_KEY: 'isolated-e2e-anon-key',
         VITE_SUPABASE_URL: stubApiUrl,
       },
       reuseExistingServer: false,

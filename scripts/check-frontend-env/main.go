@@ -1,24 +1,24 @@
-// check-frontend-env garante que o runtime env do frontend (env.js) nunca
-// exponha segredo ao navegador.
+// check-frontend-env garante que o runtime env do frontend (env.js) não exponha
+// NENHUMA credencial ao navegador.
 //
-// Contexto: o docker-entrypoint do frontend reescreve /env.js em runtime com
-// um allowlist de variáveis VITE_*. Tudo ali é público POR DEFINIÇÃO — URLs,
-// flags, versão e a ANON key do Supabase (JWT role=anon, cujo acesso continua
-// limitado pelas políticas RLS). O segredo real (service_role) nunca pode
-// chegar a esse arquivo.
+// Contexto: o docker-entrypoint do frontend reescreve /env.js em runtime com um
+// allowlist de variáveis VITE_*. Depois que o reset de senha passou a ser
+// mediado pelo backend (POST /auth/reset-password), o navegador deixou de falar
+// com o Supabase — então a anon key saiu do bundle e o arquivo passou a conter
+// apenas URLs, flags de UI e a versão. O segredo real (service_role) nunca
+// esteve ali e continua sem poder entrar.
 //
-// O check valida três camadas de defesa:
-//  1. o allowlist do entrypoint só contém chaves públicas — falha se entrar
-//     chave com token/secret/password/service_role/internal (e a única chave
-//     que pode terminar em _KEY é VITE_SUPABASE_ANON_KEY);
-//  2. o entrypoint mantém o guard que RECUSA subir quando a chave recebida é
-//     um JWT com role != anon, e o guard de fail-fast para as variáveis
-//     obrigatórias (sem ele, a imagem serve env.js vazio e o app cai nos
-//     defaults de build — erro silencioso);
-//  3. nenhum serviço de frontend dos compose (docker-compose.yml,
-//     docker-compose.prod.yml, docker-compose.beta.yml, etc.) injeta variável
-//     com nome de segredo, e o source do frontend não referencia
-//     service_role.
+// O check valida as camadas de defesa:
+//  1. o allowlist do entrypoint não contém nada com cara de credencial
+//     (key/secret/token/password/service_role/internal) — nem a anon key;
+//  2. o entrypoint mantém o fail-fast das variáveis obrigatórias (sem ele, a
+//     imagem serve env.js vazio e o app cai nos defaults de build — erro
+//     silencioso);
+//  3. nenhum serviço de frontend dos compose injeta variável com nome de
+//     segredo;
+//  4. o source do frontend não referencia service_role nem traz o supabase-js
+//     de volta para o browser (o cliente Supabase no navegador é o que exige
+//     uma chave pública no bundle).
 //
 // Usage:
 //
@@ -42,31 +42,27 @@ var keyListRe = regexp.MustCompile(`keys="([^"]+)"`)
 // requiredListRe extrai a lista das variáveis obrigatórias.
 var requiredListRe = regexp.MustCompile(`required_keys="([^"]+)"`)
 
-// forbiddenNameRe é o padrão que nenhuma chave do allowlist pode casar.
-var forbiddenNameRe = regexp.MustCompile(`(?i)(secret|token|password|private|service_role|internal)`)
+// credentialNameRe é o padrão que nenhuma chave do allowlist pode casar. Depois
+// da saída da anon key, nada aqui pode sequer parecer credencial.
+var credentialNameRe = regexp.MustCompile(`(?i)(key|secret|token|password|passwd|credential|service_role|internal|private)`)
 
-// anonKeyOnlyRe permite que a ÚNICA chave com sufixo _KEY seja a anon key.
-var keySuffixRe = regexp.MustCompile(`(?i)KEY$`)
-
-// supabaseAllowedKeys é a lista fechada de chaves relacionadas a credencial
-// que podem aparecer no bundle (a anon key do Supabase).
-var supabaseAllowedKeys = map[string]bool{
-	"VITE_SUPABASE_ANON_KEY": true,
-}
-
-// guardRefusalRe exige os dois guards no entrypoint: o que recusa JWT com role
-// != anon e o fail-fast de variáveis obrigatórias.
-var guardRefusalRe = regexp.MustCompile(`nao e a chave anon`)
+// guardRequiredRe exige o fail-fast de variáveis obrigatórias no entrypoint.
 var guardRequiredRe = regexp.MustCompile(`recusando subir`)
 
-// composeServiceEnvRe captura, dentro do bloco de um serviço de frontend, as
-// variáveis injetadas via `environment:`.
+// composeServiceRe captura o início dos blocos de serviço de frontend.
 var composeServiceRe = regexp.MustCompile(`(?m)^  (?:toka-frontend|toca-frontend)(?:-next)?:`)
+
+// composeNextServiceRe marca o começo do próximo serviço (2 espaços + nome).
 var composeNextServiceRe = regexp.MustCompile(`(?m)^  [a-z][a-z0-9_-]*:`)
+
+// envEntryRe casa as variáveis injetadas via `environment:`.
 var envEntryRe = regexp.MustCompile(`(?m)^\s*-\s*([A-Z][A-Z0-9_]*)\s*=.*$`)
 
-// frontendServiceEnvNames devolve o mapa de nomes de variáveis injetadas nos
-// blocos `environment:` dos serviços de frontend de um arquivo compose.
+// supabaseClientImportRe detecta o cliente Supabase voltando ao navegador.
+var supabaseClientImportRe = regexp.MustCompile(`@supabase/supabase-js`)
+
+// frontendServiceEnvNames devolve os nomes de variáveis injetadas nos blocos
+// `environment:` dos serviços de frontend de um arquivo compose.
 func frontendServiceEnvNames(path string) (map[string]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -87,8 +83,7 @@ func frontendServiceEnvNames(path string) (map[string]string, error) {
 			continue
 		}
 		envBlock := block[envIdx:]
-		// bloco termina no primeiro campo top-level do serviço (2 espaços + nome)
-		if n := regexp.MustCompile(`(?m)^  [a-z][a-z0-9_-]*:`).FindStringIndex(envBlock[12:]); n != nil {
+		if n := composeNextServiceRe.FindStringIndex(envBlock[12:]); n != nil {
 			envBlock = envBlock[:12+n[0]]
 		}
 		for _, em := range envEntryRe.FindAllStringSubmatch(envBlock, -1) {
@@ -102,6 +97,8 @@ func main() {
 	root := flag.String("root", ".", "raiz do repositório")
 	flag.Parse()
 
+	violations := []string{}
+
 	entrypoint := filepath.Join(*root, "toka", "docker-entrypoint.sh")
 	data, err := os.ReadFile(entrypoint)
 	if err != nil {
@@ -110,31 +107,36 @@ func main() {
 	}
 	content := string(data)
 
-	violations := []string{}
-
-	// 1. Allowlist: só chaves públicas.
+	// 1. Allowlist: nenhuma credencial.
 	if m := keyListRe.FindStringSubmatch(content); m != nil {
 		for _, key := range strings.Fields(m[1]) {
-			if forbiddenNameRe.MatchString(key) {
-				violations = append(violations, fmt.Sprintf("entrypoint keys: %q parece segredo (padrão %s)", key, forbiddenNameRe))
-			}
-			if keySuffixRe.MatchString(key) && !supabaseAllowedKeys[key] {
-				violations = append(violations, fmt.Sprintf("entrypoint keys: %q termina em KEY e não é a anon key do Supabase", key))
+			if credentialNameRe.MatchString(key) {
+				violations = append(violations, fmt.Sprintf("entrypoint keys: %q parece credencial (padrão %s)", key, credentialNameRe))
 			}
 		}
 	} else {
 		violations = append(violations, "entrypoint: allowlist `keys=\"...\"` não encontrada")
 	}
 
-	// 2. Guards obrigatórios no entrypoint.
-	if !guardRefusalRe.MatchString(content) {
-		violations = append(violations, "entrypoint: guard que recusa JWT com role != anon não encontrado")
+	// 2. Fail-fast das obrigatórias.
+	if m := requiredListRe.FindStringSubmatch(content); m != nil {
+		required := strings.Fields(m[1])
+		if len(required) == 0 {
+			violations = append(violations, "entrypoint: required_keys vazio — o container subiria com env.js incompleto")
+		}
+		for _, key := range required {
+			if credentialNameRe.MatchString(key) {
+				violations = append(violations, fmt.Sprintf("entrypoint required_keys: %q parece credencial", key))
+			}
+		}
+	} else {
+		violations = append(violations, "entrypoint: required_keys não encontrado")
 	}
 	if !guardRequiredRe.MatchString(content) {
 		violations = append(violations, "entrypoint: guard fail-fast de variáveis obrigatórias não encontrado")
 	}
 
-	// 3a. Fonte do frontend não pode referenciar service_role.
+	// 3. Source do frontend.
 	serviceRoleRe := regexp.MustCompile(`(?i)service_role`)
 	for _, dir := range []string{
 		filepath.Join(*root, "toka", "src"),
@@ -145,11 +147,20 @@ func main() {
 		if statErr != nil {
 			continue
 		}
-		if !info.IsDir() {
-			b, _ := os.ReadFile(dir)
-			if serviceRoleRe.Match(b) {
-				violations = append(violations, fmt.Sprintf("%s: referência a service_role no bundle do frontend", dir))
+		checkFile := func(path string) {
+			b, readErr := os.ReadFile(path)
+			if readErr != nil {
+				return
 			}
+			if serviceRoleRe.Match(b) {
+				violations = append(violations, fmt.Sprintf("%s: referência a service_role no bundle do frontend", path))
+			}
+			if supabaseClientImportRe.Match(b) {
+				violations = append(violations, fmt.Sprintf("%s: importa @supabase/supabase-js — cliente Supabase no navegador exige credencial pública em /env.js", path))
+			}
+		}
+		if !info.IsDir() {
+			checkFile(dir)
 			continue
 		}
 		_ = filepath.Walk(dir, func(path string, d os.FileInfo, walkErr error) error {
@@ -166,18 +177,12 @@ func main() {
 			if !strings.HasSuffix(path, ".ts") && !strings.HasSuffix(path, ".tsx") {
 				return nil
 			}
-			b, readErr := os.ReadFile(path)
-			if readErr != nil {
-				return readErr
-			}
-			if serviceRoleRe.Match(b) {
-				violations = append(violations, fmt.Sprintf("%s: referência a service_role no bundle do frontend", path))
-			}
+			checkFile(path)
 			return nil
 		})
 	}
 
-	// 3b. Compose: serviço de frontend não injeta segredo.
+	// 4. Compose: serviço de frontend não injeta credencial.
 	composeFiles := []string{
 		filepath.Join(*root, "docker-compose.yml"),
 		filepath.Join(*root, "docker-compose.prod.yml"),
@@ -192,11 +197,8 @@ func main() {
 			os.Exit(2)
 		}
 		for name, where := range names {
-			if forbiddenNameRe.MatchString(name) {
-				violations = append(violations, fmt.Sprintf("%s: variável %q injetada no frontend parece segredo", where, name))
-			}
-			if keySuffixRe.MatchString(name) && !supabaseAllowedKeys[name] {
-				violations = append(violations, fmt.Sprintf("%s: variável %q termina em KEY e não é a anon key do Supabase", where, name))
+			if credentialNameRe.MatchString(name) {
+				violations = append(violations, fmt.Sprintf("%s: variável %q injetada no frontend parece credencial", where, name))
 			}
 		}
 	}
@@ -208,5 +210,5 @@ func main() {
 		}
 		os.Exit(1)
 	}
-	fmt.Println("check-frontend-env: ok (allowlist pública, guards presentes, sem segredo no frontend)")
+	fmt.Println("check-frontend-env: ok (env.js sem credencial, fail-fast presente, sem supabase-js no navegador)")
 }
