@@ -1,9 +1,12 @@
 import { useLocation, Link } from "react-router";
 import { clsx } from "clsx";
-import { isPortalNavigationItemActive, PORTAL_BOTTOM_NAV_ITEMS } from "../navigation";
+import { isPortalNavigationItemActive, portalNavItems } from "../navigation";
+import { usePortalPersona } from "../hooks/usePortalPersona";
 
 export function PortalBottomNav() {
   const { pathname } = useLocation();
+  // Cada persona vai para onde tem imóvel de verdade (busca × meus imóveis).
+  const navItems = portalNavItems(usePortalPersona().persona);
 
   return (
     <nav
@@ -11,7 +14,7 @@ export function PortalBottomNav() {
       className="fixed bottom-0 inset-x-0 z-30 border-t border-border bg-card/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_30px_rgba(15,23,42,0.06)] backdrop-blur-lg"
     >
       <div className="mx-auto flex h-16 max-w-2xl items-stretch justify-around px-2">
-        {PORTAL_BOTTOM_NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const isActive = isPortalNavigationItemActive(pathname, item);
           const Icon = item.icon;
           return (

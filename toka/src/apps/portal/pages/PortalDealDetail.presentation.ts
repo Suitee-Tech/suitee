@@ -1,4 +1,5 @@
 import type { ChecklistItemDTO, DealStatus, Proposal } from "../../../shared/services/deal.service";
+import type { PortalVisitCopy } from "../lib/portalPersona";
 import type { PortalAppointment, PortalSignatureView } from "../services/portal.service";
 
 export const PORTAL_DEAL_STAGES: ReadonlyArray<{ key: DealStatus; label: string }> = [
@@ -128,12 +129,15 @@ export function getPortalDealNextAction({
   proposals = [],
   appointments = [],
   signature,
+  visits,
 }: {
   status: DealStatus;
   checklist?: ChecklistItemDTO[];
   proposals?: Proposal[];
   appointments?: PortalAppointment[];
   signature?: PortalSignatureView | null;
+  /** Vocabulário de visitas da persona; ausente ⇒ texto padrão de quem visita. */
+  visits?: PortalVisitCopy;
 }): PortalDealNextAction {
   if (status === "CANCELLED") {
     return {
@@ -226,20 +230,34 @@ export function getPortalDealNextAction({
     return statusValue !== "CANCELADO" && statusValue !== "CANCELADA" && statusValue !== "CONCLUIDO" && statusValue !== "CONCLUIDA";
   });
   if (activeAppointments.length > 0) {
+    const scheduled = visits?.scheduled;
     return {
-      title: "Acompanhe sua visita",
-      description: "Confira o horário e a confirmação da imobiliária. Você também pode solicitar outro horário.",
+      title: scheduled?.title ?? "Acompanhe sua visita",
+      description: scheduled?.description ?? "Confira o horário e a confirmação da imobiliária. Você também pode solicitar outro horário.",
       stage: "NEGOTIATION",
-      label: "Ver agendamento",
+      label: scheduled?.label ?? "Ver agendamento",
       action: "stage",
       tone: "info",
     };
   }
+  // Quem anuncia não agenda visita ao próprio imóvel: o card aponta para o
+  // acompanhamento, nunca para "Agendar visita".
+  if (visits && !visits.canSchedule) {
+    return {
+      title: visits.notScheduled.title,
+      description: visits.notScheduled.description,
+      stage: "NEGOTIATION",
+      label: visits.notScheduled.label,
+      action: "stage",
+      tone: "info",
+    };
+  }
+  const notScheduled = visits?.notScheduled;
   return {
-    title: "Conheça o imóvel de perto",
-    description: "Solicite uma data e um horário. A imobiliária confirmará a disponibilidade.",
+    title: notScheduled?.title ?? "Conheça o imóvel de perto",
+    description: notScheduled?.description ?? "Solicite uma data e um horário. A imobiliária confirmará a disponibilidade.",
     stage: "NEGOTIATION",
-    label: "Agendar visita",
+    label: notScheduled?.label ?? "Agendar visita",
     action: "schedule",
     tone: "neutral",
   };

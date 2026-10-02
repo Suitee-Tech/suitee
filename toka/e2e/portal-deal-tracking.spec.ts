@@ -122,8 +122,10 @@ test.describe('portal do cliente: acompanhamento do negócio', () => {
     await seedPortal(page, [DEAL]);
     await page.goto('/portal');
 
-    // NÃO é a jornada pré-negócio (busca de imóveis) — é o negócio em andamento.
-    await expect(page.getByText('Conhecer imóveis')).toBeHidden();
+    // NÃO é a jornada pré-negócio (busca de imóveis) — é o negócio em andamento,
+    // com o vocabulário de quem compra (papel my_role=buyer do negócio).
+    await expect(page.getByText('Sua compra')).toBeVisible();
+    await expect(page.getByText('Sua jornada de compra')).toHaveCount(0);
 
     // A home do negócio: etapas da esteira + o caminho para a tela do negócio.
     await expect(page.getByText(/Etapa \d+ de \d+/)).toBeVisible();
@@ -155,7 +157,8 @@ test.describe('portal do cliente: acompanhamento do negócio', () => {
     await seedPortal(page, []);
     await page.goto('/portal');
 
-    await expect(page.getByText('Conhecer imóveis')).toBeVisible();
+    // Sem negócio e sem papel de lead conhecido, o texto é neutro.
+    await expect(page.getByText('Seu atendimento', { exact: true })).toBeVisible();
     await expect(page.locator(`a[href="/portal/deals/${DEAL.id}"]`)).toHaveCount(0);
   });
 

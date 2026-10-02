@@ -18,6 +18,7 @@ import { getMediaUrl } from "../../../shared/media";
 import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalTicket } from "../services/portal.service";
 import { portalKeys } from "../hooks/queryKeys";
 import { usePortalDealMaintenance, usePortalDealTickets } from "../hooks/useDealResources";
+import { usePortalPersona } from "../hooks/usePortalPersona";
 import { useAddTicketComment, useCreateDealMaintenance, useCreateDealTicket } from "../hooks/useDealMutations";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
 import { usePortalDeals } from "../context/PortalDealsContext";
@@ -71,6 +72,7 @@ export function PortalChamados() {
   const { onMessage } = usePortalWebSocket();
   const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
 
+  const { copy } = usePortalPersona();
   const dealId = activeDeal?.id;
   const queryClient = useQueryClient();
   const ticketsQuery = usePortalDealTickets(dealId);
@@ -362,7 +364,7 @@ export function PortalChamados() {
 
   return (
     <PortalPage>
-      <PortalPageHeader title={tab === "maintenance" ? "Manutenção" : "Chamados"} />
+      <PortalPageHeader title={tab === "maintenance" ? "Manutenção" : copy.ticketsTitle} />
 
       <div className="px-5 mt-2">
         {deals.length > 1 && (

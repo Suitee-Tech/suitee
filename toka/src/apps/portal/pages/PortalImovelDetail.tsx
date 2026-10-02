@@ -11,6 +11,7 @@ import { format as formatDate } from "date-fns";
 import { AppointmentPickerDialog, type AppointmentPickerValues } from "../components/AppointmentPickerDialog";
 import { usePortalOverview } from "../hooks/usePortalOverview";
 import { usePortalDeals } from "../context/PortalDealsContext";
+import { usePortalPersona } from "../hooks/usePortalPersona";
 import { useQuery } from "@tanstack/react-query";
 import { portalKeys } from "../hooks/queryKeys";
 import { isVisitClosed, visitPickerDefaults, visitStatusLabel } from "./portalVisitPresentation";
@@ -144,6 +145,9 @@ export function PortalImovelDetail() {
   const [visitOpen, setVisitOpen] = useState(false);
   const { openContact, opening: chatLoading } = usePortalContact();
 
+  // Vocabulário do cliente: quem procura (comprador/locatário) e quem anuncia
+  // (vendedor/locador) não veem os mesmos CTAs.
+  const { copy } = usePortalPersona({ leadRole: lead?.role ?? null });
   const recMatch = useMemo(() => (lead?.matched_properties || []).find((m) => m.property.id === id), [lead, id]);
   const rec = navigationProperty || dealPropertyQuery.data || (lead?.recommended_property_id === id ? lead?.recommended_property : undefined) || recMatch?.property;
   const property = rec as PortalPropertyView | undefined;
@@ -252,9 +256,7 @@ export function PortalImovelDetail() {
             {property?.address ? (
               <p className="mt-1 text-xs text-muted-foreground">{property.address}</p>
             ) : (
-              <p className="mt-1 text-xs text-muted-foreground">
-                Endereço completo liberado após agendar a visita.
-              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{copy.propertyAddressHint}</p>
             )}
           </div>
 
@@ -313,23 +315,33 @@ export function PortalImovelDetail() {
             </p>
           )}
 
-          <div className="grid grid-cols-2 gap-2 mt-4">
+          {copy.propertyVisitOwnerHint && (
+            <p className="mt-4 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              {copy.propertyVisitOwnerHint}
+            </p>
+          )}
+
+          <div className={copy.propertyVisitCta ? "grid grid-cols-2 gap-2 mt-4" : "grid grid-cols-1 gap-2 mt-4"}>
             <button onClick={handleOpenChat} disabled={chatLoading} className="h-11 rounded-xl bg-primary hover:bg-primary-600 text-primary-foreground text-sm font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60">
-              {chatLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquareText className="w-4 h-4" />} Falar com corretor
+              {chatLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <MessageSquareText className="w-4 h-4" />} {copy.propertyContactCta}
             </button>
-            <button onClick={() => setVisitOpen(true)} className="h-11 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5">
-              <CalendarDays className="w-4 h-4" /> {activeVisit ? "Alterar horário" : "Agendar visita"}
-            </button>
+            {copy.propertyVisitCta && (
+              <button onClick={() => setVisitOpen(true)} className="h-11 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white text-sm font-semibold inline-flex items-center justify-center gap-1.5">
+                <CalendarDays className="w-4 h-4" /> {activeVisit ? copy.propertyVisitReschedule : copy.propertyVisitCta}
+              </button>
+            )}
           </div>
         </div>
       </div>
 
-      <AppointmentPickerDialog
+      {copy.propertyVisitCta && (
+        <AppointmentPickerDialog
         open={visitOpen} onOpenChange={setVisitOpen}
         propertyLabel={rec.title} onSubmit={handleScheduleVisit}
         mode={activeVisit ? "reschedule" : "create"}
         defaultValues={visitPickerDefaults(activeVisit)}
-      />
+        />
+      )}
     </PortalPage>
   );
 }

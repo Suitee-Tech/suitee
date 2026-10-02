@@ -7,6 +7,7 @@ import { format, differenceInCalendarDays } from "date-fns";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "../components/PortalState";
 import { usePortalDeals } from "../context/PortalDealsContext";
+import { usePortalPersona } from "../hooks/usePortalPersona";
 import { DealSwitcher } from "../components/DealSwitcher";
 import { usePortalDealCharges } from "../hooks/useDealResources";
 import { Button } from "../../../shared/ui/button";
@@ -58,10 +59,10 @@ export function PortalFinance() {
   const isChargesLoading = chargesQuery.isPending && Boolean(activeDeal?.id);
   const chargesError = chargesQuery.error;
 
-  const isOwnerView = useMemo(() => {
-    if (!activeDeal) return false;
-    return activeDeal.my_role === "owner";
-  }, [activeDeal]);
+  // Quem anuncia recebe repasses/recebimentos; quem paga vê boletos. A decisão
+  // vem do dicionário por persona (papel × tipo do negócio), não de "é owner?".
+  const { persona, copy } = usePortalPersona();
+  const isOwnerView = Boolean(activeDeal) && persona.isOwnerSide;
 
 
 
@@ -78,7 +79,7 @@ export function PortalFinance() {
   }, [charges]);
 
   if (isOwnerView) {
-    return <PortalRepassesView />;
+    return <PortalRepassesView title={copy.repassesTitle} />;
   }
 
   const nextDueDays = nextDue ? differenceInCalendarDays(new Date(nextDue.due_date), new Date()) : null;
@@ -123,7 +124,7 @@ export function PortalFinance() {
 
   return (
     <PortalPage>
-      <PortalPageHeader title="Financeiro" />
+      <PortalPageHeader title={copy.financeTitle} />
 
       {deals.length > 1 && (
         <div className="px-5 mt-2">
