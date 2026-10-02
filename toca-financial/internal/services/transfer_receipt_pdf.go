@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jung-kurt/gofpdf"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
 
@@ -35,7 +34,7 @@ func RenderTransferReceiptPDF(ctx TransferReceiptContext) ([]byte, error) {
 	}
 	t := ctx.Transfer
 
-	pdf := gofpdf.New("P", "mm", "A4", "")
+	pdf := newPDFDoc()
 	pdf.SetMargins(15, 15, 15)
 	pdf.AddPage()
 

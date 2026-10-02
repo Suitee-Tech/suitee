@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { Charge } from "../services/charge.service";
 import { getChargeComposition } from "../utils/chargeComposition";
 import { ChargeReceiptModal } from "./ChargeReceiptModal";
+import * as printElementModule from "../utils/printDocument";
+import { chargeService } from "../services/charge.service";
 
 const rentalCharge: Charge = {
   id: "charge-real-rent", tenant_id: "agency", owner_id: "owner", tenant_party_id: "payer",
@@ -78,4 +80,61 @@ it("contém o foco do recibo e o devolve ao fechar com Escape", async () => {
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(opener).toHaveFocus();
+});
+
+describe("exportação do recibo", () => {
+  it("imprime o recibo num documento isolado ao clicar em Salvar como PDF", async () => {
+    const { printElement } = await import("../utils/printDocument");
+    const spy = vi.spyOn(printElementModule, "printElement").mockImplementation(() => {});
+    const user = userEvent.setup();
+    render(<ChargeReceiptModal charge={rentalCharge} onClose={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "Salvar como PDF" }));
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    // O nó impresso é o corpo do recibo já renderizado (não `window.print()`,
+    // que saía em branco por causa do posicionamento dentro do dialog).
+    const node = spy.mock.calls[0][0] as HTMLElement | null;
+    expect(node).not.toBeNull();
+    // O nó é o CORPO do recibo (toolbar/título ficam fora da impressão).
+    expect(node!.textContent).toContain("Aluguel");
+    spy.mockRestore();
+  });
+});
+
+describe("recibo oficial em PDF", () => {
+  it("baixa o PDF do backend com o nome do recibo quando a cobrança está quitada", async () => {
+    const blob = new Blob(["%PDF-1.4 recibo"], { type: "application/pdf" });
+    const download = vi.spyOn(chargeService, "downloadReceipt").mockResolvedValue(blob);
+    const createUrl = vi.fn(() => "blob:recibo");
+    vi.stubGlobal("URL", { createObjectURL: createUrl, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const printSpy = vi.spyOn(printElementModule, "printElement").mockImplementation(() => {});
+
+    const user = userEvent.setup();
+    render(<ChargeReceiptModal charge={{ ...rentalCharge, status: "PAID" }} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Salvar como PDF" }));
+
+    await waitFor(() => expect(download).toHaveBeenCalledWith("charge-real-rent"));
+    expect(click).toHaveBeenCalledTimes(1);
+    // Cobrança quitada usa o recibo do backend — não abre a impressão.
+    expect(printSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    download.mockRestore();
+    click.mockRestore();
+    printSpy.mockRestore();
+  });
+
+  it("cai para a impressão térmica quando o download do PDF falha", async () => {
+    const download = vi.spyOn(chargeService, "downloadReceipt").mockRejectedValue(new Error("500"));
+    const printSpy = vi.spyOn(printElementModule, "printElement").mockImplementation(() => {});
+
+    const user = userEvent.setup();
+    render(<ChargeReceiptModal charge={{ ...rentalCharge, status: "PAID" }} onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Salvar como PDF" }));
+
+    await waitFor(() => expect(printSpy).toHaveBeenCalled());
+    download.mockRestore();
+    printSpy.mockRestore();
+  });
 });

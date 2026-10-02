@@ -1,10 +1,38 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
 import type { Charge } from "../services/charge.service";
 import { ChargeDetailDrawer } from "./ChargeDetailDrawer";
+import { PermissionsContext, type PermissionsContextValue } from "../context/PermissionsContext";
+
+// O reparo usa React Query; o mock evita QueryClientProvider e permite afirmar
+// o payload enviado ao backend (mesmo padrão dos outros modais financeiros).
+const repairMock = vi.hoisted(() => ({ mutateAsync: vi.fn(async () => ({})) }));
+const eligibilityMock = vi.hoisted(() => ({
+  data: { eligible: true as boolean, reason: undefined as string | undefined },
+  isLoading: false,
+  calls: [] as Array<{ chargeId: string | null; enabled: boolean }>,
+}));
+vi.mock("../hooks/useContracts", () => ({
+  useRepairRentalAllocationsMutation: () => repairMock,
+  useRepairRentalAllocationsEligibilityQuery: (chargeId: string | null, enabled: boolean) => {
+    eligibilityMock.calls.push({ chargeId, enabled });
+    return { data: eligibilityMock.data, isLoading: eligibilityMock.isLoading };
+  },
+}));
+
+const permissionsValue = (allowed: string[]): PermissionsContextValue => ({
+  functionalRole: "operador",
+  baseRole: "operador",
+  hasTenantWideScope: true,
+  profile: "operador",
+  permissions: new Set(allowed),
+  can: (permission: string) => allowed.includes(permission),
+  isLoading: false,
+  refresh: async () => {},
+});
 
 const caseGuideCharge: Charge = {
   id: "charge-aug-2026",
@@ -140,6 +168,12 @@ function renderDrawer(onClose = vi.fn()) {
 }
 
 describe("ChargeDetailDrawer", () => {
+  beforeEach(() => {
+    eligibilityMock.data = { eligible: true, reason: undefined };
+    eligibilityMock.calls = [];
+    repairMock.mutateAsync.mockClear();
+  });
+
   it("distingue aluguel bruto cobrado e líquido econômico quando a taxa está incluída", () => {
     const charge: Charge = {
       ...caseGuideCharge, amount: 4128, total_amount: 4128, payments: [], paid_amount: undefined, status: "PENDING",
@@ -211,5 +245,85 @@ describe("ChargeDetailDrawer", () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("não oferece o reparo sem a permissão de aprovação de repasse", async () => {
+    render(
+      <MemoryRouter>
+        <PermissionsContext.Provider value={permissionsValue(["finance:write"])}>
+          <ChargeDetailDrawer charge={caseGuideCharge} onClose={vi.fn()} onAction={vi.fn()} />
+        </PermissionsContext.Provider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("dialog");
+    expect(screen.queryByRole("button", { name: /Reparar alocações/i })).not.toBeInTheDocument();
+  });
+
+  it("oferece o reparo em cobrança de locação quitada com permissão", async () => {
+    render(
+      <MemoryRouter>
+        <PermissionsContext.Provider value={permissionsValue(["finance:approve_transfer"])}>
+          <ChargeDetailDrawer charge={caseGuideCharge} onClose={vi.fn()} onAction={vi.fn()} />
+        </PermissionsContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("button", { name: /Reparar alocações/i })).toBeInTheDocument();
+  });
+
+  it("exige motivo e envia o reparo com a justificativa", async () => {
+    repairMock.mutateAsync.mockClear();
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <PermissionsContext.Provider value={permissionsValue(["finance:approve_transfer"])}>
+          <ChargeDetailDrawer charge={caseGuideCharge} onClose={vi.fn()} onAction={vi.fn()} />
+        </PermissionsContext.Provider>
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole("button", { name: /Reparar alocações/i }));
+
+    const confirm = await screen.findByRole("button", { name: /^Reparar alocações$/i });
+    // Curto demais: bloqueado (mínimo de 10 caracteres).
+    await user.type(screen.getByLabelText(/Motivo/i), "curto");
+    expect(confirm).toBeDisabled();
+
+    await user.clear(screen.getByLabelText(/Motivo/i));
+    await user.type(screen.getByLabelText(/Motivo/i), "baixa anterior ao plano de intermediação");
+    await user.click(confirm);
+
+    await waitFor(() => {
+      expect(repairMock.mutateAsync).toHaveBeenCalledWith({
+        chargeId: "charge-aug-2026",
+        reason: "baixa anterior ao plano de intermediação",
+      });
+    });
+  });
+
+  it("não oferece o reparo quando o backend diz que não há o que reparar", async () => {
+    eligibilityMock.data = { eligible: false, reason: "intermediação já integralmente financiada" };
+    render(
+      <MemoryRouter>
+        <PermissionsContext.Provider value={permissionsValue(["finance:approve_transfer"])}>
+          <ChargeDetailDrawer charge={caseGuideCharge} onClose={vi.fn()} onAction={vi.fn()} />
+        </PermissionsContext.Provider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("dialog");
+    expect(screen.queryByRole("button", { name: /Reparar alocações/i })).not.toBeInTheDocument();
+  });
+
+  it("não oferece o reparo para cobrança que não é de locação quitada", async () => {
+    const pendingSale: Charge = { ...caseGuideCharge, type: "SALE", status: "PENDING" };
+    render(
+      <MemoryRouter>
+        <PermissionsContext.Provider value={permissionsValue(["finance:approve_transfer"])}>
+          <ChargeDetailDrawer charge={pendingSale} onClose={vi.fn()} onAction={vi.fn()} />
+        </PermissionsContext.Provider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole("dialog");
+    expect(screen.queryByRole("button", { name: /Reparar alocações/i })).not.toBeInTheDocument();
+    // Cobrança fora das pré-condições nem consulta a elegibilidade.
+    expect(eligibilityMock.calls.every((call) => call.enabled === false)).toBe(true);
   });
 });

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { downloadCsv } from "../utils/csvExport";
 import { useQuery } from "@tanstack/react-query";
 import {
   X,
@@ -230,7 +231,6 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
   };
 
   const handleExportCSV = () => {
-    const BOM = "\uFEFF";
     const sep = ";";
     const lines: string[] = [];
 
@@ -259,16 +259,8 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
       });
     });
 
-    const content = BOM + lines.join("\r\n");
-    const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `audit-trail-${entityId || "completo"}-${new Date().toISOString().split("T")[0]}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    const content = lines.join("\r\n");
+    downloadCsv(`audit-trail-${entityId || "completo"}-${new Date().toISOString().split("T")[0]}.csv`, content);
   };
 
   const handleExportPDF = () => {

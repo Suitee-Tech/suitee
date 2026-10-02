@@ -211,12 +211,68 @@ class ChargeService {
     return response.data;
   }
 
+  /**
+   * Repara as alocações de uma cobrança de locação JÁ QUITADA antes de o plano
+   * de intermediação existir: re-deriva a divisão (financiando a comissão do
+   * corretor e o payout), estorna/regrava o lançamento do recebimento e
+   * reconcilia o repasse do proprietário. Idempotente — se já estiver correto,
+   * o backend responde com skipped_reason.
+   */
+  /**
+   * Recibo oficial em PDF gerado pelo backend (agora com o encoding cp1252
+   * correto). Só existe para cobrança quitada — o handler responde 422 para os
+   * demais status. O caller transforma o blob em download.
+   */
+  async downloadReceipt(id: string): Promise<Blob> {
+    const response = await api.get(`${this.baseUrl}/${id}/receipt`, { responseType: "blob" });
+    return response.data as Blob;
+  }
+
+  /** Consulta read-only: só oferece o botão quando há de fato o que reparar. */
+  async getRepairRentalAllocationsEligibility(id: string) {
+    const response = await api.get<{ data: RepairRentalAllocationsEligibility }>(
+      `${this.baseUrl}/${id}/repair-rental-allocations/eligibility`,
+    );
+    return response.data;
+  }
+
+  async repairRentalAllocations(id: string, reason: string) {
+    const response = await api.post<{ data: RepairRentalAllocationsResult }>(
+      `${this.baseUrl}/${id}/repair-rental-allocations`,
+      { reason },
+    );
+    return response.data;
+  }
+
   async getSecurityDepositBalance(contractId: string, held: number) {
     const response = await api.get<{ data: SecurityDepositBalance }>(`/contracts/${contractId}/security-deposit-balance`, {
       params: { held },
     });
     return response.data;
   }
+}
+
+/** Elegibilidade do reparo (read-only) — gate do botão no painel. */
+export interface RepairRentalAllocationsEligibility {
+  charge_id: string;
+  eligible: boolean;
+  reason?: string;
+  pending_payments: number;
+  outstanding_cents: number;
+  planned_cents: number;
+  funded_cents: number;
+}
+
+/** Resultado do reparo de alocação da intermediação de uma locação. */
+export interface RepairRentalAllocationsResult {
+  charge_id: string;
+  repaired_payments: string[] | null;
+  intermediation_funded_cents: number;
+  journal_entries_reversed: number;
+  journal_entries_reposted: number;
+  transfer_reconciled: boolean;
+  skipped_reason?: string;
+  warnings?: string[];
 }
 
 export const chargeService = new ChargeService();
