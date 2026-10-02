@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/domain"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/timeutil"
@@ -941,7 +942,50 @@ func (s *DealService) SetRecommendedProperty(ctx context.Context, tenantID, deal
 	}
 	d.RecommendedPropertyID = propertyID
 	d.UpdatedAt = time.Now()
-	return s.repo.Update(ctx, d)
+	if err := s.repo.Update(ctx, d); err != nil {
+		return err
+	}
+
+	// Beta de e-mail transacional (F3): publica a recomendação para o
+	// toca-comm notificar as partes (in-app + e-mail "Sugestão do seu
+	// corretor"). Snapshot vem do resumo do imóvel; falha de publicação não
+	// desfaz a recomendação gravada.
+	if s.eventBus != nil {
+		payload := contracts.RecommendedPropertyEventPayload{
+			TenantID:   tenantID,
+			DealID:     dealID,
+			PropertyID: propertyID,
+			BrokerID:   brokerID,
+			Timestamp:  contracts.RecommendedPropertyTimestamp(time.Now()),
+		}
+		accounts := []string{}
+		for _, p := range d.Parties {
+			if (p.Role == deal.PartyRoleBuyer || p.Role == deal.PartyRoleTenant) && strings.TrimSpace(p.AccountID) != "" {
+				accounts = append(accounts, p.AccountID)
+			}
+		}
+		payload.CustomerAccountIDs = accounts
+		if s.propertyRepo != nil {
+			if summary, serr := s.propertyRepo.GetSummaryByID(ctx, tenantID, propertyID, d.Type); serr == nil && summary != nil {
+				payload.Title = summary.Title
+				payload.Neighborhood = summary.Neighborhood
+				payload.City = summary.City
+				payload.State = summary.State
+				payload.ListingType = summary.ListingType
+				payload.ImageURL = summary.ImageURL
+				if d.Type == deal.TypeRent {
+					payload.RentPrice = summary.Price
+				} else {
+					payload.SalePrice = summary.Price
+				}
+			}
+		}
+		evt := contracts.DealRecommendedPropertyEvent{Data: payload}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue deal.recommended_property_set for deal=%s: %v", dealID, err)
+		}
+	}
+	return nil
 }
 
 // CreateDealAppointment agenda uma visita pelo operador/corretor para um

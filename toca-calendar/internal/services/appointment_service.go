@@ -204,6 +204,10 @@ func (s *AppointmentService) Update(ctx context.Context, appt *appointment.Appoi
 				EndTime:           appt.EndTime,
 				LeadID:            appt.LeadID,
 				CustomerAccountID: appt.CustomerAccountID,
+				// Beta de e-mail transacional (F2): corretor responsável e
+				// título do compromisso para notificação por e-mail.
+				AgentID: appt.AgentID,
+				Title:   appt.Title,
 			},
 		}
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
@@ -261,6 +265,12 @@ func (s *AppointmentService) Delete(ctx context.Context, id, tenantID string) er
 				TenantID:          existing.TenantID,
 				Reason:            "",
 				CustomerAccountID: existing.CustomerAccountID,
+				// Beta de e-mail transacional (F2): corretor, título e
+				// horário original para o e-mail de cancelamento.
+				AgentID: existing.AgentID,
+				Title:   existing.Title,
+				Date:    existing.Date,
+				Time:    existing.Time,
 			},
 		}
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {

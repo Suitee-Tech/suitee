@@ -741,6 +741,7 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 
 		s.publishAsync(ctx, LeadAssignedEvent{
 			LeadID:   l.ID,
+			LeadName: l.Name,
 			TenantID: l.TenantID,
 			BrokerID: l.AssignedBrokerID,
 			Channels: channels,
@@ -1201,7 +1202,38 @@ func (s *LeadService) SetRecommendedProperty(ctx context.Context, leadID, proper
 		RentPrice: prop.RentPrice, ListingType: prop.ListingType, ThumbnailURL: prop.ThumbnailURL,
 		MediaImages: prop.MediaImages,
 	}
-	return s.repo.Update(ctx, l)
+	if err := s.repo.Update(ctx, l); err != nil {
+		return err
+	}
+
+	// Beta de e-mail transacional (F3): publica a recomendação para o
+	// toca-comm notificar o cliente (in-app + e-mail "Sugestão do seu
+	// corretor"). Falha de publicação não desfaz a recomendação gravada.
+	if s.eventBus != nil {
+		accounts := []string{}
+		if l.AccountID != "" {
+			accounts = append(accounts, l.AccountID)
+		}
+		s.publishAsync(ctx, contracts.LeadRecommendedPropertyEvent{
+			Data: contracts.RecommendedPropertyEventPayload{
+				TenantID:           l.TenantID,
+				LeadID:             l.ID,
+				PropertyID:         prop.ID,
+				Title:              prop.Title,
+				Neighborhood:       prop.Neighborhood,
+				City:               prop.City,
+				State:              prop.State,
+				SalePrice:          prop.SalePrice,
+				RentPrice:          prop.RentPrice,
+				ListingType:        prop.ListingType,
+				ImageURL:           prop.ThumbnailURL,
+				BrokerID:           l.AssignedBrokerID,
+				CustomerAccountIDs: accounts,
+				Timestamp:          contracts.RecommendedPropertyTimestamp(time.Now()),
+			},
+		})
+	}
+	return nil
 }
 
 // lookupBrokerForPortal resolve o corretor no tenant do LEAD pelo pool de
