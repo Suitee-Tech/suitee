@@ -23,6 +23,8 @@ import { Badge } from "../ui/badge";
 import { notificationService, type InAppNotification } from "../services/notification.service";
 import { useWsSubscription } from "../ws/useWsSubscription";
 import { SystemNotificationControls } from "./SystemNotificationControls";
+import { EmailPreferencesPanel } from "./EmailPreferencesPanel";
+import { emailPrefsService } from "../services/email-prefs.service";
 import { useSystemNotifications } from "../notifications/useSystemNotifications";
 import {
   playAlertChime,
@@ -339,6 +341,8 @@ export function NotificationBell({ userId }: NotificationBellProps) {
             if (sys.sound) playAlertChime();
           }}
         />
+
+        <EmailPreferencesPanel service={emailPrefsService} />
       </PopoverContent>
     </Popover>
   );

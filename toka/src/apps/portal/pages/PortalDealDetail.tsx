@@ -80,6 +80,7 @@ import {
   type PortalDealTone,
 } from "./PortalDealDetail.presentation";
 import { PortalPage } from "../shell/PortalPage";
+import { portalCopy, resolvePortalPersona, type PortalVisitCopy } from "../lib/portalPersona";
 
 function formatDate(date: string | Date | undefined): string {
   if (!date) return "";
@@ -523,28 +524,22 @@ export function PortalDealDetail() {
     );
   }
 
-  const roleLabel: Record<string, string> = {
-    tenant: "Inquilino",
-    buyer: "Comprador",
-    owner: "Proprietário",
-    guarantor: "Fiador/Avalista",
-    witness: "Testemunha",
-    spouse: "Cônjuge",
-    attorney: "Procurador(a)",
-    legal_representative: "Representante legal",
-    guardian: "Tutor(a)",
-    curator: "Curador(a)",
-  };
 
   const displayTitle = property?.address || property?.title || "Minha transação";
   const cityLine = property ? [property.neighborhood, property.city, property.state].filter(Boolean).join(", ") : "";
   const dealStatus = getPortalDealStatus(deal.status);
+  // Vocabulário deste negócio: a persona sai do papel do cliente neste negócio
+  // (`my_role`) cruzado com o tipo (SALE/RENT) — vendedor e locador mudam de
+  // texto, comprador e locatário mudam de fluxo.
+  const persona = resolvePortalPersona({ role: deal.my_role, dealType: deal.type });
+  const copy = portalCopy(persona);
   const nextAction = getPortalDealNextAction({
     status: deal.status,
     checklist,
     proposals: deal.proposals,
     appointments,
     signature: signatureView,
+    visits: copy.visits,
   });
   const checklistProgress = getChecklistProgress(checklist);
   const partialErrorCount = [resourceErrors.deal, resourceErrors.property, resourceErrors.checklist, resourceErrors.appointments].filter(Boolean).length;
@@ -580,7 +575,7 @@ export function PortalDealDetail() {
               <h1 className="truncate text-lg font-bold leading-tight tracking-tight text-foreground sm:text-xl">Sua jornada</h1>
               {deal.my_role && (
                 <span className="hidden whitespace-nowrap rounded-full border border-border bg-muted px-2 py-1 text-micro font-bold text-foreground/80 sm:inline-flex">
-                  {roleLabel[deal.my_role] ?? deal.my_role}
+                  {persona.label}
                 </span>
               )}
             </div>
@@ -764,6 +759,7 @@ export function PortalDealDetail() {
                               signatureRealtimeNonce={signatureRealtimeNonce}
                               signatureView={signatureView}
                               appointmentPropertyLabel={appointmentPropertyLabel}
+                              visits={copy.visits}
                             />
                           </div>
                         )}
@@ -863,6 +859,7 @@ function StageDetails({
   signatureRealtimeNonce,
   signatureView,
   appointmentPropertyLabel,
+  visits,
 }: {
   stageKey: DealStatus;
   deal: DealDTO;
@@ -886,6 +883,8 @@ function StageDetails({
   signatureRealtimeNonce?: number;
   signatureView?: PortalSignatureView | null;
   appointmentPropertyLabel?: string;
+  /** Quem pode agendar visita neste negócio (a fonte é o dicionário por persona). */
+  visits: PortalVisitCopy;
 }) {
   if (stageKey === "NEGOTIATION") {
     const statusConfig: Record<string, string> = {
@@ -899,14 +898,16 @@ function StageDetails({
     };
     return (
       <div className="mt-3 p-4 bg-muted/50 border border-border rounded-2xl">
-        <p className="text-label text-muted-foreground mb-3">Sua transação iniciou. Abaixo você pode conferir as visitas agendadas.</p>
-        <div className="grid grid-cols-1 gap-2 mb-3 sm:grid-cols-2">
-          <Button
-            onClick={onCreateAppointment}
-            className="h-10 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white font-semibold text-sm"
-          >
-            <CalendarDays className="w-4 h-4" /> Agendar visita
-          </Button>
+        <p className="text-label text-muted-foreground mb-3">{visits.sectionIntro}</p>
+        <div className={clsx("grid grid-cols-1 gap-2 mb-3", visits.canSchedule && "sm:grid-cols-2")}>
+          {visits.canSchedule && (
+            <Button
+              onClick={onCreateAppointment}
+              className="h-10 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white font-semibold text-sm"
+            >
+              <CalendarDays className="w-4 h-4" /> Agendar visita
+            </Button>
+          )}
           <Button
             onClick={onOpenChat}
             disabled={isChatLoading}

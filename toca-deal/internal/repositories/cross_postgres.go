@@ -111,8 +111,14 @@ type SearchParams struct {
 // propertySummaryQuery alimenta as duas leituras do imóvel: a do operador
 // (pool de aplicação, tenant-scoped) e a do portal do cliente (pool de serviço,
 // cross-tenant). Manter uma única consulta evita as duas divergirem.
-const propertySummaryQuery = `
-		SELECT
+// propertySummaryColumns é a projeção única do imóvel para o portal e para o
+// painel: título, localização, mídia, preço, características e descrição. Fica
+// numa função porque o placeholder do tipo de negócio muda de posição entre a
+// leitura por id ($3) e as listas ($2) — antes cada consulta repetia a lista de
+// colunas e elas podiam divergir (era o caso: a lista não trazia as imagens e a
+// tela do portal abria sem galeria).
+func propertySummaryColumns(dealTypeArg string) string {
+	return fmt.Sprintf(`
 			id::text,
 			metadata->>'title',
 			TRIM(CONCAT(COALESCE(metadata#>>'{address,street}',''), ', ', COALESCE(metadata#>>'{address,number}',''))),
@@ -121,40 +127,93 @@ const propertySummaryQuery = `
 			COALESCE(metadata#>>'{address,state}',''),
 			COALESCE(metadata#>>'{media,images,0,url}',''),
 			CASE
-				WHEN $3 = 'SALE' THEN COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0)
+				WHEN %[1]s = 'SALE' THEN COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0)
 				ELSE COALESCE((metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0)
 			END,
 			COALESCE((metadata#>>'{features,bedrooms}')::int, 0),
 			COALESCE((metadata#>>'{features,bathrooms}')::int, 0),
 			COALESCE((metadata#>>'{features,parking_spaces}')::int, 0),
 			COALESCE((metadata#>>'{areas,total_area_m2}')::numeric, 0),
-			CASE WHEN $3 = 'RENT' THEN 'rent' ELSE 'sale' END
+			CASE WHEN %[1]s = 'RENT' THEN 'rent' ELSE 'sale' END,
+			COALESCE((metadata#>>'{features,suites}')::int, 0),
+			COALESCE((metadata#>>'{areas,usable_area_m2}')::numeric, 0),
+			COALESCE(metadata->'amenities', '[]'::jsonb)::text,
+			COALESCE(metadata->>'description',''),
+			COALESCE((
+				SELECT jsonb_agg(jsonb_build_object('url', img->>'url', 'description', COALESCE(img->>'description',''))
+				                 ORDER BY COALESCE((img->>'order')::int, 0))
+				FROM jsonb_array_elements(COALESCE(metadata#>'{media,images}','[]'::jsonb)) AS img
+				WHERE COALESCE(img->>'url','') <> ''
+			), '[]'::jsonb)::text
+	`, dealTypeArg)
+}
+
+// propertySummaryScan destinos na ordem de propertySummaryColumns.
+type propertySummaryRow struct {
+	summary       portal.PropertySummary
+	amenitiesJSON string
+	imagesJSON    string
+}
+
+var propertySummaryQuery = `
+		SELECT
+	` + propertySummaryColumns("$3") + `
 		FROM core.properties
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
 	`
 
+// scanPropertySummary lê a linha na mesma ordem da projeção e desserializa os
+// campos JSON (comodidades e galeria).
+func scanPropertySummary(row interface {
+	Scan(dest ...any) error
+}) (*portal.PropertySummary, error) {
+	var scanned propertySummaryRow
+	if err := row.Scan(
+		&scanned.summary.ID,
+		&scanned.summary.Title,
+		&scanned.summary.Address,
+		&scanned.summary.Neighborhood,
+		&scanned.summary.City,
+		&scanned.summary.State,
+		&scanned.summary.ImageURL,
+		&scanned.summary.Price,
+		&scanned.summary.Bedrooms,
+		&scanned.summary.Bathrooms,
+		&scanned.summary.ParkingSpaces,
+		&scanned.summary.TotalAreaM2,
+		&scanned.summary.ListingType,
+		&scanned.summary.Suites,
+		&scanned.summary.UsableAreaM2,
+		&scanned.amenitiesJSON,
+		&scanned.summary.Description,
+		&scanned.imagesJSON,
+	); err != nil {
+		return nil, err
+	}
+	decodePropertySummaryJSON(&scanned)
+	return &scanned.summary, nil
+}
+
+// decodePropertySummaryJSON desserializa os campos JSON da projeção.
+func decodePropertySummaryJSON(scanned *propertySummaryRow) {
+	if scanned == nil {
+		return
+	}
+	if scanned.amenitiesJSON != "" {
+		_ = json.Unmarshal([]byte(scanned.amenitiesJSON), &scanned.summary.Amenities)
+	}
+	if scanned.imagesJSON != "" {
+		_ = json.Unmarshal([]byte(scanned.imagesJSON), &scanned.summary.Images)
+	}
+}
+
 func (r *propertyPostgresRepository) GetSummaryByID(ctx context.Context, tenantID, id string, dealType deal.Type) (*portal.PropertySummary, error) {
 	dealTypeStr := string(dealType)
-	var out portal.PropertySummary
-	err := r.db.QueryRowContext(ctx, propertySummaryQuery, id, tenantID, dealTypeStr).Scan(
-		&out.ID,
-		&out.Title,
-		&out.Address,
-		&out.Neighborhood,
-		&out.City,
-		&out.State,
-		&out.ImageURL,
-		&out.Price,
-		&out.Bedrooms,
-		&out.Bathrooms,
-		&out.ParkingSpaces,
-		&out.TotalAreaM2,
-		&out.ListingType,
-	)
+	out, err := scanPropertySummary(r.db.QueryRowContext(ctx, propertySummaryQuery, id, tenantID, dealTypeStr))
 	if err != nil {
 		return nil, fmt.Errorf("property not found: %w", err)
 	}
-	return &out, nil
+	return out, nil
 }
 
 // GetSummaryByIDService é a leitura do imóvel para o PORTAL DO CLIENTE: o
@@ -163,26 +222,11 @@ func (r *propertyPostgresRepository) GetSummaryByID(ctx context.Context, tenantI
 // voltava vazia — a tela do negócio ficava sem o imóvel. O tenant usado é o do
 // PRÓPRIO negócio, resolvido no vínculo do signatário.
 func (r *propertyPostgresRepository) GetSummaryByIDService(ctx context.Context, tenantID, id string, dealType deal.Type) (*portal.PropertySummary, error) {
-	var out portal.PropertySummary
-	err := r.db.QueryServiceRow(ctx, propertySummaryQuery, id, tenantID, string(dealType)).Scan(
-		&out.ID,
-		&out.Title,
-		&out.Address,
-		&out.Neighborhood,
-		&out.City,
-		&out.State,
-		&out.ImageURL,
-		&out.Price,
-		&out.Bedrooms,
-		&out.Bathrooms,
-		&out.ParkingSpaces,
-		&out.TotalAreaM2,
-		&out.ListingType,
-	)
+	out, err := scanPropertySummary(r.db.QueryServiceRow(ctx, propertySummaryQuery, id, tenantID, string(dealType)))
 	if err != nil {
 		return nil, fmt.Errorf("property not found: %w", err)
 	}
-	return &out, nil
+	return out, nil
 }
 
 func (r *propertyPostgresRepository) ListRecommendations(ctx context.Context, tenantID string, dealType deal.Type, excludePropertyID string, interest interface{}, limit int64) ([]*portal.PropertySummary, error) {
@@ -228,22 +272,7 @@ func (r *propertyPostgresRepository) ListRecommendations(ctx context.Context, te
 
 	query := fmt.Sprintf(`
 		SELECT
-			id::text,
-			metadata->>'title',
-			TRIM(CONCAT(COALESCE(metadata#>>'{address,street}',''), ', ', COALESCE(metadata#>>'{address,number}',''))),
-			COALESCE(metadata#>>'{address,neighborhood}',''),
-			COALESCE(metadata#>>'{address,city}',''),
-			COALESCE(metadata#>>'{address,state}',''),
-			COALESCE(metadata#>>'{media,images,0,url}',''),
-			CASE
-				WHEN $2 = 'sale' THEN COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0)
-				ELSE COALESCE((metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0)
-			END,
-			COALESCE((metadata#>>'{features,bedrooms}')::int, 0),
-			COALESCE((metadata#>>'{features,bathrooms}')::int, 0),
-			COALESCE((metadata#>>'{features,parking_spaces}')::int, 0),
-			COALESCE((metadata#>>'{areas,total_area_m2}')::numeric, 0),
-			$2,
+	`+propertySummaryColumns("UPPER($2)")+`,
 			COALESCE(metadata->'available_for', '[]'::jsonb)
 		FROM core.properties
 		WHERE %s
@@ -259,32 +288,39 @@ func (r *propertyPostgresRepository) ListRecommendations(ctx context.Context, te
 
 	out := make([]*portal.PropertySummary, 0)
 	for rows.Next() {
-		var p portal.PropertySummary
+		var scanned propertySummaryRow
 		var availableForRaw []byte
 		if err := rows.Scan(
-			&p.ID,
-			&p.Title,
-			&p.Address,
-			&p.Neighborhood,
-			&p.City,
-			&p.State,
-			&p.ImageURL,
-			&p.Price,
-			&p.Bedrooms,
-			&p.Bathrooms,
-			&p.ParkingSpaces,
-			&p.TotalAreaM2,
-			&p.ListingType,
+			&scanned.summary.ID,
+			&scanned.summary.Title,
+			&scanned.summary.Address,
+			&scanned.summary.Neighborhood,
+			&scanned.summary.City,
+			&scanned.summary.State,
+			&scanned.summary.ImageURL,
+			&scanned.summary.Price,
+			&scanned.summary.Bedrooms,
+			&scanned.summary.Bathrooms,
+			&scanned.summary.ParkingSpaces,
+			&scanned.summary.TotalAreaM2,
+			&scanned.summary.ListingType,
+			&scanned.summary.Suites,
+			&scanned.summary.UsableAreaM2,
+			&scanned.amenitiesJSON,
+			&scanned.summary.Description,
+			&scanned.imagesJSON,
 			&availableForRaw,
 		); err != nil {
 			return nil, err
 		}
+		decodePropertySummaryJSON(&scanned)
 		if len(availableForRaw) > 0 {
-			if err := json.Unmarshal(availableForRaw, &p.AvailableFor); err != nil {
+			if err := json.Unmarshal(availableForRaw, &scanned.summary.AvailableFor); err != nil {
 				return nil, fmt.Errorf("decode property available_for: %w", err)
 			}
 		}
-		out = append(out, &p)
+		// Vitrine (recomendações): sem identificação exata do imóvel.
+		out = append(out, portal.MaskPropertyPrivacy(&scanned.summary))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -441,6 +477,8 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 	args = append(args, limit, offset)
 
+	// priceExpr entra como expressão de preço; a projeção base vem da função
+	// compartilhada (mesmas colunas do portal e das recomendações).
 	query := fmt.Sprintf(`
 		SELECT
 			id::text,
@@ -455,7 +493,17 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 			COALESCE((metadata#>>'{features,bathrooms}')::int, 0),
 			COALESCE((metadata#>>'{features,parking_spaces}')::int, 0),
 			COALESCE((metadata#>>'{areas,total_area_m2}')::numeric, 0),
-			$%d
+			$%d,
+			COALESCE((metadata#>>'{features,suites}')::int, 0),
+			COALESCE((metadata#>>'{areas,usable_area_m2}')::numeric, 0),
+			COALESCE(metadata->'amenities', '[]'::jsonb)::text,
+			COALESCE(metadata->>'description',''),
+			COALESCE((
+				SELECT jsonb_agg(jsonb_build_object('url', img->>'url', 'description', COALESCE(img->>'description',''))
+				                 ORDER BY COALESCE((img->>'order')::int, 0))
+				FROM jsonb_array_elements(COALESCE(metadata#>'{media,images}','[]'::jsonb)) AS img
+				WHERE COALESCE(img->>'url','') <> ''
+			), '[]'::jsonb)::text
 		FROM core.properties
 		%s
 		ORDER BY created_at DESC
@@ -470,25 +518,32 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 
 	out := make([]*portal.PropertySummary, 0)
 	for rows.Next() {
-		var p portal.PropertySummary
+		var scanned propertySummaryRow
 		if err := rows.Scan(
-			&p.ID,
-			&p.Title,
-			&p.Address,
-			&p.Neighborhood,
-			&p.City,
-			&p.State,
-			&p.ImageURL,
-			&p.Price,
-			&p.Bedrooms,
-			&p.Bathrooms,
-			&p.ParkingSpaces,
-			&p.TotalAreaM2,
-			&p.ListingType,
+			&scanned.summary.ID,
+			&scanned.summary.Title,
+			&scanned.summary.Address,
+			&scanned.summary.Neighborhood,
+			&scanned.summary.City,
+			&scanned.summary.State,
+			&scanned.summary.ImageURL,
+			&scanned.summary.Price,
+			&scanned.summary.Bedrooms,
+			&scanned.summary.Bathrooms,
+			&scanned.summary.ParkingSpaces,
+			&scanned.summary.TotalAreaM2,
+			&scanned.summary.ListingType,
+			&scanned.summary.Suites,
+			&scanned.summary.UsableAreaM2,
+			&scanned.amenitiesJSON,
+			&scanned.summary.Description,
+			&scanned.imagesJSON,
 		); err != nil {
 			return nil, err
 		}
-		out = append(out, &p)
+		decodePropertySummaryJSON(&scanned)
+		// Vitrine (busca do portal): sem identificação exata do imóvel.
+		out = append(out, portal.MaskPropertyPrivacy(&scanned.summary))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

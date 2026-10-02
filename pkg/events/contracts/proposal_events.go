@@ -8,6 +8,10 @@ type ProposalSentEventPayload struct {
 	ProposalID         string   `json:"proposal_id"`
 	Value              float64  `json:"value"`
 	CustomerAccountIDs []string `json:"customer_account_ids"`
+	// CustomerEmails carrega os e-mails das partes cliente (buyer/tenant)
+	// que AINDA não têm conta de portal — o consumidor notifica por e-mail
+	// direto, sem in-app. Aditivo (beta de e-mail transacional, F4).
+	CustomerEmails []string `json:"customer_emails,omitempty"`
 }
 
 type ProposalSentEvent struct {

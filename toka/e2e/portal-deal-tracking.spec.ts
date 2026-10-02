@@ -63,6 +63,58 @@ async function seedPortal(page: Page, deals: unknown) {
   });
 }
 
+// Imóvel da negociação: a busca do negócio devolve as SUGESTÕES e pode não
+// conter o imóvel negociado (foi assim que o detalhe caiu em "Imóvel não
+// encontrado" com a API respondendo 200).
+const DEAL_PROPERTY = {
+  id: 'prop-casa',
+  title: 'Casa da Negociação',
+  neighborhood: 'Centro',
+  city: 'Curitiba',
+  state: 'PR',
+  listing_type: 'sale',
+  sale_price: 1400000,
+  rent_price: 0,
+  media_images: [],
+  thumbnail_url: '',
+};
+
+// Imóvel do negócio com o cadastro COMPLETO. Antes o detalhe lia nomes de campo
+// da ops (`media_images`, `thumbnail_url`, `sale_price`) que o resumo do portal
+// não devolve: a tela caía em placeholder, sem galeria, sem características e
+// com "Preço sob consulta".
+const RICH_PROPERTY = {
+  id: 'prop-casa',
+  title: 'Casa da Negociação',
+  address: 'Rua Vitória Régia, 152',
+  neighborhood: 'Vila Gardênia',
+  city: 'Atibaia',
+  state: 'SP',
+  listing_type: 'sale',
+  price: 1400000,
+  bedrooms: 3,
+  suites: 4,
+  bathrooms: 3,
+  parking_spaces: 8,
+  total_area_m2: 300,
+  usable_area_m2: 300,
+  amenities: ['piscina'],
+  description: 'Casa Vitória Régia',
+  image_url: '/e2e-fixtures/fachada.jpg',
+  images: [
+    { url: '/e2e-fixtures/fachada.jpg', description: 'Fachada' },
+    { url: '/e2e-fixtures/piscina.jpg', description: 'Piscina' },
+    { url: '/e2e-fixtures/sala.jpg', description: 'Sala de estar' },
+  ],
+};
+
+// A mesma casa na VITRINE (sugestões do atendimento): o backend mascara rua e
+// número antes de responder — privacidade é valor pretendido, não só CSS.
+const MASKED_PROPERTY = {
+  ...RICH_PROPERTY,
+  address: '',
+};
+
 test.describe('portal do cliente: acompanhamento do negócio', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -70,8 +122,10 @@ test.describe('portal do cliente: acompanhamento do negócio', () => {
     await seedPortal(page, [DEAL]);
     await page.goto('/portal');
 
-    // NÃO é a jornada pré-negócio (busca de imóveis) — é o negócio em andamento.
-    await expect(page.getByText('Conhecer imóveis')).toBeHidden();
+    // NÃO é a jornada pré-negócio (busca de imóveis) — é o negócio em andamento,
+    // com o vocabulário de quem compra (papel my_role=buyer do negócio).
+    await expect(page.getByText('Sua compra')).toBeVisible();
+    await expect(page.getByText('Sua jornada de compra')).toHaveCount(0);
 
     // A home do negócio: etapas da esteira + o caminho para a tela do negócio.
     await expect(page.getByText(/Etapa \d+ de \d+/)).toBeVisible();
@@ -85,11 +139,100 @@ test.describe('portal do cliente: acompanhamento do negócio', () => {
     await expect(page).toHaveURL(new RegExp(`/portal/deals/${DEAL.id}`));
   });
 
+  test('abre o imóvel da negociação mesmo quando ele não está nas sugestões', async ({ page }) => {
+    await seedPortal(page, [DEAL]);
+    await page.route('**/api/v1/client-portal/deals/*/properties', (route) =>
+      route.fulfill({ json: { success: true, statusCode: 200, data: [{ id: 'outro', title: 'Sugestão' }], meta: { total: 1 } } }));
+    await page.route('**/api/v1/client-portal/deals/*/property', (route) =>
+      route.fulfill({ json: { success: true, statusCode: 200, data: DEAL_PROPERTY, meta: { total: 1 } } }));
+
+    // Link direto/recarga: sem estado de navegação, a página depende da API.
+    await page.goto('/portal/imoveis/prop-casa');
+
+    await expect(page.getByText('Casa da Negociação')).toBeVisible();
+    await expect(page.getByText('Imóvel não encontrado.')).toHaveCount(0);
+  });
+
   test('sem negócio, a home mostra a jornada (não quebra)', async ({ page }) => {
     await seedPortal(page, []);
     await page.goto('/portal');
 
-    await expect(page.getByText('Conhecer imóveis')).toBeVisible();
+    // Sem negócio e sem papel de lead conhecido, o texto é neutro.
+    await expect(page.getByText('Seu atendimento', { exact: true })).toBeVisible();
     await expect(page.locator(`a[href="/portal/deals/${DEAL.id}"]`)).toHaveCount(0);
+  });
+
+  test('detalhe do imóvel do negócio mostra galeria, características, comodidades e descrição', async ({ page }) => {
+    await seedPortal(page, [DEAL]);
+    await page.route('**/api/v1/client-portal/deals/*/property', (route) =>
+      route.fulfill({ json: { success: true, statusCode: 200, data: RICH_PROPERTY, meta: { total: 1 } } }));
+
+    await page.goto('/portal/imoveis/prop-casa');
+
+    // Galeria com contador, legenda cadastrada e miniaturas navegáveis.
+    await expect(page.getByText('1/3')).toBeVisible();
+    await expect(page.getByText('Fachada')).toBeVisible();
+
+    // A miniatura está FORA da caixa da foto: clicar nela é possível (antes o
+    // `overflow-hidden` da caixa com altura fixa cortava a faixa inteira).
+    await page.getByRole('button', { name: 'Ver foto 2: Piscina' }).click();
+    await expect(page.getByText('2/3')).toBeVisible();
+    await page.getByRole('button', { name: 'Ver foto 3: Sala de estar' }).click();
+    await expect(page.getByText('3/3')).toBeVisible();
+    // A legenda acompanha a foto atual ("Sala de estar" não é comodidade do
+    // cadastro, então a asserção é inequívoca).
+    await expect(page.getByText('Sala de estar')).toBeVisible();
+
+    // Características e comodidades legíveis.
+    await expect(page.getByText('quartos')).toBeVisible();
+    await expect(page.getByText('suítes')).toBeVisible();
+    await expect(page.getByText('vagas')).toBeVisible();
+    await expect(page.getByText('Sobre o imóvel')).toBeVisible();
+    await expect(page.getByText('Casa Vitória Régia')).toBeVisible();
+
+    // Negócio do próprio cliente: o endereço completo é dele, então aparece.
+    await expect(page.getByText('Rua Vitória Régia, 152')).toBeVisible();
+    await expect(page.getByText('Endereço completo liberado após agendar a visita.')).toHaveCount(0);
+
+    // O cadastro TEM preço (R$ 1.400.000): a tela do portal não o anuncia.
+    await expect(page.getByText(/R\$/)).toHaveCount(0);
+    await expect(page.getByText('Preço sob consulta')).toHaveCount(0);
+  });
+
+  test('a foto abre em tela cheia, com contador, legenda e fechamento', async ({ page }) => {
+    await seedPortal(page, [DEAL]);
+    await page.route('**/api/v1/client-portal/deals/*/property', (route) =>
+      route.fulfill({ json: { success: true, statusCode: 200, data: RICH_PROPERTY, meta: { total: 1 } } }));
+
+    await page.goto('/portal/imoveis/prop-casa');
+
+    await page.getByRole('button', { name: /Ampliar/ }).click();
+
+    const viewer = page.getByRole('dialog');
+    await expect(viewer).toBeVisible();
+    await expect(viewer.getByText('1/3')).toBeVisible();
+    await expect(viewer.getByText('Fachada')).toBeVisible();
+    await expect(viewer.getByRole('button', { name: 'Ir para foto 3' })).toBeVisible();
+
+    // Tela cheia de verdade: a janela do visualizador cobre a viewport (antes
+    // ela abria menor e a página aparecia em volta e por baixo).
+    const box = await viewer.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(390);
+    expect(box?.height).toBeGreaterThanOrEqual(844);
+
+    await viewer.getByRole('button', { name: 'Fechar' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('na vitrine o endereço exato não aparece: a tela explica como liberar', async ({ page }) => {
+    await seedPortal(page, [DEAL]);
+    await page.route('**/api/v1/client-portal/deals/*/properties', (route) =>
+      route.fulfill({ json: { success: true, statusCode: 200, data: [MASKED_PROPERTY], meta: { total: 1 } } }));
+
+    await page.goto('/portal/imoveis/prop-casa');
+
+    await expect(page.getByText('Vila Gardênia, Atibaia, SP')).toBeVisible();
+    await expect(page.getByText('Endereço completo liberado após agendar a visita.')).toBeVisible();
+    await expect(page.getByText('Rua Vitória Régia, 152')).toHaveCount(0);
   });
 });

@@ -123,6 +123,14 @@ export interface PortalPropertySummary {
   parking_spaces?: number;
   total_area_m2?: number;
   listing_type?: string;
+  /** Detalhes que qualificam a decisão (nunca identificação exata: rua/número
+   *  saem mascarados das leituras de vitrine e só aparecem no imóvel do
+   *  negócio, onde o cliente já é parte). */
+  suites?: number;
+  usable_area_m2?: number;
+  amenities?: string[];
+  description?: string;
+  images?: { url: string; description?: string }[];
   /** Compatibilidade calculada a partir das preferências do lead do negócio. */
   match_score?: number;
   match_reasons?: {

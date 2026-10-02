@@ -219,6 +219,34 @@ Implementação: `shared/ui/searchable-select.tsx` (usado por todo
 selecionável com o teclado aberto"), que simula o teclado encolhendo apenas a
 viewport visual e exige o último item alcançável.
 
+### Galeria de fotos do imóvel (detalhe no portal)
+
+A foto é o ativo principal da decisão do cliente, então a galeria precisa ser
+navegável e ampliável — e não um enfeite que ocupa a primeira dobra.
+
+- A caixa da foto e a faixa de miniaturas são elementos **separados**: a altura
+  fixa (e o `overflow-hidden`) vale só para a foto. Quando as miniaturas ficam
+  dentro da caixa alta, elas são cortadas e o cliente nunca as alcança.
+- Toda foto é acessível por três caminhos: arraste/setas, miniatura (ou ponto na
+  tela cheia) e **tela cheia** (toque na foto ou botão "Ampliar"), onde a imagem
+  usa `object-contain` e o contador/legenda seguem visíveis.
+- Um gesto horizontal é arraste (troca de foto) e **não** abre a tela cheia; o
+  toque abre. O contador (`n/N`) fica no canto oposto à legenda, sem colidir com
+  selos de compatibilidade — selo sobre a foto vai para o canto que o contador
+  não usa, e o mesmo número não aparece duas vezes na tela.
+- Implementação: `apps/portal/components/PropertyGallery.tsx`. Verificação:
+  `PropertyGallery.test.tsx` (toque abre, arraste não abre, uma foto não tem
+  contador/miniaturas, sem foto mostra o estado de preparação) e
+  `e2e/portal-deal-tracking.spec.ts` (miniatura clicável e tela cheia).
+
+### Valor do imóvel: negociação × anúncio
+
+O detalhe do imóvel no portal do cliente **não anuncia** preço de venda ou
+aluguel do cadastro. Quem conduz valor é a negociação, e o número que vale para
+o cliente é o do negócio (tela de acompanhamento); mostrar o preço de anúncio ali
+abre divergência entre o que ele vê e o que está sendo negociado. O preço
+continua nas telas de vitrine/busca, onde a comparação é o objetivo.
+
 ### AI Elements
 
 Elementos relacionados à IA recebem tratamento visual especial:

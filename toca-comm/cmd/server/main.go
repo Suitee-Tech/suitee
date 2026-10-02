@@ -115,6 +115,34 @@ func main() {
 	inAppService := service.NewInAppNotificationService(inAppRepo, hub)
 	inAppHandler := handlers.NewInAppNotificationHandler(inAppService)
 	sentExternalsRepo := repository.NewSentExternalsPostgresRepository(pgDB)
+	// Notificações transacionais por e-mail (beta — docs/features/comunicacao/
+	// notificacoes-email-beta.md). O notifier aplica opt-out, presença,
+	// cooldown e idempotência e é consumido pelos braços de e-mail do
+	// EventConsumer. Kill-switch global em COMM_EMAIL_ENABLED (off por
+	// padrão); categorias em COMM_EMAIL_*.
+	emailPrefsRepo := repository.NewEmailPrefsPostgresRepository(pgDB)
+	recipientResolver := repository.NewEmailRecipientPostgresResolver(pgDB)
+	emailNotifier := service.NewEmailNotifier(emailService, emailPrefsRepo, sentExternalsRepo, hub, cfg.Email)
+	emailPrefsService := service.NewEmailPrefsService(emailPrefsRepo)
+	emailPrefsHandler := handlers.NewEmailPrefsHandler(emailPrefsService)
+	if cfg.Email.TransactionalEmailEnabled {
+		log.Printf("Transactional email notifications enabled (cooldown=%dmin)", cfg.Email.EmailCooldownMinutes)
+	} else {
+		log.Println("Transactional email notifications disabled (COMM_EMAIL_ENABLED=false)")
+	}
+
+	// Lembrete de mensagens não lidas (beta F3): motor com ticker próprio e
+	// advisory lock multi-pod. Sempre sobe; o envio é gateado pelas flags e
+	// pelo EmailNotifier (COMM_EMAIL_CHAT_REMINDERS + cooldown).
+	chatReminderEngine := service.NewChatReminderEngine(
+		repository.NewChatReminderPostgresRepository(pgDB),
+		recipientResolver,
+		emailNotifier,
+		hub,
+		time.Duration(cfg.Email.EmailChatReminderAfterMinutes)*time.Minute,
+	).WithDB(pgDB)
+	chatReminderEngine.Start()
+	defer chatReminderEngine.Stop()
 
 	msgRepo := repository.NewMessagePostgresRepository(pgDB)
 	msgService := service.NewMessageService(msgRepo, hub, storageService, inAppService)
@@ -164,7 +192,9 @@ func main() {
 
 			eventConsumer := service.NewEventConsumer(eventBus, msgService, inAppService).
 				WithSentExternalsRepo(sentExternalsRepo).
-				WithEmailService(emailService)
+				WithEmailService(emailService).
+				WithEmailNotifier(emailNotifier).
+				WithRecipientResolver(recipientResolver)
 			if err := eventConsumer.Start(context.Background()); err != nil {
 				log.Printf("Failed to start event consumer: %v", err)
 			}
@@ -174,7 +204,7 @@ func main() {
 	}
 
 	// Setup Router
-	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, wsHandler)
+	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, emailPrefsHandler, wsHandler)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-comm"))
 	r.Use(pkgmw.RequestTimeout(0))

@@ -5,11 +5,19 @@ import { Button } from "../../../shared/ui/button";
 import { Skeleton } from "../../../shared/ui/skeleton";
 import { DealSwitcher } from "../components/DealSwitcher";
 import { usePortalDeals } from "../context/PortalDealsContext";
+import { usePortalPersona } from "../hooks/usePortalPersona";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
 
 export function PortalSupport() {
   const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
+  // Suporte por persona: manutenção só é fluxo de locação e a resposta sobre
+  // visita muda de lado — quem anuncia não "agenda visita" ao próprio imóvel.
+  const { persona, copy } = usePortalPersona();
+  const isRentJourney = persona.isRent || persona.actor === "tenant" || persona.actor === "landlord";
+  const visitFaq = copy.visits.canSchedule
+    ? `Vá até a aba "${copy.propertiesNavLabel}" ou abra o imóvel desejado e toque em "${copy.propertyVisitCta ?? "Solicitar visita"}". Você também pode combinar pelo chat com o corretor.`
+    : "As visitas ao seu imóvel são agendadas pela imobiliária com os interessados. Acompanhe os horários em \"Sua jornada\" — você não precisa agendar nada.";
 
   const { openContact, opening } = usePortalContact();
 
@@ -48,19 +56,25 @@ export function PortalSupport() {
         </Button>
       </div>
 
-      <div className="bg-card border border-border rounded-3xl shadow-sm mb-6 overflow-hidden">
-        <div className="p-5 border-b border-border/50">
-          <h2 className="text-title font-bold text-foreground">Precisa de manutenção?</h2>
-          <p className="text-label text-muted-foreground mt-1">Abra um chamado para reparos no seu imóvel.</p>
+      {isRentJourney && (
+        <div className="bg-card border border-border rounded-3xl shadow-sm mb-6 overflow-hidden">
+          <div className="p-5 border-b border-border/50">
+            <h2 className="text-title font-bold text-foreground">{copy.ticketsTitle}</h2>
+            <p className="text-label text-muted-foreground mt-1">
+              {persona.actor === "landlord"
+                ? "Registre e acompanhe reparos do imóvel que está alugado."
+                : "Abra um chamado para reparos no imóvel que você aluga."}
+            </p>
+          </div>
+          <div className="p-5 bg-muted/50">
+            <Button asChild className="w-full h-11 rounded-xl text-[14px] font-bold">
+              <Link to="/portal/chamados">
+                Abrir Chamado <ChevronRight className="w-4 h-4 ml-1" />
+              </Link>
+            </Button>
+          </div>
         </div>
-        <div className="p-5 bg-muted/50">
-          <Button asChild className="w-full h-11 rounded-xl text-[14px] font-bold">
-            <Link to="/portal/chamados">
-              Abrir Chamado <ChevronRight className="w-4 h-4 ml-1" />
-            </Link>
-          </Button>
-        </div>
-      </div>
+      )}
 
       <div className="bg-card border border-border rounded-3xl p-5 shadow-sm">
         <h2 className="text-title font-bold text-foreground mb-4 flex items-center gap-2">
@@ -69,13 +83,15 @@ export function PortalSupport() {
         </h2>
 
         <div className="divide-y divide-border">
-          <div className="py-3">
-            <p className="text-label font-bold text-foreground/80">Como acompanho a aprovação do meu crédito?</p>
-            <p className="text-label text-muted-foreground mt-1 leading-relaxed">
-              Você será notificado por e-mail e através do app na aba &quot;Notificações&quot; assim que houver qualquer atualização na
-              análise de crédito.
-            </p>
-          </div>
+          {!persona.isOwnerSide && (
+            <div className="py-3">
+              <p className="text-label font-bold text-foreground/80">Como acompanho a aprovação do meu crédito?</p>
+              <p className="text-label text-muted-foreground mt-1 leading-relaxed">
+                Você será notificado por e-mail e através do app na aba &quot;Notificações&quot; assim que houver qualquer atualização na
+                análise de crédito.
+              </p>
+            </div>
+          )}
           <div className="py-3">
             <p className="text-label font-bold text-foreground/80">Como funciona a assinatura do contrato?</p>
             <p className="text-label text-muted-foreground mt-1 leading-relaxed">
@@ -83,10 +99,10 @@ export function PortalSupport() {
             </p>
           </div>
           <div className="py-3">
-            <p className="text-label font-bold text-foreground/80">Como solicito uma nova visita?</p>
-            <p className="text-label text-muted-foreground mt-1 leading-relaxed">
-              Vá até a aba &quot;Buscar&quot; ou diretamente no detalhe do imóvel na página inicial e clique em &quot;Agendar visita&quot;.
+            <p className="text-label font-bold text-foreground/80">
+              {copy.visits.canSchedule ? "Como solicito uma nova visita?" : "Como funcionam as visitas ao meu imóvel?"}
             </p>
+            <p className="text-label text-muted-foreground mt-1 leading-relaxed">{visitFaq}</p>
           </div>
         </div>
       </div>

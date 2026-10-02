@@ -21,7 +21,8 @@
     "portal-appointment-picker.spec.ts",
     "home-agenda-timeline.spec.ts",
     "esteira-deal-panel.spec.ts",
-    "portal-deal-tracking.spec.ts"
+    "portal-deal-tracking.spec.ts",
+    "portal-persona-copy.spec.ts"
   ],
   "mockedUiDeferred": [],
   "fullStack": [
