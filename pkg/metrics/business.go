@@ -68,6 +68,13 @@ var (
 
 	// commChatReminderSentTotal — chat reminder emails actually dispatched.
 	commChatReminderSentTotal atomic.Uint64
+
+	// proposalFollowUpEnqueuedTotal — proposal follow-up reminders enqueued by
+	// the toca-deal engine (§F6), by stage of the cadence.
+	proposalFollowUpEnqueuedTotal atomic.Uint64
+
+	// proposalFollowUpScannedTotal — deals scanned by the follow-up sweep.
+	proposalFollowUpScannedTotal atomic.Uint64
 )
 
 // SetActiveDealsByStage updates the gauge of active deals for one
@@ -185,6 +192,18 @@ func IncChatReminderSent() {
 	commChatReminderSentTotal.Add(1)
 }
 
+// AddProposalFollowUpEnqueued accumulates proposal follow-up reminders
+// enqueued by the toca-deal engine (§F6). Each reminder is one group
+// (proposal + stage), so the counter measures groups dispatched — not ticks.
+func AddProposalFollowUpEnqueued(n uint64) {
+	proposalFollowUpEnqueuedTotal.Add(n)
+}
+
+// AddProposalFollowUpScanned accumulates deals scanned by the follow-up sweep.
+func AddProposalFollowUpScanned(n uint64) {
+	proposalFollowUpScannedTotal.Add(n)
+}
+
 // writeBusinessMetrics emits the business series in Prometheus text format.
 // Called by the main Handler so all business KPIs ship on the same
 // /metrics endpoint as the infra ones.
@@ -291,4 +310,12 @@ func writeBusinessMetrics(write func(string)) {
 	write("# HELP comm_chat_reminder_sent_total Chat reminder emails dispatched.\n")
 	write("# TYPE comm_chat_reminder_sent_total counter\n")
 	write(fmt.Sprintf("comm_chat_reminder_sent_total %d\n", commChatReminderSentTotal.Load()))
+
+	write("# HELP proposal_followup_scanned_total Deals scanned by the proposal follow-up sweep.\n")
+	write("# TYPE proposal_followup_scanned_total counter\n")
+	write(fmt.Sprintf("proposal_followup_scanned_total %d\n", proposalFollowUpScannedTotal.Load()))
+
+	write("# HELP proposal_followup_enqueued_total Proposal follow-up reminders enqueued by group (proposal + stage).\n")
+	write("# TYPE proposal_followup_enqueued_total counter\n")
+	write(fmt.Sprintf("proposal_followup_enqueued_total %d\n", proposalFollowUpEnqueuedTotal.Load()))
 }
