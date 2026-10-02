@@ -46,6 +46,13 @@ import { buildContractVariableData } from "../../../../shared/utils/contractVari
 import { useContractSignatureEnvelope } from "./useContractSignatureEnvelope";
 import { FinancialPlanRestricted, isRentalPreContractPlanReady, PreContractFinancialSetup } from "./PreContractFinancialSetup";
 import { usePermissionsContext } from "../../../../shared/context/PermissionsContext";
+import {
+  addMonthsClamped,
+  DEFAULT_LEASE_TERM_MONTHS,
+  MAX_LEASE_TERM_MONTHS,
+  MIN_LEASE_TERM_MONTHS,
+  wholeMonthsBetween,
+} from "../../../../shared/lib/finance/rentalProration";
 
 type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato" | "financeiro";
 
@@ -71,6 +78,8 @@ interface CachedRentalPreContractPlan {
   firstChargeType: FirstChargeType;
   firstChargeDate: string;
   defaultDueDay: number;
+  /** Prazo do contrato em meses — dirige o término (padrão 30). */
+  termMonths: number;
 }
 
 const isValidISODate = (value: string): boolean =>
@@ -177,20 +186,20 @@ export function ContractTab({
   const cachedRentalPlan = dealDetails?.id
     ? queryClient.getQueryData<CachedRentalPreContractPlan>(rentalPlanCacheKey)
     : undefined;
-  const addMonthsToDate = (dateStr: string, months: number): string => {
-    const d = new Date(`${dateStr}T00:00:00Z`);
-    if (Number.isNaN(d.getTime())) return "";
-    d.setUTCMonth(d.getUTCMonth() + months);
-    return d.toISOString().split("T")[0];
-  };
-
+  // Prazo do contrato em meses: é ele que dirige o término (o antigo 30 fixo
+  // virou campo). `addMonthsClamped` ancora no último dia do mês alvo — sem
+  // isso 31/08 + 30 meses vazava para 03/03 e o residual do último aluguel
+  // cobrava dias que não existem no contrato.
   const [rentalStartDate, setRentalStartDate] = useState<string>(cachedRentalPlan?.startDate ?? todayDate);
-  const [rentalEndDate, setRentalEndDate] = useState<string>(
-    () => cachedRentalPlan?.endDate ?? addMonthsToDate(todayDate, 30),
+  const [rentalTermMonths, setRentalTermMonths] = useState<number>(
+    cachedRentalPlan?.termMonths ?? DEFAULT_LEASE_TERM_MONTHS,
   );
-  // Track whether the user has manually edited the end date so we can keep
-  // the field synced to the 30-month default while the start date is the
-  // only thing changing, but stop auto-updating once they take ownership.
+  const [rentalEndDate, setRentalEndDate] = useState<string>(
+    () => cachedRentalPlan?.endDate ?? addMonthsClamped(todayDate, DEFAULT_LEASE_TERM_MONTHS),
+  );
+  // Enquanto o usuário não editar o TÉRMINO à mão, ele acompanha o prazo. Ao
+  // editar direto, o prazo passa a ser derivado das datas (meses inteiros) e o
+  // excedente aparece como residual no último aluguel.
   const rentalEndUserEdited = useRef(Boolean(cachedRentalPlan?.endDate));
   const dueDayUserEdited = useRef(Boolean(cachedRentalPlan?.defaultDueDay));
   const firstChargeDateUserEdited = useRef(Boolean(cachedRentalPlan?.firstChargeDate));
@@ -211,7 +220,7 @@ export function ContractTab({
     staleTime: 5 * 60_000,
   });
 
-  const computedEndDate = addMonthsToDate(rentalStartDate, 30);
+  const computedEndDate = addMonthsClamped(rentalStartDate, rentalTermMonths);
 
   useEffect(() => {
     if (rentalEndUserEdited.current) return;
@@ -238,6 +247,7 @@ export function ContractTab({
       firstChargeType,
       firstChargeDate,
       defaultDueDay,
+      termMonths: rentalTermMonths,
     });
   }, [
     dealDetails?.id,
@@ -247,6 +257,7 @@ export function ContractTab({
     firstChargeType,
     queryClient,
     rentalEndDate,
+    rentalTermMonths,
     rentalPlanCacheKey,
     rentalStartDate,
   ]);
@@ -379,11 +390,31 @@ export function ContractTab({
     firstChargeType,
     firstChargeDate,
     defaultDueDay,
+    termMonths: rentalTermMonths,
     adminFeePct: financialSettingsQuery.data?.admin_fee_pct,
-    onStartDateChange: setRentalStartDate,
+    // Mudar o início recalcula o término pelo prazo vigente; mudar o prazo
+    // recalcula o término; editar o término à mão recalcula o prazo (meses
+    // inteiros). As três pontas nunca ficam incoerentes entre si.
+    onStartDateChange: (value: string) => {
+      rentalEndUserEdited.current = false;
+      setRentalStartDate(value);
+      const derived = addMonthsClamped(value, rentalTermMonths);
+      if (derived) setRentalEndDate(derived);
+    },
+    onTermMonthsChange: (value: number) => {
+      const months = Number.isFinite(value)
+        ? Math.min(MAX_LEASE_TERM_MONTHS, Math.max(MIN_LEASE_TERM_MONTHS, Math.trunc(value)))
+        : DEFAULT_LEASE_TERM_MONTHS;
+      rentalEndUserEdited.current = false;
+      setRentalTermMonths(months);
+      const derived = addMonthsClamped(rentalStartDate, months);
+      if (derived) setRentalEndDate(derived);
+    },
     onEndDateChange: (value: string) => {
       rentalEndUserEdited.current = true;
       setRentalEndDate(value);
+      const months = wholeMonthsBetween(rentalStartDate, value);
+      if (months >= MIN_LEASE_TERM_MONTHS) setRentalTermMonths(Math.min(MAX_LEASE_TERM_MONTHS, months));
     },
     onFirstChargeTypeChange: setFirstChargeType,
     onFirstChargeDateChange: (value: string) => {
