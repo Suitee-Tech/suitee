@@ -31,7 +31,7 @@ import { chargeToLancamento } from "../lib/lancamentos/mappers";
 import type { Charge } from "../services/charge.service";
 import { availableChargeActions, mapChargeStatus, normalizeChargeStatus, type ChargeAction } from "../utils/charge";
 import { usePermissionsContext } from "../context/PermissionsContext";
-import { useRepairRentalAllocationsMutation } from "../hooks/useContracts";
+import { useRepairRentalAllocationsEligibilityQuery, useRepairRentalAllocationsMutation } from "../hooks/useContracts";
 import { CancelarCobrancaDialog } from "./CancelarCobrancaDialog";
 import { getChargeComposition } from "../utils/chargeComposition";
 
@@ -232,13 +232,19 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
   const [repairOpen, setRepairOpen] = useState(false);
   const repairMutation = useRepairRentalAllocationsMutation(charge?.contract_id ?? null);
 
-  // O reparo só faz sentido numa cobrança de locação já quitada — e é uma
-  // correção de ledger/repasse, então exige a permissão de aprovação.
-  const canRepairIntermediation =
+  // Pré-condições baratas (tipo/status/permissão) antes de consultar o backend:
+  // a elegibilidade real (plano congelado com saldo + pagamento sem
+  // intermediação) vem do endpoint read-only e é o gate do botão.
+  const repairPrerequisitesMet =
     Boolean(charge) &&
     charge!.type === "RENT" &&
     normalizeChargeStatus(charge!.status) === "PAID" &&
     can("finance:approve_transfer");
+  const repairEligibility = useRepairRentalAllocationsEligibilityQuery(
+    charge?.id ?? null,
+    repairPrerequisitesMet,
+  );
+  const canRepairIntermediation = repairPrerequisitesMet && repairEligibility.data?.eligible === true;
 
   const copyId = () => {
     if (!charge?.id) return;

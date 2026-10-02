@@ -486,6 +486,9 @@ func SetupRouter(
 		charges.POST("/:id/pay", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Pay)
 		charges.POST("/:id/notify", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Notify)
 		charges.POST("/:id/reconcile-manual", auth.RequirePermission(permissionProvider, "finance:write"), chargeHandler.ReconcileManual)
+		// Read-only: o painel só oferece o botão de reparo quando há o que
+		// reparar (plano congelado com saldo + pagamento sem a intermediação).
+		charges.GET("/:id/repair-rental-allocations/eligibility", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.CheckRepairRentalAllocations)
 		// Reparo de alocação de locação (comissão de intermediação não financiada
 		// porque a baixa aconteceu antes do plano congelar). Operação auditada:
 		// exige reason e estorna/regrava o lançamento do recebimento.

@@ -6,6 +6,7 @@ import {
   type CreateChargeDTO,
   type MarkPaidDTO,
   type RepairRentalAllocationsResult,
+  type RepairRentalAllocationsEligibility,
 } from "../services/charge.service";
 import { unwrapApiData } from "../services/api";
 import { formatCurrencyBRL } from "../utils/format";
@@ -106,6 +107,26 @@ export function useMarkChargePaidMutation(contractId: string | null | undefined)
     onError: (error: any) => {
       toast.error(error?.response?.data?.message ?? "Não foi possível dar baixa nesta cobrança");
     },
+  });
+}
+
+/**
+ * Elegibilidade do reparo de alocação (read-only). Só dispara a consulta quando
+ * o chamador já sabe que a cobrança é de locação quitada — o botão depende
+ * dela para aparecer apenas quando há algo a reparar.
+ */
+export function useRepairRentalAllocationsEligibilityQuery(
+  chargeId: string | null | undefined,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["charges", chargeId ?? "", "repair-rental-allocations", "eligibility"] as const,
+    queryFn: async () =>
+      unwrapApiData<RepairRentalAllocationsEligibility>(
+        await chargeService.getRepairRentalAllocationsEligibility(chargeId as string),
+      ),
+    enabled: Boolean(chargeId) && enabled,
+    staleTime: 30 * 1000,
   });
 }
 
