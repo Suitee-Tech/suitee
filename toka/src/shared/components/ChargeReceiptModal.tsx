@@ -5,6 +5,7 @@ import { Charge } from "../services/charge.service";
 import { formatMoneyBR, formatCompetencia, formatISODateBR, formatDateTimeBR as _formatDateTimeBR } from "../utils/format";
 import { Button } from "../ui/button";
 import { getChargeComposition } from "../utils/chargeComposition";
+import { printElement } from "../utils/printDocument";
 
 interface ChargeReceiptModalProps {
   charge: Charge;
@@ -90,10 +91,11 @@ export function ChargeReceiptModal({
   const opener = useRef<HTMLElement | null>(null);
 
   const handlePrint = useCallback(() => {
-    // window.print() prints the entire document — the print CSS below
-    // hides everything except .receipt-printable, which is the receipt
-    // body. The user gets the OS "Save as PDF" option natively.
-    window.print();
+    // Imprime o recibo num iframe isolado (printElement copia o CSS do app e
+    // força a largura térmica). O caminho anterior — window.print() + CSS
+    // escondendo `body *` e reposicionando o corpo dentro do dialog — saía em
+    // branco em vários navegadores.
+    printElement(receiptRef.current, { extraCss: "@page { margin: 0; size: 80mm auto; }" });
   }, []);
 
   const { items: lineItems, rentalSplit } = getChargeComposition(charge);
@@ -117,26 +119,6 @@ export function ChargeReceiptModal({
           if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus(); }
         }}
       >
-      {/* Print-time CSS: hides everything except the receipt body and
-          centers the receipt on the page. Inline so we don't pollute the
-          global stylesheet. */}
-      <style>{`
-        @media print {
-          body * { visibility: hidden !important; }
-          .receipt-printable, .receipt-printable * { visibility: visible !important; }
-          .receipt-printable {
-            position: absolute;
-            left: 50%;
-            top: 0;
-            transform: translateX(-50%);
-            width: 80mm;
-            max-width: 80mm;
-            box-shadow: none !important;
-            border: none !important;
-          }
-          @page { margin: 0; size: 80mm auto; }
-        }
-      `}</style>
 
       <div className="relative flex max-h-[95vh] w-full max-w-md flex-col overflow-hidden rounded-xl bg-card shadow-2xl print:max-h-none print:max-w-none print:rounded-none print:shadow-none">
         {/* Toolbar — hidden on print */}
