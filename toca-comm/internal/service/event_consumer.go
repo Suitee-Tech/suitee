@@ -294,36 +294,6 @@ type leadAssignedPayload struct {
 	MessageID string   `json:"message_id,omitempty"`
 }
 
-// leadAssignedSubject monta o assunto do e-mail de lead atribuído. Sem nome
-// no payload (eventos antigos), cai para o formato genérico anterior.
-func leadAssignedSubject(leadName string) string {
-	if leadName == "" {
-		return "Novo lead atribuído"
-	}
-	return fmt.Sprintf("Novo lead atribuído: %s", leadName)
-}
-
-// leadAssignedBody monta o corpo do e-mail de lead atribuído com os detalhes
-// que o payload carrega (origem/etapa, método, tags).
-func leadAssignedBody(payload leadAssignedPayload) string {
-	displayName := payload.LeadName
-	if displayName == "" {
-		displayName = "Novo lead"
-	}
-	lines := fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'><strong>%s</strong> foi atribuído a você.</p>", displayName)
-	details := ""
-	if payload.Stage != "" {
-		details += fmt.Sprintf("<p style='margin: 0 0 8px 0; font-size: 14px; color: #6b7280;'>Etapa: %s</p>", payload.Stage)
-	}
-	if payload.Method != "" {
-		details += fmt.Sprintf("<p style='margin: 0 0 8px 0; font-size: 14px; color: #6b7280;'>Atribuição: %s</p>", payload.Method)
-	}
-	if len(payload.Tags) > 0 {
-		details += fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 14px; color: #6b7280;'>Tags: %s</p>", strings.Join(payload.Tags, ", "))
-	}
-	return lines + details
-}
-
 func clientEmailDisclaimer() string {
 	return "Você está recebendo este e-mail porque acompanha este processo no portal. Acesse a plataforma para gerenciar suas preferências de notificação."
 }
