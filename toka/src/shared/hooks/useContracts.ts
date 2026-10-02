@@ -1,7 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { contractService } from "../services/contract.service";
-import { chargeService, type CreateChargeDTO, type MarkPaidDTO } from "../services/charge.service";
+import {
+  chargeService,
+  type CreateChargeDTO,
+  type MarkPaidDTO,
+  type RepairRentalAllocationsResult,
+} from "../services/charge.service";
+import { unwrapApiData } from "../services/api";
+import { formatCurrencyBRL } from "../utils/format";
 import { transferService, type CreateTransferDTO } from "../services/transfer.service";
 import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
 import {
@@ -98,6 +105,48 @@ export function useMarkChargePaidMutation(contractId: string | null | undefined)
     },
     onError: (error: any) => {
       toast.error(error?.response?.data?.message ?? "Não foi possível dar baixa nesta cobrança");
+    },
+  });
+}
+
+/**
+ * Reparo de alocação da intermediação de uma locação quitada antes do plano
+ * existir. Mexe em cobrança, ledger (estorno + relançamento), comissão, payout
+ * e repasse — por isso invalida todas essas listas de uma vez.
+ */
+export function useRepairRentalAllocationsMutation(contractId: string | null | undefined) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ chargeId, reason }: { chargeId: string; reason: string }) =>
+      chargeService.repairRentalAllocations(chargeId, reason),
+    onSuccess: (response) => {
+      if (contractId) {
+        qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId) });
+        qc.invalidateQueries({ queryKey: contractsKeys.transfers(contractId) });
+      }
+      qc.invalidateQueries({ queryKey: lancamentosKeys.charges() });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.transfers() });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.commissions() });
+      qc.invalidateQueries({ queryKey: lancamentosKeys.payouts() });
+
+      const result = unwrapApiData<RepairRentalAllocationsResult>(response);
+      if (result?.warnings?.length) {
+        toast.warning("Reparo aplicado com avisos", { description: result.warnings.join(" ") });
+      }
+      if (result?.skipped_reason) {
+        toast.info("Nada a reparar", { description: result.skipped_reason });
+        return;
+      }
+      const funded = result?.intermediation_funded_cents ?? 0;
+      const parts: string[] = [];
+      if (funded > 0) parts.push(`Intermediação de ${formatCurrencyBRL(funded / 100)} financiada`);
+      if (result?.journal_entries_reversed) parts.push(`${result.journal_entries_reversed} lançamento(s) estornado(s)`);
+      if (result?.journal_entries_reposted) parts.push(`${result.journal_entries_reposted} regravado(s)`);
+      if (result?.transfer_reconciled) parts.push("repasse atualizado");
+      toast.success("Alocações reparadas", { description: parts.join(" · ") || undefined });
+    },
+    onError: (error: any) => {
+      toast.error(error?.response?.data?.message ?? "Não foi possível reparar as alocações desta cobrança");
     },
   });
 }

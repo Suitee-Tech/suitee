@@ -211,12 +211,39 @@ class ChargeService {
     return response.data;
   }
 
+  /**
+   * Repara as alocações de uma cobrança de locação JÁ QUITADA antes de o plano
+   * de intermediação existir: re-deriva a divisão (financiando a comissão do
+   * corretor e o payout), estorna/regrava o lançamento do recebimento e
+   * reconcilia o repasse do proprietário. Idempotente — se já estiver correto,
+   * o backend responde com skipped_reason.
+   */
+  async repairRentalAllocations(id: string, reason: string) {
+    const response = await api.post<{ data: RepairRentalAllocationsResult }>(
+      `${this.baseUrl}/${id}/repair-rental-allocations`,
+      { reason },
+    );
+    return response.data;
+  }
+
   async getSecurityDepositBalance(contractId: string, held: number) {
     const response = await api.get<{ data: SecurityDepositBalance }>(`/contracts/${contractId}/security-deposit-balance`, {
       params: { held },
     });
     return response.data;
   }
+}
+
+/** Resultado do reparo de alocação da intermediação de uma locação. */
+export interface RepairRentalAllocationsResult {
+  charge_id: string;
+  repaired_payments: string[] | null;
+  intermediation_funded_cents: number;
+  journal_entries_reversed: number;
+  journal_entries_reposted: number;
+  transfer_reconciled: boolean;
+  skipped_reason?: string;
+  warnings?: string[];
 }
 
 export const chargeService = new ChargeService();
