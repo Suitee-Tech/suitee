@@ -258,6 +258,27 @@ func (c *EventConsumer) notifyOperatorEmail(ctx context.Context, eventID, tenant
 	})
 }
 
+// notifyEmailDirect envia o braço de e-mail para um ENDEREÇO sem conta de
+// portal (parte do negócio ainda não convidada). A identidade de dedup/prefs
+// vira "email:<endereço>" para não colidir com account/broker ids no ledger;
+// não há presença para suprimir (quem não tem conta não tem sessão WS).
+func (c *EventConsumer) notifyEmailDirect(ctx context.Context, eventID, tenantID, email string, category EmailCategory, subject, bodyHTML, btnText, btnURL string, force bool) {
+	if c.emailNotifier == nil || email == "" {
+		return
+	}
+	_, _ = c.emailNotifier.Notify(ctx, NotifyOptions{
+		Category:     category,
+		TenantID:     tenantID,
+		UserID:       "email:" + email,
+		Recipient:    email,
+		Subject:      subject,
+		BodyHTML:     c.emailNotifier.BuildEmail(subject, bodyHTML, btnText, c.emailNotifier.FrontendLink(btnURL), clientEmailDisclaimer()),
+		EventID:      eventID,
+		SkipIfOnline: false,
+		Force:        force,
+	})
+}
+
 // leadAssignedPayload é o shape do evento lead.assigned consumido por
 // comm_lead_assigned. LeadName foi acrescentado no beta de e-mail
 // transacional (toca-crm passou a publicar); eventos antigos chegam sem ele.
@@ -463,6 +484,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			OldStatus          string   `json:"old_status"`
 			NewStatus          string   `json:"new_status"`
 			CustomerAccountIDs []string `json:"customer_account_ids"`
+			CustomerEmails     []string `json:"customer_emails"`
 			ActorUserID        string   `json:"actor_user_id,omitempty"`
 		}
 		b, _ := json.Marshal(evt.Payload())
@@ -487,6 +509,22 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 						fmt.Sprintf("/portal/deals/%s", payload.DealID),
 						false)
 				}
+			}
+		}
+		// Partes ainda SEM conta de portal recebem a atualização por e-mail
+		// direto (o e-mail é a única via até o convite ao portal existir).
+		if c.emailNotifier != nil {
+			for _, email := range payload.CustomerEmails {
+				if email == "" {
+					continue
+				}
+				c.notifyEmailDirect(ctx, evt.EventID(), payload.TenantID, email,
+					CategoryDealUpdates,
+					"Atualização do seu negócio",
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Seu negócio avançou para a etapa <strong>%s</strong>.</p>", dealStatusLabel(payload.NewStatus)),
+					"Acompanhar no portal",
+					fmt.Sprintf("/portal/deals/%s", payload.DealID),
+					false)
 			}
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil {
@@ -514,6 +552,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			ProposalID         string   `json:"proposal_id"`
 			Value              float64  `json:"value"`
 			CustomerAccountIDs []string `json:"customer_account_ids"`
+			CustomerEmails     []string `json:"customer_emails"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
@@ -527,6 +566,21 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			// Braço de e-mail (beta): proposta nova é um marco de negociação.
 			if c.emailNotifier != nil {
 				c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, accountID,
+					CategoryProposals,
+					"Nova proposta no seu negócio",
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Uma nova proposta foi enviada no valor de <strong>R$ %.2f</strong>.</p>", payload.Value),
+					"Ver proposta",
+					fmt.Sprintf("/portal/deals/%s", payload.DealID),
+					false)
+			}
+		}
+		// Partes ainda SEM conta de portal recebem a proposta por e-mail direto.
+		if c.emailNotifier != nil {
+			for _, email := range payload.CustomerEmails {
+				if email == "" {
+					continue
+				}
+				c.notifyEmailDirect(ctx, evt.EventID(), payload.TenantID, email,
 					CategoryProposals,
 					"Nova proposta no seu negócio",
 					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Uma nova proposta foi enviada no valor de <strong>R$ %.2f</strong>.</p>", payload.Value),
@@ -1349,6 +1403,11 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			ContractID         string   `json:"contract_id"`
 			TenantID           string   `json:"tenant_id"`
 			CustomerAccountIDs []string `json:"customer_account_ids"`
+			Parties            []struct {
+				AccountID string `json:"account_id"`
+				Email     string `json:"email"`
+				Role      string `json:"role"`
+			} `json:"parties"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
@@ -1386,6 +1445,25 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			// e cooldown para o cliente não perder a conclusão do contrato.
 			if c.emailNotifier != nil {
 				c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, accountID,
+					CategoryDealUpdates,
+					"Contrato assinado",
+					"<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Todas as assinaturas foram coletadas e o contrato do seu negócio está assinado.</p>",
+					"Ver contrato",
+					fmt.Sprintf("/portal/deals/%s", payload.DealID),
+					true)
+			}
+		}
+		// Partes cliente ainda SEM conta de portal recebem o marco por e-mail
+		// direto (mesma regra do deal.status_changed).
+		if c.emailNotifier != nil {
+			for _, p := range payload.Parties {
+				if p.Role != "buyer" && p.Role != "tenant" {
+					continue
+				}
+				if p.AccountID != "" || p.Email == "" {
+					continue
+				}
+				c.notifyEmailDirect(ctx, evt.EventID(), payload.TenantID, p.Email,
 					CategoryDealUpdates,
 					"Contrato assinado",
 					"<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Todas as assinaturas foram coletadas e o contrato do seu negócio está assinado.</p>",
