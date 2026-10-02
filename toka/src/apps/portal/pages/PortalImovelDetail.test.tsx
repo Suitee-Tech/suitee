@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PortalImovelDetail } from "./PortalImovelDetail";
 
 // Regressão do "Imóvel não encontrado." no portal (2026-09-19).
@@ -14,6 +14,7 @@ import { PortalImovelDetail } from "./PortalImovelDetail";
 // negócio ativo e, por último, o overview.
 const mocks = vi.hoisted(() => ({
   getOverview: vi.fn(),
+  getDealProperty: vi.fn(),
   searchProperties: vi.fn(),
   requestLeadVisit: vi.fn(),
   updateLeadVisit: vi.fn(),
@@ -40,10 +41,22 @@ const imovel = {
   neighborhood: "Centro",
   city: "Curitiba",
   state: "PR",
-  sale_price: 450000,
-  rent_price: 2500,
-  media_images: ["https://files.example/foto.jpg"],
-  thumbnail_url: "https://files.example/foto.jpg",
+  price: 450000,
+  listing_type: "sale",
+  image_url: "https://files.example/capa.jpg",
+  bedrooms: 3,
+  suites: 1,
+  bathrooms: 2,
+  parking_spaces: 2,
+  total_area_m2: 120,
+  usable_area_m2: 100,
+  amenities: ["piscina", "sala_de_estar"],
+  description: "Apartamento reformado, sol da manhã.",
+  images: [
+    { url: "https://files.example/capa.jpg", description: "Fachada" },
+    { url: "https://files.example/sala.jpg", description: "Sala de estar" },
+    { url: "https://files.example/quarto.jpg", description: "Quarto" },
+  ],
 };
 
 function page(state?: Record<string, unknown>) {
@@ -62,9 +75,46 @@ function page(state?: Record<string, unknown>) {
   );
 }
 
+beforeAll(() => {
+  // Embla (carrossel da galeria) depende de ResizeObserver e scrollIntoView.
+  const proto = Element.prototype as unknown as Record<string, unknown>;
+  proto.scrollIntoView ??= vi.fn();
+  (globalThis as Record<string, unknown>).ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  // Embla consulta matchMedia para as media queries do carrossel.
+  if (typeof window.matchMedia !== "function") {
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+  }
+  (globalThis as Record<string, unknown>).IntersectionObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() { return []; }
+    root = null;
+    rootMargin = "";
+    thresholds = [];
+  };
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getOverview.mockReturnValue([]);
+  mocks.getDealProperty.mockResolvedValue(null);
   mocks.searchProperties.mockResolvedValue([]);
   mocks.activeDeal = { id: "deal-1" };
 });
@@ -81,6 +131,95 @@ describe("detalhe do imóvel no portal", () => {
     render(page());
     expect(await screen.findByText(imovel.title)).toBeInTheDocument();
     expect(mocks.searchProperties).toHaveBeenCalledWith("deal-1", {});
+  });
+
+  it("abre o imóvel da negociação pelo endpoint do negócio, mesmo fora das sugestões", async () => {
+    // A busca do negócio devolve as SUGESTÕES ao cliente e pode não conter o
+    // imóvel negociado; era por isso que o detalhe do imóvel da negociação caía
+    // em "Imóvel não encontrado" (API 200, lista sem o imóvel).
+    mocks.getDealProperty.mockResolvedValue({ ...imovel });
+    mocks.searchProperties.mockResolvedValue([{ id: "outro-imovel", title: "Sugestão" }]);
+
+    render(page());
+
+    expect(await screen.findByText(imovel.title)).toBeInTheDocument();
+    expect(mocks.getDealProperty).toHaveBeenCalledWith("deal-1");
+    expect(screen.queryByText("Imóvel não encontrado.")).not.toBeInTheDocument();
+  });
+
+  it("segue para as sugestões quando o imóvel do negócio é outro", async () => {
+    mocks.getDealProperty.mockResolvedValue({ id: "imovel-do-negocio", title: "Imóvel do negócio" });
+    mocks.searchProperties.mockResolvedValue([{ ...imovel }]);
+
+    render(page());
+
+    expect(await screen.findByText(imovel.title)).toBeInTheDocument();
+    expect(mocks.searchProperties).toHaveBeenCalledWith("deal-1", {});
+  });
+
+  it("mostra erro com nova tentativa quando a leitura falha — nunca 'não encontrado'", async () => {
+    mocks.getDealProperty.mockRejectedValue(new Error("401"));
+    mocks.searchProperties.mockRejectedValue(new Error("401"));
+
+    render(page());
+
+    expect(await screen.findByText("Não foi possível carregar este imóvel.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /tentar novamente/i })).toBeInTheDocument();
+    expect(screen.queryByText("Imóvel não encontrado.")).not.toBeInTheDocument();
+  });
+
+  it("apresenta galeria, características, comodidades e descrição do cadastro", async () => {
+    mocks.getDealProperty.mockResolvedValue({ ...imovel });
+
+    render(page());
+
+    // Galeria com contador e miniaturas.
+    expect(await screen.findByText("Apartamento no Centro")).toBeInTheDocument();
+    expect(screen.getByText("1/3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Ver foto 2: Sala de estar/ })).toBeInTheDocument();
+    expect(screen.getByText("Fachada")).toBeInTheDocument();
+
+    // Características e comodidades legíveis.
+    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(screen.getByText("quartos")).toBeInTheDocument();
+    // Rótulo no singular quando o cadastro traz uma suíte.
+    expect(screen.getByText("suíte")).toBeInTheDocument();
+    expect(screen.getByText("120 m²")).toBeInTheDocument();
+    expect(screen.getByText("100 m²")).toBeInTheDocument();
+    expect(screen.getByText("Piscina")).toBeInTheDocument();
+    expect(screen.getByText("Sala de estar")).toBeInTheDocument();
+    expect(screen.getByText("Apartamento reformado, sol da manhã.")).toBeInTheDocument();
+  });
+
+  it("não anuncia valor de venda/aluguel no detalhe do imóvel", async () => {
+    // O cadastro TEM preço (R$ 450.000, venda), mas o detalhe do portal não
+    // anuncia valor: quem conduz o valor é a negociação, não o anúncio.
+    mocks.getDealProperty.mockResolvedValue({ ...imovel, price: 450000, sale_price: 450000, rent_price: 2500, listing_type: "sale" });
+
+    render(page());
+
+    expect(await screen.findByText("Apartamento no Centro")).toBeInTheDocument();
+    expect(screen.queryByText(/R\$/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Preço sob consulta")).not.toBeInTheDocument();
+    expect(screen.queryByText(/VENDA/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Aluguel/i)).not.toBeInTheDocument();
+  });
+
+  it("sem endereço liberado, mostra o bairro e explica como liberar (privacidade)", async () => {
+    mocks.getDealProperty.mockResolvedValue({ ...imovel, address: "" });
+
+    render(page());
+
+    expect(await screen.findByText("Centro, Curitiba, PR")).toBeInTheDocument();
+    expect(screen.getByText("Endereço completo liberado após agendar a visita.")).toBeInTheDocument();
+  });
+
+  it("com endereço liberado (imóvel do negócio), mostra a rua e o número", async () => {
+    mocks.getDealProperty.mockResolvedValue({ ...imovel, address: "Rua das Flores, 120" });
+
+    render(page());
+
+    expect(await screen.findByText("Rua das Flores, 120")).toBeInTheDocument();
   });
 
   it("usa o overview quando o imóvel é a recomendação do lead e não há negócio ativo", async () => {

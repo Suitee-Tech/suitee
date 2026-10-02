@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/audit"
@@ -18,6 +19,26 @@ import (
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
+
+// normalizeIdempotencyKey garante UTF-8 válido antes do banco.
+//
+// Navegadores codificam valores de header como Latin-1 (ISO-8859-1 — RFC 9110
+// §5.5): uma chave com "ção" chega como bytes 0xe7 0xe3 0x6f, e o Postgres
+// rejeita o texto com SQLSTATE 22021 no lookup/gravação de
+// metadata->>'idempotency_key'. Chaves já em UTF-8 válido passam intactas;
+// bytes inválidos são reinterpretados como Latin-1 (cada byte vira o code
+// point correspondente) — determinístico para o mesmo cliente reenviar.
+func normalizeIdempotencyKey(key string) string {
+	if key == "" || utf8.ValidString(key) {
+		return key
+	}
+	raw := []byte(key)
+	runes := make([]rune, len(raw))
+	for i, b := range raw {
+		runes[i] = rune(b)
+	}
+	return string(runes)
+}
 
 // Force usage of deal package for Swagger
 var _ = deal.Deal{}
@@ -241,7 +262,7 @@ func (h *DealHandler) Create(c *gin.Context) {
 	// Idempotency-Key identifica a intenção de criação: reenvio do mesmo
 	// formulário (duplo clique/retry) devolve o negócio já criado em vez de
 	// duplicar. Clientes sem a chave são protegidos pela guarda de janela.
-	idempotencyKey := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+	idempotencyKey := normalizeIdempotencyKey(strings.TrimSpace(c.GetHeader("Idempotency-Key")))
 
 	var d *deal.Deal
 	if len(req.Parties) > 0 {

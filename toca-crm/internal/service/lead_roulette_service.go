@@ -34,7 +34,12 @@ func (s *LeadRouletteService) publishAsync(ctx context.Context, evt events.Event
 		return
 	}
 	go func() {
-		ctx2, cancel := context.WithTimeout(ctx, 5*time.Second)
+		// Contexto de FUNDO, nunca o da request: o handler HTTP retorna e
+		// cancela o ctx — o filho derivado morria com "context canceled" e o
+		// insert no outbox falhava (evento lead.assigned nunca publicado;
+		// corrida intermitente com o handler). Mesmo padrão do
+		// LeadService.publishAsync.
+		ctx2, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := s.eventBus.PublishReliable(ctx2, evt); err != nil {
 			logger.Warn("roulette.publish failed",
@@ -858,6 +863,7 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 
 		s.publishAsync(ctx, LeadAssignedEvent{
 			LeadID:   l.ID,
+			LeadName: l.Name,
 			TenantID: l.TenantID,
 			BrokerID: brokerID,
 			Channels: channels,
@@ -871,7 +877,11 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 }
 
 type LeadAssignedEvent struct {
-	LeadID   string   `json:"lead_id"`
+	LeadID string `json:"lead_id"`
+	// LeadName permite ao consumidor (toca-comm) montar notificação/e-mail
+	// com o nome do lead, sem round-trip ao CRM. Aditivo — consumidores
+	// antigos ignoram. Beta de e-mail transacional (notificacoes-email-beta).
+	LeadName string   `json:"lead_name,omitempty"`
 	TenantID string   `json:"tenant_id"`
 	BrokerID string   `json:"broker_id"`
 	Channels []string `json:"channels"`

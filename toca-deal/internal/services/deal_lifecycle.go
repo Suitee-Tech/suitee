@@ -300,6 +300,7 @@ func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, 
 			NewStatus:          status,
 			DealType:           string(d.Type),
 			CustomerAccountIDs: customerAccountIDs,
+			CustomerEmails:     CustomerEmailsWithoutAccount(d),
 			ActorUserID:        userID,
 			Timestamp:          time.Now(),
 		}

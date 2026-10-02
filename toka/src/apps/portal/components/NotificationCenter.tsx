@@ -9,6 +9,8 @@ import { Badge } from "../../../shared/ui/badge";
 import { getPortalNotificationLink, portalNotificationService, PortalNotification } from "../services/portal-notification.service";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
 import { SystemNotificationControls } from "../../../shared/components/SystemNotificationControls";
+import { EmailPreferencesPanel } from "../../../shared/components/EmailPreferencesPanel";
+import { portalEmailPrefsService } from "../services/portal-email-prefs.service";
 import { useSystemNotifications } from "../../../shared/notifications/useSystemNotifications";
 import {
   playAlertChime,
@@ -207,6 +209,8 @@ export function NotificationCenter() {
             if (sys.sound) playAlertChime();
           }}
         />
+
+        <EmailPreferencesPanel service={portalEmailPrefsService} />
       </PopoverContent>
     </Popover>
   );

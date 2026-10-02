@@ -1245,6 +1245,7 @@ func (s *DealService) AddProposal(ctx context.Context, tenantID, dealID, brokerI
 				ProposalID:         proposalID,
 				Value:              value,
 				CustomerAccountIDs: customerAccountIDs,
+				CustomerEmails:     CustomerEmailsWithoutAccount(d),
 			},
 		}
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {

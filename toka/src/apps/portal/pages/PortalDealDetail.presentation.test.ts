@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChecklistItemDTO, Proposal } from "../../../shared/services/deal.service";
 import type { PortalAppointment } from "../services/portal.service";
+import { portalCopy, resolvePortalPersona } from "../lib/portalPersona";
 import {
   formatAppointmentDate,
   getAppointmentStatusMeta,
@@ -114,5 +115,28 @@ describe("PortalDealDetail presentation", () => {
     expect(sortAppointments([later, sooner]).map((item) => item.id)).toEqual(["sooner", "later"]);
     expect(formatAppointmentDate(sooner.date, sooner.time, sooner.end_time)).toContain("09:30–10:15");
     expect(getAppointmentStatusMeta("Confirmado")).toEqual({ label: "Confirmada", tone: "success" });
+  });
+
+  it("não manda quem anuncia agendar visita ao próprio imóvel", () => {
+    const ownerVisits = portalCopy(resolvePortalPersona({ role: "owner", dealType: "SALE" })).visits;
+
+    expect(getPortalDealNextAction({ status: "NEGOTIATION", visits: ownerVisits })).toMatchObject({
+      title: "Visitas ao seu imóvel",
+      label: "Acompanhar visitas",
+      action: "stage",
+    });
+    expect(
+      getPortalDealNextAction({ status: "NEGOTIATION", visits: ownerVisits, appointments: [appointment({})] }),
+    ).toMatchObject({ title: "Visitas ao seu imóvel", action: "stage" });
+  });
+
+  it("quem procura continua com a próxima ação de agendar visita", () => {
+    const seekerVisits = portalCopy(resolvePortalPersona({ role: "buyer", dealType: "SALE" })).visits;
+
+    expect(getPortalDealNextAction({ status: "NEGOTIATION", visits: seekerVisits })).toMatchObject({
+      title: "Conheça o imóvel de perto",
+      label: "Agendar visita",
+      action: "schedule",
+    });
   });
 });

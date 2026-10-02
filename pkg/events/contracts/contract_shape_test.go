@@ -184,8 +184,9 @@ func TestProposalSentEventPayloadShape(t *testing.T) {
 		ProposalID:         "pr",
 		Value:              500,
 		CustomerAccountIDs: []string{"a", "b"},
+		CustomerEmails:     []string{"cliente@example.com"},
 	}
-	want := []string{"customer_account_ids", "deal_id", "proposal_id", "tenant_id", "value"}
+	want := []string{"customer_account_ids", "customer_emails", "deal_id", "proposal_id", "tenant_id", "value"}
 	assertKeys(t, topLevelKeys(t, p), want)
 }
 

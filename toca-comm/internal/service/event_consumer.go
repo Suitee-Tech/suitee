@@ -24,6 +24,14 @@ type EventConsumer struct {
 	// notifications). Optional — when nil the email side of a handler is
 	// skipped and only the in-app notification is delivered.
 	emailService *EmailService
+	// emailNotifier aplica as regras do beta de e-mail transacional
+	// (opt-out, presença, cooldown, idempotência) e dispara via Resend.
+	// Quando nil, os braços de e-mail dos handlers ficam inertes.
+	emailNotifier *EmailNotifier
+	// recipientResolver resolve e-mail de destinatário a partir da
+	// identidade mista do domínio (corretor/conta/lead). Usado pelo braço
+	// de e-mail quando o evento não carrega o e-mail no payload.
+	recipientResolver repository.EmailRecipientResolver
 	// sentExternals dedupes external dispatches (WhatsApp/SMS/Email) so
 	// RabbitMQ redeliveries don't fan out duplicate messages to recipients.
 	// Nil-safe: when not wired (tests), the helpers fall back to direct
@@ -114,6 +122,21 @@ func (c *EventConsumer) WithEmailService(emailService *EmailService) *EventConsu
 	return c
 }
 
+// WithEmailNotifier wires the beta transactional email notifier. Optional —
+// when not set, the transactional email arms of the handlers are inert and
+// the legacy external-channel dispatch (noop by default) keeps applying.
+func (c *EventConsumer) WithEmailNotifier(notifier *EmailNotifier) *EventConsumer {
+	c.emailNotifier = notifier
+	return c
+}
+
+// WithRecipientResolver wires the email recipient resolver used by the
+// transactional email arms when the event payload doesn't carry the email.
+func (c *EventConsumer) WithRecipientResolver(resolver repository.EmailRecipientResolver) *EventConsumer {
+	c.recipientResolver = resolver
+	return c
+}
+
 // dispatchExternalIdempotent gates an external dispatch (WhatsApp/SMS/Email)
 // behind comm.sent_externals so RabbitMQ redeliveries of the same source
 // event don't fan out duplicate messages. Falls back to direct dispatch
@@ -140,7 +163,7 @@ func (c *EventConsumer) dispatchExternalIdempotent(ctx context.Context, eventID,
 		}
 		return
 	}
-	first, err := c.sentExternals.RegisterIfFirst(ctx, eventID, channel, recipient, tenantID)
+	first, err := c.sentExternals.RegisterIfFirst(ctx, eventID, channel, recipient, tenantID, "")
 	if err != nil {
 		// Registration failed — log and SKIP dispatch. Better to under-deliver
 		// once (recoverable via reconcile job) than to over-deliver
@@ -155,6 +178,128 @@ func (c *EventConsumer) dispatchExternalIdempotent(ctx context.Context, eventID,
 	if err := dispatch(); err != nil {
 		logger.Warn("external dispatch failed", "channel", channel, "recipient", recipient, "event_id", eventID, "error", err.Error())
 	}
+}
+
+// notifyClientEmail envia o braço de e-mail para um cliente do portal
+// (identidade = customer account id). Resolve o e-mail via
+// recipientResolver; sem e-mail resolvido o envio é pulado (gate 4 do
+// EmailNotifier). force=true para marcos críticos (ignora presença/cooldown).
+func (c *EventConsumer) notifyClientEmail(ctx context.Context, eventID, tenantID, accountID string, category EmailCategory, subject, bodyHTML, btnText, btnURL string, force bool) {
+	if c.emailNotifier == nil || c.recipientResolver == nil || accountID == "" {
+		return
+	}
+	email, err := c.recipientResolver.ParticipantEmailByID(ctx, tenantID, accountID)
+	if err != nil {
+		logger.Warn("email notify: failed to resolve client email",
+			"tenant_id", tenantID, "account_id", accountID, "error", err.Error())
+		return
+	}
+	_, _ = c.emailNotifier.Notify(ctx, NotifyOptions{
+		Category:     category,
+		TenantID:     tenantID,
+		UserID:       accountID,
+		Recipient:    email,
+		Subject:      subject,
+		BodyHTML:     c.emailNotifier.BuildEmail(subject, bodyHTML, btnText, c.emailNotifier.FrontendLink(btnURL), clientEmailDisclaimer()),
+		EventID:      eventID,
+		SkipIfOnline: true,
+		Force:        force,
+	})
+}
+
+// notifyBrokerEmail envia o braço de e-mail para um corretor
+// (identidade = broker id em crm.brokers).
+func (c *EventConsumer) notifyBrokerEmail(ctx context.Context, eventID, tenantID, brokerID string, category EmailCategory, subject, bodyHTML, btnText, btnURL string, force bool) {
+	if c.emailNotifier == nil || c.recipientResolver == nil || brokerID == "" {
+		return
+	}
+	email, err := c.recipientResolver.ParticipantEmailByID(ctx, tenantID, brokerID)
+	if err != nil {
+		logger.Warn("email notify: failed to resolve broker email",
+			"tenant_id", tenantID, "broker_id", brokerID, "error", err.Error())
+		return
+	}
+	_, _ = c.emailNotifier.Notify(ctx, NotifyOptions{
+		Category:     category,
+		TenantID:     tenantID,
+		UserID:       brokerID,
+		Recipient:    email,
+		Subject:      subject,
+		BodyHTML:     c.emailNotifier.BuildEmail(subject, bodyHTML, btnText, c.emailNotifier.FrontendLink(btnURL), internalEmailDisclaimer()),
+		EventID:      eventID,
+		SkipIfOnline: false,
+		Force:        force,
+	})
+}
+
+// notifyOperatorEmail envia o braço de e-mail para um operador/corretor do
+// canal do negócio (identidade mista: broker id ou account id — o resolver
+// cobre os dois).
+func (c *EventConsumer) notifyOperatorEmail(ctx context.Context, eventID, tenantID, userID string, category EmailCategory, subject, bodyHTML, btnText, btnURL string) {
+	if c.emailNotifier == nil || c.recipientResolver == nil || userID == "" {
+		return
+	}
+	email, err := c.recipientResolver.ParticipantEmailByID(ctx, tenantID, userID)
+	if err != nil {
+		logger.Warn("email notify: failed to resolve operator email",
+			"tenant_id", tenantID, "user_id", userID, "error", err.Error())
+		return
+	}
+	_, _ = c.emailNotifier.Notify(ctx, NotifyOptions{
+		Category:     category,
+		TenantID:     tenantID,
+		UserID:       userID,
+		Recipient:    email,
+		Subject:      subject,
+		BodyHTML:     c.emailNotifier.BuildEmail(subject, bodyHTML, btnText, c.emailNotifier.FrontendLink(btnURL), internalEmailDisclaimer()),
+		EventID:      eventID,
+		SkipIfOnline: true,
+		Force:        false,
+	})
+}
+
+// notifyEmailDirect envia o braço de e-mail para um ENDEREÇO sem conta de
+// portal (parte do negócio ainda não convidada). A identidade de dedup/prefs
+// vira "email:<endereço>" para não colidir com account/broker ids no ledger;
+// não há presença para suprimir (quem não tem conta não tem sessão WS).
+func (c *EventConsumer) notifyEmailDirect(ctx context.Context, eventID, tenantID, email string, category EmailCategory, subject, bodyHTML, btnText, btnURL string, force bool) {
+	if c.emailNotifier == nil || email == "" {
+		return
+	}
+	_, _ = c.emailNotifier.Notify(ctx, NotifyOptions{
+		Category:     category,
+		TenantID:     tenantID,
+		UserID:       "email:" + email,
+		Recipient:    email,
+		Subject:      subject,
+		BodyHTML:     c.emailNotifier.BuildEmail(subject, bodyHTML, btnText, c.emailNotifier.FrontendLink(btnURL), clientEmailDisclaimer()),
+		EventID:      eventID,
+		SkipIfOnline: false,
+		Force:        force,
+	})
+}
+
+// leadAssignedPayload é o shape do evento lead.assigned consumido por
+// comm_lead_assigned. LeadName foi acrescentado no beta de e-mail
+// transacional (toca-crm passou a publicar); eventos antigos chegam sem ele.
+type leadAssignedPayload struct {
+	LeadID    string   `json:"lead_id"`
+	LeadName  string   `json:"lead_name"`
+	TenantID  string   `json:"tenant_id"`
+	BrokerID  string   `json:"broker_id"`
+	Channels  []string `json:"channels"`
+	Stage     string   `json:"stage"`
+	Method    string   `json:"method"`
+	Tags      []string `json:"tags"`
+	MessageID string   `json:"message_id,omitempty"`
+}
+
+func clientEmailDisclaimer() string {
+	return "Você está recebendo este e-mail porque acompanha este processo no portal. Acesse a plataforma para gerenciar suas preferências de notificação."
+}
+
+func internalEmailDisclaimer() string {
+	return "Você está recebendo este e-mail como participante da operação na plataforma."
 }
 
 func (c *EventConsumer) resolveRecipients(ctx context.Context, tenantID string, functionalRole string) []string {
@@ -309,6 +454,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			OldStatus          string   `json:"old_status"`
 			NewStatus          string   `json:"new_status"`
 			CustomerAccountIDs []string `json:"customer_account_ids"`
+			CustomerEmails     []string `json:"customer_emails"`
 			ActorUserID        string   `json:"actor_user_id,omitempty"`
 		}
 		b, _ := json.Marshal(evt.Payload())
@@ -321,6 +467,34 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID}
 				dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "deal_status_changed", payload.NewStatus)
 				_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Negócio", fmt.Sprintf("Status: %s", dealStatusLabel(payload.NewStatus)), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+
+				// Braço de e-mail (beta): o cliente recebe a atualização de
+				// etapa; quem executou a mudança não recebe o próprio eco.
+				if c.emailNotifier != nil && accountID != payload.ActorUserID {
+					c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, accountID,
+						CategoryDealUpdates,
+						"Atualização do seu negócio",
+						fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Seu negócio avançou para a etapa <strong>%s</strong>.</p>", dealStatusLabel(payload.NewStatus)),
+						"Acompanhar no portal",
+						fmt.Sprintf("/portal/deals/%s", payload.DealID),
+						false)
+				}
+			}
+		}
+		// Partes ainda SEM conta de portal recebem a atualização por e-mail
+		// direto (o e-mail é a única via até o convite ao portal existir).
+		if c.emailNotifier != nil {
+			for _, email := range payload.CustomerEmails {
+				if email == "" {
+					continue
+				}
+				c.notifyEmailDirect(ctx, evt.EventID(), payload.TenantID, email,
+					CategoryDealUpdates,
+					"Atualização do seu negócio",
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Seu negócio avançou para a etapa <strong>%s</strong>.</p>", dealStatusLabel(payload.NewStatus)),
+					"Acompanhar no portal",
+					fmt.Sprintf("/portal/deals/%s", payload.DealID),
+					false)
 			}
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil {
@@ -348,6 +522,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			ProposalID         string   `json:"proposal_id"`
 			Value              float64  `json:"value"`
 			CustomerAccountIDs []string `json:"customer_account_ids"`
+			CustomerEmails     []string `json:"customer_emails"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
@@ -357,6 +532,32 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "proposal_id": payload.ProposalID}
 			dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "proposal_sent")
 			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Nova Proposta", fmt.Sprintf("Nova proposta enviada no valor de R$ %.2f", payload.Value), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+
+			// Braço de e-mail (beta): proposta nova é um marco de negociação.
+			if c.emailNotifier != nil {
+				c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, accountID,
+					CategoryProposals,
+					"Nova proposta no seu negócio",
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Uma nova proposta foi enviada no valor de <strong>R$ %.2f</strong>.</p>", payload.Value),
+					"Ver proposta",
+					fmt.Sprintf("/portal/deals/%s", payload.DealID),
+					false)
+			}
+		}
+		// Partes ainda SEM conta de portal recebem a proposta por e-mail direto.
+		if c.emailNotifier != nil {
+			for _, email := range payload.CustomerEmails {
+				if email == "" {
+					continue
+				}
+				c.notifyEmailDirect(ctx, evt.EventID(), payload.TenantID, email,
+					CategoryProposals,
+					"Nova proposta no seu negócio",
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Uma nova proposta foi enviada no valor de <strong>R$ %.2f</strong>.</p>", payload.Value),
+					"Ver proposta",
+					fmt.Sprintf("/portal/deals/%s", payload.DealID),
+					false)
+			}
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil && len(payload.CustomerAccountIDs) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "proposal_update", payload)
@@ -428,6 +629,17 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "proposal_id": payload.ProposalID}
 			dedupID := events.DeriveNotificationID(evt.EventID(), userID, "proposal_responded")
 			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityImportant, "Resposta de Proposta", notifBody, fmt.Sprintf("/esteira/deals/%s", payload.DealID), data)
+
+			// Braço de e-mail (beta): corretor/operador do canal do negócio
+			// é avisado por e-mail quando o cliente responde a proposta.
+			if c.emailNotifier != nil {
+				c.notifyOperatorEmail(ctx, evt.EventID(), payload.TenantID, userID,
+					CategoryProposals,
+					"Resposta de proposta",
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>%s.</p>", notifBody),
+					"Ver negociação",
+					fmt.Sprintf("/esteira/deals/%s", payload.DealID))
+			}
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "proposal_update", payload)
@@ -724,19 +936,41 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			EndTime           string `json:"end_time"`
 			LeadID            string `json:"lead_id"`
 			CustomerAccountID string `json:"customer_account_id"`
+			AgentID           string `json:"agent_id"`
+			Title             string `json:"title"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
 		}
-		if payload.CustomerAccountID == "" {
-			return nil
+		if payload.CustomerAccountID != "" {
+			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID, "lead_id": payload.LeadID}
+			dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "appointment_updated", payload.AppointmentID, payload.Status)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Atualizado", fmt.Sprintf("Status: %s · %s %s–%s", payload.Status, payload.Date, payload.Time, payload.EndTime), appointmentPortalLink(payload.DealID), data)
+			if c.msgService != nil && c.msgService.Hub() != nil {
+				c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "appointment_update", payload)
+			}
+			// Braço de e-mail (beta F2): cliente recebe os marcos da agenda
+			// (confirmado/reagendado/cancelado); demais status só in-app.
+			if c.emailNotifier != nil && appointmentStatusNeedsEmail(payload.Status) {
+				c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, payload.CustomerAccountID,
+					CategoryAppointments,
+					appointmentClientSubjectChanged(payload.Status, payload.Title),
+					appointmentClientBodyChanged(payload.Status, payload.Title, appointmentWhen(payload.Date, payload.Time)),
+					"Ver no portal",
+					appointmentPortalLink(payload.DealID),
+					false)
+			}
 		}
-		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID, "lead_id": payload.LeadID}
-		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "appointment_updated", payload.AppointmentID, payload.Status)
-		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Atualizado", fmt.Sprintf("Status: %s · %s %s–%s", payload.Status, payload.Date, payload.Time, payload.EndTime), appointmentPortalLink(payload.DealID), data)
-		if c.msgService != nil && c.msgService.Hub() != nil {
-			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "appointment_update", payload)
+		// Braço de e-mail (beta F2): corretor responsável também recebe os
+		// marcos — o contrato passou a carregar agent_id (F2, toca-calendar).
+		if c.emailNotifier != nil && payload.AgentID != "" && appointmentStatusNeedsEmail(payload.Status) {
+			c.notifyOperatorEmail(ctx, evt.EventID(), payload.TenantID, payload.AgentID,
+				CategoryAppointments,
+				appointmentOperatorSubjectChanged(payload.Status, payload.Title),
+				appointmentOperatorBodyChanged(payload.Status, payload.Title, appointmentWhen(payload.Date, payload.Time)),
+				"Ver agenda",
+				"/agenda?compromisso="+payload.AppointmentID)
 		}
 		return nil
 	})
@@ -752,21 +986,207 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			TenantID          string `json:"tenant_id"`
 			Reason            string `json:"reason"`
 			CustomerAccountID string `json:"customer_account_id"`
+			AgentID           string `json:"agent_id"`
+			Title             string `json:"title"`
+			Date              string `json:"date"`
+			Time              string `json:"time"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
 		}
+		if payload.CustomerAccountID != "" {
+			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID}
+			dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "appointment_cancelled", payload.AppointmentID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Cancelado", "Um agendamento foi cancelado", appointmentPortalLink(payload.DealID), data)
+			if c.msgService != nil && c.msgService.Hub() != nil {
+				c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "appointment_update", payload)
+			}
+			// Braço de e-mail (beta F2): cancelamento é marco — cliente e
+			// corretor recebem; demais status seguem só in-app.
+			if c.emailNotifier != nil {
+				c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, payload.CustomerAccountID,
+					CategoryAppointments,
+					appointmentClientSubjectChanged("Cancelado", payload.Title),
+					appointmentClientBodyChanged("Cancelado", payload.Title, appointmentWhen(payload.Date, payload.Time)),
+					"Ver no portal",
+					appointmentPortalLink(payload.DealID),
+					false)
+			}
+		}
+		if c.emailNotifier != nil && payload.AgentID != "" {
+			c.notifyOperatorEmail(ctx, evt.EventID(), payload.TenantID, payload.AgentID,
+				CategoryAppointments,
+				appointmentOperatorSubjectChanged("Cancelado", payload.Title),
+				appointmentOperatorBodyChanged("Cancelado", payload.Title, appointmentWhen(payload.Date, payload.Time)),
+				"Ver agenda",
+				"/agenda")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// appointment.created -> Notify client (beta F2)
+	// O payload é o appointment.Appointment serializado (mesmo shape que o
+	// lead_visit_sync do toca-crm consome) — espelhamos só os campos usados.
+	err = c.eventBus.SubscribeWithQueue("comm_appointment_created", "appointment.created", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			ID                string `json:"id"`
+			TenantID          string `json:"tenant_id"`
+			Title             string `json:"title"`
+			Date              string `json:"date"`
+			Time              string `json:"time"`
+			EndTime           string `json:"end_time"`
+			Type              string `json:"type"`
+			LeadID            string `json:"lead_id"`
+			AgentID           string `json:"agent_id"`
+			DealID            string `json:"deal_id"`
+			CustomerAccountID string `json:"customer_account_id"`
+			Status            string `json:"status"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.ID == "" || payload.TenantID == "" {
+			return nil
+		}
+		// Agendamentos internos (sem cliente do portal vinculado) seguem só
+		// na agenda do operador — nada para notificar aqui.
 		if payload.CustomerAccountID == "" {
 			return nil
 		}
-		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID}
-		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "appointment_cancelled", payload.AppointmentID)
-		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Cancelado", "Um agendamento foi cancelado", appointmentPortalLink(payload.DealID), data)
+		when := appointmentWhen(payload.Date, payload.Time)
+		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.ID, "lead_id": payload.LeadID}
+		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "appointment_created", payload.ID)
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Compromisso Agendado", fmt.Sprintf("%s · %s", appointmentDisplayName(payload.Title, payload.Type), when), appointmentPortalLink(payload.DealID), data)
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "appointment_update", payload)
 		}
+		// Braço de e-mail (beta F2): criação com cliente vinculado avisa o
+		// cliente; o corretor que agendou não precisa de eco.
+		if c.emailNotifier != nil {
+			c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, payload.CustomerAccountID,
+				CategoryAppointments,
+				appointmentClientSubjectCreated(payload.Title, payload.Type),
+				appointmentClientBodyCreated(payload.Title, payload.Type, when),
+				"Ver no portal",
+				appointmentPortalLink(payload.DealID),
+				false)
+		}
 		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// client.visit.requested -> e-mail para o corretor (beta F2).
+	// A notificação in-app do corretor continua no AuthEventHandler
+	// (toca-comm.client.visit.requested); esta fila cuida só do e-mail,
+	// com os gates do EmailNotifier (opt-out, presença, cooldown, dedup).
+	err = c.eventBus.SubscribeWithQueue("comm_client_visit_requested_email", "client.visit.requested", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			LeadID        string `json:"lead_id"`
+			BrokerID      string `json:"broker_id"`
+			TenantID      string `json:"tenant_id"`
+			ClientName    string `json:"client_name"`
+			PropertyID    string `json:"property_id"`
+			Date          string `json:"date"`
+			Time          string `json:"time"`
+			AppointmentID string `json:"appointment_id"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.BrokerID == "" || c.emailNotifier == nil {
+			return nil
+		}
+		clientName := payload.ClientName
+		if clientName == "" {
+			clientName = "Um cliente"
+		}
+		link := "/agenda"
+		if payload.AppointmentID != "" {
+			link = "/agenda?compromisso=" + payload.AppointmentID
+		}
+		c.notifyOperatorEmail(ctx, evt.EventID(), payload.TenantID, payload.BrokerID,
+			CategoryAppointments,
+			"Visita solicitada pelo cliente",
+			fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'><strong>%s</strong> solicitou uma visita para <strong>%s</strong>.</p>", clientName, appointmentWhen(payload.Date, payload.Time)),
+			"Ver agenda",
+			link)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// Recomendações do corretor (beta F3) — "Sugestão do seu corretor".
+	// Escopos lead (toca-crm) e deal (toca-deal) publicam o mesmo shape;
+	// filas separadas para replay/DLQ independentes.
+	handleRecommendation := func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			TenantID           string   `json:"tenant_id"`
+			LeadID             string   `json:"lead_id"`
+			DealID             string   `json:"deal_id"`
+			PropertyID         string   `json:"property_id"`
+			Title              string   `json:"title"`
+			Neighborhood       string   `json:"neighborhood"`
+			City               string   `json:"city"`
+			State              string   `json:"state"`
+			SalePrice          float64  `json:"sale_price"`
+			RentPrice          float64  `json:"rent_price"`
+			ListingType        string   `json:"listing_type"`
+			ImageURL           string   `json:"image_url"`
+			BrokerID           string   `json:"broker_id"`
+			CustomerAccountIDs []string `json:"customer_account_ids"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.PropertyID == "" {
+			return nil
+		}
+		portalLink := "/portal"
+		if payload.DealID != "" {
+			portalLink = fmt.Sprintf("/portal/deals/%s", payload.DealID)
+		}
+		for _, accountID := range payload.CustomerAccountIDs {
+			if accountID == "" {
+				continue
+			}
+			data := map[string]interface{}{"tenant_id": payload.TenantID, "lead_id": payload.LeadID, "deal_id": payload.DealID, "property_id": payload.PropertyID}
+			dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "recommendation_created", payload.PropertyID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Sugestão do seu corretor", recommendationInAppContent(payload.Title, payload.Neighborhood, payload.City), portalLink, data)
+
+			// Braço de e-mail (beta F3): cliente recebe a sugestão com
+			// opt-out disponível (categoria recommendations) e cooldown.
+			if c.emailNotifier != nil {
+				c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, accountID,
+					CategoryRecommendations,
+					recommendationSubject(payload.Title),
+					recommendationClientBody(payload.Title, payload.Neighborhood, payload.City, payload.State, payload.SalePrice, payload.RentPrice),
+					"Ver imóvel",
+					portalLink,
+					false)
+			}
+		}
+		return nil
+	}
+
+	err = c.eventBus.SubscribeWithQueue("comm_lead_recommended_property", "lead.recommended_property_set", func(ctx context.Context, evt events.Event) error {
+		return handleRecommendation(ctx, evt)
+	})
+	if err != nil {
+		return err
+	}
+
+	err = c.eventBus.SubscribeWithQueue("comm_deal_recommended_property", "deal.recommended_property_set", func(ctx context.Context, evt events.Event) error {
+		return handleRecommendation(ctx, evt)
 	})
 	if err != nil {
 		return err
@@ -869,16 +1289,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 	}
 
 	err = c.eventBus.SubscribeWithQueue("comm_lead_assigned", "lead.assigned", func(ctx context.Context, evt events.Event) error {
-		var payload struct {
-			LeadID    string   `json:"lead_id"`
-			TenantID  string   `json:"tenant_id"`
-			BrokerID  string   `json:"broker_id"`
-			Channels  []string `json:"channels"`
-			Stage     string   `json:"stage"`
-			Method    string   `json:"method"`
-			Tags      []string `json:"tags"`
-			MessageID string   `json:"message_id,omitempty"`
-		}
+		var payload leadAssignedPayload
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
@@ -929,9 +1340,22 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 					return c.externalDispatcher.DispatchSMS(ctx, payload.TenantID, payload.BrokerID, fmt.Sprintf("Novo lead: %s", payload.LeadID))
 				})
 			case "e-mail", "email":
-				c.dispatchExternalIdempotent(ctx, evt.EventID(), "email", payload.BrokerID, payload.TenantID, func() error {
-					return c.externalDispatcher.DispatchEmail(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("<p>Novo lead: %s</p>", payload.LeadID))
-				})
+				// Braço de e-mail (beta): marco crítico — ignora presença e
+				// cooldown (Force), mas mantém idempotência por evento.
+				if c.emailNotifier != nil {
+					c.notifyBrokerEmail(ctx, evt.EventID(), payload.TenantID, payload.BrokerID,
+						CategoryLeadAssigned,
+						leadAssignedSubject(payload.LeadName),
+						leadAssignedBody(payload),
+						"Ver lead",
+						fmt.Sprintf("/leads/%s", payload.LeadID),
+						true)
+				} else {
+					// Fallback legado: dispatcher externo (noop por padrão).
+					c.dispatchExternalIdempotent(ctx, evt.EventID(), "email", payload.BrokerID, payload.TenantID, func() error {
+						return c.externalDispatcher.DispatchEmail(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("<p>Novo lead: %s</p>", payload.LeadID))
+					})
+				}
 			}
 		}
 
@@ -949,6 +1373,11 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			ContractID         string   `json:"contract_id"`
 			TenantID           string   `json:"tenant_id"`
 			CustomerAccountIDs []string `json:"customer_account_ids"`
+			Parties            []struct {
+				AccountID string `json:"account_id"`
+				Email     string `json:"email"`
+				Role      string `json:"role"`
+			} `json:"parties"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
@@ -981,6 +1410,62 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "contract_id": payload.ContractID}
 			dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "contract_signed", payload.ContractID)
 			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Contrato Assinado", "Todas as assinaturas foram coletadas.", fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+
+			// Braço de e-mail (beta): marco crítico — Force ignora presença
+			// e cooldown para o cliente não perder a conclusão do contrato.
+			if c.emailNotifier != nil {
+				c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, accountID,
+					CategoryDealUpdates,
+					"Contrato assinado",
+					"<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Todas as assinaturas foram coletadas e o contrato do seu negócio está assinado.</p>",
+					"Ver contrato",
+					fmt.Sprintf("/portal/deals/%s", payload.DealID),
+					true)
+			}
+		}
+		// Partes cliente ainda SEM conta de portal recebem o marco por e-mail
+		// direto (mesma regra do deal.status_changed).
+		if c.emailNotifier != nil {
+			for _, p := range payload.Parties {
+				if p.Role != "buyer" && p.Role != "tenant" {
+					continue
+				}
+				if p.AccountID != "" || p.Email == "" {
+					continue
+				}
+				c.notifyEmailDirect(ctx, evt.EventID(), payload.TenantID, p.Email,
+					CategoryDealUpdates,
+					"Contrato assinado",
+					"<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Todas as assinaturas foram coletadas e o contrato do seu negócio está assinado.</p>",
+					"Ver contrato",
+					fmt.Sprintf("/portal/deals/%s", payload.DealID),
+					true)
+			}
+		}
+		// Admins da empresa também recebem o marco por e-mail.
+		if c.emailNotifier != nil && payload.TenantID != "" {
+			for _, admin := range c.resolveCompanyAdmins(ctx, payload.TenantID) {
+				if admin.AccountID == "" || admin.Email == "" {
+					continue
+				}
+				_, _ = c.emailNotifier.Notify(ctx, NotifyOptions{
+					Category:  CategoryDealUpdates,
+					TenantID:  payload.TenantID,
+					UserID:    admin.AccountID,
+					Recipient: admin.Email,
+					Subject:   "Contrato assinado no negócio",
+					BodyHTML: c.emailNotifier.BuildEmail(
+						"Contrato assinado",
+						"<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Todas as assinaturas foram coletadas em um negócio da sua empresa.</p>",
+						"Ver negócio",
+						c.emailNotifier.FrontendLink(fmt.Sprintf("/esteira/deals/%s", payload.DealID)),
+						"Você recebe este e-mail como responsável pela empresa na plataforma.",
+					),
+					EventID:      evt.EventID(),
+					SkipIfOnline: true,
+					Force:        true,
+				})
+			}
 		}
 		return nil
 	})
@@ -1018,6 +1503,17 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "item_id": payload.ItemID}
 		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "checklist_solicited", payload.ItemID)
 		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityImportant, "Documento solicitado", fmt.Sprintf("Envie: %s", payload.ItemName), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+
+		// Braço de e-mail (beta): pedido de documento ao cliente.
+		if c.emailNotifier != nil {
+			c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, payload.CustomerAccountID,
+				CategoryDealUpdates,
+				"Documento solicitado",
+				fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Foi solicitado o envio do documento <strong>%s</strong> no seu negócio.</p>", payload.ItemName),
+				"Enviar documento",
+				fmt.Sprintf("/portal/deals/%s", payload.DealID),
+				false)
+		}
 		return nil
 	})
 	if err != nil {

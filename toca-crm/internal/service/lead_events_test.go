@@ -45,9 +45,9 @@ func TestLeadEventContracts(t *testing.T) {
 		},
 		{
 			name:           "LeadAssignedEvent",
-			event:          LeadAssignedEvent{LeadID: "lead-1", TenantID: "t-1", BrokerID: "broker-1"},
+			event:          LeadAssignedEvent{LeadID: "lead-1", LeadName: "Alice", TenantID: "t-1", BrokerID: "broker-1"},
 			wantName:       "lead.assigned",
-			mustHaveFields: []string{"lead_id", "tenant_id", "broker_id"},
+			mustHaveFields: []string{"lead_id", "lead_name", "tenant_id", "broker_id"},
 		},
 		{
 			name:           "RouletteConfigUpdatedEvent",

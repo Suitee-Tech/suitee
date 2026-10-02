@@ -45,8 +45,20 @@ import { Skeleton } from "../../../shared/ui/skeleton";
 import { usePortalDealFavorites, usePortalDealProperty, usePortalDealChecklist, usePortalDealRecommendations } from "../hooks/useDealResources";
 import { useToggleDealFavorite } from "../hooks/useDealMutations";
 import { getStageMeta } from "../../../shared/deals/dealStages";
+import { usePortalPersona } from "../hooks/usePortalPersona";
 import { format } from "date-fns";
 import { PortalPage } from "../shell/PortalPage";
+import type { PortalQuickAction } from "../lib/portalPersona";
+
+/** Ícone de cada atalho — o atalho em si vem do dicionário por persona. */
+const QUICK_ACTION_ICONS: Record<PortalQuickAction["key"], typeof Search> = {
+  search: Search,
+  properties: Briefcase,
+  finance: Receipt,
+  rentals: Home,
+  tickets: Wrench,
+  contact: MessageSquareText,
+};
 
 const STAGE_LABELS: Record<DealStatus, string> = {
   NEGOTIATION: "Em Negociação",
@@ -58,14 +70,6 @@ const STAGE_LABELS: Record<DealStatus, string> = {
 };
 
 const STAGE_ORDER: DealStatus[] = ["NEGOTIATION", "PROPOSAL", "ANALYSIS", "CONTRACT", "CONVERTED"];
-
-const ROLE_LABELS: Record<string, string> = {
-  tenant: "Inquilino",
-  buyer: "Comprador",
-  owner: "Proprietário",
-  guarantor: "Fiador/Avalista",
-  witness: "Testemunha",
-};
 
 function getStageProgress(status: DealStatus) {
   const idx = STAGE_ORDER.indexOf(status);
@@ -100,35 +104,6 @@ function matchReason(property: PortalPropertySummary) {
   return best ? `Combina com seu ${best.label}` : "Escolhido com base no seu interesse";
 }
 
-function getPrimaryActionLabel(status: DealStatus) {
-  switch (status) {
-    case "CONTRACT":
-      return "Revisar contrato";
-    case "ANALYSIS":
-      return "Enviar documentos";
-    case "PROPOSAL":
-      return "Ver proposta";
-    default:
-      return "Acompanhar";
-  }
-}
-
-function getJourneyHeadline(status: DealStatus) {
-  switch (status) {
-    case "NEGOTIATION":
-      return "Vamos acompanhar cada próximo passo.";
-    case "PROPOSAL":
-      return "Sua proposta está pronta para revisão.";
-    case "ANALYSIS":
-      return "Sua documentação está em análise.";
-    case "CONTRACT":
-      return "Seu contrato está na reta final.";
-    case "CONVERTED":
-      return "Seu negócio foi concluído.";
-    case "CANCELLED":
-      return "Este negócio foi encerrado.";
-  }
-}
 
 function buildPropertyTitle(p: PortalPropertySummary) {
   const parts: string[] = [];
@@ -170,6 +145,9 @@ export function PortalDashboard() {
     () => overview.find((lead) => lead.id === visitLeadId) ?? activeOverviewLead,
     [activeOverviewLead, overview, visitLeadId],
   );
+  // Vocabulário do cliente: o papel vem do negócio ativo; antes do negócio,
+  // vale o papel do lead no atendimento (comprador, locatário, proprietário...).
+  const { persona, copy } = usePortalPersona({ leadRole: activeOverviewLead?.role ?? null });
   const openVisitPicker = (lead: PortalOverviewLead) => {
     setVisitLeadId(lead.id);
     setVisitOpen(true);
@@ -273,11 +251,9 @@ export function PortalDashboard() {
     return (
       <PortalPage width="xl" className="px-5 pt-8 overflow-x-hidden">
         <header className="max-w-2xl">
-          <p className="text-sm font-semibold text-primary">Sua jornada imobiliária</p>
+          <p className="text-sm font-semibold text-primary">{copy.journeyEyebrow}</p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{greeting}</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Acompanhe suas buscas, converse com seu corretor e escolha o melhor momento para visitar.
-          </p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">{copy.journeyBody}</p>
         </header>
         <div className="mt-6 space-y-4">
           <div className="rounded-2xl border border-border bg-card p-5">
@@ -285,21 +261,25 @@ export function PortalDashboard() {
               <Home className="w-4 h-4 text-primary-600" /> Bem-vindo(a) à sua jornada
             </h2>
             <p className="text-sm text-muted-foreground mt-2">
-              {firstName ? `${firstName}, seu` : "Seu"} corretor está buscando a melhor oportunidade
-              para você. Explore imóveis e fale com seu corretor enquanto a negociação acontece.
+              {firstName ? `${firstName}, ` : ""}{copy.recommendationsIntro || copy.journeyBody}
             </p>
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Link
-                to="/portal/buscar"
+                to={copy.journeyPrimaryCta.to}
                 className="rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground flex items-center gap-2 transition-colors"
               >
-                <Search className="w-4 h-4 text-muted-foreground" /> Conhecer imóveis
+                {copy.journeyPrimaryCta.to === "/portal/buscar" ? (
+                  <Search className="w-4 h-4 text-muted-foreground" />
+                ) : (
+                  <MessageSquareText className="w-4 h-4 text-muted-foreground" />
+                )}
+                {copy.journeyPrimaryCta.label}
               </Link>
               <Link
-                to="/portal/mensagens?contact=1"
+                to={copy.journeySecondaryCta.to}
                 className="rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground flex items-center gap-2 transition-colors"
               >
-                <MessageSquareText className="w-4 h-4 text-muted-foreground" /> Falar com meu corretor
+                <MessageSquareText className="w-4 h-4 text-muted-foreground" /> {copy.journeySecondaryCta.label}
               </Link>
             </div>
           </div>
@@ -347,10 +327,12 @@ export function PortalDashboard() {
                 return (
                   <div className="rounded-2xl border border-border bg-card p-5">
                     <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                      <CalendarDays className="w-4 h-4 text-primary-600" /> Sua visita
+                      <CalendarDays className="w-4 h-4 text-primary-600" /> {copy.visitsTitle}
                     </h2>
                     <p className="text-sm text-muted-foreground mt-2">
-                      Visitas agendadas pela imobiliária aparecem aqui. Você pode alterar o horário ou cancelar quando precisar.
+                      {copy.propertyVisitCta
+                        ? "Visitas agendadas pela imobiliária aparecem aqui. Você pode alterar o horário ou cancelar quando precisar."
+                        : copy.visitsEmptyBody}
                     </p>
                     <div className="mt-4 flex flex-wrap items-center gap-2">
                       {lead.broker_name && (
@@ -375,9 +357,7 @@ export function PortalDashboard() {
                         <PortalVisitActions lead={lead} cancelLoading={cancelLoading === lead.id}
                           onReschedule={openVisitPicker} onCancel={handleCancelVisit} />
                       ) : (
-                        <p className="text-sm text-muted-foreground">
-                          Nenhuma visita agendada. Fale com seu corretor para combinar a melhor data.
-                        </p>
+                        <p className="text-sm text-muted-foreground">{copy.visitsEmptyBody}</p>
                       )}
                     </div>
                   </div>
@@ -416,7 +396,7 @@ export function PortalDashboard() {
                   </div>
                   <div className="p-4">
                     <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                      <Heart className="w-4 h-4 text-primary-600" /> Sugestão do seu corretor
+                      <Heart className="w-4 h-4 text-primary-600" /> {copy.recommendationsTitle ?? "Sugestão do seu corretor"}
                     </h2>
                     {rec ? (
                       <div className="mt-2">
@@ -444,10 +424,7 @@ export function PortalDashboard() {
                         )}
                       </div>
                     ) : (
-                      <p className="text-sm text-muted-foreground mt-2">
-                        Seu corretor selecionou um imóvel especialmente para você. Fale com ele para
-                        agendar uma visita.
-                      </p>
+                      <p className="text-sm text-muted-foreground mt-2">{copy.recommendationsIntro}</p>
                     )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     {lead?.broker_name && (
@@ -475,7 +452,9 @@ export function PortalDashboard() {
                     >
                       <Eye className="w-4 h-4 text-muted-foreground" /> Ver imóvel
                     </Link>
-                    {lead?.visit_request?.status ? (
+                    {/* Quem anuncia o imóvel não agenda visita ao próprio imóvel:
+                        as visitas são conduzidas pela imobiliária. */}
+                    {copy.propertyVisitCta && (lead?.visit_request?.status ? (
                       <PortalVisitActions lead={lead} cancelLoading={cancelLoading === lead.id}
                         onReschedule={openVisitPicker} onCancel={handleCancelVisit} />
                     ) : (
@@ -484,9 +463,9 @@ export function PortalDashboard() {
                         onClick={() => openVisitPicker(lead)}
                         className="inline-flex items-center gap-2 rounded-xl border border-border bg-muted hover:bg-muted/60 px-4 py-3 text-sm font-semibold text-foreground transition-colors"
                       >
-                        <CalendarDays className="w-4 h-4 text-muted-foreground" /> Agendar visita
+                        <CalendarDays className="w-4 h-4 text-muted-foreground" /> {copy.propertyVisitCta}
                       </button>
-                    )}
+                    ))}
                   </div>
                   </div>
                 </div>
@@ -579,11 +558,11 @@ export function PortalDashboard() {
     <PortalPage width="xl" className="overflow-x-hidden">
       <header className="relative flex items-start justify-between gap-4 px-5 pb-6 pt-8 sm:px-8">
         <div className="max-w-2xl">
-          <p className="text-sm font-semibold text-primary">Visão geral</p>
+          <p className="text-sm font-semibold text-primary">{copy.overviewEyebrow}</p>
           <h1 className="mt-1 text-2xl font-bold leading-tight tracking-tight text-foreground sm:text-3xl">
             {greeting}
           </h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground sm:text-base">{getJourneyHeadline(activeDeal.status)}</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground sm:text-base">{copy.stageHeadline[activeDeal.status] ?? "Acompanhe aqui as etapas do seu negócio."}</p>
         </div>
         <div className="relative mt-1">
           <NotificationCenter />
@@ -649,11 +628,9 @@ export function PortalDashboard() {
               <p className="mb-1 text-caption font-medium text-muted-foreground">Etapa atual</p>
               <div className="flex items-center gap-2">
                 <p className="text-sm font-bold text-foreground">{STAGE_LABELS[activeDeal.status] || activeDeal.status}</p>
-                {(activeDeal as any).my_role && (
-                  <span className="text-micro font-bold px-2 py-0.5 rounded-full bg-card text-foreground/80 border border-border">
-                    {ROLE_LABELS[(activeDeal as any).my_role] ?? (activeDeal as any).my_role}
-                  </span>
-                )}
+                <span className="text-micro font-bold px-2 py-0.5 rounded-full bg-card text-foreground/80 border border-border">
+                  {persona.label}
+                </span>
               </div>
               <p className="mt-1 text-caption leading-5 text-muted-foreground">{stageMeta.description}</p>
             </div>
@@ -673,7 +650,7 @@ export function PortalDashboard() {
                 className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 <FileText className="h-4 w-4" />
-                {getPrimaryActionLabel(activeDeal.status)}
+                {copy.primaryAction[activeDeal.status] ?? "Acompanhar"}
               </Link>
               {activeProperty?.id && (
                 <Link
@@ -742,37 +719,22 @@ export function PortalDashboard() {
       <section className="mt-8 px-5 sm:px-8">
         <h2 className="text-title-lg font-bold text-foreground mb-4">Acesso rápido</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Link to="/portal/locacao" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
-            <Home className="w-5 h-5 text-muted-foreground mb-3" />
-            <span className="text-sm font-medium text-foreground">Minhas locações</span>
-          </Link>
-          <Link to="/portal/imoveis" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
-            <Briefcase className="w-5 h-5 text-muted-foreground mb-3" />
-            <span className="text-sm font-medium text-foreground">Meus imóveis</span>
-          </Link>
-          <Link to="/portal/buscar" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
-            <Search className="w-5 h-5 text-muted-foreground mb-3" />
-            <span className="text-sm font-medium text-foreground">Explorar imóveis</span>
-          </Link>
-          <Link to="/portal/finance" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
-            <Receipt className="w-5 h-5 text-muted-foreground mb-3" />
-            <span className="text-sm font-medium text-foreground">Meus boletos</span>
-          </Link>
-          <Link to="/portal/chamados" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
-            <Wrench className="w-5 h-5 text-muted-foreground mb-3" />
-            <span className="text-sm font-medium text-foreground">Chamado</span>
-          </Link>
-          <Link to="/portal/mensagens?contact=1" className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
-            <MessageSquareText className="w-5 h-5 text-muted-foreground mb-3" />
-            <span className="text-sm font-medium text-foreground">Falar com meu corretor</span>
-          </Link>
+          {copy.quickActions.map((action) => {
+            const Icon = QUICK_ACTION_ICONS[action.key];
+            return (
+              <Link key={action.key} to={action.to} className="bg-card border border-border rounded-2xl p-4 text-left shadow-sm">
+                <Icon className="w-5 h-5 text-muted-foreground mb-3" />
+                <span className="text-sm font-medium text-foreground">{action.label}</span>
+              </Link>
+            );
+          })}
         </div>
       </section>
 
-      {(isRecommendationsLoading || recommendationsError || recommendations.length > 0) && (
+      {copy.recommendationsTitle && (isRecommendationsLoading || recommendationsError || recommendations.length > 0) && (
         <section className="mt-10 px-5 sm:px-8">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-title-lg font-bold text-foreground">Selecionados para você</h2>
+            <h2 className="text-title-lg font-bold text-foreground">{copy.recommendationsTitle}</h2>
             {!recommendationsError && !isRecommendationsLoading && (
               <Button asChild variant="link" className="h-auto p-0 text-sm font-medium text-status-ok hover:text-status-ok">
                 <Link to="/portal/buscar">Ver todos</Link>
@@ -789,7 +751,7 @@ export function PortalDashboard() {
           ) : recommendationsError ? (
             <PortalError
               title="Não foi possível carregar as recomendações"
-              description="Você ainda pode buscar imóveis manualmente."
+              description="Você ainda pode falar com seu corretor e tentar novamente."
               onRetry={retryOverview}
               className="py-8"
             />

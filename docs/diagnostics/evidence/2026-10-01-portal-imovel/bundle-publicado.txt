@@ -1,0 +1,11 @@
+npm warn Unknown env config "manage-package-manager-versions". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+Running 3 tests using 1 worker
+
+(node:62142) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 ../../../../private/tmp/beta-specs/portal-live-detail.spec.ts:66:5 › bundle publicado: detalhe do imóvel do negócio traz o cadastro completo, sem preço (2.9s)
+  ✓  2 ../../../../private/tmp/beta-specs/portal-live-detail.spec.ts:84:5 › bundle publicado: miniatura navega e a foto abre em tela cheia (3.2s)
+  ✓  3 ../../../../private/tmp/beta-specs/portal-live-detail.spec.ts:105:5 › bundle publicado: vitrine mascarada explica como liberar o endereço (2.6s)
+
+  3 passed (9.2s)

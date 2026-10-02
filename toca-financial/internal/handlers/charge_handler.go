@@ -779,6 +779,71 @@ type ReconcileManualRequest struct {
 	Note          string    `json:"note"`
 }
 
+// RepairRentalAllocationsRequest é o corpo do reparo de alocações de locação.
+type RepairRentalAllocationsRequest struct {
+	// TenantID é aceito apenas em chamadas internas (credencial de serviço com
+	// allowlist); no caminho com JWT o tenant vem do token e este campo é ignorado.
+	TenantID string `json:"tenant_id,omitempty"`
+	Reason   string `json:"reason" binding:"required"`
+}
+
+// RepairRentalAllocations godoc
+//
+//	@Summary      Repara alocações de uma cobrança de locação quitada antes do plano de intermediação
+//	@Description  Re-deriva as alocações dos pagamentos sem a fatia de intermediação (financia comissão/payout),
+//	@Description  estorna e regrava o lançamento de recebimento e reconcilia o repasse do proprietário.
+//	@Tags         charges
+//	@Accept       json
+//	@Produce      json
+//	@Param        id       path      string                          true  "Charge ID"
+//	@Param        request  body      handlers.RepairRentalAllocationsRequest true "Repair"
+//	@Success      200      {object}  response.Response
+//	@Router       /charges/{id}/repair-rental-allocations [post]
+func (h *ChargeHandler) RepairRentalAllocations(c *gin.Context) {
+	chargeID := c.Param("id")
+	if strings.TrimSpace(chargeID) == "" {
+		response.ValidationError(c, "charge ID is required")
+		return
+	}
+	var req RepairRentalAllocationsRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	// SECURITY (achado A3): o tenant vem da CREDENCIAL (JWT do usuário ou chave
+	// de serviço com allowlist), nunca do chamador.
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, req.TenantID)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
+		return
+	}
+	operatorID, _ := context.GetAccountID(c.Request.Context())
+	if strings.TrimSpace(operatorID) == "" {
+		operatorID = "reparo-interno"
+	}
+	// O contexto precisa carregar o tenant: o pool de aplicação semeia as
+	// claims de RLS a partir dele (ledger append-only e configs são lidos sob
+	// RLS). A autorização já aconteceu acima, na resolução pela credencial.
+	reqCtx := context.WithTenantID(c.Request.Context(), tenantID)
+
+	result, err := h.service.RepairRentalIntermediationAllocations(reqCtx, tenantID, chargeID, operatorID, req.Reason)
+	if err != nil {
+		if strings.Contains(err.Error(), "not found") {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalError(c, err)
+		return
+	}
+	response.Success(c, "Alocações reparadas", result)
+}
+
 // ReconcileManual godoc
 // @Summary      Reconcile a charge off-platform (manual)
 // @Description  Marca a charge como paga manualmente (sem gateway). Audita operador + proof.
