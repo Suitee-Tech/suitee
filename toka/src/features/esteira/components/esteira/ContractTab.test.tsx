@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
@@ -298,5 +298,69 @@ describe("ContractTab — acesso financeiro na assinatura", () => {
 
     expect(await screen.findByText("Plano financeiro antes do contrato")).toBeInTheDocument();
     expect(screen.queryByText("Plano financeiro restrito")).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * Prazo do contrato de locação no plano pré-contrato.
+ *
+ * O término era sempre "início + 30 meses" embutido no código, e a soma usava
+ * `setUTCMonth` (31/08 + 30 meses virava 03/03 — um dia que não existe no
+ * contrato, inflando o residual do último aluguel). Agora o prazo é campo, o
+ * término é derivado com ancoragem no último dia do mês, e editar o término
+ * devolve o prazo em meses inteiros: as três pontas ficam coerentes.
+ */
+describe("ContractTab — prazo do contrato de locação", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    permissionMocks.can.mockReturnValue(true);
+    permissionMocks.isLoading = false;
+    mocks.list.mockResolvedValue([]);
+    mocks.envelope.mockResolvedValue(null);
+  });
+
+  const mountRental = () => mount({ ...deal, type: "RENT", value: 3_200 } as DealDTO);
+
+  it("adapta o término ao mudar o início e ao mudar o prazo", async () => {
+    mountRental();
+    const start = await screen.findByLabelText(/Início do contrato/i);
+    const term = screen.getByLabelText(/Prazo do contrato \(meses\)/i);
+    const end = screen.getByLabelText(/Término do contrato/i);
+
+    // Padrão de 30 meses a partir do início escolhido.
+    fireEvent.change(start, { target: { value: "2027-01-15" } });
+    expect(term).toHaveValue(30);
+    expect(end).toHaveValue("2029-07-15");
+
+    // Prazo manda no término.
+    fireEvent.change(term, { target: { value: "12" } });
+    expect(end).toHaveValue("2028-01-15");
+
+    // Término manda no prazo (meses inteiros).
+    fireEvent.change(end, { target: { value: "2028-07-15" } });
+    expect(term).toHaveValue(18);
+  });
+
+  it("ancora no último dia do mês ao somar o prazo", async () => {
+    mountRental();
+    const start = await screen.findByLabelText(/Início do contrato/i);
+    const end = screen.getByLabelText(/Término do contrato/i);
+
+    fireEvent.change(start, { target: { value: "2026-08-31" } });
+    // 31/08/2026 + 30 meses = 28/02/2029 (e não 03/03/2029).
+    expect(end).toHaveValue("2029-02-28");
+  });
+
+  it("mostra a prévia de pró-rata e residual do calendário", async () => {
+    mountRental();
+    const start = await screen.findByLabelText(/Início do contrato/i);
+    const end = screen.getByLabelText(/Término do contrato/i);
+
+    fireEvent.change(start, { target: { value: "2026-04-10" } });
+    fireEvent.change(end, { target: { value: "2029-04-15" } });
+
+    expect(screen.getByText("Calendário de cobranças do contrato")).toBeInTheDocument();
+    expect(screen.getByText(/21 de 30 dia\(s\)/)).toBeInTheDocument();
+    expect(screen.getByText(/15 de 30 dia\(s\)/)).toBeInTheDocument();
   });
 });
