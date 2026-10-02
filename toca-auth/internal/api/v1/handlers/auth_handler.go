@@ -1370,13 +1370,53 @@ func (h *AuthHandler) ForgotPassword(c *gin.Context) {
 	response.Success(c, "If the email exists, a reset link has been sent", nil)
 }
 
-// P1/A14 — `POST /auth/reset-password` foi REMOVIDO junto com o fluxo local de
-// token de recuperação (ver VerifyResetPassword e
-// PasswordService.ResetPassword). A redefinição acontece pelo link de
-// recuperação do Supabase: o frontend lê a sessão do fragmento da URL e chama
-// `supabase.auth.updateUser({ password })`.
+// P1/A14 — o `POST /auth/reset-password` do fluxo local de token foi REMOVIDO
+// (nunca funcionava: o token não era criado). A rota voltou com outro contrato:
+// recebe a SESSÃO DE RECUPERAÇÃO que o link do Supabase entrega no fragmento da
+// URL e aplica a senha no servidor. Antes quem trocava a senha era o browser
+// (com a anon key do Supabase em /env.js); agora o navegador não fala com o
+// provedor.
 //
-// `POST /auth/forgot-password` continua (é ele que pede o link ao provedor).
+// `POST /auth/forgot-password` continua sendo quem pede o link.
+
+// ResetPassword godoc
+// @Summary      Reset password with a recovery session
+// @Description  Applies a new password using the access/refresh pair from the Supabase recovery link fragment
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        body  body      auth.ResetPasswordWithSessionRequest  true  "Recovery session and new password"
+// @Success      200   {object}  response.Response
+// @Failure      400   {object}  response.Response
+// @Failure      401   {object}  response.Response
+// @Router       /auth/reset-password [post]
+func (h *AuthHandler) ResetPassword(c *gin.Context) {
+	var req auth.ResetPasswordWithSessionRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if validation.RespondIfValidationError(c, req.Validate()) {
+		return
+	}
+
+	err := h.passwordService.ResetPasswordWithRecovery(c.Request.Context(), req.AccessToken, req.RefreshToken, req.NewPassword)
+	if err != nil {
+		if errors.Is(err, service.ErrRecoverySessionInvalid) {
+			response.Error(c, http.StatusUnauthorized, "Link de redefinição inválido ou expirado. Solicite um novo.")
+			return
+		}
+		// Erro de complexidade de senha vem do domínio com mensagem própria.
+		if msg := err.Error(); strings.Contains(strings.ToLower(msg), "senha") || strings.Contains(strings.ToLower(msg), "password") {
+			response.Error(c, http.StatusBadRequest, msg)
+			return
+		}
+		logger.FromContext(c.Request.Context()).Error("ResetPassword failed", "error", err)
+		response.Error(c, http.StatusInternalServerError, "Não foi possível redefinir a senha. Tente novamente.")
+		return
+	}
+
+	response.Success(c, "Senha redefinida com sucesso", nil)
+}
 
 // Logout godoc
 // @Summary      Logout current session

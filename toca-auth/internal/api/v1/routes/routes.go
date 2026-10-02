@@ -166,10 +166,13 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			auth.POST("/oauth/login", authHandler.OAuthLogin)
 			auth.POST("/refresh", authHandler.RefreshToken)
 			auth.POST("/forgot-password", authHandler.ForgotPassword)
-			// P1/A14: `POST /auth/reset-password` e `GET /auth/reset-password/verify`
-			// (fluxo local de token) foram removidos — o token nunca era criado e a
-			// redefinição acontece pelo link de recuperação do Supabase
-			// (`supabase.auth.updateUser` no cliente). `forgot-password` permanece.
+			// `reset-password` recebe a sessão de recuperação (par
+			// access/refresh do fragmento do link do Supabase) e aplica a senha
+			// NO SERVIDOR. O fluxo local de token (P1/A14) segue removido — ele
+			// nunca criava o token. Este caminho existe para o navegador não
+			// precisar da URL/anon key do Supabase, que era o último motivo
+			// para uma credencial aparecer em /env.js.
+			auth.POST("/reset-password", authHandler.ResetPassword)
 			auth.GET("/invitations/:token", authHandler.GetInvitation)
 			auth.POST("/invitations/:token/accept", authHandler.AcceptPublicInvitation)
 			auth.POST("/otp/request", authHandler.RequestOTP)

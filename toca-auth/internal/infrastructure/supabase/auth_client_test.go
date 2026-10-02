@@ -73,3 +73,46 @@ func TestGenerateRecoveryLinkOmitsRedirectWhenEmpty(t *testing.T) {
 		t.Fatalf("redirect_to não deveria existir: %v", got["redirect_to"])
 	}
 }
+
+// GetUser valida o access token do link de recuperação no provedor e devolve o
+// dono da sessão. Precisa mandar a anon key (não a service role) e o token como
+// Bearer — é o mesmo contrato que o cliente Supabase usava no navegador.
+func TestGetUserUsesAnonKeyAndBearerToken(t *testing.T) {
+	var gotAuth, gotAPIKey, gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		gotAPIKey = r.Header.Get("apikey")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"user-123","email":"usuario@example.com"}`))
+	}))
+	defer server.Close()
+
+	client := &AuthClient{
+		baseURL:        server.URL,
+		anonKey:        "anon-key",
+		serviceRoleKey: "service-role-key",
+		httpClient:     server.Client(),
+	}
+
+	userID, err := client.GetUser(context.Background(), "access-do-link")
+	if err != nil {
+		t.Fatalf("GetUser: %v", err)
+	}
+	if userID != "user-123" {
+		t.Fatalf("user id = %q, want user-123", userID)
+	}
+	if gotPath != "/auth/v1/user" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotAPIKey != "anon-key" || gotAuth != "Bearer access-do-link" {
+		t.Fatalf("headers inesperados: apikey=%q authorization=%q", gotAPIKey, gotAuth)
+	}
+}
+
+func TestGetUserRejectsEmptyToken(t *testing.T) {
+	client := &AuthClient{baseURL: "http://127.0.0.1:1", anonKey: "anon"}
+	if _, err := client.GetUser(context.Background(), "   "); err == nil {
+		t.Fatal("token vazio deveria falhar sem chamar o provedor")
+	}
+}

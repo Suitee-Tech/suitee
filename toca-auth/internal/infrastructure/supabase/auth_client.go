@@ -37,6 +37,9 @@ type Client interface {
 	UpdateAppMetadata(ctx context.Context, userID string, appMetadata map[string]interface{}) error
 	// UpdateUserPassword troca a senha na fonte de verdade (Supabase/GoTrue).
 	UpdateUserPassword(ctx context.Context, userID, password string) error
+	// GetUser devolve o id do dono de um access token (validação server-side da
+	// sessão de recuperação enviada pelo navegador).
+	GetUser(ctx context.Context, accessToken string) (string, error)
 	DeleteUser(ctx context.Context, userID string) error
 }
 
@@ -329,6 +332,25 @@ func (c *AuthClient) ConfirmEmail(ctx context.Context, userID string) error {
 		"email_confirm": true,
 	}
 	return c.doServiceJSON(ctx, http.MethodPut, "/auth/v1/admin/users/"+userID, payload, nil)
+}
+
+// GetUser resolve o dono de um access token (GET /auth/v1/user com a anon key).
+//
+// Existe para o reset de senha mediado pelo backend: o par access/refresh que o
+// link de recuperação carrega é validado aqui, no servidor, em vez de o
+// navegador falar com o Supabase (era o último motivo para o frontend precisar
+// da URL e da anon key — ver docs/deployment/hostinger.md § env.js).
+func (c *AuthClient) GetUser(ctx context.Context, accessToken string) (string, error) {
+	if strings.TrimSpace(accessToken) == "" {
+		return "", fmt.Errorf("get user: access token is required")
+	}
+	var resp struct {
+		ID string `json:"id"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/auth/v1/user", nil, &resp, c.anonKey, accessToken); err != nil {
+		return "", err
+	}
+	return resp.ID, nil
 }
 
 func (c *AuthClient) DeleteUser(ctx context.Context, userID string) error {

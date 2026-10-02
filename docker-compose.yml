@@ -869,7 +869,6 @@ services:
     environment:
       - VITE_APP_VERSION=${VITE_APP_VERSION:-unknown}
       - VITE_SUPABASE_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}
-      - VITE_SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - VITE_MULTI_PARTY_UI=${VITE_MULTI_PARTY_UI:-true}
     ports:
       - "${FRONTEND_PORT:-3000}:80"
