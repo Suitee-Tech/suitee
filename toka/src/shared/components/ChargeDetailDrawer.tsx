@@ -14,6 +14,7 @@ import {
   Receipt,
   Send,
   User,
+  Wrench,
   X,
   XCircle,
 } from "lucide-react";
@@ -28,7 +29,10 @@ import { formatCompetencia, formatISODateBR, formatDateTimeBR } from "../utils/f
 import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
 import { chargeToLancamento } from "../lib/lancamentos/mappers";
 import type { Charge } from "../services/charge.service";
-import { availableChargeActions, mapChargeStatus, type ChargeAction } from "../utils/charge";
+import { availableChargeActions, mapChargeStatus, normalizeChargeStatus, type ChargeAction } from "../utils/charge";
+import { usePermissionsContext } from "../context/PermissionsContext";
+import { useRepairRentalAllocationsMutation } from "../hooks/useContracts";
+import { CancelarCobrancaDialog } from "./CancelarCobrancaDialog";
 import { getChargeComposition } from "../utils/chargeComposition";
 
 export interface ChargeDetailContractInfo {
@@ -224,6 +228,17 @@ const ACTION_META: Record<ChargeAction, { label: string; icon: typeof DollarSign
 
 export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, propertyLabel, onClose, onAction, onResolveDivergence }: ChargeDetailDrawerProps) {
   const navigate = useNavigate();
+  const { can } = usePermissionsContext();
+  const [repairOpen, setRepairOpen] = useState(false);
+  const repairMutation = useRepairRentalAllocationsMutation(charge?.contract_id ?? null);
+
+  // O reparo só faz sentido numa cobrança de locação já quitada — e é uma
+  // correção de ledger/repasse, então exige a permissão de aprovação.
+  const canRepairIntermediation =
+    Boolean(charge) &&
+    charge!.type === "RENT" &&
+    normalizeChargeStatus(charge!.status) === "PAID" &&
+    can("finance:approve_transfer");
 
   const copyId = () => {
     if (!charge?.id) return;
@@ -236,10 +251,13 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
   const composition = charge ? getChargeComposition(charge) : null;
 
   return (
-    // Primitiva compartilhada (Radix Dialog via Sheet): papel de diálogo,
-    // título associado, portal, contenção de foco, Escape e retorno do foco ao
-    // gatilho. O overlay artesanal com motion.div não tinha nenhum disso.
-    <Sheet open={Boolean(charge)} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <>
+      {/*
+        Primitiva compartilhada (Radix Dialog via Sheet): papel de diálogo,
+        título associado, portal, contenção de foco, Escape e retorno do foco
+        ao gatilho. O overlay artesanal com motion.div não tinha nenhum disso.
+      */}
+      <Sheet open={Boolean(charge)} onOpenChange={(next) => { if (!next) onClose(); }}>
       <SheetContent
         side="right"
         expandable
@@ -506,7 +524,12 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                 Fechar
               </Button>
               <div className="flex items-center gap-2 flex-wrap justify-end">
-                {actions.length === 0 ? (
+                {canRepairIntermediation && (
+                  <Button variant="outline" size="sm" onClick={() => setRepairOpen(true)}>
+                    <Wrench className="w-4 h-4" /> Reparar alocações
+                  </Button>
+                )}
+                {actions.length === 0 && !canRepairIntermediation ? (
                   <span className="text-xs text-muted-foreground italic">Nenhuma ação disponível para este status</span>
                 ) : (
                   actions.map((a) => {
@@ -525,6 +548,28 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
         )}
       </SheetContent>
     </Sheet>
+
+    <CancelarCobrancaDialog
+      open={repairOpen}
+      title="Reparar alocação da intermediação"
+      description="Use quando as primeiras cobranças foram baixadas antes de o plano de intermediação existir: a comissão do corretor não foi financiada e o repasse ao proprietário saiu cheio. A ação re-deriva as alocações, estorna e regrava o lançamento do recebimento e recalcula o repasse. É idempotente — se já estiver correto, nada muda."
+      contextLine={charge ? `${charge.description} · ${charge.reference_month}` : undefined}
+      confirmLabel="Reparar alocações"
+      loadingText="Reparando..."
+      minReasonLength={10}
+      wide
+      onCancel={() => setRepairOpen(false)}
+      onConfirm={async (reason) => {
+        if (!charge) return;
+        try {
+          await repairMutation.mutateAsync({ chargeId: charge.id, reason });
+          setRepairOpen(false);
+        } catch {
+          // toast já tratado no hook; mantém o diálogo aberto para nova tentativa
+        }
+      }}
+    />
+    </>
   );
 }
 
