@@ -347,14 +347,15 @@ func TestResetPasswordLocalFlowIsGone(t *testing.T) {
 	defer jwks.server.Close()
 	router := authRouter(t, jwks.server.URL)
 
-	for _, tc := range []struct{ method, path string }{
-		{http.MethodPost, "/api/v1/auth/reset-password"},
-		{http.MethodGet, "/api/v1/auth/reset-password/verify?token=abc"},
-	} {
-		w := doAuthRequest(router, tc.method, tc.path, `{"token":"abc","new_password":"NovaSenha1!","confirm_password":"NovaSenha1!"}`, "")
-		if w.Code != http.StatusNotFound {
-			t.Fatalf("%s %s deveria ter sido removida, respondeu %d: %s", tc.method, tc.path, w.Code, w.Body.String())
-		}
+	// O fluxo LOCAL de token continua removido: `verify` não existe e o
+	// payload antigo (token + confirm_password) não é aceito pela rota atual —
+	// ela espera a sessão de recuperação do provedor.
+	if w := doAuthRequest(router, http.MethodGet, "/api/v1/auth/reset-password/verify?token=abc", "", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("GET /auth/reset-password/verify deveria ter sido removida, respondeu %d: %s", w.Code, w.Body.String())
+	}
+	wLocal := doAuthRequest(router, http.MethodPost, "/api/v1/auth/reset-password", `{"token":"abc","new_password":"NovaSenha1!","confirm_password":"NovaSenha1!"}`, "")
+	if wLocal.Code != http.StatusBadRequest {
+		t.Fatalf("payload do fluxo local deveria ser recusado (400), respondeu %d: %s", wLocal.Code, wLocal.Body.String())
 	}
 
 	// O pedido do link de recuperação continua existindo (é ele que fala com o

@@ -107,6 +107,66 @@ func (s *PasswordService) ForgotPassword(ctx context.Context, req *auth.ForgotPa
 // (`resetPasswordWithRecoverySession`). Manter um segundo emissor de token de
 // recuperação seria uma credencial mais fraca que a do provedor.
 
+// ErrRecoverySessionInvalid: o par access/refresh do link de recuperação não
+// vale mais (expirado, já usado ou de outro projeto). Vira 401 no handler.
+var ErrRecoverySessionInvalid = errors.New("invalid or expired recovery session")
+
+// ResetPasswordWithRecovery aplica a nova senha a partir da SESSÃO DE
+// RECUPERAÇÃO (par access/refresh que o link do Supabase entrega no fragmento
+// da URL), sem o navegador falar com o Supabase.
+//
+// Antes, quem trocava a senha era o próprio browser (`supabase.auth.setSession`
+// + `updateUser`), e esse era o ÚNICO motivo para o frontend carregar a URL e a
+// anon key do Supabase — um valor com cara de segredo visível em /env.js. Aqui
+// o par é validado no servidor e a senha é trocada pela API admin (service
+// role), que nunca chega ao cliente.
+//
+// A prova de identidade é o refresh token: trocá-lo por uma sessão no provedor
+// exige que ele seja legítimo. O access token, quando ainda válido, precisa ser
+// do MESMO usuário — é o equivalente server-side do que o cliente Supabase
+// validava ao montar a sessão.
+func (s *PasswordService) ResetPasswordWithRecovery(ctx context.Context, accessToken, refreshToken, newPassword string) error {
+	if s.authService == nil || s.authService.supabaseAuth == nil {
+		return errors.New("authentication provider is not configured")
+	}
+	if strings.TrimSpace(refreshToken) == "" {
+		return ErrRecoverySessionInvalid
+	}
+	if err := auth.ValidatePasswordComplexity(newPassword); err != nil {
+		return err
+	}
+
+	session, err := s.authService.supabaseAuth.RefreshToken(ctx, refreshToken)
+	if err != nil || session == nil || session.UserID == "" {
+		logger.Info("auth password reset rejected", "event", "auth.password_reset_rejected", "reason", "refresh_exchange_failed")
+		return ErrRecoverySessionInvalid
+	}
+
+	// Access token expirado é normal (o link pode ter sido aberto um tempo
+	// depois): só comparamos o dono quando o provedor ainda o aceita.
+	if ownerID, ownerErr := s.authService.supabaseAuth.GetUser(ctx, accessToken); ownerErr == nil && ownerID != "" && ownerID != session.UserID {
+		logger.Info("auth password reset rejected", "event", "auth.password_reset_rejected", "reason", "token_owner_mismatch")
+		return ErrRecoverySessionInvalid
+	}
+
+	if err := s.authService.supabaseAuth.UpdateUserPassword(ctx, session.UserID, newPassword); err != nil {
+		return fmt.Errorf("failed to update password: %w", err)
+	}
+
+	// Senha nova derruba as sessões antigas (inclusive a de recuperação). Não
+	// falha o reset se a revogação não responder: a senha já mudou e o usuário
+	// não pode ver erro num fluxo que deu certo — o log guarda o rastro.
+	if err := s.authService.supabaseAuth.LogoutAll(ctx, session.AccessToken); err != nil {
+		logger.Error("auth password reset: failed to revoke sessions", "error", err, "account_id", session.UserID)
+	}
+
+	logger.Info("auth password reset",
+		"event", "auth.password_reset",
+		"account_id", session.UserID)
+
+	return nil
+}
+
 func (s *PasswordService) ChangePassword(ctx context.Context, accessToken, accountID, currentPwd, newPwd string) error {
 	if s.authService == nil || s.authService.supabaseAuth == nil {
 		return errors.New("authentication provider is not configured")
