@@ -445,7 +445,6 @@ func (c *RentalChargeConfig) AllocateIntermediationFunding(paymentID, chargeID, 
 		}
 		c.IntermediationPlan.AgencyRetainedFundedAmountCents += remaining
 		entry.AgencyRetainedCents = remaining
-		remaining = 0
 	}
 	entry.OutstandingAfterCents = c.IntermediationOutstandingCents()
 	c.IntermediationPlan.FundingEntries = append(c.IntermediationPlan.FundingEntries, entry)
