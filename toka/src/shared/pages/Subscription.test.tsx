@@ -79,6 +79,31 @@ describe("Assinatura e pagamento", () => {
     expect(screen.getByText(/seu período de teste está em andamento/)).toBeInTheDocument();
   });
 
+  it("conta os dias de teste em dias de calendário", async () => {
+    const end = new Date();
+    end.setDate(end.getDate() + 15);
+    end.setHours(23, 59, 59, 999);
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "TRIALING", plan: starter, subscription_id: "subs_t", trial_ends_at: end.toISOString(), dev_mode: true },
+    }));
+    render(<Subscription />);
+    // Fifteen days from today is 15, never 16: the trial ends at the last day's end.
+    expect(await screen.findByText(/Período de teste: 15 dias restantes/)).toBeInTheDocument();
+  });
+
+  it("mostra que o cancelamento está em andamento", async () => {
+    mocks.get.mockResolvedValue(active(pro, { leads: 10, properties: 3, users: 2 }));
+    let finish!: (value: unknown) => void;
+    mocks.cancel.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Pro");
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar renovação" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar cancelamento" }));
+    expect(await within(screen.getByRole("dialog")).findByRole("button", { name: "Cancelando…" })).toBeDisabled();
+    finish({ status: "CANCELLED", plan: pro, dev_mode: true });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("celebra a ativação destacando o que o plano libera", async () => {
     window.history.replaceState({}, "", "/assinatura?payment=returned");
     mocks.get.mockResolvedValue(active());

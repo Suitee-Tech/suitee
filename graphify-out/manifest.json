@@ -8150,8 +8150,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.tsx": {
-    "mtime": 1791069471.8671782,
-    "ast_hash": "556910e5c56e22d2140df0f0321c269d",
+    "mtime": 1791071009.4103475,
+    "ast_hash": "b42ceede9fd502c649ff068b560279cc",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/Can.tsx": {
@@ -16995,8 +16995,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {
-    "mtime": 1791069523.698607,
-    "ast_hash": "f2408b3e89317f144350c3d2960568b1",
+    "mtime": 1791071009.4114258,
+    "ast_hash": "abeb6c06eea01c54cfa76eaa982593dd",
     "semantic_hash": ""
   },
   "toka/src/shared/services/platformSubscription.service.ts": {
@@ -17025,8 +17025,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/subscription/CancelSubscriptionDialog.tsx": {
-    "mtime": 1791069444.0351083,
-    "ast_hash": "14e5c3ad31142e84671c3b525c508676",
+    "mtime": 1791071009.4108856,
+    "ast_hash": "54290d05a92de80c451ad314d12cd965",
     "semantic_hash": ""
   },
   "toka/src/shared/components/subscription/PlanCard.tsx": {
@@ -17037,6 +17037,16 @@
   "toka/.pay-beta.mjs": {
     "mtime": 1791069954.3943694,
     "ast_hash": "33a423fa1734dba748e918dea9392151",
+    "semantic_hash": ""
+  },
+  "toka/.cancel-beta.mjs": {
+    "mtime": 1791070955.079998,
+    "ast_hash": "f2f990f67805119caa33fc888d7994dd",
+    "semantic_hash": ""
+  },
+  "toka/.screen-beta.mjs": {
+    "mtime": 1791070686.7631848,
+    "ast_hash": "74a7a591c012d8f5e8147d49c2aa86e7",
     "semantic_hash": ""
   }
 }
