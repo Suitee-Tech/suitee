@@ -167,7 +167,7 @@ export function FinancialPlanRestricted() {
             <h4 id="financial-plan-restricted-title" className="font-bold text-foreground">
               Plano financeiro restrito
             </h4>
-            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-muted-foreground">
               <Lock className="size-3" /> Área financeira
             </span>
           </div>
@@ -527,7 +527,7 @@ function RentalChargeCalendarPreview({ plan, monthlyAmount }: { plan: RentalPreC
     <div className="rounded-2xl border border-border bg-muted/20 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Calendário de cobranças do contrato</p>
-        <span className="rounded-full bg-card px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+        <span className="rounded-full bg-card px-2 py-0.5 text-xs font-semibold text-muted-foreground">
           {months} mês(es) de calendário · {contractDays} dia(s) de contrato
         </span>
       </div>
@@ -550,7 +550,7 @@ function RentalChargeCalendarPreview({ plan, monthlyAmount }: { plan: RentalPreC
         />
       </div>
 
-      <ul className="mt-3 space-y-1 text-[11px] leading-relaxed text-muted-foreground">
+      <ul className="mt-3 space-y-1 text-xs leading-relaxed text-muted-foreground">
         <li>
           Pró-rata: <strong className="text-foreground">{first.days} de {first.daysInMonth} dia(s)</strong> do mês inicial
           {accumulated ? " — somado ao mês seguinte, que também entra proporcional se o contrato terminar dentro dele." : "."}
