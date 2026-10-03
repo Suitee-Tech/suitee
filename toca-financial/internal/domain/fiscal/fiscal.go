@@ -112,25 +112,30 @@ type Informe struct {
 	OwnerName     string        `json:"owner_name" bson:"owner_name"`
 	TotalGross    float64       `json:"total_gross" bson:"total_gross"`
 	TotalAdminFee float64       `json:"total_admin_fee" bson:"total_admin_fee"`
-	TotalNet      float64       `json:"total_net" bson:"total_net"`
-	Status        InformeStatus `json:"status" bson:"status"`
-	PDFURL        string        `json:"pdf_url,omitempty" bson:"pdf_url,omitempty"`
-	GeneratedAt   *time.Time    `json:"generated_at,omitempty" bson:"generated_at,omitempty"`
-	CreatedAt     time.Time     `json:"created_at" bson:"created_at"`
+	// TotalIntermediation soma a intermediação imobiliária retida dos
+	// repasses do ano (T-05): é a linha que explica o repasse menor do que o
+	// bruto, junto com a taxa de administração.
+	TotalIntermediation float64       `json:"total_intermediation" bson:"total_intermediation"`
+	TotalNet            float64       `json:"total_net" bson:"total_net"`
+	Status              InformeStatus `json:"status" bson:"status"`
+	PDFURL              string        `json:"pdf_url,omitempty" bson:"pdf_url,omitempty"`
+	GeneratedAt         *time.Time    `json:"generated_at,omitempty" bson:"generated_at,omitempty"`
+	CreatedAt           time.Time     `json:"created_at" bson:"created_at"`
 }
 
-func NewInforme(tenantID string, year int, ownerID, ownerName string, totalGross, totalAdminFee, totalNet float64) *Informe {
+func NewInforme(tenantID string, year int, ownerID, ownerName string, totalGross, totalAdminFee, totalIntermediation, totalNet float64) *Informe {
 	return &Informe{
-		ID:            uuid.New().String(),
-		TenantID:      tenantID,
-		Year:          year,
-		OwnerID:       ownerID,
-		OwnerName:     ownerName,
-		TotalGross:    totalGross,
-		TotalAdminFee: totalAdminFee,
-		TotalNet:      totalNet,
-		Status:        InformeStatusPending,
-		CreatedAt:     time.Now(),
+		ID:                  uuid.New().String(),
+		TenantID:            tenantID,
+		Year:                year,
+		OwnerID:             ownerID,
+		OwnerName:           ownerName,
+		TotalGross:          totalGross,
+		TotalAdminFee:       totalAdminFee,
+		TotalIntermediation: totalIntermediation,
+		TotalNet:            totalNet,
+		Status:              InformeStatusPending,
+		CreatedAt:           time.Now(),
 	}
 }
 

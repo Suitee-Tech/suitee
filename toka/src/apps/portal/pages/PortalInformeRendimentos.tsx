@@ -203,6 +203,10 @@ function InformeCard({ informe, downloading, onDownload }: InformeCardProps) {
         <dd className="text-right font-medium tabular-nums text-foreground">{formatCurrencyBRL(informe.total_gross)}</dd>
         <dt className="text-muted-foreground">Taxa de administração</dt>
         <dd className="text-right font-medium tabular-nums text-foreground">{formatCurrencyBRL(informe.total_admin_fee)}</dd>
+        {/* T-05: linha de intermediação imobiliária — explica o repasse menor
+            que o bruto junto com a taxa de administração. */}
+        <dt className="text-muted-foreground">Intermediação imobiliária</dt>
+        <dd className="text-right font-medium tabular-nums text-foreground">{formatCurrencyBRL(informe.total_intermediation)}</dd>
       </dl>
 
       <button

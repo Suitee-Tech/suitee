@@ -80,6 +80,11 @@ func RenderInformePDF(inf *fiscal.Informe) ([]byte, error) {
 
 	row("Aluguel Bruto Recebido", inf.TotalGross, false)
 	row("Taxa de Administração", inf.TotalAdminFee, true)
+	// T-05: linha de intermediação imobiliária — a comissão retida dos
+	// repasses explica, junto com a taxa de administração, o líquido menor
+	// que o bruto. Aparece mesmo zerada para que o documento feche a
+	// equação em qualquer ano (inclusive informes antigos).
+	row("Intermediação Imobiliária", inf.TotalIntermediation, true)
 
 	pdf.Ln(2)
 	pdf.SetDrawColor(31, 41, 55)
