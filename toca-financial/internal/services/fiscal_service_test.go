@@ -301,6 +301,14 @@ func newDimobEnv(t *testing.T) *dimobEnv {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		// Replica a exigência do middleware global do toca-core: sem
+		// X-Tenant-Id a chamada interna responde 401 (regressão do download
+		// 400 da DIMOB no beta — o cliente não enviava o header).
+		if r.Header.Get("X-Tenant-Id") == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"message":"missing X-Tenant-Id"}`))
+			return
+		}
 		id := strings.TrimPrefix(r.URL.Path, "/api/v1/core/internal/properties/")
 		if id == "missing" {
 			w.WriteHeader(http.StatusNotFound)
