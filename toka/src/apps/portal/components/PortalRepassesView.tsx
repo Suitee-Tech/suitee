@@ -289,9 +289,24 @@ function TransferCard({ transfer, downloading, onDownload }: TransferCardProps) 
       <dl className="grid grid-cols-2 gap-2 text-caption mb-4">
         <BreakdownRow label="Aluguel bruto" value={transfer.gross_rent} positive />
         <BreakdownRow label={`Taxa adm (${transfer.admin_fee_percent.toFixed(1)}%)`} value={-transfer.admin_fee_amount} />
+        {intermediationAmount(transfer) > 0 && (
+          <BreakdownRow label="Intermediação (comissão do 1º aluguel)" value={-intermediationAmount(transfer)} />
+        )}
         {transfer.maintenance_deductions > 0 && <BreakdownRow label="Manutenções" value={-transfer.maintenance_deductions} />}
         {transfer.other_deductions > 0 && <BreakdownRow label="Outras deduções" value={-transfer.other_deductions} />}
       </dl>
+
+      {/* Sem esta nota o proprietário via "aluguel − taxa adm" e não fechava com
+          o valor líquido: a comissão do primeiro aluguel é diluída nos
+          primeiros meses e sai do próprio aluguel. */}
+      {intermediationAmount(transfer) > 0 && (
+        <p className="text-caption text-muted-foreground mb-4">
+          A intermediação é descontada do próprio aluguel nos primeiros meses da locação
+          {intermediationCommissionFunded(transfer) > 0
+            ? `; ${formatCurrencyBRL(intermediationCommissionFunded(transfer))} foram para comissões de corretores.`
+            : "."}
+        </p>
+      )}
 
       <div className="space-y-2">
         <button
@@ -320,6 +335,15 @@ function TransferCard({ transfer, downloading, onDownload }: TransferCardProps) 
       </div>
     </div>
   );
+}
+
+/** Intermediação descontada neste repasse (0 quando não se aplica). */
+function intermediationAmount(transfer: PortalTransfer): number {
+  return (transfer.economic_breakdown?.intermediation_revenue_cents ?? 0) / 100;
+}
+
+function intermediationCommissionFunded(transfer: PortalTransfer): number {
+  return (transfer.economic_breakdown?.commission_funded_cents ?? 0) / 100;
 }
 
 function BreakdownRow({ label, value, positive }: { label: string; value: number; positive?: boolean }) {

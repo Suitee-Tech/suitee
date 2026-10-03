@@ -255,7 +255,12 @@ func SetupRouter(
 	commissionRulesService := service.NewCommissionRulesService(commissionRulesRepo)
 	commissionRulesHandler := NewCommissionRulesHandler(commissionRulesService)
 
-	ownerStatementService := service.NewOwnerStatementService(transferRepo, managedBillRepo, journalRepo).WithContractLookup(clients.NewDealClient())
+	// O saldo de intermediação do demonstrativo vem do plano-base congelado da
+	// locação (rentalConfigRepo): é o que explica por quanto tempo o repasse do
+	// proprietário ainda fica menor.
+	ownerStatementService := service.NewOwnerStatementService(transferRepo, managedBillRepo, journalRepo).
+		WithContractLookup(clients.NewDealClient()).
+		WithIntermediationLookup(rentalConfigRepo)
 	ownerStatementHandler := NewOwnerStatementHandler(ownerStatementService, crossRepo)
 
 	// Financial preview engine — read-only, projeta o ciclo financeiro
