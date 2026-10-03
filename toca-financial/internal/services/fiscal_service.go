@@ -370,14 +370,7 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 		return nil, fmt.Errorf("fonte de repasses indisponível para gerar informes")
 	}
 
-	// Agrega os repasses do ano por proprietário.
-	type ownerAgg struct {
-		gross          float64
-		adminFee       float64
-		intermediation float64
-		net            float64
-	}
-	byOwner := map[string]*ownerAgg{}
+	byOwner := map[string]*informeOwnerAgg{}
 	for month := 1; month <= 12; month++ {
 		referenceMonth := fmt.Sprintf("%d-%02d", year, month)
 		monthTransfers, err := s.listTransfersForMonth(ctx, tenantID, referenceMonth)
@@ -390,7 +383,7 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 			}
 			agg := byOwner[tr.OwnerID]
 			if agg == nil {
-				agg = &ownerAgg{}
+				agg = &informeOwnerAgg{}
 				byOwner[tr.OwnerID] = agg
 			}
 			agg.gross += tr.GrossRent
@@ -399,9 +392,32 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 			// T-05: a intermediação imobiliária retida no repasse (comissão
 			// já descontada da base do proprietário) entra como linha própria
 			// do informe anual — a mesma leitura do demonstrativo mensal.
+			intermediation := 0.0
+			saleRevenue := 0.0
 			if tr.EconomicBreakdown != nil {
-				agg.intermediation += float64(tr.EconomicBreakdown.IntermediationRevenueCents) / 100
+				intermediation = float64(tr.EconomicBreakdown.IntermediationRevenueCents) / 100
+				// Em venda o campo de intermediação vem zerado: a comissão da
+				// imobiliária é a receita da agência no negócio.
+				saleRevenue = float64(tr.EconomicBreakdown.AgencyRevenueCents) / 100
 			}
+			agg.intermediation += intermediation
+
+			if transferFlow(tr) == "sale" {
+				agg.saleGross += tr.GrossRent
+				agg.saleNet += tr.NetAmount
+				if intermediation > 0 {
+					agg.saleIntermed += intermediation
+				} else {
+					agg.saleIntermed += saleRevenue
+				}
+				agg.saleCount++
+				continue
+			}
+			agg.rentalGross += tr.GrossRent
+			agg.rentalAdminFee += tr.AdminFeeAmount
+			agg.rentalIntermed += intermediation
+			agg.rentalNet += tr.NetAmount
+			agg.rentalCount++
 		}
 	}
 
@@ -439,6 +455,7 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 			inf.TotalAdminFee = agg.adminFee
 			inf.TotalIntermediation = agg.intermediation
 			inf.TotalNet = agg.net
+			applyFlowBreakdown(inf, agg)
 			inf.Status = fiscal.InformeStatusReady
 			inf.GeneratedAt = &now
 			if err := s.repo.UpdateInforme(ctx, inf); err != nil {
@@ -449,6 +466,7 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 		}
 
 		inf := fiscal.NewInforme(tenantID, year, ownerID, ownerName, agg.gross, agg.adminFee, agg.intermediation, agg.net)
+		applyFlowBreakdown(inf, agg)
 		inf.Status = fiscal.InformeStatusReady
 		inf.GeneratedAt = &now
 		if err := s.repo.CreateInforme(ctx, inf); err != nil {
@@ -462,6 +480,59 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 	_ = s.repo.SaveReport(ctx, history)
 
 	return out, nil
+}
+
+// informeOwnerAgg agrega os repasses do ano de um proprietário, separando
+// locação (renda tributável do proprietário) de venda (ganho de capital, com a
+// comissão de intermediação retida pela imobiliária).
+type informeOwnerAgg struct {
+	gross          float64
+	adminFee       float64
+	intermediation float64
+	net            float64
+	rentalGross    float64
+	rentalAdminFee float64
+	rentalIntermed float64
+	rentalNet      float64
+	rentalCount    int
+	saleGross      float64
+	saleIntermed   float64
+	saleNet        float64
+	saleCount      int
+}
+
+// applyFlowBreakdown copia os totais por fluxo para o informe.
+func applyFlowBreakdown(inf *fiscal.Informe, agg *informeOwnerAgg) {
+	if inf == nil || agg == nil {
+		return
+	}
+	inf.RentalGross = agg.rentalGross
+	inf.RentalAdminFee = agg.rentalAdminFee
+	inf.RentalIntermediation = agg.rentalIntermed
+	inf.RentalNet = agg.rentalNet
+	inf.RentalCount = agg.rentalCount
+	inf.SaleGross = agg.saleGross
+	inf.SaleIntermediation = agg.saleIntermed
+	inf.SaleNet = agg.saleNet
+	inf.SaleCount = agg.saleCount
+}
+
+// transferFlow classifica o repasse em locação ("rent") ou venda ("sale").
+// O SettlementType é a fonte primária; o fluxo do detalhamento econômico
+// cobre linhas antigas gravadas antes do campo.
+func transferFlow(tr *transfer.OwnerTransfer) string {
+	if tr == nil {
+		return "rent"
+	}
+	if flow := strings.ToLower(strings.TrimSpace(tr.SettlementType)); flow != "" {
+		return flow
+	}
+	if tr.EconomicBreakdown != nil {
+		if flow := strings.ToLower(strings.TrimSpace(tr.EconomicBreakdown.Flow)); flow != "" {
+			return flow
+		}
+	}
+	return "rent"
 }
 
 // resolveOwnerName devolve o nome de exibição do proprietário via CRM.

@@ -217,6 +217,73 @@ describe('Gestão de relatórios fiscais', () => {
     await waitFor(() => expect(screen.queryByText('DIMOB 2026')).not.toBeInTheDocument());
   });
 
+  it('separa locação e venda na tabela de informes e mostra a intermediação de venda', async () => {
+    vi.mocked(fiscalService.listInformes).mockResolvedValue({
+      data: [
+        {
+          id: 'i1',
+          year: 2026,
+          owner_id: 'lead-1',
+          owner_name: 'Karina Motta',
+          total_gross: 1402800,
+          total_admin_fee: 280,
+          total_intermediation: 84361.28,
+          total_net: 1318158.72,
+          rental_gross: 2800,
+          rental_admin_fee: 280,
+          rental_intermediation: 361.28,
+          rental_net: 2158.72,
+          rental_count: 1,
+          sale_gross: 1400000,
+          sale_intermediation: 84000,
+          sale_net: 1316000,
+          sale_count: 1,
+          status: 'READY',
+          created_at: '2026-10-03T12:00:00Z',
+          tenant_id: 'tenant-1',
+        },
+      ],
+    } as never);
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText('Karina Motta')).toBeInTheDocument());
+
+    const row = screen.getByText('Karina Motta').closest('tr')!;
+    // Locação (bruto) e venda aparecem separadas — nada de 1,4 mi como rendimento de locação.
+    expect(row).toHaveTextContent('R$ 2.800,00');
+    expect(row).toHaveTextContent('R$ 1.400.000,00');
+    // Intermediação = locação + venda (361,28 + 84.000).
+    expect(row).toHaveTextContent('R$ 84.361,28');
+    expect(row).toHaveTextContent('R$ 1.318.158,72');
+  });
+
+  it('usa os totais legados quando o informe não tem separação por fluxo', async () => {
+    vi.mocked(fiscalService.listInformes).mockResolvedValue({
+      data: [
+        {
+          id: 'i2',
+          year: 2026,
+          owner_id: 'lead-2',
+          owner_name: 'Ayla Mizuke',
+          total_gross: 5509.69,
+          total_admin_fee: 550.97,
+          total_intermediation: 0,
+          total_net: 2158.72,
+          status: 'READY',
+          created_at: '2026-10-03T12:00:00Z',
+          tenant_id: 'tenant-1',
+        },
+      ],
+    } as never);
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText('Ayla Mizuke')).toBeInTheDocument());
+    const row = screen.getByText('Ayla Mizuke').closest('tr')!;
+    expect(row).toHaveTextContent('R$ 5.509,69');
+    // Sem separação gravada, a coluna de vendas fica vazia.
+    expect(row).toHaveTextContent('—');
+  });
+
   it('lista os informes com PDF por proprietário e abre o arquivo', async () => {
     const user = userEvent.setup();
     vi.mocked(fiscalService.listInformes).mockResolvedValue({

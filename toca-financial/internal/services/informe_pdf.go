@@ -78,13 +78,47 @@ func RenderInformePDF(inf *fiscal.Informe) ([]byte, error) {
 		pdf.CellFormat(0, 7, text, "", 1, "R", false, 0, "")
 	}
 
-	row("Aluguel Bruto Recebido", inf.TotalGross, false)
-	row("Taxa de Administração", inf.TotalAdminFee, true)
-	// T-05: linha de intermediação imobiliária — a comissão retida dos
-	// repasses explica, junto com a taxa de administração, o líquido menor
-	// que o bruto. Aparece mesmo zerada para que o documento feche a
-	// equação em qualquer ano (inclusive informes antigos).
-	row("Intermediação Imobiliária", inf.TotalIntermediation, true)
+	section := func(title string) {
+		pdf.Ln(2)
+		pdf.SetFont("Arial", "B", 11)
+		pdf.SetTextColor(100, 116, 139) // slate-500
+		pdf.CellFormat(0, 7, title, "", 1, "L", false, 0, "")
+	}
+
+	// T-06: locação e venda têm naturezas distintas na declaração do
+	// proprietário — renda de aluguel (tributável no ajuste/carnê-leão) e
+	// ganho de capital (GCAP). O documento separa os fluxos para não somar
+	// repasse de venda ao rendimento de locação.
+	hasRental := inf.RentalCount > 0 || inf.RentalGross > 0
+	hasSale := inf.SaleCount > 0 || inf.SaleGross > 0
+
+	if hasRental || hasSale {
+		if hasRental {
+			section("Rendimentos de Locação")
+			row("Aluguel Bruto Recebido", inf.RentalGross, false)
+			// T-05: linha de intermediação imobiliária — a comissão retida dos
+			// repasses explica, junto com a taxa de administração, o líquido
+			// menor que o bruto. Aparece mesmo zerada para fechar a equação.
+			row("Taxa de Administração", inf.RentalAdminFee, true)
+			row("Intermediação de Locação", inf.RentalIntermediation, true)
+			row("Líquido de Locação", inf.RentalNet, false)
+		}
+		if hasSale {
+			section("Vendas do Ano (repasse ao proprietário)")
+			row("Valor das Vendas", inf.SaleGross, false)
+			row("Comissão de Intermediação de Venda", inf.SaleIntermediation, true)
+			row("Líquido das Vendas", inf.SaleNet, false)
+			pdf.Ln(1)
+			pdf.SetFont("Arial", "I", 8)
+			pdf.SetTextColor(148, 163, 184)
+			pdf.MultiCell(0, 4, "O valor das vendas é repasse de capital (ganho de capital — GCAP), não rendimento de locação. A comissão de intermediação é receita da imobiliária retida do repasse.", "", "L", false)
+		}
+	} else {
+		// Informes antigos (sem separação por fluxo gravada).
+		row("Aluguel Bruto Recebido", inf.TotalGross, false)
+		row("Taxa de Administração", inf.TotalAdminFee, true)
+		row("Intermediação Imobiliária", inf.TotalIntermediation, true)
+	}
 
 	pdf.Ln(2)
 	pdf.SetDrawColor(31, 41, 55)
@@ -94,14 +128,14 @@ func RenderInformePDF(inf *fiscal.Informe) ([]byte, error) {
 
 	pdf.SetFont("Arial", "B", 13)
 	pdf.SetTextColor(15, 118, 110) // teal-700
-	pdf.CellFormat(120, 9, "Valor Líquido Repassado", "", 0, "L", false, 0, "")
+	pdf.CellFormat(120, 9, "Valor Líquido Repassado no Ano", "", 0, "L", false, 0, "")
 	pdf.CellFormat(0, 9, formatBRL(inf.TotalNet), "", 1, "R", false, 0, "")
 
 	// Footer fixed at the bottom.
 	pdf.SetY(-30)
 	pdf.SetFont("Arial", "I", 8)
 	pdf.SetTextColor(148, 163, 184) // slate-400
-	pdf.MultiCell(0, 4, "Documento informativo dos rendimentos de locação administrados no período. Confira os valores com seu contador antes de utilizá-los na declaração de Imposto de Renda.", "", "L", false)
+	pdf.MultiCell(0, 4, "Documento informativo dos valores administrados no período, separados por locação e venda. Rendimentos de locação entram na declaração de ajuste; o valor das vendas é repasse de capital (GCAP). Confira os valores com seu contador antes de utilizá-los.", "", "L", false)
 	pdf.CellFormat(0, 4, fmt.Sprintf("Informe ID: %s", inf.ID), "", 1, "L", false, 0, "")
 
 	var buf bytes.Buffer
