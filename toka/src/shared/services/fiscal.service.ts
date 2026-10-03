@@ -118,6 +118,19 @@ class FiscalService {
     });
     return response.data;
   }
+
+  /**
+   * Baixa um arquivo fiscal pelo path relativo à API (/fiscal/...).
+   * A requisição passa pelo cliente autenticado (Bearer) — um window.open
+   * não envia o header e o gateway respondia 401.
+   */
+  async downloadFile(path: string) {
+    const response = await api.get<Blob>(path, {
+      responseType: "blob",
+      transformResponse: [(data) => data],
+    });
+    return response;
+  }
 }
 
 export const fiscalService = new FiscalService();
