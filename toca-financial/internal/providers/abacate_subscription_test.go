@@ -65,6 +65,37 @@ func TestAbacateSubscriptionMissingResourceIsAbsenceNotOutage(t *testing.T) {
 	require.ErrorIs(t, err, ps.ErrUnavailable)
 	require.NotErrorIs(t, err, ps.ErrNotFound)
 }
+func TestAbacateSubscriptionCancelAcceptsProviderLag(t *testing.T) {
+	// The provider's reads lag behind its writes: a cancelled subscription may
+	// still read as ACTIVE right after the cancel. That must not report failure.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_, _ = w.Write([]byte(`{"success":true,"data":{"id":"subs_1","status":"CANCELLED","devMode":true}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":{"id":"subs_1","status":"ACTIVE","devMode":true}}`))
+	}))
+	defer server.Close()
+	p := NewAbacateSubscriptionProvider("secret-test", true)
+	p.BaseURL = server.URL
+	require.NoError(t, p.Cancel(context.Background(), "subs_1"))
+
+	// A cancel that stayed active everywhere is still a conflict.
+	stale := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"data":{"id":"subs_1","status":"ACTIVE","devMode":true}}`))
+	}))
+	defer stale.Close()
+	p.BaseURL = stale.URL
+	require.ErrorIs(t, p.Cancel(context.Background(), "subs_1"), ps.ErrConflict)
+
+	// Production subscriptions are never cancelled through a sandbox client.
+	prod := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"data":{"id":"subs_1","status":"ACTIVE","devMode":false}}`))
+	}))
+	defer prod.Close()
+	p.BaseURL = prod.URL
+	require.ErrorIs(t, p.Cancel(context.Background(), "subs_1"), ps.ErrConflict)
+}
 func TestAbacateSubscriptionErrorsAreSanitizedAndLinksRestricted(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)

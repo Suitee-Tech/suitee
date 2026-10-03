@@ -303,6 +303,25 @@ func TestPlatformSubscriptionRejectsUnpaidWrongModeAndRollsBack(t *testing.T) {
 		require.Equal(t, "PENDING", r.states["tenant-a"].Status)
 	}
 }
+func TestPlatformSubscriptionKeepsLocalCancellationReason(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	at := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)))
+	_, err = s.Cancel(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Equal(t, "requested_by_admin", r.states["tenant-a"].CancellationReason)
+	// The provider's own cancelled event carries no reason; it must not erase
+	// the reason recorded when the administrator asked for the cancellation.
+	cancelled := paidSubscriptionEvent("cancelled", "subscription.cancelled", "", x.Checkout.Plan, at.Add(time.Hour))
+	cancelled.Data.Subscription.CancelledAt = &at
+	require.NoError(t, s.HandleEvent(ctx, cancelled))
+	require.Equal(t, "CANCELLED", r.states["tenant-a"].Status)
+	require.Equal(t, "requested_by_admin", r.states["tenant-a"].CancellationReason)
+}
+
 func TestPlatformSubscriptionPlanChangeFailureKeepsRecoverableIntentAndDowngradeChecksUsage(t *testing.T) {
 	s, r, p := subscriptionFixture()
 	plan, _ := FindPlatformPlanCycle("pro", "MONTHLY")

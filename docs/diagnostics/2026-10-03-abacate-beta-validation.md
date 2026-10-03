@@ -38,6 +38,12 @@ O mesmo levantamento mostrou que a AbacatePay **não repete 4xx**: só 5xx, time
 
 Correções aplicadas: `APPROVED` e `PAID` são aceitos como cobrança capturada (`paidPaymentStatus`); conflito no webhook passa a responder 503, mantendo a reentrega disponível, porque a deduplicação por `id` de evento torna a repetição inofensiva. `ErrNotFound` continua respondendo 200: evento de outro produto da conta não é nosso.
 
+## Terceiro achado: cancelamento reportado como erro
+
+A jornada paga em beta ativou a assinatura pelo webhook real e registrou o pagamento. O cancelamento, porém, respondeu 409 embora o provedor já tivesse cancelado: `Cancel` exigia que a leitura seguinte já mostrasse `CANCELLED`, e as leituras do provedor ficam atrás das escritas — o endpoint de listagem mostrou uma assinatura cancelada como ativa. O administrador via erro em uma operação que havia funcionado.
+
+Agora a resposta do cancelamento é a confirmação primária, e a releitura serve apenas de fallback; os testes cobrem leitura defasada, cancelamento realmente ineficaz e assinatura de produção em cliente de sandbox. O motivo local (`requested_by_admin`) também deixa de ser apagado pelo evento do provedor, que vem sem motivo.
+
 ## Limite conhecido desta entrega
 
 Um evento perdido por 4xx não volta: a ativação depende do webhook e não há reconciliação ativa consultando o provedor. Com o conflito agora retentável, a janela de recuperação passa a ser a política de reentrega do provedor. Implementar reconciliação sob demanda (consultar assinatura por `externalId` ao atualizar a página) é o próximo passo natural, mas exige decidir como registrar um pagamento sem o `id` de cobrança do evento — por isso não entrou agora.
