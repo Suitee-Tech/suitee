@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -18,6 +19,7 @@ import (
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-financial/docs"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 	swaggerFiles "github.com/swaggo/files"
@@ -107,6 +109,12 @@ func SetupRouter(
 		WithEventBus(eventBus).
 		WithInvoiceReservations(invRepo)
 	chargeService.SetPaymentJournal(journalService)
+	// P1-05: provedor de pagamentos por ambiente. "sandbox" liga o link
+	// determinístico (testes/staging); vazio mantém o endpoint de link
+	// respondendo "não configurado" até o gateway real ser escolhido.
+	if os.Getenv("PAYMENT_PROVIDER") == "sandbox" {
+		chargeService.WithPaymentProvider(providers.NewSandboxPaymentProvider())
+	}
 	invService := service.NewInvoiceService(invRepo, eventBus).
 		WithPaymentApplication(chargeService).
 		WithDB(pgDB)
@@ -141,7 +149,8 @@ func SetupRouter(
 	// WithCrmClient resolve o nome do proprietário.
 	fiscalService := service.NewFiscalService(fiscalRepo).
 		WithTransferLister(transferRepo).
-		WithCrmClient(clients.NewCrmClient())
+		WithCrmClient(clients.NewCrmClient()).
+		WithNfseProvider(providers.NewSandboxNfseProvider())
 	fiscalHandler := NewFiscalHandler(fiscalService)
 
 	// WithEventBus habilita publicação de transfer.processed (#461) —
@@ -320,6 +329,10 @@ func SetupRouter(
 	internalFinancial.Use(pkgmw.RequestTimeout(15 * time.Second))
 	{
 		internalFinancial.GET("/deals/:id/charges", chargeHandler.ListInternalCharges)
+		// T-01: guard server-side do plano SALE pré-contrato — o toca-deal
+		// consulta antes de gerar/enviar contrato de venda; sem draft ativo o
+		// envio é recusado (o contract.signed nunca fabrica fallback à vista).
+		internalFinancial.GET("/deals/:id/sale-plan-readiness", saleBillingPlanHandler.SalePlanReadiness)
 		// Reparo operacional (F4 do financeiro de locação): re-deriva alocações
 		// de uma cobrança quitada antes do plano de intermediação existir.
 		// Credencial de serviço com allowlist de tenant ou JWT com finance:write.
@@ -491,6 +504,9 @@ func SetupRouter(
 		charges.POST("/:id/pay", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Pay)
 		charges.POST("/:id/notify", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Notify)
 		charges.POST("/:id/reconcile-manual", auth.RequirePermission(permissionProvider, "finance:write"), chargeHandler.ReconcileManual)
+		// P1-05: link de cobrança via provedor de pagamentos (sandbox por
+		// PAYMENT_PROVIDER; 409 enquanto o gateway real não for escolhido).
+		charges.POST("/:id/payment-link", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.GeneratePaymentLink)
 		// Read-only: o painel só oferece o botão de reparo quando há o que
 		// reparar (plano congelado com saldo + pagamento sem a intermediação).
 		charges.GET("/:id/repair-rental-allocations/eligibility", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.CheckRepairRentalAllocations)

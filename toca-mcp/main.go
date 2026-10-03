@@ -25,6 +25,7 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/tracing"
+	"toca-mcp/internal/helpcorpus"
 )
 
 type contextKey string
@@ -2094,6 +2095,15 @@ func main() {
 	// para que ferramentas adicionadas depois também sejam cobertas. Quando o
 	// cliente reporta "timeout waiting for SSE response", há duas causas
 	// possíveis e indistinguíveis sem log: a ferramenta não rodou, ou rodou e a
+	// Central de Ajuda (docs/help-center) como tools locais para a Suitee IA.
+	// Registra ANTES da instrumentação para seguirem o mesmo caminho das demais.
+	if corpus, err := helpcorpus.Load(helpCorpusDir()); err != nil {
+		logger.Error("Central de Ajuda indisponível — search_help/get_help_topic vão falhar", "error", err)
+	} else {
+		registerHelpTools(s, corpus)
+		logger.Info("Central de Ajuda carregada", "topicos", len(corpus.Topics))
+	}
+
 	// resposta não voltou pelo stream SSE.
 	ferramentasRegistradas := s.ListTools()
 	logger.Info("instrumentando ferramentas", "total", len(ferramentasRegistradas))
@@ -2148,6 +2158,68 @@ func jwksURLFromEnv() string {
 		return ""
 	}
 	return base + "/auth/v1/.well-known/jwks.json"
+}
+
+// helpCorpusDir devolve o diretório do corpus da Central de Ajuda
+// (docs/help-center). Em produção o Dockerfile copia o corpus para
+// /help-corpus; HELP_CORPUS_DIR permite override local.
+func helpCorpusDir() string {
+	if dir := strings.TrimSpace(os.Getenv("HELP_CORPUS_DIR")); dir != "" {
+		return dir
+	}
+	return "/help-corpus"
+}
+
+// registerHelpTools expõe a Central de Ajuda como tools MCP locais (sem
+// gateway): search_help ranqueia os tópicos e get_help_topic devolve o
+// markdown completo. A IA usa essas tools para responder dúvidas de uso com o
+// MESMO conteúdo da página /ajuda do aplicativo.
+func registerHelpTools(s *server.MCPServer, corpus *helpcorpus.Corpus) {
+	s.AddTool(toolWithMeta(mcp.NewTool("search_help",
+		mcp.WithDescription("Search the Suitee help center (usage documentation) for topics about how to use the platform. Use it when the user asks how to do something in the app (e.g. how to create a lead, register a payment, generate DIMOB, configure the lead roulette). Returns matching topics with id, title and summary."),
+		mcp.WithString("query", mcp.Required(), mcp.Description("Search terms in Portuguese (e.g. 'como registrar recebimento', 'gerar DIMOB', 'roleta de leads')")),
+		mcp.WithNumber("limit", mcp.Description("Maximum number of topics to return (default 5)")),
+	), "help", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if corpus == nil {
+			return mcp.NewToolResultError("central de ajuda indisponível neste ambiente"), nil
+		}
+		args := request.Params.Arguments.(map[string]interface{})
+		query, _ := args["query"].(string)
+		limit, _ := args["limit"].(float64)
+		if limit <= 0 {
+			limit = 5
+		}
+		if limit > 10 {
+			limit = 10
+		}
+		hits := corpus.Search(query, int(limit))
+		if len(hits) == 0 {
+			return mcp.NewToolResultError("nenhum tópico da central de ajuda encontrado para: " + query), nil
+		}
+		var sb strings.Builder
+		sb.WriteString("Tópicos encontrados na Central de Ajuda:\n")
+		for _, h := range hits {
+			sb.WriteString(fmt.Sprintf("\n- id: %s\n  título: %s\n  resumo: %s\n", h.Topic.ID, h.Topic.Title, h.Topic.Summary))
+		}
+		sb.WriteString("\nPara responder, chame get_help_topic com o id do tópico mais relevante.")
+		return mcp.NewToolResultText(sb.String()), nil
+	})
+
+	s.AddTool(toolWithMeta(mcp.NewTool("get_help_topic",
+		mcp.WithDescription("Return the full help center topic (markdown) by topic id. Use after search_help to get the complete step-by-step instructions for the user's question."),
+		mcp.WithString("topic_id", mcp.Required(), mcp.Description("Topic id returned by search_help (e.g. 'leads', 'financeiro', 'fiscal')")),
+	), "help", "user", true, false), func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		if corpus == nil {
+			return mcp.NewToolResultError("central de ajuda indisponível neste ambiente"), nil
+		}
+		args := request.Params.Arguments.(map[string]interface{})
+		id, _ := args["topic_id"].(string)
+		topic, ok := corpus.Topic(strings.TrimSpace(id))
+		if !ok {
+			return mcp.NewToolResultError(fmt.Sprintf("tópico desconhecido: %q — use search_help para localizar o id", id)), nil
+		}
+		return mcp.NewToolResultText(fmt.Sprintf("# %s\n\n%s", topic.Title, topic.Body)), nil
+	})
 }
 
 // mcpServerHooks devolve os hooks de produção do servidor MCP. O único hook é a

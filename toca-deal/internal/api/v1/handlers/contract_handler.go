@@ -71,6 +71,10 @@ func respondContractCreateError(c *gin.Context, err error) {
 		response.Unauthorized(c, err.Error())
 	case err.Error() == "deal not found":
 		response.NotFound(c, err.Error())
+	case errors.Is(err, service.ErrSalePlanNotReady):
+		// T-01: guard server-side do plano financeiro — mensagem operacional
+		// direta (mesmo gate que a esteira aplica no frontend).
+		response.UnprocessableEntity(c, err.Error())
 	case contract.IsValidationError(err):
 		response.ValidationError(c, err.Error())
 	default:
@@ -375,6 +379,10 @@ func (h *ContractHandler) SendForSignature(c *gin.Context) {
 		switch {
 		case err.Error() == "contract not found":
 			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrSalePlanNotReady):
+			// T-01: venda sem plano de recebimento ativo/compatível não sai
+			// para assinatura (o contract.signed não fabrica fallback).
+			response.UnprocessableEntity(c, err.Error())
 		case errors.Is(err, service.ErrContractLockedForSignature), errors.Is(err, contract.ErrConcurrentModification):
 			response.Conflict(c, err.Error())
 		default:

@@ -8,6 +8,7 @@ import (
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
 )
 
 // fiscalRepoStub é um FiscalRepository de teste. GetDimobByYear devolve um
@@ -25,6 +26,7 @@ type fiscalRepoStub struct {
 	listNfseStatus     string
 	listNfseMonth      string
 	reportByID         *fiscal.ReportHistory
+	savedReport        *fiscal.ReportHistory
 	reportLookupTenant string
 	reportLookupID     string
 
@@ -104,7 +106,10 @@ func (f *fiscalRepoStub) GetCalendar(ctx context.Context, tenantID string, year 
 func (f *fiscalRepoStub) AddReportHistory(ctx context.Context, h *fiscal.ReportHistory) error {
 	return nil
 }
-func (f *fiscalRepoStub) SaveReport(ctx context.Context, h *fiscal.ReportHistory) error { return nil }
+func (f *fiscalRepoStub) SaveReport(ctx context.Context, h *fiscal.ReportHistory) error {
+	f.savedReport = h
+	return nil
+}
 func (f *fiscalRepoStub) ListReportHistory(ctx context.Context, tenantID string, limit, offset int64) ([]*fiscal.ReportHistory, int64, error) {
 	return nil, 0, nil
 }
@@ -541,7 +546,7 @@ func TestGenerateInformes_SkipsCancelled(t *testing.T) {
 
 func TestGenerateInformes_RegenUpdatesExisting(t *testing.T) {
 	// owner-1 já tem informe no ano — regerar atualiza, não duplica.
-	prior := fiscal.NewInforme("tenant-1", 2025, "owner-1", "Maria", 1, 1, 1)
+	prior := fiscal.NewInforme("tenant-1", 2025, "owner-1", "Maria", 1, 1, 1, 1)
 	repo := &fiscalRepoStub{existingInformes: []*fiscal.Informe{prior}}
 	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
 		"2025-07": {
@@ -587,5 +592,145 @@ func TestGenerateInformes_NoTransfers(t *testing.T) {
 	}
 	if len(informes) != 0 {
 		t.Errorf("sem repasses não deveria gerar informes, veio %d", len(informes))
+	}
+}
+
+func TestGenerateInformes_AggregatesIntermediation(t *testing.T) {
+	// T-05: a linha de intermediação imobiliária do informe anual soma a
+	// comissão retida do EconomicBreakdown (centavos) dos repasses do ano.
+	repo := &fiscalRepoStub{}
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-03": {
+			{
+				OwnerID: "owner-1", GrossRent: 3000, AdminFeeAmount: 300, NetAmount: 2200,
+				Status: transfer.StatusProcessed,
+				EconomicBreakdown: &transfer.EconomicBreakdown{
+					IntermediationRevenueCents: 50000, // R$ 500,00
+				},
+			},
+		},
+		"2025-08": {
+			{
+				OwnerID: "owner-1", GrossRent: 2000, AdminFeeAmount: 200, NetAmount: 1750,
+				Status: transfer.StatusProcessed,
+				EconomicBreakdown: &transfer.EconomicBreakdown{
+					IntermediationRevenueCents: 5000, // R$ 50,00
+				},
+			},
+		},
+	}}
+	svc := NewFiscalService(repo).WithTransferLister(transfers)
+
+	informes, err := svc.GenerateInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("GenerateInformes: %v", err)
+	}
+	if len(informes) != 1 {
+		t.Fatalf("esperava 1 informe, veio %d", len(informes))
+	}
+	if informes[0].TotalIntermediation != 550 {
+		t.Errorf("intermediação agregada = %v, want 550", informes[0].TotalIntermediation)
+	}
+	if informes[0].TotalNet != 3950 {
+		t.Errorf("net = %v, want 3950", informes[0].TotalNet)
+	}
+}
+
+func TestGenerateInformes_IntermediationWithoutBreakdownIsZero(t *testing.T) {
+	// Repasses legados sem EconomicBreakdown não inventam intermediação.
+	repo := &fiscalRepoStub{}
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-05": {
+			{OwnerID: "owner-1", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, Status: transfer.StatusProcessed},
+		},
+	}}
+	svc := NewFiscalService(repo).WithTransferLister(transfers)
+
+	informes, err := svc.GenerateInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("GenerateInformes: %v", err)
+	}
+	if len(informes) != 1 {
+		t.Fatalf("esperava 1 informe, veio %d", len(informes))
+	}
+	if informes[0].TotalIntermediation != 0 {
+		t.Errorf("sem breakdown a intermediação deveria ser 0, veio %v", informes[0].TotalIntermediation)
+	}
+}
+
+func TestIssueNfse_WithSandboxProviderFillsAuthorityReceipt(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	svc := NewFiscalService(repo).WithNfseProvider(providers.NewSandboxNfseProvider())
+
+	got, err := svc.IssueNfse(
+		context.Background(), "tenant-1", "2026-07", "recipient-1", 1250.50,
+		"Intermediação imobiliária",
+	)
+	if err != nil {
+		t.Fatalf("IssueNfse: %v", err)
+	}
+	if repo.createdNfse == nil || repo.savedNfse == nil {
+		t.Fatal("fluxo com provedor deve criar (rascunho) e salvar (recibo)")
+	}
+	if got.Status != fiscal.NfseStatusIssued {
+		t.Fatalf("status = %q, want ISSUED", got.Status)
+	}
+	if got.Number == "" || got.PDFURL == "" || got.XMLURL == "" {
+		t.Fatalf("recibo de autoridade não preenchido: %+v", got)
+	}
+}
+
+func TestIssueNfse_ProviderFailureMarksErrorAndWrapsTypedError(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	sandbox := providers.NewSandboxNfseProvider()
+	sandbox.FailWith = providers.ErrNfseProviderUnavailable
+	svc := NewFiscalService(repo).WithNfseProvider(sandbox)
+
+	got, err := svc.IssueNfse(
+		context.Background(), "tenant-1", "2026-07", "recipient-1", 100,
+		"Intermediação",
+	)
+	if err == nil {
+		t.Fatal("esperava erro do provedor")
+	}
+	if !errors.Is(err, providers.ErrNfseProviderUnavailable) {
+		t.Fatalf("err = %v, want wrap de ErrNfseProviderUnavailable", err)
+	}
+	if got == nil || got.Status != fiscal.NfseStatusError {
+		t.Fatalf("nota deveria ficar ERROR, veio %+v", got)
+	}
+	if repo.savedNfse == nil || repo.savedNfse.Status != fiscal.NfseStatusError {
+		t.Fatal("estado ERROR não foi persistido")
+	}
+}
+
+func TestGenerateDimob_HistoryCarriesFileURL(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	svc := NewFiscalService(repo).WithTransferLister(&transferListerStub{})
+
+	if _, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "12345678000199", "Imobiliária Teste"); err != nil {
+		t.Fatalf("GenerateDimob: %v", err)
+	}
+	if repo.savedReport == nil {
+		t.Fatal("histórico do relatório não foi salvo")
+	}
+	if repo.savedReport.FileURL != "/api/v1/fiscal/dimob/2025/file" {
+		t.Fatalf("file_url = %q, want /api/v1/fiscal/dimob/2025/file", repo.savedReport.FileURL)
+	}
+}
+
+func TestIssueNfse_HistoryCarriesDanfeURL(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	svc := NewFiscalService(repo).WithNfseProvider(providers.NewSandboxNfseProvider())
+
+	got, err := svc.IssueNfse(context.Background(), "tenant-1", "2026-07", "recipient-1", 100, "Intermediação")
+	if err != nil {
+		t.Fatalf("IssueNfse: %v", err)
+	}
+	if repo.savedReport == nil {
+		t.Fatal("histórico da NFS-e não foi salvo")
+	}
+	if repo.savedReport.FileURL != got.PDFURL || repo.savedReport.FileURL == "" {
+		t.Fatalf("file_url do histórico = %q, danfe da nota = %q", repo.savedReport.FileURL, got.PDFURL)
 	}
 }

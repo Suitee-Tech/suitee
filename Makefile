@@ -198,7 +198,18 @@ check-permission-enforcement:
 check-core-url:
 	cd scripts/check-core-service-url && GOWORK=off go run . -root ../..
 
-check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env check-internal-caller-key check-cors-headers check-core-url check-frontend-env
+check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env check-internal-caller-key check-cors-headers check-core-url check-frontend-env check-virus-scan check-help-center
+
+# P1-13: o antivírus do funil de uploads é fail-closed no código — sem o
+# clamd no compose e o CLAMAV_URL no toca-deal, TODO upload seria recusado.
+# Este gate garante que o wiring de produção existe.
+check-virus-scan:
+	@bash scripts/check-virus-scan.sh
+
+# Central de Ajuda: sincronia manifest × tópicos, links internos e imagens da
+# fonte única (toka/src/help/docs) consumida pelo /ajuda e pelo toca-mcp.
+check-help-center:
+	@node scripts/docs/check-help-center.mjs
 
 ## Go tests and lint ----------------------------------------------------------
 

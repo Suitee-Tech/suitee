@@ -17,6 +17,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
@@ -146,6 +147,9 @@ type DealService struct {
 	// do checklist da esteira digital (o upload vive no metadata do negócio; o
 	// painel lê deal.documents). Opcional — sem wiring o espelho é no-op.
 	checklistDocs ChecklistDocumentSyncer
+	// virusScanner varre os uploads do portal do cliente (P1-13).
+	// Fail-closed, mesma semântica do DocumentService.
+	virusScanner virusscan.Scanner
 }
 
 // ChecklistDocumentSyncer é o que o DealService precisa para materializar no
@@ -159,6 +163,13 @@ type ChecklistDocumentSyncer interface {
 // de documentos da imobiliária. Wired em routes.go a partir do DocumentService.
 func (s *DealService) WithChecklistDocumentSync(syncer ChecklistDocumentSyncer) *DealService {
 	s.checklistDocs = syncer
+	return s
+}
+
+// WithVirusScanner injeta o antivírus do funil de uploads do portal (P1-13).
+// Encadeável; testes usam um scanner fake.
+func (s *DealService) WithVirusScanner(scanner virusscan.Scanner) *DealService {
+	s.virusScanner = scanner
 	return s
 }
 

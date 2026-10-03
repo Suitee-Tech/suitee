@@ -56,6 +56,8 @@ import { tenantFinancialSettingsService } from "../services/tenantFinancialSetti
 import { commissionRulesService } from "../services/commissionRules.service";
 import type { CreateTransactionBatchItem, ManualCommissionBatchItem } from "../services/transaction.service";
 import { financialPreviewService, type FinancialPreview } from "../services/financialPreview.service";
+import { FINANCE_AREA_BY_PATH, FINANCE_AREA_TABS, isFinanceModule } from "./Finance/navigation";
+import { COMMISSION_BROKER_ROLE_OPTIONS, discountSummaryFromSalePlan, paymentPlanLabelFromPreview } from "./Finance/formatters";
 import { saleBillingPlanService } from "../services/saleBillingPlan.service";
 import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
 import { Charge } from "../services/charge.service";
@@ -87,104 +89,6 @@ import { SettleLancamentoModal, type SettleLancamentoTarget } from "../component
 import { resolveReceivableAction } from "../lib/finance/receivableAction";
 import FinanceDashboard from "./FinanceDashboard";
 import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
-
-/**
- * Áreas do Financeiro — cada uma em rota própria (Fase 1 de separação).
- * O módulo ativo é dirigido pela rota (`/financeiro/:area`); `?module=`
- * continua aceito como deep-link legado. "Ordens de pagamento" vive em
- * `/financeiro/payouts` (página própria), então `split_payouts` não ganhou
- * rota própria e segue acessível via `?module=split_payouts`.
- */
-export const FINANCE_AREA_TABS: Array<{ id: FinanceModule; label: string; path: string }> = [
-  { id: "overview", label: "Visão geral", path: "/financeiro" },
-  { id: "lancamentos", label: "Operações", path: "/financeiro/lancamentos" },
-  { id: "cobrancas", label: "Recebimentos", path: "/financeiro/cobrancas" },
-  { id: "comissoes", label: "Comissões", path: "/financeiro/comissoes" },
-  { id: "repasses", label: "Repasses", path: "/financeiro/repasses" },
-  { id: "contas", label: "Contas", path: "/financeiro/contas" },
-  { id: "conciliacao", label: "Conferência", path: "/financeiro/conciliacao" },
-];
-
-// Mapa rota(slug) -> módulo.
-const FINANCE_AREA_BY_PATH: Record<string, FinanceModule> = {
-  geracao: "lancamentos",
-  cobrancas: "cobrancas",
-  comissoes: "comissoes",
-  repasses: "repasses",
-  contas: "contas",
-  conciliacao: "conciliacao",
-};
-
-const FINANCE_MODULE_IDS = new Set<FinanceModule>([
-  "overview",
-  "cobrancas",
-  "repasses",
-  "contas",
-  "conciliacao",
-  "lancamentos",
-  "split_payouts",
-  "comissoes",
-]);
-
-function isFinanceModule(value: string | null): value is FinanceModule {
-  return Boolean(value && FINANCE_MODULE_IDS.has(value as FinanceModule));
-}
-
-const COMMISSION_BROKER_ROLE_OPTIONS = [
-  { value: 'captador', label: 'Captador' },
-  { value: 'co_captador', label: 'Co-captador' },
-  { value: 'visitador', label: 'Visitador' },
-  { value: 'atendente', label: 'Atendente' },
-  { value: 'fechamento', label: 'Fechamento' },
-] as const;
-
-// Resumo do plano de pagamentos programado na esteira, derivado das cobranças
-// projetadas pelo financial preview. Usado para preencher automaticamente o
-// campo "Parcelas / Recorrência" do formulário de operações.
-function paymentPlanLabelFromPreview(preview: FinancialPreview): string {
-  const charges = preview.charges ?? [];
-  const dealType = (preview.deal_type ?? '').toLowerCase();
-  const isSale = dealType === 'sale' || dealType === 'venda';
-  if (!isSale) {
-    // Locação é sempre recorrente mensal; mesmo sem cobranças geradas ainda,
-    // o contrato tem a configuração recorrente programada na esteira.
-    return 'Mensal (recorrente)';
-  }
-  if (charges.length === 0) return '';
-  const installments = charges.filter((c) =>
-    (c.description ?? '').toLowerCase().includes('parcela'),
-  ).length;
-  if (installments === 0) {
-    return 'À vista (1x)';
-  }
-  const firstInstallment = charges.find((c) =>
-    (c.description ?? '').toLowerCase().includes('parcela'),
-  );
-  const amountLabel = firstInstallment
-    ? ` de ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(firstInstallment.amount_cents / 100)}`
-    : '';
-  return `Entrada + ${installments}x${amountLabel}`;
-}
-
-// Resumo dos descontos/abatimentos programados no plano de venda (dação,
-// troca e saldo) — exibidos como "descontos aplicáveis" no formulário.
-function discountSummaryFromSalePlan(plan: {
-  dacao_amount_cents?: number;
-  troca_amount_cents?: number;
-  saldo_amount_cents?: number;
-}): string | undefined {
-  const parts: string[] = [];
-  if (plan.dacao_amount_cents && plan.dacao_amount_cents > 0) {
-    parts.push(`Dação: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(plan.dacao_amount_cents / 100)}`);
-  }
-  if (plan.troca_amount_cents && plan.troca_amount_cents > 0) {
-    parts.push(`Troca: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(plan.troca_amount_cents / 100)}`);
-  }
-  if (plan.saldo_amount_cents && plan.saldo_amount_cents > 0) {
-    parts.push(`Saldo: ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(plan.saldo_amount_cents / 100)}`);
-  }
-  return parts.length > 0 ? parts.join(' · ') : undefined;
-}
 
 export function Finance() {
   const { user } = useAuth();

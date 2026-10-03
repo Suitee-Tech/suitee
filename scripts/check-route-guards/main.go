@@ -864,6 +864,7 @@ var universalClientRoutes = map[string]string{
 	"configuracoes": "página de perfil do usuário: a aba \"Meu Perfil\" é de todos e as demais abas são gateadas individualmente (e no servidor)",
 	"notificacoes":  "preferências pessoais de notificação",
 	"access-denied": "destino da própria negação de acesso",
+	"ajuda":         "Central de Ajuda: conteúdo estático empacotado no bundle (sem API de dados além do boot de sessão), aberta a qualquer usuário autenticado",
 }
 
 // moduleOnlyExceptionRoutes são as rotas do cliente cuja ÚNICA declaração é uma
