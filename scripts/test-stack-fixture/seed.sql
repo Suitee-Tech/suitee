@@ -40,3 +40,12 @@ VALUES ('11111111-1111-4111-8111-111111111110', '11111111-1111-4111-8111-1111111
     "TenantID":"11111111-1111-4111-8111-111111111101",
     "Name":"Proprietário de teste", "Email":"owner@example.invalid", "Phone":"11900000001",
     "Source":"MANUAL", "Status":"QUALIFIED", "IsClient":false}'::jsonb);
+
+-- P1-08: corretor real para a roleta (eligibilidade exige crm.brokers).
+INSERT INTO crm.brokers (id, tenant_id, metadata)
+VALUES ('11111111-1111-4111-8111-111111111105',
+        '11111111-1111-4111-8111-111111111101',
+        '{"_id":"11111111-1111-4111-8111-111111111105",
+          "tenant_id":"11111111-1111-4111-8111-111111111101",
+          "name":"Corretor de teste", "email":"agent@example.invalid",
+          "role":"corretor", "active":true, "paused":false, "weight":1}'::jsonb);

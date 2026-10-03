@@ -81,6 +81,10 @@ func serve() error {
 func encode(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 func token(id, role, tenantID string) (string, error) {
+	return tokenWithEmail(id, role, tenantID, id+"@example.invalid")
+}
+
+func tokenWithEmail(id, role, tenantID, email string) (string, error) {
 	b, err := os.ReadFile(keyFile)
 	if err != nil {
 		return "", err
@@ -94,7 +98,7 @@ func token(id, role, tenantID string) (string, error) {
 		return "", err
 	}
 	claims, _ := json.Marshal(map[string]any{"sub": id, "account_id": id, "tenant_id": tenantID,
-		"email": id + "@example.invalid", "functional_role": role, "role": "authenticated", "permission": "owner", "token_type": "access", "exp": time.Now().Add(time.Hour).Unix()})
+		"email": email, "functional_role": role, "role": "authenticated", "permission": "owner", "token_type": "access", "exp": time.Now().Add(time.Hour).Unix()})
 	unsigned := encode([]byte(`{"alg":"RS256","kid":"isolated-stack-test","typ":"JWT"}`)) + "." + encode(claims)
 	hash := sha256.Sum256([]byte(unsigned))
 	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, hash[:])
@@ -461,8 +465,8 @@ func dealPipelineJourney() error {
 		"customer_id": leadID, "lead_id": leadID, "broker_id": agentAccount,
 		"value": 2500.0,
 		"parties": []map[string]any{
-			{"role": "tenant", "lead_id": leadID, "account_id": account, "name": "Cliente de teste", "email": "client@example.invalid", "document": "12345678901", "is_primary": true},
-			{"role": "owner", "lead_id": ownerLead, "name": "Proprietário de teste", "email": "owner@example.invalid", "document": "10987654321", "is_primary": true},
+			{"role": "tenant", "lead_id": leadID, "account_id": account, "name": "Cliente de teste", "email": "client@example.invalid", "document": "12345678901", "no_spouse_declared": true, "is_primary": true},
+			{"role": "owner", "lead_id": ownerLead, "name": "Proprietário de teste", "email": "owner@example.invalid", "document": "10987654321", "no_spouse_declared": true, "is_primary": true},
 		},
 	}
 	if err := request("POST", "/deals", agent, createBody, 201, &created); err != nil {
@@ -489,9 +493,17 @@ func dealPipelineJourney() error {
 	}
 	proposalID := withProposal.Proposals[len(withProposal.Proposals)-1].ID
 
-	// 3. O cliente aceita a proposta pelo portal.
+	// 3. As partes obrigatórias aceitam a proposta pelo portal: o inquilino
+	// (por account_id) e o proprietário (por email — lead sem conta).
 	if err := request("POST", "/client-portal/deals/"+created.ID+"/proposals/"+proposalID+"/accept", client, nil, 200, nil); err != nil {
 		return fmt.Errorf("deal-pipeline: aceite do cliente: %w", err)
+	}
+	owner, err := tokenWithEmail(ownerLead, "cliente", ownerLead, "owner@example.invalid")
+	if err != nil {
+		return err
+	}
+	if err := request("POST", "/client-portal/deals/"+created.ID+"/proposals/"+proposalID+"/accept", owner, nil, 200, nil); err != nil {
+		return fmt.Errorf("deal-pipeline: aceite do proprietário: %w", err)
 	}
 
 	// 4. Análise (documentos conferidos nas partes) e contrato.
@@ -591,10 +603,48 @@ func roulettePipelineJourney() error {
 		return fmt.Errorf("roulette-pipeline: broker ativo não recebeu: %+v", first.Assignments[0])
 	}
 
-	// Persistência no histórico (persist=true).
+	// O ponteiro da roleta persiste entre simulações (CAS).
 	if err := request("POST", "/leads/roulette/simulate", admin, map[string]any{"count": 2, "seed": 7, "persist": true}, 200, nil); err != nil {
 		return fmt.Errorf("roulette-pipeline: simular persistente: %w", err)
 	}
+
+	// O pipeline real: um lead novo SEM corretor é distribuído pela roleta
+	// (AssignByRoulette roda na criação) e o histórico é gravado.
+	var created struct {
+		ID               string `json:"id"`
+		AssignedBrokerID string `json:"assigned_broker_id"`
+	}
+	leadBody := map[string]any{
+		"name": "Lead da roleta isolada", "email": "roulette@example.invalid",
+		"phone": "11900000099", "source": "MANUAL",
+	}
+	if err := request("POST", "/leads", admin, leadBody, 201, &created); err != nil {
+		return fmt.Errorf("roulette-pipeline: criar lead: %w", err)
+	}
+	if created.ID == "" {
+		return fmt.Errorf("roulette-pipeline: lead sem id: %+v", created)
+	}
+	// A distribuição roda em DOIS caminhos concorrentes (síncrono no create e
+	// o consumidor de lead.created via RabbitMQ) — o DTO do create pode perder
+	// a corrida. O estado real está no lead depois de persistido.
+	assigned := ""
+	for attempt := 0; attempt < 20; attempt++ {
+		var got struct {
+			AssignedBrokerID string `json:"assigned_broker_id"`
+		}
+		if err := request("GET", "/leads/"+created.ID, admin, nil, 200, &got); err != nil {
+			return fmt.Errorf("roulette-pipeline: ler lead: %w", err)
+		}
+		assigned = got.AssignedBrokerID
+		if assigned == agentAccount {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if assigned != agentAccount {
+		return fmt.Errorf("roulette-pipeline: lead não distribuído ao corretor ativo: %+v", created)
+	}
+
 	var history struct {
 		Items []json.RawMessage `json:"items"`
 		Total int               `json:"total"`
@@ -603,8 +653,8 @@ func roulettePipelineJourney() error {
 		return fmt.Errorf("roulette-pipeline: histórico: %w", err)
 	}
 	if len(history.Items) == 0 {
-		return fmt.Errorf("roulette-pipeline: histórico vazio após persist=true")
+		return fmt.Errorf("roulette-pipeline: histórico vazio após distribuição real")
 	}
-	fmt.Println("[test-stack] PASS roulette-pipeline: config → simulação determinística → histórico")
+	fmt.Println("[test-stack] PASS roulette-pipeline: config → simulação determinística → lead distribuído pela roleta → histórico")
 	return nil
 }
