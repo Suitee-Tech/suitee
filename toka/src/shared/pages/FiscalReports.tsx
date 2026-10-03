@@ -790,6 +790,29 @@ export function FiscalReports() {
                 )}
               </div>
 
+              {informes.some((informe) => !hasFlowBreakdown(informe)) && (
+                <div className="mb-4 flex flex-col gap-2 rounded-xl border border-status-warning/30 bg-status-warning-soft px-4 py-3 text-xs text-status-warning sm:flex-row sm:items-center sm:justify-between">
+                  <span className="flex items-start gap-2">
+                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Há informes gerados antes da separação por locação e venda. Regrave para ver os valores de cada
+                      fluxo e a comissão de intermediação de venda.
+                    </span>
+                  </span>
+                  <Can permission="fiscal:generate">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={handleGenerateInformes}
+                      loading={generatingInformes}
+                    >
+                      Regravar informes de {year}
+                    </Button>
+                  </Can>
+                </div>
+              )}
+
               {informes.length === 0 ? (
                 <div className="text-center py-8">
                   <p className="text-sm text-muted-foreground">Nenhum informe de rendimentos gerado para {year}.</p>
@@ -849,16 +872,24 @@ export function FiscalReports() {
                             {hasFlowBreakdown(informe) ? (
                               formatCurrency(informe.rental_gross ?? 0)
                             ) : (
-                              <span className="text-muted-foreground" title="Regrave os informes para ver a separação por fluxo">
-                                {formatCurrency(informe.total_gross ?? 0)}
+                              <span
+                                className="text-muted-foreground"
+                                title="Informe gerado antes da separação por locação e venda — regrave para ver os valores"
+                              >
+                                —
                               </span>
                             )}
                           </td>
                           <td className="py-2.5 pr-4 text-right text-muted-foreground">
-                            {formatCurrency(
-                              hasFlowBreakdown(informe)
-                                ? (informe.rental_admin_fee ?? 0)
-                                : (informe.total_admin_fee ?? 0),
+                            {hasFlowBreakdown(informe) ? (
+                              formatCurrency(informe.rental_admin_fee ?? 0)
+                            ) : (
+                              <span
+                                className="text-muted-foreground"
+                                title="Informe gerado antes da separação por locação e venda — regrave para ver os valores"
+                              >
+                                —
+                              </span>
                             )}
                           </td>
                           <td className="py-2.5 pr-4 text-right">

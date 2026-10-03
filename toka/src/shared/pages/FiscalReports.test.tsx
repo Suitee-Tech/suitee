@@ -279,9 +279,14 @@ describe('Gestão de relatórios fiscais', () => {
     renderPage();
     await waitFor(() => expect(screen.getByText('Ayla Mizuke')).toBeInTheDocument());
     const row = screen.getByText('Ayla Mizuke').closest('tr')!;
-    expect(row).toHaveTextContent('R$ 5.509,69');
-    // Sem separação gravada, a coluna de vendas fica vazia.
+    // O total misto NÃO aparece como rendimento de locação: as colunas de
+    // fluxo ficam neutras e o líquido (inequívoco) permanece.
+    expect(row).not.toHaveTextContent('R$ 5.509,69');
     expect(row).toHaveTextContent('—');
+    expect(row).toHaveTextContent('R$ 2.158,72');
+    // E o aviso para regravar aparece, com ação.
+    expect(screen.getByText(/Há informes gerados antes da separação/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /regravar informes de/i })).toBeInTheDocument();
   });
 
   it('lista os informes com PDF por proprietário e abre o arquivo', async () => {
