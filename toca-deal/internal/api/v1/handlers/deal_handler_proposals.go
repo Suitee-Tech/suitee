@@ -29,7 +29,7 @@ type AddProposalRequest struct {
 // @Security     BearerAuth
 // @Param        id path string true "Deal ID"
 // @Param        request body handlers.AddProposalRequest true "Add Proposal Request"
-// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Success      200  {object}  response.Response
 // @Failure      400  {object}  response.Response
 // @Failure      500  {object}  response.Response
 // @Router       /deals/{id}/proposals [post]
@@ -133,7 +133,7 @@ type AcceptCounterOfferRequest struct {
 // @Security     BearerAuth
 // @Param        id path string true "Deal ID"
 // @Param        request body handlers.AcceptCounterOfferRequest true "Counter-offer acceptance"
-// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Success      200  {object}  response.Response
 // @Failure      400  {object}  response.Response  "proposal_id required"
 // @Failure      403  {object}  response.Response  "tenant context required"
 // @Failure      404  {object}  response.Response  "deal or proposal not found"
