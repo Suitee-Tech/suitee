@@ -12,6 +12,8 @@ definitions:
         type: string
       email:
         type: string
+      group:
+        type: integer
       name:
         type: string
       phone_number:
@@ -51,6 +53,64 @@ definitions:
       webhook_url:
         type: string
     type: object
+  api_v1_handlers.StoreCredentialRequest:
+    properties:
+      access_token:
+        type: string
+      auth_scheme:
+        type: string
+      base_url:
+        type: string
+      environment:
+        type: string
+      note:
+        type: string
+      webhook_secret:
+        type: string
+    required:
+    - access_token
+    type: object
+  api_v1_handlers.StoreCredentialResponse:
+    properties:
+      revision:
+        type: integer
+      tenant_id:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-signature_internal_domain_credential.CredentialRotation:
+    properties:
+      createdAt:
+        type: string
+      note:
+        type: string
+      revision:
+        type: integer
+      rotatedBy:
+        type: string
+      tenantID:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-signature_internal_domain_credential.MaskedInfo:
+    properties:
+      auth_scheme:
+        type: string
+      base_url:
+        type: string
+      environment:
+        type: string
+      has_token:
+        type: boolean
+      has_webhook_secret:
+        type: boolean
+      revision:
+        type: integer
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      uses_fallback:
+        type: boolean
+    type: object
   internal_api_v1_handlers.AddSignerRequest:
     properties:
       auth:
@@ -63,6 +123,8 @@ definitions:
         type: string
       email:
         type: string
+      group:
+        type: integer
       name:
         type: string
       phone_number:
@@ -102,6 +164,30 @@ definitions:
       webhook_url:
         type: string
     type: object
+  internal_api_v1_handlers.StoreCredentialRequest:
+    properties:
+      access_token:
+        type: string
+      auth_scheme:
+        type: string
+      base_url:
+        type: string
+      environment:
+        type: string
+      note:
+        type: string
+      webhook_secret:
+        type: string
+    required:
+    - access_token
+    type: object
+  internal_api_v1_handlers.StoreCredentialResponse:
+    properties:
+      revision:
+        type: integer
+      tenant_id:
+        type: string
+    type: object
   response.PaginationMeta:
     properties:
       limit:
@@ -138,6 +224,111 @@ info:
   title: Toca Signature API
   version: "1.0"
 paths:
+  /signature/admin/clicksign-credentials:
+    get:
+      description: Devolve o estado mascarado (base_url, environment, auth_scheme,
+        revision, has_token) — nunca os segredos.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-signature_internal_domain_credential.MaskedInfo'
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get masked tenant Clicksign credentials state
+      tags:
+      - signature-admin
+    put:
+      consumes:
+      - application/json
+      description: Grava (ou rotaciona) a credencial Clicksign do tenant, criptografada
+        em repouso; registra a rotação na trilha. Secrets nunca são devolvidos.
+      parameters:
+      - description: Credential payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api_v1_handlers.StoreCredentialRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/internal_api_v1_handlers.StoreCredentialResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Store/rotate tenant Clicksign credentials
+      tags:
+      - signature-admin
+  /signature/admin/clicksign-credentials/rotations:
+    get:
+      description: Trilha append-only de rotações (quem, quando, revisão).
+      parameters:
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-signature_internal_domain_credential.CredentialRotation'
+                  type: array
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: List tenant Clicksign credential rotations
+      tags:
+      - signature-admin
   /signature/config:
     get:
       description: |-
