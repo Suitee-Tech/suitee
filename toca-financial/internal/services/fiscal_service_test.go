@@ -541,7 +541,7 @@ func TestGenerateInformes_SkipsCancelled(t *testing.T) {
 
 func TestGenerateInformes_RegenUpdatesExisting(t *testing.T) {
 	// owner-1 já tem informe no ano — regerar atualiza, não duplica.
-	prior := fiscal.NewInforme("tenant-1", 2025, "owner-1", "Maria", 1, 1, 1)
+	prior := fiscal.NewInforme("tenant-1", 2025, "owner-1", "Maria", 1, 1, 1, 1)
 	repo := &fiscalRepoStub{existingInformes: []*fiscal.Informe{prior}}
 	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
 		"2025-07": {
@@ -587,5 +587,68 @@ func TestGenerateInformes_NoTransfers(t *testing.T) {
 	}
 	if len(informes) != 0 {
 		t.Errorf("sem repasses não deveria gerar informes, veio %d", len(informes))
+	}
+}
+
+func TestGenerateInformes_AggregatesIntermediation(t *testing.T) {
+	// T-05: a linha de intermediação imobiliária do informe anual soma a
+	// comissão retida do EconomicBreakdown (centavos) dos repasses do ano.
+	repo := &fiscalRepoStub{}
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-03": {
+			{
+				OwnerID: "owner-1", GrossRent: 3000, AdminFeeAmount: 300, NetAmount: 2200,
+				Status: transfer.StatusProcessed,
+				EconomicBreakdown: &transfer.EconomicBreakdown{
+					IntermediationRevenueCents: 50000, // R$ 500,00
+				},
+			},
+		},
+		"2025-08": {
+			{
+				OwnerID: "owner-1", GrossRent: 2000, AdminFeeAmount: 200, NetAmount: 1750,
+				Status: transfer.StatusProcessed,
+				EconomicBreakdown: &transfer.EconomicBreakdown{
+					IntermediationRevenueCents: 5000, // R$ 50,00
+				},
+			},
+		},
+	}}
+	svc := NewFiscalService(repo).WithTransferLister(transfers)
+
+	informes, err := svc.GenerateInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("GenerateInformes: %v", err)
+	}
+	if len(informes) != 1 {
+		t.Fatalf("esperava 1 informe, veio %d", len(informes))
+	}
+	if informes[0].TotalIntermediation != 550 {
+		t.Errorf("intermediação agregada = %v, want 550", informes[0].TotalIntermediation)
+	}
+	if informes[0].TotalNet != 3950 {
+		t.Errorf("net = %v, want 3950", informes[0].TotalNet)
+	}
+}
+
+func TestGenerateInformes_IntermediationWithoutBreakdownIsZero(t *testing.T) {
+	// Repasses legados sem EconomicBreakdown não inventam intermediação.
+	repo := &fiscalRepoStub{}
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-05": {
+			{OwnerID: "owner-1", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, Status: transfer.StatusProcessed},
+		},
+	}}
+	svc := NewFiscalService(repo).WithTransferLister(transfers)
+
+	informes, err := svc.GenerateInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("GenerateInformes: %v", err)
+	}
+	if len(informes) != 1 {
+		t.Fatalf("esperava 1 informe, veio %d", len(informes))
+	}
+	if informes[0].TotalIntermediation != 0 {
+		t.Errorf("sem breakdown a intermediação deveria ser 0, veio %v", informes[0].TotalIntermediation)
 	}
 }

@@ -265,9 +265,10 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 
 	// Agrega os repasses do ano por proprietário.
 	type ownerAgg struct {
-		gross    float64
-		adminFee float64
-		net      float64
+		gross          float64
+		adminFee       float64
+		intermediation float64
+		net            float64
 	}
 	byOwner := map[string]*ownerAgg{}
 	for month := 1; month <= 12; month++ {
@@ -288,6 +289,12 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 			agg.gross += tr.GrossRent
 			agg.adminFee += tr.AdminFeeAmount
 			agg.net += tr.NetAmount
+			// T-05: a intermediação imobiliária retida no repasse (comissão
+			// já descontada da base do proprietário) entra como linha própria
+			// do informe anual — a mesma leitura do demonstrativo mensal.
+			if tr.EconomicBreakdown != nil {
+				agg.intermediation += float64(tr.EconomicBreakdown.IntermediationRevenueCents) / 100
+			}
 		}
 	}
 
@@ -323,6 +330,7 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 			}
 			inf.TotalGross = agg.gross
 			inf.TotalAdminFee = agg.adminFee
+			inf.TotalIntermediation = agg.intermediation
 			inf.TotalNet = agg.net
 			inf.Status = fiscal.InformeStatusReady
 			inf.GeneratedAt = &now
@@ -333,7 +341,7 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 			continue
 		}
 
-		inf := fiscal.NewInforme(tenantID, year, ownerID, ownerName, agg.gross, agg.adminFee, agg.net)
+		inf := fiscal.NewInforme(tenantID, year, ownerID, ownerName, agg.gross, agg.adminFee, agg.intermediation, agg.net)
 		inf.Status = fiscal.InformeStatusReady
 		inf.GeneratedAt = &now
 		if err := s.repo.CreateInforme(ctx, inf); err != nil {
