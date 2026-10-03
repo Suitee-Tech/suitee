@@ -60,3 +60,55 @@ func TestFillFinancialSettingsDefaultsOnlyBackfillsMissingKeys(t *testing.T) {
 		t.Fatalf("missing keys were not backfilled from defaults: got=%+v want=%+v", settings, defaults)
 	}
 }
+
+// Prazo padrão da locação: campo novo com default de 30 meses. Row antiga (sem
+// a chave) recebe o default; valor configurado é preservado.
+func TestFillFinancialSettingsDefaultsBackfillsLeaseTermMonths(t *testing.T) {
+	legacy := []byte(`{"tenant_id":"tenant-1","admin_fee_pct":8}`)
+	var settings tenant_financial_settings.Settings
+	if err := json.Unmarshal(legacy, &settings); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if settings.DefaultLeaseTermMonths != 0 {
+		t.Fatalf("sem a chave no JSON o campo deveria começar zerado, got %d", settings.DefaultLeaseTermMonths)
+	}
+	if err := fillDefaults(&settings, legacy); err != nil {
+		t.Fatalf("fill defaults: %v", err)
+	}
+	if settings.DefaultLeaseTermMonths != tenant_financial_settings.DefaultLeaseTermMonths {
+		t.Fatalf("esperava default %d, got %d", tenant_financial_settings.DefaultLeaseTermMonths, settings.DefaultLeaseTermMonths)
+	}
+
+	configured := []byte(`{"tenant_id":"tenant-1","default_lease_term_months":12}`)
+	var s2 tenant_financial_settings.Settings
+	if err := json.Unmarshal(configured, &s2); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if err := fillDefaults(&s2, configured); err != nil {
+		t.Fatalf("fill defaults: %v", err)
+	}
+	if s2.DefaultLeaseTermMonths != 12 {
+		t.Fatalf("valor configurado deve ser preservado, got %d", s2.DefaultLeaseTermMonths)
+	}
+}
+
+func TestTenantFinancialSettingsValidateLeaseTerm(t *testing.T) {
+	valid := tenant_financial_settings.New("tenant-1")
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("defaults devem validar: %v", err)
+	}
+	for _, months := range []int{0, -1, 121} {
+		s := tenant_financial_settings.New("tenant-1")
+		s.DefaultLeaseTermMonths = months
+		if err := s.Validate(); err == nil {
+			t.Fatalf("prazo %d deveria ser recusado", months)
+		}
+	}
+	for _, months := range []int{1, 12, 120} {
+		s := tenant_financial_settings.New("tenant-1")
+		s.DefaultLeaseTermMonths = months
+		if err := s.Validate(); err != nil {
+			t.Fatalf("prazo %d deveria ser aceito: %v", months, err)
+		}
+	}
+}

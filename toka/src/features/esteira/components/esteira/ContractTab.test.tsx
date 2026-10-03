@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
@@ -7,6 +7,19 @@ import PizZip from "pizzip";
 import { ContractStatus, type Contract, type SignatureEnvelope } from "../../../../shared/contracts/types";
 import type { DealDTO } from "../../../../shared/services/deal.service";
 import { ContractTab } from "./ContractTab";
+import { addMonthsClamped } from "../../../../shared/lib/finance/rentalProration";
+
+const permissionMocks = vi.hoisted(() => ({
+  can: vi.fn((_permission?: string) => true),
+  isLoading: false,
+}));
+
+// Chamadas financeiras ficam observáveis: o teste de perfil sem acesso precisa
+// provar que elas NEM SAEM (o endpoint devolveria 403).
+const financialMocks = vi.hoisted(() => ({
+  getSettings: vi.fn(async (): Promise<Record<string, number>> => ({ default_due_day: 7, admin_fee_pct: 8 })),
+  getDraft: vi.fn(async () => ({ total_amount_cents: 100000, mode: "CASH", first_due_date: "2026-09-17", down_payment_cents: 0 })),
+}));
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(), regenerate: vi.fn(), create: vi.fn(), send: vi.fn(), envelope: vi.fn(),
@@ -16,6 +29,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../../../shared/context/DealContractMutationsContext", () => ({ useDealContractMutationsContext: () => ({ createContractFromDeal: mocks.create }) }));
 vi.mock("../../../../shared/context/DealsContext", () => ({ useDealsContext: () => ({ inviteSigner: vi.fn() }) }));
 vi.mock("../../../../shared/context/AuthUserContext", () => ({ useAuthUser: () => ({ user: null }) }));
+vi.mock("../../../../shared/context/PermissionsContext", () => ({ usePermissionsContext: () => permissionMocks }));
 vi.mock("../../../../shared/context/DealChecklistsContext", () => ({ useDealChecklistsContext: () => ({ dealChecklists: {} }) }));
 vi.mock("../../../../shared/ws/useWsSubscription", () => ({ useWsSubscription: vi.fn() }));
 vi.mock("../../../../shared/services/contract.service", () => ({ contractService: { listByDeal: mocks.list, regenerate: mocks.regenerate, sendForSignature: mocks.send } }));
@@ -25,9 +39,9 @@ vi.mock("../../../../shared/services/lead.service", () => ({ leadService: {} }))
 vi.mock("../../../../shared/services/property.service", () => ({ propertyService: {} }));
 vi.mock("../../../../shared/services/broker.service", () => ({ brokerService: {} }));
 vi.mock("../../../../shared/services/template.service", () => ({ templateService: { list: async () => [{ id: "template-1", name: "Modelo de venda", content: mocks.templateContent, variables: [] }] } }));
-vi.mock("../../../../shared/services/saleBillingPlan.service", () => ({ saleBillingPlanService: { getDraft: async () => ({ total_amount_cents: 100000, mode: "CASH", first_due_date: "2026-09-17", down_payment_cents: 0 }) } }));
+vi.mock("../../../../shared/services/saleBillingPlan.service", () => ({ saleBillingPlanService: { getDraft: financialMocks.getDraft, upsertDraft: vi.fn() } }));
 vi.mock("../../../../shared/services/rentalChargeConfig.service", () => ({ rentalChargeConfigService: { create: mocks.configCreate } }));
-vi.mock("../../../../shared/services/tenantFinancialSettings.service", () => ({ tenantFinancialSettingsService: {} }));
+vi.mock("../../../../shared/services/tenantFinancialSettings.service", () => ({ tenantFinancialSettingsService: { get: financialMocks.getSettings, update: vi.fn() } }));
 vi.mock("../../../../shared/services/errorToast", () => ({ notifyApiError: mocks.notify }));
 vi.mock("../../../../shared/services/api", () => ({ unwrapApiData: (v: unknown) => v }));
 vi.mock("../../../../shared/config/flags", () => ({ flags: { multiPartyUI: false } }));
@@ -95,6 +109,10 @@ async function prepare(user: ReturnType<typeof userEvent.setup>) {
 describe("ContractTab regeneration", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Perfil com acesso financeiro: os fluxos de recebimento/plano desta suíte
+    // são exercitados por quem pode configurá-los.
+    permissionMocks.can.mockReturnValue(true);
+    permissionMocks.isLoading = false;
     mocks.useRealTemplatePipeline = false;
     mocks.templateContent = "template";
     mocks.list.mockResolvedValue([draft]);
@@ -230,5 +248,139 @@ describe("ContractTab regeneration", () => {
     mount(); await screen.findByText("Minuta Gerada");
     await waitFor(() => expect(mocks.envelope).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Regerar contrato" })).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * Acesso financeiro na aba Assinatura.
+ *
+ * O painel "Plano financeiro antes do contrato" era renderizado para qualquer
+ * perfil que enxergasse a aba — um corretor via o plano-base, a taxa de
+ * administração e os botões de recebimento, e as chamadas por trás voltavam 403
+ * (um "Configuração pendente" que ele não tinha como resolver).
+ */
+describe("ContractTab — acesso financeiro na assinatura", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.useRealTemplatePipeline = false;
+    mocks.list.mockResolvedValue([]);
+    mocks.envelope.mockResolvedValue(null);
+    mocks.create.mockResolvedValue({ ...draft, status: ContractStatus.DRAFT, signature_locked_at: undefined });
+  });
+
+  it("esconde o plano financeiro e explica a restrição sem acesso", async () => {
+    permissionMocks.can.mockReturnValue(false);
+    mount({ ...deal, type: "RENT" } as DealDTO);
+
+    expect(await screen.findByText("Plano financeiro restrito")).toBeInTheDocument();
+    expect(screen.getByText(/não acompanha a configuração financeira desta negociação/)).toBeInTheDocument();
+    expect(screen.getByText(/solicite a permissão/)).toBeInTheDocument();
+    // Nada de plano-base, mapa de contas ou valores estimados.
+    expect(screen.queryByText("Plano financeiro antes do contrato")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Mapa de lançamentos e contas/)).not.toBeInTheDocument();
+    expect(screen.getByText("Acompanhamento financeiro restrito ao seu perfil.")).toBeInTheDocument();
+    // O gate é por permissão financeira (módulo) — não por cargo.
+    expect(permissionMocks.can).toHaveBeenCalledWith("finance:read");
+    expect(permissionMocks.can).toHaveBeenCalledWith("charges:write");
+  });
+
+  it("não busca configuração financeira nem recebimento sem permissão", async () => {
+    permissionMocks.can.mockReturnValue(false);
+    mount({ ...deal, type: "RENT" } as DealDTO);
+
+    expect(await screen.findByText("Plano financeiro restrito")).toBeInTheDocument();
+    expect(financialMocks.getSettings).not.toHaveBeenCalled();
+    expect(financialMocks.getDraft).not.toHaveBeenCalled();
+  });
+
+  it("mostra o plano para quem tem acesso a cobranças (Operações)", async () => {
+    permissionMocks.can.mockImplementation((permission?: string) => permission === "charges:write");
+    mount({ ...deal, type: "RENT" } as DealDTO);
+
+    expect(await screen.findByText("Plano financeiro antes do contrato")).toBeInTheDocument();
+    expect(screen.queryByText("Plano financeiro restrito")).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * Prazo do contrato de locação no plano pré-contrato.
+ *
+ * O término era sempre "início + 30 meses" embutido no código, e a soma usava
+ * `setUTCMonth` (31/08 + 30 meses virava 03/03 — um dia que não existe no
+ * contrato, inflando o residual do último aluguel). Agora o prazo é campo, o
+ * término é derivado com ancoragem no último dia do mês, e editar o término
+ * devolve o prazo em meses inteiros: as três pontas ficam coerentes.
+ */
+describe("ContractTab — prazo do contrato de locação", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    permissionMocks.can.mockReturnValue(true);
+    permissionMocks.isLoading = false;
+    mocks.list.mockResolvedValue([]);
+    mocks.envelope.mockResolvedValue(null);
+  });
+
+  const mountRental = () => mount({ ...deal, type: "RENT", value: 3_200 } as DealDTO);
+
+  it("adapta o término ao mudar o início e ao mudar o prazo", async () => {
+    mountRental();
+    const start = await screen.findByLabelText(/Início do contrato/i);
+    const term = screen.getByLabelText(/Prazo do contrato \(meses\)/i);
+    const end = screen.getByLabelText(/Término do contrato/i);
+
+    // Padrão de 30 meses a partir do início escolhido.
+    fireEvent.change(start, { target: { value: "2027-01-15" } });
+    expect(term).toHaveValue(30);
+    expect(end).toHaveValue("2029-07-15");
+
+    // Prazo manda no término.
+    fireEvent.change(term, { target: { value: "12" } });
+    expect(end).toHaveValue("2028-01-15");
+
+    // Término manda no prazo (meses inteiros).
+    fireEvent.change(end, { target: { value: "2028-07-15" } });
+    expect(term).toHaveValue(18);
+  });
+
+  it("ancora no último dia do mês ao somar o prazo", async () => {
+    mountRental();
+    const start = await screen.findByLabelText(/Início do contrato/i);
+    const end = screen.getByLabelText(/Término do contrato/i);
+
+    fireEvent.change(start, { target: { value: "2026-08-31" } });
+    // 31/08/2026 + 30 meses = 28/02/2029 (e não 03/03/2029).
+    expect(end).toHaveValue("2029-02-28");
+  });
+
+  it("adota o prazo padrão configurado pela imobiliária", async () => {
+    // Financeiro → Padrões pode definir outro prazo padrão (ex.: 12 meses).
+    financialMocks.getSettings.mockResolvedValueOnce({ default_due_day: 7, admin_fee_pct: 8, default_lease_term_months: 12 });
+    mountRental();
+
+    const start = await screen.findByLabelText(/Início do contrato/i);
+    const term = screen.getByLabelText(/Prazo do contrato \(meses\)/i);
+    const end = screen.getByLabelText(/Término do contrato/i);
+
+    await waitFor(() => expect(term).toHaveValue(12));
+    const startValue = (start as HTMLInputElement).value;
+    expect(end).toHaveValue(addMonthsClamped(startValue, 12));
+
+    // Escolher um prazo à mão vence o padrão da imobiliária.
+    fireEvent.change(term, { target: { value: "24" } });
+    expect(end).toHaveValue(addMonthsClamped(startValue, 24));
+    expect(term).toHaveValue(24);
+  });
+
+  it("mostra a prévia de pró-rata e residual do calendário", async () => {
+    mountRental();
+    const start = await screen.findByLabelText(/Início do contrato/i);
+    const end = screen.getByLabelText(/Término do contrato/i);
+
+    fireEvent.change(start, { target: { value: "2026-04-10" } });
+    fireEvent.change(end, { target: { value: "2029-04-15" } });
+
+    expect(screen.getByText("Calendário de cobranças do contrato")).toBeInTheDocument();
+    expect(screen.getByText(/21 de 30 dia\(s\)/)).toBeInTheDocument();
+    expect(screen.getByText(/15 de 30 dia\(s\)/)).toBeInTheDocument();
   });
 });

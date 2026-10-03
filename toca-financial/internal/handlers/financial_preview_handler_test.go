@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	pkgctx "github.com/oginoino/toca/pkg/context"
@@ -16,11 +17,20 @@ import (
 // mockFinancialPreviewService implementa a interface esperada pelo handler
 // para testes de unidade sem depender do banco de dados.
 type mockFinancialPreviewService struct {
-	preview *services.FinancialPreviewDTO
-	err     error
+	preview       *services.FinancialPreviewDTO
+	err           error
+	startOverride *time.Time
+	endOverride   *time.Time
 }
 
 func (m *mockFinancialPreviewService) PreviewByDeal(ctx context.Context, tenantID, dealID string) (*services.FinancialPreviewDTO, error) {
+	return m.preview, m.err
+}
+
+// PreviewByDealWithDates registra as datas recebidas do plano pré-contrato.
+func (m *mockFinancialPreviewService) PreviewByDealWithDates(ctx context.Context, tenantID, dealID string, start, end *time.Time) (*services.FinancialPreviewDTO, error) {
+	m.startOverride = start
+	m.endOverride = end
 	return m.preview, m.err
 }
 
@@ -35,6 +45,10 @@ type financialPreviewServiceAdapter struct {
 
 func (a *financialPreviewServiceAdapter) PreviewByDeal(ctx context.Context, tenantID, dealID string) (*services.FinancialPreviewDTO, error) {
 	return a.mock.PreviewByDeal(ctx, tenantID, dealID)
+}
+
+func (a *financialPreviewServiceAdapter) PreviewByDealWithDates(ctx context.Context, tenantID, dealID string, start, end *time.Time) (*services.FinancialPreviewDTO, error) {
+	return a.mock.PreviewByDealWithDates(ctx, tenantID, dealID, start, end)
 }
 
 func (a *financialPreviewServiceAdapter) PreviewByContract(ctx context.Context, tenantID, contractID string) (*services.FinancialPreviewDTO, error) {
@@ -225,5 +239,68 @@ func TestPartnershipReviewReturnsConflictForDealAndContract(t *testing.T) {
 				t.Fatalf("expected conflict: %d %s", w.Code, w.Body.String())
 			}
 		}
+	}
+}
+
+// O plano pré-contrato da locação manda início/término na query; sem eles a
+// projeção assumiria 30 meses fixos e mostraria um calendário diferente do que
+// o operador configurou.
+func TestParsePreviewDateOverrides(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	newCtx := func(query string) *gin.Context {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/financial-preview/deals/deal-1"+query, nil)
+		return c
+	}
+
+	// Ausentes: projeção usa as datas do próprio negócio.
+	start, end, err := parsePreviewDateOverrides(newCtx(""))
+	if err != nil || start != nil || end != nil {
+		t.Fatalf("sem query deveria devolver nil/nil, got %v/%v err=%v", start, end, err)
+	}
+
+	// Presentes: viram override.
+	start, end, err = parsePreviewDateOverrides(newCtx("?start_date=2026-10-02&end_date=2029-04-02"))
+	if err != nil {
+		t.Fatalf("override válido: %v", err)
+	}
+	if start == nil || end == nil || start.Format("2006-01-02") != "2026-10-02" || end.Format("2006-01-02") != "2029-04-02" {
+		t.Fatalf("override inesperado: %v / %v", start, end)
+	}
+
+	// Formato inválido e término antes do início são recusados (400), para a
+	// projeção não sair silenciosamente com outra data.
+	if _, _, err := parsePreviewDateOverrides(newCtx("?start_date=02/10/2026")); err == nil {
+		t.Fatal("data em formato inválido deveria falhar")
+	}
+	if _, _, err := parsePreviewDateOverrides(newCtx("?start_date=2029-04-02&end_date=2026-10-02")); err == nil {
+		t.Fatal("end_date anterior a start_date deveria falhar")
+	}
+}
+
+func TestPreviewByDealRepassaDatasDoPlano(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	mock := &mockFinancialPreviewService{preview: &services.FinancialPreviewDTO{DealID: "deal-1"}}
+	adapter := &financialPreviewServiceAdapter{mock: mock}
+	handler := NewFinancialPreviewHandler(adapter)
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/financial-preview/deals/deal-1?start_date=2026-10-02&end_date=2029-04-02", nil)
+	c.Params = gin.Params{{Key: "id", Value: "deal-1"}}
+	c.Request = c.Request.WithContext(pkgctx.WithTenantID(c.Request.Context(), "tenant-1"))
+
+	handler.PreviewByDeal(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", w.Code, w.Body.String())
+	}
+	if mock.startOverride == nil || mock.endOverride == nil {
+		t.Fatal("handler não repassou as datas do plano para o service")
+	}
+	if mock.startOverride.Format("2006-01-02") != "2026-10-02" || mock.endOverride.Format("2006-01-02") != "2029-04-02" {
+		t.Fatalf("datas repassadas inesperadas: %v / %v", mock.startOverride, mock.endOverride)
 	}
 }

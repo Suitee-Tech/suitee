@@ -2,6 +2,7 @@ import { useCallback, type ReactNode } from "react";
 import { CRMProviders } from "./CRMProviders";
 import { FocusModeProvider } from "../../shared/context/FocusModeContext";
 import { AuthProvider, useAuth } from "../../shared/context/AuthContext";
+import { SessionRecoveryProvider } from "../../shared/context/SessionRecoveryContext";
 import { ThemeProvider } from "../../shared/context/ThemeContext";
 import { getCompany } from "../../shared/services/auth.service";
 import { settingsService } from "../../shared/services/settings.service";
@@ -18,7 +19,12 @@ export function AdminProviders({ children }: { children: ReactNode }) {
   return (
     <AuthProvider>
       <ThemeProvider>
-        <AdminProvidersInner>{children}</AdminProvidersInner>
+        {/* Recuperação de sessão por fora dos domínios: o ProtectedRoute usa o
+            `isRecovering` daqui para segurar a página enquanto a sessão é
+            renovada (aba parada por muito tempo). */}
+        <SessionRecoveryProvider>
+          <AdminProvidersInner>{children}</AdminProvidersInner>
+        </SessionRecoveryProvider>
       </ThemeProvider>
     </AuthProvider>
   );

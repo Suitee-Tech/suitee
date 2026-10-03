@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { hasTenantWideScope } from "../permissions/accessScope";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
+import { useSessionRecovery } from "./SessionRecoveryContext";
+import { isRecoverableStatus, recoveryRetryDelay } from "../lib/sessionRecovery";
 
 export type PermissionsPayload = {
   functional_role: string;
@@ -67,6 +69,7 @@ export function PermissionsProvider({
   const refreshSequenceRef = useRef(0);
   const currentScope = user?.current_company_id ?? "";
   const beginScopedRequest = useRequestScopeGuard(currentScope);
+  const { isRecovering: sessionRecovering, recover } = useSessionRecovery();
 
   const refresh = useCallback(async () => {
     const isCurrentScope = beginScopedRequest();
@@ -87,13 +90,36 @@ export function PermissionsProvider({
 
     setIsLoading(true);
     try {
-      const data = await getMyPermissions();
-      if (!isCurrent()) return;
-      setFunctionalRole(data.functional_role);
-      setBaseRole(data.base_role ?? "");
-      setProfile(data.profile);
-      setPermissions(new Set(data.permissions));
-      setLoadedScope(currentScope);
+      // Falha transitória (aba voltando do foco, token vencido, gateway
+      // reiniciando) não pode virar "usuário sem permissão": isso pintava a
+      // tela de "acesso restrito" enquanto a sessão ainda estava sendo
+      // recuperada. Tentamos de novo com backoff e, num 401, renovamos a sessão
+      // antes de repetir.
+      const maxAttempts = 3;
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        try {
+          const data = await getMyPermissions();
+          if (!isCurrent()) return;
+          setFunctionalRole(data.functional_role);
+          setBaseRole(data.base_role ?? "");
+          setProfile(data.profile);
+          setPermissions(new Set(data.permissions));
+          setLoadedScope(currentScope);
+          return;
+        } catch (error) {
+          const status = (error as { response?: { status?: number } })?.response?.status;
+          const canRetry = attempt < maxAttempts - 1 && isRecoverableStatus(status);
+          if (!canRetry) throw error;
+          if (status === 401) {
+            // A sessão pode ser renovável: tenta renovar antes de repetir. Se a
+            // renovação não estiver disponível (fora do provider) ou falhar, a
+            // tentativa seguinte ainda acontece — o estado vazio só é assumido
+            // depois de esgotar as tentativas, e não na primeira resposta 401.
+            await recover();
+          }
+          await new Promise((resolve) => setTimeout(resolve, recoveryRetryDelay(attempt)));
+        }
+      }
     } catch (error) {
       if (!isCurrent()) return;
       console.error("Failed to fetch permissions", error);
@@ -105,7 +131,7 @@ export function PermissionsProvider({
     } finally {
       if (isCurrent()) setIsLoading(false);
     }
-  }, [beginScopedRequest, currentScope, getMyPermissions]);
+  }, [beginScopedRequest, currentScope, getMyPermissions, recover]);
 
   useEffect(() => {
     refresh();
@@ -120,7 +146,9 @@ export function PermissionsProvider({
   const effectiveBaseRole = hasCurrentScope ? baseRole : null;
   const effectiveProfile = hasCurrentScope ? profile : null;
   const effectivePermissions = hasCurrentScope ? permissions : EMPTY_PERMISSIONS;
-  const effectiveIsLoading = !hasCurrentScope || isLoading;
+  // Enquanto a sessão está sendo restaurada, seguimos "carregando": as telas
+  // mostram spinner em vez de "sem acesso" com o contexto ainda por vir.
+  const effectiveIsLoading = !hasCurrentScope || isLoading || sessionRecovering;
 
   const can = useCallback(
     (permissionId: string) => {

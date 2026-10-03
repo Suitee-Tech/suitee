@@ -4,17 +4,12 @@ import { publishApiMutation } from '../lib/dataSync';
 import { normalizeStorageUrl } from '../media';
 import { isAbortedError } from '../lib/retry';
 import { createHttpClient, unwrapData, type RetryableAxiosRequestConfig } from './httpClient';
+import { runSessionRefresh } from './sessionRefresh';
 
 export { normalizeStorageUrl } from '../media';
 
 export const API_URL = getEnv('VITE_API_URL') || 'http://localhost:8080/api/v1';
 
-// Dedup concurrent refresh calls: when N parallel 401 responses trigger
-// refresh, only the first actually calls POST /auth/refresh — the rest
-// share the same promise. Prevents the "first refresh invalidates the
-// cookie → remaining N-1 fail → onRefreshFailure hard redirect" cascade
-// that aborts all in-flight requests on first page load.
-let activeRefresh: Promise<string> | null = null
 
 // hasQueryAccessToken reconhece a URL que já carrega o token do app na query —
 // o mesmo caminho que a tag <img> da prévia usa, e que dispensa header.
@@ -265,24 +260,19 @@ const api = createHttpClient({
 
     return true;
   },
-  refreshAccessToken: async ({ client }) => {
-    if (!activeRefresh) {
-      activeRefresh = (async () => {
-        try {
-          const refreshResponse = await client.post<any>("/auth/refresh", {});
-          const refreshData = refreshResponse.data?.data || refreshResponse.data;
-          const newToken = refreshData?.access_token;
-          if (!newToken) {
-            throw new Error("No access token");
-          }
-          return newToken as string;
-        } finally {
-          activeRefresh = null;
-        }
-      })();
-    }
-    return activeRefresh;
-  },
+  // A renovação é single-flight no módulo sessionRefresh: o interceptor, o boot
+  // do AuthProvider e o SessionRecoveryProvider compartilham a MESMA troca de
+  // refresh token (o Supabase invalida a sessão ao ver reuso de refresh token).
+  refreshAccessToken: ({ client }) =>
+    runSessionRefresh(async () => {
+      const refreshResponse = await client.post<any>("/auth/refresh", {});
+      const refreshData = refreshResponse.data?.data || refreshResponse.data;
+      const newToken = refreshData?.access_token;
+      if (!newToken) {
+        throw new Error("No access token");
+      }
+      return newToken as string;
+    }),
   onRefreshFailure: () => {
     setAccessToken(null);
     markAuthRestoreFailed();

@@ -1,8 +1,9 @@
 import { ReactNode } from "react";
-import { AlertCircle, RotateCw } from "lucide-react";
+import { AlertCircle, Loader2, RotateCw } from "lucide-react";
 import { clsx } from "clsx";
 import { Skeleton } from "../../../../shared/ui/skeleton";
 import { Button } from "../../../../shared/ui/button";
+import { useSessionRecovery } from "../../../../shared/context/SessionRecoveryContext";
 import type { StatusTone } from "../../../../shared/tokens/types";
 
 /**
@@ -123,6 +124,23 @@ export function PanelError({
   onRetry: () => void;
   retryLabel?: string;
 }) {
+  // Enquanto a sessão está sendo restaurada não existe "erro" para mostrar: as
+  // consultas falharam com a credencial vencida e vão ser refeitas. Sem este
+  // guard o painel pisca "não foi possível carregar" antes de os dados entrarem
+  // (o caso da aba parada por muito tempo).
+  const { isRecovering } = useSessionRecovery();
+  if (isRecovering) {
+    return (
+      <div
+        role="status"
+        className="rounded-2xl border border-border bg-card p-6 flex flex-col items-center gap-3 text-center"
+      >
+        <Loader2 className="w-5 h-5 animate-spin text-primary" aria-hidden="true" />
+        <p className="text-sm text-muted-foreground">Restaurando a sessão e recarregando os dados...</p>
+      </div>
+    );
+  }
+
   return (
     <div
       role="alert"

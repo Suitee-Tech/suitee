@@ -222,6 +222,19 @@ const previewDefaultLeaseTermMonths = 30
 // persiste nada e não chama o gateway. Pode ser invocado em qualquer
 // stage da esteira.
 func (s *FinancialPreviewService) PreviewByDeal(ctx context.Context, tenantID, dealID string) (*FinancialPreviewDTO, error) {
+	return s.PreviewByDealWithDates(ctx, tenantID, dealID, nil, nil)
+}
+
+// PreviewByDealWithDates projeta o ciclo financeiro do deal usando as datas
+// informadas quando elas existem. Serve ao plano pré-contrato da locação: o
+// negócio ainda não guarda início/término, então sem o override a projeção
+// cairia no prazo padrão de 30 meses e mostraria um calendário diferente do
+// que o operador acabou de configurar (prazo, pró-rata do primeiro mês e
+// residual do último).
+//
+// O override vale só para ESTA projeção — nada é persistido; a fonte de verdade
+// continua sendo o contrato gerado.
+func (s *FinancialPreviewService) PreviewByDealWithDates(ctx context.Context, tenantID, dealID string, startOverride, endOverride *time.Time) (*FinancialPreviewDTO, error) {
 	if s.dealClient == nil {
 		return nil, fmt.Errorf("deal client not configured")
 	}
@@ -231,6 +244,14 @@ func (s *FinancialPreviewService) PreviewByDeal(ctx context.Context, tenantID, d
 	}
 	if d == nil {
 		return nil, fmt.Errorf("deal not found")
+	}
+	if startOverride != nil && !startOverride.IsZero() {
+		start := *startOverride
+		d.StartDate = &start
+	}
+	if endOverride != nil && !endOverride.IsZero() {
+		end := *endOverride
+		d.EndDate = &end
 	}
 	return s.previewFromDeal(ctx, tenantID, d, "")
 }
