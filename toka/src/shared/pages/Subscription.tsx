@@ -24,6 +24,9 @@ const statusLabel: Record<string, string> = {
   NONE: "Sem assinatura", PENDING: "Aguardando pagamento", ACTIVE: "Assinatura ativa",
   TRIALING: "Período de teste", PAST_DUE: "Pagamento pendente", CANCELLED: "Renovação cancelada", EXPIRED: "Período encerrado",
 };
+const statusVariant: Record<string, "success" | "info" | "critical" | "pending" | "neutral"> = {
+  ACTIVE: "success", TRIALING: "info", PAST_DUE: "critical", PENDING: "pending", CANCELLED: "neutral", EXPIRED: "neutral",
+};
 
 /** The payment provider sends the customer back with this flag. */
 const paymentReturned = () => {
@@ -113,7 +116,7 @@ export function Subscription() {
   const state = snapshot?.subscription;
   const plan = state?.plan;
   const entitled = state?.status === "ACTIVE" || state?.status === "TRIALING";
-  const paidPeriod = state?.paid_through && new Date(state.paid_through).getTime() > Date.now();
+  const paidPeriod = !!state?.paid_through && new Date(state.paid_through).getTime() > Date.now();
   const checkoutURL = safeSubscriptionURL(state?.checkout?.url);
   const plans = useMemo(() => (snapshot?.plans ?? []).filter(p => p.cycle === cycle || p.contact_only), [snapshot?.plans, cycle]);
   const monthlyOf = useCallback((tier: string) => snapshot?.plans.find(p => p.tier === tier && p.cycle === "MONTHLY"), [snapshot?.plans]);
@@ -210,7 +213,7 @@ export function Subscription() {
               <div>
                 <h2 className="flex items-center gap-2 text-lg font-semibold">
                   <Crown className="h-5 w-5 text-primary" />Plano Atual: {plan?.name ?? "Nenhum"}
-                  {entitled && <Badge variant={state.status === "TRIALING" ? "info" : "success"}>{statusLabel[state.status] ?? state.status}</Badge>}
+                  {state.status !== "NONE" && <Badge variant={statusVariant[state.status] ?? "neutral"}>{statusLabel[state.status] ?? state.status}</Badge>}
                 </h2>
                 {plan && <p className="mt-2">{money(plan.amount_cents)} / {planPeriod(plan)}</p>}
                 {!plan && <p className="mt-2 text-muted-foreground">{statusLabel[state.status] ?? "A apurar"}</p>}
@@ -218,7 +221,9 @@ export function Subscription() {
                 {state.paid_through && <p className="mt-2 text-sm">{state.status === "CANCELLED" ? "Período pago até" : "Próxima renovação prevista"}: {date(state.paid_through)}</p>}
                 {state.status === "PAST_DUE" && <p className="mt-2 text-status-critical">A cobrança falhou. As retentativas continuam automaticamente; se persistir, refaça a assinatura.</p>}
                 {state.status === "ACTIVE" && !paidPeriod && <p className="mt-2 text-status-critical">Aguardando confirmação da renovação. Atualize para consultar o pagamento.</p>}
-                {state.status === "CANCELLED" && paidPeriod && <p className="mt-2 text-sm">Nenhuma cobrança nova será feita. Você pode assinar de novo quando quiser.</p>}
+                {state.status === "CANCELLED" && (paidPeriod
+                  ? <p className="mt-2 text-sm">Nenhuma cobrança nova será feita. Você mantém o acesso até {state.paid_through ? date(state.paid_through) : "o fim do período pago"} e pode assinar de novo depois.</p>
+                  : <p className="mt-2 text-sm">Assinatura encerrada e nenhuma cobrança foi feita. Escolha um plano abaixo para voltar a usar.</p>)}
                 {state.pending_change && (
                   <p className="mt-2 text-sm">
                     Próximo plano: {state.pending_change.plan.name} — {money(state.pending_change.plan.amount_cents)} / {planPeriod(state.pending_change.plan)}. Aplicado na próxima renovação.
