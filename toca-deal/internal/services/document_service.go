@@ -24,6 +24,7 @@ import (
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 )
@@ -86,6 +87,9 @@ type DocumentService struct {
 	storage        storage.Service
 	contractLookup ContractSignedURLLookup
 	eventBus       events.EventBus
+	// virusScanner varre TODO byte antes do storage (P1-13). Fail-closed:
+	// nil = upload recusado; o router injeta o clamd conforme CLAMAV_URL.
+	virusScanner virusscan.Scanner
 }
 
 type internalStorageURLResolver interface {
@@ -97,6 +101,13 @@ func NewDocumentService(repo document.RepositoryInterface, storageService storag
 		repo:    repo,
 		storage: storageService,
 	}
+}
+
+// WithVirusScanner injeta o antivírus do funil de uploads (P1-13).
+// Encadeável; testes usam um scanner fake.
+func (s *DocumentService) WithVirusScanner(scanner virusscan.Scanner) *DocumentService {
+	s.virusScanner = scanner
+	return s
 }
 
 // SetEventBus attaches the event bus so PublishUploaded can emit
@@ -325,21 +336,51 @@ func (s *DocumentService) Upload(ctx context.Context, d *document.Document, file
 		return fmt.Errorf("storage service not configured")
 	}
 
+	// P1-13: TODO byte passa pelo antivírus ANTES de existir no storage.
+	// Fail-closed — scanner ausente/indisponível recusa o upload; vírus
+	// detectado marca o documento com estado auditável (PersistenceFailed
+	// + LastPersistError + trilha) e devolve ErrVirusFound.
+	if s.virusScanner == nil {
+		return fmt.Errorf("%w: virus scanner not configured for uploads", virusscan.ErrScannerUnavailable)
+	}
+	// O stream vem de multipart/HTTP (não-seekable): spool em memória para
+	// escanear e persistir exatamente os mesmos bytes. O tamanho já é
+	// limitado por categoria no ValidateWithMIME do handler; o scanner
+	// ainda aplica o próprio teto (MaxBytes) como segunda linha.
+	spooled, err := io.ReadAll(content)
+	if err != nil {
+		return fmt.Errorf("failed to read upload stream: %w", err)
+	}
+	now := time.Now()
+	if _, err := s.virusScanner.Scan(ctx, bytes.NewReader(spooled)); err != nil {
+		d.PersistenceStatus = document.PersistenceFailed
+		d.LastPersistError = err.Error()
+		d.PersistAttemptedAt = &now
+		if errors.Is(err, virusscan.ErrVirusFound) {
+			audit.Record(ctx, audit.Entry{
+				Action:     "document.virus_rejected",
+				EntityType: "document",
+				EntityID:   d.ID,
+				Metadata: map[string]any{
+					"filename": filename,
+					"error":    err.Error(),
+					"tenant":   d.TenantID,
+				},
+			})
+		}
+		return fmt.Errorf("virus scan failed for %s: %w", filename, err)
+	}
+
 	// Generate a unique storage key: tenant/category/uuid_filename
 	ext := filepath.Ext(filename)
 	sanitized := storage.SanitizeFilenameBase(strings.TrimSuffix(filename, ext))
 	storageKey := fmt.Sprintf("%s/%s/%s_%s%s", d.TenantID, d.Category, uuid.New().String()[:8], sanitized, ext)
 
-	// TeeReader hashes the byte stream while it's being uploaded so we
-	// don't have to read the file twice (the reader is often non-seekable,
-	// e.g. a *http.Response body). Hash captures whatever the storage
-	// layer actually received — if upload fails mid-stream the hash is
-	// discarded along with the partial write.
-	hasher := sha256.New()
-	tee := io.TeeReader(content, hasher)
+	// Hash captura exatamente os bytes persistidos (o spool já foi
+	// varrido pelo antivírus acima).
+	fileHash := sha256.Sum256(spooled)
 
-	now := time.Now()
-	url, err := s.storage.Upload(ctx, documentBucket, storageKey, contentType, tee)
+	url, err := s.storage.Upload(ctx, documentBucket, storageKey, contentType, bytes.NewReader(spooled))
 	if err != nil {
 		// Surface the failure on the Document so the backfill job
 		// (BackfillUnstoredSignedPDFs) and operators can find it. The
@@ -354,7 +395,7 @@ func (s *DocumentService) Upload(ctx context.Context, d *document.Document, file
 	d.StorageKey = storageKey
 	d.FileType = contentType
 	d.FileSize = size
-	d.FileHash = hex.EncodeToString(hasher.Sum(nil))
+	d.FileHash = hex.EncodeToString(fileHash[:])
 	d.PersistenceStatus = document.PersistenceStored
 	d.LastPersistError = ""
 	d.PersistAttemptedAt = &now
