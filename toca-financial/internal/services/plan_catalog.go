@@ -4,21 +4,32 @@ import ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subs
 
 type PlatformPlan = ps.Plan
 
+// TrialDays is the default free period before the first charge. It is part of
+// the offer, so it also identifies the recurring product at the provider.
+const TrialDays = 15
+
 // Canonical beta pricing, matching the published in-app offer. Annual prices
 // represent the complete annual charge (12 months with 20% discount).
 func PlatformPlans() []PlatformPlan {
 	plans := []PlatformPlan{}
 	for _, p := range []PlatformPlan{
-		{Tier: "starter", Name: "Starter", AmountCents: 49700, Description: "CRM imobiliário para equipes pequenas.", Limits: ps.Limits{Leads: 200, Properties: 500, Users: 5}},
-		{Tier: "pro", Name: "Pro", AmountCents: 229700, Description: "Para imobiliárias em crescimento.", Limits: ps.Limits{Leads: 1000, Properties: 3000, Users: 20}},
+		{Tier: "starter", Name: "Starter", AmountCents: 49700, Description: "Para organizar a operação e não perder nenhum lead.",
+			Limits: ps.Limits{Leads: 200, Properties: 500, Users: 5},
+			Highlights: []string{"Leads e imóveis sem planilha paralela", "Roleta de leads e agenda da equipe",
+				"Contratos, locação e financeiro no mesmo lugar", "Central de Ajuda com 20 assuntos"}},
+		{Tier: "pro", Name: "Pro", AmountCents: 229700, Description: "Para imobiliárias que crescem e precisam de escala.",
+			Limits: ps.Limits{Leads: 1000, Properties: 3000, Users: 20},
+			Highlights: []string{"Tudo do Starter, com limites 5x maiores", "Portal do cliente e assinatura digital",
+				"Relatórios, DIMOB e informes de rendimento", "Inteligência e MCP para automações"}},
 	} {
+		p.TrialDays = TrialDays
 		p.Cycle = "MONTHLY"
 		plans = append(plans, p)
 		p.Cycle = "ANNUALLY"
 		p.AmountCents = p.AmountCents * 12 * 80 / 100
 		plans = append(plans, p)
 	}
-	plans = append(plans, PlatformPlan{Tier: "enterprise", Name: "Enterprise", Cycle: "MONTHLY", Description: "Plano sob consulta para grandes operações e redes.", ContactOnly: true})
+	plans = append(plans, PlatformPlan{Tier: "enterprise", Name: "Enterprise", Cycle: "MONTHLY", Description: "Para redes e operações sob medida.", ContactOnly: true})
 	return plans
 }
 func FindPlatformPlan(tier string) (PlatformPlan, bool) {

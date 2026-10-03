@@ -42,7 +42,7 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 	// Commit the operation reference before contacting the provider, so a lost
 	// response can be recovered by externalId without creating a second checkout.
 	state, err := s.Repo.Update(ctx, tenant, func(_ context.Context, x *ps.State) error {
-		if x.SubscriptionID != "" && (x.Status == "ACTIVE" || x.Status == "PAST_DUE") {
+		if x.SubscriptionID != "" && (x.Status == "ACTIVE" || x.Status == "TRIALING" || x.Status == "PAST_DUE") {
 			return nil
 		}
 		if x.PaidThrough != nil && x.PaidThrough.After(time.Now()) && x.Status == "CANCELLED" {
@@ -57,6 +57,7 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		x.SubscriptionID = ""
 		x.Plan = nil
 		x.PaidThrough = nil
+		x.TrialEndsAt = nil
 		x.LastEventAt = nil
 		x.CancelledAt = nil
 		x.CancellationReason = ""
@@ -69,7 +70,7 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 	if err != nil {
 		return nil, err
 	}
-	if state.SubscriptionID != "" && (state.Status == "ACTIVE" || state.Status == "PAST_DUE") {
+	if state.SubscriptionID != "" && (state.Status == "ACTIVE" || state.Status == "TRIALING" || state.Status == "PAST_DUE") {
 		_, reserveErr := s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 			usage, err := s.Repo.Usage(txCtx, tenant)
 			if err != nil {
@@ -78,7 +79,7 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 			if usage.Leads > plan.Limits.Leads || usage.Properties > plan.Limits.Properties || usage.Users > plan.Limits.Users {
 				return fmt.Errorf("%w: uso acima dos limites do plano", ps.ErrConflict)
 			}
-			if x.Status != "ACTIVE" {
+			if x.Status != "ACTIVE" && x.Status != "TRIALING" {
 				return fmt.Errorf("%w: regularize o pagamento antes de alterar o plano", ps.ErrConflict)
 			}
 			if x.Plan != nil && x.Plan.Tier == tier && x.Plan.Cycle == cycle && x.PendingChange == nil {
@@ -94,7 +95,7 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 			if x.PendingChange == nil {
 				return nil
 			}
-			if x.Status != "ACTIVE" || x.PendingChange.Plan.Tier != tier || x.PendingChange.Plan.Cycle != cycle {
+			if (x.Status != "ACTIVE" && x.Status != "TRIALING") || x.PendingChange.Plan.Tier != tier || x.PendingChange.Plan.Cycle != cycle {
 				return ps.ErrConflict
 			}
 			id, err := s.Provider.ChangePlan(txCtx, x.SubscriptionID, product)
@@ -135,9 +136,29 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		return nil
 	})
 }
-func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant string) (*ps.State, error) {
+
+// CancellationReasons are the reasons an administrator can record. The
+// provider cancels immediately; the reason exists so retention can be measured.
+var CancellationReasons = []string{"requested_by_admin", "too_expensive", "missing_features", "not_using", "switching", "other"}
+
+func ValidCancellationReason(reason string) bool {
+	for _, allowed := range CancellationReasons {
+		if reason == allowed {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant, reason string) (*ps.State, error) {
 	if !s.Enabled || s.Provider == nil {
 		return nil, ps.ErrUnavailable
+	}
+	if reason == "" {
+		reason = "requested_by_admin"
+	}
+	if !ValidCancellationReason(reason) {
+		return nil, ps.ErrInvalidPlan
 	}
 	return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 		if x.Status == "CANCELLED" {
@@ -150,7 +171,7 @@ func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant string)
 			now := time.Now().UTC()
 			x.Status = "CANCELLED"
 			x.CancelledAt = &now
-			x.CancellationReason = "requested_by_admin"
+			x.CancellationReason = reason
 			x.LastEventAt = &now
 			x.PendingChange = nil
 			return nil
@@ -188,7 +209,8 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 		return ps.ErrConflict
 	}
 	switch e.Event {
-	case "subscription.completed", "subscription.renewed", "subscription.cancelled", "subscription.payment_failed":
+	case "subscription.completed", "subscription.renewed", "subscription.trial_started",
+		"subscription.cancelled", "subscription.payment_failed":
 	default:
 		return nil
 	}
@@ -273,6 +295,20 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 			return nil
 		}
 		switch e.Event {
+		case "subscription.trial_started":
+			// No charge happens at trial start: the provider only confirms the
+			// subscription and the date of the first charge.
+			if sub.Status != "TRIALING" || sub.TrialEndsAt == nil || sub.TrialEndsAt.IsZero() {
+				return ps.ErrConflict
+			}
+			plan := x.Plan
+			if plan == nil || sub.Amount != plan.AmountCents || sub.Frequency != plan.Cycle {
+				return ps.ErrConflict
+			}
+			x.Plan = plan
+			x.Status = "TRIALING"
+			x.TrialEndsAt = sub.TrialEndsAt
+			x.Checkout = nil
 		case "subscription.cancelled":
 			x.Status = "CANCELLED"
 			x.CancelledAt = sub.CancelledAt
