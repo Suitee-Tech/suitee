@@ -345,7 +345,7 @@ export function DocumentViewerDialog({
       setPdfLoaded(false);
       setShortcutsOpen(false);
     }
-  }, [open, contentType, effectiveUrl]);
+  }, [open, contentTypeForKind, effectiveUrl]);
 
   useEffect(() => {
     if (!open) return;

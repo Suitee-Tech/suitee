@@ -133,7 +133,14 @@ export function SearchableSelect({
         >
           <DialogTitle className="sr-only">{placeholder}</DialogTitle>
           <Command className="min-h-0 flex-1">
-            <CommandInput placeholder={searchPlaceholder} autoFocus />
+            {/* Sem `autoFocus` (a11y): o foco vai programático para o campo de
+                busca quando o diálogo de telas pequenas abre. */}
+            <CommandInput
+              ref={(node: HTMLInputElement | null) => {
+                if (node && open) node.focus();
+              }}
+              placeholder={searchPlaceholder}
+            />
             <CommandList className="max-h-none min-h-0 flex-1">
               {optionsContent}
             </CommandList>

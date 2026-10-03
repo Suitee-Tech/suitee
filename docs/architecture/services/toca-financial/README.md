@@ -22,6 +22,16 @@ Fonte: `toca-financial/internal/handlers/router.go`.
   - Charges: `GET /api/v1/client-portal/charges/mine`, `GET /api/v1/client-portal/charges/:id`, `GET /api/v1/client-portal/charges/:id/receipt`
   - Informes: `GET /api/v1/client-portal/informes/mine`
   - Owner statements: `GET /api/v1/client-portal/owner-statements/mine`
+  - Owner statements (admin): `GET /api/v1/owner-statements/:ownerLeadId` (json/pdf)
+    — o demonstrativo inclui a **intermediação** descontada do aluguel
+    (`intermediation_amount`, `intermediation_commission_funded_amount`,
+    `intermediation_outstanding_amount`, este lido do plano congelado do
+    contrato), para o repasse fechar com o líquido;
+  - Prévia financeira: `GET /financial-preview/deals/:id` aceita
+    `start_date`/`end_date` opcionais do plano pré-contrato (400 para datas
+    inválidas ou término antes do início);
+  - `GET/PUT /financial-settings` inclui `default_lease_term_months` (padrão de
+    30 meses da locação, 1 a 120).
 - Operação (JWT operador):
   - CRUD e ações para commissions/charges/transfers/invoices/transactions
   - Cobrança recorrente: `rental-charge-configs`

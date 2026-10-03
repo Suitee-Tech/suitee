@@ -70,14 +70,14 @@ type RepairCommissionDistributionResult struct {
 
 // RepairCommissionDistributionShare é uma fatia corrigida materializada.
 type RepairCommissionDistributionShare struct {
-	BrokerID         string
-	Role             string
-	Percentage       float64
-	AmountCents      int64
-	CommissionID     string
-	LedgerID         string
-	PayoutOrderID    string
-	FundingEntries   int
+	BrokerID          string
+	Role              string
+	Percentage        float64
+	AmountCents       int64
+	CommissionID      string
+	LedgerID          string
+	PayoutOrderID     string
+	FundingEntries    int
 	FundedAmountCents int64
 }
 
@@ -130,9 +130,9 @@ func RepairCommissionDistribution(
 	}
 	for _, share := range in.Shares {
 		result.Shares = append(result.Shares, RepairCommissionDistributionShare{
-			BrokerID:   share.BrokerID,
-			Role:       share.Role,
-			Percentage: share.Percentage,
+			BrokerID:    share.BrokerID,
+			Role:        share.Role,
+			Percentage:  share.Percentage,
 			AmountCents: share.AmountCents,
 		})
 	}
