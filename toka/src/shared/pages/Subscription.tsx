@@ -11,7 +11,15 @@ import { CancelSubscriptionDialog } from "../components/subscription/CancelSubsc
 import { platformSubscriptionService, safeSubscriptionURL, type PlatformPlan, type SubscriptionCycle, type SubscriptionSnapshot } from "../services/platformSubscription.service";
 
 const date = (value: string) => new Date(value).toLocaleDateString("pt-BR");
-const days = (value: string) => Math.max(0, Math.ceil((new Date(value).getTime() - Date.now()) / 86_400_000));
+// Calendar days, not a fraction of 24h: a trial that ends on the 18th and
+// starts today is "15 days", not "16".
+const days = (value: string) => {
+  const end = new Date(value);
+  const target = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((target - today.getTime()) / 86_400_000));
+};
 const statusLabel: Record<string, string> = {
   NONE: "Sem assinatura", PENDING: "Aguardando pagamento", ACTIVE: "Assinatura ativa",
   TRIALING: "Período de teste", PAST_DUE: "Pagamento pendente", CANCELLED: "Renovação cancelada", EXPIRED: "Período encerrado",
