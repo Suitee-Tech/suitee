@@ -2795,8 +2795,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/fiscal/fiscal.go": {
-    "mtime": 1791059076.2690065,
-    "ast_hash": "56599feaf53b05eae1bdb58eb4373752",
+    "mtime": 1791060950.4207876,
+    "ast_hash": "af2e3c986ac8921fd09827ab39622fdc",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/invoice/invoice.go": {
@@ -3365,18 +3365,18 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/fiscal_service.go": {
-    "mtime": 1791060239.5512185,
-    "ast_hash": "daa5c64619389a32c4e7cf78aaa28aee",
+    "mtime": 1791060985.577433,
+    "ast_hash": "bf16e57e43fd8ea31f305650dd45a6ba",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/fiscal_service_test.go": {
-    "mtime": 1791060259.5462208,
-    "ast_hash": "ae1c116cc6a78d8c1fc087ef6895f23a",
+    "mtime": 1791061016.2243145,
+    "ast_hash": "01b3315a369b2f60733a455e77c06d6c",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/informe_pdf.go": {
-    "mtime": 1790997573.425376,
-    "ast_hash": "c5af725d76990d512da9a8fba021240c",
+    "mtime": 1791061004.6517968,
+    "ast_hash": "f07790dcda604548e686bbe30c996471",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/informe_pdf_test.go": {
@@ -6760,8 +6760,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalInformeRendimentos.tsx": {
-    "mtime": 1790997680.0263152,
-    "ast_hash": "91e7a5e49398abb9c06de9d41be2e939",
+    "mtime": 1791061069.87418,
+    "ast_hash": "570666432bd1e1c7b856ec4231771c39",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalLeads.tsx": {
@@ -6830,8 +6830,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/services/portal.service.ts": {
-    "mtime": 1790997643.119037,
-    "ast_hash": "5d439364e3ee19b65c000a9e3b1e4d78",
+    "mtime": 1791061047.6894534,
+    "ast_hash": "834f24a0101cb727e6905396ddca43a4",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/shell/PortalBottomNav.tsx": {
@@ -7980,8 +7980,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FiscalReports.tsx": {
-    "mtime": 1791059216.2280662,
-    "ast_hash": "4e26a77c0841c9ac02b7f0c215297e5c",
+    "mtime": 1791061059.0304518,
+    "ast_hash": "bdf8d499b5e2ff9edf4ab69c4af8ae01",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ForgotPassword.tsx": {
@@ -8280,8 +8280,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/services/fiscal.service.ts": {
-    "mtime": 1791059244.0617151,
-    "ast_hash": "60cb5f4d8fa362bddf810a2e0e5c8e1f",
+    "mtime": 1791061047.6889393,
+    "ast_hash": "82e3c5c0db342d6166a2c9d1edb75a2c",
     "semantic_hash": ""
   },
   "toka/src/shared/services/httpClient.ts": {
@@ -12320,8 +12320,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FiscalReports.test.tsx": {
-    "mtime": 1791059282.45735,
-    "ast_hash": "2d236b5cd8d93254f01b846f877d6297",
+    "mtime": 1791061088.1622264,
+    "ast_hash": "b22ede2b0209291178fedad2d0b221fe",
     "semantic_hash": ""
   },
   "toka/src/shared/utils/proof.ts": {
