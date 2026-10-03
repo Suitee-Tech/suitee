@@ -23,6 +23,16 @@ valor pós-fechamento de negócios.
 - `reports:read`, `reports:export`.
 - `system:view_audit_trail` para histórico.
 
+## Extrato do proprietário (painel + PDF + portal)
+
+O demonstrativo mensal mostra, além da taxa de administração, a
+**intermediação** (comissão do primeiro aluguel) descontada do próprio aluguel
+nos primeiros meses: quanto foi descontado no período, quanto foi para
+comissões de corretores e **quanto ainda será descontado** nos próximos
+repasses (saldo lido do plano congelado do contrato). Sem essa linha o
+proprietário via "aluguel − taxa adm" e o repasse não fechava com o líquido.
+O portal do proprietário exibe a mesma linha no detalhe do repasse.
+
 ## Integrações relevantes
 
 - **Bancos / boleto / Pix** — **não implementado (decisão FIN-E2E-35).** O

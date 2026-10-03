@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,23 +12,64 @@ import (
 	service "github.com/oginoino/toca/toca-portal/internal/services"
 )
 
+// p0CoreStub finge o toca-core para o provider de permissão: responde
+// /api/v1/me/permissions com a lista configurada. Com a lista vazia o provider
+// RESPONDE (sem erro) e o middleware nega com 403 — que é a asserção de
+// permission destes testes. Com o core inalcançável, o middleware responde 503
+// fail-closed (semântica do incidente de agenda de 2026-09-21: falha de
+// infraestrutura nunca vira "sem permissão").
+type p0CoreStub struct {
+	permissions []string
+}
+
+func (s *p0CoreStub) start(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/me/permissions" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"functional_role": "operacoes",
+			"profile":         "member",
+			"permissions":     s.permissions,
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
 // P0 / A8 (C4) — enforcement de permission no router.
 //
-// O router real é montado com repos falsos. O chamador "autenticado mas sem
-// permission" é um serviço interno com X-Internal-Key válido: o middleware
-// marca esse caller como permission=service / functional_role=service (NUNCA
-// admin, de propósito) e o provider (toca-core inalcançável, CORE_SERVICE_URL
-// apontando para porta fechada) nega — ou seja, fail-closed.
+// O router real é montado com repos falsos. Um chamador com X-Internal-Key
+// válido NÃO tem identidade de usuário (não há JWT no contexto), então o
+// provider de permissão de usuário não consegue resolver e o middleware
+// responde 503 fail-closed — nada passa, e falha de infraestrutura não vira
+// "sem permissão" (semântica do incidente de agenda de 2026-09-21). Rotas de
+// USUÁRIO nunca autorizam chave interna; as rotas internas usam
+// RequireInternalKey. O caminho 403-por-permissão com identidade de usuário é
+// coberto pelos testes de middleware/toca-auth (stub do core + JWT).
 //
-// Antes da correção estas mesmas requisições chegavam ao handler (200/201).
+// Antes da correção de 2026-09-21 estas mesmas requisições chegavam ao
+// handler (200/201); depois, o provider inalcançável voltava 403 engolindo o
+// erro — e o teste passava pelo motivo errado.
 
 const p0RouterInternalKey = "p0-internal-key"
 
+// p0RouterEngine monta o router com o core stub (permissões vazias → 403).
 func p0RouterEngine(t *testing.T) *gin.Engine {
+	t.Helper()
+	stub := (&p0CoreStub{}).start(t)
+	return p0RouterEngineWithCoreURL(t, stub.URL)
+}
+
+// p0RouterEngineWithCoreURL permite o caso de provider inalcançável (503).
+func p0RouterEngineWithCoreURL(t *testing.T, coreURL string) *gin.Engine {
 	t.Helper()
 	p0InitValidation(t)
 	t.Setenv("INTERNAL_API_KEY", p0RouterInternalKey)
-	t.Setenv("CORE_SERVICE_URL", "http://127.0.0.1:1") // provider inalcançável → nega
+	t.Setenv("CORE_SERVICE_URL", coreURL)
 
 	integRepo := newFakeIntegrationRepo()
 	p0SeedTwoTenants(integRepo)
@@ -91,12 +133,12 @@ func TestRouterP0_IntegrationRoutesRequirePermission(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := p0RouterRequest(engine, tc.method, tc.path, tc.body, auth)
-			if w.Code != http.StatusForbidden {
-				t.Fatalf("SEM settings:manage_integrations: %s %s deveria ser 403 (permission), veio %d (corpo=%s)",
+			if w.Code != http.StatusServiceUnavailable {
+				t.Fatalf("SEM identidade de usuário: %s %s deveria ser 503 fail-closed, veio %d (corpo=%s)",
 					tc.method, tc.path, w.Code, w.Body.String())
 			}
-			if !strings.Contains(w.Body.String(), "permission") {
-				t.Fatalf("403 inesperado (não veio do RequirePermission): %s", w.Body.String())
+			if !strings.Contains(w.Body.String(), "unavailable") {
+				t.Fatalf("503 sem explicação de indisponibilidade: %s", w.Body.String())
 			}
 		})
 	}
@@ -161,8 +203,27 @@ func TestPortalStatsAndIntegrationLeadsRequireManageIntegrations(t *testing.T) {
 			"X-Internal-Key": p0RouterInternalKey,
 			"X-Tenant-Id":    "tenant-a",
 		})
-		if w.Code != http.StatusForbidden {
-			t.Fatalf("%s %s sem `settings:manage_integrations` respondeu %d: %s", tc.method, tc.path, w.Code, w.Body.String())
+		if w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s %s sem identidade de usuário respondeu %d (esperado 503 fail-closed): %s", tc.method, tc.path, w.Code, w.Body.String())
 		}
+	}
+}
+
+// O provider de permissão INALCANÇÁVEL não pode virar "403 sem permissão":
+// falha de infraestrutura responde 503 fail-closed (o incidente de agenda de
+// 2026-09-21 ficou 50 min sem causa visível porque o erro do provider era
+// engolido como "acesso negado").
+func TestRouterP0_UnavailablePermissionProviderFailsClosedWith503(t *testing.T) {
+	engine := p0RouterEngineWithCoreURL(t, "http://127.0.0.1:1")
+
+	w := p0RouterRequest(engine, http.MethodGet, "/api/v1/integrations", "", map[string]string{
+		"X-Internal-Key": p0RouterInternalKey,
+		"X-Tenant-Id":    "tenant-a",
+	})
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("provider inalcançável deveria responder 503 fail-closed, veio %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "unavailable") {
+		t.Fatalf("503 sem explicação de indisponibilidade: %s", w.Body.String())
 	}
 }

@@ -63,6 +63,8 @@ Fonte: `internal/domain/portal/property_summary.go`, `internal/repositories/cros
   - `deal.status_changed`
   - `proposal.sent`
   - `proposal.responded`
+  - `proposal.followup_due` — régua de follow-up de proposta (F6): publicada pelo
+    motor com event_id estável por grupo (proposta + estágio)
   - `signer.invited`, `signer.signed`
   - `signature.requested` (aciona assinatura)
   - Eventos de portal: `ticket.*`, `client.ticket.created`, `client.appointment.requested`, `checklist.solicited`
@@ -71,6 +73,16 @@ Fonte: `internal/domain/portal/property_summary.go`, `internal/repositories/cros
   - `lead.updated` e `property.updated` para manter agregados coerentes
   - Eventos operacionais (inspeção/manutenção) para refletir na esteira
   - Eventos financeiros de cobrança/escalonamento quando aplicável (ex.: `collection.escalated`)
+
+## Engines de fundo
+
+- `ProposalFollowUpEngine` (`internal/services/proposal_followup_engine.go`):
+  varre negócios com proposta aguardando resposta (SENT/COUNTER_OFFER) e publica
+  `proposal.followup_due` — cadência 3/7/7 dias (até 3 estágios, idade máxima 30
+  dias), configurável por env (`PROPOSAL_FOLLOWUP_*`). Idempotência por grupo
+  (proposta + estágio): o mark no agregado acontece depois do publish e o dedup
+  do consumidor colapsa republicações. Leitura cross-tenant pelo pool de serviço.
+- Reconciliação de signatários e reajuste anual de locação (loops existentes).
 
 ## Chamadas para outros serviços
 
