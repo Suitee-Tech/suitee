@@ -147,6 +147,19 @@ func Load(dir string) (*Corpus, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Mapa arquivo -> id: reescreve os links entre tópicos para a rota da
+	// Central de Ajuda no app (o mesmo tratamento da página /ajuda), para que
+	// a Suitee IA cite um link que funciona em vez de um caminho .md.
+	fileToID := map[string]string{}
+	for _, t := range topics {
+		if t.File == "" || t.ID == "" {
+			continue
+		}
+		base := strings.TrimPrefix(t.File, "topicos/")
+		fileToID[t.File] = t.ID
+		fileToID[base] = t.ID
+		fileToID["./"+base] = t.ID
+	}
 	corpus := &Corpus{byID: map[string]int{}}
 	for i := range topics {
 		t := &topics[i]
@@ -174,7 +187,7 @@ func Load(dir string) (*Corpus, error) {
 		if len(t.Roles) == 0 {
 			t.Roles = splitList(meta["roles"])
 		}
-		t.Body = body
+		t.Body = rewriteTopicLinks(body, fileToID)
 		corpus.Topics = append(corpus.Topics, *t)
 		corpus.byID[t.ID] = len(corpus.Topics) - 1
 	}
@@ -182,6 +195,34 @@ func Load(dir string) (*Corpus, error) {
 		return nil, fmt.Errorf("corpus vazio em %s", dir)
 	}
 	return corpus, nil
+}
+
+var mdLinkRe = regexp.MustCompile(`\]\(([^)\s]+?\.md)(#[^)\s]*)?\)`)
+
+// rewriteTopicLinks converte links entre tópicos (`./03-leads.md`,
+// `topicos/03-leads.md`) em `/ajuda?t=<id>`. Links desconhecidos ficam como
+// estão (o teste do corpus garante que todos resolvem).
+func rewriteTopicLinks(markdown string, fileToID map[string]string) string {
+	return mdLinkRe.ReplaceAllStringFunc(markdown, func(match string) string {
+		m := mdLinkRe.FindStringSubmatch(match)
+		if m == nil {
+			return match
+		}
+		target, hash := m[1], m[2]
+		base := strings.TrimPrefix(strings.TrimPrefix(target, "./"), "topicos/")
+		candidates := []string{target, base, "./" + base, "topicos/" + base}
+		id := ""
+		for _, c := range candidates {
+			if v, ok := fileToID[c]; ok {
+				id = v
+				break
+			}
+		}
+		if id == "" {
+			return match
+		}
+		return "](/ajuda?t=" + id + hash + ")"
+	})
 }
 
 func normalize(s string) string {
