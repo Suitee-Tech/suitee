@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   FileText,
   Receipt,
@@ -11,6 +11,9 @@ import {
   FileCode,
   Loader2,
   RefreshCw,
+  Trash2,
+  Users,
+  ChevronDown,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -20,12 +23,18 @@ import {
   type FiscalDeadlineDTO,
   type FiscalReportHistoryDTO,
   type DimobReportDTO,
+  type InformeDTO,
 } from "../services/fiscal.service";
 import { Button } from "../ui/button";
 import { getCompany } from "../services/auth.service";
 import { Can } from "../../lib/permissions/Can";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 
 const currentYear = new Date().getFullYear();
+/** Anos oferecidos no seletor: o ano corrente e os três anteriores. */
+const YEAR_OPTIONS = [currentYear, currentYear - 1, currentYear - 2, currentYear - 3];
+
+const HISTORY_PAGE_SIZE = 10;
 
 const DEADLINE_STYLE: Record<
   FiscalDeadlineDTO["status"],
@@ -69,6 +78,21 @@ const REPORT_TAG_LABELS: Record<string, string> = {
   INFORME: "Informe",
 };
 
+const HISTORY_TYPE_FILTERS = [
+  { value: "", label: "Todos os tipos" },
+  { value: "DIMOB", label: "DIMOB" },
+  { value: "INFORME", label: "Informes" },
+  { value: "NFSE", label: "NFS-e" },
+];
+
+const DIMOB_STATUS_LABEL: Record<string, string> = {
+  PENDING: "Não gerada",
+  GENERATING: "Gerando...",
+  READY: "Pronta para envio",
+  SUBMITTED: "Transmitida",
+  ERROR: "Erro na geração",
+};
+
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("pt-BR", {
     day: "2-digit",
@@ -77,48 +101,103 @@ function formatDate(iso: string): string {
   });
 }
 
+function formatDateTime(iso?: string): string {
+  if (!iso) return "";
+  return new Date(iso).toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function formatCurrency(value: number): string {
+  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+/** Extrai o nome do arquivo do Content-Disposition, com fallback. */
+function filenameFromHeaders(headers: unknown, fallback: string): string {
+  const disposition = (headers as Record<string, string> | undefined)?.["content-disposition"];
+  const match = disposition?.match(/filename="?([^";]+)"?/i);
+  return match?.[1] ?? fallback;
+}
+
+/** Salva um blob como download, sem depender de window.open (Bearer). */
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function FiscalReports() {
+  const [year, setYear] = useState(currentYear);
   const [deadlines, setDeadlines] = useState<FiscalDeadlineDTO[]>([]);
   const [reportHistory, setReportHistory] = useState<FiscalReportHistoryDTO[]>([]);
+  const [reportTotal, setReportTotal] = useState(0);
   const [dimobStatus, setDimobStatus] = useState<DimobReportDTO | null>(null);
+  const [informes, setInformes] = useState<InformeDTO[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMoreReports, setLoadingMoreReports] = useState(false);
   const [generatingDimob, setGeneratingDimob] = useState(false);
   const [generatingInformes, setGeneratingInformes] = useState(false);
+  const [downloadingDimob, setDownloadingDimob] = useState(false);
+  const [historyType, setHistoryType] = useState("");
+  const [reportToArchive, setReportToArchive] = useState<FiscalReportHistoryDTO | null>(null);
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
+  const fetchData = useCallback(async (targetYear: number, type: string, offset = 0, append = false) => {
+    if (!append) setLoading(true);
     try {
-      const [calendarRes, historyRes, dimobRes] = await Promise.allSettled([
-        fiscalService.getCalendar(currentYear),
-        fiscalService.getReportHistory({ limit: 10 }),
-        fiscalService.getDimobStatus(currentYear),
+      const [calendarRes, historyRes, dimobRes, informesRes] = await Promise.allSettled([
+        fiscalService.getCalendar(targetYear),
+        fiscalService.getReportHistory({
+          limit: HISTORY_PAGE_SIZE,
+          offset,
+          type: type || undefined,
+          year: targetYear,
+        }),
+        fiscalService.getDimobStatus(targetYear),
+        fiscalService.listInformes(targetYear),
       ]);
 
       if (calendarRes.status === "fulfilled") setDeadlines(calendarRes.value.data);
-      if (historyRes.status === "fulfilled") setReportHistory(historyRes.value.data);
+      if (historyRes.status === "fulfilled") {
+        const page = historyRes.value.data ?? [];
+        setReportHistory((prev) => (append ? [...prev, ...page] : page));
+        const total = Number((historyRes.value.meta as { total?: number } | undefined)?.total ?? page.length);
+        setReportTotal(total);
+      }
       if (dimobRes.status === "fulfilled") setDimobStatus(dimobRes.value.data);
-      const failed = [calendarRes, historyRes, dimobRes].filter((result) => result.status === "rejected").length;
-      if (failed === 3) {
+      if (informesRes.status === "fulfilled") setInformes(informesRes.value.data ?? []);
+
+      const failed = [calendarRes, historyRes, dimobRes, informesRes].filter((r) => r.status === "rejected").length;
+      if (failed === 4) {
         toast.error("Não foi possível carregar os dados fiscais. Tente novamente.");
-      } else if (failed > 0) {
+      } else if (failed > 0 && !append) {
         toast.warning("Alguns dados fiscais não puderam ser carregados.");
       }
     } catch {
       toast.error("Erro ao carregar dados fiscais.");
     } finally {
       setLoading(false);
+      setLoadingMoreReports(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    void fetchData(year, historyType);
+  }, [fetchData, year, historyType]);
 
   const handleGenerateDimob = async () => {
     setGeneratingDimob(true);
     try {
-      // A declarante (R01) vem da empresa atual: sem CNPJ o TXT não pode
-      // ser montado e o download respondia 400. O fallback preserva o
+      // A declarante (R01) vem da empresa atual: sem CNPJ o arquivo não pode
+      // ser montado e o download responde 400. O fallback preserva o
       // comportamento antigo — o backend avisa com mensagem própria.
       let companyCnpj = "";
       let companyName = "";
@@ -132,10 +211,10 @@ export function FiscalReports() {
       } catch {
         // segue sem a declarante — o download exibirá a mensagem do backend
       }
-      const res = await fiscalService.generateDimob(currentYear, companyCnpj, companyName);
+      const res = await fiscalService.generateDimob(year, companyCnpj, companyName);
       setDimobStatus(res.data);
-      toast.success("DIMOB gerada com sucesso!");
-      fetchData();
+      toast.success(`DIMOB ${year} gerada. Baixe o arquivo e importe no programa da Receita Federal.`);
+      void fetchData(year, historyType);
     } catch {
       toast.error("Erro ao gerar DIMOB.");
     } finally {
@@ -143,12 +222,34 @@ export function FiscalReports() {
     }
   };
 
+  const handleDownloadDimob = async () => {
+    setDownloadingDimob(true);
+    try {
+      const response = await fiscalService.downloadFile(`/fiscal/dimob/${year}/file`);
+      saveBlob(response.data, `dimob-${year}.txt`);
+      // Advertências não bloqueantes (contrato sem número/data, CPF/CNPJ de
+      // parte ausente) chegam no header — o operador precisa vê-las antes de
+      // transmitir.
+      const warnings = (response.headers as Record<string, string> | undefined)?.["x-dimob-warnings"];
+      if (typeof warnings === "string" && warnings.trim() !== "") {
+        toast.warning(`DIMOB gerada com advertências: ${warnings}`, { duration: 15000 });
+      } else {
+        toast.success(`Arquivo dimob-${year}.txt baixado.`);
+      }
+    } catch (error) {
+      const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(message || "Erro ao baixar a DIMOB.");
+    } finally {
+      setDownloadingDimob(false);
+    }
+  };
+
   const handleGenerateInformes = async () => {
     setGeneratingInformes(true);
     try {
-      await fiscalService.generateInformes(currentYear);
+      await fiscalService.generateInformes(year);
       toast.success("Informes de rendimentos gerados!");
-      fetchData();
+      void fetchData(year, historyType);
     } catch {
       toast.error("Erro ao gerar informes.");
     } finally {
@@ -156,67 +257,66 @@ export function FiscalReports() {
     }
   };
 
-  const handleDownloadReport = async (report: FiscalReportHistoryDTO) => {
-    if (report.file_url) {
-      // URL externa (ex.: DANFE do provedor): abre em nova aba.
-      if (/^https?:\/\//i.test(report.file_url)) {
-        window.open(report.file_url, "_blank", "noopener,noreferrer");
-        return;
-      }
-      // Path da API (/api/v1/fiscal/...): baixa pelo cliente autenticado —
-      // window.open não envia o Bearer e o gateway respondia 401.
-      try {
-        const apiPath = report.file_url.startsWith("/api/v1")
-          ? report.file_url.slice("/api/v1".length)
-          : report.file_url;
-        const response = await fiscalService.downloadFile(apiPath);
-        const disposition: string | undefined = response.headers?.["content-disposition"] as string | undefined;
-        const match = disposition?.match(/filename="?([^";]+)"?/i);
-        const filename = match?.[1] ?? `${report.name}.txt`;
-        // A DIMOB expõe as advertências não bloqueantes no header
-        // X-Dimob-Warnings (ex.: contrato sem número, CPF/CNPJ de parte
-        // ausente). Mostrar aqui evita que o operador envie o arquivo sem
-        // saber o que o programa da RFB vai apontar.
-        const warnings = response.headers?.["x-dimob-warnings"] as string | undefined;
-        if (typeof warnings === "string" && warnings.trim() !== "") {
-          toast.warning(`DIMOB gerada com advertências: ${warnings}`, { duration: 12000 });
-        }
-        const url = URL.createObjectURL(response.data);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-      } catch (error) {
-        // 400 com mensagem do backend (ex.: DIMOB sem CNPJ) — mostra o motivo
-        // real em vez de um erro genérico.
-        const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
-        toast.error(message || "Erro ao baixar relatório.");
-      }
-      return;
+  const handleDownloadInforme = async (informe: InformeDTO) => {
+    try {
+      const response = await fiscalService.downloadInformePDF(informe.id);
+      const url = URL.createObjectURL(new Blob([response.data], { type: "application/pdf" }));
+      window.open(url, "_blank", "noopener,noreferrer");
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      toast.error("Erro ao abrir o informe. Tente novamente.");
     }
-    // Sem file_url o backend responderia 409 (nenhum arquivo gerado para
-    // este registro) — não vale a chamada. O INFORME não tem arquivo único:
-    // cada proprietário tem o próprio PDF na lista de informes (portal).
-    if (report.type === "INFORME") {
-      toast.info("Cada informe tem o próprio PDF: baixe na lista de informes do proprietário.");
-      return;
-    }
-    toast.error("O arquivo deste relatório ainda não foi gerado.");
   };
 
-  const hasDueSoonDeadline = deadlines.some(
-    (d) => d.status === "DUE_SOON" || d.status === "OVERDUE",
-  );
+  const handleDownloadReport = async (report: FiscalReportHistoryDTO) => {
+    if (!report.file_url) {
+      toast.error("O arquivo deste relatório ainda não foi gerado.");
+      return;
+    }
+    try {
+      const apiPath = report.file_url.startsWith("/api/v1")
+        ? report.file_url.slice("/api/v1".length)
+        : report.file_url;
+      const response = await fiscalService.downloadFile(apiPath);
+      const filename = filenameFromHeaders(response.headers, `${report.name}.txt`);
+      saveBlob(response.data, filename);
+      const warnings = (response.headers as Record<string, string> | undefined)?.["x-dimob-warnings"];
+      if (typeof warnings === "string" && warnings.trim() !== "") {
+        toast.warning(`Arquivo gerado com advertências: ${warnings}`, { duration: 15000 });
+      }
+    } catch (error) {
+      const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(message || "Erro ao baixar relatório.");
+    }
+  };
 
-  const dimobLabel =
-    dimobStatus?.status === "READY"
-      ? "Disponível"
-      : dimobStatus?.status === "GENERATING"
-        ? "Gerando..."
-        : "Disponível";
+  const handleArchiveReport = async () => {
+    if (!reportToArchive) return;
+    const target = reportToArchive;
+    try {
+      await fiscalService.archiveReport(target.id);
+      setReportHistory((prev) => prev.filter((item) => item.id !== target.id));
+      setReportTotal((prev) => Math.max(0, prev - 1));
+      toast.success("Relatório arquivado: sai da listagem e o registro fica para auditoria.");
+    } catch {
+      toast.error("Erro ao arquivar o relatório.");
+    }
+  };
+
+  const handleLoadMoreReports = () => {
+    setLoadingMoreReports(true);
+    void fetchData(year, historyType, reportHistory.length, true);
+  };
+
+  const hasDueSoonDeadline = deadlines.some((d) => d.status === "DUE_SOON" || d.status === "OVERDUE");
+  const dimobReady = dimobStatus?.status === "READY" || dimobStatus?.status === "SUBMITTED";
+  const dimobLabel = DIMOB_STATUS_LABEL[dimobStatus?.status ?? "PENDING"] ?? "Não gerada";
+  const missingDeclarante = dimobReady && !dimobStatus?.declarante_cnpj;
+  const informesTotalNet = useMemo(
+    () => informes.reduce((sum, informe) => sum + (informe.total_net ?? 0), 0),
+    [informes],
+  );
+  const hasMoreReports = reportHistory.length < reportTotal;
 
   return (
     <div className="flex flex-col h-full bg-muted/50 font-sans overflow-hidden">
@@ -228,17 +328,37 @@ export function FiscalReports() {
                 Fiscal
               </h1>
               <span className="px-2.5 py-1 bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300 text-xs font-bold rounded-full border border-primary-100 dark:border-primary-800">
-                Ano {currentYear}
+                Ano {year}
               </span>
             </div>
             <p className="text-sm text-muted-foreground">
               Declarações fiscais obrigatórias, notas fiscais de serviço e informes de rendimentos
             </p>
           </div>
-          <Button variant="outline" onClick={fetchData} disabled={loading}>
-            <RefreshCw className={clsx("w-4 h-4", loading && "animate-spin")} />
-            Atualizar
-          </Button>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span className="hidden sm:inline">Ano-calendário</span>
+              <div className="relative">
+                <select
+                  aria-label="Ano-calendário"
+                  value={year}
+                  onChange={(event) => setYear(Number(event.target.value))}
+                  className="appearance-none rounded-lg border border-border bg-card py-2 pl-3 pr-8 text-sm font-medium text-foreground"
+                >
+                  {YEAR_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              </div>
+            </label>
+            <Button variant="outline" onClick={() => void fetchData(year, historyType)} disabled={loading}>
+              <RefreshCw className={clsx("w-4 h-4", loading && "animate-spin")} />
+              Atualizar
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -262,6 +382,7 @@ export function FiscalReports() {
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {/* DIMOB */}
               <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col overflow-hidden hover:border-primary-300 dark:hover:border-primary-600 transition-colors">
                 <div className="p-6 flex-1 flex flex-col">
                   <div className="flex justify-between items-start mb-4">
@@ -276,41 +397,98 @@ export function FiscalReports() {
                         </p>
                       </div>
                     </div>
-                    <span className="px-2 py-1 bg-muted text-muted-foreground text-micro font-bold rounded uppercase tracking-wider">
+                    <span
+                      className={clsx(
+                        "px-2 py-1 text-micro font-bold rounded uppercase tracking-wider",
+                        dimobStatus?.status === "ERROR"
+                          ? "bg-status-critical-soft text-status-critical"
+                          : dimobReady
+                            ? "bg-status-ok-soft text-status-ok"
+                            : "bg-muted text-muted-foreground",
+                      )}
+                    >
                       {dimobLabel}
                     </span>
                   </div>
                   <p className="text-sm text-muted-foreground flex-1">
-                    Gerar arquivo para envio à Receita Federal com informações sobre aluguéis recebidos e pagos durante o
-                    ano-calendário.
+                    Arquivo para envio à Receita Federal com os aluguéis recebidos no ano-calendário {year}, no leiaute
+                    oficial do programa da DIMOB.
                   </p>
-                  {dimobStatus && (
-                    <div className="mt-4 flex items-center gap-4 text-xs font-medium text-muted-foreground">
-                      {dimobStatus.total_rentals > 0 && <span>{dimobStatus.total_rentals} locações</span>}
-                      {dimobStatus.total_sales > 0 && <span>{dimobStatus.total_sales} vendas</span>}
+
+                  {dimobStatus && (dimobStatus.total_rentals > 0 || dimobStatus.total_sales > 0) && (
+                    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-muted-foreground">
+                      <span>{dimobStatus.total_rentals} locações no arquivo</span>
+                      {dimobStatus.total_sales > 0 && (
+                        <span title="A intermediação de venda entra na ficha R04, ainda não emitida nesta versão">
+                          {dimobStatus.total_sales} vendas (fora do arquivo nesta versão)
+                        </span>
+                      )}
                     </div>
                   )}
+
+                  {dimobReady && (
+                    <dl className="mt-4 space-y-1 text-xs">
+                      <div className="flex gap-1.5">
+                        <dt className="text-muted-foreground">Declarante:</dt>
+                        <dd className="font-medium text-foreground truncate">
+                          {dimobStatus?.declarante_cnpj
+                            ? `${dimobStatus.declarante_nome || "—"} · ${dimobStatus.declarante_cnpj}`
+                            : "não informada"}
+                        </dd>
+                      </div>
+                      {dimobStatus?.generated_at && (
+                        <div className="flex gap-1.5">
+                          <dt className="text-muted-foreground">Gerada em:</dt>
+                          <dd className="font-medium text-foreground">{formatDateTime(dimobStatus.generated_at)}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  )}
+
+                  {missingDeclarante && (
+                    <p className="mt-3 flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-xs text-status-warning">
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        Gerada sem o CNPJ da empresa. Preencha o CNPJ no cadastro e gere novamente — sem ele o download
+                        é recusado.
+                      </span>
+                    </p>
+                  )}
+
                   <div className="mt-4 flex items-center gap-4 text-xs font-medium text-muted-foreground">
                     <span className="flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5" /> Frequência: Anual
+                      <Calendar className="w-3.5 h-3.5" /> Anual · entrega até o último dia útil de fevereiro
                     </span>
                   </div>
                 </div>
-                <div className="p-4 bg-muted /50 border-t border-border ">
+                <div className="p-4 bg-muted/50 border-t border-border flex gap-2">
                   <Can permission="fiscal:generate">
                     <Button
                       onClick={handleGenerateDimob}
                       loading={generatingDimob}
                       loadingText="Gerando..."
-                      className="w-full"
+                      className="flex-1"
+                      variant={dimobReady ? "outline" : "default"}
                     >
-                      <Download className="w-4 h-4" />
-                      Gerar DIMOB
+                      <RefreshCw className="w-4 h-4" />
+                      {dimobReady ? "Gerar novamente" : "Gerar DIMOB"}
                     </Button>
                   </Can>
+                  <Button
+                    onClick={handleDownloadDimob}
+                    loading={downloadingDimob}
+                    loadingText="Baixando..."
+                    disabled={!dimobReady}
+                    title={dimobReady ? "Baixar o arquivo de importação" : "Gere a DIMOB primeiro"}
+                    className="flex-1"
+                  >
+                    <Download className="w-4 h-4" />
+                    Baixar arquivo
+                  </Button>
                 </div>
               </div>
 
+              {/* NFS-e */}
               <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col overflow-hidden hover:border-status-ok/40 dark:hover:border-status-ok transition-colors">
                 <div className="p-6 flex-1 flex flex-col">
                   <div className="flex justify-between items-start mb-4">
@@ -353,6 +531,7 @@ export function FiscalReports() {
                 </div>
               </div>
 
+              {/* Informes de rendimentos */}
               <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col overflow-hidden hover:border-status-warning/40 dark:hover:border-status-warning transition-colors">
                 <div className="p-6 flex-1 flex flex-col">
                   <div className="flex justify-between items-start mb-4">
@@ -365,21 +544,32 @@ export function FiscalReports() {
                         <p className="text-xs text-muted-foreground font-medium">Para proprietários</p>
                       </div>
                     </div>
-                    <span className="px-2 py-1 bg-muted text-muted-foreground text-micro font-bold rounded uppercase tracking-wider">
-                      Disponível
+                    <span
+                      className={clsx(
+                        "px-2 py-1 text-micro font-bold rounded uppercase tracking-wider",
+                        informes.length > 0 ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      {informes.length > 0 ? `${informes.length} gerados` : "Não gerados"}
                     </span>
                   </div>
                   <p className="text-sm text-muted-foreground flex-1">
-                    Comprovante anual de rendimentos recebidos para Declaração de Imposto de Renda dos proprietários
+                    Comprovante anual de rendimentos recebidos para a Declaração de Imposto de Renda dos proprietários
                     locadores.
                   </p>
-                  <div className="mt-6 flex items-center gap-4 text-xs font-medium text-muted-foreground">
+                  {informes.length > 0 && (
+                    <div className="mt-4 text-xs font-medium text-muted-foreground">
+                      Total líquido de {year}:{" "}
+                      <span className="text-foreground">{formatCurrency(informesTotalNet)}</span>
+                    </div>
+                  )}
+                  <div className="mt-4 flex items-center gap-4 text-xs font-medium text-muted-foreground">
                     <span className="flex items-center gap-1.5">
                       <Calendar className="w-3.5 h-3.5" /> Frequência: Anual
                     </span>
                   </div>
                 </div>
-                <div className="p-4 bg-muted /50 border-t border-border ">
+                <div className="p-4 bg-muted/50 border-t border-border">
                   <Can permission="fiscal:generate">
                     <Button
                       variant="outline"
@@ -389,7 +579,7 @@ export function FiscalReports() {
                       className="w-full border-status-warning/30 text-status-warning hover:bg-status-warning-soft hover:text-status-warning"
                     >
                       <Download className="w-4 h-4" />
-                      Gerar Informes
+                      {informes.length > 0 ? "Gerar novamente" : "Gerar Informes"}
                     </Button>
                   </Can>
                 </div>
@@ -402,15 +592,13 @@ export function FiscalReports() {
                   <Calendar className="w-5 h-5 text-primary-600 dark:text-primary-400" />
                   <div>
                     <h2 className="text-lg font-bold text-foreground dark:text-white">Calendário Fiscal</h2>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Próximos prazos e vencimentos importantes
-                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Próximos prazos e vencimentos importantes</p>
                   </div>
                 </div>
 
                 {deadlines.length === 0 ? (
                   <p className="text-sm text-muted-foreground text-center py-8">
-                    Nenhum prazo fiscal encontrado.
+                    Nenhum prazo fiscal cadastrado para {year}.
                   </p>
                 ) : (
                   <div className="space-y-4">
@@ -452,29 +640,62 @@ export function FiscalReports() {
                 )}
               </div>
 
+              {/* Histórico de relatórios */}
               <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
-                <div className="flex items-center justify-between mb-6">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
                   <div className="flex items-center gap-3">
                     <History className="w-5 h-5 text-primary-600 dark:text-primary-400" />
                     <div>
                       <h2 className="text-lg font-bold text-foreground dark:text-white">Histórico de Relatórios</h2>
-                      <p className="text-xs text-muted-foreground mt-0.5">Últimos relatórios gerados</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {reportTotal > 0 ? `${reportTotal} arquivo(s) em ${year}` : `Nenhum arquivo em ${year}`}
+                      </p>
                     </div>
                   </div>
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="sr-only">Filtrar por tipo</span>
+                    <div className="relative">
+                      <select
+                        aria-label="Filtrar por tipo"
+                        value={historyType}
+                        onChange={(event) => setHistoryType(event.target.value)}
+                        className="appearance-none rounded-lg border border-border bg-card py-1.5 pl-2.5 pr-7 text-xs font-medium text-foreground"
+                      >
+                        {HISTORY_TYPE_FILTERS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    </div>
+                  </label>
                 </div>
 
                 {reportHistory.length === 0 ? (
-                  <p className="text-sm text-muted-foreground text-center py-8">
-                    Nenhum relatório gerado ainda.
-                  </p>
+                  <div className="text-center py-8">
+                    <p className="text-sm text-muted-foreground">
+                      {historyType
+                        ? `Nenhum relatório do tipo ${REPORT_TAG_LABELS[historyType] ?? historyType} em ${year}.`
+                        : `Nenhum relatório gerado para ${year}.`}
+                    </p>
+                    {!historyType && (
+                      <Can permission="fiscal:generate">
+                        <Button variant="outline" size="sm" className="mt-4" onClick={handleGenerateDimob}>
+                          <FileText className="w-4 h-4" />
+                          Gerar DIMOB {year}
+                        </Button>
+                      </Can>
+                    )}
+                  </div>
                 ) : (
                   <div className="space-y-3">
                     {reportHistory.map((item) => (
                       <div
                         key={item.id}
-                        className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted transition-colors group"
+                        className="flex items-center justify-between gap-3 p-3 border border-border rounded-xl hover:bg-muted transition-colors group"
                       >
-                        <div className="flex items-center gap-4">
+                        <div className="flex items-center gap-4 min-w-0">
                           <span
                             className={clsx(
                               "px-2 py-1 text-micro font-bold rounded-md border min-w-[56px] text-center",
@@ -483,39 +704,175 @@ export function FiscalReports() {
                           >
                             {REPORT_TAG_LABELS[item.type] || item.type}
                           </span>
-                          <div>
-                            <h4 className="text-sm font-bold text-foreground dark:text-white group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors cursor-pointer">
-                              {item.name}
-                            </h4>
-                            <p className="text-xs text-muted-foreground">{formatDate(item.generated_at)}</p>
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-bold text-foreground dark:text-white truncate">{item.name}</h4>
+                            <p className="text-xs text-muted-foreground">{formatDateTime(item.generated_at)}</p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 text-muted-foreground">
-                          {item.status === "READY" && <CheckCircle2 className="w-4 h-4 text-status-ok" />}
+                        <div className="flex items-center gap-1 text-muted-foreground shrink-0">
+                          {item.status === "READY" ? (
+                            <CheckCircle2 className="w-4 h-4 text-status-ok" aria-label="Pronto" />
+                          ) : (
+                            <AlertCircle className="w-4 h-4 text-status-critical" aria-label="Com erro" />
+                          )}
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => handleDownloadReport(item)}
+                            onClick={() => void handleDownloadReport(item)}
                             disabled={!item.file_url}
                             className="size-9 hover:bg-primary-50 hover:text-primary-600 disabled:opacity-40"
-                            title={item.file_url
-                              ? "Baixar arquivo"
-                              : item.type === "INFORME"
-                                ? "O PDF de cada informe fica na lista de informes do proprietário"
-                                : "Arquivo ainda não gerado"}
+                            title={item.file_url ? "Baixar arquivo" : "Arquivo ainda não gerado"}
+                            aria-label={`Baixar ${item.name}`}
                           >
                             <Download className="w-4 h-4" />
                           </Button>
+                          <Can permission="fiscal:generate">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => setReportToArchive(item)}
+                              className="size-9 hover:bg-status-critical-soft hover:text-status-critical"
+                              title="Arquivar (sai da listagem; a linha fica para auditoria)"
+                              aria-label={`Arquivar ${item.name}`}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </Can>
                         </div>
                       </div>
                     ))}
+
+                    {hasMoreReports && (
+                      <Button
+                        variant="outline"
+                        className="w-full"
+                        onClick={handleLoadMoreReports}
+                        loading={loadingMoreReports}
+                        loadingText="Carregando..."
+                      >
+                        Carregar mais ({reportTotal - reportHistory.length} restantes)
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
             </div>
+
+            {/* Informes de rendimentos do ano */}
+            <div className="bg-card rounded-2xl border border-border shadow-sm p-6">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
+                <div className="flex items-center gap-3">
+                  <Users className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+                  <div>
+                    <h2 className="text-lg font-bold text-foreground dark:text-white">
+                      Informes de Rendimentos — {year}
+                    </h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Um informe por proprietário, com o total bruto, a taxa de administração e o valor líquido do ano
+                    </p>
+                  </div>
+                </div>
+                {informes.length > 0 && (
+                  <Can permission="fiscal:generate">
+                    <Button variant="outline" size="sm" onClick={handleGenerateInformes} loading={generatingInformes}>
+                      <RefreshCw className="w-4 h-4" />
+                      Regravar informes
+                    </Button>
+                  </Can>
+                )}
+              </div>
+
+              {informes.length === 0 ? (
+                <div className="text-center py-8">
+                  <p className="text-sm text-muted-foreground">Nenhum informe de rendimentos gerado para {year}.</p>
+                  <Can permission="fiscal:generate">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-4"
+                      onClick={handleGenerateInformes}
+                      loading={generatingInformes}
+                    >
+                      <DollarSign className="w-4 h-4" />
+                      Gerar informes de {year}
+                    </Button>
+                  </Can>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
+                        <th className="py-2 pr-4 font-bold">Proprietário</th>
+                        <th className="py-2 pr-4 font-bold text-right">Rendimento bruto</th>
+                        <th className="py-2 pr-4 font-bold text-right">Taxa de administração</th>
+                        <th className="py-2 pr-4 font-bold text-right">Líquido</th>
+                        <th className="py-2 pr-4 font-bold">Situação</th>
+                        <th className="py-2 font-bold text-right">Informe</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {informes.map((informe) => (
+                        <tr key={informe.id} className="border-b border-border/60 last:border-0">
+                          <td className="py-2.5 pr-4 font-medium text-foreground">{informe.owner_name || "—"}</td>
+                          <td className="py-2.5 pr-4 text-right">{formatCurrency(informe.total_gross ?? 0)}</td>
+                          <td className="py-2.5 pr-4 text-right text-muted-foreground">
+                            {formatCurrency(informe.total_admin_fee ?? 0)}
+                          </td>
+                          <td className="py-2.5 pr-4 text-right font-medium">{formatCurrency(informe.total_net ?? 0)}</td>
+                          <td className="py-2.5 pr-4">
+                            <span
+                              className={clsx(
+                                "px-2 py-0.5 text-micro font-bold rounded uppercase tracking-wider",
+                                informe.status === "READY"
+                                  ? "bg-status-ok-soft text-status-ok"
+                                  : informe.status === "ERROR"
+                                    ? "bg-status-critical-soft text-status-critical"
+                                    : "bg-muted text-muted-foreground",
+                              )}
+                            >
+                              {informe.status === "READY"
+                                ? "Pronto"
+                                : informe.status === "ERROR"
+                                  ? "Erro"
+                                  : "Processando"}
+                            </span>
+                          </td>
+                          <td className="py-2.5 text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => void handleDownloadInforme(informe)}
+                              aria-label={`Abrir informe de ${informe.owner_name || informe.owner_id}`}
+                            >
+                              <Download className="w-4 h-4" />
+                              PDF
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </>
         )}
       </div>
+
+      <ConfirmDialog
+        open={reportToArchive !== null}
+        title="Arquivar relatório?"
+        description={
+          reportToArchive
+            ? `"${reportToArchive.name}" sai da listagem do histórico. O arquivo deixa de aparecer, mas o registro permanece para auditoria.`
+            : ""
+        }
+        confirmLabel="Arquivar"
+        variant="warning"
+        onConfirm={handleArchiveReport}
+        onCancel={() => setReportToArchive(null)}
+      />
     </div>
   );
 }
