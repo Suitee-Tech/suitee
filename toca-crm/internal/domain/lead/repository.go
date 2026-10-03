@@ -96,6 +96,15 @@ type Repository interface {
 	// legitimamente cross-tenant (workers/eventos) devem passar o tenant do
 	// payload — nunca "".
 	GetByID(ctx context.Context, tenantID, id string) (*Lead, error)
+	// GetByIDForTenantService resolve o lead de um tenant EXPLÍCITO pelo pool
+	// de SERVIÇO (BYPASSRLS).
+	//
+	// SECURITY: caminho das rotas INTERNAS (chave de serviço), onde não há
+	// claims de JWT para a política de RLS — o pool de aplicação devolveria
+	// "não encontrado" para uma linha que existe. O escopo continua provado
+	// pelo `tenant_id` explícito no WHERE, resolvido da credencial
+	// (auth.ResolveTenantForInternalRequest), nunca do query string cru.
+	GetByIDForTenantService(ctx context.Context, tenantID, id string) (*Lead, error)
 	// GetByIDAnyTenant resolve o lead **sem** filtro de tenant.
 	//
 	// SECURITY: use apenas quando a autorização for provada por outro meio,
