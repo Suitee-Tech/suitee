@@ -16,7 +16,7 @@ primeiros passos.
 
 ## Onde fica
 
-- **Login**: `https://app-beta.suitee.com.br/login` (produção: domínio da sua imobiliária).
+- **Login**: [app.suitee.com.br](https://app.suitee.com.br/login).
 - **Cadastro**: mesma tela, aba **Cadastre-se**.
 
 ## Passo a passo: entrar pela primeira vez
