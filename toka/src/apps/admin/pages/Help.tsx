@@ -1,5 +1,5 @@
 import { useMemo, useState, type ComponentProps } from "react";
-import { useSearchParams } from "react-router";
+import { useSearchParams, Link } from "react-router";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { BookOpen, Search, Sparkles } from "lucide-react";
@@ -36,14 +36,31 @@ const mdComponents: ComponentProps<typeof ReactMarkdown>["components"] = {
   li: ({ children, ...props }) => (
     <li className="leading-relaxed" {...props}>{children}</li>
   ),
-  a: ({ children, ...props }) => (
-    <a
-      className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
-      {...props}
-    >
-      {children}
-    </a>
-  ),
+  a: ({ children, href, ...props }) => {
+    const isInternal = typeof href === "string" && href.startsWith("/") && !href.startsWith("//");
+    if (isInternal) {
+      return (
+        <Link
+          to={href}
+          className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+          {...props}
+        >
+          {children}
+        </Link>
+      );
+    }
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+        {...props}
+      >
+        {children}
+      </a>
+    );
+  },
   blockquote: ({ children, ...props }) => (
     <blockquote
       className="my-3 border-l-4 border-primary/40 bg-muted/40 py-1 pl-4 pr-2 text-sm italic"
