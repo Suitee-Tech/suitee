@@ -30,6 +30,18 @@ A primeira operação de checkout em beta falhou com 503 e a leitura seguinte de
 
 Correções aplicadas: ausência lida do corpo da resposta (404 ou erro textual `not found`); exclusão de checkout inexistente tratada como sucesso; nova tentativa após 1 minuto refaz o checkout em vez de exigir cancelamento manual; comprovante fora do host oficial é descartado sem impedir a ativação; `ErrNotFound` no cancelamento responde 409 com mensagem própria, não 500. Cada caso tem teste em `abacate_subscription_test.go` e `platform_subscription_service_test.go`.
 
+## Segundo achado: evento pago descartado
+
+Com o checkout pago por cartão de teste, o webhook real chegou ao endpoint público (IP do provedor, secret correto) e a assinatura **não** ativou. O corpo entregue foi capturado em um webhook temporário de diagnóstico: o pagamento chega como `"status":"APPROVED"`, enquanto o exemplo publicado na documentação mostra `"PAID"`. O serviço aceitava apenas `PAID`, então o evento era recusado.
+
+O mesmo levantamento mostrou que a AbacatePay **não repete 4xx**: só 5xx, timeout, 408 e 429 geram nova tentativa (7 tentativas em ~18h). Como o handler respondia 409 para conflito, o pagamento era descartado definitivamente — um pagamento confirmado ficaria pendente para sempre.
+
+Correções aplicadas: `APPROVED` e `PAID` são aceitos como cobrança capturada (`paidPaymentStatus`); conflito no webhook passa a responder 503, mantendo a reentrega disponível, porque a deduplicação por `id` de evento torna a repetição inofensiva. `ErrNotFound` continua respondendo 200: evento de outro produto da conta não é nosso.
+
+## Limite conhecido desta entrega
+
+Um evento perdido por 4xx não volta: a ativação depende do webhook e não há reconciliação ativa consultando o provedor. Com o conflito agora retentável, a janela de recuperação passa a ser a política de reentrega do provedor. Implementar reconciliação sob demanda (consultar assinatura por `externalId` ao atualizar a página) é o próximo passo natural, mas exige decidir como registrar um pagamento sem o `id` de cobrança do evento — por isso não entrou agora.
+
 ## Pendências de publicação
 
 O Docker local estava indisponível; não há evidência de inicialização da stack completa localmente. A jornada paga em beta — cartão de teste no checkout hospedado, entrega do webhook no endpoint público, reentrega, mudança agendada e cancelamento — é o que ainda falta comprovar; cadastro de webhook e checkout sem pagamento não comprovam essa jornada.

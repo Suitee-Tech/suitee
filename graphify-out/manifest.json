@@ -16960,13 +16960,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/platform_subscription_handler.go": {
-    "mtime": 1791066360.5795906,
-    "ast_hash": "5b1880a4dc821a147bf2aba2f6f28fca",
+    "mtime": 1791067132.4446146,
+    "ast_hash": "dc33e3b3700f6eefa48670e1c3373fb2",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/platform_subscription_handler_test.go": {
-    "mtime": 1791064042.6357696,
-    "ast_hash": "e2040eb02ecfaa11dfe080b335a4c916",
+    "mtime": 1791067148.8278437,
+    "ast_hash": "450e9d9f8f5a3371b4f92cdea31fa57a",
     "semantic_hash": ""
   },
   "toca-financial/internal/providers/abacate_subscription.go": {
@@ -16985,13 +16985,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service.go": {
-    "mtime": 1791066437.1805387,
-    "ast_hash": "221c00529d6b521b66d2aec7f0796074",
+    "mtime": 1791067128.4959989,
+    "ast_hash": "85adc1eb77814110eaad4c15e8a0da8a",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service_test.go": {
-    "mtime": 1791066441.131678,
-    "ast_hash": "cd3122ef4484acca06e3132425ec4ed5",
+    "mtime": 1791067136.333214,
+    "ast_hash": "2207d910d5b6cd6edb71d007b5fa8b3a",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {
@@ -17005,8 +17005,8 @@
     "semantic_hash": ""
   },
   "docs/features/admin/subscription-abacate-beta.md": {
-    "mtime": 1791065776.1228833,
-    "ast_hash": "e5cacec1b90c914d7a426b08b465a6ed",
+    "mtime": 1791067163.1303952,
+    "ast_hash": "79a16a4f0c1440e1718c38c3c072a63c",
     "semantic_hash": ""
   },
   "toca-financial/internal/providers/abacate_subscription_test.go": {
@@ -17015,8 +17015,8 @@
     "semantic_hash": ""
   },
   "docs/diagnostics/2026-10-03-abacate-beta-validation.md": {
-    "mtime": 1791065058.928756,
-    "ast_hash": "f21215b600bff32cb5e8b5e52b64b049",
+    "mtime": 1791067157.8888397,
+    "ast_hash": "81697cb8b52152543054762de752c351",
     "semantic_hash": ""
   },
   "supabase/migrations/20261003230000_platform_subscription_billing.sql": {
@@ -17024,14 +17024,9 @@
     "ast_hash": "7db9541f62aa31ce963c62e7a63c0d23",
     "semantic_hash": ""
   },
-  "toka/.pay-discover.mjs": {
-    "mtime": 1791065920.2134788,
-    "ast_hash": "4b0a7462dd6cf6a1dc72f48fdc39d43d",
-    "semantic_hash": ""
-  },
-  "toka/.pay-sandbox.mjs": {
-    "mtime": 1791065995.0806398,
-    "ast_hash": "8b917cb1e37b836c48fac0bbec64c793",
+  "toka/.pay-beta.mjs": {
+    "mtime": 1791066931.5492728,
+    "ast_hash": "8833e1237d71c585a055b98d474c0fee",
     "semantic_hash": ""
   }
 }

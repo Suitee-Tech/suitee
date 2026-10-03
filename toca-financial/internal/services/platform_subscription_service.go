@@ -228,7 +228,7 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 		paid := e.Event == "subscription.completed" || e.Event == "subscription.renewed"
 		if paid {
 			payment := e.Data.Payment
-			if payment.ID == "" || payment.Status != "PAID" || payment.PaidAmount <= 0 || payment.PaidAmount != payment.Amount || payment.UpdatedAt.IsZero() {
+			if payment.ID == "" || !paidPaymentStatus(payment.Status) || payment.PaidAmount <= 0 || payment.PaidAmount != payment.Amount || payment.UpdatedAt.IsZero() {
 				return ps.ErrConflict
 			}
 			receipt := payment.ReceiptURL
@@ -307,6 +307,13 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 		return nil
 	})
 	return err
+}
+
+// paidPaymentStatus accepts the statuses the provider uses for a captured
+// charge. The published v2 example shows PAID, but the real payload reports
+// APPROVED — reading only one of them drops confirmed payments.
+func paidPaymentStatus(status string) bool {
+	return status == "APPROVED" || status == "PAID"
 }
 
 // AddDate normalizes Jan 31 into March; clamp to the target month's last day.
