@@ -20,6 +20,18 @@ Existem duas variáveis com papéis distintos:
 
 Sem `INTERNAL_CALLER_KEY`, nada muda: é o que torna a migração incremental.
 
+## Estado da migração no beta (2026-10-03)
+
+- **Etapa 1 concluída e verificada**: `INTERNAL_SERVICE_KEYS` com 14 chaves
+  nomeadas publicado no `.env.beta`; probe no receptor confirma chave
+  nomeada aceita e chave errada → 401.
+- **Etapa 2 aplicada**: `INTERNAL_CALLER_KEY_<SERVICO>` preenchida para os
+  14 chamadores (mesmo deploy, com as duas variáveis presentes — nunca o
+  estágio 2 sem o 1). Cada container de serviço enxerga a própria chave.
+- A chave compartilhada (`INTERNAL_API_KEY`) continua aceita como fallback
+  até a etapa 4 (aposentadoria), que permanece pendente.
+- Backups do `.env.beta` em `.env.beta.bak-stage2-*` no host.
+
 ## Etapas
 
 As duas etapas são deploys separados, nesta ordem. A ordem importa: publicar a
