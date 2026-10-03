@@ -110,3 +110,53 @@ func TestFinancialInternalChargesRefuseMissingTenantBeforeNetwork(t *testing.T) 
 		t.Fatal("chamada saiu sem tenant: o serviço responderia 400 e o portal viraria 403")
 	}
 }
+
+// TestFinancialSalePlanReadiness trava o contrato do endpoint de readiness
+// (T-01): path, tenant na query, header interno e decode do payload.
+func TestFinancialSalePlanReadiness(t *testing.T) {
+	base := NewBaseClient("http://financial.test")
+	base.InternalAPIKey = "test-key"
+
+	var gotPath, gotQuery string
+	base.HTTPClient.Transport = visitTransport(func(r *http.Request) (*http.Response, error) {
+		gotPath, gotQuery = r.URL.Path, r.URL.RawQuery
+		if r.Header.Get("X-Internal-Key") != "test-key" {
+			t.Fatal("internal key ausente")
+		}
+		return jsonResponse(200, `{"message":"ok","data":{"active":true,"total_amount_cents":100000,"mode":"INSTALLMENTS"}}`), nil
+	})
+
+	readiness, err := (&FinancialClient{BaseClient: base}).GetSalePlanReadiness(
+		context.Background(), "tenant-1", "deal-1")
+	if err != nil {
+		t.Fatalf("get sale plan readiness: %v", err)
+	}
+	if gotPath != "/api/v1/financial/internal/deals/deal-1/sale-plan-readiness" {
+		t.Fatalf("path = %q", gotPath)
+	}
+	if gotQuery != "tenant_id=tenant-1" {
+		t.Fatalf("query = %q", gotQuery)
+	}
+	if !readiness.Active || readiness.TotalAmountCents != 100000 || readiness.Mode != "INSTALLMENTS" {
+		t.Fatalf("readiness = %+v", readiness)
+	}
+}
+
+// TestFinancialSalePlanReadinessRequiresTenant: sem tenant a chamada nem sai.
+func TestFinancialSalePlanReadinessRequiresTenant(t *testing.T) {
+	base := NewBaseClient("http://financial.test")
+	base.InternalAPIKey = "test-key"
+	called := false
+	base.HTTPClient.Transport = visitTransport(func(*http.Request) (*http.Response, error) {
+		called = true
+		return jsonResponse(200, `{"data":{"active":false}}`), nil
+	})
+	client := &FinancialClient{BaseClient: base}
+
+	if _, err := client.GetSalePlanReadiness(context.Background(), " ", "deal-1"); !errors.Is(err, ErrFinancialTenantRequired) {
+		t.Fatalf("err = %v, want ErrFinancialTenantRequired", err)
+	}
+	if called {
+		t.Fatal("chamada saiu sem tenant")
+	}
+}

@@ -75,6 +75,47 @@ func (c *FinancialClient) ListChargesByDeal(ctx context.Context, tenantID, dealI
 	return c.listCharges(ctx, "/api/v1/financial/internal/deals/"+url.PathEscape(dealID)+"/charges?"+query.Encode())
 }
 
+// SalePlanReadiness é a resposta de GET
+// /financial/internal/deals/:id/sale-plan-readiness. Active=false significa
+// "nenhum draft ativo" (o operador ainda não configurou a forma de
+// recebimento); Active=true traz o total congelado e o modo para o chamador
+// conferir contra o valor do contrato.
+type SalePlanReadiness struct {
+	Active           bool   `json:"active"`
+	TotalAmountCents int64  `json:"total_amount_cents"`
+	Mode             string `json:"mode"`
+}
+
+// GetSalePlanReadiness consulta o estado do plano SALE pré-contrato de um
+// negócio. Consumido pelo toca-deal (T-01) para recusar, no servidor,
+// contratos de venda gerados/enviados sem forma de recebimento compatível —
+// o mesmo guard que a esteira aplica no frontend.
+func (c *FinancialClient) GetSalePlanReadiness(ctx context.Context, tenantID, dealID string) (*SalePlanReadiness, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, ErrFinancialTenantRequired
+	}
+	query := url.Values{"tenant_id": {tenantID}}
+	path := "/api/v1/financial/internal/deals/" + url.PathEscape(dealID) + "/sale-plan-readiness?" + query.Encode()
+
+	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("financial service returned status: %d", resp.StatusCode)
+	}
+
+	var body struct {
+		Data SalePlanReadiness `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	return &body.Data, nil
+}
+
 func (c *FinancialClient) listCharges(ctx context.Context, path string) ([]*Charge, error) {
 	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
 	if err != nil {

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
@@ -260,4 +262,70 @@ func (h *SaleBillingPlanHandler) GetDraft(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Draft retrieved successfully", draft)
+}
+
+// SalePlanReadinessResponse is the wire shape of
+// GET /financial/internal/deals/:id/sale-plan-readiness.
+//
+// T-01: consumido pelo toca-deal antes de gerar/enviar um contrato de venda.
+// O contract.signed materializa SÓ o draft aprovado pelo operador (sem
+// fabricar fallback à vista), então a única forma de garantir que a venda
+// financiada continue cobrando como combinado é recusar contratos de venda
+// sem draft ativo — o guard de "plano concluído" deixou de ser só de
+// frontend.
+type SalePlanReadinessResponse struct {
+	Active           bool   `json:"active"`
+	TotalAmountCents int64  `json:"total_amount_cents,omitempty"`
+	Mode             string `json:"mode,omitempty"`
+}
+
+// SalePlanReadiness godoc
+// @Summary      Readiness of the SALE payment plan for a deal (internal)
+// @Description  Tells the deal service whether an active billing draft exists for the deal and its frozen total. Service keys and user JWTs are accepted; the tenant is resolved from the credential.
+// @Tags         financial-internal
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id        path string true "Deal ID"
+// @Param        tenant_id query string false "Tenant ID (service callers only; resolved from credential)"
+// @Success      200 {object} response.Response{data=handlers.SalePlanReadinessResponse}
+// @Failure      400 {object} response.Response
+// @Failure      401 {object} response.Response
+// @Failure      403 {object} response.Response
+// @Router       /financial/internal/deals/{id}/sale-plan-readiness [get]
+func (h *SaleBillingPlanHandler) SalePlanReadiness(c *gin.Context) {
+	dealID := c.Param("id")
+	if dealID == "" {
+		response.ValidationError(c, "deal ID is required")
+		return
+	}
+
+	// SECURITY (achado A3): o tenant vem da CREDENCIAL (JWT do usuário ou
+	// chave de serviço com allowlist), nunca do chamador.
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInternalCrossTenant):
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, auth.ErrInternalTenantRequired):
+			response.ValidationError(c, err.Error())
+		default:
+			response.Unauthorized(c, err.Error())
+		}
+		return
+	}
+
+	draft, err := h.service.GetActiveDraft(c.Request.Context(), tenantID, dealID)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	if draft == nil {
+		response.Success(c, "Sale plan readiness retrieved", SalePlanReadinessResponse{Active: false})
+		return
+	}
+	response.Success(c, "Sale plan readiness retrieved", SalePlanReadinessResponse{
+		Active:           true,
+		TotalAmountCents: draft.TotalAmountCents,
+		Mode:             string(draft.Mode),
+	})
 }

@@ -2711,6 +2711,15 @@ definitions:
     required:
     - role
     type: object
+  internal_handlers.SalePlanReadinessResponse:
+    properties:
+      active:
+        type: boolean
+      mode:
+        type: string
+      total_amount_cents:
+        type: integer
+    type: object
   internal_handlers.SettleWithdrawalRequest:
     properties:
       external_ref:
@@ -4782,6 +4791,50 @@ paths:
       summary: Update tenant financial settings
       tags:
       - financial-settings
+  /financial/internal/deals/{id}/sale-plan-readiness:
+    get:
+      description: Tells the deal service whether an active billing draft exists for
+        the deal and its frozen total. Service keys and user JWTs are accepted; the
+        tenant is resolved from the credential.
+      parameters:
+      - description: Deal ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Tenant ID (service callers only; resolved from credential)
+        in: query
+        name: tenant_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/internal_handlers.SalePlanReadinessResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Readiness of the SALE payment plan for a deal (internal)
+      tags:
+      - financial-internal
   /fiscal/calendar:
     get:
       description: Returns fiscal deadlines for the year
