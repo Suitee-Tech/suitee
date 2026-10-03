@@ -23,7 +23,6 @@ import {
 } from "../services/fiscal.service";
 import { Button } from "../ui/button";
 import { Can } from "../../lib/permissions/Can";
-import { toGatewayUrl } from "../services/api";
 
 const currentYear = new Date().getFullYear();
 
@@ -143,9 +142,32 @@ export function FiscalReports() {
 
   const handleDownloadReport = async (report: FiscalReportHistoryDTO) => {
     if (report.file_url) {
-      // `toGatewayUrl` resolve URL relativa contra o gateway — sem ele, um
-      // caminho relativo cairia no fallback do SPA e baixaria o index.html.
-      window.open(toGatewayUrl(report.file_url), "_blank");
+      // URL externa (ex.: DANFE do provedor): abre em nova aba.
+      if (/^https?:\/\//i.test(report.file_url)) {
+        window.open(report.file_url, "_blank", "noopener,noreferrer");
+        return;
+      }
+      // Path da API (/api/v1/fiscal/...): baixa pelo cliente autenticado —
+      // window.open não envia o Bearer e o gateway respondia 401.
+      try {
+        const apiPath = report.file_url.startsWith("/api/v1")
+          ? report.file_url.slice("/api/v1".length)
+          : report.file_url;
+        const response = await fiscalService.downloadFile(apiPath);
+        const disposition: string | undefined = response.headers?.["content-disposition"] as string | undefined;
+        const match = disposition?.match(/filename="?([^";]+)"?/i);
+        const filename = match?.[1] ?? `${report.name}.txt`;
+        const url = URL.createObjectURL(response.data);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      } catch {
+        toast.error("Erro ao baixar relatório.");
+      }
       return;
     }
     // Sem file_url o backend responderia 409 (nenhum arquivo gerado para
