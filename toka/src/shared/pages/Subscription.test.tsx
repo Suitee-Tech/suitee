@@ -104,6 +104,18 @@ describe("Assinatura e pagamento", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("destaca o upgrade agendado com os recursos que passam a valer", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "TRIALING", plan: starter, subscription_id: "subs_t", trial_ends_at: new Date(Date.now() + 12 * 86_400_000).toISOString(), pending_change: { id: "subu_a", plan: pro, requested_at: "2026-10-03T00:00:00Z" }, dev_mode: true },
+    }));
+    render(<Subscription />);
+    const panel = await screen.findByRole("region", { name: "Mudança agendada" });
+    expect(panel).toHaveTextContent("Seu upgrade para Pro está agendado");
+    expect(panel).toHaveTextContent("1.000 leads");
+    expect(panel).toHaveTextContent(pro.highlights[0]);
+    expect(panel).toHaveTextContent("O Starter continua valendo até lá.");
+  });
+
   it("permite voltar a assinar depois de encerrar o teste", async () => {
     mocks.get.mockResolvedValue(snapshot({
       subscription: { status: "CANCELLED", plan: starter, subscription_id: "subs_t", cancellation_reason: "missing_features", dev_mode: true },
