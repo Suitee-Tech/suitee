@@ -49,7 +49,8 @@ type FiscalRepository interface {
 
 	AddReportHistory(ctx context.Context, h *fiscal.ReportHistory) error
 	SaveReport(ctx context.Context, h *fiscal.ReportHistory) error
-	ListReportHistory(ctx context.Context, tenantID string, limit, offset int64) ([]*fiscal.ReportHistory, int64, error)
+	ListReportHistory(ctx context.Context, tenantID string, filter fiscal.ReportHistoryFilter) ([]*fiscal.ReportHistory, int64, error)
+	ArchiveReport(ctx context.Context, tenantID, id string) error
 	GetReportByID(ctx context.Context, tenantID, id string) (*fiscal.ReportHistory, error)
 
 	CountChargesByYear(ctx context.Context, tenantID string, year int, t string) (int, float64, error)
@@ -456,11 +457,20 @@ func (s *FiscalService) resolveOwnerName(ctx context.Context, tenantID, ownerID 
 
 // ── Report History ──
 
-func (s *FiscalService) ListReports(ctx context.Context, tenantID string, limit, offset int64) ([]*fiscal.ReportHistory, int64, error) {
-	if limit <= 0 {
-		limit = 20
+func (s *FiscalService) ListReports(ctx context.Context, tenantID string, filter fiscal.ReportHistoryFilter) ([]*fiscal.ReportHistory, int64, error) {
+	if filter.Limit <= 0 {
+		filter.Limit = 20
 	}
-	return s.repo.ListReportHistory(ctx, tenantID, limit, offset)
+	if filter.Type != "" {
+		filter.Type = strings.ToUpper(strings.TrimSpace(filter.Type))
+	}
+	return s.repo.ListReportHistory(ctx, tenantID, filter)
+}
+
+// ArchiveReport remove um registro do histórico (soft delete). O arquivo
+// deixa de aparecer na listagem; a linha fica para auditoria.
+func (s *FiscalService) ArchiveReport(ctx context.Context, tenantID, id string) error {
+	return s.repo.ArchiveReport(ctx, tenantID, id)
 }
 
 func (s *FiscalService) GetReportByID(ctx context.Context, tenantID, id string) (*fiscal.ReportHistory, error) {

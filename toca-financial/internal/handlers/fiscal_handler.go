@@ -385,8 +385,15 @@ func (h *FiscalHandler) ListReports(c *gin.Context) {
 
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "20"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	// Filtros opcionais do gerenciador de relatórios: tipo e ano-calendário.
+	year, _ := strconv.Atoi(c.Query("year"))
 
-	reports, total, err := h.service.ListReports(c.Request.Context(), tenantID, limit, offset)
+	reports, total, err := h.service.ListReports(c.Request.Context(), tenantID, fiscal.ReportHistoryFilter{
+		Type:   c.Query("type"),
+		Year:   year,
+		Limit:  limit,
+		Offset: offset,
+	})
 	if err != nil {
 		respondInternalError(c, err)
 		return
@@ -394,6 +401,31 @@ func (h *FiscalHandler) ListReports(c *gin.Context) {
 
 	page := int((offset / limit) + 1)
 	response.Paginated(c, "Reports retrieved successfully", reports, page, int(limit), total)
+}
+
+// ArchiveReport godoc
+// @Summary      Arquiva um relatório do histórico
+// @Description  Soft delete do registro (deleted_at): sai da listagem, permanece para auditoria.
+// @Tags         fiscal
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Report ID"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /fiscal/reports/{id} [delete]
+func (h *FiscalHandler) ArchiveReport(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	if err := h.service.ArchiveReport(c.Request.Context(), tenantID, c.Param("id")); err != nil {
+		response.NotFound(c, "relatório não encontrado")
+		return
+	}
+	response.Success(c, "Relatório arquivado", nil)
 }
 
 // DownloadReport godoc
