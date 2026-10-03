@@ -95,8 +95,8 @@ export function CancelSubscriptionDialog({ open, state, retentionPlan, busy, onC
 
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={onCancel}>Voltar</Button>
-          <Button variant="destructive" disabled={busy} onClick={() => onConfirm(reason)}>
-            {trialing ? "Encerrar teste" : "Confirmar cancelamento"}
+          <Button variant="destructive" aria-busy={busy} disabled={busy} onClick={() => onConfirm(reason)}>
+            {busy ? "Cancelando…" : trialing ? "Encerrar teste" : "Confirmar cancelamento"}
           </Button>
         </DialogFooter>
       </DialogContent>
