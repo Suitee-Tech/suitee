@@ -1611,7 +1611,7 @@ func (h *LeadHandler) GetClientPortalOverview(c *gin.Context) {
 // @Security     BearerAuth
 // @Param        listing_type query string false "sale|rent"
 // @Param        limit query int false "Limit"
-// @Success      200 {object} response.Response{data=[]repository.AvailableProperty}
+// @Success      200 {object} response.Response
 // @Router       /client-portal/properties [get]
 func (h *LeadHandler) GetClientPortalProperties(c *gin.Context) {
 	accountID, err := pkgcontext.GetAccountID(c.Request.Context())
