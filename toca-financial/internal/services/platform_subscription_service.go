@@ -296,18 +296,33 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 		}
 		switch e.Event {
 		case "subscription.trial_started":
-			// No charge happens at trial start: the provider only confirms the
-			// subscription and the date of the first charge.
-			if sub.Status != "TRIALING" || sub.TrialEndsAt == nil || sub.TrialEndsAt.IsZero() {
+			// No charge happens at trial start, and the event payload carries
+			// neither the trial length nor its end date — the subscription
+			// record does, so the provider stays the authority on the offer.
+			remote, remoteErr := s.Provider.GetSubscription(txCtx, sub.ID)
+			if remoteErr != nil {
+				return remoteErr
+			}
+			if remote == nil || remote.DevMode != s.DevMode || remote.Status == "CANCELLED" ||
+				remote.TrialEndsAt == nil || remote.TrialEndsAt.IsZero() {
 				return ps.ErrConflict
 			}
 			plan := x.Plan
-			if plan == nil || sub.Amount != plan.AmountCents || sub.Frequency != plan.Cycle {
+			if plan == nil {
+				for _, candidate := range PlatformPlans() {
+					if !candidate.ContactOnly && candidate.AmountCents == sub.Amount && candidate.Cycle == sub.Frequency {
+						matched := candidate
+						plan = &matched
+						break
+					}
+				}
+			}
+			if plan == nil || sub.Amount != plan.AmountCents || sub.Frequency != plan.Cycle || remote.Amount != plan.AmountCents {
 				return ps.ErrConflict
 			}
 			x.Plan = plan
 			x.Status = "TRIALING"
-			x.TrialEndsAt = sub.TrialEndsAt
+			x.TrialEndsAt = remote.TrialEndsAt
 			x.Checkout = nil
 		case "subscription.cancelled":
 			x.Status = "CANCELLED"
