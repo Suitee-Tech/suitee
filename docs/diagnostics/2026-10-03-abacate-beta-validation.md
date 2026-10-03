@@ -1,6 +1,6 @@
 # Assinaturas AbacatePay: evidências de preparação de beta
 
-Validação em 03/10/2026, com alterações locais ainda sem commit/deploy. Instruções operacionais: [runbook de beta](../features/admin/subscription-abacate-beta.md).
+Validação em 03/10/2026, concluída em beta com a release `409d1b963064bd094236ca799f376470445a365d`. Instruções operacionais: [runbook de beta](../features/admin/subscription-abacate-beta.md).
 
 ## Verificações aprovadas
 
@@ -48,8 +48,25 @@ Agora a resposta do cancelamento é a confirmação primária, e a releitura ser
 
 Um evento perdido por 4xx não volta: a ativação depende do webhook e não há reconciliação ativa consultando o provedor. Com o conflito agora retentável, a janela de recuperação passa a ser a política de reentrega do provedor. Implementar reconciliação sob demanda (consultar assinatura por `externalId` ao atualizar a página) é o próximo passo natural, mas exige decidir como registrar um pagamento sem o `id` de cobrança do evento — por isso não entrou agora.
 
+## Jornada completa em beta (sandbox)
+
+Executada contra `https://api-beta.suitee.com.br` com sessão de administrador real do tenant de teste e checkout hospedado pago no navegador com o cartão de teste do provedor (`4242 4242 4242 4242`, dev mode): 16 verificações de contrato e 19 de ciclo de vida, **35 sem falha**.
+
+- Catálogo, ambiente e consumo reais: `enabled`, `dev_mode`, Starter R$ 497, Pro R$ 2.297, anuais com 20%, Enterprise sob consulta e uso 9 leads / 3 imóveis / 5 usuários.
+- Enterprise recusado no checkout (400); checkout criado no provedor com URL em `app.abacatepay.com`; a mesma leitura devolve o mesmo checkout (idempotência) e uma referência presa se reconstrói após 1 minuto.
+- Webhook público recusou secret errado, assinatura inválida, assinatura ausente e requisição sem secret (401 em todos).
+- Pagamento real → `subscription.completed` autenticado (IP do provedor) → assinatura `ACTIVE`, plano Starter mensal, `paid_through` 03/11/2026 e pagamento `card_...` registrado. O sandbox envia `receiptUrl: null`, então o comprovante aparece como indisponível em vez de link inventado.
+- Reentrega do mesmo evento respondeu 200, sem duplicar pagamento e sem alterar o plano.
+- Mudança para Pro anual agendada com `subu_...` real do provedor, plano vigente preservado.
+- Cancelamento respondeu 200; estado final `CANCELLED`, motivo `requested_by_admin`, período pago preservado e mudança pendente limpa.
+- A Data API do Supabase não expõe as tabelas de assinatura para escrita (404) nem aceita forjar pagamento (406); RLS habilitada nas três tabelas, confirmada no banco.
+
+A página `/assinatura` foi aberta em navegador com a sessão do administrador e exibiu plano, status, período pago, consumo, catálogo e histórico reais, com o aviso de sandbox.
+
+Os registros de teste desta própria validação foram removidos do banco de beta entre as execuções (linha da imobiliária de teste, criada minutos antes) e o webhook temporário de diagnóstico foi excluído no provedor. Nenhuma migração foi contornada: o schema entrou pelo pipeline e o que foi removido eram dados de teste, não evidência de cobrança real.
+
 ## Pendências de publicação
 
-O Docker local estava indisponível; não há evidência de inicialização da stack completa localmente. A jornada paga em beta — cartão de teste no checkout hospedado, entrega do webhook no endpoint público, reentrega, mudança agendada e cancelamento — é o que ainda falta comprovar; cadastro de webhook e checkout sem pagamento não comprovam essa jornada.
+O Docker local estava indisponível; não há evidência de inicialização da stack completa localmente. Produção segue com `PLATFORM_SUBSCRIPTIONS_ENABLED=false`: habilitar exige chave e secret de produção, `ABACATEPAY_DEV_MODE=false` e decisão comercial de cobrança.
 
 Beta conserva a política existente de acesso: consumo e limites aparecem na interface, contratação abaixo do uso atual é recusada, e não há bloqueio geral de criação de recursos ou de acesso por ausência de assinatura.
