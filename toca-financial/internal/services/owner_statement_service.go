@@ -10,6 +10,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
 
@@ -25,6 +26,11 @@ type OwnerStatementService struct {
 	managedBillRepo managed_bill.Repository
 	journalRepo     journal.Repository
 	contractLookup  ownerStatementContractLookup
+	// intermediationLookup traz o plano congelado de intermediação do contrato
+	// (quanto foi cobrado, quanto já foi coberto e quanto falta). É o "reflexo"
+	// que explica por que o repasse do proprietário fica menor nos primeiros
+	// meses da locação. Opcional: sem ele o demonstrativo segue sem a linha.
+	intermediationLookup ownerStatementIntermediationLookup
 }
 
 func NewOwnerStatementService(transferRepo transfer.RepositoryInterface, managedBillRepo managed_bill.Repository, journalRepo journal.Repository) *OwnerStatementService {
@@ -34,6 +40,18 @@ func NewOwnerStatementService(transferRepo transfer.RepositoryInterface, managed
 // Contract lookup is only needed for legacy transfers without frozen modality.
 type ownerStatementContractLookup interface {
 	GetContract(context.Context, string, string) (*clients.ContractDTO, error)
+}
+
+// ownerStatementIntermediationLookup é o recorte do repositório do plano-base da
+// locação usado aqui: ler o plano congelado para reportar saldo de intermediação.
+type ownerStatementIntermediationLookup interface {
+	GetByContractID(context.Context, string, string) (*rental_charge_config.RentalChargeConfig, error)
+}
+
+// WithIntermediationLookup wires o plano de intermediação (opcional).
+func (s *OwnerStatementService) WithIntermediationLookup(lookup ownerStatementIntermediationLookup) *OwnerStatementService {
+	s.intermediationLookup = lookup
+	return s
 }
 
 func (s *OwnerStatementService) WithContractLookup(lookup ownerStatementContractLookup) *OwnerStatementService {
@@ -46,6 +64,17 @@ type StatementTransfer struct {
 	*transfer.OwnerTransfer
 	StatementFlow   string   `json:"statement_flow"`
 	BrokerageAmount *float64 `json:"brokerage_amount"`
+	// IntermediationAmount é o quanto da intermediação foi descontado do
+	// aluguel NESTE repasse (comissão do primeiro aluguel diluída nos primeiros
+	// meses). Nil quando o repasse é legado ou não há intermediação — a UI
+	// distingue "sem intermediação" de "zero".
+	IntermediationAmount *float64 `json:"intermediation_amount"`
+	// IntermediationCommissionFundedAmount é a fatia da intermediação que foi
+	// para comissões de corretor (o resto é receita da imobiliária).
+	IntermediationCommissionFundedAmount *float64 `json:"intermediation_commission_funded_amount"`
+	// IntermediationOutstandingAmount é o quanto ainda falta descontar do
+	// aluguel para cobrir a intermediação contratada deste contrato.
+	IntermediationOutstandingAmount *float64 `json:"intermediation_outstanding_amount"`
 }
 
 type StatementFlowSummary struct {
@@ -57,7 +86,13 @@ type StatementFlowSummary struct {
 	MaintenanceDeductions float64  `json:"maintenance_deductions"`
 	OtherDeductions       float64  `json:"other_deductions"`
 	DiscountAmount        float64  `json:"discount_amount"`
-	NetAmount             float64  `json:"net_amount"`
+	// IntermediationAmount/IntermediationCommissionFundedAmount explicam a
+	// diferença entre o aluguel bruto e o repasse nos meses em que a comissão
+	// do primeiro aluguel é diluída — sem eles a taxa de administração sozinha
+	// dava a impressão de que o repasse estava incompleto.
+	IntermediationAmount                 float64 `json:"intermediation_amount"`
+	IntermediationCommissionFundedAmount float64 `json:"intermediation_commission_funded_amount"`
+	NetAmount                            float64 `json:"net_amount"`
 }
 
 func statementFlow(values ...string) string {
@@ -96,6 +131,8 @@ func (st *MonthlyStatement) RebuildFlowSummaries() {
 			}
 			if t.EconomicBreakdown != nil {
 				summary.DiscountAmount += float64(t.EconomicBreakdown.DiscountCents) / 100
+				summary.IntermediationAmount += float64(t.EconomicBreakdown.IntermediationRevenueCents) / 100
+				summary.IntermediationCommissionFundedAmount += float64(t.EconomicBreakdown.CommissionFundedCents) / 100
 			}
 		}
 		if flow == "sale" && completeBrokerage {
@@ -133,27 +170,32 @@ type JournalTotals struct {
 // resposta JSON do handler. Soma todos os Transfers do owner em um mês,
 // preservando os Transfer individuais para a lista detalhada do PDF.
 type MonthlyStatement struct {
-	TenantID              string                 `json:"tenant_id"`
-	OwnerLeadID           string                 `json:"owner_lead_id"`
-	Year                  int                    `json:"year"`
-	Month                 int                    `json:"month"`
-	ReferenceMonth        string                 `json:"reference_month"`
-	GrossRent             float64                `json:"gross_rent"`
-	AdminFeeAmount        float64                `json:"admin_fee_amount"`
-	MaintenanceDeductions float64                `json:"maintenance_deductions"`
-	OtherDeductions       float64                `json:"other_deductions"`
-	NetAmount             float64                `json:"net_amount"`
-	OwnerBalanceTotal     float64                `json:"owner_balance_total"`
-	ReservedAmount        float64                `json:"reserved_amount"`
-	BlockedAmount         float64                `json:"blocked_amount"`
-	AvailableAmount       float64                `json:"available_amount"`
-	BalanceCoveredCount   int                    `json:"balance_covered_count"`
-	ManagedBills          []ManagedBillLine      `json:"managed_bills"`
-	ManagedBillsTotal     float64                `json:"managed_bills_total"`
-	JournalTotals         JournalTotals          `json:"journal_totals"`
-	FlowSummaries         []StatementFlowSummary `json:"flow_summaries"`
-	Transfers             []*StatementTransfer   `json:"transfers"`
-	GeneratedAt           time.Time              `json:"generated_at"`
+	TenantID              string  `json:"tenant_id"`
+	OwnerLeadID           string  `json:"owner_lead_id"`
+	Year                  int     `json:"year"`
+	Month                 int     `json:"month"`
+	ReferenceMonth        string  `json:"reference_month"`
+	GrossRent             float64 `json:"gross_rent"`
+	AdminFeeAmount        float64 `json:"admin_fee_amount"`
+	MaintenanceDeductions float64 `json:"maintenance_deductions"`
+	OtherDeductions       float64 `json:"other_deductions"`
+	NetAmount             float64 `json:"net_amount"`
+	// Intermediação do período (descontada do aluguel antes do repasse) e o
+	// saldo que ainda será descontado nos próximos meses.
+	IntermediationAmount                 float64                `json:"intermediation_amount"`
+	IntermediationCommissionFundedAmount float64                `json:"intermediation_commission_funded_amount"`
+	IntermediationOutstandingAmount      float64                `json:"intermediation_outstanding_amount"`
+	OwnerBalanceTotal                    float64                `json:"owner_balance_total"`
+	ReservedAmount                       float64                `json:"reserved_amount"`
+	BlockedAmount                        float64                `json:"blocked_amount"`
+	AvailableAmount                      float64                `json:"available_amount"`
+	BalanceCoveredCount                  int                    `json:"balance_covered_count"`
+	ManagedBills                         []ManagedBillLine      `json:"managed_bills"`
+	ManagedBillsTotal                    float64                `json:"managed_bills_total"`
+	JournalTotals                        JournalTotals          `json:"journal_totals"`
+	FlowSummaries                        []StatementFlowSummary `json:"flow_summaries"`
+	Transfers                            []*StatementTransfer   `json:"transfers"`
+	GeneratedAt                          time.Time              `json:"generated_at"`
 }
 
 // GenerateMonthly busca todos os Transfers do owner cujo reference_month
@@ -215,6 +257,18 @@ func (s *OwnerStatementService) GenerateMonthly(ctx context.Context, tenantID, o
 			flow = cached
 		}
 		line := &StatementTransfer{OwnerTransfer: t, StatementFlow: flow}
+		if t.EconomicBreakdown != nil && t.EconomicBreakdown.IntermediationRevenueCents > 0 {
+			// Intermediação descontada do aluguel neste repasse. O valor também
+			// entra na base do proprietário já líquido (a alocação retira a
+			// comissão da cobrança), então reportar aqui é o que explica o
+			// repasse menor sem inventar dedução.
+			amount := float64(t.EconomicBreakdown.IntermediationRevenueCents) / 100
+			funded := float64(t.EconomicBreakdown.CommissionFundedCents) / 100
+			line.IntermediationAmount = &amount
+			line.IntermediationCommissionFundedAmount = &funded
+			stmt.IntermediationAmount += amount
+			stmt.IntermediationCommissionFundedAmount += funded
+		}
 		if flow == "sale" && t.EconomicBreakdown != nil && statementFlow(t.EconomicBreakdown.Flow) == "sale" {
 			// Retained agency revenue + broker obligation avoids double-counting funded commissions.
 			brokerage := float64(t.EconomicBreakdown.AgencyRetainedCents+t.EconomicBreakdown.CommissionPayableCents) / 100
@@ -247,6 +301,28 @@ func (s *OwnerStatementService) GenerateMonthly(ctx context.Context, tenantID, o
 			contractIDs[t.ContractID] = struct{}{}
 		}
 	}
+	// Saldo de intermediação por contrato (plano-base congelado): quanto ainda
+	// será descontado do aluguel nos próximos repasses. Uma leitura por contrato
+	// do período, com erro tolerado — o demonstrativo não pode falhar por causa
+	// do enriquecimento.
+	if s.intermediationLookup != nil {
+		for contractID := range contractIDs {
+			cfg, err := s.intermediationLookup.GetByContractID(ctx, tenantID, contractID)
+			if err != nil || cfg == nil || cfg.IntermediationPlan == nil {
+				continue
+			}
+			outstanding := float64(cfg.IntermediationOutstandingCents()) / 100
+			stmt.IntermediationOutstandingAmount += outstanding
+			for _, line := range stmt.Transfers {
+				if line.ContractID != contractID {
+					continue
+				}
+				value := outstanding
+				line.IntermediationOutstandingAmount = &value
+			}
+		}
+	}
+
 	stmt.ManagedBills = []ManagedBillLine{}
 	for contractID := range contractIDs {
 		if s.managedBillRepo != nil {

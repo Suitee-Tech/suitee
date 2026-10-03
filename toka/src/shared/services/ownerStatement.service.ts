@@ -12,6 +12,10 @@ export interface StatementFlowSummary {
   maintenance_deductions: number;
   other_deductions: number;
   discount_amount: number;
+  /** Intermediação descontada do aluguel no período (comissão do 1º aluguel). */
+  intermediation_amount?: number;
+  /** Fatia da intermediação que foi para comissões de corretor. */
+  intermediation_commission_funded_amount?: number;
   net_amount: number;
 }
 
@@ -60,6 +64,10 @@ export interface MonthlyStatement {
   maintenance_deductions: number;
   other_deductions: number;
   net_amount: number;
+  /** Intermediação do período e o saldo que ainda será descontado. */
+  intermediation_amount?: number;
+  intermediation_commission_funded_amount?: number;
+  intermediation_outstanding_amount?: number;
   owner_balance_total?: number;
   reserved_amount?: number;
   blocked_amount?: number;
@@ -82,6 +90,9 @@ export interface MonthlyStatement {
     settlement_type?: string;
     economic_breakdown?: EconomicBreakdown;
     brokerage_amount?: number | null;
+    intermediation_amount?: number | null;
+    intermediation_commission_funded_amount?: number | null;
+    intermediation_outstanding_amount?: number | null;
     gross_rent: number;
     admin_fee_amount: number;
     maintenance_deductions?: number;

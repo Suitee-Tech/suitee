@@ -334,3 +334,102 @@ describe("OwnerStatementPanel", () => {
     expect(screen.getByText("A pagar ao proprietário").parentElement).toHaveTextContent(/[-−].*3\.600,00/);
   });
 });
+
+/**
+ * O extrato mostrava apenas a taxa de administração: o proprietário via
+ * "aluguel bruto − taxa" e não fechava com o líquido, porque a comissão do
+ * primeiro aluguel (intermediação) também sai do aluguel nos primeiros meses.
+ */
+describe("OwnerStatementPanel — intermediação", () => {
+  const withIntermediation: MonthlyStatement = {
+    ...statement,
+    gross_rent: 2800,
+    admin_fee_amount: 280,
+    net_amount: 2061.28,
+    intermediation_amount: 457.44,
+    intermediation_commission_funded_amount: 361.28,
+    intermediation_outstanding_amount: 2077.44,
+    flow_summaries: [
+      {
+        flow: "rent",
+        transfer_count: 1,
+        gross_amount: 2800,
+        admin_fee_amount: 280,
+        brokerage_amount: null,
+        maintenance_deductions: 0,
+        other_deductions: 0,
+        discount_amount: 0,
+        intermediation_amount: 457.44,
+        intermediation_commission_funded_amount: 361.28,
+        net_amount: 2061.28,
+      },
+    ],
+    transfers: [
+      {
+        id: "transfer-intermediation",
+        settlement_type: "rent",
+        contract_id: "ctr-palmeiras",
+        property_id: "property-palmeiras",
+        reference_month: "2026-10",
+        gross_rent: 2800,
+        admin_fee_amount: 280,
+        net_amount: 2061.28,
+        status: "PENDING",
+        intermediation_amount: 457.44,
+        intermediation_commission_funded_amount: 361.28,
+        intermediation_outstanding_amount: 2077.44,
+        owner_balance: { total_cents: 206128, reserved_cents: 0, blocked_cents: 0 },
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.spyOn(ownerStatementService, "getAdmin").mockResolvedValue(withIntermediation);
+    vi.spyOn(ownerStatementService, "getBalance").mockResolvedValue(emptyBalance);
+  });
+
+  async function gerarExtrato(user: ReturnType<typeof userEvent.setup>) {
+    render(<OwnerStatementPanel />);
+    await user.clear(screen.getByLabelText(/ID do proprietário/i));
+    await user.type(screen.getByLabelText(/ID do proprietário/i), "lead-marisa");
+    await user.click(screen.getByRole("button", { name: /gerar extrato/i }));
+  }
+
+  it("explica o desconto da intermediação e o efeito no repasse", async () => {
+    const user = userEvent.setup();
+    await gerarExtrato(user);
+
+    const card = await screen.findByRole("region", { name: /Intermediação descontada do repasse/i });
+    expect(within(card).getByText(/Intermediação \(comissão do primeiro aluguel\)/i)).toBeInTheDocument();
+    // Valor do desconto no período (o "−" é um nó separado do valor).
+    expect(card).toHaveTextContent(/−\s*R\$\s*457,44/);
+    // Reflexos: comissões pagas e o que ainda será descontado.
+    expect(within(card).getByText(/361,28 foram para comissões de corretores/)).toBeInTheDocument();
+    expect(within(card).getByText(/Ainda serão descontados/)).toBeInTheDocument();
+    expect(within(card).getByText(/R\$\s*2\.077,44/)).toBeInTheDocument();
+    // Deixa explícito que a taxa de administração continua sendo cobrada todo mês.
+    expect(within(card).getByText(/taxa de administração continua sendo cobrada todo mês/)).toBeInTheDocument();
+  });
+
+  it("mostra a intermediação também no resumo da locação e na linha do repasse", async () => {
+    const user = userEvent.setup();
+    await gerarExtrato(user);
+
+    const rentSection = await screen.findByRole("region", { name: "Aluguéis" });
+    expect(within(rentSection).getByText("Intermediação")).toBeInTheDocument();
+    expect(within(rentSection).getByText(/457,44/)).toBeInTheDocument();
+
+    const row = screen.getByRole("cell", { name: "Locação" }).closest("tr");
+    expect(row).not.toBeNull();
+    expect(row!).toHaveTextContent(/−\s*R\$\s*457,44/);
+  });
+
+  it("sem intermediação, não inventa a seção", async () => {
+    vi.spyOn(ownerStatementService, "getAdmin").mockResolvedValue({ ...statement, intermediation_amount: 0, intermediation_outstanding_amount: 0 });
+    const user = userEvent.setup();
+    await gerarExtrato(user);
+
+    await screen.findByText(/Total líquido dos repasses/i);
+    expect(screen.queryByRole("region", { name: /Intermediação descontada do repasse/i })).not.toBeInTheDocument();
+  });
+});
