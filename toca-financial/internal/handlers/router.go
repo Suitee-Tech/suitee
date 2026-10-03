@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -51,7 +53,8 @@ func SetupRouter(
 	// IDs, tracing and the 60-second outer deadline.
 	r.Use(pkgmw.RequestID())
 	r.Use(gin.Recovery())
-	r.Use(gin.Logger())
+	r.Use(pkgmw.SetupLogger())
+	pkgmw.ApplyTrustedProxies(r)
 	r.Use(metrics.GinMiddleware("toca-financial"))
 	r.Use(tracing.Middleware("toca-financial"))
 	r.Use(pkgmw.RequestTimeout(60 * time.Second))
@@ -310,6 +313,25 @@ func SetupRouter(
 	proofUploadHandler.WithEventBus(eventBus)
 
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
+	// SaaS billing is independent of real-estate charge settlement.
+	subscriptionEnabled := os.Getenv("PLATFORM_SUBSCRIPTIONS_ENABLED") == "true"
+	subscriptionDev := os.Getenv("ABACATEPAY_DEV_MODE") == "true"
+	frontendURL := strings.TrimRight(os.Getenv("PUBLIC_FRONTEND_URL"), "/")
+	parsedURL, urlErr := url.Parse(frontendURL)
+	if subscriptionEnabled && (os.Getenv("PAYMENT_GATEWAY_API_KEY") == "" || os.Getenv("ABACATEPAY_WEBHOOK_SECRET") == "" || urlErr != nil || parsedURL.Host == "" || parsedURL.Scheme != "https" || parsedURL.RawQuery != "" || parsedURL.Fragment != "" || parsedURL.User != nil || (cfg.AppEnv == "beta" && !subscriptionDev)) {
+		logger.Error("invalid platform subscription configuration; checkout disabled")
+		subscriptionEnabled = false
+	}
+	platformSubscriptionHandler := &PlatformSubscriptionHandler{
+		Service: &service.PlatformSubscriptionService{Repo: repository.NewPlatformSubscriptionRepository(pgDB), Provider: providers.NewAbacateSubscriptionProvider(os.Getenv("PAYMENT_GATEWAY_API_KEY"), subscriptionDev), ReturnURL: frontendURL + "/assinatura", DevMode: subscriptionDev, Enabled: subscriptionEnabled},
+		Secret:  os.Getenv("ABACATEPAY_WEBHOOK_SECRET"),
+	}
+	for _, ip := range strings.Split(os.Getenv("ABACATEPAY_WEBHOOK_ALLOWED_IPS"), ",") {
+		if strings.TrimSpace(ip) != "" {
+			platformSubscriptionHandler.AllowedIPs = append(platformSubscriptionHandler.AllowedIPs, strings.TrimSpace(ip))
+		}
+	}
+	r.POST("/webhooks/abacatepay", platformSubscriptionHandler.Webhook)
 
 	// P2/M11 — gate de aprovação por valor em ajustes financeiros: os handlers
 	// de cobrança e comissão avaliam `finance:approve_adjustment` in-handler
@@ -390,6 +412,14 @@ func SetupRouter(
 
 	secured := v1.Group("")
 	secured.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
+
+	subscriptions := secured.Group("/platform-subscription")
+	subscriptions.Use(auth.RequirePermission(permissionProvider, "module:admin"))
+	{
+		subscriptions.GET("", platformSubscriptionHandler.Get)
+		subscriptions.POST("/checkout", auth.RequirePermission(permissionProvider, "settings:manage_general"), platformSubscriptionHandler.Select)
+		subscriptions.POST("/cancel", auth.RequirePermission(permissionProvider, "settings:manage_general"), platformSubscriptionHandler.Cancel)
+	}
 
 	securedFast := secured.Group("")
 	securedFast.Use(pkgmw.RequestTimeout(15 * time.Second))
