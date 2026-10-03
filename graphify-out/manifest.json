@@ -185,8 +185,8 @@
     "semantic_hash": ""
   },
   "pkg/clients/client.go": {
-    "mtime": 1790806552.227347,
-    "ast_hash": "b45802b3723ece974272eb88b3e51042",
+    "mtime": 1791056767.8779008,
+    "ast_hash": "395f2511d1b03e71e3193cc7eb7ecc11",
     "semantic_hash": ""
   },
   "pkg/clients/comm_client.go": {
@@ -2735,8 +2735,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/dimob/dimob.go": {
-    "mtime": 1791054626.9681492,
-    "ast_hash": "7c5e3316059409b2dd00d48c7476abf2",
+    "mtime": 1791057258.1751814,
+    "ast_hash": "df9d9d7fb43c704c03ac51d37d55678a",
     "semantic_hash": ""
   },
   "toca-financial/internal/dimob/dimob_test.go": {
@@ -2795,8 +2795,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/fiscal/fiscal.go": {
-    "mtime": 1790997547.256386,
-    "ast_hash": "64fa3991a726367b0dccf967d9658e4c",
+    "mtime": 1791059076.2690065,
+    "ast_hash": "56599feaf53b05eae1bdb58eb4373752",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/invoice/invoice.go": {
@@ -3015,8 +3015,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/fiscal_handler.go": {
-    "mtime": 1791055050.890995,
-    "ast_hash": "114432584e122ba80b96f71548f72d1c",
+    "mtime": 1791059087.4071581,
+    "ast_hash": "a090c972373371a41a8772b35251a5a9",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/invoice_handler.go": {
@@ -3100,8 +3100,8 @@
     "semantic_hash": "f73838a15e050728acf9ab162e4ab635"
   },
   "toca-financial/internal/handlers/router.go": {
-    "mtime": 1791054848.348368,
-    "ast_hash": "aa1704783c7fb97e5fdf499ad43bb9ca",
+    "mtime": 1791059087.4076478,
+    "ast_hash": "0636403328565341da957a221bb5945d",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/sale_billing_plan_handler.go": {
@@ -3170,8 +3170,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/fiscal_postgres.go": {
-    "mtime": 1785355084.8763812,
-    "ast_hash": "dd0e00c17bf6daff5e36999e7c933afe",
+    "mtime": 1791059069.6698272,
+    "ast_hash": "8977b527c6f38771fb5af6f1a8f09f7b",
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/invoice_postgres.go": {
@@ -3365,13 +3365,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/fiscal_service.go": {
-    "mtime": 1791055174.5795739,
-    "ast_hash": "122dd7ca013f0bfd156be0b8a99bdb77",
+    "mtime": 1791059076.2507272,
+    "ast_hash": "703bb3b58634d78fae709f19995a2994",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/fiscal_service_test.go": {
-    "mtime": 1791055187.4102757,
-    "ast_hash": "94f4fb8467b0d327701a7068bffd503e",
+    "mtime": 1791059107.9091253,
+    "ast_hash": "546e11d3e93a4434a45bfb95395b0e8b",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/informe_pdf.go": {
@@ -7980,8 +7980,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FiscalReports.tsx": {
-    "mtime": 1791034958.6402214,
-    "ast_hash": "efad9818a336f7e025d4b1a59c54f7d8",
+    "mtime": 1791059216.2280662,
+    "ast_hash": "4e26a77c0841c9ac02b7f0c215297e5c",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ForgotPassword.tsx": {
@@ -8280,8 +8280,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/services/fiscal.service.ts": {
-    "mtime": 1791034958.6396728,
-    "ast_hash": "0ee403459f4088ba03f8c8f5b109f3d1",
+    "mtime": 1791059244.0617151,
+    "ast_hash": "60cb5f4d8fa362bddf810a2e0e5c8e1f",
     "semantic_hash": ""
   },
   "toka/src/shared/services/httpClient.ts": {
@@ -10235,8 +10235,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/generated/routes-events.md": {
-    "mtime": 1791055248.7093012,
-    "ast_hash": "fe3e156ce41d977859c6777c5b69b1da",
+    "mtime": 1791059323.4735916,
+    "ast_hash": "0032d84df61ef82f3feec07a41db5bf2",
     "semantic_hash": ""
   },
   "docs/operations/evidence/dr-drill-2026-Q3-local.md": {
@@ -12320,8 +12320,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FiscalReports.test.tsx": {
-    "mtime": 1789044331.1176805,
-    "ast_hash": "1283643a8cd1c2558d6f5a7764132b78",
+    "mtime": 1791059282.45735,
+    "ast_hash": "2d236b5cd8d93254f01b846f877d6297",
     "semantic_hash": ""
   },
   "toka/src/shared/utils/proof.ts": {
@@ -16940,8 +16940,8 @@
     "semantic_hash": ""
   },
   "pkg/clients/property_client.go": {
-    "mtime": 1791055050.8898652,
-    "ast_hash": "1ad2a71896cb31078999131578198887",
+    "mtime": 1791056784.745663,
+    "ast_hash": "d0750b4d0afa68ed7c4d3d3603511e3a",
     "semantic_hash": ""
   },
   "docs/domain/dimob.md": {
