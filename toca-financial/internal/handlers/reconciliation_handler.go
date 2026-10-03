@@ -27,7 +27,7 @@ func NewReconciliationHandler(svc *service.ReconciliationService) *Reconciliatio
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Success      200  {object}  response.Response{data=report.ReconciliationReport}
+// @Success      200  {object}  response.Response
 // @Failure      403  {object}  response.Response
 // @Failure      500  {object}  response.Response
 // @Router       /reports/financial/reconciliation [get]

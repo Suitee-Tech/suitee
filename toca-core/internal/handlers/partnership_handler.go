@@ -355,7 +355,7 @@ func (h *PartnershipHandler) Reject(c *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id path string true "Partnership ID"
-// @Success      200  {object}  response.Response{data=[]property.Property}
+// @Success      200  {object}  response.Response
 // @Failure      403  {object}  response.Response
 // @Failure      404  {object}  response.Response
 // @Failure      500  {object}  response.Response

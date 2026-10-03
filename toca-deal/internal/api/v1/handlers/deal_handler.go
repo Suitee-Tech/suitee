@@ -786,9 +786,9 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id  path  string  true  "Deal ID"
-// @Success      200  {object}  response.Envelope
-// @Failure      400  {object}  response.Envelope
-// @Failure      500  {object}  response.Envelope
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
 // @Router       /deals/{id}/reconcile-signers [post]
 func (h *DealHandler) ReconcileSigners(c *gin.Context) {
 	id := c.Param("id")

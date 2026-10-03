@@ -703,6 +703,76 @@ const docTemplate = `{
                 }
             }
         },
+        "/charges/{id}/repair-rental-allocations": {
+            "post": {
+                "description": "Re-deriva as alocações dos pagamentos sem a fatia de intermediação (financia comissão/payout),\nestorna e regrava o lançamento de recebimento e reconcilia o repasse do proprietário.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "charges"
+                ],
+                "summary": "Repara alocações de uma cobrança de locação quitada antes do plano de intermediação",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Charge ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Repair",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.RepairRentalAllocationsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/charges/{id}/repair-rental-allocations/eligibility": {
+            "get": {
+                "description": "Read-only: informa se a cobrança de locação quitada tem algo a reparar (gate do botão no painel).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "charges"
+                ],
+                "summary": "Elegibilidade do reparo de alocação de locação",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Charge ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/client-portal/charges": {
             "get": {
                 "security": [
@@ -2111,7 +2181,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Create a new commission",
+                "description": "Create a new commission (legacy path — prefer POST /commissions/batch when splits are available)",
                 "consumes": [
                     "application/json"
                 ],
@@ -2566,7 +2636,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/commissions/{id}/deductions/{index}": {
+        "/commissions/{id}/deductions/{deductionId}": {
             "delete": {
                 "security": [
                     {
@@ -2579,7 +2649,7 @@ const docTemplate = `{
                 "tags": [
                     "commissions"
                 ],
-                "summary": "Remove a deduction by index",
+                "summary": "Remove a deduction by stable ID",
                 "parameters": [
                     {
                         "type": "string",
@@ -2589,9 +2659,9 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "type": "integer",
-                        "description": "Deduction index",
-                        "name": "index",
+                        "type": "string",
+                        "description": "Deduction ID",
+                        "name": "deductionId",
                         "in": "path",
                         "required": true
                     }
@@ -2939,6 +3009,18 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Início do plano pré-contrato (AAAA-MM-DD); ausente usa as datas do negócio",
+                        "name": "start_date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Término do plano pré-contrato (AAAA-MM-DD); define o residual do último aluguel",
+                        "name": "end_date",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -2958,6 +3040,12 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "403": {
@@ -3856,6 +3944,13 @@ const docTemplate = `{
                 "summary": "Create invoice",
                 "parameters": [
                     {
+                        "type": "string",
+                        "description": "Stable invoice command key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
                         "description": "Invoice data",
                         "name": "request",
                         "in": "body",
@@ -3892,6 +3987,18 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -3991,6 +4098,13 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Stable invoice payment key",
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true
                     }
                 ],
                 "responses": {
@@ -4026,6 +4140,18 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -4116,6 +4242,69 @@ const docTemplate = `{
                 }
             }
         },
+        "/owner-statements/{ownerLeadId}/balance": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "owner-statements"
+                ],
+                "summary": "Get current owner balance (admin widget)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Owner lead ID",
+                        "name": "ownerLeadId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.OwnerBalanceSummary"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/proofs": {
             "post": {
                 "security": [
@@ -4123,7 +4312,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Multipart upload de um comprovante (PDF/imagem). Devolve URL assinada com TTL.",
+                "description": "Multipart upload de um comprovante (PDF/imagem). Devolve um link interno que exige autenticação para leitura.",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -4190,6 +4379,60 @@ const docTemplate = `{
                 }
             }
         },
+        "/proofs/content/{token}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Streams a private proof after authenticating and authorizing the current tenant.",
+                "produces": [
+                    "application/pdf",
+                    "image/jpeg",
+                    "image/png"
+                ],
+                "tags": [
+                    "proofs"
+                ],
+                "summary": "View financial proof",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Opaque proof content token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/reports/financial/cashflow": {
             "get": {
                 "security": [
@@ -4243,6 +4486,49 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    }
+                }
+            }
+        },
+        "/reports/financial/chart-of-accounts": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Read-only catalogue of ledger accounts and automatic economic classifications.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "reports"
+                ],
+                "summary": "Plano de contas de vendas e locações",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_journal.ChartOfAccounts"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -4331,6 +4617,46 @@ const docTemplate = `{
                                     }
                                 }
                             ]
+                        }
+                    }
+                }
+            }
+        },
+        "/reports/financial/reconciliation": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Executes a read-only reconciliation report that detects duplicates, orphans, excess allocation, sub-allocation, and status cascade inconsistencies across commissions, transactions, and payout_orders.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "reports"
+                ],
+                "summary": "Run reconciliation dry-run",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
                         }
                     }
                 }
@@ -4498,6 +4824,60 @@ const docTemplate = `{
                                     "properties": {
                                         "data": {
                                             "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan_draft.Draft"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/transactions/batch": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Insere transações e commissions relacionadas em uma única transação, com IDs idempotentes por linha. Em recebimentos com distribuição parcial, commission_retention explicita percentual e valor retidos pela imobiliária sem criar uma obrigação pagável.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "transactions"
+                ],
+                "summary": "Create transactions in batch",
+                "parameters": [
+                    {
+                        "description": "Batch",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.BatchTransactionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.BatchCreateOutput"
+                                            }
                                         }
                                     }
                                 }
@@ -4753,7 +5133,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerTransfer"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
@@ -4764,6 +5156,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -4808,7 +5206,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerTransfer"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
@@ -4819,6 +5229,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -5255,6 +5671,86 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_oginoino_toca_toca-financial_internal_domain_charge.Allocation": {
+            "type": "object",
+            "properties": {
+                "allocation_type": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.AllocationType"
+                },
+                "amount_cents": {
+                    "type": "integer"
+                },
+                "beneficiary_party_id": {
+                    "type": "string"
+                },
+                "charge_item_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "payment_id": {
+                    "type": "string"
+                },
+                "purpose": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.AllocationPurpose"
+                },
+                "related_entity_id": {
+                    "description": "RelatedEntityID points to the Commission financed by an\nrental_intermediation_broker slice. Other purposes leave it empty.",
+                    "type": "string"
+                },
+                "rule_version_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_charge.AllocationMethod": {
+            "type": "string",
+            "enum": [
+                "proportional_v1"
+            ],
+            "x-enum-varnames": [
+                "AllocationMethodProportionalV1"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_charge.AllocationPurpose": {
+            "type": "string",
+            "enum": [
+                "sale_commission_broker",
+                "rental_admin_fee",
+                "rental_intermediation_broker",
+                "rental_intermediation_agency",
+                "owner_rent"
+            ],
+            "x-enum-varnames": [
+                "AllocationPurposeSaleCommissionBroker",
+                "AllocationPurposeAdminFee",
+                "AllocationPurposeRentalIntermediationBroker",
+                "AllocationPurposeRentalIntermediationAgency",
+                "AllocationPurposeOwnerRent"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_charge.AllocationType": {
+            "type": "string",
+            "enum": [
+                "revenue",
+                "owner_payable",
+                "commission_payable",
+                "partner_payable",
+                "royalty_payable",
+                "tax_withheld",
+                "receivable"
+            ],
+            "x-enum-varnames": [
+                "AllocationTypeRevenue",
+                "AllocationTypeOwnerPayable",
+                "AllocationTypeCommissionPayable",
+                "AllocationTypePartnerPayable",
+                "AllocationTypeRoyaltyPayable",
+                "AllocationTypeTaxWithheld",
+                "AllocationTypeReceivable"
+            ]
+        },
         "github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge": {
             "type": "object",
             "properties": {
@@ -5317,6 +5813,13 @@ const docTemplate = `{
                 },
                 "payment_method": {
                     "type": "string"
+                },
+                "payments": {
+                    "description": "Payments is the append-only log of every payment received against\nthis charge. The accumulated PaidAmount is Σ Payments.AmountCents.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.PaymentEntry"
+                    }
                 },
                 "property_id": {
                     "type": "string"
@@ -5402,16 +5905,77 @@ const docTemplate = `{
         "github_com_oginoino_toca_toca-financial_internal_domain_charge.LineItem": {
             "type": "object",
             "properties": {
+                "allocation_type": {
+                    "description": "AllocationType lets a persisted item override the default destination\ninferred from EconomicOwnerID. This is needed when one SALE receipt\ncontains both a third-party commission payable and the agency's retained\nshare, even though both are economically owned by the tenant.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.AllocationType"
+                        }
+                    ]
+                },
                 "amount_cents": {
                     "type": "integer"
                 },
                 "description": {
                     "type": "string"
                 },
+                "economic_owner_id": {
+                    "description": "EconomicOwnerID is the party that economically benefits from this item\n(\"todo valor tem dono econômico\", seção 9.4). Defaults to the charge\nOwnerID when empty, preserving the pre-titularidade behavior.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID is the stable identity used by PaymentEntry.Allocations. It is\ngenerated server-side from the charge and item position so retries and\nregenerated JSON keep the same relationship.",
+                    "type": "string"
+                },
+                "rule_version_id": {
+                    "description": "RuleVersionID freezes the configuration/rule revision that produced\nthis item. Legacy/manual rows may use the charge-item policy version.",
+                    "type": "string"
+                },
+                "settlement_mode": {
+                    "description": "SettlementMode classifies how the collected value settles to the\neconomic owner (arrecadacao, liquidacao_direta, reembolso, compensacao).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.SettlementMode"
+                        }
+                    ]
+                },
                 "source_id": {
                     "type": "string"
                 },
                 "source_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_charge.PaymentEntry": {
+            "type": "object",
+            "properties": {
+                "allocation_method": {
+                    "description": "AllocationMethod makes the payment-partial appropriation rule explicit.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.AllocationMethod"
+                        }
+                    ]
+                },
+                "allocations": {
+                    "description": "Allocations split this payment into destination slices (owner_payable,\nrevenue, commission_payable, ...) per charge item. Empty for payments\nrecorded before the titularidade econômica dimension existed; Σ\nAllocations.AmountCents must equal AmountCents once populated.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.Allocation"
+                    }
+                },
+                "amount_cents": {
+                    "type": "integer"
+                },
+                "id": {
+                    "description": "ID is the stable identity of the payment command that produced this\nentry. Keeping it in the append-only log lets retries return the\noriginal result without adding the same money twice.",
+                    "type": "string"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "paid_at": {
                     "type": "string"
                 }
             }
@@ -5439,6 +6003,21 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_oginoino_toca_toca-financial_internal_domain_charge.SettlementMode": {
+            "type": "string",
+            "enum": [
+                "arrecadacao",
+                "liquidacao_direta",
+                "reembolso",
+                "compensacao"
+            ],
+            "x-enum-varnames": [
+                "SettlementModeCollection",
+                "SettlementModeDirectLiquidation",
+                "SettlementModeReimbursement",
+                "SettlementModeOffset"
+            ]
+        },
         "github_com_oginoino_toca_toca-financial_internal_domain_charge.Status": {
             "type": "string",
             "enum": [
@@ -5446,14 +6025,16 @@ const docTemplate = `{
                 "PAID",
                 "OVERDUE",
                 "CANCELLED",
-                "PARTIALLY_PAID"
+                "PARTIALLY_PAID",
+                "REVERSED"
             ],
             "x-enum-varnames": [
                 "StatusPending",
                 "StatusPaid",
                 "StatusOverdue",
                 "StatusCancelled",
-                "StatusPartiallyPaid"
+                "StatusPartiallyPaid",
+                "StatusReversed"
             ]
         },
         "github_com_oginoino_toca_toca-financial_internal_domain_collection.Action": {
@@ -5529,6 +6110,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "notes": {
+                    "type": "string"
+                },
+                "source_event_id": {
+                    "description": "SourceEventID — chave de idempotência derivada do header\nIdempotency-Key. Backed por índice único parcial no PostgreSQL\n(uq_financial_collections_source_event_id) para evitar duplicatas\nem re-submissões de criação manual (FIN-COM-12).",
                     "type": "string"
                 },
                 "status": {
@@ -5744,6 +6329,9 @@ const docTemplate = `{
                 "amount": {
                     "type": "number"
                 },
+                "approved_by": {
+                    "type": "string"
+                },
                 "broker_id": {
                     "type": "string"
                 },
@@ -5759,6 +6347,9 @@ const docTemplate = `{
                 "currency": {
                     "type": "string"
                 },
+                "customer_id": {
+                    "type": "string"
+                },
                 "deal_id": {
                     "type": "string"
                 },
@@ -5768,16 +6359,36 @@ const docTemplate = `{
                         "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Deduction"
                     }
                 },
+                "funded_amount_cents": {
+                    "type": "integer"
+                },
+                "funding_entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.FundingEntry"
+                    }
+                },
+                "funding_required_cents": {
+                    "description": "FundingRequiredCents gates automatic sale and rental commissions on\ncollected receipts. Explicit manual obligations may keep zero.",
+                    "type": "integer"
+                },
                 "gross_amount": {
                     "type": "number"
                 },
                 "id": {
                     "type": "string"
                 },
+                "ledger_transaction_id": {
+                    "description": "LedgerTransactionID is the stable posting created for this obligation by\nthe manual posting command. It is deliberately the Transaction primary\nkey: one deterministic identity is enough to make lifecycle synchronization\nand reconciliation unambiguous, including when plan_hash is absent.",
+                    "type": "string"
+                },
                 "net_amount": {
                     "type": "number"
                 },
                 "note": {
+                    "type": "string"
+                },
+                "owner_id": {
                     "type": "string"
                 },
                 "paid_at": {
@@ -5789,7 +6400,18 @@ const docTemplate = `{
                 "percentage": {
                     "type": "number"
                 },
+                "plan_hash": {
+                    "description": "FIN-COM-04: links commission to its resolved plan",
+                    "type": "string"
+                },
                 "proof_url": {
+                    "type": "string"
+                },
+                "property_id": {
+                    "type": "string"
+                },
+                "requested_by": {
+                    "description": "RequestedBy / ApprovedBy — fechamento do achado A13 (segregação de funções)\nno caminho STANDALONE. Antes, o ator existia apenas na trilha de auditoria:\nsem o autor no estado não havia como comparar criador × aprovador nem\naprovador × pagador, e ` + "`" + `financeiro` + "`" + ` (que tem ` + "`" + `finance:write` + "`" + ` e\n` + "`" + `finance:approve_transfer` + "`" + `) criava e aprovava a própria comissão.\nVazio é dado legado/worker e NÃO cria conflito (mesma decisão dos fluxos de\ntransfer/payout/withdrawal).",
                     "type": "string"
                 },
                 "role": {
@@ -5818,6 +6440,9 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "id": {
+                    "type": "string"
+                },
                 "kind": {
                     "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.DeductionKind"
                 }
@@ -5838,19 +6463,43 @@ const docTemplate = `{
                 "DeductionOutros"
             ]
         },
+        "github_com_oginoino_toca_toca-financial_internal_domain_commission.FundingEntry": {
+            "type": "object",
+            "properties": {
+                "amount_cents": {
+                    "type": "integer"
+                },
+                "charge_id": {
+                    "type": "string"
+                },
+                "funded_at": {
+                    "type": "string"
+                },
+                "payment_id": {
+                    "type": "string"
+                },
+                "reference_month": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_oginoino_toca_toca-financial_internal_domain_commission.Role": {
             "type": "string",
             "enum": [
                 "captador",
                 "co_captador",
                 "visitador",
-                "fechamento"
+                "atendente",
+                "fechamento",
+                "imobiliaria"
             ],
             "x-enum-varnames": [
                 "RoleCaptador",
                 "RoleCoCaptador",
                 "RoleVisitador",
-                "RoleFechamento"
+                "RoleAtendente",
+                "RoleFechamento",
+                "RoleImobiliaria"
             ]
         },
         "github_com_oginoino_toca_toca-financial_internal_domain_commission.Rule": {
@@ -5876,13 +6525,15 @@ const docTemplate = `{
                 "PENDING",
                 "APPROVED",
                 "PAID",
-                "CANCELLED"
+                "CANCELLED",
+                "REVERSED"
             ],
             "x-enum-varnames": [
                 "StatusPending",
                 "StatusApproved",
                 "StatusPaid",
-                "StatusCancelled"
+                "StatusCancelled",
+                "StatusReversed"
             ]
         },
         "github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DeadlineStatus": {
@@ -6151,6 +6802,10 @@ const docTemplate = `{
                 "amount": {
                     "type": "number"
                 },
+                "charge_id": {
+                    "description": "ChargeID allocates cash received through this billing artifact to the\ncanonical receivable. An invoice without a charge link may still be read\nfor legacy/reporting purposes, but cannot be paid.",
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -6172,6 +6827,9 @@ const docTemplate = `{
                 },
                 "reference_id": {
                     "description": "DealID or ContractID",
+                    "type": "string"
+                },
+                "source_event_id": {
                     "type": "string"
                 },
                 "status": {
@@ -6219,6 +6877,126 @@ const docTemplate = `{
                 "TypeFee",
                 "TypeOther"
             ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_journal.Account": {
+            "type": "string",
+            "enum": [
+                "cash",
+                "accounts_receivable",
+                "commission_payable",
+                "owner_payable",
+                "partner_payable",
+                "royalty_payable",
+                "tax_withheld",
+                "other_payable",
+                "withdrawal_payable",
+                "equity",
+                "revenue",
+                "commission_expense",
+                "expense"
+            ],
+            "x-enum-comments": {
+                "AccountAccountsReceivable": "contas a receber (inquilino/comprador)",
+                "AccountCash": "caixa",
+                "AccountCommissionExpense": "despesa de comissão",
+                "AccountCommissionPayable": "comissão a pagar ao corretor",
+                "AccountEquity": "patrimônio líquido da imobiliária (disponível para saque)",
+                "AccountExpense": "despesa genérica",
+                "AccountOtherPayable": "outras retenções a destinar",
+                "AccountOwnerPayable": "repasse a pagar ao proprietário",
+                "AccountPartnerPayable": "valor devido a empresa parceira",
+                "AccountRevenue": "receita (aluguel/venda/encargos)",
+                "AccountRoyaltyPayable": "royalty devido a franqueadora",
+                "AccountTaxWithheld": "tributo retido a recolher",
+                "AccountWithdrawalPayable": "saque a pagar"
+            },
+            "x-enum-descriptions": [
+                "caixa",
+                "contas a receber (inquilino/comprador)",
+                "comissão a pagar ao corretor",
+                "repasse a pagar ao proprietário",
+                "valor devido a empresa parceira",
+                "royalty devido a franqueadora",
+                "tributo retido a recolher",
+                "outras retenções a destinar",
+                "saque a pagar",
+                "patrimônio líquido da imobiliária (disponível para saque)",
+                "receita (aluguel/venda/encargos)",
+                "despesa de comissão",
+                "despesa genérica"
+            ],
+            "x-enum-varnames": [
+                "AccountCash",
+                "AccountAccountsReceivable",
+                "AccountCommissionPayable",
+                "AccountOwnerPayable",
+                "AccountPartnerPayable",
+                "AccountRoyaltyPayable",
+                "AccountTaxWithheld",
+                "AccountOtherPayable",
+                "AccountWithdrawalPayable",
+                "AccountEquity",
+                "AccountRevenue",
+                "AccountCommissionExpense",
+                "AccountExpense"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_journal.AccountNature": {
+            "type": "string",
+            "enum": [
+                "asset",
+                "liability",
+                "equity",
+                "revenue",
+                "expense"
+            ],
+            "x-enum-varnames": [
+                "NatureAsset",
+                "NatureLiability",
+                "NatureEquity",
+                "NatureRevenue",
+                "NatureExpense"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_journal.ChartAccount": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "flows": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "ledger_account": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_journal.Account"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "nature": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_journal.AccountNature"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_journal.ChartOfAccounts": {
+            "type": "object",
+            "properties": {
+                "accounts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_journal.ChartAccount"
+                    }
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
         },
         "github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowEntry": {
             "type": "object",
@@ -6322,6 +7100,9 @@ const docTemplate = `{
                 },
                 "to": {
                     "type": "string"
+                },
+                "unclassified_receipts_cents": {
+                    "type": "integer"
                 }
             }
         },
@@ -6381,18 +7162,40 @@ const docTemplate = `{
                 "active_contract_count": {
                     "type": "integer"
                 },
+                "agency_available_cash_cents": {
+                    "type": "integer"
+                },
                 "average_ticket_cents": {
+                    "type": "integer"
+                },
+                "cash_balance_cents": {
+                    "description": "Posição contábil corrente derivada exclusivamente do journal. Saldos de\npassivo são apresentados como obrigações positivas, embora o ledger os\narmazene naturalmente como crédito (valor assinado negativo).",
                     "type": "integer"
                 },
                 "commission_paid_month_cents": {
                     "type": "integer"
                 },
+                "commission_payable_cents": {
+                    "type": "integer"
+                },
+                "committed_funds_cents": {
+                    "type": "integer"
+                },
+                "coverage_gap_cents": {
+                    "type": "integer"
+                },
                 "delinquency_pct": {
-                    "description": "overdue / (receivable+paid_month) × 100",
+                    "description": "overdue / (overdue + recebimento bruto do mês) × 100",
                     "type": "number"
                 },
                 "generated_at": {
                     "type": "string"
+                },
+                "other_commitments_cents": {
+                    "type": "integer"
+                },
+                "other_payable_cents": {
+                    "type": "integer"
                 },
                 "overdue_cents": {
                     "description": "só OVERDUE",
@@ -6401,20 +7204,41 @@ const docTemplate = `{
                 "overdue_count": {
                     "type": "integer"
                 },
+                "owner_payable_cents": {
+                    "type": "integer"
+                },
+                "partner_payable_cents": {
+                    "type": "integer"
+                },
                 "receivable_cents": {
-                    "description": "charges PENDING + OVERDUE",
+                    "description": "PENDING + OVERDUE + saldo de PARTIALLY_PAID",
                     "type": "integer"
                 },
                 "revenue_last_30_cents": {
-                    "description": "janela móvel 30d (proxy MRR)",
+                    "description": "receita própria na janela móvel de 30 dias",
                     "type": "integer"
                 },
                 "revenue_month_cents": {
-                    "description": "charges PAID no mês corrente",
+                    "description": "receita própria realizada no mês",
+                    "type": "integer"
+                },
+                "royalty_payable_cents": {
+                    "type": "integer"
+                },
+                "tax_withheld_cents": {
                     "type": "integer"
                 },
                 "tenant_id": {
                     "type": "string"
+                },
+                "third_party_obligations_cents": {
+                    "type": "integer"
+                },
+                "unexpected_payable_debit_cents": {
+                    "type": "integer"
+                },
+                "withdrawal_payable_cents": {
+                    "type": "integer"
                 }
             }
         },
@@ -6449,28 +7273,25 @@ const docTemplate = `{
         "github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan.CompositeInput": {
             "type": "object",
             "properties": {
-                "dacaoAmountCents": {
-                    "type": "integer",
-                    "format": "int64"
+                "dacao_amount_cents": {
+                    "type": "integer"
                 },
-                "dacaoDescription": {
+                "dacao_description": {
                     "type": "string"
                 },
-                "saldoAmountCents": {
-                    "type": "integer",
-                    "format": "int64"
+                "saldo_amount_cents": {
+                    "type": "integer"
                 },
-                "saldoDescription": {
+                "saldo_description": {
                     "type": "string"
                 },
-                "saldoDueDate": {
+                "saldo_due_date": {
                     "type": "string"
                 },
-                "trocaAmountCents": {
-                    "type": "integer",
-                    "format": "int64"
+                "troca_amount_cents": {
+                    "type": "integer"
                 },
-                "trocaDescription": {
+                "troca_description": {
                     "type": "string"
                 }
             }
@@ -6558,6 +7379,10 @@ const docTemplate = `{
                 "default_late_fee_pct": {
                     "type": "number"
                 },
+                "default_lease_term_months": {
+                    "description": "DefaultLeaseTermMonths é o prazo padrão (meses) sugerido para novos\ncontratos de locação. Consumido pelo plano pré-contrato da esteira.",
+                    "type": "integer"
+                },
                 "default_monthly_interest_pct": {
                     "type": "number"
                 },
@@ -6575,6 +7400,217 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_oginoino_toca_toca-financial_internal_domain_transaction.EconomicBreakdown": {
+            "type": "object",
+            "properties": {
+                "admin_fee_cents": {
+                    "description": "AdminFeeCents is the recurring administration fee (taxa de administração)\nretained by the agency on RENT receipts. It is zero for SALE receipts and\nfor legacy rows predating rental manual receipts.",
+                    "type": "integer"
+                },
+                "agency_retained_cents": {
+                    "type": "integer"
+                },
+                "commission_funded_cents": {
+                    "description": "Funding is a receipt-specific subset of the existing broker obligation,\nnever a second payable. The flag distinguishes known zero from legacy data.",
+                    "type": "integer"
+                },
+                "commission_funding_known": {
+                    "type": "boolean"
+                },
+                "commission_payable_cents": {
+                    "type": "integer"
+                },
+                "commission_pool_cents": {
+                    "type": "integer"
+                },
+                "discount_cents": {
+                    "type": "integer"
+                },
+                "flow": {
+                    "type": "string"
+                },
+                "gross_cents": {
+                    "type": "integer"
+                },
+                "owner_payable_cents": {
+                    "type": "integer"
+                },
+                "partner_payable_cents": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_transaction.Status": {
+            "type": "string",
+            "enum": [
+                "PENDING",
+                "PAID",
+                "OVERDUE",
+                "REVERSED",
+                "CANCELLED",
+                "PENDING",
+                "PAID",
+                "OVERDUE",
+                "REVERSED",
+                "CANCELLED",
+                "Pendente",
+                "Pago",
+                "Em Atraso",
+                "Estornado",
+                "Cancelado"
+            ],
+            "x-enum-varnames": [
+                "StatusPending",
+                "StatusPaid",
+                "StatusOverdue",
+                "StatusReversed",
+                "StatusCancelled",
+                "_StatusPendente",
+                "_StatusPago",
+                "_StatusEmAtraso",
+                "_StatusEstornado",
+                "_StatusCancelado",
+                "StatusPendente",
+                "StatusPago",
+                "StatusEmAtraso",
+                "StatusEstornado",
+                "StatusCancelado"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_transaction.Transaction": {
+            "type": "object",
+            "properties": {
+                "admin_fee": {
+                    "type": "number"
+                },
+                "batch_fingerprint": {
+                    "description": "BatchFingerprint binds an idempotency key to the complete manual command,\nincluding its transaction and Commission cardinalities. The counters make\nthat invariant inspectable without inferring it from row presence.",
+                    "type": "string"
+                },
+                "batch_line_count": {
+                    "type": "integer"
+                },
+                "broker_id": {
+                    "description": "BrokerID and Role make each commission ledger line correlate exactly with\nits Commission aggregate. PlanHash alone identifies the whole plan and is\ntherefore insufficient when a contract has more than one beneficiary.",
+                    "type": "string"
+                },
+                "category": {
+                    "type": "string"
+                },
+                "commission_count": {
+                    "type": "integer"
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "deal_id": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "due_date": {
+                    "type": "string"
+                },
+                "economic_breakdown": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transaction.EconomicBreakdown"
+                },
+                "gross_value": {
+                    "type": "number"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "maintenance_deductions": {
+                    "type": "number"
+                },
+                "month": {
+                    "type": "string"
+                },
+                "note": {
+                    "description": "Note é a observação do operador na baixa (ex.: \"TED 14:30, conferido\").",
+                    "type": "string"
+                },
+                "operation_id": {
+                    "description": "OperationID groups every posting created by the same manual action. It is\ndeliberately distinct from SourceEventID, which identifies one line for\nidempotency, and from ID/PostingID, which identifies the persisted entry.",
+                    "type": "string"
+                },
+                "payer_kind": {
+                    "type": "string"
+                },
+                "payer_name": {
+                    "type": "string"
+                },
+                "payment_date": {
+                    "type": "string"
+                },
+                "payment_method": {
+                    "type": "string"
+                },
+                "payment_plan": {
+                    "description": "PaymentPlan carries the payment plan programmed in the pipeline when the\noperator posted a manual receipt (ex.: \"Entrada + 11x de R$ 8.333,33\").\nIt is informational provenance and does not affect the posting math.",
+                    "type": "string"
+                },
+                "plan_hash": {
+                    "description": "FIN-COM-04: links transaction to its resolved commission plan",
+                    "type": "string"
+                },
+                "posting_id": {
+                    "type": "string"
+                },
+                "proof_url": {
+                    "description": "ProofURL é o comprovante (foto/PDF/link) anexado na baixa do lançamento.\nPadronizado com o fluxo de cobranças/comissões/repasse: qualquer baixa\naceita documento e o guarda no lançamento para o recibo e auditoria.",
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "source_event_id": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transaction.Status"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transaction.Type"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "utility_deductions": {
+                    "type": "number"
+                },
+                "value": {
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_transaction.Type": {
+            "type": "string",
+            "enum": [
+                "receita",
+                "despesa",
+                "repasse",
+                "comissao",
+                "estorno"
+            ],
+            "x-enum-varnames": [
+                "TypeReceita",
+                "TypeDespesa",
+                "TypeRepasse",
+                "TypeComissao",
+                "TypeEstorno"
+            ]
+        },
         "github_com_oginoino_toca_toca-financial_internal_domain_transfer.Deduction": {
             "type": "object",
             "properties": {
@@ -6584,11 +7620,63 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "ledger_account": {
+                    "description": "LedgerAccount é a contrapartida da retenção no razão. A natureza do\nvalor depende de quem adiantou o pagamento (direito a receber da\nimobiliária ou obrigação com terceiro), então quem aplica a dedução\ndeclara a conta; vazio cai no padrão do Type.",
+                    "type": "string"
+                },
                 "reference_id": {
                     "type": "string"
                 },
                 "type": {
                     "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_transfer.EconomicBreakdown": {
+            "type": "object",
+            "properties": {
+                "admin_fee_cents": {
+                    "type": "integer"
+                },
+                "agency_retained_cents": {
+                    "type": "integer"
+                },
+                "agency_revenue_cents": {
+                    "type": "integer"
+                },
+                "available_cents": {
+                    "type": "integer"
+                },
+                "commission_funded_cents": {
+                    "type": "integer"
+                },
+                "commission_payable_cents": {
+                    "type": "integer"
+                },
+                "deductions_cents": {
+                    "type": "integer"
+                },
+                "discount_cents": {
+                    "type": "integer"
+                },
+                "flow": {
+                    "description": "rent | sale",
+                    "type": "string"
+                },
+                "gross_cents": {
+                    "type": "integer"
+                },
+                "intermediation_revenue_cents": {
+                    "type": "integer"
+                },
+                "owner_payable_cents": {
+                    "type": "integer"
+                },
+                "partner_payable_cents": {
+                    "type": "integer"
+                },
+                "reserved_cents": {
+                    "type": "integer"
                 }
             }
         },
@@ -6612,6 +7700,59 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerBalance": {
+            "type": "object",
+            "properties": {
+                "blocked_cents": {
+                    "type": "integer"
+                },
+                "reserved_cents": {
+                    "type": "integer"
+                },
+                "total_cents": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerBalanceMovement": {
+            "type": "object",
+            "properties": {
+                "actor": {
+                    "type": "string"
+                },
+                "amount_cents": {
+                    "type": "integer"
+                },
+                "at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "managed_bill_id": {
+                    "type": "string"
+                },
+                "payment_attempt_id": {
+                    "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerBalanceMovementType"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerBalanceMovementType": {
+            "type": "string",
+            "enum": [
+                "consume_reserved",
+                "release_reserved",
+                "restore_reserved"
+            ],
+            "x-enum-varnames": [
+                "OwnerBalanceMovementConsumeReserved",
+                "OwnerBalanceMovementReleaseReserved",
+                "OwnerBalanceMovementRestoreReserved"
+            ]
         },
         "github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerTransfer": {
             "type": "object",
@@ -6643,6 +7784,14 @@ const docTemplate = `{
                         "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.Deduction"
                     }
                 },
+                "economic_breakdown": {
+                    "description": "EconomicBreakdown is populated for charge-backed transfers after the\npayment allocation closes. It is optional for legacy/manual transfers.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.EconomicBreakdown"
+                        }
+                    ]
+                },
                 "gross_rent": {
                     "type": "number"
                 },
@@ -6668,6 +7817,27 @@ const docTemplate = `{
                 "other_deductions": {
                     "type": "number"
                 },
+                "owner_balance": {
+                    "description": "OwnerBalance is populated for allocation-aware transfers. TotalCents is\nthe complete owner payable, ReservedCents holds values collected for\ndirect liquidation/offset, and BlockedCents mirrors transfer deductions.\nNil identifies legacy transfers, whose net remains derived from GrossRent.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerBalance"
+                        }
+                    ]
+                },
+                "owner_balance_base_reserved_cents": {
+                    "type": "integer"
+                },
+                "owner_balance_base_total_cents": {
+                    "description": "OwnerBalanceBase* freezes the allocation-derived economic basis. Lifecycle\nmovements never edit that basis: the current buckets are rebuilt by\nreplaying the append-only OwnerBalanceMovements over it. This makes a\ncharge-payment retry deterministic without resurrecting consumed/released\nreserves.",
+                    "type": "integer"
+                },
+                "owner_balance_movements": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerBalanceMovement"
+                    }
+                },
                 "owner_id": {
                     "type": "string"
                 },
@@ -6677,10 +7847,29 @@ const docTemplate = `{
                 "processed_by": {
                     "type": "string"
                 },
+                "proof_url": {
+                    "description": "ProofURL é o comprovante anexado pelo operador ao efetivar o repasse\nmanualmente (fluxo externo/banco). Registrado no PROCESSED para auditoria.",
+                    "type": "string"
+                },
                 "property_id": {
                     "type": "string"
                 },
                 "reference_month": {
+                    "type": "string"
+                },
+                "settlement_journal_source_id": {
+                    "type": "string"
+                },
+                "settlement_type": {
+                    "description": "SettlementType distinguishes a monthly rental repasse from a sale\nsettlement. Empty means a legacy row whose semantics predate this field.",
+                    "type": "string"
+                },
+                "source_charge_id": {
+                    "description": "SourceChargeID is the stable identity of the fully paid charge that\nreleased this transfer. SALE plans may have multiple installments in the\nsame reference month, so contract+month is not a safe idempotency key.\nLegacy/manual transfers leave it empty and retain monthly uniqueness.",
+                    "type": "string"
+                },
+                "source_transaction_id": {
+                    "description": "SourceTransactionID identifies a manual receipt whose settlement released\nthis owner obligation. It is mutually exclusive with SourceChargeID.",
                     "type": "string"
                 },
                 "status": {
@@ -6776,7 +7965,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "external_id": {
-                    "description": "ExternalID is generated at request time and doubles as the manual\nsettlement reference an operator can overwrite (e.g. the PIX/TED\nend-to-end id) when marking the withdrawal processed.",
+                    "description": "ExternalID is generated at request time and is the immutable idempotency\nkey. It must never be overwritten — the operator-supplied settlement\nreference (PIX/TED end-to-end id) lives in SettlementRef instead.",
                     "type": "string"
                 },
                 "history": {
@@ -6804,6 +7993,10 @@ const docTemplate = `{
                 "settled_at": {
                     "type": "string"
                 },
+                "settlement_ref": {
+                    "description": "SettlementRef carries the operator-supplied off-platform transfer\nreference (PIX/TED end-to-end id) recorded when the withdrawal is\nsettled manually. Distinct from ExternalID, which stays immutable.",
+                    "type": "string"
+                },
                 "status": {
                     "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Status"
                 },
@@ -6812,6 +8005,68 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.BatchCreateInput": {
+            "type": "object",
+            "properties": {
+                "broker_id": {
+                    "type": "string"
+                },
+                "category": {
+                    "type": "string"
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "date": {
+                    "description": "ISO-8601",
+                    "type": "string"
+                },
+                "deal_id": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "due_date": {
+                    "description": "DueDateStr is the programmed first due date brought from the pipeline\n(\"YYYY-MM-DD\"). Optional: it becomes the posting's due_date provenance.",
+                    "type": "string"
+                },
+                "flow": {
+                    "description": "sale | rent",
+                    "type": "string"
+                },
+                "payment_method": {
+                    "type": "string"
+                },
+                "payment_plan": {
+                    "description": "PaymentPlan is the payment plan label programmed in the pipeline\n(ex.: \"Entrada + 11x de R$ 8.333,33\"). Informational provenance.",
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.BatchCreateOutput": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "index": {
+                    "type": "integer"
+                },
+                "transaction": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transaction.Transaction"
                 }
             }
         },
@@ -6850,6 +8105,9 @@ const docTemplate = `{
                 "percentage": {
                     "type": "number"
                 },
+                "retained": {
+                    "type": "boolean"
+                },
                 "role": {
                     "type": "string"
                 }
@@ -6872,6 +8130,53 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_oginoino_toca_toca-financial_internal_services.EconomicCompositionPreview": {
+            "type": "object",
+            "properties": {
+                "admin_fee_cents": {
+                    "type": "integer"
+                },
+                "agency_retained_cents": {
+                    "type": "integer"
+                },
+                "agency_revenue_cents": {
+                    "type": "integer"
+                },
+                "available_cents": {
+                    "type": "integer"
+                },
+                "commission_funded_cents": {
+                    "type": "integer"
+                },
+                "commission_payable_cents": {
+                    "type": "integer"
+                },
+                "commission_pool_cents": {
+                    "type": "integer"
+                },
+                "deductions_cents": {
+                    "type": "integer"
+                },
+                "flow": {
+                    "type": "string"
+                },
+                "gross_cents": {
+                    "type": "integer"
+                },
+                "intermediation_cents": {
+                    "type": "integer"
+                },
+                "owner_payable_cents": {
+                    "type": "integer"
+                },
+                "partner_payable_cents": {
+                    "type": "integer"
+                },
+                "reserved_cents": {
+                    "type": "integer"
+                }
+            }
+        },
         "github_com_oginoino_toca_toca-financial_internal_services.FinancialPreviewDTO": {
             "type": "object",
             "properties": {
@@ -6886,6 +8191,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.CommissionPreview"
                     }
+                },
+                "composition": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.EconomicCompositionPreview"
                 },
                 "contract_id": {
                     "type": "string"
@@ -6905,6 +8213,12 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "partnership_fees": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.PartnershipFeePreview"
+                    }
+                },
                 "total_charges_cents": {
                     "type": "integer"
                 },
@@ -6922,11 +8236,103 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_oginoino_toca_toca-financial_internal_services.JournalTotals": {
+            "type": "object",
+            "properties": {
+                "accounts_receivable": {
+                    "type": "number"
+                },
+                "cash": {
+                    "type": "number"
+                },
+                "owner_payable": {
+                    "type": "number"
+                },
+                "revenue": {
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.ManagedBillLine": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "component": {
+                    "type": "string"
+                },
+                "creditor_name": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "due_date": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.ManualCommissionInput": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "broker_id": {
+                    "type": "string"
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "deal_id": {
+                    "type": "string"
+                },
+                "percentage": {
+                    "type": "number"
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.ManualCommissionRetentionInput": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "percentage": {
+                    "type": "number"
+                }
+            }
+        },
         "github_com_oginoino_toca_toca-financial_internal_services.MonthlyStatement": {
             "type": "object",
             "properties": {
                 "admin_fee_amount": {
                     "type": "number"
+                },
+                "available_amount": {
+                    "type": "number"
+                },
+                "balance_covered_count": {
+                    "type": "integer"
+                },
+                "blocked_amount": {
+                    "type": "number"
+                },
+                "flow_summaries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.StatementFlowSummary"
+                    }
                 },
                 "generated_at": {
                     "type": "string"
@@ -6934,7 +8340,29 @@ const docTemplate = `{
                 "gross_rent": {
                     "type": "number"
                 },
+                "intermediation_amount": {
+                    "description": "Intermediação do período (descontada do aluguel antes do repasse) e o\nsaldo que ainda será descontado nos próximos meses.",
+                    "type": "number"
+                },
+                "intermediation_commission_funded_amount": {
+                    "type": "number"
+                },
+                "intermediation_outstanding_amount": {
+                    "type": "number"
+                },
+                "journal_totals": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.JournalTotals"
+                },
                 "maintenance_deductions": {
+                    "type": "number"
+                },
+                "managed_bills": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.ManagedBillLine"
+                    }
+                },
+                "managed_bills_total": {
                     "type": "number"
                 },
                 "month": {
@@ -6946,11 +8374,17 @@ const docTemplate = `{
                 "other_deductions": {
                     "type": "number"
                 },
+                "owner_balance_total": {
+                    "type": "number"
+                },
                 "owner_lead_id": {
                     "type": "string"
                 },
                 "reference_month": {
                     "type": "string"
+                },
+                "reserved_amount": {
+                    "type": "number"
                 },
                 "tenant_id": {
                     "type": "string"
@@ -6958,7 +8392,7 @@ const docTemplate = `{
                 "transfers": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerTransfer"
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.StatementTransfer"
                     }
                 },
                 "year": {
@@ -6989,6 +8423,64 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_oginoino_toca_toca-financial_internal_services.OwnerBalanceSummary": {
+            "type": "object",
+            "properties": {
+                "available_cents": {
+                    "type": "integer"
+                },
+                "blocked_cents": {
+                    "type": "integer"
+                },
+                "has_balance": {
+                    "type": "boolean"
+                },
+                "owner_lead_id": {
+                    "type": "string"
+                },
+                "reference_month": {
+                    "type": "string"
+                },
+                "reserved_cents": {
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "total_cents": {
+                    "type": "integer"
+                },
+                "transfer_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.PartnershipFeePreview": {
+            "type": "object",
+            "properties": {
+                "amount_cents": {
+                    "type": "integer"
+                },
+                "direction": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "payee_tenant": {
+                    "type": "string"
+                },
+                "payer_tenant": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_oginoino_toca_toca-financial_internal_services.ProcessResult": {
             "type": "object",
             "properties": {
@@ -7009,6 +8501,192 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_oginoino_toca_toca-financial_internal_services.StatementFlowSummary": {
+            "type": "object",
+            "properties": {
+                "admin_fee_amount": {
+                    "type": "number"
+                },
+                "brokerage_amount": {
+                    "type": "number"
+                },
+                "discount_amount": {
+                    "type": "number"
+                },
+                "flow": {
+                    "type": "string"
+                },
+                "gross_amount": {
+                    "type": "number"
+                },
+                "intermediation_amount": {
+                    "description": "IntermediationAmount/IntermediationCommissionFundedAmount explicam a\ndiferença entre o aluguel bruto e o repasse nos meses em que a comissão\ndo primeiro aluguel é diluída — sem eles a taxa de administração sozinha\ndava a impressão de que o repasse estava incompleto.",
+                    "type": "number"
+                },
+                "intermediation_commission_funded_amount": {
+                    "type": "number"
+                },
+                "maintenance_deductions": {
+                    "type": "number"
+                },
+                "net_amount": {
+                    "type": "number"
+                },
+                "other_deductions": {
+                    "type": "number"
+                },
+                "transfer_count": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.StatementTransfer": {
+            "type": "object",
+            "properties": {
+                "admin_fee_amount": {
+                    "type": "number"
+                },
+                "admin_fee_percent": {
+                    "type": "number"
+                },
+                "approved_at": {
+                    "type": "string"
+                },
+                "approved_by": {
+                    "type": "string"
+                },
+                "bank_account": {
+                    "type": "string"
+                },
+                "brokerage_amount": {
+                    "type": "number"
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "deduction_details": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.Deduction"
+                    }
+                },
+                "economic_breakdown": {
+                    "description": "EconomicBreakdown is populated for charge-backed transfers after the\npayment allocation closes. It is optional for legacy/manual transfers.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.EconomicBreakdown"
+                        }
+                    ]
+                },
+                "gross_rent": {
+                    "type": "number"
+                },
+                "history": {
+                    "description": "History is the append-only audit trail of state transitions\n(created → approved → processed) plus any future cancel/reopen. UI\nsurfaces this on the repasse detail so operators can see who did what\nand when.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.HistoryEntry"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "intermediation_amount": {
+                    "description": "IntermediationAmount é o quanto da intermediação foi descontado do\naluguel NESTE repasse (comissão do primeiro aluguel diluída nos primeiros\nmeses). Nil quando o repasse é legado ou não há intermediação — a UI\ndistingue \"sem intermediação\" de \"zero\".",
+                    "type": "number"
+                },
+                "intermediation_commission_funded_amount": {
+                    "description": "IntermediationCommissionFundedAmount é a fatia da intermediação que foi\npara comissões de corretor (o resto é receita da imobiliária).",
+                    "type": "number"
+                },
+                "intermediation_outstanding_amount": {
+                    "description": "IntermediationOutstandingAmount é o quanto ainda falta descontar do\naluguel para cobrir a intermediação contratada deste contrato.",
+                    "type": "number"
+                },
+                "maintenance_deductions": {
+                    "type": "number"
+                },
+                "net_amount": {
+                    "type": "number"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "other_deductions": {
+                    "type": "number"
+                },
+                "owner_balance": {
+                    "description": "OwnerBalance is populated for allocation-aware transfers. TotalCents is\nthe complete owner payable, ReservedCents holds values collected for\ndirect liquidation/offset, and BlockedCents mirrors transfer deductions.\nNil identifies legacy transfers, whose net remains derived from GrossRent.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerBalance"
+                        }
+                    ]
+                },
+                "owner_balance_base_reserved_cents": {
+                    "type": "integer"
+                },
+                "owner_balance_base_total_cents": {
+                    "description": "OwnerBalanceBase* freezes the allocation-derived economic basis. Lifecycle\nmovements never edit that basis: the current buckets are rebuilt by\nreplaying the append-only OwnerBalanceMovements over it. This makes a\ncharge-payment retry deterministic without resurrecting consumed/released\nreserves.",
+                    "type": "integer"
+                },
+                "owner_balance_movements": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerBalanceMovement"
+                    }
+                },
+                "owner_id": {
+                    "type": "string"
+                },
+                "processed_at": {
+                    "type": "string"
+                },
+                "processed_by": {
+                    "type": "string"
+                },
+                "proof_url": {
+                    "description": "ProofURL é o comprovante anexado pelo operador ao efetivar o repasse\nmanualmente (fluxo externo/banco). Registrado no PROCESSED para auditoria.",
+                    "type": "string"
+                },
+                "property_id": {
+                    "type": "string"
+                },
+                "reference_month": {
+                    "type": "string"
+                },
+                "settlement_journal_source_id": {
+                    "type": "string"
+                },
+                "settlement_type": {
+                    "description": "SettlementType distinguishes a monthly rental repasse from a sale\nsettlement. Empty means a legacy row whose semantics predate this field.",
+                    "type": "string"
+                },
+                "source_charge_id": {
+                    "description": "SourceChargeID is the stable identity of the fully paid charge that\nreleased this transfer. SALE plans may have multiple installments in the\nsame reference month, so contract+month is not a safe idempotency key.\nLegacy/manual transfers leave it empty and retain monthly uniqueness.",
+                    "type": "string"
+                },
+                "source_transaction_id": {
+                    "description": "SourceTransactionID identifies a manual receipt whose settlement released\nthis owner obligation. It is mutually exclusive with SourceChargeID.",
+                    "type": "string"
+                },
+                "statement_flow": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.Status"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_oginoino_toca_toca-financial_internal_services.TransferPreview": {
             "type": "object",
             "properties": {
@@ -7018,7 +8696,19 @@ const docTemplate = `{
                 "admin_fee_pct": {
                     "type": "number"
                 },
+                "agency_intermediation_cents": {
+                    "type": "integer"
+                },
+                "commission_funded_cents": {
+                    "type": "integer"
+                },
                 "gross_cents": {
+                    "type": "integer"
+                },
+                "intermediation_carry_cents": {
+                    "type": "integer"
+                },
+                "intermediation_cents": {
                     "type": "integer"
                 },
                 "net_cents": {
@@ -7077,11 +8767,38 @@ const docTemplate = `{
                 "amount": {
                     "type": "number"
                 },
+                "deduction_id": {
+                    "type": "string"
+                },
                 "description": {
                     "type": "string"
                 },
                 "kind": {
                     "type": "string"
+                }
+            }
+        },
+        "internal_handlers.BatchTransactionRequest": {
+            "type": "object",
+            "required": [
+                "items"
+            ],
+            "properties": {
+                "commission_retention": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.ManualCommissionRetentionInput"
+                },
+                "commissions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.ManualCommissionInput"
+                    }
+                },
+                "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.BatchCreateInput"
+                    }
                 }
             }
         },
@@ -7266,7 +8983,19 @@ const docTemplate = `{
                 "broker_id": {
                     "type": "string"
                 },
+                "contract_id": {
+                    "type": "string"
+                },
                 "deal_id": {
+                    "type": "string"
+                },
+                "percentage": {
+                    "type": "number"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "source_event_id": {
                     "type": "string"
                 }
             }
@@ -7275,6 +9004,7 @@ const docTemplate = `{
             "type": "object",
             "required": [
                 "amount",
+                "charge_id",
                 "due_date",
                 "payer_id",
                 "reference_id",
@@ -7283,6 +9013,9 @@ const docTemplate = `{
             "properties": {
                 "amount": {
                     "type": "number"
+                },
+                "charge_id": {
+                    "type": "string"
                 },
                 "due_date": {
                     "type": "string"
@@ -7462,6 +9195,9 @@ const docTemplate = `{
                 "filename": {
                     "type": "string"
                 },
+                "object_key": {
+                    "type": "string"
+                },
                 "size_bytes": {
                     "type": "integer"
                 },
@@ -7491,6 +9227,21 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "proof_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.RepairRentalAllocationsRequest": {
+            "type": "object",
+            "required": [
+                "reason"
+            ],
+            "properties": {
+                "reason": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "description": "TenantID é aceito apenas em chamadas internas (credencial de serviço com\nallowlist); no caminho com JWT o tenant vem do token e este campo é ignorado.",
                     "type": "string"
                 }
             }
@@ -7556,6 +9307,15 @@ const docTemplate = `{
                 },
                 "late_fee": {
                     "type": "number"
+                },
+                "line_items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.LineItem"
+                    }
+                },
+                "reference_month": {
+                    "type": "string"
                 },
                 "status": {
                     "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.Status"
@@ -7640,6 +9400,9 @@ const docTemplate = `{
                 },
                 "default_late_fee_pct": {
                     "type": "number"
+                },
+                "default_lease_term_months": {
+                    "type": "integer"
                 },
                 "default_monthly_interest_pct": {
                     "type": "number"

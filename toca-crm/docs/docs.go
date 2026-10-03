@@ -24,6 +24,197 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/client-portal/leads/{id}/channel": {
+            "post": {
+                "responses": {}
+            }
+        },
+        "/client-portal/leads/{id}/visit-request": {
+            "post": {
+                "responses": {}
+            }
+        },
+        "/client-portal/overview": {
+            "get": {
+                "description": "Resolve o(s) lead(s) do cliente convidado (account_id) e,\nquando houver preferências, os imóveis recomendados (match #415).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "portal"
+                ],
+                "summary": "Client portal overview (lead + imóveis recomendados)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_service.ClientPortalOverviewLead"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/client-portal/properties": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Imóveis disponíveis das imobiliárias com quem o cliente se relaciona (tenants dos leads dele). Mesmo recorte de disponibilidade e finalidade da busca do negócio.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "client-portal"
+                ],
+                "summary": "Vitrine do cliente (sem negócio aberto)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "sale|rent",
+                        "name": "listing_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Limit",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/exports/mine": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "exports"
+                ],
+                "summary": "Listar exports do usuário corrente",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Limit (default 50, max 200)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset (default 0)",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/exports.Job"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/exports/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "exports"
+                ],
+                "summary": "Status de um export job",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Job ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/exports.Job"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/leads": {
             "get": {
                 "security": [
@@ -45,7 +236,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "integer",
-                        "description": "Limit",
+                        "description": "Limit (default 25, max 100, tenant scope max 10)",
                         "name": "limit",
                         "in": "query"
                     },
@@ -53,6 +244,30 @@ const docTemplate = `{
                         "type": "integer",
                         "description": "Offset",
                         "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Status",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Role (owner, buyer, tenant, guarantor)",
+                        "name": "role",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Is Client",
+                        "name": "is_client",
                         "in": "query"
                     }
                 ],
@@ -116,7 +331,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.CreateLeadRequest"
+                            "$ref": "#/definitions/internal_api_v1_handlers.CreateLeadRequest"
                         }
                     }
                 ],
@@ -153,6 +368,367 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/export": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Enfileira CSV/PDF dos leads filtrados. Retorna 202 +\njob ID; cliente faz polling em GET /exports/:id ou\nabre a tela \"Meus exports\".",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "exports"
+                ],
+                "summary": "Criar export async de leads (#474)",
+                "parameters": [
+                    {
+                        "description": "Export request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_v1_handlers.CreateLeadExportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/exports.Job"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/roulette": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get roulette configuration for the tenant",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Get roulette configuration",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.RouletteConfig"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Update roulette configuration for the tenant",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Update roulette configuration",
+                "parameters": [
+                    {
+                        "description": "Update Roulette Config Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.UpdateRouletteConfigDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.RouletteConfig"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/roulette/history": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List roulette history entries for the tenant",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "List roulette history",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Limit",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/roulette/simulate": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Simulate round-robin distribution for N leads without creating leads. If persist=true, advances the roulette pointer.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Simulate roulette distribution",
+                "parameters": [
+                    {
+                        "description": "Simulation Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_v1_handlers.SimulateRouletteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/roulette/unassigned": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns whether there are leads without assigned broker for the tenant",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Check unassigned leads when enabling roulette",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/stats": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get lead stats",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Get lead stats",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -213,10 +789,969 @@ const docTemplate = `{
                         }
                     }
                 }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Update an existing lead",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Update lead",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Lead ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update Lead Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_v1_handlers.UpdateLeadRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/{id}/accept-assignment": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Broker accepts a lead assigned by the roulette. Lead must be in PENDING_ACCEPTANCE; broker_id from JWT must match assigned_broker_id. Lead transitions to CONTACTED.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Accept lead assignment (broker accepts roulette lead)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Lead ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "lead is not assigned to caller",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "lead not found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "lead status does not allow acceptance",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/{id}/convert": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Promote a lead to a client with a specified role (owner, buyer, tenant, guarantor), preserving the unique ID",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Convert lead to client",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Lead ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Convert to Client Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_v1_handlers.ConvertToClientRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/{id}/disqualify": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Marks a lead as DISQUALIFIED with a mandatory reason, recorded in the lead history and audit trail",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Disqualify lead",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Lead ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Disqualify Lead Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_v1_handlers.DisqualifyLeadRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/{id}/first-contact": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Marca FirstContactAt = now() e transita status para\nCONTACTED quando aplicável. Idempotente — chamadas\nsubsequentes retornam o lead com o timestamp original.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Registrar primeiro contato com o lead (#427)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Lead ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/{id}/invite": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Sends an invitation to the lead to access the client portal",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Invite lead to portal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Lead ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/{id}/matched-properties": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Devolve imóveis disponíveis que batem com as preferências do lead, rankeados por score (faixa de preço, localização, área, quartos). Issue #415.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Match Properties (cruzamento inteligente)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Lead ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Max matches (default 10, cap 100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_service.MatchedProperty"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "tenant context required",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "lead not found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "422": {
+                        "description": "lead has no preferences",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/{id}/notes": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Add a manual note to a lead",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Add note to lead",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Lead ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Add Note Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_v1_handlers.AddNoteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/leads/{id}/recommended-property": {
+            "put": {
+                "responses": {}
+            }
+        },
+        "/leads/{id}/reject-assignment": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Broker rejects a lead assigned by the roulette. Reason is required. Lead returns to NEW status and re-enters roulette on next sweep.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "Reject lead assignment (broker declines roulette lead)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Lead ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Reject reason",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_v1_handlers.RejectAssignmentRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "reason is required",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "lead is not assigned to caller",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "lead not found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "lead status does not allow rejection",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/partnerships/shared/leads": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Aggregates the leads shared with the caller across every ACTIVE partnership that grants the leads view scope. Each lead is privacy-projected (LGPD); the response carries the originating partnership id and source company id.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "leads"
+                ],
+                "summary": "List all partner-shared leads",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_service.SharedLead"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
             }
         }
     },
     "definitions": {
+        "clients.PropertyDTO": {
+            "type": "object",
+            "properties": {
+                "area_total": {
+                    "description": "Areas — total_area_m2.",
+                    "type": "number"
+                },
+                "available_for": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "bathrooms": {
+                    "type": "integer"
+                },
+                "bedrooms": {
+                    "description": "Features — só os campos do score (bedrooms) + extras para\nrender no card de sugestão (bathrooms, parking).",
+                    "type": "integer"
+                },
+                "city": {
+                    "type": "string"
+                },
+                "condo_fee": {
+                    "type": "number"
+                },
+                "display_id": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "listing_type": {
+                    "type": "string"
+                },
+                "media_images": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "neighborhood": {
+                    "type": "string"
+                },
+                "parking_spaces": {
+                    "type": "integer"
+                },
+                "property_type": {
+                    "type": "string"
+                },
+                "rent_price": {
+                    "type": "number"
+                },
+                "sale_price": {
+                    "description": "Pricing — só os \"current_amount\" que importam pro score.\nPode vir 0 quando o imóvel não tem o preço daquele tipo (ex.: só locação).",
+                    "type": "number"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "street": {
+                    "description": "Address — flat para facilitar matching/render.",
+                    "type": "string"
+                },
+                "thumbnail_url": {
+                    "description": "Media — só a thumbnail principal. O frontend pode pedir mais\nfotos via GET /properties/:id quando o usuário clicar no card.",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "exports.Format": {
+            "type": "string",
+            "enum": [
+                "csv",
+                "pdf"
+            ],
+            "x-enum-varnames": [
+                "FormatCSV",
+                "FormatPDF"
+            ]
+        },
+        "exports.Job": {
+            "type": "object",
+            "properties": {
+                "completed_at": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "description": "Timestamps separados pro frontend distinguir \"queued há 30s\"\nvs \"started há 5min\" vs \"done há 10min\".",
+                    "type": "string"
+                },
+                "entity_type": {
+                    "type": "string"
+                },
+                "error_message": {
+                    "type": "string"
+                },
+                "filters": {
+                    "description": "shape definido pelo Generator",
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "format": {
+                    "$ref": "#/definitions/exports.Format"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "requested_by": {
+                    "description": "accountID",
+                    "type": "string"
+                },
+                "result_bucket": {
+                    "type": "string"
+                },
+                "result_path": {
+                    "type": "string"
+                },
+                "result_url": {
+                    "description": "ResultURL é o link pré-assinado quando SUCCEEDED. Vazio enquanto\nQUEUED/RUNNING/FAILED.",
+                    "type": "string"
+                },
+                "row_count": {
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/exports.Status"
+                },
+                "tenant_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "exports.Status": {
+            "type": "string",
+            "enum": [
+                "QUEUED",
+                "RUNNING",
+                "SUCCEEDED",
+                "FAILED"
+            ],
+            "x-enum-varnames": [
+                "StatusQueued",
+                "StatusRunning",
+                "StatusSucceeded",
+                "StatusFailed"
+            ]
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_broker.BusinessHours": {
+            "type": "object",
+            "properties": {
+                "timezone": {
+                    "type": "string"
+                },
+                "windows": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_broker.TimeWindow"
+                    }
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_broker.TimeWindow": {
+            "type": "object",
+            "properties": {
+                "end": {
+                    "type": "string"
+                },
+                "start": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.ClientRole": {
+            "type": "string",
+            "enum": [
+                "owner",
+                "buyer",
+                "tenant",
+                "guarantor"
+            ],
+            "x-enum-comments": {
+                "ClientRoleBuyer": "Comprador",
+                "ClientRoleGuarantor": "Fiador",
+                "ClientRoleOwner": "Proprietário (owner of a property)",
+                "ClientRoleTenant": "Inquilino"
+            },
+            "x-enum-descriptions": [
+                "Proprietário (owner of a property)",
+                "Comprador",
+                "Inquilino",
+                "Fiador"
+            ],
+            "x-enum-varnames": [
+                "ClientRoleOwner",
+                "ClientRoleBuyer",
+                "ClientRoleTenant",
+                "ClientRoleGuarantor"
+            ]
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.DistMethod": {
+            "type": "string",
+            "enum": [
+                "sequential",
+                "load_balance",
+                "weighted",
+                "priority"
+            ],
+            "x-enum-varnames": [
+                "DistMethodSequential",
+                "DistMethodLoadBalance",
+                "DistMethodWeighted",
+                "DistMethodPriority"
+            ]
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.EscalationStep": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "afterMinutes": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead": {
             "type": "object",
             "required": [
@@ -225,23 +1760,58 @@ const docTemplate = `{
                 "name",
                 "phone",
                 "source",
-                "status",
-                "tenant_id"
+                "status"
             ],
             "properties": {
-                "assigned_broker_id": {
+                "accountID": {
+                    "description": "AccountID links to the unified auth account for client portal access",
                     "type": "string"
                 },
-                "auth_id": {
+                "assignedAt": {
+                    "description": "SLA and Routing fields",
                     "type": "string"
                 },
-                "auth_provider": {
+                "assignedBrokerID": {
                     "type": "string"
                 },
-                "created_at": {
+                "authID": {
+                    "type": "string"
+                },
+                "authProvider": {
+                    "type": "string"
+                },
+                "avatar": {
+                    "type": "string"
+                },
+                "captacaoPropertyID": {
+                    "description": "Captação lead fields — set when this lead represents an owner from property acquisition",
+                    "type": "string"
+                },
+                "contractID": {
+                    "description": "ContractID is set when the lead is converted to a client via a signed contract",
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "displayID": {
                     "type": "string"
                 },
                 "email": {
+                    "type": "string"
+                },
+                "escalationLevel": {
+                    "type": "integer"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "firstContactAt": {
+                    "description": "FirstContactAt — registrada quando o corretor faz o primeiro\ncontato com o lead (telefone, WhatsApp, etc.) ou quando o status\ntransita explicitamente para CONTACTED. Issue #427.\n\nSLA primeiro contato: leads atribuídos sem FirstContactAt em 1h\n(configurável via FirstContactSLAMinutes) disparam evento\nlead.first_contact_sla_violated. Worker em LeadSLAService varre\na cada minuto.\n\nIdempotência: uma vez setado, MarkFirstContact() não sobrescreve.\nO timestamp original é o que importa — o primeiro contato cumpriu\n(ou violou) o SLA e isso é o que ficou registrado.",
+                    "type": "string"
+                },
+                "firstContactSLAViolatedAt": {
+                    "description": "FirstContactSLAViolatedAt — preenchido quando o worker detecta\nque o lead atravessou o limite de 1h sem first contact. Marca o\nevento como já notificado (idempotência: lead que já violou não\ndispara evento duplicado).",
                     "type": "string"
                 },
                 "history": {
@@ -253,26 +1823,72 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
-                "last_interaction": {
+                "isClient": {
+                    "description": "Client segmentation — set when lead is converted to a client\nA lead keeps the same ID throughout its lifecycle (lead → client)",
+                    "type": "boolean"
+                },
+                "lastInteraction": {
                     "type": "string"
                 },
                 "name": {
                     "type": "string"
                 },
-                "password_hash": {
+                "ownerLeadID": {
+                    "description": "owner lead linked at captação",
+                    "type": "string"
+                },
+                "partnership_shared": {
+                    "description": "PartnershipShared is the per-lead opt-in for the partner shared-content\nfeature: when true, this lead is exposed (privacy-projected) to partner\ncompanies whose active partnership grants the ` + "`" + `leads` + "`" + ` view scope.\n\nNOTE: the Lead struct is otherwise bson-tagged only, so json.Marshal\nstores every other field under its Go field name (PascalCase). This\nfield carries an explicit json tag so it is persisted under the\nlowercase ` + "`" + `partnership_shared` + "`" + ` key — the key the shared-leads query\n(metadata-\u003e\u003e'partnership_shared') and the cross-tenant repo both read.",
+                    "type": "boolean"
+                },
+                "passwordHash": {
                     "type": "string"
                 },
                 "phone": {
                     "type": "string"
                 },
-                "property_ids": {
+                "propertyIDs": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
                 },
-                "property_interest": {
+                "propertyInterest": {
                     "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadProperty"
+                },
+                "qualification": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "recommended_property_id": {
+                    "description": "RecommendedPropertyID é o imóvel que o corretor recomenda ao cliente\n(exibido no portal como \"Sugestão do seu corretor\").",
+                    "type": "string"
+                },
+                "recommended_property_snapshot": {
+                    "description": "RecommendedPropertySnapshot guarda um resumo do imóvel recomendado\n(título/localização/valor) para o portal exibir sem depender do token\ndo cliente acessar o core.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.RecommendedPropertySnapshot"
+                        }
+                    ]
+                },
+                "role": {
+                    "description": "owner, buyer, tenant, guarantor",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.ClientRole"
+                        }
+                    ]
+                },
+                "rouletteRetries": {
+                    "type": "integer"
+                },
+                "slaretries": {
+                    "description": "SLA retries por tier_id (controla redirecionamentos automáticos)",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
                 },
                 "source": {
                     "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadSource"
@@ -280,11 +1896,25 @@ const docTemplate = `{
                 "status": {
                     "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadStatus"
                 },
-                "tenant_id": {
+                "tenantID": {
                     "type": "string"
                 },
-                "updated_at": {
+                "updatedAt": {
                     "type": "string"
+                },
+                "updatedSeq": {
+                    "type": "integer"
+                },
+                "visit_operation": {
+                    "description": "VisitRequest guarda a solicitação de visita do cliente para o imóvel\nrecomendado (agendamento por lead, sem depender de negócio).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.VisitOperation"
+                        }
+                    ]
+                },
+                "visit_request": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.VisitRequest"
                 }
             }
         },
@@ -292,6 +1922,7 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "CREATED",
+                "ASSIGNED",
                 "STATUS_CHANGED",
                 "CONTACT_ATTEMPT",
                 "CONTACTED",
@@ -299,10 +1930,13 @@ const docTemplate = `{
                 "PROPOSAL_ACCEPTED",
                 "PROPOSAL_REJECTED",
                 "LOST",
-                "CONVERTED"
+                "CONVERTED",
+                "NOTE",
+                "DISQUALIFIED"
             ],
             "x-enum-varnames": [
                 "LeadActionCreated",
+                "LeadActionAssigned",
                 "LeadActionStatusChanged",
                 "LeadActionContactAttempt",
                 "LeadActionContacted",
@@ -310,7 +1944,9 @@ const docTemplate = `{
                 "LeadActionProposalAccepted",
                 "LeadActionProposalRejected",
                 "LeadActionLost",
-                "LeadActionConverted"
+                "LeadActionConverted",
+                "LeadActionNote",
+                "LeadActionDisqualified"
             ]
         },
         "github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadHistory": {
@@ -318,7 +1954,7 @@ const docTemplate = `{
             "required": [
                 "action",
                 "id",
-                "lead_id",
+                "leadID",
                 "timestamp"
             ],
             "properties": {
@@ -331,29 +1967,25 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
-                "lead_id": {
+                "leadID": {
                     "type": "string"
                 },
-                "new_status": {
+                "newStatus": {
                     "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadStatus"
                 },
-                "previous_status": {
+                "previousStatus": {
                     "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadStatus"
                 },
                 "timestamp": {
                     "type": "string"
                 },
-                "user_id": {
+                "userID": {
                     "type": "string"
                 }
             }
         },
         "github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadProperty": {
             "type": "object",
-            "required": [
-                "preferred_location",
-                "type"
-            ],
             "properties": {
                 "features": {
                     "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.PropertyFeatures"
@@ -380,7 +2012,10 @@ const docTemplate = `{
                 "SOCIAL",
                 "MANUAL",
                 "CAMPAIGN",
-                "OTHER"
+                "OTHER",
+                "ZAP_IMOVEIS",
+                "OLX_GRUPO_ZAP",
+                "VIVAREAL"
             ],
             "x-enum-varnames": [
                 "LeadSourceWebsite",
@@ -388,29 +2023,58 @@ const docTemplate = `{
                 "LeadSourceSocial",
                 "LeadSourceManual",
                 "LeadSourceCampaign",
-                "LeadSourceOther"
+                "LeadSourceOther",
+                "LeadSourceZAP",
+                "LeadSourceOLX",
+                "LeadSourceVivaReal"
             ]
         },
         "github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadStatus": {
             "type": "string",
             "enum": [
                 "NEW",
+                "PENDING_ACCEPTANCE",
                 "CONTACTED",
                 "QUALIFIED",
+                "VISIT_SCHEDULED",
                 "PROPOSAL",
                 "NEGOTIATION",
                 "CONVERTED",
-                "LOST"
+                "LOST",
+                "DISQUALIFIED"
             ],
             "x-enum-varnames": [
                 "LeadStatusNew",
+                "LeadStatusPendingAcceptance",
                 "LeadStatusContacted",
                 "LeadStatusQualified",
+                "LeadStatusVisitScheduled",
                 "LeadStatusProposal",
                 "LeadStatusNegotiation",
                 "LeadStatusConverted",
-                "LeadStatusLost"
+                "LeadStatusLost",
+                "LeadStatusDisqualified"
             ]
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.NotifChannel": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
         },
         "github_com_oginoino_toca_toca-crm_internal_domain_lead.PriceRange": {
             "type": "object",
@@ -467,7 +2131,580 @@ const docTemplate = `{
                 "PropertyTypeOther"
             ]
         },
-        "internal_api_handlers.CreateLeadRequest": {
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.QualField": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "conditionalOn": {
+                    "type": "string"
+                },
+                "conditionalValue": {
+                    "type": "string"
+                },
+                "helpText": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "placeholder": {
+                    "type": "string"
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.QualRoutingConfig": {
+            "type": "object",
+            "properties": {
+                "regionFieldId": {
+                    "type": "string"
+                },
+                "specialtyFieldIds": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.RecommendedPropertySnapshot": {
+            "type": "object",
+            "properties": {
+                "city": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "listing_type": {
+                    "type": "string"
+                },
+                "media_images": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "neighborhood": {
+                    "type": "string"
+                },
+                "rent_price": {
+                    "type": "number"
+                },
+                "sale_price": {
+                    "type": "number"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "thumbnail_url": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.RouletteConfig": {
+            "type": "object",
+            "properties": {
+                "activeBrokers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "autoCapLimit": {
+                    "type": "boolean"
+                },
+                "distMethod": {
+                    "description": "Rules \u0026 SLA",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.DistMethod"
+                        }
+                    ]
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "escalation": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.EscalationStep"
+                    }
+                },
+                "globalBusinessHours": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_broker.BusinessHours"
+                },
+                "lastIndex": {
+                    "type": "integer"
+                },
+                "maxEscalations": {
+                    "description": "MaxEscalations caps how many escalation steps a single lead can go through\nbefore being marked LOST. Zero or negative is treated as DefaultMaxEscalations.",
+                    "type": "integer"
+                },
+                "notifChannels": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.NotifChannel"
+                    }
+                },
+                "qualFields": {
+                    "description": "Qualification Forms",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.QualField"
+                    }
+                },
+                "qualRouting": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.QualRoutingConfig"
+                },
+                "respectRegion": {
+                    "type": "boolean"
+                },
+                "respectSchedule": {
+                    "type": "boolean"
+                },
+                "respectSpecialty": {
+                    "type": "boolean"
+                },
+                "simulationSeed": {
+                    "type": "integer"
+                },
+                "slatiers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.SLATier"
+                    }
+                },
+                "stageBrokerPools": {
+                    "description": "Esteira (pipeline) → pool de corretores por etapa/status do lead.\nSe uma etapa não estiver configurada (ou estiver vazia), cai no fallback ActiveBrokers.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "stageLastIndex": {
+                    "description": "Índice de round-robin por etapa/status (para não misturar a rotação entre etapas).",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "tenantID": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "type": "string"
+                },
+                "updatedBy": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.SLATier": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.SLATierActions"
+                },
+                "appliesTo": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "color": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "maxRetries": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "timeLimitMin": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.SLATierActions": {
+            "type": "object",
+            "properties": {
+                "autoPauseBroker": {
+                    "type": "boolean"
+                },
+                "autoPauseCooldownMin": {
+                    "description": "AutoPauseCooldownMin define quantos minutos o broker fica auto-pausado\nantes de voltar à roleta sem intervenção manual. Zero ou negativo\nsignifica \"use o default do domínio\" (broker.DefaultBrokerPauseCooldown).\nWave P1.7 — pausa indefinida virou seam crítica em plantão.",
+                    "type": "integer"
+                },
+                "escalateToSupervisor": {
+                    "type": "boolean"
+                },
+                "markAsUrgent": {
+                    "type": "boolean"
+                },
+                "notifyManager": {
+                    "type": "boolean"
+                },
+                "redirectNext": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.UpdateRouletteConfigDTO": {
+            "type": "object",
+            "properties": {
+                "active_brokers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "assign_unassigned_leads": {
+                    "type": "boolean"
+                },
+                "autoCapLimit": {
+                    "type": "boolean"
+                },
+                "distMethod": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.DistMethod"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "escalation": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.EscalationStep"
+                    }
+                },
+                "globalBusinessHours": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_broker.BusinessHours"
+                },
+                "maxEscalations": {
+                    "type": "integer"
+                },
+                "notifChannels": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.NotifChannel"
+                    }
+                },
+                "qualFields": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.QualField"
+                    }
+                },
+                "qualRouting": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.QualRoutingConfig"
+                },
+                "respectRegion": {
+                    "type": "boolean"
+                },
+                "respectSchedule": {
+                    "type": "boolean"
+                },
+                "respectSpecialty": {
+                    "type": "boolean"
+                },
+                "simulationSeed": {
+                    "type": "integer"
+                },
+                "slaTiers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.SLATier"
+                    }
+                },
+                "stage_broker_pools": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.VisitOperation": {
+            "type": "object",
+            "properties": {
+                "account_id": {
+                    "type": "string"
+                },
+                "before": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.VisitRequest"
+                },
+                "broker_id": {
+                    "type": "string"
+                },
+                "create": {
+                    "type": "boolean"
+                },
+                "customer_account_id": {
+                    "type": "string"
+                },
+                "desired": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.VisitRequest"
+                },
+                "expected_agenda_updated_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "lease_until": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_domain_lead.VisitRequest": {
+            "type": "object",
+            "properties": {
+                "appointment_id": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "end_time": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "property_id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "time": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_service.ClientPortalOverviewLead": {
+            "type": "object",
+            "properties": {
+                "broker_avatar": {
+                    "type": "string"
+                },
+                "broker_email": {
+                    "type": "string"
+                },
+                "broker_name": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "has_preferences": {
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "interest": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadProperty"
+                },
+                "matched_properties": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_service.MatchedProperty"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "recommended_property": {
+                    "$ref": "#/definitions/clients.PropertyDTO"
+                },
+                "recommended_property_id": {
+                    "type": "string"
+                },
+                "role": {
+                    "description": "Role é o papel do cliente no atendimento (buyer/tenant/owner): é o que\npermite abrir a busca na finalidade certa para quem não tem negócio\naberto (comprador → venda, locatário → locação).",
+                    "type": "string"
+                },
+                "visit_request": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.VisitRequest"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_service.MatchBreakdown": {
+            "type": "object",
+            "properties": {
+                "area": {
+                    "description": "0..AreaWeight",
+                    "type": "number"
+                },
+                "bedrooms": {
+                    "description": "0..BedroomsWeight",
+                    "type": "number"
+                },
+                "business": {
+                    "description": "0..BusinessWeight",
+                    "type": "number"
+                },
+                "location": {
+                    "description": "0..LocationWeight",
+                    "type": "number"
+                },
+                "price": {
+                    "description": "0..PriceWeight",
+                    "type": "number"
+                },
+                "used_weights": {
+                    "description": "pesos efetivos após redistribuição",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_service.Weights"
+                        }
+                    ]
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_service.MatchedProperty": {
+            "type": "object",
+            "properties": {
+                "property": {
+                    "$ref": "#/definitions/clients.PropertyDTO"
+                },
+                "reasons": {
+                    "description": "explicabilidade por critério",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_service.MatchBreakdown"
+                        }
+                    ]
+                },
+                "score": {
+                    "description": "0..100, com 2 casas decimais",
+                    "type": "number"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_service.SharedLead": {
+            "type": "object",
+            "properties": {
+                "lead": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.Lead"
+                },
+                "partnership_id": {
+                    "type": "string"
+                },
+                "source_company_id": {
+                    "type": "string"
+                },
+                "source_company_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-crm_internal_service.Weights": {
+            "type": "object",
+            "properties": {
+                "area": {
+                    "type": "number"
+                },
+                "bedrooms": {
+                    "type": "number"
+                },
+                "business": {
+                    "type": "number"
+                },
+                "location": {
+                    "type": "number"
+                },
+                "price": {
+                    "type": "number"
+                }
+            }
+        },
+        "internal_api_v1_handlers.AddNoteRequest": {
+            "type": "object",
+            "required": [
+                "content"
+            ],
+            "properties": {
+                "content": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api_v1_handlers.ConvertToClientRequest": {
+            "type": "object",
+            "required": [
+                "role"
+            ],
+            "properties": {
+                "contract_id": {
+                    "type": "string"
+                },
+                "role": {
+                    "enum": [
+                        "owner",
+                        "buyer",
+                        "tenant",
+                        "guarantor"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.ClientRole"
+                        }
+                    ]
+                }
+            }
+        },
+        "internal_api_v1_handlers.CreateLeadExportRequest": {
+            "type": "object",
+            "required": [
+                "format"
+            ],
+            "properties": {
+                "filters": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "format": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api_v1_handlers.CreateLeadRequest": {
             "type": "object",
             "required": [
                 "email",
@@ -476,17 +2713,144 @@ const docTemplate = `{
                 "source"
             ],
             "properties": {
+                "assigned_broker_id": {
+                    "type": "string"
+                },
+                "avatar": {
+                    "type": "string"
+                },
+                "captacao_property_id": {
+                    "description": "Captação link",
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "is_client": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner_lead_id": {
+                    "type": "string"
+                },
+                "partnership_shared": {
+                    "description": "PartnershipShared opts this lead into the partner shared-content feature.",
+                    "type": "boolean"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "property_interest": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadProperty"
+                },
+                "qualification": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "role": {
+                    "description": "Client segmentation",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.ClientRole"
+                        }
+                    ]
+                },
+                "source": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadSource"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadStatus"
+                }
+            }
+        },
+        "internal_api_v1_handlers.DisqualifyLeadRequest": {
+            "type": "object",
+            "required": [
+                "reason"
+            ],
+            "properties": {
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api_v1_handlers.RejectAssignmentRequest": {
+            "type": "object",
+            "required": [
+                "reason"
+            ],
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "minLength": 2
+                }
+            }
+        },
+        "internal_api_v1_handlers.SimulateRouletteRequest": {
+            "type": "object",
+            "required": [
+                "count"
+            ],
+            "properties": {
+                "count": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "persist": {
+                    "type": "boolean"
+                },
+                "seed": {
+                    "type": "integer"
+                },
+                "stage": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api_v1_handlers.UpdateLeadRequest": {
+            "type": "object",
+            "properties": {
+                "assigned_broker_id": {
+                    "type": "string"
+                },
+                "captacao_property_id": {
+                    "description": "Captação fields — updatable so the lead can be linked to a property after creation",
+                    "type": "string"
+                },
                 "email": {
                     "type": "string"
                 },
                 "name": {
                     "type": "string"
                 },
+                "owner_lead_id": {
+                    "type": "string"
+                },
+                "partnership_shared": {
+                    "description": "PartnershipShared — per-lead opt-in to the partner shared-content feature.",
+                    "type": "boolean"
+                },
                 "phone": {
                     "type": "string"
                 },
+                "property_interest": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadProperty"
+                },
+                "qualification": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "role": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.ClientRole"
+                },
                 "source": {
                     "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadSource"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-crm_internal_domain_lead.LeadStatus"
                 }
             }
         },
