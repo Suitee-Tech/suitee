@@ -1,0 +1,128 @@
+import { Check } from "lucide-react";
+import { Badge } from "../../ui/badge";
+import { Button } from "../../ui/button";
+import type { PlatformPlan, PlatformSubscription } from "../../services/platformSubscription.service";
+
+export const money = (cents: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
+export const planPeriod = (plan: PlatformPlan) => (plan.cycle === "ANNUALLY" ? "ano" : "mês");
+
+export interface PlanCardProps {
+  plan: PlatformPlan;
+  /** Same tier, monthly cycle: the reference for the annual saving. */
+  monthlyPlan?: PlatformPlan;
+  state: PlatformSubscription;
+  usage: { leads: number; properties: number; users: number };
+  canManage: boolean;
+  enabled: boolean;
+  busy: boolean;
+  recommended: boolean;
+  onSelect: (plan: PlatformPlan) => void;
+}
+
+/** One catalogue card: price, what the plan unlocks and the next step. */
+export function PlanCard({ plan, monthlyPlan, state, usage, canManage, enabled, busy, recommended, onSelect }: PlanCardProps) {
+  if (plan.contact_only) {
+    return (
+      <article className="flex flex-col rounded-xl border border-border bg-card p-6">
+        <h3 className="text-xl font-bold">{plan.name}</h3>
+        <p className="mt-2 text-sm text-muted-foreground">{plan.description}</p>
+        <p className="my-5 text-3xl font-bold">Sob consulta</p>
+        <p className="mt-auto text-sm text-muted-foreground">Fale com o time para uma proposta com as regras da sua operação.</p>
+      </article>
+    );
+  }
+
+  const active = state.plan?.tier === plan.tier && state.plan?.cycle === plan.cycle;
+  const entitled = state.status === "ACTIVE" || state.status === "TRIALING";
+  const current = active && entitled;
+  const upgrade = !state.plan || plan.limits.leads > state.plan.limits.leads;
+  const exceeds = usage.leads > plan.limits.leads || usage.properties > plan.limits.properties || usage.users > plan.limits.users;
+  const blocked = exceeds || (!!state.subscription_id && !entitled);
+  const pending = state.pending_change?.plan.tier === plan.tier && state.pending_change?.plan.cycle === plan.cycle;
+  const otherCheckout = !!state.checkout && (state.checkout.plan.tier !== plan.tier || state.checkout.plan.cycle !== plan.cycle);
+  const saving = plan.cycle === "ANNUALLY" && monthlyPlan ? monthlyPlan.amount_cents * 12 - plan.amount_cents : 0;
+
+  const label = current
+    ? "Seu plano atual"
+    : pending
+      ? "Alteração agendada"
+      : entitled
+        ? upgrade ? `Fazer upgrade para ${plan.name}` : `Mudar para ${plan.name}`
+        : plan.trial_days > 0
+          ? `Começar ${plan.trial_days} dias grátis`
+          : "Assinar";
+
+  const helper = planHelper({ exceeds, entitled, pending, otherCheckout, state });
+
+  return (
+    <article
+      aria-label={`Plano ${plan.name}`}
+      className={`flex flex-col rounded-xl border bg-card p-6 ${recommended ? "border-primary shadow-token-sm ring-1 ring-primary/30" : "border-border"}`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="text-xl font-bold">{plan.name}</h3>
+        {recommended && <Badge variant="default">Mais popular</Badge>}
+        {current && !recommended && <Badge variant="success">Ativo</Badge>}
+      </div>
+      <p className="mt-2 text-sm text-muted-foreground">{plan.description}</p>
+
+      <p className="mt-5 text-3xl font-bold">
+        {money(plan.amount_cents)}
+        <span className="text-sm font-normal"> /{planPeriod(plan)}</span>
+      </p>
+      {plan.cycle === "ANNUALLY" && monthlyPlan && (
+        <p className="mt-1 text-sm text-muted-foreground">
+          Equivale a {money(plan.amount_cents / 12)}/mês — economia de {money(saving)} no ano.
+        </p>
+      )}
+      {plan.trial_days > 0 && !entitled && (
+        <p className="mt-3 flex flex-wrap items-center gap-2">
+          <Badge variant="info">{plan.trial_days} dias grátis</Badge>
+          <span className="text-sm text-muted-foreground">A primeira cobrança só no fim do teste.</span>
+        </p>
+      )}
+
+      <ul className="mt-5 space-y-2 text-sm">
+        <li className="flex items-start gap-2">
+          <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <span>
+            Até <strong>{plan.limits.users}</strong> usuários · <strong>{plan.limits.leads}</strong> leads · <strong>{plan.limits.properties}</strong> imóveis
+          </span>
+        </li>
+        {(plan.highlights ?? []).map(item => (
+          <li key={item} className="flex items-start gap-2">
+            <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
+
+      {canManage ? (
+        <div className="mt-auto pt-6">
+          <Button
+            className="w-full"
+            variant={recommended && !current ? "default" : "outline"}
+            disabled={busy || !enabled || (current && !pending) || blocked || otherCheckout}
+            onClick={() => onSelect(plan)}
+          >
+            {label}
+          </Button>
+          {helper && <p className="mt-2 text-sm text-muted-foreground">{helper}</p>}
+        </div>
+      ) : (
+        <p className="mt-auto pt-6 text-sm text-muted-foreground">O administrador da conta pode mudar o plano.</p>
+      )}
+    </article>
+  );
+}
+
+function planHelper({ exceeds, entitled, pending, otherCheckout, state }: {
+  exceeds: boolean; entitled: boolean; pending: boolean; otherCheckout: boolean; state: PlatformSubscription;
+}): string | null {
+  if (exceeds) return "Seu uso atual passa deste plano. Reduza antes de mudar.";
+  if (!entitled && state.subscription_id) return "Regularize o pagamento pendente para mudar de plano.";
+  if (otherCheckout) return "Há um checkout em aberto. Continue o pagamento ou encerre para escolher outro plano.";
+  if (pending) return "Aplicado automaticamente na próxima renovação.";
+  if (entitled) return "Vale a partir da próxima renovação; o plano atual segue até lá.";
+  return null;
+}

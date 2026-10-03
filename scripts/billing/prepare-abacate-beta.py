@@ -13,7 +13,11 @@ import urllib.request
 from pathlib import Path
 
 BASE = "https://api.abacatepay.com/v2"
-EVENTS = ["subscription.completed", "subscription.renewed", "subscription.cancelled", "subscription.payment_failed"]
+EVENTS = ["subscription.completed", "subscription.renewed", "subscription.trial_started",
+          "subscription.cancelled", "subscription.payment_failed"]
+# Default free period before the first charge; part of the offer, so it also
+# identifies the recurring product.
+TRIAL_DAYS = 15
 PLANS = [
     ("starter", "MONTHLY", 49700), ("starter", "ANNUALLY", 477120),
     ("pro", "MONTHLY", 229700), ("pro", "ANNUALLY", 2205120),
@@ -85,28 +89,43 @@ def prepare(values, apply=False):
     if any(not item.get("devMode") for item in products + hooks):
         raise ValueError("A chave retornou recursos de produção. Nenhuma alteração foi aplicada.")
     endpoint = values["PUBLIC_API_URL"].rstrip("/") + "/webhooks/abacatepay"
-    result = {"environment": "sandbox", "endpoint": endpoint, "products": [], "webhook_ready": False}
+    result = {"environment": "sandbox", "endpoint": endpoint, "trial_days": TRIAL_DAYS, "products": [], "webhook_ready": False}
     for tier, cycle, amount in PLANS:
-        external = f"suitee-{tier}-{cycle.lower()}-{amount}"
+        external = f"suitee-{tier}-{cycle.lower()}-{amount}-t{TRIAL_DAYS}"
         matches = [p for p in products if p.get("externalId") == external]
         if len(matches) > 1:
             raise ValueError(f"Produto duplicado: {external}")
         product = matches[0] if matches else None
         if product is None and apply:
             product = api.call("/products/create", {"externalId": external, "name": f"Suitee {tier.title()} {cycle}",
-                "price": amount, "currency": "BRL", "cycle": cycle})
-        if product and (product.get("price") != amount or product.get("currency") != "BRL" or product.get("cycle") != cycle or product.get("status") != "ACTIVE" or not product.get("devMode")):
+                "price": amount, "currency": "BRL", "cycle": cycle, "trialDays": TRIAL_DAYS})
+        if product and (product.get("price") != amount or product.get("currency") != "BRL" or product.get("cycle") != cycle
+                        or product.get("status") != "ACTIVE" or not product.get("devMode") or (product.get("trialDays") or 0) != TRIAL_DAYS):
             raise ValueError(f"Produto divergente: {external}")
-        result["products"].append({"tier": tier, "cycle": cycle, "amount_cents": amount,
+        result["products"].append({"tier": tier, "cycle": cycle, "amount_cents": amount, "trial_days": TRIAL_DAYS,
             "id": product.get("id") if product else None, "ready": bool(product)})
+        # An offer without the free period is a different product; it is only
+        # reported, never removed automatically.
+        legacy = f"suitee-{tier}-{cycle.lower()}-{amount}"
+        if any(p.get("externalId") == legacy for p in products):
+            result.setdefault("legacy_products", []).append({"externalId": legacy, "tier": tier, "cycle": cycle})
+    outdated = []
     for hook in hooks:
         url = urllib.parse.urlsplit(hook["endpoint"])
         clean = urllib.parse.urlunsplit((url.scheme, url.netloc, url.path, "", ""))
         if clean == endpoint and hook.get("v2") and hook.get("devMode") and set(EVENTS).issubset(hook.get("events", [])):
             result["webhook_ready"] = True
             result["webhook_id"] = hook["id"]
+        elif clean == endpoint and hook.get("devMode"):
+            # Same endpoint without all events would deliver duplicates.
+            outdated.append(hook["id"])
         elif clean != endpoint:
             result.setdefault("other_webhook_endpoints", []).append(clean)
+    if outdated:
+        result["outdated_webhooks"] = outdated
+        if apply and not result["webhook_ready"]:
+            for hook_id in outdated:
+                api.call("/webhooks/delete?id=" + urllib.parse.quote(hook_id), {})
     if not result["webhook_ready"] and apply:
         hook = api.call("/webhooks/create", {"name": "Suitee Beta Assinaturas v2", "endpoint": endpoint,
             "secret": values["ABACATEPAY_WEBHOOK_SECRET"], "events": EVENTS})

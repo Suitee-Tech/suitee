@@ -76,7 +76,20 @@ func (h *PlatformSubscriptionHandler) Cancel(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	state, err := h.Service.Cancel(c.Request.Context(), tenant)
+	// The reason is optional: the confirmation flow may send one, and an empty
+	// body keeps the previous behaviour.
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if c.Request.ContentLength > 0 && c.ShouldBindJSON(&req) != nil {
+		response.ValidationError(c, "Motivo de cancelamento inválido")
+		return
+	}
+	if req.Reason != "" && !service.ValidCancellationReason(req.Reason) {
+		response.ValidationError(c, "Motivo de cancelamento não reconhecido")
+		return
+	}
+	state, err := h.Service.Cancel(c.Request.Context(), tenant, req.Reason)
 	if err != nil {
 		subscriptionError(c, err)
 		return
