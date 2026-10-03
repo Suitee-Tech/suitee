@@ -36,6 +36,7 @@ beforeEach(() => {
  */
 describe("ProtectedRoute — sessão em recuperação", () => {
   it("mostra 'Restaurando sua sessão' e não monta a página", () => {
+    authMocks.isAuthenticated = false;
     recoveryMocks.isRecovering = true;
     renderRoute();
 
@@ -49,12 +50,26 @@ describe("ProtectedRoute — sessão em recuperação", () => {
     expect(screen.getByText("conteúdo da página")).toBeInTheDocument();
   });
 
-  it("durante a recuperação não redireciona para o login mesmo sem autenticação no estado", () => {
+  it("durante a recuperação não redireciona para o login", () => {
     authMocks.isAuthenticated = false;
     recoveryMocks.isRecovering = true;
     renderRoute();
 
     expect(screen.queryByText("tela de login")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Restaurando sua sessão...");
+  });
+
+  /**
+   * Com o usuário já dentro do app, uma renovação em segundo plano (401 em uma
+   * consulta qualquer) NÃO pode desmontar a página: isso apagaria estado local
+   * (formulário pela metade) e a navegação em curso.
+   */
+  it("mantém a página montada quando a renovação acontece com sessão ativa", () => {
+    authMocks.isAuthenticated = true;
+    recoveryMocks.isRecovering = true;
+    renderRoute();
+
+    expect(screen.getByText("conteúdo da página")).toBeInTheDocument();
+    expect(screen.queryByText("Restaurando sua sessão...")).not.toBeInTheDocument();
   });
 });

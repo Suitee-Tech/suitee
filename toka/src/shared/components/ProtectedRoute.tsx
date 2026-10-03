@@ -15,11 +15,17 @@ import { useSessionRecovery } from "../context/SessionRecoveryContext";
 export const ProtectedRoute = () => {
   const { isAuthenticated, isLoading } = useAuth();
   const { isRecovering } = useSessionRecovery();
+  // Segura a renderização apenas quando ainda NÃO há sessão montada (boot,
+  // F5 depois de horas, troca de aba restaurando). Com o usuário já dentro do
+  // app, uma renovação em segundo plano não pode desmontar a página — isso
+  // apagaria estado local (formulário pela metade) e a navegação em curso; as
+  // consultas em 401 se repetem sozinhas e mostram carregando no lugar do erro.
+  const holdForRecovery = isRecovering && !isAuthenticated;
   const [shouldRedirect, setShouldRedirect] = useState(false);
   const redirectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
-    if (!isLoading && !isRecovering && !isAuthenticated) {
+    if (!isLoading && !holdForRecovery && !isAuthenticated) {
       // Delay the redirect slightly so that brief intermediate
       // renders during the initial auth transition (e.g. a batched
       // state update race) do not trigger a Navigate that starts
@@ -35,13 +41,13 @@ export const ProtectedRoute = () => {
     return () => {
       if (redirectTimer.current) clearTimeout(redirectTimer.current);
     };
-  }, [isAuthenticated, isLoading, isRecovering]);
+  }, [isAuthenticated, isLoading, holdForRecovery]);
 
-  if (isLoading || isRecovering || (!isAuthenticated && !shouldRedirect)) {
+  if (isLoading || holdForRecovery || (!isAuthenticated && !shouldRedirect)) {
     return (
       <div className="flex h-screen w-full flex-col items-center justify-center gap-3 bg-muted">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent"></div>
-        {isRecovering ? (
+        {holdForRecovery ? (
           <p className="text-sm text-muted-foreground" role="status">
             Restaurando sua sessão...
           </p>
