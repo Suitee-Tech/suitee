@@ -58,7 +58,31 @@ export function useSessionRecovery() {
   return useContext(SessionRecoveryContext);
 }
 
-export function SessionRecoveryProvider({ children }: { children: ReactNode }) {
+export type SessionRecoveryProviderOptions = {
+  /**
+   * Troca de refresh token deste ciclo de sessão. O default é o app admin
+   * (`refreshTokenRequest` → POST /auth/refresh); o portal passa
+   * `refreshPortalAccessToken` (POST /auth/portal/refresh).
+   */
+  refreshAccessToken?: () => Promise<unknown>;
+  /** Dica de sessão deste app. Default: hasSessionHint (app admin). */
+  hasSessionHint?: () => boolean;
+  /** Access token em memória deste app. Default: getAccessToken (app admin). */
+  getAccessToken?: () => string | null;
+  /** Sinal "renovação em andamento" deste ciclo. Default: hub do app admin. */
+  isRefreshActive?: () => boolean;
+  /** Observador do sinal acima. Default: hub do app admin. */
+  subscribeRefresh?: (listener: (active: boolean) => void) => () => void;
+};
+
+export function SessionRecoveryProvider({
+  children,
+  refreshAccessToken = refreshTokenRequest,
+  hasSessionHint: checkHint = hasSessionHint,
+  getAccessToken: readToken = getAccessToken,
+  isRefreshActive = isSessionRefreshActive,
+  subscribeRefresh = subscribeSessionRefresh,
+}: SessionRecoveryProviderOptions & { children: ReactNode }) {
   const [isRecovering, setIsRecovering] = useState(false);
   const [lastRecoveredAt, setLastRecoveredAt] = useState(0);
   const inFlight = useRef<Promise<boolean> | null>(null);
@@ -76,11 +100,11 @@ export function SessionRecoveryProvider({ children }: { children: ReactNode }) {
   // httpClient depois de um 401 — deixa a UI em "carregando" em vez de erro:
   // é o instante em que as consultas da página falharam e vão ser refeitas.
   useEffect(() => {
-    if (isSessionRefreshActive()) setIsRecovering(true);
-    return subscribeSessionRefresh((isActive) => {
+    if (isRefreshActive()) setIsRecovering(true);
+    return subscribeRefresh((isActive) => {
       if (mountedRef.current) setIsRecovering(isActive);
     });
-  }, []);
+  }, [isRefreshActive, subscribeRefresh]);
 
   const touch = useCallback(() => {
     lastActivityRef.current = Date.now();
@@ -90,9 +114,9 @@ export function SessionRecoveryProvider({ children }: { children: ReactNode }) {
     const force = options?.force ?? false;
     // Sem dica de sessão não há o que restaurar: visita nova ou logout. Nesse
     // caso o fluxo normal (login) assume — não marcamos falha de restauração.
-    if (!hasSessionHint()) return false;
+    if (!checkHint()) return false;
 
-    if (!force && !needsSessionRecovery(getAccessToken())) return true;
+    if (!force && !needsSessionRecovery(readToken())) return true;
 
     if (inFlight.current) return inFlight.current;
 
@@ -101,8 +125,8 @@ export function SessionRecoveryProvider({ children }: { children: ReactNode }) {
       try {
         for (let attempt = 0; attempt < MAX_RECOVERY_ATTEMPTS; attempt += 1) {
           try {
-            await refreshTokenRequest();
-            // O token novo é gravado pelo próprio refreshTokenRequest; avisar o
+            await refreshAccessToken();
+            // O token novo é gravado pelo próprio refresh; avisar o
             // app faz usuário/permissões recarregarem — sem isso a tela seguiria
             // com o contexto antigo (e um `can()` possivelmente vazio).
             // "manual": a mudança não veio de uma requisição do app, veio da
@@ -141,7 +165,7 @@ export function SessionRecoveryProvider({ children }: { children: ReactNode }) {
     } finally {
       inFlight.current = null;
     }
-  }, []);
+  }, [refreshAccessToken, checkHint, readToken]);
 
   // Volta do foco/reconexão depois de tempo parado: renova antes de a página
   // disparar a primeira consulta.

@@ -2,7 +2,8 @@ import { reportClientError } from "../../../shared/lib/errorDiagnostics";
 import axios from 'axios';
 import { getEnv } from '../../../lib/runtime-env';
 import { publishApiMutation } from '../../../shared/lib/dataSync';
-import { createHttpClient, createRefreshDedupe, unwrapData } from '../../../shared/services/httpClient';
+import { createHttpClient, unwrapData } from '../../../shared/services/httpClient';
+import { createSessionRefreshHub } from '../../../shared/services/sessionRefresh';
 
 /**
  * Isolated axios instance for the client portal.
@@ -59,13 +60,29 @@ export const getPortalAccessToken = (): string | null => portalAccessToken;
 
 const isOnPortalLogin = () => typeof window !== 'undefined' && window.location.pathname === '/portal/login';
 
-const doPortalRefresh = createRefreshDedupe(async () => {
-  const response = await axios.post(`${API_URL}/auth/portal/refresh`, {}, { withCredentials: true });
-  const data = response.data.data || response.data;
-  const newToken = data.access_token;
-  if (!newToken) throw new Error('No access token');
-  return newToken as string;
-});
+// T-03: o portal ganha o próprio hub de single-flight — o ciclo de sessão do
+// portal (`/auth/portal/refresh`) é independente do app admin e os dois NUNCA
+// podem compartilhar a mesma promise (reuso de cookie entre refresh de admin
+// e de portal derrubaria a sessão). O hub também alimenta o
+// SessionRecoveryProvider do portal (isRecovering + recuperação ao voltar o
+// foco depois de inatividade).
+const portalRefreshHub = createSessionRefreshHub();
+
+export const isPortalRefreshActive = portalRefreshHub.isActive;
+export const subscribePortalRefresh = portalRefreshHub.subscribe;
+
+/** Troca o access token do portal via cookie HttpOnly e grava o token em
+ *  memória. Single-flight: N chamadas concorrentes compartilham a MESMA
+ *  troca de refresh token. */
+export const refreshPortalAccessToken = (): Promise<string> =>
+  portalRefreshHub.run(async () => {
+    const response = await axios.post(`${API_URL}/auth/portal/refresh`, {}, { withCredentials: true });
+    const data = response.data.data || response.data;
+    const newToken = data.access_token;
+    if (!newToken) throw new Error('No access token');
+    setPortalAccessToken(newToken);
+    return newToken as string;
+  });
 
 /**
  * shouldRefreshPortalRequest decide quando vale tentar renovar o access token.
@@ -97,7 +114,7 @@ const portalApi = createHttpClient({
   setAccessToken: setPortalAccessToken,
   shouldRefresh: shouldRefreshPortalRequest,
   refreshAccessToken: async () => {
-    return doPortalRefresh();
+    return refreshPortalAccessToken();
   },
   onRefreshFailure: ({ originalRequest }) => {
     setPortalAccessToken(null);

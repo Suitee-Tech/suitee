@@ -8,7 +8,7 @@ import (
 )
 
 func TestRenderInformePDF_ProducesPDF(t *testing.T) {
-	inf := fiscal.NewInforme("tenant-1", 2025, "owner-1", "Maria Proprietária", 12000, 1200, 10800)
+	inf := fiscal.NewInforme("tenant-1", 2025, "owner-1", "Maria Proprietária", 12000, 1200, 1000, 10800)
 	out, err := RenderInformePDF(inf)
 	if err != nil {
 		t.Fatalf("RenderInformePDF: %v", err)

@@ -57,6 +57,7 @@ const ConciliacaoPage = withSuspense(lazy(() => import("./pages/ConciliacaoPage"
 const RepassesPage = withSuspense(lazy(() => import("./pages/RepassesPage")));
 const CobrancasPage = withSuspense(lazy(() => import("./pages/CobrancasPage")));
 const ReguaPage = withSuspense(lazy(() => import("./pages/Regua")));
+const HelpPage = withSuspense(lazy(() => import("./pages/Help")));
 const AccessDeniedPage = withSuspense(lazy(() => import("./pages/AccessDenied")));
 const CaptacoesPage = withSuspense(lazy(() => import("./pages/CaptacoesPage").then((m) => ({ default: m.CaptacoesPage }))));
 const LegacyLancamentosRedirect = () => <Navigate to="/financeiro/lancamentos" replace />;
@@ -128,6 +129,8 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   { path: "empresas", Component: EmpresasPage, permissions: ["company:read_members"] },
   { path: "configuracoes", Component: SettingsPage },
   { path: "notificacoes", Component: NotificationsPage },
+  // Central de Ajuda: aberta a todos os usuários autenticados (sem permissão).
+  { path: "ajuda", Component: HelpPage },
   { path: "access-denied", Component: AccessDeniedPage },
 ];
 

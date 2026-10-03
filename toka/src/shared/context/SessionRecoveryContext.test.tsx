@@ -195,3 +195,80 @@ describe("SessionRecoveryProvider", () => {
     expect(mocks.refreshTokenRequest).toHaveBeenCalledTimes(1);
   });
 });
+
+// T-03: o provider é genérico — o portal passa o PRÓPRIO ciclo de sessão
+// (refresh, hint, token e sinal de atividade) e o fluxo de recuperação usa
+// exatamente essas funções, sem tocar no ciclo do app admin.
+describe("SessionRecoveryProvider com ciclo customizado (T-03, portal)", () => {
+  const portalRefresh = vi.fn(async () => "portal-token-novo");
+  const portalHint = vi.fn(() => true);
+  const portalToken = vi.fn(() => null);
+  let active = false;
+  const portalSubscribe = vi.fn((listener: (a: boolean) => void) => {
+    return () => {};
+  });
+
+  it("usa o refresh customizado em vez do refresh do admin", async () => {
+    const { SessionRecoveryProvider: Provider } = await import("./SessionRecoveryContext");
+    let recoverFn: (() => Promise<boolean>) | null = null;
+
+    function Capture() {
+      recoverFn = useSessionRecovery().recover;
+      return null;
+    }
+
+    render(
+      <Provider
+        refreshAccessToken={portalRefresh}
+        hasSessionHint={portalHint}
+        getAccessToken={portalToken}
+        isRefreshActive={() => active}
+        subscribeRefresh={portalSubscribe}
+      >
+        <Capture />
+      </Provider>,
+    );
+
+    let ok = false;
+    await act(async () => {
+      ok = await recoverFn!();
+    });
+
+    expect(ok).toBe(true);
+    expect(portalRefresh).toHaveBeenCalledTimes(1);
+    expect(portalHint).toHaveBeenCalled();
+    expect(portalToken).toHaveBeenCalled();
+    expect(mocks.refreshTokenRequest).not.toHaveBeenCalled();
+    expect(portalSubscribe).toHaveBeenCalled();
+  });
+
+  it("sem hint do portal não tenta renovar", async () => {
+    const { SessionRecoveryProvider: Provider } = await import("./SessionRecoveryContext");
+    let recoverFn: (() => Promise<boolean>) | null = null;
+
+    function Capture() {
+      recoverFn = useSessionRecovery().recover;
+      return null;
+    }
+
+    render(
+      <Provider
+        refreshAccessToken={portalRefresh}
+        hasSessionHint={() => false}
+        getAccessToken={portalToken}
+        isRefreshActive={() => active}
+        subscribeRefresh={portalSubscribe}
+      >
+        <Capture />
+      </Provider>,
+    );
+
+    let ok = true;
+    await act(async () => {
+      ok = await recoverFn!();
+    });
+
+    expect(ok).toBe(false);
+    expect(portalRefresh).not.toHaveBeenCalled();
+  });
+});

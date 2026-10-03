@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/dimob"
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
 )
 
 // transferLister é a fatia mínima do repositório de transfers que o
@@ -62,10 +64,20 @@ type FiscalService struct {
 	// crmClient resolve o nome do proprietário (lead) ao gerar informes
 	// (#419). Opcional — sem ele, o informe fica só com o owner_id.
 	crmClient *clients.CrmClient
+	// nfseProvider emite a NFS-e no provedor externo (P1-05). Nil mantém o
+	// comportamento legado de emissão local (usado pelos testes antigos);
+	// o router injeta o sandbox por padrão.
+	nfseProvider providers.NfseProvider
 }
 
 func NewFiscalService(repo FiscalRepository) *FiscalService {
 	return &FiscalService{repo: repo}
+}
+
+// WithNfseProvider injeta o provedor de NFS-e (P1-05). Encadeável.
+func (s *FiscalService) WithNfseProvider(p providers.NfseProvider) *FiscalService {
+	s.nfseProvider = p
+	return s
 }
 
 // WithTransferLister injeta o repositório de transfers usado pelo
@@ -185,8 +197,10 @@ func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year
 			return nil, err
 		}
 
-		// Save to report history
-		history := fiscal.NewReportHistory(tenantID, "DIMOB", fmt.Sprintf("DIMOB %d", year), "")
+		// Save to report history — o arquivo é o download por streaming do
+		// endpoint de arquivo (path relativo ao gateway).
+		history := fiscal.NewReportHistory(tenantID, "DIMOB", fmt.Sprintf("DIMOB %d", year),
+			fmt.Sprintf("/api/v1/fiscal/dimob/%d/file", year))
 		_ = s.repo.SaveReport(ctx, history)
 
 		return existing, nil
@@ -209,8 +223,10 @@ func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year
 		return nil, err
 	}
 
-	// Save to report history
-	history := fiscal.NewReportHistory(tenantID, "DIMOB", fmt.Sprintf("DIMOB %d", year), "")
+	// Save to report history — o arquivo é o download por streaming do
+	// endpoint de arquivo (path relativo ao gateway).
+	history := fiscal.NewReportHistory(tenantID, "DIMOB", fmt.Sprintf("DIMOB %d", year),
+		fmt.Sprintf("/api/v1/fiscal/dimob/%d/file", year))
 	_ = s.repo.SaveReport(ctx, history)
 
 	return report, nil
@@ -225,16 +241,59 @@ func (s *FiscalService) ListNfse(ctx context.Context, tenantID, referenceMonth, 
 	return s.repo.ListNfse(ctx, tenantID, status, referenceMonth, limit, offset)
 }
 
+// IssueNfse emite a NFS-e do mês. Com provedor (P1-05) o fluxo é: grava a
+// nota como rascunho → chama o provedor → sucesso preenche número da
+// autoridade e links (danfe/xml) e marca ISSUED; falha marca ERROR e devolve
+// o erro tipado para o operador corrigir/reemitir. Sem provedor (legado),
+// a nota é emitida localmente como antes.
 func (s *FiscalService) IssueNfse(ctx context.Context, tenantID, referenceMonth, recipientID string, amount float64, serviceDescription string) (*fiscal.Nfse, error) {
 	nfse := fiscal.NewNfse(tenantID, referenceMonth, recipientID, amount, serviceDescription)
-	nfse.Status = fiscal.NfseStatusIssued
 
-	if err := s.repo.CreateNfse(ctx, nfse); err != nil {
-		return nil, err
+	if s.nfseProvider == nil {
+		// Legado: sem provedor a nota nasce emitida localmente (mesma
+		// semântica de antes do P1-05 — um único write, sem SaveNfse).
+		nfse.Status = fiscal.NfseStatusIssued
+		if err := s.repo.CreateNfse(ctx, nfse); err != nil {
+			return nil, err
+		}
+	} else {
+		// P1-05: rascunho → provedor → recibo (ISSUED) ou ERROR auditável.
+		if err := s.repo.CreateNfse(ctx, nfse); err != nil {
+			return nil, err
+		}
+		receipt, err := s.nfseProvider.IssueNfse(ctx, providers.NfseIssueInput{
+			TenantID:           tenantID,
+			ReferenceMonth:     referenceMonth,
+			RecipientName:      recipientID,
+			AmountCents:        int64(math.Round(amount * 100)),
+			ServiceDescription: serviceDescription,
+			IdempotencyKey:     nfse.ID,
+		})
+		if err != nil {
+			nfse.Status = fiscal.NfseStatusError
+			nfse.UpdatedAt = time.Now()
+			if saveErr := s.repo.SaveNfse(ctx, nfse); saveErr != nil {
+				return nil, fmt.Errorf("nfse provider failed (%v) and error state could not be saved: %w", err, saveErr)
+			}
+			history := fiscal.NewReportHistory(tenantID, "NFSE", fmt.Sprintf("NFS-e %s/%s — falha de emissão no provedor", referenceMonth, recipientID), err.Error())
+			_ = s.repo.SaveReport(ctx, history)
+			return nfse, fmt.Errorf("nfse provider rejected/unavailable for %s/%s: %w", referenceMonth, recipientID, err)
+		}
+		nfse.Number = receipt.AuthorityNumber
+		nfse.PDFURL = receipt.AuthorityURL
+		nfse.XMLURL = receipt.XMLURL
+		if !receipt.IssuedAt.IsZero() {
+			nfse.IssueDate = receipt.IssuedAt
+		}
+		nfse.Status = fiscal.NfseStatusIssued
+		nfse.UpdatedAt = time.Now()
+		if err := s.repo.SaveNfse(ctx, nfse); err != nil {
+			return nil, fmt.Errorf("persist issued nfse receipt: %w", err)
+		}
 	}
 
-	// Save to report history
-	history := fiscal.NewReportHistory(tenantID, "NFSE", fmt.Sprintf("NFS-e #%s - %s", nfse.Number, referenceMonth), "")
+	// Save to report history — o recibo do provedor traz o link da DANFE.
+	history := fiscal.NewReportHistory(tenantID, "NFSE", fmt.Sprintf("NFS-e #%s - %s", nfse.Number, referenceMonth), nfse.PDFURL)
 	_ = s.repo.SaveReport(ctx, history)
 
 	return nfse, nil
@@ -265,9 +324,10 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 
 	// Agrega os repasses do ano por proprietário.
 	type ownerAgg struct {
-		gross    float64
-		adminFee float64
-		net      float64
+		gross          float64
+		adminFee       float64
+		intermediation float64
+		net            float64
 	}
 	byOwner := map[string]*ownerAgg{}
 	for month := 1; month <= 12; month++ {
@@ -288,6 +348,12 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 			agg.gross += tr.GrossRent
 			agg.adminFee += tr.AdminFeeAmount
 			agg.net += tr.NetAmount
+			// T-05: a intermediação imobiliária retida no repasse (comissão
+			// já descontada da base do proprietário) entra como linha própria
+			// do informe anual — a mesma leitura do demonstrativo mensal.
+			if tr.EconomicBreakdown != nil {
+				agg.intermediation += float64(tr.EconomicBreakdown.IntermediationRevenueCents) / 100
+			}
 		}
 	}
 
@@ -323,6 +389,7 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 			}
 			inf.TotalGross = agg.gross
 			inf.TotalAdminFee = agg.adminFee
+			inf.TotalIntermediation = agg.intermediation
 			inf.TotalNet = agg.net
 			inf.Status = fiscal.InformeStatusReady
 			inf.GeneratedAt = &now
@@ -333,7 +400,7 @@ func (s *FiscalService) GenerateInformes(ctx context.Context, tenantID string, y
 			continue
 		}
 
-		inf := fiscal.NewInforme(tenantID, year, ownerID, ownerName, agg.gross, agg.adminFee, agg.net)
+		inf := fiscal.NewInforme(tenantID, year, ownerID, ownerName, agg.gross, agg.adminFee, agg.intermediation, agg.net)
 		inf.Status = fiscal.InformeStatusReady
 		inf.GeneratedAt = &now
 		if err := s.repo.CreateInforme(ctx, inf); err != nil {

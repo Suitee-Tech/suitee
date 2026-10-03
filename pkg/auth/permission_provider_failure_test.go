@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -120,5 +121,50 @@ func TestRequireAnyPermission_ProviderFailureIs503(t *testing.T) {
 
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("falha do provider no RequireAnyPermission deveria ser 503, veio %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// T-10 — um chamador INTERNO (X-Internal-Key resolve para permission=service)
+// em rota de permissão de USUÁRIO é uma decisão de autorização (403), não uma
+// falha de infraestrutura (503): ele não tem identidade de usuário e nunca terá.
+// As rotas internas de verdade usam RequireInternalKey, que não passa por aqui.
+func TestRequirePermission_InternalCallerIsExplicitlyForbidden(t *testing.T) {
+	var entries []audit.Entry
+	cleanup := audit.SetTestSink(func(e audit.Entry) { entries = append(entries, e) })
+	t.Cleanup(cleanup)
+
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) {
+		// O que o InternalOrMiddleware publica para uma credencial interna válida.
+		c.Set("user_id", "internal")
+		c.Set("tenant_id", "tenant-a")
+		c.Set("permission", "service")
+		c.Set("functional_role", "service")
+		c.Set("type", "service")
+		c.Next()
+	})
+	// Provider que FALHARIA se fosse chamado: o ramo de chamador interno nega
+	// antes, então a resposta não pode ser 503.
+	engine.GET("/appointments", RequirePermission(failingProvider{err: errors.New("no user token")}, "deals:read"), func(c *gin.Context) {
+		c.Status(http.StatusOK)
+	})
+
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/appointments", nil))
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("chamador interno deveria ser 403 explícito, veio %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "permission") {
+		t.Fatalf("403 sem mensagem de permissão: %s", w.Body.String())
+	}
+	found := false
+	for _, e := range entries {
+		if e.Action == "authz.denied" && e.Metadata["reason"] == "internal service callers cannot use user permission routes" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("negação sem trilha própria: %+v", entries)
 	}
 }

@@ -3,6 +3,7 @@ package routes
 import (
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/apidocs"
@@ -15,6 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/pkg/virusscan"
 	_ "github.com/oginoino/toca/toca-deal/docs"
 	"github.com/oginoino/toca/toca-deal/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
@@ -121,6 +123,13 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 	docRepo := repository.NewDocumentPostgresRepository(pgDB)
 	docService := service.NewDocumentService(docRepo, storageService)
+	// P1-13: antivírus no funil de uploads. CLAMAV_URL é obrigatório em
+	// produção (compose); o scanner é fail-closed — sem wiring, TODO upload
+	// é recusado (check-virus-scan garante o wiring no compose).
+	if clamavAddr := strings.TrimSpace(os.Getenv("CLAMAV_URL")); clamavAddr != "" {
+		docService.WithVirusScanner(virusscan.NewClamAVScanner(clamavAddr))
+		dealService.WithVirusScanner(virusscan.NewClamAVScanner(clamavAddr))
+	}
 	// Espelha no painel de documentos os arquivos anexados aos itens do checklist
 	// da esteira digital (o upload vive no metadata do negócio).
 	dealService.WithChecklistDocumentSync(docService)

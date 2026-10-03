@@ -36,8 +36,14 @@ RUN apk --no-cache add ca-certificates tzdata
 
 COPY --from=builder /server /server
 
+# Central de Ajuda (fonte única da documentação de uso): o mesmo conteúdo da
+# página /ajuda do frontend, servido pelas tools search_help/get_help_topic.
+# O build deste Dockerfile usa o contexto da raiz do repositório.
+COPY toka/src/help/docs/ /help-corpus/
+
 ENV PORT=8090
 ENV GATEWAY_URL=http://gateway:8080
+ENV HELP_CORPUS_DIR=/help-corpus
 
 EXPOSE ${PORT}
 

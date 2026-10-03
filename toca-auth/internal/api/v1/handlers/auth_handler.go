@@ -700,7 +700,7 @@ func (h *AuthHandler) UpdateMe(c *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        request body auth.CreateCompanyRequest true "Create Company Request"
-// @Success      201  {object}  response.Response{data=account.Account}
+// @Success      201  {object}  response.Response{data=dto.AccountResponse}
 // @Failure      400  {object}  response.Response
 // @Failure      401  {object}  response.Response
 // @Failure      500  {object}  response.Response
@@ -742,7 +742,7 @@ func (h *AuthHandler) CreateCompany(c *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id path string true "Company ID"
-// @Success      200  {object}  response.Response{data=account.Account}
+// @Success      200  {object}  response.Response{data=dto.AccountResponse}
 // @Failure      401  {object}  response.Response
 // @Failure      404  {object}  response.Response
 // @Failure      500  {object}  response.Response
@@ -844,7 +844,7 @@ func (h *AuthHandler) UpdateCompany(c *gin.Context) {
 // @Security     BearerAuth
 // @Param        id path string true "Company ID"
 // @Param        request body auth.AddUserRequest true "Add User Request"
-// @Success      201  {object}  response.Response{data=account.Account}
+// @Success      201  {object}  response.Response{data=dto.AccountResponse}
 // @Failure      400  {object}  response.Response
 // @Failure      401  {object}  response.Response
 // @Failure      500  {object}  response.Response
@@ -889,7 +889,7 @@ func (h *AuthHandler) AddUserToCompany(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Success      200  {object}  response.Response{data=[]account.Account}
+// @Success      200  {object}  response.Response{data=[]dto.AccountResponse}
 // @Failure      401  {object}  response.Response
 // @Failure      500  {object}  response.Response
 // @Router       /auth/companies [get]

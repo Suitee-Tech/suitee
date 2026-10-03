@@ -37,6 +37,12 @@ scripts/seed-mock-data/seed-mock-data
 docs/
 postman/
 
+# Exceção: a Central de Ajuda É conteúdo de runtime — o frontend empacota o
+# corpus na página /ajuda e o toca-mcp o embute em /help-corpus para as tools
+# search_help/get_help_topic da Suitee IA.
+!toka/src/help/docs/
+!toka/src/help/docs/**
+
 # Tests
 **/test_*.go
 **/*_test.go

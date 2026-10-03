@@ -94,7 +94,25 @@ func main() {
 	}
 
 	// Wire dependencies for the signature pipeline.
-	credsProvider := credential.NewEnvCredentialProvider()
+	// P1-14: credenciais por tenant. A linha do tenant (quando existe)
+	// vence o fallback global de ambiente; a chave de criptografia em
+	// repouso vem de CLICKSIGN_CREDENTIALS_ENC_KEY.
+	envProvider := credential.NewEnvCredentialProvider()
+	credsProvider := credential.CredentialProvider(envProvider)
+	var credsAdmin *credential.DBCredentialProvider
+	if encRaw := strings.TrimSpace(os.Getenv("CLICKSIGN_CREDENTIALS_ENC_KEY")); encRaw != "" {
+		encKey, err := credential.KeyFromHex(encRaw)
+		if err != nil {
+			log.Printf("[WARN] P1-14: chave de credenciais por tenant inválida — usando apenas credenciais globais: %v", err)
+		} else {
+			credRepo := repository.NewClicksignCredentialsPostgresRepository(pgDB)
+			dbProvider := credential.NewDBCredentialProvider(credRepo, encKey, envProvider)
+			credsProvider = dbProvider
+			credsAdmin = dbProvider
+		}
+	} else {
+		log.Println("[INFO] P1-14: CLICKSIGN_CREDENTIALS_ENC_KEY ausente — credenciais por tenant desligadas (fallback global)")
+	}
 	clicksignClient := clicksign.NewClient(credsProvider)
 	dealClient := clients.NewDealClient()
 	envelopeRepo := repository.NewEnvelopePostgresRepository(pgDB)
@@ -133,6 +151,7 @@ func main() {
 		Creds:           credsProvider,
 		WebhookService:  webhookService,
 		EnvelopeService: envelopeService,
+		CredentialAdmin: credsAdmin,
 	})
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-signature"))

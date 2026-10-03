@@ -19,6 +19,7 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
@@ -277,7 +278,7 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 
 	// Upload the file to storage
 	if err := h.service.Upload(c.Request.Context(), d, filename, contentType, header.Size, multiFile); err != nil {
-		response.InternalError(c, err)
+		respondUploadError(c, err)
 		return
 	}
 
@@ -380,7 +381,7 @@ func (h *DocumentHandler) UploadToExisting(c *gin.Context) {
 	filename := header.Filename
 
 	if err := h.service.Upload(c.Request.Context(), existing, filename, contentType, header.Size, multiFile); err != nil {
-		response.InternalError(c, err)
+		respondUploadError(c, err)
 		return
 	}
 
@@ -943,4 +944,18 @@ func (h *DocumentHandler) BackfillSignedPDFs(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Backfill completed", stats)
+}
+
+// respondUploadError mapeia os erros tipados do funil de upload (P1-13):
+// vírus detectado → 422 (arquivo rejeitado, estado auditável no documento);
+// scanner indisponível → 503 (falha de infraestrutura, operador tenta de novo).
+func respondUploadError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, virusscan.ErrVirusFound):
+		response.Error(c, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, virusscan.ErrScannerUnavailable):
+		response.Error(c, http.StatusServiceUnavailable, err.Error())
+	default:
+		response.InternalError(c, err)
+	}
 }

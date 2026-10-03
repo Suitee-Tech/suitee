@@ -19,6 +19,7 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
 )
 
 // Service-level sentinels for infrastructure / configuration errors. Handlers
@@ -130,6 +131,47 @@ type ChargeService struct {
 	// (FundAllocations) encontre as obrigações congeladas com o mesmo
 	// plan hash. Nil-safe: sem ele, só a composição econômica é aplicada.
 	salePlanMaterializer saleCommissionPlanMaterializer
+	// paymentProvider (P1-05) gera links de cobrança (Pix/boleto) em
+	// provedor externo. Nil = endpoint de link responde "não configurado";
+	// o router injeta o sandbox conforme PAYMENT_PROVIDER.
+	paymentProvider providers.PaymentProvider
+}
+
+// WithPaymentProvider injeta o provedor de pagamentos (P1-05). Encadeável.
+func (s *ChargeService) WithPaymentProvider(p providers.PaymentProvider) *ChargeService {
+	s.paymentProvider = p
+	return s
+}
+
+// ErrPaymentProviderNotConfigured marca o ambiente sem provedor de
+// pagamentos — o endpoint de link responde 409 com orientação de wiring.
+var ErrPaymentProviderNotConfigured = errors.New("payment provider not configured")
+
+// GeneratePaymentLink cria (via provedor) o link de cobrança de uma charge
+// pendente. O link não é persistido: provedores sandbox são determinísticos
+// por cobrança e provedores reais devem gravar o link na cobrança (webhook
+// de confirmação fecha o ciclo) — este método é o ponto de costura do
+// contrato P1-05.
+func (s *ChargeService) GeneratePaymentLink(ctx context.Context, tenantID, chargeID string) (*providers.PaymentLink, error) {
+	if s.paymentProvider == nil {
+		return nil, ErrPaymentProviderNotConfigured
+	}
+	c, err := s.GetByID(ctx, tenantID, chargeID)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, errors.New("charge not found")
+	}
+	if c.Status == charge.StatusPaid {
+		return nil, errors.New("charge is already paid")
+	}
+	return s.paymentProvider.CreatePaymentLink(ctx, providers.PaymentLinkInput{
+		TenantID:    tenantID,
+		ChargeID:    chargeID,
+		AmountCents: c.TotalAmount.Cents(),
+		DueDate:     c.DueDate,
+	})
 }
 
 // saleCommissionPlanResolver resolves the canonical commission plan for a deal

@@ -165,6 +165,15 @@ appointments_count="$("${compose[@]}" exec --no-TTY postgres psql -U postgres -d
   exit 1
 }
 
+# P1-08: as jornadas full-stack rodam no MESMO ambiente efêmero (Auth fixture,
+# Postgres com migrations, RabbitMQ, Storage e seed idempotente) — sem o
+# projeto hospedado. deal-pipeline percorre negócio→proposta→aceite→análise→
+# contrato; roulette-pipeline valida config→simulação determinística→histórico.
+printf '[test-stack] jornada deal-pipeline (esteira)\n'
+"${compose[@]}" exec --no-TTY test-auth /fixture-server deal-pipeline
+printf '[test-stack] jornada roulette-pipeline (roleta de leads)\n'
+"${compose[@]}" exec --no-TTY test-auth /fixture-server roulette-pipeline
+
 printf '[test-stack] reiniciando CRM e calendario para verificar persistencia\n'
 "${compose[@]}" restart toca-crm toca-calendar
 "${compose[@]}" up --detach --no-build --wait --wait-timeout "$wait_timeout" toca-crm toca-calendar

@@ -1,11 +1,16 @@
 import { Navigate, Outlet, useLocation } from 'react-router';
+import { useSessionRecovery } from '../../../shared/context/SessionRecoveryContext';
 import { usePortalAuth } from '../context/PortalAuthContext';
 
 export function PortalProtectedRoute() {
   const { isAuthenticated, isLoading } = usePortalAuth();
+  const { isRecovering } = useSessionRecovery();
   const location = useLocation();
 
-  if (isLoading) {
+  // T-03: durante a renovação proativa da sessão (volta do foco depois de
+  // inatividade) a rota segura a renderização — a página não monta, então
+  // não existe erro para piscar enquanto o refresh termina.
+  if (isLoading || isRecovering) {
     return (
       <div className="flex h-screen items-center justify-center bg-muted">
         <div className="flex flex-col items-center">

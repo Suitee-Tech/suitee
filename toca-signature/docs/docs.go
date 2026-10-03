@@ -23,6 +23,182 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/signature/admin/clicksign-credentials": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Devolve o estado mascarado (base_url, environment, auth_scheme, revision, has_token) — nunca os segredos.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "signature-admin"
+                ],
+                "summary": "Get masked tenant Clicksign credentials state",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-signature_internal_domain_credential.MaskedInfo"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Grava (ou rotaciona) a credencial Clicksign do tenant, criptografada em repouso; registra a rotação na trilha. Secrets nunca são devolvidos.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "signature-admin"
+                ],
+                "summary": "Store/rotate tenant Clicksign credentials",
+                "parameters": [
+                    {
+                        "description": "Credential payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_v1_handlers.StoreCredentialRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/internal_api_v1_handlers.StoreCredentialResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/signature/admin/clicksign-credentials/rotations": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Trilha append-only de rotações (quem, quando, revisão).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "signature-admin"
+                ],
+                "summary": "List tenant Clicksign credential rotations",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Limit",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-signature_internal_domain_credential.CredentialRotation"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/signature/config": {
             "get": {
                 "security": [
@@ -528,6 +704,9 @@ const docTemplate = `{
                 "email": {
                     "type": "string"
                 },
+                "group": {
+                    "type": "integer"
+                },
                 "name": {
                     "type": "string"
                 },
@@ -583,6 +762,95 @@ const docTemplate = `{
                 }
             }
         },
+        "api_v1_handlers.StoreCredentialRequest": {
+            "type": "object",
+            "required": [
+                "access_token"
+            ],
+            "properties": {
+                "access_token": {
+                    "type": "string"
+                },
+                "auth_scheme": {
+                    "type": "string"
+                },
+                "base_url": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "webhook_secret": {
+                    "type": "string"
+                }
+            }
+        },
+        "api_v1_handlers.StoreCredentialResponse": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-signature_internal_domain_credential.CredentialRotation": {
+            "type": "object",
+            "properties": {
+                "createdAt": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "revision": {
+                    "type": "integer"
+                },
+                "rotatedBy": {
+                    "type": "string"
+                },
+                "tenantID": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-signature_internal_domain_credential.MaskedInfo": {
+            "type": "object",
+            "properties": {
+                "auth_scheme": {
+                    "type": "string"
+                },
+                "base_url": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "has_token": {
+                    "type": "boolean"
+                },
+                "has_webhook_secret": {
+                    "type": "boolean"
+                },
+                "revision": {
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "uses_fallback": {
+                    "type": "boolean"
+                }
+            }
+        },
         "internal_api_v1_handlers.AddSignerRequest": {
             "type": "object",
             "required": [
@@ -604,6 +872,9 @@ const docTemplate = `{
                 },
                 "email": {
                     "type": "string"
+                },
+                "group": {
+                    "type": "integer"
                 },
                 "name": {
                     "type": "string"
@@ -656,6 +927,43 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "webhook_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api_v1_handlers.StoreCredentialRequest": {
+            "type": "object",
+            "required": [
+                "access_token"
+            ],
+            "properties": {
+                "access_token": {
+                    "type": "string"
+                },
+                "auth_scheme": {
+                    "type": "string"
+                },
+                "base_url": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "webhook_secret": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api_v1_handlers.StoreCredentialResponse": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "type": "integer"
+                },
+                "tenant_id": {
                     "type": "string"
                 }
             }
