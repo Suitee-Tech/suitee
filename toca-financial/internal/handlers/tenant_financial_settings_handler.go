@@ -33,6 +33,7 @@ type UpdateTenantFinancialSettingsRequest struct {
 	DefaultCurrency           *string  `json:"default_currency"`
 	PayoutProofRequired       *bool    `json:"payout_proof_required"`
 	AdminFeePct               *float64 `json:"admin_fee_pct"`
+	DefaultLeaseTermMonths    *int     `json:"default_lease_term_months"`
 }
 
 // Get godoc
@@ -116,6 +117,9 @@ func (h *TenantFinancialSettingsHandler) Update(c *gin.Context) {
 	}
 	if req.AdminFeePct != nil {
 		current.AdminFeePct = *req.AdminFeePct
+	}
+	if req.DefaultLeaseTermMonths != nil {
+		current.DefaultLeaseTermMonths = *req.DefaultLeaseTermMonths
 	}
 	accountID, _ := context.GetAccountID(ctx)
 	current.UpdatedBy = accountID

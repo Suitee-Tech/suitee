@@ -1,4 +1,5 @@
 import api, { setAccessToken } from './api';
+import { runSessionRefresh } from './sessionRefresh';
 import { clearAgentsCache } from '../lib/agentsCache';
 
 export interface Company {
@@ -351,12 +352,22 @@ export const switchContext = async (companyId: string): Promise<LoginResponse> =
   throw lastError;
 };
 
-export const refreshTokenRequest = async (): Promise<LoginResponse> => {
-  const response = await api.post<any>('/auth/refresh', {});
-  const data = extractData<LoginResponse>(response);
-  setAccessToken(data.access_token);
-  return data;
-};
+/**
+ * Renova a sessão pelo cookie de refresh.
+ *
+ * Passa pelo single-flight de `sessionRefresh`: o boot do AuthProvider, o
+ * interceptor do httpClient e o SessionRecoveryProvider podem chamar isto ao
+ * mesmo tempo (volta do foco com token vencido, várias consultas em 401) — e
+ * duas trocas concorrentes do mesmo refresh token fariam o provedor tratar
+ * reuso como vazamento e derrubar a sessão.
+ */
+export const refreshTokenRequest = async (): Promise<LoginResponse> =>
+  runSessionRefresh(async () => {
+    const response = await api.post<any>('/auth/refresh', {});
+    const data = extractData<LoginResponse>(response);
+    setAccessToken(data.access_token);
+    return data;
+  });
 
 export const requestOtp = async (contact: string, method: 'email' | 'whatsapp' = 'email'): Promise<void> => {
   await api.post('/auth/otp/request', { contact, method });

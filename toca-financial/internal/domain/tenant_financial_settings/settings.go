@@ -17,6 +17,7 @@ package tenant_financial_settings
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -37,6 +38,17 @@ const (
 	// contract.commission_pct (que segue exclusivo de comissão de
 	// broker — vide event_handler.go).
 	DefaultAdminFeePct = 10.0
+	// DefaultLeaseTermMonths é o prazo padrão do contrato de locação em
+	// meses. É a sugestão que o plano pré-contrato usa para calcular o
+	// término (e, por consequência, o residual do último aluguel); o
+	// prazo efetivo continua sendo o do contrato gerado. Espelha
+	// `DefaultLeaseTermMonths` do toca-deal, que segue como fallback
+	// quando o tenant não configurou nada.
+	DefaultLeaseTermMonths = 30
+	// MinLeaseTermMonths/MaxLeaseTermMonths limitam o prazo aceito na
+	// configuração (1 mês a 10 anos).
+	MinLeaseTermMonths = 1
+	MaxLeaseTermMonths = 120
 )
 
 // Settings represents one tenant's financial defaults. Carry-all struct;
@@ -55,9 +67,12 @@ type Settings struct {
 	// taxa de administração antes do repasse ao proprietário.
 	// Consumido pelo TransferChargeHook.EnsureMonthlyForChargePaid
 	// (RENT e SALE). Default DefaultAdminFeePct (10%).
-	AdminFeePct float64   `json:"admin_fee_pct"`
-	UpdatedBy   string    `json:"updated_by,omitempty"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	AdminFeePct float64 `json:"admin_fee_pct"`
+	// DefaultLeaseTermMonths é o prazo padrão (meses) sugerido para novos
+	// contratos de locação. Consumido pelo plano pré-contrato da esteira.
+	DefaultLeaseTermMonths int       `json:"default_lease_term_months"`
+	UpdatedBy              string    `json:"updated_by,omitempty"`
+	UpdatedAt              time.Time `json:"updated_at"`
 }
 
 // New builds a Settings instance populated com os defaults globais. Used
@@ -73,6 +88,7 @@ func New(tenantID string) *Settings {
 		DefaultCurrency:           DefaultCurrency,
 		PayoutProofRequired:       DefaultPayoutProofReqd,
 		AdminFeePct:               DefaultAdminFeePct,
+		DefaultLeaseTermMonths:    DefaultLeaseTermMonths,
 		UpdatedAt:                 time.Now().UTC(),
 	}
 }
@@ -105,6 +121,9 @@ func (s *Settings) Validate() error {
 	}
 	if s.AdminFeePct < 0 || s.AdminFeePct > 100 {
 		return errors.New("admin_fee_pct must be between 0 and 100")
+	}
+	if s.DefaultLeaseTermMonths < MinLeaseTermMonths || s.DefaultLeaseTermMonths > MaxLeaseTermMonths {
+		return fmt.Errorf("default_lease_term_months must be between %d and %d", MinLeaseTermMonths, MaxLeaseTermMonths)
 	}
 	if strings.TrimSpace(s.DefaultCurrency) == "" {
 		return errors.New("default_currency is required")
