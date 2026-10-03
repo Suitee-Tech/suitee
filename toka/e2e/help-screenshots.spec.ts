@@ -117,10 +117,20 @@ const contract = (n: number, overrides: Record<string, unknown> = {}) => ({
   id: `ctr-${n}`,
   display_id: `CTR-${String(n).padStart(4, '0')}`,
   title: `Contrato de ${n % 2 === 0 ? 'locação' : 'compra e venda'} — ${['Carla Menezes', 'Fábio Ramos'][n % 2]}`,
-  status: ['draft', 'awaiting_signature', 'signed', 'active'][n % 4],
+  status: (['DRAFT', 'PENDING_SIGNATURE', 'SIGNED', 'ACTIVE'] as const)[n % 4],
   deal_id: `deal-${n}`,
-  parties: [],
-  installments: [],
+  type: n % 2 === 0 ? 'locacao' : 'venda',
+  content: `# Contrato de ${n % 2 === 0 ? 'Locação Residencial' : 'Compra e Venda'}\n\nPelo presente instrumento particular, as partes qualificadas ao final celebram o presente contrato, mediante as cláusulas e condições seguintes.\n\n## Cláusula 1ª — Do objeto\n\nO presente contrato tem por objeto o imóvel situado na Rua Exemplo, ${100 + n}, Vila Mariana, São Paulo/SP.\n\n## Cláusula 2ª — Do preço\n\nO valor total é de R$ ${(500000 + n * 100000).toLocaleString('pt-BR')},00, a ser pago na forma ajustada entre as partes.\n`,
+  signatories: [
+    { id: 'sig-1', name: 'Carla Menezes', email: 'carla@example.com', role: 'Locatária', signed_at: n % 3 === 0 ? now : undefined },
+    { id: 'sig-2', name: 'Bruno Teles', email: 'bruno@mci.com.br', role: 'Imobiliária' },
+  ],
+  start_date: '2026-11-01',
+  end_date: '2027-10-31',
+  value: 500000 + n * 100000,
+  commission_pct: 6,
+  property_title: `Apartamento Vila Mariana ${n}`,
+  client: ['Carla Menezes', 'Fábio Ramos'][n % 2],
   created_at: now,
   updated_at: now,
   tenant_id: 'mci-company-id',
@@ -168,6 +178,104 @@ const member = (n: number, overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+// --- Fixtures do financeiro (relatórios) e do fiscal -------------------------
+// As telas desreferenciam campos numéricos/arrays: devolver [] no lugar do
+// objeto derruba a página no ErrorBoundary, então cada rota tem sua forma.
+const financialKpis = {
+  tenant_id: 'mci-company-id',
+  generated_at: now,
+  revenue_month_cents: 31800000,
+  revenue_last_30_cents: 28900000,
+  receivable_cents: 4520000,
+  overdue_cents: 380000,
+  overdue_count: 3,
+  delinquency_pct: 2.4,
+  average_ticket_cents: 980000,
+  active_contract_count: 27,
+  commission_paid_month_cents: 4200000,
+  cash_balance_cents: 18500000,
+  owner_payable_cents: 7300000,
+  commission_payable_cents: 2100000,
+  partner_payable_cents: 450000,
+  royalty_payable_cents: 120000,
+  tax_withheld_cents: 89000,
+  other_payable_cents: 0,
+  withdrawal_payable_cents: 150000,
+  third_party_obligations_cents: 620000,
+  other_commitments_cents: 0,
+  committed_funds_cents: 9100000,
+  agency_available_cash_cents: 9400000,
+  coverage_gap_cents: 0,
+  unexpected_payable_debit_cents: 0,
+};
+
+const financialDre = {
+  tenant_id: 'mci-company-id',
+  from: '2026-08-01',
+  to: '2026-10-31',
+  generated_at: now,
+  revenue: [
+    { category: 'Comissões de venda', count: 9, total_cents: 19800000 },
+    { category: 'Taxa de administração', count: 18, total_cents: 12000000 },
+  ],
+  expense: [
+    { category: 'Repasses e comissões', count: 22, total_cents: 8600000 },
+    { category: 'Operacional', count: 6, total_cents: 1240000 },
+  ],
+  net_cents: 21960000,
+  unclassified_receipts_cents: 0,
+};
+
+const financialCashflow = {
+  tenant_id: 'mci-company-id',
+  from: '2026-08-01',
+  to: '2026-10-31',
+  granularity: 'month',
+  generated_at: now,
+  entries: [
+    { period: '2026-08', inflow_cents: 9800000, outflow_cents: 3200000, net_cents: 6600000 },
+    { period: '2026-09', inflow_cents: 10400000, outflow_cents: 3600000, net_cents: 6800000 },
+    { period: '2026-10', inflow_cents: 11600000, outflow_cents: 4100000, net_cents: 7500000 },
+  ],
+};
+
+const financialSummary = {
+  tenant_id: 'mci-company-id',
+  generated_at: now,
+  from: '2026-08-01',
+  to: '2026-10-31',
+  receivables: { by_status: [{ status: 'PENDING', count: 22, total_cents: 4520000 }], total_cents: 4520000 },
+  withdrawals: { by_status: [{ status: 'PENDING', count: 4, total_cents: 7300000 }], total_cents: 7300000 },
+  delinquency: { overdue_count: 3, overdue_total_cents: 380000, average_days_overdue: 12 },
+};
+
+const fiscalDeadlines = [
+  { id: 'dl-1', type: 'DIMOB', title: 'DIMOB 2026', description: 'Declaração anual de operações imobiliárias.', due_date: '2027-02-28', status: 'UPCOMING' },
+  { id: 'dl-2', type: 'INFORME', title: 'Informes de rendimentos 2026', description: 'Entrega aos proprietários até o fim de fevereiro.', due_date: '2027-02-28', status: 'DUE_SOON' },
+];
+
+const fiscalDimob = {
+  id: 'dimob-2026',
+  year: 2026,
+  status: 'READY',
+  total_rentals: 84,
+  total_sales: 12,
+  total_amount: 4600000,
+  generated_at: now,
+  created_at: now,
+  tenant_id: 'mci-company-id',
+};
+
+const fiscalInformes = [
+  { id: 'inf-1', year: 2026, owner_id: 'lead-1', owner_name: 'Fábio Ramos', total_gross: 96000, total_admin_fee: 9600, total_intermediation: 0, total_net: 86400, status: 'READY', created_at: now, tenant_id: 'mci-company-id' },
+  { id: 'inf-2', year: 2026, owner_id: 'lead-2', owner_name: 'Carla Menezes', total_gross: 72000, total_admin_fee: 7200, total_intermediation: 0, total_net: 64800, status: 'READY', created_at: now, tenant_id: 'mci-company-id' },
+];
+
+const fiscalHistory = [
+  { id: 'rep-1', type: 'DIMOB', name: 'DIMOB 2025', generated_at: '2026-02-20T10:00:00Z', status: 'READY' },
+  { id: 'rep-2', type: 'INFORME', name: 'Informes 2025', generated_at: '2026-02-18T10:00:00Z', status: 'READY' },
+];
+
 // Um único handler roteado por caminho: fixture exato -> factory por padrão -> [].
 function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
   void overrides;
@@ -200,7 +308,25 @@ function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
     if (path === '/auth/me') return respond(ADMIN_USER);
     if (path === '/auth/companies') return respond([{ id: 'mci-company-id', type: 'company', company: { id: 'mci-company-id', name: 'MCI Imóveis', legal_name: 'MCI Imóveis LTDA', tax_id: '11222333000181', email: 'contato@mci.com.br', phone: '11999998888', type: 'imobiliaria', is_active: true, owner_id: ADMIN_USER.id, members: [{ account_id: ADMIN_USER.id, profile: 'owner' }] } }]);
     if (/^\/auth\/switch-/.test(path)) return respond({ access_token: 'fake-tenant-scoped' });
-    if (path === '/me/permissions') return respond({ functional_role: 'admin', profile: 'owner', permissions: [] });
+    if (path === '/me/permissions') return respond({
+      functional_role: 'admin',
+      profile: 'owner',
+      permissions: [
+        'ai:use', 'module:admin', 'module:crm', 'module:finance', 'module:intelligence',
+        'module:portfolio', 'module:rentals', 'leads:read', 'properties:read', 'deals:read',
+        'contracts:read', 'documents:read', 'templates:read', 'finance:read', 'fiscal:read',
+        'reports:read', 'tickets:read', 'rentals:read', 'rentals:inspect', 'charges:read',
+        'system:view_audit_trail', 'company:read_members',
+      ],
+    });
+    // Sem envelope de assinatura: o serviço trata 404 como "nenhum".
+    if (/^\/signature\/envelopes\/by-contract\//.test(path)) {
+      return route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, statusCode: 404, error: 'envelope não encontrado' }),
+      });
+    }
     if (path === '/settings/preferences') return respond({ last_company_id: null, consent: { terms_version: '1.0' } });
     if (path === '/company-settings/appearance') return respond({ primary_color: '#7C3AED', logo_url: '', theme: 'light' });
 
@@ -218,7 +344,42 @@ function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
     if (/^\/deals\/deal-1$/.test(path)) return respond(deal(1, { status: 'PROPOSAL', parties: [{ id: 'party-1', name: 'Carla Menezes', role: 'buyer' }] }));
     if (/^\/deals\b/.test(path)) return respond([deal(1, { status: 'NEGOTIATION' }), deal(2, { status: 'PROPOSAL' }), deal(3, { status: 'ANALYSIS' }), deal(4, { status: 'CONTRACT' })]);
 
-    if (/^\/contracts\/ctr-1$/.test(path)) return respond(contract(1, { parties: [{ id: 'party-1', name: 'Carla Menezes', role: 'buyer' }, { id: 'party-2', name: 'Bruno Teles', role: 'broker' }], installments: [{ number: 1, amount: 50000, due_date: '2026-11-10', status: 'pending' }] }));
+    const positions = [
+      ['/reports/financial/kpis', financialKpis],
+      ['/reports/financial/dre', financialDre],
+      ['/reports/financial/cashflow', financialCashflow],
+      ['/reports/financial/summary', financialSummary],
+      ['/reports/financial/chart-of-accounts', { version: '1', accounts: [] }],
+      ['/reports/financial/reconciliation', { tenant_id: 'mci-company-id', generated_at: now, dry_run: true, summary: { total_findings: 0, errors: 0, warnings: 0, duplicates: 0, orphans: 0, excess_alloc: 0, sub_alloc: 0, consistency: 0 }, findings: [] }],
+      ['/fiscal/calendar', fiscalDeadlines],
+      ['/fiscal/informes', fiscalInformes],
+      ['/fiscal/reports', fiscalHistory],
+    ] as const;
+    for (const [prefix, payload] of positions) {
+      if (path.startsWith(prefix)) return respond(payload);
+    }
+    if (/^\/fiscal\/dimob\/\d+$/.test(path)) return respond(fiscalDimob);
+
+    // Suitee IA: sem mcp_connected=true o painel fica em "Conectando…".
+    if (path === '/ai/tools') return respond({
+      mcp_connected: true,
+      tools: [
+        { name: 'search_leads', description: 'Buscar leads por nome, status ou responsável.' },
+        { name: 'search_properties', description: 'Buscar imóveis por bairro, faixa de preço e status.' },
+        { name: 'search_deals', description: 'Listar negócios da esteira por etapa e valor.' },
+        { name: 'search_charges', description: 'Consultar cobranças em aberto e em atraso.' },
+        { name: 'search_help', description: 'Buscar na Central de Ajuda como usar a plataforma.' },
+        { name: 'get_help_topic', description: 'Ler o passo a passo completo de um tópico da ajuda.' },
+      ],
+    });
+    if (path === '/ai/health') return respond({ status: 'ok', mcp_connected: true });
+    if (path.startsWith('/ai/suggestions')) return respond({ suggestions: [
+      { label: 'Leads da semana', prompt: 'Liste os leads criados nos últimos 7 dias.' },
+      { label: 'Cobranças em atraso', prompt: 'Mostre as cobranças em atraso com valor e cliente.' },
+      { label: 'Pipeline atual', prompt: 'Resuma o pipeline por etapa com quantidade e valor.' },
+    ] });
+
+    if (/^\/contracts\/ctr-1$/.test(path)) return respond(contract(1, { status: 'PENDING_SIGNATURE' }));
     if (/^\/contracts\b/.test(path)) return respond([contract(1, { status: 'awaiting_signature' }), contract(2, { status: 'signed' }), contract(3, { status: 'active' }), contract(4, { status: 'draft' })]);
 
     if (/^\/rentals\/rental-1$/.test(path)) return respond(rental(1, { installments: [{ number: 1, amount: 3100, due_date: '2026-11-05', status: 'paid' }] }));
@@ -227,7 +388,22 @@ function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
 
     if (/^\/appointments\b/.test(path)) return respond([appointment(1), appointment(2), appointment(3), appointment(4)]);
 
-    if (/^\/messages\/channels/.test(path)) return respond([{ id: 'ch-1', type: 'lead', name: 'Lead — Carla Menezes', unread: 2 }]);
+    // Mensagens: o serviço usa /channels (+ /channels/:id/messages).
+    if (path === '/channels') return respond([
+      { id: 'ch-1', tenant_id: 'mci-company-id', name: 'Carla Menezes', description: 'Lead — Vila Mariana', type: 'lead', status: 'active', participants: [], entity_id: 'lead-1', entity_type: 'lead', created_by: 'member-1', created_at: now, updated_at: now },
+      { id: 'ch-2', tenant_id: 'mci-company-id', name: 'Suporte — Apto Vila Olímpia', description: 'Chamado do portal', type: 'support', status: 'active', participants: [], entity_id: 'ticket-1', entity_type: 'ticket', created_by: 'member-1', created_at: now, updated_at: now },
+      { id: 'ch-3', tenant_id: 'mci-company-id', name: 'Equipe Comercial', description: 'Canal interno', type: 'group', status: 'active', participants: [], created_by: 'member-1', created_at: now, updated_at: now },
+    ]);
+    if (/^\/channels\/[^/]+\/messages/.test(path)) return respond({
+      messages: [
+        { id: 'msg-1', channel_id: 'ch-1', tenant_id: 'mci-company-id', sender_id: 'lead-1', sender_name: 'Carla Menezes', content: 'Olá! O apartamento da Vila Mariana ainda está disponível?', content_type: 'text', created_at: now },
+        { id: 'msg-2', channel_id: 'ch-1', tenant_id: 'mci-company-id', sender_id: 'member-1', sender_name: 'Bruno Teles', content: 'Oi, Carla! Está sim. Posso agendar uma visita para quinta às 10h?', content_type: 'text', created_at: now },
+        { id: 'msg-3', channel_id: 'ch-1', tenant_id: 'mci-company-id', sender_id: 'lead-1', sender_name: 'Carla Menezes', content: 'Perfeito, quinta às 10h funciona.', content_type: 'text', created_at: now },
+      ],
+      total: 3,
+    });
+    if (path === '/metrics') return respond({ channels: 3, unread: 2, messages_today: 12 });
+    if (/^\/messages\/channels/.test(path)) return respond([{ id: 'ch-1', type: 'lead', name: 'Carla Menezes', unread: 2 }]);
     if (/^\/messages\b/.test(path)) return respond([{ id: 'msg-1', channel_id: 'ch-1', sender: 'Carla Menezes', content: 'Olá, o apartamento ainda está disponível?', created_at: now, status: 'delivered' }]);
 
     if (/^\/charges\/stats/.test(path)) return respond({ pending: 42, overdue: 7, monthly: 318000 });
@@ -240,7 +416,9 @@ function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
 
     if (/^\/tickets\b/.test(path)) return respond([ticket(1), ticket(2, { status: 'in_progress' }), ticket(3, { status: 'awaiting_info' }), ticket(4, { status: 'resolved' })]);
 
-    if (/^\/fiscal\b/.test(path)) return respond([{ id: 'dimob-2026', kind: 'DIMOB', period: '2026', status: 'ready' }, { id: 'inf-2026', kind: 'informe', period: '2026', status: 'ready' }]);
+    // Demais rotas do fiscal (ex.: histórico por ano) devolvem lista vazia —
+    // nunca o objeto de DIMOB, que tem forma própria.
+    if (/^\/fiscal\b/.test(path)) return respond([]);
 
     if (/^\/company\/members/.test(path) || /^\/companies\/members/.test(path) || /^\/company-members/.test(path)) return respond([member(1), member(2), member(3), member(4)]);
     if (/^\/companies\b/.test(path)) return respond([{ id: 'mci-company-id', name: 'MCI Imóveis', members: [member(1), member(2), member(3), member(4)] }]);
@@ -260,9 +438,20 @@ async function shot(page: Page, name: string, url: string, options: { mobile?: b
   }
   await page.waitForLoadState('networkidle').catch(() => undefined);
   await page.waitForTimeout(800);
+  // Um print da Central de Ajuda nunca pode sair com o ErrorBoundary na tela:
+  // falha o teste em vez de publicar uma imagem quebrada na documentação.
+  const visibleText = String(await page.locator('body').innerText().catch(() => ''));
+  const boundary = /Algo deu errado|Ocorreu um erro inesperado ao carregar|Página não encontrada/i.exec(visibleText);
+  if (boundary) {
+    throw new Error(`print ${name}: a tela mostrou estado de erro ("${boundary[0]}") em ${url}`);
+  }
   if (process.env.PRINT_DEBUG_TEXT) {
-    const text = await page.locator('body').innerText().catch(() => '(sem corpo)');
-    console.log(`=== DEBUG ${url} ===\n${String(text).slice(0, 500)}\n=== FIM ===`);
+    const text = String(await page.locator('body').innerText().catch(() => '(sem corpo)'));
+    const hasError = /Algo deu errado|erro inesperado ao carregar|Página não encontrada/i.test(text);
+    // Conteúdo principal = texto depois do chrome do shell (barra de topo).
+    const marker = text.includes('Novo Lead') ? 'Novo Lead' : 'Menu';
+    const main = text.slice(text.indexOf(marker) + marker.length).trim();
+    console.log(`=== DEBUG ${url} ERR=${hasError ? 'SIM' : 'nao'} MAINLEN=${main.length} ===\n${text.slice(0, 1200)}\n...TAIL...\n${text.slice(-600)}\n=== FIM ===`);
   }
   const file = path.join(IMG_DIR, name);
   await page.screenshot({ path: file, fullPage: options.fullPage ?? true });
@@ -377,7 +566,7 @@ const PORTAL_DEAL = {
   property_id: 'prop-casa', owner_id: 'lead-1', customer_id: 'lead-1',
   broker_id: 'broker-1', value: 1400000, commission: 70000, tenant_id: 'company-1',
   created_at: now, updated_at: now,
-  my_party_id: 'party-1', parties: [], proposals: [], checklist: [],
+  my_party_id: 'party-1', my_role: 'buyer', parties: [], proposals: [], checklist: [],
 };
 
 const PORTAL_PROPERTY = {
