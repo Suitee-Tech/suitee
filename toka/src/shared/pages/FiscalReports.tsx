@@ -112,6 +112,14 @@ function formatDateTime(iso?: string): string {
   });
 }
 
+/**
+ * Informes gerados antes da separação por fluxo (T-06) não têm os campos de
+ * locação/venda — a tabela cai nos totais legados e avisa para regravar.
+ */
+function hasFlowBreakdown(informe: InformeDTO): boolean {
+  return (informe.rental_count ?? 0) > 0 || (informe.sale_count ?? 0) > 0;
+}
+
 function formatCurrency(value: number): string {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
@@ -804,8 +812,30 @@ export function FiscalReports() {
                     <thead>
                       <tr className="border-b border-border text-left text-xs uppercase tracking-wider text-muted-foreground">
                         <th className="py-2 pr-4 font-bold">Proprietário</th>
-                        <th className="py-2 pr-4 font-bold text-right">Rendimento bruto</th>
-                        <th className="py-2 pr-4 font-bold text-right">Taxa de administração</th>
+                        <th className="py-2 pr-4 font-bold text-right">
+                          Locação (bruto)
+                          <span className="block font-medium normal-case tracking-normal text-muted-foreground/80">
+                            renda tributável
+                          </span>
+                        </th>
+                        <th className="py-2 pr-4 font-bold text-right">
+                          Taxa de administração
+                          <span className="block font-medium normal-case tracking-normal text-muted-foreground/80">
+                            locação
+                          </span>
+                        </th>
+                        <th className="py-2 pr-4 font-bold text-right">
+                          Vendas
+                          <span className="block font-medium normal-case tracking-normal text-muted-foreground/80">
+                            repasse de capital
+                          </span>
+                        </th>
+                        <th className="py-2 pr-4 font-bold text-right">
+                          Intermediação
+                          <span className="block font-medium normal-case tracking-normal text-muted-foreground/80">
+                            locação + venda
+                          </span>
+                        </th>
                         <th className="py-2 pr-4 font-bold text-right">Líquido</th>
                         <th className="py-2 pr-4 font-bold">Situação</th>
                         <th className="py-2 font-bold text-right">Informe</th>
@@ -815,9 +845,43 @@ export function FiscalReports() {
                       {informes.map((informe) => (
                         <tr key={informe.id} className="border-b border-border/60 last:border-0">
                           <td className="py-2.5 pr-4 font-medium text-foreground">{informe.owner_name || "—"}</td>
-                          <td className="py-2.5 pr-4 text-right">{formatCurrency(informe.total_gross ?? 0)}</td>
+                          <td className="py-2.5 pr-4 text-right">
+                            {hasFlowBreakdown(informe) ? (
+                              formatCurrency(informe.rental_gross ?? 0)
+                            ) : (
+                              <span className="text-muted-foreground" title="Regrave os informes para ver a separação por fluxo">
+                                {formatCurrency(informe.total_gross ?? 0)}
+                              </span>
+                            )}
+                          </td>
                           <td className="py-2.5 pr-4 text-right text-muted-foreground">
-                            {formatCurrency(informe.total_admin_fee ?? 0)}
+                            {formatCurrency(
+                              hasFlowBreakdown(informe)
+                                ? (informe.rental_admin_fee ?? 0)
+                                : (informe.total_admin_fee ?? 0),
+                            )}
+                          </td>
+                          <td className="py-2.5 pr-4 text-right">
+                            {hasFlowBreakdown(informe) ? (
+                              <span title={`${informe.sale_count ?? 0} venda(s) no ano`}>
+                                {formatCurrency(informe.sale_gross ?? 0)}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 pr-4 text-right">
+                            {hasFlowBreakdown(informe) ? (
+                              <span
+                                title={`Locação: ${formatCurrency(informe.rental_intermediation ?? 0)} · Venda: ${formatCurrency(informe.sale_intermediation ?? 0)}`}
+                              >
+                                {formatCurrency(
+                                  (informe.rental_intermediation ?? 0) + (informe.sale_intermediation ?? 0),
+                                )}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">{formatCurrency(informe.total_intermediation ?? 0)}</span>
+                            )}
                           </td>
                           <td className="py-2.5 pr-4 text-right font-medium">{formatCurrency(informe.total_net ?? 0)}</td>
                           <td className="py-2.5 pr-4">

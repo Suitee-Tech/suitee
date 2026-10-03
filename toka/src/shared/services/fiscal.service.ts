@@ -39,6 +39,20 @@ export interface InformeDTO {
   // informes gerados antes de a linha existir.
   total_intermediation: number;
   total_net: number;
+  /**
+   * Separação por fluxo (T-06): locação é renda tributável do proprietário;
+   * venda é repasse de capital, e a comissão de intermediação de venda é
+   * receita da imobiliária retida do repasse.
+   */
+  rental_gross?: number;
+  rental_admin_fee?: number;
+  rental_intermediation?: number;
+  rental_net?: number;
+  rental_count?: number;
+  sale_gross?: number;
+  sale_intermediation?: number;
+  sale_net?: number;
+  sale_count?: number;
   status: InformeStatus;
   pdf_url?: string;
   generated_at?: string;

@@ -579,6 +579,55 @@ func TestBuildDimobFile_WarningsForMissingContractInfo(t *testing.T) {
 // Regressão do informe sem proprietário: informes gravados com nome vazio
 // (leitura interna do lead devolvia 404 sob RLS) são preenchidos na leitura
 // pelo CRM e persistidos.
+// T-06: a geração separa locação de venda e expõe a comissão de
+// intermediação de venda (que vem da receita da agência no negócio, já que o
+// campo de intermediação do detalhamento é zerado em vendas).
+func TestGenerateInformes_SeparatesRentalAndSale(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
+	repo := &fiscalRepoStub{}
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-03": {
+			{
+				ContractID: "ctr-rent", OwnerID: "lead-customer", PropertyID: "prop-1",
+				SettlementType: "rent", GrossRent: 2800, AdminFeeAmount: 280, NetAmount: 2158.72,
+				EconomicBreakdown: &transfer.EconomicBreakdown{Flow: "rent", IntermediationRevenueCents: 36128},
+			},
+			{
+				ContractID: "ctr-sale", OwnerID: "lead-customer", PropertyID: "prop-1",
+				SettlementType: "sale", GrossRent: 1400000, NetAmount: 1316000,
+				EconomicBreakdown: &transfer.EconomicBreakdown{Flow: "sale", AgencyRevenueCents: 8400000},
+			},
+		},
+	}}
+	svc := env.service(repo, transfers)
+
+	informes, err := svc.GenerateInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("GenerateInformes: %v", err)
+	}
+	if len(informes) != 1 {
+		t.Fatalf("esperava 1 informe, veio %d", len(informes))
+	}
+	inf := informes[0]
+	if inf.RentalGross != 2800 || inf.RentalAdminFee != 280 || inf.RentalNet != 2158.72 || inf.RentalCount != 1 {
+		t.Errorf("bloco de locação incorreto: %+v", inf)
+	}
+	if inf.RentalIntermediation != 361.28 {
+		t.Errorf("intermediação de locação = %v, esperado 361.28", inf.RentalIntermediation)
+	}
+	if inf.SaleGross != 1400000 || inf.SaleNet != 1316000 || inf.SaleCount != 1 {
+		t.Errorf("bloco de venda incorreto: %+v", inf)
+	}
+	if inf.SaleIntermediation != 84000 {
+		t.Errorf("intermediação de venda = %v, esperado 84000", inf.SaleIntermediation)
+	}
+	// Totais continuam sendo a soma dos fluxos.
+	if inf.TotalGross != 1402800 || inf.TotalNet != 1318158.72 {
+		t.Errorf("totais = %v/%v", inf.TotalGross, inf.TotalNet)
+	}
+}
+
 func TestListInformes_BackfillsMissingOwnerName(t *testing.T) {
 	env := newDimobEnv(t)
 	defer env.Close()

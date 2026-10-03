@@ -167,6 +167,11 @@ export function PortalInformeRendimentos() {
   );
 }
 
+/** Informes gerados antes da separação por fluxo (T-06) caem nos totais legados. */
+function hasFlowBreakdown(informe: PortalInforme): boolean {
+  return (informe.rental_count ?? 0) > 0 || (informe.sale_count ?? 0) > 0;
+}
+
 interface InformeCardProps {
   informe: PortalInforme;
   downloading: boolean;
@@ -198,16 +203,50 @@ function InformeCard({ informe, downloading, onDownload }: InformeCardProps) {
       <p className="text-[24px] font-bold text-foreground">{formatCurrencyBRL(informe.total_net)}</p>
       <p className="text-caption text-muted-foreground mb-3">Valor líquido repassado no ano</p>
 
-      <dl className="grid grid-cols-2 gap-2 text-caption mb-4">
-        <dt className="text-muted-foreground">Aluguel bruto</dt>
-        <dd className="text-right font-medium tabular-nums text-foreground">{formatCurrencyBRL(informe.total_gross)}</dd>
-        <dt className="text-muted-foreground">Taxa de administração</dt>
-        <dd className="text-right font-medium tabular-nums text-foreground">{formatCurrencyBRL(informe.total_admin_fee)}</dd>
-        {/* T-05: linha de intermediação imobiliária — explica o repasse menor
-            que o bruto junto com a taxa de administração. */}
-        <dt className="text-muted-foreground">Intermediação imobiliária</dt>
-        <dd className="text-right font-medium tabular-nums text-foreground">{formatCurrencyBRL(informe.total_intermediation)}</dd>
-      </dl>
+      {/* T-06: locação (renda tributável) e venda (repasse de capital) são
+          apresentadas separadas — somar as duas num "aluguel bruto" fazia um
+          repasse de venda de milhões parecer rendimento de aluguel. */}
+      {hasFlowBreakdown(informe) ? (
+        <dl className="grid grid-cols-2 gap-2 text-caption mb-4">
+          <dt className="col-span-2 font-semibold text-foreground">Locação</dt>
+          <dt className="text-muted-foreground">Aluguel bruto</dt>
+          <dd className="text-right font-medium tabular-nums text-foreground">
+            {formatCurrencyBRL(informe.rental_gross ?? 0)}
+          </dd>
+          <dt className="text-muted-foreground">Taxa de administração</dt>
+          <dd className="text-right font-medium tabular-nums text-foreground">
+            {formatCurrencyBRL(informe.rental_admin_fee ?? 0)}
+          </dd>
+          <dt className="text-muted-foreground">Intermediação de locação</dt>
+          <dd className="text-right font-medium tabular-nums text-foreground">
+            {formatCurrencyBRL(informe.rental_intermediation ?? 0)}
+          </dd>
+          {(informe.sale_count ?? 0) > 0 && (
+            <>
+              <dt className="col-span-2 mt-1 font-semibold text-foreground">Vendas do ano</dt>
+              <dt className="text-muted-foreground">Valor das vendas</dt>
+              <dd className="text-right font-medium tabular-nums text-foreground">
+                {formatCurrencyBRL(informe.sale_gross ?? 0)}
+              </dd>
+              <dt className="text-muted-foreground">Comissão de intermediação</dt>
+              <dd className="text-right font-medium tabular-nums text-foreground">
+                {formatCurrencyBRL(informe.sale_intermediation ?? 0)}
+              </dd>
+            </>
+          )}
+        </dl>
+      ) : (
+        <dl className="grid grid-cols-2 gap-2 text-caption mb-4">
+          <dt className="text-muted-foreground">Aluguel bruto</dt>
+          <dd className="text-right font-medium tabular-nums text-foreground">{formatCurrencyBRL(informe.total_gross)}</dd>
+          <dt className="text-muted-foreground">Taxa de administração</dt>
+          <dd className="text-right font-medium tabular-nums text-foreground">{formatCurrencyBRL(informe.total_admin_fee)}</dd>
+          {/* T-05: linha de intermediação imobiliária — explica o repasse menor
+              que o bruto junto com a taxa de administração. */}
+          <dt className="text-muted-foreground">Intermediação imobiliária</dt>
+          <dd className="text-right font-medium tabular-nums text-foreground">{formatCurrencyBRL(informe.total_intermediation)}</dd>
+        </dl>
+      )}
 
       <button
         onClick={onDownload}

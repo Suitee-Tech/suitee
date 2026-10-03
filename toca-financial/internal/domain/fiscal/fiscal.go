@@ -115,12 +115,31 @@ type Informe struct {
 	// TotalIntermediation soma a intermediação imobiliária retida dos
 	// repasses do ano (T-05): é a linha que explica o repasse menor do que o
 	// bruto, junto com a taxa de administração.
-	TotalIntermediation float64       `json:"total_intermediation" bson:"total_intermediation"`
-	TotalNet            float64       `json:"total_net" bson:"total_net"`
-	Status              InformeStatus `json:"status" bson:"status"`
-	PDFURL              string        `json:"pdf_url,omitempty" bson:"pdf_url,omitempty"`
-	GeneratedAt         *time.Time    `json:"generated_at,omitempty" bson:"generated_at,omitempty"`
-	CreatedAt           time.Time     `json:"created_at" bson:"created_at"`
+	TotalIntermediation float64 `json:"total_intermediation" bson:"total_intermediation"`
+	TotalNet            float64 `json:"total_net" bson:"total_net"`
+
+	// Separação por fluxo (T-06). Locação gera renda tributável do
+	// proprietário (carnê-leão/ajuste anual); venda gera ganho de capital
+	// (GCAP) e a comissão de intermediação retida da imobiliária. Somar os
+	// dois num único "rendimento bruto" superestima a renda — ex.: um repasse
+	// de venda de R$ 1,4 mi aparecia como rendimento de locação.
+	RentalGross          float64 `json:"rental_gross" bson:"rental_gross"`
+	RentalAdminFee       float64 `json:"rental_admin_fee" bson:"rental_admin_fee"`
+	RentalIntermediation float64 `json:"rental_intermediation" bson:"rental_intermediation"`
+	RentalNet            float64 `json:"rental_net" bson:"rental_net"`
+	RentalCount          int     `json:"rental_count" bson:"rental_count"`
+
+	// SaleGross é o valor das vendas do ano; SaleIntermediation é a comissão
+	// de intermediação de venda retida (receita da imobiliária, não renda do
+	// proprietário); SaleNet é o repasse líquido das vendas.
+	SaleGross          float64       `json:"sale_gross" bson:"sale_gross"`
+	SaleIntermediation float64       `json:"sale_intermediation" bson:"sale_intermediation"`
+	SaleNet            float64       `json:"sale_net" bson:"sale_net"`
+	SaleCount          int           `json:"sale_count" bson:"sale_count"`
+	Status             InformeStatus `json:"status" bson:"status"`
+	PDFURL             string        `json:"pdf_url,omitempty" bson:"pdf_url,omitempty"`
+	GeneratedAt        *time.Time    `json:"generated_at,omitempty" bson:"generated_at,omitempty"`
+	CreatedAt          time.Time     `json:"created_at" bson:"created_at"`
 }
 
 func NewInforme(tenantID string, year int, ownerID, ownerName string, totalGross, totalAdminFee, totalIntermediation, totalNet float64) *Informe {
