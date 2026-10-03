@@ -3,7 +3,7 @@
 > Gerado por `node scripts/docs/check-docs.mjs --write`. Não editar manualmente.
 > Os paths são os literais registrados no arquivo; prefixos de grupos Gin devem ser lidos no router indicado.
 
-- Rotas declaradas: **632**
+- Rotas declaradas: **633**
 - Publishers/subscribers declarados: **150**
 
 ## Rotas HTTP
@@ -594,6 +594,7 @@
 | POST | `/register` | [toca-auth/internal/api/v1/routes/routes.go:162](../../../toca-auth/internal/api/v1/routes/routes.go#L162) |
 | GET | `/rentals` | [toca-financial/internal/handlers/router.go:361](../../../toca-financial/internal/handlers/router.go#L361) |
 | GET | `/reports` | [toca-financial/internal/handlers/router.go:684](../../../toca-financial/internal/handlers/router.go#L684) |
+| DELETE | `/reports/:id` | [toca-financial/internal/handlers/router.go:686](../../../toca-financial/internal/handlers/router.go#L686) |
 | GET | `/reports/:id/download` | [toca-financial/internal/handlers/router.go:685](../../../toca-financial/internal/handlers/router.go#L685) |
 | POST | `/reset-password` | [toca-auth/internal/api/v1/routes/routes.go:175](../../../toca-auth/internal/api/v1/routes/routes.go#L175) |
 | GET | `/rotations` | [toca-signature/internal/api/v1/routes/routes.go:162](../../../toca-signature/internal/api/v1/routes/routes.go#L162) |
