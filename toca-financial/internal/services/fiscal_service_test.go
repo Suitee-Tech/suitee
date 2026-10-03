@@ -26,6 +26,7 @@ type fiscalRepoStub struct {
 	listNfseStatus     string
 	listNfseMonth      string
 	reportByID         *fiscal.ReportHistory
+	savedReport        *fiscal.ReportHistory
 	reportLookupTenant string
 	reportLookupID     string
 
@@ -105,7 +106,10 @@ func (f *fiscalRepoStub) GetCalendar(ctx context.Context, tenantID string, year 
 func (f *fiscalRepoStub) AddReportHistory(ctx context.Context, h *fiscal.ReportHistory) error {
 	return nil
 }
-func (f *fiscalRepoStub) SaveReport(ctx context.Context, h *fiscal.ReportHistory) error { return nil }
+func (f *fiscalRepoStub) SaveReport(ctx context.Context, h *fiscal.ReportHistory) error {
+	f.savedReport = h
+	return nil
+}
 func (f *fiscalRepoStub) ListReportHistory(ctx context.Context, tenantID string, limit, offset int64) ([]*fiscal.ReportHistory, int64, error) {
 	return nil, 0, nil
 }
@@ -697,5 +701,36 @@ func TestIssueNfse_ProviderFailureMarksErrorAndWrapsTypedError(t *testing.T) {
 	}
 	if repo.savedNfse == nil || repo.savedNfse.Status != fiscal.NfseStatusError {
 		t.Fatal("estado ERROR não foi persistido")
+	}
+}
+
+func TestGenerateDimob_HistoryCarriesFileURL(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	svc := NewFiscalService(repo).WithTransferLister(&transferListerStub{})
+
+	if _, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "12345678000199", "Imobiliária Teste"); err != nil {
+		t.Fatalf("GenerateDimob: %v", err)
+	}
+	if repo.savedReport == nil {
+		t.Fatal("histórico do relatório não foi salvo")
+	}
+	if repo.savedReport.FileURL != "/api/v1/fiscal/dimob/2025/file" {
+		t.Fatalf("file_url = %q, want /api/v1/fiscal/dimob/2025/file", repo.savedReport.FileURL)
+	}
+}
+
+func TestIssueNfse_HistoryCarriesDanfeURL(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	svc := NewFiscalService(repo).WithNfseProvider(providers.NewSandboxNfseProvider())
+
+	got, err := svc.IssueNfse(context.Background(), "tenant-1", "2026-07", "recipient-1", 100, "Intermediação")
+	if err != nil {
+		t.Fatalf("IssueNfse: %v", err)
+	}
+	if repo.savedReport == nil {
+		t.Fatal("histórico da NFS-e não foi salvo")
+	}
+	if repo.savedReport.FileURL != got.PDFURL || repo.savedReport.FileURL == "" {
+		t.Fatalf("file_url do histórico = %q, danfe da nota = %q", repo.savedReport.FileURL, got.PDFURL)
 	}
 }

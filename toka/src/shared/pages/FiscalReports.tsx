@@ -148,25 +148,14 @@ export function FiscalReports() {
       window.open(toGatewayUrl(report.file_url), "_blank");
       return;
     }
-    try {
-      const blob = (await fiscalService.downloadReport(report.id)) as Blob;
-      // Este endpoint é um download: quando o arquivo não existe, a API (ou um
-      // proxy) pode responder JSON/HTML. Salvar isso como "relatório" fazia o
-      // browser baixar um .txt — melhor avisar que o arquivo não está pronto.
-      const type = (blob?.type || "").toLowerCase();
-      if (!blob || blob.size === 0 || type.includes("json") || type.includes("html") || type.includes("text/plain")) {
-        toast.error("O arquivo deste relatório ainda não foi gerado.");
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = report.name;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      toast.error("Erro ao baixar relatório.");
+    // Sem file_url o backend responderia 409 (nenhum arquivo gerado para
+    // este registro) — não vale a chamada. O INFORME não tem arquivo único:
+    // cada proprietário tem o próprio PDF na lista de informes (portal).
+    if (report.type === "INFORME") {
+      toast.info("Cada informe tem o próprio PDF: baixe na lista de informes do proprietário.");
+      return;
     }
+    toast.error("O arquivo deste relatório ainda não foi gerado.");
   };
 
   const hasDueSoonDeadline = deadlines.some(
@@ -458,8 +447,13 @@ export function FiscalReports() {
                             variant="ghost"
                             size="icon"
                             onClick={() => handleDownloadReport(item)}
-                            className="size-9 hover:bg-primary-50 hover:text-primary-600"
-                            title="Baixar arquivo"
+                            disabled={!item.file_url}
+                            className="size-9 hover:bg-primary-50 hover:text-primary-600 disabled:opacity-40"
+                            title={item.file_url
+                              ? "Baixar arquivo"
+                              : item.type === "INFORME"
+                                ? "O PDF de cada informe fica na lista de informes do proprietário"
+                                : "Arquivo ainda não gerado"}
                           >
                             <Download className="w-4 h-4" />
                           </Button>
