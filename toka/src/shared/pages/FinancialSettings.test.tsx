@@ -15,7 +15,8 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 const settings: TenantFinancialSettings = {
   tenant_id: 'tenant-1', default_late_fee_pct: 2, default_monthly_interest_pct: 1,
   default_due_day: 10, default_commission_pct_rent: 100, default_commission_pct_sale: 6,
-  default_currency: 'BRL', payout_proof_required: true, admin_fee_pct: 10, updated_at: '',
+  default_currency: 'BRL', payout_proof_required: true, admin_fee_pct: 10,
+  default_lease_term_months: 30, updated_at: '',
 };
 
 function Location() {
@@ -79,5 +80,28 @@ describe('FinancialSettings navigation', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Salvar alterações' })).toBeEnabled());
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(tenantFinancialSettingsService.get).toHaveBeenCalledTimes(2);
+  });
+});
+
+/**
+ * O prazo padrão da locação é configurável por imobiliária (Padrões) e alimenta
+ * a sugestão do plano pré-contrato — que calcula o término e o residual do
+ * último aluguel a partir dele.
+ */
+describe('FinancialSettings — prazo padrão da locação', () => {
+  it('mostra o prazo padrão vindo das configurações e salva o valor editado', async () => {
+    const user = userEvent.setup();
+    const update = vi.mocked(tenantFinancialSettingsService.update).mockResolvedValue({ ...settings, default_lease_term_months: 24 });
+    renderSettings();
+
+    const term = await screen.findByLabelText(/Prazo padrão da locação/i);
+    expect(term).toHaveValue(30);
+
+    await user.clear(term);
+    await user.type(term, '24');
+    await user.click(screen.getByRole('button', { name: 'Salvar alterações' }));
+
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][0]).toMatchObject({ default_lease_term_months: 24 });
   });
 });

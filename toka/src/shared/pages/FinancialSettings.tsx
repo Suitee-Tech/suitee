@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Loader2, Save, Percent, Calendar, DollarSign, FileCheck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -113,6 +113,7 @@ export default function FinancialSettings() {
           default_currency: settings.default_currency,
           payout_proof_required: settings.payout_proof_required,
           admin_fee_pct: settings.admin_fee_pct,
+          default_lease_term_months: settings.default_lease_term_months,
         });
         setSettings(updated);
         toast.success('Configurações salvas');
@@ -215,6 +216,16 @@ export default function FinancialSettings() {
               value={settings.admin_fee_pct}
               onChange={(v) => updateField('admin_fee_pct', v)}
               help="Retida mensalmente antes do repasse ao proprietário"
+            />
+            <NumberField
+              label="Prazo padrão da locação (meses)"
+              icon={<Calendar className="w-4 h-4" />}
+              value={settings.default_lease_term_months}
+              onChange={(v) => updateField('default_lease_term_months', v)}
+              help="Sugerido no plano pré-contrato; calcula o término e o residual do último aluguel"
+              max={120}
+              min={1}
+              step={1}
             />
           </div>
         </Card>
@@ -343,6 +354,7 @@ function NumberField({
   onChange,
   help,
   max = 100,
+  min = 0,
   step = 0.1,
 }: {
   label: string;
@@ -351,17 +363,22 @@ function NumberField({
   onChange: (v: number) => void;
   help?: string;
   max?: number;
+  min?: number;
   step?: number;
 }) {
+  // htmlFor/id: sem a associação o leitor de tela lê o campo sem nome — e o
+  // teste não consegue mirar o input pelo rótulo.
+  const inputId = useId();
   return (
     <div>
-      <label className="flex items-center gap-2 text-sm font-medium mb-1">
+      <label htmlFor={inputId} className="flex items-center gap-2 text-sm font-medium mb-1">
         {icon}
         {label}
       </label>
       <input
+        id={inputId}
         type="number"
-        min={0}
+        min={min}
         max={max}
         step={step}
         value={value}
