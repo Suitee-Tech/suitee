@@ -8,6 +8,7 @@ import (
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
 )
 
 // fiscalRepoStub é um FiscalRepository de teste. GetDimobByYear devolve um
@@ -650,5 +651,51 @@ func TestGenerateInformes_IntermediationWithoutBreakdownIsZero(t *testing.T) {
 	}
 	if informes[0].TotalIntermediation != 0 {
 		t.Errorf("sem breakdown a intermediação deveria ser 0, veio %v", informes[0].TotalIntermediation)
+	}
+}
+
+func TestIssueNfse_WithSandboxProviderFillsAuthorityReceipt(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	svc := NewFiscalService(repo).WithNfseProvider(providers.NewSandboxNfseProvider())
+
+	got, err := svc.IssueNfse(
+		context.Background(), "tenant-1", "2026-07", "recipient-1", 1250.50,
+		"Intermediação imobiliária",
+	)
+	if err != nil {
+		t.Fatalf("IssueNfse: %v", err)
+	}
+	if repo.createdNfse == nil || repo.savedNfse == nil {
+		t.Fatal("fluxo com provedor deve criar (rascunho) e salvar (recibo)")
+	}
+	if got.Status != fiscal.NfseStatusIssued {
+		t.Fatalf("status = %q, want ISSUED", got.Status)
+	}
+	if got.Number == "" || got.PDFURL == "" || got.XMLURL == "" {
+		t.Fatalf("recibo de autoridade não preenchido: %+v", got)
+	}
+}
+
+func TestIssueNfse_ProviderFailureMarksErrorAndWrapsTypedError(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	sandbox := providers.NewSandboxNfseProvider()
+	sandbox.FailWith = providers.ErrNfseProviderUnavailable
+	svc := NewFiscalService(repo).WithNfseProvider(sandbox)
+
+	got, err := svc.IssueNfse(
+		context.Background(), "tenant-1", "2026-07", "recipient-1", 100,
+		"Intermediação",
+	)
+	if err == nil {
+		t.Fatal("esperava erro do provedor")
+	}
+	if !errors.Is(err, providers.ErrNfseProviderUnavailable) {
+		t.Fatalf("err = %v, want wrap de ErrNfseProviderUnavailable", err)
+	}
+	if got == nil || got.Status != fiscal.NfseStatusError {
+		t.Fatalf("nota deveria ficar ERROR, veio %+v", got)
+	}
+	if repo.savedNfse == nil || repo.savedNfse.Status != fiscal.NfseStatusError {
+		t.Fatal("estado ERROR não foi persistido")
 	}
 }
