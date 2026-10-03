@@ -1,7 +1,7 @@
 # Testes e Validação na Suitee Platform
 
-**Estado revalidado em 29/07/2026:** a rodada consolidada dos 14 módulos Go
-passou em testes e lint; 70 arquivos e 497 testes Vitest passam, assim como
+**Estado revalidado em 03/10/2026:** a rodada consolidada dos 14 módulos Go
+passou em testes e lint; **237 arquivos e 1.749 testes Vitest** passam, assim como
 typecheck, fronteiras de features, build Vite e budget do bundle. O checker de
 RLS passa sobre 61 migrations: 62 tabelas multi-tenant cobertas, duas exceções
 service-only e uma tabela removida.

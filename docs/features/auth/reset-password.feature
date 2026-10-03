@@ -27,6 +27,14 @@ Quando `getRecoverySessionFromUrl()` retorna `{ accessToken, refreshToken }`
 Então `validToken = true`
 E posso prosseguir com o formulário
 
+@verificar @backend
+Cenário: A troca de senha é mediada pelo backend (sem Supabase no navegador)
+Dado que o formulário é enviado com o par access/refresh do hash
+Quando `resetPasswordWithRecoverySession(accessToken, refreshToken, novaSenha)` executa
+Então a aplicação chama `POST /auth/reset-password` com `{ access_token, refresh_token, new_password }`
+E o backend valida o par no provedor, grava a senha pela API admin e revoga as sessões antigas
+E o navegador não envia nenhuma chamada ao Supabase (não há supabase-js no bundle)
+
 @verificar @token-invalido
 Cenário: Token inválido ou expirado exibe tela de erro
 Dado que `validToken = false`

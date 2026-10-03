@@ -15,7 +15,7 @@ O fluxo é:
 2. adquirir `.deploy/<ambiente>/pipeline.lock`, exportar o commit com `git archive`, enviar para um diretório `incoming` único e publicar atomicamente o snapshot write-once `.deploy/sources/<sha>`; um replay compara integralmente paths, tipos, modes e conteúdo SHA-256 antes de reutilizar uma source existente;
 3. executar desse snapshot, adquirir `.deploy/<ambiente>/deploy.lock`, rejeitar env symlink/permissivo/owner divergente e copiar o arquivo para um temporário `0600`; dotenv é dado literal e a mesma cópia alimenta Compose, gate e rollback automático;
 4. validar Compose; gerar o manifesto SHA-256; comparar tanto `supabase_migrations.schema_migrations` quanto `ops.deployment_migration_checksums`; exigir histórico forward-only e executar dry-run;
-5. derivar os serviços do Compose, construir as 15 imagens próprias, baixar infraestrutura e congelar todos os image IDs em `local-images.tsv`; validar manifesto, disponibilidade e rollback da `current-sha` antes de SQL;
+5. derivar os serviços do Compose, construir as imagens próprias (15 de aplicação), baixar infraestrutura e congelar todos os image IDs em `local-images.tsv`; validar manifesto, disponibilidade e rollback da `current-sha` antes de SQL;
 6. adquirir o advisory lock compartilhado, validar também o ID do container holder, persistir `apply-intent.sha256`, aplicar apenas migrations aprovadas e registrar checksums; após crash parcial, aceitar somente o prefixo ordenado das pendências;
 7. registrar a SHA como `pending`, preservar a última SHA verificada e aplicar todas as imagens dessa SHA;
 8. aguardar containers em `running` e healthchecks em `healthy`, então testar externamente gateway, core via gateway e frontend;

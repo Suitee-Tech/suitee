@@ -18,6 +18,13 @@ costura CRM, imóveis, contratos e financeiro.
 - `deals:read`, `deals:write`, `deals:delete`, `deals:approve`.
 - `system:view_audit_trail` para histórico.
 - `contracts:write` quando o deal aciona criação de contrato.
+- **Acesso financeiro na aba Assinatura**: o painel "Plano financeiro antes do
+  contrato" é exibido para quem tem `finance:read` **ou** `charges:write`
+  (Operações configura recebimento). Sem nenhum dos dois — ex.: corretor — o
+  painel vira o estado "Plano financeiro restrito", explicando que a minuta
+  depende do plano-base concluído pela área financeira e a quem pedir a
+  permissão; nenhuma consulta financeira é disparada e o botão de minuta aponta
+  quem resolve.
 
 ## Integrações relevantes
 
