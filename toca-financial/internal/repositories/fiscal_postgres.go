@@ -323,36 +323,52 @@ func (r *fiscalPostgresRepository) SaveReport(ctx context.Context, h *fiscal.Rep
 	return r.AddReportHistory(ctx, h)
 }
 
-func (r *fiscalPostgresRepository) ListReportHistory(ctx context.Context, tenantID string, limit, offset int64) ([]*fiscal.ReportHistory, int64, error) {
+func (r *fiscalPostgresRepository) ListReportHistory(ctx context.Context, tenantID string, filter fiscal.ReportHistoryFilter) ([]*fiscal.ReportHistory, int64, error) {
+	limit := filter.Limit
 	if limit <= 0 {
 		limit = 10
 	}
+	offset := filter.Offset
 	if offset < 0 {
 		offset = 0
+	}
+
+	// Filtros opcionais: tipo (DIMOB/NFSE/INFORME) e ano-calendário —
+	// o ano é derivado do nome do relatório ("DIMOB 2025"), que é o
+	// contrato atual da tabela; o filtro por created_at cobriria relatórios
+	// de outro tipo com a mesma data.
+	where := `tenant_id = $1 AND deleted_at IS NULL`
+	args := []any{tenantID}
+	if filter.Type != "" {
+		args = append(args, filter.Type)
+		where += fmt.Sprintf(" AND metadata->>'type' = $%d", len(args))
+	}
+	if filter.Year > 0 {
+		args = append(args, fmt.Sprintf("%%%d", filter.Year))
+		where += fmt.Sprintf(" AND metadata->>'name' LIKE $%d", len(args))
 	}
 
 	var total int64
 	if err := r.db.QueryRowContext(ctx, `
 		SELECT COUNT(1)
 		FROM financial.report_history
-		WHERE tenant_id = $1 AND deleted_at IS NULL
-	`, tenantID).Scan(&total); err != nil {
+		WHERE `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
+	args = append(args, limit, offset)
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT metadata
 		FROM financial.report_history
-		WHERE tenant_id = $1 AND deleted_at IS NULL
+		WHERE `+where+`
 		ORDER BY created_at DESC
-		LIMIT $2 OFFSET $3
-	`, tenantID, limit, offset)
+		LIMIT $`+fmt.Sprintf("%d", len(args)-1)+` OFFSET $`+fmt.Sprintf("%d", len(args)), args...)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer rows.Close()
 
-	out := make([]*fiscal.ReportHistory, 0)
+	var reports []*fiscal.ReportHistory
 	for rows.Next() {
 		var metadata []byte
 		if err := rows.Scan(&metadata); err != nil {
@@ -362,13 +378,27 @@ func (r *fiscalPostgresRepository) ListReportHistory(ctx context.Context, tenant
 		if err := json.Unmarshal(metadata, &h); err != nil {
 			return nil, 0, err
 		}
-		out = append(out, &h)
+		reports = append(reports, &h)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
+	return reports, total, rows.Err()
+}
 
-	return out, total, nil
+// ArchiveReport faz o soft delete do registro do histórico (deleted_at):
+// o arquivo gerado deixa de aparecer na listagem, mas a linha permanece
+// para auditoria.
+func (r *fiscalPostgresRepository) ArchiveReport(ctx context.Context, tenantID, id string) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE financial.report_history
+		SET deleted_at = NOW(), updated_at = NOW()
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+	`, id, tenantID)
+	if err != nil {
+		return err
+	}
+	if rows, err := res.RowsAffected(); err == nil && rows == 0 {
+		return fmt.Errorf("report not found")
+	}
+	return nil
 }
 
 func (r *fiscalPostgresRepository) GetReportByID(ctx context.Context, tenantID, id string) (*fiscal.ReportHistory, error) {

@@ -105,13 +105,13 @@ const (
 )
 
 type Informe struct {
-	ID            string        `json:"id" bson:"_id"`
-	TenantID      string        `json:"tenant_id" bson:"tenant_id"`
-	Year          int           `json:"year" bson:"year"`
-	OwnerID       string        `json:"owner_id" bson:"owner_id"`
-	OwnerName     string        `json:"owner_name" bson:"owner_name"`
-	TotalGross    float64       `json:"total_gross" bson:"total_gross"`
-	TotalAdminFee float64       `json:"total_admin_fee" bson:"total_admin_fee"`
+	ID            string  `json:"id" bson:"_id"`
+	TenantID      string  `json:"tenant_id" bson:"tenant_id"`
+	Year          int     `json:"year" bson:"year"`
+	OwnerID       string  `json:"owner_id" bson:"owner_id"`
+	OwnerName     string  `json:"owner_name" bson:"owner_name"`
+	TotalGross    float64 `json:"total_gross" bson:"total_gross"`
+	TotalAdminFee float64 `json:"total_admin_fee" bson:"total_admin_fee"`
 	// TotalIntermediation soma a intermediação imobiliária retida dos
 	// repasses do ano (T-05): é a linha que explica o repasse menor do que o
 	// bruto, junto com a taxa de administração.
@@ -168,6 +168,15 @@ const (
 	ReportHistoryStatusReady ReportHistoryStatus = "READY"
 	ReportHistoryStatusError ReportHistoryStatus = "ERROR"
 )
+
+// ReportHistoryFilter filtra a listagem do histórico de relatórios:
+// tipo (DIMOB/NFSE/INFORME), ano-calendário do relatório e paginação.
+type ReportHistoryFilter struct {
+	Type   string
+	Year   int
+	Limit  int64
+	Offset int64
+}
 
 type ReportHistory struct {
 	ID          string              `json:"id" bson:"_id"`
