@@ -538,6 +538,18 @@ create_synthetic_env() {
 
 check_compose_structure() {
   local checked_environment
+  local unpinned_image
+
+  # P1-16: imagem de infraestrutura (não-ghcr) precisa de digest — tags
+  # flutuantes (latest, minor) mudam de bits entre ambientes. As imagens
+  # ghcr.io/... são buildadas pela release com o próprio freeze de digest.
+  while IFS= read -r unpinned_image; do
+    [[ -n "$unpinned_image" ]] || continue
+    die "imagem de infraestrutura sem digest (P1-16): $unpinned_image"
+  done < <(grep -hE '^\s+image:\s+' \
+    docker-compose.yml docker-compose.test.yml docker-compose.prod.yml 2>/dev/null \
+    | sed -E 's/^\s*image:\s*//' \
+    | grep -vE 'ghcr\.io|@sha256:' || true)
 
   require_command docker
   for checked_environment in local test beta prod; do
@@ -553,7 +565,7 @@ check_compose_structure() {
     active_temp_env=""
     active_temp_vars=""
   done
-  printf '[stack] Compose válido em local, test, beta e prod\n'
+  printf '[stack] Compose válido em local, test, beta e prod (imagens de infra com digest)\n'
 }
 
 check_shell_syntax() {
