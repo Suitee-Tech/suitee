@@ -23,7 +23,10 @@ type Topic struct {
 	Summary string
 	Tags    []string
 	Roles   []string
-	Body    string // markdown sem frontmatter
+	Body    string // markdown sem frontmatter, com links já reescritos
+	// Plain é o mesmo conteúdo sem marcação: indexa a busca e alimenta o
+	// preview dos resultados (sem `##`, `**`, tabelas ou links crus).
+	Plain string
 }
 
 // SearchHit é um resultado de busca.
@@ -188,6 +191,7 @@ func Load(dir string) (*Corpus, error) {
 			t.Roles = splitList(meta["roles"])
 		}
 		t.Body = rewriteTopicLinks(body, fileToID)
+		t.Plain = markdownToPlainText(t.Body)
 		corpus.Topics = append(corpus.Topics, *t)
 		corpus.byID[t.ID] = len(corpus.Topics) - 1
 	}
@@ -198,6 +202,39 @@ func Load(dir string) (*Corpus, error) {
 }
 
 var mdLinkRe = regexp.MustCompile(`\]\(([^)\s]+?\.md)(#[^)\s]*)?\)`)
+
+var mdNoiseRes = []*regexp.Regexp{
+	regexp.MustCompile("(?s)```.*?```"),                 // blocos de código
+	regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`),          // imagens
+	regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`),         // links -> texto
+	regexp.MustCompile(`(?m)^\s{0,3}#{1,6}\s+`),         // títulos
+	regexp.MustCompile(`(?m)^\s{0,3}>\s?`),              // citações
+	regexp.MustCompile(`(?m)^\s*[-*+]\s+`),              // listas
+	regexp.MustCompile(`(?m)^\s*\d+\.\s+`),              // listas numeradas
+	regexp.MustCompile(`(?m)^\s*\|?[\s:|-]{3,}\|?\s*$`), // separador de tabela
+	regexp.MustCompile(`\|`),                            // colunas de tabela
+	regexp.MustCompile("`([^`]+)`"),                     // código inline
+	regexp.MustCompile(`\*\*([^*]+)\*\*`),               // negrito
+	regexp.MustCompile(`\*([^*]+)\*`),                   // itálico
+	regexp.MustCompile(`__([^_]+)__`),                   // negrito alternativo
+	// RE2 (Go) não tem backreference: alterna os três marcadores de régua.
+	regexp.MustCompile(`(?m)^\s*(?:-{3,}|\*{3,}|_{3,})\s*$`), // régua horizontal
+}
+
+var mdLinkTextRe = regexp.MustCompile(`\[([^\]]+)\]\([^)]*\)`)
+
+// markdownToPlainText remove a marcação do tópico para o preview da busca.
+func markdownToPlainText(markdown string) string {
+	out := markdown
+	// Links primeiro: preserva o texto visível ([texto](url) -> texto).
+	out = mdLinkTextRe.ReplaceAllString(out, "$1")
+	out = mdNoiseRes[0].ReplaceAllString(out, " ")
+	for _, re := range mdNoiseRes[1:] {
+		out = re.ReplaceAllString(out, " ")
+	}
+	out = strings.Join(strings.Fields(out), " ")
+	return strings.TrimSpace(out)
+}
 
 // rewriteTopicLinks converte links entre tópicos (`./03-leads.md`,
 // `topicos/03-leads.md`) em `/ajuda?t=<id>`. Links desconhecidos ficam como
@@ -280,7 +317,7 @@ func (c *Corpus) Search(query string, limit int) []SearchHit {
 		score := countTokens(t.Title, terms)*8 +
 			countTokens(strings.Join(t.Tags, " "), terms)*6 +
 			countTokens(t.Summary, terms)*3 +
-			countTokens(t.Body, terms)
+			countTokens(t.Plain, terms)
 		if score <= 0 {
 			continue
 		}
@@ -304,10 +341,14 @@ func (c *Corpus) Search(query string, limit int) []SearchHit {
 	return hits
 }
 
-// excerptFor devolve um trecho do corpo que contenha termos da busca, ou o
-// resumo como fallback.
+// excerptFor devolve um trecho do corpo em texto puro que contenha termos da
+// busca, ou o resumo como fallback.
 func excerptFor(t Topic, terms []string) string {
-	body := normalize(t.Body)
+	plain := t.Plain
+	if plain == "" {
+		plain = markdownToPlainText(t.Body)
+	}
+	body := normalize(plain)
 	best := -1
 	for _, term := range terms {
 		if i := strings.Index(body, term); i >= 0 && (best == -1 || i < best) {
@@ -317,20 +358,17 @@ func excerptFor(t Topic, terms []string) string {
 	if best < 0 {
 		return strings.TrimSpace(t.Summary)
 	}
+	raw := []rune(plain)
 	start := best - 60
 	if start < 0 {
 		start = 0
 	}
 	end := start + 220
-	if end > len(body) {
-		end = len(body)
-	}
-	raw := []rune(t.Body)
-	if start > len(raw) {
-		start = 0
-	}
 	if end > len(raw) {
 		end = len(raw)
+	}
+	if start > len(raw) {
+		start = 0
 	}
 	out := strings.Join(strings.Fields(string(raw[start:end])), " ")
 	if start > 0 {
