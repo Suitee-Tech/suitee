@@ -602,8 +602,10 @@ func (s *FiscalService) BuildDimobFile(ctx context.Context, tenantID string, yea
 // um rótulo amigável (imóvel/contrato) para as mensagens de pendência.
 func (s *FiscalService) enrichRental(ctx context.Context, tenantID, contractID string, agg *dimobRentalAgg, r *dimob.Rental) string {
 	label := "contrato " + contractID
+	var ctr *clients.ContractDTO
 	if s.dealClient != nil {
-		ctr, ctrErr := s.dealClient.GetContract(ctx, tenantID, contractID)
+		var ctrErr error
+		ctr, ctrErr = s.dealClient.GetContract(ctx, tenantID, contractID)
 		if ctrErr != nil {
 			logger.Warn("dimob.enrichment_failed", "event", "dimob.enrichment_failed", "contract_id", contractID, "source", "deal", "error", ctrErr.Error())
 		}
@@ -641,6 +643,9 @@ func (s *FiscalService) enrichRental(ctx context.Context, tenantID, contractID s
 			r.LocadorNome = lead.Name
 		}
 	}
+	// Fallback: signatários do contrato (locador/locatário) quando o CRM
+	// não resolve o lead — garante ao menos o NOME das partes no R02.
+	s.fillPartiesFromSignatories(ctr, r)
 	if s.propertyClient != nil && agg.propertyID != "" {
 		prop, propErr := s.propertyClient.GetProperty(ctx, tenantID, agg.propertyID)
 		if propErr != nil {
@@ -667,6 +672,30 @@ type dimobRentalAgg struct {
 	monthlyCommission [12]float64
 	ownerID           string
 	propertyID        string
+}
+
+// fillPartiesFromSignatories usa os signatários do contrato como fallback
+// para locador/locatário quando o CRM não resolveu os leads: preenche nome e
+// documento pelos papéis "locador"/"proprietario" e "locatario"/"inquilino".
+func (s *FiscalService) fillPartiesFromSignatories(ctr *clients.ContractDTO, r *dimob.Rental) {
+	if ctr == nil {
+		return
+	}
+	for _, sig := range ctr.Signatories {
+		role := strings.ToLower(strings.TrimSpace(sig.Role))
+		switch {
+		case r.LocadorNome == "" && (role == "locador" || role == "proprietario"):
+			r.LocadorNome = sig.Name
+			if r.LocadorDoc == "" {
+				r.LocadorDoc = sig.Documentation
+			}
+		case r.LocatarioNome == "" && (role == "locatario" || role == "inquilino"):
+			r.LocatarioNome = sig.Name
+			if r.LocatarioDoc == "" {
+				r.LocatarioDoc = sig.Documentation
+			}
+		}
+	}
 }
 
 // onlyContractNumber extrai a porção numérica do número do contrato
