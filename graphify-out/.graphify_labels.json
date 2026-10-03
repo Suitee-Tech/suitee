@@ -1426,12 +1426,6 @@
   "1424": "CollectionCreatedEvent",
   "1425": "settingsFailureEvent",
   "1426": "staticCommissionRulesRepo",
-  "1427": "BootstrapAuthSchema",
-  "1428": "repository.go",
-  "1429": "TestResolveServiceURI",
   "1430": "TestSanitizeFilenameBase",
-  "1431": "otel.go",
-  "1432": "transferListerStub",
-  "1433": "TestSanitizarRemoveDocumentoDoContexto",
-  "1434": "fakeRoyaltyLookup"
+  "1433": "TestSanitizarRemoveDocumentoDoContexto"
 }

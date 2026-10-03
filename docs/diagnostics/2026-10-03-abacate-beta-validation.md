@@ -44,6 +44,12 @@ A jornada paga em beta ativou a assinatura pelo webhook real e registrou o pagam
 
 Agora a resposta do cancelamento é a confirmação primária, e a releitura serve apenas de fallback; os testes cobrem leitura defasada, cancelamento realmente ineficaz e assinatura de produção em cliente de sandbox. O motivo local (`requested_by_admin`) também deixa de ser apagado pelo evento do provedor, que vem sem motivo.
 
+## Quarto achado: o evento de teste não traz o período
+
+O primeiro teste grátis em beta não ativou: o webhook respondeu 503 (retentável, pela correção anterior) e o estado ficou pendente. O corpo real de `subscription.trial_started`, capturado em um webhook temporário, mostra duas divergências em relação à documentação: `data.subscription.status` chega como `ACTIVE` (não `TRIALING`) e o payload **não** traz `trialDays` nem `trialEndsAt` — apenas um pagamento de `amount: 0`.
+
+O registro da assinatura, esse sim, responde com `trialDays: 15` e `trialEndsAt` na API de consulta. A ativação do teste passou a exigir esse registro: lê a janela do provedor em vez de confiar no evento, confere ambiente, valor e ciclo, e não registra pagamento (a cobrança do teste é zero). Um payload sem janela de teste é recusado, e o teste cobre evento sem registro, registro sem data e conversão pela primeira cobrança.
+
 ## Limite conhecido desta entrega
 
 Um evento perdido por 4xx não volta: a ativação depende do webhook e não há reconciliação ativa consultando o provedor. Com o conflito agora retentável, a janela de recuperação passa a ser a política de reentrega do provedor. Implementar reconciliação sob demanda (consultar assinatura por `externalId` ao atualizar a página) é o próximo passo natural, mas exige decidir como registrar um pagamento sem o `id` de cobrança do evento — por isso não entrou agora.

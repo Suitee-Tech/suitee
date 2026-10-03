@@ -16985,13 +16985,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service.go": {
-    "mtime": 1791069257.7012653,
-    "ast_hash": "4afbb7f8249b284dcf12bdd97e911022",
+    "mtime": 1791070110.440052,
+    "ast_hash": "15f3340bd280bb3d21b2161af636f5e6",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service_test.go": {
-    "mtime": 1791069300.8488984,
-    "ast_hash": "ed7236f18cb97e99f07bd77fe2bc2cf3",
+    "mtime": 1791070129.4032955,
+    "ast_hash": "dfafaa07cc85f78ddb9f39f760706c4f",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {
@@ -17005,8 +17005,8 @@
     "semantic_hash": ""
   },
   "docs/features/admin/subscription-abacate-beta.md": {
-    "mtime": 1791069550.5961647,
-    "ast_hash": "870e6576aa3a4fe06ad30e5720261e20",
+    "mtime": 1791070151.5173619,
+    "ast_hash": "243bf1ae107ecb04d0e8f84513060383",
     "semantic_hash": ""
   },
   "toca-financial/internal/providers/abacate_subscription_test.go": {
@@ -17015,8 +17015,8 @@
     "semantic_hash": ""
   },
   "docs/diagnostics/2026-10-03-abacate-beta-validation.md": {
-    "mtime": 1791068270.2066636,
-    "ast_hash": "6e0cc0dabb4c28872937b60e907bba98",
+    "mtime": 1791070151.516941,
+    "ast_hash": "f07a81bcc8540fbdd2a860c61442bd79",
     "semantic_hash": ""
   },
   "supabase/migrations/20261003230000_platform_subscription_billing.sql": {
@@ -17032,6 +17032,11 @@
   "toka/src/shared/components/subscription/PlanCard.tsx": {
     "mtime": 1791069436.5801158,
     "ast_hash": "6864ce4f6a83ea0a20979fdb3aea9d4a",
+    "semantic_hash": ""
+  },
+  "toka/.pay-beta.mjs": {
+    "mtime": 1791069954.3943694,
+    "ast_hash": "33a423fa1734dba748e918dea9392151",
     "semantic_hash": ""
   }
 }
