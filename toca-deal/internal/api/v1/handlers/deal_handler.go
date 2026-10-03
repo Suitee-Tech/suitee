@@ -273,16 +273,17 @@ func (h *DealHandler) Create(c *gin.Context) {
 				role = deal.PartyRoleTenant
 			}
 			parties = append(parties, deal.Party{
-				LeadID:    p.LeadID,
-				AccountID: p.AccountID,
-				Name:      p.Name,
-				Email:     p.Email,
-				Phone:     p.Phone,
-				Document:  p.Document,
-				Kind:      p.Kind,
-				Role:      role,
-				SharePct:  p.SharePct,
-				IsPrimary: p.IsPrimary,
+				LeadID:           p.LeadID,
+				AccountID:        p.AccountID,
+				Name:             p.Name,
+				Email:            p.Email,
+				Phone:            p.Phone,
+				Document:         p.Document,
+				Kind:             p.Kind,
+				Role:             role,
+				SharePct:         p.SharePct,
+				IsPrimary:        p.IsPrimary,
+				NoSpouseDeclared: p.NoSpouseDeclared,
 			})
 		}
 		d, err = h.service.CreateWithParties(

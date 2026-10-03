@@ -65,7 +65,13 @@ func (r *roulettePostgresRepository) SetIndexCAS(ctx context.Context, tenantID s
 			return false, fmt.Errorf("invalid stage")
 		}
 		pathKey = fmt.Sprintf("StageLastIndex,%s", stage)
-		exprKey = fmt.Sprintf("metadata#>>'{StageLastIndex,%s}'", stage)
+		// Paridade com currentIndex(): quando o estágio ainda não tem ponteiro,
+		// o valor lido é o LastIndex global — o CAS precisa comparar contra o
+		// MESMO fallback. Antes a comparação olhava só o caminho do estágio
+		// (ausente → -1) e o CAS NUNCA casava num config novo: a atribuição
+		// por estágio entrava em cas_exhausted e o lead ficava sem corretor
+		// (achado do deal/roulette pipeline efêmero, P1-08).
+		exprKey = fmt.Sprintf("COALESCE((metadata#>>'{StageLastIndex,%s}')::int, (metadata->>'LastIndex')::int, -1)", stage)
 	}
 
 	res, err := r.db.ExecContext(ctx, fmt.Sprintf(`
