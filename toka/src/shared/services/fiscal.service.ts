@@ -15,6 +15,12 @@ export interface DimobReportDTO {
   total_rentals: number;
   total_sales: number;
   total_amount: number;
+  /**
+   * Dados da declarante (registro R01) capturados na geração. Sem o CNPJ o
+   * download do arquivo é recusado pela validação do leiaute.
+   */
+  declarante_cnpj?: string;
+  declarante_nome?: string;
   file_url?: string;
   generated_at?: string;
   submitted_at?: string;
@@ -33,6 +39,20 @@ export interface InformeDTO {
   // informes gerados antes de a linha existir.
   total_intermediation: number;
   total_net: number;
+  /**
+   * Separação por fluxo (T-06): locação é renda tributável do proprietário;
+   * venda é repasse de capital, e a comissão de intermediação de venda é
+   * receita da imobiliária retida do repasse.
+   */
+  rental_gross?: number;
+  rental_admin_fee?: number;
+  rental_intermediation?: number;
+  rental_net?: number;
+  rental_count?: number;
+  sale_gross?: number;
+  sale_intermediation?: number;
+  sale_net?: number;
+  sale_count?: number;
   status: InformeStatus;
   pdf_url?: string;
   generated_at?: string;
@@ -109,12 +129,36 @@ class FiscalService {
     return response.data;
   }
 
-  async getReportHistory(params?: { limit?: number; offset?: number }) {
+  async getReportHistory(params?: { limit?: number; offset?: number; type?: string; year?: number }) {
+    const query: Record<string, string> = {};
+    if (params?.limit) query.limit = String(params.limit);
+    if (params?.offset) query.offset = String(params.offset);
+    if (params?.type) query.type = params.type;
+    if (params?.year) query.year = String(params.year);
     const response = await api.get<{ data: FiscalReportHistoryDTO[]; meta: any }>(
       `${this.baseUrl}/reports`,
-      { params },
+      { params: query },
     );
     return response.data;
+  }
+
+  /** Arquiva um relatório do histórico (soft delete — a linha fica para auditoria). */
+  async archiveReport(id: string) {
+    const response = await api.delete<{ success: boolean }>(`${this.baseUrl}/reports/${id}`);
+    return response.data;
+  }
+
+  /**
+   * Baixa o PDF do informe de rendimentos de um proprietário. O PDF é
+   * renderizado sob demanda no backend e exige o Bearer (window.open não
+   * envia o header).
+   */
+  async downloadInformePDF(id: string) {
+    const response = await api.get<Blob>(`${this.baseUrl}/informes/${id}/pdf`, {
+      responseType: "blob",
+      transformResponse: [(data) => data],
+    });
+    return response;
   }
 
   async downloadReport(id: string) {

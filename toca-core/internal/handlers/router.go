@@ -153,6 +153,8 @@ func SetupRouter(
 		coreInternal.Use(pkgAuth.RequireInternalKey())
 		{
 			coreInternal.GET("/tenant-settings", settingsHandler.GetTenantTimezoneInternal)
+			// DIMOB: o financeiro lê o imóvel (endereço/CEP/UF) para o leiaute.
+			coreInternal.GET("/properties/:id", propertyHandler.GetByIDInternal)
 		}
 
 		companySettings := v1.Group("/company-settings")

@@ -75,6 +75,21 @@ func NewBaseClient(baseURL string) *BaseClient {
 }
 
 func (c *BaseClient) Do(ctx context.Context, method, path string, body interface{}) (*http.Response, error) {
+	return c.do(ctx, method, path, body, "")
+}
+
+// DoWithTenant se comporta como Do, mas também envia o header X-Tenant-Id.
+// É obrigatório para serviços cujo middleware GLOBAL de rotas internas
+// (auth.InternalOrMiddleware) prioriza o caminho da chave interna quando
+// X-Internal-Key está presente e exige X-Tenant-Id para resolver o tenant
+// (o toca-core é assim: sem o header, a chamada responde 401
+// "missing X-Tenant-Id"). O JWT do usuário, quando existe, continua sendo
+// encaminhado junto — inerte nos destinos que não o usam.
+func (c *BaseClient) DoWithTenant(ctx context.Context, method, path string, body interface{}, tenantID string) (*http.Response, error) {
+	return c.do(ctx, method, path, body, tenantID)
+}
+
+func (c *BaseClient) do(ctx context.Context, method, path string, body interface{}, tenantID string) (*http.Response, error) {
 	internalKey := c.InternalAPIKey
 	if internalKey == "" {
 		return nil, fmt.Errorf("INTERNAL_API_KEY is not set")
@@ -110,6 +125,9 @@ func (c *BaseClient) Do(ctx context.Context, method, path string, body interface
 			}
 
 			req.Header.Set("X-Internal-Key", internalKey)
+			if tenantID != "" {
+				req.Header.Set("X-Tenant-Id", tenantID)
+			}
 			// P1/A3: quando a chamada interna acontece DENTRO de uma requisição
 			// de usuário, encaminhamos também o JWT dele. O serviço de destino
 			// passa a poder derivar o tenant do TOKEN em vez de confiar no
