@@ -73,9 +73,23 @@ export interface FinancialPreview {
 class FinancialPreviewService {
   private readonly baseUrl = "/financial-preview";
 
-  async getByDeal(dealId: string): Promise<FinancialPreview> {
+  /**
+   * Projeção a partir do negócio.
+   *
+   * `dates` carrega o plano pré-contrato da locação (início/prazo): antes de a
+   * minuta existir, o negócio não tem término, e sem as datas o backend assume
+   * o prazo padrão de 30 meses — um calendário diferente do que o operador
+   * configurou (pró-rata do primeiro mês e residual do último).
+   */
+  async getByDeal(dealId: string, dates?: { startDate?: string; endDate?: string }): Promise<FinancialPreview> {
     const response = await api.get<{ data: FinancialPreview }>(
       `${this.baseUrl}/deals/${dealId}`,
+      {
+        params: {
+          start_date: dates?.startDate || undefined,
+          end_date: dates?.endDate || undefined,
+        },
+      },
     );
     return response.data.data;
   }

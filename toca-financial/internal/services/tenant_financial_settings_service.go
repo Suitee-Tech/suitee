@@ -60,6 +60,7 @@ func (s *TenantFinancialSettingsService) Update(ctx context.Context, settings *t
 			"commission_pct_rent":   before.DefaultCommissionPctRent,
 			"commission_pct_sale":   before.DefaultCommissionPctSale,
 			"payout_proof_required": before.PayoutProofRequired,
+			"lease_term_months":     before.DefaultLeaseTermMonths,
 		},
 		After: map[string]any{
 			"late_fee_pct":          settings.DefaultLateFeePct,
@@ -68,6 +69,7 @@ func (s *TenantFinancialSettingsService) Update(ctx context.Context, settings *t
 			"commission_pct_rent":   settings.DefaultCommissionPctRent,
 			"commission_pct_sale":   settings.DefaultCommissionPctSale,
 			"payout_proof_required": settings.PayoutProofRequired,
+			"lease_term_months":     settings.DefaultLeaseTermMonths,
 		},
 	})
 	return settings, nil
