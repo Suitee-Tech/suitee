@@ -867,6 +867,7 @@ apply_release() {
     die "nao foi possivel ler os logs da release"
   fi
   if grep -Eiq '(^|[^[:alpha:]])(panic|fatal)([^[:alpha:]]|$)' <<< "$recent_logs"; then
+    { echo "DEBUG-PANIC match:"; grep -Ein '(^|[^[:alpha:]])(panic|fatal)([^[:alpha:]]|$)' <<< "$recent_logs" | head -20; } >> /tmp/release-debug.log 2>&1 || true
     dump_diagnostics
     die "padrao panic/fatal detectado nos logs da release"
   fi
