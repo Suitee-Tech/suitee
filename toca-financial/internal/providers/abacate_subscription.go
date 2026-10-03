@@ -211,11 +211,17 @@ func (p *AbacateSubscriptionProvider) Cancel(ctx context.Context, id string) err
 	if current.Status == "CANCELLED" {
 		return nil
 	}
-	var x ps.RemoteSubscription
-	if err := p.request(ctx, http.MethodPost, "/subscriptions/cancel", map[string]string{"id": id}, &x); err != nil {
+	var cancelled ps.RemoteSubscription
+	if err := p.request(ctx, http.MethodPost, "/subscriptions/cancel", map[string]string{"id": id}, &cancelled); err != nil {
 		return err
 	}
-	// Re-read: the provider's cancel response example still says ACTIVE.
+	// The documented cancel response already carries the new status. Demanding
+	// an immediately consistent re-read reported failure for a cancellation the
+	// provider had accepted: its reads lag behind writes (the list endpoint
+	// showed a cancelled subscription as active for a while).
+	if cancelled.Status == "CANCELLED" {
+		return nil
+	}
 	current, err = p.GetSubscription(ctx, id)
 	if err != nil {
 		return err

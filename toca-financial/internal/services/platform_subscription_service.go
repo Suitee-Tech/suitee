@@ -276,7 +276,11 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 		case "subscription.cancelled":
 			x.Status = "CANCELLED"
 			x.CancelledAt = sub.CancelledAt
-			x.CancellationReason = sub.CancelledDueTo
+			// The provider reports no reason for an admin-initiated cancel;
+			// keep the local one instead of erasing it with an empty string.
+			if sub.CancelledDueTo != "" || x.CancellationReason == "" {
+				x.CancellationReason = sub.CancelledDueTo
+			}
 			x.PendingChange = nil
 		case "subscription.payment_failed":
 			x.Status = "PAST_DUE"
