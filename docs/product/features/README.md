@@ -1,6 +1,6 @@
 # Features (Implementado)
 
-> Conteúdo desta pasta deve representar comportamento confirmado no código/testes. Para o snapshot técnico verificado em 18/07/2026, consulte o [diagnóstico](../../ANALISE_DIAGNOSTICO.md).
+> Conteúdo desta pasta deve representar comportamento confirmado no código/testes. Para o snapshot técnico verificado em 03/10/2026, consulte o [diagnóstico](../../ANALISE_DIAGNOSTICO.md).
 
 Esta pasta é reservada para documentação de funcionalidades **já implementadas** (comportamento atual do produto).
 

@@ -12,6 +12,27 @@ parcelas, vistorias e manutenção do imóvel ao longo do contrato.
 - `/manutencao` — fila de manutenções e vistorias.
   → [maintenance.feature](./maintenance.feature)
 
+## Plano pré-contrato (esteira)
+
+Antes de a minuta existir, o plano-base da locação define **prazo do contrato em
+meses** (padrão 30; a imobiliária pode mudar o padrão em *Configurações
+financeiras → Padrões* — `default_lease_term_months`, 1 a 120), início, término,
+dia de vencimento e o tratamento do primeiro aluguel (pró-rata no primeiro mês
+ou acumulado no mês seguinte).
+
+Regras implementadas:
+
+- início + prazo ⇒ término; prazo ⇒ término; término editado ⇒ prazo em meses
+  inteiros. A soma de meses ancora no último dia do mês alvo (31/01 + 1 mês =
+  28/02), então o residual nunca conta dias fora do contrato;
+- o primeiro aluguel e o último são proporcionais aos dias reais do mês
+  (actual/actual), o mesmo critério do backend (`rental_charge_config`);
+- a prévia "Calendário de cobranças do contrato" mostra o pró-rata do primeiro
+  mês e o residual do término antes de gerar a minuta;
+- a projeção da aba Financeiro aceita `start_date`/`end_date` opcionais
+  (`GET /financial-preview/deals/:id`) e usa o rascunho do plano, então o
+  calendário projetado bate com o configurado.
+
 ## Permissões relevantes
 
 - `rentals:read`, `rentals:inspect`.

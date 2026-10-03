@@ -1,14 +1,36 @@
 # TODO consolidado e priorizado
 
-**Atualizado em:** 6 de agosto de 2026
+> **⚠ Rodada de 03/10/2026:** o diagnóstico completo está em
+> [`docs/diagnostics/2026-10-03-diagnostico-estado-atual.md`](./diagnostics/2026-10-03-diagnostico-estado-atual.md).
+> Itens concluídos nesta rodada e novas pendências estão na seção
+> "## Rodada 2026-10 (outubro)" logo abaixo. Os números de god files abaixo
+> foram atualizados; a base histórica (julho/agosto) permanece como contexto.
 
-**Base histórica:** `origin/main@083432b3` / release `0062568d` com a mesma árvore
+## Rodada 2026-10 (outubro) — concluído
 
-**Base da rodada financeira:** `develop@9e14c1ce` antes das alterações locais de 06/08/2026
+- [x] **F0–F6 de e-mail transacional (Resend)** — dispatcher, gates, preferências, lembrete de chat **um por grupo de não lidas** e régua de follow-up de proposta com idempotência por grupo (proposta + estágio). Doc: `features/comunicacao/notificacoes-email-beta.md`.
+- [x] **Motores temporais sob RLS** — régua financeira e inadimplência voltaram a enxergar tenants/cobranças (pool de serviço + `WithTenantID`); follow-up de proposta com varredura no pool de serviço e mark atômico. Regra documentada para código novo.
+- [x] **env.js sem credencial** — supabase-js removido do navegador; reset de senha mediado pelo backend (`POST /auth/reset-password`); entrypoint com allowlist + fail-fast; `check-frontend-env` no `make check`; `check-bundle-secrets.mjs` no `build:ci`.
+- [x] **Recuperação de sessão após inatividade** — retry de 401/rede/5xx com backoff; renovação single-flight compartilhada; `SessionRecoveryProvider` + portão no `ProtectedRoute`; permissões não degradam em falha transitória; boot com retry.
+- [x] **Prazo do contrato de locação** — campo no plano pré-contrato (padrão 30; `default_lease_term_months` por imobiliária), término derivado com ancoragem de fim de mês, prévia de pró-rata/residual e projeção com as datas do plano.
+- [x] **Extrato do proprietário com intermediação** — painel, PDF e portal mostram o desconto da intermediação, a parte destinada a comissões e o saldo a descontar.
+- [x] **Acesso financeiro na esteira** — painel pré-contrato exige `finance:read`/`charges:write` com estado restrito explicativo.
 
-**Fonte:** [diagnóstico técnico](./ANALISE_DIAGNOSTICO.md), Graphify e validações locais/produção
+## Rodada 2026-10 (outubro) — novas pendências
 
-Este é o backlog técnico canônico. Planos em `architecture/plans/`, auditorias de jornada e checklists de runbook fornecem contexto, mas não substituem este estado. O [resumo E2E](features/e2e/VALIDATION-SUMMARY.md) mantém o inventário subordinado de 23/61/19 gaps; o fechamento documental de P1-07 não significa que esses gaps foram implementados.
+- [ ] **T-01 — Servidor validar o plano financeiro antes de gerar/enviar contrato.** O guard de "plano concluído" é só de frontend; sem draft de recebimento o `contract.signed` cai no fallback à vista (venda financiada materializa cobrança errada).
+- [ ] **T-02 — Desligar signup público no Supabase** (`enable_signup=true` no config.toml) ou tornar a decisão explícita: o `Register` usa a API admin, então o desligamento não quebra o app e elimina usuários órfãos criados direto no provedor.
+- [ ] **T-03 — Cobrir o portal no fluxo de recuperação de sessão** (PortalAuthContext usa `/auth/portal/refresh`; o interceptor deliberadamente não renova 401 em `/portal`).
+- [ ] **T-04 — Regenerar `toca-auth/docs/swagger.json`** (`make swagger-all`): 10 paths vs ~20+ rotas registradas, incluindo `/auth/reset-password`.
+- [ ] **T-05 — Extrato anual do proprietário com a linha de intermediação** (hoje só o demonstrativo mensal).
+- [ ] **T-06 — Corrigir os 3 `ineffassign` de toca-financial** e os 2 avisos de lint do frontend (destrava CI 100% verde).
+- [ ] **T-07 — Retomar P1-04 (god files)**: Finance.tsx 2.650, Messages.tsx 2.099, Reports.tsx 2.086, DocumentsTab.tsx 2.011, LeadRoulette.tsx 1.972, AIChat.tsx 1.934, Rentals.tsx 1.882, Calendar.tsx 1.788, PortalDealDetail.tsx 1.641, Maintenance.tsx 1.624, ContractTab.tsx 1.389.
+- [ ] **T-08 — `INTERNAL_API_KEY` legada** segue aceita sem vínculo de tenant: concluir a migração para `INTERNAL_SERVICE_KEYS` nos serviços que ainda não aderiram.
+- [x] **T-09 — Suíte Go 100% verde.** Os testes P0 do `toca-portal` esperavam 403 de um provider de permissão inalcançável — depois do incidente de agenda de 2026-09-21 a semântica correta é **503 fail-closed** (falha de infraestrutura nunca vira "sem permissão"). Testes realinhados e caso explícito de provider inalcançável adicionado. 14/14 módulos verdes.
+- [ ] **T-10 — Chamador com `X-Internal-Key` em rota de permissão de USUÁRIO** responde 503 "provider sem token" — avaliar negar com 403 explícito e mensagem própria (mais claro que fail-closed por infraestrutura; hoje é seguro, porém ruidoso).
+
+**Atualizado em:** 3 de outubro de 2026
+
 
 ## P0 — risco direto de produção e entrega
 
@@ -24,7 +46,7 @@ Este é o backlog técnico canônico. Planos em `architecture/plans/`, auditoria
 - [x] **P1-01 — Versionar o coverage gate.** Cada módulo Go é comparado com seu baseline em `scripts/coverage-baselines.tsv`; os workflows falham em regressão quando conseguem executar. Elevar os baselines gradualmente continua trabalho recorrente, não um novo projeto.
 - [x] **P1-02 — Versionar o E2E isolado.** O workflow constrói o frontend e contém 174 testes Playwright determinísticos em 11 specs, sem depender do Supabase hospedado. A indisponibilidade atual de Actions é tratada em P0-05.
 - [x] **P1-03 — Aplicar orçamento de bundle.** `pnpm build:ci` executa Vite e o limite de 500 kB gzip; o build atual passa.
-- [ ] **P1-04 — Concluir a decomposição dos god files.** O backend já foi dividido. No frontend ainda permanecem `Messages.tsx` (1.916 linhas), `Finance.tsx` (1.878), `Rentals.tsx` (1.596) e `ContractTab.tsx` (1.039). O arquivo órfão e truncado `ConversationThread.tsx` foi removido; falta concluir a divisão dos componentes realmente utilizados por domínio e revalidar o comportamento integrado.
+- [ ] **P1-04 — Concluir a decomposição dos god files.** O backend já foi dividido. No frontend ainda permanecem (números de 03/10): `Finance.tsx` (2.650), `Messages.tsx` (2.099), `Rentals.tsx` (1.882) e `ContractTab.tsx` (1.389) — todos cresceram desde a última medição. O arquivo órfão e truncado `ConversationThread.tsx` foi removido; falta concluir a divisão dos componentes realmente utilizados por domínio e revalidar o comportamento integrado.
 - [ ] **P1-05 — Testar integrações externas em sandbox.** Clicksign, Meta, Zenvia, Resend e DeepSeek têm contratos determinísticos, timeout e circuit breaker. Falta escolher/implementar providers externos para NFS-e e pagamentos.
 - [x] **P1-06 — Fechar a configuração do approval gate.** Política v1 por tenant, revisão monotônica, APIs protegidas, cache/fallback e auditoria estão implementados; `tenant_settings` possui RLS.
 - [x] **P1-07 — Revalidar as dez jornadas E2E.** O inventário foi confrontado com grafo, rotas, código e testes; os gaps residuais permanecem no resumo E2E.
