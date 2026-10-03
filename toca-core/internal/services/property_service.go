@@ -33,6 +33,10 @@ func validateSharingConsistency(p *property.Property) error {
 type PropertyService interface {
 	Create(ctx context.Context, p *property.Property) error
 	GetByID(ctx context.Context, id string) (*property.Property, error)
+	// GetByIDForTenant — leitura serviço-a-serviço com tenant explícito,
+	// resolvido pela credencial interna (ex.: a DIMOB do financeiro precisa do
+	// endereço/CEP do imóvel). Não confia no tenant do contexto.
+	GetByIDForTenant(ctx context.Context, tenantID, id string) (*property.Property, error)
 	GetAll(ctx context.Context, filter property.PropertyFilter) ([]*property.Property, int64, error)
 	Update(ctx context.Context, p *property.Property) error
 	Delete(ctx context.Context, id string) error
@@ -187,6 +191,13 @@ func (s *propertyService) GetByID(ctx context.Context, id string) (*property.Pro
 	tenantID, _ := appCtx.GetTenantID(ctx)
 	if tenantID == "" {
 		tenantID, _ = appCtx.GetAccountID(ctx)
+	}
+	return s.repo.GetByID(ctx, id, tenantID)
+}
+
+func (s *propertyService) GetByIDForTenant(ctx context.Context, tenantID, id string) (*property.Property, error) {
+	if tenantID == "" {
+		return nil, errors.New("tenant_id required")
 	}
 	return s.repo.GetByID(ctx, id, tenantID)
 }

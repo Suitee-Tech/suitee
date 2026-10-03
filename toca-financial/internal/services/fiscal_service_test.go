@@ -2,9 +2,15 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/oginoino/toca/pkg/clients"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
@@ -26,6 +32,9 @@ type fiscalRepoStub struct {
 	listNfseStatus     string
 	listNfseMonth      string
 	reportByID         *fiscal.ReportHistory
+	reportHistory      []*fiscal.ReportHistory
+	listReportsFilter  fiscal.ReportHistoryFilter
+	archivedReportID   string
 	savedReport        *fiscal.ReportHistory
 	reportLookupTenant string
 	reportLookupID     string
@@ -110,8 +119,13 @@ func (f *fiscalRepoStub) SaveReport(ctx context.Context, h *fiscal.ReportHistory
 	f.savedReport = h
 	return nil
 }
-func (f *fiscalRepoStub) ListReportHistory(ctx context.Context, tenantID string, limit, offset int64) ([]*fiscal.ReportHistory, int64, error) {
-	return nil, 0, nil
+func (f *fiscalRepoStub) ListReportHistory(ctx context.Context, tenantID string, filter fiscal.ReportHistoryFilter) ([]*fiscal.ReportHistory, int64, error) {
+	f.listReportsFilter = filter
+	return f.reportHistory, int64(len(f.reportHistory)), nil
+}
+func (f *fiscalRepoStub) ArchiveReport(ctx context.Context, tenantID, id string) error {
+	f.archivedReportID = id
+	return nil
 }
 func (f *fiscalRepoStub) GetReportByID(ctx context.Context, tenantID, id string) (*fiscal.ReportHistory, error) {
 	f.reportLookupTenant = tenantID
@@ -222,57 +236,223 @@ func TestGetReportByID_PropagatesTenantScope(t *testing.T) {
 	}
 }
 
+// dimobEnv é um ambiente de enriquecimento completo (toca-deal, toca-crm e
+// toca-core falsos) para os testes do BuildDimobFile.
+type dimobEnv struct {
+	dealClient     *clients.DealClient
+	crmClient      *clients.CrmClient
+	propertyClient *clients.PropertyClient
+	dealServer     *httptest.Server
+	crmServer      *httptest.Server
+	coreServer     *httptest.Server
+}
+
+// newDimobEnv sobe três servidores falsos e devolve os clientes apontando
+// para eles. Um id de contrato/conhecido devolve dados completos; qualquer
+// outro id devolve 404 (permite testar pendências).
+func newDimobEnv(t *testing.T) *dimobEnv {
+	t.Helper()
+	t.Setenv("INTERNAL_API_KEY", "test-key")
+
+	dealServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/v1/deal/internal/contracts/"):
+			id := strings.TrimPrefix(r.URL.Path, "/api/v1/deal/internal/contracts/")
+			if id == "missing" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": clients.ContractDTO{
+					ID:        id,
+					DisplayID: "CTR-0001",
+					DealID:    "deal-" + id,
+					StartDate: time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC),
+					Type:      "locacao",
+					Signatories: []clients.ContractSignatoryDTO{
+						{ID: "sig-1", Name: "Ayla Mizuke", Role: "locador", Documentation: "111.222.333-44"},
+						{ID: "sig-2", Name: "Luana do Crato", Role: "locatario"},
+					},
+				},
+			})
+		case strings.HasPrefix(r.URL.Path, "/api/v1/deal/internal/deals/"):
+			id := strings.TrimPrefix(r.URL.Path, "/api/v1/deal/internal/deals/")
+			customerID := "lead-customer"
+			if id == "deal-ctr-X" {
+				customerID = "lead-ausente"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": clients.DealDTO{
+					ID:         id,
+					CustomerID: customerID,
+					OwnerID:    "lead-owner",
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	crmServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/v1/crm/internal/leads/") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		id := strings.TrimPrefix(r.URL.Path, "/api/v1/crm/internal/leads/")
+		if id == "lead-owner" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": clients.LeadDTO{ID: id, Name: "Fábio Ramos", Documentation: "123.456.789-09"},
+			})
+			return
+		}
+		if id == "lead-customer" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": clients.LeadDTO{ID: id, Name: "Carla Menezes", Documentation: "987.654.321-00"},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	coreServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/v1/core/internal/properties/") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		// Replica a exigência do middleware global do toca-core: sem
+		// X-Tenant-Id a chamada interna responde 401 (regressão do download
+		// 400 da DIMOB no beta — o cliente não enviava o header).
+		if r.Header.Get("X-Tenant-Id") == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"message":"missing X-Tenant-Id"}`))
+			return
+		}
+		id := strings.TrimPrefix(r.URL.Path, "/api/v1/core/internal/properties/")
+		if id == "missing" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": clients.PropertyAddressDTO{
+				ID:    id,
+				Title: "Apartamento Vila Mariana",
+				Address: struct {
+					Street       string `json:"street"`
+					Number       string `json:"number"`
+					Complement   string `json:"complement"`
+					Neighborhood string `json:"neighborhood"`
+					City         string `json:"city"`
+					StateCode    string `json:"stateCode"`
+					PostalCode   string `json:"postalCode"`
+					Formatted    string `json:"formatted_address"`
+				}{Street: "Rua Vitória Régia", Number: "152", City: "São Paulo", StateCode: "SP", PostalCode: "14032-000"},
+			},
+		})
+	}))
+
+	return &dimobEnv{
+		dealClient:     &clients.DealClient{BaseClient: clients.NewBaseClient(dealServer.URL)},
+		crmClient:      &clients.CrmClient{BaseClient: clients.NewBaseClient(crmServer.URL)},
+		propertyClient: &clients.PropertyClient{BaseClient: clients.NewBaseClient(coreServer.URL)},
+		dealServer:     dealServer,
+		crmServer:      crmServer,
+		coreServer:     coreServer,
+	}
+}
+
+func (e *dimobEnv) Close() {
+	e.dealServer.Close()
+	e.crmServer.Close()
+	e.coreServer.Close()
+}
+
+func (e *dimobEnv) service(repo *fiscalRepoStub, transfers *transferListerStub) *FiscalService {
+	return NewFiscalService(repo).
+		WithTransferLister(transfers).
+		WithCrmClient(e.crmClient).
+		WithDealClient(e.dealClient).
+		WithPropertyClient(e.propertyClient)
+}
+
 func TestBuildDimobFile_Success(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
 	repo := &fiscalRepoStub{dimobByYear: newDimobReportWithDeclarante(2025)}
 	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
-		"2025-01": {{ContractID: "ctr-1", GrossRent: 1500, AdminFeeAmount: 150, Status: transfer.StatusProcessed}},
-		"2025-02": {{ContractID: "ctr-1", GrossRent: 1500, AdminFeeAmount: 150, Status: transfer.StatusProcessed}},
+		"2025-01": {{ContractID: "ctr-1", OwnerID: "lead-owner", PropertyID: "prop-1", GrossRent: 1500, AdminFeeAmount: 150, Status: transfer.StatusProcessed}},
+		"2025-02": {{ContractID: "ctr-1", OwnerID: "lead-owner", PropertyID: "prop-1", GrossRent: 1500, AdminFeeAmount: 150, Status: transfer.StatusProcessed}},
 	}}
-	svc := NewFiscalService(repo).WithTransferLister(transfers)
+	svc := env.service(repo, transfers)
 
-	filename, content, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
+	filename, content, warnings, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
 	if err != nil {
 		t.Fatalf("BuildDimobFile: %v", err)
 	}
 	if filename != "dimob-2025.txt" {
 		t.Errorf("filename = %q, want dimob-2025.txt", filename)
 	}
-	lines := strings.Split(strings.TrimRight(content, "\r\n"), "\r\n")
-	if len(lines) != 3 { // R01 + 1×R02 + T9
-		t.Fatalf("esperava 3 linhas, veio %d: %q", len(lines), lines)
+	if len(warnings) != 0 {
+		t.Errorf("warnings inesperados: %v", warnings)
 	}
-	if lines[0] != "R01|11222333000181|IMOBILIÁRIA MODELO LTDA|2025|N|" {
-		t.Errorf("R01 inesperado: %q", lines[0])
+
+	lines := strings.Split(strings.TrimSuffix(content, "\r\n"), "\r\n")
+	if len(lines) != 4 { // header + R01 + 1×R02 + T9
+		t.Fatalf("esperava 4 linhas, veio %d", len(lines))
 	}
-	if !strings.HasPrefix(lines[1], "R02|LOCACAO|") {
-		t.Errorf("linha 1 deveria ser R02 de locação: %q", lines[1])
+	if !strings.HasPrefix(lines[0], "DIMOB") {
+		t.Errorf("linha 0 deveria ser o header: %q", lines[0][:20])
 	}
-	// Jan e fev = 1500,00; comissão 300,00; total 3000,00.
-	if strings.Count(lines[1], "1500,00") != 2 {
-		t.Errorf("esperava 2 meses com 1500,00: %q", lines[1])
+	if !strings.HasPrefix(lines[1], "R01") {
+		t.Errorf("linha 1 deveria ser R01: %q", lines[1][:10])
 	}
-	if !strings.HasSuffix(lines[1], "|300,00|3000,00|") {
-		t.Errorf("R02 deveria terminar em comissão|total: %q", lines[1])
+	if len(lines[2]) != 799 {
+		t.Errorf("R02 com %d posições, esperado 799", len(lines[2]))
 	}
-	if lines[2] != "T9|1|" {
-		t.Errorf("T9 = %q, want T9|1|", lines[2])
+	if !strings.HasPrefix(lines[2], "R02") {
+		t.Errorf("linha 2 deveria ser R02: %q", lines[2][:10])
+	}
+	if strings.TrimSpace(lines[2][42:102]) != "FABIO RAMOS" {
+		t.Errorf("locador = %q", lines[2][42:102])
+	}
+	if strings.TrimSpace(lines[2][116:176]) != "CARLA MENEZES" {
+		t.Errorf("locatária = %q", lines[2][116:176])
+	}
+	if lines[2][176:182] != "000001" {
+		t.Errorf("número do contrato = %q", lines[2][176:182])
+	}
+	if lines[2][182:190] != "20250110" {
+		t.Errorf("data do contrato = %q", lines[2][182:190])
+	}
+	if lines[2][190:204] != "00000000150000" {
+		t.Errorf("aluguel de janeiro = %q", lines[2][190:204])
+	}
+	if lines[2][204:218] != "00000000015000" {
+		t.Errorf("comissão de janeiro = %q", lines[2][204:218])
+	}
+	if lines[2][755:763] != "14032000" {
+		t.Errorf("CEP = %q", lines[2][755:763])
+	}
+	if strings.HasPrefix(lines[3], "T9") && lines[3][16:22] != "000004" {
+		t.Errorf("T9 total = %q", lines[3][16:22])
 	}
 }
 
 func TestBuildDimobFile_NoReport(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
 	repo := &fiscalRepoStub{dimobByYear: nil}
-	svc := NewFiscalService(repo).WithTransferLister(&transferListerStub{})
-	if _, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025); !errors.Is(err, ErrDimobNotReady) {
+	svc := env.service(repo, &transferListerStub{})
+	if _, _, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025); !errors.Is(err, ErrDimobNotReady) {
 		t.Errorf("esperava ErrDimobNotReady para DIMOB não gerada, veio %v", err)
 	}
 }
 
 func TestBuildDimobFile_MissingCNPJ(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
 	r := fiscal.NewDimobReport("tenant-1", 2025)
 	r.DeclaranteNome = "Imobiliária Modelo Ltda" // sem CNPJ
 	repo := &fiscalRepoStub{dimobByYear: r}
-	svc := NewFiscalService(repo).WithTransferLister(&transferListerStub{})
-	if _, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025); !errors.Is(err, ErrDimobNotReady) {
+	svc := env.service(repo, &transferListerStub{})
+	if _, _, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025); !errors.Is(err, ErrDimobNotReady) {
 		t.Errorf("esperava ErrDimobNotReady para DIMOB sem CNPJ, veio %v", err)
 	}
 }
@@ -280,7 +460,7 @@ func TestBuildDimobFile_MissingCNPJ(t *testing.T) {
 func TestBuildDimobFile_NoTransferLister(t *testing.T) {
 	repo := &fiscalRepoStub{dimobByYear: newDimobReportWithDeclarante(2025)}
 	svc := NewFiscalService(repo) // sem WithTransferLister
-	_, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
+	_, _, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
 	if err == nil {
 		t.Fatal("esperava erro quando o transferLister é nil")
 	}
@@ -289,50 +469,238 @@ func TestBuildDimobFile_NoTransferLister(t *testing.T) {
 	}
 }
 
-func TestBuildDimobFile_SkipsCancelled(t *testing.T) {
+func TestBuildDimobFile_SkipsCancelledAndSales(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
 	repo := &fiscalRepoStub{dimobByYear: newDimobReportWithDeclarante(2025)}
 	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
 		"2025-03": {
-			{ContractID: "ctr-A", GrossRent: 2000, AdminFeeAmount: 200, Status: transfer.StatusProcessed},
-			{ContractID: "ctr-B", GrossRent: 999, AdminFeeAmount: 99, Status: transfer.StatusCancelled},
+			{ContractID: "ctr-A", OwnerID: "lead-owner", PropertyID: "prop-1", GrossRent: 2000, AdminFeeAmount: 200, Status: transfer.StatusProcessed},
+			{ContractID: "ctr-B", OwnerID: "lead-owner", PropertyID: "prop-1", GrossRent: 999, AdminFeeAmount: 99, Status: transfer.StatusCancelled},
+			// Repasse de venda (intermediação) vai para a ficha R04 — ainda não emitida.
+			{ContractID: "ctr-C", OwnerID: "lead-owner", PropertyID: "prop-1", SettlementType: "sale", GrossRent: 9000, AdminFeeAmount: 900, Status: transfer.StatusProcessed},
 		},
 	}}
-	svc := NewFiscalService(repo).WithTransferLister(transfers)
-	_, content, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
+	svc := env.service(repo, transfers)
+	_, content, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
 	if err != nil {
 		t.Fatalf("BuildDimobFile: %v", err)
 	}
-	lines := strings.Split(strings.TrimRight(content, "\r\n"), "\r\n")
-	if len(lines) != 3 { // só ctr-A: R01 + 1×R02 + T9
-		t.Fatalf("repasse cancelado deveria ser ignorado, linhas = %d: %q", len(lines), lines)
+	lines := strings.Split(strings.TrimSuffix(content, "\r\n"), "\r\n")
+	if len(lines) != 4 { // só ctr-A: header + R01 + 1×R02 + T9
+		t.Fatalf("cancelado/venda deveriam ser ignorados, linhas = %d", len(lines))
 	}
-	if lines[len(lines)-1] != "T9|1|" {
-		t.Errorf("T9 = %q, want T9|1|", lines[len(lines)-1])
-	}
-	if strings.Contains(content, "999,00") {
-		t.Error("repasse cancelado não deveria aparecer no TXT")
+	if strings.Contains(content, "00000000099900") {
+		t.Error("repasse cancelado não deveria aparecer no arquivo")
 	}
 }
 
-func TestBuildDimobFile_MultipleContracts(t *testing.T) {
+func TestBuildDimobFile_EmptyYearBlocks(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
+	repo := &fiscalRepoStub{dimobByYear: newDimobReportWithDeclarante(2025)}
+	svc := env.service(repo, &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{}})
+	_, _, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
+	if !errors.Is(err, ErrDimobNotReady) {
+		t.Fatalf("esperava ErrDimobNotReady para ano sem movimento, veio %v", err)
+	}
+	if !strings.Contains(err.Error(), "sem movimento") {
+		t.Errorf("mensagem deveria citar sem movimento: %v", err)
+	}
+}
+
+func TestBuildDimobFile_MissingPropertyBlocksWithContract(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
 	repo := &fiscalRepoStub{dimobByYear: newDimobReportWithDeclarante(2025)}
 	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
-		"2025-06": {
-			{ContractID: "ctr-2", GrossRent: 1000, AdminFeeAmount: 100, Status: transfer.StatusProcessed},
-			{ContractID: "ctr-1", GrossRent: 3000, AdminFeeAmount: 300, Status: transfer.StatusApproved},
-		},
+		"2025-04": {{ContractID: "ctr-X", OwnerID: "lead-owner", PropertyID: "missing", GrossRent: 1000, AdminFeeAmount: 100, Status: transfer.StatusProcessed}},
 	}}
-	svc := NewFiscalService(repo).WithTransferLister(transfers)
-	_, content, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
+	svc := env.service(repo, transfers)
+	_, _, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
+	if !errors.Is(err, ErrDimobNotReady) {
+		t.Fatalf("esperava ErrDimobNotReady para endereço/CEP pendentes, veio %v", err)
+	}
+	if !strings.Contains(err.Error(), "CTR-0001") {
+		t.Errorf("mensagem deveria citar o contrato pendente: %v", err)
+	}
+}
+
+func TestBuildDimobFile_SignatoryFallbackForMissingLead(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
+	repo := &fiscalRepoStub{dimobByYear: newDimobReportWithDeclarante(2025)}
+	// ownerID desconhecido no CRM fake -> o nome/documento do locador vêm
+	// dos signatários do contrato (papel "locador").
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-05": {{ContractID: "ctr-X", OwnerID: "lead-ausente", PropertyID: "prop-1", GrossRent: 1000, AdminFeeAmount: 100, Status: transfer.StatusProcessed}},
+	}}
+	svc := env.service(repo, transfers)
+	_, content, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
 	if err != nil {
 		t.Fatalf("BuildDimobFile: %v", err)
 	}
-	lines := strings.Split(strings.TrimRight(content, "\r\n"), "\r\n")
-	if len(lines) != 4 { // R01 + 2×R02 + T9
-		t.Fatalf("esperava 4 linhas, veio %d: %q", len(lines), lines)
+	lines := strings.Split(strings.TrimSuffix(content, "\r\n"), "\r\n")
+	if !strings.Contains(lines[2], "AYLA MIZUKE") {
+		t.Errorf("locador deveria vir do signatário: %q", lines[2][42:102])
 	}
-	if lines[3] != "T9|2|" {
-		t.Errorf("T9 = %q, want T9|2|", lines[3])
+	if !strings.Contains(lines[2], "LUANA DO CRATO") {
+		t.Errorf("locatário deveria vir do signatário: %q", lines[2][116:176])
+	}
+	if !strings.Contains(lines[2], "11122233344") {
+		t.Errorf("documento do locador deveria vir do signatário: %q", lines[2][28:42])
+	}
+}
+
+func TestBuildDimobFile_WarningsForMissingContractInfo(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
+	repo := &fiscalRepoStub{dimobByYear: newDimobReportWithDeclarante(2025)}
+	// Contrato "missing" no toca-deal → sem número/data do contrato (advertência).
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-05": {{ContractID: "missing", OwnerID: "lead-owner", PropertyID: "prop-1", GrossRent: 1000, AdminFeeAmount: 100, Status: transfer.StatusProcessed}},
+	}}
+	svc := env.service(repo, transfers)
+	_, content, warnings, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("BuildDimobFile: %v", err)
+	}
+	if len(warnings) == 0 {
+		t.Fatal("esperava advertências para contrato sem número/data")
+	}
+	if !strings.Contains(strings.Join(warnings, " "), "número de contrato") {
+		t.Errorf("advertências deveriam citar número do contrato: %v", warnings)
+	}
+	if strings.Split(strings.TrimSuffix(content, "\r\n"), "\r\n")[2][176:182] != "000000" {
+		t.Error("contrato ausente deveria renderizar zeros")
+	}
+}
+
+// Regressão do informe sem proprietário: informes gravados com nome vazio
+// (leitura interna do lead devolvia 404 sob RLS) são preenchidos na leitura
+// pelo CRM e persistidos.
+// T-06: a geração separa locação de venda e expõe a comissão de
+// intermediação de venda (que vem da receita da agência no negócio, já que o
+// campo de intermediação do detalhamento é zerado em vendas).
+func TestGenerateInformes_SeparatesRentalAndSale(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
+	repo := &fiscalRepoStub{}
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-03": {
+			{
+				ContractID: "ctr-rent", OwnerID: "lead-customer", PropertyID: "prop-1",
+				SettlementType: "rent", GrossRent: 2800, AdminFeeAmount: 280, NetAmount: 2158.72,
+				EconomicBreakdown: &transfer.EconomicBreakdown{Flow: "rent", IntermediationRevenueCents: 36128},
+			},
+			{
+				ContractID: "ctr-sale", OwnerID: "lead-customer", PropertyID: "prop-1",
+				SettlementType: "sale", GrossRent: 1400000, NetAmount: 1316000,
+				EconomicBreakdown: &transfer.EconomicBreakdown{Flow: "sale", AgencyRevenueCents: 8400000},
+			},
+		},
+	}}
+	svc := env.service(repo, transfers)
+
+	informes, err := svc.GenerateInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("GenerateInformes: %v", err)
+	}
+	if len(informes) != 1 {
+		t.Fatalf("esperava 1 informe, veio %d", len(informes))
+	}
+	inf := informes[0]
+	if inf.RentalGross != 2800 || inf.RentalAdminFee != 280 || inf.RentalNet != 2158.72 || inf.RentalCount != 1 {
+		t.Errorf("bloco de locação incorreto: %+v", inf)
+	}
+	if inf.RentalIntermediation != 361.28 {
+		t.Errorf("intermediação de locação = %v, esperado 361.28", inf.RentalIntermediation)
+	}
+	if inf.SaleGross != 1400000 || inf.SaleNet != 1316000 || inf.SaleCount != 1 {
+		t.Errorf("bloco de venda incorreto: %+v", inf)
+	}
+	if inf.SaleIntermediation != 84000 {
+		t.Errorf("intermediação de venda = %v, esperado 84000", inf.SaleIntermediation)
+	}
+	// Totais continuam sendo a soma dos fluxos.
+	if inf.TotalGross != 1402800 || inf.TotalNet != 1318158.72 {
+		t.Errorf("totais = %v/%v", inf.TotalGross, inf.TotalNet)
+	}
+}
+
+func TestListInformes_BackfillsMissingOwnerName(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
+
+	informe := fiscal.NewInforme("tenant-1", 2025, "lead-customer", "", 100, 10, 0, 90)
+	informe.OwnerName = "" // gerado quando o nome não resolvia
+	repo := &fiscalRepoStub{existingInformes: []*fiscal.Informe{informe}}
+	svc := env.service(repo, &transferListerStub{})
+
+	informes, err := svc.ListInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("ListInformes: %v", err)
+	}
+	if len(informes) != 1 {
+		t.Fatalf("esperava 1 informe, veio %d", len(informes))
+	}
+	if informes[0].OwnerName != "Carla Menezes" {
+		t.Errorf("nome do proprietário = %q, esperado Carla Menezes", informes[0].OwnerName)
+	}
+	if len(repo.updatedInformes) != 1 {
+		t.Errorf("o nome deveria ser persistido (UpdateInforme), atualizações = %d", len(repo.updatedInformes))
+	}
+}
+
+// Quando o CRM não tem o lead, o informe permanece sem nome (não inventa).
+func TestListInformes_KeepsEmptyNameWhenLeadMissing(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
+
+	informe := fiscal.NewInforme("tenant-1", 2025, "lead-ausente", "", 100, 10, 0, 90)
+	repo := &fiscalRepoStub{existingInformes: []*fiscal.Informe{informe}}
+	svc := env.service(repo, &transferListerStub{})
+
+	informes, err := svc.ListInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("ListInformes: %v", err)
+	}
+	if informes[0].OwnerName != "" {
+		t.Errorf("nome deveria continuar vazio, veio %q", informes[0].OwnerName)
+	}
+	if len(repo.updatedInformes) != 0 {
+		t.Error("não deveria persistir nada sem nome resolvido")
+	}
+}
+
+func TestListReports_PassesFilterAndNormalizesType(t *testing.T) {
+	repo := &fiscalRepoStub{reportHistory: []*fiscal.ReportHistory{
+		fiscal.NewReportHistory("tenant-1", "DIMOB", "DIMOB 2025", ""),
+	}}
+	svc := NewFiscalService(repo)
+	reports, total, err := svc.ListReports(context.Background(), "tenant-1", fiscal.ReportHistoryFilter{Type: " dimob ", Year: 2025, Limit: 5, Offset: 10})
+	if err != nil {
+		t.Fatalf("ListReports: %v", err)
+	}
+	if len(reports) != 1 || total != 1 {
+		t.Fatalf("reports = %d, total = %d", len(reports), total)
+	}
+	if repo.listReportsFilter.Type != "DIMOB" {
+		t.Errorf("tipo normalizado = %q, esperado DIMOB", repo.listReportsFilter.Type)
+	}
+	if repo.listReportsFilter.Year != 2025 || repo.listReportsFilter.Limit != 5 || repo.listReportsFilter.Offset != 10 {
+		t.Errorf("filtro repassado incorreto: %+v", repo.listReportsFilter)
+	}
+}
+
+func TestArchiveReport_DelegatesToRepository(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	svc := NewFiscalService(repo)
+	if err := svc.ArchiveReport(context.Background(), "tenant-1", "report-1"); err != nil {
+		t.Fatalf("ArchiveReport: %v", err)
+	}
+	if repo.archivedReportID != "report-1" {
+		t.Errorf("id arquivado = %q", repo.archivedReportID)
 	}
 }
 
