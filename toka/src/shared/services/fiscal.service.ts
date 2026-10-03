@@ -78,10 +78,15 @@ class FiscalService {
     return response.data;
   }
 
-  async generateDimob(year: number) {
+  /**
+   * Gera a DIMOB do ano. O CNPJ e a razão social identificam a declarante
+   * no registro R01 — sem eles a geração funciona, mas o download do TXT
+   * responde 400 ("gere a declaração novamente informando CNPJ").
+   */
+  async generateDimob(year: number, companyCnpj?: string, companyName?: string) {
     const response = await api.post<{ data: DimobReportDTO }>(
       `${this.baseUrl}/dimob/generate`,
-      { year },
+      { year, company_cnpj: companyCnpj ?? "", company_name: companyName ?? "" },
     );
     return response.data;
   }
