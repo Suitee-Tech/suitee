@@ -261,14 +261,22 @@ func newDimobEnv(t *testing.T) *dimobEnv {
 					DealID:    "deal-" + id,
 					StartDate: time.Date(2025, 1, 10, 0, 0, 0, 0, time.UTC),
 					Type:      "locacao",
+					Signatories: []clients.ContractSignatoryDTO{
+						{ID: "sig-1", Name: "Ayla Mizuke", Role: "locador", Documentation: "111.222.333-44"},
+						{ID: "sig-2", Name: "Luana do Crato", Role: "locatario"},
+					},
 				},
 			})
 		case strings.HasPrefix(r.URL.Path, "/api/v1/deal/internal/deals/"):
 			id := strings.TrimPrefix(r.URL.Path, "/api/v1/deal/internal/deals/")
+			customerID := "lead-customer"
+			if id == "deal-ctr-X" {
+				customerID = "lead-ausente"
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"data": clients.DealDTO{
 					ID:         id,
-					CustomerID: "lead-customer",
+					CustomerID: customerID,
 					OwnerID:    "lead-owner",
 				},
 			})
@@ -507,6 +515,32 @@ func TestBuildDimobFile_MissingPropertyBlocksWithContract(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "CTR-0001") {
 		t.Errorf("mensagem deveria citar o contrato pendente: %v", err)
+	}
+}
+
+func TestBuildDimobFile_SignatoryFallbackForMissingLead(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
+	repo := &fiscalRepoStub{dimobByYear: newDimobReportWithDeclarante(2025)}
+	// ownerID desconhecido no CRM fake -> o nome/documento do locador vêm
+	// dos signatários do contrato (papel "locador").
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-05": {{ContractID: "ctr-X", OwnerID: "lead-ausente", PropertyID: "prop-1", GrossRent: 1000, AdminFeeAmount: 100, Status: transfer.StatusProcessed}},
+	}}
+	svc := env.service(repo, transfers)
+	_, content, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("BuildDimobFile: %v", err)
+	}
+	lines := strings.Split(strings.TrimSuffix(content, "\r\n"), "\r\n")
+	if !strings.Contains(lines[2], "AYLA MIZUKE") {
+		t.Errorf("locador deveria vir do signatário: %q", lines[2][42:102])
+	}
+	if !strings.Contains(lines[2], "LUANA DO CRATO") {
+		t.Errorf("locatário deveria vir do signatário: %q", lines[2][116:176])
+	}
+	if !strings.Contains(lines[2], "11122233344") {
+		t.Errorf("documento do locador deveria vir do signatário: %q", lines[2][28:42])
 	}
 }
 

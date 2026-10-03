@@ -195,6 +195,12 @@ func (d Declaration) Validate() ([]string, error) {
 		if !cepDigits.MatchString(onlyDigits(r.CEP)) {
 			return nil, fmt.Errorf("%w: locação %d com CEP ausente ou inválido (%q) — a RFB bloqueia a importação sem CEP válido", ErrInvalidDeclaration, i+1, r.CEP)
 		}
+		if onlyDigits(r.LocadorDoc) == "" {
+			warnings = append(warnings, fmt.Sprintf("locação %d sem CPF/CNPJ do locador — a RFB pode exigir o documento", i+1))
+		}
+		if onlyDigits(r.LocatarioDoc) == "" {
+			warnings = append(warnings, fmt.Sprintf("locação %d sem CPF/CNPJ do locatário — a RFB pode exigir o documento", i+1))
+		}
 		if strings.TrimSpace(onlyDigits(r.Contrato)) == "" {
 			warnings = append(warnings, fmt.Sprintf("locação %d sem número de contrato — o programa aceita com advertência", i+1))
 		}
