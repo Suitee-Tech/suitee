@@ -16680,8 +16680,8 @@
     "semantic_hash": ""
   },
   "toka/e2e/help-screenshots.spec.ts": {
-    "mtime": 1791048923.0432508,
-    "ast_hash": "32d1132ed4ec8361354510fe1fb52d8b",
+    "mtime": 1791051103.232201,
+    "ast_hash": "2873ab144b54ff93977b4801341e3769",
     "semantic_hash": ""
   },
   "toka/src/apps/admin/pages/Help.tsx": {
@@ -16825,112 +16825,112 @@
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/agenda.png": {
-    "mtime": 1791048822.9345784,
+    "mtime": 1791051143.0934558,
     "ast_hash": "f3c7d7e86424c4d312857cb83a02e402",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/ajuda.png": {
-    "mtime": 1791048840.9777932,
-    "ast_hash": "62e4946542e82df31d184afd9338b82a",
+    "mtime": 1791051149.9437194,
+    "ast_hash": "ab7141138d64c00752565742aefaf34b",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/chamados.png": {
-    "mtime": 1791048836.8616464,
+    "mtime": 1791051145.9239414,
     "ast_hash": "c7d7be13db9eb57d07409dd3f0e00e9e",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/cobrancas.png": {
-    "mtime": 1791048825.0078888,
-    "ast_hash": "0ba94a4cfb733f8e43a58af8a80bb427",
+    "mtime": 1791051144.2627258,
+    "ast_hash": "98a97fdd130c28c12465662120d9a4f1",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/configuracoes.png": {
-    "mtime": 1791048838.9006753,
+    "mtime": 1791051147.8647828,
     "ast_hash": "7c91c66c7024cd82caa47484a5c6126c",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/contrato-detalhe.png": {
-    "mtime": 1791048832.1656897,
-    "ast_hash": "d5417737c5e22195463b1c0eb8591aa9",
+    "mtime": 1791051142.1943588,
+    "ast_hash": "f481f382f0028b53b6611a1affbe02d1",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/contratos.png": {
-    "mtime": 1791048820.8739634,
-    "ast_hash": "9a6c616d8a93fffcaf43ed9f5313d24b",
+    "mtime": 1791051141.1155267,
+    "ast_hash": "a6323c1e0aac76bf5fe14acc4b0d77b6",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/dashboard.png": {
-    "mtime": 1791048818.4276378,
+    "mtime": 1791051138.5407715,
     "ast_hash": "f8b13aceac4ce5d08063041ce6351e60",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/equipe.png": {
-    "mtime": 1791048837.3147037,
-    "ast_hash": "b1df3d8d0e7c95ed99e465fd5a9f2d41",
+    "mtime": 1791051146.4257832,
+    "ast_hash": "a5cce896568d1ac3c6068f71a7fa92fa",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/esteira.png": {
-    "mtime": 1791048818.6494288,
+    "mtime": 1791051138.616149,
     "ast_hash": "e04d8fa73069d0e3e915ad0d377fc9c7",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/financeiro.png": {
-    "mtime": 1791048835.2455666,
-    "ast_hash": "1ef1e388b7b518505d0e26173d5e0963",
+    "mtime": 1791051143.7412486,
+    "ast_hash": "7297e554fe46b492518f0ed09379edfd",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/fiscal.png": {
-    "mtime": 1791048845.3422341,
-    "ast_hash": "02ad7da441a768e2b190df0d32a4d56c",
+    "mtime": 1791051145.8222246,
+    "ast_hash": "3612a43f2ef5a1f0e839dd74fbe3d61a",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/imoveis.png": {
-    "mtime": 1791048818.4660223,
+    "mtime": 1791051138.564098,
     "ast_hash": "5fcd33526f4dc82e419a3ce1b64fbc62",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/imovel-detalhe.png": {
-    "mtime": 1791048818.531206,
+    "mtime": 1791051138.5776458,
     "ast_hash": "0e7668583a57caca7e764d80a71da062",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/inadimplencia.png": {
-    "mtime": 1791048838.2318716,
+    "mtime": 1791051156.2947812,
     "ast_hash": "63f1893656bbf30ee28543669b1b3618",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/inteligencia.png": {
-    "mtime": 1791048840.2777445,
-    "ast_hash": "1d62d2936928bfb62bebd102e87eddaf",
+    "mtime": 1791051148.5610797,
+    "ast_hash": "97d298cdc43b7a6e72fc0f215a0df134",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/locacao.png": {
-    "mtime": 1791048821.843026,
+    "mtime": 1791051141.495815,
     "ast_hash": "a1c6ebe74c9414915218a0a6acd94096",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/mensagens.png": {
-    "mtime": 1791048834.8000965,
-    "ast_hash": "e79b2be76db8e78bf51f0192eca115af",
+    "mtime": 1791051143.5960405,
+    "ast_hash": "12c4527d1d148bdd24f1a9cd525068db",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/portal-dashboard.png": {
-    "mtime": 1791048852.7336674,
-    "ast_hash": "3d93c3e317ffb7de4d4f0ca746cc34d8",
+    "mtime": 1791051150.4012425,
+    "ast_hash": "3e0dd44b211909170a1748ff940e5fa0",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/portal-imoveis.png": {
-    "mtime": 1791048957.9328096,
-    "ast_hash": "45f09ce3f1c356a5338ca1c4f7732d48",
+    "mtime": 1791051150.5301454,
+    "ast_hash": "2c11c2e20f5aa6b9a9a2acafcb03b270",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/roleta.png": {
-    "mtime": 1791048839.4533417,
-    "ast_hash": "094b675a42e8f6812a039d05440e0a98",
+    "mtime": 1791051148.1928277,
+    "ast_hash": "747ddc4052a69a02328d35fed5d1a2c1",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/vistoria.png": {
-    "mtime": 1791048821.613937,
+    "mtime": 1791051141.3293498,
     "ast_hash": "280836b26587935d14c77bf930c98d6d",
     "semantic_hash": ""
   }
