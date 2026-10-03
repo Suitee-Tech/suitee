@@ -7,6 +7,7 @@ import PizZip from "pizzip";
 import { ContractStatus, type Contract, type SignatureEnvelope } from "../../../../shared/contracts/types";
 import type { DealDTO } from "../../../../shared/services/deal.service";
 import { ContractTab } from "./ContractTab";
+import { addMonthsClamped } from "../../../../shared/lib/finance/rentalProration";
 
 const permissionMocks = vi.hoisted(() => ({
   can: vi.fn((_permission?: string) => true),
@@ -16,7 +17,7 @@ const permissionMocks = vi.hoisted(() => ({
 // Chamadas financeiras ficam observáveis: o teste de perfil sem acesso precisa
 // provar que elas NEM SAEM (o endpoint devolveria 403).
 const financialMocks = vi.hoisted(() => ({
-  getSettings: vi.fn(async () => ({ default_due_day: 7, admin_fee_pct: 8 })),
+  getSettings: vi.fn(async (): Promise<Record<string, number>> => ({ default_due_day: 7, admin_fee_pct: 8 })),
   getDraft: vi.fn(async () => ({ total_amount_cents: 100000, mode: "CASH", first_due_date: "2026-09-17", down_payment_cents: 0 })),
 }));
 
@@ -349,6 +350,25 @@ describe("ContractTab — prazo do contrato de locação", () => {
     fireEvent.change(start, { target: { value: "2026-08-31" } });
     // 31/08/2026 + 30 meses = 28/02/2029 (e não 03/03/2029).
     expect(end).toHaveValue("2029-02-28");
+  });
+
+  it("adota o prazo padrão configurado pela imobiliária", async () => {
+    // Financeiro → Padrões pode definir outro prazo padrão (ex.: 12 meses).
+    financialMocks.getSettings.mockResolvedValueOnce({ default_due_day: 7, admin_fee_pct: 8, default_lease_term_months: 12 });
+    mountRental();
+
+    const start = await screen.findByLabelText(/Início do contrato/i);
+    const term = screen.getByLabelText(/Prazo do contrato \(meses\)/i);
+    const end = screen.getByLabelText(/Término do contrato/i);
+
+    await waitFor(() => expect(term).toHaveValue(12));
+    const startValue = (start as HTMLInputElement).value;
+    expect(end).toHaveValue(addMonthsClamped(startValue, 12));
+
+    // Escolher um prazo à mão vence o padrão da imobiliária.
+    fireEvent.change(term, { target: { value: "24" } });
+    expect(end).toHaveValue(addMonthsClamped(startValue, 24));
+    expect(term).toHaveValue(24);
   });
 
   it("mostra a prévia de pró-rata e residual do calendário", async () => {

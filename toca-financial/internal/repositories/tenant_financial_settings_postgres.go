@@ -112,5 +112,8 @@ func fillDefaults(s *tenant_financial_settings.Settings, metadata []byte) error 
 	if _, ok := present["admin_fee_pct"]; !ok {
 		s.AdminFeePct = def.AdminFeePct
 	}
+	if _, ok := present["default_lease_term_months"]; !ok {
+		s.DefaultLeaseTermMonths = def.DefaultLeaseTermMonths
+	}
 	return nil
 }

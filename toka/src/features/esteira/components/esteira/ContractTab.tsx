@@ -53,6 +53,10 @@ import {
   MIN_LEASE_TERM_MONTHS,
   wholeMonthsBetween,
 } from "../../../../shared/lib/finance/rentalProration";
+import {
+  type CachedRentalPreContractPlan,
+  rentalPlanCacheKey as buildRentalPlanCacheKey,
+} from "../../../../shared/lib/finance/preContractPlanCache";
 
 type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato" | "financeiro";
 
@@ -72,15 +76,7 @@ function financialReadyBlockedHint(canSeeFinancialPlan: boolean, dealType?: Deal
     : "Revise a vigência e o primeiro vencimento do plano-base antes de gerar a minuta";
 }
 
-interface CachedRentalPreContractPlan {
-  startDate: string;
-  endDate: string;
-  firstChargeType: FirstChargeType;
-  firstChargeDate: string;
-  defaultDueDay: number;
-  /** Prazo do contrato em meses — dirige o término (padrão 30). */
-  termMonths: number;
-}
+
 
 const isValidISODate = (value: string): boolean =>
   Boolean(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
@@ -180,7 +176,7 @@ export function ContractTab({
   }, [refreshBillingDraft]);
   const todayDate = new Date().toISOString().split("T")[0];
   const rentalPlanCacheKey = useMemo(
-    () => ["pre-contract-rental-plan", dealDetails?.id || "unknown"] as const,
+    () => buildRentalPlanCacheKey(dealDetails?.id),
     [dealDetails?.id],
   );
   const cachedRentalPlan = dealDetails?.id
@@ -202,6 +198,9 @@ export function ContractTab({
   // excedente aparece como residual no último aluguel.
   const rentalEndUserEdited = useRef(Boolean(cachedRentalPlan?.endDate));
   const dueDayUserEdited = useRef(Boolean(cachedRentalPlan?.defaultDueDay));
+  // Prazo escolhido à mão (ou já gravado no rascunho) não é sobrescrito pelo
+  // padrão da imobiliária, que chega depois na query de parâmetros.
+  const termUserEdited = useRef(Boolean(cachedRentalPlan?.termMonths));
   const firstChargeDateUserEdited = useRef(Boolean(cachedRentalPlan?.firstChargeDate));
   const [defaultDueDay, setDefaultDueDay] = useState<number>(cachedRentalPlan?.defaultDueDay ?? 7);
   const [firstChargeType, setFirstChargeType] = useState<FirstChargeType>(
@@ -233,6 +232,19 @@ export function ContractTab({
     if (!configuredDay || dueDayUserEdited.current) return;
     setDefaultDueDay(Math.min(28, Math.max(1, configuredDay)));
   }, [financialSettingsQuery.data?.default_due_day]);
+
+  // Prazo padrão da imobiliária (Configurações financeiras → Padrões). Vale
+  // como sugestão inicial: quem já mexeu no prazo ou tem rascunho mantém o que
+  // escolheu.
+  const configuredTermMonths = financialSettingsQuery.data?.default_lease_term_months;
+  useEffect(() => {
+    if (termUserEdited.current) return;
+    if (!configuredTermMonths || configuredTermMonths < MIN_LEASE_TERM_MONTHS) return;
+    const months = Math.min(MAX_LEASE_TERM_MONTHS, configuredTermMonths);
+    setRentalTermMonths(months);
+    const derived = addMonthsClamped(rentalStartDate, months);
+    if (derived) setRentalEndDate(derived);
+  }, [configuredTermMonths, rentalStartDate]);
 
   useEffect(() => {
     if (firstChargeDateUserEdited.current) return;
@@ -405,12 +417,14 @@ export function ContractTab({
       const months = Number.isFinite(value)
         ? Math.min(MAX_LEASE_TERM_MONTHS, Math.max(MIN_LEASE_TERM_MONTHS, Math.trunc(value)))
         : DEFAULT_LEASE_TERM_MONTHS;
+      termUserEdited.current = true;
       rentalEndUserEdited.current = false;
       setRentalTermMonths(months);
       const derived = addMonthsClamped(rentalStartDate, months);
       if (derived) setRentalEndDate(derived);
     },
     onEndDateChange: (value: string) => {
+      termUserEdited.current = true;
       rentalEndUserEdited.current = true;
       setRentalEndDate(value);
       const months = wholeMonthsBetween(rentalStartDate, value);

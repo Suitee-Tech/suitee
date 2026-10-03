@@ -33,6 +33,7 @@ const DEFAULT_SETTINGS: TenantFinancialSettings = {
   default_currency: "BRL",
   payout_proof_required: true,
   admin_fee_pct: 10,
+  default_lease_term_months: 30,
   updated_at: "",
 };
 

@@ -6,6 +6,20 @@ import {
   type FinancialPreview,
 } from "../../../../shared/services/financialPreview.service";
 import { FinancialPreviewCard } from "./FinancialPreviewCard";
+import { rentalPlanCacheKey } from "../../../../shared/lib/finance/preContractPlanCache";
+
+/** Projeção de locação usada nos testes de datas do plano. */
+const rentPreview: FinancialPreview = {
+  deal_id: "deal-rent",
+  deal_type: "RENT",
+  charges: [],
+  commissions: [],
+  transfers: [],
+  total_charges_cents: 0,
+  total_commission_cents: 0,
+  total_transfers_cents: 0,
+  gateway_disabled: true,
+};
 
 function renderPreview(preview: FinancialPreview) {
   vi.spyOn(financialPreviewService, "getByDeal").mockResolvedValue(preview);
@@ -174,4 +188,48 @@ it.each(["payable", "receivable"] as const)("mostra taxa %s sem descontar do pro
  expect(screen.getByText("R$ 123,45")).toBeInTheDocument();
  expect(screen.getByText(direction === "payable" ? "A pagar à parceira de origem" : "A receber da parceira de origem")).toBeInTheDocument();
  expect(screen.getAllByText("R$ 3.713.000,00").length).toBeGreaterThan(0);
+});
+
+/**
+ * Antes de existir contrato, as datas vêm do rascunho do plano pré-contrato.
+ * Sem isso o backend projeta o prazo padrão (30 meses) e o residual do último
+ * aluguel sai numa data que o operador não escolheu — divergindo do calendário
+ * mostrado na aba Assinatura.
+ */
+describe("FinancialPreviewCard — datas do plano pré-contrato", () => {
+  it("projeta com início e término configurados na locação", async () => {
+    const request = vi.spyOn(financialPreviewService, "getByDeal").mockResolvedValue(rentPreview);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(rentalPlanCacheKey("deal-rent"), {
+      startDate: "2026-10-02",
+      endDate: "2027-10-02",
+      termMonths: 12,
+      firstChargeType: "same_month_pro_rata",
+      firstChargeDate: "2026-11-07",
+      defaultDueDay: 7,
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <FinancialPreviewCard dealId="deal-rent" />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(request).toHaveBeenCalled());
+    expect(request).toHaveBeenCalledWith("deal-rent", { startDate: "2026-10-02", endDate: "2027-10-02" });
+  });
+
+  it("sem rascunho nem contrato, mantém o comportamento anterior (datas do negócio)", async () => {
+    const request = vi.spyOn(financialPreviewService, "getByDeal").mockResolvedValue(rentPreview);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <FinancialPreviewCard dealId="deal-sem-plano" />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(request).toHaveBeenCalled());
+    expect(request).toHaveBeenCalledWith("deal-sem-plano", undefined);
+  });
 });
