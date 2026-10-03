@@ -326,8 +326,31 @@ func (s *FiscalService) IssueNfse(ctx context.Context, tenantID, referenceMonth,
 
 // ── Informes ──
 
+// ListInformes devolve os informes do ano e preenche, na leitura, o nome do
+// proprietário que ficou vazio na geração. Motivo: a leitura interna do lead
+// pelo CRM passava pelo pool de aplicação sob RLS — sem claims de JWT a linha
+// existia mas era invisível, e o nome saía vazio. Corrigido na origem (pool de
+// serviço), este backfill conserta os informes JÁ gerados sem exigir que o
+// operador regrave tudo.
 func (s *FiscalService) ListInformes(ctx context.Context, tenantID string, year int) ([]*fiscal.Informe, error) {
-	return s.repo.ListInformes(ctx, tenantID, year)
+	informes, err := s.repo.ListInformes(ctx, tenantID, year)
+	if err != nil {
+		return nil, err
+	}
+	for _, inf := range informes {
+		if inf == nil || strings.TrimSpace(inf.OwnerName) != "" || inf.OwnerID == "" {
+			continue
+		}
+		name := s.resolveOwnerName(ctx, tenantID, inf.OwnerID)
+		if name == "" {
+			continue
+		}
+		inf.OwnerName = name
+		if err := s.repo.UpdateInforme(ctx, inf); err != nil {
+			logger.Warn("informe.owner_name_backfill_failed", "event", "informe.owner_name_backfill_failed", "informe_id", inf.ID, "owner_id", inf.OwnerID, "error", err.Error())
+		}
+	}
+	return informes, nil
 }
 
 // GetInformeByID busca um informe de rendimentos por ID dentro do tenant.

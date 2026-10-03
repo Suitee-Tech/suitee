@@ -576,6 +576,54 @@ func TestBuildDimobFile_WarningsForMissingContractInfo(t *testing.T) {
 	}
 }
 
+// Regressão do informe sem proprietário: informes gravados com nome vazio
+// (leitura interna do lead devolvia 404 sob RLS) são preenchidos na leitura
+// pelo CRM e persistidos.
+func TestListInformes_BackfillsMissingOwnerName(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
+
+	informe := fiscal.NewInforme("tenant-1", 2025, "lead-customer", "", 100, 10, 0, 90)
+	informe.OwnerName = "" // gerado quando o nome não resolvia
+	repo := &fiscalRepoStub{existingInformes: []*fiscal.Informe{informe}}
+	svc := env.service(repo, &transferListerStub{})
+
+	informes, err := svc.ListInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("ListInformes: %v", err)
+	}
+	if len(informes) != 1 {
+		t.Fatalf("esperava 1 informe, veio %d", len(informes))
+	}
+	if informes[0].OwnerName != "Carla Menezes" {
+		t.Errorf("nome do proprietário = %q, esperado Carla Menezes", informes[0].OwnerName)
+	}
+	if len(repo.updatedInformes) != 1 {
+		t.Errorf("o nome deveria ser persistido (UpdateInforme), atualizações = %d", len(repo.updatedInformes))
+	}
+}
+
+// Quando o CRM não tem o lead, o informe permanece sem nome (não inventa).
+func TestListInformes_KeepsEmptyNameWhenLeadMissing(t *testing.T) {
+	env := newDimobEnv(t)
+	defer env.Close()
+
+	informe := fiscal.NewInforme("tenant-1", 2025, "lead-ausente", "", 100, 10, 0, 90)
+	repo := &fiscalRepoStub{existingInformes: []*fiscal.Informe{informe}}
+	svc := env.service(repo, &transferListerStub{})
+
+	informes, err := svc.ListInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("ListInformes: %v", err)
+	}
+	if informes[0].OwnerName != "" {
+		t.Errorf("nome deveria continuar vazio, veio %q", informes[0].OwnerName)
+	}
+	if len(repo.updatedInformes) != 0 {
+		t.Error("não deveria persistir nada sem nome resolvido")
+	}
+}
+
 func TestListReports_PassesFilterAndNormalizesType(t *testing.T) {
 	repo := &fiscalRepoStub{reportHistory: []*fiscal.ReportHistory{
 		fiscal.NewReportHistory("tenant-1", "DIMOB", "DIMOB 2025", ""),
