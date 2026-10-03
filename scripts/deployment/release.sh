@@ -244,6 +244,7 @@ project_services() {
 # mudou na release, precisam ser recriados; se não mudou, o Compose não faz nada.
 infra_services() {
   local service image
+  { echo "DEBUG-INFRA file=$ACTIVE_COMPOSE_FILE"; compose config --services 2>&1 | head -40; } >> /tmp/release-debug.log 2>&1 || true
   while IFS= read -r service; do
     [[ -n "$service" ]] || continue
     image="$(compose_image "$service")"
@@ -393,6 +394,8 @@ remove_orphan_containers() {
   local declared name service
   [[ -n "$ROLLING_PROJECT_NAME" ]] || return 0
   declared="$(compose config --services 2>/dev/null || true)"
+  { echo "DEBUG-ORPHAN project=$ROLLING_PROJECT_NAME file=$ACTIVE_COMPOSE_FILE"; echo "DEBUG-ORPHAN services:"; printf '%s
+' "$declared"; } >> /tmp/release-debug.log 2>&1 || true
   [[ -n "$declared" ]] || return 0
   while IFS=$'\t' read -r name service; do
     [[ -n "$name" && -n "$service" ]] || continue
