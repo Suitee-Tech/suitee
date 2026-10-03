@@ -2,7 +2,7 @@ services:
   # Base Infrastructure
   postgres:
     profiles: [ "local-db" ]
-    image: postgres:15-alpine
+    image: postgres:15-alpine@sha256:25d430274d8a31184f9435cc5b2f56aff254952065bbbcac0c51acedb5a1d1e7
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     environment:
@@ -25,7 +25,7 @@ services:
       - toca-network
 
   redis:
-    image: redis:alpine
+    image: redis:alpine@sha256:2d3814be5e9b06a30a0be54770b7e12052e7e79ec85271aefd34875c1f393b23
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
@@ -69,7 +69,7 @@ services:
       - toca-network
 
   jaeger:
-    image: jaegertracing/all-in-one:latest
+    image: jaegertracing/all-in-one:latest@sha256:968b31672178558da8a0c1bfc86336647d756ee6997ca196698796f5262adef1
     ports:
       - "${JAEGER_UI_PORT:-16686}:16686"
       - "${JAEGER_OTLP_GRPC_PORT:-4317}:4317"
@@ -84,7 +84,7 @@ services:
     # 1. Use MinIO with Quay auth: docker login quay.io
     # 2. Host your own S3 mock or use a service account.
     # For now, using a minimal S3 stub; replace with actual image once registry access is available.
-    image: localstack/localstack:3.0
+    image: localstack/localstack:3.0@sha256:73698e485240939490134aadd7e429ac87ff068cd5ad09f5de8ccb76727c13e1
     ports:
       - "${MINIO_PORT:-9000}:4566"
       - "${MINIO_CONSOLE_PORT:-9001}:4566"
@@ -107,7 +107,7 @@ services:
       - toca-network
 
   imgproxy:
-    image: darthsim/imgproxy:latest
+    image: darthsim/imgproxy:latest@sha256:3f0a711b1b24ac40f33e35dff7b5b2855ced5fc01d309c05d6db7951f5995953
     ports:
       - "${IMGPROXY_PORT:-8091}:8080"
     environment:
@@ -137,7 +137,7 @@ services:
       - toca-network
 
   prometheus:
-    image: prom/prometheus:v2.55.0
+    image: prom/prometheus:v2.55.0@sha256:fe47ca5a4eb2ef06d7adaa583776b1f8e57f1e2a509ab500c538a3c07ebd9625
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
@@ -151,7 +151,7 @@ services:
       - toca-network
 
   loki:
-    image: grafana/loki:3.1.1
+    image: grafana/loki:3.1.1@sha256:609c03d2e9becb0bb6b5f4f7e88d05e38321520c23e02e8b00c1caaf60b13523
     command:
       - "-config.file=/etc/loki/loki.yml"
     ports:
@@ -163,7 +163,7 @@ services:
       - toca-network
 
   promtail:
-    image: grafana/promtail:3.1.1
+    image: grafana/promtail:3.1.1@sha256:34a7b851f2f300e35d6b37020aa62c5454d07a40b8ce655a9a1d3eefbb8ae333
     command:
       - "-config.file=/etc/promtail/promtail.yml"
     volumes:
@@ -176,7 +176,7 @@ services:
       - toca-network
 
   grafana:
-    image: grafana/grafana:11.2.0
+    image: grafana/grafana:11.2.0@sha256:37a5d8860aef847dfa09f5f8947f010f6479f98cf7820b5186f9c6314b44be60
     ports:
       - "${GRAFANA_PORT:-3001}:3000"
     environment:
@@ -506,7 +506,7 @@ services:
   # contract HTML; the response is the PDF bytes. v8 is the current major;
   # the API has been stable since v7.
   gotenberg:
-    image: gotenberg/gotenberg:8
+    image: gotenberg/gotenberg:8@sha256:3fdee07e0dcd5005c3db4d81d1600d081fc6fb424da87e409e1c1f9624a249b8
     command:
       - "gotenberg"
       - "--api-port=3000"
