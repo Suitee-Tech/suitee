@@ -399,6 +399,16 @@ export interface PortalInforme {
   // retida dos repasses). 0 em informes gerados antes da linha existir.
   total_intermediation: number;
   total_net: number;
+  /** Separação por fluxo (T-06): locação (renda) x venda (repasse de capital). */
+  rental_gross?: number;
+  rental_admin_fee?: number;
+  rental_intermediation?: number;
+  rental_net?: number;
+  rental_count?: number;
+  sale_gross?: number;
+  sale_intermediation?: number;
+  sale_net?: number;
+  sale_count?: number;
   status: string;
   pdf_url?: string;
   generated_at?: string | null;

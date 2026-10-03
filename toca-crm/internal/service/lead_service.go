@@ -524,7 +524,10 @@ func (s *LeadService) GetByIDForTenant(ctx context.Context, tenantID, id string)
 	if strings.TrimSpace(tenantID) == "" {
 		return nil, errors.New("tenant is required")
 	}
-	return s.repo.GetByID(ctx, tenantID, id)
+	// Pool de SERVIÇO: a rota interna não tem claims de JWT e a política de
+	// RLS esconderia a linha do pool de aplicação (404 falso). O tenant
+	// continua explícito e resolvido da credencial.
+	return s.repo.GetByIDForTenantService(ctx, tenantID, id)
 }
 
 // GetByID devolve o lead do tenant do chamador.
