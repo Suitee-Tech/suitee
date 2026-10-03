@@ -1,0 +1,365 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
+)
+
+type PlatformSubscriptionService struct {
+	Repo      ps.Repository
+	Provider  ps.Provider
+	ReturnURL string
+	DevMode   bool
+	Enabled   bool
+}
+
+func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, cycle string) (*ps.State, error) {
+	if !s.Enabled || s.Provider == nil {
+		return nil, ps.ErrUnavailable
+	}
+	plan, ok := FindPlatformPlanCycle(tier, cycle)
+	if !ok || plan.ContactOnly {
+		return nil, ps.ErrInvalidPlan
+	}
+	usage, err := s.Repo.Usage(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	if usage.Leads > plan.Limits.Leads || usage.Properties > plan.Limits.Properties || usage.Users > plan.Limits.Users {
+		return nil, fmt.Errorf("%w: uso acima dos limites do plano", ps.ErrConflict)
+	}
+	product, err := s.Provider.EnsureProduct(ctx, plan)
+	if err != nil {
+		return nil, err
+	}
+	fresh := false
+	// Commit the operation reference before contacting the provider, so a lost
+	// response can be recovered by externalId without creating a second checkout.
+	state, err := s.Repo.Update(ctx, tenant, func(_ context.Context, x *ps.State) error {
+		if x.SubscriptionID != "" && (x.Status == "ACTIVE" || x.Status == "PAST_DUE") {
+			return nil
+		}
+		if x.PaidThrough != nil && x.PaidThrough.After(time.Now()) && x.Status == "CANCELLED" {
+			return fmt.Errorf("%w: aguarde o fim do período pago para contratar novamente", ps.ErrConflict)
+		}
+		if x.Checkout != nil {
+			if x.Checkout.Plan.Tier != tier || x.Checkout.Plan.Cycle != cycle {
+				return fmt.Errorf("%w: encerre o checkout pendente antes de escolher outro plano", ps.ErrConflict)
+			}
+			return nil
+		}
+		x.SubscriptionID = ""
+		x.Plan = nil
+		x.PaidThrough = nil
+		x.LastEventAt = nil
+		x.CancelledAt = nil
+		x.CancellationReason = ""
+		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: plan, ProductID: product, CreatedAt: time.Now().UTC()}
+		x.Status = "PENDING"
+		x.DevMode = s.DevMode
+		fresh = true
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if state.SubscriptionID != "" && (state.Status == "ACTIVE" || state.Status == "PAST_DUE") {
+		_, reserveErr := s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
+			usage, err := s.Repo.Usage(txCtx, tenant)
+			if err != nil {
+				return err
+			}
+			if usage.Leads > plan.Limits.Leads || usage.Properties > plan.Limits.Properties || usage.Users > plan.Limits.Users {
+				return fmt.Errorf("%w: uso acima dos limites do plano", ps.ErrConflict)
+			}
+			if x.Status != "ACTIVE" {
+				return fmt.Errorf("%w: regularize o pagamento antes de alterar o plano", ps.ErrConflict)
+			}
+			if x.Plan != nil && x.Plan.Tier == tier && x.Plan.Cycle == cycle && x.PendingChange == nil {
+				return nil
+			}
+			x.PendingChange = &ps.Change{Plan: plan, ProductID: product, RequestedAt: time.Now().UTC()}
+			return nil
+		})
+		if reserveErr != nil {
+			return nil, reserveErr
+		}
+		return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
+			if x.PendingChange == nil {
+				return nil
+			}
+			if x.Status != "ACTIVE" || x.PendingChange.Plan.Tier != tier || x.PendingChange.Plan.Cycle != cycle {
+				return ps.ErrConflict
+			}
+			id, err := s.Provider.ChangePlan(txCtx, x.SubscriptionID, product)
+			if err != nil {
+				return err
+			}
+			x.PendingChange = &ps.Change{ID: id, Plan: plan, ProductID: product, RequestedAt: time.Now().UTC()}
+			return nil
+		})
+	}
+	return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
+		if x.Checkout == nil || x.Checkout.ExternalID != state.Checkout.ExternalID {
+			return ps.ErrConflict
+		}
+		if x.Checkout.ID != "" {
+			return nil
+		}
+		remote, err := s.Provider.FindCheckout(txCtx, x.Checkout.ExternalID)
+		if errors.Is(err, ps.ErrNotFound) {
+			// The provider never received the operation, or removed the checkout.
+			// Recreating at once could race an in-flight create, so a stale intent
+			// must age out first — the same rule cancellation uses to clear it.
+			if !fresh && time.Since(x.Checkout.CreatedAt) < time.Minute {
+				return fmt.Errorf("%w: checkout em processamento; atualize para recuperar a confirmação", ps.ErrUnavailable)
+			}
+			x.Checkout.ProductID = product
+			remote, err = s.Provider.CreateCheckout(txCtx, *x.Checkout, s.ReturnURL)
+		}
+		if err != nil {
+			return err
+		}
+		if remote.ID == "" || remote.ExternalID != x.Checkout.ExternalID || remote.Amount != plan.AmountCents || remote.DevMode != s.DevMode || !providers.SafeAbacateURL(remote.URL) || len(remote.Items) != 1 || remote.Items[0].Quantity != 1 {
+			return ps.ErrConflict
+		}
+		x.Checkout.ID = remote.ID
+		x.Checkout.URL = remote.URL
+		x.Checkout.ProductID = remote.Items[0].ID
+		return nil
+	})
+}
+func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant string) (*ps.State, error) {
+	if !s.Enabled || s.Provider == nil {
+		return nil, ps.ErrUnavailable
+	}
+	return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
+		if x.Status == "CANCELLED" {
+			return nil
+		}
+		if x.SubscriptionID != "" {
+			if err := s.Provider.Cancel(txCtx, x.SubscriptionID); err != nil {
+				return err
+			}
+			now := time.Now().UTC()
+			x.Status = "CANCELLED"
+			x.CancelledAt = &now
+			x.CancellationReason = "requested_by_admin"
+			x.LastEventAt = &now
+			x.PendingChange = nil
+			return nil
+		}
+		if x.Checkout != nil {
+			// Recover the id after a lost create response before deleting remotely.
+			id := x.Checkout.ID
+			{
+				remote, err := s.Provider.FindCheckout(txCtx, x.Checkout.ExternalID)
+				if errors.Is(err, ps.ErrNotFound) && x.Checkout.ID == "" && time.Since(x.Checkout.CreatedAt) > time.Minute {
+					x.Checkout = nil
+					x.Status = "NONE"
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				if remote.Status == "PAID" {
+					return ps.ErrConflict
+				}
+				id = remote.ID
+			}
+			if err := s.Provider.DeleteCheckout(txCtx, id); err != nil {
+				return err
+			}
+			x.Checkout = nil
+			x.Status = "NONE"
+			return nil
+		}
+		return ps.ErrConflict
+	})
+}
+func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Event) error {
+	if !s.Enabled || e.DevMode != s.DevMode || e.APIVersion != 2 || e.ID == "" {
+		return ps.ErrConflict
+	}
+	switch e.Event {
+	case "subscription.completed", "subscription.renewed", "subscription.cancelled", "subscription.payment_failed":
+	default:
+		return nil
+	}
+	sub := e.Data.Subscription
+	if sub.ID == "" || sub.UpdatedAt.IsZero() {
+		return ps.ErrConflict
+	}
+	checkoutID := e.Data.Checkout.ID
+	if checkoutID == "" {
+		checkoutID = sub.CheckoutID
+	}
+	tenant, err := s.Repo.ResolveTenant(ctx, sub.ID, checkoutID, e.Data.Checkout.ExternalID)
+	if err != nil {
+		return err
+	}
+	_, err = s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
+		if x.DevMode != s.DevMode {
+			return ps.ErrConflict
+		}
+		added, err := s.Repo.RememberEvent(txCtx, tenant, e.ID, e.Event)
+		if err != nil || !added {
+			return err
+		}
+		if x.SubscriptionID != "" && x.SubscriptionID != sub.ID {
+			return ps.ErrConflict
+		}
+		// Initial checkout may be paid again by a different customer. Only one
+		// provider subscription can own this tenant; extra payments are rejected.
+		if x.SubscriptionID == "" {
+			if x.Checkout == nil || !(x.Checkout.ID == checkoutID && checkoutID != "" || x.Checkout.ExternalID == e.Data.Checkout.ExternalID && e.Data.Checkout.ExternalID != "") {
+				return ps.ErrConflict
+			}
+			x.SubscriptionID = sub.ID
+			plan := x.Checkout.Plan
+			x.Plan = &plan
+		}
+		paid := e.Event == "subscription.completed" || e.Event == "subscription.renewed"
+		if paid {
+			payment := e.Data.Payment
+			if payment.ID == "" || !paidPaymentStatus(payment.Status) || payment.PaidAmount <= 0 || payment.PaidAmount != payment.Amount || payment.UpdatedAt.IsZero() {
+				return ps.ErrConflict
+			}
+			receipt := payment.ReceiptURL
+			// The receipt is a display link. An unexpected host must not block a
+			// confirmed payment from activating the subscription; the UI already
+			// refuses to render links outside the provider.
+			if receipt != "" && !providers.SafeAbacateURL(receipt) {
+				receipt = ""
+			}
+			paymentPlan := x.Plan
+			if x.PendingChange != nil && sub.Amount == x.PendingChange.Plan.AmountCents && sub.Frequency == x.PendingChange.Plan.Cycle {
+				paymentPlan = &x.PendingChange.Plan
+			}
+			// A delayed renewal may refer to the previous catalog tier after a
+			// newer plan payment was already applied. Persist its real payment,
+			// while the chronological guard below preserves the current plan.
+			if paymentPlan == nil || sub.Amount != paymentPlan.AmountCents || sub.Frequency != paymentPlan.Cycle {
+				for _, historical := range PlatformPlans() {
+					if !historical.ContactOnly && historical.AmountCents == sub.Amount && historical.Cycle == sub.Frequency {
+						p := historical
+						paymentPlan = &p
+						break
+					}
+				}
+			}
+			if paymentPlan == nil || sub.Amount != paymentPlan.AmountCents || sub.Frequency != paymentPlan.Cycle || payment.Amount != paymentPlan.AmountCents {
+				return ps.ErrConflict
+			}
+			end := CycleEnd(payment.UpdatedAt, paymentPlan.Cycle)
+			if x.PaidThrough == nil || end.After(*x.PaidThrough) {
+				x.PaidThrough = &end
+			}
+			if err = s.Repo.SavePayment(txCtx, tenant, ps.Payment{ID: payment.ID, SubscriptionID: sub.ID, AmountCents: payment.PaidAmount, PaidAt: payment.UpdatedAt, ReceiptURL: receipt}); err != nil {
+				return err
+			}
+		}
+		// Delayed deliveries may add history, but cannot roll status or plan back.
+		if x.LastEventAt != nil && !sub.UpdatedAt.After(*x.LastEventAt) && e.Event != "subscription.cancelled" {
+			return nil
+		}
+		if x.Status == "CANCELLED" && e.Event != "subscription.cancelled" {
+			return nil
+		}
+		switch e.Event {
+		case "subscription.cancelled":
+			x.Status = "CANCELLED"
+			x.CancelledAt = sub.CancelledAt
+			// The provider reports no reason for an admin-initiated cancel;
+			// keep the local one instead of erasing it with an empty string.
+			if sub.CancelledDueTo != "" || x.CancellationReason == "" {
+				x.CancellationReason = sub.CancelledDueTo
+			}
+			x.PendingChange = nil
+		case "subscription.payment_failed":
+			x.Status = "PAST_DUE"
+		default:
+			if sub.Status != "ACTIVE" {
+				return ps.ErrConflict
+			}
+			plan := x.Plan
+			if x.PendingChange != nil && sub.Amount == x.PendingChange.Plan.AmountCents && sub.Frequency == x.PendingChange.Plan.Cycle {
+				p := x.PendingChange.Plan
+				plan = &p
+				x.PendingChange = nil
+			}
+			if plan == nil || sub.Amount != plan.AmountCents || sub.Frequency != plan.Cycle {
+				return ps.ErrConflict
+			}
+			x.Plan = plan
+			x.Status = "ACTIVE"
+			x.Checkout = nil
+			end := CycleEnd(e.Data.Payment.UpdatedAt, plan.Cycle)
+			if x.PaidThrough == nil || end.After(*x.PaidThrough) {
+				x.PaidThrough = &end
+			}
+		}
+		if x.LastEventAt == nil || sub.UpdatedAt.After(*x.LastEventAt) {
+			x.LastEventAt = &sub.UpdatedAt
+		}
+		return nil
+	})
+	return err
+}
+
+// paidPaymentStatus accepts the statuses the provider uses for a captured
+// charge. The published v2 example shows PAID, but the real payload reports
+// APPROVED — reading only one of them drops confirmed payments.
+func paidPaymentStatus(status string) bool {
+	return status == "APPROVED" || status == "PAID"
+}
+
+// AddDate normalizes Jan 31 into March; clamp to the target month's last day.
+func CycleEnd(start time.Time, cycle string) time.Time {
+	months := 1
+	if cycle == "ANNUALLY" {
+		months = 12
+	}
+	first := time.Date(start.Year(), start.Month()+time.Month(months), 1, start.Hour(), start.Minute(), start.Second(), start.Nanosecond(), start.Location())
+	last := first.AddDate(0, 1, -1).Day()
+	day := start.Day()
+	if day > last {
+		day = last
+	}
+	return first.AddDate(0, 0, day-1)
+}
+
+// Refresh recovers a checkout whose response was lost, without creating a charge.
+func (s *PlatformSubscriptionService) Refresh(ctx context.Context, tenant string) (*ps.State, error) {
+	x, err := s.Repo.Get(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	if !s.Enabled || x.Checkout == nil || x.Checkout.ID != "" {
+		return x, nil
+	}
+	remote, err := s.Provider.FindCheckout(ctx, x.Checkout.ExternalID)
+	if errors.Is(err, ps.ErrNotFound) {
+		return x, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if remote.ID == "" || remote.Amount != x.Checkout.Plan.AmountCents || remote.DevMode != s.DevMode || remote.ExternalID != x.Checkout.ExternalID || !providers.SafeAbacateURL(remote.URL) || len(remote.Items) != 1 || remote.Items[0].Quantity != 1 {
+		return nil, ps.ErrConflict
+	}
+	return s.Repo.Update(ctx, tenant, func(_ context.Context, current *ps.State) error {
+		if current.Checkout != nil && current.Checkout.ExternalID == x.Checkout.ExternalID {
+			current.Checkout.ID = remote.ID
+			current.Checkout.URL = remote.URL
+			current.Checkout.ProductID = remote.Items[0].ID
+		}
+		return nil
+	})
+}

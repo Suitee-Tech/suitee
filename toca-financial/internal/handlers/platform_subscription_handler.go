@@ -1,0 +1,158 @@
+package handlers
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/netip"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	appctx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/response"
+	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
+	service "github.com/oginoino/toca/toca-financial/internal/services"
+)
+
+const abacatePublicKey = "t9dXRhHHo3yDEj5pVDYz0frf7q6bMKyMRmxxCPIPp3RCplBfXRxqlC6ZpiWmOqj4L63qEaeUOtrCI8P0VMUgo6iIga2ri9ogaHFs0WIIywSMg0q7RmBfybe1E5XJcfC4IW3alNqym0tXoAKkzvfEjZxV6bE0oG2zJrNNYmUCKZyV0KZ3JS8Votf9EAWWYdiDkMkpbMdPggfh1EqHlVkMiTady6jOR3hyzGEHrIz2Ret0xHKMbiqkr9HS1JhNHDX9"
+
+type PlatformSubscriptionHandler struct {
+	Service    *service.PlatformSubscriptionService
+	Secret     string
+	AllowedIPs []string
+}
+
+func (h *PlatformSubscriptionHandler) Get(c *gin.Context) {
+	tenant, err := appctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	state, err := h.Service.Refresh(c.Request.Context(), tenant)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	payments, err := h.Service.Repo.Payments(c.Request.Context(), tenant)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	usage, err := h.Service.Repo.Usage(c.Request.Context(), tenant)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	response.Success(c, "Assinatura consultada", gin.H{"subscription": state, "plans": service.PlatformPlans(), "payments": payments, "usage": usage, "enabled": h.Service.Enabled, "dev_mode": h.Service.DevMode})
+}
+func (h *PlatformSubscriptionHandler) Select(c *gin.Context) {
+	tenant, err := appctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req struct {
+		Tier  string `json:"tier"`
+		Cycle string `json:"cycle"`
+	}
+	if c.ShouldBindJSON(&req) != nil {
+		response.ValidationError(c, "Informe o plano e o ciclo de cobrança")
+		return
+	}
+	state, err := h.Service.Select(c.Request.Context(), tenant, req.Tier, req.Cycle)
+	if err != nil {
+		subscriptionError(c, err)
+		return
+	}
+	response.Success(c, "Plano selecionado", state)
+}
+func (h *PlatformSubscriptionHandler) Cancel(c *gin.Context) {
+	tenant, err := appctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	state, err := h.Service.Cancel(c.Request.Context(), tenant)
+	if err != nil {
+		subscriptionError(c, err)
+		return
+	}
+	response.Success(c, "Renovação cancelada", state)
+}
+func subscriptionError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, ps.ErrInvalidPlan):
+		response.ValidationError(c, "Plano ou ciclo inválido. Enterprise exige proposta comercial.")
+	case errors.Is(err, ps.ErrConflict):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "A operação não está disponível no estado atual. Atualize a assinatura e verifique o checkout ou o período pago."})
+	case errors.Is(err, ps.ErrNotFound):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "O provedor não reconhece mais esta assinatura. Atualize a página; se o estado permanecer, informe o suporte."})
+	case errors.Is(err, ps.ErrUnavailable):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "Não foi possível confirmar a operação com o AbacatePay. Atualize para recuperar o checkout antes de tentar novamente."})
+	default:
+		respondInternalError(c, err)
+	}
+}
+func (h *PlatformSubscriptionHandler) Webhook(c *gin.Context) {
+	if !h.Service.Enabled || h.Secret == "" {
+		c.Status(http.StatusServiceUnavailable)
+		return
+	}
+	if !hmac.Equal([]byte(c.Query("webhookSecret")), []byte(h.Secret)) {
+		c.Status(http.StatusUnauthorized)
+		return
+	}
+	if len(h.AllowedIPs) > 0 && !subscriptionIPAllowed(c.ClientIP(), h.AllowedIPs) {
+		c.Status(http.StatusForbidden)
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 256<<10))
+	if err != nil {
+		c.Status(http.StatusRequestEntityTooLarge)
+		return
+	}
+	mac := hmac.New(sha256.New, []byte(abacatePublicKey))
+	_, _ = mac.Write(raw)
+	if !hmac.Equal([]byte(base64.StdEncoding.EncodeToString(mac.Sum(nil))), []byte(c.GetHeader("X-Webhook-Signature"))) {
+		c.Status(http.StatusUnauthorized)
+		return
+	}
+	var event ps.Event
+	if json.Unmarshal(raw, &event) != nil || event.ID == "" || event.APIVersion != 2 || event.DevMode != h.Service.DevMode {
+		c.Status(http.StatusBadRequest)
+		return
+	}
+	if err = h.Service.HandleEvent(c.Request.Context(), event); err != nil {
+		// Unknown subscriptions belong to other products in the merchant account.
+		if errors.Is(err, ps.ErrNotFound) {
+			c.Status(http.StatusOK)
+			return
+		}
+		// Anything else stays retryable. The provider never repeats a 4xx: a
+		// payment event dropped here would leave a paid subscription pending
+		// forever, while retries are idempotent by event id.
+		c.Status(http.StatusServiceUnavailable)
+		return
+	}
+	c.Status(http.StatusOK)
+}
+func subscriptionIPAllowed(raw string, list []string) bool {
+	ip, err := netip.ParseAddr(raw)
+	if err != nil {
+		return false
+	}
+	for _, entry := range list {
+		entry = strings.TrimSpace(entry)
+		if p, err := netip.ParsePrefix(entry); err == nil && p.Contains(ip) {
+			return true
+		}
+		if a, err := netip.ParseAddr(entry); err == nil && a == ip {
+			return true
+		}
+	}
+	return false
+}

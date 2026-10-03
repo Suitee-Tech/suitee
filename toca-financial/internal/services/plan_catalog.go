@@ -1,51 +1,32 @@
 package services
 
-// PlatformPlan is one Toca platform subscription tier.
-type PlatformPlan struct {
-	Tier        string `json:"tier"`
-	Name        string `json:"name"`
-	AmountCents int64  `json:"amount_cents"`
-	Cycle       string `json:"cycle"` // MONTHLY | YEARLY
-	Description string `json:"description"`
-}
+import ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
 
-// platformPlans is the Toca platform plan catalog. The amounts here are
-// placeholders — confirm the real pricing before launch.
-var platformPlans = []PlatformPlan{
-	{
-		Tier:        "starter",
-		Name:        "Toca Starter",
-		AmountCents: 9900,
-		Cycle:       "MONTHLY",
-		Description: "Plano inicial para imobiliárias pequenas.",
-	},
-	{
-		Tier:        "pro",
-		Name:        "Toca Pro",
-		AmountCents: 29900,
-		Cycle:       "MONTHLY",
-		Description: "Plano completo para imobiliárias em crescimento.",
-	},
-	{
-		Tier:        "enterprise",
-		Name:        "Toca Enterprise",
-		AmountCents: 79900,
-		Cycle:       "MONTHLY",
-		Description: "Plano para redes e operações de grande porte.",
-	},
-}
+type PlatformPlan = ps.Plan
 
-// PlatformPlans returns a copy of the available platform plan tiers.
+// Canonical beta pricing, matching the published in-app offer. Annual prices
+// represent the complete annual charge (12 months with 20% discount).
 func PlatformPlans() []PlatformPlan {
-	out := make([]PlatformPlan, len(platformPlans))
-	copy(out, platformPlans)
-	return out
+	plans := []PlatformPlan{}
+	for _, p := range []PlatformPlan{
+		{Tier: "starter", Name: "Starter", AmountCents: 49700, Description: "CRM imobiliário para equipes pequenas.", Limits: ps.Limits{Leads: 200, Properties: 500, Users: 5}},
+		{Tier: "pro", Name: "Pro", AmountCents: 229700, Description: "Para imobiliárias em crescimento.", Limits: ps.Limits{Leads: 1000, Properties: 3000, Users: 20}},
+	} {
+		p.Cycle = "MONTHLY"
+		plans = append(plans, p)
+		p.Cycle = "ANNUALLY"
+		p.AmountCents = p.AmountCents * 12 * 80 / 100
+		plans = append(plans, p)
+	}
+	plans = append(plans, PlatformPlan{Tier: "enterprise", Name: "Enterprise", Cycle: "MONTHLY", Description: "Plano sob consulta para grandes operações e redes.", ContactOnly: true})
+	return plans
 }
-
-// FindPlatformPlan looks up a plan by tier.
 func FindPlatformPlan(tier string) (PlatformPlan, bool) {
-	for _, p := range platformPlans {
-		if p.Tier == tier {
+	return FindPlatformPlanCycle(tier, "MONTHLY")
+}
+func FindPlatformPlanCycle(tier, cycle string) (PlatformPlan, bool) {
+	for _, p := range PlatformPlans() {
+		if p.Tier == tier && p.Cycle == cycle {
 			return p, true
 		}
 	}
