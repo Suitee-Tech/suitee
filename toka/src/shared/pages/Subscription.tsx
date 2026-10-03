@@ -208,6 +208,30 @@ export function Subscription() {
             </section>
           )}
 
+          {state.pending_change && !showCelebration && (
+            <section aria-label="Mudança agendada" className="rounded-xl border border-primary/30 bg-primary/5 p-6">
+              <h2 className="flex items-center gap-2 text-lg font-semibold text-primary">
+                <ArrowUpRight className="h-5 w-5" />
+                {upgradePlan && state.pending_change.plan.tier === upgradePlan.tier
+                  ? `Seu upgrade para ${state.pending_change.plan.name} está agendado`
+                  : `Seu plano muda para ${state.pending_change.plan.name} na renovação`}
+              </h2>
+              <p className="mt-2 text-sm">
+                A partir da próxima renovação você passa a ter {state.pending_change.plan.limits.leads.toLocaleString("pt-BR")} leads,
+                {" "}{state.pending_change.plan.limits.properties.toLocaleString("pt-BR")} imóveis e {state.pending_change.plan.limits.users} usuários,
+                por {money(state.pending_change.plan.amount_cents)} / {planPeriod(state.pending_change.plan)}.
+                {plan ? ` O ${plan.name} continua valendo até lá.` : ""}
+              </p>
+              {(state.pending_change.plan.highlights ?? []).length > 0 && (
+                <ul className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
+                  {(state.pending_change.plan.highlights ?? []).map(item => (
+                    <li key={item} className="flex items-start gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />{item}</li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
           <section className="rounded-xl border border-border bg-card p-6 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
