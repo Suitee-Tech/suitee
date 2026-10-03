@@ -1,0 +1,224 @@
+package providers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
+)
+
+type AbacateSubscriptionProvider struct {
+	BaseURL string
+	APIKey  string
+	DevMode bool
+	Client  *http.Client
+}
+
+func NewAbacateSubscriptionProvider(key string, dev bool) *AbacateSubscriptionProvider {
+	return &AbacateSubscriptionProvider{BaseURL: "https://api.abacatepay.com/v2", APIKey: key, DevMode: dev, Client: &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+func (p *AbacateSubscriptionProvider) request(ctx context.Context, method, path string, body any, out any) error {
+	if p.APIKey == "" {
+		return ps.ErrUnavailable
+	}
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(p.BaseURL, "/")+path, reader)
+	if err != nil {
+		return ps.ErrUnavailable
+	}
+	req.Header.Set("Authorization", "Bearer "+p.APIKey)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Suitee-Subscriptions/1.0")
+	res, err := p.Client.Do(req)
+	if err != nil {
+		return ps.ErrUnavailable
+	}
+	defer res.Body.Close()
+	if res.StatusCode == 404 {
+		return ps.ErrNotFound
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return fmt.Errorf("%w (HTTP %d)", ps.ErrUnavailable, res.StatusCode)
+	}
+	var envelope struct {
+		Data       json.RawMessage `json:"data"`
+		Success    bool            `json:"success"`
+		Error      json.RawMessage `json:"error"`
+		Pagination struct {
+			HasMore bool   `json:"hasMore"`
+			Next    string `json:"next"`
+		} `json:"pagination"`
+	}
+	if err = json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&envelope); err != nil || !envelope.Success {
+		return ps.ErrUnavailable
+	}
+	if out != nil {
+		if page, ok := out.(*abacateProductPage); ok {
+			if json.Unmarshal(envelope.Data, &page.Items) != nil {
+				return ps.ErrUnavailable
+			}
+			page.HasMore = envelope.Pagination.HasMore
+			page.Next = envelope.Pagination.Next
+			return nil
+		}
+		if err = json.Unmarshal(envelope.Data, out); err != nil {
+			return ps.ErrUnavailable
+		}
+	}
+	return nil
+}
+
+type abacateProduct struct {
+	ID         string `json:"id"`
+	ExternalID string `json:"externalId"`
+	Price      int64  `json:"price"`
+	Currency   string `json:"currency"`
+	Cycle      string `json:"cycle"`
+	Status     string `json:"status"`
+	DevMode    bool   `json:"devMode"`
+}
+type abacateProductPage struct {
+	Items   []abacateProduct
+	HasMore bool
+	Next    string
+}
+
+func (p *AbacateSubscriptionProvider) EnsureProduct(ctx context.Context, plan ps.Plan) (string, error) {
+	external := fmt.Sprintf("suitee-%s-%s-%d", plan.Tier, strings.ToLower(plan.Cycle), plan.AmountCents)
+	cursor := ""
+	seen := map[string]bool{}
+	for {
+		var page abacateProductPage
+		path := "/products/list?limit=100&externalId=" + url.QueryEscape(external)
+		if cursor != "" {
+			path += "&after=" + url.QueryEscape(cursor)
+		}
+		if err := p.request(ctx, http.MethodGet, path, nil, &page); err != nil {
+			return "", err
+		}
+		for _, x := range page.Items {
+			if x.ExternalID == external {
+				if x.Price != plan.AmountCents || x.Currency != "BRL" || x.Cycle != plan.Cycle || x.Status != "ACTIVE" || x.DevMode != p.DevMode {
+					return "", ps.ErrConflict
+				}
+				return x.ID, nil
+			}
+		}
+		if !page.HasMore {
+			break
+		}
+		if page.Next == "" || seen[page.Next] {
+			return "", ps.ErrUnavailable
+		}
+		cursor = page.Next
+		seen[cursor] = true
+	}
+	var x abacateProduct
+	if err := p.request(ctx, http.MethodPost, "/products/create", map[string]any{"externalId": external, "name": "Suitee " + plan.Name + " " + plan.Cycle, "price": plan.AmountCents, "currency": "BRL", "cycle": plan.Cycle}, &x); err != nil {
+		return "", err
+	}
+	if x.ID == "" || x.Price != plan.AmountCents || x.Cycle != plan.Cycle || x.DevMode != p.DevMode {
+		return "", ps.ErrConflict
+	}
+	return x.ID, nil
+}
+func (p *AbacateSubscriptionProvider) FindCheckout(ctx context.Context, external string) (*ps.RemoteCheckout, error) {
+	var x ps.RemoteCheckout
+	err := p.request(ctx, http.MethodGet, "/subscriptions/checkouts/get?externalId="+url.QueryEscape(external), nil, &x)
+	if err != nil {
+		return nil, err
+	}
+	return &x, nil
+}
+func (p *AbacateSubscriptionProvider) CreateCheckout(ctx context.Context, c ps.Checkout, returnURL string) (*ps.RemoteCheckout, error) {
+	var x ps.RemoteCheckout
+	err := p.request(ctx, http.MethodPost, "/subscriptions/create", map[string]any{
+		"items": []map[string]any{{"id": c.ProductID, "quantity": 1}}, "methods": []string{"CARD"}, "externalId": c.ExternalID,
+		"returnUrl": returnURL, "completionUrl": returnURL + "?payment=returned", "retryPolicy": map[string]int{"maxRetry": 3, "retryEvery": 1},
+	}, &x)
+	if err != nil {
+		return nil, err
+	}
+	return &x, nil
+}
+func (p *AbacateSubscriptionProvider) DeleteCheckout(ctx context.Context, id string) error {
+	var deleted ps.RemoteCheckout
+	if err := p.request(ctx, http.MethodPost, "/subscriptions/checkouts/delete?id="+url.QueryEscape(id), nil, &deleted); err != nil {
+		return err
+	}
+	// Deleting a paid checkout does not cancel the subscription it generated.
+	// Keep the local reference until the completed event arrives, then allow
+	// cancellation through the subs_ id rather than hiding an active renewal.
+	if deleted.Status == "PAID" {
+		return ps.ErrConflict
+	}
+	return nil
+}
+func (p *AbacateSubscriptionProvider) GetSubscription(ctx context.Context, id string) (*ps.RemoteSubscription, error) {
+	var x ps.RemoteSubscription
+	err := p.request(ctx, http.MethodGet, "/subscriptions/get?id="+url.QueryEscape(id), nil, &x)
+	if err != nil {
+		return nil, err
+	}
+	return &x, nil
+}
+func (p *AbacateSubscriptionProvider) Cancel(ctx context.Context, id string) error {
+	current, err := p.GetSubscription(ctx, id)
+	if err != nil {
+		return err
+	}
+	if current.DevMode != p.DevMode {
+		return ps.ErrConflict
+	}
+	if current.Status == "CANCELLED" {
+		return nil
+	}
+	var x ps.RemoteSubscription
+	if err := p.request(ctx, http.MethodPost, "/subscriptions/cancel", map[string]string{"id": id}, &x); err != nil {
+		return err
+	}
+	// Re-read: the provider's cancel response example still says ACTIVE.
+	current, err = p.GetSubscription(ctx, id)
+	if err != nil {
+		return err
+	}
+	if current.Status != "CANCELLED" || current.DevMode != p.DevMode {
+		return ps.ErrConflict
+	}
+	return nil
+}
+func (p *AbacateSubscriptionProvider) ChangePlan(ctx context.Context, id, product string) (string, error) {
+	var x struct {
+		ID             string `json:"id"`
+		SubscriptionID string `json:"subscriptionId"`
+		ProductID      string `json:"productId"`
+		Status         string `json:"status"`
+	}
+	if err := p.request(ctx, http.MethodPost, "/subscriptions/change-plan", map[string]any{"id": id, "productId": product, "quantity": 1}, &x); err != nil {
+		return "", err
+	}
+	if x.ID == "" || x.SubscriptionID != id || x.ProductID != product || x.Status != "PENDING" {
+		return "", ps.ErrConflict
+	}
+	return x.ID, nil
+}
+
+// Provider links are rendered only when they remain on the hosted payment UI.
+func SafeAbacateURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Host == "app.abacatepay.com" && u.User == nil
+}

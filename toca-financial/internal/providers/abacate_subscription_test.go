@@ -1,0 +1,57 @@
+package providers
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
+	"github.com/stretchr/testify/require"
+)
+
+func TestAbacateSubscriptionCatalogPaginationDoesNotCreateDuplicate(t *testing.T) {
+	creates := 0
+	pages := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "Bearer secret-test", r.Header.Get("Authorization"))
+		if r.Method == "POST" {
+			creates++
+			t.Error("must not create duplicate product")
+			w.WriteHeader(500)
+			return
+		}
+		pages++
+		if r.URL.Query().Get("after") == "" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []any{}, "pagination": map[string]any{"hasMore": true, "next": "page-two"}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []map[string]any{{"id": "prod_existing", "externalId": "suitee-starter-monthly-49700", "price": 49700, "cycle": "MONTHLY", "currency": "BRL", "status": "ACTIVE", "devMode": true}}, "pagination": map[string]any{"hasMore": false}})
+	}))
+	defer server.Close()
+	p := NewAbacateSubscriptionProvider("secret-test", true)
+	p.BaseURL = server.URL
+	id, err := p.EnsureProduct(context.Background(), ps.Plan{Tier: "starter", Cycle: "MONTHLY", AmountCents: 49700})
+	require.NoError(t, err)
+	require.Equal(t, "prod_existing", id)
+	require.Equal(t, 2, pages)
+	require.Zero(t, creates)
+}
+func TestAbacateSubscriptionErrorsAreSanitizedAndLinksRestricted(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(401)
+		_, _ = w.Write([]byte(`{"error":"secret-test raw provider error"}`))
+	}))
+	defer server.Close()
+	p := NewAbacateSubscriptionProvider("secret-test", true)
+	p.BaseURL = server.URL
+	_, err := p.FindCheckout(context.Background(), "tenant-secret")
+	require.ErrorIs(t, err, ps.ErrUnavailable)
+	require.NotContains(t, err.Error(), "secret-test")
+	require.NotContains(t, err.Error(), "tenant-secret")
+	for _, u := range []string{"javascript:alert(1)", "https://app.abacatepay.com.evil.test/", "https://user:pass@app.abacatepay.com/", "http://app.abacatepay.com/"} {
+		require.False(t, SafeAbacateURL(u))
+	}
+	require.True(t, SafeAbacateURL("https://app.abacatepay.com/pay/test"))
+}
