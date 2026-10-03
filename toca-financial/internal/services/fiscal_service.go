@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/dimob"
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
@@ -602,7 +603,11 @@ func (s *FiscalService) BuildDimobFile(ctx context.Context, tenantID string, yea
 func (s *FiscalService) enrichRental(ctx context.Context, tenantID, contractID string, agg *dimobRentalAgg, r *dimob.Rental) string {
 	label := "contrato " + contractID
 	if s.dealClient != nil {
-		if ctr, err := s.dealClient.GetContract(ctx, tenantID, contractID); err == nil && ctr != nil {
+		ctr, ctrErr := s.dealClient.GetContract(ctx, tenantID, contractID)
+		if ctrErr != nil {
+			logger.Warn("dimob.enrichment_failed", "event", "dimob.enrichment_failed", "contract_id", contractID, "source", "deal", "error", ctrErr.Error())
+		}
+		if ctrErr == nil && ctr != nil {
 			r.Contrato = onlyContractNumber(ctr.DisplayID)
 			if strings.TrimSpace(ctr.DisplayID) != "" {
 				label = "contrato " + ctr.DisplayID
@@ -627,13 +632,21 @@ func (s *FiscalService) enrichRental(ctx context.Context, tenantID, contractID s
 		}
 	}
 	if s.crmClient != nil && agg.ownerID != "" {
-		if lead, err := s.crmClient.GetLead(ctx, tenantID, agg.ownerID); err == nil && lead != nil {
+		lead, leadErr := s.crmClient.GetLead(ctx, tenantID, agg.ownerID)
+		if leadErr != nil {
+			logger.Warn("dimob.enrichment_failed", "event", "dimob.enrichment_failed", "contract_id", contractID, "source", "crm-locador", "error", leadErr.Error())
+		}
+		if leadErr == nil && lead != nil {
 			r.LocadorDoc = lead.Documentation
 			r.LocadorNome = lead.Name
 		}
 	}
 	if s.propertyClient != nil && agg.propertyID != "" {
-		if prop, err := s.propertyClient.GetProperty(ctx, tenantID, agg.propertyID); err == nil && prop != nil {
+		prop, propErr := s.propertyClient.GetProperty(ctx, tenantID, agg.propertyID)
+		if propErr != nil {
+			logger.Warn("dimob.enrichment_failed", "event", "dimob.enrichment_failed", "contract_id", contractID, "property_id", agg.propertyID, "source", "core-property", "error", propErr.Error())
+		}
+		if propErr == nil && prop != nil {
 			r.Endereco = strings.TrimSpace(prop.Address.Street + " " + prop.Address.Number)
 			r.CEP = prop.Address.PostalCode
 			r.UF = prop.Address.StateCode

@@ -41,7 +41,9 @@ func NewPropertyClient() *PropertyClient {
 // GetProperty busca o imóvel de um tenant pela rota interna do toca-core.
 func (c *PropertyClient) GetProperty(ctx context.Context, tenantID, propertyID string) (*PropertyAddressDTO, error) {
 	path := fmt.Sprintf("/api/v1/core/internal/properties/%s?tenant_id=%s", propertyID, tenantID)
-	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
+	// DoWithTenant: o middleware global do core exige X-Tenant-Id quando a
+	// chamada se identifica com X-Internal-Key (sem o header → 401).
+	resp, err := c.BaseClient.DoWithTenant(ctx, http.MethodGet, path, nil, tenantID)
 	if err != nil {
 		return nil, err
 	}
