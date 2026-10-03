@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca-core/internal/addressverification"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	service "github.com/oginoino/toca-core/internal/services"
+	"github.com/oginoino/toca/pkg/auth"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -101,6 +102,25 @@ func (h *PropertyHandler) GetByID(c *gin.Context) {
 		return
 	}
 
+	response.Success(c, "Property retrieved successfully", p)
+}
+
+// GetByIDInternal é a leitura serviço-a-serviço usada pelo toca-financial
+// para montar a DIMOB (endereço/CEP/UF do imóvel). O tenant vem da
+// credencial interna via auth.ResolveTenantForInternalRequest — nunca de um
+// JWT de usuário nem do contexto.
+func (h *PropertyHandler) GetByIDInternal(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := auth.ResolveTenantForInternalRequest(c, c.Query("tenant_id"))
+	if err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		return
+	}
+	p, err := h.service.GetByIDForTenant(c.Request.Context(), tenantID, id)
+	if err != nil {
+		response.NotFound(c, "property not found")
+		return
+	}
 	response.Success(c, "Property retrieved successfully", p)
 }
 
