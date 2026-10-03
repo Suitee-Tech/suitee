@@ -114,7 +114,10 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		}
 		remote, err := s.Provider.FindCheckout(txCtx, x.Checkout.ExternalID)
 		if errors.Is(err, ps.ErrNotFound) {
-			if !fresh {
+			// The provider never received the operation, or removed the checkout.
+			// Recreating at once could race an in-flight create, so a stale intent
+			// must age out first — the same rule cancellation uses to clear it.
+			if !fresh && time.Since(x.Checkout.CreatedAt) < time.Minute {
 				return fmt.Errorf("%w: checkout em processamento; atualize para recuperar a confirmação", ps.ErrUnavailable)
 			}
 			x.Checkout.ProductID = product
@@ -229,6 +232,12 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 				return ps.ErrConflict
 			}
 			receipt := payment.ReceiptURL
+			// The receipt is a display link. An unexpected host must not block a
+			// confirmed payment from activating the subscription; the UI already
+			// refuses to render links outside the provider.
+			if receipt != "" && !providers.SafeAbacateURL(receipt) {
+				receipt = ""
+			}
 			paymentPlan := x.Plan
 			if x.PendingChange != nil && sub.Amount == x.PendingChange.Plan.AmountCents && sub.Frequency == x.PendingChange.Plan.Cycle {
 				paymentPlan = &x.PendingChange.Plan
@@ -251,9 +260,6 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 			end := CycleEnd(payment.UpdatedAt, paymentPlan.Cycle)
 			if x.PaidThrough == nil || end.After(*x.PaidThrough) {
 				x.PaidThrough = &end
-			}
-			if receipt != "" && !providers.SafeAbacateURL(receipt) {
-				return ps.ErrConflict
 			}
 			if err = s.Repo.SavePayment(txCtx, tenant, ps.Payment{ID: payment.ID, SubscriptionID: sub.ID, AmountCents: payment.PaidAmount, PaidAt: payment.UpdatedAt, ReceiptURL: receipt}); err != nil {
 				return err
