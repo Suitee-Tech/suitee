@@ -395,6 +395,9 @@ export interface PortalInforme {
   owner_name: string;
   total_gross: number;
   total_admin_fee: number;
+  // T-05: linha de intermediação imobiliária do informe anual (comissão
+  // retida dos repasses). 0 em informes gerados antes da linha existir.
+  total_intermediation: number;
   total_net: number;
   status: string;
   pdf_url?: string;

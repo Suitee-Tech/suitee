@@ -29,6 +29,9 @@ export interface InformeDTO {
   owner_name: string;
   total_gross: number;
   total_admin_fee: number;
+  // T-05: intermediação imobiliária retida dos repasses do ano. 0 em
+  // informes gerados antes de a linha existir.
+  total_intermediation: number;
   total_net: number;
   status: InformeStatus;
   pdf_url?: string;
