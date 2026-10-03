@@ -56,6 +56,8 @@ Depois das correções, a jornada foi executada de novo com um checkout novo pag
 
 A interface foi percorrida no navegador com a sessão do administrador: o destaque de boas-vindas aparece ao voltar do pagamento com os recursos liberados, o aviso de teste mostra os dias restantes e a data da primeira cobrança, o cartão do plano ativo fica marcado, o Pro aparece como mais popular, o incentivo de upgrade surge a 100% de uso de usuários, e o fluxo de cancelamento abre com as consequências, o motivo e o botão específico do teste.
 
+A jornada completa também foi feita pela interface, sem chamar a API à mão: o convite "Começar 15 dias grátis" do plano levou ao checkout hospedado, o pagamento com cartão de teste voltou para a página e o destaque de boas-vindas apareceu com o teste de 15 dias e a data da primeira cobrança. Antes disso, o estado cancelado foi conferido: depois de encerrar o teste, a página mostrava o plano sem indicação de cancelamento e mantinha os botões bloqueados, impedindo voltar a assinar pela interface. O cartão passou a exibir o estado real e a liberar a contratação quando não há período pago a cumprir.
+
 Dois ajustes vieram dessa leitura: a contagem exibia "16 dias restantes" para um teste de 15 dias (arredondava a fração de 24 horas para cima) e o cancelamento, que leva alguns segundos, não dava sinal de progresso — ninguém deveria interromper uma ação destrutiva no meio por achar que travou.
 
 ## Limite conhecido desta entrega
