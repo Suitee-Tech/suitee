@@ -797,6 +797,12 @@ definitions:
         type: number
       total_gross:
         type: number
+      total_intermediation:
+        description: |-
+          TotalIntermediation soma a intermediação imobiliária retida dos
+          repasses do ano (T-05): é a linha que explica o repasse menor do que o
+          bruto, junto com a taxa de administração.
+        type: number
       total_net:
         type: number
       year:
@@ -2649,6 +2655,17 @@ definitions:
     - paid_amount
     - payment_method
     type: object
+  internal_handlers.PaymentLinkResponse:
+    properties:
+      expires_at:
+        type: string
+      external_id:
+        type: string
+      provider:
+        type: string
+      url:
+        type: string
+    type: object
   internal_handlers.ProofUploadResponse:
     properties:
       expires_at:
@@ -3194,6 +3211,45 @@ paths:
       security:
       - BearerAuth: []
       summary: Pay charge
+      tags:
+      - charges
+  /charges/{id}/payment-link:
+    post:
+      description: Cria o link de cobrança (Pix/boleto) da charge via provedor de
+        pagamentos (P1-05). 409 quando o ambiente não tem provedor configurado.
+      parameters:
+      - description: Charge ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/internal_handlers.PaymentLinkResponse'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: payment provider not configured
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Generate payment link for a charge
       tags:
       - charges
   /charges/{id}/receipt:
