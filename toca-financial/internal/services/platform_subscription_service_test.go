@@ -1,0 +1,348 @@
+package services
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
+	"github.com/stretchr/testify/require"
+)
+
+type subscriptionTestTx struct {
+	state    *ps.State
+	events   map[string]bool
+	payments map[string]ps.Payment
+}
+type subscriptionTestKey struct{}
+type subscriptionMemory struct {
+	mu       sync.Mutex
+	states   map[string]*ps.State
+	events   map[string]bool
+	payments map[string]ps.Payment
+	usage    ps.Limits
+}
+
+func newSubscriptionMemory() *subscriptionMemory {
+	return &subscriptionMemory{states: map[string]*ps.State{}, events: map[string]bool{}, payments: map[string]ps.Payment{}}
+}
+func cloneState(x *ps.State) *ps.State {
+	if x == nil {
+		return &ps.State{Status: "NONE"}
+	}
+	raw, _ := json.Marshal(x)
+	var out ps.State
+	_ = json.Unmarshal(raw, &out)
+	return &out
+}
+func (r *subscriptionMemory) Get(_ context.Context, tenant string) (*ps.State, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return cloneState(r.states[tenant]), nil
+}
+func (r *subscriptionMemory) Usage(context.Context, string) (ps.Limits, error) { return r.usage, nil }
+func (r *subscriptionMemory) Update(ctx context.Context, tenant string, fn func(context.Context, *ps.State) error) (*ps.State, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	tx := &subscriptionTestTx{state: cloneState(r.states[tenant]), events: map[string]bool{}, payments: map[string]ps.Payment{}}
+	for k, v := range r.events {
+		tx.events[k] = v
+	}
+	for k, v := range r.payments {
+		tx.payments[k] = v
+	}
+	if err := fn(context.WithValue(ctx, subscriptionTestKey{}, tx), tx.state); err != nil {
+		return nil, err
+	}
+	r.states[tenant] = tx.state
+	r.events = tx.events
+	r.payments = tx.payments
+	return cloneState(tx.state), nil
+}
+func (r *subscriptionMemory) ResolveTenant(_ context.Context, sub, checkout, external string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for tenant, x := range r.states {
+		if sub != "" && x.SubscriptionID == sub {
+			return tenant, nil
+		}
+		if x.Checkout != nil && (checkout != "" && x.Checkout.ID == checkout || external != "" && x.Checkout.ExternalID == external) {
+			return tenant, nil
+		}
+	}
+	return "", ps.ErrNotFound
+}
+func (r *subscriptionMemory) RememberEvent(ctx context.Context, _ string, id, _ string) (bool, error) {
+	tx := ctx.Value(subscriptionTestKey{}).(*subscriptionTestTx)
+	if tx.events[id] {
+		return false, nil
+	}
+	tx.events[id] = true
+	return true, nil
+}
+func (r *subscriptionMemory) SavePayment(ctx context.Context, _ string, p ps.Payment) error {
+	tx := ctx.Value(subscriptionTestKey{}).(*subscriptionTestTx)
+	tx.payments[p.ID] = p
+	return nil
+}
+func (r *subscriptionMemory) Payments(context.Context, string) ([]ps.Payment, error) { return nil, nil }
+
+type subscriptionProviderFake struct {
+	mu          sync.Mutex
+	checkouts   map[string]*ps.RemoteCheckout
+	creates     int
+	loseCreate  bool
+	dropCreate  bool
+	changeError bool
+	cancelled   bool
+}
+
+func (p *subscriptionProviderFake) EnsureProduct(_ context.Context, plan ps.Plan) (string, error) {
+	return "prod_" + plan.Tier + plan.Cycle, nil
+}
+func (p *subscriptionProviderFake) FindCheckout(_ context.Context, id string) (*ps.RemoteCheckout, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if x := p.checkouts[id]; x != nil {
+		return x, nil
+	}
+	return nil, ps.ErrNotFound
+}
+func (p *subscriptionProviderFake) CreateCheckout(_ context.Context, c ps.Checkout, _ string) (*ps.RemoteCheckout, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.creates++
+	if p.dropCreate {
+		// The provider never received the operation: nothing exists remotely.
+		return nil, ps.ErrUnavailable
+	}
+	x := &ps.RemoteCheckout{ID: "bill_" + c.ExternalID, ExternalID: c.ExternalID, Amount: c.Plan.AmountCents, DevMode: true, URL: "https://app.abacatepay.com/pay/test", Status: "PENDING"}
+	x.Items = append(x.Items, struct {
+		ID       string `json:"id"`
+		Quantity int    `json:"quantity"`
+	}{c.ProductID, 1})
+	p.checkouts[c.ExternalID] = x
+	if p.loseCreate {
+		return nil, ps.ErrUnavailable
+	}
+	return x, nil
+}
+func (p *subscriptionProviderFake) DeleteCheckout(context.Context, string) error { return nil }
+func (p *subscriptionProviderFake) GetSubscription(context.Context, string) (*ps.RemoteSubscription, error) {
+	return nil, nil
+}
+func (p *subscriptionProviderFake) Cancel(context.Context, string) error {
+	p.cancelled = true
+	return nil
+}
+func (p *subscriptionProviderFake) ChangePlan(context.Context, string, string) (string, error) {
+	if p.changeError {
+		return "", ps.ErrUnavailable
+	}
+	return "subu_test", nil
+}
+func subscriptionFixture() (*PlatformSubscriptionService, *subscriptionMemory, *subscriptionProviderFake) {
+	r := newSubscriptionMemory()
+	p := &subscriptionProviderFake{checkouts: map[string]*ps.RemoteCheckout{}}
+	return &PlatformSubscriptionService{Repo: r, Provider: p, Enabled: true, DevMode: true, ReturnURL: "https://app-beta.suitee.com.br/assinatura"}, r, p
+}
+func paidSubscriptionEvent(id, kind, checkout string, plan ps.Plan, at time.Time) ps.Event {
+	var e ps.Event
+	e.ID = id
+	e.Event = kind
+	e.APIVersion = 2
+	e.DevMode = true
+	e.Data.Subscription.ID = "subs_test"
+	e.Data.Subscription.Amount = plan.AmountCents
+	e.Data.Subscription.Status = "ACTIVE"
+	e.Data.Subscription.Frequency = plan.Cycle
+	e.Data.Subscription.UpdatedAt = at
+	e.Data.Checkout.ID = checkout
+	e.Data.Payment.ID = "char_" + id
+	e.Data.Payment.Amount = plan.AmountCents
+	e.Data.Payment.PaidAmount = plan.AmountCents
+	e.Data.Payment.Status = "APPROVED"
+	e.Data.Payment.UpdatedAt = at
+	return e
+}
+func TestPlatformSubscriptionCheckoutConcurrencyAndLostResponse(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+			if err != nil && !errors.Is(err, ps.ErrUnavailable) {
+				t.Errorf("unexpected: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	require.Equal(t, 1, p.creates)
+	x, err := r.Get(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Equal(t, "PENDING", x.Status)
+	require.Nil(t, x.Plan)
+	_, err = s.Select(ctx, "tenant-a", "pro", "MONTHLY")
+	require.ErrorIs(t, err, ps.ErrConflict)
+	other, _ := r.Get(ctx, "tenant-b")
+	require.Equal(t, "NONE", other.Status)
+	s, r, p = subscriptionFixture()
+	p.loseCreate = true
+	_, err = s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.ErrorIs(t, err, ps.ErrUnavailable)
+	x, _ = r.Get(ctx, "tenant-a")
+	require.Empty(t, x.Checkout.ID)
+	x, err = s.Refresh(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.NotEmpty(t, x.Checkout.ID)
+	_, err = s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, 1, p.creates)
+}
+func TestPlatformSubscriptionStaleCheckoutAgesOutAndIsRebuilt(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+	// The provider never received the operation, so only the local intent exists.
+	p.dropCreate = true
+	_, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.ErrorIs(t, err, ps.ErrUnavailable)
+	x, _ := r.Get(ctx, "tenant-a")
+	require.Empty(t, x.Checkout.ID)
+	// A recent intent may still be in flight; recreating now could double charge.
+	_, err = s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.ErrorIs(t, err, ps.ErrUnavailable)
+	require.Equal(t, 1, p.creates)
+	// After it ages out, the same request rebuilds the checkout instead of
+	// leaving the administrator stuck on an unrecoverable reference.
+	r.states["tenant-a"].Checkout.CreatedAt = time.Now().Add(-2 * time.Minute)
+	p.dropCreate = false
+	x, err = s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, "bill_"+x.Checkout.ExternalID, x.Checkout.ID)
+	require.True(t, strings.HasPrefix(x.Checkout.URL, "https://app.abacatepay.com/"))
+	require.Equal(t, 2, p.creates)
+}
+
+func TestPlatformSubscriptionPaymentsScheduleCancellationAndReplay(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	at := time.Date(2026, 1, 31, 12, 0, 0, 0, time.UTC)
+	e := paidSubscriptionEvent("first", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)
+	require.NoError(t, s.HandleEvent(ctx, e))
+	require.NoError(t, s.HandleEvent(ctx, e))
+	require.Len(t, r.payments, 1)
+	x, _ = r.Get(ctx, "tenant-a")
+	require.Equal(t, "ACTIVE", x.Status)
+	require.Equal(t, time.Date(2026, 2, 28, 12, 0, 0, 0, time.UTC), *x.PaidThrough)
+	x, err = s.Select(ctx, "tenant-a", "pro", "ANNUALLY")
+	require.NoError(t, err)
+	require.Equal(t, "starter", x.Plan.Tier)
+	require.Equal(t, "pro", x.PendingChange.Plan.Tier)
+	renewal := paidSubscriptionEvent("renewal", "subscription.renewed", "bill_renewal", x.PendingChange.Plan, at.AddDate(0, 1, 0))
+	require.NoError(t, s.HandleEvent(ctx, renewal))
+	x, _ = r.Get(ctx, "tenant-a")
+	require.Equal(t, "pro", x.Plan.Tier)
+	require.Nil(t, x.PendingChange)
+	require.Len(t, r.payments, 2)
+	// Cancel even if initial webhook is delivered late; a cancelled subscription never reactivates.
+	x, err = s.Cancel(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.True(t, p.cancelled)
+	end := *x.PaidThrough
+	older := e
+	older.ID = "delayed"
+	older.Data.Payment.ID = e.Data.Payment.ID
+	require.NoError(t, s.HandleEvent(ctx, older)) // old payment cannot revert the annual plan or cancellation
+	require.Equal(t, "CANCELLED", r.states["tenant-a"].Status)
+	require.Equal(t, end, *r.states["tenant-a"].PaidThrough)
+}
+func TestPlatformSubscriptionAcceptsBothDocumentedPaidStatuses(t *testing.T) {
+	for _, status := range []string{"APPROVED", "PAID"} {
+		s, r, _ := subscriptionFixture()
+		x, err := s.Select(context.Background(), "tenant-a", "starter", "MONTHLY")
+		require.NoError(t, err)
+		e := paidSubscriptionEvent("status-"+status, "subscription.completed", x.Checkout.ID, x.Checkout.Plan, time.Now())
+		e.Data.Payment.Status = status
+		require.NoError(t, s.HandleEvent(context.Background(), e), status)
+		require.Equal(t, "ACTIVE", r.states["tenant-a"].Status, status)
+	}
+}
+
+func TestPlatformSubscriptionDropsUnsafeReceiptButKeepsPayment(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	x, err := s.Select(context.Background(), "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	e := paidSubscriptionEvent("unsafe-receipt", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, time.Now())
+	e.Data.Payment.ReceiptURL = "https://evil.test/receipt"
+	require.NoError(t, s.HandleEvent(context.Background(), e))
+	require.Equal(t, "ACTIVE", r.states["tenant-a"].Status)
+	require.Len(t, r.payments, 1)
+	// The link is discarded, not the payment: the provider confirmed the charge.
+	require.Empty(t, r.payments[e.Data.Payment.ID].ReceiptURL)
+}
+
+func TestPlatformSubscriptionRejectsUnpaidWrongModeAndRollsBack(t *testing.T) {
+	for _, mutate := range []func(*ps.Event){func(e *ps.Event) { e.DevMode = false }, func(e *ps.Event) { e.Data.Payment.Status = "PENDING" }, func(e *ps.Event) { e.Data.Payment.Status = "REFUNDED" }, func(e *ps.Event) { e.Data.Subscription.Amount = 1 }, func(e *ps.Event) { e.Data.Payment.PaidAmount = 1 }} {
+		s, r, _ := subscriptionFixture()
+		x, err := s.Select(context.Background(), "tenant-a", "starter", "MONTHLY")
+		require.NoError(t, err)
+		e := paidSubscriptionEvent("bad", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, time.Now())
+		mutate(&e)
+		require.ErrorIs(t, s.HandleEvent(context.Background(), e), ps.ErrConflict)
+		require.Empty(t, r.events)
+		require.Empty(t, r.payments)
+		require.Equal(t, "PENDING", r.states["tenant-a"].Status)
+	}
+}
+func TestPlatformSubscriptionKeepsLocalCancellationReason(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	at := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)))
+	_, err = s.Cancel(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Equal(t, "requested_by_admin", r.states["tenant-a"].CancellationReason)
+	// The provider's own cancelled event carries no reason; it must not erase
+	// the reason recorded when the administrator asked for the cancellation.
+	cancelled := paidSubscriptionEvent("cancelled", "subscription.cancelled", "", x.Checkout.Plan, at.Add(time.Hour))
+	cancelled.Data.Subscription.CancelledAt = &at
+	require.NoError(t, s.HandleEvent(ctx, cancelled))
+	require.Equal(t, "CANCELLED", r.states["tenant-a"].Status)
+	require.Equal(t, "requested_by_admin", r.states["tenant-a"].CancellationReason)
+}
+
+func TestPlatformSubscriptionPlanChangeFailureKeepsRecoverableIntentAndDowngradeChecksUsage(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	plan, _ := FindPlatformPlanCycle("pro", "MONTHLY")
+	r.states["tenant-a"] = &ps.State{Status: "ACTIVE", SubscriptionID: "subs_test", Plan: &plan, DevMode: true}
+	r.usage.Leads = 800
+	_, err := s.Select(context.Background(), "tenant-a", "starter", "MONTHLY")
+	require.ErrorIs(t, err, ps.ErrConflict)
+	r.usage.Leads = 0
+	p.changeError = true
+	_, err = s.Select(context.Background(), "tenant-a", "starter", "MONTHLY")
+	require.ErrorIs(t, err, ps.ErrUnavailable)
+	require.Equal(t, "pro", r.states["tenant-a"].Plan.Tier)
+	require.Equal(t, "starter", r.states["tenant-a"].PendingChange.Plan.Tier)
+	p.changeError = false
+	_, err = s.Select(context.Background(), "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	for _, cycle := range []string{"MONTHLY", "ANNUALLY"} {
+		plan, ok := FindPlatformPlanCycle("starter", cycle)
+		require.True(t, ok)
+		require.Equal(t, int64(49700)*map[string]int64{"MONTHLY": 1, "ANNUALLY": 12 * 80}[cycle]/map[string]int64{"MONTHLY": 1, "ANNUALLY": 100}[cycle], plan.AmountCents)
+	}
+	_, err = s.Select(context.Background(), "tenant-a", "enterprise", "MONTHLY")
+	require.ErrorIs(t, err, ps.ErrInvalidPlan)
+}
