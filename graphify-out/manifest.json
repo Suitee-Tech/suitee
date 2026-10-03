@@ -1880,8 +1880,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/property_handler.go": {
-    "mtime": 1789842437.8614125,
-    "ast_hash": "af98eae0c297b4bdf94a75bfbb500e41",
+    "mtime": 1791054761.8692367,
+    "ast_hash": "7a4d155152c2e3e6650f40808cf279d3",
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/property_media_test.go": {
@@ -1895,8 +1895,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/router.go": {
-    "mtime": 1790818469.216521,
-    "ast_hash": "7508568eac28d332452168c7aa4c4932",
+    "mtime": 1791054775.5520444,
+    "ast_hash": "d6806e27381e337dc0302d67ea9cbbc4",
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/settings_handler.go": {
@@ -1985,8 +1985,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/services/property_service.go": {
-    "mtime": 1784331788.3345406,
-    "ast_hash": "7243d76f35f098337b291c830389234e",
+    "mtime": 1791054724.529873,
+    "ast_hash": "4214f1d665b1d5427da88e544bb94fb6",
     "semantic_hash": ""
   },
   "toca-core/internal/services/settings_service.go": {
@@ -2735,14 +2735,14 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/dimob/dimob.go": {
-    "mtime": 1779709251.346745,
-    "ast_hash": "23542e5e57b45f9845c9c773d3d4bdd1",
-    "semantic_hash": "23542e5e57b45f9845c9c773d3d4bdd1"
+    "mtime": 1791054626.9681492,
+    "ast_hash": "7c5e3316059409b2dd00d48c7476abf2",
+    "semantic_hash": ""
   },
   "toca-financial/internal/dimob/dimob_test.go": {
-    "mtime": 1779709251.3468826,
-    "ast_hash": "640a63ab17d67b9e143ea3eb7fa8710d",
-    "semantic_hash": "640a63ab17d67b9e143ea3eb7fa8710d"
+    "mtime": 1791054662.4803033,
+    "ast_hash": "94650010f898596f28bdbb3a53d1ca5b",
+    "semantic_hash": ""
   },
   "toca-financial/internal/domain/charge/charge.go": {
     "mtime": 1789765586.71768,
@@ -3015,8 +3015,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/fiscal_handler.go": {
-    "mtime": 1790710496.5441198,
-    "ast_hash": "83f2159e606641aeae8cdca5a00aa058",
+    "mtime": 1791055050.890995,
+    "ast_hash": "114432584e122ba80b96f71548f72d1c",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/invoice_handler.go": {
@@ -3100,8 +3100,8 @@
     "semantic_hash": "f73838a15e050728acf9ab162e4ab635"
   },
   "toca-financial/internal/handlers/router.go": {
-    "mtime": 1790998197.3552172,
-    "ast_hash": "3182bf7fc999d2036b831461bdb15f73",
+    "mtime": 1791054848.348368,
+    "ast_hash": "aa1704783c7fb97e5fdf499ad43bb9ca",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/sale_billing_plan_handler.go": {
@@ -3365,13 +3365,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/fiscal_service.go": {
-    "mtime": 1791033110.944327,
-    "ast_hash": "f487998b55eb76e5be8c9848e2b7556f",
+    "mtime": 1791055174.5795739,
+    "ast_hash": "122dd7ca013f0bfd156be0b8a99bdb77",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/fiscal_service_test.go": {
-    "mtime": 1791033184.9800196,
-    "ast_hash": "cb971cf433a9f18a69a4df852c81f289",
+    "mtime": 1791055187.4102757,
+    "ast_hash": "94f4fb8467b0d327701a7068bffd503e",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/informe_pdf.go": {
@@ -10235,8 +10235,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/generated/routes-events.md": {
-    "mtime": 1791052215.7949252,
-    "ast_hash": "3c6154462fa1631905f4cc38685cd5d7",
+    "mtime": 1791055248.7093012,
+    "ast_hash": "fe3e156ce41d977859c6777c5b69b1da",
     "semantic_hash": ""
   },
   "docs/operations/evidence/dr-drill-2026-Q3-local.md": {
@@ -16785,8 +16785,8 @@
     "semantic_hash": ""
   },
   "toka/src/help/docs/topicos/13-fiscal.md": {
-    "mtime": 1791047425.2294092,
-    "ast_hash": "d845ea8a06550516e1d5436e47f0f7a8",
+    "mtime": 1791055193.2012084,
+    "ast_hash": "2bb513bea6a2542d24fe0e255fda2241",
     "semantic_hash": ""
   },
   "toka/src/help/docs/topicos/14-chamados.md": {
@@ -16937,6 +16937,16 @@
   "toka/src/help/docs/img/ajuda-mobile.png": {
     "mtime": 1791053332.5477033,
     "ast_hash": "a66871d071aaa31955c3c3e93abbc999",
+    "semantic_hash": ""
+  },
+  "pkg/clients/property_client.go": {
+    "mtime": 1791055050.8898652,
+    "ast_hash": "1ad2a71896cb31078999131578198887",
+    "semantic_hash": ""
+  },
+  "docs/domain/dimob.md": {
+    "mtime": 1791055152.621274,
+    "ast_hash": "09b70a8f671c2758c318ac158073e462",
     "semantic_hash": ""
   }
 }
