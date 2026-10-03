@@ -3,8 +3,10 @@ package handlers
 import (
 	stdctx "context"
 	"errors"
+	"fmt"
 	"github.com/oginoino/toca/toca-financial/internal/repositories"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/audit"
@@ -22,7 +24,39 @@ type FinancialPreviewHandler struct {
 
 type financialPreviewReader interface {
 	PreviewByDeal(stdctx.Context, string, string) (*service.FinancialPreviewDTO, error)
+	// PreviewByDealWithDates aceita as datas do plano pré-contrato (locação).
+	PreviewByDealWithDates(stdctx.Context, string, string, *time.Time, *time.Time) (*service.FinancialPreviewDTO, error)
 	PreviewByContract(stdctx.Context, string, string) (*service.FinancialPreviewDTO, error)
+}
+
+// parsePreviewDateOverrides lê `start_date`/`end_date` (YYYY-MM-DD) da query.
+// Ausentes = projeção com as datas do próprio negócio (comportamento anterior).
+// Presentes e inválidas = 400, para o operador não ver um calendário silenciosamente
+// calculado com outra data.
+func parsePreviewDateOverrides(c *gin.Context) (*time.Time, *time.Time, error) {
+	parse := func(name string) (*time.Time, error) {
+		raw := strings.TrimSpace(c.Query(name))
+		if raw == "" {
+			return nil, nil
+		}
+		parsed, err := time.Parse("2006-01-02", raw)
+		if err != nil {
+			return nil, fmt.Errorf("%s deve estar no formato AAAA-MM-DD", name)
+		}
+		return &parsed, nil
+	}
+	start, err := parse("start_date")
+	if err != nil {
+		return nil, nil, err
+	}
+	end, err := parse("end_date")
+	if err != nil {
+		return nil, nil, err
+	}
+	if start != nil && end != nil && end.Before(*start) {
+		return nil, nil, errors.New("end_date não pode ser anterior a start_date")
+	}
+	return start, end, nil
 }
 
 func NewFinancialPreviewHandler(s financialPreviewReader) *FinancialPreviewHandler {
@@ -36,7 +70,10 @@ func NewFinancialPreviewHandler(s financialPreviewReader) *FinancialPreviewHandl
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id path string true "Deal ID"
+// @Param        start_date query string false "Início do plano pré-contrato (AAAA-MM-DD); ausente usa as datas do negócio"
+// @Param        end_date query string false "Término do plano pré-contrato (AAAA-MM-DD); define o residual do último aluguel"
 // @Success      200 {object} response.Response{data=service.FinancialPreviewDTO}
+// @Failure      400 {object} response.Response
 // @Failure      403 {object} response.Response
 // @Failure      404 {object} response.Response
 // @Router       /financial-preview/deals/{id} [get]
@@ -52,7 +89,15 @@ func (h *FinancialPreviewHandler) PreviewByDeal(c *gin.Context) {
 		response.ValidationError(c, "deal id required")
 		return
 	}
-	preview, err := h.service.PreviewByDeal(ctx, tenantID, dealID)
+	// Datas opcionais do PLANO pré-contrato (locação): o negócio ainda não tem
+	// início/término, e sem elas a projeção assumiria 30 meses fixos — um
+	// calendário diferente do que o operador configurou na esteira.
+	startOverride, endOverride, err := parsePreviewDateOverrides(c)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	preview, err := h.service.PreviewByDealWithDates(ctx, tenantID, dealID, startOverride, endOverride)
 	if err != nil {
 		if errors.Is(err, repositories.ErrHistoricalPartnershipRequired) || errors.Is(err, service.ErrPartnershipFeesReview) {
 			response.Conflict(c, "Condições da parceria a revisar: solicite ao responsável financeiro a conferência do acordo aceito e do histórico deste negócio antes de provisionar valores.")

@@ -22,6 +22,7 @@ function Probe() {
         isLoading,
         profile,
         canA: can("tenant-a:read"),
+        canC: can("deals:read"),
         canB: can("tenant-b:read"),
       })}
     </output>
@@ -85,5 +86,50 @@ describe("PermissionsProvider", () => {
 
     expect(screen.getByText(/"profile":"member"/)).toHaveTextContent('"canA":false');
     expect(screen.getByText(/"profile":"member"/)).toHaveTextContent('"canB":true');
+  });
+});
+
+/**
+ * Sessão vencida não pode virar "usuário sem permissão".
+ *
+ * Antes, a primeira falha do fetch de permissões (401 com o token vencido, ou
+ * gateway reiniciando) caía direto no estado vazio: a tela mostrava "acesso
+ * restrito" por um instante, até algum outro evento recarregar o contexto.
+ */
+describe("PermissionsProvider — falha transitória", () => {
+  it("repete a busca e mantém as permissões quando a falha é recuperável", async () => {
+    const payload: PermissionsPayload = {
+      functional_role: "corretor",
+      profile: "member",
+      permissions: ["deals:read"],
+    };
+    const getMyPermissions = vi
+      .fn<() => Promise<PermissionsPayload>>()
+      .mockRejectedValueOnce({ response: { status: 401 } })
+      .mockResolvedValueOnce(payload);
+
+    render(
+      <PermissionsProvider user={{ current_company_id: "tenant-a" }} getMyPermissions={getMyPermissions}>
+        <Probe />
+      </PermissionsProvider>,
+    );
+
+    await waitFor(() => expect(getMyPermissions).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByText(/"isLoading":false/)).toBeInTheDocument());
+    expect(screen.getByText(/"canC":true/)).toBeInTheDocument();
+  });
+
+  it("não insiste em erro real (403) e assume o estado vazio", async () => {
+    const getMyPermissions = vi.fn<() => Promise<PermissionsPayload>>().mockRejectedValue({ response: { status: 403 } });
+
+    render(
+      <PermissionsProvider user={{ current_company_id: "tenant-a" }} getMyPermissions={getMyPermissions}>
+        <Probe />
+      </PermissionsProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText(/"isLoading":false/)).toBeInTheDocument());
+    expect(getMyPermissions).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/"canA":false/)).toBeInTheDocument();
   });
 });

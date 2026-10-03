@@ -21,6 +21,7 @@ import {
   setAccessToken,
 } from '../services/api';
 import { settingsService } from '../services/settings.service';
+import { isRecoverableStatus, recoveryRetryDelay } from '../lib/sessionRecovery';
 import { publishTenantChange } from '../lib/dataSync';
 import { useDataChangeRefresh } from '../hooks/useDataChangeRefresh';
 import { wsManager } from '../ws/wsManager';
@@ -170,9 +171,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
-        if (error?.response?.status === 429 && retryCount < 3) {
-          const delay = Math.pow(2, retryCount) * 1000;
-          await new Promise(resolve => setTimeout(resolve, delay));
+        // Falha recuperável (gateway subindo, timeout, 429, 401 já tratado pelo
+        // cliente HTTP) não pode derrubar a sessão do usuário: repete com
+        // backoff antes de considerar a restauração perdida.
+        if (isRecoverableStatus(status) && retryCount < 3) {
+          await new Promise(resolve => setTimeout(resolve, recoveryRetryDelay(retryCount, 500)));
           fetchInProgress.current = null;
           await fetchUserData(retryCount + 1);
           return;
@@ -217,12 +220,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
 
-        const { access_token } = await refreshTokenRequest();
-        if (access_token) {
-          setAccessToken(access_token);
+        // Aba nova (ou F5 depois de horas): a sessão pode ser restaurada pelo
+        // cookie de refresh. Uma falha transitória aqui (gateway reiniciando,
+        // timeout) NÃO pode mandar o usuário para o login — tenta de novo com
+        // backoff e só desiste quando a recusa é definitiva.
+        let restored = false;
+        for (let attempt = 0; attempt < 3 && !restored; attempt += 1) {
+          try {
+            const { access_token } = await refreshTokenRequest();
+            if (access_token) {
+              setAccessToken(access_token);
+              restored = true;
+            } else {
+              setAccessToken(null);
+            }
+          } catch (error) {
+            const status = (error as { response?: { status?: number } })?.response?.status;
+            if (!isRecoverableStatus(status) || attempt === 2) throw error;
+            await new Promise(resolve => setTimeout(resolve, recoveryRetryDelay(attempt, 500)));
+          }
+        }
+        if (restored) {
           await fetchUserData();
-        } else {
-          setAccessToken(null);
         }
       } catch {
         markAuthRestoreFailed();

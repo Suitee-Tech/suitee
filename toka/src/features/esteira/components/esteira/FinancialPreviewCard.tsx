@@ -1,10 +1,15 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, BookOpenCheck, Calendar, ChevronDown, ChevronUp, Coins, Loader2, Receipt, RefreshCw, ShieldAlert, TrendingUp, Users, Wallet } from "lucide-react";
 import { financialPreviewService, FinancialPreview } from "../../../../shared/services/financialPreview.service";
 import { formatMoneyBR, formatCompetencia } from "../../../../shared/utils/format";
 import { allocationTypeLabel } from "../../../../shared/lib/finance/allocationLabels";
 import { Button } from "../../../../shared/ui/button";
+import {
+  type CachedRentalPreContractPlan,
+  rentalPlanCacheKey,
+} from "../../../../shared/lib/finance/preContractPlanCache";
+import { useSessionRecovery } from "../../../../shared/context/SessionRecoveryContext";
 
 interface FinancialPreviewCardProps {
  dealId: string;
@@ -55,17 +60,33 @@ function getHttpStatus(error: unknown) {
 
 export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCardProps) {
  const [showAllCharges, setShowAllCharges] = useState(false);
+ const { isRecovering } = useSessionRecovery();
+ const queryClient = useQueryClient();
+ // Antes de existir contrato, as datas vêm do rascunho do plano pré-contrato
+ // (início/prazo configurados na aba Assinatura). Sem elas o backend assumiria
+ // o prazo padrão e a projeção mostraria outro calendário — com o residual do
+ // último mês calculado sobre uma data que o operador não escolheu.
+ const plannedDates = useMemo(() => {
+   if (contractId || !dealId) return undefined;
+   const cached = queryClient.getQueryData<CachedRentalPreContractPlan>(rentalPlanCacheKey(dealId));
+   if (!cached?.startDate || !cached?.endDate) return undefined;
+   return { startDate: cached.startDate, endDate: cached.endDate };
+ }, [contractId, dealId, queryClient]);
  const { data, isLoading, isError, error, isFetching, refetch } = useQuery<FinancialPreview>({
- queryKey: ["financial-preview", contractId ? { contractId } : { dealId }],
+ queryKey: ["financial-preview", contractId ? { contractId } : { dealId, ...plannedDates }],
  queryFn: () => (contractId
  ? financialPreviewService.getByContract(contractId)
- : financialPreviewService.getByDeal(dealId)),
+ : financialPreviewService.getByDeal(dealId, plannedDates)),
  staleTime: 30_000,
  // Don't retry a gateway timeout/overload — surface the error fast instead
  // of leaving "Calculando…" spinning while we re-hammer a slow backend.
  retry: (count: number, err: unknown) => {
  const status = getHttpStatus(err);
- if (status === 401 || status === 403 || status === 404 || status === 409 || status === 503 || status === 504) return false;
+ // 401 = access token vencido (a sessão é renovada e a consulta repetida);
+ // 403/404/409 são erros reais e 503/504 seguem sem retry de propósito — a
+ // projeção não fica martelando um gateway lento com "Calculando…" na tela.
+ if (status === 401) return count < 3;
+ if (status === 403 || status === 404 || status === 409 || status === 503 || status === 504) return false;
  return count < 1;
  },
  });
@@ -78,6 +99,14 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  return (
  <div className="bg-card rounded-2xl border border-border p-6 text-sm text-muted-foreground">
  Calculando projeção financeira...
+ </div>
+ );
+ }
+ if (isRecovering && !data) {
+ return (
+ <div className="bg-card rounded-2xl border border-border p-6 flex items-center gap-2 text-sm text-muted-foreground" role="status">
+ <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+ Restaurando a sessão...
  </div>
  );
  }

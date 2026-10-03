@@ -10,6 +10,8 @@ export interface TenantFinancialSettings {
   default_currency: string;
   payout_proof_required: boolean;
   admin_fee_pct: number;
+  /** Prazo padrão sugerido para contratos de locação (meses). */
+  default_lease_term_months: number;
   updated_by?: string;
   updated_at: string;
 }
