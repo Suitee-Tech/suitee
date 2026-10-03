@@ -42,6 +42,7 @@ func TestPlatformSubscriptionWebhookAuthenticationAndRetry(t *testing.T) {
 		{name: "wrong IP", body: raw, secret: "test-secret", sig: signature, ip: "203.0.113.1", status: 403},
 		{name: "database outage retries", body: raw, secret: "test-secret", sig: signature, failure: errors.New("database outage"), status: 503},
 		{name: "foreign product acknowledged", body: raw, secret: "test-secret", sig: signature, failure: ps.ErrNotFound, status: 200},
+		{name: "conflicting event stays retryable", body: raw, secret: "test-secret", sig: signature, failure: ps.ErrConflict, status: 503},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h := &PlatformSubscriptionHandler{Service: &service.PlatformSubscriptionService{Repo: webhookFailingRepo{failure: test.failure}, Enabled: true, DevMode: true}, Secret: "test-secret"}

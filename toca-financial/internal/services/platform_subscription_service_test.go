@@ -165,7 +165,7 @@ func paidSubscriptionEvent(id, kind, checkout string, plan ps.Plan, at time.Time
 	e.Data.Payment.ID = "char_" + id
 	e.Data.Payment.Amount = plan.AmountCents
 	e.Data.Payment.PaidAmount = plan.AmountCents
-	e.Data.Payment.Status = "PAID"
+	e.Data.Payment.Status = "APPROVED"
 	e.Data.Payment.UpdatedAt = at
 	return e
 }
@@ -265,6 +265,18 @@ func TestPlatformSubscriptionPaymentsScheduleCancellationAndReplay(t *testing.T)
 	require.Equal(t, "CANCELLED", r.states["tenant-a"].Status)
 	require.Equal(t, end, *r.states["tenant-a"].PaidThrough)
 }
+func TestPlatformSubscriptionAcceptsBothDocumentedPaidStatuses(t *testing.T) {
+	for _, status := range []string{"APPROVED", "PAID"} {
+		s, r, _ := subscriptionFixture()
+		x, err := s.Select(context.Background(), "tenant-a", "starter", "MONTHLY")
+		require.NoError(t, err)
+		e := paidSubscriptionEvent("status-"+status, "subscription.completed", x.Checkout.ID, x.Checkout.Plan, time.Now())
+		e.Data.Payment.Status = status
+		require.NoError(t, s.HandleEvent(context.Background(), e), status)
+		require.Equal(t, "ACTIVE", r.states["tenant-a"].Status, status)
+	}
+}
+
 func TestPlatformSubscriptionDropsUnsafeReceiptButKeepsPayment(t *testing.T) {
 	s, r, _ := subscriptionFixture()
 	x, err := s.Select(context.Background(), "tenant-a", "starter", "MONTHLY")
@@ -279,7 +291,7 @@ func TestPlatformSubscriptionDropsUnsafeReceiptButKeepsPayment(t *testing.T) {
 }
 
 func TestPlatformSubscriptionRejectsUnpaidWrongModeAndRollsBack(t *testing.T) {
-	for _, mutate := range []func(*ps.Event){func(e *ps.Event) { e.DevMode = false }, func(e *ps.Event) { e.Data.Payment.Status = "PENDING" }, func(e *ps.Event) { e.Data.Subscription.Amount = 1 }, func(e *ps.Event) { e.Data.Payment.PaidAmount = 1 }} {
+	for _, mutate := range []func(*ps.Event){func(e *ps.Event) { e.DevMode = false }, func(e *ps.Event) { e.Data.Payment.Status = "PENDING" }, func(e *ps.Event) { e.Data.Payment.Status = "REFUNDED" }, func(e *ps.Event) { e.Data.Subscription.Amount = 1 }, func(e *ps.Event) { e.Data.Payment.PaidAmount = 1 }} {
 		s, r, _ := subscriptionFixture()
 		x, err := s.Select(context.Background(), "tenant-a", "starter", "MONTHLY")
 		require.NoError(t, err)

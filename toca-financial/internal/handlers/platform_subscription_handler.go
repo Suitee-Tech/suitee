@@ -132,11 +132,9 @@ func (h *PlatformSubscriptionHandler) Webhook(c *gin.Context) {
 			c.Status(http.StatusOK)
 			return
 		}
-		if errors.Is(err, ps.ErrConflict) {
-			c.Status(http.StatusConflict)
-			return
-		}
-		// Retryable database/network failure: never acknowledge an uncommitted event.
+		// Anything else stays retryable. The provider never repeats a 4xx: a
+		// payment event dropped here would leave a paid subscription pending
+		// forever, while retries are idempotent by event id.
 		c.Status(http.StatusServiceUnavailable)
 		return
 	}
