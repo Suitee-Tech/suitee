@@ -17,7 +17,7 @@ import (
 
 func TestInspectionCompletedDocumentHandler_CreatesLaudo(t *testing.T) {
 	repo := &fakeDocumentRepo{}
-	docs := service.NewDocumentService(repo, &fakeStorage{})
+	docs := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
 	handler := service.NewInspectionCompletedDocumentHandler(docs)
 
 	evt := contracts.InspectionCompletedEvent{
@@ -44,7 +44,7 @@ func TestInspectionCompletedDocumentHandler_CreatesLaudo(t *testing.T) {
 
 func TestInspectionCompletedDocumentHandler_Idempotent(t *testing.T) {
 	repo := &fakeDocumentRepo{}
-	docs := service.NewDocumentService(repo, &fakeStorage{})
+	docs := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
 	handler := service.NewInspectionCompletedDocumentHandler(docs)
 
 	evt := contracts.InspectionCompletedEvent{
@@ -63,7 +63,7 @@ func TestInspectionCompletedDocumentHandler_Idempotent(t *testing.T) {
 
 func TestInspectionCompletedDocumentHandler_NoReportURL_NoCreate(t *testing.T) {
 	repo := &fakeDocumentRepo{}
-	docs := service.NewDocumentService(repo, &fakeStorage{})
+	docs := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
 	handler := service.NewInspectionCompletedDocumentHandler(docs)
 
 	evt := contracts.InspectionCompletedEvent{
@@ -94,7 +94,7 @@ func (s *stubAttachmentLookup) GetAttachments(_ context.Context, _, ticketID str
 
 func TestMaintenanceCompletedDocumentHandler_OneDocumentPerAttachment(t *testing.T) {
 	repo := &fakeDocumentRepo{}
-	docs := service.NewDocumentService(repo, &fakeStorage{})
+	docs := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
 	lookup := &stubAttachmentLookup{
 		byTicket: map[string][]string{
 			"ticket-7": {"https://photos.example/before.jpg", "https://photos.example/after.jpg"},
@@ -122,7 +122,7 @@ func TestMaintenanceCompletedDocumentHandler_OneDocumentPerAttachment(t *testing
 
 func TestMaintenanceCompletedDocumentHandler_NoLookup_AcksAndSkips(t *testing.T) {
 	repo := &fakeDocumentRepo{}
-	docs := service.NewDocumentService(repo, &fakeStorage{})
+	docs := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
 	handler := service.NewMaintenanceCompletedDocumentHandler(docs, nil)
 
 	evt := contracts.MaintenanceCompletedEvent{
@@ -138,7 +138,7 @@ func TestMaintenanceCompletedDocumentHandler_NoLookup_AcksAndSkips(t *testing.T)
 
 func TestMaintenanceCompletedDocumentHandler_NoAttachments_NoCreate(t *testing.T) {
 	repo := &fakeDocumentRepo{}
-	docs := service.NewDocumentService(repo, &fakeStorage{})
+	docs := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
 	lookup := &stubAttachmentLookup{byTicket: map[string][]string{"ticket-7": nil}}
 	handler := service.NewMaintenanceCompletedDocumentHandler(docs, lookup)
 
@@ -155,7 +155,7 @@ func TestMaintenanceCompletedDocumentHandler_NoAttachments_NoCreate(t *testing.T
 
 func TestMaintenanceCompletedDocumentHandler_Idempotent(t *testing.T) {
 	repo := &fakeDocumentRepo{}
-	docs := service.NewDocumentService(repo, &fakeStorage{})
+	docs := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
 	lookup := &stubAttachmentLookup{
 		byTicket: map[string][]string{"ticket-9": {"https://photos.example/A.png"}},
 	}
@@ -185,7 +185,7 @@ func TestReclassifyContractAsAmendment(t *testing.T) {
 			Status:     document.StatusAssinado,
 		},
 	}
-	docs := service.NewDocumentService(repo, &fakeStorage{})
+	docs := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
 
 	assert.NoError(t, docs.ReclassifyContractAsAmendment(context.Background(), "tenant-1", "contract-1"))
 	assert.Len(t, repo.updates, 1)
@@ -213,7 +213,7 @@ func (s *stubProofDownloader) Download(_ context.Context, _, _ string) (io.ReadC
 
 func TestFinancialProofDocumentHandler_CreatesComprovante(t *testing.T) {
 	repo := &fakeDocumentRepo{}
-	docs := service.NewDocumentService(repo, &fakeStorage{})
+	docs := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
 	handler := service.NewFinancialProofDocumentHandler(docs, &stubProofDownloader{
 		body:        []byte("fake-pdf-bytes"),
 		contentType: "application/pdf",
@@ -251,7 +251,7 @@ func TestFinancialProofDocumentHandler_CreatesComprovante(t *testing.T) {
 
 func TestFinancialProofDocumentHandler_Idempotent(t *testing.T) {
 	repo := &fakeDocumentRepo{}
-	docs := service.NewDocumentService(repo, &fakeStorage{})
+	docs := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
 	handler := service.NewFinancialProofDocumentHandler(docs, nil)
 
 	evt := contracts.FinancialProofUploadedEvent{
@@ -270,7 +270,7 @@ func TestFinancialProofDocumentHandler_Idempotent(t *testing.T) {
 
 func TestFinancialProofDocumentHandler_NoDownloader_MetadataOnly(t *testing.T) {
 	repo := &fakeDocumentRepo{}
-	docs := service.NewDocumentService(repo, &fakeStorage{})
+	docs := service.NewDocumentService(repo, &fakeStorage{}).WithVirusScanner(&fakeVirusScanner{clean: true})
 	handler := service.NewFinancialProofDocumentHandler(docs, nil)
 
 	evt := contracts.FinancialProofUploadedEvent{
