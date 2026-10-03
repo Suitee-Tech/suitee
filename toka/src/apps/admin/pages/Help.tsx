@@ -1,8 +1,8 @@
-import { useMemo, useState, type ComponentProps } from "react";
+import { useEffect, useMemo, useState, type ComponentProps } from "react";
 import { useSearchParams, Link } from "react-router";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { BookOpen, Search, Sparkles } from "lucide-react";
+import { BookOpen, ChevronDown, Search, Sparkles } from "lucide-react";
 import { Button } from "../../../shared/ui/button";
 import { Input } from "../../../shared/ui/input";
 import { cn } from "../../../shared/ui/utils";
@@ -159,36 +159,79 @@ export default function Help() {
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedId = searchParams.get("t") ?? "";
   const [query, setQuery] = useState("");
+  // No mobile a navegação começa recolhida: o conteúdo fica a um toque de
+  // distância, em vez de exigir rolar a lista inteira de assuntos.
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const results = useMemo(() => (query.trim() ? searchHelp(query, 8) : []), [query]);
 
   const openTopic = (id: string) => {
     setQuery("");
+    setMobileNavOpen(false);
     setSearchParams(id ? { t: id } : {});
   };
 
   const selected = selectedId ? getHelpTopic(selectedId) : undefined;
   const showIndex = !selected && query.trim().length === 0;
 
+  // Trocar de tópico volta ao topo do conteúdo — o contêiner de scroll é o
+  // <main> do shell (a própria página não rola).
+  useEffect(() => {
+    document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
+  }, [selectedId]);
+
   return (
-    <div className="flex h-full flex-col gap-6 p-6 lg:flex-row">
-      {/* Barra lateral */}
-      <aside className="w-full shrink-0 lg:w-72">
-        <div className="mb-4 flex items-center gap-2">
-          <BookOpen className="h-5 w-5 text-primary" />
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-4 sm:p-6 lg:flex-row lg:items-start lg:gap-6">
+      {/* Barra lateral: fixa no desktop, recolhível no mobile */}
+      <aside className="w-full lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:w-72 lg:shrink-0 lg:self-start lg:overflow-y-auto lg:overscroll-contain lg:pr-1">
+        <div className="mb-3 flex items-center gap-2">
+          <BookOpen className="h-5 w-5 shrink-0 text-primary" />
           <h1 className="text-lg font-bold tracking-tight">Central de Ajuda</h1>
         </div>
-        <div className="relative mb-3">
-          <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar na ajuda (ex.: gerar DIMOB)"
-            className="pl-8"
-            aria-label="Buscar na Central de Ajuda"
-          />
+
+        <div className="sticky top-0 z-10 -mx-4 mb-3 bg-background px-4 pb-2 sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:pb-0">
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar na ajuda (ex.: gerar DIMOB)"
+              className="pl-8"
+              aria-label="Buscar na Central de Ajuda"
+              type="search"
+            />
+          </div>
         </div>
-        <nav className="max-h-[65vh] space-y-0.5 overflow-y-auto pr-1">
+
+        {/* Botão de assuntos (somente mobile) */}
+        {!query.trim() && (
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen((v) => !v)}
+            aria-expanded={mobileNavOpen}
+            aria-controls="ajuda-topicos"
+            className="mb-2 flex w-full items-center justify-between rounded-lg border bg-card px-3 py-2.5 text-left text-sm font-medium lg:hidden"
+          >
+            <span className="truncate">
+              {selected ? selected.title : "Visão geral"}
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+              {mobileNavOpen ? "Fechar" : "Assuntos"}
+              <ChevronDown className={cn("h-4 w-4 transition-transform", mobileNavOpen && "rotate-180")} />
+            </span>
+          </button>
+        )}
+
+        <nav
+          id="ajuda-topicos"
+          aria-label="Tópicos da Central de Ajuda"
+          className={cn(
+            "space-y-0.5 lg:block lg:max-h-none lg:overflow-visible",
+            query.trim() || mobileNavOpen
+              ? "max-h-[60dvh] overflow-y-auto overscroll-contain rounded-lg border bg-card p-1 lg:border-0 lg:bg-transparent lg:p-0"
+              : "hidden",
+          )}
+        >
           {query.trim() ? (
             results.length > 0 ? (
               results.map((hit) => (
@@ -215,6 +258,7 @@ export default function Help() {
             </>
           )}
         </nav>
+
         <div className="mt-4 rounded-xl border bg-muted/40 p-3">
           <div className="flex items-start gap-2">
             <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
@@ -237,8 +281,11 @@ export default function Help() {
       </aside>
 
       {/* Conteúdo */}
-      <main className="min-w-0 flex-1">
-        <article className="max-w-3xl rounded-xl border bg-card p-6 shadow-token-sm">
+      <div className="min-w-0 flex-1">
+        <article
+          aria-label={selected ? selected.title : "Central de Ajuda"}
+          className="rounded-xl border bg-card p-4 shadow-token-sm sm:p-6 lg:max-w-3xl"
+        >
           {selected ? (
             <>
               <div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -250,7 +297,7 @@ export default function Help() {
             <HelpMarkdown source={helpIndexBody} />
           )}
         </article>
-      </main>
+      </div>
     </div>
   );
 }
