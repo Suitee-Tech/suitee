@@ -67,6 +67,8 @@ const topicFiles = fs.existsSync(topicsDir)
 
 const manifestFiles = new Set();
 const ids = new Set();
+// Primeira passada: valida o manifest e monta o conjunto de arquivos ANTES de
+// checar links — links "para frente" (tópico 15 -> 16) precisam do mapa completo.
 for (const e of entries) {
   if (!e.id) { fail("tópico sem id no manifest"); continue; }
   if (ids.has(e.id)) fail(`id duplicado no manifest: ${e.id}`);
@@ -77,7 +79,10 @@ for (const e of entries) {
   if (!e.summary) fail(`tópico ${e.id} sem summary no manifest`);
   if (e.tags.length === 0) fail(`tópico ${e.id} sem tags no manifest`);
   if (e.roles.length === 0) fail(`tópico ${e.id} sem roles no manifest`);
+}
 
+for (const e of entries) {
+  if (!e.file) continue;
   const full = path.join(docsDir, e.file);
   if (!fs.existsSync(full)) {
     fail(`tópico no manifest sem arquivo: ${e.file}`);
@@ -89,14 +94,20 @@ for (const e of entries) {
   }
   if (!body.trim()) fail(`${e.file}: corpo vazio`);
 
-  // links internos entre tópicos: ](./NN-slug.md) e ](topicos/NN-slug.md)
-  for (const m of body.matchAll(/\]\(([^)]+\.md)(?:#[^)]*)?\)/g)) {
+  // links internos entre tópicos: ](./NN-slug.md) e ](topicos/NN-slug.md).
+  // Além de existir, o alvo precisa estar no manifest — é o mapa que o
+  // frontend usa para reescrever o link para /ajuda?t=<id>.
+  for (const m of body.matchAll(/\]\(([^)\s]+\.md)(?:#[^)]*)?\)/g)) {
     const target = m[1];
-    const resolved = target.startsWith("topicos/")
-      ? path.join(docsDir, target)
-      : path.join(path.dirname(full), target);
+    if (/^(https?:)?\/\//.test(target)) continue;
+    const rel = target.startsWith("topicos/") ? target : `topicos/${target.replace(/^\.\//, "")}`;
+    const resolved = path.join(docsDir, rel);
     if (!fs.existsSync(resolved)) {
       fail(`${e.file}: link local inexistente: ${target}`);
+      continue;
+    }
+    if (!manifestFiles.has(rel)) {
+      fail(`${e.file}: link para tópico fora do manifest (não navegável em /ajuda): ${target}`);
     }
   }
   // imagens: ](../img/X.png) a partir de topicos/ e ](img/X.png) a partir do index
@@ -122,7 +133,19 @@ const scanImages = (raw) => {
   }
 };
 if (fs.existsSync(path.join(docsDir, "index.md"))) {
-  scanImages(fs.readFileSync(path.join(docsDir, "index.md"), "utf8"));
+  const indexRaw = fs.readFileSync(path.join(docsDir, "index.md"), "utf8");
+  scanImages(indexRaw);
+  // Links do índice (topicos/NN-slug.md) também precisam existir e estar no manifest.
+  for (const m of indexRaw.matchAll(/\]\(([^)\s]+\.md)(?:#[^)]*)?\)/g)) {
+    const target = m[1];
+    if (/^(https?:)?\/\//.test(target)) continue;
+    const rel = target.startsWith("topicos/") ? target : `topicos/${target.replace(/^\.\//, "")}`;
+    if (!fs.existsSync(path.join(docsDir, rel))) {
+      fail(`index.md: link local inexistente: ${target}`);
+    } else if (!manifestFiles.has(rel)) {
+      fail(`index.md: link para tópico fora do manifest: ${target}`);
+    }
+  }
 } else {
   fail("index.md ausente");
 }
