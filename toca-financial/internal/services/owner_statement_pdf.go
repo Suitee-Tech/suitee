@@ -158,6 +158,15 @@ func RenderMonthlyOwnerStatementPDF(ctx OwnerStatementPDFContext) ([]byte, error
 			}
 			row(feeLabel, summary.AdminFeeAmount, true)
 		}
+		if summary.IntermediationAmount != 0 {
+			// Sem esta linha o proprietário via "aluguel bruto − taxa de
+			// administração" e não fechava com o líquido: a comissão do primeiro
+			// aluguel é diluída nos primeiros meses e sai do próprio aluguel.
+			row("Intermediação (comissão do 1º aluguel)", summary.IntermediationAmount, true)
+			if summary.IntermediationCommissionFundedAmount != 0 {
+				kv("   · para comissões de corretor:", formatBRL(summary.IntermediationCommissionFundedAmount))
+			}
+		}
 		if summary.MaintenanceDeductions != 0 {
 			row("Manutenção", summary.MaintenanceDeductions, true)
 		}
@@ -182,12 +191,12 @@ func RenderMonthlyOwnerStatementPDF(ctx OwnerStatementPDFContext) ([]byte, error
 			pdf.SetFillColor(248, 250, 252)
 			pdf.SetFont("Arial", "B", 8)
 			pdf.SetTextColor(71, 85, 105)
-			cell(20, 7, "Modalidade", "", 0, "L", true, 0, "")
-			cell(38, 7, "Contrato/Imóvel", "", 0, "L", true, 0, "")
+			cell(18, 7, "Modalidade", "", 0, "L", true, 0, "")
+			cell(40, 7, "Contrato/Imóvel", "", 0, "L", true, 0, "")
 			cell(26, 7, "Bruto", "", 0, "R", true, 0, "")
-			cell(28, 7, "Taxa/Corretagem", "", 0, "R", true, 0, "")
+			cell(26, 7, "Taxa/Intermed.", "", 0, "R", true, 0, "")
 			cell(24, 7, "Deduções", "", 0, "R", true, 0, "")
-			cell(26, 7, "Líquido", "", 0, "R", true, 0, "")
+			cell(28, 7, "Líquido", "", 0, "R", true, 0, "")
 			cell(18, 7, "Status", "", 1, "L", true, 0, "")
 		}
 		if pdf.GetY() > 238 {
@@ -208,6 +217,10 @@ func RenderMonthlyOwnerStatementPDF(ctx OwnerStatementPDFContext) ([]byte, error
 				if t.BrokerageAmount != nil {
 					fee = formatBRL(*t.BrokerageAmount)
 				}
+			} else if t.IntermediationAmount != nil && *t.IntermediationAmount > 0 {
+				// Taxa de administração + intermediação do mês: é a soma que
+				// explica a diferença entre bruto e líquido na linha.
+				fee = formatBRL(t.AdminFeeAmount) + " / " + formatBRL(*t.IntermediationAmount)
 			}
 			modality := "A apurar"
 			if t.StatementFlow == "sale" {
@@ -221,12 +234,12 @@ func RenderMonthlyOwnerStatementPDF(ctx OwnerStatementPDFContext) ([]byte, error
 			if deductions > 0 {
 				deductionsLabel = "- " + formatBRL(deductions)
 			}
-			cell(20, 6, modality, "", 0, "L", false, 0, "")
-			cell(38, 6, truncate(label, 22), "", 0, "L", false, 0, "")
+			cell(18, 6, modality, "", 0, "L", false, 0, "")
+			cell(40, 6, truncate(label, 22), "", 0, "L", false, 0, "")
 			cell(26, 6, formatBRL(t.GrossRent), "", 0, "R", false, 0, "")
-			cell(28, 6, fee, "", 0, "R", false, 0, "")
+			cell(26, 6, fee, "", 0, "R", false, 0, "")
 			cell(24, 6, deductionsLabel, "", 0, "R", false, 0, "")
-			cell(26, 6, formatBRL(t.NetAmount), "", 0, "R", false, 0, "")
+			cell(28, 6, formatBRL(t.NetAmount), "", 0, "R", false, 0, "")
 			cell(18, 6, statementStatusLabel(string(t.Status)), "", 1, "L", false, 0, "")
 		}
 	}
