@@ -394,15 +394,19 @@ services:
     image: clamav/clamav:stable@sha256:7659dcb0db47941d3cf8336af84bbb63c7e70b76fc00601774358412b42ed186
     expose:
       - "3310"
+    volumes:
+      # P1-13: baixa apenas o main.cvd (host ~4 GB de RAM) — ver o arquivo.
+      - ./deploy/clamav/freshclam.conf:/etc/clamav/freshclam.conf:ro
     environment:
-      - CLAMAV_NO_FRESHCLAMD=true
       - CLAMD_STARTUP_TIMEOUT=600
     healthcheck:
-      test: ["CMD", "clamdscan", "--ping"]
+      # clamdscan --ping EXIGE argumento nesta versão; sem ele o container
+      # ficava unhealthy e o deploy falhava no wait_for_stack.
+      test: ["CMD", "clamdscan", "--ping=3"]
       interval: 30s
       timeout: 15s
       retries: 5
-      start_period: 180s
+      start_period: 600s
     restart: unless-stopped
     networks:
       - toca-network
