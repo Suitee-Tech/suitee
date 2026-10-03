@@ -87,84 +87,20 @@ import {
   type FinanceMonthlyBucket,
 } from "../lib/reports/financeTotals";
 import { listAllCommissions } from "../services/financialLists";
-
-type ReportTab = "overview" | "sales" | "leads" | "finance" | "performance";
-
-const TABS: { id: ReportTab; label: string; icon: typeof BarChart3 }[] = [
-  { id: "overview", label: "Visão Geral", icon: BarChart3 },
-  { id: "sales", label: "Vendas & Locações", icon: Home },
-  { id: "leads", label: "Leads & Funil", icon: Users },
-  { id: "finance", label: "Financeiro", icon: Wallet },
-  { id: "performance", label: "Desempenho", icon: Award },
-];
-
-const PERIODS = [
-  { value: "7d", label: "7 dias" },
-  { value: "30d", label: "30 dias" },
-  { value: "90d", label: "90 dias" },
-  { value: "12m", label: "12 meses" },
-  { value: "ytd", label: "Ano atual" },
-];
-
-/**
- * Janela do relatório. O fuso é o do operador (fuso da empresa): o backend
- * resolve data-only no fuso da imobiliária, então enviamos datas simples.
- */
-function resolveReportWindow(filters: ReportFilterState, period: string): { from: Date; to: Date } {
-  const now = new Date();
-  const to = filters.dateTo
-    ? new Date(`${filters.dateTo}T23:59:59.999`)
-    : now;
-  let from: Date;
-  if (filters.dateFrom) {
-    from = new Date(`${filters.dateFrom}T00:00:00`);
-  } else {
-    const days: Record<string, number> = { "7d": 7, "30d": 30, "90d": 90, "12m": 365, ytd: 365 };
-    const span = days[period] ?? 365;
-    const base = period === "ytd" ? new Date(now.getFullYear(), 0, 1) : new Date(to.getTime() - span * 86400000);
-    from = base;
-  }
-  return { from, to };
-}
-
-/** Filtros que os agregados do servidor não sabem aplicar. */
-function hasFinanceDimensionFilters(filters: ReportFilterState): boolean {
-  return filters.propertyTypes.length > 0 || filters.agentIds.length > 0;
-}
-
-function dateOnly(value: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
-}
-
-const propertyTypeLabel = (raw: string): string => {
-  const v = String(raw || "").trim();
-  const k = v.toLowerCase();
-  if (k === "apartment" || k === "apartamento") return "Apartamento";
-  if (k === "house" || k === "casa") return "Casa";
-  if (k === "land" || k === "terreno") return "Terreno";
-  if (k === "commercial" || k === "comercial") return "Comercial";
-  return v || "Apartamento";
-};
-
-const COLORS = {
-  primary: "#6366f1",
-  emerald: "#10b981",
-  amber: "#f59e0b",
-  rose: "#f43f5e",
-  sky: "#0ea5e9",
-  violet: "#8b5cf6",
-  slate: "#64748b",
-  teal: "#14b8a6",
-  orange: "#f97316",
-  pink: "#ec4899",
-};
-
-const PIE_COLORS = [COLORS.primary, COLORS.emerald, COLORS.amber, COLORS.rose, COLORS.sky, COLORS.violet, COLORS.teal, COLORS.orange];
-
-function currency(v: number): string {
-  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 0 });
-}
+import {
+  COLORS,
+  PIE_COLORS,
+  PERIODS,
+  TABS,
+  chargeStatusLabel,
+  currency,
+  dateOnly,
+  hasFinanceDimensionFilters,
+  pct,
+  propertyTypeLabel,
+  resolveReportWindow,
+  type ReportTab,
+} from "./Reports/helpers";
 
 /**
  * Donut em SVG próprio.
@@ -303,16 +239,6 @@ function RC({ height, children }: { height: number; children: React.ReactElement
  * corretor sem leads): mostrar 0% afirmaria "nenhuma conversão" e 100% afirmaria
  * "converteu tudo", ambas falsas. N/D é a resposta honesta.
  */
-function pct(v: number | null | undefined): string {
-  if (v === null || v === undefined || !Number.isFinite(v)) return "N/D";
-  return `${v.toFixed(1)}%`;
-}
-
-const chargeStatusLabel = (charge: import("../services/charge.service").Charge): string => {
-  const status = chargeReceivableStatus(charge);
-  return status === "pago" ? "Pago" : status === "vencido" ? "Em Atraso" : "Pendente";
-};
-
 export function Reports() {
   const [activeTab, setActiveTab] = useState<ReportTab>("overview");
   const [period, setPeriod] = useState("12m");
