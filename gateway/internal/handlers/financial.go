@@ -8,6 +8,7 @@ import (
 )
 
 func RegisterFinancial(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
+	r.POST("/webhooks/abacatepay", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/commissions", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/commissions/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/invoices", pxy.ReverseProxy(cfg.FinancialServiceURL))
