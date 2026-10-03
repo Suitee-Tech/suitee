@@ -69,6 +69,32 @@ function brokerageAmount(t: MonthlyStatement["transfers"][number]): number | nul
   return null;
 }
 
+/**
+ * Intermediação descontada do repasse (comissão do primeiro aluguel diluída nos
+ * primeiros meses). Prefere o campo do demonstrativo e cai para o breakdown
+ * econômico do próprio repasse — o painel precisa funcionar durante deploy
+ * rolante, quando o backend novo ainda não respondeu.
+ */
+function intermediationAmount(transfer: MonthlyStatement["transfers"][number]): number {
+  if (typeof transfer.intermediation_amount === "number") return transfer.intermediation_amount;
+  return (transfer.economic_breakdown?.intermediation_revenue_cents ?? 0) / 100;
+}
+
+function intermediationAmountFor(transfers: MonthlyStatement["transfers"]): number {
+  return transfers.reduce((sum, transfer) => sum + intermediationAmount(transfer), 0);
+}
+
+function intermediationCommissionFunded(transfer: MonthlyStatement["transfers"][number]): number {
+  if (typeof transfer.intermediation_commission_funded_amount === "number") return transfer.intermediation_commission_funded_amount;
+  return (transfer.economic_breakdown?.commission_funded_cents ?? 0) / 100;
+}
+
+/** Quanto ainda será descontado de intermediação (0 quando não se aplica). */
+function intermediationOutstanding(statement: MonthlyStatement): number {
+  if (typeof statement.intermediation_outstanding_amount === "number") return statement.intermediation_outstanding_amount;
+  return statement.transfers.reduce((sum, transfer) => sum + (transfer.intermediation_outstanding_amount ?? 0), 0);
+}
+
 // Rolling deployment: classify only transfers carrying authoritative modality.
 function flowSummaries(statement: MonthlyStatement): StatementFlowSummary[] {
   if (statement.flow_summaries) return statement.flow_summaries;
@@ -81,7 +107,10 @@ function flowSummaries(statement: MonthlyStatement): StatementFlowSummary[] {
       brokerage_amount: flow === "sale" && brokerages.every((value) => value != null) ? brokerages.reduce<number>((sum, value) => sum + (value ?? 0), 0) : null,
       maintenance_deductions: transfers.reduce((sum, t) => sum + (t.maintenance_deductions ?? 0), 0),
       other_deductions: transfers.reduce((sum, t) => sum + (t.other_deductions ?? 0), 0),
-      discount_amount: transfers.reduce((sum, t) => sum + (t.economic_breakdown?.discount_cents ?? 0) / 100, 0), net_amount: sum("net_amount") }];
+      discount_amount: transfers.reduce((sum, t) => sum + (t.economic_breakdown?.discount_cents ?? 0) / 100, 0),
+      intermediation_amount: intermediationAmountFor(transfers),
+      intermediation_commission_funded_amount: transfers.reduce((sum, t) => sum + (t.economic_breakdown?.commission_funded_cents ?? 0) / 100, 0),
+      net_amount: sum("net_amount") }];
   });
 }
 
@@ -158,6 +187,12 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
   }, [statement]);
 
   const summaries = useMemo(() => statement ? flowSummaries(statement) : [], [statement]);
+  // Intermediação do período, a fatia que pagou comissões e o que ainda será
+  // descontado: sem isso o painel mostrava só a taxa de administração e o
+  // repasse parecia incompleto.
+  const intermediationTotal = summaries.reduce((sum, summary) => sum + (summary.intermediation_amount ?? 0), 0);
+  const intermediationFunded = summaries.reduce((sum, summary) => sum + (summary.intermediation_commission_funded_amount ?? 0), 0);
+  const intermediationOutstandingTotal = statement ? intermediationOutstanding(statement) : 0;
 
   const managedBills = useMemo(() => statement?.managed_bills ?? [], [statement]);
   const deductionLines = useMemo(() => (statement ? statementDeductions(statement) : []), [statement]);
@@ -365,6 +400,39 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
             <Stat label="Total líquido dos repasses" value={statement.net_amount} accent />
           </div>
 
+          {intermediationTotal > 0 && (
+            <section
+              aria-label="Intermediação descontada do repasse"
+              className="space-y-1 rounded-xl border border-border bg-muted/20 p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-bold text-foreground">Intermediação (comissão do primeiro aluguel)</h4>
+                <span className="text-sm font-bold text-status-critical">− {formatMoneyBR(intermediationTotal, { withSymbol: true })}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Descontada do próprio aluguel nos primeiros meses, por isso o repasse fica menor que
+                {" "}“aluguel bruto − taxa de administração”. A taxa de administração continua sendo cobrada todo mês.
+              </p>
+              {intermediationFunded > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Deste valor, {formatMoneyBR(intermediationFunded, { withSymbol: true })} foram para comissões de corretores
+                  {intermediationTotal - intermediationFunded > 0.005
+                    ? ` e ${formatMoneyBR(intermediationTotal - intermediationFunded, { withSymbol: true })} ficaram com a imobiliária.`
+                    : "."}
+                </p>
+              )}
+              {intermediationOutstandingTotal > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Ainda serão descontados <strong className="text-foreground">{formatMoneyBR(intermediationOutstandingTotal, { withSymbol: true })}</strong> nos
+                  próximos repasses até completar a intermediação contratada
+                  {intermediationTotal + intermediationOutstandingTotal > 0
+                    ? ` (total contratado: ${formatMoneyBR(intermediationTotal + intermediationOutstandingTotal, { withSymbol: true })} neste recorte).`
+                    : "."}
+                </p>
+              )}
+            </section>
+          )}
+
           {summaries.map((summary) => (
             <section key={summary.flow} aria-label={FLOW_LABELS[summary.flow]} className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -379,6 +447,9 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                     <div className="rounded-xl border border-border bg-card p-3"><p className="text-xs text-muted-foreground">Corretagem</p><p className="text-sm font-bold text-status-warning">A apurar</p></div>
                 ) : <Stat label={summary.flow === "rent" ? "Taxa de administração" : "Taxas registradas"} value={summary.admin_fee_amount} negative />}
                 {summary.flow === "sale" && summary.admin_fee_amount !== 0 && <Stat label="Taxa registrada" value={summary.admin_fee_amount} negative />}
+                {(summary.intermediation_amount ?? 0) > 0 && (
+                  <Stat label="Intermediação" value={summary.intermediation_amount ?? 0} negative />
+                )}
                 <Stat label="Manutenção" value={summary.maintenance_deductions} negative />
                 <Stat label="Outras deduções" value={summary.other_deductions} negative />
                 {summary.discount_amount > 0 && <Stat label="Descontos" value={summary.discount_amount} negative />}
@@ -516,6 +587,7 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                     <th className="px-3 py-2 text-left font-bold">Mês ref.</th>
                     <th className="px-3 py-2 text-right font-bold">Bruto</th>
                     <th className="px-3 py-2 text-right font-bold">Taxa / corretagem</th>
+                    <th className="px-3 py-2 text-right font-bold">Intermediação</th>
                     <th className="px-3 py-2 text-right font-bold">Deduções</th>
                     <th className="px-3 py-2 text-right font-bold">Líquido</th>
                     <th className="px-3 py-2 text-left font-bold">Status</th>
@@ -528,6 +600,15 @@ export function OwnerStatementPanel({ owners = [] }: { owners?: Lead[] }) {
                       <td className="px-3 py-2">{formatCompetencia(t.reference_month)}</td>
                       <td className="px-3 py-2 text-right">{formatMoneyBR(t.gross_rent, { withSymbol: true })}</td>
                       <td className="px-3 py-2 text-right">{transferFlow(t) === "sale" ? (brokerageAmount(t) != null ? formatMoneyBR(brokerageAmount(t)!, { withSymbol: true }) : "A apurar") : formatMoneyBR(t.admin_fee_amount, { withSymbol: true })}</td>
+                      <td className="px-3 py-2 text-right">
+                        {intermediationAmount(t) > 0 ? (
+                          <span className="text-status-critical" title={`Comissões de corretor: ${formatMoneyBR(intermediationCommissionFunded(t), { withSymbol: true })}`}>
+                            − {formatMoneyBR(intermediationAmount(t), { withSymbol: true })}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className="px-3 py-2 text-right text-status-critical">
                         {(t.maintenance_deductions ?? 0) + (t.other_deductions ?? 0) > 0
                           ? `− ${formatMoneyBR((t.maintenance_deductions ?? 0) + (t.other_deductions ?? 0), { withSymbol: true })}`
