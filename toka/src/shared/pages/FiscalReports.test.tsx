@@ -12,6 +12,9 @@ vi.mock('../services/fiscal.service', () => ({
     generateDimob: vi.fn(),
     listInformes: vi.fn(),
     generateInformes: vi.fn(),
+    downloadFile: vi.fn(),
+    downloadInformePDF: vi.fn(),
+    archiveReport: vi.fn(),
     // Presentes de propósito: se a emissão de NFS-e voltar ao cliente, estes
     // campos passam a existir e os testes de bloqueio acusam a regressão.
     issueNfse: undefined,
@@ -39,6 +42,10 @@ beforeEach(() => {
   vi.mocked(fiscalService.getDimobStatus)
     .mockReset()
     .mockResolvedValue({ data: { total_rentals: 0, total_sales: 0, total_amount: 0 } } as never);
+  vi.mocked(fiscalService.listInformes).mockReset().mockResolvedValue({ data: [] } as never);
+  vi.mocked(fiscalService.downloadFile).mockReset();
+  vi.mocked(fiscalService.downloadInformePDF).mockReset();
+  vi.mocked(fiscalService.archiveReport).mockReset().mockResolvedValue({ success: true } as never);
 });
 
 afterEach(() => {
@@ -100,5 +107,147 @@ describe('FIN-01 · NFS-e indisponível', () => {
     const service = fiscalService as unknown as Record<string, unknown>;
     expect(service.issueNfse).toBeUndefined();
     expect(service.listNfse).toBeUndefined();
+  });
+});
+
+describe('Gestão de relatórios fiscais', () => {
+  it('troca o ano-calendário e recarrega os dados do ano escolhido', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(fiscalService.getDimobStatus).toHaveBeenCalled());
+
+    const select = screen.getByLabelText('Ano-calendário');
+    await user.selectOptions(select, String(new Date().getFullYear() - 1));
+
+    await waitFor(() =>
+      expect(fiscalService.getDimobStatus).toHaveBeenCalledWith(new Date().getFullYear() - 1),
+    );
+    expect(fiscalService.getCalendar).toHaveBeenCalledWith(new Date().getFullYear() - 1);
+    expect(fiscalService.listInformes).toHaveBeenCalledWith(new Date().getFullYear() - 1);
+  });
+
+  it('mostra o estado real da DIMOB e só libera o download quando pronta', async () => {
+    vi.mocked(fiscalService.getDimobStatus).mockResolvedValue({
+      data: { total_rentals: 2, total_sales: 0, total_amount: 100, status: 'PENDING' },
+    } as never);
+    const { unmount } = renderPage();
+    await waitFor(() => expect(fiscalService.getDimobStatus).toHaveBeenCalled());
+    expect(screen.getByText('Não gerada')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /baixar arquivo/i })).toBeDisabled();
+    unmount();
+
+    vi.mocked(fiscalService.getDimobStatus).mockResolvedValue({
+      data: {
+        total_rentals: 2,
+        total_sales: 1,
+        total_amount: 100,
+        status: 'READY',
+        declarante_cnpj: '11222333000181',
+        declarante_nome: 'Imobiliária Modelo',
+        generated_at: '2026-10-03T12:00:00Z',
+      },
+    } as never);
+    renderPage();
+    await waitFor(() => expect(screen.getByText('Pronta para envio')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /baixar arquivo/i })).toBeEnabled();
+    expect(screen.getByText(/Imobiliária Modelo · 11222333000181/)).toBeInTheDocument();
+    // Vendas aparecem marcadas como fora do arquivo (ficha R04 ainda não emitida).
+    expect(screen.getByText(/1 vendas \(fora do arquivo nesta versão\)/)).toBeInTheDocument();
+  });
+
+  it('avisa quando a DIMOB foi gerada sem o CNPJ da declarante', async () => {
+    vi.mocked(fiscalService.getDimobStatus).mockResolvedValue({
+      data: { total_rentals: 1, total_sales: 0, total_amount: 10, status: 'READY' },
+    } as never);
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByText(/Gerada sem o CNPJ da empresa/i)).toBeInTheDocument(),
+    );
+  });
+
+  it('filtra o histórico por tipo e envia o filtro ao backend', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fiscalService.getReportHistory).mockResolvedValue({
+      data: [
+        {
+          id: 'r1',
+          type: 'DIMOB',
+          name: 'DIMOB 2026',
+          file_url: '/api/v1/fiscal/dimob/2026/file',
+          generated_at: '2026-10-03T12:00:00Z',
+          status: 'READY',
+        },
+      ],
+      meta: { total: 1 },
+    } as never);
+    renderPage();
+    await waitFor(() => expect(screen.getByText('DIMOB 2026')).toBeInTheDocument());
+
+    await user.selectOptions(screen.getByLabelText('Filtrar por tipo'), 'INFORME');
+    await waitFor(() =>
+      expect(fiscalService.getReportHistory).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'INFORME' }),
+      ),
+    );
+  });
+
+  it('arquiva um relatório após confirmação e o remove da lista', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fiscalService.getReportHistory).mockResolvedValue({
+      data: [
+        {
+          id: 'r1',
+          type: 'DIMOB',
+          name: 'DIMOB 2026',
+          file_url: '/api/v1/fiscal/dimob/2026/file',
+          generated_at: '2026-10-03T12:00:00Z',
+          status: 'READY',
+        },
+      ],
+      meta: { total: 1 },
+    } as never);
+    renderPage();
+    await waitFor(() => expect(screen.getByText('DIMOB 2026')).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: /arquivar dimob 2026/i }));
+    const confirm = await screen.findByRole('button', { name: /^arquivar$/i });
+    await user.click(confirm);
+
+    await waitFor(() => expect(fiscalService.archiveReport).toHaveBeenCalledWith('r1'));
+    await waitFor(() => expect(screen.queryByText('DIMOB 2026')).not.toBeInTheDocument());
+  });
+
+  it('lista os informes com PDF por proprietário e abre o arquivo', async () => {
+    const user = userEvent.setup();
+    vi.mocked(fiscalService.listInformes).mockResolvedValue({
+      data: [
+        {
+          id: 'i1',
+          year: 2026,
+          owner_id: 'lead-1',
+          owner_name: 'Fábio Ramos',
+          total_gross: 96000,
+          total_admin_fee: 9600,
+          total_intermediation: 0,
+          total_net: 86400,
+          status: 'READY',
+          created_at: '2026-10-03T12:00:00Z',
+          tenant_id: 'tenant-1',
+        },
+      ],
+    } as never);
+    vi.mocked(fiscalService.downloadInformePDF).mockResolvedValue({
+      data: new Blob(['pdf'], { type: 'application/pdf' }),
+      headers: {},
+    } as never);
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText('Fábio Ramos')).toBeInTheDocument());
+    expect(screen.getByText('1 gerados')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /abrir informe de Fábio Ramos/i }));
+    await waitFor(() => expect(fiscalService.downloadInformePDF).toHaveBeenCalledWith('i1'));
+    expect(openSpy).toHaveBeenCalled();
   });
 });
