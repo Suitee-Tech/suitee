@@ -944,6 +944,18 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 			return
 		}
 
+		// Chamadores INTERNOS (X-Internal-Key) carregam permission=service e não
+		// têm identidade de usuário: rotas de permissão de USUÁRIO não podem
+		// autorizá-los — as rotas internas usam RequireInternalKey. Sem este
+		// ramo o provider falhava ao procurar um token que não existe e o
+		// chamador recebia 503 "infraestrutura", um falso alarme: aqui é
+		// decisão (403) com trilha própria (T-10).
+		if userProfile == "service" {
+			denyAuthz(c, "internal service callers cannot use user permission routes", requiredPermission)
+			c.Abort()
+			return
+		}
+
 		// Empty functional role means they haven't switched context properly or are just logging in
 		if functionalRole == "" {
 			denyAuthz(c, "no functional role assigned", requiredPermission)
