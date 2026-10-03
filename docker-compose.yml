@@ -501,6 +501,9 @@ services:
       - CLICKSIGN_WEBHOOK_SECRET=${CLICKSIGN_WEBHOOK_SECRET}
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}
       - CLICKSIGN_ENVIRONMENT=${CLICKSIGN_ENVIRONMENT:-sandbox}
+      # P1-14: chave de criptografia das credenciais Clicksign por tenant
+      # (64 hex = 32 bytes). Vazia = fallback global por ambiente.
+      - CLICKSIGN_CREDENTIALS_ENC_KEY=${CLICKSIGN_CREDENTIALS_ENC_KEY:-}
       - CLICKSIGN_WEBHOOK_ALLOWED_IPS=${CLICKSIGN_WEBHOOK_ALLOWED_IPS:-3.232.199.65,34.204.113.69}
       # Used to derive the public webhook URL the operator registers in
       # Clicksign. Override via WEBHOOK_PUBLIC_URL only if there's something
