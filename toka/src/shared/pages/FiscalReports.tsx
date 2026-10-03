@@ -22,6 +22,7 @@ import {
   type DimobReportDTO,
 } from "../services/fiscal.service";
 import { Button } from "../ui/button";
+import { getCompany } from "../services/auth.service";
 import { Can } from "../../lib/permissions/Can";
 
 const currentYear = new Date().getFullYear();
@@ -116,7 +117,22 @@ export function FiscalReports() {
   const handleGenerateDimob = async () => {
     setGeneratingDimob(true);
     try {
-      const res = await fiscalService.generateDimob(currentYear);
+      // A declarante (R01) vem da empresa atual: sem CNPJ o TXT não pode
+      // ser montado e o download respondia 400. O fallback preserva o
+      // comportamento antigo — o backend avisa com mensagem própria.
+      let companyCnpj = "";
+      let companyName = "";
+      try {
+        const companyId = localStorage.getItem("current_company_id");
+        if (companyId) {
+          const company = await getCompany(companyId);
+          companyCnpj = company?.tax_id ?? "";
+          companyName = company?.legal_name || company?.name || "";
+        }
+      } catch {
+        // segue sem a declarante — o download exibirá a mensagem do backend
+      }
+      const res = await fiscalService.generateDimob(currentYear, companyCnpj, companyName);
       setDimobStatus(res.data);
       toast.success("DIMOB gerada com sucesso!");
       fetchData();
@@ -165,8 +181,11 @@ export function FiscalReports() {
         a.click();
         a.remove();
         URL.revokeObjectURL(url);
-      } catch {
-        toast.error("Erro ao baixar relatório.");
+      } catch (error) {
+        // 400 com mensagem do backend (ex.: DIMOB sem CNPJ) — mostra o motivo
+        // real em vez de um erro genérico.
+        const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+        toast.error(message || "Erro ao baixar relatório.");
       }
       return;
     }
