@@ -173,6 +173,14 @@ export function FiscalReports() {
         const disposition: string | undefined = response.headers?.["content-disposition"] as string | undefined;
         const match = disposition?.match(/filename="?([^";]+)"?/i);
         const filename = match?.[1] ?? `${report.name}.txt`;
+        // A DIMOB expõe as advertências não bloqueantes no header
+        // X-Dimob-Warnings (ex.: contrato sem número, CPF/CNPJ de parte
+        // ausente). Mostrar aqui evita que o operador envie o arquivo sem
+        // saber o que o programa da RFB vai apontar.
+        const warnings = response.headers?.["x-dimob-warnings"] as string | undefined;
+        if (typeof warnings === "string" && warnings.trim() !== "") {
+          toast.warning(`DIMOB gerada com advertências: ${warnings}`, { duration: 12000 });
+        }
         const url = URL.createObjectURL(response.data);
         const a = document.createElement("a");
         a.href = url;
