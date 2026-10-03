@@ -362,6 +362,15 @@ export interface PortalTransfer {
   maintenance_deductions: number;
   other_deductions: number;
   net_amount: number;
+  /** Composição econômica congelada no repasse (inclui a intermediação do mês). */
+  economic_breakdown?: {
+    flow: string;
+    gross_cents: number;
+    owner_payable_cents: number;
+    admin_fee_cents?: number;
+    intermediation_revenue_cents?: number;
+    commission_funded_cents?: number;
+  };
   status: PortalTransferStatus;
   processed_at?: string | null;
   approved_at?: string | null;
