@@ -32,6 +32,9 @@ type fiscalRepoStub struct {
 	listNfseStatus     string
 	listNfseMonth      string
 	reportByID         *fiscal.ReportHistory
+	reportHistory      []*fiscal.ReportHistory
+	listReportsFilter  fiscal.ReportHistoryFilter
+	archivedReportID   string
 	savedReport        *fiscal.ReportHistory
 	reportLookupTenant string
 	reportLookupID     string
@@ -116,8 +119,13 @@ func (f *fiscalRepoStub) SaveReport(ctx context.Context, h *fiscal.ReportHistory
 	f.savedReport = h
 	return nil
 }
-func (f *fiscalRepoStub) ListReportHistory(ctx context.Context, tenantID string, limit, offset int64) ([]*fiscal.ReportHistory, int64, error) {
-	return nil, 0, nil
+func (f *fiscalRepoStub) ListReportHistory(ctx context.Context, tenantID string, filter fiscal.ReportHistoryFilter) ([]*fiscal.ReportHistory, int64, error) {
+	f.listReportsFilter = filter
+	return f.reportHistory, int64(len(f.reportHistory)), nil
+}
+func (f *fiscalRepoStub) ArchiveReport(ctx context.Context, tenantID, id string) error {
+	f.archivedReportID = id
+	return nil
 }
 func (f *fiscalRepoStub) GetReportByID(ctx context.Context, tenantID, id string) (*fiscal.ReportHistory, error) {
 	f.reportLookupTenant = tenantID
@@ -565,6 +573,37 @@ func TestBuildDimobFile_WarningsForMissingContractInfo(t *testing.T) {
 	}
 	if strings.Split(strings.TrimSuffix(content, "\r\n"), "\r\n")[2][176:182] != "000000" {
 		t.Error("contrato ausente deveria renderizar zeros")
+	}
+}
+
+func TestListReports_PassesFilterAndNormalizesType(t *testing.T) {
+	repo := &fiscalRepoStub{reportHistory: []*fiscal.ReportHistory{
+		fiscal.NewReportHistory("tenant-1", "DIMOB", "DIMOB 2025", ""),
+	}}
+	svc := NewFiscalService(repo)
+	reports, total, err := svc.ListReports(context.Background(), "tenant-1", fiscal.ReportHistoryFilter{Type: " dimob ", Year: 2025, Limit: 5, Offset: 10})
+	if err != nil {
+		t.Fatalf("ListReports: %v", err)
+	}
+	if len(reports) != 1 || total != 1 {
+		t.Fatalf("reports = %d, total = %d", len(reports), total)
+	}
+	if repo.listReportsFilter.Type != "DIMOB" {
+		t.Errorf("tipo normalizado = %q, esperado DIMOB", repo.listReportsFilter.Type)
+	}
+	if repo.listReportsFilter.Year != 2025 || repo.listReportsFilter.Limit != 5 || repo.listReportsFilter.Offset != 10 {
+		t.Errorf("filtro repassado incorreto: %+v", repo.listReportsFilter)
+	}
+}
+
+func TestArchiveReport_DelegatesToRepository(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	svc := NewFiscalService(repo)
+	if err := svc.ArchiveReport(context.Background(), "tenant-1", "report-1"); err != nil {
+		t.Fatalf("ArchiveReport: %v", err)
+	}
+	if repo.archivedReportID != "report-1" {
+		t.Errorf("id arquivado = %q", repo.archivedReportID)
 	}
 }
 

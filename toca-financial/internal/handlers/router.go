@@ -683,6 +683,7 @@ func SetupRouter(
 		fiscal.POST("/informes/generate", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.GenerateInformes)
 		fiscal.GET("/reports", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListReports)
 		fiscal.GET("/reports/:id/download", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.DownloadReport)
+		fiscal.DELETE("/reports/:id", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.ArchiveReport)
 	}
 
 	return r
