@@ -43,7 +43,7 @@ O script recusa respostas com recursos de produção, verifica preços/ciclos e 
 
 ## Deploy
 
-A migração nova é `20261003212334_platform_subscription_billing.sql`. Ela exige no máximo um registro de assinatura por tenant; duplicatas legadas interrompem o deploy para investigação, sem remover evidências. As migrações antigas não foram alteradas.
+A migração nova é `20261003230000_platform_subscription_billing.sql`. Ela exige no máximo um registro de assinatura por tenant; duplicatas legadas interrompem o deploy para investigação, sem remover evidências. As migrações antigas não foram alteradas.
 
 Depois de revisar e commitar a entrega, utilize o protocolo existente de release com SHA completa e aprovação de migração vinculada a ela:
 

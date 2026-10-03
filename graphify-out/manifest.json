@@ -16954,11 +16954,6 @@
     "ast_hash": "edfb95f4b16a2de9040dc9ec98879899",
     "semantic_hash": ""
   },
-  "supabase/migrations/20261003212334_platform_subscription_billing.sql": {
-    "mtime": 1791063362.1553802,
-    "ast_hash": "7db9541f62aa31ce963c62e7a63c0d23",
-    "semantic_hash": ""
-  },
   "toca-financial/internal/domain/platform_subscription/subscription.go": {
     "mtime": 1791063052.5666237,
     "ast_hash": "2edd2b03efd0f19e0b797a3999ad0fa2",
@@ -17010,8 +17005,8 @@
     "semantic_hash": ""
   },
   "docs/features/admin/subscription-abacate-beta.md": {
-    "mtime": 1791064572.0941613,
-    "ast_hash": "9f1ed3c5f937c4ad7c77b64706421966",
+    "mtime": 1791065776.1228833,
+    "ast_hash": "e5cacec1b90c914d7a426b08b465a6ed",
     "semantic_hash": ""
   },
   "toca-financial/internal/providers/abacate_subscription_test.go": {
@@ -17022,6 +17017,11 @@
   "docs/diagnostics/2026-10-03-abacate-beta-validation.md": {
     "mtime": 1791065058.928756,
     "ast_hash": "f21215b600bff32cb5e8b5e52b64b049",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20261003230000_platform_subscription_billing.sql": {
+    "mtime": 1791063362.1553802,
+    "ast_hash": "7db9541f62aa31ce963c62e7a63c0d23",
     "semantic_hash": ""
   }
 }
