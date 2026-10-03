@@ -92,13 +92,14 @@ func (r *subscriptionMemory) SavePayment(ctx context.Context, _ string, p ps.Pay
 func (r *subscriptionMemory) Payments(context.Context, string) ([]ps.Payment, error) { return nil, nil }
 
 type subscriptionProviderFake struct {
-	mu          sync.Mutex
-	checkouts   map[string]*ps.RemoteCheckout
-	creates     int
-	loseCreate  bool
-	dropCreate  bool
-	changeError bool
-	cancelled   bool
+	mu            sync.Mutex
+	subscriptions map[string]*ps.RemoteSubscription
+	checkouts     map[string]*ps.RemoteCheckout
+	creates       int
+	loseCreate    bool
+	dropCreate    bool
+	changeError   bool
+	cancelled     bool
 }
 
 func (p *subscriptionProviderFake) EnsureProduct(_ context.Context, plan ps.Plan) (string, error) {
@@ -132,8 +133,18 @@ func (p *subscriptionProviderFake) CreateCheckout(_ context.Context, c ps.Checko
 	return x, nil
 }
 func (p *subscriptionProviderFake) DeleteCheckout(context.Context, string) error { return nil }
-func (p *subscriptionProviderFake) GetSubscription(context.Context, string) (*ps.RemoteSubscription, error) {
-	return nil, nil
+func (p *subscriptionProviderFake) GetSubscription(_ context.Context, id string) (*ps.RemoteSubscription, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.subscriptions == nil {
+		return nil, ps.ErrNotFound
+	}
+	sub := p.subscriptions[id]
+	if sub == nil {
+		return nil, ps.ErrNotFound
+	}
+	copied := *sub
+	return &copied, nil
 }
 func (p *subscriptionProviderFake) Cancel(context.Context, string) error {
 	p.cancelled = true
@@ -147,7 +158,7 @@ func (p *subscriptionProviderFake) ChangePlan(context.Context, string, string) (
 }
 func subscriptionFixture() (*PlatformSubscriptionService, *subscriptionMemory, *subscriptionProviderFake) {
 	r := newSubscriptionMemory()
-	p := &subscriptionProviderFake{checkouts: map[string]*ps.RemoteCheckout{}}
+	p := &subscriptionProviderFake{checkouts: map[string]*ps.RemoteCheckout{}, subscriptions: map[string]*ps.RemoteSubscription{}}
 	return &PlatformSubscriptionService{Repo: r, Provider: p, Enabled: true, DevMode: true, ReturnURL: "https://app-beta.suitee.com.br/assinatura"}, r, p
 }
 func paidSubscriptionEvent(id, kind, checkout string, plan ps.Plan, at time.Time) ps.Event {
@@ -304,7 +315,7 @@ func TestPlatformSubscriptionRejectsUnpaidWrongModeAndRollsBack(t *testing.T) {
 	}
 }
 func TestPlatformSubscriptionTrialActivationUpgradeAndConversion(t *testing.T) {
-	s, r, _ := subscriptionFixture()
+	s, r, p := subscriptionFixture()
 	ctx := context.Background()
 	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
 	require.NoError(t, err)
@@ -313,10 +324,11 @@ func TestPlatformSubscriptionTrialActivationUpgradeAndConversion(t *testing.T) {
 	started := time.Date(2026, 1, 17, 12, 0, 0, 0, time.UTC)
 	trialEnd := started.AddDate(0, 0, 15)
 	trial := paidSubscriptionEvent("trial", "subscription.trial_started", x.Checkout.ID, x.Checkout.Plan, started)
-	trial.Data.Subscription.Status = "TRIALING"
+	// The real payload reports ACTIVE and carries no trial dates.
+	trial.Data.Subscription.Status = "ACTIVE"
 	days := 15
 	trial.Data.Subscription.TrialDays = &days
-	trial.Data.Subscription.TrialEndsAt = &trialEnd
+	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 49700, Status: "ACTIVE", DevMode: true, TrialDays: &days, TrialEndsAt: &trialEnd}
 	require.NoError(t, s.HandleEvent(ctx, trial))
 	state, _ := r.Get(ctx, "tenant-a")
 	require.Equal(t, "TRIALING", state.Status)
@@ -342,13 +354,18 @@ func TestPlatformSubscriptionTrialActivationUpgradeAndConversion(t *testing.T) {
 	require.Len(t, r.payments, 1)
 }
 
-func TestPlatformSubscriptionTrialRequiresItsEndDate(t *testing.T) {
-	s, r, _ := subscriptionFixture()
+func TestPlatformSubscriptionTrialRequiresTheProviderRecord(t *testing.T) {
+	s, r, p := subscriptionFixture()
 	ctx := context.Background()
 	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
 	require.NoError(t, err)
 	trial := paidSubscriptionEvent("trial-bad", "subscription.trial_started", x.Checkout.ID, x.Checkout.Plan, time.Now())
-	trial.Data.Subscription.Status = "TRIALING"
+	trial.Data.Subscription.Status = "ACTIVE"
+	// Without the provider record there is no trial window to trust.
+	require.ErrorIs(t, s.HandleEvent(ctx, trial), ps.ErrNotFound)
+	require.Equal(t, "PENDING", r.states["tenant-a"].Status)
+	// A record without an end date is refused too.
+	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 49700, Status: "ACTIVE", DevMode: true}
 	require.ErrorIs(t, s.HandleEvent(ctx, trial), ps.ErrConflict)
 	require.Equal(t, "PENDING", r.states["tenant-a"].Status)
 }
