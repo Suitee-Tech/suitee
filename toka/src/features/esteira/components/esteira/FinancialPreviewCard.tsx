@@ -9,6 +9,7 @@ import {
   type CachedRentalPreContractPlan,
   rentalPlanCacheKey,
 } from "../../../../shared/lib/finance/preContractPlanCache";
+import { useSessionRecovery } from "../../../../shared/context/SessionRecoveryContext";
 
 interface FinancialPreviewCardProps {
  dealId: string;
@@ -59,6 +60,7 @@ function getHttpStatus(error: unknown) {
 
 export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCardProps) {
  const [showAllCharges, setShowAllCharges] = useState(false);
+ const { isRecovering } = useSessionRecovery();
  const queryClient = useQueryClient();
  // Antes de existir contrato, as datas vêm do rascunho do plano pré-contrato
  // (início/prazo configurados na aba Assinatura). Sem elas o backend assumiria
@@ -80,7 +82,11 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  // of leaving "Calculando…" spinning while we re-hammer a slow backend.
  retry: (count: number, err: unknown) => {
  const status = getHttpStatus(err);
- if (status === 401 || status === 403 || status === 404 || status === 409 || status === 503 || status === 504) return false;
+ // 401 = access token vencido (a sessão é renovada e a consulta repetida);
+ // 403/404/409 são erros reais e 503/504 seguem sem retry de propósito — a
+ // projeção não fica martelando um gateway lento com "Calculando…" na tela.
+ if (status === 401) return count < 3;
+ if (status === 403 || status === 404 || status === 409 || status === 503 || status === 504) return false;
  return count < 1;
  },
  });
@@ -93,6 +99,14 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  return (
  <div className="bg-card rounded-2xl border border-border p-6 text-sm text-muted-foreground">
  Calculando projeção financeira...
+ </div>
+ );
+ }
+ if (isRecovering && !data) {
+ return (
+ <div className="bg-card rounded-2xl border border-border p-6 flex items-center gap-2 text-sm text-muted-foreground" role="status">
+ <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+ Restaurando a sessão...
  </div>
  );
  }
