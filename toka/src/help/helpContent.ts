@@ -1,0 +1,216 @@
+// Fonte única da Central de Ajuda: carrega toka/src/help/docs (mesmo conteúdo
+// que o toca-mcp embute em /help-corpus) e expõe navegação, busca e resolução
+// de imagens para a página /ajuda.
+
+export interface HelpTopic {
+  id: string;
+  file: string;
+  title: string;
+  summary: string;
+  tags: string[];
+  roles: string[];
+  /** Markdown do corpo, sem frontmatter, com imagens já resolvidas. */
+  body: string;
+}
+
+// Vite 8 (rolldown): `as: 'raw'` não acrescenta a query ?raw nos imports
+// eager — os .md acabam parseados como JS. `query: '?raw'` é o caminho
+// compatível desta versão.
+const topicModules = import.meta.glob("./docs/topicos/*.md", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+const imageModules = import.meta.glob("./docs/img/*.png", {
+  import: "default",
+  eager: true,
+});
+const manifestModule = import.meta.glob("./docs/manifest.yaml", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+const indexModule = import.meta.glob("./docs/index.md", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+function splitList(s: string): string[] {
+  const inner = /\[(.*)\]/.exec(s.trim());
+  if (inner) s = inner[1];
+  return s
+    .split(",")
+    .map((p) => p.trim().replace(/^["']|["']$/g, ""))
+    .filter(Boolean);
+}
+
+interface ManifestEntry {
+  id: string;
+  file: string;
+  title: string;
+  summary: string;
+  tags: string[];
+  roles: string[];
+}
+
+function parseManifest(raw: string): ManifestEntry[] {
+  const entries: ManifestEntry[] = [];
+  let cur: ManifestEntry | null = null;
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("topics:")) continue;
+    const item = /^\s*-\s+([a-z_]+):\s*(.*)$/.exec(line);
+    const kv = /^([a-z_]+):\s*(.*)$/.exec(trimmed);
+    if (item) {
+      const [, key, val] = item;
+      if (key === "id") {
+        cur = { id: val.trim(), file: "", title: "", summary: "", tags: [], roles: [] };
+        entries.push(cur);
+      } else if (cur) {
+        applyKey(cur, key, val.trim());
+      }
+    } else if (kv && cur) {
+      applyKey(cur, kv[1], kv[2].trim());
+    }
+  }
+  return entries;
+}
+
+function applyKey(entry: ManifestEntry, key: string, val: string): void {
+  switch (key) {
+    case "file":
+      entry.file = val;
+      break;
+    case "title":
+      entry.title = val;
+      break;
+    case "summary":
+      entry.summary = val;
+      break;
+    case "tags":
+      entry.tags = splitList(val);
+      break;
+    case "roles":
+      entry.roles = splitList(val);
+      break;
+  }
+}
+
+function stripFrontmatter(raw: string): string {
+  const lines = raw.split("\n");
+  if (lines[0]?.trim() !== "---") return raw;
+  const end = lines.indexOf("---", 1);
+  if (end < 0) return raw;
+  return lines.slice(end + 1).join("\n");
+}
+
+/** Substitui referências a ../img/*.png (e img/*.png) pelas URLs empacotadas. */
+export function resolveHelpImages(markdown: string): string {
+  return markdown.replace(/\(([^)]*\.\.\/img\/[^)]+\.png|img\/[^)]+\.png)\)/g, (match, ref) => {
+    const name = ref.replace(/^(?:\.\.\/)?img\//, "");
+    const url = imageModules[`./docs/img/${name}`];
+    return url ? `(${url})` : match;
+  });
+}
+
+function buildTopics(): HelpTopic[] {
+  const manifestRaw = Object.values(manifestModule)[0] ?? "";
+  const entries = parseManifest(manifestRaw);
+  const topics: HelpTopic[] = [];
+  for (const entry of entries) {
+    if (!entry.file) continue;
+    const rel = `./docs/${entry.file}`;
+    const raw = topicModules[rel];
+    if (raw === undefined) {
+      // Tópico no manifest sem arquivo: falha visível em dev, omitido em prod.
+      if (import.meta.env.DEV) {
+        console.error(`[help] tópico sem arquivo empacotado: ${entry.file}`);
+      }
+      continue;
+    }
+    topics.push({
+      id: entry.id,
+      file: entry.file,
+      title: entry.title,
+      summary: entry.summary,
+      tags: entry.tags,
+      roles: entry.roles,
+      body: resolveHelpImages(stripFrontmatter(raw)),
+    });
+  }
+  return topics;
+}
+
+export const helpTopics: HelpTopic[] = buildTopics();
+
+export const helpIndexBody: string = resolveHelpImages(
+  stripFrontmatter(Object.values(indexModule)[0] ?? ""),
+);
+
+export function getHelpTopic(id: string): HelpTopic | undefined {
+  return helpTopics.find((t) => t.id === id);
+}
+
+const STOPWORDS = new Set([
+  "a", "o", "e", "é", "de", "da", "do", "em", "no", "na", "um", "uma", "para",
+  "com", "como", "que", "por", "os", "as", "ao", "à", "se", "eu", "meu",
+  "minha", "fazer", "faz", "mais", "sobre", "qual", "quais", "onde", "quando",
+  "tenho", "quero",
+]);
+
+function tokenize(s: string): string[] {
+  const fields = s
+    .toLowerCase()
+    .split(/[^a-z0-9\-]+/)
+    .filter((f) => f.length >= 2 && !STOPWORDS.has(f));
+  return [...new Set(fields)];
+}
+
+function countTokens(haystack: string, terms: string[]): number {
+  const hay = ` ${haystack.toLowerCase()} `;
+  let score = 0;
+  for (const t of terms) score += hay.split(t).length - 1;
+  return score;
+}
+
+export interface HelpSearchHit {
+  topic: HelpTopic;
+  score: number;
+  excerpt: string;
+}
+
+function excerptFor(topic: HelpTopic, terms: string[]): string {
+  const body = topic.body.toLowerCase();
+  let best = -1;
+  for (const term of terms) {
+    const i = body.indexOf(term);
+    if (i >= 0 && (best === -1 || i < best)) best = i;
+  }
+  if (best < 0) return topic.summary;
+  const start = Math.max(0, best - 60);
+  const end = Math.min(body.length, start + 220);
+  let out = topic.body.slice(start, end).replace(/\s+/g, " ").trim();
+  if (start > 0) out = `…${out}`;
+  if (end < body.length) out = `${out}…`;
+  return out;
+}
+
+export function searchHelp(query: string, limit = 6): HelpSearchHit[] {
+  const terms = tokenize(query);
+  if (terms.length === 0) return [];
+  const phrase = terms.join(" ");
+  const hits: HelpSearchHit[] = [];
+  for (const topic of helpTopics) {
+    const score =
+      countTokens(topic.title, terms) * 8 +
+      countTokens(topic.tags.join(" "), terms) * 6 +
+      countTokens(topic.summary, terms) * 3 +
+      countTokens(topic.body, terms);
+    if (score <= 0) continue;
+    if (` ${topic.title.toLowerCase()} `.includes(` ${phrase} `)) hits.push({ topic, score: score + 4, excerpt: excerptFor(topic, terms) });
+    else hits.push({ topic, score, excerpt: excerptFor(topic, terms) });
+  }
+  hits.sort((a, b) => b.score - a.score || a.topic.id.localeCompare(b.topic.id));
+  return hits.slice(0, limit);
+}

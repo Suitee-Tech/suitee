@@ -24,7 +24,9 @@
     "portal-deal-tracking.spec.ts",
     "portal-persona-copy.spec.ts"
   ],
-  "mockedUiDeferred": [],
+  "mockedUiDeferred": [
+    "help-screenshots.spec.ts"
+  ],
   "fullStack": [
     "auth.spec.ts",
     "contract-financial.spec.ts",

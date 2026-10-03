@@ -115,6 +115,13 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     kind: "prompt",
     expand: "Liste de forma resumida o que posso fazer com você (consultas, criações, ações), agrupado por domínio.",
   },
+  {
+    command: "ajuda",
+    label: "/ajuda",
+    description: "Como usar a plataforma (Central de Ajuda)",
+    kind: "prompt",
+    expand: "Explique como usar a plataforma: consulte a Central de Ajuda (search_help / get_help_topic) e responda com o passo a passo.",
+  },
   { command: "clear", label: "/clear", description: "Iniciar nova conversa", kind: "action", action: "clear" },
 ];
 
