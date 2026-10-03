@@ -32,4 +32,4 @@ não possui token da Management API (`api.supabase.com`). A flag
 2. `PATCH https://api.supabase.com/v1/projects/ubmfdrpghhfepziroxow/config/auth`
    com `{"password_hibp_enabled": true}` e personal access token.
 
-Procedimento completo: [runbook supabase-auth-hardening](../../runbooks/supabase-auth-hardening.md).
+Procedimento completo: [runbook supabase-auth-hardening](../runbooks/supabase-auth-hardening.md).
