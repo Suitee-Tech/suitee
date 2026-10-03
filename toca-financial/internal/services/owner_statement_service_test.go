@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
+	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
 
@@ -309,5 +310,118 @@ func TestOwnerStatementPDFMixedFlows(t *testing.T) {
 		if err := os.WriteFile(path, data, 0600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// fakeRentalConfigLookup devolve o plano congelado de intermediação por contrato.
+type fakeRentalConfigLookup struct {
+	byContract map[string]*rental_charge_config.RentalChargeConfig
+	calls      int
+}
+
+func (f *fakeRentalConfigLookup) GetByContractID(_ context.Context, _, contractID string) (*rental_charge_config.RentalChargeConfig, error) {
+	f.calls++
+	return f.byContract[contractID], nil
+}
+
+// O demonstrativo mostrava só a taxa de administração: o proprietário via
+// "aluguel bruto − taxa" e não fechava com o líquido, porque a comissão do
+// primeiro aluguel (intermediação) também sai do aluguel nos primeiros meses.
+func TestOwnerStatementExposesIntermediationDiscountAndOutstanding(t *testing.T) {
+	balance, err := transfer.NewOwnerBalance(206128, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &ownerStatementTransferRepo{items: []*transfer.OwnerTransfer{
+		{
+			ID:             "transfer-1",
+			OwnerID:        "owner-1",
+			ContractID:     "contract-1",
+			ReferenceMonth: "2026-10",
+			GrossRent:      2800,
+			AdminFeeAmount: 280,
+			NetAmount:      2061.28,
+			OwnerBalance:   &balance,
+			SettlementType: "rent",
+			EconomicBreakdown: &transfer.EconomicBreakdown{
+				Flow:                       "rent",
+				GrossCents:                 280000,
+				OwnerPayableCents:          206128,
+				AdminFeeCents:              28000,
+				IntermediationRevenueCents: 45744,
+				CommissionFundedCents:      36128,
+			},
+		},
+	}}
+
+	plan := &rental_charge_config.IntermediationPlan{
+		PlanHash:         "hash-1",
+		TotalAmountCents: 243872,
+		Shares: []rental_charge_config.IntermediationShare{
+			{BrokerID: "b1", TargetAmountCents: 243872, FundedAmountCents: 36128},
+		},
+	}
+	lookup := &fakeRentalConfigLookup{byContract: map[string]*rental_charge_config.RentalChargeConfig{
+		"contract-1": {ID: "cfg-1", ContractID: "contract-1", IntermediationPlan: plan},
+	}}
+
+	statement, err := NewOwnerStatementService(repo, nil, nil).
+		WithIntermediationLookup(lookup).
+		GenerateMonthly(context.Background(), "tenant-1", "owner-1", 2026, 10)
+	if err != nil {
+		t.Fatalf("GenerateMonthly: %v", err)
+	}
+
+	if statement.IntermediationAmount != 457.44 {
+		t.Fatalf("intermediação do período = %v, want 457.44", statement.IntermediationAmount)
+	}
+	if statement.IntermediationCommissionFundedAmount != 361.28 {
+		t.Fatalf("parte para comissões = %v, want 361.28", statement.IntermediationCommissionFundedAmount)
+	}
+	// Falta cobrir 2.438,72 − 361,28 = 2.077,44 nos próximos repasses.
+	if statement.IntermediationOutstandingAmount != 2077.44 {
+		t.Fatalf("saldo de intermediação = %v, want 2077.44", statement.IntermediationOutstandingAmount)
+	}
+
+	line := statement.Transfers[0]
+	if line.IntermediationAmount == nil || *line.IntermediationAmount != 457.44 {
+		t.Fatalf("linha do repasse sem intermediação: %+v", line.IntermediationAmount)
+	}
+	if line.IntermediationCommissionFundedAmount == nil || *line.IntermediationCommissionFundedAmount != 361.28 {
+		t.Fatalf("linha do repasse sem comissão financiada: %+v", line.IntermediationCommissionFundedAmount)
+	}
+	if line.IntermediationOutstandingAmount == nil || *line.IntermediationOutstandingAmount != 2077.44 {
+		t.Fatalf("linha do repasse sem saldo de intermediação: %+v", line.IntermediationOutstandingAmount)
+	}
+
+	// Resumo por modalidade carrega os mesmos valores (é o que a UI/PDF mostram).
+	var rent StatementFlowSummary
+	for _, summary := range statement.FlowSummaries {
+		if summary.Flow == "rent" {
+			rent = summary
+		}
+	}
+	if rent.IntermediationAmount != 457.44 || rent.IntermediationCommissionFundedAmount != 361.28 {
+		t.Fatalf("resumo da locação sem intermediação: %+v", rent)
+	}
+}
+
+// Repasse legado (sem breakdown) não inventa intermediação nem quebra o resumo.
+func TestOwnerStatementWithoutIntermediationKeepsLegacyNumbers(t *testing.T) {
+	repo := &ownerStatementTransferRepo{items: []*transfer.OwnerTransfer{
+		{ID: "transfer-legacy", OwnerID: "owner-1", ReferenceMonth: "2026-10", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, SettlementType: "rent"},
+	}}
+	statement, err := NewOwnerStatementService(repo, nil, nil).GenerateMonthly(context.Background(), "tenant-1", "owner-1", 2026, 10)
+	if err != nil {
+		t.Fatalf("GenerateMonthly: %v", err)
+	}
+	if statement.IntermediationAmount != 0 || statement.IntermediationOutstandingAmount != 0 {
+		t.Fatalf("legado não deve ganhar intermediação: %+v", statement)
+	}
+	if statement.Transfers[0].IntermediationAmount != nil {
+		t.Fatalf("linha legada deve ficar sem intermediação (nil = não se aplica)")
+	}
+	if statement.NetAmount != 900 {
+		t.Fatalf("líquido legado alterado: %v", statement.NetAmount)
 	}
 }
