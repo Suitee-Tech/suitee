@@ -581,6 +581,70 @@
                 }
             }
         },
+        "/charges/{id}/payment-link": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Cria o link de cobrança (Pix/boleto) da charge via provedor de pagamentos (P1-05). 409 quando o ambiente não tem provedor configurado.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "charges"
+                ],
+                "summary": "Generate payment link for a charge",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Charge ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/internal_handlers.PaymentLinkResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "payment provider not configured",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/charges/{id}/receipt": {
             "get": {
                 "security": [
@@ -6737,6 +6801,10 @@
                 "total_gross": {
                     "type": "number"
                 },
+                "total_intermediation": {
+                    "description": "TotalIntermediation soma a intermediação imobiliária retida dos\nrepasses do ano (T-05): é a linha que explica o repasse menor do que o\nbruto, junto com a taxa de administração.",
+                    "type": "number"
+                },
                 "total_net": {
                     "type": "number"
                 },
@@ -9246,6 +9314,23 @@
                     "type": "number"
                 },
                 "payment_method": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.PaymentLinkResponse": {
+            "type": "object",
+            "properties": {
+                "expires_at": {
+                    "type": "string"
+                },
+                "external_id": {
+                    "type": "string"
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "url": {
                     "type": "string"
                 }
             }

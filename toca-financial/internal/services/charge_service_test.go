@@ -10,6 +10,7 @@ import (
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -390,4 +391,56 @@ func TestChargeServiceMarkPaid_WithoutSourceLinkDoesNotGuessByContract(t *testin
 	if commission.Status != transaction.StatusPending {
 		t.Fatalf("commission must remain PENDING, got %s", commission.Status)
 	}
+}
+
+// P1-05 — GeneratePaymentLink: sem provedor responde "não configurado";
+// com o sandbox gera link determinístico; cobrança paga é recusada.
+func TestChargeService_GeneratePaymentLink(t *testing.T) {
+	ctx := context.Background()
+	ch, _ := charge.New("c-1", "t-1", "o-1", "p-1", "tenant-1", charge.TypeRent, "desc", "2024-01", 1000.0, time.Now())
+
+	t.Run("sem provedor", func(t *testing.T) {
+		svc := NewChargeService(&mockChargeRepo{ch: ch}, nil)
+		_, err := svc.GeneratePaymentLink(ctx, "tenant-1", ch.ID)
+		if !errors.Is(err, ErrPaymentProviderNotConfigured) {
+			t.Fatalf("err = %v, want ErrPaymentProviderNotConfigured", err)
+		}
+	})
+
+	t.Run("sandbox determinístico", func(t *testing.T) {
+		svc := NewChargeService(&mockChargeRepo{ch: ch}, nil).
+			WithPaymentProvider(providers.NewSandboxPaymentProvider())
+		first, err := svc.GeneratePaymentLink(ctx, "tenant-1", ch.ID)
+		if err != nil {
+			t.Fatalf("GeneratePaymentLink: %v", err)
+		}
+		second, err := svc.GeneratePaymentLink(ctx, "tenant-1", ch.ID)
+		if err != nil {
+			t.Fatalf("GeneratePaymentLink (replay): %v", err)
+		}
+		if first.URL != second.URL {
+			t.Fatalf("link deveria ser determinístico: %q vs %q", first.URL, second.URL)
+		}
+		if first.Provider != "sandbox" {
+			t.Fatalf("provider = %q", first.Provider)
+		}
+	})
+
+	t.Run("cobrança paga recusada", func(t *testing.T) {
+		paid := *ch
+		paid.Status = charge.StatusPaid
+		svc := NewChargeService(&mockChargeRepo{ch: &paid}, nil).
+			WithPaymentProvider(providers.NewSandboxPaymentProvider())
+		if _, err := svc.GeneratePaymentLink(ctx, "tenant-1", ch.ID); err == nil {
+			t.Fatal("cobrança paga não deveria gerar link")
+		}
+	})
+
+	t.Run("charge inexistente", func(t *testing.T) {
+		svc := NewChargeService(&mockChargeRepo{}, nil).
+			WithPaymentProvider(providers.NewSandboxPaymentProvider())
+		if _, err := svc.GeneratePaymentLink(ctx, "tenant-1", "missing"); err == nil {
+			t.Fatal("charge inexistente deveria falhar")
+		}
+	})
 }
