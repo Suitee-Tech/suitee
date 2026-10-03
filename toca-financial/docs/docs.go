@@ -3177,6 +3177,76 @@ const docTemplate = `{
                 }
             }
         },
+        "/financial/internal/deals/{id}/sale-plan-readiness": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Tells the deal service whether an active billing draft exists for the deal and its frozen total. Service keys and user JWTs are accepted; the tenant is resolved from the credential.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "financial-internal"
+                ],
+                "summary": "Readiness of the SALE payment plan for a deal (internal)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deal ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Tenant ID (service callers only; resolved from credential)",
+                        "name": "tenant_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/internal_handlers.SalePlanReadinessResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/fiscal/calendar": {
             "get": {
                 "security": [
@@ -9273,6 +9343,20 @@ const docTemplate = `{
                 },
                 "role": {
                     "type": "string"
+                }
+            }
+        },
+        "internal_handlers.SalePlanReadinessResponse": {
+            "type": "object",
+            "properties": {
+                "active": {
+                    "type": "boolean"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "total_amount_cents": {
+                    "type": "integer"
                 }
             }
         },

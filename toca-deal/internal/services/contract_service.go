@@ -68,6 +68,7 @@ type ContractService struct {
 	signature             SignatureEnvelopeCreator
 	documents             DocumentStatusSyncer
 	exitInspectionChecker ExitInspectionChecker
+	financialPlanChecker  FinancialPlanChecker
 }
 
 // WithDocumentSyncer wires a DocumentStatusSyncer (typically the
@@ -495,11 +496,12 @@ func NewContractService(contractRepo contract.Repository, dealRepo deal.Reposito
 		signatureClient = signature[0]
 	}
 	return &ContractService{
-		contractRepo: contractRepo,
-		dealRepo:     dealRepo,
-		eventBus:     eventBus,
-		db:           db,
-		signature:    signatureClient,
+		contractRepo:         contractRepo,
+		dealRepo:             dealRepo,
+		eventBus:             eventBus,
+		db:                   db,
+		signature:            signatureClient,
+		financialPlanChecker: clients.NewFinancialClient(),
 	}
 }
 
@@ -516,6 +518,16 @@ func (s *ContractService) CreateContract(ctx context.Context, tenantID string, r
 	// 1.5 Validate signatories
 	if err := contract.ValidateSignatories(req.Type, req.Signatories); err != nil {
 		return nil, err
+	}
+
+	// 1.6 T-01: guard server-side do plano financeiro. Um contrato de VENDA
+	// só é gerado com draft de recebimento ativo e total igual ao valor do
+	// negócio — o contract.signed nunca fabrica cobrança à vista e sem o
+	// draft a venda financiada assinaria sem nenhuma cobrança programada.
+	if req.Type == contract.TypeVenda {
+		if err := s.requireSalePlanReady(ctx, tenantID, req.DealID, d.Value); err != nil {
+			return nil, err
+		}
 	}
 
 	// 2. Create Contract
@@ -1090,6 +1102,23 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 	// don't republish. Operator must cancel first via signature service.
 	if c.SignatureLockedAt != nil || c.Status != contract.StatusDraft {
 		return nil, ErrContractLockedForSignature
+	}
+
+	// T-01: a ÚLTIMA linha antes do efeito financeiro é o envio. Um contrato
+	// de VENDA só sai para assinatura com o plano de recebimento ativo e
+	// compatível com o valor do negócio — sem isso a assinatura não
+	// materializaria cobrança nenhuma (nunca um fallback à vista fabricado).
+	if c.Type == contract.TypeVenda {
+		d, err := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
+		if err != nil {
+			return nil, err
+		}
+		if d == nil {
+			return nil, fmt.Errorf("%w: negócio %s não encontrado para validar o plano de recebimento", ErrSalePlanNotReady, c.DealID)
+		}
+		if err := s.requireSalePlanReady(ctx, tenantID, c.DealID, d.Value); err != nil {
+			return nil, err
+		}
 	}
 
 	// O envelope só existe se o evento `signature.requested` for publicado e
