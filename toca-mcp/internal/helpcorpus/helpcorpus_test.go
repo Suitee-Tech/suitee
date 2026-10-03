@@ -117,6 +117,31 @@ func TestExcerpt(t *testing.T) {
 	}
 }
 
+// O preview da busca alimenta a resposta da IA: não pode trazer marcação crua.
+func TestExcerptHasNoMarkdownNoise(t *testing.T) {
+	dir := filepath.Join("..", "..", "..", "toka", "src", "help", "docs")
+	if _, err := os.Stat(dir); err != nil {
+		t.Skipf("corpus não encontrado em %s: %v", dir, err)
+	}
+	c, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	for _, q := range []string{"gerar dimob", "registrar pagamento", "roleta de leads", "assinar contrato"} {
+		hits := c.Search(q, 3)
+		if len(hits) == 0 {
+			t.Fatalf("busca %q não retornou resultados", q)
+		}
+		for _, h := range hits {
+			for _, bad := range []string{"##", "**", "](./", "](../", "```"} {
+				if strings.Contains(h.Excerpt, bad) {
+					t.Errorf("preview de %q (%q) contém marcação %q: %s", h.Topic.ID, q, bad, h.Excerpt)
+				}
+			}
+		}
+	}
+}
+
 // Os links entre tópicos precisam sair como rota do app (/ajuda?t=<id>) para a
 // Suitee IA citar um caminho que funciona, e não um arquivo .md.
 func TestLoadRewritesTopicLinks(t *testing.T) {
