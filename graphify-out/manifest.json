@@ -60,8 +60,8 @@
     "semantic_hash": ""
   },
   "gateway/internal/handlers/financial.go": {
-    "mtime": 1788036586.3299034,
-    "ast_hash": "9df3a33f67a3c90bd705f40ea5fd997a",
+    "mtime": 1791063052.5666173,
+    "ast_hash": "ebd9677d23c8d5213e513a41b8f735fa",
     "semantic_hash": ""
   },
   "gateway/internal/handlers/financial_test.go": {
@@ -3100,8 +3100,8 @@
     "semantic_hash": "f73838a15e050728acf9ab162e4ab635"
   },
   "toca-financial/internal/handlers/router.go": {
-    "mtime": 1791059087.4076478,
-    "ast_hash": "0636403328565341da957a221bb5945d",
+    "mtime": 1791063052.5675526,
+    "ast_hash": "2da284ce314d250f1c1e881efe9c2383",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/sale_billing_plan_handler.go": {
@@ -3455,9 +3455,9 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/plan_catalog.go": {
-    "mtime": 1780005815.6044495,
-    "ast_hash": "6c9d8fb58c54186dce1e9a115578271b",
-    "semantic_hash": "6c9d8fb58c54186dce1e9a115578271b"
+    "mtime": 1791062898.2512326,
+    "ast_hash": "317f585ddef9e558158f40cf872bccd6",
+    "semantic_hash": ""
   },
   "toca-financial/internal/services/reminder_rule_service.go": {
     "mtime": 1790974440.3868363,
@@ -7980,8 +7980,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FiscalReports.tsx": {
-    "mtime": 1791061059.0304518,
-    "ast_hash": "bdf8d499b5e2ff9edf4ab69c4af8ae01",
+    "mtime": 1791061543.5920174,
+    "ast_hash": "e51029ad01a39dc41cf9fcc8fb424b0c",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ForgotPassword.tsx": {
@@ -8150,8 +8150,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.tsx": {
-    "mtime": 1789938265.5360045,
-    "ast_hash": "0f0c905f026069039bb9aa1993d18743",
+    "mtime": 1791064722.9376578,
+    "ast_hash": "b4162ae691d074dc60caa9906184d638",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/Can.tsx": {
@@ -8920,8 +8920,8 @@
     "semantic_hash": ""
   },
   "docker-compose.prod.yml": {
-    "mtime": 1791005829.134697,
-    "ast_hash": "84e748290b6be8faebf23199673f53c1",
+    "mtime": 1791063052.5517833,
+    "ast_hash": "56247de590fea449099d49275871579b",
     "semantic_hash": ""
   },
   "docker-compose.test.yml": {
@@ -8930,8 +8930,8 @@
     "semantic_hash": ""
   },
   "docker-compose.yml": {
-    "mtime": 1791005829.1355247,
-    "ast_hash": "ae1d3a48d573b03f97a659df4bc5197c",
+    "mtime": 1791063052.552028,
+    "ast_hash": "ac26805065c87b8eb65a0b566e2394ca",
     "semantic_hash": ""
   },
   "docs/ANALISE_DIAGNOSTICO.md": {
@@ -10220,8 +10220,8 @@
     "semantic_hash": ""
   },
   "docker-compose.beta.yml": {
-    "mtime": 1790708869.1900537,
-    "ast_hash": "2a93efe55800eefeba09818a9dcdf31e",
+    "mtime": 1791062898.2249942,
+    "ast_hash": "e0c83c4117d499a5e13dfbf0568bab2d",
     "semantic_hash": ""
   },
   "docker-compose.hostinger-build.yml": {
@@ -12320,8 +12320,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FiscalReports.test.tsx": {
-    "mtime": 1791061088.1622264,
-    "ast_hash": "b22ede2b0209291178fedad2d0b221fe",
+    "mtime": 1791061555.3764236,
+    "ast_hash": "604baf7d97988dba10256d7364c54dc3",
     "semantic_hash": ""
   },
   "toka/src/shared/utils/proof.ts": {
@@ -16947,6 +16947,81 @@
   "docs/domain/dimob.md": {
     "mtime": 1791055152.621274,
     "ast_hash": "09b70a8f671c2758c318ac158073e462",
+    "semantic_hash": ""
+  },
+  "scripts/billing/prepare-abacate-beta.py": {
+    "mtime": 1791064419.134788,
+    "ast_hash": "edfb95f4b16a2de9040dc9ec98879899",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20261003212334_platform_subscription_billing.sql": {
+    "mtime": 1791063362.1553802,
+    "ast_hash": "7db9541f62aa31ce963c62e7a63c0d23",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/domain/platform_subscription/subscription.go": {
+    "mtime": 1791063052.5666237,
+    "ast_hash": "2edd2b03efd0f19e0b797a3999ad0fa2",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/platform_subscription_handler.go": {
+    "mtime": 1791063587.1988716,
+    "ast_hash": "f54af3fa39966ff65b221496cc4543a2",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/platform_subscription_handler_test.go": {
+    "mtime": 1791064042.6357696,
+    "ast_hash": "e2040eb02ecfaa11dfe080b335a4c916",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/providers/abacate_subscription.go": {
+    "mtime": 1791064572.1087961,
+    "ast_hash": "7306d13e8c4185dfb9e7a22ffe8cd039",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/repositories/platform_subscription_integration_test.go": {
+    "mtime": 1791063948.7942274,
+    "ast_hash": "b5a9cff855257e812c6ff48a5a7d9595",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/repositories/platform_subscription_postgres.go": {
+    "mtime": 1791063646.1685245,
+    "ast_hash": "cca5d0bd413ddcff678ab2e8a713e0a7",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/services/platform_subscription_service.go": {
+    "mtime": 1791064723.0878499,
+    "ast_hash": "0b6c9a729c61e01bddb8081bc7fbb609",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/services/platform_subscription_service_test.go": {
+    "mtime": 1791064572.0938773,
+    "ast_hash": "1e3cf3671b78e6d028b3fc671fc5e4cc",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Subscription.test.tsx": {
+    "mtime": 1791064350.5301676,
+    "ast_hash": "ade74c2aa0bf1be18d2f56572bad0e3e",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/services/platformSubscription.service.ts": {
+    "mtime": 1791063362.1300156,
+    "ast_hash": "51e37280451e31c4da8e5aa7ddf92e9c",
+    "semantic_hash": ""
+  },
+  "docs/features/admin/subscription-abacate-beta.md": {
+    "mtime": 1791064572.0941613,
+    "ast_hash": "9f1ed3c5f937c4ad7c77b64706421966",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/providers/abacate_subscription_test.go": {
+    "mtime": 1791064263.4059417,
+    "ast_hash": "20db710509b67eb97d071558819177b0",
+    "semantic_hash": ""
+  },
+  "docs/diagnostics/2026-10-03-abacate-beta-validation.md": {
+    "mtime": 1791065058.928756,
+    "ast_hash": "f21215b600bff32cb5e8b5e52b64b049",
     "semantic_hash": ""
   }
 }
