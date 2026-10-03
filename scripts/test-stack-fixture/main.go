@@ -34,7 +34,7 @@ const (
 
 func main() {
 	if len(os.Args) != 2 {
-		log.Fatal("expected serve, run or verify-restart")
+		log.Fatal("expected serve, run, verify-restart, financial, verify-financial-restart, deal-pipeline or roulette-pipeline")
 	}
 	var err error
 	switch os.Args[1] {
@@ -48,6 +48,10 @@ func main() {
 		err = financialJourney()
 	case "verify-financial-restart":
 		err = verifyFinancialRestart()
+	case "deal-pipeline":
+		err = dealPipelineJourney()
+	case "roulette-pipeline":
+		err = roulettePipelineJourney()
 	default:
 		err = fmt.Errorf("unknown fixture command")
 	}
@@ -422,5 +426,185 @@ func verifyFinancialRestart() error {
 		return fmt.Errorf("manual receipt changed after restart: %+v", actual)
 	}
 	fmt.Println("[financial-integration] PASS manual receipt after deal/financial restart")
+	return nil
+}
+
+const ownerLead = "11111111-1111-4111-8111-111111111110"
+const agentAccount = "11111111-1111-4111-8111-111111111105"
+const adminAccount = "11111111-1111-4111-8111-111111111109"
+
+// dealPipelineJourney percorre a esteira completa sem provedor externo:
+// negócio de locação → proposta → aceite do cliente (portal) → análise →
+// contrato em minuta. Não chega ao Clicksign de propósito: a assinatura é
+// dependência externa e o contrato assinado dispara efeitos financeiros.
+func dealPipelineJourney() error {
+	agent, err := token(agentAccount, "corretor", tenant)
+	if err != nil {
+		return err
+	}
+	admin, err := token(adminAccount, "admin", tenant)
+	if err != nil {
+		return err
+	}
+	client, err := token(account, "cliente", account)
+	if err != nil {
+		return err
+	}
+
+	// 1. O corretor abre o negócio com as partes (tenant + owner).
+	var created struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	createBody := map[string]any{
+		"type": "RENT", "property_id": property, "owner_id": ownerLead,
+		"customer_id": leadID, "lead_id": leadID, "broker_id": agentAccount,
+		"value": 2500.0,
+		"parties": []map[string]any{
+			{"role": "tenant", "lead_id": leadID, "account_id": account, "name": "Cliente de teste", "email": "client@example.invalid", "document": "12345678901", "is_primary": true},
+			{"role": "owner", "lead_id": ownerLead, "name": "Proprietário de teste", "email": "owner@example.invalid", "document": "10987654321", "is_primary": true},
+		},
+	}
+	if err := request("POST", "/deals", agent, createBody, 201, &created); err != nil {
+		return fmt.Errorf("deal-pipeline: criar negócio: %w", err)
+	}
+	if created.ID == "" {
+		return fmt.Errorf("deal-pipeline: negócio sem id: %+v", created)
+	}
+
+	// 2. Proposta do operador (avança o negócio para PROPOSAL).
+	var withProposal struct {
+		Status    string `json:"status"`
+		Proposals []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"proposals"`
+	}
+	proposalBody := map[string]any{"value": 2500.0, "payment_method": "pix", "installments": 1}
+	if err := request("POST", "/deals/"+created.ID+"/proposals", agent, proposalBody, 200, &withProposal); err != nil {
+		return fmt.Errorf("deal-pipeline: propor: %w", err)
+	}
+	if withProposal.Status != "PROPOSAL" || len(withProposal.Proposals) == 0 {
+		return fmt.Errorf("deal-pipeline: proposta não avançou para PROPOSAL: %+v", withProposal)
+	}
+	proposalID := withProposal.Proposals[len(withProposal.Proposals)-1].ID
+
+	// 3. O cliente aceita a proposta pelo portal.
+	if err := request("POST", "/client-portal/deals/"+created.ID+"/proposals/"+proposalID+"/accept", client, nil, 200, nil); err != nil {
+		return fmt.Errorf("deal-pipeline: aceite do cliente: %w", err)
+	}
+
+	// 4. Análise (documentos conferidos nas partes) e contrato.
+	for _, stage := range []string{"ANALYSIS", "CONTRACT"} {
+		var d struct {
+			Status string `json:"status"`
+		}
+		if err := request("PATCH", "/deals/"+created.ID+"/status", agent, map[string]any{"status": stage, "notes": "jornada isolada"}, 200, &d); err != nil {
+			return fmt.Errorf("deal-pipeline: mover para %s: %w", stage, err)
+		}
+		if d.Status != stage {
+			return fmt.Errorf("deal-pipeline: status após PATCH = %q, want %q", d.Status, stage)
+		}
+	}
+
+	// 5. Minuta de contrato de locação (admin tem contracts:write).
+	// RENT não passa pelo guard de plano SALE (T-01 é exclusivo de venda).
+	var contract struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	contractBody := map[string]any{
+		"deal_id": created.ID,
+		"type":    "locacao",
+		"signatories": []map[string]any{
+			{"id": "sig-fixture-tenant", "name": "Cliente de teste", "email": "client@example.invalid", "role": "inquilino"},
+			{"id": "sig-fixture-owner", "name": "Proprietário de teste", "email": "owner@example.invalid", "role": "proprietario"},
+		},
+		"content":    "Minuta de contrato da jornada isolada (deal-pipeline)",
+		"start_date": time.Now().UTC().Format(time.RFC3339),
+	}
+	if err := request("POST", "/contracts", admin, contractBody, 201, &contract); err != nil {
+		return fmt.Errorf("deal-pipeline: criar minuta: %w", err)
+	}
+	if contract.ID == "" || contract.Status != "DRAFT" {
+		return fmt.Errorf("deal-pipeline: minuta divergente: %+v", contract)
+	}
+	var readBack struct {
+		ID string `json:"id"`
+	}
+	if err := request("GET", "/contracts/"+contract.ID, admin, nil, 200, &readBack); err != nil {
+		return fmt.Errorf("deal-pipeline: ler minuta: %w", err)
+	}
+	if readBack.ID != contract.ID {
+		return fmt.Errorf("deal-pipeline: minuta ilegível: %+v", readBack)
+	}
+	fmt.Println("[test-stack] PASS deal-pipeline: negócio → proposta → aceite do cliente → análise → contrato (minuta)")
+	return nil
+}
+
+// roulettePipelineJourney valida a configuração, a simulação determinística
+// (mesma semente → mesma distribuição) e o histórico persistido da roleta.
+func roulettePipelineJourney() error {
+	admin, err := token(adminAccount, "admin", tenant)
+	if err != nil {
+		return err
+	}
+
+	var cfg struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := request("PUT", "/leads/roulette", admin, map[string]any{
+		"enabled":        true,
+		"active_brokers": []string{agentAccount},
+	}, 200, &cfg); err != nil {
+		return fmt.Errorf("roulette-pipeline: configurar: %w", err)
+	}
+	if !cfg.Enabled {
+		return fmt.Errorf("roulette-pipeline: config não ficou habilitada: %+v", cfg)
+	}
+
+	// Simulação determinística: mesma semente → mesma distribuição.
+	type simulation struct {
+		PoolSize    int `json:"pool_size"`
+		Assignments []struct {
+			N        int    `json:"n"`
+			BrokerID string `json:"broker_id"`
+		} `json:"assignments"`
+	}
+	var first, second simulation
+	simBody := map[string]any{"count": 5, "seed": 42, "persist": false}
+	if err := request("POST", "/leads/roulette/simulate", admin, simBody, 200, &first); err != nil {
+		return fmt.Errorf("roulette-pipeline: simular (1): %w", err)
+	}
+	if err := request("POST", "/leads/roulette/simulate", admin, simBody, 200, &second); err != nil {
+		return fmt.Errorf("roulette-pipeline: simular (2): %w", err)
+	}
+	if first.PoolSize != 1 || len(first.Assignments) != 5 {
+		return fmt.Errorf("roulette-pipeline: distribuição divergente do pool: %+v", first)
+	}
+	for i := range first.Assignments {
+		if first.Assignments[i].BrokerID != second.Assignments[i].BrokerID || first.Assignments[i].N != second.Assignments[i].N {
+			return fmt.Errorf("roulette-pipeline: mesma semente deveria dar a mesma distribuição")
+		}
+	}
+	if first.Assignments[0].BrokerID != agentAccount {
+		return fmt.Errorf("roulette-pipeline: broker ativo não recebeu: %+v", first.Assignments[0])
+	}
+
+	// Persistência no histórico (persist=true).
+	if err := request("POST", "/leads/roulette/simulate", admin, map[string]any{"count": 2, "seed": 7, "persist": true}, 200, nil); err != nil {
+		return fmt.Errorf("roulette-pipeline: simular persistente: %w", err)
+	}
+	var history struct {
+		Items []json.RawMessage `json:"items"`
+		Total int               `json:"total"`
+	}
+	if err := request("GET", "/leads/roulette/history", admin, nil, 200, &history); err != nil {
+		return fmt.Errorf("roulette-pipeline: histórico: %w", err)
+	}
+	if len(history.Items) == 0 {
+		return fmt.Errorf("roulette-pipeline: histórico vazio após persist=true")
+	}
+	fmt.Println("[test-stack] PASS roulette-pipeline: config → simulação determinística → histórico")
 	return nil
 }
