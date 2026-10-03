@@ -104,6 +104,31 @@ describe("Assinatura e pagamento", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("permite voltar a assinar depois de encerrar o teste", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "CANCELLED", plan: starter, subscription_id: "subs_t", cancellation_reason: "missing_features", dev_mode: true },
+      usage: { leads: 10, properties: 3, users: 2 },
+    }));
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Starter");
+    expect(screen.getByText("Renovação cancelada")).toBeInTheDocument();
+    expect(screen.getByText(/Assinatura encerrada e nenhuma cobrança foi feita/)).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Plano Starter")).getByRole("button", { name: "Começar 15 dias grátis" })).toBeEnabled();
+  });
+
+  it("bloqueia novo plano enquanto há período pago a cumprir", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "CANCELLED", plan: starter, subscription_id: "subs_t", paid_through: "2027-01-01T12:00:00Z", dev_mode: true },
+      usage: { leads: 10, properties: 3, users: 2 },
+    }));
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Starter");
+    expect(screen.getByText(/Você mantém o acesso até 01\/01\/2027/)).toBeInTheDocument();
+    const card = screen.getByLabelText("Plano Starter");
+    expect(within(card).getByRole("button", { name: "Começar 15 dias grátis" })).toBeDisabled();
+    expect(within(card).getByText(/uma nova contratação vale a partir do fim do período pago/)).toBeInTheDocument();
+  });
+
   it("celebra a ativação destacando o que o plano libera", async () => {
     window.history.replaceState({}, "", "/assinatura?payment=returned");
     mocks.get.mockResolvedValue(active());

@@ -1400,11 +1400,8 @@
   "1398": "transferListerStub",
   "1399": "Central de Ajuda — Suitee (fonte única de documentação)",
   "1400": "spec-verificacao-bundle-publicado.spec.ts",
-  "1401": "attributionCtx",
   "1402": "TenantFinancialSettingsHandler",
   "1403": "NewDealSubscriber",
-  "1404": "stubEvent",
-  "1405": "TestDecodeVersionedPayoutOrderUsesPhysicalRevision",
   "1406": "TransactionDetailSlideover.test.tsx",
   "1408": "CustomerHandler",
   "1409": "Evidência — drill de DR no beta (restore isolado de produção) — 2026-10-03",
@@ -1415,6 +1412,5 @@
   "1416": "Message",
   "1418": "cmdk",
   "1420": "NewPermissionAdapter",
-  "1426": "staticCommissionRulesRepo",
-  "1430": "TestSanitizeFilenameBase"
+  "1426": "staticCommissionRulesRepo"
 }

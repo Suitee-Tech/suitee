@@ -8150,8 +8150,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.tsx": {
-    "mtime": 1791071009.4103475,
-    "ast_hash": "b42ceede9fd502c649ff068b560279cc",
+    "mtime": 1791071448.2450829,
+    "ast_hash": "9fb7e6d915f83a22df5a8bd891186b09",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/Can.tsx": {
@@ -16995,8 +16995,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {
-    "mtime": 1791071009.4114258,
-    "ast_hash": "abeb6c06eea01c54cfa76eaa982593dd",
+    "mtime": 1791071456.2621865,
+    "ast_hash": "1508e4008200a192fe081061afadd676",
     "semantic_hash": ""
   },
   "toka/src/shared/services/platformSubscription.service.ts": {
@@ -17015,8 +17015,8 @@
     "semantic_hash": ""
   },
   "docs/diagnostics/2026-10-03-abacate-beta-validation.md": {
-    "mtime": 1791070151.516941,
-    "ast_hash": "f07a81bcc8540fbdd2a860c61442bd79",
+    "mtime": 1791071093.389379,
+    "ast_hash": "ff6840607901b02d086f3b3400ac257a",
     "semantic_hash": ""
   },
   "supabase/migrations/20261003230000_platform_subscription_billing.sql": {
@@ -17030,8 +17030,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/subscription/PlanCard.tsx": {
-    "mtime": 1791069436.5801158,
-    "ast_hash": "6864ce4f6a83ea0a20979fdb3aea9d4a",
+    "mtime": 1791071448.2442405,
+    "ast_hash": "be6bdb4584edf2d79e25edc7e0894381",
     "semantic_hash": ""
   },
   "toka/.pay-beta.mjs": {
@@ -17040,8 +17040,8 @@
     "semantic_hash": ""
   },
   "toka/.cancel-beta.mjs": {
-    "mtime": 1791070955.079998,
-    "ast_hash": "f2f990f67805119caa33fc888d7994dd",
+    "mtime": 1791071399.6929295,
+    "ast_hash": "12d91bcd6f7f31b57741f4b181d12f84",
     "semantic_hash": ""
   },
   "toka/.screen-beta.mjs": {

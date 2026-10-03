@@ -37,7 +37,11 @@ export function PlanCard({ plan, monthlyPlan, state, usage, canManage, enabled, 
   const current = active && entitled;
   const upgrade = !state.plan || plan.limits.leads > state.plan.limits.leads;
   const exceeds = usage.leads > plan.limits.leads || usage.properties > plan.limits.properties || usage.users > plan.limits.users;
-  const blocked = exceeds || (!!state.subscription_id && !entitled);
+  // An ended subscription only blocks the change while a paid period still
+  // covers it; otherwise the customer can subscribe again right away.
+  const paidPeriod = !!state.paid_through && new Date(state.paid_through).getTime() > Date.now();
+  const ended = state.status === "CANCELLED" && paidPeriod;
+  const blocked = exceeds || state.status === "PAST_DUE" || ended;
   const pending = state.pending_change?.plan.tier === plan.tier && state.pending_change?.plan.cycle === plan.cycle;
   const otherCheckout = !!state.checkout && (state.checkout.plan.tier !== plan.tier || state.checkout.plan.cycle !== plan.cycle);
   const saving = plan.cycle === "ANNUALLY" && monthlyPlan ? monthlyPlan.amount_cents * 12 - plan.amount_cents : 0;
@@ -52,7 +56,7 @@ export function PlanCard({ plan, monthlyPlan, state, usage, canManage, enabled, 
           ? `Começar ${plan.trial_days} dias grátis`
           : "Assinar";
 
-  const helper = planHelper({ exceeds, entitled, pending, otherCheckout, state });
+  const helper = planHelper({ exceeds, entitled, pending, otherCheckout, ended, state });
 
   return (
     <article
@@ -116,11 +120,12 @@ export function PlanCard({ plan, monthlyPlan, state, usage, canManage, enabled, 
   );
 }
 
-function planHelper({ exceeds, entitled, pending, otherCheckout, state }: {
-  exceeds: boolean; entitled: boolean; pending: boolean; otherCheckout: boolean; state: PlatformSubscription;
+function planHelper({ exceeds, entitled, pending, otherCheckout, ended, state }: {
+  exceeds: boolean; entitled: boolean; pending: boolean; otherCheckout: boolean; ended: boolean; state: PlatformSubscription;
 }): string | null {
   if (exceeds) return "Seu uso atual passa deste plano. Reduza antes de mudar.";
-  if (!entitled && state.subscription_id) return "Regularize o pagamento pendente para mudar de plano.";
+  if (state.status === "PAST_DUE") return "Regularize o pagamento pendente para mudar de plano.";
+  if (ended) return "A assinatura está encerrada; uma nova contratação vale a partir do fim do período pago.";
   if (otherCheckout) return "Há um checkout em aberto. Continue o pagamento ou encerre para escolher outro plano.";
   if (pending) return "Aplicado automaticamente na próxima renovação.";
   if (entitled) return "Vale a partir da próxima renovação; o plano atual segue até lá.";
