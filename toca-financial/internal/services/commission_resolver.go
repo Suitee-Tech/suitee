@@ -175,8 +175,9 @@ func ResolveCommissionPlan(in CommissionPlanInput) (ResolvedCommissionPlan, erro
 		return ResolvedCommissionPlan{}, fmt.Errorf("commission distribution must not exceed 100%%: got %.2f%%", distributedPct)
 	}
 	if math.Abs(distributedPct-100) > 0.02 {
+		// O que faltou para 100% é retenção da imobiliária — a soma não é mais
+		// usada depois deste ponto, então o reajuste não é reatribuído.
 		retainedPct += 100 - distributedPct
-		distributedPct = 100
 	}
 
 	return ResolvedCommissionPlan{
