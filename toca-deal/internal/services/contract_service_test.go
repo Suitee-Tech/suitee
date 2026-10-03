@@ -6,11 +6,27 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
+
+// fakePlanChecker devolve a readiness do plano SALE de forma controlada
+// (T-01): sem draft (active=false), com total divergente ou indisponível.
+type fakePlanChecker struct {
+	active bool
+	total  int64
+	err    error
+}
+
+func (f *fakePlanChecker) GetSalePlanReadiness(ctx context.Context, tenantID, dealID string) (*clients.SalePlanReadiness, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &clients.SalePlanReadiness{Active: f.active, TotalAmountCents: f.total, Mode: "INSTALLMENTS"}, nil
+}
 
 // Mock repos
 type mockDealRepo struct {
@@ -145,7 +161,8 @@ func TestCreateContract_Validation(t *testing.T) {
 
 	dealRepo := &mockDealRepo{d: d}
 	contractRepo := &mockContractRepo{}
-	svc := service.NewContractService(contractRepo, dealRepo, &mockEventBus{}, nil)
+	svc := service.NewContractService(contractRepo, dealRepo, &mockEventBus{}, nil).
+		WithFinancialPlanChecker(&fakePlanChecker{active: true, total: 100000})
 
 	// Try to create contract with invalid signatory
 	req := &contract.CreateContractRequest{
@@ -180,7 +197,8 @@ func TestCreateContract_AcceptsSignersGeneratedFromSaleParties(t *testing.T) {
 
 	dealRepo := &mockDealRepo{d: d}
 	contractRepo := &mockContractRepo{}
-	svc := service.NewContractService(contractRepo, dealRepo, &mockEventBus{}, nil)
+	svc := service.NewContractService(contractRepo, dealRepo, &mockEventBus{}, nil).
+		WithFinancialPlanChecker(&fakePlanChecker{active: true, total: 395000000})
 
 	req := &contract.CreateContractRequest{
 		DealID: d.ID,

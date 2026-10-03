@@ -320,6 +320,10 @@ func SetupRouter(
 	internalFinancial.Use(pkgmw.RequestTimeout(15 * time.Second))
 	{
 		internalFinancial.GET("/deals/:id/charges", chargeHandler.ListInternalCharges)
+		// T-01: guard server-side do plano SALE pré-contrato — o toca-deal
+		// consulta antes de gerar/enviar contrato de venda; sem draft ativo o
+		// envio é recusado (o contract.signed nunca fabrica fallback à vista).
+		internalFinancial.GET("/deals/:id/sale-plan-readiness", saleBillingPlanHandler.SalePlanReadiness)
 		// Reparo operacional (F4 do financeiro de locação): re-deriva alocações
 		// de uma cobrança quitada antes do plano de intermediação existir.
 		// Credencial de serviço com allowlist de tenant ou JWT com finance:write.
