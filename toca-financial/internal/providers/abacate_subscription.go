@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -48,11 +49,9 @@ func (p *AbacateSubscriptionProvider) request(ctx context.Context, method, path 
 		return ps.ErrUnavailable
 	}
 	defer res.Body.Close()
-	if res.StatusCode == 404 {
-		return ps.ErrNotFound
-	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("%w (HTTP %d)", ps.ErrUnavailable, res.StatusCode)
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 2<<20))
+	if err != nil {
+		return ps.ErrUnavailable
 	}
 	var envelope struct {
 		Data       json.RawMessage `json:"data"`
@@ -63,7 +62,18 @@ func (p *AbacateSubscriptionProvider) request(ctx context.Context, method, path 
 			Next    string `json:"next"`
 		} `json:"pagination"`
 	}
-	if err = json.NewDecoder(io.LimitReader(res.Body, 2<<20)).Decode(&envelope); err != nil || !envelope.Success {
+	decoded := json.Unmarshal(raw, &envelope) == nil
+	// The v2 API answers a missing resource with HTTP 400 and a textual error
+	// ("Billing not found", "Subscription not found"), not 404. Absence must be
+	// read from the payload: treating it as an outage leaves the local checkout
+	// reference stranded and turns a recoverable state into a 5xx.
+	if res.StatusCode == http.StatusNotFound || (decoded && notFoundError(envelope.Error)) {
+		return ps.ErrNotFound
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return fmt.Errorf("%w (HTTP %d)", ps.ErrUnavailable, res.StatusCode)
+	}
+	if !decoded || !envelope.Success {
 		return ps.ErrUnavailable
 	}
 	if out != nil {
@@ -80,6 +90,15 @@ func (p *AbacateSubscriptionProvider) request(ctx context.Context, method, path 
 		}
 	}
 	return nil
+}
+
+// notFoundError reads the provider's textual error without echoing it back.
+func notFoundError(raw json.RawMessage) bool {
+	var message string
+	if json.Unmarshal(raw, &message) != nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(message), "not found")
 }
 
 type abacateProduct struct {
@@ -157,7 +176,12 @@ func (p *AbacateSubscriptionProvider) CreateCheckout(ctx context.Context, c ps.C
 }
 func (p *AbacateSubscriptionProvider) DeleteCheckout(ctx context.Context, id string) error {
 	var deleted ps.RemoteCheckout
+	// A checkout the provider no longer has is already in the desired state:
+	// refusing here would strand the local reference forever.
 	if err := p.request(ctx, http.MethodPost, "/subscriptions/checkouts/delete?id="+url.QueryEscape(id), nil, &deleted); err != nil {
+		if errors.Is(err, ps.ErrNotFound) {
+			return nil
+		}
 		return err
 	}
 	// Deleting a paid checkout does not cancel the subscription it generated.

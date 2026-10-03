@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
@@ -37,6 +38,32 @@ func TestAbacateSubscriptionCatalogPaginationDoesNotCreateDuplicate(t *testing.T
 	require.Equal(t, "prod_existing", id)
 	require.Equal(t, 2, pages)
 	require.Zero(t, creates)
+}
+func TestAbacateSubscriptionMissingResourceIsAbsenceNotOutage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(400)
+		switch {
+		case r.URL.RawQuery == "":
+			_, _ = w.Write([]byte(`{"success":false,"data":null,"error":"Provide id, externalId or customerId"}`))
+		case strings.Contains(r.URL.Path, "checkouts"):
+			_, _ = w.Write([]byte(`{"success":false,"data":null,"error":"Billing not found"}`))
+		default:
+			_, _ = w.Write([]byte(`{"success":false,"data":null,"error":"Subscription not found"}`))
+		}
+	}))
+	defer server.Close()
+	p := NewAbacateSubscriptionProvider("secret-test", true)
+	p.BaseURL = server.URL
+	_, err := p.FindCheckout(context.Background(), "suitee-missing")
+	require.ErrorIs(t, err, ps.ErrNotFound)
+	_, err = p.GetSubscription(context.Background(), "subs_missing")
+	require.ErrorIs(t, err, ps.ErrNotFound)
+	// Deleting what no longer exists is the desired state, not a failure.
+	require.NoError(t, p.DeleteCheckout(context.Background(), "bill_missing"))
+	// A malformed request stays retryable instead of looking like absence.
+	err = p.request(context.Background(), http.MethodGet, "/subscriptions/checkouts/get", nil, nil)
+	require.ErrorIs(t, err, ps.ErrUnavailable)
+	require.NotErrorIs(t, err, ps.ErrNotFound)
 }
 func TestAbacateSubscriptionErrorsAreSanitizedAndLinksRestricted(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

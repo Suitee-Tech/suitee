@@ -16960,8 +16960,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/platform_subscription_handler.go": {
-    "mtime": 1791063587.1988716,
-    "ast_hash": "f54af3fa39966ff65b221496cc4543a2",
+    "mtime": 1791066360.5795906,
+    "ast_hash": "5b1880a4dc821a147bf2aba2f6f28fca",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/platform_subscription_handler_test.go": {
@@ -16970,8 +16970,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/providers/abacate_subscription.go": {
-    "mtime": 1791064572.1087961,
-    "ast_hash": "7306d13e8c4185dfb9e7a22ffe8cd039",
+    "mtime": 1791066353.8325992,
+    "ast_hash": "a67621aef184f0a800a282937683940f",
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/platform_subscription_integration_test.go": {
@@ -16985,13 +16985,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service.go": {
-    "mtime": 1791064723.0878499,
-    "ast_hash": "0b6c9a729c61e01bddb8081bc7fbb609",
+    "mtime": 1791066437.1805387,
+    "ast_hash": "221c00529d6b521b66d2aec7f0796074",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service_test.go": {
-    "mtime": 1791064572.0938773,
-    "ast_hash": "1e3cf3671b78e6d028b3fc671fc5e4cc",
+    "mtime": 1791066441.131678,
+    "ast_hash": "cd3122ef4484acca06e3132425ec4ed5",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {
@@ -17010,8 +17010,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/providers/abacate_subscription_test.go": {
-    "mtime": 1791064263.4059417,
-    "ast_hash": "20db710509b67eb97d071558819177b0",
+    "mtime": 1791066402.6814227,
+    "ast_hash": "6a0a5611ca264ea06f55bbd5d79d11ff",
     "semantic_hash": ""
   },
   "docs/diagnostics/2026-10-03-abacate-beta-validation.md": {
@@ -17022,6 +17022,16 @@
   "supabase/migrations/20261003230000_platform_subscription_billing.sql": {
     "mtime": 1791063362.1553802,
     "ast_hash": "7db9541f62aa31ce963c62e7a63c0d23",
+    "semantic_hash": ""
+  },
+  "toka/.pay-discover.mjs": {
+    "mtime": 1791065920.2134788,
+    "ast_hash": "4b0a7462dd6cf6a1dc72f48fdc39d43d",
+    "semantic_hash": ""
+  },
+  "toka/.pay-sandbox.mjs": {
+    "mtime": 1791065995.0806398,
+    "ast_hash": "8b917cb1e37b836c48fac0bbec64c793",
     "semantic_hash": ""
   }
 }
