@@ -304,6 +304,38 @@ func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error
 	return err
 }
 
+// GetByIDForTenantService resolve o lead de um tenant EXPLÍCITO pelo pool de
+// SERVIÇO (BYPASSRLS) — rotas internas, onde não há claims de JWT para a
+// política de RLS e o pool de aplicação devolveria "não encontrado" para uma
+// linha existente. O escopo é garantido pelo `tenant_id` no WHERE.
+func (r *leadPostgresRepository) GetByIDForTenantService(ctx context.Context, tenantID, id string) (*lead.Lead, error) {
+	if strings.TrimSpace(tenantID) == "" {
+		return nil, fmt.Errorf("lead not found: tenant is required")
+	}
+	var metadata []byte
+	var updatedAt time.Time
+	var updatedSeq int64
+	var err error
+	if !r.updateSeqMissing.Load() {
+		err = r.db.QueryServiceRow(ctx, "SELECT metadata, updated_at, updated_seq FROM crm.leads WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata, &updatedAt, &updatedSeq)
+		if isMissingUpdatedSeq(err) {
+			r.updateSeqMissing.Store(true)
+		}
+	}
+	if r.updateSeqMissing.Load() {
+		err = r.db.QueryServiceRow(ctx, "SELECT metadata, updated_at FROM crm.leads WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata, &updatedAt)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lead not found: %w", err)
+	}
+	var l lead.Lead
+	if err := json.Unmarshal(metadata, &l); err != nil {
+		return nil, err
+	}
+	l.UpdatedAt, l.UpdatedSeq = updatedAt, updatedSeq
+	return &l, nil
+}
+
 // GetByIDAnyTenant resolve o lead sem filtro de tenant.
 //
 // SECURITY: caminho cross-tenant deliberado e explícito (achado C9). Os usos

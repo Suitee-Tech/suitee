@@ -47,6 +47,12 @@ func (r *inMemoryAcceptLeadRepo) GetByID(ctx context.Context, tenantID, id strin
 	return l, nil
 }
 
+// GetByIDForTenantService espelha a leitura interna pelo pool de serviço:
+// mesmo escopo do GetByID (tenant explícito), sem passar pela política de RLS.
+func (r *inMemoryAcceptLeadRepo) GetByIDForTenantService(ctx context.Context, tenantID, id string) (*lead.Lead, error) {
+	return r.GetByID(ctx, tenantID, id)
+}
+
 func (r *inMemoryAcceptLeadRepo) GetByIDAnyTenant(ctx context.Context, id string) (*lead.Lead, error) {
 	if l, ok := r.leads[id]; ok {
 		return l, nil
