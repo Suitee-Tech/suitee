@@ -409,6 +409,14 @@ function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
     if (/^\/charges\/stats/.test(path)) return respond({ pending: 42, overdue: 7, monthly: 318000 });
     if (/^\/charges\b/.test(path)) return respond([charge(1), charge(2, { status: 'paid' }), charge(3, { status: 'overdue' }), charge(4)]);
 
+    // Gestão de inadimplência: a tela lê as coleções de cobrança.
+    if (/^\/collections\b/.test(path)) return respond([
+      { id: 'col-1', tenant_id: 'mci-company-id', contract_id: 'ctr-2', debtor_id: 'lead-2', debtor_name: 'Gabriela Prado', total_debt: 3800, days_overdue: 18, charge_ids: ['charge-3'], status: 'Em Cobrança', actions: [], created_at: now, updated_at: now },
+      { id: 'col-2', tenant_id: 'mci-company-id', contract_id: 'ctr-4', debtor_id: 'lead-4', debtor_name: 'Diego Santos', total_debt: 7200, days_overdue: 47, charge_ids: ['charge-4'], status: 'Garantia Acionada', actions: [], created_at: now, updated_at: now },
+      { id: 'col-3', tenant_id: 'mci-company-id', contract_id: 'ctr-5', debtor_id: 'lead-5', debtor_name: 'Eliane Costa', total_debt: 12900, days_overdue: 96, charge_ids: ['charge-1'], status: 'Judicial', actions: [], created_at: now, updated_at: now },
+    ]);
+    if (path === '/delinquency/process') return respond({ processed: 3, created: 1, updated: 2 });
+
     if (/^\/transactions\b/.test(path)) return respond([]);
     if (/^\/transfers\b/.test(path)) return respond([]);
     if (/^\/commissions\b/.test(path)) return respond([]);
@@ -511,7 +519,7 @@ test.describe('prints da Central de Ajuda', () => {
   });
   test('inadimplencia.png', async ({ page }) => {
     await seedAdmin(page);
-    await shot(page, 'inadimplencia.png', '/inadimplencia', { waitForText: 'Aluguel' });
+    await shot(page, 'inadimplencia.png', '/inadimplencia', { waitForText: 'Total em Atraso' });
   });
   test('fiscal.png', async ({ page }) => {
     await seedAdmin(page);
@@ -540,6 +548,24 @@ test.describe('prints da Central de Ajuda', () => {
   test('ajuda.png', async ({ page }) => {
     await seedAdmin(page);
     await shot(page, 'ajuda.png', '/ajuda?t=financeiro', { waitForText: 'Central de Ajuda' });
+  });
+
+  // Regressão do usuário: os links entre tópicos apontavam para arquivos .md e
+  // quebravam dentro do SPA. Agora têm de navegar para /ajuda?t=<id>.
+  test('links entre tópicos navegam no SPA', async ({ page }) => {
+    await seedAdmin(page);
+    await page.goto('/ajuda?t=leads');
+    await expect(page.getByRole('heading', { name: 'CRM de Leads' })).toBeVisible({ timeout: 15_000 });
+    const vejaTambem = page.locator('article').getByRole('link', { name: 'Roleta de Leads' }).first();
+    await expect(vejaTambem).toHaveAttribute('href', '/ajuda?t=roleta');
+    await vejaTambem.click();
+    await expect(page).toHaveURL(/\/ajuda\?t=roleta/);
+    await expect(page.getByRole('heading', { name: 'Roleta de Leads' })).toBeVisible({ timeout: 15_000 });
+
+    // O índice usa a forma `topicos/NN-slug.md` e precisa do mesmo tratamento.
+    await page.goto('/ajuda');
+    const indice = page.locator('article').getByRole('link', { name: 'Leads', exact: true }).first();
+    await expect(indice).toHaveAttribute('href', '/ajuda?t=leads');
   });
 
   test.describe('portal', () => {

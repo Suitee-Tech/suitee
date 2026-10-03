@@ -114,9 +114,39 @@ export function resolveHelpImages(markdown: string): string {
   });
 }
 
+/**
+ * Reescreve links entre tópicos (`./03-leads.md` nos tópicos e
+ * `topicos/03-leads.md` no índice) para a rota interna da Central de Ajuda
+ * (`/ajuda?t=leads`). Sem isso o react-markdown emite `href` cru para o
+ * arquivo .md, que o roteador do SPA não resolve e o link quebra.
+ */
+export function resolveHelpLinks(markdown: string, fileToId: Map<string, string>): string {
+  return markdown.replace(/\]\(([^)\s]+?\.md)(#[^)\s]*)?\)/g, (match, target, hash = "") => {
+    const candidates = [
+      target,
+      target.replace(/^\.\//, ""),
+      target.replace(/^\.\//, "topicos/"),
+      target.replace(/^topicos\//, ""),
+      `topicos/${target.replace(/^\.\//, "")}`,
+    ];
+    const id = candidates.map((c) => fileToId.get(c)).find(Boolean);
+    if (!id) return match;
+    return `](/ajuda?t=${id}${hash})`;
+  });
+}
+
 function buildTopics(): HelpTopic[] {
   const manifestRaw = Object.values(manifestModule)[0] ?? "";
   const entries = parseManifest(manifestRaw);
+  // Mapa arquivo -> id do manifest: base para reescrever os links entre tópicos.
+  const fileToId = new Map<string, string>();
+  for (const entry of entries) {
+    if (!entry.id || !entry.file) continue;
+    const base = entry.file.replace(/^topicos\//, "");
+    fileToId.set(entry.file, entry.id);
+    fileToId.set(base, entry.id);
+    fileToId.set(`./${base}`, entry.id);
+  }
   const topics: HelpTopic[] = [];
   for (const entry of entries) {
     if (!entry.file) continue;
@@ -136,16 +166,21 @@ function buildTopics(): HelpTopic[] {
       summary: entry.summary,
       tags: entry.tags,
       roles: entry.roles,
-      body: resolveHelpImages(stripFrontmatter(raw)),
+      body: resolveHelpLinks(resolveHelpImages(stripFrontmatter(raw)), fileToId),
     });
   }
+  helpFileToId = fileToId;
   return topics;
 }
 
+// Preenchido por buildTopics; usado também para o índice.
+let helpFileToId = new Map<string, string>();
+
 export const helpTopics: HelpTopic[] = buildTopics();
 
-export const helpIndexBody: string = resolveHelpImages(
-  stripFrontmatter(Object.values(indexModule)[0] ?? ""),
+export const helpIndexBody: string = resolveHelpLinks(
+  resolveHelpImages(stripFrontmatter(Object.values(indexModule)[0] ?? "")),
+  helpFileToId,
 );
 
 export function getHelpTopic(id: string): HelpTopic | undefined {
