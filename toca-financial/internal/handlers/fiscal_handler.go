@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
@@ -159,10 +160,10 @@ func (h *FiscalHandler) DownloadDimob(c *gin.Context) {
 		return
 	}
 
-	filename, content, err := h.service.BuildDimobFile(c.Request.Context(), tenantID, year)
+	filename, content, warnings, err := h.service.BuildDimobFile(c.Request.Context(), tenantID, year)
 	if err != nil {
 		// ErrDimobNotReady cobre os casos corrigíveis pelo usuário
-		// (declaração não gerada / sem CNPJ / dados inconsistentes) — 400.
+		// (declaração não gerada / sem CNPJ / endereço ou CEP pendentes) — 400.
 		if errors.Is(err, service.ErrDimobNotReady) {
 			response.ValidationError(c, err.Error())
 			return
@@ -171,6 +172,9 @@ func (h *FiscalHandler) DownloadDimob(c *gin.Context) {
 		return
 	}
 
+	if len(warnings) > 0 {
+		c.Header("X-Dimob-Warnings", strings.Join(warnings, " | "))
+	}
 	c.Header("Content-Disposition", "attachment; filename=\""+filename+"\"")
 	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(content))
 }

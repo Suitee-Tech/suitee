@@ -150,6 +150,8 @@ func SetupRouter(
 	fiscalService := service.NewFiscalService(fiscalRepo).
 		WithTransferLister(transferRepo).
 		WithCrmClient(clients.NewCrmClient()).
+		WithDealClient(clients.NewDealClient()).
+		WithPropertyClient(clients.NewPropertyClient()).
 		WithNfseProvider(providers.NewSandboxNfseProvider())
 	fiscalHandler := NewFiscalHandler(fiscalService)
 
