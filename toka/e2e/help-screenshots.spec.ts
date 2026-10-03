@@ -550,6 +550,17 @@ test.describe('prints da Central de Ajuda', () => {
     await shot(page, 'ajuda.png', '/ajuda?t=financeiro', { waitForText: 'Central de Ajuda' });
   });
 
+  test.describe('ajuda no celular', () => {
+    test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    test('ajuda-mobile.png', async ({ page }) => {
+      await seedAdmin(page);
+      await shot(page, 'ajuda-mobile.png', '/ajuda?t=financeiro', {
+        waitForText: 'Central de Ajuda',
+        fullPage: false,
+      });
+    });
+  });
+
   // Regressão do usuário: os links entre tópicos apontavam para arquivos .md e
   // quebravam dentro do SPA. Agora têm de navegar para /ajuda?t=<id>.
   test('links entre tópicos navegam no SPA', async ({ page }) => {
@@ -566,6 +577,53 @@ test.describe('prints da Central de Ajuda', () => {
     await page.goto('/ajuda');
     const indice = page.locator('article').getByRole('link', { name: 'Leads', exact: true }).first();
     await expect(indice).toHaveAttribute('href', '/ajuda?t=leads');
+  });
+
+  // UX: o menu lateral não pode sumir ao rolar o conteúdo no desktop.
+  test('desktop: menu lateral e busca seguem acessíveis ao rolar', async ({ page }) => {
+    await seedAdmin(page);
+    await page.goto('/ajuda?t=financeiro');
+    await expect(page.getByRole('heading', { name: 'Financeiro', exact: true })).toBeVisible({ timeout: 15_000 });
+
+    const scrollable = page.locator('main');
+    await scrollable.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    await page.waitForTimeout(500);
+
+    await expect(page.getByLabel('Buscar na Central de Ajuda')).toBeVisible();
+    const nav = page.getByRole('navigation', { name: 'Tópicos da Central de Ajuda' });
+    await expect(nav.getByRole('button', { name: /Começando na Suitee/ })).toBeVisible();
+  });
+
+  // UX mobile: assuntos recolhidos, abrem em um toque e o conteúdo fica no topo.
+  test('mobile: assuntos recolhem, abrem em um toque e trocam o tópico', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await seedAdmin(page);
+    await page.goto('/ajuda?t=leads');
+    await expect(page.getByRole('heading', { name: 'CRM de Leads' })).toBeVisible({ timeout: 15_000 });
+
+    // Recolhido: a lista não ocupa a tela.
+    await expect(page.getByRole('button', { name: 'Roleta de Leads' })).toBeHidden();
+    await page.getByRole('button', { name: /Assuntos/ }).click();
+    await page.getByRole('button', { name: 'Roleta de Leads' }).click();
+
+    await expect(page).toHaveURL(/t=roleta/);
+    await expect(page.getByRole('heading', { name: 'Roleta de Leads' })).toBeVisible({ timeout: 15_000 });
+    // Depois de escolher, a lista fecha e o botão passa a mostrar o tópico atual.
+    await expect(page.locator('#ajuda-topicos')).toBeHidden();
+    await expect(page.getByRole('button', { name: /Roleta de Leads/ })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  // O preview da busca não pode exibir marcação crua de markdown.
+  test('busca: preview em texto puro', async ({ page }) => {
+    await seedAdmin(page);
+    await page.goto('/ajuda');
+    await page.getByLabel('Buscar na Central de Ajuda').fill('dimob');
+    const nav = page.locator('#ajuda-topicos');
+    await expect(nav.getByText('Fiscal e Relatórios').first()).toBeVisible({ timeout: 15_000 });
+    const texto = await nav.innerText();
+    for (const marca of ['##', '**', '](./', '](../', '```']) {
+      expect(texto).not.toContain(marca);
+    }
   });
 
   test.describe('portal', () => {

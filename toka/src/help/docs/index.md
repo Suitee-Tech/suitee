@@ -18,6 +18,13 @@ um exemplo prático e dicas de quem usa.
 
 *Print: a Central de Ajuda dentro do aplicativo, com navegação e busca.*
 
+No celular, toque em **Assuntos** para escolher o tópico — a busca fica sempre
+no topo.
+
+![](img/ajuda-mobile.png)
+
+*Print: a Central de Ajuda no celular.*
+
 ## Comece por aqui
 
 - [Começando na Suitee](topicos/01-comecando.md) — primeiro acesso, convites e onboarding.

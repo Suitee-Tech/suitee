@@ -9,8 +9,10 @@ export interface HelpTopic {
   summary: string;
   tags: string[];
   roles: string[];
-  /** Markdown do corpo, sem frontmatter, com imagens já resolvidas. */
+  /** Markdown do corpo, sem frontmatter, com imagens e links já resolvidos. */
   body: string;
+  /** Mesmo conteúdo sem marcação: usado na busca e no preview dos resultados. */
+  plainBody: string;
 }
 
 // Vite 8 (rolldown): `as: 'raw'` não acrescenta a query ?raw nos imports
@@ -115,6 +117,31 @@ export function resolveHelpImages(markdown: string): string {
 }
 
 /**
+ * Converte o markdown do tópico em texto puro: o preview da busca não deve
+ * mostrar `##`, `**`, `|` de tabela, links crus nem blocos de código.
+ */
+export function markdownToPlainText(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s{0,3}>\s?/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^\s*\d+\.\s+/gm, "")
+    .replace(/^\s*\|?[\s:|-]{3,}\|?\s*$/gm, " ")
+    .replace(/\|/g, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/_([^_]+)_/g, "$1")
+    .replace(/^\s*([-*_])\1{2,}\s*$/gm, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
  * Reescreve links entre tópicos (`./03-leads.md` nos tópicos e
  * `topicos/03-leads.md` no índice) para a rota interna da Central de Ajuda
  * (`/ajuda?t=leads`). Sem isso o react-markdown emite `href` cru para o
@@ -159,6 +186,7 @@ function buildTopics(): HelpTopic[] {
       }
       continue;
     }
+    const body = resolveHelpLinks(resolveHelpImages(stripFrontmatter(raw)), fileToId);
     topics.push({
       id: entry.id,
       file: entry.file,
@@ -166,7 +194,8 @@ function buildTopics(): HelpTopic[] {
       summary: entry.summary,
       tags: entry.tags,
       roles: entry.roles,
-      body: resolveHelpLinks(resolveHelpImages(stripFrontmatter(raw)), fileToId),
+      body,
+      plainBody: markdownToPlainText(body),
     });
   }
   helpFileToId = fileToId;
@@ -216,7 +245,8 @@ export interface HelpSearchHit {
 }
 
 function excerptFor(topic: HelpTopic, terms: string[]): string {
-  const body = topic.body.toLowerCase();
+  // O preview usa o texto puro: nada de `##`, `**` ou links crus na busca.
+  const body = topic.plainBody.toLowerCase();
   let best = -1;
   for (const term of terms) {
     const i = body.indexOf(term);
@@ -224,10 +254,10 @@ function excerptFor(topic: HelpTopic, terms: string[]): string {
   }
   if (best < 0) return topic.summary;
   const start = Math.max(0, best - 60);
-  const end = Math.min(body.length, start + 220);
-  let out = topic.body.slice(start, end).replace(/\s+/g, " ").trim();
+  const end = Math.min(topic.plainBody.length, start + 220);
+  let out = topic.plainBody.slice(start, end).replace(/\s+/g, " ").trim();
   if (start > 0) out = `…${out}`;
-  if (end < body.length) out = `${out}…`;
+  if (end < topic.plainBody.length) out = `${out}…`;
   return out;
 }
 
@@ -241,7 +271,7 @@ export function searchHelp(query: string, limit = 6): HelpSearchHit[] {
       countTokens(topic.title, terms) * 8 +
       countTokens(topic.tags.join(" "), terms) * 6 +
       countTokens(topic.summary, terms) * 3 +
-      countTokens(topic.body, terms);
+      countTokens(topic.plainBody, terms);
     if (score <= 0) continue;
     if (` ${topic.title.toLowerCase()} `.includes(` ${phrase} `)) hits.push({ topic, score: score + 4, excerpt: excerptFor(topic, terms) });
     else hits.push({ topic, score, excerpt: excerptFor(topic, terms) });
