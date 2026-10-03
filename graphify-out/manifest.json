@@ -17015,18 +17015,13 @@
     "semantic_hash": ""
   },
   "docs/diagnostics/2026-10-03-abacate-beta-validation.md": {
-    "mtime": 1791067721.3215926,
-    "ast_hash": "bd3609cc634b09c9744db005d5ea6e73",
+    "mtime": 1791068270.2066636,
+    "ast_hash": "6e0cc0dabb4c28872937b60e907bba98",
     "semantic_hash": ""
   },
   "supabase/migrations/20261003230000_platform_subscription_billing.sql": {
     "mtime": 1791063362.1553802,
     "ast_hash": "7db9541f62aa31ce963c62e7a63c0d23",
-    "semantic_hash": ""
-  },
-  "toka/.pay-beta.mjs": {
-    "mtime": 1791066931.5492728,
-    "ast_hash": "8833e1237d71c585a055b98d474c0fee",
     "semantic_hash": ""
   }
 }
