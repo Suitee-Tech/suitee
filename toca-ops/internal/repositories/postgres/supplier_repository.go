@@ -183,7 +183,7 @@ func (r *supplierRepository) FindDuplicate(ctx context.Context, tenantID, docume
 	if email != "" {
 		conditions = append(conditions, fmt.Sprintf("lower(trim(metadata->>'email')) = lower($%d)", argN))
 		args = append(args, email)
-		argN++
+		// argN não avança mais: email é o último predicado opcional do WHERE.
 	}
 
 	var metadata []byte
