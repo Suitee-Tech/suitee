@@ -414,7 +414,9 @@ func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct flo
 
 	adminFeePercent := float64(0)
 	flow := "sale"
-	grossCents := paidCents
+	// grossCents é atribuído nos DOIS ramos abaixo (venda ou locação); o valor
+	// inicial era ineffectual e foi removido pelo lint.
+	var grossCents int64
 	discountCents := int64(0)
 	adminFeeCents := int64(0)
 	if c.Type != charge.TypeSale {
