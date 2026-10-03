@@ -18,8 +18,20 @@ As credenciais de `.env.beta` foram verificadas sem serem exibidas. Os quatro pr
 
 O smoke criou um checkout recorrente com cartão, recuperou a mesma operação pelo `externalId` e excluiu o checkout. Nenhum pagamento foi realizado. O contrato de exclusão foi corrigido para enviar `id` na query, como exige a API real. O webhook anterior foi preservado e está identificado no runbook.
 
+## Publicação em beta
+
+O primeiro deploy foi recusado pelo gate de migrations: a versão nova precisa ser maior que a última aplicada, e beta já tinha `20261003220000`. A migração foi renomeada para `20261003230000_platform_subscription_billing.sql`, sem mudança de conteúdo, e o deploy seguinte (`510ea8a725510874343e6ed6a35cdb2d52b187d6`) passou: containers saudáveis, smoke de gateway/core/frontend aprovado e ledger reconciliado.
+
+No banco de beta, `financial.platform_subscriptions`, `platform_subscription_events` e `platform_subscription_payments` existem com RLS habilitada e os três índices únicos da migração. Os produtos recorrentes de sandbox e o webhook v2 dos quatro eventos de assinatura seguem ativos.
+
+## Achado real na API de sandbox
+
+A primeira operação de checkout em beta falhou com 503 e a leitura seguinte devolveu 500. A causa: `GET /subscriptions/checkouts/get` responde **HTTP 400 com erro textual** (`Billing not found`) quando o checkout não existe — o mesmo para `Subscription not found`. O provedor tratava apenas 404 como ausência, então "não existe" era interpretado como indisponibilidade: a referência local ficava presa sem checkout remoto e a página não recuperava.
+
+Correções aplicadas: ausência lida do corpo da resposta (404 ou erro textual `not found`); exclusão de checkout inexistente tratada como sucesso; nova tentativa após 1 minuto refaz o checkout em vez de exigir cancelamento manual; comprovante fora do host oficial é descartado sem impedir a ativação; `ErrNotFound` no cancelamento responde 409 com mensagem própria, não 500. Cada caso tem teste em `abacate_subscription_test.go` e `platform_subscription_service_test.go`.
+
 ## Pendências de publicação
 
-O deploy remoto não foi executado e nenhuma migration foi aplicada em beta/produção. O Docker local estava indisponível; não há evidência de inicialização da stack completa. Após publicar o commit pelo pipeline existente, validar pagamento com cartão de teste no navegador e entrega do webhook no endpoint público de beta. O cadastro do webhook e o checkout sem pagamento não comprovam essa jornada.
+O Docker local estava indisponível; não há evidência de inicialização da stack completa localmente. A jornada paga em beta — cartão de teste no checkout hospedado, entrega do webhook no endpoint público, reentrega, mudança agendada e cancelamento — é o que ainda falta comprovar; cadastro de webhook e checkout sem pagamento não comprovam essa jornada.
 
 Beta conserva a política existente de acesso: consumo e limites aparecem na interface, contratação abaixo do uso atual é recusada, e não há bloqueio geral de criação de recursos ou de acesso por ausência de assinatura.

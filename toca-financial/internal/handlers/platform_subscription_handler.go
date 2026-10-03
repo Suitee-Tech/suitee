@@ -89,6 +89,8 @@ func subscriptionError(c *gin.Context, err error) {
 		response.ValidationError(c, "Plano ou ciclo inválido. Enterprise exige proposta comercial.")
 	case errors.Is(err, ps.ErrConflict):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "A operação não está disponível no estado atual. Atualize a assinatura e verifique o checkout ou o período pago."})
+	case errors.Is(err, ps.ErrNotFound):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "O provedor não reconhece mais esta assinatura. Atualize a página; se o estado permanecer, informe o suporte."})
 	case errors.Is(err, ps.ErrUnavailable):
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "Não foi possível confirmar a operação com o AbacatePay. Atualize para recuperar o checkout antes de tentar novamente."})
 	default:

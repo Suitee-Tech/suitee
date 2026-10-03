@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -95,6 +96,7 @@ type subscriptionProviderFake struct {
 	checkouts   map[string]*ps.RemoteCheckout
 	creates     int
 	loseCreate  bool
+	dropCreate  bool
 	changeError bool
 	cancelled   bool
 }
@@ -114,6 +116,10 @@ func (p *subscriptionProviderFake) CreateCheckout(_ context.Context, c ps.Checko
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.creates++
+	if p.dropCreate {
+		// The provider never received the operation: nothing exists remotely.
+		return nil, ps.ErrUnavailable
+	}
 	x := &ps.RemoteCheckout{ID: "bill_" + c.ExternalID, ExternalID: c.ExternalID, Amount: c.Plan.AmountCents, DevMode: true, URL: "https://app.abacatepay.com/pay/test", Status: "PENDING"}
 	x.Items = append(x.Items, struct {
 		ID       string `json:"id"`
@@ -200,6 +206,30 @@ func TestPlatformSubscriptionCheckoutConcurrencyAndLostResponse(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, p.creates)
 }
+func TestPlatformSubscriptionStaleCheckoutAgesOutAndIsRebuilt(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+	// The provider never received the operation, so only the local intent exists.
+	p.dropCreate = true
+	_, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.ErrorIs(t, err, ps.ErrUnavailable)
+	x, _ := r.Get(ctx, "tenant-a")
+	require.Empty(t, x.Checkout.ID)
+	// A recent intent may still be in flight; recreating now could double charge.
+	_, err = s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.ErrorIs(t, err, ps.ErrUnavailable)
+	require.Equal(t, 1, p.creates)
+	// After it ages out, the same request rebuilds the checkout instead of
+	// leaving the administrator stuck on an unrecoverable reference.
+	r.states["tenant-a"].Checkout.CreatedAt = time.Now().Add(-2 * time.Minute)
+	p.dropCreate = false
+	x, err = s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, "bill_"+x.Checkout.ExternalID, x.Checkout.ID)
+	require.True(t, strings.HasPrefix(x.Checkout.URL, "https://app.abacatepay.com/"))
+	require.Equal(t, 2, p.creates)
+}
+
 func TestPlatformSubscriptionPaymentsScheduleCancellationAndReplay(t *testing.T) {
 	s, r, p := subscriptionFixture()
 	ctx := context.Background()
@@ -235,8 +265,21 @@ func TestPlatformSubscriptionPaymentsScheduleCancellationAndReplay(t *testing.T)
 	require.Equal(t, "CANCELLED", r.states["tenant-a"].Status)
 	require.Equal(t, end, *r.states["tenant-a"].PaidThrough)
 }
+func TestPlatformSubscriptionDropsUnsafeReceiptButKeepsPayment(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	x, err := s.Select(context.Background(), "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	e := paidSubscriptionEvent("unsafe-receipt", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, time.Now())
+	e.Data.Payment.ReceiptURL = "https://evil.test/receipt"
+	require.NoError(t, s.HandleEvent(context.Background(), e))
+	require.Equal(t, "ACTIVE", r.states["tenant-a"].Status)
+	require.Len(t, r.payments, 1)
+	// The link is discarded, not the payment: the provider confirmed the charge.
+	require.Empty(t, r.payments[e.Data.Payment.ID].ReceiptURL)
+}
+
 func TestPlatformSubscriptionRejectsUnpaidWrongModeAndRollsBack(t *testing.T) {
-	for _, mutate := range []func(*ps.Event){func(e *ps.Event) { e.DevMode = false }, func(e *ps.Event) { e.Data.Payment.Status = "PENDING" }, func(e *ps.Event) { e.Data.Subscription.Amount = 1 }, func(e *ps.Event) { e.Data.Payment.PaidAmount = 1 }, func(e *ps.Event) { e.Data.Payment.ReceiptURL = "https://evil.test/" }} {
+	for _, mutate := range []func(*ps.Event){func(e *ps.Event) { e.DevMode = false }, func(e *ps.Event) { e.Data.Payment.Status = "PENDING" }, func(e *ps.Event) { e.Data.Subscription.Amount = 1 }, func(e *ps.Event) { e.Data.Payment.PaidAmount = 1 }} {
 		s, r, _ := subscriptionFixture()
 		x, err := s.Select(context.Background(), "tenant-a", "starter", "MONTHLY")
 		require.NoError(t, err)
