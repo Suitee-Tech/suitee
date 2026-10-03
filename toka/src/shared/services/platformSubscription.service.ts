@@ -1,0 +1,52 @@
+import api from "./api";
+
+export type SubscriptionCycle = "MONTHLY" | "ANNUALLY";
+export interface PlatformPlan {
+  tier: string;
+  name: string;
+  amount_cents: number;
+  cycle: SubscriptionCycle;
+  description: string;
+  limits: { leads: number; properties: number; users: number };
+  contact_only: boolean;
+}
+export interface PlatformSubscription {
+  status: string;
+  plan: PlatformPlan | null;
+  subscription_id?: string;
+  paid_through?: string;
+  cancelled_at?: string;
+  cancellation_reason?: string;
+  checkout?: { id: string; url: string; plan: PlatformPlan };
+  pending_change?: { id: string; plan: PlatformPlan; requested_at: string };
+  dev_mode: boolean;
+}
+export interface SubscriptionSnapshot {
+  subscription: PlatformSubscription;
+  plans: PlatformPlan[];
+  payments: { id: string; amount_cents: number; paid_at: string; receipt_url?: string }[];
+  usage: { leads: number; properties: number; users: number };
+  enabled: boolean;
+  dev_mode: boolean;
+}
+export function safeSubscriptionURL(raw?: string): string | null {
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && url.hostname === "app.abacatepay.com" && !url.port && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+export const platformSubscriptionService = {
+  async get(): Promise<SubscriptionSnapshot> {
+    const res = await api.get<{ data: SubscriptionSnapshot }>("/platform-subscription");
+    return res.data.data;
+  },
+  async select(tier: string, cycle: SubscriptionCycle): Promise<PlatformSubscription> {
+    const res = await api.post<{ data: PlatformSubscription }>("/platform-subscription/checkout", { tier, cycle });
+    return res.data.data;
+  },
+  async cancel(): Promise<PlatformSubscription> {
+    const res = await api.post<{ data: PlatformSubscription }>("/platform-subscription/cancel");
+    return res.data.data;
+  },
+};
