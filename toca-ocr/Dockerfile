@@ -1,4 +1,5 @@
-FROM python:3.12-slim
+# P1-16: base pinada por digest (resolvida em linux/amd64, 2026-10-03).
+FROM python:3.12-slim@sha256:6b1f85a08c199d29d5b6d71ab9c27bd5b3b393492e01216a15758ff69c4be8b8
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \

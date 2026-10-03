@@ -273,16 +273,17 @@ func (h *DealHandler) Create(c *gin.Context) {
 				role = deal.PartyRoleTenant
 			}
 			parties = append(parties, deal.Party{
-				LeadID:    p.LeadID,
-				AccountID: p.AccountID,
-				Name:      p.Name,
-				Email:     p.Email,
-				Phone:     p.Phone,
-				Document:  p.Document,
-				Kind:      p.Kind,
-				Role:      role,
-				SharePct:  p.SharePct,
-				IsPrimary: p.IsPrimary,
+				LeadID:           p.LeadID,
+				AccountID:        p.AccountID,
+				Name:             p.Name,
+				Email:            p.Email,
+				Phone:            p.Phone,
+				Document:         p.Document,
+				Kind:             p.Kind,
+				Role:             role,
+				SharePct:         p.SharePct,
+				IsPrimary:        p.IsPrimary,
+				NoSpouseDeclared: p.NoSpouseDeclared,
 			})
 		}
 		d, err = h.service.CreateWithParties(
@@ -786,9 +787,9 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id  path  string  true  "Deal ID"
-// @Success      200  {object}  response.Envelope
-// @Failure      400  {object}  response.Envelope
-// @Failure      500  {object}  response.Envelope
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      500  {object}  response.Response
 // @Router       /deals/{id}/reconcile-signers [post]
 func (h *DealHandler) ReconcileSigners(c *gin.Context) {
 	id := c.Param("id")

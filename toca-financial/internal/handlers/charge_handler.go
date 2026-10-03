@@ -1005,6 +1005,54 @@ func (h *ChargeHandler) CancelCharge(c *gin.Context) {
 	response.Success(c, "Charge cancelled successfully", updated)
 }
 
+// GeneratePaymentLink godoc
+// @Summary      Generate payment link for a charge
+// @Description  Cria o link de cobrança (Pix/boleto) da charge via provedor de pagamentos (P1-05). 409 quando o ambiente não tem provedor configurado.
+// @Tags         charges
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Charge ID"
+// @Success      200 {object} response.Response{data=handlers.PaymentLinkResponse}
+// @Failure      404 {object} response.Response
+// @Failure      409 {object} response.Response  "payment provider not configured"
+// @Failure      500 {object} response.Response
+// @Router       /charges/{id}/payment-link [post]
+func (h *ChargeHandler) GeneratePaymentLink(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	link, err := h.service.GeneratePaymentLink(c.Request.Context(), tenantID, c.Param("id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrPaymentProviderNotConfigured):
+			response.Conflict(c, "payment provider not configured")
+		case err.Error() == "charge not found":
+			response.NotFound(c, err.Error())
+		case err.Error() == "charge is already paid":
+			response.Conflict(c, err.Error())
+		default:
+			respondInternalError(c, err)
+		}
+		return
+	}
+	response.Success(c, "Payment link generated", PaymentLinkResponse{
+		URL:        link.URL,
+		ExternalID: link.ExternalID,
+		Provider:   link.Provider,
+		ExpiresAt:  link.ExpiresAt,
+	})
+}
+
+// PaymentLinkResponse é o shape público do link de cobrança (P1-05).
+type PaymentLinkResponse struct {
+	URL        string    `json:"url"`
+	ExternalID string    `json:"external_id"`
+	Provider   string    `json:"provider"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
 // Force usage of valueobjects package (already imported by other handlers; keeps
 // the swagger generator happy when this file is the only consumer in a build
 // variant).

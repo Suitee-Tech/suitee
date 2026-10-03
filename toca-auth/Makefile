@@ -63,4 +63,4 @@ init-env:
 	fi
 
 swagger:
-	$(shell go env GOPATH)/bin/swag init -g cmd/server/main.go
+	$(shell go env GOPATH)/bin/swag init --parseDependency -g cmd/server/main.go

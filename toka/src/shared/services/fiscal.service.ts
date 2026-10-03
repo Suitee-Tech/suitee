@@ -29,6 +29,9 @@ export interface InformeDTO {
   owner_name: string;
   total_gross: number;
   total_admin_fee: number;
+  // T-05: intermediação imobiliária retida dos repasses do ano. 0 em
+  // informes gerados antes de a linha existir.
+  total_intermediation: number;
   total_net: number;
   status: InformeStatus;
   pdf_url?: string;
@@ -75,10 +78,15 @@ class FiscalService {
     return response.data;
   }
 
-  async generateDimob(year: number) {
+  /**
+   * Gera a DIMOB do ano. O CNPJ e a razão social identificam a declarante
+   * no registro R01 — sem eles a geração funciona, mas o download do TXT
+   * responde 400 ("gere a declaração novamente informando CNPJ").
+   */
+  async generateDimob(year: number, companyCnpj?: string, companyName?: string) {
     const response = await api.post<{ data: DimobReportDTO }>(
       `${this.baseUrl}/dimob/generate`,
-      { year },
+      { year, company_cnpj: companyCnpj ?? "", company_name: companyName ?? "" },
     );
     return response.data;
   }
@@ -114,6 +122,19 @@ class FiscalService {
       responseType: "blob",
     });
     return response.data;
+  }
+
+  /**
+   * Baixa um arquivo fiscal pelo path relativo à API (/fiscal/...).
+   * A requisição passa pelo cliente autenticado (Bearer) — um window.open
+   * não envia o header e o gateway respondia 401.
+   */
+  async downloadFile(path: string) {
+    const response = await api.get<Blob>(path, {
+      responseType: "blob",
+      transformResponse: [(data) => data],
+    });
+    return response;
   }
 }
 

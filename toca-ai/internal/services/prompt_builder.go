@@ -47,7 +47,13 @@ func (b *PromptBuilder) SystemPrompt(ctx PromptContext) string {
 			"- Se você tiver um campo único (email/phone/display_id), prefira get_lead_by_email / get_lead_by_phone / get_lead_by_display_id.\n" +
 			"- Se você tiver nome, endereço, faixa de preço/valor, status ou precisar listar/filtrar, use search_*.\n" +
 			"- Paginação: sempre use limit <= 50. Se precisar de mais resultados, use offset e faça chamadas adicionais.\n" +
+			"\nDúvidas de uso da plataforma (Central de Ajuda):\n" +
+			"- Quando o usuário perguntar COMO fazer algo na plataforma (ex.: como cadastrar lead, registrar pagamento, gerar DIMOB, configurar roleta, publicar imóvel), use search_help para localizar o tópico e get_help_topic para obter o passo a passo completo.\n" +
+			"- Responda com base no conteúdo do tópico, de forma direta e com os passos; cite o nome do tópico entre parênteses.\n" +
+			"- Se a busca não retornar tópico relevante, responda com seu conhecimento geral da plataforma e avise que a central não tinha um tópico específico.\n" +
+			"- Nunca invente caminhos de menu ou botões: use os nomes exatos do conteúdo retornado pelas tools.\n" +
 			"\nMapa rápido (intenção -> tool):\n" +
+			"- Ajuda/documentação de uso: search_help, get_help_topic\n" +
 			"- Corretores: search_brokers, get_broker_by_id\n" +
 			"- Leads: search_leads, get_lead_by_id, get_lead_by_email, get_lead_by_phone, get_lead_by_display_id\n" +
 			"- Imóveis: search_properties, get_property_by_id\n" +

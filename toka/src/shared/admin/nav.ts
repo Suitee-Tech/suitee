@@ -12,6 +12,7 @@ import {
   FileText,
   HandCoins,
   Handshake,
+  HelpCircle,
   History,
   Inbox,
   Key,
@@ -108,6 +109,7 @@ export const adminNavGroups: AdminNavGroup[] = [
       { icon: Crown, label: "Assinatura & Consumo", to: "/assinatura", permission: "module:admin" },
       { icon: History, label: "Audit Trail", to: "/audit-trail", permission: "system:view_audit_trail" },
       { icon: Settings, label: "Configurações", to: "/configuracoes" },
+      { icon: HelpCircle, label: "Ajuda & Documentação", to: "/ajuda" },
     ],
   },
 ];

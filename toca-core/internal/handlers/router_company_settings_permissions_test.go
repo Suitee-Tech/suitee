@@ -2,15 +2,22 @@ package handlers
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
 	"encoding/json"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/oginoino/toca-core/internal/app"
 	"github.com/oginoino/toca-core/internal/domain/core/settings"
 	service "github.com/oginoino/toca-core/internal/services"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/config"
 )
 
@@ -55,13 +62,21 @@ func (fakeNotificationRepo) GetByTenantID(context.Context, string) (*settings.No
 func (fakeNotificationRepo) Upsert(context.Context, *settings.NotificationSettings) error { return nil }
 
 // permissionMatrix monta a matriz do tenant a partir da matriz default e
-// concede apenas as permissões pedidas ao papel "service".
+// concede as permissões pedidas ao papel "service" — usado nos casos de
+// NEGAÇÃO do chamador interno (T-10: chave interna nunca passa por rota de
+// permissão de usuário, mesmo com o grant).
 func permissionMatrix(granted ...string) *settings.RolePermissions {
+	return permissionMatrixForRole("service", granted...)
+}
+
+// permissionMatrixForRole concede as permissões ao papel indicado — usado
+// nos casos de PERMISSÃO do chamador usuário (JWT com functional_role).
+func permissionMatrixForRole(role string, granted ...string) *settings.RolePermissions {
 	perms := settings.BuildDefaultMatrix()
 	for i := range perms {
 		for _, g := range granted {
 			if perms[i].ID == g {
-				perms[i].Roles["service"] = true
+				perms[i].Roles[role] = true
 			}
 		}
 	}
@@ -93,6 +108,76 @@ func newRouterForTest(t *testing.T, matrix *settings.RolePermissions) *gin.Engin
 		},
 	}
 	return SetupRouter(cfg, nil, nil, svc, nil, nil)
+}
+
+// testJWKSForCompanySettings serve o JWKS local e inicializa o validador —
+// permite exercitar o caminho de USUÁRIO (JWT) do RequirePermission, que o
+// T-10 separou do caminho de chave interna.
+type testJWKSForCompanySettings struct {
+	server *httptest.Server
+	key    *rsa.PrivateKey
+	kid    string
+}
+
+func initCompanySettingsJWKS(t *testing.T) *testJWKSForCompanySettings {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("generate RSA key: %v", err)
+	}
+	j := &testJWKSForCompanySettings{key: key, kid: "core-settings-test-kid"}
+	payload := map[string]any{"keys": []map[string]any{{
+		"kty": "RSA", "kid": j.kid, "use": "sig", "alg": "RS256",
+		"n": base64.RawURLEncoding.EncodeToString(key.PublicKey.N.Bytes()),
+		"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.PublicKey.E)).Bytes()),
+	}}}
+	j.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(payload)
+	}))
+	t.Cleanup(j.server.Close)
+	if err := auth.InitJWKS(j.server.URL); err != nil {
+		t.Fatalf("InitJWKS: %v", err)
+	}
+	return j
+}
+
+func signCompanySettingsUser(t *testing.T, j *testJWKSForCompanySettings, functionalRole string) string {
+	t.Helper()
+	claims := auth.Claims{
+		AccountID:      "user-settings-1",
+		Email:          "user@example.com",
+		Name:           "Usuário de Teste",
+		Role:           "member",
+		Permission:     "member",
+		FunctionalRole: functionalRole,
+		Type:           "company",
+		TenantID:       tenantTeste,
+		TokenType:      auth.TokenTypeAccess,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   "user-settings-1",
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+	tok.Header["kid"] = j.kid
+	signed, err := tok.SignedString(j.key)
+	if err != nil {
+		t.Fatalf("sign token: %v", err)
+	}
+	return signed
+}
+
+// doUserGet dispara a rota como USUÁRIO (JWT) com o functional_role pedido.
+func doUserGet(t *testing.T, r *gin.Engine, path, functionalRole string) *httptest.ResponseRecorder {
+	t.Helper()
+	j := initCompanySettingsJWKS(t)
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("Authorization", "Bearer "+signCompanySettingsUser(t, j, functionalRole))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	return rec
 }
 
 func doInternalGet(t *testing.T, r *gin.Engine, path string) *httptest.ResponseRecorder {
@@ -130,20 +215,30 @@ func TestCompanySettingsReads_ExigemPermissao(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.nome, func(t *testing.T) {
-			// (1) papel sem NENHUMA das permissões de settings => 403.
-			rSemPermissao := newRouterForTest(t, permissionMatrix())
-			rec := doInternalGet(t, rSemPermissao, tc.path)
+			// (1) usuário (corretor) sem a permissão => 403 pelo provider
+			// (corretor NÃO tem settings:manage_* por padrão na matriz).
+			rSemPermissao := newRouterForTest(t, permissionMatrixForRole("corretor"))
+			rec := doUserGet(t, rSemPermissao, tc.path, "corretor")
 			if rec.Code != http.StatusForbidden {
 				t.Fatalf("LEITURA SEM GUARDA: GET %s sem %q devolveu %d: %s",
 					tc.path, tc.permission, rec.Code, rec.Body.String())
 			}
 
-			// (2) com a permissão correta => 200 (e sem o secret no corpo).
-			rComPermissao := newRouterForTest(t, permissionMatrix(tc.permission))
-			rec = doInternalGet(t, rComPermissao, tc.path)
+			// (2) usuário (corretor) com a permissão correta => 200.
+			rComPermissao := newRouterForTest(t, permissionMatrixForRole("corretor", tc.permission))
+			rec = doUserGet(t, rComPermissao, tc.path, "corretor")
 			if rec.Code != http.StatusOK {
 				t.Fatalf("GET %s com %q deveria ser 200, veio %d: %s",
 					tc.path, tc.permission, rec.Code, rec.Body.String())
+			}
+
+			// (3) T-10: a chave interna segue PROIBIDA nas rotas de permissão
+			// de usuário mesmo quando o papel "service" tem o grant.
+			rInterno := newRouterForTest(t, permissionMatrix(tc.permission))
+			rec = doInternalGet(t, rInterno, tc.path)
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("T-10: GET %s com X-Internal-Key e grant ao papel service deveria ser 403, veio %d: %s",
+					tc.path, rec.Code, rec.Body.String())
 			}
 		})
 	}
@@ -155,7 +250,7 @@ func TestCompanySettingsReads_NaoAceitamPermissaoErrada(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("INTERNAL_API_KEY", internalKeyTest)
 
-	r := newRouterForTest(t, permissionMatrix("settings:manage_general"))
+	r := newRouterForTest(t, permissionMatrixForRole("corretor", "settings:manage_general"))
 
 	// `/appearance` saiu da lista: é branding legível por membro (ver
 	// TestCompanySettingsBranding_AcessivelPorMembro).
@@ -165,7 +260,7 @@ func TestCompanySettingsReads_NaoAceitamPermissaoErrada(t *testing.T) {
 		"/api/v1/company-settings/api-keys",
 		"/api/v1/company-settings/notifications",
 	} {
-		rec := doInternalGet(t, r, path)
+		rec := doUserGet(t, r, path, "corretor")
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("GET %s aceitou settings:manage_general como credencial suficiente (%d): %s",
 				path, rec.Code, rec.Body.String())
@@ -179,8 +274,8 @@ func TestListarWebhooks_ComPermissaoNaoVazaSecret(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Setenv("INTERNAL_API_KEY", internalKeyTest)
 
-	r := newRouterForTest(t, permissionMatrix("settings:manage_integrations"))
-	rec := doInternalGet(t, r, "/api/v1/company-settings/webhooks")
+	r := newRouterForTest(t, permissionMatrixForRole("corretor", "settings:manage_integrations"))
+	rec := doUserGet(t, r, "/api/v1/company-settings/webhooks", "corretor")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("esperava 200, veio %d: %s", rec.Code, rec.Body.String())

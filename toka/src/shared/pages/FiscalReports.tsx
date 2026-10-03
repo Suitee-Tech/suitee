@@ -22,8 +22,8 @@ import {
   type DimobReportDTO,
 } from "../services/fiscal.service";
 import { Button } from "../ui/button";
+import { getCompany } from "../services/auth.service";
 import { Can } from "../../lib/permissions/Can";
-import { toGatewayUrl } from "../services/api";
 
 const currentYear = new Date().getFullYear();
 
@@ -117,7 +117,22 @@ export function FiscalReports() {
   const handleGenerateDimob = async () => {
     setGeneratingDimob(true);
     try {
-      const res = await fiscalService.generateDimob(currentYear);
+      // A declarante (R01) vem da empresa atual: sem CNPJ o TXT não pode
+      // ser montado e o download respondia 400. O fallback preserva o
+      // comportamento antigo — o backend avisa com mensagem própria.
+      let companyCnpj = "";
+      let companyName = "";
+      try {
+        const companyId = localStorage.getItem("current_company_id");
+        if (companyId) {
+          const company = await getCompany(companyId);
+          companyCnpj = company?.tax_id ?? "";
+          companyName = company?.legal_name || company?.name || "";
+        }
+      } catch {
+        // segue sem a declarante — o download exibirá a mensagem do backend
+      }
+      const res = await fiscalService.generateDimob(currentYear, companyCnpj, companyName);
       setDimobStatus(res.data);
       toast.success("DIMOB gerada com sucesso!");
       fetchData();
@@ -143,30 +158,45 @@ export function FiscalReports() {
 
   const handleDownloadReport = async (report: FiscalReportHistoryDTO) => {
     if (report.file_url) {
-      // `toGatewayUrl` resolve URL relativa contra o gateway — sem ele, um
-      // caminho relativo cairia no fallback do SPA e baixaria o index.html.
-      window.open(toGatewayUrl(report.file_url), "_blank");
-      return;
-    }
-    try {
-      const blob = (await fiscalService.downloadReport(report.id)) as Blob;
-      // Este endpoint é um download: quando o arquivo não existe, a API (ou um
-      // proxy) pode responder JSON/HTML. Salvar isso como "relatório" fazia o
-      // browser baixar um .txt — melhor avisar que o arquivo não está pronto.
-      const type = (blob?.type || "").toLowerCase();
-      if (!blob || blob.size === 0 || type.includes("json") || type.includes("html") || type.includes("text/plain")) {
-        toast.error("O arquivo deste relatório ainda não foi gerado.");
+      // URL externa (ex.: DANFE do provedor): abre em nova aba.
+      if (/^https?:\/\//i.test(report.file_url)) {
+        window.open(report.file_url, "_blank", "noopener,noreferrer");
         return;
       }
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = report.name;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      toast.error("Erro ao baixar relatório.");
+      // Path da API (/api/v1/fiscal/...): baixa pelo cliente autenticado —
+      // window.open não envia o Bearer e o gateway respondia 401.
+      try {
+        const apiPath = report.file_url.startsWith("/api/v1")
+          ? report.file_url.slice("/api/v1".length)
+          : report.file_url;
+        const response = await fiscalService.downloadFile(apiPath);
+        const disposition: string | undefined = response.headers?.["content-disposition"] as string | undefined;
+        const match = disposition?.match(/filename="?([^";]+)"?/i);
+        const filename = match?.[1] ?? `${report.name}.txt`;
+        const url = URL.createObjectURL(response.data);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      } catch (error) {
+        // 400 com mensagem do backend (ex.: DIMOB sem CNPJ) — mostra o motivo
+        // real em vez de um erro genérico.
+        const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+        toast.error(message || "Erro ao baixar relatório.");
+      }
+      return;
     }
+    // Sem file_url o backend responderia 409 (nenhum arquivo gerado para
+    // este registro) — não vale a chamada. O INFORME não tem arquivo único:
+    // cada proprietário tem o próprio PDF na lista de informes (portal).
+    if (report.type === "INFORME") {
+      toast.info("Cada informe tem o próprio PDF: baixe na lista de informes do proprietário.");
+      return;
+    }
+    toast.error("O arquivo deste relatório ainda não foi gerado.");
   };
 
   const hasDueSoonDeadline = deadlines.some(
@@ -458,8 +488,13 @@ export function FiscalReports() {
                             variant="ghost"
                             size="icon"
                             onClick={() => handleDownloadReport(item)}
-                            className="size-9 hover:bg-primary-50 hover:text-primary-600"
-                            title="Baixar arquivo"
+                            disabled={!item.file_url}
+                            className="size-9 hover:bg-primary-50 hover:text-primary-600 disabled:opacity-40"
+                            title={item.file_url
+                              ? "Baixar arquivo"
+                              : item.type === "INFORME"
+                                ? "O PDF de cada informe fica na lista de informes do proprietário"
+                                : "Arquivo ainda não gerado"}
                           >
                             <Download className="w-4 h-4" />
                           </Button>

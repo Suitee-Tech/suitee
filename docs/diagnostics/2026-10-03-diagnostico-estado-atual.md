@@ -1,7 +1,16 @@
 # Diagnóstico completo — estado atual da aplicação (03/10/2026)
 
-**HEAD:** `df7f6ad1` · **Beta (VPS):** release `df7f6ad1` promovida, 24 containers `Up`
+**HEAD:** `86d13bec` (rodada de fechamento de 03/10 em curso) · **Beta (VPS):** release `df7f6ad1` promovida, 24 containers `Up`
 **Método:** auditoria somente-leitura do código + execução local de testes/checks + inspeção do runtime do beta + validações desta rodada (outubro/2026).
+
+> **Fechamento da rodada (03/10, tarde):** todos os itens abertos do
+> diagnóstico foram implementados, exceto P0-05 (GitHub Actions) — T-01 a
+> T-08, T-10 e P1-04…P1-16. Suítes 100% verdes: `make check` completo (com o
+> novo `check-virus-scan`), 97 pacotes Go ok, lint-backend 0 issues,
+> frontend 238 arquivos/1.753 testes + lint + `build:ci` dentro do orçamento,
+> testes do pipeline de deployment (33+9+7 cenários) e as jornadas efêmeras
+> `deal-pipeline` e `roulette-pipeline` validadas contra a stack real
+> (expuseram e corrigiram um bug real do CAS da roleta).
 
 > Este relatório é o estado atual. O histórico consolidado de julho permanece em
 > [`ANALISE_DIAGNOSTICO.md`](../ANALISE_DIAGNOSTICO.md); o backlog canônico, em
@@ -14,7 +23,7 @@
 - A aplicação está **saudável no beta**: 24 containers, release promovida com smoke verde e os quatro motores periódicos ativos (régua financeira com `tenants=1`, inadimplência avaliando, follow-up de proposta e lembrete de chat varrendo).
 - **384 commits** desde o diagnóstico de 29/07/2026, incluindo a rodada de outubro que fechou: e-mails transacionais F0–F6 (Resend), follow-up de proposta com idempotência por grupo, correção dos motores temporais que rodavam "às cegas" por RLS (régua financeira e inadimplência), segurança do `env.js` (nenhuma credencial no navegador), recuperação de sessão após inatividade, prazo do contrato de locação (com pró-rata e residual visíveis), transparência da intermediação no extrato do proprietário e controle de acesso financeiro na esteira.
 - **Qualidade medida**: 1.749 testes de frontend (237 arquivos) e suítes Go de 14 módulos verdes; `go vet` limpo nos 13 módulos; todos os `make check-*` executados passam (RLS 67 tabelas, catálogo com 66 permissões, rotas, tenant-writes, chaves internas, CORS, JWKS e frontend-env).
-- **Dívida concentrada**: 3 avisos `ineffassign` em toca-financial, 2 avisos de lint de frontend, god files que cresceram (Finance.tsx com 2.650 linhas), swagger do toca-auth defasado e 4 pendências de segurança P1 abertas (antivírus, Clicksign por tenant, HIBP operacional, digests OCI).
+- **Dívida concentrada (antes do fechamento)**: 3 avisos `ineffassign` em toca-financial, 2 avisos de lint de frontend, god files que cresceram (Finance.tsx com 2.650 linhas), swagger do toca-auth defasado e 4 pendências de segurança P1 abertas (antivírus, Clicksign por tenant, HIBP operacional, digests OCI). **Fechadas nesta rodada** — ver TODO.md.
 
 ## 2. Estado do runtime (beta)
 

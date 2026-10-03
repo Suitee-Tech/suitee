@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/timeutil"
+	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 	repository "github.com/oginoino/toca/toca-deal/internal/repositories"
@@ -1089,7 +1091,33 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 		ext := filepath.Ext(filename)
 		base := storage.SanitizeFilenameBase(strings.TrimSuffix(filename, ext))
 		storageKey := fmt.Sprintf("%s/checklist/%s/%s_%s%s", d.TenantID, d.ID, uuid.New().String()[:8], base, ext)
-		url, err := s.storage.Upload(ctx, "toca-documents", storageKey, contentType, content)
+
+		// P1-13: o upload do portal passa pelo MESMO antivírus do funil de
+		// documentos (fail-closed). Spool em memória: o stream do multipart
+		// não é seekable e o scanner + storage precisam dos mesmos bytes.
+		if s.virusScanner == nil {
+			return nil, fmt.Errorf("%w: virus scanner not configured for uploads", virusscan.ErrScannerUnavailable)
+		}
+		spooled, err := io.ReadAll(content)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read upload stream: %w", err)
+		}
+		if _, err := s.virusScanner.Scan(ctx, bytes.NewReader(spooled)); err != nil {
+			if errors.Is(err, virusscan.ErrVirusFound) {
+				audit.Record(ctx, audit.Entry{
+					Action:     "document.virus_rejected",
+					EntityType: "deal",
+					EntityID:   d.ID,
+					Metadata: map[string]any{
+						"filename": filename,
+						"error":    err.Error(),
+						"tenant":   d.TenantID,
+					},
+				})
+			}
+			return nil, fmt.Errorf("virus scan failed for %s: %w", filename, err)
+		}
+		url, err := s.storage.Upload(ctx, "toca-documents", storageKey, contentType, bytes.NewReader(spooled))
 		if err != nil {
 			return nil, err
 		}

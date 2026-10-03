@@ -255,7 +255,7 @@ type GetMyChecklistItemUploadURLRequest struct {
 // @Param        id path string true "Deal ID"
 // @Param        itemId path string true "Checklist Item ID"
 // @Param        request body handlers.GetMyChecklistItemUploadURLRequest true "Upload URL Request"
-// @Success      200  {object}  response.Response{data=service.ChecklistItemUploadURL}
+// @Success      200  {object}  response.Response
 // @Failure      400  {object}  response.Response
 // @Failure      401  {object}  response.Response
 // @Failure      403  {object}  response.Response

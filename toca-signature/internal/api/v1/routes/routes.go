@@ -32,6 +32,9 @@ type Deps struct {
 	Creds           credential.CredentialProvider
 	WebhookService  *service.WebhookService
 	EnvelopeService *service.EnvelopeService
+	// CredentialAdmin é o provider por tenant do P1-14 (gravação/rotação
+	// via endpoint admin). Nil = endpoints administrativos desligados.
+	CredentialAdmin *credential.DBCredentialProvider
 }
 
 func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *gin.Engine {
@@ -146,6 +149,20 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 			envelopeHandler.EditSigner)
 	}
 
+	// P1-14: credenciais Clicksign por tenant. Guarda settings:manage_integrations
+	// (admin). Quando o provider por tenant não está wired (tests), o grupo
+	// responde 503 em vez de expor segredos.
+	if deps.CredentialAdmin != nil {
+		credentialHandler := handlers.NewCredentialHandler(deps.CredentialAdmin)
+		admin := signature.Group("/admin/clicksign-credentials")
+		admin.Use(auth.RequirePermission(permissionProvider, "settings:manage_integrations"))
+		{
+			admin.PUT("", credentialHandler.StoreCredential)
+			admin.GET("", credentialHandler.GetCredential)
+			admin.GET("/rotations", credentialHandler.ListCredentialRotations)
+		}
+	}
+
 	return r
 }
 
@@ -156,5 +173,3 @@ func parseAllowedIPs() []string {
 	}
 	return strings.Split(raw, ",")
 }
-
-

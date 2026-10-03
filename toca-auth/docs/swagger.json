@@ -43,7 +43,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/invitation.AcceptInvitationRequest"
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_invitation.AcceptInvitationRequest"
                         }
                     }
                 ],
@@ -68,6 +68,106 @@
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/check-email": {
+            "get": {
+                "description": "Returns whether the given email is available for signup. Public endpoint used by the registration form.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Check email availability",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Email to check",
+                        "name": "email",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "boolean"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/check-phone": {
+            "get": {
+                "description": "Returns whether the given phone is available for signup. Public endpoint used by the registration form.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Check phone availability",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Phone to check (digits only or with country code)",
+                        "name": "phone",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "boolean"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -107,7 +207,7 @@
                                         "data": {
                                             "type": "array",
                                             "items": {
-                                                "$ref": "#/definitions/account.Account"
+                                                "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_api_v1_dto.AccountResponse"
                                             }
                                         }
                                     }
@@ -123,6 +223,46 @@
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/forgot-password": {
+            "post": {
+                "description": "Request a password reset email",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Request password reset",
+                "parameters": [
+                    {
+                        "description": "Forgot Password Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_auth.ForgotPasswordRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -150,7 +290,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/auth.LoginRequest"
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_auth.LoginRequest"
                         }
                     }
                 ],
@@ -166,7 +306,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/auth.TokenPair"
+                                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_auth.TokenPair"
                                         }
                                     }
                                 }
@@ -175,6 +315,62 @@
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/logout": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Invalidates the current session and clears the refresh token cookie",
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Logout current session",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/logout-all": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Invalidates all sessions for the current user across all devices",
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Logout all sessions",
+                "responses": {
+                    "200": {
+                        "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -255,7 +451,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/auth.RefreshTokenRequest"
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_auth.RefreshTokenRequest"
                         }
                     }
                 ],
@@ -271,7 +467,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/auth.TokenPair"
+                                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_auth.TokenPair"
                                         }
                                     }
                                 }
@@ -313,7 +509,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/auth.RegisterRequest"
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_auth.RegisterRequest"
                         }
                     }
                 ],
@@ -329,7 +525,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/auth.TokenPair"
+                                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_auth.TokenPair"
                                         }
                                     }
                                 }
@@ -344,6 +540,52 @@
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/reset-password": {
+            "post": {
+                "description": "Applies a new password using the access/refresh pair from the Supabase recovery link fragment",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Reset password with a recovery session",
+                "parameters": [
+                    {
+                        "description": "Recovery session and new password",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_auth.ResetPasswordWithSessionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -397,7 +639,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/auth.TokenPair"
+                                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_auth.TokenPair"
                                         }
                                     }
                                 }
@@ -444,7 +686,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/auth.CreateCompanyRequest"
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_auth.CreateCompanyRequest"
                         }
                     }
                 ],
@@ -460,11 +702,392 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/account.Account"
+                                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_api_v1_dto.AccountResponse"
                                         }
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/companies/lookup": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Find a company by its CNPJ (tax_id). Returns a minimal, non-sensitive projection so a company can be identified before sending a partnership/franchise invite. The tax_id query param accepts masked or unmasked CNPJ.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "companies"
+                ],
+                "summary": "Lookup company by CNPJ",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company CNPJ (masked or digits-only)",
+                        "name": "tax_id",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/internal_api_v1_handlers.CompanyLookupResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/companies/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Get details of a specific company",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "companies"
+                ],
+                "summary": "Get company details",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_api_v1_dto.AccountResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Update details of a specific company",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "companies"
+                ],
+                "summary": "Update company details",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update Company Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_api_v1_dto.UpdateCompanyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/companies/{id}/invitations": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List all pending/accepted/canceled invitations for a company",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "companies"
+                ],
+                "summary": "List invitations",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/companies/{id}/invitations/{invitation_id}/cancel": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Cancel a pending invitation",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "companies"
+                ],
+                "summary": "Cancel invitation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Invitation ID",
+                        "name": "invitation_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/companies/{id}/invitations/{invitation_id}/resend": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Resend an invitation email",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "companies"
+                ],
+                "summary": "Resend invitation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Invitation ID",
+                        "name": "invitation_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "400": {
@@ -520,7 +1143,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/invitation.CreateInvitationRequest"
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_invitation.CreateInvitationRequest"
                         }
                     }
                 ],
@@ -536,7 +1159,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/invitation.Invitation"
+                                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_invitation.Invitation"
                                         }
                                     }
                                 }
@@ -551,6 +1174,198 @@
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/companies/{id}/members": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "List all active members with details for a company",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "companies"
+                ],
+                "summary": "List company members",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/companies/{id}/members/{member_id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Remove a member from the company",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "companies"
+                ],
+                "summary": "Remove member",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Member ID",
+                        "name": "member_id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Change the functional role/access profile of a member or suspend/reactivate their membership",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "companies"
+                ],
+                "summary": "Update company member",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Company ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Member ID",
+                        "name": "member_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Fields to change (all optional)",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_auth.UpdateMemberRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -596,7 +1411,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/auth.AddUserRequest"
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_auth.AddUserRequest"
                         }
                     }
                 ],
@@ -612,7 +1427,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/account.Account"
+                                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_api_v1_dto.AccountResponse"
                                         }
                                     }
                                 }
@@ -639,17 +1454,114 @@
                     }
                 }
             }
+        },
+        "/lgpd/me/account": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Anonimiza os dados pessoais do usuário corrente em\nTODOS os domains registrados (auth, crm.lead, deal.party,\netc.). PII é substituído por hash determinístico do\npkg/gdpr; foreign keys (account_id) preservadas pra que\nhistórico de negócio continue íntegro. Requer\nconfirmação textual no body. Irreversível.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "lgpd"
+                ],
+                "summary": "LGPD Art. 18 — direito ao esquecimento (#476)",
+                "parameters": [
+                    {
+                        "description": "Confirmação",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_api_v1_handlers.DeleteMyAccountRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "400": {
+                        "description": "confirmação inválida",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/lgpd/me/data": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retorna em JSON tudo que toca-auth tem sobre o usuário\nautenticado: identity (cadastro), preferences, companies\nassociadas + referências para dados em outros services.\nCada chamada é auditada (lgpd.data_export_requested).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "lgpd"
+                ],
+                "summary": "LGPD Art. 9 — direito de acesso aos próprios dados (#475)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/internal_api_v1_handlers.PersonalDataResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
-        "account.Account": {
+        "github_com_oginoino_toca-auth_internal_api_v1_dto.AccountResponse": {
             "type": "object",
-            "required": [
-                "type"
-            ],
             "properties": {
                 "company": {
-                    "$ref": "#/definitions/company.Company"
+                    "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_api_v1_dto.CompanyResponse"
                 },
                 "created_at": {
                     "type": "string"
@@ -658,36 +1570,183 @@
                     "type": "string"
                 },
                 "individual": {
-                    "$ref": "#/definitions/user.User"
+                    "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_api_v1_dto.UserResponse"
                 },
                 "type": {
-                    "enum": [
-                        "individual",
-                        "company"
-                    ],
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/account.AccountType"
-                        }
-                    ]
+                    "type": "string"
                 },
                 "updated_at": {
                     "type": "string"
                 }
             }
         },
-        "account.AccountType": {
-            "type": "string",
-            "enum": [
-                "individual",
-                "company"
-            ],
-            "x-enum-varnames": [
-                "AccountTypeIndividual",
-                "AccountTypeCompany"
-            ]
+        "github_com_oginoino_toca-auth_internal_api_v1_dto.CompanyMember": {
+            "type": "object",
+            "properties": {
+                "account_id": {
+                    "type": "string"
+                },
+                "profile": {
+                    "type": "string"
+                }
+            }
         },
-        "auth.AddUserRequest": {
+        "github_com_oginoino_toca-auth_internal_api_v1_dto.CompanyResponse": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_company.Address"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_active": {
+                    "type": "boolean"
+                },
+                "legal_name": {
+                    "type": "string"
+                },
+                "members": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_api_v1_dto.CompanyMember"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner_id": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "tax_id": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca-auth_internal_api_v1_dto.UpdateCompanyRequest": {
+            "type": "object",
+            "required": [
+                "address",
+                "email",
+                "legal_name",
+                "name",
+                "phone",
+                "tax_id"
+            ],
+            "properties": {
+                "address": {
+                    "type": "object",
+                    "required": [
+                        "city",
+                        "district",
+                        "number",
+                        "state",
+                        "street",
+                        "zip_code"
+                    ],
+                    "properties": {
+                        "city": {
+                            "type": "string"
+                        },
+                        "complement": {
+                            "type": "string"
+                        },
+                        "district": {
+                            "type": "string"
+                        },
+                        "number": {
+                            "type": "string"
+                        },
+                        "state": {
+                            "type": "string"
+                        },
+                        "street": {
+                            "type": "string"
+                        },
+                        "zip_code": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "email": {
+                    "type": "string"
+                },
+                "legal_name": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "tax_id": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca-auth_internal_api_v1_dto.UserResponse": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_user.Address"
+                },
+                "avatar_url": {
+                    "type": "string"
+                },
+                "banking": {
+                    "description": "Banking exposed via GET /auth/me para que o portal e o admin\nrenderizem o formulário pré-preenchido. PATCH /auth/me aceita\nupdates via UpdateMeRequest.Banking. Issue #463.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_user.BankingInfo"
+                        }
+                    ]
+                },
+                "bio": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "firstname": {
+                    "type": "string"
+                },
+                "fullname": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_active": {
+                    "type": "boolean"
+                },
+                "lastname": {
+                    "type": "string"
+                },
+                "notifications": {
+                    "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_user.Notifications"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca-auth_internal_domain_auth.AddUserRequest": {
             "type": "object",
             "required": [
                 "email",
@@ -696,6 +1755,9 @@
                 "password"
             ],
             "properties": {
+                "account_id": {
+                    "type": "string"
+                },
                 "email": {
                     "type": "string"
                 },
@@ -709,19 +1771,61 @@
                     "type": "string",
                     "minLength": 8
                 },
+                "profile": {
+                    "description": "company access level (e.g. admin, manager)",
+                    "type": "string"
+                },
                 "role": {
+                    "description": "functional role (e.g. broker, staff)",
                     "type": "string"
                 }
             }
         },
-        "auth.CreateCompanyRequest": {
+        "github_com_oginoino_toca-auth_internal_domain_auth.CreateCompanyRequest": {
             "type": "object",
             "required": [
+                "address",
                 "email",
+                "legal_name",
                 "name",
+                "phone",
                 "tax_id"
             ],
             "properties": {
+                "address": {
+                    "type": "object",
+                    "required": [
+                        "city",
+                        "district",
+                        "number",
+                        "state",
+                        "street",
+                        "zip_code"
+                    ],
+                    "properties": {
+                        "city": {
+                            "type": "string"
+                        },
+                        "complement": {
+                            "type": "string"
+                        },
+                        "district": {
+                            "type": "string"
+                        },
+                        "number": {
+                            "type": "string"
+                        },
+                        "state": {
+                            "type": "string"
+                        },
+                        "street": {
+                            "type": "string"
+                        },
+                        "zip_code": {
+                            "type": "string"
+                        }
+                    }
+                },
                 "email": {
                     "type": "string"
                 },
@@ -729,6 +1833,9 @@
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "phone": {
                     "type": "string"
                 },
                 "tax_id": {
@@ -740,7 +1847,18 @@
                 }
             }
         },
-        "auth.LoginRequest": {
+        "github_com_oginoino_toca-auth_internal_domain_auth.ForgotPasswordRequest": {
+            "type": "object",
+            "required": [
+                "email"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca-auth_internal_domain_auth.LoginRequest": {
             "type": "object",
             "required": [
                 "email",
@@ -755,7 +1873,7 @@
                 }
             }
         },
-        "auth.RefreshTokenRequest": {
+        "github_com_oginoino_toca-auth_internal_domain_auth.RefreshTokenRequest": {
             "type": "object",
             "required": [
                 "refresh_token"
@@ -766,7 +1884,7 @@
                 }
             }
         },
-        "auth.RegisterRequest": {
+        "github_com_oginoino_toca-auth_internal_domain_auth.RegisterRequest": {
             "type": "object",
             "required": [
                 "confirm_password",
@@ -775,6 +1893,9 @@
                 "type"
             ],
             "properties": {
+                "bio": {
+                    "type": "string"
+                },
                 "company_name": {
                     "description": "For Company",
                     "type": "string"
@@ -796,6 +1917,13 @@
                     "type": "string",
                     "minLength": 8
                 },
+                "phone": {
+                    "type": "string"
+                },
+                "role": {
+                    "description": "Functional role (e.g. Administrador, Corretor, Gerente)",
+                    "type": "string"
+                },
                 "tax_id": {
                     "type": "string"
                 },
@@ -808,7 +1936,27 @@
                 }
             }
         },
-        "auth.TokenPair": {
+        "github_com_oginoino_toca-auth_internal_domain_auth.ResetPasswordWithSessionRequest": {
+            "type": "object",
+            "required": [
+                "access_token",
+                "new_password",
+                "refresh_token"
+            ],
+            "properties": {
+                "access_token": {
+                    "type": "string"
+                },
+                "new_password": {
+                    "type": "string",
+                    "minLength": 8
+                },
+                "refresh_token": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca-auth_internal_domain_auth.TokenPair": {
             "type": "object",
             "properties": {
                 "access_token": {
@@ -819,48 +1967,58 @@
                 }
             }
         },
-        "company.Company": {
+        "github_com_oginoino_toca-auth_internal_domain_auth.UpdateMemberRequest": {
             "type": "object",
-            "required": [
-                "email",
-                "name",
-                "tax_id"
-            ],
             "properties": {
-                "email": {
-                    "type": "string"
-                },
-                "id": {
+                "functional_role": {
+                    "description": "FunctionalRole é o papel de catálogo (admin, gestor, corretor, ...).",
                     "type": "string"
                 },
                 "is_active": {
+                    "description": "IsActive — nil não mexe; false suspende o vínculo; true reativa.",
                     "type": "boolean"
                 },
-                "legal_name": {
-                    "type": "string"
-                },
-                "members": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "name": {
-                    "type": "string"
-                },
-                "owner_id": {
-                    "type": "string"
-                },
-                "tax_id": {
-                    "type": "string"
-                },
-                "type": {
-                    "description": "franchisor, franchisee",
+                "profile": {
+                    "description": "Profile é o nível de acesso na empresa (member, viewer, admin).",
                     "type": "string"
                 }
             }
         },
-        "invitation.AcceptInvitationRequest": {
+        "github_com_oginoino_toca-auth_internal_domain_company.Address": {
+            "type": "object",
+            "required": [
+                "city",
+                "district",
+                "number",
+                "state",
+                "street",
+                "zip_code"
+            ],
+            "properties": {
+                "city": {
+                    "type": "string"
+                },
+                "complement": {
+                    "type": "string"
+                },
+                "district": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "street": {
+                    "type": "string"
+                },
+                "zip_code": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca-auth_internal_domain_invitation.AcceptInvitationRequest": {
             "type": "object",
             "required": [
                 "token"
@@ -871,22 +2029,27 @@
                 }
             }
         },
-        "invitation.CreateInvitationRequest": {
+        "github_com_oginoino_toca-auth_internal_domain_invitation.CreateInvitationRequest": {
             "type": "object",
             "required": [
-                "email",
-                "role"
+                "email"
             ],
             "properties": {
                 "email": {
                     "type": "string"
+                },
+                "group_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "role": {
                     "type": "string"
                 }
             }
         },
-        "invitation.Invitation": {
+        "github_com_oginoino_toca-auth_internal_domain_invitation.Invitation": {
             "type": "object",
             "required": [
                 "company_id",
@@ -909,6 +2072,13 @@
                 "expires_at": {
                     "type": "string"
                 },
+                "group_ids": {
+                    "description": "Groups to join upon accepting",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "id": {
                     "type": "string"
                 },
@@ -922,6 +2092,255 @@
                 },
                 "token": {
                     "description": "unique token for invite link",
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca-auth_internal_domain_user.Address": {
+            "type": "object",
+            "properties": {
+                "city": {
+                    "type": "string"
+                },
+                "complement": {
+                    "type": "string"
+                },
+                "district": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "street": {
+                    "type": "string"
+                },
+                "zip_code": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca-auth_internal_domain_user.BankAccountType": {
+            "type": "string",
+            "enum": [
+                "checking",
+                "savings"
+            ],
+            "x-enum-varnames": [
+                "BankAccountTypeChecking",
+                "BankAccountTypeSavings"
+            ]
+        },
+        "github_com_oginoino_toca-auth_internal_domain_user.BankingInfo": {
+            "type": "object",
+            "properties": {
+                "account": {
+                    "type": "string"
+                },
+                "account_digit": {
+                    "type": "string"
+                },
+                "account_type": {
+                    "description": "AccountType — corrente ou poupança.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_user.BankAccountType"
+                        }
+                    ]
+                },
+                "agency": {
+                    "description": "Agência — só dígitos, sem dígito verificador (o BR não tem padrão\nuniforme — alguns bancos têm 4 dígitos, outros 5; alguns têm\nDV, outros não — não validamos aqui).",
+                    "type": "string"
+                },
+                "agency_digit": {
+                    "type": "string"
+                },
+                "bank_code": {
+                    "description": "Banco — código compe (3 dígitos, ex.: 341 Itaú) ou ISPB (8\ndígitos para participantes do SPB que não têm compe).\nMantemos como string porque alguns bancos digitais usam ISPB.",
+                    "type": "string"
+                },
+                "bank_name": {
+                    "type": "string"
+                },
+                "holder_document": {
+                    "type": "string"
+                },
+                "holder_name": {
+                    "description": "Holder — titular da conta. Quando vazio, assumimos que é o\npróprio usuário (FullName). Document é CPF (PF) ou CNPJ (PJ).",
+                    "type": "string"
+                },
+                "pix_key": {
+                    "type": "string"
+                },
+                "pix_key_type": {
+                    "description": "PIX — chave de transferência instantânea. Tipo separado do valor\nporque a validação muda por tipo (CPF vs. email vs. EVP).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_domain_user.PixKeyType"
+                        }
+                    ]
+                }
+            }
+        },
+        "github_com_oginoino_toca-auth_internal_domain_user.Notifications": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "boolean"
+                },
+                "push": {
+                    "type": "boolean"
+                },
+                "sms": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "github_com_oginoino_toca-auth_internal_domain_user.PixKeyType": {
+            "type": "string",
+            "enum": [
+                "cpf",
+                "cnpj",
+                "email",
+                "phone",
+                "evp"
+            ],
+            "x-enum-comments": {
+                "PixKeyTypeEVP": "chave aleatória (UUID v4)"
+            },
+            "x-enum-descriptions": [
+                "",
+                "",
+                "",
+                "",
+                "chave aleatória (UUID v4)"
+            ],
+            "x-enum-varnames": [
+                "PixKeyTypeCPF",
+                "PixKeyTypeCNPJ",
+                "PixKeyTypeEmail",
+                "PixKeyTypePhone",
+                "PixKeyTypeEVP"
+            ]
+        },
+        "internal_api_v1_handlers.CompanyLookupResponse": {
+            "type": "object",
+            "properties": {
+                "city": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_active": {
+                    "type": "boolean"
+                },
+                "legal_name": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "tax_id": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api_v1_handlers.DeleteMyAccountRequest": {
+            "type": "object",
+            "required": [
+                "confirm"
+            ],
+            "properties": {
+                "confirm": {
+                    "description": "Confirm — texto literal \"EXCLUIR MINHA CONTA\" exigido pelo\nfrontend. Backend re-valida pra impedir bypass.",
+                    "type": "string"
+                },
+                "reason": {
+                    "description": "Reason — motivo livre. Opcional mas LGPD exige rastrear pra que\npossamos identificar padrões (ex.: bug específico levando users\na sair).",
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api_v1_handlers.PersonalDataResponse": {
+            "type": "object",
+            "properties": {
+                "companies": {
+                    "description": "Companies — empresas que o usuário pertence (membership).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_api_v1_dto.CompanyResponse"
+                    }
+                },
+                "generated_at": {
+                    "description": "Generated — quando o snapshot foi montado (UTC RFC3339).",
+                    "type": "string"
+                },
+                "identity": {
+                    "description": "Identity — dados de cadastro mantidos pelo toca-auth.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca-auth_internal_api_v1_dto.UserResponse"
+                        }
+                    ]
+                },
+                "notice": {
+                    "description": "Notice — disclaimer LGPD com link para política completa.",
+                    "type": "string"
+                },
+                "other_data_sources": {
+                    "description": "OtherDataSources — referência para dados que vivem em outros\nservices. UI pode renderizar instruções ao usuário sobre como\nacessar (ex.: export async #474, contato com DPO etc.).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_api_v1_handlers.dataSourceRef"
+                    }
+                },
+                "preferences": {
+                    "description": "Preferences — preferências + consentimentos LGPD (Art. 8).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/internal_api_v1_handlers.preferencesSection"
+                        }
+                    ]
+                }
+            }
+        },
+        "internal_api_v1_handlers.dataSourceRef": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "how_to_access": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_api_v1_handlers.preferencesSection": {
+            "type": "object",
+            "properties": {
+                "consent": {
+                    "type": "object",
+                    "additionalProperties": true
+                },
+                "date_format": {
+                    "type": "string"
+                },
+                "language": {
+                    "type": "string"
+                },
+                "timezone": {
                     "type": "string"
                 }
             }
@@ -958,38 +2377,6 @@
                 },
                 "success": {
                     "type": "boolean"
-                }
-            }
-        },
-        "user.User": {
-            "type": "object",
-            "required": [
-                "email",
-                "firstname",
-                "lastname"
-            ],
-            "properties": {
-                "email": {
-                    "type": "string"
-                },
-                "firstname": {
-                    "type": "string"
-                },
-                "fullname": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "is_active": {
-                    "type": "boolean"
-                },
-                "lastname": {
-                    "type": "string"
-                },
-                "role": {
-                    "description": "e.g. broker, staff, seller, buyer",
-                    "type": "string"
                 }
             }
         }
