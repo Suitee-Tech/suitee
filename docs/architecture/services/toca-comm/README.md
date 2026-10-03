@@ -57,6 +57,21 @@ Fonte: `toca-comm/internal/api/v1/routes/routes.go`.
 
 - Recebe comandos internos (`/comm/internal/*`) para garantir canais e criar notificações a partir de outros serviços.
 
+## Engines de fundo e notificações por e-mail
+
+- `ChatReminderEngine` (`internal/service/chat_reminder_engine.go`): lembrete de
+  mensagem não lida após 30 min — idempotência ancorada no grupo
+  `chat_reminder:{canal}:{participante}:{última não lida}` (um lembrete por
+  grupo; mensagem nova forma grupo novo). Lock advisory + presença/mute/opt-out.
+- `EmailNotifier` com gates (flag global → categoria → opt-out → presença →
+  cooldown → dedup em `comm.sent_externals`) e categorias F0–F6:
+  `lead_assigned`, `deal_updates`, `proposals`, `appointments`,
+  `recommendations`, `chat_reminders`.
+- Consumidor `comm_proposal_followup_email` (`proposal.followup_due`): e-mail ao
+  cliente com cópia ao corretor; dedup pela chave lógica do payload (o MessageId
+  do outbox é novo a cada publicação, então a chave deriva de
+  `DeriveNotificationID(proposta, "proposal_followup", estágio)`).
+
 ## Código chave
 
 - Rotas: `internal/api/v1/routes/routes.go`

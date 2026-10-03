@@ -8,7 +8,8 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 
 ### Estado atual e prioridades
 
-- **[Diagnóstico técnico consolidado](./ANALISE_DIAGNOSTICO.md)**: estado verificado por Graphify, código, configuração, testes e produção em 18/07/2026.
+- **[Diagnóstico técnico consolidado](./ANALISE_DIAGNOSTICO.md)**: estado verificado por código, configuração, testes, segurança e beta em **03/10/2026** (seção "Estado atual" no topo; histórico de julho preservado abaixo).
+- **[Diagnóstico detalhado da rodada de outubro](./diagnostics/2026-10-03-diagnostico-estado-atual.md)**: auditoria completa por área (serviços, segurança, qualidade, dívida e documentação).
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 
