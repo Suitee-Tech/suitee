@@ -50,6 +50,14 @@ O primeiro teste grátis em beta não ativou: o webhook respondeu 503 (retentáv
 
 O registro da assinatura, esse sim, responde com `trialDays: 15` e `trialEndsAt` na API de consulta. A ativação do teste passou a exigir esse registro: lê a janela do provedor em vez de confiar no evento, confere ambiente, valor e ciclo, e não registra pagamento (a cobrança do teste é zero). Um payload sem janela de teste é recusado, e o teste cobre evento sem registro, registro sem data e conversão pela primeira cobrança.
 
+## Teste grátis e cancelamento em beta
+
+Depois das correções, a jornada foi executada de novo com um checkout novo pago por cartão de teste: **17 verificações, zero falhas**. O webhook autenticado ativou a assinatura em `TRIALING` com término em 18/10/2026, o plano contratado, nenhum pagamento registrado para ela, upgrade para Pro agendado com `subu_` real do provedor sem alterar o plano vigente, cancelamento aceito dentro do teste com motivo `missing_features` gravado no banco, e motivo fora da lista recusado com 400.
+
+A interface foi percorrida no navegador com a sessão do administrador: o destaque de boas-vindas aparece ao voltar do pagamento com os recursos liberados, o aviso de teste mostra os dias restantes e a data da primeira cobrança, o cartão do plano ativo fica marcado, o Pro aparece como mais popular, o incentivo de upgrade surge a 100% de uso de usuários, e o fluxo de cancelamento abre com as consequências, o motivo e o botão específico do teste.
+
+Dois ajustes vieram dessa leitura: a contagem exibia "16 dias restantes" para um teste de 15 dias (arredondava a fração de 24 horas para cima) e o cancelamento, que leva alguns segundos, não dava sinal de progresso — ninguém deveria interromper uma ação destrutiva no meio por achar que travou.
+
 ## Limite conhecido desta entrega
 
 Um evento perdido por 4xx não volta: a ativação depende do webhook e não há reconciliação ativa consultando o provedor. Com o conflito agora retentável, a janela de recuperação passa a ser a política de reentrega do provedor. Implementar reconciliação sob demanda (consultar assinatura por `externalId` ao atualizar a página) é o próximo passo natural, mas exige decidir como registrar um pagamento sem o `id` de cobrança do evento — por isso não entrou agora.
