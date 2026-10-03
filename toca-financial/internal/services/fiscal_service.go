@@ -197,8 +197,10 @@ func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year
 			return nil, err
 		}
 
-		// Save to report history
-		history := fiscal.NewReportHistory(tenantID, "DIMOB", fmt.Sprintf("DIMOB %d", year), "")
+		// Save to report history — o arquivo é o download por streaming do
+		// endpoint de arquivo (path relativo ao gateway).
+		history := fiscal.NewReportHistory(tenantID, "DIMOB", fmt.Sprintf("DIMOB %d", year),
+			fmt.Sprintf("/api/v1/fiscal/dimob/%d/file", year))
 		_ = s.repo.SaveReport(ctx, history)
 
 		return existing, nil
@@ -221,8 +223,10 @@ func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year
 		return nil, err
 	}
 
-	// Save to report history
-	history := fiscal.NewReportHistory(tenantID, "DIMOB", fmt.Sprintf("DIMOB %d", year), "")
+	// Save to report history — o arquivo é o download por streaming do
+	// endpoint de arquivo (path relativo ao gateway).
+	history := fiscal.NewReportHistory(tenantID, "DIMOB", fmt.Sprintf("DIMOB %d", year),
+		fmt.Sprintf("/api/v1/fiscal/dimob/%d/file", year))
 	_ = s.repo.SaveReport(ctx, history)
 
 	return report, nil
@@ -288,8 +292,8 @@ func (s *FiscalService) IssueNfse(ctx context.Context, tenantID, referenceMonth,
 		}
 	}
 
-	// Save to report history
-	history := fiscal.NewReportHistory(tenantID, "NFSE", fmt.Sprintf("NFS-e #%s - %s", nfse.Number, referenceMonth), "")
+	// Save to report history — o recibo do provedor traz o link da DANFE.
+	history := fiscal.NewReportHistory(tenantID, "NFSE", fmt.Sprintf("NFS-e #%s - %s", nfse.Number, referenceMonth), nfse.PDFURL)
 	_ = s.repo.SaveReport(ctx, history)
 
 	return nfse, nil
