@@ -159,3 +159,62 @@ describe('AuthContext', () => {
  expect(window.location.href).toBe('/login');
  });
 });
+
+/**
+ * Boot depois de muito tempo parado (F5/aba nova): a restauração pelo cookie de
+ * refresh pode falhar de forma transitória (gateway reiniciando, timeout). Isso
+ * não pode mandar o usuário para o login — tenta de novo e só desiste quando a
+ * recusa é definitiva.
+ */
+describe('AuthContext — restauração de sessão no boot', () => {
+  afterEach(() => {
+    // Um provider da prova anterior pode ter um backoff em voo; zerar a
+    // implementação impede que ele chame o provedor de novo e contamine a
+    // próxima asserção.
+    vi.mocked(authService.refreshTokenRequest).mockReset();
+  });
+
+  it('repete a renovação quando a falha é transitória e mantém o usuário logado', async () => {
+    const mockUser = { id: '1', firstname: 'Test', lastname: 'User', fullname: 'Test User', email: 'test@example.com', role: 'admin' };
+    vi.mocked(apiModule.getAccessToken).mockReturnValue(null);
+    // Dica de sessão gravada por um login anterior (é ela que autoriza a
+    // tentativa de restauração no boot).
+    localStorage.setItem('auth_has_session', '1');
+    vi.mocked(authService.refreshTokenRequest)
+      .mockRejectedValueOnce({ response: { status: 503 } })
+      .mockResolvedValueOnce({ access_token: 'session-token' } as any);
+    vi.mocked(authService.getCurrentUser).mockResolvedValue(mockUser as any);
+    vi.mocked(authService.getUserCompanies).mockResolvedValue([]);
+
+    render(
+      <AuthProvider>
+        <TestComponent />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('auth-status')).toHaveTextContent('Authenticated');
+    });
+    expect(authService.refreshTokenRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it('não insiste quando a recusa é definitiva', async () => {
+    vi.mocked(apiModule.getAccessToken).mockReturnValue(null);
+    localStorage.setItem('auth_has_session', '1');
+    vi.mocked(authService.refreshTokenRequest).mockRejectedValue({ response: { status: 400 } });
+
+    render(
+      <AuthProvider>
+        <TestComponent />
+      </AuthProvider>,
+    );
+
+    // Asserção no momento em que a tela se resolve: a recusa definitiva não
+    // dispara nenhuma tentativa seguinte (as duas linhas abaixo medem o que
+    // ESTE provider fez, ignorando backoffs de provas anteriores).
+    await waitFor(() => {
+      expect(screen.getByTestId('auth-status')).toHaveTextContent('Not Authenticated');
+    });
+    expect(authService.refreshTokenRequest).toHaveBeenCalledTimes(1);
+  });
+});

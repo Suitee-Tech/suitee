@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { useSessionRecovery } from '../../shared/context/SessionRecoveryContext';
 import { useSearchParams } from 'react-router';
 import { Loader2, Save, Percent, Calendar, DollarSign, FileCheck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -47,6 +48,7 @@ export default function FinancialSettings() {
   const [saving, setSaving] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const { isRecovering: sessionRecovering } = useSessionRecovery();
 
   useEffect(() => {
     let active = true;
@@ -163,7 +165,16 @@ export default function FinancialSettings() {
         </div>
       )}
 
-      {tab !== 'accounts' && !loading && (loadFailed || !settings) && (
+      {/* Enquanto a sessão é restaurada, "não foi possível carregar" seria um
+          erro falso: a requisição falhou com credencial vencida e será refeita. */}
+      {tab !== 'accounts' && !loading && (loadFailed || !settings) && sessionRecovering && (
+        <Card className="flex items-center gap-2 p-6 text-sm text-muted-foreground" role="status">
+          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+          Restaurando a sessão...
+        </Card>
+      )}
+
+      {tab !== 'accounts' && !loading && (loadFailed || !settings) && !sessionRecovering && (
         <Card className="space-y-3 p-6" role="alert">
           <p className="text-sm">Não foi possível carregar as configurações financeiras.</p>
           <Button variant="outline" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Tentar novamente</Button>
