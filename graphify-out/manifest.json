@@ -2145,8 +2145,8 @@
     "semantic_hash": "12b02e7accf5ebd282f6478aae1462f2"
   },
   "toca-crm/internal/domain/lead/repository.go": {
-    "mtime": 1789813333.4817007,
-    "ast_hash": "9e05010da0e5dcd6d61b61a109ee07d4",
+    "mtime": 1791060201.8190312,
+    "ast_hash": "23273b789fd8fe9820bfcd9cdcb9133d",
     "semantic_hash": ""
   },
   "toca-crm/internal/domain/lead/roulette.go": {
@@ -2185,8 +2185,8 @@
     "semantic_hash": ""
   },
   "toca-crm/internal/repository/lead_postgres.go": {
-    "mtime": 1790736349.9654098,
-    "ast_hash": "ba3802f7f4d3e3536dd15c8b9ae26565",
+    "mtime": 1791060201.8194895,
+    "ast_hash": "a5cbc2027a5553cd86cf021772ddccd5",
     "semantic_hash": ""
   },
   "toca-crm/internal/repository/lead_postgres_test.go": {
@@ -2230,8 +2230,8 @@
     "semantic_hash": ""
   },
   "toca-crm/internal/service/lead_acceptance_service_test.go": {
-    "mtime": 1789813368.5104656,
-    "ast_hash": "259473ac0bff3d4c72a2a113fb983c7e",
+    "mtime": 1791060228.3374534,
+    "ast_hash": "cfab7f43db23dcbe252ffbae92565637",
     "semantic_hash": ""
   },
   "toca-crm/internal/service/lead_anonymizer.go": {
@@ -2290,8 +2290,8 @@
     "semantic_hash": ""
   },
   "toca-crm/internal/service/lead_service.go": {
-    "mtime": 1790902331.8333497,
-    "ast_hash": "24afe0d61aecdb0b55916112e38fc9ee",
+    "mtime": 1791060201.8199303,
+    "ast_hash": "6e5c15d019d7ea232a0d0545bf7f86f3",
     "semantic_hash": ""
   },
   "toca-crm/internal/service/lead_sla_service.go": {
@@ -3365,13 +3365,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/fiscal_service.go": {
-    "mtime": 1791059076.2507272,
-    "ast_hash": "703bb3b58634d78fae709f19995a2994",
+    "mtime": 1791060239.5512185,
+    "ast_hash": "daa5c64619389a32c4e7cf78aaa28aee",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/fiscal_service_test.go": {
-    "mtime": 1791059107.9091253,
-    "ast_hash": "546e11d3e93a4434a45bfb95395b0e8b",
+    "mtime": 1791060259.5462208,
+    "ast_hash": "ae1c116cc6a78d8c1fc087ef6895f23a",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/informe_pdf.go": {
