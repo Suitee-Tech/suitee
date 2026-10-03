@@ -254,7 +254,7 @@ func TestPlatformSubscriptionPaymentsScheduleCancellationAndReplay(t *testing.T)
 	require.Nil(t, x.PendingChange)
 	require.Len(t, r.payments, 2)
 	// Cancel even if initial webhook is delivered late; a cancelled subscription never reactivates.
-	x, err = s.Cancel(ctx, "tenant-a")
+	x, err = s.Cancel(ctx, "tenant-a", "")
 	require.NoError(t, err)
 	require.True(t, p.cancelled)
 	end := *x.PaidThrough
@@ -303,6 +303,68 @@ func TestPlatformSubscriptionRejectsUnpaidWrongModeAndRollsBack(t *testing.T) {
 		require.Equal(t, "PENDING", r.states["tenant-a"].Status)
 	}
 }
+func TestPlatformSubscriptionTrialActivationUpgradeAndConversion(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, 15, x.Checkout.Plan.TrialDays)
+
+	started := time.Date(2026, 1, 17, 12, 0, 0, 0, time.UTC)
+	trialEnd := started.AddDate(0, 0, 15)
+	trial := paidSubscriptionEvent("trial", "subscription.trial_started", x.Checkout.ID, x.Checkout.Plan, started)
+	trial.Data.Subscription.Status = "TRIALING"
+	days := 15
+	trial.Data.Subscription.TrialDays = &days
+	trial.Data.Subscription.TrialEndsAt = &trialEnd
+	require.NoError(t, s.HandleEvent(ctx, trial))
+	state, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, "TRIALING", state.Status)
+	require.Equal(t, trialEnd, *state.TrialEndsAt)
+	require.Nil(t, state.Checkout)
+	require.Nil(t, state.PaidThrough)
+	// The trial charges nothing, so no payment is recorded.
+	require.Empty(t, r.payments)
+	require.Equal(t, "starter", state.Plan.Tier)
+
+	// A trial can still be changed before the first charge.
+	upgraded, err := s.Select(ctx, "tenant-a", "pro", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, "starter", upgraded.Plan.Tier)
+	require.Equal(t, "pro", upgraded.PendingChange.Plan.Tier)
+
+	// The first charge at the end of the trial activates the plan.
+	converted := paidSubscriptionEvent("converted", "subscription.completed", "", *upgraded.Plan, trialEnd)
+	require.NoError(t, s.HandleEvent(ctx, converted))
+	state, _ = r.Get(ctx, "tenant-a")
+	require.Equal(t, "ACTIVE", state.Status)
+	require.NotNil(t, state.PaidThrough)
+	require.Len(t, r.payments, 1)
+}
+
+func TestPlatformSubscriptionTrialRequiresItsEndDate(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	trial := paidSubscriptionEvent("trial-bad", "subscription.trial_started", x.Checkout.ID, x.Checkout.Plan, time.Now())
+	trial.Data.Subscription.Status = "TRIALING"
+	require.ErrorIs(t, s.HandleEvent(ctx, trial), ps.ErrConflict)
+	require.Equal(t, "PENDING", r.states["tenant-a"].Status)
+}
+
+func TestPlatformSubscriptionCancellationReasonsAreRestricted(t *testing.T) {
+	for _, reason := range CancellationReasons {
+		require.True(t, ValidCancellationReason(reason), reason)
+	}
+	for _, reason := range []string{"", "porque sim", "TOO_EXPENSIVE", "drop table"} {
+		require.False(t, ValidCancellationReason(reason), reason)
+	}
+	s, _, _ := subscriptionFixture()
+	_, err := s.Cancel(context.Background(), "tenant-a", "porque sim")
+	require.ErrorIs(t, err, ps.ErrInvalidPlan)
+}
+
 func TestPlatformSubscriptionKeepsLocalCancellationReason(t *testing.T) {
 	s, r, _ := subscriptionFixture()
 	ctx := context.Background()
@@ -310,7 +372,7 @@ func TestPlatformSubscriptionKeepsLocalCancellationReason(t *testing.T) {
 	require.NoError(t, err)
 	at := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
 	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)))
-	_, err = s.Cancel(ctx, "tenant-a")
+	_, err = s.Cancel(ctx, "tenant-a", "")
 	require.NoError(t, err)
 	require.Equal(t, "requested_by_admin", r.states["tenant-a"].CancellationReason)
 	// The provider's own cancelled event carries no reason; it must not erase

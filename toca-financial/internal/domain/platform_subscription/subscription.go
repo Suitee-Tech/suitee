@@ -21,6 +21,10 @@ type Plan struct {
 	Description string `json:"description"`
 	Limits      Limits `json:"limits"`
 	ContactOnly bool   `json:"contact_only"`
+	// TrialDays is the free period granted before the first charge.
+	TrialDays int `json:"trial_days"`
+	// Highlights are the benefits shown on the plan card.
+	Highlights []string `json:"highlights,omitempty"`
 }
 type Limits struct {
 	Leads      int `json:"leads"`
@@ -48,6 +52,7 @@ type State struct {
 	Checkout           *Checkout  `json:"checkout,omitempty"`
 	PendingChange      *Change    `json:"pending_change,omitempty"`
 	PaidThrough        *time.Time `json:"paid_through,omitempty"`
+	TrialEndsAt        *time.Time `json:"trial_ends_at,omitempty"`
 	LastEventAt        *time.Time `json:"last_event_at,omitempty"`
 	CancelledAt        *time.Time `json:"cancelled_at,omitempty"`
 	CancellationReason string     `json:"cancellation_reason,omitempty"`
@@ -72,6 +77,8 @@ type Event struct {
 			Amount         int64      `json:"amount"`
 			Status         string     `json:"status"`
 			Frequency      string     `json:"frequency"`
+			TrialDays      *int       `json:"trialDays"`
+			TrialEndsAt    *time.Time `json:"trialEndsAt"`
 			CreatedAt      time.Time  `json:"createdAt"`
 			UpdatedAt      time.Time  `json:"updatedAt"`
 			CancelledAt    *time.Time `json:"canceledAt"`
@@ -119,13 +126,16 @@ type RemoteCheckout struct {
 	} `json:"items"`
 }
 type RemoteSubscription struct {
-	ID         string    `json:"id"`
-	CheckoutID string    `json:"checkoutId"`
-	Amount     int64     `json:"amount"`
-	Status     string    `json:"status"`
-	DevMode    bool      `json:"devMode"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	ID          string     `json:"id"`
+	CheckoutID  string     `json:"checkoutId"`
+	Amount      int64      `json:"amount"`
+	Status      string     `json:"status"`
+	Frequency   string     `json:"frequency"`
+	TrialDays   *int       `json:"trialDays"`
+	TrialEndsAt *time.Time `json:"trialEndsAt"`
+	DevMode     bool       `json:"devMode"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
 }
 type Provider interface {
 	EnsureProduct(context.Context, Plan) (string, error)
