@@ -18,6 +18,8 @@ export interface PlatformSubscription {
   subscription_id?: string;
   paid_through?: string;
   trial_ends_at?: string;
+  /** Set once the free period was served; it is never granted again. */
+  trial_granted_at?: string;
   cancelled_at?: string;
   cancellation_reason?: string;
   payment_method?: { kind: string; brand?: string; last4?: string; updated_at?: string };

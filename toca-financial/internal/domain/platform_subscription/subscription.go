@@ -46,13 +46,16 @@ type Change struct {
 	RequestedAt time.Time `json:"requested_at"`
 }
 type State struct {
-	Status             string         `json:"status"`
-	Plan               *Plan          `json:"plan"`
-	SubscriptionID     string         `json:"subscription_id,omitempty"`
-	Checkout           *Checkout      `json:"checkout,omitempty"`
-	PendingChange      *Change        `json:"pending_change,omitempty"`
-	PaidThrough        *time.Time     `json:"paid_through,omitempty"`
-	TrialEndsAt        *time.Time     `json:"trial_ends_at,omitempty"`
+	Status         string     `json:"status"`
+	Plan           *Plan      `json:"plan"`
+	SubscriptionID string     `json:"subscription_id,omitempty"`
+	Checkout       *Checkout  `json:"checkout,omitempty"`
+	PendingChange  *Change    `json:"pending_change,omitempty"`
+	PaidThrough    *time.Time `json:"paid_through,omitempty"`
+	TrialEndsAt    *time.Time `json:"trial_ends_at,omitempty"`
+	// TrialGrantedAt records that the free period was already given to this
+	// tenant: it is granted once, never again per checkout.
+	TrialGrantedAt     *time.Time     `json:"trial_granted_at,omitempty"`
 	PaymentMethod      *PaymentMethod `json:"payment_method,omitempty"`
 	LastEventAt        *time.Time     `json:"last_event_at,omitempty"`
 	CancelledAt        *time.Time     `json:"cancelled_at,omitempty"`

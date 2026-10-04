@@ -8150,8 +8150,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.tsx": {
-    "mtime": 1791073669.7886064,
-    "ast_hash": "6e9a9af58f3aa14e82a3abce856ec5db",
+    "mtime": 1791075470.7397375,
+    "ast_hash": "be6c59a545ef52649df4db5e3d1c22b2",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/Can.tsx": {
@@ -16955,8 +16955,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/platform_subscription/subscription.go": {
-    "mtime": 1791073476.2913184,
-    "ast_hash": "3d1adaf7d9f02c39c8a8c22fb9eb5159",
+    "mtime": 1791075341.6466255,
+    "ast_hash": "71a80e7d7e673c61c20fcd30fb44d079",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/platform_subscription_handler.go": {
@@ -16985,28 +16985,28 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service.go": {
-    "mtime": 1791074225.862056,
-    "ast_hash": "6a85362b0e9a16e6aad68f115c6c2ea9",
+    "mtime": 1791075423.4038093,
+    "ast_hash": "96124a5c4731bb1f4ada8e27f0f19b4b",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service_test.go": {
-    "mtime": 1791074248.282052,
-    "ast_hash": "a93cc8cec8b025e54290ea76ba9d143e",
+    "mtime": 1791075442.5753818,
+    "ast_hash": "1594f52fe72b2b85c64fdd898e854572",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {
-    "mtime": 1791073680.4901226,
-    "ast_hash": "e2e0b5ef4ea7c532c4d67e344bd3c488",
+    "mtime": 1791075482.4387414,
+    "ast_hash": "5747b7cabea20ab51e63d690766def5e",
     "semantic_hash": ""
   },
   "toka/src/shared/services/platformSubscription.service.ts": {
-    "mtime": 1791073642.3532882,
-    "ast_hash": "e327ca10636f8d0821c7b04f26ae2f83",
+    "mtime": 1791075455.6101937,
+    "ast_hash": "8be3bb93db45431824107c45d7822bfd",
     "semantic_hash": ""
   },
   "docs/features/admin/subscription-abacate-beta.md": {
-    "mtime": 1791073719.0838,
-    "ast_hash": "62914ee4c9e44c89b66a27d7883afdef",
+    "mtime": 1791075526.6308725,
+    "ast_hash": "54a319d5f64fe0dbd98fde08ef25d791",
     "semantic_hash": ""
   },
   "toca-financial/internal/providers/abacate_subscription_test.go": {
@@ -17030,8 +17030,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/subscription/PlanCard.tsx": {
-    "mtime": 1791071448.2442405,
-    "ast_hash": "be6bdb4584edf2d79e25edc7e0894381",
+    "mtime": 1791075455.6105967,
+    "ast_hash": "09f4db1c08c15730ad1311c3874e9e44",
     "semantic_hash": ""
   },
   "toka/src/shared/components/subscription/ChangePlanDialog.tsx": {
@@ -17040,8 +17040,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/subscription/PaymentMethodPanel.tsx": {
-    "mtime": 1791073655.7710078,
-    "ast_hash": "8f4d03eabe40117f840b4e88a3136dd6",
+    "mtime": 1791075462.8804233,
+    "ast_hash": "690c370d8a8b24c7805bcaf4b20457e9",
     "semantic_hash": ""
   }
 }

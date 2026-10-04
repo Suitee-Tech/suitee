@@ -2,7 +2,15 @@
 
 O catálogo é definido no backend em `toca-financial/internal/services/plan_catalog.go`. Valores seguem a oferta existente: Starter R$ 497/mês, Pro R$ 2.297/mês; anual cobra 12 meses com desconto de 20% em uma única cobrança. Enterprise permanece sob proposta.
 
-Todo plano pago inclui **15 dias grátis** (`TrialDays`), aplicados no produto do provedor (`trialDays`), não como promessa de interface. O checkout ainda pede cartão e o provedor não cobra nada no período: a assinatura fica `TRIALING` até a primeira cobrança, que ocorre no fim do teste. O período de teste faz parte da oferta, então entra no `externalId` do produto (`suitee-<tier>-<ciclo>-<valor>-t15`): um produto sem teste é outra oferta e nunca é reutilizado em silêncio.
+Todo plano pago inclui **15 dias grátis** (`TrialDays`), aplicados no produto do provedor (`trialDays`), não como promessa de interface. O checkout ainda pede cartão e o provedor não cobra nada no período: a assinatura fica `TRIALING` até a primeira cobrança, que ocorre no fim do teste. O período de teste faz parte da oferta, então entra no `externalId` do produto (`suitee-<tier>-<ciclo>-<valor>-tN`): um produto sem teste é outra oferta e nunca é reutilizado em silêncio.
+
+**O teste é concedido uma vez por imobiliária**, não a cada checkout. O estado guarda `trial_granted_at` quando o teste começa, e cada checkout novo recebe o período que realmente cabe ao cliente:
+
+- Sem teste ainda: os 15 dias cheios (`-t15`).
+- Com teste em andamento (troca de cartão, nova contratação antes do fim): **os dias que restam**, arredondados para baixo em dias inteiros, o que mantém a mesma data de término do teste original. O produto correspondente é criado sob demanda (`-tN`).
+- Com o teste já usado: nenhum dia (`-t0`), então a contratação é cobrada na hora.
+
+Assinaturas criadas antes desta regra são tratadas como já atendidas: cliente existente não é cliente novo. A interface acompanha — o cartão do plano só promete dias grátis quando eles existem, diz quantos restam quando é o caso e avisa que a cobrança é imediata quando o teste acabou.
 
 A página `/assinatura` usa plano, consumo completo e pagamentos persistidos. `module:admin` permite consulta; `settings:manage_general` permite contratar, alterar e cancelar. O tenant vem exclusivamente da autenticação. A tabela da assinatura e os pagamentos são somente leitura para usuários Supabase; as gravações usam o pool de serviço após autorização no backend.
 
