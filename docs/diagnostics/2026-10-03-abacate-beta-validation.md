@@ -79,6 +79,14 @@ A janela do teste mora no provedor, então o tempo do tenant de teste foi simula
 
 A interface deixou de prometer o que não existe: sem teste disponível, o cartão do plano diz "O período de teste já foi usado nesta conta: a cobrança é feita na contratação" e o botão convida a assinar em vez de começar dias grátis. Assinaturas criadas antes da regra são tratadas como já atendidas — cliente existente não é cliente novo.
 
+## Comprovante de pagamento
+
+O histórico mostrava "Indisponível" em todos os pagamentos porque o provedor não expõe recibo das cobranças de assinatura: nas cobranças de cartão ele envia `receiptUrl: null`, tanto no pagamento quanto no checkout — diferente do que faz em outras operações dele (só saques têm `receiptUrl` documentado).
+
+O comprovante passou a ser emitido pela plataforma, no mesmo padrão do recibo de cobrança do financeiro, e validado em beta com pagamentos reais de sandbox: PDF de **uma página**, com cliente e CPF/CNPJ formatado, plano e ciclo, valor, data, forma de pagamento (bandeira e final vindos do `payerInformation` do evento) e o id da cobrança no provedor, além do aviso de documento sem valor fiscal e de sandbox. Pagamento de outra imobiliária responde 404, como se não existisse.
+
+Dois defeitos apareceram na primeira emissão e foram corrigidos: o rodapé caía abaixo do limite de quebra de página do gerador, criando uma segunda página vazia, e o documento do cliente saía cru (`74684712000103`). A interface busca o PDF como blob — link direto não levaria o token da sessão — e o clique foi validado no navegador, com a requisição respondendo 200 no log do serviço.
+
 ## Limite conhecido desta entrega
 
 Um evento perdido por 4xx não volta: a ativação depende do webhook e não há reconciliação ativa consultando o provedor. Com o conflito agora retentável, a janela de recuperação passa a ser a política de reentrega do provedor. Implementar reconciliação sob demanda (consultar assinatura por `externalId` ao atualizar a página) é o próximo passo natural, mas exige decidir como registrar um pagamento sem o `id` de cobrança do evento — por isso não entrou agora.
