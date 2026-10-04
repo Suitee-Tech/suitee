@@ -26,6 +26,9 @@ func (e *appointmentEvent) Payload() interface{} { return e.payload }
 type AppointmentService struct {
 	repo     appointment.Repository
 	eventBus events.EventBus
+	// links assina o download do .ics enviado por e-mail. Inerte quando o
+	// segredo ou a URL pública não estão configurados.
+	links *CalendarLink
 }
 
 func NewAppointmentService(repo appointment.Repository, eventBus events.EventBus) *AppointmentService {
@@ -33,6 +36,12 @@ func NewAppointmentService(repo appointment.Repository, eventBus events.EventBus
 		repo:     repo,
 		eventBus: eventBus,
 	}
+}
+
+// WithCalendarLinks liga o assinador do link de calendário enviado por e-mail.
+func (s *AppointmentService) WithCalendarLinks(links *CalendarLink) *AppointmentService {
+	s.links = links
+	return s
 }
 
 func (s *AppointmentService) Create(ctx context.Context, appt *appointment.Appointment) error {
@@ -64,6 +73,7 @@ func (s *AppointmentService) Create(ctx context.Context, appt *appointment.Appoi
 			"customer_account_id", "property_id", "deal_id"),
 	})
 
+	appt.CalendarURL = s.CalendarURL(ctx, appt)
 	s.publishEvent(ctx, "appointment.created", appt)
 	return nil
 }
@@ -208,6 +218,8 @@ func (s *AppointmentService) Update(ctx context.Context, appt *appointment.Appoi
 				// título do compromisso para notificação por e-mail.
 				AgentID: appt.AgentID,
 				Title:   appt.Title,
+				// Link do .ics: só quando o compromisso é um horário marcado.
+				CalendarURL: s.CalendarURL(ctx, appt),
 			},
 		}
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {

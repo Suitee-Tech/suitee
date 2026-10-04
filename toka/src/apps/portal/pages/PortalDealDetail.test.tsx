@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getDeal: vi.fn(), fetchDeal: vi.fn(), updateDeal: vi.fn(), invalidateDeal: vi.fn(),
   updateDealAppointment: vi.fn(), cancelDealAppointment: vi.fn(), createDealAppointment: vi.fn(),
   getDealAppointments: vi.fn(), getDealProperty: vi.fn(), getDealChecklist: vi.fn(), getDealSignature: vi.fn(),
+  downloadDealAppointmentCalendar: vi.fn(),
   openDirectChannel: vi.fn(), openDealChannel: vi.fn(),
   listeners: new Set<(type: string, payload: Record<string, unknown>) => void>(),
   onMessage: vi.fn(),
@@ -43,6 +44,9 @@ beforeEach(() => {
   mocks.openDirectChannel.mockReset();
   mocks.openDealChannel.mockResolvedValue({ id: "deal-channel" });
   mocks.getDealAppointments.mockResolvedValue([visit]); mocks.getDealChecklist.mockResolvedValue([]);
+  mocks.downloadDealAppointmentCalendar.mockResolvedValue(new Blob(["BEGIN:VCALENDAR"], { type: "text/calendar" }));
+  Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:compromisso"), configurable: true });
+  Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
   mocks.getDealProperty.mockResolvedValue({ id: "property", title: "Imóvel da negociação" });
   mocks.getDealSignature.mockResolvedValue(null);
   mocks.onMessage.mockImplementation((listener) => { mocks.listeners.add(listener); return () => mocks.listeners.delete(listener); });
@@ -56,6 +60,24 @@ describe("agendamentos durante a jornada", () => {
     expect(screen.getByText("Confirmado")).toBeInTheDocument();
     expect(screen.getByText(/14:00.*15:00/)).toBeInTheDocument();
     expect(screen.queryByText("Nenhuma visita agendada.")).not.toBeInTheDocument();
+  });
+  // O compromisso marcado e futuro vira arquivo no calendário de quem recebeu o
+  // convite — e o download sai pela rota do PORTAL (a da agenda interna responde
+  // 403 para o cliente).
+  it("oferece o arquivo .ics de um compromisso confirmado e futuro", async () => {
+    render(page());
+    fireEvent.click(await screen.findByRole("button", { name: "Ver agendamentos (1)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Adicionar ao calendário (.ics)" }));
+    await waitFor(() => expect(mocks.downloadDealAppointmentCalendar).toHaveBeenCalledWith(deal.id, visit.id));
+  });
+  // Compromisso ainda pendente não é horário marcado: não vira evento no
+  // calendário de ninguém.
+  it("não oferece o arquivo .ics enquanto o compromisso está pendente", async () => {
+    mocks.getDealAppointments.mockResolvedValue([{ ...visit, status: "Pendente" }]);
+    render(page());
+    fireEvent.click(await screen.findByRole("button", { name: "Ver agendamentos (1)" }));
+    await screen.findByText(visit.title);
+    expect(screen.queryByRole("button", { name: "Adicionar ao calendário (.ics)" })).not.toBeInTheDocument();
   });
   it("exibe falha da agenda com tentativa novamente, sem afirmar que não há visitas", async () => {
     mocks.getDealAppointments.mockRejectedValueOnce(new Error("agenda indisponível"));
@@ -176,6 +198,9 @@ describe("ações de visita durante a negociação", () => {
     expect(await screen.findByText("Concluido")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Alterar horário" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancelar visita" })).not.toBeInTheDocument();
+    // Baixar o .ics é leitura: continua disponível para o compromisso marcado
+    // mesmo quando o cliente não pode alterá-lo, e some para o já concluído.
+    expect(screen.getAllByRole("button", { name: "Adicionar ao calendário (.ics)" })).toHaveLength(1);
   });
 });
 
