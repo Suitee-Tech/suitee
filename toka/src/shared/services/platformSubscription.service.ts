@@ -70,6 +70,11 @@ export const platformSubscriptionService = {
     const res = await api.post<{ data: PlatformSubscription }>("/platform-subscription/change/cancel");
     return res.data.data;
   },
+  /** Receipt for one confirmed payment, issued by the platform. */
+  async receipt(paymentId: string): Promise<Blob> {
+    const res = await api.get(`/platform-subscription/payments/${encodeURIComponent(paymentId)}/receipt`, { responseType: "blob" });
+    return res.data as Blob;
+  },
   /** Starts a new subscription so the customer can register another card. */
   async changePaymentMethod(): Promise<PlatformSubscription> {
     const res = await api.post<{ data: PlatformSubscription }>("/platform-subscription/payment-method");
