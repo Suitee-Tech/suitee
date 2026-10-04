@@ -8,9 +8,12 @@ import { Button } from "../ui/button";
 import { Progress } from "../ui/progress";
 import { PlanCard, money, planPeriod } from "../components/subscription/PlanCard";
 import { CancelSubscriptionDialog } from "../components/subscription/CancelSubscriptionDialog";
+import { ChangePlanDialog } from "../components/subscription/ChangePlanDialog";
+import { PaymentMethodPanel } from "../components/subscription/PaymentMethodPanel";
 import { platformSubscriptionService, safeSubscriptionURL, type PlatformPlan, type SubscriptionCycle, type SubscriptionSnapshot } from "../services/platformSubscription.service";
 
 const date = (value: string) => new Date(value).toLocaleDateString("pt-BR");
+const monthlyCents = (plan: PlatformPlan) => (plan.cycle === "ANNUALLY" ? plan.amount_cents / 12 : plan.amount_cents);
 // Calendar days, not a fraction of 24h: a trial that ends on the 18th and
 // starts today is "15 days", not "16".
 const days = (value: string) => {
@@ -51,6 +54,8 @@ export function Subscription() {
   const [notice, setNotice] = useState<string | null>(null);
   const [celebrate, setCelebrate] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [downgrade, setDowngrade] = useState<PlatformPlan | null>(null);
+  const [methodOpen, setMethodOpen] = useState(false);
   const generation = useRef(0);
   const activeTenant = useRef(tenant);
   activeTenant.current = tenant;
@@ -112,6 +117,36 @@ export function Subscription() {
       }
     } finally { setBusy(false); }
   }
+
+  const changeMethod = useCallback(async () => {
+    const operationTenant = tenant;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const result = await platformSubscriptionService.changePaymentMethod();
+      if (activeTenant.current !== operationTenant) return;
+      const checkoutURL = safeSubscriptionURL(result.checkout?.url);
+      if (checkoutURL) { window.location.assign(checkoutURL); return; }
+      setMethodOpen(false);
+      setNotice("Checkout criado para cadastrar o novo cartão. Atualize para continuar.");
+      await load();
+    } catch {
+      if (activeTenant.current === operationTenant) setError("Não foi possível preparar a troca de cartão. Atualize a assinatura e tente novamente.");
+      throw new Error("Falha ao trocar o cartão");
+    } finally { setBusy(false); }
+  }, [tenant, load]);
+  const revertChange = useCallback(async () => {
+    const operationTenant = tenant;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      await platformSubscriptionService.cancelChange();
+      if (activeTenant.current !== operationTenant) return;
+      setNotice("Alteração cancelada. A próxima renovação cobra o plano atual.");
+      await load();
+    } catch {
+      if (activeTenant.current === operationTenant) setError("Não foi possível cancelar a alteração agendada. Atualize e tente novamente.");
+      throw new Error("Falha ao cancelar a alteração");
+    } finally { setBusy(false); }
+  }, [tenant, load]);
 
   const state = snapshot?.subscription;
   const plan = state?.plan;
@@ -229,6 +264,22 @@ export function Subscription() {
                   ))}
                 </ul>
               )}
+              {canManage && snapshot.enabled && (
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => confirmAction(
+                      `A alteração agendada para ${state.pending_change!.plan.name} é cancelada e a próxima renovação continua cobrando o ${plan?.name ?? "plano atual"}.`,
+                      revertChange,
+                      { title: "Desfazer alteração agendada", confirmLabel: "Desfazer alteração" },
+                    )}
+                  >
+                    Desfazer alteração
+                  </Button>
+                  <span className="text-sm text-muted-foreground">Se mudar de ideia, dá para voltar atrás sem falar com o suporte.</span>
+                </div>
+              )}
             </section>
           )}
 
@@ -316,6 +367,17 @@ export function Subscription() {
             )}
           </section>
 
+          <PaymentMethodPanel
+            state={state}
+            canManage={canManage}
+            enabled={snapshot.enabled}
+            busy={busy}
+            onChange={() => void changeMethod().catch(() => setMethodOpen(false))}
+            onOpen={() => setMethodOpen(true)}
+            dialogOpen={methodOpen}
+            onCloseDialog={() => setMethodOpen(false)}
+          />
+
           <section>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -342,15 +404,20 @@ export function Subscription() {
                   busy={busy}
                   recommended={recommended?.tier === item.tier && recommended?.cycle === item.cycle}
                   onSelect={chosen => {
-                    if (entitled && state.status !== "CANCELLED") {
-                      confirmAction(
-                        `O plano ${chosen.name} será cobrado por ${money(chosen.amount_cents)} a cada ${planPeriod(chosen)}, a partir da próxima renovação. O plano atual permanece até lá.`,
-                        () => select(chosen),
-                        { title: "Confirmar plano e cobrança", confirmLabel: "Agendar alteração" },
-                      );
+                    if (!entitled || state.status === "CANCELLED") {
+                      void select(chosen).catch(() => undefined);
                       return;
                     }
-                    void select(chosen).catch(() => undefined);
+                    // A real downgrade is a lower tier; the annual discount of
+                    // the same tier is not a downgrade.
+                    const cheaper = !!plan && chosen.tier !== plan.tier
+                      && monthlyCents(chosen) < monthlyCents(plan);
+                    if (cheaper) { setDowngrade(chosen); return; }
+                    confirmAction(
+                      `O plano ${chosen.name} será cobrado por ${money(chosen.amount_cents)} a cada ${planPeriod(chosen)}, a partir da próxima renovação. O plano atual permanece até lá.`,
+                      () => select(chosen),
+                      { title: "Confirmar plano e cobrança", confirmLabel: "Agendar alteração" },
+                    );
                   }}
                 />
               ))}
@@ -366,6 +433,17 @@ export function Subscription() {
         </>}
       </div>
       {confirmationDialog}
+      {snapshot && state && (
+        <ChangePlanDialog
+          open={!!downgrade}
+          target={downgrade ?? undefined}
+          current={state}
+          usage={snapshot.usage}
+          busy={busy}
+          onCancel={() => setDowngrade(null)}
+          onConfirm={chosen => { setDowngrade(null); void select(chosen).catch(() => undefined); }}
+        />
+      )}
       {snapshot && state && (
         <CancelSubscriptionDialog
           open={cancelOpen}

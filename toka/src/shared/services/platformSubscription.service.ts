@@ -20,6 +20,7 @@ export interface PlatformSubscription {
   trial_ends_at?: string;
   cancelled_at?: string;
   cancellation_reason?: string;
+  payment_method?: { kind: string; brand?: string; last4?: string; updated_at?: string };
   checkout?: { id: string; url: string; plan: PlatformPlan };
   pending_change?: { id: string; plan: PlatformPlan; requested_at: string };
   dev_mode: boolean;
@@ -60,6 +61,16 @@ export const platformSubscriptionService = {
   },
   async cancel(reason?: string): Promise<PlatformSubscription> {
     const res = await api.post<{ data: PlatformSubscription }>("/platform-subscription/cancel", reason ? { reason } : {});
+    return res.data.data;
+  },
+  /** Removes a scheduled change; the plan in force keeps being charged. */
+  async cancelChange(): Promise<PlatformSubscription> {
+    const res = await api.post<{ data: PlatformSubscription }>("/platform-subscription/change/cancel");
+    return res.data.data;
+  },
+  /** Starts a new subscription so the customer can register another card. */
+  async changePaymentMethod(): Promise<PlatformSubscription> {
+    const res = await api.post<{ data: PlatformSubscription }>("/platform-subscription/payment-method");
     return res.data.data;
   },
 };
