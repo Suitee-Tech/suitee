@@ -323,7 +323,7 @@ export function Subscription() {
                 {state.status === "PAST_DUE" && <p className="mt-2 text-status-critical">A cobrança falhou. As retentativas continuam automaticamente; se persistir, refaça a assinatura.</p>}
                 {state.status === "ACTIVE" && !paidPeriod && <p className="mt-2 text-status-critical">Aguardando confirmação da renovação. Atualize para consultar o pagamento.</p>}
                 {state.status === "CANCELLED" && (paidPeriod
-                  ? <p className="mt-2 text-sm">Nenhuma cobrança nova será feita. Você mantém o acesso até {state.paid_through ? date(state.paid_through) : "o fim do período pago"} e pode assinar de novo depois.</p>
+                  ? <p className="mt-2 text-sm">Nenhuma cobrança nova será feita. Você mantém o acesso até {state.paid_through ? date(state.paid_through) : "o fim do período pago"} e pode voltar a assinar a qualquer momento — a cobrança só começa quando esse período terminar.</p>
                   : <p className="mt-2 text-sm">Assinatura encerrada e nenhuma cobrança foi feita. Escolha um plano abaixo para voltar a usar.</p>)}
                 {state.pending_change && (
                   <p className="mt-2 text-sm">

@@ -9,6 +9,7 @@ Todo plano pago inclui **15 dias grátis** (`TrialDays`), aplicados no produto d
 - Sem teste ainda: os 15 dias cheios (`-t15`).
 - Com teste em andamento (troca de cartão, nova contratação antes do fim): **os dias que restam**, arredondados para baixo em dias inteiros, o que mantém a mesma data de término do teste original. O produto correspondente é criado sob demanda (`-tN`).
 - Com o teste já usado: nenhum dia (`-t0`), então a contratação é cobrada na hora.
+- Com período já pago em andamento (inclusive assinatura cancelada antes do fim): a primeira cobrança é adiada para o fim desse período, então voltar a assinar ou trocar o cartão antes disso **não cobra de novo**. O limite é o do provedor: acima de 90 dias de adiamento (um plano anual em andamento), a contratação espera e informa a data.
 
 Assinaturas criadas antes desta regra são tratadas como já atendidas: cliente existente não é cliente novo. A interface acompanha — o cartão do plano só promete dias grátis quando eles existem, diz quantos restam quando é o caso e avisa que a cobrança é imediata quando o teste acabou.
 

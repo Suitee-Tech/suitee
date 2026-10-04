@@ -537,6 +537,27 @@ func TestPlatformSubscriptionPaymentMethodDefersToThePaidPeriod(t *testing.T) {
 	require.NotEmpty(t, restarted.Checkout.URL)
 }
 
+func TestPlatformSubscriptionReturnsBeforeThePaidPeriodEnds(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	at := time.Now().UTC().Add(-time.Hour)
+	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)))
+	_, err = s.Cancel(ctx, "tenant-a", "too_expensive")
+	require.NoError(t, err)
+	cancelled, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, "CANCELLED", cancelled.Status)
+	require.True(t, cancelled.PaidThrough.After(time.Now()))
+
+	// Coming back is allowed: the checkout waits for the paid period to end.
+	back, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, "PENDING", back.Status)
+	require.InDelta(t, remainingTrialDays(cancelled.PaidThrough, time.Now()), back.Checkout.Plan.TrialDays, 1)
+	require.NotEmpty(t, back.Checkout.URL)
+}
+
 func TestPlatformSubscriptionPaymentMethodWaitsOnlyForLongPaidPeriods(t *testing.T) {
 	s, r, _ := subscriptionFixture()
 	ctx := context.Background()

@@ -8150,8 +8150,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.tsx": {
-    "mtime": 1791078970.3176653,
-    "ast_hash": "cda7e7a064a4585f1bcdced93cfbb5c9",
+    "mtime": 1791079142.2240598,
+    "ast_hash": "a49159882e04b2631159b0cb11ecf721",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/Can.tsx": {
@@ -16985,18 +16985,18 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service.go": {
-    "mtime": 1791078923.4946678,
-    "ast_hash": "6d67a2ad26caa75f6591cd06a7bec3b4",
+    "mtime": 1791079206.7056475,
+    "ast_hash": "35a4af0ff915d1d2d22d6400c5026a32",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service_test.go": {
-    "mtime": 1791078952.6081157,
-    "ast_hash": "6937e96e89e37040a1ce0fe324b23cb1",
+    "mtime": 1791079161.044211,
+    "ast_hash": "6ca9a3b02929cabdb89091d52e004e8f",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {
-    "mtime": 1791079005.814079,
-    "ast_hash": "3aad161e775cc293b94ef8ecfca8e3b7",
+    "mtime": 1791079151.8799431,
+    "ast_hash": "379b665871fd5d4057ba2fa5cb288edc",
     "semantic_hash": ""
   },
   "toka/src/shared/services/platformSubscription.service.ts": {
@@ -17005,8 +17005,8 @@
     "semantic_hash": ""
   },
   "docs/features/admin/subscription-abacate-beta.md": {
-    "mtime": 1791079045.4400802,
-    "ast_hash": "78002f87ed12e52a4c81dfe934b4c66f",
+    "mtime": 1791079237.623387,
+    "ast_hash": "bf961f17697a6cf6d2dbdc484435dd1a",
     "semantic_hash": ""
   },
   "toca-financial/internal/providers/abacate_subscription_test.go": {
@@ -17030,8 +17030,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/subscription/PlanCard.tsx": {
-    "mtime": 1791075455.6105967,
-    "ast_hash": "09f4db1c08c15730ad1311c3874e9e44",
+    "mtime": 1791079142.2235866,
+    "ast_hash": "fada8d24134ff223c88894a7b4664def",
     "semantic_hash": ""
   },
   "toka/src/shared/components/subscription/ChangePlanDialog.tsx": {
