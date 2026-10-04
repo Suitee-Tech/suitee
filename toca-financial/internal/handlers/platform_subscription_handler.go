@@ -96,6 +96,34 @@ func (h *PlatformSubscriptionHandler) Cancel(c *gin.Context) {
 	}
 	response.Success(c, "Renovação cancelada", state)
 }
+func (h *PlatformSubscriptionHandler) RevertChange(c *gin.Context) {
+	tenant, err := appctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	state, err := h.Service.RevertChange(c.Request.Context(), tenant)
+	if err != nil {
+		subscriptionError(c, err)
+		return
+	}
+	response.Success(c, "Alteração agendada cancelada", state)
+}
+
+func (h *PlatformSubscriptionHandler) ChangePaymentMethod(c *gin.Context) {
+	tenant, err := appctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	state, err := h.Service.ChangePaymentMethod(c.Request.Context(), tenant)
+	if err != nil {
+		subscriptionError(c, err)
+		return
+	}
+	response.Success(c, "Novo checkout para trocar o cartão", state)
+}
+
 func subscriptionError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ps.ErrInvalidPlan):

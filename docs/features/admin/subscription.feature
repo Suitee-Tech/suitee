@@ -76,6 +76,26 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
     E a API Supabase não permite ao usuário forjar pagamentos ou estado da assinatura
     E webhooks exigem secret, HMAC válido e o ambiente correto
 
+  Cenário: Downgrade
+    Dado que tenho um plano ativo
+    Quando peço um plano menor
+    Então vejo quanto cada limite encolhe e o que eu uso hoje
+    E vejo o que deixa de estar incluído
+    E sou avisado quando o meu uso não cabe no plano escolhido
+    E a mudança só vale na próxima renovação
+    E posso desfazer a alteração agendada enquanto ela não valer
+
+  Cenário: Forma de pagamento
+    Dado que tenho assinatura
+    Então vejo o cartão usado nas cobranças, com bandeira e final
+    E vejo a data e o valor da próxima cobrança
+    E não consigo trocar o cartão enquanto o período pago está correndo
+    Quando a cobrança falha
+    Então posso cadastrar um cartão novo sem perder a assinatura
+    Quando escolho outro cartão
+    Então uma nova assinatura é criada e a anterior é encerrada
+    E nenhuma cobrança acontece no período de teste
+
   Cenário: Momento de boas-vindas
     Dado que volto do pagamento confirmado
     Então vejo um destaque de que o plano foi liberado

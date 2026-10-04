@@ -14,6 +14,8 @@ Beta preserva o comportamento de acesso existente: não bloqueia operações da 
 
 - `GET /api/v1/platform-subscription`: estado, catálogo, consumo completo, últimos 100 pagamentos e ambiente.
 - `POST /api/v1/platform-subscription/checkout`: `{ "tier": "starter", "cycle": "MONTHLY" }`; ciclos `MONTHLY` e `ANNUALLY`. Cria checkout ou agenda mudança na assinatura ativa.
+- `POST /api/v1/platform-subscription/change/cancel`: desfaz a alteração agendada, mantendo a cobrança do plano vigente. O provedor substitui a atualização pendente, então não sobra intenção perdida.
+- `POST /api/v1/platform-subscription/payment-method`: inicia a troca de cartão criando uma nova assinatura (ver limitação abaixo).
 - `POST /api/v1/platform-subscription/cancel`: cancela renovação ou encerra checkout pendente. Aceita `{ "reason": "<código>" }` opcional, validado contra a lista do backend (`too_expensive`, `missing_features`, `not_using`, `switching`, `other`); o motivo fica registrado na assinatura.
 - `POST /webhooks/abacatepay`: público no gateway, exige `webhookSecret` e `X-Webhook-Signature` HMAC-SHA256/base64 sobre corpo original, usando a chave pública documentada pelo provedor. Allowlist de IP/CIDR é opcional e respeita proxies confiáveis.
 
@@ -22,6 +24,17 @@ Eventos tratados: `subscription.trial_started`, `subscription.completed`, `subsc
 A referência local de checkout é confirmada antes da chamada externa. Uma resposta perdida é recuperada pelo `externalId`; outro checkout não é criado automaticamente. A API v2 sinaliza recurso inexistente com HTTP 400 e erro textual (`Billing not found`, `Subscription not found`), não com 404: a ausência é lida do corpo da resposta, senão uma referência só local viraria erro de servidor. Quando o provedor nunca recebeu a operação, uma nova tentativa depois de 1 minuto refaz o checkout com a mesma referência; antes disso a resposta é 503, para não arriscar uma segunda cobrança sobre uma chamada em andamento. Encerrar a intenção pendente continua disponível pelo cancelamento. O estado, a deduplicação dos eventos e o pagamento são confirmados na mesma transação, com lock por imobiliária. Falhas transitórias retornam 503 para permitir reentrega pelo AbacatePay.
 
 Comprovantes são recibos do provedor, não documentos fiscais. Um comprovante fora do host oficial é descartado sem impedir a ativação: o pagamento confirmado prevalece sobre o link de exibição. Cobranças e repasses imobiliários continuam em seu fluxo financeiro existente. Disputas, reembolsos e cobranças por transação não estão incluídos nesta integração de assinatura.
+
+## Downgrade e forma de pagamento
+
+O downgrade usa o mesmo caminho do upgrade (mudança agendada para a próxima renovação), com um fluxo próprio: mostra quanto cada limite encolhe, o que deixa de estar incluído e quanto o cliente usa hoje. Se o uso atual não cabe no plano escolhido, a própria página bloqueia a escolha e diz o que reduzir; o backend recusa a operação de qualquer forma, como defesa em profundidade. A alteração agendada pode ser desfeita a qualquer momento antes de valer.
+
+A forma de pagamento é limitada pelo provedor e a interface diz isso em vez de prometer o que não acontece: **a AbacatePay tokeniza o cartão no checkout e não expõe API para substituí-lo** em uma assinatura existente. O que existe:
+
+- A assinatura mostra o cartão em uso (bandeira e final, vindos do `payerInformation` do evento de cobrança) e a data e o valor da próxima cobrança.
+- Trocar o cartão significa **criar uma nova assinatura**: a atual é encerrada no provedor e o cliente informa o novo cartão no checkout. Como todo plano pago tem 15 dias grátis, nada é cobrado na troca — a primeira cobrança no cartão novo acontece no fim do novo teste.
+- Enquanto existe período pago em andamento a troca fica indisponível, com a data em que passa a valer: trocar antes disso cobraria o cliente de novo por um período que ele já pagou.
+- Quando uma cobrança falha (`PAST_DUE`), a troca fica disponível mesmo com período pago: é exatamente o caso em que o cartão precisa ser substituído, e as retentativas do provedor continuam até o cancelamento automático.
 
 ## Configuração
 
