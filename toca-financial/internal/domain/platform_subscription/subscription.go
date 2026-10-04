@@ -46,18 +46,30 @@ type Change struct {
 	RequestedAt time.Time `json:"requested_at"`
 }
 type State struct {
-	Status             string     `json:"status"`
-	Plan               *Plan      `json:"plan"`
-	SubscriptionID     string     `json:"subscription_id,omitempty"`
-	Checkout           *Checkout  `json:"checkout,omitempty"`
-	PendingChange      *Change    `json:"pending_change,omitempty"`
-	PaidThrough        *time.Time `json:"paid_through,omitempty"`
-	TrialEndsAt        *time.Time `json:"trial_ends_at,omitempty"`
-	LastEventAt        *time.Time `json:"last_event_at,omitempty"`
-	CancelledAt        *time.Time `json:"cancelled_at,omitempty"`
-	CancellationReason string     `json:"cancellation_reason,omitempty"`
-	DevMode            bool       `json:"dev_mode"`
+	Status             string         `json:"status"`
+	Plan               *Plan          `json:"plan"`
+	SubscriptionID     string         `json:"subscription_id,omitempty"`
+	Checkout           *Checkout      `json:"checkout,omitempty"`
+	PendingChange      *Change        `json:"pending_change,omitempty"`
+	PaidThrough        *time.Time     `json:"paid_through,omitempty"`
+	TrialEndsAt        *time.Time     `json:"trial_ends_at,omitempty"`
+	PaymentMethod      *PaymentMethod `json:"payment_method,omitempty"`
+	LastEventAt        *time.Time     `json:"last_event_at,omitempty"`
+	CancelledAt        *time.Time     `json:"cancelled_at,omitempty"`
+	CancellationReason string         `json:"cancellation_reason,omitempty"`
+	DevMode            bool           `json:"dev_mode"`
 }
+
+// PaymentMethod is what the provider will charge on renewal. The card is
+// tokenized at checkout and the provider exposes no API to replace it, so the
+// reference is informational and comes from the payment event.
+type PaymentMethod struct {
+	Kind      string    `json:"kind"`
+	Brand     string    `json:"brand,omitempty"`
+	Last4     string    `json:"last4,omitempty"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type Payment struct {
 	ID             string    `json:"id"`
 	SubscriptionID string    `json:"subscription_id"`
@@ -91,6 +103,13 @@ type Event struct {
 				ID string `json:"id"`
 			} `json:"items"`
 		} `json:"checkout"`
+		PayerInformation struct {
+			Method string `json:"method"`
+			CARD   struct {
+				Number string `json:"number"`
+				Brand  string `json:"brand"`
+			} `json:"CARD"`
+		} `json:"payerInformation"`
 		Payment struct {
 			ID         string    `json:"id"`
 			Amount     int64     `json:"amount"`

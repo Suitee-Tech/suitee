@@ -82,7 +82,9 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 			if x.Status != "ACTIVE" && x.Status != "TRIALING" {
 				return fmt.Errorf("%w: regularize o pagamento antes de alterar o plano", ps.ErrConflict)
 			}
-			if x.Plan != nil && x.Plan.Tier == tier && x.Plan.Cycle == cycle && x.PendingChange == nil {
+			if x.Plan != nil && x.Plan.Tier == tier && x.Plan.Cycle == cycle {
+				// The requested plan is the one in force: this is the way back
+				// from a scheduled change, not a change onto itself.
 				return nil
 			}
 			x.PendingChange = &ps.Change{Plan: plan, ProductID: product, RequestedAt: time.Now().UTC()}
@@ -93,7 +95,11 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		}
 		return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 			if x.PendingChange == nil {
-				return nil
+				if x.Plan != nil && x.Plan.Tier == tier && x.Plan.Cycle == cycle {
+					// Nothing scheduled and the plan is already the current one.
+					return nil
+				}
+				return ps.ErrConflict
 			}
 			if (x.Status != "ACTIVE" && x.Status != "TRIALING") || x.PendingChange.Plan.Tier != tier || x.PendingChange.Plan.Cycle != cycle {
 				return ps.ErrConflict
@@ -148,6 +154,74 @@ func ValidCancellationReason(reason string) bool {
 		}
 	}
 	return false
+}
+
+// RevertChange removes a scheduled change: the provider replaces the pending
+// update with the plan that is already in force, so the next renewal charges
+// what the customer has today.
+func (s *PlatformSubscriptionService) RevertChange(ctx context.Context, tenant string) (*ps.State, error) {
+	if !s.Enabled || s.Provider == nil {
+		return nil, ps.ErrUnavailable
+	}
+	return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
+		if x.PendingChange == nil {
+			return fmt.Errorf("%w: não há alteração agendada", ps.ErrConflict)
+		}
+		if x.SubscriptionID == "" || x.Plan == nil {
+			return fmt.Errorf("%w: assinatura sem plano vigente", ps.ErrConflict)
+		}
+		product, err := s.Provider.EnsureProduct(txCtx, *x.Plan)
+		if err != nil {
+			return err
+		}
+		if _, err = s.Provider.ChangePlan(txCtx, x.SubscriptionID, product); err != nil {
+			return err
+		}
+		x.PendingChange = nil
+		return nil
+	})
+}
+
+// ChangePaymentMethod restarts the subscription on a new card. The provider
+// tokenizes the card at checkout and offers no API to replace it, so the only
+// supported path is a new checkout — allowed while no paid period is being
+// consumed, which is also when nothing would be charged twice.
+func (s *PlatformSubscriptionService) ChangePaymentMethod(ctx context.Context, tenant string) (*ps.State, error) {
+	if !s.Enabled || s.Provider == nil {
+		return nil, ps.ErrUnavailable
+	}
+	return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
+		if x.Plan == nil {
+			return fmt.Errorf("%w: escolha um plano antes de cadastrar o cartão", ps.ErrConflict)
+		}
+		if x.PaidThrough != nil && x.PaidThrough.After(time.Now()) && x.Status != "PAST_DUE" {
+			return fmt.Errorf("%w: o cartão pode ser trocado ao fim do período já pago, em %s", ps.ErrConflict,
+				x.PaidThrough.Format("02/01/2006"))
+		}
+		if x.SubscriptionID != "" {
+			if err := s.Provider.Cancel(txCtx, x.SubscriptionID); err != nil {
+				return err
+			}
+		}
+		plan := *x.Plan
+		product, err := s.Provider.EnsureProduct(txCtx, plan)
+		if err != nil {
+			return err
+		}
+		x.SubscriptionID = ""
+		x.PendingChange = nil
+		x.PaymentMethod = nil
+		x.PaidThrough = nil
+		x.TrialEndsAt = nil
+		x.CancelledAt = nil
+		x.CancellationReason = ""
+		x.LastEventAt = nil
+		x.Plan = nil
+		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: plan, ProductID: product, CreatedAt: time.Now().UTC()}
+		x.Status = "PENDING"
+		x.DevMode = s.DevMode
+		return nil
+	})
 }
 
 func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant, reason string) (*ps.State, error) {
@@ -246,6 +320,15 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 			x.SubscriptionID = sub.ID
 			plan := x.Checkout.Plan
 			x.Plan = &plan
+		}
+		// The card used at checkout is what renewals will charge; the event is
+		// the only place the provider tells us which one it was.
+		if info := e.Data.PayerInformation; info.Method != "" || info.CARD.Brand != "" || info.CARD.Number != "" {
+			method := &ps.PaymentMethod{Kind: info.Method, Brand: info.CARD.Brand, Last4: info.CARD.Number, UpdatedAt: time.Now().UTC()}
+			if method.Kind == "" {
+				method.Kind = "CARD"
+			}
+			x.PaymentMethod = method
 		}
 		paid := e.Event == "subscription.completed" || e.Event == "subscription.renewed"
 		if paid {

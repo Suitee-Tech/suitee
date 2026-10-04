@@ -1,9 +1,13 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Subscription } from "./Subscription";
+import { ChangePlanDialog } from "../components/subscription/ChangePlanDialog";
 import { safeSubscriptionURL, type SubscriptionSnapshot } from "../services/platformSubscription.service";
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), select: vi.fn(), cancel: vi.fn(), canManage: true, tenant: "tenant-a" }));
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(), select: vi.fn(), cancel: vi.fn(), cancelChange: vi.fn(), changePaymentMethod: vi.fn(),
+  canManage: true, tenant: "tenant-a",
+}));
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: { current_company_id: mocks.tenant } }) }));
 vi.mock("../permissions/usePermission", () => ({ usePermission: () => mocks.canManage }));
 vi.mock("../services/platformSubscription.service", async importOriginal => ({ ...await importOriginal<object>(), platformSubscriptionService: mocks }));
@@ -114,6 +118,105 @@ describe("Assinatura e pagamento", () => {
     expect(panel).toHaveTextContent("1.000 leads");
     expect(panel).toHaveTextContent(pro.highlights[0]);
     expect(panel).toHaveTextContent("O Starter continua valendo até lá.");
+  });
+
+  it("conduz o downgrade mostrando o que encolhe", async () => {
+    mocks.get.mockResolvedValue(active(pro, { leads: 10, properties: 3, users: 2 }));
+    mocks.select.mockResolvedValue({ status: "ACTIVE", plan: pro, pending_change: { id: "subu_d", plan: starter, requested_at: "2026-10-03T00:00:00Z" } });
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Pro");
+    fireEvent.click(screen.getByRole("button", { name: "Mudar para Starter" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("usuários: 20 → 5");
+    expect(dialog).toHaveTextContent("você usa 2");
+    expect(dialog).toHaveTextContent("Deixa de estar incluído");
+    expect(dialog).toHaveTextContent("Seu uso atual cabe neste plano");
+    expect(mocks.select).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Agendar mudança para Starter" }));
+    await waitFor(() => expect(mocks.select).toHaveBeenCalledWith("starter", "MONTHLY"));
+  });
+
+  it("não deixa escolher um plano menor que o uso atual", async () => {
+    mocks.get.mockResolvedValue(active(pro, { leads: 10, properties: 3, users: 12 }));
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Pro");
+    const card = screen.getByLabelText("Plano Starter");
+    // Blocked on the card itself: the reason is visible without a click.
+    expect(within(card).getByRole("button", { name: "Mudar para Starter" })).toBeDisabled();
+    expect(within(card).getByText("Seu uso atual passa deste plano. Reduza antes de mudar.")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("mantém a trava de uso no diálogo de downgrade", async () => {
+    // Defense in depth: usage can change between rendering the cards and the
+    // confirmation, and the dialog must not let the change through.
+    render(
+      <ChangePlanDialog
+        open
+        target={starter}
+        current={{ status: "ACTIVE", plan: pro, subscription_id: "subs_a", dev_mode: true }}
+        usage={{ leads: 10, properties: 3, users: 12 }}
+        busy={false}
+        onCancel={() => undefined}
+        onConfirm={() => undefined}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Seu uso atual passa do que o Starter cobre em usuários");
+    expect(within(dialog).getByRole("button", { name: "Agendar mudança para Starter" })).toBeDisabled();
+  });
+
+  it("desfaz uma alteração agendada", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "ACTIVE", plan: starter, subscription_id: "subs_a", paid_through: "2027-01-01T12:00:00Z", pending_change: { id: "subu_a", plan: pro, requested_at: "2026-10-03T00:00:00Z" }, dev_mode: true },
+      usage: { leads: 10, properties: 3, users: 2 },
+    }));
+    mocks.cancelChange = vi.fn().mockResolvedValue({ status: "ACTIVE", plan: starter, dev_mode: true });
+    render(<Subscription />);
+    const panel = await screen.findByRole("region", { name: "Mudança agendada" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Desfazer alteração" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Desfazer alteração" }));
+    await waitFor(() => expect(mocks.cancelChange).toHaveBeenCalled());
+    expect(await screen.findByText(/Alteração cancelada/)).toBeInTheDocument();
+  });
+
+  it("mostra o cartão em uso e explica a troca durante o teste", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "TRIALING", plan: starter, subscription_id: "subs_t", trial_ends_at: new Date(Date.now() + 12 * 86_400_000).toISOString(), payment_method: { kind: "CARD", brand: "VISA", last4: "4242" }, dev_mode: true },
+      usage: { leads: 10, properties: 3, users: 2 },
+    }));
+    render(<Subscription />);
+    const panel = await screen.findByRole("region", { name: "Forma de pagamento" });
+    expect(panel).toHaveTextContent("Cartão de crédito");
+    expect(panel).toHaveTextContent("VISA");
+    expect(panel).toHaveTextContent("final 4242");
+    fireEvent.click(within(panel).getByRole("button", { name: "Trocar cartão" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("não permite substituí-lo em uma assinatura existente");
+    expect(dialog).toHaveTextContent("nada é cobrado agora");
+    expect(mocks.changePaymentMethod).not.toHaveBeenCalled();
+  });
+
+  it("não oferece troca de cartão enquanto o período pago corre", async () => {
+    mocks.get.mockResolvedValue(active(starter, { leads: 10, properties: 3, users: 2 }));
+    render(<Subscription />);
+    const panel = await screen.findByRole("region", { name: "Forma de pagamento" });
+    expect(panel).toHaveTextContent("O cartão pode ser trocado quando o período pago terminar, em 01/01/2027");
+    expect(within(panel).getByRole("button", { name: "Trocar cartão" })).toBeDisabled();
+  });
+
+  it("libera a troca de cartão quando a cobrança falha", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "PAST_DUE", plan: starter, subscription_id: "subs_a", paid_through: "2027-01-01T12:00:00Z", payment_method: { kind: "CARD", brand: "MASTERCARD", last4: "4092" }, dev_mode: true },
+      usage: { leads: 10, properties: 3, users: 2 },
+    }));
+    mocks.changePaymentMethod.mockResolvedValue({ status: "PENDING", plan: starter, checkout: { id: "bill_n", url: "https://app.abacatepay.com/pay/bill_n", plan: starter }, dev_mode: true });
+    render(<Subscription />);
+    const panel = await screen.findByRole("region", { name: "Forma de pagamento" });
+    expect(panel).toHaveTextContent("A última cobrança falhou");
+    fireEvent.click(within(panel).getByRole("button", { name: "Trocar cartão" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Informar novo cartão" }));
+    await waitFor(() => expect(mocks.changePaymentMethod).toHaveBeenCalled());
   });
 
   it("permite voltar a assinar depois de encerrar o teste", async () => {

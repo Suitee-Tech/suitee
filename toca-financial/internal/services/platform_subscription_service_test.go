@@ -96,6 +96,7 @@ type subscriptionProviderFake struct {
 	subscriptions map[string]*ps.RemoteSubscription
 	checkouts     map[string]*ps.RemoteCheckout
 	creates       int
+	changes       int
 	loseCreate    bool
 	dropCreate    bool
 	changeError   bool
@@ -154,6 +155,9 @@ func (p *subscriptionProviderFake) ChangePlan(context.Context, string, string) (
 	if p.changeError {
 		return "", ps.ErrUnavailable
 	}
+	p.mu.Lock()
+	p.changes++
+	p.mu.Unlock()
 	return "subu_test", nil
 }
 func subscriptionFixture() (*PlatformSubscriptionService, *subscriptionMemory, *subscriptionProviderFake) {
@@ -380,6 +384,77 @@ func TestPlatformSubscriptionCancellationReasonsAreRestricted(t *testing.T) {
 	s, _, _ := subscriptionFixture()
 	_, err := s.Cancel(context.Background(), "tenant-a", "porque sim")
 	require.ErrorIs(t, err, ps.ErrInvalidPlan)
+}
+
+func TestPlatformSubscriptionRevertsScheduledChange(t *testing.T) {
+	s, _, p := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	at := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)))
+	scheduled, err := s.Select(ctx, "tenant-a", "pro", "ANNUALLY")
+	require.NoError(t, err)
+	require.Equal(t, "pro", scheduled.PendingChange.Plan.Tier)
+	require.Equal(t, 1, p.changes)
+
+	reverted, err := s.RevertChange(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Nil(t, reverted.PendingChange)
+	require.Equal(t, "starter", reverted.Plan.Tier)
+	// The provider is told to charge the plan in force again.
+	require.Equal(t, 2, p.changes)
+	// Without a scheduled change there is nothing to revert.
+	_, err = s.RevertChange(ctx, "tenant-a")
+	require.ErrorIs(t, err, ps.ErrConflict)
+}
+
+func TestPlatformSubscriptionPaymentMethodRestartsOnANewCard(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	started := time.Date(2026, 1, 17, 12, 0, 0, 0, time.UTC)
+	trialEnd := started.AddDate(0, 0, 15)
+	trial := paidSubscriptionEvent("trial", "subscription.trial_started", x.Checkout.ID, x.Checkout.Plan, started)
+	trial.Data.Subscription.Status = "ACTIVE"
+	trial.Data.PayerInformation.Method = "CARD"
+	trial.Data.PayerInformation.CARD.Number = "4242"
+	trial.Data.PayerInformation.CARD.Brand = "VISA"
+	days := 15
+	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 49700, Status: "ACTIVE", DevMode: true, TrialDays: &days, TrialEndsAt: &trialEnd}
+	require.NoError(t, s.HandleEvent(ctx, trial))
+	state, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, "VISA", state.PaymentMethod.Brand)
+	require.Equal(t, "4242", state.PaymentMethod.Last4)
+
+	// During the trial nothing was charged, so the card can be replaced.
+	restarted, err := s.ChangePaymentMethod(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.True(t, p.cancelled)
+	require.Equal(t, "starter", restarted.Checkout.Plan.Tier)
+	require.Equal(t, "PENDING", restarted.Status)
+	require.Empty(t, restarted.SubscriptionID)
+	require.Nil(t, restarted.PaymentMethod)
+	require.Nil(t, restarted.TrialEndsAt)
+}
+
+func TestPlatformSubscriptionPaymentMethodWaitsForThePaidPeriod(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	// Paid through next month: the period is still running.
+	at := time.Now().UTC().Add(-time.Hour)
+	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)))
+	state, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, "ACTIVE", state.Status)
+	// The card on file already paid for the current period: replacing it now
+	// would charge the customer again before the period ends.
+	_, err = s.ChangePaymentMethod(ctx, "tenant-a")
+	require.ErrorIs(t, err, ps.ErrConflict)
+	after, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, state.SubscriptionID, after.SubscriptionID)
 }
 
 func TestPlatformSubscriptionKeepsLocalCancellationReason(t *testing.T) {

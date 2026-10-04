@@ -419,6 +419,8 @@ func SetupRouter(
 		subscriptions.GET("", platformSubscriptionHandler.Get)
 		subscriptions.POST("/checkout", auth.RequirePermission(permissionProvider, "settings:manage_general"), platformSubscriptionHandler.Select)
 		subscriptions.POST("/cancel", auth.RequirePermission(permissionProvider, "settings:manage_general"), platformSubscriptionHandler.Cancel)
+		subscriptions.POST("/change/cancel", auth.RequirePermission(permissionProvider, "settings:manage_general"), platformSubscriptionHandler.RevertChange)
+		subscriptions.POST("/payment-method", auth.RequirePermission(permissionProvider, "settings:manage_general"), platformSubscriptionHandler.ChangePaymentMethod)
 	}
 
 	securedFast := secured.Group("")
