@@ -116,31 +116,40 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		if x.Checkout == nil || x.Checkout.ExternalID != state.Checkout.ExternalID {
 			return ps.ErrConflict
 		}
-		if x.Checkout.ID != "" {
-			return nil
-		}
-		remote, err := s.Provider.FindCheckout(txCtx, x.Checkout.ExternalID)
-		if errors.Is(err, ps.ErrNotFound) {
-			// The provider never received the operation, or removed the checkout.
-			// Recreating at once could race an in-flight create, so a stale intent
-			// must age out first — the same rule cancellation uses to clear it.
-			if !fresh && time.Since(x.Checkout.CreatedAt) < time.Minute {
-				return fmt.Errorf("%w: checkout em processamento; atualize para recuperar a confirmação", ps.ErrUnavailable)
-			}
-			x.Checkout.ProductID = product
-			remote, err = s.Provider.CreateCheckout(txCtx, *x.Checkout, s.ReturnURL)
-		}
-		if err != nil {
-			return err
-		}
-		if remote.ID == "" || remote.ExternalID != x.Checkout.ExternalID || remote.Amount != plan.AmountCents || remote.DevMode != s.DevMode || !providers.SafeAbacateURL(remote.URL) || len(remote.Items) != 1 || remote.Items[0].Quantity != 1 {
-			return ps.ErrConflict
-		}
-		x.Checkout.ID = remote.ID
-		x.Checkout.URL = remote.URL
-		x.Checkout.ProductID = remote.Items[0].ID
-		return nil
+		return s.createCheckout(txCtx, x, product, plan, fresh)
 	})
+}
+
+// createCheckout materializes the local reference at the provider. Callers hold
+// the tenant lock, so a concurrent retry cannot create a second checkout.
+func (s *PlatformSubscriptionService) createCheckout(txCtx context.Context, x *ps.State, product string, plan ps.Plan, fresh bool) error {
+	if x.Checkout == nil {
+		return ps.ErrConflict
+	}
+	if x.Checkout.ID != "" {
+		return nil
+	}
+	remote, err := s.Provider.FindCheckout(txCtx, x.Checkout.ExternalID)
+	if errors.Is(err, ps.ErrNotFound) {
+		// The provider never received the operation, or removed the checkout.
+		// Recreating at once could race an in-flight create, so a stale intent
+		// must age out first — the same rule cancellation uses to clear it.
+		if !fresh && time.Since(x.Checkout.CreatedAt) < time.Minute {
+			return fmt.Errorf("%w: checkout em processamento; atualize para recuperar a confirmação", ps.ErrUnavailable)
+		}
+		x.Checkout.ProductID = product
+		remote, err = s.Provider.CreateCheckout(txCtx, *x.Checkout, s.ReturnURL)
+	}
+	if err != nil {
+		return err
+	}
+	if remote.ID == "" || remote.ExternalID != x.Checkout.ExternalID || remote.Amount != plan.AmountCents || remote.DevMode != s.DevMode || !providers.SafeAbacateURL(remote.URL) || len(remote.Items) != 1 || remote.Items[0].Quantity != 1 {
+		return ps.ErrConflict
+	}
+	x.Checkout.ID = remote.ID
+	x.Checkout.URL = remote.URL
+	x.Checkout.ProductID = remote.Items[0].ID
+	return nil
 }
 
 // CancellationReasons are the reasons an administrator can record. The
@@ -221,6 +230,28 @@ func (s *PlatformSubscriptionService) ChangePaymentMethod(ctx context.Context, t
 		x.Status = "PENDING"
 		x.DevMode = s.DevMode
 		return nil
+	})
+}
+
+// ChangePaymentMethodAndCheckout restarts the subscription on a new card and
+// hands back a checkout the customer can pay with it.
+func (s *PlatformSubscriptionService) ChangePaymentMethodAndCheckout(ctx context.Context, tenant string) (*ps.State, error) {
+	if _, err := s.ChangePaymentMethod(ctx, tenant); err != nil {
+		return nil, err
+	}
+	state, err := s.Repo.Get(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	if state.Checkout == nil || state.Checkout.Plan.Tier == "" {
+		return nil, ps.ErrConflict
+	}
+	plan := state.Checkout.Plan
+	return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
+		if x.Checkout == nil || x.Checkout.ExternalID != state.Checkout.ExternalID {
+			return ps.ErrConflict
+		}
+		return s.createCheckout(txCtx, x, x.Checkout.ProductID, plan, true)
 	})
 }
 
