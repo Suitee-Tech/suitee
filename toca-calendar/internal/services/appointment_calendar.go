@@ -50,7 +50,16 @@ func (s *AppointmentService) PublicCalendarFile(ctx context.Context, appointment
 	if !ok {
 		return nil, "", ErrCalendarLinkInvalid
 	}
-	return s.CalendarFile(ctx, tenantID, appointmentID)
+	// Sem sessão não há claims no contexto: a leitura do link usa o pool de
+	// serviço e o tenant do próprio token é comparado antes de responder.
+	appt, err := s.repo.GetByIDForLink(ctx, appointmentID)
+	if err != nil {
+		return nil, "", ErrNotFound
+	}
+	if appt == nil || appt.TenantID != tenantID {
+		return nil, "", ErrNotFound
+	}
+	return s.renderCalendar(ctx, appt)
 }
 
 // CalendarURL monta o link assinado que acompanha os eventos de agenda. Vazio

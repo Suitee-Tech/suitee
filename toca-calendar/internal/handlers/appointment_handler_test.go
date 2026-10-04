@@ -74,6 +74,10 @@ func (r *visitHandlerRepo) Create(_ context.Context, a *appointment.Appointment)
 	r.items[a.ID] = &copy
 	return nil
 }
+func (r *visitHandlerRepo) GetByIDForLink(ctx context.Context, id string) (*appointment.Appointment, error) {
+	return r.GetByID(ctx, id)
+}
+
 func (r *visitHandlerRepo) GetByID(_ context.Context, id string) (*appointment.Appointment, error) {
 	r.reads++
 	if r.onRead != nil {
