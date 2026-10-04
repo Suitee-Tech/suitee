@@ -429,7 +429,7 @@ func TestPlatformSubscriptionPaymentMethodRestartsOnANewCard(t *testing.T) {
 	require.Equal(t, "4242", state.PaymentMethod.Last4)
 
 	// During the trial nothing was charged, so the card can be replaced.
-	restarted, err := s.ChangePaymentMethod(ctx, "tenant-a")
+	restarted, err := s.ChangePaymentMethodAndCheckout(ctx, "tenant-a")
 	require.NoError(t, err)
 	require.True(t, p.cancelled)
 	require.Equal(t, "starter", restarted.Checkout.Plan.Tier)
@@ -437,6 +437,9 @@ func TestPlatformSubscriptionPaymentMethodRestartsOnANewCard(t *testing.T) {
 	require.Empty(t, restarted.SubscriptionID)
 	require.Nil(t, restarted.PaymentMethod)
 	require.Nil(t, restarted.TrialEndsAt)
+	// The customer must receive a payable checkout, not just a local reference.
+	require.NotEmpty(t, restarted.Checkout.ID)
+	require.True(t, strings.HasPrefix(restarted.Checkout.URL, "https://app.abacatepay.com/"), restarted.Checkout.URL)
 }
 
 func TestPlatformSubscriptionPaymentMethodWaitsForThePaidPeriod(t *testing.T) {
