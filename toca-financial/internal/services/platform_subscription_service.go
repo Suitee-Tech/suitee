@@ -39,8 +39,12 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		return nil, err
 	}
 	fresh := false
+	// The requested plan is the catalogue offer; the checkout carries the free
+	// period this tenant is actually entitled to.
+	checkoutPlan := plan
 	// Commit the operation reference before contacting the provider, so a lost
 	// response can be recovered by externalId without creating a second checkout.
+	adjusted := false
 	state, err := s.Repo.Update(ctx, tenant, func(_ context.Context, x *ps.State) error {
 		if x.SubscriptionID != "" && (x.Status == "ACTIVE" || x.Status == "TRIALING" || x.Status == "PAST_DUE") {
 			return nil
@@ -57,11 +61,14 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		x.SubscriptionID = ""
 		x.Plan = nil
 		x.PaidThrough = nil
-		x.TrialEndsAt = nil
 		x.LastEventAt = nil
 		x.CancelledAt = nil
 		x.CancellationReason = ""
-		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: plan, ProductID: product, CreatedAt: time.Now().UTC()}
+		// TrialEndsAt stays: whatever is left of a running trial follows the
+		// customer into the new subscription instead of restarting.
+		checkoutPlan = checkoutPlanFor(x, plan, time.Now())
+		adjusted = checkoutPlan.TrialDays != plan.TrialDays
+		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: checkoutPlan, ProductID: product, CreatedAt: time.Now().UTC()}
 		x.Status = "PENDING"
 		x.DevMode = s.DevMode
 		fresh = true
@@ -69,6 +76,23 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 	})
 	if err != nil {
 		return nil, err
+	}
+	if adjusted {
+		// A different free period is a different product at the provider.
+		if state.Checkout != nil {
+			if product, err = s.Provider.EnsureProduct(ctx, state.Checkout.Plan); err != nil {
+				return nil, err
+			}
+			if state, err = s.Repo.Update(ctx, tenant, func(_ context.Context, x *ps.State) error {
+				if x.Checkout == nil || x.Checkout.ID != "" {
+					return nil
+				}
+				x.Checkout.ProductID = product
+				return nil
+			}); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if state.SubscriptionID != "" && (state.Status == "ACTIVE" || state.Status == "TRIALING" || state.Status == "PAST_DUE") {
 		_, reserveErr := s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
@@ -212,7 +236,9 @@ func (s *PlatformSubscriptionService) ChangePaymentMethod(ctx context.Context, t
 				return err
 			}
 		}
-		plan := *x.Plan
+		// The offer is the catalogue plan, but the free period is whatever is
+		// left of the trial this customer already owns.
+		plan := checkoutPlanFor(x, *x.Plan, time.Now())
 		product, err := s.Provider.EnsureProduct(txCtx, plan)
 		if err != nil {
 			return err
@@ -221,7 +247,6 @@ func (s *PlatformSubscriptionService) ChangePaymentMethod(ctx context.Context, t
 		x.PendingChange = nil
 		x.PaymentMethod = nil
 		x.PaidThrough = nil
-		x.TrialEndsAt = nil
 		x.CancelledAt = nil
 		x.CancellationReason = ""
 		x.LastEventAt = nil
@@ -437,6 +462,10 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 			x.Plan = plan
 			x.Status = "TRIALING"
 			x.TrialEndsAt = remote.TrialEndsAt
+			if x.TrialGrantedAt == nil {
+				granted := time.Now().UTC()
+				x.TrialGrantedAt = &granted
+			}
 			x.Checkout = nil
 		case "subscription.cancelled":
 			x.Status = "CANCELLED"
@@ -483,6 +512,42 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 // APPROVED — reading only one of them drops confirmed payments.
 func paidPaymentStatus(status string) bool {
 	return status == "APPROVED" || status == "PAID"
+}
+
+// trialAlreadyGranted reports whether this tenant ever received the free
+// period. A subscription created before this rule existed is treated as
+// already served: existing customers are not new customers.
+func trialAlreadyGranted(x *ps.State) bool {
+	return x.TrialGrantedAt != nil || x.TrialEndsAt != nil || x.SubscriptionID != "" || x.Status == "TRIALING"
+}
+
+// remainingTrialDays preserves what is left of a running trial. Whole days are
+// enough because the provider closes the trial at the end of the last day.
+func remainingTrialDays(until *time.Time, now time.Time) int {
+	if until == nil || !until.After(now) {
+		return 0
+	}
+	days := int(until.Sub(now).Hours() / 24)
+	if days < 1 {
+		return 1
+	}
+	return days
+}
+
+// checkoutPlanFor adjusts the catalogue offer to the free period this tenant
+// still has: the full trial on the very first checkout, whatever is left of a
+// running trial afterwards, and nothing once it was used.
+func checkoutPlanFor(x *ps.State, plan ps.Plan, now time.Time) ps.Plan {
+	offered := plan.TrialDays
+	if offered <= 0 || !trialAlreadyGranted(x) {
+		return plan
+	}
+	remaining := remainingTrialDays(x.TrialEndsAt, now)
+	if remaining > offered {
+		remaining = offered
+	}
+	plan.TrialDays = remaining
+	return plan
 }
 
 // AddDate normalizes Jan 31 into March; clamp to the target month's last day.

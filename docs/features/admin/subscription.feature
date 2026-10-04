@@ -11,15 +11,25 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
     E Starter anual cobra R$ 4.771,20 por ano
     E Pro anual cobra R$ 22.051,20 por ano
     E cada plano pago oferece 15 dias grátis antes da primeira cobrança
+    E o período de teste é concedido uma única vez por imobiliária
     E Enterprise exige proposta comercial
 
   Cenário: Período de teste
+    Dado que ainda não usei o período de teste
     Quando o pagamento é autorizado no checkout
     Então o provedor confirma a assinatura em teste sem cobrar nada
     E a página mostra os dias restantes e a data da primeira cobrança
     E nenhum pagamento é registrado enquanto o teste durar
     E o plano pode ser alterado antes da primeira cobrança
     E a primeira cobrança confirmada ativa a assinatura
+
+  Cenário: Teste não se repete
+    Dado que já usei o período de teste
+    Quando faço um novo checkout, inclusive trocando o cartão
+    Então o novo checkout não concede outros 15 dias
+    E os dias que ainda restam do meu teste continuam valendo
+    E a contratação é cobrada na hora quando não resta nenhum dia
+    E a página diz o que será cobrado em vez de prometer teste grátis
 
   Cenário: Convite para assinar
     Dado que não tenho assinatura
