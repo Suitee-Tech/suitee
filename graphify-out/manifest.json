@@ -2530,8 +2530,8 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/repositories/deal_postgres.go": {
-    "mtime": 1790974313.869077,
-    "ast_hash": "bf8c9123677b380c7ed081952b96a84c",
+    "mtime": 1791129595.127534,
+    "ast_hash": "e194708ea92f953039d1190e09c4f70b",
     "semantic_hash": ""
   },
   "toca-deal/internal/repositories/document_postgres.go": {
@@ -17117,6 +17117,16 @@
   "toka/src/shared/utils/downloadFile.ts": {
     "mtime": 1791081384.8440986,
     "ast_hash": "ecedea61f1e4d9f432f6d52c401aa50e",
+    "semantic_hash": ""
+  },
+  "toca-deal/internal/repositories/broker_visibility.go": {
+    "mtime": 1791129583.0146172,
+    "ast_hash": "80bc30128821d2f3a19c098c99f79085",
+    "semantic_hash": ""
+  },
+  "toca-deal/internal/repositories/broker_visibility_test.go": {
+    "mtime": 1791129583.0217078,
+    "ast_hash": "75af157150443dd2adb580357eae2cf0",
     "semantic_hash": ""
   }
 }

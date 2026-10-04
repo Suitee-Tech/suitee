@@ -190,7 +190,7 @@ func (r *dealPostgresRepository) GetByIDScoped(ctx context.Context, tenantID, id
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
 		FROM deal.deals
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND (metadata->>'broker_id') = $3
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND `+brokerVisibility("metadata", "$3")+`
 	`, id, tenantID, accountID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("deal not found: %w", err)
@@ -201,6 +201,8 @@ func (r *dealPostgresRepository) GetByIDScoped(ctx context.Context, tenantID, id
 }
 
 func (r *dealPostgresRepository) DeleteScoped(ctx context.Context, tenantID, id, accountID string) error {
+	// Excluir é do responsável: a participação dá visibilidade e trabalho no
+	// negócio, não o poder de removê-lo do colega que o cadastrou.
 	_, err := r.db.ExecContext(ctx, `
 		UPDATE deal.deals
 		SET deleted_at = NOW()
@@ -236,12 +238,14 @@ func (r *dealPostgresRepository) Search(ctx context.Context, tenantID string, fi
 	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
 
 	if filter.BrokerScopeID != "" {
-		where = append(where, fmt.Sprintf("(metadata->>'broker_id') = $%d", argN))
+		where = append(where, brokerVisibility("metadata", fmt.Sprintf("$%d", argN)))
 		args = append(args, filter.BrokerScopeID)
 		argN++
 	}
 	if filter.BrokerID != "" {
-		where = append(where, fmt.Sprintf("(metadata->>'broker_id') = $%d", argN))
+		// Filtro "negócios do corretor": mesma noção de carteira da listagem,
+		// senão a tela filtraria por um corretor e esconderia o que ele divide.
+		where = append(where, brokerVisibility("metadata", fmt.Sprintf("$%d", argN)))
 		args = append(args, filter.BrokerID)
 		argN++
 	}
@@ -664,7 +668,7 @@ func (r *dealPostgresRepository) list(ctx context.Context, tenantID string, brok
 	where := "WHERE tenant_id = $1 AND deleted_at IS NULL"
 
 	if brokerID != "" {
-		where += fmt.Sprintf(" AND (metadata->>'broker_id') = $%d", argN)
+		where += " AND " + brokerVisibility("metadata", fmt.Sprintf("$%d", argN))
 		args = append(args, brokerID)
 		argN++
 	}
@@ -710,7 +714,7 @@ func (r *dealPostgresRepository) getStats(ctx context.Context, tenantID string, 
 	argN := 2
 	where := "WHERE tenant_id = $1 AND deleted_at IS NULL"
 	if brokerID != "" {
-		where += fmt.Sprintf(" AND (metadata->>'broker_id') = $%d", argN)
+		where += " AND " + brokerVisibility("metadata", fmt.Sprintf("$%d", argN))
 		args = append(args, brokerID)
 	}
 
