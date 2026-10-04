@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -10,8 +11,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	appctx "github.com/oginoino/toca/pkg/context"
 	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 	"github.com/stretchr/testify/require"
@@ -64,6 +67,51 @@ func TestPlatformSubscriptionWebhookAuthenticationAndRetry(t *testing.T) {
 		})
 	}
 }
+type receiptRepo struct {
+	ps.Repository
+	payment *ps.Payment
+	state   *ps.State
+}
+
+func (r receiptRepo) Payment(context.Context, string, string) (*ps.Payment, error) {
+	return r.payment, nil
+}
+func (r receiptRepo) Get(context.Context, string) (*ps.State, error) { return r.state, nil }
+func (r receiptRepo) TenantIdentity(context.Context, string) (string, string, error) {
+	return "Imobiliária Teste", "12.345.678/0001-90", nil
+}
+
+func TestPlatformSubscriptionReceiptIsATenantDocument(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	plan := &ps.Plan{Tier: "starter", Name: "Starter", Cycle: "MONTHLY", AmountCents: 49700}
+	paid := &ps.Payment{ID: "card_1", SubscriptionID: "subs_1", AmountCents: 49700, PaidAt: time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)}
+	handler := func(repo ps.Repository) *PlatformSubscriptionHandler {
+		return &PlatformSubscriptionHandler{Service: &service.PlatformSubscriptionService{Repo: repo, Enabled: true, DevMode: true}}
+	}
+	r := gin.New()
+	r.GET("/payments/:id/receipt", handler(receiptRepo{
+		payment: paid,
+		state:   &ps.State{Status: "ACTIVE", Plan: plan, PaymentMethod: &ps.PaymentMethod{Kind: "CARD", Brand: "VISA", Last4: "4242"}},
+	}).GetPaymentReceipt)
+	req := httptest.NewRequest(http.MethodGet, "/payments/card_1/receipt", nil)
+	req = req.WithContext(appctx.WithTenantID(req.Context(), "tenant-a"))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, "application/pdf", w.Header().Get("Content-Type"))
+	require.Contains(t, w.Header().Get("Content-Disposition"), "comprovante-2026-10-03.pdf")
+	require.True(t, bytes.HasPrefix(w.Body.Bytes(), []byte("%PDF")), "esperado PDF")
+
+	// A payment that is not this tenant's is reported as missing.
+	missing := gin.New()
+	missing.GET("/payments/:id/receipt", handler(receiptRepo{state: &ps.State{}}).GetPaymentReceipt)
+	req = httptest.NewRequest(http.MethodGet, "/payments/card_de_outro/receipt", nil)
+	req = req.WithContext(appctx.WithTenantID(req.Context(), "tenant-a"))
+	w = httptest.NewRecorder()
+	missing.ServeHTTP(w, req)
+	require.Equal(t, http.StatusNotFound, w.Code)
+}
+
 func TestPlatformSubscriptionHandlersRequireTenantContext(t *testing.T) {
 	h := &PlatformSubscriptionHandler{}
 	r := gin.New()

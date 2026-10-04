@@ -114,6 +114,8 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
 
   Cenário: Dados e falhas visíveis
     Então o consumo considera todos os leads e imóveis não excluídos e membros ativos
-    E o histórico mostra até 100 pagamentos confirmados com comprovantes disponíveis
+    E o histórico mostra até 100 pagamentos confirmados
+    E cada pagamento confirmado tem comprovante em PDF emitido pela plataforma
+    E o comprovante de outra imobiliária não é acessível
     E erros de consulta oferecem atualização
     E a página de beta identifica pagamentos de sandbox

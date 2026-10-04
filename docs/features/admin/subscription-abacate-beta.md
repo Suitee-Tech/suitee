@@ -21,6 +21,7 @@ Beta preserva o comportamento de acesso existente: não bloqueia operações da 
 ## Contrato e fluxo
 
 - `GET /api/v1/platform-subscription`: estado, catálogo, consumo completo, últimos 100 pagamentos e ambiente.
+- `GET /api/v1/platform-subscription/payments/:id/receipt`: comprovante em PDF de um pagamento confirmado, restrito à própria imobiliária (pagamento de outro cliente responde 404).
 - `POST /api/v1/platform-subscription/checkout`: `{ "tier": "starter", "cycle": "MONTHLY" }`; ciclos `MONTHLY` e `ANNUALLY`. Cria checkout ou agenda mudança na assinatura ativa.
 - `POST /api/v1/platform-subscription/change/cancel`: desfaz a alteração agendada, mantendo a cobrança do plano vigente. O provedor substitui a atualização pendente, então não sobra intenção perdida.
 - `POST /api/v1/platform-subscription/payment-method`: inicia a troca de cartão criando uma nova assinatura (ver limitação abaixo).
@@ -31,7 +32,9 @@ Eventos tratados: `subscription.trial_started`, `subscription.completed`, `subsc
 
 A referência local de checkout é confirmada antes da chamada externa. Uma resposta perdida é recuperada pelo `externalId`; outro checkout não é criado automaticamente. A API v2 sinaliza recurso inexistente com HTTP 400 e erro textual (`Billing not found`, `Subscription not found`), não com 404: a ausência é lida do corpo da resposta, senão uma referência só local viraria erro de servidor. Quando o provedor nunca recebeu a operação, uma nova tentativa depois de 1 minuto refaz o checkout com a mesma referência; antes disso a resposta é 503, para não arriscar uma segunda cobrança sobre uma chamada em andamento. Encerrar a intenção pendente continua disponível pelo cancelamento. O estado, a deduplicação dos eventos e o pagamento são confirmados na mesma transação, com lock por imobiliária. Falhas transitórias retornam 503 para permitir reentrega pelo AbacatePay.
 
-Comprovantes são recibos do provedor, não documentos fiscais. Um comprovante fora do host oficial é descartado sem impedir a ativação: o pagamento confirmado prevalece sobre o link de exibição. Cobranças e repasses imobiliários continuam em seu fluxo financeiro existente. Disputas, reembolsos e cobranças por transação não estão incluídos nesta integração de assinatura.
+Comprovantes: o provedor não expõe recibo das cobranças de assinatura (nas cobranças de cartão ele envia `receiptUrl: null`), então o comprovante é emitido pela plataforma, no mesmo padrão do recibo de cobrança do financeiro — cliente, plano, ciclo, valor, data, forma de pagamento e o `id` da cobrança no provedor, com aviso de documento sem valor fiscal e de sandbox quando for o caso. Quando o provedor manda um `receiptUrl` próprio (válido apenas no host oficial), ele aparece no PDF e como link secundário no histórico.
+
+Esses comprovantes são recibos do provedor, não documentos fiscais. Um comprovante fora do host oficial é descartado sem impedir a ativação: o pagamento confirmado prevalece sobre o link de exibição. Cobranças e repasses imobiliários continuam em seu fluxo financeiro existente. Disputas, reembolsos e cobranças por transação não estão incluídos nesta integração de assinatura.
 
 ## Downgrade e forma de pagamento
 

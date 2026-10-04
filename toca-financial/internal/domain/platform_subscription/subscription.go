@@ -134,6 +134,8 @@ type Repository interface {
 	RememberEvent(context.Context, string, string, string) (bool, error)
 	SavePayment(context.Context, string, Payment) error
 	Payments(context.Context, string) ([]Payment, error)
+	Payment(context.Context, string, string) (*Payment, error)
+	TenantIdentity(context.Context, string) (string, string, error)
 }
 type RemoteCheckout struct {
 	ID         string `json:"id"`
