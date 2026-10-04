@@ -232,16 +232,64 @@ describe("Assinatura e pagamento", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Trocar cartão" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("não permite substituí-lo em uma assinatura existente");
-    expect(dialog).toHaveTextContent("nada é cobrado agora");
+    expect(dialog).toHaveTextContent("Nada é cobrado agora");
     expect(mocks.changePaymentMethod).not.toHaveBeenCalled();
   });
 
-  it("não oferece troca de cartão enquanto o período pago corre", async () => {
+  it("permite trocar o cartão durante o período pago, adiando a cobrança", async () => {
     mocks.get.mockResolvedValue(active(starter, { leads: 10, properties: 3, users: 2 }));
     render(<Subscription />);
     const panel = await screen.findByRole("region", { name: "Forma de pagamento" });
-    expect(panel).toHaveTextContent("O cartão pode ser trocado quando o período pago terminar, em 01/01/2027");
+    expect(within(panel).getByRole("button", { name: "Trocar cartão" })).toBeEnabled();
+    expect(panel).toHaveTextContent("Você já pagou até 01/01/2027");
+    expect(panel).toHaveTextContent("a nova assinatura só passa a cobrar quando esse período terminar");
+  });
+
+  it("só bloqueia a troca quando o período pago é longo demais para adiar", async () => {
+    const far = new Date(Date.now() + 200 * 86_400_000).toISOString();
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "ACTIVE", plan: starter, subscription_id: "subs_a", paid_through: far, payment_method: { kind: "CARD", brand: "VISA", last4: "4242" }, dev_mode: true },
+      usage: { leads: 10, properties: 3, users: 2 },
+    }));
+    render(<Subscription />);
+    const panel = await screen.findByRole("region", { name: "Forma de pagamento" });
     expect(within(panel).getByRole("button", { name: "Trocar cartão" })).toBeDisabled();
+    expect(panel).toHaveTextContent("Período pago longo: a troca fica disponível em");
+  });
+
+  it("oferece a troca durante o teste em andamento", async () => {
+    const end = new Date();
+    end.setDate(end.getDate() + 12);
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "TRIALING", plan: starter, subscription_id: "subs_t", trial_ends_at: end.toISOString(), trial_granted_at: "2026-10-03T00:00:00Z", payment_method: { kind: "CARD", brand: "VISA", last4: "4242" }, dev_mode: true },
+      usage: { leads: 10, properties: 3, users: 2 },
+    }));
+    render(<Subscription />);
+    const panel = await screen.findByRole("region", { name: "Forma de pagamento" });
+    const button = within(panel).getByRole("button", { name: "Trocar cartão" });
+    expect(button).toBeEnabled();
+    expect(panel).toHaveTextContent("Nada foi cobrado ainda: o cartão vale para a primeira cobrança");
+    fireEvent.click(button);
+    expect(screen.getByRole("dialog")).toHaveTextContent("Nada é cobrado agora: 12 dias continuam valendo");
+  });
+
+  it("retoma a assinatura cancelada ao trocar o cartão", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "CANCELLED", plan: starter, subscription_id: "subs_a", paid_through: new Date(Date.now() + 10 * 86_400_000).toISOString(), payment_method: { kind: "CARD", brand: "VISA", last4: "4242" }, dev_mode: true },
+      usage: { leads: 10, properties: 3, users: 2 },
+    }));
+    render(<Subscription />);
+    const panel = await screen.findByRole("region", { name: "Forma de pagamento" });
+    expect(within(panel).getByRole("button", { name: "Trocar cartão" })).toBeEnabled();
+    fireEvent.click(within(panel).getByRole("button", { name: "Trocar cartão" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("esta troca também reativa o plano no cartão novo");
+  });
+
+  it("explica onde o cartão é informado antes de existir assinatura", async () => {
+    render(<Subscription />);
+    const panel = await screen.findByRole("region", { name: "Forma de pagamento" });
+    expect(within(panel).queryByRole("button", { name: "Trocar cartão" })).not.toBeInTheDocument();
+    expect(panel).toHaveTextContent("O cartão é informado no checkout, ao contratar um plano.");
   });
 
   it("libera a troca de cartão quando a cobrança falha", async () => {
