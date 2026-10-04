@@ -87,6 +87,18 @@ O comprovante passou a ser emitido pela plataforma, no mesmo padrão do recibo d
 
 Dois defeitos apareceram na primeira emissão e foram corrigidos: o rodapé caía abaixo do limite de quebra de página do gerador, criando uma segunda página vazia, e o documento do cliente saía cru (`74684712000103`). A interface busca o PDF como blob — link direto não levaria o token da sessão — e o clique foi validado no navegador, com a requisição respondendo 200 no log do serviço.
 
+## Alcance da troca de cartão
+
+O fluxo ficava fora de alcance justamente quando o cliente mais precisa dele: o botão era escondido para assinatura cancelada e bloqueado durante um período já pago, e a regra de bloquear existia para não cobrar duas vezes pela mesma janela.
+
+A causa foi resolvida na raiz: o checkout passou a **adiar** a primeira cobrança até o fim do que o cliente já tem — o restante do teste ou o período pago — usando o `trialDays` do produto, que é exatamente o mecanismo que o provedor oferece para isso. Com o adiamento, não há motivo para bloquear.
+
+Validado em beta no cenário do relato (teste em andamento, com a janela vinda de um período já pago de ~31 dias): o painel mostrou o cartão em uso e o botão **habilitado**, o diálogo avisou que nada seria cobrado, a troca criou um checkout novo e, depois do pagamento, a assinatura voltou em teste **até 03/11/2026 — a mesma data de antes**, com o mesmo cartão registrado e **nenhum pagamento novo**. Também foi validado o caminho de voltar a assinar pelo cartão do plano: aceito, com 30 dias adiados e o período pago preservado no estado.
+
+Só resta uma espera, e é técnica: o provedor aceita no máximo 90 dias de adiamento, então um plano anual em andamento informa a data em que a troca passa a valer. Sem assinatura ainda, o painel explica que o cartão é informado no checkout.
+
+Uma nuance de vocabulário: uma janela adiada a partir de um período pago aparece como `TRIALING` na interface, porque é assim que o provedor reporta a assinatura que ainda não cobrou. Ela não é um novo teste grátis — é o tempo que o cliente já pagou.
+
 ## Limite conhecido desta entrega
 
 Um evento perdido por 4xx não volta: a ativação depende do webhook e não há reconciliação ativa consultando o provedor. Com o conflito agora retentável, a janela de recuperação passa a ser a política de reentrega do provedor. Implementar reconciliação sob demanda (consultar assinatura por `externalId` ao atualizar a página) é o próximo passo natural, mas exige decidir como registrar um pagamento sem o `id` de cobrança do evento — por isso não entrou agora.
