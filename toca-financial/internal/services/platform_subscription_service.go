@@ -39,14 +39,24 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		return nil, err
 	}
 	fresh := false
+	// The requested plan is the catalogue offer; the checkout carries the free
+	// period this tenant is actually entitled to.
+	checkoutPlan := plan
 	// Commit the operation reference before contacting the provider, so a lost
 	// response can be recovered by externalId without creating a second checkout.
+	adjusted := false
 	state, err := s.Repo.Update(ctx, tenant, func(_ context.Context, x *ps.State) error {
-		if x.SubscriptionID != "" && (x.Status == "ACTIVE" || x.Status == "PAST_DUE") {
+		if x.SubscriptionID != "" && (x.Status == "ACTIVE" || x.Status == "TRIALING" || x.Status == "PAST_DUE") {
 			return nil
 		}
+		// Returning before the paid period ends is welcome: the checkout defers
+		// the first charge to its end, so the customer never pays twice for the
+		// same days. Only a period too long to defer has to wait.
 		if x.PaidThrough != nil && x.PaidThrough.After(time.Now()) && x.Status == "CANCELLED" {
-			return fmt.Errorf("%w: aguarde o fim do período pago para contratar novamente", ps.ErrConflict)
+			if owed := remainingTrialDays(x.PaidThrough, time.Now()); owed > maxDeferralDays {
+				return fmt.Errorf("%w: faltam %d dias do período já pago; a nova contratação fica disponível em %s", ps.ErrConflict,
+					owed, x.PaidThrough.Format("02/01/2006"))
+			}
 		}
 		if x.Checkout != nil {
 			if x.Checkout.Plan.Tier != tier || x.Checkout.Plan.Cycle != cycle {
@@ -54,13 +64,18 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 			}
 			return nil
 		}
+		// Decide the free period before clearing anything: what the customer
+		// already owns is exactly what this checkout must respect.
+		// PaidThrough and TrialEndsAt also stay, so the days already paid for
+		// keep showing while the new subscription waits to start charging.
+		checkoutPlan = nextCheckoutPlan(x, plan, time.Now())
 		x.SubscriptionID = ""
 		x.Plan = nil
-		x.PaidThrough = nil
 		x.LastEventAt = nil
 		x.CancelledAt = nil
 		x.CancellationReason = ""
-		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: plan, ProductID: product, CreatedAt: time.Now().UTC()}
+		adjusted = checkoutPlan.TrialDays != plan.TrialDays
+		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: checkoutPlan, ProductID: product, CreatedAt: time.Now().UTC()}
 		x.Status = "PENDING"
 		x.DevMode = s.DevMode
 		fresh = true
@@ -69,7 +84,24 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 	if err != nil {
 		return nil, err
 	}
-	if state.SubscriptionID != "" && (state.Status == "ACTIVE" || state.Status == "PAST_DUE") {
+	if adjusted {
+		// A different free period is a different product at the provider.
+		if state.Checkout != nil {
+			if product, err = s.Provider.EnsureProduct(ctx, state.Checkout.Plan); err != nil {
+				return nil, err
+			}
+			if state, err = s.Repo.Update(ctx, tenant, func(_ context.Context, x *ps.State) error {
+				if x.Checkout == nil || x.Checkout.ID != "" {
+					return nil
+				}
+				x.Checkout.ProductID = product
+				return nil
+			}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if state.SubscriptionID != "" && (state.Status == "ACTIVE" || state.Status == "TRIALING" || state.Status == "PAST_DUE") {
 		_, reserveErr := s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 			usage, err := s.Repo.Usage(txCtx, tenant)
 			if err != nil {
@@ -78,10 +110,12 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 			if usage.Leads > plan.Limits.Leads || usage.Properties > plan.Limits.Properties || usage.Users > plan.Limits.Users {
 				return fmt.Errorf("%w: uso acima dos limites do plano", ps.ErrConflict)
 			}
-			if x.Status != "ACTIVE" {
+			if x.Status != "ACTIVE" && x.Status != "TRIALING" {
 				return fmt.Errorf("%w: regularize o pagamento antes de alterar o plano", ps.ErrConflict)
 			}
-			if x.Plan != nil && x.Plan.Tier == tier && x.Plan.Cycle == cycle && x.PendingChange == nil {
+			if x.Plan != nil && x.Plan.Tier == tier && x.Plan.Cycle == cycle {
+				// The requested plan is the one in force: this is the way back
+				// from a scheduled change, not a change onto itself.
 				return nil
 			}
 			x.PendingChange = &ps.Change{Plan: plan, ProductID: product, RequestedAt: time.Now().UTC()}
@@ -92,9 +126,13 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		}
 		return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 			if x.PendingChange == nil {
-				return nil
+				if x.Plan != nil && x.Plan.Tier == tier && x.Plan.Cycle == cycle {
+					// Nothing scheduled and the plan is already the current one.
+					return nil
+				}
+				return ps.ErrConflict
 			}
-			if x.Status != "ACTIVE" || x.PendingChange.Plan.Tier != tier || x.PendingChange.Plan.Cycle != cycle {
+			if (x.Status != "ACTIVE" && x.Status != "TRIALING") || x.PendingChange.Plan.Tier != tier || x.PendingChange.Plan.Cycle != cycle {
 				return ps.ErrConflict
 			}
 			id, err := s.Provider.ChangePlan(txCtx, x.SubscriptionID, product)
@@ -109,35 +147,158 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		if x.Checkout == nil || x.Checkout.ExternalID != state.Checkout.ExternalID {
 			return ps.ErrConflict
 		}
-		if x.Checkout.ID != "" {
-			return nil
+		return s.createCheckout(txCtx, x, product, plan, fresh)
+	})
+}
+
+// createCheckout materializes the local reference at the provider. Callers hold
+// the tenant lock, so a concurrent retry cannot create a second checkout.
+func (s *PlatformSubscriptionService) createCheckout(txCtx context.Context, x *ps.State, product string, plan ps.Plan, fresh bool) error {
+	if x.Checkout == nil {
+		return ps.ErrConflict
+	}
+	if x.Checkout.ID != "" {
+		return nil
+	}
+	remote, err := s.Provider.FindCheckout(txCtx, x.Checkout.ExternalID)
+	if errors.Is(err, ps.ErrNotFound) {
+		// The provider never received the operation, or removed the checkout.
+		// Recreating at once could race an in-flight create, so a stale intent
+		// must age out first — the same rule cancellation uses to clear it.
+		if !fresh && time.Since(x.Checkout.CreatedAt) < time.Minute {
+			return fmt.Errorf("%w: checkout em processamento; atualize para recuperar a confirmação", ps.ErrUnavailable)
 		}
-		remote, err := s.Provider.FindCheckout(txCtx, x.Checkout.ExternalID)
-		if errors.Is(err, ps.ErrNotFound) {
-			// The provider never received the operation, or removed the checkout.
-			// Recreating at once could race an in-flight create, so a stale intent
-			// must age out first — the same rule cancellation uses to clear it.
-			if !fresh && time.Since(x.Checkout.CreatedAt) < time.Minute {
-				return fmt.Errorf("%w: checkout em processamento; atualize para recuperar a confirmação", ps.ErrUnavailable)
-			}
-			x.Checkout.ProductID = product
-			remote, err = s.Provider.CreateCheckout(txCtx, *x.Checkout, s.ReturnURL)
+		x.Checkout.ProductID = product
+		remote, err = s.Provider.CreateCheckout(txCtx, *x.Checkout, s.ReturnURL)
+	}
+	if err != nil {
+		return err
+	}
+	if remote.ID == "" || remote.ExternalID != x.Checkout.ExternalID || remote.Amount != plan.AmountCents || remote.DevMode != s.DevMode || !providers.SafeAbacateURL(remote.URL) || len(remote.Items) != 1 || remote.Items[0].Quantity != 1 {
+		return ps.ErrConflict
+	}
+	x.Checkout.ID = remote.ID
+	x.Checkout.URL = remote.URL
+	x.Checkout.ProductID = remote.Items[0].ID
+	return nil
+}
+
+// CancellationReasons are the reasons an administrator can record. The
+// provider cancels immediately; the reason exists so retention can be measured.
+var CancellationReasons = []string{"requested_by_admin", "too_expensive", "missing_features", "not_using", "switching", "other"}
+
+func ValidCancellationReason(reason string) bool {
+	for _, allowed := range CancellationReasons {
+		if reason == allowed {
+			return true
 		}
+	}
+	return false
+}
+
+// RevertChange removes a scheduled change: the provider replaces the pending
+// update with the plan that is already in force, so the next renewal charges
+// what the customer has today.
+func (s *PlatformSubscriptionService) RevertChange(ctx context.Context, tenant string) (*ps.State, error) {
+	if !s.Enabled || s.Provider == nil {
+		return nil, ps.ErrUnavailable
+	}
+	return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
+		if x.PendingChange == nil {
+			return fmt.Errorf("%w: não há alteração agendada", ps.ErrConflict)
+		}
+		if x.SubscriptionID == "" || x.Plan == nil {
+			return fmt.Errorf("%w: assinatura sem plano vigente", ps.ErrConflict)
+		}
+		product, err := s.Provider.EnsureProduct(txCtx, *x.Plan)
 		if err != nil {
 			return err
 		}
-		if remote.ID == "" || remote.ExternalID != x.Checkout.ExternalID || remote.Amount != plan.AmountCents || remote.DevMode != s.DevMode || !providers.SafeAbacateURL(remote.URL) || len(remote.Items) != 1 || remote.Items[0].Quantity != 1 {
-			return ps.ErrConflict
+		if _, err = s.Provider.ChangePlan(txCtx, x.SubscriptionID, product); err != nil {
+			return err
 		}
-		x.Checkout.ID = remote.ID
-		x.Checkout.URL = remote.URL
-		x.Checkout.ProductID = remote.Items[0].ID
+		x.PendingChange = nil
 		return nil
 	})
 }
-func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant string) (*ps.State, error) {
+
+// ChangePaymentMethod restarts the subscription on a new card. The provider
+// tokenizes the card at checkout and offers no API to replace it, so the only
+// supported path is a new checkout — allowed while no paid period is being
+// consumed, which is also when nothing would be charged twice.
+func (s *PlatformSubscriptionService) ChangePaymentMethod(ctx context.Context, tenant string) (*ps.State, error) {
 	if !s.Enabled || s.Provider == nil {
 		return nil, ps.ErrUnavailable
+	}
+	return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
+		if x.Plan == nil {
+			return fmt.Errorf("%w: contrate um plano antes de cadastrar o cartão", ps.ErrConflict)
+		}
+		// A long period already paid (an annual plan, for instance) cannot be
+		// deferred by the provider, so the change has to wait for it.
+		if owed := remainingTrialDays(x.PaidThrough, time.Now()); owed > maxDeferralDays {
+			return fmt.Errorf("%w: faltam %d dias do período já pago; a troca fica disponível em %s", ps.ErrConflict,
+				owed, x.PaidThrough.Format("02/01/2006"))
+		}
+		if x.SubscriptionID != "" {
+			if err := s.Provider.Cancel(txCtx, x.SubscriptionID); err != nil {
+				return err
+			}
+		}
+		// The offer is the catalogue plan, but the free period is whatever is
+		// left of the trial this customer already owns.
+		plan := nextCheckoutPlan(x, *x.Plan, time.Now())
+		product, err := s.Provider.EnsureProduct(txCtx, plan)
+		if err != nil {
+			return err
+		}
+		x.SubscriptionID = ""
+		x.PendingChange = nil
+		x.PaymentMethod = nil
+		// PaidThrough stays: the customer keeps using what was already paid for
+		// while the new subscription waits to start charging.
+		x.CancelledAt = nil
+		x.CancellationReason = ""
+		x.LastEventAt = nil
+		x.Plan = nil
+		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: plan, ProductID: product, CreatedAt: time.Now().UTC()}
+		x.Status = "PENDING"
+		x.DevMode = s.DevMode
+		return nil
+	})
+}
+
+// ChangePaymentMethodAndCheckout restarts the subscription on a new card and
+// hands back a checkout the customer can pay with it.
+func (s *PlatformSubscriptionService) ChangePaymentMethodAndCheckout(ctx context.Context, tenant string) (*ps.State, error) {
+	if _, err := s.ChangePaymentMethod(ctx, tenant); err != nil {
+		return nil, err
+	}
+	state, err := s.Repo.Get(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	if state.Checkout == nil || state.Checkout.Plan.Tier == "" {
+		return nil, ps.ErrConflict
+	}
+	plan := state.Checkout.Plan
+	return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
+		if x.Checkout == nil || x.Checkout.ExternalID != state.Checkout.ExternalID {
+			return ps.ErrConflict
+		}
+		return s.createCheckout(txCtx, x, x.Checkout.ProductID, plan, true)
+	})
+}
+
+func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant, reason string) (*ps.State, error) {
+	if !s.Enabled || s.Provider == nil {
+		return nil, ps.ErrUnavailable
+	}
+	if reason == "" {
+		reason = "requested_by_admin"
+	}
+	if !ValidCancellationReason(reason) {
+		return nil, ps.ErrInvalidPlan
 	}
 	return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 		if x.Status == "CANCELLED" {
@@ -150,7 +311,7 @@ func (s *PlatformSubscriptionService) Cancel(ctx context.Context, tenant string)
 			now := time.Now().UTC()
 			x.Status = "CANCELLED"
 			x.CancelledAt = &now
-			x.CancellationReason = "requested_by_admin"
+			x.CancellationReason = reason
 			x.LastEventAt = &now
 			x.PendingChange = nil
 			return nil
@@ -188,7 +349,8 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 		return ps.ErrConflict
 	}
 	switch e.Event {
-	case "subscription.completed", "subscription.renewed", "subscription.cancelled", "subscription.payment_failed":
+	case "subscription.completed", "subscription.renewed", "subscription.trial_started",
+		"subscription.cancelled", "subscription.payment_failed":
 	default:
 		return nil
 	}
@@ -224,6 +386,15 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 			x.SubscriptionID = sub.ID
 			plan := x.Checkout.Plan
 			x.Plan = &plan
+		}
+		// The card used at checkout is what renewals will charge; the event is
+		// the only place the provider tells us which one it was.
+		if info := e.Data.PayerInformation; info.Method != "" || info.CARD.Brand != "" || info.CARD.Number != "" {
+			method := &ps.PaymentMethod{Kind: info.Method, Brand: info.CARD.Brand, Last4: info.CARD.Number, UpdatedAt: time.Now().UTC()}
+			if method.Kind == "" {
+				method.Kind = "CARD"
+			}
+			x.PaymentMethod = method
 		}
 		paid := e.Event == "subscription.completed" || e.Event == "subscription.renewed"
 		if paid {
@@ -273,6 +444,39 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 			return nil
 		}
 		switch e.Event {
+		case "subscription.trial_started":
+			// No charge happens at trial start, and the event payload carries
+			// neither the trial length nor its end date — the subscription
+			// record does, so the provider stays the authority on the offer.
+			remote, remoteErr := s.Provider.GetSubscription(txCtx, sub.ID)
+			if remoteErr != nil {
+				return remoteErr
+			}
+			if remote == nil || remote.DevMode != s.DevMode || remote.Status == "CANCELLED" ||
+				remote.TrialEndsAt == nil || remote.TrialEndsAt.IsZero() {
+				return ps.ErrConflict
+			}
+			plan := x.Plan
+			if plan == nil {
+				for _, candidate := range PlatformPlans() {
+					if !candidate.ContactOnly && candidate.AmountCents == sub.Amount && candidate.Cycle == sub.Frequency {
+						matched := candidate
+						plan = &matched
+						break
+					}
+				}
+			}
+			if plan == nil || sub.Amount != plan.AmountCents || sub.Frequency != plan.Cycle || remote.Amount != plan.AmountCents {
+				return ps.ErrConflict
+			}
+			x.Plan = plan
+			x.Status = "TRIALING"
+			x.TrialEndsAt = remote.TrialEndsAt
+			if x.TrialGrantedAt == nil {
+				granted := time.Now().UTC()
+				x.TrialGrantedAt = &granted
+			}
+			x.Checkout = nil
 		case "subscription.cancelled":
 			x.Status = "CANCELLED"
 			x.CancelledAt = sub.CancelledAt
@@ -318,6 +522,56 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 // APPROVED — reading only one of them drops confirmed payments.
 func paidPaymentStatus(status string) bool {
 	return status == "APPROVED" || status == "PAID"
+}
+
+// trialAlreadyGranted reports whether this tenant ever received the free
+// period. A subscription created before this rule existed is treated as
+// already served: existing customers are not new customers.
+func trialAlreadyGranted(x *ps.State) bool {
+	return x.TrialGrantedAt != nil || x.TrialEndsAt != nil || x.SubscriptionID != "" || x.Status == "TRIALING"
+}
+
+// remainingTrialDays preserves what is left of a running trial. Whole days are
+// enough because the provider closes the trial at the end of the last day.
+func remainingTrialDays(until *time.Time, now time.Time) int {
+	if until == nil || !until.After(now) {
+		return 0
+	}
+	days := int(until.Sub(now).Hours() / 24)
+	if days < 1 {
+		return 1
+	}
+	return days
+}
+
+// maxDeferralDays is the longest free period the provider accepts on a product
+// (its `trialDays` range is 1..90). It bounds how long a new subscription can
+// wait before charging when a customer changes the card mid-period.
+const maxDeferralDays = 90
+
+// deferredDays is how long the next subscription must wait before its first
+// charge. A customer keeps what they already own — the rest of a running trial
+// or the period already paid — so nothing is charged twice.
+func deferredDays(x *ps.State, now time.Time) int {
+	days := remainingTrialDays(x.TrialEndsAt, now)
+	if paid := remainingTrialDays(x.PaidThrough, now); paid > days {
+		days = paid
+	}
+	if days > maxDeferralDays {
+		days = maxDeferralDays
+	}
+	return days
+}
+
+// nextCheckoutPlan adjusts the catalogue offer to what this tenant still owns:
+// the full trial on the very first checkout, the deferral above afterwards, and
+// nothing once the free period was used and nothing is paid ahead.
+func nextCheckoutPlan(x *ps.State, plan ps.Plan, now time.Time) ps.Plan {
+	if plan.TrialDays <= 0 || !trialAlreadyGranted(x) {
+		return plan
+	}
+	plan.TrialDays = deferredDays(x, now)
+	return plan
 }
 
 // AddDate normalizes Jan 31 into March; clamp to the target month's last day.

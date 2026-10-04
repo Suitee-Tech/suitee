@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -90,19 +91,36 @@ func (r *subscriptionMemory) SavePayment(ctx context.Context, _ string, p ps.Pay
 	return nil
 }
 func (r *subscriptionMemory) Payments(context.Context, string) ([]ps.Payment, error) { return nil, nil }
+func (r *subscriptionMemory) Payment(_ context.Context, _, id string) (*ps.Payment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.payments {
+		if p.ID == id {
+			copied := p
+			return &copied, nil
+		}
+	}
+	return nil, nil
+}
+func (r *subscriptionMemory) TenantIdentity(context.Context, string) (string, string, error) {
+	return "Imobiliária Teste", "12.345.678/0001-90", nil
+}
 
 type subscriptionProviderFake struct {
-	mu          sync.Mutex
-	checkouts   map[string]*ps.RemoteCheckout
-	creates     int
-	loseCreate  bool
-	dropCreate  bool
-	changeError bool
-	cancelled   bool
+	mu            sync.Mutex
+	subscriptions map[string]*ps.RemoteSubscription
+	checkouts     map[string]*ps.RemoteCheckout
+	creates       int
+	changes       int
+	loseCreate    bool
+	dropCreate    bool
+	changeError   bool
+	cancelled     bool
 }
 
 func (p *subscriptionProviderFake) EnsureProduct(_ context.Context, plan ps.Plan) (string, error) {
-	return "prod_" + plan.Tier + plan.Cycle, nil
+	// The real provider identifies an offer by tier, cycle and free period.
+	return fmt.Sprintf("prod_%s%s_t%d", plan.Tier, plan.Cycle, plan.TrialDays), nil
 }
 func (p *subscriptionProviderFake) FindCheckout(_ context.Context, id string) (*ps.RemoteCheckout, error) {
 	p.mu.Lock()
@@ -132,8 +150,18 @@ func (p *subscriptionProviderFake) CreateCheckout(_ context.Context, c ps.Checko
 	return x, nil
 }
 func (p *subscriptionProviderFake) DeleteCheckout(context.Context, string) error { return nil }
-func (p *subscriptionProviderFake) GetSubscription(context.Context, string) (*ps.RemoteSubscription, error) {
-	return nil, nil
+func (p *subscriptionProviderFake) GetSubscription(_ context.Context, id string) (*ps.RemoteSubscription, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.subscriptions == nil {
+		return nil, ps.ErrNotFound
+	}
+	sub := p.subscriptions[id]
+	if sub == nil {
+		return nil, ps.ErrNotFound
+	}
+	copied := *sub
+	return &copied, nil
 }
 func (p *subscriptionProviderFake) Cancel(context.Context, string) error {
 	p.cancelled = true
@@ -143,11 +171,23 @@ func (p *subscriptionProviderFake) ChangePlan(context.Context, string, string) (
 	if p.changeError {
 		return "", ps.ErrUnavailable
 	}
+	p.mu.Lock()
+	p.changes++
+	p.mu.Unlock()
 	return "subu_test", nil
 }
+
+// subscriptionFixtureProvider returns the provider of an existing fixture.
+func subscriptionFixtureProvider(t *testing.T, s *PlatformSubscriptionService) *subscriptionProviderFake {
+	t.Helper()
+	p, ok := s.Provider.(*subscriptionProviderFake)
+	require.True(t, ok)
+	return p
+}
+
 func subscriptionFixture() (*PlatformSubscriptionService, *subscriptionMemory, *subscriptionProviderFake) {
 	r := newSubscriptionMemory()
-	p := &subscriptionProviderFake{checkouts: map[string]*ps.RemoteCheckout{}}
+	p := &subscriptionProviderFake{checkouts: map[string]*ps.RemoteCheckout{}, subscriptions: map[string]*ps.RemoteSubscription{}}
 	return &PlatformSubscriptionService{Repo: r, Provider: p, Enabled: true, DevMode: true, ReturnURL: "https://app-beta.suitee.com.br/assinatura"}, r, p
 }
 func paidSubscriptionEvent(id, kind, checkout string, plan ps.Plan, at time.Time) ps.Event {
@@ -254,7 +294,7 @@ func TestPlatformSubscriptionPaymentsScheduleCancellationAndReplay(t *testing.T)
 	require.Nil(t, x.PendingChange)
 	require.Len(t, r.payments, 2)
 	// Cancel even if initial webhook is delivered late; a cancelled subscription never reactivates.
-	x, err = s.Cancel(ctx, "tenant-a")
+	x, err = s.Cancel(ctx, "tenant-a", "")
 	require.NoError(t, err)
 	require.True(t, p.cancelled)
 	end := *x.PaidThrough
@@ -303,6 +343,242 @@ func TestPlatformSubscriptionRejectsUnpaidWrongModeAndRollsBack(t *testing.T) {
 		require.Equal(t, "PENDING", r.states["tenant-a"].Status)
 	}
 }
+func TestPlatformSubscriptionTrialActivationUpgradeAndConversion(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, 15, x.Checkout.Plan.TrialDays)
+
+	started := time.Now().UTC().Add(-4 * 24 * time.Hour)
+	// Ten and a half days left: whole days are what the provider accepts.
+	trialEnd := time.Now().UTC().Add(10*24*time.Hour + 12*time.Hour)
+	trial := paidSubscriptionEvent("trial", "subscription.trial_started", x.Checkout.ID, x.Checkout.Plan, started)
+	// The real payload reports ACTIVE and carries no trial dates.
+	trial.Data.Subscription.Status = "ACTIVE"
+	days := 15
+	trial.Data.Subscription.TrialDays = &days
+	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 49700, Status: "ACTIVE", DevMode: true, TrialDays: &days, TrialEndsAt: &trialEnd}
+	require.NoError(t, s.HandleEvent(ctx, trial))
+	state, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, "TRIALING", state.Status)
+	require.Equal(t, trialEnd, *state.TrialEndsAt)
+	require.Nil(t, state.Checkout)
+	require.Nil(t, state.PaidThrough)
+	// The trial charges nothing, so no payment is recorded.
+	require.Empty(t, r.payments)
+	require.Equal(t, "starter", state.Plan.Tier)
+
+	// A trial can still be changed before the first charge.
+	upgraded, err := s.Select(ctx, "tenant-a", "pro", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, "starter", upgraded.Plan.Tier)
+	require.Equal(t, "pro", upgraded.PendingChange.Plan.Tier)
+
+	// The first charge at the end of the trial activates the plan.
+	converted := paidSubscriptionEvent("converted", "subscription.completed", "", *upgraded.Plan, trialEnd)
+	require.NoError(t, s.HandleEvent(ctx, converted))
+	state, _ = r.Get(ctx, "tenant-a")
+	require.Equal(t, "ACTIVE", state.Status)
+	require.NotNil(t, state.PaidThrough)
+	require.Len(t, r.payments, 1)
+}
+
+func TestPlatformSubscriptionTrialRequiresTheProviderRecord(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	trial := paidSubscriptionEvent("trial-bad", "subscription.trial_started", x.Checkout.ID, x.Checkout.Plan, time.Now())
+	trial.Data.Subscription.Status = "ACTIVE"
+	// Without the provider record there is no trial window to trust.
+	require.ErrorIs(t, s.HandleEvent(ctx, trial), ps.ErrNotFound)
+	require.Equal(t, "PENDING", r.states["tenant-a"].Status)
+	// A record without an end date is refused too.
+	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 49700, Status: "ACTIVE", DevMode: true}
+	require.ErrorIs(t, s.HandleEvent(ctx, trial), ps.ErrConflict)
+	require.Equal(t, "PENDING", r.states["tenant-a"].Status)
+}
+
+func TestPlatformSubscriptionCancellationReasonsAreRestricted(t *testing.T) {
+	for _, reason := range CancellationReasons {
+		require.True(t, ValidCancellationReason(reason), reason)
+	}
+	for _, reason := range []string{"", "porque sim", "TOO_EXPENSIVE", "drop table"} {
+		require.False(t, ValidCancellationReason(reason), reason)
+	}
+	s, _, _ := subscriptionFixture()
+	_, err := s.Cancel(context.Background(), "tenant-a", "porque sim")
+	require.ErrorIs(t, err, ps.ErrInvalidPlan)
+}
+
+func TestPlatformSubscriptionRevertsScheduledChange(t *testing.T) {
+	s, _, p := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	at := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)))
+	scheduled, err := s.Select(ctx, "tenant-a", "pro", "ANNUALLY")
+	require.NoError(t, err)
+	require.Equal(t, "pro", scheduled.PendingChange.Plan.Tier)
+	require.Equal(t, 1, p.changes)
+
+	reverted, err := s.RevertChange(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Nil(t, reverted.PendingChange)
+	require.Equal(t, "starter", reverted.Plan.Tier)
+	// The provider is told to charge the plan in force again.
+	require.Equal(t, 2, p.changes)
+	// Without a scheduled change there is nothing to revert.
+	_, err = s.RevertChange(ctx, "tenant-a")
+	require.ErrorIs(t, err, ps.ErrConflict)
+}
+
+func TestPlatformSubscriptionTrialIsGrantedOnce(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	// First checkout ever: the full free period.
+	first, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, 15, first.Checkout.Plan.TrialDays)
+	require.Equal(t, "prod_starterMONTHLY_t15", first.Checkout.ProductID)
+
+	started := time.Now().UTC()
+	// A sliver past the day boundary keeps the remaining count at whole days.
+	trialEnd := started.AddDate(0, 0, 15).Add(time.Minute)
+	trial := paidSubscriptionEvent("trial", "subscription.trial_started", first.Checkout.ID, first.Checkout.Plan, started)
+	trial.Data.Subscription.Status = "ACTIVE"
+	days := 15
+	p := subscriptionFixtureProvider(t, s)
+	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 49700, Status: "ACTIVE", DevMode: true, TrialDays: &days, TrialEndsAt: &trialEnd}
+	require.NoError(t, s.HandleEvent(ctx, trial))
+	state, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, "TRIALING", state.Status)
+	require.NotNil(t, state.TrialGrantedAt)
+
+	// Cancelling and subscribing again must not hand out a second free period.
+	_, err = s.Cancel(ctx, "tenant-a", "other")
+	require.NoError(t, err)
+	again, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, 15, again.Checkout.Plan.TrialDays, "o restante do teste continua valendo")
+	require.Equal(t, "prod_starterMONTHLY_t15", again.Checkout.ProductID)
+
+	// Once the free period is over, the next checkout charges right away.
+	_, err = s.Cancel(ctx, "tenant-a", "other")
+	require.NoError(t, err)
+	state, _ = r.Get(ctx, "tenant-a")
+	past := time.Now().UTC().Add(-time.Hour)
+	state.TrialEndsAt = &past
+	r.states["tenant-a"] = state
+	paid, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Zero(t, paid.Checkout.Plan.TrialDays, "sem teste: a cobrança é imediata")
+	require.Equal(t, "prod_starterMONTHLY_t0", paid.Checkout.ProductID)
+}
+
+func TestPlatformSubscriptionPaymentMethodRestartsOnANewCard(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	started := time.Now().UTC().Add(-4 * 24 * time.Hour)
+	// Ten and a half days left: whole days are what the provider accepts.
+	trialEnd := time.Now().UTC().Add(10*24*time.Hour + 12*time.Hour)
+	trial := paidSubscriptionEvent("trial", "subscription.trial_started", x.Checkout.ID, x.Checkout.Plan, started)
+	trial.Data.Subscription.Status = "ACTIVE"
+	trial.Data.PayerInformation.Method = "CARD"
+	trial.Data.PayerInformation.CARD.Number = "4242"
+	trial.Data.PayerInformation.CARD.Brand = "VISA"
+	days := 15
+	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: 49700, Status: "ACTIVE", DevMode: true, TrialDays: &days, TrialEndsAt: &trialEnd}
+	require.NoError(t, s.HandleEvent(ctx, trial))
+	state, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, "VISA", state.PaymentMethod.Brand)
+	require.Equal(t, "4242", state.PaymentMethod.Last4)
+
+	// During the trial nothing was charged, so the card can be replaced.
+	restarted, err := s.ChangePaymentMethodAndCheckout(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.True(t, p.cancelled)
+	require.Equal(t, "starter", restarted.Checkout.Plan.Tier)
+	require.Equal(t, "PENDING", restarted.Status)
+	require.Empty(t, restarted.SubscriptionID)
+	require.Nil(t, restarted.PaymentMethod)
+	// The free period is not served twice: only what is left follows along.
+	require.Equal(t, trialEnd, *restarted.TrialEndsAt)
+	require.Equal(t, 10, restarted.Checkout.Plan.TrialDays)
+	require.Equal(t, "prod_starterMONTHLY_t10", restarted.Checkout.ProductID)
+	// The customer must receive a payable checkout, not just a local reference.
+	require.NotEmpty(t, restarted.Checkout.ID)
+	require.True(t, strings.HasPrefix(restarted.Checkout.URL, "https://app.abacatepay.com/"), restarted.Checkout.URL)
+}
+
+func TestPlatformSubscriptionPaymentMethodDefersToThePaidPeriod(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	// Paid through next month: the period is still running.
+	at := time.Now().UTC().Add(-time.Hour)
+	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)))
+	state, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, "ACTIVE", state.Status)
+
+	// The card can be replaced while the paid period runs: the new subscription
+	// starts charging when that period ends, instead of charging twice.
+	restarted, err := s.ChangePaymentMethodAndCheckout(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Equal(t, "PENDING", restarted.Status)
+	require.Equal(t, state.PaidThrough.UTC(), restarted.PaidThrough.UTC())
+	require.InDelta(t, remainingTrialDays(state.PaidThrough, time.Now()), restarted.Checkout.Plan.TrialDays, 1)
+	require.GreaterOrEqual(t, restarted.Checkout.Plan.TrialDays, 28)
+	require.NotEmpty(t, restarted.Checkout.URL)
+}
+
+func TestPlatformSubscriptionReturnsBeforeThePaidPeriodEnds(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	at := time.Now().UTC().Add(-time.Hour)
+	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)))
+	_, err = s.Cancel(ctx, "tenant-a", "too_expensive")
+	require.NoError(t, err)
+	cancelled, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, "CANCELLED", cancelled.Status)
+	require.True(t, cancelled.PaidThrough.After(time.Now()))
+
+	// Coming back is allowed: the checkout waits for the paid period to end.
+	back, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, "PENDING", back.Status)
+	require.InDelta(t, remainingTrialDays(cancelled.PaidThrough, time.Now()), back.Checkout.Plan.TrialDays, 1)
+	require.NotEmpty(t, back.Checkout.URL)
+}
+
+func TestPlatformSubscriptionPaymentMethodWaitsOnlyForLongPaidPeriods(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "ANNUALLY")
+	require.NoError(t, err)
+	started := time.Now().UTC()
+	annual := paidSubscriptionEvent("annual", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, started)
+	require.NoError(t, s.HandleEvent(ctx, annual))
+	state, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, "ACTIVE", state.Status)
+	require.Greater(t, remainingTrialDays(state.PaidThrough, time.Now()), 90)
+
+	// The provider cannot defer almost a year, so this change has to wait — and
+	// the customer is told when.
+	_, err = s.ChangePaymentMethod(ctx, "tenant-a")
+	require.ErrorIs(t, err, ps.ErrConflict)
+	require.Contains(t, err.Error(), "a troca fica disponível em")
+	after, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, state.SubscriptionID, after.SubscriptionID)
+}
+
 func TestPlatformSubscriptionKeepsLocalCancellationReason(t *testing.T) {
 	s, r, _ := subscriptionFixture()
 	ctx := context.Background()
@@ -310,7 +586,7 @@ func TestPlatformSubscriptionKeepsLocalCancellationReason(t *testing.T) {
 	require.NoError(t, err)
 	at := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
 	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)))
-	_, err = s.Cancel(ctx, "tenant-a")
+	_, err = s.Cancel(ctx, "tenant-a", "")
 	require.NoError(t, err)
 	require.Equal(t, "requested_by_admin", r.states["tenant-a"].CancellationReason)
 	// The provider's own cancelled event carries no reason; it must not erase
