@@ -60,6 +60,14 @@ A jornada completa também foi feita pela interface, sem chamar a API à mão: o
 
 Dois ajustes vieram dessa leitura: a contagem exibia "16 dias restantes" para um teste de 15 dias (arredondava a fração de 24 horas para cima) e o cancelamento, que leva alguns segundos, não dava sinal de progresso — ninguém deveria interromper uma ação destrutiva no meio por achar que travou.
 
+## Downgrade e forma de pagamento
+
+Os dois fluxos foram validados contra o provedor de sandbox. **Downgrade**: com Pro vigente, o pedido do Starter foi agendado com `subu_` real do provedor, o plano em vigor continuou sendo o maior e a reversão (`POST /change/cancel`) devolveu o estado sem alteração pendente; uma segunda reversão sem nada agendado responde 409. **Forma de pagamento**: a assinatura mostra o cartão em uso (bandeira e final vêm do `payerInformation` do evento de cobrança) e a próxima cobrança; a troca durante o teste criou um checkout novo no provedor, cancelou a assinatura anterior — confirmado depois, porque a leitura do provedor ainda respondia ACTIVE segundos após o cancelamento — e o pagamento no novo cartão reativou o Pro em teste com o cartão registrado.
+
+Um defeito real apareceu nessa validação: a troca de cartão respondia 200 e gravava a referência do checkout, mas não criava o checkout no provedor, então o cliente ficava com uma intenção sem URL de pagamento. A criação do checkout passou a ser um caminho único, compartilhado com o checkout de plano, e o teste da troca exige um checkout pagável.
+
+Sobre o limite do provedor: a AbacatePay tokeniza o cartão no checkout e não expõe API para substituí-lo em uma assinatura existente. A interface declara isso e oferece o caminho que existe (nova assinatura com o novo cartão), indisponível enquanto um período pago está correndo e liberado quando a cobrança falha.
+
 ## Limite conhecido desta entrega
 
 Um evento perdido por 4xx não volta: a ativação depende do webhook e não há reconciliação ativa consultando o provedor. Com o conflito agora retentável, a janela de recuperação passa a ser a política de reentrega do provedor. Implementar reconciliação sob demanda (consultar assinatura por `externalId` ao atualizar a página) é o próximo passo natural, mas exige decidir como registrar um pagamento sem o `id` de cobrança do evento — por isso não entrou agora.
