@@ -318,17 +318,30 @@ describe("Assinatura e pagamento", () => {
     expect(within(screen.getByLabelText("Plano Starter")).getByRole("button", { name: "Começar 15 dias grátis" })).toBeEnabled();
   });
 
-  it("bloqueia novo plano enquanto há período pago a cumprir", async () => {
+  it("permite voltar antes do fim do período pago, sem cobrar duas vezes", async () => {
     mocks.get.mockResolvedValue(snapshot({
-      subscription: { status: "CANCELLED", plan: starter, subscription_id: "subs_t", paid_through: "2027-01-01T12:00:00Z", dev_mode: true },
+      subscription: { status: "CANCELLED", plan: starter, subscription_id: "subs_t", paid_through: new Date(Date.now() + 10 * 86_400_000).toISOString(), dev_mode: true },
       usage: { leads: 10, properties: 3, users: 2 },
     }));
     render(<Subscription />);
     await screen.findByText("Plano Atual: Starter");
-    expect(screen.getByText(/Você mantém o acesso até 01\/01\/2027/)).toBeInTheDocument();
+    expect(screen.getByText(/pode voltar a assinar a qualquer momento/)).toBeInTheDocument();
+    const card = screen.getByLabelText("Plano Starter");
+    expect(within(card).getByRole("button", { name: "Começar 15 dias grátis" })).toBeEnabled();
+    expect(within(card).getByText(/a cobrança da nova assinatura só começa quando ele terminar/)).toBeInTheDocument();
+  });
+
+  it("bloqueia a volta só quando o período pago é longo demais", async () => {
+    const far = new Date(Date.now() + 200 * 86_400_000).toISOString();
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "CANCELLED", plan: starter, subscription_id: "subs_t", paid_through: far, dev_mode: true },
+      usage: { leads: 10, properties: 3, users: 2 },
+    }));
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Starter");
     const card = screen.getByLabelText("Plano Starter");
     expect(within(card).getByRole("button", { name: "Começar 15 dias grátis" })).toBeDisabled();
-    expect(within(card).getByText(/uma nova contratação vale a partir do fim do período pago/)).toBeInTheDocument();
+    expect(within(card).getByText(/Período pago longo: uma nova contratação fica disponível em/)).toBeInTheDocument();
   });
 
   it("celebra a ativação destacando o que o plano libera", async () => {

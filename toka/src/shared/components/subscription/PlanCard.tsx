@@ -39,11 +39,13 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, usage, canManage
   const current = active && entitled;
   const upgrade = !state.plan || plan.limits.leads > state.plan.limits.leads;
   const exceeds = usage.leads > plan.limits.leads || usage.properties > plan.limits.properties || usage.users > plan.limits.users;
-  // An ended subscription only blocks the change while a paid period still
-  // covers it; otherwise the customer can subscribe again right away.
-  const paidPeriod = !!state.paid_through && new Date(state.paid_through).getTime() > Date.now();
-  const ended = state.status === "CANCELLED" && paidPeriod;
-  const blocked = exceeds || state.status === "PAST_DUE" || ended;
+  // Coming back is always welcome: the checkout defers the first charge to the
+  // end of whatever the customer still owns. Only a period too long for the
+  // provider to defer (over 90 days) has to wait.
+  const paidDays = state.paid_through ? Math.max(0, Math.ceil((new Date(state.paid_through).getTime() - Date.now()) / 86_400_000)) : 0;
+  const longPaidPeriod = state.status !== "PAST_DUE" && paidDays > 90;
+  const ended = state.status === "CANCELLED" && paidDays > 0 && !longPaidPeriod;
+  const blocked = exceeds || state.status === "PAST_DUE" || longPaidPeriod;
   const pending = state.pending_change?.plan.tier === plan.tier && state.pending_change?.plan.cycle === plan.cycle;
   const otherCheckout = !!state.checkout && (state.checkout.plan.tier !== plan.tier || state.checkout.plan.cycle !== plan.cycle);
   const saving = plan.cycle === "ANNUALLY" && monthlyPlan ? monthlyPlan.amount_cents * 12 - plan.amount_cents : 0;
@@ -58,7 +60,7 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, usage, canManage
           ? `Começar ${trialDays} dias grátis`
           : "Assinar agora";
 
-  const helper = planHelper({ exceeds, entitled, pending, otherCheckout, ended, state });
+  const helper = planHelper({ exceeds, entitled, pending, otherCheckout, ended, longPaidPeriod, state });
 
   return (
     <article
@@ -125,12 +127,14 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, usage, canManage
   );
 }
 
-function planHelper({ exceeds, entitled, pending, otherCheckout, ended, state }: {
-  exceeds: boolean; entitled: boolean; pending: boolean; otherCheckout: boolean; ended: boolean; state: PlatformSubscription;
+function planHelper({ exceeds, entitled, pending, otherCheckout, ended, longPaidPeriod, state }: {
+  exceeds: boolean; entitled: boolean; pending: boolean; otherCheckout: boolean; ended: boolean; longPaidPeriod: boolean;
+  state: PlatformSubscription;
 }): string | null {
   if (exceeds) return "Seu uso atual passa deste plano. Reduza antes de mudar.";
   if (state.status === "PAST_DUE") return "Regularize o pagamento pendente para mudar de plano.";
-  if (ended) return "A assinatura está encerrada; uma nova contratação vale a partir do fim do período pago.";
+  if (longPaidPeriod) return `Período pago longo: uma nova contratação fica disponível em ${state.paid_through ? new Date(state.paid_through).toLocaleDateString("pt-BR") : "no fim dele"}.`;
+  if (ended) return `Você mantém o acesso até ${state.paid_through ? new Date(state.paid_through).toLocaleDateString("pt-BR") : "o fim do período pago"}; a cobrança da nova assinatura só começa quando ele terminar.`;
   if (otherCheckout) return "Há um checkout em aberto. Continue o pagamento ou encerre para escolher outro plano.";
   if (pending) return "Aplicado automaticamente na próxima renovação.";
   if (entitled) return "Vale a partir da próxima renovação; o plano atual segue até lá.";
