@@ -81,6 +81,15 @@ Realizada com as decisões abaixo; o que ficou fora está registrado no fim.
 - **E-mail:** o botão do arquivo é o convite principal quando existe (`Adicionar ao calendário`), com o portal como link secundário; sem arquivo, o portal segue sendo o botão. Criação com status `Pendente` passou a ter assunto e corpo de "solicitação recebida, aguardando confirmação", sem CTA de calendário. Os gates (opt-out, presença, cooldown, deduplicação) não foram alterados.
 - **Interface:** `AddToCalendarButton` compartilhado decide a elegibilidade e baixa o arquivo como blob autenticado (link direto não levaria o token da sessão), com aviso recuperável quando falha — o compromisso continua na tela.
 
+### Validação em beta (03/10/2026)
+
+Com um compromisso real criado pela API da agenda, 16 verificações passaram: download autenticado (200, `text/calendar`, `attachment` com nome seguro), arquivo em CRLF começando e terminando em `VCALENDAR`, `TZID:America/Sao_Paulo` com `TZOFFSETTO:-0300`, horário civil preservado (`20261007T140000` → `20261007T150000`), sem `ATTENDEE`, sem `DESCRIPTION` e sem `METHOD:REQUEST`; link assinado entregando o arquivo com token válido e recusando token adulterado, de outra imobiliária e vencido (404 em todos); e pedido pendente recusado com 409.
+
+Dois defeitos reais apareceram só aí, os dois invisíveis nos testes locais:
+
+1. **Assinador inerte**: `PUBLIC_API_URL` chegava vazio no container porque a alteração do compose se perdeu antes do commit — nenhum link era emitido e o download assinado respondia 404 para qualquer token. Reaplicado com âncora verificada no bloco do serviço, e o compose agora falha cedo se a URL pública não estiver configurada.
+2. **Leitura sem claims**: o caminho do link respondia 500 mesmo com token válido — sem sessão não há claims de tenant no contexto, e a leitura no pool do app depende delas: a linha existe, mas fica invisível. O link passou a ler pelo pool de serviço, com o tenant da assinatura comparado ao do compromisso antes de responder.
+
 ### Fora desta entrega
 
 - `METHOD:REQUEST`, `ATTENDEE`, RSVP e cancelamento iTIP continuam fora: o arquivo é cópia pontual, sem sincronização depois de importado.
