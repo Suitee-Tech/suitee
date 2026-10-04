@@ -68,6 +68,17 @@ Um defeito real apareceu nessa validação: a troca de cartão respondia 200 e g
 
 Sobre o limite do provedor: a AbacatePay tokeniza o cartão no checkout e não expõe API para substituí-lo em uma assinatura existente. A interface declara isso e oferece o caminho que existe (nova assinatura com o novo cartão), indisponível enquanto um período pago está correndo e liberado quando a cobrança falha.
 
+## Período de teste concedido uma vez
+
+O teste reiniciava a cada checkout: cancelar e voltar a assinar, ou trocar o cartão, criava outra assinatura com 15 dias grátis. O teste passou a ser concedido uma vez por imobiliária (`trial_granted_at`) e cada checkout recebe o que realmente cabe ao cliente.
+
+A janela do teste mora no provedor, então o tempo do tenant de teste foi simulado no próprio registro dele — as regras em questão são sobre como o backend deriva o próximo checkout dessa janela:
+
+- **Preservação**: com 4 dias restantes, a troca de cartão criou um checkout com `trial_days: 4` (não 15), apoiado em um produto criado sob demanda (`suitee-pro-monthly-229700-t4`), e o pagamento deixou a assinatura em teste **até 08/10/2026** — a data original, não 15 dias depois.
+- **Fim do teste**: com a janela encerrada, o novo checkout veio com `trial_days: 0` e o produto `suitee-starter-monthly-49700-t0`, cujo `trialDays` é nulo no provedor: a contratação é cobrada na hora.
+
+A interface deixou de prometer o que não existe: sem teste disponível, o cartão do plano diz "O período de teste já foi usado nesta conta: a cobrança é feita na contratação" e o botão convida a assinar em vez de começar dias grátis. Assinaturas criadas antes da regra são tratadas como já atendidas — cliente existente não é cliente novo.
+
 ## Limite conhecido desta entrega
 
 Um evento perdido por 4xx não volta: a ativação depende do webhook e não há reconciliação ativa consultando o provedor. Com o conflito agora retentável, a janela de recuperação passa a ser a política de reentrega do provedor. Implementar reconciliação sob demanda (consultar assinatura por `externalId` ao atualizar a página) é o próximo passo natural, mas exige decidir como registrar um pagamento sem o `id` de cobrança do evento — por isso não entrou agora.
