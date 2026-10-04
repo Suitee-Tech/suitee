@@ -18,6 +18,7 @@ Esta pasta concentra documentos de planejamento e especificação (RFCs, anális
 - [portal_inconsistents.md](./portal_inconsistents.md)
 - [media-for-property.md](./media-for-property.md)
 - [img-optimizer.md](./img-optimizer.md)
+- [agenda-adicionar-ao-calendario.md](./agenda-adicionar-ao-calendario.md)
 - [rental-charge.md](./rental-charge.md)
 - [rfc-frontend-refactor-toka.md](./rfc-frontend-refactor-toka.md)
 - [compendio-financeiro-gap-analysis.md](./compendio-financeiro-gap-analysis.md)
