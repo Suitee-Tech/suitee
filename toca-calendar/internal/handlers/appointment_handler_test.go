@@ -394,3 +394,64 @@ func TestManagerCannotOpenAnotherBrokersPrivateAppointment(t *testing.T) {
 		}
 	}
 }
+
+func TestCalendarFileRouteServesOnlyEligibleAppointmentsOfTheTenant(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &visitHandlerRepo{items: map[string]*appointment.Appointment{
+		"marked":  {ID: "marked", TenantID: "agency", Title: "Visita", Date: "2099-10-10", Time: "14:00", EndTime: "15:00", Type: appointment.TypeVisita, Status: appointment.StatusConfirmado},
+		"pending": {ID: "pending", TenantID: "agency", Title: "Visita", Date: "2099-10-10", Time: "14:00", EndTime: "15:00", Type: appointment.TypeVisita, Status: appointment.StatusPendente},
+		"other":   {ID: "other", TenantID: "outra", Title: "Visita", Date: "2099-10-10", Time: "14:00", EndTime: "15:00", Type: appointment.TypeVisita, Status: appointment.StatusConfirmado},
+	}}
+	link := services.NewCalendarLink("segredo-de-teste", "https://api.example")
+	h := NewAppointmentHandler(services.NewAppointmentService(repo, nil).WithCalendarLinks(link))
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Request = c.Request.WithContext(pkgcontext.WithTenantID(c.Request.Context(), "agency"))
+		c.Next()
+	})
+	r.GET("/appointments/:id/calendar.ics", h.CalendarFile)
+	r.GET("/public/appointments/:id/calendar.ics", h.PublicCalendarFile)
+
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+
+	ok := get("/appointments/marked/calendar.ics")
+	if ok.Code != http.StatusOK {
+		t.Fatalf("esperado 200, veio %d: %s", ok.Code, ok.Body.String())
+	}
+	if ct := ok.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/calendar") {
+		t.Errorf("content-type: %s", ct)
+	}
+	if cd := ok.Header().Get("Content-Disposition"); !strings.Contains(cd, ".ics") {
+		t.Errorf("content-disposition: %s", cd)
+	}
+	if !strings.Contains(ok.Body.String(), "BEGIN:VCALENDAR") {
+		t.Error("corpo não é um arquivo de calendário")
+	}
+
+	// Pendente não gera arquivo, e compromisso de outra imobiliária não existe
+	// para quem está autenticado aqui.
+	if got := get("/appointments/pending/calendar.ics").Code; got != http.StatusConflict {
+		t.Errorf("pendente: esperado 409, veio %d", got)
+	}
+	if got := get("/appointments/other/calendar.ics").Code; got != http.StatusNotFound {
+		t.Errorf("outro tenant: esperado 404, veio %d", got)
+	}
+
+	// Link assinado: token válido do próprio compromisso funciona; token
+	// adulterado e token de outro compromisso não.
+	url := link.URL("marked", "agency", time.Now().Add(time.Hour))
+	token := url[strings.Index(url, "token=")+len("token="):]
+	if got := get("/public/appointments/marked/calendar.ics?token=" + token).Code; got != http.StatusOK {
+		t.Errorf("token válido: esperado 200, veio %d", got)
+	}
+	if got := get("/public/appointments/marked/calendar.ics?token=adulterado").Code; got != http.StatusNotFound {
+		t.Errorf("token inválido: esperado 404, veio %d", got)
+	}
+	if got := get("/public/appointments/pending/calendar.ics?token=" + token).Code; got != http.StatusConflict {
+		t.Errorf("pendente por link: esperado 409, veio %d", got)
+	}
+}

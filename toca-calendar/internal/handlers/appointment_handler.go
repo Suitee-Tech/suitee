@@ -613,3 +613,59 @@ func (h *AppointmentHandler) InternalDelete(c *gin.Context) {
 	}
 	response.Success(c, "Appointment deleted", nil)
 }
+
+// CalendarFile godoc
+// @Summary      Baixar o compromisso em formato .ics
+// @Description  Devolve o arquivo iCalendar de um compromisso da própria imobiliária. 409 quando o compromisso não gera arquivo (pendente, cancelado, concluído ou passado).
+// @Tags         appointments
+// @Produce      text/calendar
+// @Security     BearerAuth
+// @Param        id path string true "Appointment ID"
+// @Success      200 {file} binary
+// @Failure      403 {object} response.Response
+// @Failure      404 {object} response.Response
+// @Failure      409 {object} response.Response
+// @Router       /appointments/{id}/calendar.ics [get]
+func (h *AppointmentHandler) CalendarFile(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	file, name, err := h.service.CalendarFile(c.Request.Context(), tenantID, c.Param("id"))
+	if err != nil {
+		calendarError(c, err)
+		return
+	}
+	writeCalendarFile(c, name, file)
+}
+
+// PublicCalendarFile atende o link assinado do e-mail: sem sessão, o token
+// carrega o tenant e a validade, e o compromisso é revalidado na leitura.
+func (h *AppointmentHandler) PublicCalendarFile(c *gin.Context) {
+	file, name, err := h.service.PublicCalendarFile(c.Request.Context(), c.Param("id"), c.Query("token"))
+	if err != nil {
+		calendarError(c, err)
+		return
+	}
+	writeCalendarFile(c, name, file)
+}
+
+func writeCalendarFile(c *gin.Context, name string, file []byte) {
+	c.Header("Content-Disposition", `attachment; filename="`+name+`"`)
+	c.Header("Cache-Control", "private, no-store")
+	c.Data(http.StatusOK, "text/calendar; charset=utf-8", file)
+}
+
+// calendarError não distingue link expirado de adulterado: nos dois casos o
+// download simplesmente não existe mais.
+func calendarError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, services.ErrNotFound), errors.Is(err, services.ErrCalendarLinkInvalid):
+		response.NotFound(c, "appointment not found")
+	case errors.Is(err, services.ErrCalendarNotAvailable):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "Este compromisso não gera arquivo de calendário. Só horários marcados, futuros e com término definido podem ser adicionados."})
+	default:
+		response.InternalError(c, err)
+	}
+}
