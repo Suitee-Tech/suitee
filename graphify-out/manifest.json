@@ -1485,13 +1485,13 @@
     "semantic_hash": ""
   },
   "toca-calendar/internal/models/appointment/repository.go": {
-    "mtime": 1790334804.578032,
-    "ast_hash": "0a5203a9df685639f45d555c597a01aa",
+    "mtime": 1791083421.563457,
+    "ast_hash": "c2b3d02f674fa3661605c7f95137ace9",
     "semantic_hash": ""
   },
   "toca-calendar/internal/repositories/appointment_postgres.go": {
-    "mtime": 1790465282.8889782,
-    "ast_hash": "fad0363c9d67e458b38ce45250cab6a8",
+    "mtime": 1791083421.5629888,
+    "ast_hash": "db087cfe157d9d1fcdab758225b45138",
     "semantic_hash": ""
   },
   "toca-calendar/internal/services/appointment_service.go": {
@@ -1500,8 +1500,8 @@
     "semantic_hash": ""
   },
   "toca-calendar/internal/services/appointment_service_test.go": {
-    "mtime": 1789843715.6501477,
-    "ast_hash": "756b0b925861205c1843a0b60dc199b5",
+    "mtime": 1791083467.0433927,
+    "ast_hash": "f11c804f410daa68b065758ab8898621",
     "semantic_hash": ""
   },
   "toca-calendar/migrations/0001_initial_indexes.up.json": {
@@ -8920,8 +8920,8 @@
     "semantic_hash": ""
   },
   "docker-compose.prod.yml": {
-    "mtime": 1791081206.1907916,
-    "ast_hash": "56247de590fea449099d49275871579b",
+    "mtime": 1791083103.4044902,
+    "ast_hash": "9172f2bc448c311729bbd5c157298270",
     "semantic_hash": ""
   },
   "docker-compose.test.yml": {
@@ -8930,8 +8930,8 @@
     "semantic_hash": ""
   },
   "docker-compose.yml": {
-    "mtime": 1791081206.190334,
-    "ast_hash": "ac26805065c87b8eb65a0b566e2394ca",
+    "mtime": 1791083103.404266,
+    "ast_hash": "331375bf67de2c87ffd2ecb067f3395a",
     "semantic_hash": ""
   },
   "docs/ANALISE_DIAGNOSTICO.md": {
@@ -12605,8 +12605,8 @@
     "semantic_hash": ""
   },
   "toca-calendar/internal/handlers/appointment_handler_test.go": {
-    "mtime": 1791081372.6474662,
-    "ast_hash": "371e2599e43fbf0015327b8ef9a7989e",
+    "mtime": 1791083455.1302626,
+    "ast_hash": "dc90b3f2499e453cb092195b1b5e96e3",
     "semantic_hash": ""
   },
   "toca-crm/internal/service/lead_visit_service.go": {
@@ -17055,8 +17055,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/plans/agenda-adicionar-ao-calendario.md": {
-    "mtime": 1791081797.8699706,
-    "ast_hash": "ba81e8b726c47cb4cdd243ce8e86bc70",
+    "mtime": 1791083861.8434691,
+    "ast_hash": "0a53cb2e7f9b80638024089e9668d9aa",
     "semantic_hash": ""
   },
   "pkg/icalendar/icalendar.go": {
@@ -17080,8 +17080,8 @@
     "semantic_hash": ""
   },
   "toca-calendar/internal/services/appointment_calendar.go": {
-    "mtime": 1791082455.5269833,
-    "ast_hash": "d01d34b6ec5c7e70ececfb457439fa9d",
+    "mtime": 1791083430.9885707,
+    "ast_hash": "f8f0b2df51b0ca71d3dea4d53de7d17b",
     "semantic_hash": ""
   },
   "toca-calendar/internal/services/calendar_link.go": {
@@ -17090,8 +17090,8 @@
     "semantic_hash": ""
   },
   "toca-calendar/internal/services/calendar_link_test.go": {
-    "mtime": 1791081351.1313744,
-    "ast_hash": "ebcde4da99e4678526aa81ee5e9fbe36",
+    "mtime": 1791083455.1298351,
+    "ast_hash": "db30ff9732c1c4f3662a3f1231125443",
     "semantic_hash": ""
   },
   "toca-crm/internal/service/lead_visit_calendar.go": {
