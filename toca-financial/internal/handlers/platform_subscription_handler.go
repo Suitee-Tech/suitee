@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -15,6 +16,7 @@ import (
 	appctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
 
@@ -76,13 +78,95 @@ func (h *PlatformSubscriptionHandler) Cancel(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	state, err := h.Service.Cancel(c.Request.Context(), tenant)
+	// The reason is optional: the confirmation flow may send one, and an empty
+	// body keeps the previous behaviour.
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if c.Request.ContentLength > 0 && c.ShouldBindJSON(&req) != nil {
+		response.ValidationError(c, "Motivo de cancelamento inválido")
+		return
+	}
+	if req.Reason != "" && !service.ValidCancellationReason(req.Reason) {
+		response.ValidationError(c, "Motivo de cancelamento não reconhecido")
+		return
+	}
+	state, err := h.Service.Cancel(c.Request.Context(), tenant, req.Reason)
 	if err != nil {
 		subscriptionError(c, err)
 		return
 	}
 	response.Success(c, "Renovação cancelada", state)
 }
+func (h *PlatformSubscriptionHandler) RevertChange(c *gin.Context) {
+	tenant, err := appctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	state, err := h.Service.RevertChange(c.Request.Context(), tenant)
+	if err != nil {
+		subscriptionError(c, err)
+		return
+	}
+	response.Success(c, "Alteração agendada cancelada", state)
+}
+
+func (h *PlatformSubscriptionHandler) ChangePaymentMethod(c *gin.Context) {
+	tenant, err := appctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	state, err := h.Service.ChangePaymentMethodAndCheckout(c.Request.Context(), tenant)
+	if err != nil {
+		subscriptionError(c, err)
+		return
+	}
+	response.Success(c, "Novo checkout para trocar o cartão", state)
+}
+
+// GetPaymentReceipt issues the receipt for one confirmed plan payment.
+func (h *PlatformSubscriptionHandler) GetPaymentReceipt(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenant, err := appctx.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	payment, err := h.Service.Repo.Payment(ctx, tenant, c.Param("id"))
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	// Another customer's payment is indistinguishable from a missing one.
+	if payment == nil {
+		response.NotFound(c, "payment not found")
+		return
+	}
+	state, err := h.Service.Repo.Get(ctx, tenant)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	name, document, _ := h.Service.Repo.TenantIdentity(ctx, tenant)
+	receipt := payment.ReceiptURL
+	if receipt != "" && !providers.SafeAbacateURL(receipt) {
+		receipt = ""
+	}
+	pdf, err := service.RenderPlatformSubscriptionReceiptPDF(service.PlatformSubscriptionReceiptContext{
+		Payment: *payment, Plan: state.Plan, SubscriptionID: payment.SubscriptionID,
+		PaymentMethod: state.PaymentMethod, TenantName: name, TenantDocument: document,
+		ProviderReceiptURL: receipt, Sandbox: h.Service.DevMode,
+	})
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("inline; filename=\"comprovante-%s.pdf\"", payment.PaidAt.Format("2006-01-02")))
+	c.Data(http.StatusOK, "application/pdf", pdf)
+}
+
 func subscriptionError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ps.ErrInvalidPlan):

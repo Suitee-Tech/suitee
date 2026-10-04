@@ -117,7 +117,7 @@ func TestPlatformSubscriptionPostgresCheckoutPaymentAndRLS(t *testing.T) {
 	payments, err := repo.Payments(requestCtx, tenant)
 	require.NoError(t, err)
 	require.Len(t, payments, 1)
-	cancelled, err := svc.Cancel(requestCtx, tenant)
+	cancelled, err := svc.Cancel(requestCtx, tenant, "too_expensive")
 	require.NoError(t, err)
 	require.Equal(t, "CANCELLED", cancelled.Status)
 	require.Equal(t, *x.PaidThrough, *cancelled.PaidThrough)

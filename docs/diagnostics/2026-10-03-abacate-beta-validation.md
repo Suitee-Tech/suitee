@@ -44,6 +44,61 @@ A jornada paga em beta ativou a assinatura pelo webhook real e registrou o pagam
 
 Agora a resposta do cancelamento é a confirmação primária, e a releitura serve apenas de fallback; os testes cobrem leitura defasada, cancelamento realmente ineficaz e assinatura de produção em cliente de sandbox. O motivo local (`requested_by_admin`) também deixa de ser apagado pelo evento do provedor, que vem sem motivo.
 
+## Quarto achado: o evento de teste não traz o período
+
+O primeiro teste grátis em beta não ativou: o webhook respondeu 503 (retentável, pela correção anterior) e o estado ficou pendente. O corpo real de `subscription.trial_started`, capturado em um webhook temporário, mostra duas divergências em relação à documentação: `data.subscription.status` chega como `ACTIVE` (não `TRIALING`) e o payload **não** traz `trialDays` nem `trialEndsAt` — apenas um pagamento de `amount: 0`.
+
+O registro da assinatura, esse sim, responde com `trialDays: 15` e `trialEndsAt` na API de consulta. A ativação do teste passou a exigir esse registro: lê a janela do provedor em vez de confiar no evento, confere ambiente, valor e ciclo, e não registra pagamento (a cobrança do teste é zero). Um payload sem janela de teste é recusado, e o teste cobre evento sem registro, registro sem data e conversão pela primeira cobrança.
+
+## Teste grátis e cancelamento em beta
+
+Depois das correções, a jornada foi executada de novo com um checkout novo pago por cartão de teste: **17 verificações, zero falhas**. O webhook autenticado ativou a assinatura em `TRIALING` com término em 18/10/2026, o plano contratado, nenhum pagamento registrado para ela, upgrade para Pro agendado com `subu_` real do provedor sem alterar o plano vigente, cancelamento aceito dentro do teste com motivo `missing_features` gravado no banco, e motivo fora da lista recusado com 400.
+
+A interface foi percorrida no navegador com a sessão do administrador: o destaque de boas-vindas aparece ao voltar do pagamento com os recursos liberados, o aviso de teste mostra os dias restantes e a data da primeira cobrança, o cartão do plano ativo fica marcado, o Pro aparece como mais popular, o incentivo de upgrade surge a 100% de uso de usuários, e o fluxo de cancelamento abre com as consequências, o motivo e o botão específico do teste.
+
+A jornada completa também foi feita pela interface, sem chamar a API à mão: o convite "Começar 15 dias grátis" do plano levou ao checkout hospedado, o pagamento com cartão de teste voltou para a página e o destaque de boas-vindas apareceu com o teste de 15 dias e a data da primeira cobrança. Antes disso, o estado cancelado foi conferido: depois de encerrar o teste, a página mostrava o plano sem indicação de cancelamento e mantinha os botões bloqueados, impedindo voltar a assinar pela interface. O cartão passou a exibir o estado real e a liberar a contratação quando não há período pago a cumprir.
+
+Dois ajustes vieram dessa leitura: a contagem exibia "16 dias restantes" para um teste de 15 dias (arredondava a fração de 24 horas para cima) e o cancelamento, que leva alguns segundos, não dava sinal de progresso — ninguém deveria interromper uma ação destrutiva no meio por achar que travou.
+
+## Downgrade e forma de pagamento
+
+Os dois fluxos foram validados contra o provedor de sandbox. **Downgrade**: com Pro vigente, o pedido do Starter foi agendado com `subu_` real do provedor, o plano em vigor continuou sendo o maior e a reversão (`POST /change/cancel`) devolveu o estado sem alteração pendente; uma segunda reversão sem nada agendado responde 409. **Forma de pagamento**: a assinatura mostra o cartão em uso (bandeira e final vêm do `payerInformation` do evento de cobrança) e a próxima cobrança; a troca durante o teste criou um checkout novo no provedor, cancelou a assinatura anterior — confirmado depois, porque a leitura do provedor ainda respondia ACTIVE segundos após o cancelamento — e o pagamento no novo cartão reativou o Pro em teste com o cartão registrado.
+
+Um defeito real apareceu nessa validação: a troca de cartão respondia 200 e gravava a referência do checkout, mas não criava o checkout no provedor, então o cliente ficava com uma intenção sem URL de pagamento. A criação do checkout passou a ser um caminho único, compartilhado com o checkout de plano, e o teste da troca exige um checkout pagável.
+
+Sobre o limite do provedor: a AbacatePay tokeniza o cartão no checkout e não expõe API para substituí-lo em uma assinatura existente. A interface declara isso e oferece o caminho que existe (nova assinatura com o novo cartão), indisponível enquanto um período pago está correndo e liberado quando a cobrança falha.
+
+## Período de teste concedido uma vez
+
+O teste reiniciava a cada checkout: cancelar e voltar a assinar, ou trocar o cartão, criava outra assinatura com 15 dias grátis. O teste passou a ser concedido uma vez por imobiliária (`trial_granted_at`) e cada checkout recebe o que realmente cabe ao cliente.
+
+A janela do teste mora no provedor, então o tempo do tenant de teste foi simulado no próprio registro dele — as regras em questão são sobre como o backend deriva o próximo checkout dessa janela:
+
+- **Preservação**: com 4 dias restantes, a troca de cartão criou um checkout com `trial_days: 4` (não 15), apoiado em um produto criado sob demanda (`suitee-pro-monthly-229700-t4`), e o pagamento deixou a assinatura em teste **até 08/10/2026** — a data original, não 15 dias depois.
+- **Fim do teste**: com a janela encerrada, o novo checkout veio com `trial_days: 0` e o produto `suitee-starter-monthly-49700-t0`, cujo `trialDays` é nulo no provedor: a contratação é cobrada na hora.
+
+A interface deixou de prometer o que não existe: sem teste disponível, o cartão do plano diz "O período de teste já foi usado nesta conta: a cobrança é feita na contratação" e o botão convida a assinar em vez de começar dias grátis. Assinaturas criadas antes da regra são tratadas como já atendidas — cliente existente não é cliente novo.
+
+## Comprovante de pagamento
+
+O histórico mostrava "Indisponível" em todos os pagamentos porque o provedor não expõe recibo das cobranças de assinatura: nas cobranças de cartão ele envia `receiptUrl: null`, tanto no pagamento quanto no checkout — diferente do que faz em outras operações dele (só saques têm `receiptUrl` documentado).
+
+O comprovante passou a ser emitido pela plataforma, no mesmo padrão do recibo de cobrança do financeiro, e validado em beta com pagamentos reais de sandbox: PDF de **uma página**, com cliente e CPF/CNPJ formatado, plano e ciclo, valor, data, forma de pagamento (bandeira e final vindos do `payerInformation` do evento) e o id da cobrança no provedor, além do aviso de documento sem valor fiscal e de sandbox. Pagamento de outra imobiliária responde 404, como se não existisse.
+
+Dois defeitos apareceram na primeira emissão e foram corrigidos: o rodapé caía abaixo do limite de quebra de página do gerador, criando uma segunda página vazia, e o documento do cliente saía cru (`74684712000103`). A interface busca o PDF como blob — link direto não levaria o token da sessão — e o clique foi validado no navegador, com a requisição respondendo 200 no log do serviço.
+
+## Alcance da troca de cartão
+
+O fluxo ficava fora de alcance justamente quando o cliente mais precisa dele: o botão era escondido para assinatura cancelada e bloqueado durante um período já pago, e a regra de bloquear existia para não cobrar duas vezes pela mesma janela.
+
+A causa foi resolvida na raiz: o checkout passou a **adiar** a primeira cobrança até o fim do que o cliente já tem — o restante do teste ou o período pago — usando o `trialDays` do produto, que é exatamente o mecanismo que o provedor oferece para isso. Com o adiamento, não há motivo para bloquear.
+
+Validado em beta no cenário do relato (teste em andamento, com a janela vinda de um período já pago de ~31 dias): o painel mostrou o cartão em uso e o botão **habilitado**, o diálogo avisou que nada seria cobrado, a troca criou um checkout novo e, depois do pagamento, a assinatura voltou em teste **até 03/11/2026 — a mesma data de antes**, com o mesmo cartão registrado e **nenhum pagamento novo**. Também foi validado o caminho de voltar a assinar pelo cartão do plano: aceito, com 30 dias adiados e o período pago preservado no estado.
+
+Só resta uma espera, e é técnica: o provedor aceita no máximo 90 dias de adiamento, então um plano anual em andamento informa a data em que a troca passa a valer. Sem assinatura ainda, o painel explica que o cartão é informado no checkout.
+
+Uma nuance de vocabulário: uma janela adiada a partir de um período pago aparece como `TRIALING` na interface, porque é assim que o provedor reporta a assinatura que ainda não cobrou. Ela não é um novo teste grátis — é o tempo que o cliente já pagou.
+
 ## Limite conhecido desta entrega
 
 Um evento perdido por 4xx não volta: a ativação depende do webhook e não há reconciliação ativa consultando o provedor. Com o conflito agora retentável, a janela de recuperação passa a ser a política de reentrega do provedor. Implementar reconciliação sob demanda (consultar assinatura por `externalId` ao atualizar a página) é o próximo passo natural, mas exige decidir como registrar um pagamento sem o `id` de cobrança do evento — por isso não entrou agora.

@@ -1,16 +1,53 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, CreditCard, Crown, ExternalLink, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, ArrowUpRight, Check, CreditCard, Crown, ExternalLink, PartyPopper, RefreshCw, Sparkles } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { usePermission } from "../permissions/usePermission";
 import { useConfirmAction } from "../hooks/useConfirmAction";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Progress } from "../ui/progress";
+import { PlanCard, money, planPeriod } from "../components/subscription/PlanCard";
+import { CancelSubscriptionDialog } from "../components/subscription/CancelSubscriptionDialog";
+import { ChangePlanDialog } from "../components/subscription/ChangePlanDialog";
+import { PaymentMethodPanel } from "../components/subscription/PaymentMethodPanel";
 import { platformSubscriptionService, safeSubscriptionURL, type PlatformPlan, type SubscriptionCycle, type SubscriptionSnapshot } from "../services/platformSubscription.service";
 
-const money = (cents: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
 const date = (value: string) => new Date(value).toLocaleDateString("pt-BR");
+const monthlyCents = (plan: PlatformPlan) => (plan.cycle === "ANNUALLY" ? plan.amount_cents / 12 : plan.amount_cents);
+/** Whole calendar days until a date, never negative. */
+const remainingDays = (until: string) => {
+  const end = new Date(until);
+  const target = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((target - today.getTime()) / 86_400_000));
+};
+// Calendar days, not a fraction of 24h: a trial that ends on the 18th and
+// starts today is "15 days", not "16".
+const days = (value: string) => {
+  const end = new Date(value);
+  const target = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((target - today.getTime()) / 86_400_000));
+};
 const statusLabel: Record<string, string> = {
-  NONE: "Sem assinatura", PENDING: "Aguardando pagamento", ACTIVE: "Ativa",
-  PAST_DUE: "Pagamento pendente", CANCELLED: "Renovação cancelada", EXPIRED: "Período encerrado",
+  NONE: "Sem assinatura", PENDING: "Aguardando pagamento", ACTIVE: "Assinatura ativa",
+  TRIALING: "Período de teste", PAST_DUE: "Pagamento pendente", CANCELLED: "Renovação cancelada", EXPIRED: "Período encerrado",
+};
+const statusVariant: Record<string, "success" | "info" | "critical" | "pending" | "neutral"> = {
+  ACTIVE: "success", TRIALING: "info", PAST_DUE: "critical", PENDING: "pending", CANCELLED: "neutral", EXPIRED: "neutral",
+};
+
+/** The payment provider sends the customer back with this flag. */
+const paymentReturned = () => {
+  if (typeof window === "undefined") return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("payment") !== "returned") return false;
+  params.delete("payment");
+  const query = params.toString();
+  window.history.replaceState({}, "", window.location.pathname + (query ? `?${query}` : ""));
+  return true;
 };
 
 export function Subscription() {
@@ -23,6 +60,10 @@ export function Subscription() {
   const [busy, setBusy] = useState(false);
   const [cycle, setCycle] = useState<SubscriptionCycle>("MONTHLY");
   const [notice, setNotice] = useState<string | null>(null);
+  const [celebrate, setCelebrate] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [downgrade, setDowngrade] = useState<PlatformPlan | null>(null);
+  const [methodOpen, setMethodOpen] = useState(false);
   const generation = useRef(0);
   const activeTenant = useRef(tenant);
   activeTenant.current = tenant;
@@ -33,7 +74,8 @@ export function Subscription() {
     try {
       const result = await platformSubscriptionService.get();
       if (request !== generation.current) return;
-      setSnapshot(result); setError(null);
+      setSnapshot(result);
+      setError(null);
     } catch {
       if (request === generation.current) setError("Não foi possível consultar a assinatura. Tente novamente.");
     } finally { if (request === generation.current) setLoading(false); }
@@ -41,6 +83,7 @@ export function Subscription() {
   const invalidate = useCallback(() => { generation.current++; }, []);
   useEffect(() => {
     setSnapshot(null); setError(null); setNotice(null); setLoading(true);
+    if (paymentReturned()) setCelebrate(true);
     void load();
     return invalidate;
   }, [tenant, load, invalidate]);
@@ -62,100 +105,401 @@ export function Subscription() {
       if (activeTenant.current !== operationTenant) return;
       const checkoutURL = safeSubscriptionURL(result.checkout?.url);
       if (checkoutURL) { window.location.assign(checkoutURL); return; }
-      setNotice(result.pending_change ? "Alteração agendada. O novo plano será aplicado na próxima renovação." : "Plano atualizado.");
+      setNotice(result.pending_change ? `Alteração agendada para ${result.pending_change.plan.name}. O novo plano entra na próxima renovação.` : "Plano atualizado.");
       await load();
     } catch {
       if (activeTenant.current === operationTenant) setError("Não foi possível confirmar a operação. Atualize a assinatura para recuperar um checkout pendente antes de tentar novamente.");
       throw new Error("Falha ao confirmar a assinatura");
     } finally { setBusy(false); }
   }
-  async function cancel() {
+  async function cancel(reason: string) {
     const operationTenant = tenant;
     if (activeTenant.current !== operationTenant) throw new Error("A imobiliária ativa mudou. Confirme o cancelamento novamente.");
     setBusy(true);
     try {
-      await platformSubscriptionService.cancel();
-      if (activeTenant.current === operationTenant) { setNotice("Cancelamento confirmado."); await load(); }
+      await platformSubscriptionService.cancel(reason);
+      if (activeTenant.current === operationTenant) {
+        setCancelOpen(false);
+        setNotice("Cancelamento confirmado. Nenhuma cobrança nova será feita.");
+        await load();
+      }
     } finally { setBusy(false); }
   }
 
+  const changeMethod = useCallback(async () => {
+    const operationTenant = tenant;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      const result = await platformSubscriptionService.changePaymentMethod();
+      if (activeTenant.current !== operationTenant) return;
+      const checkoutURL = safeSubscriptionURL(result.checkout?.url);
+      if (checkoutURL) { window.location.assign(checkoutURL); return; }
+      setMethodOpen(false);
+      setNotice("Checkout criado para cadastrar o novo cartão. Atualize para continuar.");
+      await load();
+    } catch {
+      if (activeTenant.current === operationTenant) setError("Não foi possível preparar a troca de cartão. Atualize a assinatura e tente novamente.");
+      throw new Error("Falha ao trocar o cartão");
+    } finally { setBusy(false); }
+  }, [tenant, load]);
+  const openReceipt = useCallback(async (paymentId: string) => {
+    setError(null);
+    try {
+      const blob = await platformSubscriptionService.receipt(paymentId);
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+      // Revoke later: the new tab needs the URL alive while it loads.
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setError("Não foi possível emitir o comprovante deste pagamento. Tente novamente.");
+    }
+  }, []);
+  const revertChange = useCallback(async () => {
+    const operationTenant = tenant;
+    setBusy(true); setError(null); setNotice(null);
+    try {
+      await platformSubscriptionService.cancelChange();
+      if (activeTenant.current !== operationTenant) return;
+      setNotice("Alteração cancelada. A próxima renovação cobra o plano atual.");
+      await load();
+    } catch {
+      if (activeTenant.current === operationTenant) setError("Não foi possível cancelar a alteração agendada. Atualize e tente novamente.");
+      throw new Error("Falha ao cancelar a alteração");
+    } finally { setBusy(false); }
+  }, [tenant, load]);
+
   const state = snapshot?.subscription;
-  const paidPeriod = state?.paid_through && new Date(state.paid_through).getTime() > Date.now();
+  const plan = state?.plan;
+  const entitled = state?.status === "ACTIVE" || state?.status === "TRIALING";
+  const paidPeriod = !!state?.paid_through && new Date(state.paid_through).getTime() > Date.now();
   const checkoutURL = safeSubscriptionURL(state?.checkout?.url);
-  const plans = snapshot?.plans.filter(p => p.cycle === cycle || p.contact_only) ?? [];
+  const plans = useMemo(() => (snapshot?.plans ?? []).filter(p => p.cycle === cycle || p.contact_only), [snapshot?.plans, cycle]);
+  const monthlyOf = useCallback((tier: string) => snapshot?.plans.find(p => p.tier === tier && p.cycle === "MONTHLY"), [snapshot?.plans]);
+
+  // Growth path: the next tier up is the one worth showing.
+  const upgradePlan = useMemo(() => {
+    if (!snapshot) return undefined;
+    const currentLeads = plan?.limits.leads ?? 0;
+    return snapshot.plans
+      .filter(p => p.cycle === "MONTHLY" && !p.contact_only && p.limits.leads > currentLeads)
+      .sort((a, b) => a.limits.leads - b.limits.leads)[0];
+  }, [snapshot, plan]);
+  const recommended = useMemo(() => {
+    if (!snapshot) return undefined;
+    const monthly = snapshot.plans.filter(p => p.cycle === "MONTHLY" && !p.contact_only);
+    if (upgradePlan) return monthly.find(p => p.tier === upgradePlan.tier);
+    return monthly.find(p => p.tier === "pro") ?? monthly[0];
+  }, [snapshot, upgradePlan]);
+
+  // Retention: a cheaper plan that still fits what the customer already uses.
+  const retentionPlan = useMemo(() => {
+    if (!snapshot || !plan) return undefined;
+    return snapshot.plans
+      .filter(p => p.cycle === plan.cycle && !p.contact_only && p.amount_cents < plan.amount_cents
+        && snapshot.usage.leads <= p.limits.leads && snapshot.usage.properties <= p.limits.properties && snapshot.usage.users <= p.limits.users)
+      .sort((a, b) => b.amount_cents - a.amount_cents)[0];
+  }, [snapshot, plan]);
+
+  const pressure = useMemo(() => {
+    if (!snapshot || !plan) return null;
+    const rows = [
+      { key: "leads", label: "Leads cadastrados", used: snapshot.usage.leads, limit: plan.limits.leads },
+      { key: "imoveis", label: "Imóveis cadastrados", used: snapshot.usage.properties, limit: plan.limits.properties },
+      { key: "usuarios", label: "Usuários da equipe", used: snapshot.usage.users, limit: plan.limits.users },
+    ];
+    const tightest = rows.reduce((worst, row) => (row.limit > 0 && row.used / row.limit > worst.ratio ? { ratio: row.used / row.limit, row } : worst), { ratio: 0, row: rows[0] });
+    return { rows, tightest };
+  }, [snapshot, plan]);
+
+  const showCelebration = celebrate && entitled && !!plan;
+  const trialDays = state?.trial_ends_at ? days(state.trial_ends_at) : 0;
+  // The free period is granted once: after that the checkout charges right away.
+  const trialGranted = !!state?.trial_granted_at;
+  const checkoutTrialDays = !trialGranted ? 15 : state?.trial_ends_at ? remainingDays(state.trial_ends_at) : 0;
+  const changePlanCopy = checkoutTrialDays > 0
+    ? `Nada é cobrado agora: ${checkoutTrialDays} ${checkoutTrialDays === 1 ? "dia continua valendo" : "dias continuam valendo"} do que você já tem, e a primeira cobrança no cartão novo acontece no fim desse período.`
+    : "A nova assinatura é cobrada no cartão novo já na contratação e renova automaticamente.";
 
   return (
     <div className="flex-1 overflow-auto bg-muted text-foreground">
       <div className="mx-auto max-w-7xl space-y-6 p-6 lg:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div><h1 className="text-3xl font-bold">Assinatura e Consumo</h1><p className="mt-1 text-muted-foreground">Gerencie seu plano, acompanhe o uso e consulte os pagamentos.</p></div>
+          <div>
+            <h1 className="text-3xl font-bold">Assinatura e Consumo</h1>
+            <p className="mt-1 text-muted-foreground">Seu plano, o que ele libera e quanto da capacidade você já usa.</p>
+          </div>
           <Button variant="outline" onClick={() => void load()} disabled={busy || loading}><RefreshCw className="mr-2 h-4 w-4" />Atualizar</Button>
         </div>
+
         {snapshot?.dev_mode && <div className="rounded-lg border border-border bg-card p-4 text-sm">Ambiente beta: pagamentos de teste no sandbox do AbacatePay.</div>}
         {error && <div role="alert" className="flex items-center gap-2 rounded-lg border border-status-critical bg-status-critical-soft p-4 text-status-critical"><AlertCircle className="h-5 w-5" />{error}</div>}
         {notice && <div role="status" className="rounded-lg border border-border bg-card p-4">{notice}</div>}
         {loading && <p role="status">Carregando assinatura…</p>}
+
         {snapshot && state && <>
           {!snapshot.enabled && <div role="alert" className="rounded-lg border border-border bg-card p-4">Pagamentos de assinatura indisponíveis neste ambiente. Consulte o suporte.</div>}
+
+          {showCelebration && (
+            <section aria-label="Assinatura liberada" className="rounded-xl border border-status-ok bg-status-ok-soft p-6">
+              <h2 className="flex items-center gap-2 text-xl font-semibold text-status-ok"><PartyPopper className="h-6 w-6" />Tudo pronto: {plan!.name} liberado</h2>
+              <p className="mt-2 text-sm">
+                {state.status === "TRIALING"
+                  ? `Seu teste de ${plan!.trial_days} dias começou. A primeira cobrança de ${money(plan!.amount_cents)} só acontece em ${state.trial_ends_at ? date(state.trial_ends_at) : "no fim do teste"}.`
+                  : `Sua conta agora tem ${plan!.limits.leads} leads, ${plan!.limits.properties} imóveis e ${plan!.limits.users} usuários.`}
+              </p>
+              <ul className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
+                {(plan!.highlights ?? []).map(item => (
+                  <li key={item} className="flex items-start gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-status-ok" />{item}</li>
+                ))}
+              </ul>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <Button variant="outline" onClick={() => setCelebrate(false)}>Começar a usar</Button>
+                <a className="inline-flex items-center gap-2 self-center font-medium text-primary" href="/ajuda">Ver como começar na Central de Ajuda<ExternalLink className="h-4 w-4" /></a>
+              </div>
+            </section>
+          )}
+
+          {state.status === "TRIALING" && !showCelebration && (
+            <section aria-label="Período de teste" className="rounded-xl border border-status-info bg-status-info-soft p-6">
+              <h2 className="flex items-center gap-2 text-lg font-semibold text-status-info"><Sparkles className="h-5 w-5" />Período de teste: {trialDays} {trialDays === 1 ? "dia restante" : "dias restantes"}</h2>
+              <p className="mt-2 text-sm">
+                Você está usando {plan?.name} sem pagar nada. A primeira cobrança de {plan ? money(plan.amount_cents) : ""} acontece em {state.trial_ends_at ? date(state.trial_ends_at) : "no fim do teste"} —
+                cancele antes e nada é cobrado.
+              </p>
+            </section>
+          )}
+
+          {state.pending_change && !showCelebration && (
+            <section aria-label="Mudança agendada" className="rounded-xl border border-primary/30 bg-primary/5 p-6">
+              <h2 className="flex items-center gap-2 text-lg font-semibold text-primary">
+                <ArrowUpRight className="h-5 w-5" />
+                {upgradePlan && state.pending_change.plan.tier === upgradePlan.tier
+                  ? `Seu upgrade para ${state.pending_change.plan.name} está agendado`
+                  : `Seu plano muda para ${state.pending_change.plan.name} na renovação`}
+              </h2>
+              <p className="mt-2 text-sm">
+                A partir da próxima renovação você passa a ter {state.pending_change.plan.limits.leads.toLocaleString("pt-BR")} leads,
+                {" "}{state.pending_change.plan.limits.properties.toLocaleString("pt-BR")} imóveis e {state.pending_change.plan.limits.users} usuários,
+                por {money(state.pending_change.plan.amount_cents)} / {planPeriod(state.pending_change.plan)}.
+                {plan ? ` O ${plan.name} continua valendo até lá.` : ""}
+              </p>
+              {(state.pending_change.plan.highlights ?? []).length > 0 && (
+                <ul className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
+                  {(state.pending_change.plan.highlights ?? []).map(item => (
+                    <li key={item} className="flex items-start gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />{item}</li>
+                  ))}
+                </ul>
+              )}
+              {canManage && snapshot.enabled && (
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => confirmAction(
+                      `A alteração agendada para ${state.pending_change!.plan.name} é cancelada e a próxima renovação continua cobrando o ${plan?.name ?? "plano atual"}.`,
+                      revertChange,
+                      { title: "Desfazer alteração agendada", confirmLabel: "Desfazer alteração" },
+                    )}
+                  >
+                    Desfazer alteração
+                  </Button>
+                  <span className="text-sm text-muted-foreground">Se mudar de ideia, dá para voltar atrás sem falar com o suporte.</span>
+                </div>
+              )}
+            </section>
+          )}
+
           <section className="rounded-xl border border-border bg-card p-6 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <h2 className="flex items-center gap-2 text-lg font-semibold"><Crown className="h-5 w-5 text-primary" />Plano Atual: {state.plan?.name ?? "Nenhum"}</h2>
-                <p className="mt-2 text-muted-foreground">{statusLabel[state.status] ?? "A apurar"}</p>
-                {state.plan && <p className="mt-2">{money(state.plan.amount_cents)} / {state.plan.cycle === "ANNUALLY" ? "ano" : "mês"}</p>}
+                <h2 className="flex items-center gap-2 text-lg font-semibold">
+                  <Crown className="h-5 w-5 text-primary" />Plano Atual: {plan?.name ?? "Nenhum"}
+                  {state.status !== "NONE" && <Badge variant={statusVariant[state.status] ?? "neutral"}>{statusLabel[state.status] ?? state.status}</Badge>}
+                </h2>
+                {plan && <p className="mt-2">{money(plan.amount_cents)} / {planPeriod(plan)}</p>}
+                {!plan && <p className="mt-2 text-muted-foreground">{statusLabel[state.status] ?? "A apurar"}</p>}
+                {state.status === "TRIALING" && state.trial_ends_at && <p className="mt-2 text-sm">Primeira cobrança em {date(state.trial_ends_at)}.</p>}
                 {state.paid_through && <p className="mt-2 text-sm">{state.status === "CANCELLED" ? "Período pago até" : "Próxima renovação prevista"}: {date(state.paid_through)}</p>}
-                {state.status === "PAST_DUE" && <p className="mt-2 text-status-critical">A cobrança falhou. O AbacatePay fará novas tentativas de pagamento.</p>}
+                {state.status === "PAST_DUE" && <p className="mt-2 text-status-critical">A cobrança falhou. As retentativas continuam automaticamente; se persistir, refaça a assinatura.</p>}
                 {state.status === "ACTIVE" && !paidPeriod && <p className="mt-2 text-status-critical">Aguardando confirmação da renovação. Atualize para consultar o pagamento.</p>}
-                {state.pending_change && <p className="mt-2 text-sm">{state.pending_change.id ? "Próximo plano" : "Alteração aguardando confirmação"}: {state.pending_change.plan.name} — {money(state.pending_change.plan.amount_cents)} / {state.pending_change.plan.cycle === "ANNUALLY" ? "ano" : "mês"}.</p>}
+                {state.status === "CANCELLED" && (paidPeriod
+                  ? <p className="mt-2 text-sm">Nenhuma cobrança nova será feita. Você mantém o acesso até {state.paid_through ? date(state.paid_through) : "o fim do período pago"} e pode voltar a assinar a qualquer momento — a cobrança só começa quando esse período terminar.</p>
+                  : <p className="mt-2 text-sm">Assinatura encerrada e nenhuma cobrança foi feita. Escolha um plano abaixo para voltar a usar.</p>)}
+                {state.pending_change && (
+                  <p className="mt-2 text-sm">
+                    Próximo plano: {state.pending_change.plan.name} — {money(state.pending_change.plan.amount_cents)} / {planPeriod(state.pending_change.plan)}. Aplicado na próxima renovação.
+                  </p>
+                )}
               </div>
-              {canManage && snapshot.enabled && (state.subscription_id && state.status !== "CANCELLED" || state.checkout) && <Button variant="outline" disabled={busy} onClick={() => confirmAction(
-                state.subscription_id ? `As cobranças futuras serão interrompidas. O período já pago permanece até ${state.paid_through ? date(state.paid_through) : "a data confirmada pelo provedor"}. Para voltar a assinar, será necessário um novo checkout após esse período.` : "O checkout pendente será encerrado e não poderá mais ser pago.", cancel,
-                { title: state.subscription_id ? "Cancelar renovação" : "Encerrar checkout", confirmLabel: "Confirmar cancelamento", variant: "danger" },
-              )}>{state.subscription_id ? "Cancelar renovação" : "Encerrar checkout"}</Button>}
+              {canManage && snapshot.enabled && (state.subscription_id && state.status !== "CANCELLED" || state.checkout) && (
+                <Button variant="outline" disabled={busy} onClick={() => setCancelOpen(true)}>
+                  {state.subscription_id ? "Cancelar renovação" : "Encerrar checkout"}
+                </Button>
+              )}
             </div>
-            {state.checkout && <div className="mt-4 rounded-lg bg-muted p-4">
-              <p>Plano solicitado: {state.checkout.plan.name} — {money(state.checkout.plan.amount_cents)} / {state.checkout.plan.cycle === "ANNUALLY" ? "ano" : "mês"}.</p>
-              <p className="mt-1 text-sm text-muted-foreground">A assinatura será ativada após a confirmação do pagamento.</p>
-              {checkoutURL && canManage ? <a href={checkoutURL} className="mt-3 inline-flex items-center gap-2 font-medium text-primary">Continuar pagamento no AbacatePay<ExternalLink className="h-4 w-4" /></a> : <p className="mt-2 text-sm">Checkout em processamento. Clique em Atualizar para consultar a confirmação.</p>}
-            </div>}
-            {state.plan && <div className="mt-6 grid gap-4 md:grid-cols-3">
-              {([
-                ["Leads cadastrados", snapshot.usage.leads, state.plan.limits.leads],
-                ["Imóveis cadastrados", snapshot.usage.properties, state.plan.limits.properties],
-                ["Usuários da equipe", snapshot.usage.users, state.plan.limits.users],
-              ] as const).map(([label, count, limit]) => <div key={label} className="rounded-lg border border-border p-4"><p className="text-sm text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold">{count} / {limit || "Ilimitado"}</p>{limit > 0 && count >= limit && <p className="mt-2 text-sm text-status-critical">Limite do plano atingido.</p>}</div>)}
-            </div>}
+
+            {state.checkout && (
+              <div className="mt-4 rounded-lg bg-muted p-4">
+                <p>Plano solicitado: {state.checkout.plan.name} — {money(state.checkout.plan.amount_cents)} / {planPeriod(state.checkout.plan)}.</p>
+                <p className="mt-1 text-sm text-muted-foreground">A assinatura é liberada assim que o pagamento é confirmado — se você já pagou, basta atualizar.</p>
+                {checkoutURL && canManage
+                  ? <a href={checkoutURL} className="mt-3 inline-flex items-center gap-2 font-medium text-primary">Continuar pagamento<ExternalLink className="h-4 w-4" /></a>
+                  : <p className="mt-2 text-sm">Checkout em processamento. Clique em Atualizar para consultar a confirmação.</p>}
+              </div>
+            )}
+
+            {plan && pressure && (
+              <div className="mt-6">
+                <h3 className="text-sm font-medium text-muted-foreground">Uso do plano</h3>
+                <div className="mt-3 grid gap-4 md:grid-cols-3">
+                  {pressure.rows.map(row => {
+                    const ratio = row.limit > 0 ? row.used / row.limit : 0;
+                    const full = ratio >= 1;
+                    const close = ratio >= 0.8 && !full;
+                    return (
+                      <div key={row.key} className="rounded-lg border border-border p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm text-muted-foreground">{row.label}</p>
+                          <p className="text-sm font-medium">{row.used} / {row.limit || "∞"}</p>
+                        </div>
+                        {row.limit > 0 && <Progress className="mt-3" value={Math.min(100, Math.round(ratio * 100))} />}
+                        {full && <p className="mt-2 text-sm text-status-critical">Limite do plano atingido.</p>}
+                        {close && <p className="mt-2 text-sm text-status-warning">{Math.round(ratio * 100)}% do limite usado.</p>}
+                      </div>
+                    );
+                  })}
+                </div>
+                {upgradePlan && pressure.tightest.ratio >= 0.8 && (
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
+                    <p className="text-sm">
+                      Você já usa {Math.round(pressure.tightest.ratio * 100)}% de {pressure.tightest.row.label.toLowerCase()} do {plan.name}.
+                      O {upgradePlan.name} amplia para {upgradePlan.limits.leads.toLocaleString("pt-BR")} leads, {upgradePlan.limits.properties.toLocaleString("pt-BR")} imóveis e {upgradePlan.limits.users} usuários.
+                    </p>
+                    {canManage && (
+                      <Button
+                        disabled={busy || !snapshot.enabled}
+                        onClick={() => confirmAction(
+                          `O ${upgradePlan.name} passa a valer na próxima renovação, por ${money(upgradePlan.amount_cents)} / ${planPeriod(upgradePlan)}. O plano atual continua até lá.`,
+                          () => select(upgradePlan),
+                          { title: `Fazer upgrade para ${upgradePlan.name}`, confirmLabel: "Confirmar upgrade" },
+                        )}
+                      >
+                        <ArrowUpRight className="mr-2 h-4 w-4" />Fazer upgrade
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
+
+          <PaymentMethodPanel
+            state={state}
+            trialNote={changePlanCopy}
+            canManage={canManage}
+            enabled={snapshot.enabled}
+            busy={busy}
+            onChange={() => void changeMethod().catch(() => setMethodOpen(false))}
+            onOpen={() => setMethodOpen(true)}
+            dialogOpen={methodOpen}
+            onCloseDialog={() => setMethodOpen(false)}
+          />
+
           <section>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-semibold">Planos Disponíveis</h2><div className="flex gap-2"><Button variant={cycle === "MONTHLY" ? "default" : "outline"} onClick={() => setCycle("MONTHLY")}>Mensal</Button><Button variant={cycle === "ANNUALLY" ? "default" : "outline"} onClick={() => setCycle("ANNUALLY")}>Anual — 20% de desconto</Button></div></div>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-semibold">Planos</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {checkoutTrialDays > 0
+                    ? checkoutTrialDays === (plan?.trial_days || 15)
+                      ? `Todos os planos incluem ${checkoutTrialDays} dias grátis para testar com os seus dados.`
+                      : `Restam ${checkoutTrialDays} dias do seu período de teste: eles continuam valendo na próxima assinatura.`
+                    : "O período de teste já foi usado nesta conta. A partir de agora a assinatura é cobrada na contratação."}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button variant={cycle === "MONTHLY" ? "default" : "outline"} onClick={() => setCycle("MONTHLY")}>Mensal</Button>
+                <Button variant={cycle === "ANNUALLY" ? "default" : "outline"} onClick={() => setCycle("ANNUALLY")}>
+                  Anual <Badge className="ml-2" variant={cycle === "ANNUALLY" ? "secondary" : "success"}>-20%</Badge>
+                </Button>
+              </div>
+            </div>
             <div className="grid gap-5 lg:grid-cols-3">
-              {plans.map(plan => {
-                const current = state.plan?.tier === plan.tier && state.plan?.cycle === plan.cycle && state.status === "ACTIVE";
-                const exceeds = snapshot.usage.leads > plan.limits.leads || snapshot.usage.properties > plan.limits.properties || snapshot.usage.users > plan.limits.users;
-                const blocked = exceeds || !!state.subscription_id && (state.status === "PAST_DUE" || state.status === "CANCELLED" && !!paidPeriod);
-                return <article key={plan.tier} className="flex flex-col rounded-xl border border-border bg-card p-6 shadow-sm">
-                  <h3 className="text-xl font-bold">{plan.name}</h3><p className="mt-2 text-sm text-muted-foreground">{plan.description}</p>
-                  <p className="my-5 text-3xl font-bold">{plan.contact_only ? "Sob consulta" : money(plan.amount_cents)}{!plan.contact_only && <span className="text-sm font-normal"> / {plan.cycle === "ANNUALLY" ? "ano" : "mês"}</span>}</p>
-                  {plan.cycle === "ANNUALLY" && <p className="mb-3 text-sm text-muted-foreground">Cobrança anual única; equivalente a {money(plan.amount_cents / 12)}/mês.</p>}
-                  {!plan.contact_only && <p className="mb-5 flex items-center gap-2 text-sm"><Check className="h-4 w-4 text-primary" />Até {plan.limits.users} usuários, {plan.limits.leads} leads e {plan.limits.properties} imóveis.</p>}
-                  {plan.contact_only ? <p className="mt-auto text-sm text-muted-foreground">Solicite uma proposta pelo suporte da plataforma.</p> : canManage ? <>
-                    <Button className="mt-auto" disabled={busy || !snapshot.enabled || current && !state.pending_change || blocked || !!state.checkout && (state.checkout.plan.tier !== plan.tier || state.checkout.plan.cycle !== plan.cycle)} onClick={() => confirmAction(
-                      state.status === "ACTIVE" ? `O plano ${plan.name} será cobrado por ${money(plan.amount_cents)} a cada ${plan.cycle === "ANNUALLY" ? "ano" : "mês"}, a partir da próxima renovação. O plano atual permanece até lá.` : `Você será direcionado ao AbacatePay para pagar ${money(plan.amount_cents)} a cada ${plan.cycle === "ANNUALLY" ? "ano" : "mês"}. A ativação depende da confirmação do pagamento.`,
-                      () => select(plan), { title: "Confirmar plano e cobrança", confirmLabel: state.status === "ACTIVE" ? "Agendar alteração" : "Ir para pagamento" },
-                    )}>{current && !state.pending_change ? "Seu plano atual" : state.status === "ACTIVE" ? "Alterar na renovação" : "Assinar com AbacatePay"}</Button>
-                    {blocked && <p className="mt-2 text-sm text-muted-foreground">{exceeds ? "Reduza o uso antes de mudar para este plano." : "Aguarde o fim do período pago ou regularize a assinatura."}</p>}
-                  </> : <p className="mt-auto text-sm text-muted-foreground">O administrador pode gerenciar a assinatura.</p>}
-                </article>;
-              })}
+              {plans.map(item => (
+                <PlanCard
+                  key={`${item.tier}-${item.cycle}`}
+                  plan={item}
+                  trialDays={item.contact_only ? 0 : checkoutTrialDays}
+                  monthlyPlan={item.cycle === "ANNUALLY" ? monthlyOf(item.tier) : undefined}
+                  state={state}
+                  usage={snapshot.usage}
+                  canManage={canManage}
+                  enabled={snapshot.enabled}
+                  busy={busy}
+                  recommended={recommended?.tier === item.tier && recommended?.cycle === item.cycle}
+                  onSelect={chosen => {
+                    if (!entitled || state.status === "CANCELLED") {
+                      void select(chosen).catch(() => undefined);
+                      return;
+                    }
+                    // A real downgrade is a lower tier; the annual discount of
+                    // the same tier is not a downgrade.
+                    const cheaper = !!plan && chosen.tier !== plan.tier
+                      && monthlyCents(chosen) < monthlyCents(plan);
+                    if (cheaper) { setDowngrade(chosen); return; }
+                    confirmAction(
+                      `O plano ${chosen.name} será cobrado por ${money(chosen.amount_cents)} a cada ${planPeriod(chosen)}, a partir da próxima renovação. O plano atual permanece até lá.`,
+                      () => select(chosen),
+                      { title: "Confirmar plano e cobrança", confirmLabel: "Agendar alteração" },
+                    );
+                  }}
+                />
+              ))}
             </div>
           </section>
+
           <section className="rounded-xl border border-border bg-card p-6 shadow-sm">
             <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold"><CreditCard className="h-5 w-5" />Histórico de Pagamentos</h2>
-            {snapshot.payments.length === 0 ? <p className="text-muted-foreground">Nenhum pagamento confirmado.</p> : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Últimos 100 pagamentos confirmados da assinatura</caption><thead><tr className="border-b border-border"><th className="p-3">Pagamento</th><th className="p-3">Data</th><th className="p-3">Valor</th><th className="p-3">Comprovante</th></tr></thead><tbody>{snapshot.payments.map(payment => <tr key={payment.id} className="border-b border-border"><td className="p-3">{payment.id}</td><td className="p-3">{date(payment.paid_at)}</td><td className="p-3">{money(payment.amount_cents)}</td><td className="p-3">{safeSubscriptionURL(payment.receipt_url) ? <a href={safeSubscriptionURL(payment.receipt_url)!} target="_blank" rel="noopener noreferrer" className="text-primary">Ver comprovante</a> : "Indisponível"}</td></tr>)}</tbody></table><p className="mt-3 text-xs text-muted-foreground">Últimos 100 pagamentos confirmados.</p></div>}
+            {snapshot.payments.length === 0
+              ? <p className="text-muted-foreground">{entitled ? "Nenhum pagamento ainda — seu período de teste está em andamento." : "Nenhum pagamento confirmado."}</p>
+              : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Últimos 100 pagamentos confirmados da assinatura</caption><thead><tr className="border-b border-border"><th className="p-3">Pagamento</th><th className="p-3">Data</th><th className="p-3">Valor</th><th className="p-3">Comprovante</th></tr></thead><tbody>{snapshot.payments.map(payment => <tr key={payment.id} className="border-b border-border"><td className="p-3">{payment.id}</td><td className="p-3">{date(payment.paid_at)}</td><td className="p-3">{money(payment.amount_cents)}</td><td className="p-3">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Button variant="outline" size="sm" onClick={() => void openReceipt(payment.id)}>Ver comprovante</Button>
+                        {safeSubscriptionURL(payment.receipt_url) && (
+                          <a href={safeSubscriptionURL(payment.receipt_url)!} target="_blank" rel="noopener noreferrer" className="text-primary">Recibo do provedor</a>
+                        )}
+                      </div>
+                    </td></tr>)}</tbody></table><p className="mt-3 text-xs text-muted-foreground">Últimos 100 pagamentos confirmados.</p></div>}
           </section>
         </>}
       </div>
       {confirmationDialog}
+      {snapshot && state && (
+        <ChangePlanDialog
+          open={!!downgrade}
+          target={downgrade ?? undefined}
+          current={state}
+          usage={snapshot.usage}
+          busy={busy}
+          onCancel={() => setDowngrade(null)}
+          onConfirm={chosen => { setDowngrade(null); void select(chosen).catch(() => undefined); }}
+        />
+      )}
+      {snapshot && state && (
+        <CancelSubscriptionDialog
+          open={cancelOpen}
+          state={state}
+          retentionPlan={retentionPlan}
+          busy={busy}
+          onCancel={() => setCancelOpen(false)}
+          onConfirm={reason => void cancel(reason).catch(() => setCancelOpen(false))}
+          onDowngrade={chosen => { setCancelOpen(false); confirmAction(
+            `O plano ${chosen.name} será cobrado por ${money(chosen.amount_cents)} a cada ${planPeriod(chosen)}, a partir da próxima renovação.`,
+            () => select(chosen),
+            { title: "Confirmar redução de plano", confirmLabel: "Agendar alteração" },
+          ); }}
+        />
+      )}
     </div>
   );
 }

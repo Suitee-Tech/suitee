@@ -9,14 +9,20 @@ export interface PlatformPlan {
   description: string;
   limits: { leads: number; properties: number; users: number };
   contact_only: boolean;
+  trial_days: number;
+  highlights?: string[];
 }
 export interface PlatformSubscription {
   status: string;
   plan: PlatformPlan | null;
   subscription_id?: string;
   paid_through?: string;
+  trial_ends_at?: string;
+  /** Set once the free period was served; it is never granted again. */
+  trial_granted_at?: string;
   cancelled_at?: string;
   cancellation_reason?: string;
+  payment_method?: { kind: string; brand?: string; last4?: string; updated_at?: string };
   checkout?: { id: string; url: string; plan: PlatformPlan };
   pending_change?: { id: string; plan: PlatformPlan; requested_at: string };
   dev_mode: boolean;
@@ -29,6 +35,16 @@ export interface SubscriptionSnapshot {
   enabled: boolean;
   dev_mode: boolean;
 }
+
+/** Reasons offered when an administrator cancels; mirrors the backend allowlist. */
+export const cancellationReasons = [
+  { value: "too_expensive", label: "Está caro para o momento" },
+  { value: "missing_features", label: "Falta um recurso que eu preciso" },
+  { value: "not_using", label: "Não estou usando o suficiente" },
+  { value: "switching", label: "Vou usar outra ferramenta" },
+  { value: "other", label: "Outro motivo" },
+] as const;
+
 export function safeSubscriptionURL(raw?: string): string | null {
   if (!raw) return null;
   try {
@@ -45,8 +61,23 @@ export const platformSubscriptionService = {
     const res = await api.post<{ data: PlatformSubscription }>("/platform-subscription/checkout", { tier, cycle });
     return res.data.data;
   },
-  async cancel(): Promise<PlatformSubscription> {
-    const res = await api.post<{ data: PlatformSubscription }>("/platform-subscription/cancel");
+  async cancel(reason?: string): Promise<PlatformSubscription> {
+    const res = await api.post<{ data: PlatformSubscription }>("/platform-subscription/cancel", reason ? { reason } : {});
+    return res.data.data;
+  },
+  /** Removes a scheduled change; the plan in force keeps being charged. */
+  async cancelChange(): Promise<PlatformSubscription> {
+    const res = await api.post<{ data: PlatformSubscription }>("/platform-subscription/change/cancel");
+    return res.data.data;
+  },
+  /** Receipt for one confirmed payment, issued by the platform. */
+  async receipt(paymentId: string): Promise<Blob> {
+    const res = await api.get(`/platform-subscription/payments/${encodeURIComponent(paymentId)}/receipt`, { responseType: "blob" });
+    return res.data as Blob;
+  },
+  /** Starts a new subscription so the customer can register another card. */
+  async changePaymentMethod(): Promise<PlatformSubscription> {
+    const res = await api.post<{ data: PlatformSubscription }>("/platform-subscription/payment-method");
     return res.data.data;
   },
 };

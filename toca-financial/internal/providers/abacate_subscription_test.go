@@ -23,21 +23,60 @@ func TestAbacateSubscriptionCatalogPaginationDoesNotCreateDuplicate(t *testing.T
 			w.WriteHeader(500)
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/products/get") {
+			// The direct lookup misses: the catalog below has to answer.
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"success":false,"data":null,"error":"Product not found"}`))
+			return
+		}
 		pages++
 		if r.URL.Query().Get("after") == "" {
 			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []any{}, "pagination": map[string]any{"hasMore": true, "next": "page-two"}})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []map[string]any{{"id": "prod_existing", "externalId": "suitee-starter-monthly-49700", "price": 49700, "cycle": "MONTHLY", "currency": "BRL", "status": "ACTIVE", "devMode": true}}, "pagination": map[string]any{"hasMore": false}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []map[string]any{{"id": "prod_existing", "externalId": "suitee-starter-monthly-49700-t15", "price": 49700, "cycle": "MONTHLY", "currency": "BRL", "status": "ACTIVE", "devMode": true, "trialDays": 15}}, "pagination": map[string]any{"hasMore": false}})
 	}))
 	defer server.Close()
 	p := NewAbacateSubscriptionProvider("secret-test", true)
 	p.BaseURL = server.URL
-	id, err := p.EnsureProduct(context.Background(), ps.Plan{Tier: "starter", Cycle: "MONTHLY", AmountCents: 49700})
+	id, err := p.EnsureProduct(context.Background(), ps.Plan{Tier: "starter", Cycle: "MONTHLY", AmountCents: 49700, TrialDays: 15})
 	require.NoError(t, err)
 	require.Equal(t, "prod_existing", id)
 	require.Equal(t, 2, pages)
 	require.Zero(t, creates)
+}
+func TestAbacateSubscriptionProductLookupDoesNotTrustStaleCatalog(t *testing.T) {
+	// The paginated catalog still returns the previous catalogue while a
+	// product created moments ago already answers the direct lookup.
+	lists := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			t.Error("must not create a product that already exists")
+			w.WriteHeader(500)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/products/get") {
+			// A product without the trial is a different offer and must be refused.
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
+				"id": "prod_created", "externalId": "suitee-starter-monthly-49700-t15", "price": 49700,
+				"cycle": "MONTHLY", "currency": "BRL", "status": "ACTIVE", "devMode": true, "trialDays": 15}})
+			return
+		}
+		lists++
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []map[string]any{{"id": "prod_old", "externalId": "suitee-starter-monthly-49700", "price": 49700, "cycle": "MONTHLY", "currency": "BRL", "status": "ACTIVE", "devMode": true, "trialDays": nil}}, "pagination": map[string]any{"hasMore": false}})
+	}))
+	defer server.Close()
+	p := NewAbacateSubscriptionProvider("secret-test", true)
+	p.BaseURL = server.URL
+	id, err := p.EnsureProduct(context.Background(), ps.Plan{Tier: "starter", Cycle: "MONTHLY", AmountCents: 49700, TrialDays: 15})
+	require.NoError(t, err)
+	require.Equal(t, "prod_created", id)
+	require.Zero(t, lists)
+
+	// An offer whose free period differs is a conflict, never a silent reuse.
+	p.BaseURL = server.URL
+	_, err = p.EnsureProduct(context.Background(), ps.Plan{Tier: "starter", Cycle: "MONTHLY", AmountCents: 49700, TrialDays: 7})
+	require.ErrorIs(t, err, ps.ErrConflict)
 }
 func TestAbacateSubscriptionMissingResourceIsAbsenceNotOutage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
