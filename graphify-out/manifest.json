@@ -13150,8 +13150,8 @@
     "semantic_hash": ""
   },
   "docs/reviews/2026-09-19-permissoes-acesso-review.md": {
-    "mtime": 1790038581.373431,
-    "ast_hash": "9495dac6c05626233d16945da8cae643",
+    "mtime": 1791130078.4953656,
+    "ast_hash": "237e2e35134c98df2a2f6959770a7453",
     "semantic_hash": ""
   },
   "gateway/internal/handlers/internal_paths_integration_test.go": {
