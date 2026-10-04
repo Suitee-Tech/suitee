@@ -63,6 +63,11 @@ func (r calendarRepoStub) GetByID(context.Context, string) (*appointment.Appoint
 	return r.appt, nil
 }
 
+// O caminho do link assinado lê sem claims no contexto.
+func (r calendarRepoStub) GetByIDForLink(context.Context, string) (*appointment.Appointment, error) {
+	return r.appt, nil
+}
+
 func TestCalendarFileScopesTheTenant(t *testing.T) {
 	svc := NewAppointmentService(calendarRepoStub{appt: &appointment.Appointment{
 		ID: "appt-1", TenantID: "tenant-a", Title: "Visita", Date: "2099-10-10",
