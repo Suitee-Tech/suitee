@@ -35,6 +35,9 @@ func RenderPlatformSubscriptionReceiptPDF(ctx PlatformSubscriptionReceiptContext
 
 	pdf := newPDFDoc()
 	pdf.SetMargins(15, 15, 15)
+	// A receipt is short: a tight bottom margin keeps the footer on the page
+	// instead of pushing it to a second, empty one.
+	pdf.SetAutoPageBreak(true, 12)
 	pdf.AddPage()
 
 	pdf.SetFont("Arial", "B", 18)
@@ -72,7 +75,7 @@ func RenderPlatformSubscriptionReceiptPDF(ctx PlatformSubscriptionReceiptContext
 	}
 	kv("Cliente:", firstNonEmpty(ctx.TenantName, "—"))
 	if ctx.TenantDocument != "" {
-		kv("CPF/CNPJ:", ctx.TenantDocument)
+		kv("CPF/CNPJ:", formatTaxID(ctx.TenantDocument))
 	}
 	if ctx.Plan != nil {
 		kv("Plano:", fmt.Sprintf("%s (%s)", ctx.Plan.Name, cycleLabel(ctx.Plan.Cycle)))
@@ -124,14 +127,32 @@ func RenderPlatformSubscriptionReceiptPDF(ctx PlatformSubscriptionReceiptContext
 	if ctx.Sandbox {
 		note = "Pagamento de teste (sandbox): nenhum valor foi cobrado. " + note
 	}
-	pdf.MultiCell(0, 4, note, "", "L", false)
-	pdf.CellFormat(0, 4, fmt.Sprintf("Recibo ID: %s", p.ID), "", 1, "L", false, 0, "")
+	pdf.MultiCell(0, 4, fmt.Sprintf("%s\nRecibo ID: %s", note, p.ID), "", "L", false)
 
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// formatTaxID prints CPF/CNPJ the way a Brazilian receipt does; anything else
+// is returned untouched.
+func formatTaxID(raw string) string {
+	digits := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, raw)
+	switch len(digits) {
+	case 11:
+		return digits[:3] + "." + digits[3:6] + "." + digits[6:9] + "-" + digits[9:]
+	case 14:
+		return digits[:2] + "." + digits[2:5] + "." + digits[5:8] + "/" + digits[8:12] + "-" + digits[12:]
+	default:
+		return raw
+	}
 }
 
 func cycleLabel(cycle string) string {
