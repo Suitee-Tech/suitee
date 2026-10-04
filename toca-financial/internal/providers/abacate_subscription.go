@@ -109,6 +109,7 @@ type abacateProduct struct {
 	Cycle      string `json:"cycle"`
 	Status     string `json:"status"`
 	DevMode    bool   `json:"devMode"`
+	TrialDays  *int   `json:"trialDays"`
 }
 type abacateProductPage struct {
 	Items   []abacateProduct
@@ -117,7 +118,56 @@ type abacateProductPage struct {
 }
 
 func (p *AbacateSubscriptionProvider) EnsureProduct(ctx context.Context, plan ps.Plan) (string, error) {
-	external := fmt.Sprintf("suitee-%s-%s-%d", plan.Tier, strings.ToLower(plan.Cycle), plan.AmountCents)
+	external := productExternalID(plan)
+	// The paginated catalog lags behind newly created products, so a product
+	// that exists can look missing and be created twice. The direct lookup by
+	// externalId answers authoritatively and is tried first.
+	found, err := p.productByExternalID(ctx, external)
+	if err != nil {
+		return "", err
+	}
+	if found == nil {
+		if found, err = p.searchCatalog(ctx, external); err != nil {
+			return "", err
+		}
+	}
+	if found != nil {
+		if found.Price != plan.AmountCents || found.Currency != "BRL" || found.Cycle != plan.Cycle ||
+			found.Status != "ACTIVE" || found.DevMode != p.DevMode || trialDaysOf(*found) != plan.TrialDays {
+			return "", ps.ErrConflict
+		}
+		return found.ID, nil
+	}
+	body := map[string]any{"externalId": external, "name": "Suitee " + plan.Name + " " + plan.Cycle, "price": plan.AmountCents, "currency": "BRL", "cycle": plan.Cycle}
+	if plan.TrialDays > 0 {
+		body["trialDays"] = plan.TrialDays
+	}
+	var created abacateProduct
+	if err = p.request(ctx, http.MethodPost, "/products/create", body, &created); err != nil {
+		return "", err
+	}
+	if created.ID == "" || created.Price != plan.AmountCents || created.Cycle != plan.Cycle || created.DevMode != p.DevMode || trialDaysOf(created) != plan.TrialDays {
+		return "", ps.ErrConflict
+	}
+	return created.ID, nil
+}
+
+// productByExternalID returns nil when the provider has no such product.
+func (p *AbacateSubscriptionProvider) productByExternalID(ctx context.Context, external string) (*abacateProduct, error) {
+	var x abacateProduct
+	if err := p.request(ctx, http.MethodGet, "/products/get?externalId="+url.QueryEscape(external), nil, &x); err != nil {
+		if errors.Is(err, ps.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if x.ID == "" {
+		return nil, nil
+	}
+	return &x, nil
+}
+
+func (p *AbacateSubscriptionProvider) searchCatalog(ctx context.Context, external string) (*abacateProduct, error) {
 	cursor := ""
 	seen := map[string]bool{}
 	for {
@@ -127,33 +177,36 @@ func (p *AbacateSubscriptionProvider) EnsureProduct(ctx context.Context, plan ps
 			path += "&after=" + url.QueryEscape(cursor)
 		}
 		if err := p.request(ctx, http.MethodGet, path, nil, &page); err != nil {
-			return "", err
+			return nil, err
 		}
 		for _, x := range page.Items {
 			if x.ExternalID == external {
-				if x.Price != plan.AmountCents || x.Currency != "BRL" || x.Cycle != plan.Cycle || x.Status != "ACTIVE" || x.DevMode != p.DevMode {
-					return "", ps.ErrConflict
-				}
-				return x.ID, nil
+				found := x
+				return &found, nil
 			}
 		}
 		if !page.HasMore {
-			break
+			return nil, nil
 		}
 		if page.Next == "" || seen[page.Next] {
-			return "", ps.ErrUnavailable
+			return nil, ps.ErrUnavailable
 		}
 		cursor = page.Next
 		seen[cursor] = true
 	}
-	var x abacateProduct
-	if err := p.request(ctx, http.MethodPost, "/products/create", map[string]any{"externalId": external, "name": "Suitee " + plan.Name + " " + plan.Cycle, "price": plan.AmountCents, "currency": "BRL", "cycle": plan.Cycle}, &x); err != nil {
-		return "", err
+}
+
+// productExternalID identifies the offer, including the free period: a catalog
+// entry without trial is a different product at the provider.
+func productExternalID(plan ps.Plan) string {
+	return fmt.Sprintf("suitee-%s-%s-%d-t%d", plan.Tier, strings.ToLower(plan.Cycle), plan.AmountCents, plan.TrialDays)
+}
+
+func trialDaysOf(x abacateProduct) int {
+	if x.TrialDays == nil {
+		return 0
 	}
-	if x.ID == "" || x.Price != plan.AmountCents || x.Cycle != plan.Cycle || x.DevMode != p.DevMode {
-		return "", ps.ErrConflict
-	}
-	return x.ID, nil
+	return *x.TrialDays
 }
 func (p *AbacateSubscriptionProvider) FindCheckout(ctx context.Context, external string) (*ps.RemoteCheckout, error) {
 	var x ps.RemoteCheckout
