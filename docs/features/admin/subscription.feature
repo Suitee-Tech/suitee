@@ -77,7 +77,8 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
     Então novas cobranças são interrompidas
     E o motivo fica registrado na assinatura
     E o período pago permanece registrado até seu fim
-    E uma nova contratação exige outro checkout após esse período
+    E posso voltar a assinar antes do fim do período pago
+    E a cobrança da nova assinatura só começa quando esse período terminar
 
   Cenário: Segurança e permissões
     Dado que a página exige module:admin

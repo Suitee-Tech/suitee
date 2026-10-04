@@ -49,8 +49,14 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		if x.SubscriptionID != "" && (x.Status == "ACTIVE" || x.Status == "TRIALING" || x.Status == "PAST_DUE") {
 			return nil
 		}
+		// Returning before the paid period ends is welcome: the checkout defers
+		// the first charge to its end, so the customer never pays twice for the
+		// same days. Only a period too long to defer has to wait.
 		if x.PaidThrough != nil && x.PaidThrough.After(time.Now()) && x.Status == "CANCELLED" {
-			return fmt.Errorf("%w: aguarde o fim do período pago para contratar novamente", ps.ErrConflict)
+			if owed := remainingTrialDays(x.PaidThrough, time.Now()); owed > maxDeferralDays {
+				return fmt.Errorf("%w: faltam %d dias do período já pago; a nova contratação fica disponível em %s", ps.ErrConflict,
+					owed, x.PaidThrough.Format("02/01/2006"))
+			}
 		}
 		if x.Checkout != nil {
 			if x.Checkout.Plan.Tier != tier || x.Checkout.Plan.Cycle != cycle {
@@ -58,15 +64,16 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 			}
 			return nil
 		}
+		// Decide the free period before clearing anything: what the customer
+		// already owns is exactly what this checkout must respect.
+		// PaidThrough and TrialEndsAt also stay, so the days already paid for
+		// keep showing while the new subscription waits to start charging.
+		checkoutPlan = nextCheckoutPlan(x, plan, time.Now())
 		x.SubscriptionID = ""
 		x.Plan = nil
-		x.PaidThrough = nil
 		x.LastEventAt = nil
 		x.CancelledAt = nil
 		x.CancellationReason = ""
-		// TrialEndsAt stays: whatever is left of a running trial follows the
-		// customer into the new subscription instead of restarting.
-		checkoutPlan = nextCheckoutPlan(x, plan, time.Now())
 		adjusted = checkoutPlan.TrialDays != plan.TrialDays
 		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: checkoutPlan, ProductID: product, CreatedAt: time.Now().UTC()}
 		x.Status = "PENDING"
