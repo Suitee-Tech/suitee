@@ -16960,8 +16960,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/platform_subscription_handler.go": {
-    "mtime": 1791073574.5592535,
-    "ast_hash": "f1c7078302a7c0fbd0d4f2b90904d4fe",
+    "mtime": 1791074234.9357743,
+    "ast_hash": "dd3dfe478c0d560523ade6f7c0fce017",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/platform_subscription_handler_test.go": {
@@ -16985,13 +16985,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service.go": {
-    "mtime": 1791073476.3421793,
-    "ast_hash": "bd69ec959a49a31edc107836ef9123a5",
+    "mtime": 1791074225.862056,
+    "ast_hash": "6a85362b0e9a16e6aad68f115c6c2ea9",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service_test.go": {
-    "mtime": 1791073618.0002944,
-    "ast_hash": "1eb25b9c66ca8a8e0e484b8d168d8c49",
+    "mtime": 1791074248.282052,
+    "ast_hash": "a93cc8cec8b025e54290ea76ba9d143e",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {

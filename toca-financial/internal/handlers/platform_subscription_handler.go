@@ -116,7 +116,7 @@ func (h *PlatformSubscriptionHandler) ChangePaymentMethod(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	state, err := h.Service.ChangePaymentMethod(c.Request.Context(), tenant)
+	state, err := h.Service.ChangePaymentMethodAndCheckout(c.Request.Context(), tenant)
 	if err != nil {
 		subscriptionError(c, err)
 		return
