@@ -27,6 +27,8 @@ type ListFilters struct {
 type Repository interface {
 	Create(ctx context.Context, appt *Appointment) error
 	GetByID(ctx context.Context, id string) (*Appointment, error)
+	// GetByIDForLink atende o link assinado do e-mail, sem claims no contexto.
+	GetByIDForLink(ctx context.Context, id string) (*Appointment, error)
 	Update(ctx context.Context, appt *Appointment) error
 	Delete(ctx context.Context, tenantID, id string) error
 	List(ctx context.Context, tenantID string, filters ListFilters) ([]*Appointment, int64, error)
