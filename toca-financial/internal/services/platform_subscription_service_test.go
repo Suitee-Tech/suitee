@@ -515,7 +515,7 @@ func TestPlatformSubscriptionPaymentMethodRestartsOnANewCard(t *testing.T) {
 	require.True(t, strings.HasPrefix(restarted.Checkout.URL, "https://app.abacatepay.com/"), restarted.Checkout.URL)
 }
 
-func TestPlatformSubscriptionPaymentMethodWaitsForThePaidPeriod(t *testing.T) {
+func TestPlatformSubscriptionPaymentMethodDefersToThePaidPeriod(t *testing.T) {
 	s, r, _ := subscriptionFixture()
 	ctx := context.Background()
 	x, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
@@ -525,10 +525,35 @@ func TestPlatformSubscriptionPaymentMethodWaitsForThePaidPeriod(t *testing.T) {
 	require.NoError(t, s.HandleEvent(ctx, paidSubscriptionEvent("paid", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, at)))
 	state, _ := r.Get(ctx, "tenant-a")
 	require.Equal(t, "ACTIVE", state.Status)
-	// The card on file already paid for the current period: replacing it now
-	// would charge the customer again before the period ends.
+
+	// The card can be replaced while the paid period runs: the new subscription
+	// starts charging when that period ends, instead of charging twice.
+	restarted, err := s.ChangePaymentMethodAndCheckout(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Equal(t, "PENDING", restarted.Status)
+	require.Equal(t, state.PaidThrough.UTC(), restarted.PaidThrough.UTC())
+	require.InDelta(t, remainingTrialDays(state.PaidThrough, time.Now()), restarted.Checkout.Plan.TrialDays, 1)
+	require.GreaterOrEqual(t, restarted.Checkout.Plan.TrialDays, 28)
+	require.NotEmpty(t, restarted.Checkout.URL)
+}
+
+func TestPlatformSubscriptionPaymentMethodWaitsOnlyForLongPaidPeriods(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	x, err := s.Select(ctx, "tenant-a", "starter", "ANNUALLY")
+	require.NoError(t, err)
+	started := time.Now().UTC()
+	annual := paidSubscriptionEvent("annual", "subscription.completed", x.Checkout.ID, x.Checkout.Plan, started)
+	require.NoError(t, s.HandleEvent(ctx, annual))
+	state, _ := r.Get(ctx, "tenant-a")
+	require.Equal(t, "ACTIVE", state.Status)
+	require.Greater(t, remainingTrialDays(state.PaidThrough, time.Now()), 90)
+
+	// The provider cannot defer almost a year, so this change has to wait — and
+	// the customer is told when.
 	_, err = s.ChangePaymentMethod(ctx, "tenant-a")
 	require.ErrorIs(t, err, ps.ErrConflict)
+	require.Contains(t, err.Error(), "a troca fica disponível em")
 	after, _ := r.Get(ctx, "tenant-a")
 	require.Equal(t, state.SubscriptionID, after.SubscriptionID)
 }

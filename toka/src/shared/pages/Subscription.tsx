@@ -217,7 +217,7 @@ export function Subscription() {
   const trialGranted = !!state?.trial_granted_at;
   const checkoutTrialDays = !trialGranted ? 15 : state?.trial_ends_at ? remainingDays(state.trial_ends_at) : 0;
   const changePlanCopy = checkoutTrialDays > 0
-    ? `Como ainda restam ${checkoutTrialDays} dias do seu teste, nada é cobrado agora: eles continuam valendo na nova assinatura.`
+    ? `Nada é cobrado agora: ${checkoutTrialDays} ${checkoutTrialDays === 1 ? "dia continua valendo" : "dias continuam valendo"} do que você já tem, e a primeira cobrança no cartão novo acontece no fim desse período.`
     : "A nova assinatura é cobrada no cartão novo já na contratação e renova automaticamente.";
 
   return (
