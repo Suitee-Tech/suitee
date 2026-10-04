@@ -9,6 +9,8 @@ const date = (value?: string) => (value ? new Date(value).toLocaleDateString("pt
 
 export interface PaymentMethodPanelProps {
   state: PlatformSubscription;
+  /** What happens to the free period when the new subscription starts. */
+  trialNote: string;
   canManage: boolean;
   enabled: boolean;
   busy: boolean;
@@ -23,7 +25,7 @@ export interface PaymentMethodPanelProps {
  * so the panel states what is on file and when a new card can be registered —
  * instead of offering a change that would not happen.
  */
-export function PaymentMethodPanel({ state, canManage, enabled, busy, onChange, onOpen, dialogOpen, onCloseDialog }: PaymentMethodPanelProps) {
+export function PaymentMethodPanel({ state, trialNote, canManage, enabled, busy, onChange, onOpen, dialogOpen, onCloseDialog }: PaymentMethodPanelProps) {
   const method = state.payment_method;
   const plan = state.plan;
   const nextCharge = state.status === "TRIALING" ? state.trial_ends_at : state.paid_through;
@@ -72,11 +74,7 @@ export function PaymentMethodPanel({ state, canManage, enabled, busy, onChange, 
               O provedor guarda o cartão informado no checkout e não permite substituí-lo em uma assinatura existente. Para usar outro cartão,
               criamos uma nova assinatura: a atual é encerrada e você informa o novo cartão na página de pagamento.
             </p>
-            <p className="text-muted-foreground">
-              {plan && plan.trial_days > 0
-                ? `Como o ${plan.name} inclui ${plan.trial_days} dias grátis, nada é cobrado agora — a primeira cobrança no cartão novo acontece no fim do novo período de teste.`
-                : "A primeira cobrança acontece no próximo ciclo da nova assinatura."}
-            </p>
+            <p className="text-muted-foreground">{trialNote}</p>
             {failed && <p className="text-status-critical">As cobranças no cartão atual estão falhando, então esta troca evita o cancelamento automático.</p>}
           </div>
           <DialogFooter>

@@ -14,6 +14,14 @@ import { platformSubscriptionService, safeSubscriptionURL, type PlatformPlan, ty
 
 const date = (value: string) => new Date(value).toLocaleDateString("pt-BR");
 const monthlyCents = (plan: PlatformPlan) => (plan.cycle === "ANNUALLY" ? plan.amount_cents / 12 : plan.amount_cents);
+/** Whole calendar days until a date, never negative. */
+const remainingDays = (until: string) => {
+  const end = new Date(until);
+  const target = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((target - today.getTime()) / 86_400_000));
+};
 // Calendar days, not a fraction of 24h: a trial that ends on the 18th and
 // starts today is "15 days", not "16".
 const days = (value: string) => {
@@ -193,6 +201,12 @@ export function Subscription() {
 
   const showCelebration = celebrate && entitled && !!plan;
   const trialDays = state?.trial_ends_at ? days(state.trial_ends_at) : 0;
+  // The free period is granted once: after that the checkout charges right away.
+  const trialGranted = !!state?.trial_granted_at;
+  const checkoutTrialDays = !trialGranted ? 15 : state?.trial_ends_at ? remainingDays(state.trial_ends_at) : 0;
+  const changePlanCopy = checkoutTrialDays > 0
+    ? `Como ainda restam ${checkoutTrialDays} dias do seu teste, nada é cobrado agora: eles continuam valendo na nova assinatura.`
+    : "A nova assinatura é cobrada no cartão novo já na contratação e renova automaticamente.";
 
   return (
     <div className="flex-1 overflow-auto bg-muted text-foreground">
@@ -369,6 +383,7 @@ export function Subscription() {
 
           <PaymentMethodPanel
             state={state}
+            trialNote={changePlanCopy}
             canManage={canManage}
             enabled={snapshot.enabled}
             busy={busy}
@@ -382,7 +397,13 @@ export function Subscription() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl font-semibold">Planos</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Todos os planos incluem {plan?.trial_days || 15} dias grátis para testar com os seus dados.</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {checkoutTrialDays > 0
+                    ? checkoutTrialDays === (plan?.trial_days || 15)
+                      ? `Todos os planos incluem ${checkoutTrialDays} dias grátis para testar com os seus dados.`
+                      : `Restam ${checkoutTrialDays} dias do seu período de teste: eles continuam valendo na próxima assinatura.`
+                    : "O período de teste já foi usado nesta conta. A partir de agora a assinatura é cobrada na contratação."}
+                </p>
               </div>
               <div className="flex gap-2">
                 <Button variant={cycle === "MONTHLY" ? "default" : "outline"} onClick={() => setCycle("MONTHLY")}>Mensal</Button>
@@ -396,6 +417,7 @@ export function Subscription() {
                 <PlanCard
                   key={`${item.tier}-${item.cycle}`}
                   plan={item}
+                  trialDays={item.contact_only ? 0 : checkoutTrialDays}
                   monthlyPlan={item.cycle === "ANNUALLY" ? monthlyOf(item.tier) : undefined}
                   state={state}
                   usage={snapshot.usage}

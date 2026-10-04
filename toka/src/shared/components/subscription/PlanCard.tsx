@@ -8,6 +8,8 @@ export const planPeriod = (plan: PlatformPlan) => (plan.cycle === "ANNUALLY" ? "
 
 export interface PlanCardProps {
   plan: PlatformPlan;
+  /** Free days that still apply to this customer (0 when already used). */
+  trialDays: number;
   /** Same tier, monthly cycle: the reference for the annual saving. */
   monthlyPlan?: PlatformPlan;
   state: PlatformSubscription;
@@ -20,7 +22,7 @@ export interface PlanCardProps {
 }
 
 /** One catalogue card: price, what the plan unlocks and the next step. */
-export function PlanCard({ plan, monthlyPlan, state, usage, canManage, enabled, busy, recommended, onSelect }: PlanCardProps) {
+export function PlanCard({ plan, trialDays, monthlyPlan, state, usage, canManage, enabled, busy, recommended, onSelect }: PlanCardProps) {
   if (plan.contact_only) {
     return (
       <article className="flex flex-col rounded-xl border border-border bg-card p-6">
@@ -52,9 +54,9 @@ export function PlanCard({ plan, monthlyPlan, state, usage, canManage, enabled, 
       ? "Alteração agendada"
       : entitled
         ? upgrade ? `Fazer upgrade para ${plan.name}` : `Mudar para ${plan.name}`
-        : plan.trial_days > 0
-          ? `Começar ${plan.trial_days} dias grátis`
-          : "Assinar";
+        : trialDays > 0
+          ? `Começar ${trialDays} dias grátis`
+          : "Assinar agora";
 
   const helper = planHelper({ exceeds, entitled, pending, otherCheckout, ended, state });
 
@@ -79,11 +81,14 @@ export function PlanCard({ plan, monthlyPlan, state, usage, canManage, enabled, 
           Equivale a {money(plan.amount_cents / 12)}/mês — economia de {money(saving)} no ano.
         </p>
       )}
-      {plan.trial_days > 0 && !entitled && (
+      {trialDays > 0 && !entitled && (
         <p className="mt-3 flex flex-wrap items-center gap-2">
-          <Badge variant="info">{plan.trial_days} dias grátis</Badge>
-          <span className="text-sm text-muted-foreground">A primeira cobrança só no fim do teste.</span>
+          <Badge variant="info">{trialDays} dias grátis</Badge>
+          <span className="text-sm text-muted-foreground">{trialDays === plan.trial_days ? "A primeira cobrança só no fim do teste." : "Dias que restam do seu período de teste."}</span>
         </p>
+      )}
+      {trialDays === 0 && !entitled && !plan.contact_only && (
+        <p className="mt-3 text-sm text-muted-foreground">O período de teste já foi usado nesta conta: a cobrança é feita na contratação.</p>
       )}
 
       <ul className="mt-5 space-y-2 text-sm">

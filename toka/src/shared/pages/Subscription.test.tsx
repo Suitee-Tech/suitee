@@ -70,6 +70,45 @@ describe("Assinatura e pagamento", () => {
     expect(await screen.findByText(/Alteração agendada para Starter/)).toBeInTheDocument();
   });
 
+  it("não promete teste grátis para quem já usou o período", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "NONE", plan: null, trial_granted_at: "2026-09-01T00:00:00Z", dev_mode: true },
+    }));
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Nenhum");
+    const card = screen.getByLabelText("Plano Starter");
+    expect(within(card).getByRole("button", { name: "Assinar agora" })).toBeInTheDocument();
+    expect(within(card).queryByText(/dias grátis/)).not.toBeInTheDocument();
+    expect(within(card).getByText(/O período de teste já foi usado nesta conta/)).toBeInTheDocument();
+    expect(screen.getByText(/A partir de agora a assinatura é cobrada na contratação/)).toBeInTheDocument();
+  });
+
+  it("preserva os dias que restam do teste em vez de reiniciar", async () => {
+    const end = new Date();
+    end.setDate(end.getDate() + 9);
+    end.setHours(23, 59, 59, 999);
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "NONE", plan: null, trial_granted_at: "2026-10-03T00:00:00Z", trial_ends_at: end.toISOString(), dev_mode: true },
+    }));
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Nenhum");
+    const card = screen.getByLabelText("Plano Starter");
+    expect(within(card).getByRole("button", { name: "Começar 9 dias grátis" })).toBeInTheDocument();
+    expect(within(card).getByText("Dias que restam do seu período de teste.")).toBeInTheDocument();
+    expect(screen.getByText(/Restam 9 dias do seu período de teste/)).toBeInTheDocument();
+  });
+
+  it("avisa o que é cobrado ao trocar o cartão sem teste restante", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "TRIALING", plan: starter, subscription_id: "subs_t", trial_granted_at: "2026-09-01T00:00:00Z", dev_mode: true },
+      usage: { leads: 10, properties: 3, users: 2 },
+    }));
+    render(<Subscription />);
+    const panel = await screen.findByRole("region", { name: "Forma de pagamento" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Trocar cartão" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("é cobrada no cartão novo já na contratação");
+  });
+
   it("destaca o plano testado e a primeira cobrança durante o período de teste", async () => {
     const trialEnd = new Date(Date.now() + 12 * 86_400_000).toISOString();
     mocks.get.mockResolvedValue(snapshot({
