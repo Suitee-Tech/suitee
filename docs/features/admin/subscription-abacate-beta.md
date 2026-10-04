@@ -44,8 +44,10 @@ A forma de pagamento é limitada pelo provedor e a interface diz isso em vez de 
 
 - A assinatura mostra o cartão em uso (bandeira e final, vindos do `payerInformation` do evento de cobrança) e a data e o valor da próxima cobrança.
 - Trocar o cartão significa **criar uma nova assinatura**: a atual é encerrada no provedor e o cliente informa o novo cartão no checkout. Como todo plano pago tem 15 dias grátis, nada é cobrado na troca — a primeira cobrança no cartão novo acontece no fim do novo teste.
-- Enquanto existe período pago em andamento a troca fica indisponível, com a data em que passa a valer: trocar antes disso cobraria o cliente de novo por um período que ele já pagou.
-- Quando uma cobrança falha (`PAST_DUE`), a troca fica disponível mesmo com período pago: é exatamente o caso em que o cartão precisa ser substituído, e as retentativas do provedor continuam até o cancelamento automático.
+- A troca está disponível sempre que existe cartão em uso, **inclusive durante o teste e durante um período já pago**: a nova assinatura não cobra de novo pelo que o cliente já tem. A primeira cobrança no cartão novo é adiada para o fim do teste em andamento ou do período pago — o `trialDays` do produto expressa exatamente esse intervalo, e a assinatura cancelada volta a valer na troca.
+- A única espera é quando o período já pago é longo demais para ser adiado: o provedor aceita no máximo 90 dias de adiamento, então um plano anual em andamento informa a data em que a troca passa a valer.
+- Quando uma cobrança falha (`PAST_DUE`), a troca aparece em destaque: é exatamente o caso em que o cartão precisa ser substituído, e as retentativas do provedor continuam até o cancelamento automático.
+- Sem assinatura ainda, o painel explica que o cartão é informado no checkout, em vez de oferecer um botão que não teria o que trocar.
 
 ## Configuração
 

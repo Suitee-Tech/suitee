@@ -99,7 +99,8 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
     Dado que tenho assinatura
     Então vejo o cartão usado nas cobranças, com bandeira e final
     E vejo a data e o valor da próxima cobrança
-    E não consigo trocar o cartão enquanto o período pago está correndo
+    E posso trocar o cartão durante o teste e durante um período já pago
+    E a cobrança no cartão novo é adiada para o fim do que eu já tenho
     Quando a cobrança falha
     Então posso cadastrar um cartão novo sem perder a assinatura
     Quando escolho outro cartão

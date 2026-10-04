@@ -8150,8 +8150,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.tsx": {
-    "mtime": 1791077865.2929938,
-    "ast_hash": "63687f9896ebfe1cf3be512e993d7101",
+    "mtime": 1791078970.3176653,
+    "ast_hash": "cda7e7a064a4585f1bcdced93cfbb5c9",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/Can.tsx": {
@@ -16985,18 +16985,18 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service.go": {
-    "mtime": 1791075423.4038093,
-    "ast_hash": "96124a5c4731bb1f4ada8e27f0f19b4b",
+    "mtime": 1791078923.4946678,
+    "ast_hash": "6d67a2ad26caa75f6591cd06a7bec3b4",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service_test.go": {
-    "mtime": 1791077935.9332,
-    "ast_hash": "99b1a113dd67afdab2717d43d9eb2877",
+    "mtime": 1791078952.6081157,
+    "ast_hash": "6937e96e89e37040a1ce0fe324b23cb1",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {
-    "mtime": 1791077896.8984215,
-    "ast_hash": "cbb761aacca9dc397b7168570142c6a9",
+    "mtime": 1791079005.814079,
+    "ast_hash": "3aad161e775cc293b94ef8ecfca8e3b7",
     "semantic_hash": ""
   },
   "toka/src/shared/services/platformSubscription.service.ts": {
@@ -17005,8 +17005,8 @@
     "semantic_hash": ""
   },
   "docs/features/admin/subscription-abacate-beta.md": {
-    "mtime": 1791077959.5424144,
-    "ast_hash": "ac237cb2036baf1dc6b8fedc807d7a3d",
+    "mtime": 1791079045.4400802,
+    "ast_hash": "78002f87ed12e52a4c81dfe934b4c66f",
     "semantic_hash": ""
   },
   "toca-financial/internal/providers/abacate_subscription_test.go": {
@@ -17040,8 +17040,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/subscription/PaymentMethodPanel.tsx": {
-    "mtime": 1791075462.8804233,
-    "ast_hash": "690c370d8a8b24c7805bcaf4b20457e9",
+    "mtime": 1791078970.3172405,
+    "ast_hash": "531527eb13468217aef620fe70a35e36",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_receipt_pdf.go": {

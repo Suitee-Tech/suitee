@@ -66,7 +66,7 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 		x.CancellationReason = ""
 		// TrialEndsAt stays: whatever is left of a running trial follows the
 		// customer into the new subscription instead of restarting.
-		checkoutPlan = checkoutPlanFor(x, plan, time.Now())
+		checkoutPlan = nextCheckoutPlan(x, plan, time.Now())
 		adjusted = checkoutPlan.TrialDays != plan.TrialDays
 		x.Checkout = &ps.Checkout{ExternalID: "suitee-" + uuid.NewString(), Plan: checkoutPlan, ProductID: product, CreatedAt: time.Now().UTC()}
 		x.Status = "PENDING"
@@ -225,11 +225,13 @@ func (s *PlatformSubscriptionService) ChangePaymentMethod(ctx context.Context, t
 	}
 	return s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 		if x.Plan == nil {
-			return fmt.Errorf("%w: escolha um plano antes de cadastrar o cartão", ps.ErrConflict)
+			return fmt.Errorf("%w: contrate um plano antes de cadastrar o cartão", ps.ErrConflict)
 		}
-		if x.PaidThrough != nil && x.PaidThrough.After(time.Now()) && x.Status != "PAST_DUE" {
-			return fmt.Errorf("%w: o cartão pode ser trocado ao fim do período já pago, em %s", ps.ErrConflict,
-				x.PaidThrough.Format("02/01/2006"))
+		// A long period already paid (an annual plan, for instance) cannot be
+		// deferred by the provider, so the change has to wait for it.
+		if owed := remainingTrialDays(x.PaidThrough, time.Now()); owed > maxDeferralDays {
+			return fmt.Errorf("%w: faltam %d dias do período já pago; a troca fica disponível em %s", ps.ErrConflict,
+				owed, x.PaidThrough.Format("02/01/2006"))
 		}
 		if x.SubscriptionID != "" {
 			if err := s.Provider.Cancel(txCtx, x.SubscriptionID); err != nil {
@@ -238,7 +240,7 @@ func (s *PlatformSubscriptionService) ChangePaymentMethod(ctx context.Context, t
 		}
 		// The offer is the catalogue plan, but the free period is whatever is
 		// left of the trial this customer already owns.
-		plan := checkoutPlanFor(x, *x.Plan, time.Now())
+		plan := nextCheckoutPlan(x, *x.Plan, time.Now())
 		product, err := s.Provider.EnsureProduct(txCtx, plan)
 		if err != nil {
 			return err
@@ -246,7 +248,8 @@ func (s *PlatformSubscriptionService) ChangePaymentMethod(ctx context.Context, t
 		x.SubscriptionID = ""
 		x.PendingChange = nil
 		x.PaymentMethod = nil
-		x.PaidThrough = nil
+		// PaidThrough stays: the customer keeps using what was already paid for
+		// while the new subscription waits to start charging.
 		x.CancelledAt = nil
 		x.CancellationReason = ""
 		x.LastEventAt = nil
@@ -534,19 +537,33 @@ func remainingTrialDays(until *time.Time, now time.Time) int {
 	return days
 }
 
-// checkoutPlanFor adjusts the catalogue offer to the free period this tenant
-// still has: the full trial on the very first checkout, whatever is left of a
-// running trial afterwards, and nothing once it was used.
-func checkoutPlanFor(x *ps.State, plan ps.Plan, now time.Time) ps.Plan {
-	offered := plan.TrialDays
-	if offered <= 0 || !trialAlreadyGranted(x) {
+// maxDeferralDays is the longest free period the provider accepts on a product
+// (its `trialDays` range is 1..90). It bounds how long a new subscription can
+// wait before charging when a customer changes the card mid-period.
+const maxDeferralDays = 90
+
+// deferredDays is how long the next subscription must wait before its first
+// charge. A customer keeps what they already own — the rest of a running trial
+// or the period already paid — so nothing is charged twice.
+func deferredDays(x *ps.State, now time.Time) int {
+	days := remainingTrialDays(x.TrialEndsAt, now)
+	if paid := remainingTrialDays(x.PaidThrough, now); paid > days {
+		days = paid
+	}
+	if days > maxDeferralDays {
+		days = maxDeferralDays
+	}
+	return days
+}
+
+// nextCheckoutPlan adjusts the catalogue offer to what this tenant still owns:
+// the full trial on the very first checkout, the deferral above afterwards, and
+// nothing once the free period was used and nothing is paid ahead.
+func nextCheckoutPlan(x *ps.State, plan ps.Plan, now time.Time) ps.Plan {
+	if plan.TrialDays <= 0 || !trialAlreadyGranted(x) {
 		return plan
 	}
-	remaining := remainingTrialDays(x.TrialEndsAt, now)
-	if remaining > offered {
-		remaining = offered
-	}
-	plan.TrialDays = remaining
+	plan.TrialDays = deferredDays(x, now)
 	return plan
 }
 
