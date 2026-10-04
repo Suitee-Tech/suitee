@@ -5,7 +5,7 @@ import { ChangePlanDialog } from "../components/subscription/ChangePlanDialog";
 import { safeSubscriptionURL, type SubscriptionSnapshot } from "../services/platformSubscription.service";
 
 const mocks = vi.hoisted(() => ({
-  get: vi.fn(), select: vi.fn(), cancel: vi.fn(), cancelChange: vi.fn(), changePaymentMethod: vi.fn(),
+  get: vi.fn(), select: vi.fn(), cancel: vi.fn(), cancelChange: vi.fn(), changePaymentMethod: vi.fn(), receipt: vi.fn(),
   canManage: true, tenant: "tenant-a",
 }));
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: { current_company_id: mocks.tenant } }) }));
@@ -332,6 +332,37 @@ describe("Assinatura e pagamento", () => {
     expect(screen.queryByRole("button", { name: /Começar|Assinar|Cancelar|Encerrar|upgrade/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Continuar pagamento/ })).not.toBeInTheDocument();
     expect(screen.getAllByText("O administrador da conta pode mudar o plano.").length).toBeGreaterThan(0);
+  });
+
+  it("emite o comprovante do pagamento em vez de dizer indisponível", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "ACTIVE", plan: starter, subscription_id: "subs_a", paid_through: "2027-01-01T12:00:00Z", dev_mode: true },
+      payments: [{ id: "card_1", amount_cents: 49700, paid_at: "2026-10-03T12:00:00Z" }],
+    }));
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    // Keep the real URL constructor: the page validates links with `new URL`.
+    const createUrl = vi.fn(() => "blob:comprovante");
+    Object.defineProperty(URL, "createObjectURL", { value: createUrl, configurable: true, writable: true });
+    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true, writable: true });
+    mocks.receipt.mockResolvedValue(new Blob(["%PDF"], { type: "application/pdf" }));
+    render(<Subscription />);
+    fireEvent.click(await screen.findByRole("button", { name: "Ver comprovante" }));
+    await waitFor(() => expect(mocks.receipt).toHaveBeenCalledWith("card_1"));
+    await waitFor(() => expect(open).toHaveBeenCalledWith("blob:comprovante", "_blank", "noopener,noreferrer"));
+    expect(screen.queryByText("Indisponível")).not.toBeInTheDocument();
+  });
+
+  it("mostra o recibo do provedor quando ele existe e avisa quando o comprovante falha", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: { status: "ACTIVE", plan: starter, subscription_id: "subs_a", paid_through: "2027-01-01T12:00:00Z", dev_mode: true },
+      payments: [{ id: "card_1", amount_cents: 49700, paid_at: "2026-10-03T12:00:00Z", receipt_url: "https://app.abacatepay.com/receipt/card_1" }],
+    }));
+    mocks.receipt.mockRejectedValue(new Error("falhou"));
+    render(<Subscription />);
+    expect(await screen.findByRole("link", { name: "Recibo do provedor" })).toHaveAttribute("href", "https://app.abacatepay.com/receipt/card_1");
+    fireEvent.click(screen.getByRole("button", { name: "Ver comprovante" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível emitir o comprovante");
   });
 
   it("mostra erro visível e tenta de novo em vez de inventar faturas", async () => {

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
@@ -15,6 +16,7 @@ import (
 	appctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
+	"github.com/oginoino/toca/toca-financial/internal/providers"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
 
@@ -122,6 +124,47 @@ func (h *PlatformSubscriptionHandler) ChangePaymentMethod(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Novo checkout para trocar o cartão", state)
+}
+
+// GetPaymentReceipt issues the receipt for one confirmed plan payment.
+func (h *PlatformSubscriptionHandler) GetPaymentReceipt(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenant, err := appctx.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	payment, err := h.Service.Repo.Payment(ctx, tenant, c.Param("id"))
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	// Another customer's payment is indistinguishable from a missing one.
+	if payment == nil {
+		response.NotFound(c, "payment not found")
+		return
+	}
+	state, err := h.Service.Repo.Get(ctx, tenant)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	name, document, _ := h.Service.Repo.TenantIdentity(ctx, tenant)
+	receipt := payment.ReceiptURL
+	if receipt != "" && !providers.SafeAbacateURL(receipt) {
+		receipt = ""
+	}
+	pdf, err := service.RenderPlatformSubscriptionReceiptPDF(service.PlatformSubscriptionReceiptContext{
+		Payment: *payment, Plan: state.Plan, SubscriptionID: payment.SubscriptionID,
+		PaymentMethod: state.PaymentMethod, TenantName: name, TenantDocument: document,
+		ProviderReceiptURL: receipt, Sandbox: h.Service.DevMode,
+	})
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("inline; filename=\"comprovante-%s.pdf\"", payment.PaidAt.Format("2006-01-02")))
+	c.Data(http.StatusOK, "application/pdf", pdf)
 }
 
 func subscriptionError(c *gin.Context, err error) {

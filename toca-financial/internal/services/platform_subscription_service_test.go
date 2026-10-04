@@ -91,6 +91,20 @@ func (r *subscriptionMemory) SavePayment(ctx context.Context, _ string, p ps.Pay
 	return nil
 }
 func (r *subscriptionMemory) Payments(context.Context, string) ([]ps.Payment, error) { return nil, nil }
+func (r *subscriptionMemory) Payment(_ context.Context, _, id string) (*ps.Payment, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.payments {
+		if p.ID == id {
+			copied := p
+			return &copied, nil
+		}
+	}
+	return nil, nil
+}
+func (r *subscriptionMemory) TenantIdentity(context.Context, string) (string, string, error) {
+	return "Imobiliária Teste", "12.345.678/0001-90", nil
+}
 
 type subscriptionProviderFake struct {
 	mu            sync.Mutex

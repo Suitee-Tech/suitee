@@ -142,6 +142,18 @@ export function Subscription() {
       throw new Error("Falha ao trocar o cartão");
     } finally { setBusy(false); }
   }, [tenant, load]);
+  const openReceipt = useCallback(async (paymentId: string) => {
+    setError(null);
+    try {
+      const blob = await platformSubscriptionService.receipt(paymentId);
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+      // Revoke later: the new tab needs the URL alive while it loads.
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setError("Não foi possível emitir o comprovante deste pagamento. Tente novamente.");
+    }
+  }, []);
   const revertChange = useCallback(async () => {
     const operationTenant = tenant;
     setBusy(true); setError(null); setNotice(null);
@@ -450,7 +462,14 @@ export function Subscription() {
             <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold"><CreditCard className="h-5 w-5" />Histórico de Pagamentos</h2>
             {snapshot.payments.length === 0
               ? <p className="text-muted-foreground">{entitled ? "Nenhum pagamento ainda — seu período de teste está em andamento." : "Nenhum pagamento confirmado."}</p>
-              : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Últimos 100 pagamentos confirmados da assinatura</caption><thead><tr className="border-b border-border"><th className="p-3">Pagamento</th><th className="p-3">Data</th><th className="p-3">Valor</th><th className="p-3">Comprovante</th></tr></thead><tbody>{snapshot.payments.map(payment => <tr key={payment.id} className="border-b border-border"><td className="p-3">{payment.id}</td><td className="p-3">{date(payment.paid_at)}</td><td className="p-3">{money(payment.amount_cents)}</td><td className="p-3">{safeSubscriptionURL(payment.receipt_url) ? <a href={safeSubscriptionURL(payment.receipt_url)!} target="_blank" rel="noopener noreferrer" className="text-primary">Ver comprovante</a> : "Indisponível"}</td></tr>)}</tbody></table><p className="mt-3 text-xs text-muted-foreground">Últimos 100 pagamentos confirmados.</p></div>}
+              : <div className="overflow-x-auto"><table className="w-full text-left text-sm"><caption className="sr-only">Últimos 100 pagamentos confirmados da assinatura</caption><thead><tr className="border-b border-border"><th className="p-3">Pagamento</th><th className="p-3">Data</th><th className="p-3">Valor</th><th className="p-3">Comprovante</th></tr></thead><tbody>{snapshot.payments.map(payment => <tr key={payment.id} className="border-b border-border"><td className="p-3">{payment.id}</td><td className="p-3">{date(payment.paid_at)}</td><td className="p-3">{money(payment.amount_cents)}</td><td className="p-3">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Button variant="outline" size="sm" onClick={() => void openReceipt(payment.id)}>Ver comprovante</Button>
+                        {safeSubscriptionURL(payment.receipt_url) && (
+                          <a href={safeSubscriptionURL(payment.receipt_url)!} target="_blank" rel="noopener noreferrer" className="text-primary">Recibo do provedor</a>
+                        )}
+                      </div>
+                    </td></tr>)}</tbody></table><p className="mt-3 text-xs text-muted-foreground">Últimos 100 pagamentos confirmados.</p></div>}
           </section>
         </>}
       </div>

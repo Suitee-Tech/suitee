@@ -109,6 +109,37 @@ func (r *PlatformSubscriptionRepository) Payments(ctx context.Context, tenant st
 	return out, rows.Err()
 }
 
+// Payment returns one confirmed payment of this tenant, or nil when the id
+// belongs to someone else: the receipt endpoint must not leak other customers.
+func (r *PlatformSubscriptionRepository) Payment(ctx context.Context, tenant, id string) (*ps.Payment, error) {
+	var p ps.Payment
+	err := r.db.QueryRow(ctx, `SELECT payment_id,subscription_id,amount_cents,paid_at,receipt_url
+  FROM financial.platform_subscription_payments WHERE tenant_id=$1::uuid AND payment_id=$2`, tenant, id).
+		Scan(&p.ID, &p.SubscriptionID, &p.AmountCents, &p.PaidAt, &p.ReceiptURL)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// TenantIdentity names the customer on the receipt. Read on the service pool
+// because the company record is not owned by the browser role.
+func (r *PlatformSubscriptionRepository) TenantIdentity(ctx context.Context, tenant string) (string, string, error) {
+	var name, document sql.NullString
+	err := r.db.QueryServiceRow(ctx, `SELECT COALESCE(metadata->'Company'->>'Name', metadata->'Company'->>'LegalName',''),
+  COALESCE(metadata->'Company'->>'TaxID','') FROM toca_auth.accounts WHERE id=$1::uuid`, tenant).Scan(&name, &document)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return name.String, document.String, nil
+}
+
 func (r *PlatformSubscriptionRepository) Usage(ctx context.Context, tenant string) (ps.Limits, error) {
 	var counts ps.Limits
 	// The company membership list is authoritative, rather than a paged list of brokers.
