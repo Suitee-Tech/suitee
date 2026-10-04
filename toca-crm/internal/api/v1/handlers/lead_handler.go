@@ -1735,6 +1735,24 @@ func (h *LeadHandler) RequestLeadVisit(c *gin.Context) {
 	response.Success(c, "Visita solicitada com sucesso", nil)
 }
 
+// DownloadLeadVisitCalendar entrega o .ics da visita marcada do próprio
+// cliente. Pedido ainda pendente não vira evento no calendário dele.
+func (h *LeadHandler) DownloadLeadVisitCalendar(c *gin.Context) {
+	file, name, err := h.service.ClientVisitCalendar(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrVisitNotMarked):
+			response.Error(c, http.StatusConflict, "A visita ainda não está marcada. Assim que o corretor confirmar, o arquivo fica disponível.")
+		default:
+			respondVisitError(c, err)
+		}
+		return
+	}
+	c.Header("Content-Disposition", `attachment; filename="`+name+`"`)
+	c.Header("Cache-Control", "private, no-store")
+	c.Data(http.StatusOK, "text/calendar; charset=utf-8", file)
+}
+
 func respondVisitError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrVisitForbidden):

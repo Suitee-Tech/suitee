@@ -260,6 +260,7 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		clientPortal.POST("/leads/:id/channel", leadHandler.OpenDirectChannel)
 		clientPortal.PUT("/leads/:id/visit", leadHandler.UpdateLeadVisit)
 		clientPortal.DELETE("/leads/:id/visit", leadHandler.CancelLeadVisit)
+		clientPortal.GET("/leads/:id/visit/calendar.ics", leadHandler.DownloadLeadVisitCalendar)
 	}
 
 	// Partnerships — shared-content surface owned by toca-crm. Only the

@@ -13,9 +13,37 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 	repository "github.com/oginoino/toca/toca-deal/internal/repositories"
+	"github.com/oginoino/toca/toca-deal/internal/services"
 )
 
 // Portal appointments, charges, attachments, maintenance and support tickets.
+
+// DownloadMyDealAppointmentCalendar entrega o .ics de um compromisso marcado do
+// próprio cliente. Mesma autorização do restante do portal: o negócio precisa
+// ser dele e o compromisso estar no escopo dos leads dele.
+func (h *DealHandler) DownloadMyDealAppointmentCalendar(c *gin.Context) {
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	file, name, err := h.service.MyDealAppointmentCalendar(c.Request.Context(), accountID, email, c.Param("id"), c.Param("appointmentId"))
+	if err != nil {
+		switch {
+		case errors.Is(err, services.ErrPortalCalendarNotAvailable):
+			c.JSON(http.StatusConflict, gin.H{"success": false, "message": "Este compromisso ainda não está marcado. Assim que o corretor confirmar, o arquivo fica disponível."})
+		case err.Error() == "deal not found or access denied":
+			response.Forbidden(c, "access denied")
+		default:
+			response.Error(c, http.StatusServiceUnavailable, clients.ErrCalendarUnavailable.Error())
+		}
+		return
+	}
+	c.Header("Content-Disposition", `attachment; filename="`+name+`"`)
+	c.Header("Cache-Control", "private, no-store")
+	c.Data(http.StatusOK, "text/calendar; charset=utf-8", file)
+}
 
 func (h *DealHandler) GetMyDealAppointments(c *gin.Context) {
 	id := c.Param("id")

@@ -107,3 +107,49 @@ func TestPortalVisitMutationRoutesUseAuthorizedAgendaAndPreserveVisit(t *testing
 		})
 	}
 }
+
+func TestPortalCalendarRouteOnlyServesTheClientsOwnMarkedAppointment(t *testing.T) {
+	agenda := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []clients.Appointment{
+			{ID: "marked", TenantID: "agency", DealID: "deal", LeadID: "lead", Status: "Confirmado", Title: "Visita", Date: "2099-10-20", Time: "14:00", EndTime: "15:00"},
+			{ID: "pending", TenantID: "agency", DealID: "deal", LeadID: "lead", Status: "Pendente", Title: "Visita", Date: "2099-10-20", Time: "14:00", EndTime: "15:00"},
+		}})
+	}))
+	defer agenda.Close()
+	t.Setenv("CALENDAR_SERVICE_URL", agenda.URL)
+	t.Setenv("INTERNAL_API_KEY", "test-key")
+
+	repo := portalVisitActionRepo{}
+	service := services.NewDealService(repo, nil, nil, nil, nil)
+	h := NewDealHandler(service)
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Request = c.Request.WithContext(pkgcontext.WithAccountID(c.Request.Context(), "client"))
+	})
+	r.GET("/client-portal/deals/:id/appointments/:appointmentId/calendar.ics", h.DownloadMyDealAppointmentCalendar)
+
+	get := func(appointmentID string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", "/client-portal/deals/deal/appointments/"+appointmentID+"/calendar.ics", nil))
+		return w
+	}
+
+	ok := get("marked")
+	if ok.Code != http.StatusOK {
+		t.Fatalf("esperado 200, veio %d: %s", ok.Code, ok.Body.String())
+	}
+	if ct := ok.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/calendar") {
+		t.Errorf("content-type: %s", ct)
+	}
+	if !strings.Contains(ok.Body.String(), "BEGIN:VCALENDAR") {
+		t.Error("corpo não é um arquivo de calendário")
+	}
+	// Pedido ainda pendente não vira evento no calendário do cliente.
+	if got := get("pending").Code; got != http.StatusConflict {
+		t.Errorf("pendente: esperado 409, veio %d", got)
+	}
+	// Compromisso de outro negócio (ou de outro cliente) não existe aqui.
+	if got := get("de-outro-negocio").Code; got != http.StatusConflict {
+		t.Errorf("compromisso alheio: esperado 409, veio %d", got)
+	}
+}
