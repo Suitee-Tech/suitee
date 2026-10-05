@@ -3310,8 +3310,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/commission_service.go": {
-    "mtime": 1791219452.0959146,
-    "ast_hash": "80b434cda0145e2659d52c673519fb5b",
+    "mtime": 1791221767.4169283,
+    "ast_hash": "9dea85f65ff2141bb5ee05b29105ed69",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/contract_financials.go": {
@@ -17195,13 +17195,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/tax_obligation_service.go": {
-    "mtime": 1791219483.230524,
-    "ast_hash": "e4d6e01823d070b80783cafaf9400b59",
+    "mtime": 1791221767.4158764,
+    "ast_hash": "ba1512476c77afb69e0e8a07465be9f2",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/tax_obligation_service_test.go": {
-    "mtime": 1791219554.3008907,
-    "ast_hash": "6e9bd7f8fcfc2ef2c4a7ec06a898b979",
+    "mtime": 1791221782.0643353,
+    "ast_hash": "f746380d791430ec0ce572fa3ac736a1",
     "semantic_hash": ""
   },
   "toka/src/apps/admin/pages/ImpostosRetidosPage.tsx": {
