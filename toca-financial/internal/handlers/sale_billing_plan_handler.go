@@ -314,7 +314,9 @@ func (h *SaleBillingPlanHandler) SalePlanReadiness(c *gin.Context) {
 		return
 	}
 
-	draft, err := h.service.GetActiveDraft(c.Request.Context(), tenantID, dealID)
+	// Rota interna: o chamador é o serviço de negócios (chave interna), sem
+	// claims de JWT — a leitura precisa do pool de serviço.
+	draft, err := h.service.GetActiveDraftForService(c.Request.Context(), tenantID, dealID)
 	if err != nil {
 		respondInternalError(c, err)
 		return
