@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -144,4 +145,38 @@ func TestRegenerate_PropagatesCreateFailure(t *testing.T) {
 	_, err := svc.Regenerate(context.Background(), "tenant-1", cancelled.ID, "operator-1")
 	require.Error(t, err)
 	assert.Equal(t, 1, repo.transitions)
+}
+
+// O caminho com obrigação vinculada: a comissão está presa à ordem CANCELADA e
+// precisa terminar reaberta e ligada à ordem NOVA. Este teste cobre exatamente o
+// guard que o beta pegou — validar o vínculo contra a ordem nova é recusado,
+// porque a comissão ainda aponta para a cancelada.
+func TestRegenerate_ReopensLinkedCommissionAndRelinksIt(t *testing.T) {
+	cancelled := cancelledOrderForRegenerate()
+	cancelled.RecipientType = payout_order.RecipientBroker
+	cancelled.SourceRef = map[string]any{"deal_id": "deal-1"}
+
+	comm := &commission.Commission{
+		ID:            "comm-1",
+		TenantID:      "tenant-1",
+		DealID:        "deal-1",
+		Status:        commission.StatusCancelled,
+		PayoutOrderID: cancelled.ID,
+		Amount:        1500,
+		UpdatedAt:     time.Now().Add(-time.Minute),
+	}
+	commRepo := &payoutAtomicCommissionRepo{commission: comm}
+	repo := &regenerateRepo{order: cancelled}
+
+	svc := NewPayoutOrderService(repo)
+	svc.SetCommissionService(NewCommissionService(commRepo))
+
+	fresh, err := svc.Regenerate(context.Background(), "tenant-1", cancelled.ID, "operator-1")
+	require.NoError(t, err)
+	require.NotNil(t, fresh)
+
+	require.NotNil(t, commRepo.commission)
+	assert.Equal(t, commission.StatusPending, commRepo.commission.Status, "a comissão cancelada precisa voltar a PENDING")
+	assert.Equal(t, fresh.ID, commRepo.commission.PayoutOrderID, "a comissão precisa passar a apontar para a ordem regerada")
+	assert.Nil(t, commRepo.commission.CancelledAt)
 }

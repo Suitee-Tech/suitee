@@ -590,17 +590,23 @@ func (s *CommissionService) Cancel(ctx context.Context, tenantID, id, reason str
 // cancelada ao estado PENDING e reabre o lançamento contábil vinculado, para a
 // obrigação poder ser lançada de novo numa ordem regerada.
 //
+// Dois vínculos, de propósito: `linkedPayoutOrderID` é a ordem CANCELADA à qual
+// a comissão está presa hoje (é o que a validação de ciclo de vida confere) e
+// `newPayoutOrderID` é a ordem regerada que passa a ser a dona da obrigação.
+// Passar só a ordem nova seria recusado — a comissão ainda aponta para a
+// cancelada.
+//
 // Os dois lados andam juntos na mesma transação (comissão + lançamento): uma
 // comissão viva com lançamento cancelado é exatamente a inconsistência que o
 // cancelamento criou — reabrir só um lado deixaria o razão mentindo.
-func (s *CommissionService) ReopenFromPayout(ctx context.Context, tenantID, id, payoutOrderID, actor, reason string) (*commission.Commission, error) {
+func (s *CommissionService) ReopenFromPayout(ctx context.Context, tenantID, id, linkedPayoutOrderID, newPayoutOrderID, actor, reason string) (*commission.Commission, error) {
 	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
-		return s.reopen(txCtx, tenantID, id, payoutOrderID, actor, reason)
+		return s.reopen(txCtx, tenantID, id, linkedPayoutOrderID, newPayoutOrderID, actor, reason)
 	})
 }
 
-func (s *CommissionService) reopen(ctx context.Context, tenantID, id, payoutOrderID, actor, reason string) (*commission.Commission, error) {
-	c, err := s.lifecycleCommission(ctx, tenantID, id, payoutOrderID)
+func (s *CommissionService) reopen(ctx context.Context, tenantID, id, linkedPayoutOrderID, newPayoutOrderID, actor, reason string) (*commission.Commission, error) {
+	c, err := s.lifecycleCommission(ctx, tenantID, id, linkedPayoutOrderID)
 	if err != nil {
 		return nil, err
 	}
@@ -612,8 +618,8 @@ func (s *CommissionService) reopen(ctx context.Context, tenantID, id, payoutOrde
 	if err := c.Reopen(actor, reason); err != nil {
 		return nil, err
 	}
-	if payoutOrderID != "" {
-		c.PayoutOrderID = payoutOrderID
+	if newPayoutOrderID != "" {
+		c.PayoutOrderID = newPayoutOrderID
 	}
 	if c.Status != prev {
 		if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
@@ -623,8 +629,8 @@ func (s *CommissionService) reopen(ctx context.Context, tenantID, id, payoutOrde
 			Action:     "reopen",
 			EntityType: "Commission",
 			EntityID:   c.ID,
-			Before:     map[string]any{"status": prev},
-			After:      map[string]any{"status": c.Status, "reason": reason, "payout_order_id": payoutOrderID},
+			Before:     map[string]any{"status": prev, "payout_order_id": linkedPayoutOrderID},
+			After:      map[string]any{"status": c.Status, "reason": reason, "payout_order_id": c.PayoutOrderID},
 		})
 	}
 	if c.LedgerTransactionID != "" {
