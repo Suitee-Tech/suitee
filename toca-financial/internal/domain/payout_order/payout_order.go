@@ -447,9 +447,18 @@ func (p *PayoutOrder) Regenerate(actor string) (*PayoutOrder, error) {
 	fresh.RecipientPixKey = p.RecipientPixKey
 	fresh.SourceEventID = p.SourceEventID
 	fresh.SourceRef = p.SourceRef
-	// O portão de liquidez continua valendo na ordem nova: regerar não pode
-	// liberar um repasse de aluguel que ainda não tem recebimento coletado.
+	// O portão de liquidez viaja com a obrigação — exigência E cobertura.
+	//
+	// A exigência sozinha não basta: as ordens de aluguel nascem com a cobertura
+	// sendo acumulada recebimento a recebimento, e uma obrigação já coberta (o
+	// caso real: as duas ordens do beta estavam 100% cobertas quando foram
+	// canceladas) voltaria a "Aguardando recebimentos" — o operador não
+	// conseguiria aprovar mesmo com o dinheiro já recebido, e "lançar novamente"
+	// continuaria impossível por outro motivo. Os recebimentos são fatos da
+	// obrigação, não da linha antiga.
 	fresh.FundingRequiredCents = p.FundingRequiredCents
+	fresh.FundedAmountCents = p.FundedAmountCents
+	fresh.FundingEntries = append([]FundingEntry(nil), p.FundingEntries...)
 	fresh.RegeneratedFromID = p.ID
 	fresh.addHistory("regenerated", actor, "from "+p.ID)
 	return fresh, nil
