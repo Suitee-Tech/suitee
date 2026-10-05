@@ -2735,13 +2735,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/dimob/dimob.go": {
-    "mtime": 1791057258.1751814,
-    "ast_hash": "df9d9d7fb43c704c03ac51d37d55678a",
+    "mtime": 1791238038.2306669,
+    "ast_hash": "ff6f57748f3a7e76bfc1d2b559b9952a",
     "semantic_hash": ""
   },
   "toca-financial/internal/dimob/dimob_test.go": {
-    "mtime": 1791054662.4803033,
-    "ast_hash": "94650010f898596f28bdbb3a53d1ca5b",
+    "mtime": 1791238061.22789,
+    "ast_hash": "f01c5642e6bdd8b3aede01b9e799fefe",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/charge/charge.go": {
@@ -3015,8 +3015,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/fiscal_handler.go": {
-    "mtime": 1791059087.4071581,
-    "ast_hash": "a090c972373371a41a8772b35251a5a9",
+    "mtime": 1791239129.8629055,
+    "ast_hash": "57279ef90892be2ef61f945ff18367f1",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/invoice_handler.go": {
@@ -3365,13 +3365,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/fiscal_service.go": {
-    "mtime": 1791060985.577433,
-    "ast_hash": "bf16e57e43fd8ea31f305650dd45a6ba",
+    "mtime": 1791238080.1465986,
+    "ast_hash": "eafabf9776be538d5df859d670482392",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/fiscal_service_test.go": {
-    "mtime": 1791061016.2243145,
-    "ast_hash": "01b3315a369b2f60733a455e77c06d6c",
+    "mtime": 1791238353.8262198,
+    "ast_hash": "15e8e23c69271ccb9b4708b26802846e",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/informe_pdf.go": {
@@ -16945,8 +16945,8 @@
     "semantic_hash": ""
   },
   "docs/domain/dimob.md": {
-    "mtime": 1791055152.621274,
-    "ast_hash": "09b70a8f671c2758c318ac158073e462",
+    "mtime": 1791238373.2279027,
+    "ast_hash": "3705533bdd7c53276b0f202f363bdbe0",
     "semantic_hash": ""
   },
   "scripts/billing/prepare-abacate-beta.py": {
@@ -17367,6 +17367,31 @@
   "toca-financial/internal/services/transfer_zero_balance_test.go": {
     "mtime": 1791235223.2020872,
     "ast_hash": "c9efbfaf348b0a10e68ddd1701c48b67",
+    "semantic_hash": ""
+  },
+  "toca-financial/cmd/validate-dimob/main.go": {
+    "mtime": 1791238321.6340842,
+    "ast_hash": "06d5304307c79fb3bf6d1e278b6ed8e4",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/dimob/layout.go": {
+    "mtime": 1791238230.7672336,
+    "ast_hash": "d4372d7484059ef181b6c771c9903635",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/dimob/validate_file.go": {
+    "mtime": 1791238773.592672,
+    "ast_hash": "880f34b0fa306642e133cdf3a31a33ce",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/dimob/validate_file_test.go": {
+    "mtime": 1791238311.054141,
+    "ast_hash": "41ce54f07bd35e8c57125b696d244d65",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/fiscal_warnings_header_test.go": {
+    "mtime": 1791239115.34555,
+    "ast_hash": "a02cda7a529e9c802796eeb257e25d29",
     "semantic_hash": ""
   }
 }
