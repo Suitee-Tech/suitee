@@ -116,6 +116,13 @@ export const payoutOrderService = {
     return unwrapApiData<PayoutOrder>(response);
   },
 
+  // Regerar: a ordem cancelada vira histórico e uma nova nasce pronta para
+  // aprovar/lançar, com a comissão (e o lançamento) reabertos no servidor.
+  regenerate: async (id: string): Promise<PayoutOrder> => {
+    const response = await api.post<any>(`/payout-orders/${id}/regenerate`);
+    return unwrapApiData<PayoutOrder>(response);
+  },
+
   group: async (
     ids: string[],
   ): Promise<{ group_id: string; updated: PayoutOrder[] }> => {

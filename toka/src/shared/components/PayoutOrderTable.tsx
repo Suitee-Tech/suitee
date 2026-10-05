@@ -253,6 +253,12 @@ export function PayoutOrderTable() {
             setDetailOrder(null);
             refresh();
           }}
+          onRegenerated={(fresh) => {
+            // O painel continua aberto na ordem nova — é ela que o operador
+            // vai aprovar em seguida; a lista se atualiza por trás.
+            setDetailOrder(fresh);
+            refresh();
+          }}
         />
       )}
 
