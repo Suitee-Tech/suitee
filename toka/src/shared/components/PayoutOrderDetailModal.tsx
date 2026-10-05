@@ -29,6 +29,12 @@ interface PayoutOrderDetailModalProps {
   order: PayoutOrder;
   onClose: () => void;
   onUpdated: () => void;
+  /**
+   * Chamado depois de regerar: o painel passa a mostrar a ordem NOVA (a
+   * cancelada vira histórico), sem o operador precisar fechar e procurar a
+   * ordem na lista.
+   */
+  onRegenerated?: (order: PayoutOrder) => void;
 }
 
 const STATUS_LABEL: Record<PayoutOrder['status'], string> = {
@@ -87,7 +93,7 @@ type FormValues = z.infer<typeof schema>;
 // `ConfirmDialog` fica reservado à única ação crítica do painel: cancelar a
 // ordem. Preencher e confirmar a baixa é papel do painel, nunca de um diálogo
 // sobreposto.
-export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrderDetailModalProps) {
+export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerated }: PayoutOrderDetailModalProps) {
   const can = useCan();
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -215,9 +221,28 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
     }
   };
 
+  // Regerar é o caminho de volta de um cancelamento: recria a ordem (e reabre a
+  // comissão vinculada) para o repasse ser lançado outra vez. Antes, cancelar
+  // encerrava a obrigação sem volta e o operador ficava sem ação nenhuma na tela.
+  const handleRegenerate = async () => {
+    setSaving(true);
+    try {
+      const fresh = await payoutOrderService.regenerate(order.id);
+      toast.success('Ordem regerada — aprove para lançar novamente.');
+      setCancelConfirmOpen(false);
+      if (onRegenerated) onRegenerated(fresh);
+      else onUpdated();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Falha ao regerar a ordem.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const canApprove = can('finance:approve_transfer') && order.status === 'PENDING_REVIEW';
   const canMarkPaid = can('finance:approve_transfer') && order.status === 'APPROVED';
   const canCancel = can('finance:write') && (order.status === 'DRAFT' || order.status === 'PENDING_REVIEW' || order.status === 'APPROVED');
+  const canRegenerate = can('finance:write') && order.status === 'CANCELLED';
 
   // A aprovação só é liberada quando a cobertura de caixa está completa. Com a
   // cobertura em aberto o botão continua no rodapé, desabilitado, ao lado do
@@ -313,6 +338,17 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
                 disabled={submitting}
               >
                 Cancelar ordem
+              </Button>
+            )}
+            {canRegenerate && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleRegenerate}
+                disabled={submitting || saving}
+                title="Cria uma nova ordem a partir desta, reabrindo a comissão vinculada para lançar de novo."
+              >
+                Regerar ordem
               </Button>
             )}
           </>

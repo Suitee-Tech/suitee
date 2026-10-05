@@ -61,8 +61,11 @@ afterEach(() => {
 const renderModal = (order: PayoutOrder = baseOrder) => {
   const onUpdated = vi.fn();
   const onClose = vi.fn();
-  render(<PayoutOrderDetailModal order={order} onClose={onClose} onUpdated={onUpdated} />);
-  return { onUpdated, onClose };
+  const onRegenerated = vi.fn();
+  render(
+    <PayoutOrderDetailModal order={order} onClose={onClose} onUpdated={onUpdated} onRegenerated={onRegenerated} />,
+  );
+  return { onUpdated, onClose, onRegenerated };
 };
 
 const pdfFile = () => new File(['%PDF-1.4 conteudo'], 'comprovante-pix.pdf', { type: 'application/pdf' });
@@ -277,5 +280,27 @@ describe('PayoutOrderDetailModal · painel padrão das ações financeiras', () 
     expect(within(dialog).getByText(/Nenhuma ação disponível para este status/i)).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: /^Fechar$/ })).toBeInTheDocument();
     expect(within(dialog).getByRole('heading', { name: 'Comprovante' })).toBeInTheDocument();
+  });
+  // Relato: "depois de cancelar uma ordem deve ser possível regerar e lançar
+  // novamente". A ordem cancelada não pode ser um beco sem saída — o painel
+  // oferece Regerar, e o resultado é a ordem NOVA (pronta para aprovar).
+  it('oferece regerar a ordem cancelada e entrega a ordem nova ao chamador', async () => {
+    const refreshed = orderWith({ id: 'payout-2', status: 'PENDING_REVIEW' });
+    const regenerate = vi.spyOn(payoutOrderService, 'regenerate').mockResolvedValue(refreshed);
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { onRegenerated } = renderModal(orderWith({ status: 'CANCELLED' }));
+
+    const dialog = await panel();
+    expect(within(dialog).queryByRole('button', { name: 'Cancelar ordem' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Regerar ordem' }));
+
+    await waitFor(() => expect(regenerate).toHaveBeenCalledWith('payout-1'));
+    expect(onRegenerated).toHaveBeenCalledWith(refreshed);
+  });
+
+  it('não oferece regerar em ordem viva (evita obrigação duplicada)', async () => {
+    renderModal(orderWith({ status: 'APPROVED' }));
+    const dialog = await panel();
+    expect(within(dialog).queryByRole('button', { name: 'Regerar ordem' })).toBeNull();
   });
 });
