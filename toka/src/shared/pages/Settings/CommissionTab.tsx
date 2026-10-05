@@ -34,6 +34,10 @@ const DEFAULT_SETTINGS: TenantFinancialSettings = {
   payout_proof_required: true,
   admin_fee_pct: 10,
   default_lease_term_months: 30,
+  // As retenções de INSS/ISS do corretor são editadas em Configurações
+  // financeiras (aba Valores padrão); aqui só completamos o contrato do tipo.
+  default_inss_pct: 0,
+  default_iss_pct: 0,
   updated_at: "",
 };
 

@@ -34,6 +34,30 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]['id'];
 
+/**
+ * As retenções sobre a comissão do corretor são alíquotas: 0 desliga a
+ * retenção (a imobiliária não retém) e 100 é o teto — o backend recusa
+ * qualquer valor fora de 0–100 (tenant_financial_settings/settings.go).
+ */
+type RetentionKey = 'default_inss_pct' | 'default_iss_pct';
+
+const RETENTION_FIELDS = [
+  {
+    key: 'default_inss_pct',
+    label: 'INSS retido do autônomo (%)',
+    help: '0 = não retém. Corretor autônomo contribui tipicamente com 20%.',
+  },
+  {
+    key: 'default_iss_pct',
+    label: 'ISS retido (%)',
+    help: 'ISS varia por município, tipicamente 2% a 5%. 0 = não retém.',
+  },
+] as const satisfies readonly { key: RetentionKey; label: string; help: string }[];
+
+const isValidRetentionPct = (value: number) => Number.isFinite(value) && value >= 0 && value <= 100;
+
+const RETENTION_ERROR = 'Informe uma alíquota entre 0 e 100.';
+
 export default function FinancialSettings() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
@@ -81,6 +105,12 @@ export default function FinancialSettings() {
     setSettings((prev) => (prev ? { ...prev, [key]: value } : prev));
   };
 
+  // Alíquota fora de 0–100 é recusada pelo backend: barrar aqui evita um PUT
+  // perdido e diz no próprio campo o que corrigir.
+  const invalidRetentions = settings
+    ? RETENTION_FIELDS.filter((field) => !isValidRetentionPct(settings[field.key]))
+    : [];
+
   const updateRule = (role: CommissionRole, pct: number) => {
     setRules((prev) => {
       const exists = prev.find((r) => r.role === role);
@@ -93,6 +123,10 @@ export default function FinancialSettings() {
 
   const handleSave = async () => {
     if (!settings) return;
+    if (invalidRetentions.length > 0) {
+      toast.error(`Revise ${invalidRetentions.map((field) => field.label).join(' e ')}: ${RETENTION_ERROR}`);
+      return;
+    }
     setSaving(true);
     try {
       if (tab === 'rules') {
@@ -116,6 +150,8 @@ export default function FinancialSettings() {
           payout_proof_required: settings.payout_proof_required,
           admin_fee_pct: settings.admin_fee_pct,
           default_lease_term_months: settings.default_lease_term_months,
+          default_inss_pct: settings.default_inss_pct,
+          default_iss_pct: settings.default_iss_pct,
         });
         setSettings(updated);
         toast.success('Configurações salvas');
@@ -238,6 +274,19 @@ export default function FinancialSettings() {
               min={1}
               step={1}
             />
+            {/* Retenções sobre a comissão do corretor: as alíquotas padrão que o
+                lançamento de desconto pré-preenche (INSS de autônomo / ISS). */}
+            {RETENTION_FIELDS.map((field) => (
+              <NumberField
+                key={field.key}
+                label={field.label}
+                icon={<Percent className="w-4 h-4" />}
+                value={settings[field.key]}
+                onChange={(v) => updateField(field.key, v)}
+                help={field.help}
+                error={isValidRetentionPct(settings[field.key]) ? undefined : RETENTION_ERROR}
+              />
+            ))}
           </div>
         </Card>
       )}
@@ -349,7 +398,10 @@ export default function FinancialSettings() {
       )}
 
       {tab !== 'accounts' && !loading && settings && !loadFailed && <div className="flex justify-end">
-        <Button onClick={handleSave} disabled={saving || (tab === 'rules' && distribution.overallocated)}>
+        <Button
+          onClick={handleSave}
+          disabled={saving || invalidRetentions.length > 0 || (tab === 'rules' && distribution.overallocated)}
+        >
           {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
           Salvar alterações
         </Button>
@@ -364,6 +416,7 @@ function NumberField({
   value,
   onChange,
   help,
+  error,
   max = 100,
   min = 0,
   step = 0.1,
@@ -373,6 +426,8 @@ function NumberField({
   value: number;
   onChange: (v: number) => void;
   help?: string;
+  /** Mensagem de validação do próprio campo (pt-BR), exibida sob o input. */
+  error?: string;
   max?: number;
   min?: number;
   step?: number;
@@ -394,9 +449,16 @@ function NumberField({
         step={step}
         value={value}
         onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
+        aria-invalid={error ? true : undefined}
         className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm"
       />
-      {help && <p className="text-xs text-muted-foreground mt-1">{help}</p>}
+      {error ? (
+        <p role="alert" className="text-xs font-medium text-status-critical mt-1">
+          {error}
+        </p>
+      ) : (
+        help && <p className="text-xs text-muted-foreground mt-1">{help}</p>
+      )}
     </div>
   );
 }
