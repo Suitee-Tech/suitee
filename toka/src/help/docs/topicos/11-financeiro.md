@@ -24,6 +24,7 @@ Menu **Financeiro**, com um item por etapa:
 | Operações | `/financeiro/lancamentos` | Lançamentos e geração por contrato. |
 | Recebimentos | `/financeiro/cobrancas` | Cobranças a receber e pagamentos recebidos. |
 | Comissões | `/financeiro/comissoes` | Regras, geração e baixa de comissões. |
+| Impostos retidos | `/financeiro/impostos` | IRRF/INSS/ISS retidos na comissão: a recolher, vencidos e baixa da guia. |
 | Repasses | `/financeiro/repasses` | Repasses a proprietários e parceiros. |
 | Contas & encargos | `/financeiro/contas` | Contas de consumo e encargos por imóvel. |
 | Conferência | `/financeiro/conciliacao` | Baixas e verificação de integridade. |
