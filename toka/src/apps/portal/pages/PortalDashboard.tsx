@@ -145,6 +145,21 @@ export function PortalDashboard() {
     () => overview.find((lead) => lead.id === visitLeadId) ?? activeOverviewLead,
     [activeOverviewLead, overview, visitLeadId],
   );
+  /**
+   * Negócio de cada lead. Esta jornada (sem negócio ativo) é a única que mostra
+   * a visita do lead, mas o `.ics` do portal é servido por NEGÓCIO — a agenda do
+   * negócio também devolve as visitas anteriores do lead. Quando o cliente já
+   * tem negócio para o lead, o botão "Adicionar ao calendário (.ics)" aparece;
+   * sem negócio não existe rota do cliente que entregue o arquivo.
+   */
+  const dealIdByLead = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of deals) {
+      if (d.lead_id) map.set(d.lead_id, d.id);
+      if (d.customer_id && !map.has(d.customer_id)) map.set(d.customer_id, d.id);
+    }
+    return map;
+  }, [deals]);
   // Vocabulário do cliente: o papel vem do negócio ativo; antes do negócio,
   // vale o papel do lead no atendimento (comprador, locatário, proprietário...).
   const { persona, copy } = usePortalPersona({ leadRole: activeOverviewLead?.role ?? null });
@@ -354,7 +369,7 @@ export function PortalDashboard() {
                         {chatOpening ? <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /> : <MessageSquareText className="w-4 h-4 text-muted-foreground" />} Falar com meu corretor
                       </button>
                       {lead.visit_request?.status ? (
-                        <PortalVisitActions lead={lead} cancelLoading={cancelLoading === lead.id}
+                        <PortalVisitActions lead={lead} dealId={dealIdByLead.get(lead.id)} loadCalendar={() => portalService.downloadLeadVisitCalendar(lead.id)} cancelLoading={cancelLoading === lead.id}
                           onReschedule={openVisitPicker} onCancel={handleCancelVisit} />
                       ) : (
                         <p className="text-sm text-muted-foreground">{copy.visitsEmptyBody}</p>
@@ -455,7 +470,7 @@ export function PortalDashboard() {
                     {/* Quem anuncia o imóvel não agenda visita ao próprio imóvel:
                         as visitas são conduzidas pela imobiliária. */}
                     {copy.propertyVisitCta && (lead?.visit_request?.status ? (
-                      <PortalVisitActions lead={lead} cancelLoading={cancelLoading === lead.id}
+                      <PortalVisitActions lead={lead} dealId={dealIdByLead.get(lead.id)} loadCalendar={() => portalService.downloadLeadVisitCalendar(lead.id)} cancelLoading={cancelLoading === lead.id}
                         onReschedule={openVisitPicker} onCancel={handleCancelVisit} />
                     ) : (
                       <button

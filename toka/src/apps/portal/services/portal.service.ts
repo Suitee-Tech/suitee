@@ -574,6 +574,34 @@ export const portalService = {
     return unwrapPortalData<PortalAppointment>(response);
   },
 
+  /**
+   * Baixa o `.ics` de um compromisso marcado com o token do PORTAL.
+   *
+   * É o que o botão "Adicionar ao calendário (.ics)" usa: a rota padrão do
+   * componente (`calendarService`) é a da agenda interna e exige permissão de
+   * operador — para o cliente ela responderia 403. Aqui a autorização é a do
+   * portal (o negócio precisa ser dele). A resposta é `text/calendar`, sem
+   * envelope JSON, então nada de `unwrapPortalData`: os bytes vêm no próprio
+   * corpo. Compromisso ainda pendente ou já encerrado responde 409; o erro
+   * sobe para o botão, que avisa sem quebrar a tela.
+   */
+  downloadDealAppointmentCalendar: async (dealId: string, appointmentId: string): Promise<Blob> => {
+    const response = await portalApi.get(
+      `/client-portal/deals/${dealId}/appointments/${appointmentId}/calendar.ics`,
+      { responseType: 'blob' },
+    );
+    return response.data as Blob;
+  },
+
+  /**
+   * Arquivo .ics da visita marcada do próprio cliente. Existe porque a visita
+   * pedida antes do negócio não tem `deal_id`: a autorização é o lead dele.
+   */
+  downloadLeadVisitCalendar: async (leadId: string): Promise<Blob> => {
+    const response = await portalApi.get(`/client-portal/leads/${leadId}/visit/calendar.ics`, { responseType: 'blob' });
+    return response.data as Blob;
+  },
+
   getDealCharges: async (id: string): Promise<PortalCharge[]> => {
     const response = await portalApi.get(`/client-portal/deals/${id}/charges`);
     return unwrapPortalData<PortalCharge[]>(response);

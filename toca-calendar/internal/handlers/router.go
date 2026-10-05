@@ -80,6 +80,16 @@ func SetupRouter(cfg config.BaseConfig, appointmentService *services.Appointment
 		appointments.GET("/:id", auth.RequirePermission(permissionProvider, "deals:read"), appointmentHandler.GetByID)
 		appointments.PUT("/:id", auth.RequirePermission(permissionProvider, "deals:write"), appointmentHandler.Update)
 		appointments.DELETE("/:id", auth.RequirePermission(permissionProvider, "deals:write"), appointmentHandler.Delete)
+		appointments.GET("/:id/calendar.ics", auth.RequirePermission(permissionProvider, "deals:read"), appointmentHandler.CalendarFile)
+	}
+
+	// Download assinado do e-mail: sem sessão, e por isso fora do grupo `v1`
+	// (que exige autenticação). O token assinado diz o tenant e a validade, e o
+	// compromisso é revalidado na leitura — não há dado de outro cliente aqui.
+	// O caminho não fica sob `/appointments/` para não colidir com `/:id`.
+	public := r.Group("/api/v1/calendar/public")
+	{
+		public.GET("/appointments/:id/calendar.ics", appointmentHandler.PublicCalendarFile)
 	}
 
 	return r

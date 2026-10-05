@@ -192,6 +192,14 @@ class CalendarService {
   async delete(id: string) {
     return api.delete(`${this.baseUrl}/${id}`);
   }
+  /**
+   * Arquivo .ics de um compromisso marcado. O download é autenticado (o link
+   * direto não levaria o token da sessão), por isso vem como blob.
+   */
+  async downloadCalendarFile(appointmentId: string): Promise<Blob> {
+    const res = await api.get(`/appointments/${encodeURIComponent(appointmentId)}/calendar.ics`, { responseType: "blob" });
+    return res.data as Blob;
+  }
 }
 
 export const calendarService = new CalendarService();

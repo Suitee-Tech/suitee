@@ -674,6 +674,10 @@ services:
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+      # Link assinado do .ics no e-mail: a base pública monta a URL e o
+      # segredo assina. Sem os dois o CTA não é emitido.
+      - CALENDAR_LINK_SECRET=${CALENDAR_LINK_SECRET:-}
+      - PUBLIC_API_URL=${PUBLIC_API_URL:?PUBLIC_API_URL_required}
       - INTERNAL_SERVICE_KEYS=${INTERNAL_SERVICE_KEYS:-}
     depends_on:
       rabbitmq:

@@ -34,6 +34,22 @@ func (r *appointmentPostgresRepository) Create(ctx context.Context, appt *appoin
 	})
 }
 
+// GetByIDForLink lê um compromisso a partir do link assinado do e-mail, onde
+// não há sessão nem claims de tenant no contexto. Usa o pool de serviço porque a
+// leitura no pool do app depende das claims do JWT e devolveria "nada" para uma
+// linha que existe. A autorização continua sendo do serviço: o tenant vem da
+// assinatura e é comparado com o do compromisso antes de qualquer resposta.
+func (r *appointmentPostgresRepository) GetByIDForLink(ctx context.Context, id string) (*appointment.Appointment, error) {
+	var metadata []byte
+	err := r.db.QueryServiceRow(ctx, "SELECT metadata FROM calendar.appointments WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("appointment not found: %w", err)
+	}
+	var a appointment.Appointment
+	_ = json.Unmarshal(metadata, &a)
+	return &a, nil
+}
+
 func (r *appointmentPostgresRepository) GetByID(ctx context.Context, id string) (*appointment.Appointment, error) {
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM calendar.appointments WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)

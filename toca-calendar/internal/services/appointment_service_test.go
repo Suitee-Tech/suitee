@@ -29,6 +29,11 @@ func (f *fakeApptRepo) Create(ctx context.Context, a *appointment.Appointment) e
 	return nil
 }
 
+// O link assinado lê sem claims no contexto; o fake responde igual.
+func (f *fakeApptRepo) GetByIDForLink(ctx context.Context, id string) (*appointment.Appointment, error) {
+	return f.GetByID(ctx, id)
+}
+
 func (f *fakeApptRepo) GetByID(ctx context.Context, id string) (*appointment.Appointment, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
