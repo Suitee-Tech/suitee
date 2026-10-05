@@ -6445,8 +6445,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/admin/adminRouteRegistry.tsx": {
-    "mtime": 1791219947.8871403,
-    "ast_hash": "e3980bfb90c30b37019e380593b10785",
+    "mtime": 1791227260.4457598,
+    "ast_hash": "5d02c20a8f2e0bbcb5c7b80a6c3017f5",
     "semantic_hash": ""
   },
   "toka/src/apps/admin/pages/AccessDenied.tsx": {
@@ -6990,8 +6990,8 @@
     "semantic_hash": "a3dcc69ee2db89a1219cb689ae4a5118"
   },
   "toka/src/shared/admin/nav.ts": {
-    "mtime": 1791219974.2466264,
-    "ast_hash": "148e0e5db7294be9b59bd9bb6173ef40",
+    "mtime": 1791227269.1413348,
+    "ast_hash": "a3378b4f487afe03cbf39cd795685b3a",
     "semantic_hash": ""
   },
   "toka/src/shared/api/search.ts": {
@@ -7060,8 +7060,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/CommissionDeductionsEditor.tsx": {
-    "mtime": 1791224833.352306,
-    "ast_hash": "794cfa6c1c3fb7231516da44553eec8b",
+    "mtime": 1791227592.2902899,
+    "ast_hash": "e5b8fde58d5a851b89da9352eab33c8c",
     "semantic_hash": ""
   },
   "toka/src/shared/components/CommissionDetailDrawer.tsx": {
@@ -8235,8 +8235,8 @@
     "semantic_hash": "8f6515df6c4f1eacbd5b6b1f1cc0f431"
   },
   "toka/src/shared/services/commission.service.ts": {
-    "mtime": 1791224698.7408667,
-    "ast_hash": "86a1b0a969a7dd661cc49bf8fc86f8a1",
+    "mtime": 1791227277.297321,
+    "ast_hash": "7e25bc2958b58b1f1a628acc9966f1a9",
     "semantic_hash": ""
   },
   "toka/src/shared/services/commissionRules.service.ts": {
@@ -10235,7 +10235,7 @@
     "semantic_hash": ""
   },
   "docs/architecture/generated/routes-events.md": {
-    "mtime": 1791227075.151076,
+    "mtime": 1791227720.6087477,
     "ast_hash": "ff2e1400953654f10fc9ac73544003e0",
     "semantic_hash": ""
   },
@@ -12065,13 +12065,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/FinanceAreaNav.test.tsx": {
-    "mtime": 1791220586.106014,
-    "ast_hash": "08adb2b796e3a720ea5083746780b516",
+    "mtime": 1791227461.3319936,
+    "ast_hash": "2b6eaf564a312391b9d2ef5c3e45a7fb",
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/FinanceAreaNav.tsx": {
-    "mtime": 1791219955.223884,
-    "ast_hash": "5fd55399b10c213c8224c615ea517e03",
+    "mtime": 1791227263.975311,
+    "ast_hash": "f8c6c3e61f85c4b0336883aeca07882d",
     "semantic_hash": ""
   },
   "toka/src/shared/lib/finance/economicRecords.test.ts": {
@@ -17255,8 +17255,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/CommissionDeductionsEditor.test.tsx": {
-    "mtime": 1791224814.630567,
-    "ast_hash": "28681612d9ae1eecb0162a40baf8d4e7",
+    "mtime": 1791227446.8520255,
+    "ast_hash": "93739b02aa90d9bb9f06e1c142fa562e",
     "semantic_hash": ""
   },
   "supabase/migrations/20261005190000_financial_broker_advances.sql": {
@@ -17292,6 +17292,46 @@
   "toca-financial/internal/services/broker_advance_service.go": {
     "mtime": 1791227006.683623,
     "ast_hash": "94f7a7878a6f1217ddce84292d372766",
+    "semantic_hash": ""
+  },
+  "toka/src/apps/admin/pages/AdiantamentosPage.tsx": {
+    "mtime": 1791227257.2776353,
+    "ast_hash": "32585e75431a7498215886215a0ed57c",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/finance/BrokerAdvancePanel.tsx": {
+    "mtime": 1791227224.2093718,
+    "ast_hash": "613e6eaaad0d2981d5764bef010d6264",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/finance/CancelBrokerAdvancePanel.tsx": {
+    "mtime": 1791227231.6761773,
+    "ast_hash": "5de362a96241e90b2fe04eec6af282dc",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/AdiantamentosPage.tsx": {
+    "mtime": 1791227257.2569616,
+    "ast_hash": "ace772221fdac9469251807a5166250a",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Finance/AdiantamentosTab.test.tsx": {
+    "mtime": 1791227422.2940266,
+    "ast_hash": "9695ae49ed94b029f43c236c118cf039",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Finance/AdiantamentosTab.tsx": {
+    "mtime": 1791227523.2587574,
+    "ast_hash": "560a56956c6ebcc4fc6161d8a9cc1e01",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/services/brokerAdvance.service.test.ts": {
+    "mtime": 1791227201.1764896,
+    "ast_hash": "3f063caf11c53610eff6640a9047f6dc",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/services/brokerAdvance.service.ts": {
+    "mtime": 1791227190.055662,
+    "ast_hash": "2781d8b429ee59981d57269e1cf37722",
     "semantic_hash": ""
   }
 }
