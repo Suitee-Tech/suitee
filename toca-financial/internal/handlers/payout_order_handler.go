@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -134,7 +135,13 @@ func (h *PayoutOrderHandler) GetByID(c *gin.Context) {
 		response.NotFound(c, "payout order not found")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"data": order})
+	// A tela precisa do valor da comissão que originou a ordem (bruto →
+	// descontos → líquido): sem isso o operador só vê o número final.
+	summary, summaryErr := h.service.CommissionSummaryForOrder(ctx, order)
+	if summaryErr != nil {
+		log.Printf("payout order %s: commission summary: %v", order.ID, summaryErr)
+	}
+	c.JSON(http.StatusOK, gin.H{"data": order, "commission": summary})
 }
 
 func (h *PayoutOrderHandler) Approve(c *gin.Context) {
