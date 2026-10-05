@@ -345,6 +345,19 @@ func (r *envelopePostgresRepository) ListByTenant(ctx context.Context, tenantID 
 // aplicação a query devolve SEMPRE zero linhas, sem erro, e a rede de segurança
 // fica decorativa. Medido no beta em 30/09/2026: 0 envelopes pelo pool de app e
 // 2 pelo de serviço para o mesmo WHERE.
+// ListStaleActive lista os envelopes que a varredura de reconciliação deve
+// sincronizar: os que estão em andamento E os que terminaram sem que o desfecho
+// tenha sido anunciado ao toca-deal (`terminal_event_published_at` ausente).
+//
+// O segundo grupo entrou em 2026-10-05: um envelope CANCELED local cujo
+// `signature.refused` nunca saiu ficava fora da varredura para sempre — o
+// contrato seguia em PENDING_SIGNATURE, travado para reenvio, e nenhum caminho
+// automático voltava a olhar para ele. A varredura é justamente a rede de
+// segurança de quem ficou sem webhook; ela precisa enxergar o que ficou preso.
+//
+// A janela de 7 dias limita o custo: um envelope terminal antigo cujo desfecho
+// nunca saiu (ou que já foi apagado no provedor) para de ser consultado em vez
+// de gerar um GET a cada ciclo para sempre.
 func (r *envelopePostgresRepository) ListStaleActive(ctx context.Context, olderThan time.Time, limit int) ([]*envelope.SignatureEnvelope, error) {
 	if limit <= 0 {
 		limit = 50
@@ -355,8 +368,15 @@ func (r *envelopePostgresRepository) ListStaleActive(ctx context.Context, olderT
 		 WHERE deleted_at IS NULL
 		   AND external_envelope_id IS NOT NULL
 		   AND external_envelope_id <> ''
-		   AND status IN ('PENDING', 'DRAFT', 'RUNNING', 'PARTIALLY_SIGNED')
 		   AND updated_at < $1
+		   AND (
+		         status IN ('PENDING', 'DRAFT', 'RUNNING', 'PARTIALLY_SIGNED')
+		      OR (
+		           status IN ('CANCELED', 'REFUSED', 'EXPIRED')
+		           AND metadata->>'terminal_event_published_at' IS NULL
+		           AND updated_at > NOW() - INTERVAL '7 days'
+		         )
+		       )
 		 ORDER BY updated_at ASC
 		 LIMIT $2`, olderThan, limit)
 	if err != nil {
