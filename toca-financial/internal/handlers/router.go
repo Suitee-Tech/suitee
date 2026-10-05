@@ -71,6 +71,11 @@ func SetupRouter(
 
 	commRepo := repository.NewCommissionPostgresRepository(pgDB)
 	commService := service.NewCommissionService(commRepo).WithDB(pgDB)
+	// Tributos retidos a recolher: o desconto de IRRF/INSS/ISS na comissão vira
+	// obrigação da imobiliária (competência, vencimento, baixa com comprovante e
+	// lançamento contábil do recolhimento).
+	taxObligationRepo := repository.NewTaxObligationPostgresRepository(pgDB)
+	taxObligationService := service.NewTaxObligationService(taxObligationRepo, commRepo)
 	commHandler := NewCommissionHandler(commService)
 
 	invRepo := repository.NewInvoicePostgresRepository(pgDB)
@@ -84,6 +89,9 @@ func SetupRouter(
 
 	journalRepo := repository.NewJournalPostgresRepository(pgDB)
 	journalService := service.NewJournalService(journalRepo).WithDB(pgDB)
+	// A baixa do tributo retido fecha o razão (débito em 2.1.05 / crédito caixa).
+	taxObligationService.WithJournal(journalService)
+	commService.WithTaxObligationService(taxObligationService)
 	txService.WithJournalService(journalService)
 	withdrawalRepo := repository.NewWithdrawalPostgresRepository(pgDB)
 	withdrawalService := service.NewWithdrawalService(withdrawalRepo).
@@ -221,6 +229,7 @@ func SetupRouter(
 	payoutOrchestration.SetRentalIntermediation(rentalIntermediationService)
 	manualReceiptSettlement.WithRentalIntermediation(rentalIntermediationService)
 	payoutOrderHandler := NewPayoutOrderHandler(payoutOrderService, payoutOrchestration)
+	taxObligationHandler := NewTaxObligationHandler(taxObligationService)
 
 	reminderRuleRepo := repository.NewReminderRulePostgresRepository(pgDB)
 	reminderRuleService := service.NewReminderRuleService(reminderRuleRepo, chargeRepo)
@@ -656,6 +665,17 @@ func SetupRouter(
 	// paid charge's reserved allocations. Approval uses the high-trust transfer
 	// permission; payment, reconciliation and cancellation remain audited
 	// finance writes with optimistic-version checks in the service.
+	taxObligations := securedFast.Group("/tax-obligations")
+	{
+		taxObligations.GET("", auth.RequirePermission(permissionProvider, "finance:read"), taxObligationHandler.List)
+		taxObligations.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), taxObligationHandler.Get)
+		// Recolhimento é movimento de dinheiro: mesma permissão dos outros pagamentos.
+		taxObligations.POST("/:id/settle", auth.RequirePermission(permissionProvider, "finance:write"), taxObligationHandler.Settle)
+		// Reparo: a obrigação é derivada da comissão, então uma sincronização
+		// falha é corrigida reprocessando.
+		taxObligations.POST("/recompute", auth.RequirePermission(permissionProvider, "finance:write"), taxObligationHandler.Recompute)
+	}
+
 	managedBills := securedFast.Group("/managed-bills")
 	{
 		managedBills.GET("", auth.RequirePermission(permissionProvider, "finance:read"), managedBillHandler.List)

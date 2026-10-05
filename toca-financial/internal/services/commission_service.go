@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 )
 
@@ -34,6 +35,8 @@ type CommissionService struct {
 	db                       *database.PostgresDB
 	manualTransactionService *TransactionService
 	contractLookup           commissionContractLookup
+	// taxObligations materializa o tributo retido como obrigação a recolher.
+	taxObligations *TaxObligationService
 }
 
 type commissionContractLookup interface {
@@ -79,6 +82,36 @@ func (s *CommissionService) WithDB(db *database.PostgresDB) *CommissionService {
 // WithManualTransactionService enables the inverse half of the manual
 // Commission/Transaction lifecycle. Both services deliberately use private
 // one-way transition helpers to avoid recursive synchronization.
+// WithTaxObligationService liga a materialização do tributo retido: cada
+// desconto de IRRF/INSS/ISS passa a alimentar a obrigação a recolher da
+// competência (ver tax_obligation_service.go). Opcional — sem ele o desconto
+// continua reduzindo o líquido e a ordem de pagamento, mas o passivo fiscal não
+// ganha vida própria.
+func (s *CommissionService) WithTaxObligationService(obligations *TaxObligationService) *CommissionService {
+	s.taxObligations = obligations
+	return s
+}
+
+// syncTaxObligation alinha a obrigação fiscal desta comissão ao estado atual dos
+// descontos. Uma falha aqui NÃO derruba o lançamento do desconto (que já está
+// gravado e reduz o líquido): a obrigação é derivada e recomputável, então
+// registramos o erro de forma observável e seguimos — o operador tem
+// `POST /tax-obligations/recompute` para reconstruir.
+func (s *CommissionService) syncTaxObligation(ctx context.Context, tenantID, commissionID string) {
+	if s.taxObligations == nil {
+		return
+	}
+	if err := s.taxObligations.SyncCommission(ctx, tenantID, commissionID); err != nil {
+		logger.FromContext(ctx).Error("tax_obligation.sync_failed",
+			"event", "tax_obligation.sync_failed",
+			"tenant_id", tenantID,
+			"commission_id", commissionID,
+			"error", err.Error(),
+			"hint", "recomputar com POST /tax-obligations/recompute",
+		)
+	}
+}
+
 func (s *CommissionService) WithManualTransactionService(transactions *TransactionService) *CommissionService {
 	s.manualTransactionService = transactions
 	return s
@@ -750,6 +783,12 @@ func (s *CommissionService) reverseFromLedger(ctx context.Context, c *commission
 func normalizeDeductionIdentity(tenantID, commissionID string, d commission.Deduction) commission.Deduction {
 	d.ID = strings.TrimSpace(d.ID)
 	d.Description = strings.TrimSpace(d.Description)
+	if d.CreatedAt.IsZero() {
+		// Competência do lançamento: carimbada uma única vez, no registro. Um
+		// retry idempotente mantém a data original (a obrigação derivada precisa
+		// da mesma competência para não mudar de mês a cada recomputação).
+		d.CreatedAt = time.Now().UTC().Truncate(time.Microsecond)
+	}
 	if d.ID == "" {
 		d.ID = events.DeriveNotificationID(
 			"commission_deduction",
@@ -803,6 +842,7 @@ func (s *CommissionService) AddDeduction(ctx context.Context, tenantID, id strin
 					"description":  d.Description,
 				},
 			})
+			s.syncTaxObligation(ctx, tenantID, c.ID)
 		}
 		return c, nil
 	}
@@ -873,6 +913,7 @@ func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id, d
 				Before:     map[string]any{"net_amount": prevNet},
 				After:      map[string]any{"net_amount": c.NetAmount, "deduction_id": deductionID},
 			})
+			s.syncTaxObligation(ctx, tenantID, c.ID)
 		}
 		return c, nil
 	}
@@ -902,6 +943,7 @@ func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id, d
 		Before:     map[string]any{"net_amount": prevNet},
 		After:      map[string]any{"net_amount": c.NetAmount, "deduction_id": deductionID},
 	})
+	s.syncTaxObligation(ctx, tenantID, c.ID)
 	return c, nil
 }
 
