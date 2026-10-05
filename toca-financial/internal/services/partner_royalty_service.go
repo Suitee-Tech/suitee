@@ -134,6 +134,13 @@ func (s *PartnerRoyaltyService) MarkPaidFromPayout(ctx context.Context, link Roy
 	return s.transitionFromPayout(ctx, link, func(pr *partner_royalty.PartnerRoyalty) error { return pr.MarkPaid() })
 }
 
+// ReopenFromPayout é o espelho de CancelFromPayout: devolve o royalty a
+// PENDING e o religa à ordem regerada, para a obrigação poder ser lançada de
+// novo.
+func (s *PartnerRoyaltyService) ReopenFromPayout(ctx context.Context, link RoyaltyPayoutLink) (*partner_royalty.PartnerRoyalty, error) {
+	return s.transitionFromPayout(ctx, link, func(pr *partner_royalty.PartnerRoyalty) error { return pr.Reopen() })
+}
+
 func (s *PartnerRoyaltyService) CancelFromPayout(ctx context.Context, link RoyaltyPayoutLink) (*partner_royalty.PartnerRoyalty, error) {
 	return s.transitionFromPayout(ctx, link, func(pr *partner_royalty.PartnerRoyalty) error { return pr.Cancel() })
 }

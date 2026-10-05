@@ -106,14 +106,18 @@ type PayoutOrder struct {
 	ProofURL             string           `json:"proof_url,omitempty"`
 	ProofFilename        string           `json:"proof_filename,omitempty"`
 	GroupID              string           `json:"group_id,omitempty"`
-	RequestedBy          string           `json:"requested_by,omitempty"`
-	ApprovedBy           string           `json:"approved_by,omitempty"`
-	ApprovedAt           *time.Time       `json:"approved_at,omitempty"`
-	SettledAt            *time.Time       `json:"settled_at,omitempty"`
-	History              []HistoryEntry   `json:"history,omitempty"`
-	Metadata             map[string]any   `json:"metadata,omitempty"`
-	CreatedAt            time.Time        `json:"created_at"`
-	UpdatedAt            time.Time        `json:"updated_at"`
+	// RegeneratedFromID aponta para a ordem cancelada que originou esta: o
+	// operador cancela (destinatário errado, valor a corrigir) e REGERA a
+	// obrigação a partir dela, mantendo a trilha de auditoria dos dois lados.
+	RegeneratedFromID string         `json:"regenerated_from_id,omitempty"`
+	RequestedBy       string         `json:"requested_by,omitempty"`
+	ApprovedBy        string         `json:"approved_by,omitempty"`
+	ApprovedAt        *time.Time     `json:"approved_at,omitempty"`
+	SettledAt         *time.Time     `json:"settled_at,omitempty"`
+	History           []HistoryEntry `json:"history,omitempty"`
+	Metadata          map[string]any `json:"metadata,omitempty"`
+	CreatedAt         time.Time      `json:"created_at"`
+	UpdatedAt         time.Time      `json:"updated_at"`
 }
 
 // PayoutOrderTotals agrega totais server-side para KPIs da inbox
@@ -142,6 +146,9 @@ var (
 	ErrProofRequired       = errors.New("proof is required when marking the order paid")
 	ErrFundingIncomplete   = errors.New("payout is waiting for collected funds")
 	ErrFundingGateConflict = errors.New("payout funding gate conflicts with existing payout state")
+	// ErrNotCancelled: só uma ordem CANCELADA pode ser regerada. Uma ordem viva
+	// já é a obrigação; uma paga exige estorno, não uma segunda ordem.
+	ErrNotCancelled = errors.New("only cancelled payouts can be regenerated")
 )
 
 // New builds a payout order in PENDING_REVIEW state — the default starting
@@ -410,6 +417,42 @@ func (p *PayoutOrder) Cancel(actor, reason string) error {
 	p.Status = StatusCancelled
 	p.addHistory("cancelled", actor, reason)
 	return nil
+}
+
+// Regenerate constrói uma NOVA ordem a partir de uma cancelada, preservando a
+// identidade da obrigação: mesma origem (source_type/source_id/source_event_id),
+// mesmo destinatário, mesmo valor e o mesmo portão de liquidez dos aluguéis.
+//
+// Por que existe: cancelar encerra a ordem (e a comissão vinculada) sem nenhum
+// caminho de volta, então um cancelamento por engano ou uma correção forçavam o
+// operador a recriar a obrigação por fora do sistema. Com a regeração, a ordem
+// cancelada vira histórico e a nova nasce em PENDING_REVIEW — pronta para ser
+// aprovada e lançada de novo, com `regenerated_from_id` ligando as duas.
+//
+// O `source_event_id` é o MESMO: a obrigação é a mesma, e é isso que impede
+// duas ordens vivas para a mesma origem (índice único parcial que ignora
+// CANCELLED).
+func (p *PayoutOrder) Regenerate(actor string) (*PayoutOrder, error) {
+	if p == nil {
+		return nil, ErrNotCancelled
+	}
+	if p.Status != StatusCancelled {
+		return nil, ErrNotCancelled
+	}
+	fresh, err := New(p.TenantID, p.SourceType, p.SourceID, p.RecipientType, p.RecipientID, p.RecipientLabel, p.AmountCents, actor)
+	if err != nil {
+		return nil, err
+	}
+	fresh.ContractID = p.ContractID
+	fresh.RecipientPixKey = p.RecipientPixKey
+	fresh.SourceEventID = p.SourceEventID
+	fresh.SourceRef = p.SourceRef
+	// O portão de liquidez continua valendo na ordem nova: regerar não pode
+	// liberar um repasse de aluguel que ainda não tem recebimento coletado.
+	fresh.FundingRequiredCents = p.FundingRequiredCents
+	fresh.RegeneratedFromID = p.ID
+	fresh.addHistory("regenerated", actor, "from "+p.ID)
+	return fresh, nil
 }
 
 // AssignGroup attaches a consolidation group_id. Operators use this to

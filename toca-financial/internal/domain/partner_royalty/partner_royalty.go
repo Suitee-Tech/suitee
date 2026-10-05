@@ -70,6 +70,21 @@ func (pr *PartnerRoyalty) MarkPaid() error {
 	return nil
 }
 
+// Reopen devolve um royalty CANCELADO a PENDING, espelho de Cancel: é o que
+// permite relançar a obrigação quando a ordem de pagamento que o cancelou é
+// regerada. Royalty pago não reabre (estorno é o caminho).
+func (pr *PartnerRoyalty) Reopen() error {
+	if pr.Status == StatusPending {
+		return nil
+	}
+	if pr.Status != StatusCancelled {
+		return errors.New("only CANCELLED partner royalties can be reopened")
+	}
+	pr.Status = StatusPending
+	pr.UpdatedAt = time.Now()
+	return nil
+}
+
 func (pr *PartnerRoyalty) Cancel() error {
 	if pr.Status == StatusCancelled {
 		return nil

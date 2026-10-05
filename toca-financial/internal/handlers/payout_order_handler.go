@@ -243,6 +243,29 @@ func (h *PayoutOrderHandler) Cancel(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": order})
 }
 
+// Regenerate recria a ordem cancelada (e reabre a obrigação vinculada), para o
+// operador lançar o repasse de novo depois de cancelar. 409 quando a ordem não
+// está cancelada — regerar uma ordem viva criaria uma segunda obrigação.
+func (h *PayoutOrderHandler) Regenerate(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	actor, _ := context.GetAccountID(ctx)
+	order, err := h.service.Regenerate(ctx, tenantID, c.Param("id"), actor)
+	if err != nil {
+		if errors.Is(err, payout_order.ErrNotCancelled) {
+			response.Conflict(c, "só uma ordem cancelada pode ser regerada")
+			return
+		}
+		response.ValidationError(c, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": order})
+}
+
 type GroupRequest struct {
 	IDs []string `json:"ids" binding:"required,min=1"`
 }

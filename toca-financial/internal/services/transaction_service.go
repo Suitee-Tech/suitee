@@ -2295,6 +2295,28 @@ func (s *TransactionService) cancelFromCommission(ctx context.Context, c *commis
 	return t, nil
 }
 
+// reopenFromCommission reabre o lançamento cancelado que representa a
+// obrigação da comissão — espelho de cancelFromCommission, usado quando a
+// ordem de pagamento é regerada. Um lançamento pago não reabre (estorno), e a
+// recusa sobe com o motivo para o operador saber o que fazer.
+func (s *TransactionService) reopenFromCommission(ctx context.Context, c *commission.Commission) (*transaction.Transaction, error) {
+	t, err := s.transactionForCommission(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	if transaction.CanonicalStatus(t.Status) == transaction.StatusPending {
+		return t, nil
+	}
+	expectedUpdatedAt := t.UpdatedAt
+	if err := t.Reopen(); err != nil {
+		return nil, err
+	}
+	if err := s.updateIfCurrent(ctx, t, expectedUpdatedAt); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
 func (s *TransactionService) reverseFromCommission(ctx context.Context, c *commission.Commission, reason string) (*transaction.Transaction, error) {
 	t, err := s.transactionForCommission(ctx, c)
 	if err != nil {

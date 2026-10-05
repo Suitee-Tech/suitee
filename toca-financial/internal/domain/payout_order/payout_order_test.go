@@ -1,6 +1,7 @@
 package payout_order
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -103,5 +104,68 @@ func TestTerminal(t *testing.T) {
 	_ = o.MarkPaid("op", string(SettlementManualPIX), "https://x", "x", "", true)
 	if !o.Terminal() {
 		t.Fatal("paid order should be terminal")
+	}
+}
+
+// Cancelar não pode ser um beco sem saída: o operador cancela (destinatário
+// errado, valor a corrigir) e precisa regerar a obrigação para lançar de novo.
+// A ordem nova preserva a IDENTIDADE da origem — mesmo source_event_id, mesmo
+// destinatário, mesmo valor — e aponta para a cancelada.
+func TestRegenerate_PreservesObligationIdentity(t *testing.T) {
+	original := &PayoutOrder{
+		ID:                   "pay-1",
+		TenantID:             "tenant-1",
+		SourceType:           SourceManual,
+		SourceID:             "contract-1",
+		SourceRef:            map[string]any{"deal_id": "deal-1"},
+		ContractID:           "contract-1",
+		RecipientType:        RecipientBroker,
+		RecipientID:          "broker-1",
+		RecipientLabel:       "Comissão captador (20.0%)",
+		RecipientPixKey:      "pix@example.com",
+		AmountCents:          2880000,
+		FundingRequiredCents: 1000,
+		Status:               StatusCancelled,
+		SourceEventID:        "source-1",
+	}
+	fresh, err := original.Regenerate("operator-1")
+	if err != nil {
+		t.Fatalf("Regenerate: %v", err)
+	}
+	if fresh.ID == original.ID {
+		t.Fatal("a ordem regerada precisa de id próprio")
+	}
+	if fresh.Status != StatusPendingReview {
+		t.Errorf("status = %s, want PENDING_REVIEW (pronta para aprovar e lançar)", fresh.Status)
+	}
+	if fresh.SourceEventID != original.SourceEventID {
+		t.Errorf("source_event_id = %s, want %s (a obrigação é a mesma)", fresh.SourceEventID, original.SourceEventID)
+	}
+	if fresh.AmountCents != original.AmountCents || fresh.RecipientID != original.RecipientID || fresh.RecipientLabel != original.RecipientLabel {
+		t.Errorf("destinatário/valor não preservados: %+v", fresh)
+	}
+	if fresh.ContractID != original.ContractID || fresh.SourceRef["deal_id"] != "deal-1" {
+		t.Errorf("origem não preservada: contract=%s ref=%v", fresh.ContractID, fresh.SourceRef)
+	}
+	if fresh.FundingRequiredCents != original.FundingRequiredCents {
+		t.Errorf("portão de liquidez = %d, want %d (regerar não pode liberar repasse sem recebimento)", fresh.FundingRequiredCents, original.FundingRequiredCents)
+	}
+	if fresh.RegeneratedFromID != original.ID {
+		t.Errorf("regenerated_from_id = %s, want %s", fresh.RegeneratedFromID, original.ID)
+	}
+	if len(fresh.History) == 0 || fresh.History[len(fresh.History)-1].Action != "regenerated" {
+		t.Errorf("histórico sem a marca da regeração: %+v", fresh.History)
+	}
+	if original.Status != StatusCancelled {
+		t.Errorf("a ordem cancelada foi alterada: %s", original.Status)
+	}
+}
+
+func TestRegenerate_RejectsOrdersThatAreNotCancelled(t *testing.T) {
+	for _, status := range []Status{StatusPendingReview, StatusApproved, StatusPaid, StatusFailed} {
+		order := &PayoutOrder{ID: "pay-1", TenantID: "tenant-1", Status: status, AmountCents: 100, SourceType: SourceManual, RecipientType: RecipientExternal}
+		if _, err := order.Regenerate("operator-1"); !errors.Is(err, ErrNotCancelled) {
+			t.Errorf("status %s: err = %v, want ErrNotCancelled", status, err)
+		}
 	}
 }

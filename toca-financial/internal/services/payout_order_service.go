@@ -490,6 +490,147 @@ func (s *PayoutOrderService) Cancel(ctx context.Context, tenantID, id, actor, re
 	return order, nil
 }
 
+// Regenerate recria a ordem cancelada como uma NOVA ordem, pronta para ser
+// aprovada e lançada outra vez, e reabre a obrigação vinculada (comissão e
+// lançamento contábil) na MESMA transação.
+//
+// Antes: cancelar encerrava a ordem e a comissão em cascata e não havia volta —
+// o operador que cancelasse por engano (ou para corrigir o destinatário) ficava
+// sem caminho no sistema, com a obrigação morta. Aqui a ordem cancelada vira
+// histórico e `regenerated_from_id` liga as duas.
+//
+// Idempotente: se já existe ordem VIVA para a mesma origem, ela é devolvida em
+// vez de criar uma segunda — dois cliques no botão não geram duas obrigações.
+func (s *PayoutOrderService) Regenerate(ctx context.Context, tenantID, id, actor string) (*payout_order.PayoutOrder, error) {
+	order, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if order == nil {
+		return nil, fmt.Errorf("payout_order not found")
+	}
+	if order.Status != payout_order.StatusCancelled {
+		return nil, payout_order.ErrNotCancelled
+	}
+	if order.SourceEventID != "" {
+		live, err := s.repo.GetBySourceEventID(ctx, tenantID, order.SourceEventID)
+		if err != nil {
+			return nil, err
+		}
+		if live != nil && live.ID != order.ID && live.Status != payout_order.StatusCancelled {
+			return live, nil
+		}
+	}
+
+	fresh, err := order.Regenerate(actor)
+	if err != nil {
+		return nil, err
+	}
+
+	// Ordem nova + reabertura da obrigação na mesma transação: uma ordem viva
+	// apontando para uma comissão cancelada reprovaria na aprovação (o cascade
+	// exige a comissão compatível) e deixaria o contrato sem o repasse.
+	publish := func(txCtx context.Context) error {
+		if err := s.repo.Create(txCtx, fresh); err != nil {
+			return fmt.Errorf("create regenerated payout: %w", err)
+		}
+		if cascadeErr := s.reopenLinkedObligation(txCtx, order, fresh, actor); cascadeErr != nil {
+			return cascadeErr
+		}
+		return nil
+	}
+	if isRoyaltyPayoutCandidate(order) {
+		runner, ok := s.repo.(payout_order.RoyaltyTransitionTransactionRepository)
+		if !ok {
+			return nil, payout_order.ErrRoyaltyServiceTransactionMissing
+		}
+		if err := runner.RunRoyaltyTransitionTransaction(ctx, publish); err != nil {
+			return nil, err
+		}
+		return fresh, nil
+	}
+	if runner, ok := s.repo.(payout_order.TransitionTransactionRepository); ok {
+		if err := runner.RunTransitionTransaction(ctx, publish); err != nil {
+			return nil, err
+		}
+		return fresh, nil
+	}
+	if err := publish(ctx); err != nil {
+		return nil, err
+	}
+	return fresh, nil
+}
+
+// reopenLinkedObligation reabre a comissão (e o lançamento) que o cancelamento
+// desta ordem derrubou, religando-a à ordem nova. Espelha o cascade do
+// cancelamento; obrigação já viva é no-op idempotente.
+func (s *PayoutOrderService) reopenLinkedObligation(ctx context.Context, cancelled, fresh *payout_order.PayoutOrder, actor string) error {
+	if handled, err := s.reopenPartnerRoyalty(ctx, cancelled, fresh); handled {
+		return err
+	}
+	if cancelled.RecipientType != payout_order.RecipientBroker {
+		return nil
+	}
+	dealID, _ := cancelled.SourceRef["deal_id"].(string)
+	if dealID == "" {
+		return nil
+	}
+	if s.commissionService == nil {
+		return fmt.Errorf("commission service is required for broker payout %s", cancelled.ID)
+	}
+	commissions, err := s.commissionService.ListByDeal(ctx, cancelled.TenantID, dealID)
+	if err != nil {
+		return fmt.Errorf("list linked commissions: %w", err)
+	}
+	linked := false
+	for _, comm := range commissions {
+		if comm.PayoutOrderID != cancelled.ID {
+			continue
+		}
+		linked = true
+		if _, err := s.commissionService.ReopenFromPayout(ctx, cancelled.TenantID, comm.ID, fresh.ID, actor,
+			"reaberta para relançamento da ordem "+fresh.ID); err != nil {
+			return fmt.Errorf("reopen linked commission %s: %w", comm.ID, err)
+		}
+	}
+	if !linked {
+		// Sem vínculo não há o que reabrir: a ordem regerada segue sozinha (é o
+		// caso das ordens manuais/externas, que nunca tiveram comissão).
+		return nil
+	}
+	return nil
+}
+
+// reopenPartnerRoyalty reabre o royalty de parceiro que o cancelamento
+// derrubou, religando-o à ordem nova. Espelha cascadePartnerRoyaltyStatus.
+func (s *PayoutOrderService) reopenPartnerRoyalty(ctx context.Context, cancelled, fresh *payout_order.PayoutOrder) (bool, error) {
+	if cancelled == nil || !isRoyaltyPayoutCandidate(cancelled) {
+		return false, nil
+	}
+	if cancelled.SourceType != payout_order.SourceRoyaltySettlement || cancelled.RecipientType != payout_order.RecipientRoyaltyPayee {
+		return true, fmt.Errorf("royalty payout %s has inconsistent source/recipient types", cancelled.ID)
+	}
+	royaltyID, _ := cancelled.SourceRef["royalty_id"].(string)
+	if royaltyID == "" || cancelled.SourceID == "" || royaltyID != cancelled.SourceID || cancelled.RecipientID == "" || cancelled.ContractID == "" {
+		return true, fmt.Errorf("royalty payout %s has an invalid royalty identity", cancelled.ID)
+	}
+	if s.partnerRoyaltyService == nil {
+		return true, fmt.Errorf("partner royalty service is required for payout %s", cancelled.ID)
+	}
+	link := RoyaltyPayoutLink{
+		RoyaltyID:     royaltyID,
+		PayoutOrderID: fresh.ID,
+		PayerTenant:   cancelled.TenantID,
+		PayeeTenant:   cancelled.RecipientID,
+		ContractID:    cancelled.ContractID,
+		AmountCents:   cancelled.AmountCents,
+	}
+	if _, err := s.partnerRoyaltyService.ReopenFromPayout(ctx, link); err != nil {
+		return true, fmt.Errorf("reopen payout %s royalty %s: %w", cancelled.ID, royaltyID, err)
+	}
+	return true, nil
+}
+
 func (s *PayoutOrderService) CancelIdempotent(ctx context.Context, tenantID, id, actor, reason string) (*payout_order.PayoutOrder, error) {
 	order, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
