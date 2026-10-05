@@ -393,7 +393,7 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
                             <SelectTrigger id={`group-${sig.id}`} className="w-full">
                               <SelectValue />
                             </SelectTrigger>
-                            <SelectContent className="z-[80]">
+                            <SelectContent>
                               {GROUP_OPTIONS.map((g) => (
                                 <SelectItem key={g} value={String(g)}>
                                   {g === 0 ? "Sem ordem (paralelo)" : `Grupo ${g}`}
