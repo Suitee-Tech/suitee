@@ -7535,9 +7535,9 @@
     "semantic_hash": "67e706e9da77871140d717dc1f00c503"
   },
   "toka/src/shared/components/signature/SendForSignatureModal.tsx": {
-    "mtime": 1780879149.929471,
-    "ast_hash": "f09ee0e65a8b902b9e4286a592eed2de",
-    "semantic_hash": "f09ee0e65a8b902b9e4286a592eed2de"
+    "mtime": 1791213305.3798862,
+    "ast_hash": "39d054ac4e1d5afc5440031a9efba2b4",
+    "semantic_hash": ""
   },
   "toka/src/shared/components/signature/SignatureStatusBadge.tsx": {
     "mtime": 1780257289.9511752,
@@ -8480,9 +8480,9 @@
     "semantic_hash": "b70c6a9ebee8874bb4e5880da21a4f44"
   },
   "toka/src/shared/ui/alert-dialog.tsx": {
-    "mtime": 1780241807.1184335,
-    "ast_hash": "e7c7ffd7a963e349d76649d4a09e77da",
-    "semantic_hash": "e7c7ffd7a963e349d76649d4a09e77da"
+    "mtime": 1791213262.4433985,
+    "ast_hash": "62cea696b1576863fc4b0bbea112b916",
+    "semantic_hash": ""
   },
   "toka/src/shared/ui/alert.tsx": {
     "mtime": 1780257227.758195,
@@ -8560,13 +8560,13 @@
     "semantic_hash": "d554b3490c136ef664e73c2954e822c5"
   },
   "toka/src/shared/ui/context-menu.tsx": {
-    "mtime": 1780371895.5270019,
-    "ast_hash": "826fb71302b37b7e4965cdcee451dda3",
-    "semantic_hash": "826fb71302b37b7e4965cdcee451dda3"
+    "mtime": 1791213274.551516,
+    "ast_hash": "3671c844a1f9157f1f108d819ec64015",
+    "semantic_hash": ""
   },
   "toka/src/shared/ui/dialog.tsx": {
-    "mtime": 1790870783.167933,
-    "ast_hash": "3c2ab56e37e5a01e7548502b823bedf9",
+    "mtime": 1791213351.3608615,
+    "ast_hash": "b373a3b95fd3a601a9abb341ed7a386a",
     "semantic_hash": ""
   },
   "toka/src/shared/ui/document-input.test.tsx": {
@@ -8585,9 +8585,9 @@
     "semantic_hash": "eb7f3850284135ed58adeeb2205e739c"
   },
   "toka/src/shared/ui/dropdown-menu.tsx": {
-    "mtime": 1780240464.6478455,
-    "ast_hash": "6218aee51a32833b490540c78f3d9620",
-    "semantic_hash": "6218aee51a32833b490540c78f3d9620"
+    "mtime": 1791213274.550913,
+    "ast_hash": "52d1742ac9aae8702c321bdb52cc0823",
+    "semantic_hash": ""
   },
   "toka/src/shared/ui/fields.test.tsx": {
     "mtime": 1780879149.9454198,
@@ -8605,9 +8605,9 @@
     "semantic_hash": "52e2466ef330a582df1a32cc9b33bbb5"
   },
   "toka/src/shared/ui/hover-card.tsx": {
-    "mtime": 1780372012.7832806,
-    "ast_hash": "f1d8655cf269b9b90a9d1491c5cc2317",
-    "semantic_hash": "f1d8655cf269b9b90a9d1491c5cc2317"
+    "mtime": 1791213274.55239,
+    "ast_hash": "7adbd1c5919a5680f85c243fd0c54223",
+    "semantic_hash": ""
   },
   "toka/src/shared/ui/input-otp.tsx": {
     "mtime": 1780367612.4119928,
@@ -8625,9 +8625,9 @@
     "semantic_hash": "33967d7e3ea250d274f8962ec70006f1"
   },
   "toka/src/shared/ui/menubar.tsx": {
-    "mtime": 1780372368.0297134,
-    "ast_hash": "a3b36df0cb9671195c1c850dec6080f5",
-    "semantic_hash": "a3b36df0cb9671195c1c850dec6080f5"
+    "mtime": 1791213274.552979,
+    "ast_hash": "d7fa589f509ce796e401d4cc12c56e51",
+    "semantic_hash": ""
   },
   "toka/src/shared/ui/money-input.test.tsx": {
     "mtime": 1780879149.9468052,
@@ -8670,9 +8670,9 @@
     "semantic_hash": "f9445c69e16ad7b5829a118b7ef4cc0a"
   },
   "toka/src/shared/ui/popover.tsx": {
-    "mtime": 1790870768.0003211,
-    "ast_hash": "751d2137895e3940b1e1369109725b5a",
-    "semantic_hash": "751d2137895e3940b1e1369109725b5a"
+    "mtime": 1791213294.2426157,
+    "ast_hash": "1cbeca2ccabb9345fc19918a096b753f",
+    "semantic_hash": ""
   },
   "toka/src/shared/ui/progress.tsx": {
     "mtime": 1780372464.0505025,
@@ -8700,9 +8700,9 @@
     "semantic_hash": "039391644af83246b7cf172bc2d5870a"
   },
   "toka/src/shared/ui/select.tsx": {
-    "mtime": 1780257245.1634736,
-    "ast_hash": "b2cf4da83eea702672b7e420e4b22425",
-    "semantic_hash": "b2cf4da83eea702672b7e420e4b22425"
+    "mtime": 1791213274.5503404,
+    "ast_hash": "316bdd1a42d0d08fc9c1de80fd265219",
+    "semantic_hash": ""
   },
   "toka/src/shared/ui/separator.tsx": {
     "mtime": 1780370759.2359924,
@@ -8775,9 +8775,9 @@
     "semantic_hash": "4c8cf865ef8acde9a3558cb8c21ecdc4"
   },
   "toka/src/shared/ui/tooltip.tsx": {
-    "mtime": 1780316705.773942,
-    "ast_hash": "856d79db8744dea0529b79340e44852c",
-    "semantic_hash": "856d79db8744dea0529b79340e44852c"
+    "mtime": 1791213274.551958,
+    "ast_hash": "2e0df156a3a762b520185b24061eebd0",
+    "semantic_hash": ""
   },
   "toka/src/shared/ui/use-mobile.ts": {
     "mtime": 1780329929.08309,
@@ -11525,8 +11525,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/ui/searchable-select.tsx": {
-    "mtime": 1790995547.9021869,
-    "ast_hash": "715f35f611318de0162f9763183718ce",
+    "mtime": 1791213294.2432792,
+    "ast_hash": "a5ad58bbff85f6bac63a20a2df51d908",
     "semantic_hash": ""
   },
   "toka/src/shared/components/MarkPaidCommissionModal.test.tsx": {
@@ -17147,6 +17147,16 @@
   "toka/src/shared/components/signature/signingProgress.ts": {
     "mtime": 1791212035.548013,
     "ast_hash": "35a101d80ec013956d0a7dbbc7793a17",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/ui/layers.test.tsx": {
+    "mtime": 1791213445.2978826,
+    "ast_hash": "e2509ad416db9490487ecc2774d09c5e",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/ui/layers.ts": {
+    "mtime": 1791213255.9405978,
+    "ast_hash": "c46133821cc0ed33b9db6032a10984d3",
     "semantic_hash": ""
   }
 }
