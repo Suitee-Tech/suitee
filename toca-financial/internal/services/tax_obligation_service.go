@@ -146,6 +146,32 @@ func (s *TaxObligationService) RemoveCommission(ctx context.Context, c *commissi
 	return nil
 }
 
+// EnsureDeductionChangeAllowed barra mudança em desconto cujo tributo já foi
+// RECOLHIDO.
+//
+// O ciclo do dinheiro é: desconto → obrigação aberta → guia recolhida. Depois do
+// recolhimento, mexer no desconto (remover, ou lançar outro na mesma
+// competência) deixaria o razão contando um imposto que não corresponde mais ao
+// que foi retido do corretor. O caminho para desfazer é estorno, não edição.
+func (s *TaxObligationService) EnsureDeductionChangeAllowed(ctx context.Context, tenantID string, kind commission.DeductionKind, competence string) error {
+	if s == nil || s.repo == nil {
+		return nil
+	}
+	taxKind, ok := taxKindForDeduction(kind)
+	if !ok || strings.TrimSpace(competence) == "" {
+		return nil
+	}
+	obligation, err := s.repo.GetByKindCompetence(ctx, tenantID, taxKind, competence)
+	if err != nil {
+		return err
+	}
+	if obligation == nil || obligation.Status != tax_obligation.StatusPaid {
+		return nil
+	}
+	return fmt.Errorf("%w: %s da competência %s já foi recolhido — estorne o recolhimento antes de mexer no desconto",
+		tax_obligation.ErrAlreadySettled, taxKind, competence)
+}
+
 // Pay dá baixa na obrigação: registra o comprovante do recolhimento e fecha o
 // razão (débito em tributos retidos / crédito em caixa). Idempotente pelo
 // source_event_id do lançamento, então um retry não recolhe duas vezes.

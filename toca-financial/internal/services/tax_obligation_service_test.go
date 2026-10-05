@@ -192,3 +192,38 @@ func TestTaxObligation_RecomputeRebuildsFromCommission(t *testing.T) {
 	assert.Equal(t, 1, processed)
 	require.NotNil(t, repo.byKey[key(tax_obligation.KindINSS, "2026-09")], "recomputação precisa reconstruir a obrigação")
 }
+
+// O beta pegou este buraco: a remoção do desconto passou depois do recolhimento
+// (200 "Deduction removed successfully"), deixando a guia paga sem o desconto que
+// a originou — razão contando imposto que não corresponde ao retido. A guarda
+// vive no serviço da comissão, ANTES de gravar.
+func TestTaxObligation_BlocksDeductionChangeAfterSettlement(t *testing.T) {
+	repo := newTaxObligationFakeRepo()
+	at := time.Date(2026, 9, 12, 15, 0, 0, 0, time.UTC)
+	svc := NewTaxObligationService(repo, &taxCommissionLookupFake{})
+	ctx := context.Background()
+
+	// Nada recolhido ainda: a mudança passa.
+	require.NoError(t, svc.EnsureDeductionChangeAllowed(ctx, "tenant-1", commission.DeductionIRRF, "2026-09"))
+
+	obligation, err := tax_obligation.New("tenant-1", tax_obligation.KindIRRF, "2026-09", at)
+	require.NoError(t, err)
+	_, err = obligation.ApplyItem(tax_obligation.Item{CommissionID: "comm-1", DeductionID: "d1", AmountCents: 43200, Competence: "2026-09"}, at)
+	require.NoError(t, err)
+	require.NoError(t, repo.Create(ctx, obligation))
+
+	// Aberta: ainda pode mexer no desconto.
+	require.NoError(t, svc.EnsureDeductionChangeAllowed(ctx, "tenant-1", commission.DeductionIRRF, "2026-09"))
+
+	// Recolhida: remover/relançar o desconto daquela competência é recusado.
+	require.NoError(t, obligation.Pay("operator-1", "https://storage/darf.pdf", "darf.pdf", "", at))
+	require.NoError(t, repo.Update(ctx, obligation, obligation.UpdatedAt))
+	err = svc.EnsureDeductionChangeAllowed(ctx, "tenant-1", commission.DeductionIRRF, "2026-09")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, tax_obligation.ErrAlreadySettled)
+	assert.Contains(t, err.Error(), "estorne o recolhimento")
+
+	// Outro tributo/competência segue livre.
+	require.NoError(t, svc.EnsureDeductionChangeAllowed(ctx, "tenant-1", commission.DeductionISS, "2026-09"))
+	require.NoError(t, svc.EnsureDeductionChangeAllowed(ctx, "tenant-1", commission.DeductionIRRF, "2026-10"))
+}
