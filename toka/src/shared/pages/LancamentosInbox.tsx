@@ -5,6 +5,7 @@ import { AlertOctagon, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
+import { parseOperationView } from "./lancamentosView";
 import { Button } from "../ui/button";
 
 import { LancamentosKpis, type LancamentosKpiView } from "../components/lancamentos/LancamentosKpis";
@@ -88,10 +89,6 @@ function parseKindTab(v: string | null): ActiveTab {
 
 const OPERATION_GROUP_IDS: OperationGroupId[] = ["competence", "due", "origin", "kind", "status", "counterparty", "none"];
 const OPERATION_SORT_IDS: OperationSortId[] = ["focus", "due", "recent", "amount"];
-
-function parseOperationView(value: string | null): OperationViewMode {
-  return value === "sheet" ? "sheet" : "cards";
-}
 
 function parseOperationGroup(value: string | null): OperationGroupId {
   return OPERATION_GROUP_IDS.includes(value as OperationGroupId) ? (value as OperationGroupId) : "competence";
@@ -805,7 +802,9 @@ export function LancamentosInbox() {
               view={operationView}
               onViewChange={(next) => {
                 setOperationView(next);
-                updateUrl({ view: next === "cards" ? null : next });
+                // A planilha é o padrão: sai da URL para o link limpo do menu
+                // cair nela; só o modo cartão precisa ser explícito.
+                updateUrl({ view: next === "sheet" ? null : next });
               }}
               groupBy={operationGroup}
               onGroupChange={(next) => {
