@@ -19,6 +19,10 @@ type AppointmentUpdatedEventPayload struct {
 	CustomerAccountID string `json:"customer_account_id"`
 	AgentID           string `json:"agent_id,omitempty"`
 	Title             string `json:"title,omitempty"`
+	// CalendarURL é o link assinado do .ics, produzido pelo serviço de agenda
+	// (que conhece a identidade do compromisso). A comunicação apenas o insere
+	// no e-mail; vazio quando o compromisso não gera arquivo.
+	CalendarURL string `json:"calendar_url,omitempty"`
 }
 
 type AppointmentUpdatedEvent struct {

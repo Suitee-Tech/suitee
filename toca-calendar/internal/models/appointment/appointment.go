@@ -72,6 +72,10 @@ type Appointment struct {
 	Description       string     `json:"description,omitempty" bson:"description,omitempty"`
 	CreatedAt         time.Time  `json:"created_at" bson:"created_at"`
 	UpdatedAt         time.Time  `json:"updated_at" bson:"updated_at"`
+
+	// CalendarURL é o link assinado do arquivo .ics. Vive só no payload dos
+	// eventos de agenda (a comunicação insere no e-mail); nunca é persistido.
+	CalendarURL string `json:"calendar_url,omitempty" bson:"-"`
 }
 
 func New(tenantID, title, date, startTime, endTime string, apptType Type, priority Priority, client, agent string) *Appointment {

@@ -62,6 +62,7 @@ import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { Appointment, AppointmentType, AppointmentStatus, AppointmentPriority } from "../data";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { AddToCalendarButton } from "../components/AddToCalendarButton";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import {
   Command,
@@ -1203,6 +1204,16 @@ function EventDetail({
         <p className="text-label">Vistoriador: {apt.inspectorName || "A definir"}</p>
         {apt.inspectionContractId && <Button asChild><Link to={`/contratos/${apt.inspectionContractId}?aba=locacao&secao=vistorias`}>Abrir contrato da vistoria</Link></Button>}
       </div> : <div className="mt-auto px-6 py-4 border-t border-border flex items-center justify-end gap-2 flex-shrink-0">
+        {/* Cópia pontual do compromisso no calendário de quem consulta. O próprio
+            botão se esconde quando o compromisso não é elegível (pendente, cancelado
+            ou sem horário de término). */}
+        <AddToCalendarButton
+          appointmentId={apt.id}
+          status={apt.status}
+          date={apt.date}
+          time={apt.time}
+          endTime={apt.endTime}
+        />
         <Button
           variant="outline"
           size="icon"
