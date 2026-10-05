@@ -1,6 +1,11 @@
 export enum ContractStatus {
   DRAFT = "DRAFT",
   PENDING_SIGNATURE = "PENDING_SIGNATURE",
+  // Estado intermediário: o contrato sai de PENDING_SIGNATURE no primeiro
+  // signatário que assina (com grupos de ordem, o intervalo pode ser longo — o
+  // Grupo 2 só é convidado depois do Grupo 1) e só vira SIGNED no último.
+  // Faltava no enum, e por isso nenhuma tela o reconhecia.
+  PARTIALLY_SIGNED = "PARTIALLY_SIGNED",
   SIGNED = "SIGNED",
   ACTIVE = "ACTIVE",
   EXPIRED = "EXPIRED",
