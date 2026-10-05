@@ -24,6 +24,14 @@ import {
 import type { Signer } from "../../services/deal.service";
 import { useContractSignatureEnvelope } from "../../../features/esteira/components/esteira/useContractSignatureEnvelope";
 import { SignerFormModal, type SignerFormValues } from "./SignerFormModal";
+import { SigningGroupBadge } from "./SigningGroupBadge";
+import {
+  activeGroupLabel,
+  signatureProgress,
+  signatureProgressLabel,
+  signerTurnState,
+  waitingTurnLabel,
+} from "./signingProgress";
 import { Button } from "../../ui/button";
 
 /**
@@ -51,6 +59,10 @@ const STATUS_META: Record<string, { label: string; className: string; Icon: type
   SIGNED: { label: "Assinou", className: "text-status-ok", Icon: CheckCircle2 },
   VIEWED: { label: "Visualizou — aguardando", className: "text-status-info", Icon: Eye },
   PENDING: { label: "Aguardando assinatura", className: "text-status-warning", Icon: Clock },
+  // Grupo posterior: pendente, mas ainda NÃO convidado (o provedor só convida o
+  // grupo da vez). Antes caía no mesmo "Aguardando assinatura" de quem já
+  // recebeu o pedido.
+  WAITING_TURN: { label: "Aguardando a vez", className: "text-muted-foreground", Icon: Clock },
   REFUSED: { label: "Recusou assinar", className: "text-status-critical", Icon: X },
 };
 
@@ -120,6 +132,11 @@ export function ContractSignaturePanel({
   const { envelopeLoading, envelopeLoadFailed } = signature;
   const hasEnvelope = Boolean(activeEnvelope?.external_envelope_id);
   const isFinished = activeEnvelope?.status === "FINISHED" || contract.status === "SIGNED";
+  // Estado parcial: quem já assinou, quem está com a vez e quem ainda nem foi
+  // convidado (grupo posterior). Sem isso a tela mostrava "Aguardando
+  // assinatura" para todo mundo, incluindo quem não recebeu pedido nenhum.
+  const progress = useMemo(() => signatureProgress(activeEnvelope), [activeEnvelope]);
+  const grupoAtivo = activeGroupLabel(progress);
   const canCancel = hasEnvelope && !isFinished && activeEnvelope?.status !== "CANCELED";
 
   // O documento assinado SÓ existe quando a assinatura terminou.
@@ -196,11 +213,14 @@ export function ContractSignaturePanel({
                     ? "border-status-ok/20 bg-status-ok-soft text-status-ok"
                     : activeEnvelope.status === "ERROR" || activeEnvelope.status === "REFUSED"
                       ? "border-status-critical/20 bg-status-critical-soft text-status-critical"
-                      : "border-border bg-muted text-muted-foreground",
+                      : activeEnvelope.status === "PARTIALLY_SIGNED"
+                        ? "border-status-info/20 bg-status-info-soft text-status-info"
+                        : "border-border bg-muted text-muted-foreground",
                 )}
               >
                 {isFinished ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Hourglass className="h-3.5 w-3.5" />}
                 {ENVELOPE_STATUS_LABEL[activeEnvelope.status] ?? activeEnvelope.status}
+                {!isFinished && progress.total > 0 && ` · ${signatureProgressLabel(progress)}`}
               </span>
             )}
             <Button
@@ -260,12 +280,31 @@ export function ContractSignaturePanel({
           </div>
         )}
 
+        {(progress.total > 0 || progress.hasSigningOrder) && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>{progress.total > 0 ? `Progresso: ${signatureProgressLabel(progress)}` : "Nenhum signatário no envelope."}</span>
+            {grupoAtivo && (
+              <span className="flex items-center gap-2">
+                <span>Assinatura sequencial:</span>
+                {progress.activeGroup > 0 ? (
+                  <SigningGroupBadge group={progress.activeGroup} active suffix="em andamento" />
+                ) : (
+                  <span className="font-bold text-status-ok">{grupoAtivo}</span>
+                )}
+              </span>
+            )}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {(contract.signatories ?? []).map((signatory) => {
             const envelopeSigner =
               signersById.get(signatory.id) ?? signersByEmail.get((signatory.email ?? "").toLowerCase());
-            const status = envelopeSigner?.status ?? (signatory.signed_at || signatory.signature ? "SIGNED" : "PENDING");
-            const meta = STATUS_META[status] ?? STATUS_META.PENDING;
+            const rawStatus = envelopeSigner?.status ?? (signatory.signed_at || signatory.signature ? "SIGNED" : "PENDING");
+            const signerGroup = envelopeSigner?.group && envelopeSigner.group > 0 ? envelopeSigner.group : (signatory.group ?? 0);
+            const turn = signerTurnState(activeEnvelope, { status: rawStatus, group: signerGroup });
+            const meta = STATUS_META[turn] ?? STATUS_META[rawStatus] ?? STATUS_META.PENDING;
+            const label = turn === "WAITING_TURN" ? waitingTurnLabel(signerGroup, progress.activeGroup) : meta.label;
             const { Icon } = meta;
             return (
               <div key={signatory.id} className="rounded-lg border border-border bg-muted p-4">
@@ -286,12 +325,26 @@ export function ContractSignaturePanel({
                 </div>
                 <p className="text-lg font-bold text-foreground">{signatory.name}</p>
                 <p className="text-sm text-muted-foreground">{signatory.email}</p>
+                {signerGroup > 0 && (
+                  <div className="mt-2">
+                    <SigningGroupBadge
+                      group={signerGroup}
+                      active={turn === "SIGNING"}
+                      suffix={turn === "WAITING_TURN" ? "aguardando" : undefined}
+                    />
+                  </div>
+                )}
                 <div className="mt-3 border-t border-border pt-3">
                   <p className={clsx("flex items-center gap-1 text-xs font-medium", meta.className)}>
                     <Icon className="h-3 w-3" />
-                    {meta.label}
-                    {signatory.signed_at ? ` em ${new Date(signatory.signed_at).toLocaleString("pt-BR")}` : ""}
+                    {label}
+                    {signatory.signed_at && turn === "SIGNED" ? ` em ${new Date(signatory.signed_at).toLocaleString("pt-BR")}` : ""}
                   </p>
+                  {turn === "WAITING_TURN" && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Só é notificado quando o Grupo {Math.max(progress.activeGroup, 1)} concluir.
+                    </p>
+                  )}
                 </div>
               </div>
             );
