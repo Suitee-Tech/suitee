@@ -1420,12 +1420,8 @@
   "1418": "TestSanitizeFilenameBase",
   "1419": "TestSaleBillingPlanRetryRepairsMissingInstallments",
   "1420": "TestPartnershipAtomicPersistence",
-  "1421": "TestFilterPublicTicketComments",
-  "1422": "TestSanitizarRemoveDocumentoDoContexto",
   "1423": "rentalChargeConfigPostgresRepository",
-  "1424": "rankFromVerifiedClaims",
   "1425": "TestRecommendationCopy",
-  "1426": "setupChargePaymentRouter",
   "1429": "InvoicePaidEvent",
   "1433": "saoPaulo"
 }
