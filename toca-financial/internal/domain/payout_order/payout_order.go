@@ -245,7 +245,13 @@ func (p *PayoutOrder) EnableFundingGate(requiredCents int64) (bool, error) {
 	if p == nil || requiredCents <= 0 {
 		return false, ErrFundingGateConflict
 	}
-	if p.AmountCents != requiredCents {
+	// O valor da ordem é o LÍQUIDO a transferir; a exigência de liquidez é a
+	// obrigação BRUTA da comissão. Com retenções (IRRF/INSS/ISS) e adiantamentos
+	// abatidos o líquido é legitimamente MENOR que a obrigação — a igualdade
+	// antiga passou a recusar ordens corretas e derrubava a baixa da cobrança
+	// ("mark charge as paid" → 500). O que continua inconsistente é o pagável
+	// EXCEDER a obrigação: aí sim é conflito.
+	if p.AmountCents > requiredCents {
 		return false, ErrFundingGateConflict
 	}
 	if p.FundingRequiredCents != 0 && p.FundingRequiredCents != requiredCents {

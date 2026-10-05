@@ -180,3 +180,29 @@ func TestRegenerate_RejectsOrdersThatAreNotCancelled(t *testing.T) {
 		}
 	}
 }
+
+// O relato: "não está sendo possível marcar cobrança como paga" — 500 no
+// reconcile-manual com "payout funding gate conflicts with existing payout
+// state". A ordem carrega o LÍQUIDO (já com IRRF/INSS/ISS retidos) e o portão de
+// liquidez era a obrigação BRUTA da comissão: a igualdade exigida antes recusava
+// toda ordem com desconto. Líquido menor é o caso normal; maior é que é conflito.
+func TestEnableFundingGate_AcceptsOrderNetOfDeductions(t *testing.T) {
+	newOrder := func(amountCents int64) *PayoutOrder {
+		return &PayoutOrder{
+			ID: "pay-1", TenantID: "tenant-1", Status: StatusPendingReview,
+			AmountCents: amountCents, SourceType: SourceManual, RecipientType: RecipientBroker,
+		}
+	}
+	// Bruto R$ 26.400 com IRRF 6% + ISS 2% + INSS 20% → líquido R$ 19.008.
+	changed, err := newOrder(1900800).EnableFundingGate(2640000)
+	if err != nil || !changed {
+		t.Fatalf("ordem com descontos recusada: changed=%v err=%v", changed, err)
+	}
+	if _, err := newOrder(2640000).EnableFundingGate(2640000); err != nil {
+		t.Fatalf("ordem sem descontos (líquido = bruto) recusada: %v", err)
+	}
+	// Pagável acima da obrigação continua sendo conflito.
+	if _, err := newOrder(2700000).EnableFundingGate(2640000); !errors.Is(err, ErrFundingGateConflict) {
+		t.Fatalf("pagável acima da obrigação: err=%v, want ErrFundingGateConflict", err)
+	}
+}
