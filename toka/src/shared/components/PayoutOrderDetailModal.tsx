@@ -29,7 +29,22 @@ interface PayoutOrderDetailModalProps {
   order: PayoutOrder;
   onClose: () => void;
   onUpdated: () => void;
+  /**
+   * Chamado depois de regerar: o painel passa a mostrar a ordem NOVA (a
+   * cancelada vira histórico), sem o operador precisar fechar e procurar a
+   * ordem na lista.
+   */
+  onRegenerated?: (order: PayoutOrder) => void;
 }
+
+// Rótulos dos descontos que reduzem a comissão (o valor da ordem é o líquido).
+const DEDUCTION_LABEL: Record<string, string> = {
+  IRRF: 'IRRF retido',
+  INSS: 'INSS retido',
+  ISS: 'ISS retido',
+  OUTROS: 'Outro desconto',
+  ADVANCE: 'Adiantamento abatido',
+};
 
 const STATUS_LABEL: Record<PayoutOrder['status'], string> = {
   DRAFT: 'Aguardando aluguéis',
@@ -87,7 +102,7 @@ type FormValues = z.infer<typeof schema>;
 // `ConfirmDialog` fica reservado à única ação crítica do painel: cancelar a
 // ordem. Preencher e confirmar a baixa é papel do painel, nunca de um diálogo
 // sobreposto.
-export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrderDetailModalProps) {
+export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerated }: PayoutOrderDetailModalProps) {
   const can = useCan();
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -215,9 +230,28 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
     }
   };
 
+  // Regerar é o caminho de volta de um cancelamento: recria a ordem (e reabre a
+  // comissão vinculada) para o repasse ser lançado outra vez. Antes, cancelar
+  // encerrava a obrigação sem volta e o operador ficava sem ação nenhuma na tela.
+  const handleRegenerate = async () => {
+    setSaving(true);
+    try {
+      const fresh = await payoutOrderService.regenerate(order.id);
+      toast.success('Ordem regerada — aprove para lançar novamente.');
+      setCancelConfirmOpen(false);
+      if (onRegenerated) onRegenerated(fresh);
+      else onUpdated();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Falha ao regerar a ordem.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const canApprove = can('finance:approve_transfer') && order.status === 'PENDING_REVIEW';
   const canMarkPaid = can('finance:approve_transfer') && order.status === 'APPROVED';
   const canCancel = can('finance:write') && (order.status === 'DRAFT' || order.status === 'PENDING_REVIEW' || order.status === 'APPROVED');
+  const canRegenerate = can('finance:write') && order.status === 'CANCELLED';
 
   // A aprovação só é liberada quando a cobertura de caixa está completa. Com a
   // cobertura em aberto o botão continua no rodapé, desabilitado, ao lado do
@@ -315,6 +349,17 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
                 Cancelar ordem
               </Button>
             )}
+            {canRegenerate && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleRegenerate}
+                disabled={submitting || saving}
+                title="Cria uma nova ordem a partir desta, reabrindo a comissão vinculada para lançar de novo."
+              >
+                Regerar ordem
+              </Button>
+            )}
           </>
         }
       >
@@ -325,6 +370,36 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
               ação primária. */}
           <form id={formId} onSubmit={handleFormSubmit} className="space-y-5 text-sm">
             <PanelSection title="Dados da ordem" description="Destinatário, valor contratual e origem da obrigação.">
+                {order.commission && (
+                  <div className="rounded-xl border border-border bg-card p-4 space-y-2" data-testid="commission-breakdown">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="text-xs font-semibold text-muted-foreground">Valor da comissão</p>
+                        <p className="text-lg font-bold text-foreground">{formatMoneyBR(order.commission.gross_cents / 100)}</p>
+                        <p className="text-xs text-muted-foreground">{order.commission.role ? `Comissão ${order.commission.role}` : 'Comissão do corretor'}</p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-xs font-semibold text-muted-foreground">Valor desta ordem</p>
+                        <p className="text-lg font-bold text-status-ok">{formatMoneyBR(order.commission.net_cents / 100)}</p>
+                        <p className="text-xs text-muted-foreground">líquido após descontos</p>
+                      </div>
+                    </div>
+                    {(order.commission.deductions ?? []).length > 0 && (
+                      <dl className="border-t border-border pt-2 space-y-1">
+                        {(order.commission.deductions ?? []).map((deduction) => (
+                          <div key={deduction.id ?? `${deduction.kind}-${deduction.amount_cents}`} className="flex items-center justify-between gap-3 text-xs">
+                            <dt className="text-muted-foreground">
+                              {DEDUCTION_LABEL[deduction.kind] ?? deduction.kind}
+                              {deduction.rate_pct ? ` · ${deduction.rate_pct}%` : ''}
+                              {deduction.description ? ` — ${deduction.description}` : ''}
+                            </dt>
+                            <dd className="font-medium text-status-critical">− {formatMoneyBR(deduction.amount_cents / 100)}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                  </div>
+                )}
               <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-card p-4">
                 <div className="flex min-w-0 items-start gap-3">
                   <span className="rounded-lg bg-primary/10 p-2 text-primary">

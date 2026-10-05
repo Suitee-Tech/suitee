@@ -21,6 +21,7 @@ import { clsx } from "clsx";
 import { AnimatePresence, motion } from "motion/react";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
+import { SignatureStatusBadge } from "../../components/signature/SignatureStatusBadge";
 import type { Contract } from "../../contracts/types";
 import { formatISODateBR } from "../../utils/format";
 import type { ModalState } from "./presentation";
@@ -244,9 +245,7 @@ export function RentalListView({
  Negócio
  </span>
  )}
- <span className="ml-auto px-2.5 py-1 bg-status-ok-soft text-status-ok text-[10px] font-bold uppercase tracking-wider rounded-md border border-status-ok/20 whitespace-nowrap">
- {contract.status}
- </span>
+ <SignatureStatusBadge kind="contract" status={contract.status} size="sm" className="ml-auto whitespace-nowrap" />
  </div>
  <div className="mt-1 text-sm font-medium text-foreground truncate" title={contract.client}>{contract.client}</div>
  <div className="mt-0.5 text-xs text-muted-foreground truncate" title={contract.property_title}>{contract.property_title}</div>
@@ -323,7 +322,7 @@ export function RentalListView({
  </div>
  </td>
  <td className="px-6 py-4"><span className="text-sm text-muted-foreground">{formatISODateBR(contract.next_adjustment ?? contract.nextAdjustment) || '-'}</span></td>
- <td className="px-6 py-4"><span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-[11px] font-bold uppercase tracking-wider rounded-md border border-status-ok/20">{contract.status}</span></td>
+ <td className="px-6 py-4"><SignatureStatusBadge kind="contract" status={contract.status} /></td>
  <td className="px-6 py-4">
  <div className="flex items-center justify-end gap-2">
  {perms.chargesWrite && (

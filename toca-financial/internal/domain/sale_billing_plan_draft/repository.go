@@ -14,6 +14,9 @@ type Repository interface {
 	// GetActiveByDeal devolve o draft ATIVO (consumed_at IS NULL)
 	// para o deal. Retorna (nil, nil) quando ausente.
 	GetActiveByDeal(ctx context.Context, tenantID, dealID string) (*Draft, error)
+	// GetActiveByDealForService é a mesma leitura para rotas internas, onde não
+	// há claims de JWT e o pool do app não enxerga a linha.
+	GetActiveByDealForService(ctx context.Context, tenantID, dealID string) (*Draft, error)
 
 	// MarkConsumed marca o draft ativo do deal como consumido pelo
 	// contract.signed. Idempotente: re-chamadas em draft já consumido

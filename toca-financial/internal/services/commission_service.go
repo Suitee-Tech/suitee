@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 )
 
@@ -34,6 +35,11 @@ type CommissionService struct {
 	db                       *database.PostgresDB
 	manualTransactionService *TransactionService
 	contractLookup           commissionContractLookup
+	// taxObligations materializa o tributo retido como obrigação a recolher.
+	taxObligations *TaxObligationService
+	// brokerAdvances abate o adiantamento da imobiliária ao corretor quando o
+	// desconto é do tipo ADVANCE (ver broker_advance_service.go).
+	brokerAdvances *BrokerAdvanceService
 }
 
 type commissionContractLookup interface {
@@ -79,6 +85,57 @@ func (s *CommissionService) WithDB(db *database.PostgresDB) *CommissionService {
 // WithManualTransactionService enables the inverse half of the manual
 // Commission/Transaction lifecycle. Both services deliberately use private
 // one-way transition helpers to avoid recursive synchronization.
+// WithTaxObligationService liga a materialização do tributo retido: cada
+// desconto de IRRF/INSS/ISS passa a alimentar a obrigação a recolher da
+// competência (ver tax_obligation_service.go). Opcional — sem ele o desconto
+// continua reduzindo o líquido e a ordem de pagamento, mas o passivo fiscal não
+// ganha vida própria.
+func (s *CommissionService) WithTaxObligationService(obligations *TaxObligationService) *CommissionService {
+	s.taxObligations = obligations
+	return s
+}
+
+// syncTaxObligation alinha a obrigação fiscal desta comissão ao estado atual dos
+// descontos. Uma falha aqui NÃO derruba o lançamento do desconto (que já está
+// gravado e reduz o líquido): a obrigação é derivada e recomputável, então
+// registramos o erro de forma observável e seguimos — o operador tem
+// `POST /tax-obligations/recompute` para reconstruir.
+func (s *CommissionService) syncTaxObligation(ctx context.Context, tenantID, commissionID string) {
+	if s.taxObligations == nil {
+		return
+	}
+	if err := s.taxObligations.SyncCommission(ctx, tenantID, commissionID); err != nil {
+		logger.FromContext(ctx).Error("tax_obligation.sync_failed",
+			"event", "tax_obligation.sync_failed",
+			"tenant_id", tenantID,
+			"commission_id", commissionID,
+			"error", err.Error(),
+			"hint", "recomputar com POST /tax-obligations/recompute",
+		)
+	}
+}
+
+// WithBrokerAdvanceService liga o abatimento de adiantamentos: um desconto do
+// tipo ADVANCE consome o saldo do corretor (FIFO, do mais antigo ao mais novo) e
+// removê-lo devolve o saldo. Opcional.
+func (s *CommissionService) WithBrokerAdvanceService(advances *BrokerAdvanceService) *CommissionService {
+	s.brokerAdvances = advances
+	return s
+}
+
+// settleBrokerAdvance abate o adiantamento do desconto recém-lançado. Falha aqui
+// SOBE: um desconto de adiantamento sem saldo correspondente reduziria o líquido
+// do corretor sem dar baixa em nada — melhor recusar o lançamento.
+func (s *CommissionService) settleBrokerAdvance(ctx context.Context, c *commission.Commission, d commission.Deduction) error {
+	if s.brokerAdvances == nil || commission.DeductionKind(d.Kind) != commission.DeductionAdvance {
+		return nil
+	}
+	if err := s.brokerAdvances.SettleFromDeduction(ctx, c, d); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (s *CommissionService) WithManualTransactionService(transactions *TransactionService) *CommissionService {
 	s.manualTransactionService = transactions
 	return s
@@ -586,6 +643,61 @@ func (s *CommissionService) Cancel(ctx context.Context, tenantID, id, reason str
 	})
 }
 
+// ReopenFromPayout é o inverso do CancelFromPayout: devolve a comissão
+// cancelada ao estado PENDING e reabre o lançamento contábil vinculado, para a
+// obrigação poder ser lançada de novo numa ordem regerada.
+//
+// Dois vínculos, de propósito: `linkedPayoutOrderID` é a ordem CANCELADA à qual
+// a comissão está presa hoje (é o que a validação de ciclo de vida confere) e
+// `newPayoutOrderID` é a ordem regerada que passa a ser a dona da obrigação.
+// Passar só a ordem nova seria recusado — a comissão ainda aponta para a
+// cancelada.
+//
+// Os dois lados andam juntos na mesma transação (comissão + lançamento): uma
+// comissão viva com lançamento cancelado é exatamente a inconsistência que o
+// cancelamento criou — reabrir só um lado deixaria o razão mentindo.
+func (s *CommissionService) ReopenFromPayout(ctx context.Context, tenantID, id, linkedPayoutOrderID, newPayoutOrderID, actor, reason string) (*commission.Commission, error) {
+	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
+		return s.reopen(txCtx, tenantID, id, linkedPayoutOrderID, newPayoutOrderID, actor, reason)
+	})
+}
+
+func (s *CommissionService) reopen(ctx context.Context, tenantID, id, linkedPayoutOrderID, newPayoutOrderID, actor, reason string) (*commission.Commission, error) {
+	c, err := s.lifecycleCommission(ctx, tenantID, id, linkedPayoutOrderID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.requireLinkedLedgerLifecycle(ctx, c); err != nil {
+		return nil, err
+	}
+	prev := c.Status
+	expectedUpdatedAt := c.UpdatedAt
+	if err := c.Reopen(actor, reason); err != nil {
+		return nil, err
+	}
+	if newPayoutOrderID != "" {
+		c.PayoutOrderID = newPayoutOrderID
+	}
+	if c.Status != prev {
+		if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
+			return nil, err
+		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "reopen",
+			EntityType: "Commission",
+			EntityID:   c.ID,
+			Before:     map[string]any{"status": prev, "payout_order_id": linkedPayoutOrderID},
+			After:      map[string]any{"status": c.Status, "reason": reason, "payout_order_id": c.PayoutOrderID},
+		})
+	}
+	if c.LedgerTransactionID != "" {
+		if _, err := s.manualTransactionService.reopenFromCommission(ctx, c); err != nil {
+			return nil, fmt.Errorf("reopen linked transaction %s: %w", c.LedgerTransactionID, err)
+		}
+	}
+	return c, nil
+}
+
 func (s *CommissionService) CancelFromPayout(ctx context.Context, tenantID, id, payoutOrderID, reason string) (*commission.Commission, error) {
 	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
 		return s.cancel(txCtx, tenantID, id, payoutOrderID, reason)
@@ -695,6 +807,12 @@ func (s *CommissionService) reverseFromLedger(ctx context.Context, c *commission
 func normalizeDeductionIdentity(tenantID, commissionID string, d commission.Deduction) commission.Deduction {
 	d.ID = strings.TrimSpace(d.ID)
 	d.Description = strings.TrimSpace(d.Description)
+	if d.CreatedAt.IsZero() {
+		// Competência do lançamento: carimbada uma única vez, no registro. Um
+		// retry idempotente mantém a data original (a obrigação derivada precisa
+		// da mesma competência para não mudar de mês a cada recomputação).
+		d.CreatedAt = time.Now().UTC().Truncate(time.Microsecond)
+	}
 	if d.ID == "" {
 		d.ID = events.DeriveNotificationID(
 			"commission_deduction",
@@ -708,8 +826,20 @@ func normalizeDeductionIdentity(tenantID, commissionID string, d commission.Dedu
 	return d
 }
 
+// taxObligationCompetence espelha a competência usada na obrigação (mês do
+// lançamento, carimbado em CreatedAt). Duplicado de propósito: o serviço da
+// comissão precisa consultar a MESMA competência antes de gravar.
+func taxObligationCompetence(d commission.Deduction) string {
+	at := d.CreatedAt
+	if at.IsZero() {
+		at = time.Now()
+	}
+	return at.UTC().Format("2006-01")
+}
+
 func sameDeductionData(left, right commission.Deduction) bool {
-	return left.Kind == right.Kind && left.Description == right.Description && left.Amount == right.Amount
+	return left.Kind == right.Kind && left.Description == right.Description &&
+		left.Amount == right.Amount && left.RatePct == right.RatePct && left.BaseCents == right.BaseCents
 }
 
 func (s *CommissionService) persistDeductionChange(ctx context.Context, c *commission.Commission) error {
@@ -729,6 +859,29 @@ func (s *CommissionService) persistDeductionChange(ctx context.Context, c *commi
 // the same database transaction.
 func (s *CommissionService) AddDeduction(ctx context.Context, tenantID, id string, d commission.Deduction) (*commission.Commission, error) {
 	d = normalizeDeductionIdentity(tenantID, id, d)
+	if s.taxObligations != nil {
+		// Competência do desconto que está sendo lançado: se a guia daquele mês
+		// já foi recolhida, lançar mais retenção nele deixaria o razão contando
+		// um imposto maior do que o retido.
+		if err := s.taxObligations.EnsureDeductionChangeAllowed(ctx, tenantID, d.Kind, taxObligationCompetence(d)); err != nil {
+			return nil, err
+		}
+	}
+	// Desconto de adiantamento é validado contra o SALDO do corretor antes de
+	// gravar: abater mais do que existe reduziria o líquido sem dar baixa em
+	// nada. A comissão é carregada aqui só para esse caso.
+	if s.brokerAdvances != nil && commission.DeductionKind(d.Kind) == commission.DeductionAdvance {
+		current, err := s.repo.GetByID(ctx, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		if current == nil {
+			return nil, errors.New("commission not found")
+		}
+		if err := s.settleBrokerAdvance(ctx, current, d); err != nil {
+			return nil, err
+		}
+	}
 	if repo, ok := s.repo.(commissionDeductionAtomicRepository); ok {
 		c, prevNet, changed, err := repo.AddDeductionAtomic(ctx, tenantID, id, d)
 		if err != nil {
@@ -748,6 +901,7 @@ func (s *CommissionService) AddDeduction(ctx context.Context, tenantID, id strin
 					"description":  d.Description,
 				},
 			})
+			s.syncTaxObligation(ctx, tenantID, c.ID)
 		}
 		return c, nil
 	}
@@ -805,6 +959,34 @@ func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id, d
 	if deductionID == "" {
 		return nil, commission.ErrDeductionIDRequired
 	}
+	if s.taxObligations != nil || s.brokerAdvances != nil {
+		current, err := s.repo.GetByID(ctx, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		if current != nil {
+			for _, existing := range current.Deductions {
+				if existing.ID != deductionID {
+					continue
+				}
+				if s.taxObligations != nil {
+					// A remoção só é permitida enquanto o tributo daquela
+					// competência não foi recolhido: depois da guia paga, o
+					// desconto representa dinheiro que já saiu do corretor e foi
+					// para o fisco.
+					if err := s.taxObligations.EnsureDeductionChangeAllowed(ctx, tenantID, existing.Kind, taxObligationCompetence(existing)); err != nil {
+						return nil, err
+					}
+				}
+				if s.brokerAdvances != nil && commission.DeductionKind(existing.Kind) == commission.DeductionAdvance {
+					// Desconto de adiantamento removido devolve o saldo ao corretor.
+					if err := s.brokerAdvances.ReverseFromDeduction(ctx, tenantID, current.BrokerID, current.ID, existing.ID); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
+	}
 	if repo, ok := s.repo.(commissionDeductionAtomicRepository); ok {
 		c, prevNet, changed, err := repo.RemoveDeductionAtomic(ctx, tenantID, id, deductionID)
 		if err != nil {
@@ -818,6 +1000,7 @@ func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id, d
 				Before:     map[string]any{"net_amount": prevNet},
 				After:      map[string]any{"net_amount": c.NetAmount, "deduction_id": deductionID},
 			})
+			s.syncTaxObligation(ctx, tenantID, c.ID)
 		}
 		return c, nil
 	}
@@ -847,6 +1030,7 @@ func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id, d
 		Before:     map[string]any{"net_amount": prevNet},
 		After:      map[string]any{"net_amount": c.NetAmount, "deduction_id": deductionID},
 	})
+	s.syncTaxObligation(ctx, tenantID, c.ID)
 	return c, nil
 }
 

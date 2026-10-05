@@ -198,7 +198,16 @@ check-permission-enforcement:
 check-core-url:
 	cd scripts/check-core-service-url && GOWORK=off go run . -root ../..
 
-check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env check-internal-caller-key check-cors-headers check-core-url check-frontend-env check-virus-scan check-help-center
+check: check-shell check-compose check-rls check-route-guards check-permission-catalog check-permission-enforcement check-tenant-writes check-internal-tenant check-jwks-env check-internal-caller-key check-internal-keys check-cors-headers check-core-url check-frontend-env check-virus-scan check-help-center
+
+# Par do check-internal-caller-key: aquele garante que a variável
+# INTERNAL_CALLER_KEY existe no compose; este roda o validador que confere o
+# pareamento REAL (registro x chave apresentada, no arquivo de ambiente do host)
+# contra fixtures — incluindo a linha colada que derrubou o envio de assinatura
+# em 2026-10-05. O validador é operacional:
+#   scripts/check-internal-keys.sh /root/toca-beta/.env.beta
+check-internal-keys:
+	@bash scripts/check-internal-keys.sh --self-test
 
 # P1-13: o antivírus do funil de uploads é fail-closed no código — sem o
 # clamd no compose e o CLAMAV_URL no toca-deal, TODO upload seria recusado.

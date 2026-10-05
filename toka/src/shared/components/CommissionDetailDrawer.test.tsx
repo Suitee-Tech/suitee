@@ -100,3 +100,68 @@ describe("CommissionDetailDrawer · contrato de diálogo", () => {
     expect(screen.getByText(/Aprovada/)).toBeInTheDocument();
   });
 });
+
+/**
+ * O desconto de IRRF/INSS/ISS saiu do "só o líquido aparece" para uma
+ * composição explícita (Bruto → Descontos → Líquido) e o bloqueio passou a ser
+ * EXPLICADO: o backend só aceita o lançamento com a comissão em `PENDING`, e o
+ * formulário simplesmente sumir não dizia ao operador se era status, permissão
+ * ou defeito da tela.
+ */
+describe("CommissionDetailDrawer · descontos", () => {
+  it("mostra Bruto, Descontos e Líquido com o desconto que separa os dois", async () => {
+    renderDrawer({
+      commission: {
+        ...commission,
+        gross_amount: 4000,
+        net_amount: 3200,
+        deductions: [{ id: "deduction-1", kind: "IRRF", amount: 800 }],
+      } as Commission,
+    });
+    const dialog = await screen.findByRole("dialog");
+
+    expect(within(dialog).getByText("Bruto")).toBeInTheDocument();
+    expect(within(dialog).getByText("R$ 4.000,00")).toBeInTheDocument();
+    expect(within(dialog).getByText("Descontos (1)")).toBeInTheDocument();
+    expect(within(dialog).getByText("−R$ 800,00")).toBeInTheDocument();
+    expect(within(dialog).getByText("Líquido")).toBeInTheDocument();
+    expect(within(dialog).getByText("R$ 3.200,00")).toBeInTheDocument();
+  });
+
+  it("explica por que a comissão aprovada não aceita mais desconto", async () => {
+    renderDrawer();
+    const dialog = await screen.findByRole("dialog");
+
+    expect(await within(dialog).findByText("Lançamento de desconto indisponível")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/já foi aprovada e o valor da ordem de pagamento está comprometido/i),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText("Adicionar desconto")).not.toBeInTheDocument();
+  });
+
+  it("explica o bloqueio na comissão paga apontando o estorno como caminho", async () => {
+    renderDrawer({
+      commission: {
+        ...commission,
+        id: "commission-paid",
+        status: "PAID",
+        paid_at: "2026-09-10T10:00:00Z",
+      } as Commission,
+    });
+    const dialog = await screen.findByRole("dialog");
+
+    expect(await within(dialog).findByText("Lançamento de desconto indisponível")).toBeInTheDocument();
+    expect(within(dialog).getByText(/já foi paga: o líquido saiu/i)).toBeInTheDocument();
+  });
+
+  it("libera o formulário e diz até quando dá para lançar com a comissão pendente", async () => {
+    renderDrawer({
+      commission: { ...commission, id: "commission-pending", status: "PENDING", net_amount: 4000 } as Commission,
+    });
+    const dialog = await screen.findByRole("dialog");
+
+    expect(within(dialog).getByText("Adicionar desconto")).toBeInTheDocument();
+    expect(within(dialog).getByText(/antes da aprovação da ordem de pagamento/i)).toBeInTheDocument();
+    expect(within(dialog).queryByText("Lançamento de desconto indisponível")).not.toBeInTheDocument();
+  });
+});

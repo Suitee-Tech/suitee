@@ -36,6 +36,9 @@ func (r *staticSaleDraftRepo) Upsert(_ context.Context, d *sale_billing_plan_dra
 	return nil
 }
 
+func (r *staticSaleDraftRepo) GetActiveByDealForService(_ context.Context, _, _ string) (*sale_billing_plan_draft.Draft, error) {
+	return r.draft, nil
+}
 func (r *staticSaleDraftRepo) GetActiveByDeal(_ context.Context, _, _ string) (*sale_billing_plan_draft.Draft, error) {
 	return r.draft, nil
 }

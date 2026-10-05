@@ -392,7 +392,15 @@ export function ContractTab({
     .filter((p) => p.role === customerRole || p.role === "owner")
     .map((p) => p.id);
   const requiredAccepted = requiredPartyIDs.length > 0 && requiredPartyIDs.every((id) => isAcceptedBy(id));
-  const canProceedContract = !flags.multiPartyUI || !latestProposal || latestProposal.status === "ACCEPTED" || requiredAccepted;
+  // Sem nenhuma parte obrigatória não há aceite a exigir: a geração do contrato
+  // segue liberada, como os "Parâmetros da Proposta Digital" anunciam ("Sem partes
+  // obrigatórias, o deal avança sem aceite formal da proposta"). A exceção exige
+  // configuração EXPLÍCITA (alguma parte com `signature_required` definido) para
+  // não afrouxar negócios antigos, em que o campo ausente significa parte primária.
+  const acceptanceNotRequired = requiredPartyIDs.length === 0
+    && parties.some((party) => party.signature_required !== undefined);
+  const canProceedContract = !flags.multiPartyUI || !latestProposal || latestProposal.status === "ACCEPTED"
+    || requiredAccepted || acceptanceNotRequired;
   const saleDraftCurrent =
     Boolean(billingDraft) && billingDraft!.total_amount_cents === Math.round((dealDetails?.value || 0) * 100);
   const rentalPreContractPlan = {
@@ -923,8 +931,10 @@ export function ContractTab({
           />
           <RequirementCard
             eyebrow="Proposta"
-            status={!canProceedContract ? "Aceite pendente" : "Aceite OK"}
-            hint="É necessário o aceite das partes primárias."
+            status={!canProceedContract ? "Aceite pendente" : acceptanceNotRequired ? "Aceite não exigido" : "Aceite OK"}
+            hint={acceptanceNotRequired
+              ? "Nenhuma parte precisa aceitar: os parâmetros da proposta marcaram o aceite como opcional."
+              : "É necessário o aceite das partes obrigatórias."}
             blocking={!canProceedContract}
             ctaLabel="Ver"
             onCta={() => onGoToTab("proposta")}
@@ -1074,7 +1084,7 @@ export function ContractTab({
           )}
 
           {flags.multiPartyUI && latestProposal && !canProceedContract && (
-            <div className="p-4 bg-status-warning-soft border border-status-warning/30 rounded-xl text-sm text-status-warning">É necessário o aceite das partes primárias para gerar o contrato.</div>
+            <div className="p-4 bg-status-warning-soft border border-status-warning/30 rounded-xl text-sm text-status-warning">É necessário o aceite das partes obrigatórias para gerar o contrato.</div>
           )}
           <div className="flex gap-3">
             {regenerating && (

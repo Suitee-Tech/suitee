@@ -51,6 +51,8 @@ const FinancialSettingsPage = withSuspense(lazy(() => import("./pages/FinancialS
 const PayoutsPage = withSuspense(lazy(() => import("./pages/Payouts")));
 const PayoutOrderTablePage = withSuspense(lazy(() => import("./pages/PayoutOrderTablePage")));
 const ComissoesPage = withSuspense(lazy(() => import("./pages/ComissoesPage")));
+const ImpostosRetidosPage = withSuspense(lazy(() => import("./pages/ImpostosRetidosPage")));
+const AdiantamentosPage = withSuspense(lazy(() => import("./pages/AdiantamentosPage")));
 const ContasPage = withSuspense(lazy(() => import("./pages/ContasPage")));
 const PainelFinanceiroPage = withSuspense(lazy(() => import("./pages/PainelFinanceiroPage")));
 const ConciliacaoPage = withSuspense(lazy(() => import("./pages/ConciliacaoPage")));
@@ -92,6 +94,8 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   // Áreas canônicas do Financeiro. Os deep-links antigos redirecionam para a
   // mesma experiência para evitar duas implementações concorrentes.
   { path: "financeiro/comissoes", Component: ComissoesPage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/impostos", Component: ImpostosRetidosPage, permissions: ["module:finance", "finance:read"] },
+  { path: "financeiro/adiantamentos", Component: AdiantamentosPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/contas", Component: ContasPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/conciliacao", Component: ConciliacaoPage, permissions: ["module:finance", "finance:read"] },
   { path: "financeiro/repasses", Component: RepassesPage, permissions: ["module:finance", "finance:read"] },

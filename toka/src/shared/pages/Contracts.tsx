@@ -31,6 +31,10 @@ const STATUS_META: Record<string, StatusMeta> = {
     label: "Em assinatura",
     badgeClass: "bg-status-warning-soft text-status-warning border-status-warning/30",
   },
+  [ContractStatus.PARTIALLY_SIGNED]: {
+    label: "Parcialmente assinado",
+    badgeClass: "bg-status-info-soft text-status-info border-status-info/30",
+  },
   [ContractStatus.SIGNED]: {
     label: "Assinado",
     badgeClass: "bg-status-info-soft text-status-info border-status-info/30",
@@ -100,7 +104,11 @@ export function Contracts() {
     const up = (s: string) => (s || "").toUpperCase();
     return {
       total: contracts.length,
-      pending: contracts.filter((c) => up(c.status) === ContractStatus.PENDING_SIGNATURE).length,
+      // O parcial conta como "em assinatura": o contrato está no meio do
+      // processo, não concluído — antes ele sumia dos dois lados da contagem.
+      pending: contracts.filter((c) =>
+        [ContractStatus.PENDING_SIGNATURE, ContractStatus.PARTIALLY_SIGNED].includes(up(c.status) as ContractStatus),
+      ).length,
       active: contracts.filter((c) =>
         [ContractStatus.SIGNED, ContractStatus.ACTIVE].includes(up(c.status) as ContractStatus),
       ).length,

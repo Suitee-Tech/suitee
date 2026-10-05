@@ -22,6 +22,9 @@ func (r *controlledSaleDraftRepo) Upsert(_ context.Context, d *sale_billing_plan
 	return nil
 }
 
+func (r *controlledSaleDraftRepo) GetActiveByDealForService(_ context.Context, _, _ string) (*sale_billing_plan_draft.Draft, error) {
+	return r.draft, nil
+}
 func (r *controlledSaleDraftRepo) GetActiveByDeal(_ context.Context, _, _ string) (*sale_billing_plan_draft.Draft, error) {
 	return r.draft, nil
 }

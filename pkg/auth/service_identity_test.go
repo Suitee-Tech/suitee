@@ -293,3 +293,104 @@ func TestServiceKeyRolloutStatus(t *testing.T) {
 		})
 	}
 }
+
+// O alarme que faltava em 2026-10-05.
+//
+// A linha `INTERNAL_SERVICE_KEYS` do .env.beta ficou com o texto da linha
+// seguinte colado na última entrada e a chave do toca-signature deixou de ser
+// reconhecida por qualquer receptor. O registro continuou com 14 entradas, então
+// o alarme de contagem não tinha o que reclamar; o serviço seguiu subindo
+// saudável e só se descobriu o problema quando o documento de assinatura não
+// chegou a nenhum signatário (401 na chamada interna, evento para a DLQ).
+//
+// CallerKeyRegistration compara a chave que ESTE processo apresenta com o
+// registro que ele mesmo carrega — o único ponto em que a inconsistência é
+// visível antes do primeiro 401.
+func TestCallerKeyRegistration_DetectsUnregisteredCallerKey(t *testing.T) {
+	const (
+		signatureKey = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		otherKey     = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		sharedKey    = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	)
+
+	cases := []struct {
+		nome       string
+		keys       string
+		callerKey  string
+		sharedKey  string
+		registered bool
+		legacy     bool
+		recognized bool
+	}{
+		{
+			nome:       "chave do chamador presente no registro",
+			keys:       "toca-signature:" + signatureKey + ",toca-deal:" + otherKey,
+			callerKey:  signatureKey,
+			sharedKey:  sharedKey,
+			registered: true,
+			recognized: true,
+		},
+		{
+			nome:       "chave do chamador fora do registro (defeito do beta)",
+			keys:       "toca-signature:" + signatureKey + "INTERNAL_CALLER_KEY_GATEWAY=" + otherKey,
+			callerKey:  signatureKey,
+			sharedKey:  sharedKey,
+			registered: false,
+			recognized: false,
+		},
+		{
+			nome:       "registro com a chave de outro serviço",
+			keys:       "toca-signature:" + otherKey,
+			callerKey:  signatureKey,
+			sharedKey:  sharedKey,
+			registered: false,
+			recognized: false,
+		},
+		{
+			nome:       "chamador na chave compartilhada (legado aceito)",
+			keys:       "toca-signature:" + signatureKey,
+			callerKey:  sharedKey,
+			sharedKey:  sharedKey,
+			registered: false,
+			legacy:     true,
+			recognized: true,
+		},
+		{
+			nome:       "sem chave própria configurada",
+			keys:       "toca-signature:" + signatureKey,
+			callerKey:  "",
+			sharedKey:  sharedKey,
+			registered: false,
+			recognized: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.nome, func(t *testing.T) {
+			t.Setenv("INTERNAL_SERVICE_KEYS", tc.keys)
+			t.Setenv("INTERNAL_API_KEY", tc.sharedKey)
+			t.Setenv("INTERNAL_CALLER_KEY", tc.callerKey)
+			ReloadServiceKeyRegistry()
+			t.Cleanup(func() {
+				_ = os.Unsetenv("INTERNAL_SERVICE_KEYS")
+				ReloadServiceKeyRegistry()
+			})
+
+			got := CallerKeyRegistrationFromEnv()
+			if got.RegisteredKey != tc.registered {
+				t.Errorf("RegisteredKey = %v, esperado %v (retrato: %+v)", got.RegisteredKey, tc.registered, got)
+			}
+			if got.LegacySharedKey != tc.legacy {
+				t.Errorf("LegacySharedKey = %v, esperado %v", got.LegacySharedKey, tc.legacy)
+			}
+			if got.Recognized() != tc.recognized {
+				t.Errorf("Recognized() = %v, esperado %v", got.Recognized(), tc.recognized)
+			}
+			// A chave em si nunca pode aparecer no retrato (só a impressão
+			// digital): é o mesmo contrato dos logs de admin.access.
+			if len(tc.callerKey) >= 8 && strings.Contains(got.Fingerprint, tc.callerKey[:8]) {
+				t.Errorf("fingerprint vazou pedaço da chave: %s", got.Fingerprint)
+			}
+		})
+	}
+}

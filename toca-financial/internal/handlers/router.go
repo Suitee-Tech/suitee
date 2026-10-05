@@ -71,6 +71,13 @@ func SetupRouter(
 
 	commRepo := repository.NewCommissionPostgresRepository(pgDB)
 	commService := service.NewCommissionService(commRepo).WithDB(pgDB)
+	// Tributos retidos a recolher: o desconto de IRRF/INSS/ISS na comissão vira
+	// obrigação da imobiliária (competência, vencimento, baixa com comprovante e
+	// lançamento contábil do recolhimento).
+	brokerAdvanceRepo := repository.NewBrokerAdvancePostgresRepository(pgDB)
+	brokerAdvanceService := service.NewBrokerAdvanceService(brokerAdvanceRepo)
+	taxObligationRepo := repository.NewTaxObligationPostgresRepository(pgDB)
+	taxObligationService := service.NewTaxObligationService(taxObligationRepo, commRepo)
 	commHandler := NewCommissionHandler(commService)
 
 	invRepo := repository.NewInvoicePostgresRepository(pgDB)
@@ -84,6 +91,11 @@ func SetupRouter(
 
 	journalRepo := repository.NewJournalPostgresRepository(pgDB)
 	journalService := service.NewJournalService(journalRepo).WithDB(pgDB)
+	// A baixa do tributo retido fecha o razão (débito em 2.1.05 / crédito caixa).
+	taxObligationService.WithJournal(journalService)
+	// O adiantamento também é fato de caixa: concessão escriturada no razão.
+	brokerAdvanceService.WithJournal(journalService)
+	commService.WithTaxObligationService(taxObligationService).WithBrokerAdvanceService(brokerAdvanceService)
 	txService.WithJournalService(journalService)
 	withdrawalRepo := repository.NewWithdrawalPostgresRepository(pgDB)
 	withdrawalService := service.NewWithdrawalService(withdrawalRepo).
@@ -221,6 +233,8 @@ func SetupRouter(
 	payoutOrchestration.SetRentalIntermediation(rentalIntermediationService)
 	manualReceiptSettlement.WithRentalIntermediation(rentalIntermediationService)
 	payoutOrderHandler := NewPayoutOrderHandler(payoutOrderService, payoutOrchestration)
+	taxObligationHandler := NewTaxObligationHandler(taxObligationService)
+	brokerAdvanceHandler := NewBrokerAdvanceHandler(brokerAdvanceService)
 
 	reminderRuleRepo := repository.NewReminderRulePostgresRepository(pgDB)
 	reminderRuleService := service.NewReminderRuleService(reminderRuleRepo, chargeRepo)
@@ -613,6 +627,10 @@ func SetupRouter(
 		payoutOrders.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), payoutOrderHandler.Approve)
 		payoutOrders.POST("/:id/mark-paid", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), payoutOrderHandler.MarkPaid)
 		payoutOrders.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), payoutOrderHandler.Cancel)
+		// Cancelar sem caminho de volta obrigava o operador a recriar a
+		// obrigação por fora do sistema. Regerar recria a ordem a partir da
+		// cancelada e reabre a comissão/lançamento vinculados.
+		payoutOrders.POST("/:id/regenerate", auth.RequirePermission(permissionProvider, "finance:write"), payoutOrderHandler.Regenerate)
 		payoutOrders.POST("/group", auth.RequirePermission(permissionProvider, "finance:write"), payoutOrderHandler.Group)
 		// Admin-only "recompute splits" hook — used when commission rules
 		// were corrected after the charge cleared.
@@ -652,6 +670,25 @@ func SetupRouter(
 	// paid charge's reserved allocations. Approval uses the high-trust transfer
 	// permission; payment, reconciliation and cancellation remain audited
 	// finance writes with optimistic-version checks in the service.
+	taxObligations := securedFast.Group("/tax-obligations")
+	{
+		taxObligations.GET("", auth.RequirePermission(permissionProvider, "finance:read"), taxObligationHandler.List)
+		taxObligations.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), taxObligationHandler.Get)
+		// Recolhimento é movimento de dinheiro: mesma permissão dos outros pagamentos.
+		taxObligations.POST("/:id/settle", auth.RequirePermission(permissionProvider, "finance:write"), taxObligationHandler.Settle)
+		// Reparo: a obrigação é derivada da comissão, então uma sincronização
+		// falha é corrigida reprocessando.
+		taxObligations.POST("/recompute", auth.RequirePermission(permissionProvider, "finance:write"), taxObligationHandler.Recompute)
+	}
+
+	brokerAdvances := securedFast.Group("/broker-advances")
+	{
+		brokerAdvances.GET("", auth.RequirePermission(permissionProvider, "finance:read"), brokerAdvanceHandler.List)
+		// Adiantar dinheiro é saída de caixa: mesma permissão das demais ações.
+		brokerAdvances.POST("", auth.RequirePermission(permissionProvider, "finance:write"), brokerAdvanceHandler.Create)
+		brokerAdvances.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), brokerAdvanceHandler.Cancel)
+	}
+
 	managedBills := securedFast.Group("/managed-bills")
 	{
 		managedBills.GET("", auth.RequirePermission(permissionProvider, "finance:read"), managedBillHandler.List)

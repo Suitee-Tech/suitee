@@ -124,8 +124,8 @@ export function SearchableSelect({
         <DialogTrigger asChild>{trigger}</DialogTrigger>
         <DialogContent
           aria-describedby={undefined}
-          overlayClassName="z-[110]"
-          className="fixed inset-x-2 top-2 z-[120] flex max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+          overlayClassName="z-[410]"
+          className="fixed inset-x-2 top-2 z-[420] flex max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
           // A altura máxima é a área VISÍVEL (tela menos teclado): o painel fica
           // no topo e a lista rola dentro dele, então nenhuma opção fica sob o
           // teclado.

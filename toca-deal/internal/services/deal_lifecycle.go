@@ -103,16 +103,51 @@ func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, 
 	}
 
 	if status == deal.StatusAnalysis || status == deal.StatusContract {
-		// proposal_not_approved (#412): bloqueia avanço sem proposal aceita.
-		if len(d.Proposals) == 0 {
-			return nil, ErrProposalNotApproved
-		}
-		latest := d.Proposals[len(d.Proposals)-1]
-		if latest.Status != deal.ProposalStatusAccepted {
-			return nil, ErrProposalNotApproved
+		d.EnsurePartiesFromLegacy()
+
+		// proposal_not_approved (#412): bloqueia avanço sem proposal aceita —
+		// MAS respeitando os "Parâmetros da Proposta Digital".
+		//
+		// A tela de parâmetros deixa o operador marcar o aceite de cada parte
+		// como opcional e anuncia isso explicitamente ("Sem partes obrigatórias,
+		// o deal avança sem aceite formal da proposta"). O gate era tudo-ou-nada
+		// e ignorava a configuração: com todas as partes opcionais ele continuava
+		// exigindo a proposta aceita e bloqueava o operador que quis prosseguir
+		// sem aceite — exatamente o defeito relatado.
+		//
+		// A exceção só vale quando a configuração é EXPLÍCITA: pelo menos uma
+		// parte com `signature_required` definido e nenhuma exigindo aceite. Sem
+		// isso, negócios antigos (campo ausente, padrão = parte primária) mantêm
+		// o comportamento anterior.
+		acceptanceOptional := false
+		if len(d.Parties) > 0 {
+			configured := false
+			required := false
+			for i := range d.Parties {
+				party := &d.Parties[i]
+				if party.SignatureRequired != nil {
+					configured = true
+					if *party.SignatureRequired {
+						required = true
+					}
+					continue
+				}
+				if party.IsSignatureRequired() {
+					required = true
+				}
+			}
+			acceptanceOptional = configured && !required
 		}
 
-		d.EnsurePartiesFromLegacy()
+		if !acceptanceOptional {
+			if len(d.Proposals) == 0 {
+				return nil, ErrProposalNotApproved
+			}
+			latest := d.Proposals[len(d.Proposals)-1]
+			if latest.Status != deal.ProposalStatusAccepted {
+				return nil, ErrProposalNotApproved
+			}
+		}
 
 		customerRole := deal.PartyRoleTenant
 		if d.Type == deal.TypeSale {

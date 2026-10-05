@@ -372,3 +372,54 @@ func contains(s, substr string) bool {
 	}
 	return false
 }
+
+// Relato do operador: com o aceite de TODAS as partes marcado como opcional nos
+// "Parâmetros da Proposta Digital" (a tela anuncia "Sem partes obrigatórias, o
+// deal avança sem aceite formal da proposta"), o avanço continuava bloqueado
+// pedindo proposta aceita — o gate ignorava a configuração.
+func TestUpdateStatus_ProposalOptional_AdvancesWithoutAcceptance(t *testing.T) {
+	d := dealReadyForContract()
+	optional := false
+	for i := range d.Parties {
+		d.Parties[i].SignatureRequired = &optional
+	}
+	// Nem proposta aceita: o operador optou por não exigir aceite formal.
+	d.Proposals[0].Status = deal.ProposalStatusSent
+	svc := testService(d)
+	got, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	if err != nil {
+		t.Fatalf("aceite opcional deveria permitir avançar, veio %v", err)
+	}
+	if got.Status != deal.StatusContract {
+		t.Errorf("expected CONTRACT, got %q", got.Status)
+	}
+}
+
+// A exceção é só quando a configuração é EXPLÍCITA: sem nenhuma parte marcada
+// (campo ausente, padrão = parte primária) o gate antigo continua valendo.
+func TestUpdateStatus_ProposalStillRequiredWhenNobodyIsConfigured(t *testing.T) {
+	d := dealReadyForContract()
+	for i := range d.Parties {
+		d.Parties[i].SignatureRequired = nil
+	}
+	d.Proposals[0].Status = deal.ProposalStatusSent
+	svc := testService(d)
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	if !errors.Is(err, ErrProposalNotApproved) {
+		t.Errorf("sem configuração explícita o gate deve continuar: veio %v", err)
+	}
+}
+
+// Basta UMA parte obrigatória para o aceite formal voltar a ser exigido.
+func TestUpdateStatus_ProposalRequiredWhenAnyPartyIsMandatory(t *testing.T) {
+	d := dealReadyForContract()
+	optional, required := false, true
+	d.Parties[0].SignatureRequired = &optional
+	d.Parties[1].SignatureRequired = &required
+	d.Proposals[0].Status = deal.ProposalStatusSent
+	svc := testService(d)
+	_, err := svc.UpdateStatusTrusted(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	if !errors.Is(err, ErrProposalNotApproved) {
+		t.Errorf("com parte obrigatória o gate deve valer: veio %v", err)
+	}
+}

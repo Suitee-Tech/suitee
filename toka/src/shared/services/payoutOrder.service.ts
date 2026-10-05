@@ -28,6 +28,25 @@ export interface PayoutFundingEntry {
   funded_at: string;
 }
 
+/** Retrato da comissão que originou a ordem: bruto → descontos → líquido. */
+export interface PayoutOrderCommissionDeduction {
+  id?: string;
+  kind: 'IRRF' | 'INSS' | 'ISS' | 'OUTROS' | 'ADVANCE' | string;
+  description?: string;
+  amount_cents: number;
+  rate_pct?: number;
+  base_cents?: number;
+}
+
+export interface PayoutOrderCommission {
+  commission_id: string;
+  broker_id?: string;
+  role?: string;
+  gross_cents: number;
+  net_cents: number;
+  deductions?: PayoutOrderCommissionDeduction[];
+}
+
 export interface PayoutOrder {
   id: string;
   tenant_id: string;
@@ -58,6 +77,8 @@ export interface PayoutOrder {
   metadata?: Record<string, any>;
   created_at: string;
   updated_at: string;
+  /** Comissão de origem (bruto → descontos → líquido), quando houver. */
+  commission?: PayoutOrderCommission;
 }
 
 export interface PayoutListFilter {
@@ -98,7 +119,13 @@ export const payoutOrderService = {
 
   getById: async (id: string): Promise<PayoutOrder> => {
     const response = await api.get<any>(`/payout-orders/${id}`);
-    return unwrapApiData<PayoutOrder>(response);
+    const order = unwrapApiData<PayoutOrder>(response) as PayoutOrder & { commission?: PayoutOrderCommission | null };
+    // O detalhe traz a comissão de origem fora do corpo da ordem (ela é um
+    // agregado próprio): anexamos para a tela mostrar bruto → descontos → líquido.
+    if (order && response?.data && 'commission' in response.data) {
+      order.commission = response.data.commission ?? undefined;
+    }
+    return order;
   },
 
   approve: async (id: string): Promise<PayoutOrder> => {
@@ -113,6 +140,13 @@ export const payoutOrderService = {
 
   cancel: async (id: string, reason?: string): Promise<PayoutOrder> => {
     const response = await api.post<any>(`/payout-orders/${id}/cancel`, { reason });
+    return unwrapApiData<PayoutOrder>(response);
+  },
+
+  // Regerar: a ordem cancelada vira histórico e uma nova nasce pronta para
+  // aprovar/lançar, com a comissão (e o lançamento) reabertos no servidor.
+  regenerate: async (id: string): Promise<PayoutOrder> => {
+    const response = await api.post<any>(`/payout-orders/${id}/regenerate`);
     return unwrapApiData<PayoutOrder>(response);
   },
 

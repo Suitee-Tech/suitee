@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -134,7 +135,13 @@ func (h *PayoutOrderHandler) GetByID(c *gin.Context) {
 		response.NotFound(c, "payout order not found")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"data": order})
+	// A tela precisa do valor da comissão que originou a ordem (bruto →
+	// descontos → líquido): sem isso o operador só vê o número final.
+	summary, summaryErr := h.service.CommissionSummaryForOrder(ctx, order)
+	if summaryErr != nil {
+		log.Printf("payout order %s: commission summary: %v", order.ID, summaryErr)
+	}
+	c.JSON(http.StatusOK, gin.H{"data": order, "commission": summary})
 }
 
 func (h *PayoutOrderHandler) Approve(c *gin.Context) {
@@ -237,6 +244,29 @@ func (h *PayoutOrderHandler) Cancel(c *gin.Context) {
 		order, err = h.service.Cancel(ctx, tenantID, c.Param("id"), actor, req.Reason)
 	}
 	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": order})
+}
+
+// Regenerate recria a ordem cancelada (e reabre a obrigação vinculada), para o
+// operador lançar o repasse de novo depois de cancelar. 409 quando a ordem não
+// está cancelada — regerar uma ordem viva criaria uma segunda obrigação.
+func (h *PayoutOrderHandler) Regenerate(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	actor, _ := context.GetAccountID(ctx)
+	order, err := h.service.Regenerate(ctx, tenantID, c.Param("id"), actor)
+	if err != nil {
+		if errors.Is(err, payout_order.ErrNotCancelled) {
+			response.Conflict(c, "só uma ordem cancelada pode ser regerada")
+			return
+		}
 		response.ValidationError(c, err.Error())
 		return
 	}
