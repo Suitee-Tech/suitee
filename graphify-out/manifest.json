@@ -2620,8 +2620,8 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/services/deal_status_validations_test.go": {
-    "mtime": 1789817292.2787533,
-    "ast_hash": "f10cfe404661b39788235efbf0d339ef",
+    "mtime": 1791229490.3581545,
+    "ast_hash": "b67c59255140ace6ff53ef4317aeb87d",
     "semantic_hash": ""
   },
   "toca-deal/internal/services/document_extraction_handler.go": {
@@ -10045,8 +10045,8 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/services/deal_lifecycle.go": {
-    "mtime": 1790909724.592438,
-    "ast_hash": "b16fc3bd9abc3e143965dea7f7894d2b",
+    "mtime": 1791229460.9223142,
+    "ast_hash": "4fe6d5cac472fa27a6f3b13250def33d",
     "semantic_hash": ""
   },
   "toca-deal/internal/services/deal_parties.go": {
