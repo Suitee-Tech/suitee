@@ -9,6 +9,18 @@ export interface Deduction {
   kind: DeductionKind;
   description?: string;
   amount: number;
+  /**
+   * Alíquota usada quando o lançamento é por percentual (ex.: 20 = INSS de
+   * autônomo, 2.5 = ISS municipal). Sem ela a auditoria não distingue um valor
+   * digitado de um valor calculado.
+   */
+  rate_pct?: number;
+  /**
+   * Base de cálculo em centavos (bruto da comissão) quando o lançamento é por
+   * percentual. O backend valida que `amount` fecha com
+   * `base_cents * rate_pct / 100` (±1 centavo).
+   */
+  base_cents?: number;
 }
 
 export interface CommissionFundingEntry {
