@@ -65,7 +65,17 @@ func main() {
 	}
 
 	// Setup services
-	apptService := services.NewAppointmentService(apptRepo, eventBus)
+	//
+	// Link assinado do .ics no e-mail: usa CALENDAR_LINK_SECRET quando existe e
+	// cai para a chave interna (já presente em todos os ambientes) para o CTA
+	// funcionar sem exigir configuração nova. Sem URL pública o link fica
+	// inerte e o e-mail sai sem o botão.
+	calendarSecret := os.Getenv("CALENDAR_LINK_SECRET")
+	if calendarSecret == "" {
+		calendarSecret = os.Getenv("INTERNAL_API_KEY")
+	}
+	apptService := services.NewAppointmentService(apptRepo, eventBus).
+		WithCalendarLinks(services.NewCalendarLink(calendarSecret, os.Getenv("PUBLIC_API_URL")))
 
 	if rb != nil {
 		if err := rb.SubscribeWithQueue("toca-calendar.inspection.calendar_changed", "inspection.calendar_changed", services.NewInspectionCalendarHandler(apptRepo)); err != nil {

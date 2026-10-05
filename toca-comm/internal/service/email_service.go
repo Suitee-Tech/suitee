@@ -258,6 +258,13 @@ func (s *EmailService) logoURL() string {
 }
 
 func (s *EmailService) buildEmailHTML(title, bodyContent, btnText, btnURL, disclaimer string) string {
+	return s.buildEmailHTMLWithSecondary(title, bodyContent, btnText, btnURL, "", "", disclaimer)
+}
+
+// buildEmailHTMLWithSecondary acrescenta um link secundário abaixo do botão:
+// o convite principal (ex.: adicionar ao calendário) não pode esconder o
+// portal, que continua sendo o caminho para acompanhar o compromisso.
+func (s *EmailService) buildEmailHTMLWithSecondary(title, bodyContent, btnText, btnURL, secondaryText, secondaryURL, disclaimer string) string {
 	logoURL := s.logoURL()
 
 	btnHTML := ""
@@ -278,6 +285,13 @@ func (s *EmailService) buildEmailHTML(title, bodyContent, btnText, btnURL, discl
                         </td>
                       </tr>
                     </table>`, btnURL, btnText)
+	}
+
+	if secondaryText != "" && secondaryURL != "" {
+		btnHTML += fmt.Sprintf(`
+                    <p style="margin: 0 0 32px 0; font-size: 14px; line-height: 1.6; text-align: center;">
+                      <a href="%s" target="_blank" style="color: #1C905B; text-decoration: underline;">%s</a>
+                    </p>`, secondaryURL, secondaryText)
 	}
 
 	return fmt.Sprintf(`<!DOCTYPE html>

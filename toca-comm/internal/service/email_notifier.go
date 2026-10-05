@@ -102,6 +102,16 @@ func (n *EmailNotifier) BuildEmail(title, bodyHTML, btnText, btnURL, disclaimer 
 	return n.emailService.buildEmailHTML(title, bodyHTML, btnText, btnURL, disclaimer)
 }
 
+// BuildEmailWithSecondary monta o HTML com um link secundário abaixo do botão
+// principal. O link secundário é usado como veio (não passa por FrontendLink):
+// o download do calendário já é uma URL absoluta assinada.
+func (n *EmailNotifier) BuildEmailWithSecondary(title, bodyHTML, btnText, btnURL, secondaryText, secondaryURL, disclaimer string) string {
+	if n == nil || n.emailService == nil {
+		return ""
+	}
+	return n.emailService.buildEmailHTMLWithSecondary(title, bodyHTML, btnText, btnURL, secondaryText, secondaryURL, disclaimer)
+}
+
 // FrontendLink monta um link absoluto para um path do app (admin/portal)
 // usando FRONTEND_URL. Degrada para o path relativo quando a base não está
 // configurada — mesma semântica do EmailService.frontendLink.

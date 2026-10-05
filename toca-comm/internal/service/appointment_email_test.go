@@ -93,19 +93,55 @@ func TestAppointmentChangedCopy(t *testing.T) {
 }
 
 func TestAppointmentCreatedCopy(t *testing.T) {
-	subject := appointmentClientSubjectCreated("Visita na cobertura", "Visita")
+	subject := appointmentClientSubjectCreated("Visita na cobertura", "Visita", "Agendado")
 	if !strings.Contains(subject, "agendado") || !strings.Contains(subject, "Visita na cobertura") {
 		t.Errorf("created subject: %q", subject)
 	}
-	body := appointmentClientBodyCreated("Visita na cobertura", "Visita", "2026-10-10 às 14:00")
+	body := appointmentClientBodyCreated("Visita na cobertura", "Visita", "2026-10-10 às 14:00", "Agendado")
 	for _, want := range []string{"Visita", "agendada", "2026-10-10 às 14:00", "Visita na cobertura"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("created body missing %q: %s", want, body)
 		}
 	}
 	// Tipo desconhecido cai no neutro.
-	body = appointmentClientBodyCreated("", "", "2026-10-10 às 14:00")
+	body = appointmentClientBodyCreated("", "", "2026-10-10 às 14:00", "Agendado")
 	if !strings.Contains(body, "compromisso") || !strings.Contains(body, "2026-10-10 às 14:00") {
 		t.Errorf("created body neutral fallback: %s", body)
+	}
+}
+
+func TestAppointmentCreatedPendingCopyWaitsForTheBroker(t *testing.T) {
+	// O pedido feito no portal ainda depende do corretor: a comunicação não
+	// pode anunciar como agendado.
+	subject := appointmentClientSubjectCreated("Visita na cobertura", "Visita", "Pendente")
+	if !strings.Contains(subject, "Solicitação") || strings.Contains(subject, "agendado") {
+		t.Errorf("pending subject: %q", subject)
+	}
+	body := appointmentClientBodyCreated("Visita na cobertura", "Visita", "2026-10-10 às 14:00", "Pendente")
+	for _, want := range []string{"solicitação", "corretor confirma", "2026-10-10 às 14:00"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("pending body missing %q: %s", want, body)
+		}
+	}
+	for _, forbidden := range []string{"agendada", "agendado"} {
+		if strings.Contains(body, forbidden) {
+			t.Errorf("pending body não pode dizer %q: %s", forbidden, body)
+		}
+	}
+}
+
+func TestAppointmentCalendarCTA(t *testing.T) {
+	// Com arquivo: o download é o convite principal e o portal continua acessível.
+	btnText, btnURL, secondaryText, secondaryURL := appointmentCalendarCTA("https://api.example/ics?token=abc", "/portal/deals/1")
+	if btnText != "Adicionar ao calendário" || btnURL != "https://api.example/ics?token=abc" {
+		t.Errorf("cta principal: %q -> %q", btnText, btnURL)
+	}
+	if secondaryText != "Ver no portal" || secondaryURL != "/portal/deals/1" {
+		t.Errorf("cta secundário: %q -> %q", secondaryText, secondaryURL)
+	}
+	// Sem arquivo (pendente, cancelado ou assinador desligado) o portal é o botão.
+	btnText, btnURL, secondaryText, secondaryURL = appointmentCalendarCTA("", "/portal/deals/1")
+	if btnText != "Ver no portal" || btnURL != "/portal/deals/1" || secondaryText != "" || secondaryURL != "" {
+		t.Errorf("cta sem calendário: %q -> %q (%q/%q)", btnText, btnURL, secondaryText, secondaryURL)
 	}
 }

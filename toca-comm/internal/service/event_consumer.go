@@ -207,6 +207,43 @@ func (c *EventConsumer) notifyClientEmail(ctx context.Context, eventID, tenantID
 	})
 }
 
+// notifyClientEmailWithCTA é o envio com dois convites: o botão principal e um
+// link secundário. Os demais fluxos continuam usando notifyClientEmail, que tem
+// um convite só.
+func (c *EventConsumer) notifyClientEmailWithCTA(ctx context.Context, eventID, tenantID, accountID string, category EmailCategory, subject, bodyHTML, btnText, btnURL, secondaryText, secondaryURL string, force bool) {
+	if secondaryText == "" || secondaryURL == "" {
+		c.notifyClientEmail(ctx, eventID, tenantID, accountID, category, subject, bodyHTML, btnText, btnURL, force)
+		return
+	}
+	if c.emailNotifier == nil || c.recipientResolver == nil || accountID == "" {
+		return
+	}
+	email, err := c.recipientResolver.ParticipantEmailByID(ctx, tenantID, accountID)
+	if err != nil {
+		logger.Warn("email notify: failed to resolve client email",
+			"tenant_id", tenantID, "account_id", accountID, "error", err.Error())
+		return
+	}
+	// O botão principal já é absoluto quando é o arquivo do calendário; só o
+	// convite do portal passa pelo prefixo do frontend.
+	primary := btnURL
+	if !strings.HasPrefix(btnURL, "http://") && !strings.HasPrefix(btnURL, "https://") {
+		primary = c.emailNotifier.FrontendLink(btnURL)
+	}
+	_, _ = c.emailNotifier.Notify(ctx, NotifyOptions{
+		Category:  category,
+		TenantID:  tenantID,
+		UserID:    accountID,
+		Recipient: email,
+		Subject:   subject,
+		BodyHTML: c.emailNotifier.BuildEmailWithSecondary(subject, bodyHTML, btnText, primary,
+			secondaryText, c.emailNotifier.FrontendLink(secondaryURL), clientEmailDisclaimer()),
+		EventID:      eventID,
+		SkipIfOnline: true,
+		Force:        force,
+	})
+}
+
 // notifyBrokerEmail envia o braço de e-mail para um corretor
 // (identidade = broker id em crm.brokers).
 func (c *EventConsumer) notifyBrokerEmail(ctx context.Context, eventID, tenantID, brokerID string, category EmailCategory, subject, bodyHTML, btnText, btnURL string, force bool) {
@@ -1027,6 +1064,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			CustomerAccountID string `json:"customer_account_id"`
 			AgentID           string `json:"agent_id"`
 			Title             string `json:"title"`
+			CalendarURL       string `json:"calendar_url"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
@@ -1042,12 +1080,14 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			// Braço de e-mail (beta F2): cliente recebe os marcos da agenda
 			// (confirmado/reagendado/cancelado); demais status só in-app.
 			if c.emailNotifier != nil && appointmentStatusNeedsEmail(payload.Status) {
-				c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, payload.CustomerAccountID,
+				// Cancelamento não convida a adicionar de novo: o link só chega
+				// no payload quando o compromisso segue marcado.
+				btnText, btnURL, secondaryText, secondaryURL := appointmentCalendarCTA(payload.CalendarURL, appointmentPortalLink(payload.DealID))
+				c.notifyClientEmailWithCTA(ctx, evt.EventID(), payload.TenantID, payload.CustomerAccountID,
 					CategoryAppointments,
 					appointmentClientSubjectChanged(payload.Status, payload.Title),
 					appointmentClientBodyChanged(payload.Status, payload.Title, appointmentWhen(payload.Date, payload.Time)),
-					"Ver no portal",
-					appointmentPortalLink(payload.DealID),
+					btnText, btnURL, secondaryText, secondaryURL,
 					false)
 			}
 		}
@@ -1134,6 +1174,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			DealID            string `json:"deal_id"`
 			CustomerAccountID string `json:"customer_account_id"`
 			Status            string `json:"status"`
+			CalendarURL       string `json:"calendar_url"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
@@ -1157,12 +1198,12 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		// Braço de e-mail (beta F2): criação com cliente vinculado avisa o
 		// cliente; o corretor que agendou não precisa de eco.
 		if c.emailNotifier != nil {
-			c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, payload.CustomerAccountID,
+			btnText, btnURL, secondaryText, secondaryURL := appointmentCalendarCTA(payload.CalendarURL, appointmentPortalLink(payload.DealID))
+			c.notifyClientEmailWithCTA(ctx, evt.EventID(), payload.TenantID, payload.CustomerAccountID,
 				CategoryAppointments,
-				appointmentClientSubjectCreated(payload.Title, payload.Type),
-				appointmentClientBodyCreated(payload.Title, payload.Type, when),
-				"Ver no portal",
-				appointmentPortalLink(payload.DealID),
+				appointmentClientSubjectCreated(payload.Title, payload.Type, payload.Status),
+				appointmentClientBodyCreated(payload.Title, payload.Type, when, payload.Status),
+				btnText, btnURL, secondaryText, secondaryURL,
 				false)
 		}
 		return nil

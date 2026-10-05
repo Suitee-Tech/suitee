@@ -1,6 +1,6 @@
 # Plano: adicionar compromissos da agenda ao calendário
 
-**Status:** proposta; ainda não implementada.
+> **Status:** implementada em 03/10/2026; o que foi entregue e o que ficou fora está no fim do documento.
 
 **Objetivo:** permitir que clientes e equipe baixem um evento `.ics` nos momentos em que o horário já está marcado, usando o padrão iCalendar aceito por Apple Calendar, Google Calendar e Outlook.
 
@@ -67,3 +67,31 @@ Adicionar **“Adicionar ao calendário (.ics)”** no painel `EventDetail` de `
 ## Limite da primeira versão
 
 O `.ics` é uma cópia pontual. Depois de importar, alterações e cancelamentos no Suitee não sincronizam automaticamente com a cópia do usuário. Convites com `METHOD:REQUEST`, lista de convidados, RSVP e envio de cancelamento iTIP podem ser avaliados separadamente se o produto passar a exigir confirmação dentro de Apple, Google ou Outlook.
+
+## Implementação (03/10/2026)
+
+Realizada com as decisões abaixo; o que ficou fora está registrado no fim.
+
+- **Gerador canônico:** `pkg/icalendar` (compartilhado entre agenda e portal) serializa o RFC 5545: CRLF, escape de vírgula/ponto e vírgula/barra invertida, dobra em 75 octetos sem partir caractere UTF-8, `METHOD:PUBLISH`, `UID` estável por compromisso, `DTSTAMP` em UTC, `DTSTART`/`DTEND` com `TZID`, `SEQUENCE:0` e um `VTIMEZONE` com as transições reais do fuso (um único `STANDARD` onde não há horário de verão — o caso do Brasil desde 2019).
+- **Elegibilidade única:** status `Agendado`, `Confirmado` ou `Reagendado`, com data, início e término, e início no futuro. Vale para a agenda, para o link do e-mail e para o portal; pedido `Pendente`, cancelado, concluído ou passado não gera arquivo em nenhuma superfície.
+- **Rota autenticada:** `GET /api/v1/appointments/:id/calendar.ics` (permissão `deals:read`), revalidando o tenant a cada leitura.
+- **Link assinado do e-mail:** `GET /api/v1/calendar/public/appointments/:id/calendar.ics?token=...`, HMAC-SHA256 sobre `tenant|validade`, com prazo de 30 dias após o fim do compromisso. Segredo em `CALENDAR_LINK_SECRET` (fallback `INTERNAL_API_KEY`) e base em `PUBLIC_API_URL`; sem os dois o assinador fica inerte e o e-mail sai sem o CTA. O tenant do token é revalidado contra o compromisso, e o link não é cacheado na borda (o `?token=` já marca a resposta como privada).
+- **Portal:** `GET /api/v1/client-portal/deals/:id/appointments/:appointmentId/calendar.ics`, com a mesma autorização do resto do portal (o negócio precisa ser do cliente e o compromisso estar no escopo dos leads dele) e projeção própria — título, janela e o imóvel que o cartão já mostra.
+- **Privacidade:** a projeção não leva descrição, notas, telefone, e-mail nem participantes. O imóvel entra como local porque já aparece no cartão e no painel.
+- **E-mail:** o botão do arquivo é o convite principal quando existe (`Adicionar ao calendário`), com o portal como link secundário; sem arquivo, o portal segue sendo o botão. Criação com status `Pendente` passou a ter assunto e corpo de "solicitação recebida, aguardando confirmação", sem CTA de calendário. Os gates (opt-out, presença, cooldown, deduplicação) não foram alterados.
+- **Interface:** `AddToCalendarButton` compartilhado decide a elegibilidade e baixa o arquivo como blob autenticado (link direto não levaria o token da sessão), com aviso recuperável quando falha — o compromisso continua na tela.
+
+### Validação em beta (03/10/2026)
+
+Com um compromisso real criado pela API da agenda, 16 verificações passaram: download autenticado (200, `text/calendar`, `attachment` com nome seguro), arquivo em CRLF começando e terminando em `VCALENDAR`, `TZID:America/Sao_Paulo` com `TZOFFSETTO:-0300`, horário civil preservado (`20261007T140000` → `20261007T150000`), sem `ATTENDEE`, sem `DESCRIPTION` e sem `METHOD:REQUEST`; link assinado entregando o arquivo com token válido e recusando token adulterado, de outra imobiliária e vencido (404 em todos); e pedido pendente recusado com 409.
+
+Dois defeitos reais apareceram só aí, os dois invisíveis nos testes locais:
+
+1. **Assinador inerte**: `PUBLIC_API_URL` chegava vazio no container porque a alteração do compose se perdeu antes do commit — nenhum link era emitido e o download assinado respondia 404 para qualquer token. Reaplicado com âncora verificada no bloco do serviço, e o compose agora falha cedo se a URL pública não estiver configurada.
+2. **Leitura sem claims**: o caminho do link respondia 500 mesmo com token válido — sem sessão não há claims de tenant no contexto, e a leitura no pool do app depende delas: a linha existe, mas fica invisível. O link passou a ler pelo pool de serviço, com o tenant da assinatura comparado ao do compromisso antes de responder.
+
+### Fora desta entrega
+
+- `METHOD:REQUEST`, `ATTENDEE`, RSVP e cancelamento iTIP continuam fora: o arquivo é cópia pontual, sem sincronização depois de importado.
+- O painel mostra o CTA a partir dos dados do compromisso; o portal recebe o seu próprio arquivo pelo endpoint do cliente.
+- Importação real em Apple Calendar, Google Calendar e Outlook não é automatizável aqui: a validação cobriu o conteúdo do arquivo (fuso, dobra, escape, DST) e o download ponta a ponta em beta.

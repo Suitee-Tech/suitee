@@ -6,6 +6,7 @@ import { usePortalDealQuery } from "../hooks/useDeals";
 import { usePortalDealProperty, usePortalDealChecklist, usePortalDealAppointments } from "../hooks/useDealResources";
 import { isAxiosError } from "axios";
 import { ConfirmDialog } from "../../../shared/components/ConfirmDialog";
+import { AddToCalendarButton, canAddToCalendar } from "../../../shared/components/AddToCalendarButton";
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams, useNavigate } from "react-router";
 import {
@@ -836,6 +837,25 @@ export function PortalDealDetail() {
   );
 }
 
+/** Status em que a visita já não aceita alteração nem cancelamento pelo cliente. */
+const CLOSED_APPOINTMENT_STATUSES = ["Cancelado", "Concluido", "Concluído", "Em Andamento"];
+
+/** A visita ainda pode ser alterada/cancelada pelo próprio cliente. */
+function canManageAppointment(appt: PortalAppointment): boolean {
+  return Boolean(appt.can_manage && appt.updated_at && !CLOSED_APPOINTMENT_STATUSES.includes(appt.status));
+}
+
+/**
+ * O cartão mostra a linha de ações quando o cliente pode gerir a visita OU
+ * quando o compromisso marcado já pode virar arquivo de calendário — baixar o
+ * `.ics` é leitura, não depende de `can_manage` (compromisso de outro tipo, como
+ * vistoria, também entra).
+ */
+function showsAppointmentActions(appt: PortalAppointment): boolean {
+  return canManageAppointment(appt)
+    || canAddToCalendar({ status: appt.status, date: appt.date, time: appt.time, endTime: appt.end_time });
+}
+
 function StageDetails({
   stageKey,
   deal,
@@ -951,12 +971,24 @@ function StageDetails({
                 >
                   {appt.status === "Pendente" ? "Aguardando confirmação" : appt.status}
                 </span>
-                  {appt.can_manage && appt.updated_at && !["Cancelado", "Concluido", "Concluído", "Em Andamento"].includes(appt.status) && (
+                  {showsAppointmentActions(appt) && (
                     <div className="col-span-2 flex flex-wrap gap-2 sm:col-span-1 sm:col-start-2">
-                      <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAppointmentId)} onClick={() => onRescheduleAppointment(appt)}>Alterar horário</Button>
-                      <Button type="button" size="sm" variant="outline" className="text-status-critical" disabled={Boolean(busyAppointmentId)} onClick={() => onCancelAppointment(appt)}>
-                        {busyAppointmentId === appt.id ? "Cancelando…" : "Cancelar visita"}
-                      </Button>
+                      {canManageAppointment(appt) && (
+                        <>
+                          <Button type="button" size="sm" variant="outline" disabled={Boolean(busyAppointmentId)} onClick={() => onRescheduleAppointment(appt)}>Alterar horário</Button>
+                          <Button type="button" size="sm" variant="outline" className="text-status-critical" disabled={Boolean(busyAppointmentId)} onClick={() => onCancelAppointment(appt)}>
+                            {busyAppointmentId === appt.id ? "Cancelando…" : "Cancelar visita"}
+                          </Button>
+                        </>
+                      )}
+                      <AddToCalendarButton
+                        appointmentId={appt.id}
+                        status={appt.status}
+                        date={appt.date}
+                        time={appt.time}
+                        endTime={appt.end_time}
+                        load={() => portalService.downloadDealAppointmentCalendar(deal.id, appt.id)}
+                      />
                     </div>
                   )}
               </div>
