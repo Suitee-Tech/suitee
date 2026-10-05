@@ -16,7 +16,7 @@ const settings: TenantFinancialSettings = {
   tenant_id: 'tenant-1', default_late_fee_pct: 2, default_monthly_interest_pct: 1,
   default_due_day: 10, default_commission_pct_rent: 100, default_commission_pct_sale: 6,
   default_currency: 'BRL', payout_proof_required: true, admin_fee_pct: 10,
-  default_lease_term_months: 30, updated_at: '',
+  default_lease_term_months: 30, default_inss_pct: 20, default_iss_pct: 2.5, updated_at: '',
 };
 
 function Location() {
@@ -30,6 +30,7 @@ function renderSettings(url = '/financial-settings') {
 
 beforeEach(() => {
   vi.mocked(tenantFinancialSettingsService.get).mockReset().mockResolvedValue(settings);
+  vi.mocked(tenantFinancialSettingsService.update).mockReset();
   vi.mocked(commissionRulesService.get).mockReset().mockResolvedValue([]);
   vi.mocked(financialReportService.chartOfAccounts).mockReset().mockResolvedValue({ version: '2026-09', accounts: [] });
 });
@@ -103,5 +104,48 @@ describe('FinancialSettings — prazo padrão da locação', () => {
 
     await waitFor(() => expect(update).toHaveBeenCalled());
     expect(update.mock.calls[0][0]).toMatchObject({ default_lease_term_months: 24 });
+  });
+});
+
+/**
+ * As alíquotas padrão de INSS (autônomo) e ISS são o que o lançamento de
+ * desconto na comissão pré-preenche. Elas são alíquotas: 0 desliga a retenção e
+ * o backend recusa qualquer valor fora de 0–100.
+ */
+describe('FinancialSettings — retenções de INSS e ISS', () => {
+  it('mostra as alíquotas configuradas e salva as duas junto com os demais padrões', async () => {
+    const user = userEvent.setup();
+    const update = vi
+      .mocked(tenantFinancialSettingsService.update)
+      .mockResolvedValue({ ...settings, default_inss_pct: 11, default_iss_pct: 3 });
+    renderSettings();
+
+    const inss = await screen.findByLabelText('INSS retido do autônomo (%)');
+    expect(inss).toHaveValue(20);
+    expect(screen.getByLabelText('ISS retido (%)')).toHaveValue(2.5);
+    expect(screen.getByText(/0 = não retém\. Corretor autônomo/)).toBeInTheDocument();
+    expect(screen.getByText(/ISS varia por município, tipicamente 2% a 5%\. 0 = não retém\./)).toBeInTheDocument();
+
+    await user.clear(inss);
+    await user.type(inss, '11');
+    await user.click(screen.getByRole('button', { name: 'Salvar alterações' }));
+
+    await waitFor(() => expect(update).toHaveBeenCalled());
+    expect(update.mock.calls[0][0]).toMatchObject({ default_inss_pct: 11, default_iss_pct: 2.5 });
+  });
+
+  it('recusa alíquota fora de 0–100, explica no campo e não salva', async () => {
+    const user = userEvent.setup();
+    const update = vi.mocked(tenantFinancialSettingsService.update);
+    renderSettings();
+
+    const iss = await screen.findByLabelText('ISS retido (%)');
+    await user.clear(iss);
+    await user.type(iss, '150');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Informe uma alíquota entre 0 e 100.');
+    expect(iss).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('button', { name: 'Salvar alterações' })).toBeDisabled();
+    expect(update).not.toHaveBeenCalled();
   });
 });

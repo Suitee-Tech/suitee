@@ -12,6 +12,16 @@ export interface TenantFinancialSettings {
   admin_fee_pct: number;
   /** Prazo padrão sugerido para contratos de locação (meses). */
   default_lease_term_months: number;
+  /**
+   * Alíquota padrão do INSS retido do corretor autônomo (0 a 100; 0 = não
+   * retém). Tipicamente 20%.
+   */
+  default_inss_pct: number;
+  /**
+   * Alíquota padrão do ISS retido na fonte (0 a 100; 0 = não retém). Varia por
+   * município — tipicamente entre 2% e 5%.
+   */
+  default_iss_pct: number;
   updated_by?: string;
   updated_at: string;
 }
