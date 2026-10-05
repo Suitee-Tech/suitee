@@ -119,3 +119,57 @@ Guardar sempre o backup do `.env` antes de cada etapa
 - **`check-internal-caller-key`** (`make check`) falha se um serviço que usa
   `pkg/clients` não tiver `INTERNAL_CALLER_KEY` no compose — é o lembrete de que
   a variável precisa existir antes de alguém tentar migrar aquele serviço.
+- **Linha colada no arquivo de ambiente**: escrever a etapa 2 sem a quebra de
+  linha final junta a primeira `INTERNAL_CALLER_KEY_*` ao fim de
+  `INTERNAL_SERVICE_KEYS`. O registro continua com a contagem certa (o alarme de
+  boot não reclama) mas a última chave deixa de casar — foi o incidente de
+  2026-10-05, detalhado abaixo.
+
+## Incidente 2026-10-05 (beta): chave do toca-signature fora do registro
+
+Sintoma observado pelo operador: **envio de contrato para assinatura com dois
+grupos; a requisição do primeiro grupo nunca chegou** — nenhum e-mail, nenhum
+envelope, e a tela do contrato presa em "enviado para assinatura".
+
+Causa: a linha `INTERNAL_SERVICE_KEYS=` do `.env.beta` terminava com o texto da
+linha seguinte colado na última entrada:
+
+```
+INTERNAL_SERVICE_KEYS=...,toca-signature:<chave>INTERNAL_CALLER_KEY_GATEWAY=<chave>
+```
+
+O registro continuou com 14 entradas e o boot não tinha o que reclamar, mas a
+chave que o toca-signature apresenta não casava com nenhuma delas. Toda chamada
+interna dele passou a responder **401** no receptor
+(`admin.access_denied` com `key_fingerprint` do toca-signature no `toca-deal`).
+O evento `signature.requested` esgotou as 5 retentativas, foi para
+`events.dlq_events` e o envelope nunca foi criado — o processo todo morreu longe
+do operador e a `signature.requested.dlq` ficou vazia (a DLQ é consumida e
+persistida no Postgres).
+
+Diagnóstico e recuperação (passo a passo, sem deploy):
+
+1. `docker logs toca-signature | grep "Error handling event signature.requested"`
+   mostrou `fetch contract: deal service returned status: 401`;
+2. `docker logs toca-deal | grep admin.access_denied` deu o `key_fingerprint`
+   recusado e o IP do container do toca-signature;
+3. comparar o `sha256` da chave apresentada com o das entradas do registro
+   apontou a entrada de 156 caracteres (64 da chave + texto colado);
+4. corrigir a linha no `.env.beta` (backup `.env.beta.bak-keys-*`), recriar os
+   receptores e conferir com [scripts/check-internal-keys.sh](../../scripts/check-internal-keys.sh);
+5. reprocessar o evento perdido com
+   `POST /admin/events/dlq/replay/:message_id` (o `message_id` está em
+   `events.dlq_events`) — o envelope foi criado e o Grupo 1 notificado.
+
+Duas correções entraram para o defeito não voltar em silêncio:
+
+- **`scripts/check-internal-keys.sh <env-file>`** — confere, sem imprimir chave
+  nenhuma, se cada `INTERNAL_CALLER_KEY_<SERVICO>` casa com a entrada
+  `<servico>:<chave>` do registro; detecta a linha colada (chave com `=` ou
+  maiúsculas de nome de variável) e a divergência entre registro e chamador.
+  Rodar no host antes de subir uma rotação de chaves.
+- **Alarme de boot `auth.internal_caller_key_unregistered`** — no boot, cada
+  serviço compara a chave que apresenta com o registro que ele mesmo carrega
+  (`pkg/auth/service_identity.go`). Sem isso, o defeito só aparecia no primeiro
+  401, dentro de um fluxo assíncrono, longe de quem mexeu no ambiente.
+

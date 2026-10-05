@@ -6,6 +6,8 @@ const FINANCE_AREAS: ReadonlyArray<{ to: string; label: string; end?: boolean; a
   { to: "/financeiro/lancamentos", label: "Operações" },
   { to: "/financeiro/cobrancas", label: "Recebimentos", aliases: ["/financeiro/regua"] },
   { to: "/financeiro/comissoes", label: "Comissões" },
+  { to: "/financeiro/adiantamentos", label: "Adiantamentos" },
+  { to: "/financeiro/impostos", label: "Impostos retidos" },
   { to: "/financeiro/repasses", label: "Repasses" },
   { to: "/financeiro/contas", label: "Contas" },
   { to: "/financeiro/conciliacao", label: "Conferência" },

@@ -79,6 +79,29 @@ const availableCommissionActions = (status: CommissionStatus): CommissionDrawerA
   }
 };
 
+/**
+ * Por que o desconto está bloqueado, por status. O backend só aceita
+ * `POST /commissions/:id/deductions` enquanto a comissão está `PENDING` — que é
+ * exatamente a janela em que a ordem de pagamento ainda aceita ajuste. Depois
+ * disso o líquido já está comprometido, e o caminho é cancelar/regerar a ordem,
+ * não "furar" o valor por trás.
+ */
+const deductionBlockedReason = (status?: CommissionStatus): string | undefined => {
+  switch (status) {
+    case undefined:
+    case "PENDING":
+      return undefined;
+    case "APPROVED":
+      return "A comissão já foi aprovada e o valor da ordem de pagamento está comprometido. Para lançar um desconto, cancele ou regenere a ordem e lance antes de aprovar de novo.";
+    case "PAID":
+      return "A comissão já foi paga: o líquido saiu e não pode ser recalculado por aqui. Um desconto lançado a mais exige estorno da comissão.";
+    case "REVERSED":
+      return "Comissão estornada — não há comissão a descontar. Recrie a comissão com a composição correta.";
+    case "CANCELLED":
+      return "Comissão cancelada — não há comissão a descontar. Recrie a comissão com a composição correta.";
+  }
+};
+
 export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel, rentalOrigin = false, onClose, onAction, onCommissionChange }: CommissionDetailDrawerProps) {
   const navigate = useNavigate();
   const status: CommissionStatus | undefined = commission?.status;
@@ -219,6 +242,7 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                 commission={commission}
                 onChange={(updated) => onCommissionChange?.(updated)}
                 readOnly={status !== "PENDING"}
+                readOnlyReason={deductionBlockedReason(status)}
               />
 
               {managedByPayout && (

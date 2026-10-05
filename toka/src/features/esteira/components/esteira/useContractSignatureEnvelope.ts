@@ -126,7 +126,13 @@ export function useContractSignatureEnvelope({
       onRefresh();
     } catch (error) {
       logger.error("cancel envelope failed", error);
-      toast.error("Não foi possível cancelar agora. Tente novamente em instantes.");
+      // A mensagem do servidor aqui importa: quando o provedor recusa o
+      // cancelamento (502) ele diz que o link de assinatura CONTINUA válido —
+      // o operador precisa saber disso para não achar que já cancelou. Antes
+      // esta tela mostrava só "tente novamente em instantes" e a falha do
+      // provedor ficava invisível (incidente de 2026-10-05).
+      const apiMessage = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(apiMessage ?? "Não foi possível cancelar agora. Tente novamente em instantes.");
     } finally {
       setCancelBusy(false);
     }

@@ -2,10 +2,12 @@ package repositories
 
 import (
 	"context"
+
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"time"
 
 	"github.com/oginoino/toca/pkg/database"
@@ -46,6 +48,35 @@ func (r *saleBillingPlanDraftPostgresRepository) Upsert(ctx context.Context, d *
 			updated_at = NOW()
 		RETURNING id, created_at
 	`, d.ID, d.TenantID, string(metadata)).Scan(&d.ID, &d.CreatedAt)
+}
+
+// GetActiveByDealForService atende as rotas INTERNAS, em que o chamador é um
+// serviço (chave interna) e não há claims de JWT no contexto. A leitura no pool
+// do app depende dessas claims: a linha existe, mas fica invisível, e o plano
+// configurado era reportado como ausente — o contrato de venda era recusado com
+// 422 mesmo com a forma de recebimento preenchida. O tenant continua vindo da
+// credencial e entra na própria sentença.
+func (r *saleBillingPlanDraftPostgresRepository) GetActiveByDealForService(ctx context.Context, tenantID, dealID string) (*sale_billing_plan_draft.Draft, error) {
+	var metadata []byte
+	err := r.db.QueryServiceRow(ctx, `
+		SELECT metadata
+		FROM financial.sale_billing_plan_drafts
+		WHERE tenant_id = $1
+		  AND (metadata->>'deal_id') = $2
+		  AND consumed_at IS NULL
+		LIMIT 1
+	`, tenantID, dealID).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("sale_billing_plan_draft lookup failed: %w", err)
+	}
+	var d sale_billing_plan_draft.Draft
+	if err := json.Unmarshal(metadata, &d); err != nil {
+		return nil, err
+	}
+	return &d, nil
 }
 
 func (r *saleBillingPlanDraftPostgresRepository) GetActiveByDeal(ctx context.Context, tenantID, dealID string) (*sale_billing_plan_draft.Draft, error) {

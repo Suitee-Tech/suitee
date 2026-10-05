@@ -30,11 +30,15 @@ const (
 	DeductionINSS   DeductionKind = "INSS"
 	DeductionISS    DeductionKind = "ISS"
 	DeductionOutros DeductionKind = "OUTROS"
+	// DeductionAdvance é o abatimento de ADIANTAMENTO da imobiliária ao corretor.
+	// Não é tributo: não gera obrigação a recolher — credita o valor a receber do
+	// corretor no lançamento de liquidação (ver transaction_service.go).
+	DeductionAdvance DeductionKind = "ADVANCE"
 )
 
 func ValidateDeductionKind(k DeductionKind) error {
 	switch k {
-	case DeductionIRRF, DeductionINSS, DeductionISS, DeductionOutros:
+	case DeductionIRRF, DeductionINSS, DeductionISS, DeductionOutros, DeductionAdvance:
 		return nil
 	}
 	return errors.New("invalid deduction kind")
@@ -49,6 +53,19 @@ type Deduction struct {
 	Kind        DeductionKind `json:"kind"`
 	Description string        `json:"description,omitempty"`
 	Amount      float64       `json:"amount"`
+	// RatePct/BaseCents registram COMO o valor foi calculado quando o lançamento
+	// é por alíquota (INSS de autônomo ~20%, ISS municipal 2%–5%): sem eles a
+	// auditoria não distingue um valor digitado de um valor calculado, e uma
+	// correção de alíquota não teria base para recalcular.
+	RatePct   float64 `json:"rate_pct,omitempty"`
+	BaseCents int64   `json:"base_cents,omitempty"`
+	// CreatedAt é a competência do lançamento: define em que mês o valor retido
+	// vira obrigação a recolher (o IRRF retido na comissão paga em setembro é
+	// recolhido com competência de setembro, no vencimento do mês seguinte).
+	// Sem ele, uma obrigação derivada não teria como ser recalculada de forma
+	// estável — o mesmo desconto cairia em competências diferentes a cada
+	// recomputação.
+	CreatedAt time.Time `json:"created_at,omitempty"`
 }
 
 // FundingEntry records how a rental receipt backed this commission. It is
@@ -248,6 +265,34 @@ func NewWithRole(dealID, brokerID, contractID, role string, percentage, amount f
 }
 
 // AddDeduction acrescenta uma dedução e recalcula NetAmount.
+// validateDeductionRate garante que alíquota, base e valor contam a MESMA
+// história. Sem isso um payload torto (ou uma edição manual) gravaria "INSS 20%
+// de R$ 28.800" com valor de R$ 100 — e como o valor é o que vira obrigação a
+// recolher e o que sai do líquido do corretor, a divergência ia direto para o
+// pagamento. Tolerância de 1 centavo cobre o arredondamento do cliente.
+func validateDeductionRate(d Deduction) error {
+	if d.RatePct == 0 && d.BaseCents == 0 {
+		return nil // lançamento por valor fixo (o caso legado continua valendo)
+	}
+	if d.RatePct <= 0 || d.RatePct > 100 {
+		return fmt.Errorf("%w: alíquota deve estar entre 0 e 100 (recebido %.4f)", ErrInvalidDeductionRate, d.RatePct)
+	}
+	if d.BaseCents <= 0 {
+		return fmt.Errorf("%w: base de cálculo é obrigatória no lançamento por alíquota", ErrInvalidDeductionRate)
+	}
+	expected := int64(math.Round(float64(d.BaseCents) * d.RatePct / 100))
+	actual := int64(math.Round(d.Amount * 100))
+	diff := expected - actual
+	if diff < 0 {
+		diff = -diff
+	}
+	if diff > 1 {
+		return fmt.Errorf("%w: valor não corresponde à alíquota (esperado %.2f para %.4f%% de %.2f)",
+			ErrInvalidDeductionRate, float64(expected)/100, d.RatePct, float64(d.BaseCents)/100)
+	}
+	return nil
+}
+
 func (c *Commission) AddDeduction(d Deduction) error {
 	if c.Status != StatusPending {
 		return ErrDeductionFrozen
@@ -257,6 +302,9 @@ func (c *Commission) AddDeduction(d Deduction) error {
 	}
 	if d.Amount < 0 {
 		return errors.New("deduction amount cannot be negative")
+	}
+	if err := validateDeductionRate(d); err != nil {
+		return err
 	}
 	d.ID = strings.TrimSpace(d.ID)
 	if d.ID != "" {
@@ -423,6 +471,37 @@ func (c *Commission) Cancel(reason string) error {
 	c.UpdatedAt = now
 	if reason != "" {
 		c.Note = reason
+	}
+	return nil
+}
+
+// Reopen devolve uma comissão CANCELADA ao estado PENDING para que a obrigação
+// possa ser lançada de novo.
+//
+// Nasceu do fluxo de regeração da ordem de pagamento: cancelar a ordem cancela
+// a comissão vinculada (cascade), e sem este caminho a obrigação ficava morta —
+// o operador não tinha como corrigir e relançar o repasse. A comissão paga
+// continua exigindo estorno (`Reverse`), não reabertura: dinheiro que já saiu
+// não volta a ser uma obrigação pendente por um clique.
+func (c *Commission) Reopen(actor, reason string) error {
+	if c.Status == StatusPaid {
+		return errors.New("cannot reopen a PAID commission; estorno required")
+	}
+	if c.Status == StatusPending {
+		return nil
+	}
+	if c.Status != StatusCancelled {
+		return errors.New("only CANCELLED commissions can be reopened")
+	}
+	now := time.Now()
+	c.Status = StatusPending
+	c.CancelledAt = nil
+	c.UpdatedAt = now
+	if reason != "" {
+		c.Note = reason
+	}
+	if actor != "" {
+		c.RequestedBy = actor
 	}
 	return nil
 }

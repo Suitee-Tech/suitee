@@ -2,13 +2,31 @@ import api from "./api";
 
 export type CommissionStatus = "PENDING" | "APPROVED" | "PAID" | "REVERSED" | "CANCELLED";
 export type CommissionRole = "captador" | "co_captador" | "visitador" | "atendente" | "fechamento" | "imobiliaria";
-export type DeductionKind = "IRRF" | "INSS" | "ISS" | "OUTROS";
+/**
+ * `ADVANCE` não é tributo: é o abatimento do adiantamento que a imobiliária fez
+ * ao corretor. O backend consome o saldo do adiantamento mais antigo para o mais
+ * novo e RECUSA (400) o lançamento que exceder o saldo. Sempre valor fixo —
+ * `rate_pct`/`base_cents` não se aplicam.
+ */
+export type DeductionKind = "IRRF" | "INSS" | "ISS" | "OUTROS" | "ADVANCE";
 
 export interface Deduction {
   id?: string;
   kind: DeductionKind;
   description?: string;
   amount: number;
+  /**
+   * Alíquota usada quando o lançamento é por percentual (ex.: 20 = INSS de
+   * autônomo, 2.5 = ISS municipal). Sem ela a auditoria não distingue um valor
+   * digitado de um valor calculado.
+   */
+  rate_pct?: number;
+  /**
+   * Base de cálculo em centavos (bruto da comissão) quando o lançamento é por
+   * percentual. O backend valida que `amount` fecha com
+   * `base_cents * rate_pct / 100` (±1 centavo).
+   */
+  base_cents?: number;
 }
 
 export interface CommissionFundingEntry {

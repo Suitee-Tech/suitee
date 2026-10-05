@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	stdctx "context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -349,6 +350,20 @@ func (h *TransferHandler) Approve(c *gin.Context) {
 // @Failure      409  {object}  response.Response
 // @Failure      500  {object}  response.Response
 // @Router       /transfers/{id}/process [post]
+// transferHasNoPayableBalance informa se o repasse é apenas um encerramento de
+// obrigação zerada. Erros de leitura são tratados como "tem saldo": nesse caso
+// a política de comprovante continua valendo e o serviço responde o erro real.
+func (h *TransferHandler) transferHasNoPayableBalance(ctx stdctx.Context, tenantID, id string) bool {
+	if h.service == nil || strings.TrimSpace(id) == "" {
+		return false
+	}
+	item, err := h.service.GetByID(ctx, tenantID, id)
+	if err != nil || item == nil {
+		return false
+	}
+	return item.HasNoPayableBalance()
+}
+
 func (h *TransferHandler) Process(c *gin.Context) {
 	id := c.Param("id")
 	tenantID, err := context.GetTenantID(c.Request.Context())
@@ -370,9 +385,17 @@ func (h *TransferHandler) Process(c *gin.Context) {
 	_ = c.ShouldBindJSON(&req)
 	// Efetivar o repasse registra um depósito feito fora do sistema. Sem
 	// evidência o registro não distingue "paguei" de "pretendo pagar".
-	if err := requireManualProof(c.Request.Context(), h.proofPolicy, tenantID, req.ProofURL); err != nil {
-		response.ValidationError(c, err.Error())
-		return
+	//
+	// Repasse sem saldo a repassar é a exceção: não há pagamento a comprovar, a
+	// baixa apenas encerra a obrigação zerada. Exigir comprovante aqui deixaria
+	// o registro travado para sempre em tenants que exigem evidência na baixa
+	// manual — exatamente o caso dos repasses consumidos por contas
+	// administradas/deduções.
+	if !h.transferHasNoPayableBalance(c.Request.Context(), tenantID, id) {
+		if err := requireManualProof(c.Request.Context(), h.proofPolicy, tenantID, req.ProofURL); err != nil {
+			response.ValidationError(c, err.Error())
+			return
+		}
 	}
 	// P1/A13: pagador ≠ aprovador (com a mesma dispensa de autoridade financeira).
 	if err := h.service.ProcessWithEvidence(withFinanceAuthorityWaiver(c.Request.Context()), tenantID, id, actor, actorLabel, req.ProofURL, req.Note); err != nil {
@@ -383,6 +406,7 @@ func (h *TransferHandler) Process(c *gin.Context) {
 			errors.Is(err, service.ErrTransferSettlementJournalMissing) ||
 			errors.Is(err, service.ErrTransferSettlementCoverageRequired) ||
 			errors.Is(err, service.ErrTransferSettlementAmountMismatch) ||
+			errors.Is(err, service.ErrTransferWithoutPayableBalanceNotOpen) ||
 			errors.Is(err, journal.ErrSourceEventConflict) {
 			response.Conflict(c, err.Error())
 		} else if err.Error() == "transfer must be in APPROVED status to process" {

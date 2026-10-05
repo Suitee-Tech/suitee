@@ -476,6 +476,11 @@ type AddDeductionRequest struct {
 	Kind        string  `json:"kind" binding:"required"`
 	Description string  `json:"description"`
 	Amount      float64 `json:"amount" binding:"gt=0"`
+	// RatePct/BaseCents identificam o lançamento POR ALÍQUOTA (INSS de autônomo,
+	// ISS municipal): sem estes campos aqui o binding os descartava e o desconto
+	// era gravado sem a memória de cálculo, mesmo com o domínio já validando.
+	RatePct   float64 `json:"rate_pct"`
+	BaseCents int64   `json:"base_cents"`
 }
 
 // AddDeduction godoc
@@ -540,6 +545,8 @@ func (h *CommissionHandler) AddDeduction(c *gin.Context) {
 		Kind:        commission.DeductionKind(req.Kind),
 		Description: req.Description,
 		Amount:      req.Amount,
+		RatePct:     req.RatePct,
+		BaseCents:   req.BaseCents,
 	})
 	if err != nil {
 		response.ValidationError(c, err.Error())

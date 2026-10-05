@@ -123,3 +123,23 @@ func TestValidateRejectsOversizedPaymentPlan(t *testing.T) {
 		t.Fatalf("legitimate payment plan must be accepted: %v", err)
 	}
 }
+
+// O lançamento contábil da comissão acompanha a reabertura: se a comissão volta
+// a PENDING, o lançamento cancelado precisa voltar a PENDING também, senão o
+// razão fica com uma obrigação viva sem lastro.
+func TestReopen_OnlyCancelledTransactionComesBack(t *testing.T) {
+	cancelled := &Transaction{ID: "t1", Status: StatusCancelled}
+	if err := cancelled.Reopen(); err != nil {
+		t.Fatalf("Reopen: %v", err)
+	}
+	if CanonicalStatus(cancelled.Status) != StatusPending {
+		t.Errorf("status = %s, want PENDING", cancelled.Status)
+	}
+	if err := cancelled.Reopen(); err != nil {
+		t.Errorf("Reopen idempotente devolveu erro: %v", err)
+	}
+	paid := &Transaction{ID: "t2", Status: StatusPaid}
+	if err := paid.Reopen(); err == nil {
+		t.Error("lançamento PAGO foi reaberto — estorno é o caminho")
+	}
+}

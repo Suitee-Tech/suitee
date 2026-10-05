@@ -54,6 +54,12 @@ approved_at?: string;
 approved_by?: string;
 processed_by?: string;
 settlement_journal_source_id?: string;
+// Marcador persistido pelo backend quando o repasse foi encerrado por não
+// haver nada a repassar (líquido e saldo disponível/reservado zerados). Essa
+// conclusão não movimenta caixa nem gera comprovante. Campo opcional para
+// conviver com payloads antigos: sem ele a UI cai na heurística de líquido
+// zerado.
+settled_without_balance?: boolean;
 history?: TransferHistoryEntry[];
 bank_account?: string;
 notes?: string;
