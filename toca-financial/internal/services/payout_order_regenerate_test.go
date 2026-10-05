@@ -19,6 +19,7 @@ type regenerateRepo struct {
 	order       *payout_order.PayoutOrder
 	live        *payout_order.PayoutOrder
 	chain       []*payout_order.PayoutOrder
+	cancellable bool
 	created     *payout_order.PayoutOrder
 	createCalls int
 	createErr   error
@@ -54,6 +55,14 @@ func (r *regenerateRepo) ListByIDs(_ context.Context, tenantID string, ids []str
 	return out, nil
 }
 
+func (r *regenerateRepo) UpdateIfStatus(_ context.Context, order *payout_order.PayoutOrder, _ payout_order.Status, _ time.Time) error {
+	if !r.cancellable {
+		return payout_order.ErrTransitionCompareAndSetMissing
+	}
+	r.order = clonePayoutOrderForTest(order)
+	return nil
+}
+
 func (r *regenerateRepo) Create(_ context.Context, order *payout_order.PayoutOrder) error {
 	r.createCalls++
 	if r.createErr != nil {
@@ -64,6 +73,11 @@ func (r *regenerateRepo) Create(_ context.Context, order *payout_order.PayoutOrd
 }
 
 func (r *regenerateRepo) RunTransitionTransaction(ctx context.Context, fn func(context.Context) error) error {
+	r.transitions++
+	return fn(ctx)
+}
+
+func (r *regenerateRepo) runTransitionUnused(ctx context.Context, fn func(context.Context) error) error {
 	r.transitions++
 	return fn(ctx)
 }
@@ -248,4 +262,41 @@ func TestRegenerate_RefusesBrokerPayoutWithoutLinkedCommission(t *testing.T) {
 
 	_, err := svc.Regenerate(context.Background(), "tenant-1", cancelled.ID, "operator-1")
 	assert.ErrorIs(t, err, ErrLinkedCommissionNotFound)
+}
+
+// O caminho completo do operador: cancelar a ordem regerada (a comissão aponta
+// para a anterior da cadeia) e regerar de novo. Antes deste ajuste o CANCELAMENTO
+// falhava com "linked commission not found for broker payout" — a ordem regerada
+// ficava impossível de cancelar e de aprovar.
+func TestCancel_ResolvesCommissionThroughTheObligationChain(t *testing.T) {
+	leaf := cancelledOrderForRegenerate()
+	leaf.ID = "pay-leaf"
+	leaf.Status = payout_order.StatusPendingReview
+	leaf.RecipientType = payout_order.RecipientBroker
+	leaf.SourceRef = map[string]any{"deal_id": "deal-1"}
+
+	previous := clonePayoutOrderForTest(leaf)
+	previous.ID = "pay-previous"
+	previous.Status = payout_order.StatusCancelled
+
+	comm := &commission.Commission{
+		ID:            "comm-1",
+		TenantID:      "tenant-1",
+		DealID:        "deal-1",
+		Status:        commission.StatusPending,
+		PayoutOrderID: "pay-previous", // presa à ordem ANTERIOR da mesma obrigação
+		Amount:        1500,
+		UpdatedAt:     time.Now().Add(-time.Minute),
+	}
+	commRepo := &payoutAtomicCommissionRepo{commission: comm}
+	repo := &regenerateRepo{order: leaf, chain: []*payout_order.PayoutOrder{previous}, cancellable: true}
+
+	svc := NewPayoutOrderService(repo)
+	svc.SetCommissionService(NewCommissionService(commRepo))
+
+	cancelled, err := svc.Cancel(context.Background(), "tenant-1", leaf.ID, "operator-1", "corrigindo")
+	require.NoError(t, err)
+	require.NotNil(t, cancelled)
+	assert.Equal(t, payout_order.StatusCancelled, cancelled.Status)
+	assert.Equal(t, commission.StatusCancelled, commRepo.commission.Status, "a comissão da obrigação precisa cair junto")
 }

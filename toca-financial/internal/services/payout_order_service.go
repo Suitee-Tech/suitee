@@ -266,18 +266,12 @@ func (s *PayoutOrderService) markLinkedCommissionPaid(ctx context.Context, order
 	if err != nil {
 		return fmt.Errorf("list linked commissions: %w", err)
 	}
-	matched := false
-	for _, comm := range commissions {
-		if comm.PayoutOrderID != order.ID {
-			continue
-		}
-		matched = true
-		if _, err := s.commissionService.MarkPaidFromPayout(ctx, order.TenantID, comm.ID, order.ID, in.ProofURL, in.Note); err != nil {
-			return fmt.Errorf("mark linked commission %s paid: %w", comm.ID, err)
-		}
-	}
-	if !matched {
+	comm := s.linkedCommissionForOrder(ctx, order, commissions)
+	if comm == nil {
 		return fmt.Errorf("linked commission not found for broker payout %s", order.ID)
+	}
+	if _, err := s.commissionService.MarkPaidFromPayout(ctx, order.TenantID, comm.ID, comm.PayoutOrderID, in.ProofURL, in.Note); err != nil {
+		return fmt.Errorf("mark linked commission %s paid: %w", comm.ID, err)
 	}
 	return nil
 }
@@ -314,25 +308,24 @@ func (s *PayoutOrderService) cascadeCommissionStatus(ctx context.Context, order 
 	if err != nil {
 		return fmt.Errorf("list linked commissions: %w", err)
 	}
-	matched := false
-	for _, comm := range commissions {
-		if comm.PayoutOrderID != order.ID {
-			continue
-		}
-		matched = true
-		switch target {
-		case commission.StatusApproved:
-			if _, err := s.commissionService.ApproveFromPayout(ctx, order.TenantID, comm.ID, order.ID); err != nil {
-				return fmt.Errorf("approve linked commission %s: %w", comm.ID, err)
-			}
-		case commission.StatusCancelled:
-			if _, err := s.commissionService.CancelFromPayout(ctx, order.TenantID, comm.ID, order.ID, reason); err != nil {
-				return fmt.Errorf("cancel linked commission %s: %w", comm.ID, err)
-			}
-		}
-	}
-	if !matched {
+	comm := s.linkedCommissionForOrder(ctx, order, commissions)
+	if comm == nil {
 		return fmt.Errorf("linked commission not found for broker payout %s", order.ID)
+	}
+	switch target {
+	// O vínculo passado é o que a comissão JÁ carrega: depois de uma regeração
+	// ela pode apontar para outra ordem da mesma obrigação, e exigir o id desta
+	// ordem faria a aprovação/cancelamento falharem com "commission is not linked
+	// to this payout order". A pertinência à obrigação é garantida por
+	// linkedCommissionForOrder, um nível acima.
+	case commission.StatusApproved:
+		if _, err := s.commissionService.ApproveFromPayout(ctx, order.TenantID, comm.ID, comm.PayoutOrderID); err != nil {
+			return fmt.Errorf("approve linked commission %s: %w", comm.ID, err)
+		}
+	case commission.StatusCancelled:
+		if _, err := s.commissionService.CancelFromPayout(ctx, order.TenantID, comm.ID, comm.PayoutOrderID, reason); err != nil {
+			return fmt.Errorf("cancel linked commission %s: %w", comm.ID, err)
+		}
 	}
 	return nil
 }
@@ -587,18 +580,14 @@ func (s *PayoutOrderService) reopenLinkedObligation(ctx context.Context, cancell
 	if err != nil {
 		return fmt.Errorf("list linked commissions: %w", err)
 	}
-	linked := false
-	for _, comm := range commissions {
-		if !s.commissionBelongsToObligation(ctx, comm, cancelled) {
-			continue
-		}
-		linked = true
+	comm := s.linkedCommissionForOrder(ctx, cancelled, commissions)
+	if comm != nil {
 		if _, err := s.commissionService.ReopenFromPayout(ctx, cancelled.TenantID, comm.ID, comm.PayoutOrderID, fresh.ID, actor,
 			"reaberta para relançamento da ordem "+fresh.ID); err != nil {
 			return fmt.Errorf("reopen linked commission %s: %w", comm.ID, err)
 		}
 	}
-	if !linked {
+	if comm == nil {
 		// Repasse a corretor SEM comissão vinculada: a ordem regerada nasceria
 		// impossível de aprovar (o cascade da aprovação exige a comissão), então
 		// falhamos aqui, com o motivo, em vez de entregar uma ordem quebrada.
@@ -608,30 +597,45 @@ func (s *PayoutOrderService) reopenLinkedObligation(ctx context.Context, cancell
 	return nil
 }
 
-// commissionBelongsToObligation diz se a comissão pertence à MESMA obrigação da
-// ordem cancelada.
+// linkedCommissionForOrder resolve a comissão que representa a obrigação desta
+// ordem.
 //
-// O vínculo direto (`PayoutOrderID == cancelled.ID`) cobre o fluxo normal:
-// cancelou a ordem que estava valendo e regerou. Mas a comissão pode estar
-// presa a OUTRA ordem da mesma origem — o operador cancela uma ordem regerada e
-// regera a partir da cancelada anterior, e aí a comparação por id falharia e a
-// comissão ficaria morta com uma ordem viva na mão. A identidade da obrigação é
-// o `source_event_id`: é ele que diz "esta é a mesma comissão do mesmo repasse".
-func (s *PayoutOrderService) commissionBelongsToObligation(ctx context.Context, comm *commission.Commission, cancelled *payout_order.PayoutOrder) bool {
-	if comm == nil || cancelled == nil {
-		return false
+// O vínculo direto (`PayoutOrderID == order.ID`) é o caso comum e tem
+// precedência. Mas a comissão pode estar presa a OUTRA ordem da MESMA origem: a
+// cada regeração nasce uma ordem nova, e o operador pode cancelar a nova e
+// regerar a partir de uma cancelada anterior. Aí a comparação por id não acha
+// nada, a comissão fica morta com uma ordem viva na mão e a APROVAÇÃO falha com
+// "linked commission not found for broker payout" (foi o que o beta mostrou ao
+// tentar cancelar a ordem regerada antes deste ajuste).
+//
+// A identidade da obrigação é o `source_event_id` — é ele que diz "esta é a
+// mesma comissão do mesmo repasse" —, então o segundo passo compara a origem da
+// ordem vinculada à comissão com a origem desta ordem.
+func (s *PayoutOrderService) linkedCommissionForOrder(ctx context.Context, order *payout_order.PayoutOrder, commissions []*commission.Commission) *commission.Commission {
+	if order == nil {
+		return nil
 	}
-	if comm.PayoutOrderID == cancelled.ID {
-		return true
+	for _, comm := range commissions {
+		if comm != nil && comm.PayoutOrderID == order.ID {
+			return comm
+		}
 	}
-	if comm.PayoutOrderID == "" || cancelled.SourceEventID == "" {
-		return false
+	if order.SourceEventID == "" {
+		return nil
 	}
-	orders, err := s.repo.ListByIDs(ctx, cancelled.TenantID, []string{comm.PayoutOrderID})
-	if err != nil || len(orders) == 0 || orders[0] == nil {
-		return false
+	for _, comm := range commissions {
+		if comm == nil || comm.PayoutOrderID == "" {
+			continue
+		}
+		orders, err := s.repo.ListByIDs(ctx, order.TenantID, []string{comm.PayoutOrderID})
+		if err != nil || len(orders) == 0 || orders[0] == nil {
+			continue
+		}
+		if orders[0].SourceEventID != "" && orders[0].SourceEventID == order.SourceEventID {
+			return comm
+		}
 	}
-	return orders[0].SourceEventID != "" && orders[0].SourceEventID == cancelled.SourceEventID
+	return nil
 }
 
 // reopenPartnerRoyalty reabre o royalty de parceiro que o cancelamento
