@@ -8000,8 +8000,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/LancamentosInbox.tsx": {
-    "mtime": 1790825717.57792,
-    "ast_hash": "0fd6ea437fbac6932249e6060ce4d508",
+    "mtime": 1791232670.234051,
+    "ast_hash": "2601ef5377f890edad299cc2d0ed7823",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/LeadRoulette.tsx": {
@@ -17332,6 +17332,16 @@
   "toka/src/shared/services/brokerAdvance.service.ts": {
     "mtime": 1791227190.055662,
     "ast_hash": "2781d8b429ee59981d57269e1cf37722",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/LancamentosInbox.test.tsx": {
+    "mtime": 1791232664.1682181,
+    "ast_hash": "feb617b27eb936ad968c22793527efeb",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/lancamentosView.ts": {
+    "mtime": 1791232670.2336314,
+    "ast_hash": "f4145473f7327459f1f465c41a17239b",
     "semantic_hash": ""
   }
 }
