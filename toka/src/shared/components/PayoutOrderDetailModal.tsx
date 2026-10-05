@@ -37,6 +37,15 @@ interface PayoutOrderDetailModalProps {
   onRegenerated?: (order: PayoutOrder) => void;
 }
 
+// Rótulos dos descontos que reduzem a comissão (o valor da ordem é o líquido).
+const DEDUCTION_LABEL: Record<string, string> = {
+  IRRF: 'IRRF retido',
+  INSS: 'INSS retido',
+  ISS: 'ISS retido',
+  OUTROS: 'Outro desconto',
+  ADVANCE: 'Adiantamento abatido',
+};
+
 const STATUS_LABEL: Record<PayoutOrder['status'], string> = {
   DRAFT: 'Aguardando aluguéis',
   PENDING_REVIEW: 'Aguardando revisão',
@@ -361,6 +370,36 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated, onRegenerate
               ação primária. */}
           <form id={formId} onSubmit={handleFormSubmit} className="space-y-5 text-sm">
             <PanelSection title="Dados da ordem" description="Destinatário, valor contratual e origem da obrigação.">
+                {order.commission && (
+                  <div className="rounded-xl border border-border bg-card p-4 space-y-2" data-testid="commission-breakdown">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="text-xs font-semibold text-muted-foreground">Valor da comissão</p>
+                        <p className="text-lg font-bold text-foreground">{formatMoneyBR(order.commission.gross_cents / 100)}</p>
+                        <p className="text-xs text-muted-foreground">{order.commission.role ? `Comissão ${order.commission.role}` : 'Comissão do corretor'}</p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-xs font-semibold text-muted-foreground">Valor desta ordem</p>
+                        <p className="text-lg font-bold text-status-ok">{formatMoneyBR(order.commission.net_cents / 100)}</p>
+                        <p className="text-xs text-muted-foreground">líquido após descontos</p>
+                      </div>
+                    </div>
+                    {(order.commission.deductions ?? []).length > 0 && (
+                      <dl className="border-t border-border pt-2 space-y-1">
+                        {(order.commission.deductions ?? []).map((deduction) => (
+                          <div key={deduction.id ?? `${deduction.kind}-${deduction.amount_cents}`} className="flex items-center justify-between gap-3 text-xs">
+                            <dt className="text-muted-foreground">
+                              {DEDUCTION_LABEL[deduction.kind] ?? deduction.kind}
+                              {deduction.rate_pct ? ` · ${deduction.rate_pct}%` : ''}
+                              {deduction.description ? ` — ${deduction.description}` : ''}
+                            </dt>
+                            <dd className="font-medium text-status-critical">− {formatMoneyBR(deduction.amount_cents / 100)}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    )}
+                  </div>
+                )}
               <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-card p-4">
                 <div className="flex min-w-0 items-start gap-3">
                   <span className="rounded-lg bg-primary/10 p-2 text-primary">
