@@ -588,7 +588,7 @@ func (s *PayoutOrderService) reopenLinkedObligation(ctx context.Context, cancell
 			continue
 		}
 		linked = true
-		if _, err := s.commissionService.ReopenFromPayout(ctx, cancelled.TenantID, comm.ID, fresh.ID, actor,
+		if _, err := s.commissionService.ReopenFromPayout(ctx, cancelled.TenantID, comm.ID, cancelled.ID, fresh.ID, actor,
 			"reaberta para relançamento da ordem "+fresh.ID); err != nil {
 			return fmt.Errorf("reopen linked commission %s: %w", comm.ID, err)
 		}
