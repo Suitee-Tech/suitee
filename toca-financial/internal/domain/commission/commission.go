@@ -30,11 +30,15 @@ const (
 	DeductionINSS   DeductionKind = "INSS"
 	DeductionISS    DeductionKind = "ISS"
 	DeductionOutros DeductionKind = "OUTROS"
+	// DeductionAdvance é o abatimento de ADIANTAMENTO da imobiliária ao corretor.
+	// Não é tributo: não gera obrigação a recolher — credita o valor a receber do
+	// corretor no lançamento de liquidação (ver transaction_service.go).
+	DeductionAdvance DeductionKind = "ADVANCE"
 )
 
 func ValidateDeductionKind(k DeductionKind) error {
 	switch k {
-	case DeductionIRRF, DeductionINSS, DeductionISS, DeductionOutros:
+	case DeductionIRRF, DeductionINSS, DeductionISS, DeductionOutros, DeductionAdvance:
 		return nil
 	}
 	return errors.New("invalid deduction kind")

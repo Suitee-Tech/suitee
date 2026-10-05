@@ -124,8 +124,10 @@ type recomputeTaxObligationsRequest struct {
 // Recompute godoc
 // @Summary  Reconstrói as obrigações a partir dos descontos das comissões
 // @Description  Ferramenta de reparo: a obrigação é derivada da comissão, então
-//   uma falha de sincronização é corrigida reprocessando. Sem `commission_id`,
-//   reprocessa as comissões recentes do tenant.
+//
+//	uma falha de sincronização é corrigida reprocessando. Sem `commission_id`,
+//	reprocessa as comissões recentes do tenant.
+//
 // @Router   /financial/tax-obligations/recompute [post]
 func (h *TaxObligationHandler) Recompute(c *gin.Context) {
 	tenantID, err := pkgctx.GetTenantID(c.Request.Context())

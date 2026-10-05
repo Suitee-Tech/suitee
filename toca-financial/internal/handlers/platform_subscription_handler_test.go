@@ -67,6 +67,7 @@ func TestPlatformSubscriptionWebhookAuthenticationAndRetry(t *testing.T) {
 		})
 	}
 }
+
 type receiptRepo struct {
 	ps.Repository
 	payment *ps.Payment

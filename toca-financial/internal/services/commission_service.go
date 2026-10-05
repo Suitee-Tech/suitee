@@ -37,6 +37,9 @@ type CommissionService struct {
 	contractLookup           commissionContractLookup
 	// taxObligations materializa o tributo retido como obrigação a recolher.
 	taxObligations *TaxObligationService
+	// brokerAdvances abate o adiantamento da imobiliária ao corretor quando o
+	// desconto é do tipo ADVANCE (ver broker_advance_service.go).
+	brokerAdvances *BrokerAdvanceService
 }
 
 type commissionContractLookup interface {
@@ -110,6 +113,27 @@ func (s *CommissionService) syncTaxObligation(ctx context.Context, tenantID, com
 			"hint", "recomputar com POST /tax-obligations/recompute",
 		)
 	}
+}
+
+// WithBrokerAdvanceService liga o abatimento de adiantamentos: um desconto do
+// tipo ADVANCE consome o saldo do corretor (FIFO, do mais antigo ao mais novo) e
+// removê-lo devolve o saldo. Opcional.
+func (s *CommissionService) WithBrokerAdvanceService(advances *BrokerAdvanceService) *CommissionService {
+	s.brokerAdvances = advances
+	return s
+}
+
+// settleBrokerAdvance abate o adiantamento do desconto recém-lançado. Falha aqui
+// SOBE: um desconto de adiantamento sem saldo correspondente reduziria o líquido
+// do corretor sem dar baixa em nada — melhor recusar o lançamento.
+func (s *CommissionService) settleBrokerAdvance(ctx context.Context, c *commission.Commission, d commission.Deduction) error {
+	if s.brokerAdvances == nil || commission.DeductionKind(d.Kind) != commission.DeductionAdvance {
+		return nil
+	}
+	if err := s.brokerAdvances.SettleFromDeduction(ctx, c, d); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *CommissionService) WithManualTransactionService(transactions *TransactionService) *CommissionService {
@@ -843,6 +867,21 @@ func (s *CommissionService) AddDeduction(ctx context.Context, tenantID, id strin
 			return nil, err
 		}
 	}
+	// Desconto de adiantamento é validado contra o SALDO do corretor antes de
+	// gravar: abater mais do que existe reduziria o líquido sem dar baixa em
+	// nada. A comissão é carregada aqui só para esse caso.
+	if s.brokerAdvances != nil && commission.DeductionKind(d.Kind) == commission.DeductionAdvance {
+		current, err := s.repo.GetByID(ctx, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		if current == nil {
+			return nil, errors.New("commission not found")
+		}
+		if err := s.settleBrokerAdvance(ctx, current, d); err != nil {
+			return nil, err
+		}
+	}
 	if repo, ok := s.repo.(commissionDeductionAtomicRepository); ok {
 		c, prevNet, changed, err := repo.AddDeductionAtomic(ctx, tenantID, id, d)
 		if err != nil {
@@ -920,10 +959,7 @@ func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id, d
 	if deductionID == "" {
 		return nil, commission.ErrDeductionIDRequired
 	}
-	if s.taxObligations != nil {
-		// A remoção só é permitida enquanto o tributo daquela competência não foi
-		// recolhido: depois da guia paga, o desconto representa dinheiro que já
-		// saiu do corretor e foi para o fisco.
+	if s.taxObligations != nil || s.brokerAdvances != nil {
 		current, err := s.repo.GetByID(ctx, tenantID, id)
 		if err != nil {
 			return nil, err
@@ -933,8 +969,20 @@ func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id, d
 				if existing.ID != deductionID {
 					continue
 				}
-				if err := s.taxObligations.EnsureDeductionChangeAllowed(ctx, tenantID, existing.Kind, taxObligationCompetence(existing)); err != nil {
-					return nil, err
+				if s.taxObligations != nil {
+					// A remoção só é permitida enquanto o tributo daquela
+					// competência não foi recolhido: depois da guia paga, o
+					// desconto representa dinheiro que já saiu do corretor e foi
+					// para o fisco.
+					if err := s.taxObligations.EnsureDeductionChangeAllowed(ctx, tenantID, existing.Kind, taxObligationCompetence(existing)); err != nil {
+						return nil, err
+					}
+				}
+				if s.brokerAdvances != nil && commission.DeductionKind(existing.Kind) == commission.DeductionAdvance {
+					// Desconto de adiantamento removido devolve o saldo ao corretor.
+					if err := s.brokerAdvances.ReverseFromDeduction(ctx, tenantID, current.BrokerID, current.ID, existing.ID); err != nil {
+						return nil, err
+					}
 				}
 			}
 		}

@@ -2111,7 +2111,7 @@ func newManualCommissionSettlementJournalEntry(ledger *transaction.Transaction, 
 	if grossCents <= 0 {
 		return nil, errors.New("manual commission settlement amount must be positive")
 	}
-	var taxCents, otherCents int64
+	var taxCents, otherCents, advanceCents int64
 	for _, deduction := range c.Deductions {
 		amountCents := int64(math.Round(deduction.Amount * 100))
 		if amountCents < 0 {
@@ -2122,6 +2122,11 @@ func newManualCommissionSettlementJournalEntry(ledger *transaction.Transaction, 
 			taxCents += amountCents
 		case commission.DeductionOutros:
 			otherCents += amountCents
+		case commission.DeductionAdvance:
+			// Abatimento de adiantamento: não é despesa nem tributo — é a
+			// realização do valor a receber do corretor (ativo que a concessão
+			// criou). A perna vai para contas a receber.
+			advanceCents += amountCents
 		default:
 			return nil, errors.New("manual commission has an invalid deduction kind")
 		}
@@ -2130,7 +2135,7 @@ func newManualCommissionSettlementJournalEntry(ledger *transaction.Transaction, 
 	if c.NetAmount == 0 && taxCents+otherCents == 0 {
 		netCents = grossCents
 	}
-	if netCents < 0 || netCents+taxCents+otherCents != grossCents {
+	if netCents < 0 || netCents+taxCents+otherCents+advanceCents != grossCents {
 		return nil, errors.New("manual commission settlement does not close in cents")
 	}
 	// GROSS model: the obligation was accrued as commission_payable at creation
@@ -2148,6 +2153,9 @@ func newManualCommissionSettlementJournalEntry(ledger *transaction.Transaction, 
 	}
 	if otherCents > 0 {
 		legs = append(legs, journal.Leg{Account: journal.AccountOtherPayable, Direction: journal.Credit, AmountCents: otherCents})
+	}
+	if advanceCents > 0 {
+		legs = append(legs, journal.Leg{Account: journal.AccountAccountsReceivable, Direction: journal.Credit, AmountCents: advanceCents, BeneficiaryPartyID: c.BrokerID})
 	}
 	paidAt := ledger.Date
 	if c.PaidAt != nil && !c.PaidAt.IsZero() {
