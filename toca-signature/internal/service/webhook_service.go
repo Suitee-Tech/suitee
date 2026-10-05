@@ -4,12 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
@@ -67,27 +68,44 @@ func (s *WebhookService) WithClicksign(api clicksign.API) *WebhookService {
 	return s
 }
 
-// saveEnvelopeAndPublish persists the envelope state and emits the given
-// domain events in a single transaction when db + RabbitMQ bus are
-// wired. Multiple events can be passed when a single webhook triggers
-// more than one downstream emission (e.g. signer_signed + envelope_finished
-// when the last signer completes). Falls back to the legacy non-atomic
-// path when db is nil or the bus isn't RabbitMQ — preserves existing
-// behaviour for tests and InMemory setups.
+// saveEnvelopeAndPublish persiste o envelope e emite os eventos de domínio na
+// MESMA transação quando db + barramento RabbitMQ estão ligados.
+//
+// A escrita vai pelo pool SERVICE-ROLE (RunInServiceContext). O webhook da
+// Clicksign é chamador de sistema — autenticado por HMAC + allowlist de IP,
+// sem JWT de usuário — e é assim que a varredura de reconciliação também
+// escreve. Enquanto este caminho usava a transação do pool de app, o hook de
+// RLS instalava `request.jwt.claims` vazio, o UPDATE atingia zero linhas e TODO
+// webhook morria em "envelope X not found" sem publicar nada: o estado do
+// envelope só andava pela varredura de 5 minutos (e um envelope terminal nem
+// isso). Se o pool service-role não estiver configurado, cai no pool de app —
+// agora com o tenant do envelope no contexto, o que faz a RLS enxergar a
+// linha.
 func (s *WebhookService) saveEnvelopeAndPublish(ctx context.Context, env *envelope.SignatureEnvelope, evts ...events.Event) error {
+	stampTerminalEventPublished(env, evts)
 	if s.db != nil {
 		if rb, ok := s.eventBus.(*events.RabbitMQEventBus); ok && rb != nil {
-			return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-				if err := s.repo.UpdateInTx(ctx, tx, env); err != nil {
+			err := s.db.RunInServiceContext(ctx, func(txCtx context.Context) error {
+				tx := database.TxFromCtx(txCtx)
+				if tx == nil {
+					return fmt.Errorf("service transaction ausente no contexto")
+				}
+				if err := s.repo.UpdateInTx(txCtx, tx, env); err != nil {
 					return err
 				}
 				for _, evt := range evts {
-					if _, err := rb.EnqueueOutboxInTx(ctx, tx, evt); err != nil {
+					if _, err := rb.EnqueueOutboxInTx(txCtx, tx, evt); err != nil {
 						return err
 					}
 				}
 				return nil
 			})
+			if err == nil {
+				return nil
+			}
+			if !errors.Is(err, database.ErrServiceRoleRequired) {
+				return err
+			}
 		}
 	}
 
@@ -177,6 +195,15 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 	// linha para o id externo + tenant, senão ela fica órfã (tenant_id NULL) e
 	// some da tela de webhooks do envelope.
 	s.relinkWebhookAudit(ctx, webhookID, auditEnvelopeID, env)
+
+	// O webhook não traz identidade de usuário: o tenant vem da linha que
+	// acabamos de resolver (chaveada pelo envelope/documento do payload
+	// HMAC-verificado), nunca do corpo. Sem isso o contexto chega sem tenant,
+	// o pool de app instala claims vazios e as escritas deste fluxo não
+	// enxergam a linha sob RLS.
+	if env.TenantID != "" {
+		ctx = pkgctx.WithTenantID(ctx, env.TenantID)
+	}
 
 	occurredAt := payload.Event.OccurredAt
 	if occurredAt.IsZero() {
