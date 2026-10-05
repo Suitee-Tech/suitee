@@ -190,11 +190,74 @@ func ServiceKeyRolloutFromEnv() ServiceKeyRollout {
 	return ServiceKeyRollout{NamedKeys: named, LegacyKey: legacy, Release: release}
 }
 
+// CallerKeyRegistration descreve a chave que ESTE processo apresenta nas
+// chamadas internas e se os receptores a reconhecem.
+//
+// Existe por causa de um defeito de configuração que o beta viveu em
+// 2026-10-05: a linha de `INTERNAL_SERVICE_KEYS` no arquivo de ambiente ficou
+// com o texto da linha seguinte colado no fim da última entrada
+// (`...toca-signature:<chave>INTERNAL_CALLER_KEY_GATEWAY=<chave>`). O registro
+// passou a ter 14 chaves "válidas" — nenhum alarme de boot disparou, porque a
+// contagem continuava certa — mas a chave do toca-signature não batia com
+// nenhuma entrada. Resultado: TODA chamada interna do toca-signature virou 401
+// no receptor, o evento de envio para assinatura esgotou as retentativas e foi
+// para a DLQ, e o contrato ficou "enviado" sem envelope e sem e-mail para
+// ninguém. O sintoma (documento que nunca chega) apareceu longe da causa
+// (uma linha torta no .env), e ninguém tinha como ver.
+//
+// Este retrato fecha essa distância: cada serviço compara a chave que ele
+// apresenta com o registro que ele mesmo carrega e grita no boot quando ela
+// não está lá.
+type CallerKeyRegistration struct {
+	// PresentedKey é a chave configurada para este processo apresentar
+	// (INTERNAL_CALLER_KEY), vazia quando o serviço não tem a sua.
+	PresentedKey string
+	// Fingerprint identifica a chave apresentada sem expô-la (sha256 truncado).
+	Fingerprint string
+	// RegisteredKey indica que a chave apresentada está em
+	// INTERNAL_SERVICE_KEYS — os receptores a reconhecem por nome.
+	RegisteredKey bool
+	// LegacySharedKey indica que a chave apresentada é a compartilhada
+	// (INTERNAL_API_KEY), aceita como identidade "legacy".
+	LegacySharedKey bool
+	// NamedKeys é quantas chaves nomeadas este processo conhece.
+	NamedKeys int
+}
+
+// Recognized informa que os receptores conseguem autenticar este chamador.
+func (r CallerKeyRegistration) Recognized() bool {
+	return r.RegisteredKey || r.LegacySharedKey
+}
+
+// CallerKeyRegistrationFromEnv monta o retrato do chamador a partir do
+// ambiente do processo.
+func CallerKeyRegistrationFromEnv() CallerKeyRegistration {
+	presented := strings.TrimSpace(os.Getenv("INTERNAL_CALLER_KEY"))
+	reg := CallerKeyRegistration{
+		PresentedKey: presented,
+		Fingerprint:  internalKeyFingerprint(presented),
+		NamedKeys:    LoadServiceKeyRegistry().Len(),
+	}
+	if presented == "" {
+		return reg
+	}
+	shared := strings.TrimSpace(os.Getenv("INTERNAL_API_KEY"))
+	switch {
+	case shared != "" && subtleCompare(shared, presented):
+		reg.LegacySharedKey = true
+	default:
+		_, reg.RegisteredKey = LoadServiceKeyRegistry().Resolve(presented)
+	}
+	return reg
+}
+
 // LogServiceKeyRollout registra o estado da migração no boot. É chamado pelos
 // serviços; em produção com apenas a chave compartilhada o log é ERROR (alarme)
-// e traz o caminho da migração.
+// e traz o caminho da migração. Também verifica se a chave que este serviço
+// apresenta é reconhecida pelo registro — ver CallerKeyRegistration.
 func LogServiceKeyRollout() ServiceKeyRollout {
 	status := ServiceKeyRolloutFromEnv()
+	logCallerKeyRegistration(CallerKeyRegistrationFromEnv())
 	switch {
 	case status.NeedsMigration():
 		logger.Error("auth.internal_service_keys_missing_in_release",
@@ -211,6 +274,36 @@ func LogServiceKeyRollout() ServiceKeyRollout {
 			"event", "auth.internal_service_keys", "named_keys", status.NamedKeys)
 	}
 	return status
+}
+
+// logCallerKeyRegistration emite o alarme do chamador não reconhecido.
+//
+// ERROR (e não WARN) porque o efeito é silencioso e grave: as chamadas internas
+// deste serviço passam a responder 401 no receptor, e quem depende delas
+// (envelope de assinatura, PDF, financeiro) falha em fluxo assíncrono, longe do
+// operador. Com INTERNAL_SERVICE_KEYS configurado e INTERNAL_CALLER_KEY
+// preenchida, não existe caso legítimo de chave não reconhecida.
+func logCallerKeyRegistration(reg CallerKeyRegistration) {
+	if reg.PresentedKey == "" {
+		return
+	}
+	if reg.Recognized() {
+		if reg.LegacySharedKey && reg.NamedKeys > 0 {
+			logger.Warn("auth.internal_legacy_key",
+				"event", "auth.internal_legacy_key",
+				"key_fingerprint", reg.Fingerprint,
+				"named_keys", reg.NamedKeys,
+				"hint", "este serviço apresenta a chave compartilhada; preencha INTERNAL_CALLER_KEY_<SERVICO> para identificá-lo",
+			)
+		}
+		return
+	}
+	logger.Error("auth.internal_caller_key_unregistered",
+		"event", "auth.internal_caller_key_unregistered",
+		"key_fingerprint", reg.Fingerprint,
+		"named_keys", reg.NamedKeys,
+		"hint", "a chave em INTERNAL_CALLER_KEY não está em INTERNAL_SERVICE_KEYS: toda chamada interna deste serviço vai responder 401. Confira a linha INTERNAL_SERVICE_KEYS do arquivo de ambiente (entrada <serviço>:<mesma chave>) e rode scripts/check-internal-keys.sh",
+	)
 }
 
 // ResolveServiceIdentity resolve a identidade do chamador interno a partir da
