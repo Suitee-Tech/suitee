@@ -113,6 +113,18 @@ type SignatureEnvelope struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	// TerminalEventPublishedAt marca quando o evento de desfecho
+	// (refused/expired/envelope_finished) foi publicado no barramento.
+	//
+	// Existe porque o envelope pode terminar LOCALMENTE sem o toca-deal saber:
+	// o operador cancela, o webhook chega com a escrita falhando, ou o evento
+	// se perde no caminho. Sem esse carimbo um envelope terminal saía da
+	// varredura de reconciliação (ListStaleActive só olhava estados ativos) e o
+	// contrato ficava preso em PENDING_SIGNATURE para sempre — a tela do
+	// envelope dizia "cancelado" e a do contrato "enviado para assinatura",
+	// sem botão de reenviar. Com o carimbo, o envelope terminal ainda não
+	// anunciado volta para a varredura e o evento sai uma única vez.
+	TerminalEventPublishedAt *time.Time `json:"terminal_event_published_at,omitempty"`
 }
 
 // MainDocument returns the first document in the envelope (the contract PDF),
@@ -233,6 +245,37 @@ func (e *SignatureEnvelope) MarkRefused(clicksignKey, _ string) *Signer {
 func (e *SignatureEnvelope) MarkCanceled() {
 	e.Status = StatusCanceled
 	e.UpdatedAt = time.Now()
+}
+
+// MarkTerminalEventPublished carimba a publicação do evento de desfecho. É
+// idempotente de propósito: a primeira publicação vale, e um segundo carimbo
+// não pode reabrir a janela de reentrega (senão a varredura republicaria o
+// mesmo desfecho a cada ciclo).
+func (e *SignatureEnvelope) MarkTerminalEventPublished(at time.Time) {
+	if at.IsZero() {
+		at = time.Now()
+	}
+	if e.TerminalEventPublishedAt == nil {
+		e.TerminalEventPublishedAt = &at
+	}
+}
+
+// TerminalEventAnnounced informa se o desfecho deste envelope já foi comunicado
+// ao toca-deal. Falso num envelope CANCELED/REFUSED/EXPIRED cujo evento nunca
+// saiu — o caso que prende o contrato.
+func (e *SignatureEnvelope) TerminalEventAnnounced() bool {
+	return e.TerminalEventPublishedAt != nil
+}
+
+// IsTerminal informa se o envelope já saiu do ciclo de assinatura (concluído,
+// recusado, cancelado, expirado ou em erro).
+func (e *SignatureEnvelope) IsTerminal() bool {
+	switch e.Status {
+	case StatusFinished, StatusRefused, StatusCanceled, StatusExpired, StatusError:
+		return true
+	default:
+		return false
+	}
 }
 
 // MarkExpired marca o envelope como EXPIRED. Disparado pelos webhooks

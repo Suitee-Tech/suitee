@@ -61,8 +61,11 @@ afterEach(() => {
 const renderModal = (order: PayoutOrder = baseOrder) => {
   const onUpdated = vi.fn();
   const onClose = vi.fn();
-  render(<PayoutOrderDetailModal order={order} onClose={onClose} onUpdated={onUpdated} />);
-  return { onUpdated, onClose };
+  const onRegenerated = vi.fn();
+  render(
+    <PayoutOrderDetailModal order={order} onClose={onClose} onUpdated={onUpdated} onRegenerated={onRegenerated} />,
+  );
+  return { onUpdated, onClose, onRegenerated };
 };
 
 const pdfFile = () => new File(['%PDF-1.4 conteudo'], 'comprovante-pix.pdf', { type: 'application/pdf' });
@@ -278,4 +281,53 @@ describe('PayoutOrderDetailModal · painel padrão das ações financeiras', () 
     expect(within(dialog).getByRole('button', { name: /^Fechar$/ })).toBeInTheDocument();
     expect(within(dialog).getByRole('heading', { name: 'Comprovante' })).toBeInTheDocument();
   });
+  // Relato: "depois de cancelar uma ordem deve ser possível regerar e lançar
+  // novamente". A ordem cancelada não pode ser um beco sem saída — o painel
+  // oferece Regerar, e o resultado é a ordem NOVA (pronta para aprovar).
+  it('oferece regerar a ordem cancelada e entrega a ordem nova ao chamador', async () => {
+    const refreshed = orderWith({ id: 'payout-2', status: 'PENDING_REVIEW' });
+    const regenerate = vi.spyOn(payoutOrderService, 'regenerate').mockResolvedValue(refreshed);
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const { onRegenerated } = renderModal(orderWith({ status: 'CANCELLED' }));
+
+    const dialog = await panel();
+    expect(within(dialog).queryByRole('button', { name: 'Cancelar ordem' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Regerar ordem' }));
+
+    await waitFor(() => expect(regenerate).toHaveBeenCalledWith('payout-1'));
+    expect(onRegenerated).toHaveBeenCalledWith(refreshed);
+  });
+
+  it('não oferece regerar em ordem viva (evita obrigação duplicada)', async () => {
+    renderModal(orderWith({ status: 'APPROVED' }));
+    const dialog = await panel();
+    expect(within(dialog).queryByRole('button', { name: 'Regerar ordem' })).toBeNull();
+  });
+});
+
+  // Relato: no detalhamento da ordem só aparecia o valor final (que é o LÍQUIDO).
+  // O operador precisa ver a comissão que a originou: bruto, o que foi retido ou
+  // abatido e o líquido que sobrou.
+  it('mostra o valor da comissão, os descontos e o líquido da ordem', async () => {
+    renderModal(
+      orderWith({
+        amount_cents: 240000000,
+        commission: {
+          commission_id: 'comm-1',
+          role: 'captador',
+          gross_cents: 288000000,
+          net_cents: 240000000,
+          deductions: [
+            { id: 'd1', kind: 'INSS', amount_cents: 57600000, rate_pct: 20, base_cents: 288000000, description: 'INSS 20%' },
+            { id: 'd2', kind: 'ADVANCE', amount_cents: 43200000, description: 'adiantamento de viagem' },
+          ],
+        },
+      } as Partial<PayoutOrder>),
+    );
+    const dialog = await panel();
+    expect(within(dialog).getByText('Valor da comissão')).toBeInTheDocument();
+    expect(within(dialog).getByText(/2\.880\.000,00/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/INSS retido · 20%/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Adiantamento abatido/)).toBeInTheDocument();
+    expect(within(dialog).getByText('Valor desta ordem')).toBeInTheDocument();
 });

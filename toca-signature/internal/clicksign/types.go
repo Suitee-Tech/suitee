@@ -33,8 +33,18 @@ type DocumentRequest struct {
 	ContentBase64 string `json:"content_base64"`
 }
 
+// DocumentStatusRequest é o payload do PATCH por documento — o ÚNICO caminho
+// de cancelamento de um envelope em execução na API v3 (ver CancelEnvelope).
+type DocumentStatusRequest struct {
+	Status string `json:"status"`
+}
+
 type DocumentAttributes struct {
 	Filename string `json:"filename,omitempty"`
+	// Status é o estado do documento no provedor: "draft", "running",
+	// "closed" ou "canceled". CancelEnvelope usa para não repetir o
+	// cancelamento de um documento já encerrado.
+	Status string `json:"status,omitempty"`
 	// Legacy fallback only. The Clicksign v3 documents endpoint does NOT
 	// put file URLs in `attributes` — it returns status/filename/timestamps
 	// here and the actual URLs under `links.files` (see DocumentLinks).

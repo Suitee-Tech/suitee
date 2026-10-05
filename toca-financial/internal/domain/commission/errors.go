@@ -16,3 +16,6 @@ var (
 	ErrFundingIncomplete            = errors.New("commission is not fully funded by collected receipts")
 	ErrFundingGateConflict          = errors.New("commission funding gate conflicts with existing commission state")
 )
+
+// ErrInvalidDeductionRate: alíquota/base/valor do desconto não fecham entre si.
+var ErrInvalidDeductionRate = errors.New("deduction rate is inconsistent with its amount")

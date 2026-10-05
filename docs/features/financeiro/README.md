@@ -33,6 +33,36 @@ repasses (saldo lido do plano congelado do contrato). Sem essa linha o
 proprietário via "aluguel − taxa adm" e o repasse não fechava com o líquido.
 O portal do proprietário exibe a mesma linha no detalhe do repasse.
 
+## Repasse sem saldo a repassar (R$ 0,00)
+
+Um repasse pode nascer ou terminar em R$ 0,00: a renda foi integralmente
+consumida pela taxa de administração, por deduções (imposto retido, manutenção,
+consumo pago em nome do proprietário) ou por contas administradas reservadas.
+Não existe pagamento a registrar, então o repasse **encerra sozinho** — a
+conclusão não cria lançamento de caixa nem publica `transfer.processed` (nada
+sai da conta do proprietário, não há crédito a anunciar no portal).
+
+- Regra: líquido zerado **e** saldo disponível e reservado zerados
+  (`OwnerTransfer.HasNoPayableBalance`). Reserva positiva mantém o repasse
+  aberto de propósito: contas administradas ainda podem consumir ou devolver o
+  valor.
+- A conclusão é registrada como `PROCESSED` com o marcador persistido
+  `settled_without_balance`, no histórico (`processed` com a nota do
+  encerramento) e no audit (`transfer.processed`, `reason=no_payable_balance`).
+- Gatilhos automáticos: criação a partir de cobrança paga ou recebimento sem
+  nada a repassar; **movimento de conta administrada** (consumo da reserva,
+  liberação ou estorno); e dedução que zera o líquido.
+- A conclusão é **provisória**: se o saldo voltar (estorno de conta
+  administrada) ou se a cobrança paga chegar com composição diferente, o
+  repasse reabre (`ReopenWithoutPayableBalance`, histórico `reopened`) em vez de
+  ficar `PROCESSED` sem lastro ou derrubar o recebimento.
+- Baixa manual: `POST /transfers/:id/process` também conclui um repasse zerado
+  — aceita `PENDING` ou `APPROVED`, **dispensa o comprovante** (não há saída de
+  caixa a comprovar) e é idempotente. Na tela de Repasses/Conciliação o repasse
+  aparece como "Sem saldo"/"Liquidado sem saldo", nunca como "aguardando baixa".
+- Repasses que ficaram travados antes desta regra são encerrados por
+  `cmd/repair-zero-transfers` (`-apply`; roda em modo leitura por padrão).
+
 ## Integrações relevantes
 
 - **Bancos / boleto / Pix** — **não implementado (decisão FIN-E2E-35).** O

@@ -32,8 +32,11 @@ type UpdateTenantFinancialSettingsRequest struct {
 	DefaultCommissionPctSale  *float64 `json:"default_commission_pct_sale"`
 	DefaultCurrency           *string  `json:"default_currency"`
 	PayoutProofRequired       *bool    `json:"payout_proof_required"`
-	AdminFeePct               *float64 `json:"admin_fee_pct"`
-	DefaultLeaseTermMonths    *int     `json:"default_lease_term_months"`
+	// Alíquotas padrão das retenções sobre comissão (0 desliga a retenção).
+	DefaultINSSPct         *float64 `json:"default_inss_pct"`
+	DefaultISSPct          *float64 `json:"default_iss_pct"`
+	AdminFeePct            *float64 `json:"admin_fee_pct"`
+	DefaultLeaseTermMonths *int     `json:"default_lease_term_months"`
 }
 
 // Get godoc
@@ -94,6 +97,12 @@ func (h *TenantFinancialSettingsHandler) Update(c *gin.Context) {
 		current = tenant_financial_settings.New(tenantID)
 	}
 	current.TenantID = tenantID
+	if req.DefaultINSSPct != nil {
+		current.DefaultINSSPct = *req.DefaultINSSPct
+	}
+	if req.DefaultISSPct != nil {
+		current.DefaultISSPct = *req.DefaultISSPct
+	}
 	if req.DefaultLateFeePct != nil {
 		current.DefaultLateFeePct = *req.DefaultLateFeePct
 	}

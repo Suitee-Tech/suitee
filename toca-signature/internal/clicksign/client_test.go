@@ -239,3 +239,100 @@ func TestClient_ResendNotification_PerSigner(t *testing.T) {
 		t.Errorf("path = %s, want per-signer notifications path", got)
 	}
 }
+
+// O cancelamento na v3 é por DOCUMENTO. O PATCH no envelope com
+// status=canceled devolve 400 ("status deve estar em: draft, running") — foi o
+// que o operador viu no beta em 2026-10-05, com o link de assinatura seguindo
+// válido. Este teste fixa o caminho certo para a regressão não voltar.
+func TestClient_CancelEnvelope_CancelsDocuments(t *testing.T) {
+	var (
+		envelopeGets int32
+		docListGets  int32
+		patches      []string
+		patchBodies  []map[string]any
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/vnd.api+json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v3/envelopes/cs-env-42":
+			atomic.AddInt32(&envelopeGets, 1)
+			_, _ = w.Write([]byte(`{"data":{"id":"cs-env-42","type":"envelopes","attributes":{"status":"running"}}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v3/envelopes/cs-env-42/documents":
+			atomic.AddInt32(&docListGets, 1)
+			_, _ = w.Write([]byte(`{"data":[
+				{"id":"doc-1","type":"documents","attributes":{"filename":"contrato.pdf","status":"running"}},
+				{"id":"doc-2","type":"documents","attributes":{"filename":"procuracao.pdf","status":"running"}}
+			]}`))
+		case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/api/v3/envelopes/cs-env-42/documents/"):
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			patches = append(patches, r.URL.Path)
+			patchBodies = append(patchBodies, body)
+			_, _ = w.Write([]byte(`{"data":{"id":"doc-x","type":"documents","attributes":{"status":"canceled"}}}`))
+		default:
+			t.Errorf("chamada inesperada: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c := newTestClient(t, srv, credential.AuthSchemeBearer)
+	if err := c.CancelEnvelope(context.Background(), "tenant-1", "cs-env-42"); err != nil {
+		t.Fatalf("CancelEnvelope: %v", err)
+	}
+	if atomic.LoadInt32(&envelopeGets) != 1 {
+		t.Errorf("GET envelope = %d, want 1 (para não repetir um cancelamento já feito)", envelopeGets)
+	}
+	if atomic.LoadInt32(&docListGets) != 1 {
+		t.Errorf("GET documents = %d, want 1", docListGets)
+	}
+	want := []string{
+		"/api/v3/envelopes/cs-env-42/documents/doc-1",
+		"/api/v3/envelopes/cs-env-42/documents/doc-2",
+	}
+	if strings.Join(patches, ",") != strings.Join(want, ",") {
+		t.Fatalf("PATCHes = %v, want %v (o cancelamento é por documento)", patches, want)
+	}
+	for i, body := range patchBodies {
+		data, _ := body["data"].(map[string]any)
+		if data["type"] != "documents" {
+			t.Errorf("patch %d: type = %v, want documents", i, data["type"])
+		}
+		if data["id"] == "" || data["id"] == nil {
+			t.Errorf("patch %d: id ausente (%v) — o PATCH exige o id no envelope JSON:API", i, data["id"])
+		}
+		attrs, _ := data["attributes"].(map[string]any)
+		if attrs["status"] != "canceled" {
+			t.Errorf("patch %d: status = %v, want canceled", i, attrs["status"])
+		}
+	}
+}
+
+// Envelope já cancelado no provedor não gera PATCH nenhum: o botão pode ser
+// clicado de novo depois de um cancelamento que já valeu.
+func TestClient_CancelEnvelope_SkipsTerminalEnvelope(t *testing.T) {
+	var patches int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/vnd.api+json")
+		if r.Method == http.MethodPatch {
+			atomic.AddInt32(&patches, 1)
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v3/envelopes/cs-env-42":
+			_, _ = w.Write([]byte(`{"data":{"id":"cs-env-42","type":"envelopes","attributes":{"status":"canceled"}}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v3/envelopes/cs-env-42/documents":
+			_, _ = w.Write([]byte(`{"data":[{"id":"doc-1","type":"documents","attributes":{"status":"canceled"}}]}`))
+		default:
+			t.Errorf("chamada inesperada: %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	c := newTestClient(t, srv, credential.AuthSchemeBearer)
+	if err := c.CancelEnvelope(context.Background(), "tenant-1", "cs-env-42"); err != nil {
+		t.Fatalf("CancelEnvelope em envelope já cancelado devolveu erro: %v", err)
+	}
+	if got := atomic.LoadInt32(&patches); got != 0 {
+		t.Errorf("PATCHes = %d, want 0", got)
+	}
+}

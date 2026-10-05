@@ -33,6 +33,12 @@ import { unwrapApiData } from "../services/api";
 import { ContractStatus, type Contract, type SignatureEnvelope, type SignatureSignerStatus } from "../contracts/types";
 import { SendForSignatureModal } from "../components/signature/SendForSignatureModal";
 import { ContractSignaturePanel } from "../components/signature/ContractSignaturePanel";
+import {
+  isEnvelopeTerminal,
+  isSignatureInFlight,
+  signatureProgress,
+  signatureProgressLabel,
+} from "../components/signature/signingProgress";
 import { SuperDocEditor } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { base64ToFile } from "../utils/docx";
@@ -91,15 +97,24 @@ export function ContractDetails() {
     }
   }, [id]);
 
+  // Progresso do envelope (quem já assinou, de quantos). O contrato só diz
+  // "parcial"; o número por signatário está no envelope, que é o que a página
+  // passa a acompanhar durante todo o estado parcial.
+  const progresso = useMemo(() => signatureProgress(envelope), [envelope]);
+
   useEffect(() => {
-    if (!contract || contract.status !== ContractStatus.PENDING_SIGNATURE) return;
+    // A assinatura em andamento inclui o estado PARCIAL: o contrato vira
+    // PARTIALLY_SIGNED no primeiro signatário e continua assim até o último. A
+    // condição antiga (só PENDING_SIGNATURE) parava o polling exatamente aí — a
+    // tela congelava em "1 de 2" e nunca via a assinatura concluir.
+    if (!contract || !isSignatureInFlight(contract.status)) return;
     let cancelled = false;
     const tick = async () => {
       try {
         const env = await signatureService.getByContract(contract.id);
         if (cancelled) return;
         setEnvelope(env);
-        if (env && ["FINISHED", "REFUSED", "CANCELED", "EXPIRED"].includes(env.status)) {
+        if (isEnvelopeTerminal(env?.status)) {
           loadContract(contract.id);
         }
       } catch (err) {
@@ -327,6 +342,9 @@ export function ContractDetails() {
   const StatusBadge = ({ status }: { status: string }) => {
     const isAtivo = status === ContractStatus.ACTIVE || status === ContractStatus.SIGNED;
     const isEncerrado = status === ContractStatus.TERMINATED || status === ContractStatus.EXPIRED;
+    // O parcial é meio caminho: já houve assinatura, falta o resto. Ficava com o
+    // tom de alerta do "aguardando" e sem rótulo (a tela mostrava o enum cru).
+    const isParcial = status === ContractStatus.PARTIALLY_SIGNED;
 
     let colorClass = "bg-status-warning-soft text-status-warning border-status-warning/30";
     let dotClass = "bg-status-warning";
@@ -334,6 +352,7 @@ export function ContractDetails() {
     const STATUS_LABELS: Record<string, string> = {
       DRAFT: "Rascunho",
       PENDING_SIGNATURE: "Aguardando Assinatura",
+      PARTIALLY_SIGNED: "Parcialmente assinado",
       SIGNED: "Assinado",
       ACTIVE: "Vigente",
       EXPIRED: "Expirado",
@@ -343,6 +362,9 @@ export function ContractDetails() {
     if (isAtivo) {
       colorClass = "bg-status-ok-soft text-status-ok border-status-ok/30";
       dotClass = "bg-status-ok";
+    } else if (isParcial) {
+      colorClass = "bg-status-info-soft text-status-info border-status-info/30";
+      dotClass = "bg-status-info";
     } else if (isEncerrado) {
       colorClass = "bg-muted text-foreground border-border";
       dotClass = "bg-muted-foreground/30";
@@ -410,10 +432,11 @@ export function ContractDetails() {
                 Enviar para Assinatura
               </Button>
             )}
-            {contract.status === ContractStatus.PENDING_SIGNATURE && (
+            {isSignatureInFlight(contract.status) && contract.status !== ContractStatus.DRAFT && (
               <span className="px-4 py-2 bg-status-warning-soft text-status-warning border border-status-warning/30 rounded-lg font-medium flex items-center gap-2">
                 <Clock className="w-4 h-4" />
                 Aguardando assinaturas
+                {progresso.total > 0 && ` · ${signatureProgressLabel(progresso)}`}
               </span>
             )}
             {(contract.status === ContractStatus.SIGNED || contract.status === ContractStatus.ACTIVE) && (

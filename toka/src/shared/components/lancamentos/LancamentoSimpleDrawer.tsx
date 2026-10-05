@@ -36,17 +36,21 @@ export interface LancamentoSimpleDrawerActions {
   canProcess?: boolean;
   canDownloadReceipt?: boolean;
   canSettle?: boolean;
+  /** Repasse sem saldo a repassar: encerra sem comprovante nem caixa. */
+  canSettleWithoutBalance?: boolean;
   canCancel?: boolean;
   canReverse?: boolean;
   approving?: boolean;
   processing?: boolean;
   settling?: boolean;
+  settlingWithoutBalance?: boolean;
   cancelling?: boolean;
   reversing?: boolean;
   onApprove?: () => void;
   onProcess?: () => void;
   onDownloadReceipt?: () => void;
   onSettle?: () => void;
+  onSettleWithoutBalance?: () => void;
   onCancel?: () => void;
   onReverse?: () => void;
 }
@@ -352,7 +356,7 @@ function Footer({
   onNavigate?: (l: Lancamento) => void;
   actions?: LancamentoSimpleDrawerActions;
 }) {
-  const hasInlineActions = !!actions && (actions.canApprove || actions.canProcess || actions.canDownloadReceipt || actions.canSettle || actions.canCancel || actions.canReverse);
+  const hasInlineActions = !!actions && (actions.canApprove || actions.canProcess || actions.canDownloadReceipt || actions.canSettle || actions.canSettleWithoutBalance || actions.canCancel || actions.canReverse);
   return (
     <div className="px-6 py-4 border-t border-border bg-muted/30 flex items-center justify-between flex-wrap gap-2">
       <Button variant="ghost" onClick={onClose}>
@@ -395,6 +399,17 @@ function Footer({
             loadingText="Baixando..."
           >
             <CheckCircle2 className="w-4 h-4" /> Dar baixa
+          </Button>
+        )}
+        {actions?.canSettleWithoutBalance && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={actions.onSettleWithoutBalance}
+            loading={actions.settlingWithoutBalance}
+            loadingText="Concluindo..."
+          >
+            <CheckCircle2 className="w-4 h-4" /> Concluir sem saldo
           </Button>
         )}
         {actions?.canCancel && (

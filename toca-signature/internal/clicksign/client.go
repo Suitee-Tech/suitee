@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/oginoino/toca/pkg/clients"
@@ -181,15 +182,71 @@ func (c *Client) ActivateEnvelope(ctx context.Context, tenantID, envelopeID stri
 		fmt.Sprintf("/api/v3/envelopes/%s", envelopeID), body)
 }
 
+// CancelEnvelope cancela o envelope no provedor e invalida os links de
+// assinatura.
+//
+// Na API v3 o cancelamento NÃO acontece no envelope:
+//
+//   - PATCH /envelopes/{id} aceita apenas `status` draft|running — mandar
+//     "canceled" devolve 400 "status deve estar em: draft, running";
+//   - DELETE /envelopes/{id} só vale para rascunho — num envelope em execução
+//     devolve 403 "envelope não está com status draft".
+//
+// O caminho é por DOCUMENTO: PATCH /envelopes/{id}/documents/{doc} com
+// {"status":"canceled"} — é essa chamada que leva o envelope a `canceled` e
+// invalida o link. Confirmado contra o sandbox da Clicksign em 2026-10-05.
+//
+// Idempotente: envelope já encerrado (canceled/closed) ou documento já
+// encerrado não geram chamada.
 func (c *Client) CancelEnvelope(ctx context.Context, tenantID, envelopeID string) error {
 	tc, err := c.httpFor(ctx, tenantID)
 	if err != nil {
 		return err
 	}
-	body := wrap("envelopes", envelopeID, EnvelopeAttributes{Status: "canceled"})
-	_, err = doJSON[EnvelopeResource](ctx, tc.http, http.MethodPatch,
-		fmt.Sprintf("/api/v3/envelopes/%s", envelopeID), body)
-	return err
+
+	// Estado do envelope primeiro: um envelope já cancelado/fechado não tem o
+	// que cancelar, e ler antes evita um PATCH condenado em cada tentativa do
+	// operador (o botão pode ser clicado de novo depois de um cancelamento que
+	// já valeu).
+	env, err := c.GetEnvelope(ctx, tenantID, envelopeID)
+	if err != nil {
+		return err
+	}
+	if env != nil && isTerminalEnvelopeStatus(env.Attributes.Status) {
+		return nil
+	}
+
+	docs, err := c.ListDocuments(ctx, tenantID, envelopeID)
+	if err != nil {
+		return err
+	}
+	if len(docs) == 0 {
+		return fmt.Errorf("envelope %s has no documents to cancel", envelopeID)
+	}
+
+	path := fmt.Sprintf("/api/v3/envelopes/%s/documents", envelopeID)
+	for _, doc := range docs {
+		if doc.ID == "" || isTerminalEnvelopeStatus(doc.Attributes.Status) {
+			continue
+		}
+		body := wrap("documents", doc.ID, DocumentStatusRequest{Status: "canceled"})
+		if _, err := doJSON[DocumentResource](ctx, tc.http, http.MethodPatch, path+"/"+doc.ID, body); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// isTerminalEnvelopeStatus reconhece os estados em que o envelope/documento já
+// não aceita mais interação. A Clicksign usa as mesmas palavras para os dois
+// recursos ("canceled" no cancelamento manual, "closed" na conclusão).
+func isTerminalEnvelopeStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "canceled", "cancelled", "closed", "finished":
+		return true
+	default:
+		return false
+	}
 }
 
 // GetEnvelope reads back the current Clicksign envelope state — useful for

@@ -41,6 +41,7 @@ type RepassesSectionProps = {
  repasseStatusOpen: boolean;
  filtersDispatch: Dispatch<FilterAction>;
  approveTransfer: (id: string) => Promise<void>;
+ processTransfer: (id: string, evidence?: { proof_url?: string; note?: string }) => Promise<void>;
  openProcessRepasse: (transferId: string, transfer: OwnerTransfer) => void;
  setSelectedTransaction: Dispatch<SetStateAction<any>>;
  setExportConfig: Dispatch<SetStateAction<ExportConfig | null>>;
@@ -74,6 +75,7 @@ export function RepassesSection({
  repasseStatusOpen,
  filtersDispatch,
  approveTransfer,
+ processTransfer,
  openProcessRepasse,
  setSelectedTransaction,
  setExportConfig,
@@ -88,15 +90,11 @@ export function RepassesSection({
  const contract = contracts.find(c => c.id === tr.contract_id);
  const presentation = getOwnerTransferPresentation(tr);
  const origin = getOwnerTransferOrigin(tr, contract?.type);
- const mappedStatus = tr.net_amount <= 0 && presentation.status === 'Processado'
-  ? 'Liquidado sem saldo'
-  : tr.net_amount <= 0
-   ? 'Sem saldo'
-  : presentation.status === 'Processado'
-   ? 'Concluído'
-   : presentation.status === 'Cancelado'
-    ? 'Encerrado'
-    : presentation.status;
+ const mappedStatus = presentation.status === 'Processado'
+  ? 'Concluído'
+  : presentation.status === 'Cancelado'
+   ? 'Encerrado'
+   : presentation.status;
  return {
  id: tr.id,
  type: 'repasse',
@@ -512,6 +510,36 @@ export function RepassesSection({
 }}
  >
  Processar
+ </Button>
+ </Can>
+ )}
+ {item._settlementAction === 'settle' && item._transferId && (
+ <Can permission="finance:approve_transfer">
+ <Button
+ variant="ghost"
+ size="sm"
+ className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
+ onClick={() => {
+  const transferId = item._transferId!;
+  openConfirm({
+  title: 'Concluir repasse sem saldo',
+  description: `Não há valor a transferir para "${item.prop}" nesta competência (líquido ${formatCurrency(item.liquido)}). O repasse será encerrado sem comprovante e nenhuma movimentação de caixa será registrada. Esta ação não pode ser desfeita.`,
+  confirmLabel: 'Concluir sem saldo',
+  variant: 'default',
+  onConfirm: async () => {
+  try {
+  await processTransfer(transferId, {});
+  closeConfirm();
+  toast.success('Repasse concluído sem saldo', { description: `${item.prop} - ${item.periodo}` });
+  } catch (error) {
+  toast.error('Não foi possível concluir o repasse sem saldo. O repasse mudou ou não está mais disponível; atualize a página e tente novamente.');
+  throw error;
+  }
+  },
+  });
+ }}
+ >
+ Concluir sem saldo
  </Button>
  </Can>
  )}
