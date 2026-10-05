@@ -137,7 +137,7 @@ func (h *FiscalHandler) GenerateDimob(c *gin.Context) {
 
 // DownloadDimob godoc
 // @Summary      Download DIMOB TXT file
-// @Description  Builds and streams the DIMOB declaration as a pipe-delimited TXT file in the RFB layout
+// @Description  Builds and streams the DIMOB declaration as a fixed-width TXT file in the RFB import layout
 // @Tags         fiscal
 // @Produce      plain
 // @Security     BearerAuth

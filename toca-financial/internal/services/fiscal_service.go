@@ -722,7 +722,8 @@ func (s *FiscalService) enrichRental(ctx context.Context, tenantID, contractID s
 				label = "contrato " + ctr.DisplayID + " (" + ctr.PropertyTitle + ")"
 			}
 			if !ctr.StartDate.IsZero() {
-				r.DataContrato = ctr.StartDate.Format("20060102")
+				// O leiaute da DIMOB escreve data em DDMMAAAA — não AAAAMMDD.
+				r.DataContrato = ctr.StartDate.Format("02012006")
 			}
 			if agg.propertyID == "" {
 				agg.propertyID = ctr.PropertyID
