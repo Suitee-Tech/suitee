@@ -47,4 +47,16 @@ describe("FinanceAreaNav", () => {
     expect(tab).toHaveAttribute("href", "/financeiro/impostos");
     expect(tab).toHaveAttribute("aria-current", "page");
   });
+
+  it("expõe Adiantamentos como área própria do financeiro", () => {
+    render(
+      <MemoryRouter initialEntries={["/financeiro/adiantamentos"]}>
+        <FinanceAreaNav />
+      </MemoryRouter>,
+    );
+
+    const tab = screen.getByRole("link", { name: "Adiantamentos" });
+    expect(tab).toHaveAttribute("href", "/financeiro/adiantamentos");
+    expect(tab).toHaveAttribute("aria-current", "page");
+  });
 });

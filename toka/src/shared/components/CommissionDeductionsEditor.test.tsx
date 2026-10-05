@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 
 import { CommissionDeductionsEditor } from "./CommissionDeductionsEditor";
 import { commissionService, type Commission, type Deduction } from "../services/commission.service";
+import { brokerAdvanceService } from "../services/brokerAdvance.service";
 import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -12,6 +13,9 @@ vi.mock("../services/commission.service", () => ({
 }));
 vi.mock("../services/tenantFinancialSettings.service", () => ({
   tenantFinancialSettingsService: { get: vi.fn() },
+}));
+vi.mock("../services/brokerAdvance.service", () => ({
+  brokerAdvanceService: { outstandingForBroker: vi.fn() },
 }));
 
 // Bruto de R$ 28.800,00 é o caso que o backend usa como exemplo: 20% de INSS
@@ -33,9 +37,11 @@ const commission: Commission = {
 
 const addDeduction = vi.mocked(commissionService.addDeduction);
 const getSettings = vi.mocked(tenantFinancialSettingsService.get);
+const outstandingForBroker = vi.mocked(brokerAdvanceService.outstandingForBroker);
 
 beforeEach(() => {
   addDeduction.mockReset().mockResolvedValue(commission);
+  outstandingForBroker.mockReset().mockResolvedValue({ outstanding_cents: 150000, open_count: 1 });
   getSettings.mockReset().mockResolvedValue({
     tenant_id: "tenant-1",
     default_late_fee_pct: 2,
@@ -237,5 +243,98 @@ describe("CommissionDeductionsEditor · valor fixo e lista", () => {
     expect(screen.getByText("-R$ 5.760,00")).toBeInTheDocument();
     // Lançamento por valor fixo não ganha a linha de cálculo.
     expect(screen.getAllByText(/ de R\$ /)).toHaveLength(1);
+  });
+});
+
+describe("CommissionDeductionsEditor · abatimento de adiantamento (ADVANCE)", () => {
+  /** Seleciona o tipo e espera o saldo do corretor chegar. */
+  async function selectAdvance(user: ReturnType<typeof userEvent.setup>) {
+    await user.selectOptions(kindSelect(), "ADVANCE");
+    await waitFor(() => expect(outstandingForBroker).toHaveBeenCalledWith("broker-1"));
+    await screen.findByText(/Saldo de adiantamentos do corretor:/);
+  }
+
+  it("busca e mostra o saldo de adiantamentos do corretor só quando o tipo é Adiantamento", async () => {
+    const user = userEvent.setup();
+    renderEditor();
+
+    // Nenhuma consulta de saldo enquanto o tipo é tributo.
+    expect(outstandingForBroker).not.toHaveBeenCalled();
+
+    await selectAdvance(user);
+
+    expect(screen.getByText(/Saldo de adiantamentos do corretor:/)).toHaveTextContent("R$ 1.500,00");
+    expect(screen.getByLabelText("Valor do desconto")).toBeInTheDocument();
+  });
+
+  it("trata o adiantamento como valor fixo: o modo percentual fica indisponível", async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await selectAdvance(user);
+
+    expect(screen.getByRole("button", { name: "Valor (R$)" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Percentual (%)" })).toBeDisabled();
+    // Sem alíquota não há campo de alíquota nem base de cálculo.
+    expect(screen.queryByLabelText("Alíquota do desconto (%)")).not.toBeInTheDocument();
+    expect(getSettings).not.toHaveBeenCalled();
+  });
+
+  it("avisa e bloqueia quando o valor passa do saldo do corretor", async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await selectAdvance(user);
+
+    // R$ 2.000,00 contra um saldo de R$ 1.500,00 — o backend recusaria com 400.
+    await user.type(screen.getByLabelText("Valor do desconto"), "200000");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "O valor excede o saldo de adiantamentos do corretor (R$ 1.500,00)",
+    );
+
+    await user.click(addButton());
+
+    expect(addDeduction).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/excede o saldo de adiantamentos do corretor/i);
+  });
+
+  it("envia kind ADVANCE com valor fixo, sem rate_pct nem base_cents", async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await selectAdvance(user);
+
+    // Exatamente o saldo: dentro do limite, o lançamento passa.
+    await user.type(screen.getByLabelText("Valor do desconto"), "150000");
+    await user.click(addButton());
+
+    await waitFor(() => expect(addDeduction).toHaveBeenCalledTimes(1));
+    const [commissionId, payload] = addDeduction.mock.calls[0];
+    expect(commissionId).toBe("commission-1");
+    expect(payload).toMatchObject({ kind: "ADVANCE", amount: 1500 });
+    expect(payload).not.toHaveProperty("rate_pct");
+    expect(payload).not.toHaveProperty("base_cents");
+  });
+
+  it("libera o lançamento quando a consulta do saldo falha — quem valida é o servidor", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    outstandingForBroker.mockRejectedValue(new Error("offline"));
+    const user = userEvent.setup();
+    renderEditor();
+    await user.selectOptions(kindSelect(), "ADVANCE");
+
+    expect(await screen.findByText(/Não foi possível consultar o saldo de adiantamentos/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Valor do desconto"), "999900");
+    await user.click(addButton());
+
+    await waitFor(() => expect(addDeduction).toHaveBeenCalledTimes(1));
+    expect(addDeduction.mock.calls[0][1]).toMatchObject({ kind: "ADVANCE", amount: 9999 });
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it("nomeia o desconto de adiantamento na lista de descontos já lançados", () => {
+    renderEditor({ deductions: [{ id: "d1", kind: "ADVANCE", amount: 1500 }], net_amount: 27300 });
+
+    expect(screen.getByText("Adiantamento")).toBeInTheDocument();
+    expect(screen.getByText("-R$ 1.500,00")).toBeInTheDocument();
   });
 });

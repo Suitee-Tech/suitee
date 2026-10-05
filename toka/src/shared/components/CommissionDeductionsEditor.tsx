@@ -9,6 +9,7 @@ import { PercentInput } from "../ui/percent-input";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 import { formatPercentBR } from "../utils/masks";
 import { commissionService, type Commission, type DeductionKind } from "../services/commission.service";
+import { brokerAdvanceService } from "../services/brokerAdvance.service";
 import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
 
 interface CommissionDeductionsEditorProps {
@@ -28,7 +29,18 @@ const KIND_OPTIONS: { value: DeductionKind; label: string }[] = [
   { value: "INSS", label: "INSS" },
   { value: "ISS", label: "ISS" },
   { value: "OUTROS", label: "Outros" },
+  // Não é tributo: abate o adiantamento que a imobiliária fez ao corretor.
+  { value: "ADVANCE", label: "Adiantamento (abate o saldo do corretor)" },
 ];
+
+/** Rótulo de leitura dos descontos já lançados — `ADVANCE` cru não diz nada ao operador. */
+const KIND_LABEL: Record<DeductionKind, string> = {
+  IRRF: "IRRF",
+  INSS: "INSS",
+  ISS: "ISS",
+  OUTROS: "OUTROS",
+  ADVANCE: "Adiantamento",
+};
 
 /**
  * Como o desconto é informado: valor fixo em reais ou alíquota sobre o bruto.
@@ -66,6 +78,14 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
   const [touched, setTouched] = useState(false);
   const [defaultRates, setDefaultRates] = useState<DefaultRates>(NO_DEFAULT_RATES);
   const [ratesLoaded, setRatesLoaded] = useState(false);
+  /**
+   * Saldo de adiantamentos do corretor da comissão, em centavos. `null` =
+   * desconhecido (ainda carregando ou a consulta falhou): a tela só bloqueia o
+   * envio quando CONHECE o saldo — quem recusa o lançamento sem saldo é o
+   * backend, e um aviso errado impediria um desconto legítimo.
+   */
+  const [advanceBalanceCents, setAdvanceBalanceCents] = useState<number | null>(null);
+  const [advanceBalanceLoaded, setAdvanceBalanceLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const pendingDeductionRef = useRef<{ payloadKey: string; requestID: string } | null>(null);
 
@@ -103,6 +123,35 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
     setRate(defaultRateFor(kind, defaultRates));
   }, [mode, kind, rateTouched, defaultRates]);
 
+  // O saldo de adiantamentos só interessa ao tipo ADVANCE — buscar antes disso
+  // seria uma requisição por abertura de drawer sem uso nenhum. O saldo é o do
+  // corretor DA comissão: é o desconto dele que o backend consome.
+  useEffect(() => {
+    if (kind !== "ADVANCE" || advanceBalanceLoaded) return;
+    const brokerId = commission.broker_id;
+    if (!brokerId) {
+      setAdvanceBalanceCents(0);
+      setAdvanceBalanceLoaded(true);
+      return;
+    }
+    let active = true;
+    (async () => {
+      try {
+        const balance = await brokerAdvanceService.outstandingForBroker(brokerId);
+        if (active) setAdvanceBalanceCents(balance.outstanding_cents);
+      } catch (err) {
+        // Sem o saldo o lançamento continua possível: o backend é quem valida.
+        console.warn("CommissionDeductionsEditor: falha ao carregar o saldo de adiantamentos", err);
+        if (active) setAdvanceBalanceCents(null);
+      } finally {
+        if (active) setAdvanceBalanceLoaded(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [kind, advanceBalanceLoaded, commission.broker_id]);
+
   const gross = commission.gross_amount ?? commission.amount;
   /** Base de cálculo em centavos — é o bruto da comissão que sofre a retenção. */
   const baseCents = Math.round((Number.isFinite(gross) ? gross : 0) * 100);
@@ -110,9 +159,32 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
     rate !== undefined && rate > 0 && baseCents > 0 ? Math.round((baseCents * rate) / 100) / 100 : 0;
   const parsedAmount = parseMoneyBR(amount);
 
+  /** Saldo a recuperar do corretor, em reais (para exibição). */
+  const advanceBalance =
+    advanceBalanceCents === null ? undefined : (advanceBalanceCents ?? 0) / 100;
+
+  /**
+   * O valor digitado passa do saldo do corretor? O backend recusa (400) o
+   * lançamento nesse caso, então a tela avisa ANTES do envio e bloqueia o submit.
+   */
+  const exceedsAdvanceBalance =
+    kind === "ADVANCE" &&
+    mode === "amount" &&
+    advanceBalanceCents !== null &&
+    parsedAmount !== null &&
+    parsedAmount > 0 &&
+    Math.round(parsedAmount * 100) > advanceBalanceCents;
+
+  const advanceExcessMessage = `O valor excede o saldo de adiantamentos do corretor (${formatMoneyBR((advanceBalanceCents ?? 0) / 100)}). O servidor recusaria este lançamento — ajuste o valor ou registre um novo adiantamento.`;
+
   const currentError = (() => {
     if (mode === "amount") {
-      return parsedAmount === null || parsedAmount <= 0 ? "Informe um valor maior que zero." : undefined;
+      if (parsedAmount === null || parsedAmount <= 0) return "Informe um valor maior que zero.";
+      // Antecipa a recusa do backend: um desconto de adiantamento sem saldo
+      // correspondente reduziria o líquido do corretor abaixo do que ele já
+      // recebeu de adiantamento. Bloquear aqui evita o 400 no envio.
+      if (exceedsAdvanceBalance) return advanceExcessMessage;
+      return undefined;
     }
     if (rate === undefined || !Number.isFinite(rate) || rate <= 0) return "Informe uma alíquota maior que zero.";
     if (rate > MAX_RATE_PCT) return "A alíquota não pode passar de 100%.";
@@ -124,6 +196,14 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
   const handleModeChange = (nextMode: DeductionMode) => {
     setMode(nextMode);
     setTouched(false);
+  };
+
+  const handleKindChange = (nextKind: DeductionKind) => {
+    setKind(nextKind);
+    setTouched(false);
+    // ADVANCE é sempre valor fixo: o abatimento consome saldo em reais e não
+    // tem alíquota nem base de cálculo para registrar.
+    if (nextKind === "ADVANCE") setMode("amount");
   };
 
   const handleAdd = async () => {
@@ -191,11 +271,11 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
   const net = commission.net_amount ?? gross;
   const deductionsTotal = gross - net;
   const deductionCount = commission.deductions?.length ?? 0;
-  const displayedError = touched ? currentError : undefined;
+  const displayedError = touched && !exceedsAdvanceBalance ? currentError : undefined;
 
   return (
     <Card className="p-4">
-      <h4 className="text-sm font-bold mb-3">Descontos (IRRF, INSS, ISS)</h4>
+      <h4 className="text-sm font-bold mb-3">Descontos (IRRF, INSS, ISS, Adiantamento)</h4>
 
       {/* Bruto → Descontos → Líquido: a composição que explica o valor que o
           corretor recebe. Sem ela o operador só via o líquido e não tinha como
@@ -231,7 +311,7 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
             <div key={d.id || idx} className="flex items-center justify-between gap-3 text-sm">
               <div className="min-w-0">
                 <div>
-                  <span className="font-medium">{d.kind}</span>
+                  <span className="font-medium">{KIND_LABEL[d.kind] ?? d.kind}</span>
                   {d.description && <span className="text-muted-foreground ml-2">— {d.description}</span>}
                 </div>
                 {hasRate && (
@@ -275,28 +355,37 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
               {([
                 { value: "amount", label: "Valor (R$)" },
                 { value: "rate", label: "Percentual (%)" },
-              ] as { value: DeductionMode; label: string }[]).map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={mode === option.value}
-                  onClick={() => handleModeChange(option.value)}
-                  className={
-                    mode === option.value
-                      ? "px-3 py-1.5 text-xs font-bold bg-primary text-primary-foreground"
-                      : "px-3 py-1.5 text-xs font-medium bg-card text-muted-foreground hover:text-foreground"
-                  }
-                >
-                  {option.label}
-                </button>
-              ))}
+              ] as { value: DeductionMode; label: string }[]).map((option) => {
+                // O adiantamento é sempre valor fixo: não existe alíquota sobre
+                // o bruto para um abatimento de saldo.
+                const disabled = kind === "ADVANCE" && option.value === "rate";
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={mode === option.value}
+                    disabled={disabled}
+                    title={disabled ? "O adiantamento é sempre lançado por valor: ele abate o saldo do corretor." : undefined}
+                    onClick={() => handleModeChange(option.value)}
+                    className={
+                      disabled
+                        ? "px-3 py-1.5 text-xs font-medium bg-muted text-muted-foreground/60 cursor-not-allowed"
+                        : mode === option.value
+                          ? "px-3 py-1.5 text-xs font-bold bg-primary text-primary-foreground"
+                          : "px-3 py-1.5 text-xs font-medium bg-card text-muted-foreground hover:text-foreground"
+                    }
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
             <select
               aria-label="Tipo de desconto"
               value={kind}
-              onChange={(e) => setKind(e.target.value as DeductionKind)}
+              onChange={(e) => handleKindChange(e.target.value as DeductionKind)}
               className="px-3 py-2 bg-card border border-border rounded-xl text-sm"
             >
               {KIND_OPTIONS.map((o) => (
@@ -358,6 +447,38 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
             </div>
           )}
 
+          {kind === "ADVANCE" && (
+            <div className="mt-2 rounded-xl border border-border bg-muted/40 p-3 space-y-1 text-xs text-muted-foreground">
+              {!advanceBalanceLoaded ? (
+                <p>Consultando o saldo de adiantamentos do corretor…</p>
+              ) : advanceBalance === undefined ? (
+                <p>
+                  Não foi possível consultar o saldo de adiantamentos do corretor agora. O servidor valida o lançamento
+                  no envio: sem saldo, o desconto é recusado.
+                </p>
+              ) : (
+                <>
+                  <p>
+                    Saldo de adiantamentos do corretor:{" "}
+                    <span className="font-bold text-foreground">{formatMoneyBR(advanceBalance)}</span>
+                    {advanceBalance <= 0 && ' — não há adiantamento em aberto para abater.'}
+                  </p>
+                  <p>
+                    O valor digitado abate esse saldo do adiantamento mais antigo para o mais novo, e não tem alíquota
+                    nem base de cálculo: é sempre valor fixo.
+                  </p>
+                </>
+              )}
+              {/* Aviso ANTES do envio: o backend recusaria o desconto acima do
+                  saldo, e o operador descobriria só depois de confirmar. */}
+              {exceedsAdvanceBalance && (
+                <p role="alert" className="font-medium text-status-critical">
+                  {advanceExcessMessage}
+                </p>
+              )}
+            </div>
+          )}
+
           {displayedError && (
             <p role="alert" className="mt-2 text-xs font-medium text-status-critical">
               {displayedError}
@@ -365,9 +486,11 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly, rea
           )}
 
           <p className="text-xs text-muted-foreground mt-2">
-            {mode === "rate"
-              ? "A alíquota padrão da imobiliária vem de Configurações financeiras e pode ser ajustada neste lançamento."
-              : "Sem alíquota, o valor é digitado e não fica registrado como cálculo sobre o bruto."}{" "}
+            {kind === "ADVANCE"
+              ? "O adiantamento é sempre valor fixo: o desconto consome o saldo que a imobiliária já entregou ao corretor."
+              : mode === "rate"
+                ? "A alíquota padrão da imobiliária vem de Configurações financeiras e pode ser ajustada neste lançamento."
+                : "Sem alíquota, o valor é digitado e não fica registrado como cálculo sobre o bruto."}{" "}
             O lançamento fica liberado enquanto a comissão está <span className="font-bold">Pendente</span> — antes da
             aprovação da ordem de pagamento. Depois disso o líquido já está comprometido.
           </p>

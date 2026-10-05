@@ -2,7 +2,13 @@ import api from "./api";
 
 export type CommissionStatus = "PENDING" | "APPROVED" | "PAID" | "REVERSED" | "CANCELLED";
 export type CommissionRole = "captador" | "co_captador" | "visitador" | "atendente" | "fechamento" | "imobiliaria";
-export type DeductionKind = "IRRF" | "INSS" | "ISS" | "OUTROS";
+/**
+ * `ADVANCE` não é tributo: é o abatimento do adiantamento que a imobiliária fez
+ * ao corretor. O backend consome o saldo do adiantamento mais antigo para o mais
+ * novo e RECUSA (400) o lançamento que exceder o saldo. Sempre valor fixo —
+ * `rate_pct`/`base_cents` não se aplicam.
+ */
+export type DeductionKind = "IRRF" | "INSS" | "ISS" | "OUTROS" | "ADVANCE";
 
 export interface Deduction {
   id?: string;
