@@ -49,6 +49,13 @@ type Deduction struct {
 	Kind        DeductionKind `json:"kind"`
 	Description string        `json:"description,omitempty"`
 	Amount      float64       `json:"amount"`
+	// CreatedAt é a competência do lançamento: define em que mês o valor retido
+	// vira obrigação a recolher (o IRRF retido na comissão paga em setembro é
+	// recolhido com competência de setembro, no vencimento do mês seguinte).
+	// Sem ele, uma obrigação derivada não teria como ser recalculada de forma
+	// estável — o mesmo desconto cairia em competências diferentes a cada
+	// recomputação.
+	CreatedAt time.Time `json:"created_at,omitempty"`
 }
 
 // FundingEntry records how a rental receipt backed this commission. It is
