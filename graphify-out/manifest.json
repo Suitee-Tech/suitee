@@ -60,8 +60,8 @@
     "semantic_hash": ""
   },
   "gateway/internal/handlers/financial.go": {
-    "mtime": 1791063052.5666173,
-    "ast_hash": "ebd9677d23c8d5213e513a41b8f735fa",
+    "mtime": 1791219723.7388818,
+    "ast_hash": "c5eaf2ee339218d85d33aadc3f3b7ba5",
     "semantic_hash": ""
   },
   "gateway/internal/handlers/financial_test.go": {
@@ -2775,8 +2775,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/commission/commission.go": {
-    "mtime": 1791214440.996328,
-    "ast_hash": "fa5f3d49175fa33b7980bced4b1e6bc2",
+    "mtime": 1791219266.0128222,
+    "ast_hash": "0a72baa12fbdeb5f7b48c96805227d70",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/commission/commission_rules.go": {
@@ -3100,8 +3100,8 @@
     "semantic_hash": "f73838a15e050728acf9ab162e4ab635"
   },
   "toca-financial/internal/handlers/router.go": {
-    "mtime": 1791214561.2998986,
-    "ast_hash": "da5374ccf1099c03f52ce2ba6ece5412",
+    "mtime": 1791219514.812352,
+    "ast_hash": "79067c93764ee2b3b6547db8ca855b1b",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/sale_billing_plan_handler.go": {
@@ -3310,8 +3310,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/commission_service.go": {
-    "mtime": 1791215233.4615858,
-    "ast_hash": "493d2630219e76185ead80d5d958e670",
+    "mtime": 1791219452.0959146,
+    "ast_hash": "80b434cda0145e2659d52c673519fb5b",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/contract_financials.go": {
@@ -6445,8 +6445,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/admin/adminRouteRegistry.tsx": {
-    "mtime": 1791047898.771294,
-    "ast_hash": "67f8dedb0897ddbc2f0c419aaa6fbd53",
+    "mtime": 1791219947.8871403,
+    "ast_hash": "e3980bfb90c30b37019e380593b10785",
     "semantic_hash": ""
   },
   "toka/src/apps/admin/pages/AccessDenied.tsx": {
@@ -6990,8 +6990,8 @@
     "semantic_hash": "a3dcc69ee2db89a1219cb689ae4a5118"
   },
   "toka/src/shared/admin/nav.ts": {
-    "mtime": 1791047911.2276437,
-    "ast_hash": "e2ad736b444f2583e90f03831be894e7",
+    "mtime": 1791219974.2466264,
+    "ast_hash": "148e0e5db7294be9b59bd9bb6173ef40",
     "semantic_hash": ""
   },
   "toka/src/shared/api/search.ts": {
@@ -7060,13 +7060,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/CommissionDeductionsEditor.tsx": {
-    "mtime": 1788145218.6466827,
-    "ast_hash": "440b7893a44a23d5663d7ae0ae4acc49",
+    "mtime": 1791219998.7146943,
+    "ast_hash": "4d5e73a800586d101a3223530d35d0e2",
     "semantic_hash": ""
   },
   "toka/src/shared/components/CommissionDetailDrawer.tsx": {
-    "mtime": 1790354301.924472,
-    "ast_hash": "632b62b81c96f5aff9e3ab3b8832462b",
+    "mtime": 1791220009.9825566,
+    "ast_hash": "80f60fba0dd1b19e2608c06c97aae5c5",
     "semantic_hash": ""
   },
   "toka/src/shared/components/CompanyLogo.tsx": {
@@ -7955,8 +7955,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/ComissoesTab.tsx": {
-    "mtime": 1789852987.9482887,
-    "ast_hash": "dc35849799f1eaee19a2ebb503c72572",
+    "mtime": 1791220025.1361423,
+    "ast_hash": "d7f8339ab1722e76653299573aa30ca4",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Finance/schema.ts": {
@@ -10235,8 +10235,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/generated/routes-events.md": {
-    "mtime": 1791214713.338156,
-    "ast_hash": "c2981363f26e4677985257dbec5ffd9d",
+    "mtime": 1791219727.3214495,
+    "ast_hash": "23d36f938893a0d68d47649658c4b29a",
     "semantic_hash": ""
   },
   "docs/operations/evidence/dr-drill-2026-Q3-local.md": {
@@ -12065,13 +12065,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/FinanceAreaNav.test.tsx": {
-    "mtime": 1788731072.6615844,
-    "ast_hash": "9fda02d18ed56e94065952d80daa737c",
+    "mtime": 1791220586.106014,
+    "ast_hash": "08adb2b796e3a720ea5083746780b516",
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/FinanceAreaNav.tsx": {
-    "mtime": 1788731072.5750654,
-    "ast_hash": "eb1222829a73fe9ec3cdac24f2301e51",
+    "mtime": 1791219955.223884,
+    "ast_hash": "5fd55399b10c213c8224c615ea517e03",
     "semantic_hash": ""
   },
   "toka/src/shared/lib/finance/economicRecords.test.ts": {
@@ -12385,8 +12385,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/CommissionDetailDrawer.test.tsx": {
-    "mtime": 1790354395.3919904,
-    "ast_hash": "b3a906f7f8051952472188a85b388276",
+    "mtime": 1791220575.8431036,
+    "ast_hash": "9d71421707777e88ef9ee0d8ac7957a0",
     "semantic_hash": ""
   },
   "toka/src/shared/components/PayoutOrderDetailModal.test.tsx": {
@@ -16775,8 +16775,8 @@
     "semantic_hash": ""
   },
   "toka/src/help/docs/topicos/11-financeiro.md": {
-    "mtime": 1791047374.8503473,
-    "ast_hash": "6aaf31658a72ffc5ea81c8c537b39403",
+    "mtime": 1791220657.5338466,
+    "ast_hash": "bf83a1557c78c1701ea24ee8911d9481",
     "semantic_hash": ""
   },
   "toka/src/help/docs/topicos/12-inadimplencia.md": {
@@ -17162,6 +17162,91 @@
   "toca-financial/internal/services/payout_order_regenerate_test.go": {
     "mtime": 1791216825.7572768,
     "ast_hash": "d05dede1d3029634312b168307eba93f",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20261005160000_financial_tax_obligations.sql": {
+    "mtime": 1791219312.4962564,
+    "ast_hash": "f0ee614c599dbfa3de66e8ad3ecf6a0e",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/domain/tax_obligation/repository.go": {
+    "mtime": 1791219355.2620943,
+    "ast_hash": "3fce024b3550190853b18fb10006ca69",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/domain/tax_obligation/tax_obligation.go": {
+    "mtime": 1791219346.1195922,
+    "ast_hash": "18f03ad8ef7e023f4711582cd21f3b38",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/domain/tax_obligation/tax_obligation_test.go": {
+    "mtime": 1791219346.1199024,
+    "ast_hash": "3e579c1a8dd2632f7384ef8acc68bdd4",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/tax_obligation_handler.go": {
+    "mtime": 1791219475.2172573,
+    "ast_hash": "156dba872b9f73505c5e135682aae8fe",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/repositories/tax_obligation_postgres.go": {
+    "mtime": 1791219376.6742806,
+    "ast_hash": "b846024d9ee8507a00cd14250b7f8dd0",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/services/tax_obligation_service.go": {
+    "mtime": 1791219483.230524,
+    "ast_hash": "e4d6e01823d070b80783cafaf9400b59",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/services/tax_obligation_service_test.go": {
+    "mtime": 1791219554.3008907,
+    "ast_hash": "6e9bd7f8fcfc2ef2c4a7ec06a898b979",
+    "semantic_hash": ""
+  },
+  "toka/src/apps/admin/pages/ImpostosRetidosPage.tsx": {
+    "mtime": 1791220042.9293265,
+    "ast_hash": "ddef7c1314f3a2b4e38aab9b3854575e",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/finance/SettleTaxObligationPanel.tsx": {
+    "mtime": 1791219873.092999,
+    "ast_hash": "c44f72bef4364e3c61499e2dba994c82",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Finance/ComissoesTab.test.tsx": {
+    "mtime": 1791220551.0979114,
+    "ast_hash": "223d732da970c3b4da069b767fa5b82e",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Finance/ImpostosRetidosTab.test.tsx": {
+    "mtime": 1791220098.5672312,
+    "ast_hash": "519c622262dc3a07f883fe04ab24303f",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Finance/ImpostosRetidosTab.tsx": {
+    "mtime": 1791219911.9436245,
+    "ast_hash": "15e1657dbe4570225a0ce9425b456780",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/ImpostosRetidosPage.tsx": {
+    "mtime": 1791219919.0226834,
+    "ast_hash": "dacf0a5f9b2f59379421f235e6f8feb4",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/services/taxObligation.service.test.ts": {
+    "mtime": 1791220112.0699315,
+    "ast_hash": "3d088d1af84e2064add97e8c69a1c970",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/services/taxObligation.service.ts": {
+    "mtime": 1791219856.330078,
+    "ast_hash": "f3280c5581998930d0cc647e85b5174f",
+    "semantic_hash": ""
+  },
+  "docs/features/financeiro/tributos-retencoes.md": {
+    "mtime": 1791219723.7393734,
+    "ast_hash": "ecafb40bcb1258d8fb7b0e65d8ff3b53",
     "semantic_hash": ""
   }
 }
