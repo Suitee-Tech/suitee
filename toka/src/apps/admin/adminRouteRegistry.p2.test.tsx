@@ -13,7 +13,13 @@ import { getAdminLayoutRouteObject, getAdminLayoutRoutes } from "./adminRouteReg
 // Este teste trava o inventário: rota nova só entra declarando permissão ou
 // estando na lista de rotas universais (com motivo no código).
 
-const UNIVERSAL_ROUTES = new Set(["configuracoes", "notificacoes", "access-denied"]);
+// Rotas sem permissão por decisão de produto (cada uma com o motivo no
+// registry): configurações e notificações são de qualquer membro, `access-denied`
+// é a própria tela de recusa e a Central de Ajuda é aberta a todo usuário
+// autenticado — `{ path: "ajuda", Component: HelpPage }` com o comentário no
+// registry. A entrada de `ajuda` faltava aqui desde que a Central entrou, e o
+// teste ficou vermelho sem que nenhuma rota tivesse regredido.
+const UNIVERSAL_ROUTES = new Set(["configuracoes", "notificacoes", "access-denied", "ajuda"]);
 
 describe("adminRouteRegistry", () => {
   it("declara permissões em toda rota, exceto as universais explícitas", () => {
