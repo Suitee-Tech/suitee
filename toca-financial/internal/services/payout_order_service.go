@@ -23,6 +23,11 @@ type PayoutOrderService struct {
 	proofPolicy           proofPolicySettings
 }
 
+// ErrLinkedCommissionNotFound: o repasse a corretor não tem comissão vinculada,
+// então uma ordem regerada não poderia ser aprovada (o cascade da aprovação exige
+// a comissão). Melhor recusar a regeração do que devolver uma ordem inutilizável.
+var ErrLinkedCommissionNotFound = errors.New("comissão vinculada não encontrada para a obrigação")
+
 func NewPayoutOrderService(repo payout_order.Repository) *PayoutOrderService {
 	return &PayoutOrderService{repo: repo}
 }
@@ -584,21 +589,49 @@ func (s *PayoutOrderService) reopenLinkedObligation(ctx context.Context, cancell
 	}
 	linked := false
 	for _, comm := range commissions {
-		if comm.PayoutOrderID != cancelled.ID {
+		if !s.commissionBelongsToObligation(ctx, comm, cancelled) {
 			continue
 		}
 		linked = true
-		if _, err := s.commissionService.ReopenFromPayout(ctx, cancelled.TenantID, comm.ID, cancelled.ID, fresh.ID, actor,
+		if _, err := s.commissionService.ReopenFromPayout(ctx, cancelled.TenantID, comm.ID, comm.PayoutOrderID, fresh.ID, actor,
 			"reaberta para relançamento da ordem "+fresh.ID); err != nil {
 			return fmt.Errorf("reopen linked commission %s: %w", comm.ID, err)
 		}
 	}
 	if !linked {
-		// Sem vínculo não há o que reabrir: a ordem regerada segue sozinha (é o
-		// caso das ordens manuais/externas, que nunca tiveram comissão).
-		return nil
+		// Repasse a corretor SEM comissão vinculada: a ordem regerada nasceria
+		// impossível de aprovar (o cascade da aprovação exige a comissão), então
+		// falhamos aqui, com o motivo, em vez de entregar uma ordem quebrada.
+		return fmt.Errorf("%w: nenhuma comissão do negócio %s está vinculada à obrigação %s",
+			ErrLinkedCommissionNotFound, dealID, cancelled.SourceEventID)
 	}
 	return nil
+}
+
+// commissionBelongsToObligation diz se a comissão pertence à MESMA obrigação da
+// ordem cancelada.
+//
+// O vínculo direto (`PayoutOrderID == cancelled.ID`) cobre o fluxo normal:
+// cancelou a ordem que estava valendo e regerou. Mas a comissão pode estar
+// presa a OUTRA ordem da mesma origem — o operador cancela uma ordem regerada e
+// regera a partir da cancelada anterior, e aí a comparação por id falharia e a
+// comissão ficaria morta com uma ordem viva na mão. A identidade da obrigação é
+// o `source_event_id`: é ele que diz "esta é a mesma comissão do mesmo repasse".
+func (s *PayoutOrderService) commissionBelongsToObligation(ctx context.Context, comm *commission.Commission, cancelled *payout_order.PayoutOrder) bool {
+	if comm == nil || cancelled == nil {
+		return false
+	}
+	if comm.PayoutOrderID == cancelled.ID {
+		return true
+	}
+	if comm.PayoutOrderID == "" || cancelled.SourceEventID == "" {
+		return false
+	}
+	orders, err := s.repo.ListByIDs(ctx, cancelled.TenantID, []string{comm.PayoutOrderID})
+	if err != nil || len(orders) == 0 || orders[0] == nil {
+		return false
+	}
+	return orders[0].SourceEventID != "" && orders[0].SourceEventID == cancelled.SourceEventID
 }
 
 // reopenPartnerRoyalty reabre o royalty de parceiro que o cancelamento
