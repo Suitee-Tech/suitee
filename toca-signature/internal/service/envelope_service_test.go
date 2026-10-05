@@ -10,6 +10,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/clients"
+	pkgcontext "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/toca-signature/internal/clicksign"
 	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
@@ -40,6 +41,11 @@ type fakeRepo struct {
 	updateErr     error
 	// staleActive alimenta ListStaleActive — a varredura de reconciliação.
 	staleActive []*envelope.SignatureEnvelope
+	// writeTenants registra o tenant presente no contexto de cada escrita.
+	// Existe para os testes provarem que o caminho sem JWT (webhook da
+	// Clicksign) escreve com o tenant do envelope no contexto — sem ele o pool
+	// de app instala claims vazios e a RLS esconde a linha.
+	writeTenants []string
 }
 
 func newFakeRepo() *fakeRepo {
@@ -64,6 +70,9 @@ func (f *fakeRepo) Create(ctx context.Context, e *envelope.SignatureEnvelope) er
 
 func (f *fakeRepo) Update(ctx context.Context, e *envelope.SignatureEnvelope) error {
 	atomic.AddInt32(&f.updateCalls, 1)
+	if tenantID, err := pkgcontext.GetTenantID(ctx); err == nil {
+		f.writeTenants = append(f.writeTenants, tenantID)
+	}
 	if f.updateErr != nil {
 		return f.updateErr
 	}
@@ -164,6 +173,12 @@ type fakeClicksign struct {
 	getErr      error
 	resendErr   error
 	listDocsErr error
+	cancelErr   error
+	// getStatus é o status que GetEnvelope devolve; vazio usa "running".
+	getStatus string
+
+	// cancelEnvelopeIDs registra o que o serviço pediu para cancelar.
+	cancelEnvelopeIDs []string
 
 	signerKeys []string // returned in order from AddSigner
 
@@ -239,9 +254,10 @@ func (f *fakeClicksign) ActivateEnvelope(_ context.Context, _, _ string) (*click
 	return &clicksign.EnvelopeResource{ID: "cs-env-1", Type: "envelopes"}, nil
 }
 
-func (f *fakeClicksign) CancelEnvelope(_ context.Context, _, _ string) error {
+func (f *fakeClicksign) CancelEnvelope(_ context.Context, _, envelopeID string) error {
 	f.cancelCalls++
-	return nil
+	f.cancelEnvelopeIDs = append(f.cancelEnvelopeIDs, envelopeID)
+	return f.cancelErr
 }
 
 // ListSigners returns an empty list in the fake — tests that need to
@@ -268,10 +284,14 @@ func (f *fakeClicksign) GetEnvelope(_ context.Context, _, envelopeID string) (*c
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
+	status := f.getStatus
+	if status == "" {
+		status = "running"
+	}
 	return &clicksign.EnvelopeResource{
 		ID:         envelopeID,
 		Type:       "envelopes",
-		Attributes: clicksign.EnvelopeAttributes{Status: "running"},
+		Attributes: clicksign.EnvelopeAttributes{Status: status},
 	}, nil
 }
 
