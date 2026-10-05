@@ -802,6 +802,17 @@ func normalizeDeductionIdentity(tenantID, commissionID string, d commission.Dedu
 	return d
 }
 
+// taxObligationCompetence espelha a competência usada na obrigação (mês do
+// lançamento, carimbado em CreatedAt). Duplicado de propósito: o serviço da
+// comissão precisa consultar a MESMA competência antes de gravar.
+func taxObligationCompetence(d commission.Deduction) string {
+	at := d.CreatedAt
+	if at.IsZero() {
+		at = time.Now()
+	}
+	return at.UTC().Format("2006-01")
+}
+
 func sameDeductionData(left, right commission.Deduction) bool {
 	return left.Kind == right.Kind && left.Description == right.Description && left.Amount == right.Amount
 }
@@ -823,6 +834,14 @@ func (s *CommissionService) persistDeductionChange(ctx context.Context, c *commi
 // the same database transaction.
 func (s *CommissionService) AddDeduction(ctx context.Context, tenantID, id string, d commission.Deduction) (*commission.Commission, error) {
 	d = normalizeDeductionIdentity(tenantID, id, d)
+	if s.taxObligations != nil {
+		// Competência do desconto que está sendo lançado: se a guia daquele mês
+		// já foi recolhida, lançar mais retenção nele deixaria o razão contando
+		// um imposto maior do que o retido.
+		if err := s.taxObligations.EnsureDeductionChangeAllowed(ctx, tenantID, d.Kind, taxObligationCompetence(d)); err != nil {
+			return nil, err
+		}
+	}
 	if repo, ok := s.repo.(commissionDeductionAtomicRepository); ok {
 		c, prevNet, changed, err := repo.AddDeductionAtomic(ctx, tenantID, id, d)
 		if err != nil {
@@ -899,6 +918,25 @@ func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id, d
 	deductionID = strings.TrimSpace(deductionID)
 	if deductionID == "" {
 		return nil, commission.ErrDeductionIDRequired
+	}
+	if s.taxObligations != nil {
+		// A remoção só é permitida enquanto o tributo daquela competência não foi
+		// recolhido: depois da guia paga, o desconto representa dinheiro que já
+		// saiu do corretor e foi para o fisco.
+		current, err := s.repo.GetByID(ctx, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		if current != nil {
+			for _, existing := range current.Deductions {
+				if existing.ID != deductionID {
+					continue
+				}
+				if err := s.taxObligations.EnsureDeductionChangeAllowed(ctx, tenantID, existing.Kind, taxObligationCompetence(existing)); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	if repo, ok := s.repo.(commissionDeductionAtomicRepository); ok {
 		c, prevNet, changed, err := repo.RemoveDeductionAtomic(ctx, tenantID, id, deductionID)
