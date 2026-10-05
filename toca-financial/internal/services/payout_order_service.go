@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -666,6 +667,81 @@ func (s *PayoutOrderService) reopenPartnerRoyalty(ctx context.Context, cancelled
 		return true, fmt.Errorf("reopen payout %s royalty %s: %w", cancelled.ID, royaltyID, err)
 	}
 	return true, nil
+}
+
+// CommissionSummary é o retrato da comissão que originou a ordem de pagamento.
+//
+// A ordem carrega o valor LÍQUIDO (o que será transferido), mas quem opera
+// precisa ver de onde ele veio: comissão bruta, o que foi retido/abatido
+// (tributos e adiantamentos) e o líquido que sobrou. Sem isso o operador só vê
+// um número solto e não consegue conferir a retenção que acabou de lançar.
+type CommissionSummary struct {
+	CommissionID string                       `json:"commission_id"`
+	BrokerID     string                       `json:"broker_id,omitempty"`
+	Role         string                       `json:"role,omitempty"`
+	GrossCents   int64                        `json:"gross_cents"`
+	NetCents     int64                        `json:"net_cents"`
+	Deductions   []CommissionDeductionSummary `json:"deductions,omitempty"`
+}
+
+type CommissionDeductionSummary struct {
+	ID          string  `json:"id,omitempty"`
+	Kind        string  `json:"kind"`
+	Description string  `json:"description,omitempty"`
+	AmountCents int64   `json:"amount_cents"`
+	RatePct     float64 `json:"rate_pct,omitempty"`
+	BaseCents   int64   `json:"base_cents,omitempty"`
+}
+
+// CommissionSummaryForOrder resolve a comissão vinculada a esta ordem (repasse a
+// corretor). Devolve nil quando não há comissão ou quando ela é de outro tipo de
+// destinatário — a tela simplesmente não mostra o bloco.
+func (s *PayoutOrderService) CommissionSummaryForOrder(ctx context.Context, order *payout_order.PayoutOrder) (*CommissionSummary, error) {
+	if s == nil || s.commissionService == nil || order == nil {
+		return nil, nil
+	}
+	if order.RecipientType != payout_order.RecipientBroker {
+		return nil, nil
+	}
+	dealID, _ := order.SourceRef["deal_id"].(string)
+	if dealID == "" {
+		return nil, nil
+	}
+	commissions, err := s.commissionService.ListByDeal(ctx, order.TenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range commissions {
+		if c == nil || c.PayoutOrderID != order.ID {
+			continue
+		}
+		gross := c.GrossAmount
+		if gross == 0 {
+			gross = c.Amount
+		}
+		summary := &CommissionSummary{
+			CommissionID: c.ID,
+			BrokerID:     c.BrokerID,
+			Role:         c.Role,
+			GrossCents:   int64(math.Round(gross * 100)),
+			NetCents:     int64(math.Round(c.NetAmount * 100)),
+		}
+		if summary.NetCents == 0 && len(c.Deductions) == 0 {
+			summary.NetCents = summary.GrossCents
+		}
+		for _, d := range c.Deductions {
+			summary.Deductions = append(summary.Deductions, CommissionDeductionSummary{
+				ID:          d.ID,
+				Kind:        string(d.Kind),
+				Description: d.Description,
+				AmountCents: int64(math.Round(d.Amount * 100)),
+				RatePct:     d.RatePct,
+				BaseCents:   d.BaseCents,
+			})
+		}
+		return summary, nil
+	}
+	return nil, nil
 }
 
 func (s *PayoutOrderService) CancelIdempotent(ctx context.Context, tenantID, id, actor, reason string) (*payout_order.PayoutOrder, error) {

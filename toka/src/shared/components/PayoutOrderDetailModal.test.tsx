@@ -304,3 +304,30 @@ describe('PayoutOrderDetailModal · painel padrão das ações financeiras', () 
     expect(within(dialog).queryByRole('button', { name: 'Regerar ordem' })).toBeNull();
   });
 });
+
+  // Relato: no detalhamento da ordem só aparecia o valor final (que é o LÍQUIDO).
+  // O operador precisa ver a comissão que a originou: bruto, o que foi retido ou
+  // abatido e o líquido que sobrou.
+  it('mostra o valor da comissão, os descontos e o líquido da ordem', async () => {
+    renderModal(
+      orderWith({
+        amount_cents: 240000000,
+        commission: {
+          commission_id: 'comm-1',
+          role: 'captador',
+          gross_cents: 288000000,
+          net_cents: 240000000,
+          deductions: [
+            { id: 'd1', kind: 'INSS', amount_cents: 57600000, rate_pct: 20, base_cents: 288000000, description: 'INSS 20%' },
+            { id: 'd2', kind: 'ADVANCE', amount_cents: 43200000, description: 'adiantamento de viagem' },
+          ],
+        },
+      } as Partial<PayoutOrder>),
+    );
+    const dialog = await panel();
+    expect(within(dialog).getByText('Valor da comissão')).toBeInTheDocument();
+    expect(within(dialog).getByText(/2\.880\.000,00/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/INSS retido · 20%/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Adiantamento abatido/)).toBeInTheDocument();
+    expect(within(dialog).getByText('Valor desta ordem')).toBeInTheDocument();
+});
