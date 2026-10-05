@@ -125,6 +125,8 @@ func TestRegenerate_PreservesObligationIdentity(t *testing.T) {
 		RecipientPixKey:      "pix@example.com",
 		AmountCents:          2880000,
 		FundingRequiredCents: 1000,
+		FundedAmountCents:    1000,
+		FundingEntries:       []FundingEntry{{PaymentID: "pay-1", ChargeID: "charge-1", AmountCents: 1000}},
 		Status:               StatusCancelled,
 		SourceEventID:        "source-1",
 	}
@@ -149,6 +151,15 @@ func TestRegenerate_PreservesObligationIdentity(t *testing.T) {
 	}
 	if fresh.FundingRequiredCents != original.FundingRequiredCents {
 		t.Errorf("portão de liquidez = %d, want %d (regerar não pode liberar repasse sem recebimento)", fresh.FundingRequiredCents, original.FundingRequiredCents)
+	}
+	// A cobertura já coletada viaja com a obrigação: sem isso a ordem regerada
+	// volta a "Aguardando recebimentos" e o operador não consegue lançar mesmo
+	// com o dinheiro na conta.
+	if fresh.FundedAmountCents != original.FundedAmountCents || len(fresh.FundingEntries) != 1 {
+		t.Errorf("cobertura perdida na regeração: funded=%d entries=%d", fresh.FundedAmountCents, len(fresh.FundingEntries))
+	}
+	if fresh.FundingOutstandingCents() != 0 {
+		t.Errorf("pendência de cobertura = %d, want 0 (obrigação já coberta)", fresh.FundingOutstandingCents())
 	}
 	if fresh.RegeneratedFromID != original.ID {
 		t.Errorf("regenerated_from_id = %s, want %s", fresh.RegeneratedFromID, original.ID)
