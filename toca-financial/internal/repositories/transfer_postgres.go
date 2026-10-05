@@ -438,6 +438,10 @@ func applyTransferDeduction(item *transfer.OwnerTransfer, detail transfer.Deduct
 	}
 	item.DeductionDetails = append(item.DeductionDetails, detail)
 	item.Calculate()
+	// Uma dedução pode consumir todo o valor a repassar (imposto retido,
+	// recuperação de manutenção, conta paga em nome do proprietário). Sem esta
+	// transição o repasse fica zerado e pendente para sempre, sem baixa possível.
+	item.SyncNoPayableBalanceState(time.Now())
 }
 
 // GetByContractMonth devolve a (única) row para (tenant, contract,

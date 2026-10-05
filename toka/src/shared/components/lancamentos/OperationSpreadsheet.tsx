@@ -4,6 +4,8 @@ import { clsx } from "clsx";
 
 import { formatISODateBR, formatMoneyBR } from "../../utils/format";
 import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
+import { getOwnerTransferPresentation } from "../../lib/finance/ownerTransferFlow";
+import type { OwnerTransfer } from "../../services/transfer.service";
 import type { Lancamento } from "../../lib/lancamentos/types";
 import type { EconomicOperation } from "../../lib/lancamentos/presentation";
 import {
@@ -243,7 +245,7 @@ export function OperationSpreadsheet({ sections, onSelect, isLoading }: Operatio
                                 {isSaida(item) ? formatMoneyBR(item.amount, { withSymbol: true }) : "—"}
                               </td>
                               <td className="px-2 py-1">
-                                <StatusChip status={item.status} />
+                                <StatusChip lancamento={item} />
                               </td>
                             </tr>
                           ))}
@@ -411,7 +413,7 @@ function OperationCard({
                   <span className="font-mono text-caption font-bold tabular-nums text-foreground">
                     {formatMoneyBR(item.amount, { withSymbol: true })}
                   </span>
-                  <StatusChip status={item.status} />
+                  <StatusChip lancamento={item} />
                 </span>
               </button>
             </li>
@@ -460,11 +462,18 @@ function KindTag({ kind }: { kind: Lancamento["kind"] }) {
   );
 }
 
-function StatusChip({ status }: { status: Lancamento["status"] }) {
-  const variant = statusBadgeVariant(status);
+function StatusChip({ lancamento }: { lancamento: Lancamento }) {
+  const variant = statusBadgeVariant(lancamento.status);
+  // O repasse é a única linha com estado de apresentação próprio ("Sem saldo",
+  // "Liquidado sem saldo"): o status canônico do lançamento continua sendo a
+  // base, mas não sabe expressar "nada havia a repassar". As demais linhas
+  // seguem lendo o rótulo canônico.
+  const label = lancamento.kind === "transfer"
+    ? getOwnerTransferPresentation(lancamento.source as OwnerTransfer).status
+    : statusLabel(lancamento.status);
   return (
     <span className={clsx("inline-flex shrink-0 rounded-md border px-1.5 py-0.5 text-micro font-semibold", variant.bg, variant.text, variant.border)}>
-      {statusLabel(status)}
+      {label}
     </span>
   );
 }

@@ -150,7 +150,10 @@ func TestTransferSettlementValidationMapsToHTTP(t *testing.T) {
 			}
 			item.NetAmount = 5600
 		}, want: http.StatusConflict},
-		{name: "zero settlement", setup: func(t *testing.T, item *transfer.OwnerTransfer) {
+		// Um repasse sem saldo a repassar NÃO é mais erro de validação: ele é
+		// concluído sem perna de caixa (comprovante dispensado). A cobertura
+		// desse caminho está em transfer_zero_balance_handler_test.go.
+		{name: "zero settlement stays without journal validation", setup: func(t *testing.T, item *transfer.OwnerTransfer) {
 			balance, err := transfer.NewOwnerBalance(0, 0, 0)
 			if err != nil {
 				t.Fatal(err)
@@ -158,7 +161,7 @@ func TestTransferSettlementValidationMapsToHTTP(t *testing.T) {
 			if err := item.SetAllocatedOwnerBalance(balance, 0); err != nil {
 				t.Fatal(err)
 			}
-		}, want: http.StatusBadRequest},
+		}, want: http.StatusConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			item := transfer.New("contract-coverage", "owner-coverage", "property-coverage", "tenant-coverage", "2026-08", 5000, 8, 0, 0, nil, "")

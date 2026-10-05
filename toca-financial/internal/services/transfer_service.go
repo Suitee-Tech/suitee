@@ -32,6 +32,10 @@ var (
 	ErrTransferSettlementCoverageRequired    = errors.New("owner transfer settlement requires allocation-aware payable coverage")
 	ErrTransferSettlementAmountMismatch      = errors.New("owner transfer settlement amount differs from available balance")
 	ErrTransferSettlementAmountInvalid       = errors.New("owner transfer settlement amount must be positive")
+	// ErrTransferWithoutPayableBalanceNotOpen marca a tentativa de baixar um
+	// repasse sem saldo a repassar que não está mais aberto (cancelado, por
+	// exemplo): a conclusão sem saldo só existe para PENDING/APPROVED.
+	ErrTransferWithoutPayableBalanceNotOpen = errors.New("transfer without payable balance is not open for settlement")
 )
 
 const transferProcessedPublishTimeout = 5 * time.Second
@@ -861,15 +865,22 @@ func reconcileTransferForPaidCharge(existing *transfer.OwnerTransfer, c *charge.
 	}
 	if !matches {
 		if existing.Status != transfer.StatusPending {
-			return false, fmt.Errorf(
-				"existing %s transfer %s has gross %.2f/fee %.2f, expected %.2f/%.2f",
-				existing.Status,
-				existing.ID,
-				existing.GrossRent,
-				existing.AdminFeeAmount,
-				float64(composition.grossRentCents)/100,
-				float64(composition.adminFeeCents)/100,
-			)
+			// Um repasse encerrado sem saldo a repassar é uma conclusão sem
+			// caixa: a composição econômica real da cobrança paga pode adotá-lo
+			// em vez de derrubar o recebimento. Qualquer outro estado terminal
+			// (pago de fato ou cancelado) continua sendo conflito explícito.
+			if !existing.ReopenWithoutPayableBalance(paidChargeSettlementTime(c), "Cobrança paga assumiu o repasse encerrado sem saldo.") {
+				return false, fmt.Errorf(
+					"existing %s transfer %s has gross %.2f/fee %.2f, expected %.2f/%.2f",
+					existing.Status,
+					existing.ID,
+					existing.GrossRent,
+					existing.AdminFeeAmount,
+					float64(composition.grossRentCents)/100,
+					float64(composition.adminFeeCents)/100,
+				)
+			}
+			changed = true
 		}
 		if err := composition.applyTo(existing); err != nil {
 			return false, err
@@ -1093,6 +1104,10 @@ func applyTransferDeduction(item *transfer.OwnerTransfer, detail transfer.Deduct
 	}
 	item.DeductionDetails = append(item.DeductionDetails, detail)
 	item.Calculate()
+	// Uma dedução pode consumir todo o valor a repassar: o repasse zera e não
+	// tem mais contrapartida em caixa, então encerra na mesma transição em vez
+	// de ficar pendente para sempre.
+	item.SyncNoPayableBalanceState(time.Now())
 }
 
 func (s *TransferService) GetByID(ctx context.Context, tenantID, id string) (*transfer.OwnerTransfer, error) {
@@ -1183,6 +1198,18 @@ func (s *TransferService) ProcessWithEvidence(ctx context.Context, tenantID, id,
 		// recorte não são completados silenciosamente: exigem backfill explícito.
 		if t.Status == transfer.StatusProcessed && s.journalService != nil {
 			return s.validateProcessedTransferSettlement(txCtx, t)
+		}
+		// Repasse sem saldo a repassar: a baixa é o encerramento de uma obrigação
+		// que não tem contrapartida em caixa. Não exige aprovação prévia (nada é
+		// pago), não exige comprovante e não gera lançamento de liquidação —
+		// inventar um pagamento de R$ 0,00 era exatamente o que travava a baixa.
+		if t.HasNoPayableBalance() {
+			// Reentrega depois do commit: a validação canônica reconhece o
+			// encerramento sem perna de caixa e responde sucesso idempotente.
+			if t.Status == transfer.StatusProcessed {
+				return s.validateProcessedTransferSettlement(txCtx, t)
+			}
+			return s.settleTransferWithoutPayableBalance(txCtx, t, actor, actorLabel, note)
 		}
 		// P1/A13 — segregação de funções: quem aprovou o repasse não efetiva o
 		// pagamento. Mesmo padrão de `managed_bill_service` (pagador ≠ aprovador)
@@ -1301,10 +1328,109 @@ func ownerTransferSettlementSourceEventID(tenantID, transferID string) string {
 	return events.DeriveNotificationID("owner_transfer.settlement", tenantID, transferID)
 }
 
+// settleTransferWithoutPayableBalance encerra um repasse que não tem nada a
+// repassar, a pedido do operador. A conclusão não cria lançamento de caixa nem
+// publica transfer.processed: nenhum valor sai (ou entra) na conta do
+// proprietário, então não há pagamento a comunicar no portal. O que fica
+// registrado é o estado PROCESSED com o marcador settled_without_balance, o
+// operador no histórico e o audit da transição — suficiente para a conciliação
+// e para reabrir o registro caso o saldo volte (ReopenWithoutPayableBalance).
+func (s *TransferService) settleTransferWithoutPayableBalance(ctx context.Context, t *transfer.OwnerTransfer, actor, actorLabel, note string) error {
+	if t == nil || !t.HasNoPayableBalance() {
+		return ErrTransferSettlementAmountInvalid
+	}
+	beforeStatus := t.Status
+	expectedVersion := t.UpdatedAt
+	at := time.Now()
+	if !t.SettleWithoutPayableBalance(at, actor, actorLabel) {
+		return fmt.Errorf("%w (current: %s)", ErrTransferWithoutPayableBalanceNotOpen, t.Status)
+	}
+	if trimmed := strings.TrimSpace(note); trimmed != "" {
+		t.Notes = trimmed
+	}
+	if err := updateTransferIfCurrent(ctx, s.repo, t, expectedVersion); err != nil {
+		if errors.Is(err, transfer.ErrConcurrentModification) && s.journalService != nil {
+			fresh, getErr := s.repo.GetByID(ctx, t.TenantID, t.ID)
+			if getErr != nil {
+				return getErr
+			}
+			if fresh != nil && fresh.Status == transfer.StatusProcessed {
+				return s.validateProcessedTransferSettlement(ctx, fresh)
+			}
+		}
+		return err
+	}
+	processedAt := at
+	if t.ProcessedAt != nil {
+		processedAt = *t.ProcessedAt
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "transfer.processed",
+		EntityType: "Transfer",
+		EntityID:   t.ID,
+		Before:     map[string]any{"status": string(beforeStatus)},
+		After: map[string]any{
+			"status":                  string(t.Status),
+			"processed_at":            processedAt,
+			"processed_by":            t.ProcessedBy,
+			"settled_without_balance": true,
+			"net_amount":              t.NetAmount,
+			"notes":                   t.Notes,
+		},
+		Metadata: map[string]any{
+			"actor_label":     actorLabel,
+			"contract_id":     t.ContractID,
+			"owner_lead_id":   t.OwnerID,
+			"reference_month": t.ReferenceMonth,
+			"reason":          "no_payable_balance",
+		},
+	})
+	return nil
+}
+
+// SettleDanglingWithoutPayableBalance conclui um repasse que JÁ está sem nada a
+// repassar mas segue pendente porque a transição que zerou o saldo aconteceu
+// antes desta regra existir (reserva de conta administrada consumida, dedução
+// aplicada ou composição adotada). É idempotente e usado pelo reparo
+// operacional; repasses com valor a repassar não são tocados.
+func (s *TransferService) SettleDanglingWithoutPayableBalance(ctx context.Context, tenantID, id, actor, actorLabel string) (bool, error) {
+	settled := false
+	err := s.runTransferTx(ctx, func(txCtx context.Context) error {
+		t, err := s.repo.GetByID(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if t == nil {
+			return fmt.Errorf("transfer not found")
+		}
+		if !t.HasNoPayableBalance() {
+			return nil
+		}
+		if t.Status == transfer.StatusProcessed && t.SettledWithoutBalance {
+			return nil
+		}
+		if err := s.settleTransferWithoutPayableBalance(txCtx, t, actor, actorLabel, ""); err != nil {
+			return err
+		}
+		settled = true
+		return nil
+	})
+	return settled, err
+}
+
 func (s *TransferService) validateProcessedTransferSettlement(ctx context.Context, item *transfer.OwnerTransfer) error {
-	// A zero transfer closed automatically has no cash leg. Requiring a journal
-	// here would recreate the false R$ 0,00 payment that the automatic closure
-	// deliberately avoids.
+	// Repasse encerrado sem saldo a repassar não tem perna de caixa: exigir um
+	// lançamento de liquidação aqui recriaria o pagamento falso de R$ 0,00 que a
+	// conclusão sem saldo existe justamente para evitar. A decisão vem do
+	// marcador persistido, não do saldo atual: um estorno posterior de conta
+	// administrada pode devolver saldo sem que este encerramento tenha
+	// movimentado caixa.
+	if item.SettledWithoutBalance {
+		if strings.TrimSpace(item.SettlementJournalSourceID) != "" {
+			return journal.ErrSourceEventConflict
+		}
+		return nil
+	}
 	if item.HasNoPayableBalance() && item.ProcessedBy == "system" {
 		if strings.TrimSpace(item.SettlementJournalSourceID) != "" {
 			return journal.ErrSourceEventConflict

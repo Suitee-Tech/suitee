@@ -22,6 +22,15 @@ import { Button } from "../../ui/button";
 import type { FilterAction } from "./state";
 import { formatCurrency } from "./presentation";
 import { normalizeStatus } from "../../lib/lancamentos/status";
+import { hasNoPayableBalance } from "../../lib/finance/ownerTransferFlow";
+
+/**
+ * Estados de baixa desta conferência. "Sem saldo" é uma categoria própria: o
+ * repasse não tem valor a transferir, então não há baixa a aguardar nem
+ * movimentação de caixa a conciliar — ele sai da contagem de pendentes e fica
+ * visível até o operador concluí-lo em Repasses.
+ */
+type ConciliacaoStatus = 'Baixado' | 'Aguardando baixa' | 'Vencido' | 'Encerrado' | 'Sem saldo';
 
 type ConciliacaoSectionProps = {
  contracts: Contract[];
@@ -62,7 +71,7 @@ export function ConciliacaoSection({
   const valor = isDebit ? -Math.abs(tx.value) : Math.abs(tx.value);
 
   const canonicalStatus = normalizeStatus('transaction', tx.status);
-  let concStatus: 'Baixado' | 'Aguardando baixa' | 'Vencido' | 'Encerrado' = 'Aguardando baixa';
+  let concStatus: ConciliacaoStatus = 'Aguardando baixa';
   let subdesc: string | undefined;
   let isAlert = false;
 
@@ -95,7 +104,7 @@ export function ConciliacaoSection({
  const chargeRows = charges.map(c => {
   const contract = contracts.find(item => item.id === c.contract_id);
   const canonicalStatus = normalizeStatus('charge', c.status);
-  let concStatus: 'Baixado' | 'Aguardando baixa' | 'Vencido' | 'Encerrado' = 'Aguardando baixa';
+  let concStatus: ConciliacaoStatus = 'Aguardando baixa';
   let subdesc: string | undefined;
   let isAlert = false;
   if (canonicalStatus === 'pago') {
@@ -126,17 +135,23 @@ export function ConciliacaoSection({
  const transferRows = transfers.map(t => {
   const contract = contracts.find(c => c.id === t.contract_id);
   const canonicalStatus = normalizeStatus('transfer', t.status);
-  let concStatus: 'Baixado' | 'Aguardando baixa' | 'Vencido' | 'Encerrado' = 'Aguardando baixa';
+  let concStatus: ConciliacaoStatus = 'Aguardando baixa';
   let subdesc: string | undefined;
   if (canonicalStatus === 'processado') {
     concStatus = 'Baixado';
     subdesc = t.processed_at ? `Baixa registrada em: ${t.processed_at}` : undefined;
-  } else if (canonicalStatus === 'aprovado') {
-    concStatus = 'Aguardando baixa';
-    subdesc = t.approved_at ? `Aprovado em: ${t.approved_at}` : 'Aprovado aguardando processamento';
   } else if (canonicalStatus === 'cancelado' || canonicalStatus === 'revertido') {
     concStatus = 'Encerrado';
     subdesc = 'Repasse encerrado; histórico preservado';
+  } else if (hasNoPayableBalance(t)) {
+    // Repasse sem valor a transferir: não há baixa a aguardar, então ele sai da
+    // contagem de pendentes e fica visível na própria categoria até a conclusão
+    // em Repasses (nenhuma movimentação de caixa será registrada).
+    concStatus = 'Sem saldo';
+    subdesc = 'Nada a repassar nesta competência';
+  } else if (canonicalStatus === 'aprovado') {
+    concStatus = 'Aguardando baixa';
+    subdesc = t.approved_at ? `Aprovado em: ${t.approved_at}` : 'Aprovado aguardando processamento';
   }
   return {
     id: t.id,
@@ -164,6 +179,9 @@ export function ConciliacaoSection({
  const pendentes = conciliacaoItems.filter(i => i.status === 'Aguardando baixa');
  const vencidos = conciliacaoItems.filter(i => i.status === 'Vencido');
  const encerrados = conciliacaoItems.filter(i => i.status === 'Encerrado');
+ // Repasses sem valor a transferir ficam fora de `pendentes`: não há baixa a
+ // esperar, só a conclusão do repasse em Repasses.
+ const semSaldo = conciliacaoItems.filter(i => i.status === 'Sem saldo');
  const pctBaixado = totalItems > 0 ? Math.round((baixados.length / totalItems) * 100) : 0;
 
  const totalCreditos = conciliacaoItems.filter(i => i.valor >= 0).reduce((acc, i) => acc + i.valor, 0);
@@ -174,6 +192,7 @@ export function ConciliacaoSection({
  { label: "Baixadas", value: baixados.length.toString(), highlight: `(${pctBaixado}%)`, color: "text-status-ok" },
  { label: "Aguardando baixa", value: pendentes.length.toString(), highlight: "", color: "text-status-warning" },
  { label: "Vencidas", value: vencidos.length.toString(), highlight: "", color: "text-status-critical" },
+ { label: "Sem saldo", value: semSaldo.length.toString(), highlight: "", color: "text-status-info" },
  { label: "Encerradas", value: encerrados.length.toString(), highlight: "", color: "text-muted-foreground" },
  ];
 
@@ -248,6 +267,7 @@ export function ConciliacaoSection({
  { label: 'Baixadas', value: String(filteredConciliacao.filter(i => i.status === 'Baixado').length), color: '#059669' },
  { label: 'Aguardando baixa', value: String(filteredConciliacao.filter(i => i.status === 'Aguardando baixa').length), color: '#d97706' },
  { label: 'Vencidas', value: String(filteredConciliacao.filter(i => i.status === 'Vencido').length), color: '#e11d48' },
+ { label: 'Sem saldo', value: String(filteredConciliacao.filter(i => i.status === 'Sem saldo').length) },
  { label: 'Encerradas', value: String(filteredConciliacao.filter(i => i.status === 'Encerrado').length) },
  ],
  recalcSummary: (d) => [
@@ -255,6 +275,7 @@ export function ConciliacaoSection({
  { label: 'Baixadas', value: String(d.filter((i: any) => i.status === 'Baixado').length), color: '#059669' },
  { label: 'Aguardando baixa', value: String(d.filter((i: any) => i.status === 'Aguardando baixa').length), color: '#d97706' },
  { label: 'Vencidas', value: String(d.filter((i: any) => i.status === 'Vencido').length), color: '#e11d48' },
+ { label: 'Sem saldo', value: String(d.filter((i: any) => i.status === 'Sem saldo').length) },
  { label: 'Encerradas', value: String(d.filter((i: any) => i.status === 'Encerrado').length) },
  ],
  });
@@ -275,7 +296,7 @@ export function ConciliacaoSection({
  exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
  transition={{ duration: 0.3, ease: "easeInOut" }}
  >
- <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-6">
+ <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
  {dynamicStatsConciliacao.map((stat, idx) => (
  <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm min-w-0">
  <p className="text-sm font-medium text-muted-foreground mb-2 truncate">{stat.label}</p>
@@ -316,7 +337,7 @@ export function ConciliacaoSection({
  </Button>
  {conciliacaoStatusOpen && (
  <div className="absolute top-full right-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-40 py-1">
- {['Todos', 'Baixado', 'Aguardando baixa', 'Vencido', 'Encerrado'].map(s => (
+ {['Todos', 'Baixado', 'Aguardando baixa', 'Vencido', 'Sem saldo', 'Encerrado'].map(s => (
  <Button
  key={s}
  variant="ghost"
@@ -395,6 +416,11 @@ export function ConciliacaoSection({
  {item.status === 'Vencido' && (
  <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-critical bg-status-critical-soft border border-status-critical/30 rounded-full">
  <AlertCircle className="w-3.5 h-3.5" /> Vencido
+ </span>
+ )}
+ {item.status === 'Sem saldo' && (
+ <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-info bg-status-info-soft border border-status-info/30 rounded-full">
+ <Clock className="w-3.5 h-3.5" /> Sem saldo
  </span>
  )}
  {item.status === 'Encerrado' && (
