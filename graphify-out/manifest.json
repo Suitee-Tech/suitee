@@ -6870,8 +6870,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/ContractTab.tsx": {
-    "mtime": 1790986160.8022358,
-    "ast_hash": "395df67075f82a8021802109bb24dc1e",
+    "mtime": 1791230281.805552,
+    "ast_hash": "cd53f8198573b741603d1ab5585b2105",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/DocumentationTab.tsx": {
@@ -12265,8 +12265,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/ContractTab.test.tsx": {
-    "mtime": 1790986385.574082,
-    "ast_hash": "ba7dc3d6d2425a4494b2f137145a8e95",
+    "mtime": 1791230428.5837257,
+    "ast_hash": "71403fbb5ad588b3ddd0398d1b3c9a47",
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/FinanceLoadError.tsx": {

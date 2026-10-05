@@ -44,7 +44,8 @@ vi.mock("../../../../shared/services/rentalChargeConfig.service", () => ({ renta
 vi.mock("../../../../shared/services/tenantFinancialSettings.service", () => ({ tenantFinancialSettingsService: { get: financialMocks.getSettings, update: vi.fn() } }));
 vi.mock("../../../../shared/services/errorToast", () => ({ notifyApiError: mocks.notify }));
 vi.mock("../../../../shared/services/api", () => ({ unwrapApiData: (v: unknown) => v }));
-vi.mock("../../../../shared/config/flags", () => ({ flags: { multiPartyUI: false } }));
+const flagsState = vi.hoisted(() => ({ multiPartyUI: false }));
+vi.mock("../../../../shared/config/flags", () => ({ flags: flagsState }));
 vi.mock("sonner", () => ({ toast: { success: mocks.success, error: vi.fn(), warning: vi.fn() } }));
 vi.mock("@superdoc-dev/react", () => ({ SuperDocEditor: () => <div>Editor da nova minuta</div> }));
 vi.mock("../../../../shared/components/BillingPlanWizard", () => ({ BillingPlanWizard: () => null }));
@@ -384,3 +385,36 @@ describe("ContractTab — prazo do contrato de locação", () => {
     expect(screen.getByText(/15 de 30 dia\(s\)/)).toBeInTheDocument();
   });
 });
+
+// Relato: com o aceite de todas as partes marcado como OPCIONAL nos parâmetros da
+// proposta, a geração do contrato continuava bloqueada ("É necessário o aceite das
+// partes primárias para gerar o contrato"). Sem parte obrigatória não há aceite a
+// exigir — é o que a própria tela de parâmetros anuncia.
+function dealWithAcceptance(signatureRequired: boolean[], proposalStatus = "SENT") {
+  return {
+    ...deal,
+    parties: signatureRequired.map((required, index) => ({
+      id: `p${index + 1}`,
+      name: `Parte ${index + 1}`,
+      email: `p${index + 1}@example.com`,
+      role: index === 0 ? "comprador" : "vendedor",
+      is_primary: true,
+      signature_required: required,
+    })),
+    proposals: [{ id: "prop-1", status: proposalStatus, accepted_by: [] }],
+  } as unknown as DealDTO;
+}
+
+// O caso complementar ("com parte obrigatória o gate continua fechado") é provado
+// nos testes de serviço do toca-deal, onde a regra vive.
+it("libera a geração do contrato quando nenhuma parte precisa aceitar", async () => {
+  flagsState.multiPartyUI = true;
+  try {
+    mount(dealWithAcceptance([false, false]));
+    expect(await screen.findByText(/Aceite não exigido/)).toBeInTheDocument();
+    expect(screen.queryByText(/É necessário o aceite das partes obrigatórias para gerar o contrato/)).toBeNull();
+  } finally {
+    flagsState.multiPartyUI = false;
+  }
+});
+
