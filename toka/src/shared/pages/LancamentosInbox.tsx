@@ -123,6 +123,45 @@ function kindLabel(kind: ActiveTab) {
 
 type DrawerKind = "charge" | "commission" | "transfer" | "royalty" | "transaction" | null;
 
+type PendingLancAction = "approve" | "cancel" | "reverse" | "settle";
+
+/**
+ * Textos de confirmação das ações de lançamento sem evidência. A conclusão de
+ * repasse sem saldo é a única que encerra o registro sem lançamento de caixa —
+ * e por isso deixa isso explícito na descrição.
+ */
+const LANC_ACTION_COPY: Record<PendingLancAction, {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  loadingText: string;
+}> = {
+  approve: {
+    title: "Aprovar repasse",
+    description: "A aprovação autoriza o repasse ao proprietário. O processamento (com comprovante) é a etapa seguinte.",
+    confirmLabel: "Aprovar repasse",
+    loadingText: "Aprovando...",
+  },
+  cancel: {
+    title: "Cancelar lançamento",
+    description: "O lançamento será marcado como CANCELADO e as comissões vinculadas pendentes também serão canceladas. Depois, você pode criar um novo lançamento.",
+    confirmLabel: "Cancelar lançamento",
+    loadingText: "Cancelando...",
+  },
+  reverse: {
+    title: "Estornar recebimento",
+    description: "O recebimento será estornado (valor negativo), as comissões vinculadas serão revertidas/canceladas e o repasse ao proprietário pendente será cancelado. Depois, você pode criar um novo lançamento.",
+    confirmLabel: "Estornar recebimento",
+    loadingText: "Estornando...",
+  },
+  settle: {
+    title: "Concluir repasse sem saldo",
+    description: "Não há valor a transferir nesta competência: o repasse será encerrado sem comprovante e nenhuma movimentação de caixa será registrada. Esta ação não pode ser desfeita.",
+    confirmLabel: "Concluir sem saldo",
+    loadingText: "Concluindo...",
+  },
+};
+
 export function LancamentosInbox() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -203,11 +242,11 @@ export function LancamentosInbox() {
   const [cancelCommission, setCancelCommission] = useState<Commission | null>(null);
   const [reverseCommission, setReverseCommission] = useState<Commission | null>(null);
 
-  // Confirmações que não exigem evidência: cancelamento e estorno são ações
-  // críticas e destrutivas. A baixa do lançamento e o processamento do repasse
-  // usam o painel lateral padrão, com comprovante.
+  // Confirmações que não exigem evidência: cancelamento, estorno e a conclusão
+  // de repasse sem saldo são ações críticas e destrutivas. A baixa do lançamento
+  // e o processamento do repasse usam o painel lateral padrão, com comprovante.
   const [pendingLancAction, setPendingLancAction] = useState<{
-    action: "approve" | "cancel" | "reverse";
+    action: PendingLancAction;
     lancamento: Lancamento;
   } | null>(null);
 
@@ -461,6 +500,45 @@ export function LancamentosInbox() {
       } else {
         console.error(err);
         throw err;
+      }
+    } finally {
+      if (transferActionRef.current === actionKey) {
+        transferActionRef.current = null;
+        setTransferActionKey(null);
+      }
+    }
+  };
+
+  /**
+   * Conclusão de repasse sem saldo a repassar: o backend encerra o repasse sem
+   * exigir comprovante (nada sai do caixa). Mantém a mesma proteção contra
+   * duplo clique e o mesmo tratamento de conflito das demais ações de repasse.
+   */
+  const handleSettleTransferWithoutBalance = async (l: Lancamento) => {
+    if (l.kind !== "transfer") return;
+    const actionKey = `settle:${l.id}`;
+    if (transferActionRef.current === actionKey) return;
+    transferActionRef.current = actionKey;
+    setTransferActionKey(actionKey);
+    try {
+      await transferService.process(l.id, {});
+      toast.success("Repasse concluído sem saldo.", {
+        description: "Nenhuma movimentação de caixa foi registrada.",
+      });
+      closeDrawer();
+      refetchAll();
+    } catch (err) {
+      const error = err as { response?: { status?: number; data?: { message?: string } } };
+      if (error.response?.status === 404 || error.response?.status === 409) {
+        closeDrawer();
+        refetchAll();
+        toast.warning("O repasse foi alterado por outra operação. A lista foi atualizada; confira o status atual.");
+      } else {
+        console.error(err);
+        toast.error(
+          error.response?.data?.message ||
+            "Não foi possível concluir o repasse sem saldo. O repasse mudou ou não está mais disponível; atualize a página e tente novamente.",
+        );
       }
     } finally {
       if (transferActionRef.current === actionKey) {
@@ -840,8 +918,12 @@ export function LancamentosInbox() {
             drawerOpen === "royalty" ? "Abrir ordem de pagamento" : drawerOpen === "transfer" ? "Abrir repasses" : undefined
           }
           operationalNotice={
-            drawerOpen === "transfer" && selectedTransferPresentation && !selectedTransferPresentation.settlementReady
-              ? "A apurar: este registro não possui origem econômica e saldo do proprietário conciliados. Revise-o em Repasses antes de qualquer movimentação."
+            drawerOpen === "transfer" && selectedTransferPresentation
+              ? selectedTransferPresentation.action === "settle"
+                ? "Sem saldo a repassar nesta competência: conclua o repasse para encerrá-lo. Nenhuma movimentação de caixa será registrada."
+                : !selectedTransferPresentation.settlementReady
+                  ? "A apurar: este registro não possui origem econômica e saldo do proprietário conciliados. Revise-o em Repasses antes de qualquer movimentação."
+                  : undefined
               : undefined
           }
           onResolveDivergence={(lancamento) => {
@@ -851,14 +933,17 @@ export function LancamentosInbox() {
           actions={{
             canApprove: drawerOpen === "transfer" && selectedTransferPresentation?.action === "approve" && canApproveTransfer,
             canProcess: drawerOpen === "transfer" && selectedTransferPresentation?.action === "process" && canApproveTransfer,
+            canSettleWithoutBalance: drawerOpen === "transfer" && selectedTransferPresentation?.action === "settle" && canApproveTransfer,
             canSettle: drawerOpen === "transaction" && (selectedLancamento.status === "pendente" || selectedLancamento.status === "vencido") && canWrite,
             canCancel: drawerOpen === "transaction" && (selectedLancamento.status === "pendente" || selectedLancamento.status === "vencido") && canWrite,
             canReverse: drawerOpen === "transaction" && selectedLancamento.status === "pago" && canWrite,
             approving: transferActionKey === `approve:${selectedLancamento.id}`,
             processing: transferActionKey === `process:${selectedLancamento.id}`,
             settling: settlingTransactionId === selectedLancamento.id,
+            settlingWithoutBalance: transferActionKey === `settle:${selectedLancamento.id}`,
             onApprove: () => setPendingLancAction({ action: "approve", lancamento: selectedLancamento }),
             onProcess: () => setProcessingTransfer(selectedLancamento.source as OwnerTransfer),
+            onSettleWithoutBalance: () => setPendingLancAction({ action: "settle", lancamento: selectedLancamento }),
             // Baixa de lançamento é formulário (método + data + comprovante):
             // abre direto o painel lateral padrão, sem confirmação intermediária.
             onSettle: () => void handleSettleTransaction(selectedLancamento),
@@ -976,38 +1061,14 @@ export function LancamentosInbox() {
       {pendingLancAction && (
         <CancelarCobrancaDialog
           open
-          title={
-            pendingLancAction.action === "cancel"
-              ? "Cancelar lançamento"
-              : pendingLancAction.action === "reverse"
-                ? "Estornar recebimento"
-                : "Aprovar repasse"
-          }
-          description={
-            pendingLancAction.action === "cancel"
-              ? "O lançamento será marcado como CANCELADO e as comissões vinculadas pendentes também serão canceladas. Depois, você pode criar um novo lançamento."
-              : pendingLancAction.action === "reverse"
-                ? "O recebimento será estornado (valor negativo), as comissões vinculadas serão revertidas/canceladas e o repasse ao proprietário pendente será cancelado. Depois, você pode criar um novo lançamento."
-                : "A aprovação autoriza o repasse ao proprietário. O processamento (com comprovante) é a etapa seguinte."
-          }
+          title={LANC_ACTION_COPY[pendingLancAction.action].title}
+          description={LANC_ACTION_COPY[pendingLancAction.action].description}
           contextLine={settlementContextLabel(pendingLancAction.lancamento)}
           variant="default"
           wide
           requireReason={false}
-          confirmLabel={
-            pendingLancAction.action === "cancel"
-              ? "Cancelar lançamento"
-              : pendingLancAction.action === "reverse"
-                ? "Estornar recebimento"
-                : "Aprovar repasse"
-          }
-          loadingText={
-            pendingLancAction.action === "cancel"
-              ? "Cancelando..."
-              : pendingLancAction.action === "reverse"
-                ? "Estornando..."
-                : "Aprovando..."
-          }
+          confirmLabel={LANC_ACTION_COPY[pendingLancAction.action].confirmLabel}
+          loadingText={LANC_ACTION_COPY[pendingLancAction.action].loadingText}
           effects={
             pendingLancAction.action === "approve" ? (
               <SettlementEffects data={deriveSettlementEffects(pendingLancAction.action, pendingLancAction.lancamento)} />
@@ -1019,6 +1080,7 @@ export function LancamentosInbox() {
             setPendingLancAction(null);
             if (target.action === "cancel") await handleCancelTransaction(target.lancamento);
             else if (target.action === "reverse") await handleReverseTransaction(target.lancamento);
+            else if (target.action === "settle") await handleSettleTransferWithoutBalance(target.lancamento);
             else await handleApproveTransfer(target.lancamento);
           }}
         />

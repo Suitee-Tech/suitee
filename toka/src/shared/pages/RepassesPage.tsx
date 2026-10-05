@@ -83,6 +83,7 @@ export default function RepassesPage() {
         repasseStatusOpen={repasseStatusOpen}
         filtersDispatch={dispatchRepasse}
         approveTransfer={approveTransfer}
+        processTransfer={processTransfer}
         openProcessRepasse={modals.openProcessRepasse}
         setSelectedTransaction={(tx) => { if (tx) modals.openTransaction(tx); else modals.close(); }}
         setExportConfig={(cfg: any) => { const c = typeof cfg === "function" ? null : cfg; if (c) modals.openExport(c); else modals.close(); }}

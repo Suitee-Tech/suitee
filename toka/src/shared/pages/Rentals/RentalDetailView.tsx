@@ -71,7 +71,7 @@ type RentalPermissions = {
 
 type ChargeSort = "date_desc" | "date_asc" | "value_desc" | "value_asc";
 type ChargePeriod = "all" | "this_month" | "last_3" | "last_6";
-type RepasseStatus = "Todos" | "Pendente" | "Aprovado" | "Processado" | "Cancelado" | "A apurar";
+type RepasseStatus = "Todos" | "Pendente" | "Aprovado" | "Processado" | "Cancelado" | "A apurar" | "Sem saldo" | "Liquidado sem saldo";
 type RepasseSort = "month_desc" | "month_asc" | "value_desc" | "value_asc";
 type RepassePeriod = "all" | "last_3" | "last_6" | "last_12";
 
@@ -84,8 +84,10 @@ const chargeStatusTone = (status: string) => {
 };
 
 const repasseStatusTone = (status: string) => {
+ if (status === "Liquidado sem saldo") return "bg-status-ok-soft text-status-ok border-status-ok/30";
  if (status === "Processado") return "bg-status-ok-soft text-status-ok border-status-ok/30";
  if (status === "Aprovado") return "bg-status-info-soft text-status-info border-status-info/30";
+ if (status === "Sem saldo") return "bg-status-info-soft text-status-info border-status-info/30";
  if (status === "Pendente") return "bg-status-warning-soft text-status-warning border-status-warning/30";
  return "bg-muted text-muted-foreground border-border";
 };
@@ -173,6 +175,7 @@ export interface RentalDetailViewProps {
  handleBulkApproveRepasses: () => void;
  handleApproveRepasse: (repasseId: string) => void | Promise<boolean>;
  handleProcessRepasse: (repasseId: string) => void;
+ handleSettleRepasseWithoutBalance: (repasseId: string) => void;
 }
 
 export function RentalDetailView({
@@ -252,6 +255,7 @@ export function RentalDetailView({
  handleBulkApproveRepasses,
  handleApproveRepasse,
  handleProcessRepasse,
+ handleSettleRepasseWithoutBalance,
 }: RentalDetailViewProps) {
  const { confirmAction, confirmationDialog } = useConfirmAction();
  const renderTabGeral = () => (
@@ -804,7 +808,7 @@ export function RentalDetailView({
 
  // ====== TAB: REPASSES ======
  const renderTabRepasses = () => {
- const nextRepasse = repasses.find(r => r.action === 'process') ?? repasses.find(r => r.action === 'approve');
+ const nextRepasse = repasses.find(r => r.action === 'process') ?? repasses.find(r => r.action === 'approve') ?? repasses.find(r => r.action === 'settle');
  return (
  <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }} className="space-y-6">
  {/* Header */}
@@ -854,6 +858,11 @@ export function RentalDetailView({
  <Banknote className="w-5 h-5" /> Processar com comprovante
  </Button>
  )}
+ {perms.financeApproveTransfer && nextRepasse.action === 'settle' && (
+ <Button variant="secondary" onClick={() => handleSettleRepasseWithoutBalance(nextRepasse.id)} disabled={processTransferMutation.isPending}>
+ <CheckCircle2 className="w-5 h-5" /> Concluir sem saldo
+ </Button>
+ )}
  </div>
  </div>
  </div>
@@ -882,7 +891,7 @@ export function RentalDetailView({
  <div className="text-[11px] text-muted-foreground font-medium">{filteredRepasses.length} de {repasses.length}</div>
  </div>
  <div className="flex flex-wrap items-center gap-2">
- {(['Todos', 'Pendente', 'Aprovado', 'Processado', 'Cancelado', 'A apurar'] as const).map((opt) => (
+ {(['Todos', 'Pendente', 'Aprovado', 'Processado', 'Sem saldo', 'Liquidado sem saldo', 'Cancelado', 'A apurar'] as const).map((opt) => (
  <button
  key={opt}
  onClick={() => setRepasseStatusFilter(opt)}
@@ -1053,6 +1062,9 @@ export function RentalDetailView({
  )}
  {perms.financeApproveTransfer && rep.action === 'process' && (
  <Button variant="ghost" size="sm" onClick={() => handleProcessRepasse(rep.id)} disabled={processTransferMutation.isPending} className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"><Banknote className="w-3 h-3" /> Processar</Button>
+ )}
+ {perms.financeApproveTransfer && rep.action === 'settle' && (
+ <Button variant="ghost" size="sm" onClick={() => handleSettleRepasseWithoutBalance(rep.id)} disabled={processTransferMutation.isPending} className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"><CheckCircle2 className="w-3 h-3" /> Concluir sem saldo</Button>
  )}
  </div>
  ) : rep.status === 'A apurar' ? (

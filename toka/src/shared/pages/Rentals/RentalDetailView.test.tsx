@@ -114,6 +114,7 @@ const buildProps = (overrides: Partial<RentalDetailViewProps> = {}): RentalDetai
     handleBulkApproveRepasses: vi.fn(),
     handleApproveRepasse: vi.fn(async () => true),
     handleProcessRepasse: vi.fn(),
+    handleSettleRepasseWithoutBalance: vi.fn(),
     ...overrides,
   };
 };
@@ -168,6 +169,33 @@ describe("RentalDetailView financial transfer actions", () => {
 
     expect(screen.queryByRole("button", { name: /Aprovar repasse|Aprovar$/i })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Selecionar repasse 2026-09")).toBeDisabled();
+  });
+
+  it("oferece conclusão sem saldo para repasse zerado e não pede comprovante", async () => {
+    const user = userEvent.setup();
+    const zero = repasse({ status: "Sem saldo", action: "settle", settlementReady: false, netRepasse: 0 });
+    const props = buildProps({ repasses: [zero], filteredRepasses: [zero], selectableTransferIds: [] });
+    renderView(props);
+
+    expect(screen.getAllByText("Sem saldo").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /Aprovar/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Processar/i })).not.toBeInTheDocument();
+
+    const actions = screen.getAllByRole("button", { name: /Concluir sem saldo/i });
+    expect(actions.length).toBeGreaterThan(0);
+    await user.click(actions[0]);
+    expect(props.handleSettleRepasseWithoutBalance).toHaveBeenCalledWith("transfer-1");
+  });
+
+  it("não oferece ação para repasse zerado já liquidado sem saldo", () => {
+    const settled = repasse({ status: "Liquidado sem saldo", action: null, settlementReady: false, netRepasse: 0 });
+    const props = buildProps({ repasses: [settled], filteredRepasses: [settled], selectableTransferIds: [] });
+    renderView(props);
+
+    expect(screen.getAllByText("Liquidado sem saldo").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /Concluir sem saldo/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Aprovar|Processar/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Revisar composição" })).not.toBeInTheDocument();
   });
 });
 
