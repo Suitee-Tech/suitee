@@ -153,6 +153,16 @@ func (s *SaleBillingPlanService) GetActiveDraft(ctx context.Context, tenantID, d
 	return s.draftRepo.GetActiveByDeal(ctx, tenantID, dealID)
 }
 
+// GetActiveDraftForService é a leitura usada pelas rotas internas
+// (pré-contrato): sem claims de JWT no contexto, o pool do app não enxerga o
+// draft e o plano configurado parecia ausente.
+func (s *SaleBillingPlanService) GetActiveDraftForService(ctx context.Context, tenantID, dealID string) (*sale_billing_plan_draft.Draft, error) {
+	if s.draftRepo == nil {
+		return nil, nil
+	}
+	return s.draftRepo.GetActiveByDealForService(ctx, tenantID, dealID)
+}
+
 // CreateFromDraft is called by the contract.signed SALE branch: it validates
 // the active draft against the frozen contract total, materializes the plan
 // plus manual receivable charges, then marks the draft consumed.

@@ -19,12 +19,20 @@ import (
 // endpoint de readiness (T-01).
 type readinessDraftRepo struct {
 	draft *sale_billing_plan_draft.Draft
+	// serviceReads conta as leituras feitas pelo caminho de serviço: a rota é
+	// interna, sem claims de JWT, e o pool do app não enxerga o draft.
+	serviceReads int
 }
 
 func (r *readinessDraftRepo) Upsert(ctx context.Context, d *sale_billing_plan_draft.Draft) error {
 	return nil
 }
-func (r *readinessDraftRepo) GetActiveByDeal(ctx context.Context, tenantID, dealID string) (*sale_billing_plan_draft.Draft, error) {
+func (r *readinessDraftRepo) GetActiveByDealForService(_ context.Context, _, _ string) (*sale_billing_plan_draft.Draft, error) {
+	r.serviceReads++
+	return r.draft, nil
+}
+
+func (r *readinessDraftRepo) GetActiveByDeal(_ context.Context, _, _ string) (*sale_billing_plan_draft.Draft, error) {
 	return r.draft, nil
 }
 func (r *readinessDraftRepo) MarkConsumed(ctx context.Context, tenantID, dealID string) error {
@@ -80,7 +88,8 @@ func TestSalePlanReadiness_ActiveDraftCarriesTotalAndMode(t *testing.T) {
 		InstallmentCount: 10,
 		FirstDueDate:     time.Now().Add(30 * 24 * time.Hour),
 	}
-	engine := readinessEngine(&readinessDraftRepo{draft: draft})
+	repo := &readinessDraftRepo{draft: draft}
+	engine := readinessEngine(repo)
 	w := readinessGet(engine, "/financial/internal/deals/deal-1/sale-plan-readiness")
 	if w.Code != http.StatusOK {
 		t.Fatalf("esperava 200, veio %d (corpo=%s)", w.Code, w.Body.String())
@@ -93,6 +102,12 @@ func TestSalePlanReadiness_ActiveDraftCarriesTotalAndMode(t *testing.T) {
 	}
 	if !body.Data.Active || body.Data.TotalAmountCents != 100000 || body.Data.Mode != string(sale_billing_plan.ModeInstallments) {
 		t.Fatalf("readiness divergente: %+v", body.Data)
+	}
+	// A leitura tem de sair pelo pool de serviço: sem claims de JWT, o pool do
+	// app não enxerga o draft e o plano configurado era reportado como ausente
+	// (o contrato de venda era recusado com 422).
+	if repo.serviceReads != 1 {
+		t.Fatalf("readiness não usou a leitura de serviço (%d leituras)", repo.serviceReads)
 	}
 }
 
