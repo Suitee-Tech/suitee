@@ -173,10 +173,40 @@ func (h *FiscalHandler) DownloadDimob(c *gin.Context) {
 	}
 
 	if len(warnings) > 0 {
-		c.Header("X-Dimob-Warnings", strings.Join(warnings, " | "))
+		c.Header("X-Dimob-Warnings", headerSafeText(strings.Join(warnings, " | ")))
 	}
 	c.Header("Content-Disposition", "attachment; filename=\""+filename+"\"")
 	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(content))
+}
+
+// headerSafeText deixa um texto seguro para virar cabeçalho HTTP: cabeçalho
+// não carrega acento (o toast do operador chegava com "locaÃ§Ã£o"), então os
+// acentos são transliterados e o que sobrar de fora do ASCII imprimível vira
+// espaço. O conteúdo do arquivo não passa por aqui — é só a mensagem.
+func headerSafeText(value string) string {
+	replacer := strings.NewReplacer(
+		"á", "a", "à", "a", "ã", "a", "â", "a", "ä", "a",
+		"Á", "A", "À", "A", "Ã", "A", "Â", "A", "Ä", "A",
+		"é", "e", "è", "e", "ê", "e", "ë", "e",
+		"É", "E", "È", "E", "Ê", "E", "Ë", "E",
+		"í", "i", "ì", "i", "î", "i", "ï", "i",
+		"Í", "I", "Ì", "I", "Î", "I", "Ï", "I",
+		"ó", "o", "ò", "o", "õ", "o", "ô", "o", "ö", "o",
+		"Ó", "O", "Ò", "O", "Õ", "O", "Ô", "O", "Ö", "O",
+		"ú", "u", "ù", "u", "û", "u", "ü", "u",
+		"Ú", "U", "Ù", "U", "Û", "U", "Ü", "U",
+		"ç", "c", "Ç", "C", "ñ", "n", "Ñ", "N",
+	)
+	clean := []rune(replacer.Replace(value))
+	out := make([]rune, 0, len(clean))
+	for _, r := range clean {
+		if r >= 0x20 && r <= 0x7E {
+			out = append(out, r)
+			continue
+		}
+		out = append(out, ' ')
+	}
+	return string(out)
 }
 
 // ── NFS-e ──
