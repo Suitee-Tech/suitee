@@ -63,6 +63,12 @@ type Settings struct {
 	DefaultCommissionPctSale  float64 `json:"default_commission_pct_sale"`
 	DefaultCurrency           string  `json:"default_currency"`
 	PayoutProofRequired       bool    `json:"payout_proof_required"`
+	// Alíquotas padrão das retenções sobre comissão de corretor. 0 = não retém
+	// (o operador liga quando a imobiliária passou a reter). INSS de autônomo é
+	// tipicamente 20%; o ISS varia por município (2% a 5%) — por isso é campo, e
+	// não constante.
+	DefaultINSSPct float64 `json:"default_inss_pct"`
+	DefaultISSPct  float64 `json:"default_iss_pct"`
 	// AdminFeePct é o % do aluguel bruto retido pela imobiliária como
 	// taxa de administração antes do repasse ao proprietário.
 	// Consumido pelo TransferChargeHook.EnsureMonthlyForChargePaid
@@ -107,6 +113,13 @@ func (s *Settings) Validate() error {
 	}
 	if s.DefaultMonthlyInterestPct < 0 || s.DefaultMonthlyInterestPct > 100 {
 		return errors.New("default_monthly_interest_pct must be between 0 and 100")
+	}
+	// Alíquotas de retenção: 0 desliga; acima de 100 não existe tributo.
+	if s.DefaultINSSPct < 0 || s.DefaultINSSPct > 100 {
+		return errors.New("default_inss_pct must be between 0 and 100")
+	}
+	if s.DefaultISSPct < 0 || s.DefaultISSPct > 100 {
+		return errors.New("default_iss_pct must be between 0 and 100")
 	}
 	if s.DefaultDueDay < 1 || s.DefaultDueDay > 28 {
 		// Limite 1-28 cobre o mês mais curto (fevereiro), evitando

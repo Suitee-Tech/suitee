@@ -1,6 +1,7 @@
 package commission
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -101,5 +102,44 @@ func TestReopen_OnlyCancelledCommissionComesBack(t *testing.T) {
 	approved := &Commission{ID: "c3", Status: StatusApproved}
 	if err := approved.Reopen("operator-1", ""); err == nil {
 		t.Error("comissão APROVADA foi reaberta — só CANCELADA reabre")
+	}
+}
+
+// Lançamento por alíquota (INSS de autônomo ~20%, ISS municipal 2%–5%): a
+// alíquota, a base e o valor precisam contar a MESMA história — o valor é o que
+// sai do líquido do corretor e o que vira obrigação a recolher, então uma
+// divergência entre eles iria direto para o pagamento.
+func TestAddDeduction_ValidatesRateBaseAndAmount(t *testing.T) {
+	newCommission := func() *Commission {
+		return &Commission{ID: "c1", TenantID: "tenant-1", Status: StatusPending, GrossAmount: 28800}
+	}
+	// INSS 20% de R$ 28.800 = R$ 5.760.
+	ok := newCommission()
+	if err := ok.AddDeduction(Deduction{ID: "d1", Kind: DeductionINSS, Amount: 5760, RatePct: 20, BaseCents: 2880000}); err != nil {
+		t.Fatalf("lançamento por alíquota coerente foi recusado: %v", err)
+	}
+	// Tolerância de 1 centavo cobre arredondamento do cliente (ISS 2,5% de R$ 1.234,57).
+	rounding := newCommission()
+	if err := rounding.AddDeduction(Deduction{ID: "d2", Kind: DeductionISS, Amount: 30.86, RatePct: 2.5, BaseCents: 123457}); err != nil {
+		t.Fatalf("arredondamento de 1 centavo foi recusado: %v", err)
+	}
+
+	// Valor que não corresponde à alíquota é recusado (R$ 100 "com 20%").
+	mismatch := newCommission()
+	err := mismatch.AddDeduction(Deduction{ID: "d3", Kind: DeductionINSS, Amount: 100, RatePct: 20, BaseCents: 2880000})
+	if !errors.Is(err, ErrInvalidDeductionRate) {
+		t.Errorf("valor divergente da alíquota: err=%v, want ErrInvalidDeductionRate", err)
+	}
+	// Alíquota sem base.
+	if err := newCommission().AddDeduction(Deduction{ID: "d4", Kind: DeductionISS, Amount: 10, RatePct: 5}); !errors.Is(err, ErrInvalidDeductionRate) {
+		t.Errorf("alíquota sem base: err=%v, want ErrInvalidDeductionRate", err)
+	}
+	// Alíquota fora de 0–100.
+	if err := newCommission().AddDeduction(Deduction{ID: "d5", Kind: DeductionISS, Amount: 10, RatePct: 150, BaseCents: 1000}); !errors.Is(err, ErrInvalidDeductionRate) {
+		t.Errorf("alíquota > 100: err=%v, want ErrInvalidDeductionRate", err)
+	}
+	// Valor fixo (sem alíquota) segue valendo — o fluxo legado não muda.
+	if err := newCommission().AddDeduction(Deduction{ID: "d6", Kind: DeductionOutros, Amount: 50}); err != nil {
+		t.Errorf("lançamento por valor fixo foi recusado: %v", err)
 	}
 }

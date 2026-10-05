@@ -814,7 +814,8 @@ func taxObligationCompetence(d commission.Deduction) string {
 }
 
 func sameDeductionData(left, right commission.Deduction) bool {
-	return left.Kind == right.Kind && left.Description == right.Description && left.Amount == right.Amount
+	return left.Kind == right.Kind && left.Description == right.Description &&
+		left.Amount == right.Amount && left.RatePct == right.RatePct && left.BaseCents == right.BaseCents
 }
 
 func (s *CommissionService) persistDeductionChange(ctx context.Context, c *commission.Commission) error {
