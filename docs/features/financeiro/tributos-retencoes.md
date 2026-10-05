@@ -55,10 +55,10 @@ recolhimento e o valor ficava esquecido na conta contábil.
 
 | Método | Rota | Permissão |
 |---|---|---|
-| GET | `/api/v1/financial/tax-obligations` | `finance:read` |
-| GET | `/api/v1/financial/tax-obligations/:id` | `finance:read` |
-| POST | `/api/v1/financial/tax-obligations/:id/settle` | `finance:write` |
-| POST | `/api/v1/financial/tax-obligations/recompute` | `finance:write` |
+| GET | `/api/v1/tax-obligations` | `finance:read` |
+| GET | `/api/v1/tax-obligations/:id` | `finance:read` |
+| POST | `/api/v1/tax-obligations/:id/settle` | `finance:write` |
+| POST | `/api/v1/tax-obligations/recompute` | `finance:write` |
 
 Filtros da listagem: `status`, `kind`, `competence` (AAAA-MM), `overdue=true`,
 `due_before=AAAA-MM-DD`, `limit`, `offset`. O `meta.totals` vem calculado no
