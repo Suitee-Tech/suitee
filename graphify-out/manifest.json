@@ -7695,8 +7695,8 @@
     "semantic_hash": "04cede5bad8bd71f070f11e411f22fda"
   },
   "toka/src/shared/contracts/types.ts": {
-    "mtime": 1788997978.14995,
-    "ast_hash": "ba34f29ef1e5151c823f5ff527efc97b",
+    "mtime": 1791212035.5194788,
+    "ast_hash": "6fb840167bdaa6c0afc7235067f492b2",
     "semantic_hash": ""
   },
   "toka/src/shared/data.ts": {
@@ -7925,8 +7925,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ContractDetails.tsx": {
-    "mtime": 1790465436.243517,
-    "ast_hash": "2d2b453abb4fb3e223cbfc4560d06188",
+    "mtime": 1791212035.5197191,
+    "ast_hash": "055a3f3c144353e6b7706d114763c146",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ContractTemplates.tsx": {
@@ -7935,9 +7935,9 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Contracts.tsx": {
-    "mtime": 1780328637.6378815,
-    "ast_hash": "2a928094bc54bde211924026bbacbc59",
-    "semantic_hash": "2a928094bc54bde211924026bbacbc59"
+    "mtime": 1791212035.5205653,
+    "ast_hash": "38c7ebbce3dcc781fdba08da45f9db1e",
+    "semantic_hash": ""
   },
   "toka/src/shared/pages/Documents.tsx": {
     "mtime": 1790425764.1409187,
@@ -10185,8 +10185,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Rentals/RentalListView.tsx": {
-    "mtime": 1788749675.5162284,
-    "ast_hash": "68c53c76289e27368df2b50753a91bcc",
+    "mtime": 1791212035.5207865,
+    "ast_hash": "07141cc0c2d42eb7062311de5e0c89f8",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Rentals/RentalSettingsPanel.tsx": {
@@ -12450,13 +12450,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/signature/ContractSignaturePanel.test.tsx": {
-    "mtime": 1789402807.1693926,
-    "ast_hash": "677328532e9747b5e038c8b9444adf97",
+    "mtime": 1791212035.5191102,
+    "ast_hash": "7f6f730bb6be55413cde5e9cc3179d54",
     "semantic_hash": ""
   },
   "toka/src/shared/components/signature/ContractSignaturePanel.tsx": {
-    "mtime": 1789402816.6796963,
-    "ast_hash": "693a4a094eb5e7226aa8d87df8e8a767",
+    "mtime": 1791212035.519307,
+    "ast_hash": "ea7cbc6c187c83f3032b4fe5e42dfc66",
     "semantic_hash": ""
   },
   "toka/src/shared/hooks/useContractVariableData.ts": {
@@ -14305,8 +14305,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/admin/adminRouteRegistry.p2.test.tsx": {
-    "mtime": 1789841881.9788015,
-    "ast_hash": "4b7b1a30d90e3d23e73711cb13371d86",
+    "mtime": 1791212051.2367828,
+    "ast_hash": "29dc42360464b51b82d90b4c1b5c61f3",
     "semantic_hash": ""
   },
   "docs/reviews/evidence/p2/M11-M19-M20-limiar-e-rotas.md": {
@@ -17137,6 +17137,16 @@
   "toca-signature/internal/service/envelope_cancel_test.go": {
     "mtime": 1791210208.4372337,
     "ast_hash": "a8f0cdbc0947b798800fba37a491a969",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/signature/signingProgress.test.ts": {
+    "mtime": 1791212035.5478346,
+    "ast_hash": "b52e6005fb40489df93c69e45d49dd37",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/signature/signingProgress.ts": {
+    "mtime": 1791212035.548013,
+    "ast_hash": "35a101d80ec013956d0a7dbbc7793a17",
     "semantic_hash": ""
   }
 }
