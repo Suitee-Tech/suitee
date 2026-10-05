@@ -427,6 +427,37 @@ func (c *Commission) Cancel(reason string) error {
 	return nil
 }
 
+// Reopen devolve uma comissão CANCELADA ao estado PENDING para que a obrigação
+// possa ser lançada de novo.
+//
+// Nasceu do fluxo de regeração da ordem de pagamento: cancelar a ordem cancela
+// a comissão vinculada (cascade), e sem este caminho a obrigação ficava morta —
+// o operador não tinha como corrigir e relançar o repasse. A comissão paga
+// continua exigindo estorno (`Reverse`), não reabertura: dinheiro que já saiu
+// não volta a ser uma obrigação pendente por um clique.
+func (c *Commission) Reopen(actor, reason string) error {
+	if c.Status == StatusPaid {
+		return errors.New("cannot reopen a PAID commission; estorno required")
+	}
+	if c.Status == StatusPending {
+		return nil
+	}
+	if c.Status != StatusCancelled {
+		return errors.New("only CANCELLED commissions can be reopened")
+	}
+	now := time.Now()
+	c.Status = StatusPending
+	c.CancelledAt = nil
+	c.UpdatedAt = now
+	if reason != "" {
+		c.Note = reason
+	}
+	if actor != "" {
+		c.RequestedBy = actor
+	}
+	return nil
+}
+
 // Reverse transita de PAID ou APPROVED para REVERSED, armazenando o motivo
 // da reversão. Este é o caminho correto para estornos — comissões que já
 // foram pagas ou aprovadas e precisam ser revertidas contabilmente.

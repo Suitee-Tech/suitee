@@ -586,6 +586,55 @@ func (s *CommissionService) Cancel(ctx context.Context, tenantID, id, reason str
 	})
 }
 
+// ReopenFromPayout é o inverso do CancelFromPayout: devolve a comissão
+// cancelada ao estado PENDING e reabre o lançamento contábil vinculado, para a
+// obrigação poder ser lançada de novo numa ordem regerada.
+//
+// Os dois lados andam juntos na mesma transação (comissão + lançamento): uma
+// comissão viva com lançamento cancelado é exatamente a inconsistência que o
+// cancelamento criou — reabrir só um lado deixaria o razão mentindo.
+func (s *CommissionService) ReopenFromPayout(ctx context.Context, tenantID, id, payoutOrderID, actor, reason string) (*commission.Commission, error) {
+	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
+		return s.reopen(txCtx, tenantID, id, payoutOrderID, actor, reason)
+	})
+}
+
+func (s *CommissionService) reopen(ctx context.Context, tenantID, id, payoutOrderID, actor, reason string) (*commission.Commission, error) {
+	c, err := s.lifecycleCommission(ctx, tenantID, id, payoutOrderID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.requireLinkedLedgerLifecycle(ctx, c); err != nil {
+		return nil, err
+	}
+	prev := c.Status
+	expectedUpdatedAt := c.UpdatedAt
+	if err := c.Reopen(actor, reason); err != nil {
+		return nil, err
+	}
+	if payoutOrderID != "" {
+		c.PayoutOrderID = payoutOrderID
+	}
+	if c.Status != prev {
+		if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
+			return nil, err
+		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "reopen",
+			EntityType: "Commission",
+			EntityID:   c.ID,
+			Before:     map[string]any{"status": prev},
+			After:      map[string]any{"status": c.Status, "reason": reason, "payout_order_id": payoutOrderID},
+		})
+	}
+	if c.LedgerTransactionID != "" {
+		if _, err := s.manualTransactionService.reopenFromCommission(ctx, c); err != nil {
+			return nil, fmt.Errorf("reopen linked transaction %s: %w", c.LedgerTransactionID, err)
+		}
+	}
+	return c, nil
+}
+
 func (s *CommissionService) CancelFromPayout(ctx context.Context, tenantID, id, payoutOrderID, reason string) (*commission.Commission, error) {
 	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
 		return s.cancel(txCtx, tenantID, id, payoutOrderID, reason)

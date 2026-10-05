@@ -1,6 +1,9 @@
 package commission
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestRule_Validate(t *testing.T) {
 	tests := []struct {
@@ -65,5 +68,38 @@ func TestPercentageFor_UnknownRoleReturnsZero(t *testing.T) {
 	got := PercentageFor(nil, Role("ghost"))
 	if got != 0 {
 		t.Errorf("expected 0 for unknown role, got %v", got)
+	}
+}
+
+// A reabertura existe para o relançamento depois de cancelar a ordem de
+// pagamento: a comissão cancelada volta a PENDING (com o carimbo do
+// cancelamento limpo) e uma comissão PAGA continua exigindo estorno.
+func TestReopen_OnlyCancelledCommissionComesBack(t *testing.T) {
+	cancelledAt := time.Now()
+	c := &Commission{ID: "c1", Status: StatusCancelled, CancelledAt: &cancelledAt}
+	if err := c.Reopen("operator-1", "reaberta para relançamento"); err != nil {
+		t.Fatalf("Reopen: %v", err)
+	}
+	if c.Status != StatusPending {
+		t.Errorf("status = %s, want PENDING", c.Status)
+	}
+	if c.CancelledAt != nil {
+		t.Errorf("cancelled_at = %v, want nil", c.CancelledAt)
+	}
+	if c.Note != "reaberta para relançamento" || c.RequestedBy != "operator-1" {
+		t.Errorf("trilha da reabertura incompleta: note=%q requested_by=%q", c.Note, c.RequestedBy)
+	}
+	// idempotente
+	if err := c.Reopen("operator-1", "de novo"); err != nil || c.Status != StatusPending {
+		t.Errorf("Reopen repetido: err=%v status=%s", err, c.Status)
+	}
+
+	paid := &Commission{ID: "c2", Status: StatusPaid}
+	if err := paid.Reopen("operator-1", ""); err == nil {
+		t.Error("comissão PAGA foi reaberta: dinheiro que saiu exige estorno")
+	}
+	approved := &Commission{ID: "c3", Status: StatusApproved}
+	if err := approved.Reopen("operator-1", ""); err == nil {
+		t.Error("comissão APROVADA foi reaberta — só CANCELADA reabre")
 	}
 }

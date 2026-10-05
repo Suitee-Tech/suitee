@@ -330,6 +330,26 @@ func (t *Transaction) MarkCancelled() error {
 	return nil
 }
 
+// Reopen devolve um lançamento CANCELADO ao estado PENDING, espelho do
+// MarkCancelled. Existe para o relançamento de uma obrigação cuja ordem de
+// pagamento foi cancelada e regerada: a comissão volta a PENDING e o
+// lançamento que a representa precisa voltar junto, senão o razão fica com uma
+// obrigação viva sem lastro contábil (ou com um cancelamento órfão).
+//
+// Um lançamento PAGO não reabre: estorno é o caminho (`Reverse`).
+func (t *Transaction) Reopen() error {
+	status := CanonicalStatus(t.Status)
+	if status == StatusPending {
+		return nil
+	}
+	if status != StatusCancelled {
+		return fmt.Errorf("%w: only CANCELLED transactions can be reopened (current: %s)", ErrInvalidStatusTransition, t.Status)
+	}
+	t.Status = StatusPending
+	t.UpdatedAt = time.Now()
+	return nil
+}
+
 // Reverse creates a new Transaction that negates this one (estorno). The
 // caller must persist the returned transaction via the repository.
 func (t *Transaction) Reverse(reason string, reversedID string) (*Transaction, error) {
