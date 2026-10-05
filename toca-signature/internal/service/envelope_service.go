@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -30,6 +31,13 @@ import (
 var (
 	ErrEnvelopeNotFound = errors.New("envelope not found")
 	ErrSignerNotFound   = errors.New("signer not found")
+	// ErrCancelProviderFailed indica que o provedor não aceitou o
+	// cancelamento. O envelope NÃO é marcado como cancelado localmente: com o
+	// link de assinatura vivo no provedor, dizer "cancelado" na tela seria
+	// mentira — e é exatamente o que acontecia antes desta correção. O handler
+	// traduz para 502 com o motivo, para o operador tentar de novo ou cancelar
+	// no painel do provedor.
+	ErrCancelProviderFailed = errors.New("cancelamento não aceito pelo provedor de assinatura")
 )
 
 // recordEnvelopeAudit emite um evento de ciclo de vida do envelope na
@@ -117,6 +125,7 @@ func (s *EnvelopeService) saveEnvelopeAndPublish(ctx context.Context, env *envel
 // background (varredura) roda sem JWT e por isso precisa da transação do pool
 // service-role — a de app não enxerga nem atualiza a linha sob RLS.
 func (s *EnvelopeService) saveEnvelopeAndPublishScoped(ctx context.Context, scope reconcileScope, env *envelope.SignatureEnvelope, evts ...events.Event) error {
+	stampTerminalEventPublished(env, evts)
 	if s.db != nil {
 		if rb, ok := s.eventBus.(*events.RabbitMQEventBus); ok && rb != nil {
 			if scope == reconcileServiceScope {
@@ -163,6 +172,37 @@ func (s *EnvelopeService) updateAndEnqueue(ctx context.Context, tx *sqlx.Tx, rb 
 		}
 	}
 	return nil
+}
+
+// terminalEventNames são os eventos que encerram a vida do envelope do ponto de
+// vista do toca-deal. Depois de qualquer um deles o contrato sai de
+// PENDING_SIGNATURE (volta a rascunho na recusa/cancelamento/expiração, ou
+// vira assinado na conclusão) — por isso a publicação precisa ser registrada no
+// envelope: é esse carimbo que diz se ainda falta avisar o outro lado.
+var terminalEventNames = map[string]bool{
+	"signature.refused":           true,
+	"signature.expired":           true,
+	"signature.envelope_finished": true,
+}
+
+// stampTerminalEventPublished carimba o envelope quando o lote de eventos
+// inclui um desfecho. Chamado por TODOS os caminhos que gravam + publicam
+// (webhook, reconciliação, cancelamento do operador) para que nenhum deles
+// deixe o toca-deal sem a notícia e para que a varredura saiba quando o assunto
+// está encerrado.
+func stampTerminalEventPublished(env *envelope.SignatureEnvelope, evts []events.Event) {
+	if env == nil {
+		return
+	}
+	for _, evt := range evts {
+		if evt == nil {
+			continue
+		}
+		if terminalEventNames[evt.Name()] {
+			env.MarkTerminalEventPublished(time.Now())
+			return
+		}
+	}
 }
 
 func NewEnvelopeService(
@@ -985,9 +1025,14 @@ func (s *EnvelopeService) reconcile(ctx context.Context, tenantID, envelopeID st
 		}
 		recordEnvelopeAudit(ctx, "signature.envelope_reconciled", env, map[string]any{"source": "reconcile", "remote_status": remoteStatus})
 	case "canceled":
-		if env.Status == envelope.StatusCanceled {
+		if env.Status == envelope.StatusCanceled && env.TerminalEventAnnounced() {
 			return env, nil
 		}
+		// Local já cancelado sem o desfecho anunciado: o toca-deal nunca soube
+		// e o contrato segue travado em PENDING_SIGNATURE. Não é "já alinhado"
+		// — é o estado preso que o carimbo existe para detectar (incidente de
+		// 2026-10-05: operador cancelou, o cancelamento no provedor falhou, o
+		// envelope ficou CANCELED local e o contrato sem botão de reenviar).
 		env.MarkCanceled()
 		evt := s.buildRefusedReconcile(env, "envelope canceled (reconciled)", now, deliveryID)
 		if err := s.saveEnvelopeAndPublishScoped(ctx, scope, env, evt); err != nil {
@@ -1230,7 +1275,25 @@ func (s *EnvelopeService) buildEnvelopeStartedReconcile(env *envelope.SignatureE
 	}
 }
 
-// Cancel terminates an envelope on Clicksign and locally.
+// Cancel encerra o envelope no provedor e libera o contrato no toca-deal.
+//
+// Três coisas precisam acontecer juntas, e antes desta correção nenhuma
+// acontecia de verdade:
+//
+//  1. cancelar NO PROVEDOR — feito por documento (ver clicksign.CancelEnvelope:
+//     a v3 recusa `status=canceled` no envelope). Sem isso o link de assinatura
+//     continua válido e alguém pode assinar um documento que o operador já deu
+//     por cancelado. Falha aqui SOBE: o operador precisa saber que o link
+//     segue vivo (antes a falha era engolida em last_error, o envelope ficava
+//     CANCELED local e a tela dizia "cancelado").
+//  2. liberar o CONTRATO — o envelope ser CANCELED do nosso lado não muda nada
+//     no toca-deal, que continua com o contrato em PENDING_SIGNATURE e travado
+//     para reenvio. Publicamos o mesmo `signature.refused` que o webhook
+//     `cancel` publica (SignerID vazio), que é o caminho que devolve o
+//     contrato para rascunho.
+//  3. ser idempotente — se o envelope já está cancelado e o desfecho JÁ foi
+//     anunciado, repetir a chamada não republica nada; se está cancelado e o
+//     anúncio nunca saiu (o caso que prende o contrato), ele sai agora.
 func (s *EnvelopeService) Cancel(ctx context.Context, tenantID, envelopeID string) (*envelope.SignatureEnvelope, error) {
 	env, err := s.repo.GetByID(ctx, tenantID, envelopeID)
 	if err != nil {
@@ -1239,19 +1302,58 @@ func (s *EnvelopeService) Cancel(ctx context.Context, tenantID, envelopeID strin
 	if env == nil {
 		return nil, errors.New("envelope not found")
 	}
+	// Uma vez só: o caminho de escrita depende de haver tenant no contexto
+	// (requisição do operador) ou não (worker/chamada de serviço).
+	scope := s.writeScopeFor(ctx)
 	if env.ExternalEnvelopeID != "" {
 		if err := s.clicksign.CancelEnvelope(ctx, tenantID, env.ExternalEnvelopeID); err != nil {
-			// Local-only cancel still has value (operator wants to retry);
-			// log via last_error and continue.
 			env.LastError = fmt.Sprintf("cancel on clicksign failed: %v", err)
+			// Persistir o motivo para o operador ver na tela do envelope; o
+			// status local NÃO muda — dizer "cancelado" com o link vivo é o
+			// defeito que esta correção elimina.
+			if updateErr := s.saveEnvelopeAndPublishScoped(ctx, scope, env); updateErr != nil {
+				log.Printf("cancel: persist last_error for envelope %s: %v", env.ID, updateErr)
+			}
+			return nil, fmt.Errorf("%w: cancel on clicksign failed: %v", ErrCancelProviderFailed, err)
 		}
 	}
+	env.LastError = ""
+	wasCanceled := env.Status == envelope.StatusCanceled
 	env.MarkCanceled()
-	if err := s.repo.Update(ctx, env); err != nil {
+
+	if env.TerminalEventAnnounced() {
+		// Já cancelado e já anunciado: nada a publicar, mas o estado local
+		// segue consistente.
+		if err := s.saveEnvelopeAndPublishScoped(ctx, scope, env); err != nil {
+			return nil, err
+		}
+		recordEnvelopeAudit(ctx, "signature.envelope_canceled", env, map[string]any{"source": "operator", "already_announced": true})
+		return env, nil
+	}
+
+	now := s.now()
+	evt := s.buildRefusedReconcile(env, "cancelado pelo operador", now, "operator-cancel:"+env.ID)
+	if err := s.saveEnvelopeAndPublishScoped(ctx, scope, env, evt); err != nil {
 		return nil, err
 	}
-	recordEnvelopeAudit(ctx, "signature.envelope_canceled", env, map[string]any{"source": "operator"})
+	recordEnvelopeAudit(ctx, "signature.envelope_canceled", env, map[string]any{
+		"source":           "operator",
+		"already_canceled": wasCanceled,
+	})
 	return env, nil
+}
+
+// writeScopeFor escolhe a credencial de banco do caminho de escrita: com tenant
+// no contexto (requisição de usuário) o pool de app basta e a RLS filtra; sem
+// tenant (worker, varredura, chamada interna de serviço) a linha é invisível
+// para o pool de app e a escrita tem de ir pelo pool service-role. Errar essa
+// escolha é o defeito recorrente desta base: o UPDATE afeta zero linhas e o
+// caller recebe "envelope não encontrado" com a linha existindo.
+func (s *EnvelopeService) writeScopeFor(ctx context.Context) reconcileScope {
+	if tenantID, err := pkgcontext.GetTenantID(ctx); err == nil && strings.TrimSpace(tenantID) != "" {
+		return reconcileTenantScope
+	}
+	return reconcileServiceScope
 }
 
 // helpers -------------------------------------------------------------------

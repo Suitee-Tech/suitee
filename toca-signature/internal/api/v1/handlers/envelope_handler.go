@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
@@ -150,6 +151,13 @@ func (h *EnvelopeHandler) Cancel(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, service.ErrEnvelopeNotFound) {
 			response.NotFound(c, err.Error())
+			return
+		}
+		if errors.Is(err, service.ErrCancelProviderFailed) {
+			// 502 (e não 500): o nosso lado está saudável, quem recusou foi o
+			// provedor. A mensagem precisa chegar ao operador — é ela que diz
+			// que o link de assinatura continua válido.
+			response.Error(c, http.StatusBadGateway, err.Error())
 			return
 		}
 		response.InternalError(c, err)

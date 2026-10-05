@@ -48,6 +48,19 @@ Fonte: `toca-signature/internal/api/v1/routes/routes.go`.
 - Clicksign:
   - Client HTTP para `/api/v3/*` e webhook para eventos de assinatura.
   - O webhook aplica allowlist de IP e valida `Content-Hmac`.
+  - **Cancelamento**: a v3 não cancela o envelope (`PATCH /envelopes/{id}` aceita
+    só `draft|running`; `DELETE` só vale para rascunho). Cancela-se **por
+    documento** — `PATCH /envelopes/{id}/documents/{doc}` com
+    `{"status":"canceled"}` — e é isso que leva o envelope a `canceled` e
+    invalida o link (`CancelEnvelope` em `internal/clicksign/client.go`).
+  - As notificações de assinatura são disparadas por
+    `POST /envelopes/{id}/notifications` depois da ativação; com grupos de
+    ordem, a Clicksign notifica só o grupo da vez (o grupo seguinte entra
+    quando o anterior conclui).
+  - O webhook é chamador de sistema (sem JWT): a escrita do envelope vai pelo
+    pool de serviço e o contexto recebe o `tenant_id` resolvido da própria
+    linha — sem isso a RLS esconde a linha e o webhook morre em "envelope not
+    found" sem publicar nada (incidente 14 da revisão de permissões).
 
 ## Dados
 
