@@ -252,8 +252,8 @@ func checkRecord(report *ValidationReport, line int, kind, value string) {
 		if uf := strings.TrimSpace(slice(235, 2)); len(uf) != 2 {
 			c.add("UF do contribuinte", 235, 2, true, "UF ausente ou inválida (%q)", slice(235, 2))
 		}
-		if strings.TrimSpace(slice(237, 4)) == "" {
-			c.add("Codigo do municipio do contribuinte", 237, 4, true, "em branco — o programa usa o código do município da tabela dele (Anexo A das instruções de importação)")
+		if isBlankCode(slice(237, 4)) {
+			c.add("Codigo do municipio do contribuinte", 237, 4, true, "em branco/zerado — o programa usa o código do município da tabela dele (Anexo A das instruções de importação)")
 		}
 
 	case "R02":
@@ -293,8 +293,8 @@ func checkRecord(report *ValidationReport, line int, kind, value string) {
 		if cep := digitsOnly(slice(754, 8)); len(cep) != 8 {
 			c.add("CEP", 754, 8, false, "deve ter 8 dígitos, veio %q", slice(754, 8))
 		}
-		if strings.TrimSpace(slice(762, 4)) == "" {
-			c.add("Codigo do municipio do imovel", 762, 4, true, "em branco — o programa usa o código do município da tabela dele (Anexo A das instruções de importação)")
+		if isBlankCode(slice(762, 4)) {
+			c.add("Codigo do municipio do imovel", 762, 4, true, "em branco/zerado — o programa usa o código do município da tabela dele (Anexo A das instruções de importação)")
 		}
 		if uf := strings.TrimSpace(slice(786, 2)); len(uf) != 2 {
 			c.add("UF do imovel", 786, 2, true, "UF ausente ou inválida (%q)", slice(786, 2))
@@ -370,6 +370,13 @@ func checkDocument(c issueCollector, value, field string, start, width int) {
 	default:
 		c.add(field, start, width, false, "documento %q não é CPF (11) nem CNPJ (14)", value)
 	}
+}
+
+// isBlankCode informa se um campo de código está preenchido com brancos ou com
+// zeros — as duas formas que o gerador usa quando o dado não existe.
+func isBlankCode(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	return trimmed == "" || trimmed == strings.Repeat("0", len(trimmed))
 }
 
 func digitsOnly(value string) string {
