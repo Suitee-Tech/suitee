@@ -173,4 +173,58 @@ describe("ContractSignaturePanel", () => {
     );
     expect(screen.getByText(/Documento assinado disponível/)).toBeInTheDocument();
   });
+  // O estado que faltava: o contrato está em PARTIALLY_SIGNED (o primeiro
+  // signatário já assinou) e o restante ainda não. A tela precisa dizer QUEM
+  // assinou, quantos faltam e — com ordem de assinatura — quem ainda nem foi
+  // convidado, porque o provedor só convida o grupo da vez.
+  it("mostra o progresso e quem ainda espera a vez no estado parcial", () => {
+    const envelope = envelopeWith(
+      [
+        { signer_id: "s1", name: "Lana del Rey", email: "lana@example.com", role: "sign", auth: [], status: "SIGNED", group: 1 },
+        { signer_id: "s3", name: "Ana Compradora", email: "ana@example.com", role: "sign", auth: [], status: "PENDING", group: 1 },
+        { signer_id: "s2", name: "Gino Locador", email: "gino@example.com", role: "sign", auth: [], status: "PENDING", group: 2 },
+      ],
+      { status: "PARTIALLY_SIGNED" },
+    );
+    const contract = baseContract({
+      status: ContractStatus.PARTIALLY_SIGNED,
+      signatories: [
+        { id: "s1", name: "Lana del Rey", email: "lana@example.com", role: "locatario", group: 1, signed_at: "2026-10-05T13:10:00Z" },
+        { id: "s3", name: "Ana Compradora", email: "ana@example.com", role: "locatario", group: 1 },
+        { id: "s2", name: "Gino Locador", email: "gino@example.com", role: "locador", group: 2 },
+      ],
+    });
+    renderPanel(contract, envelope);
+
+    // Selo do envelope com o status parcial e o progresso ao lado (o mesmo
+    // número aparece no selo e na linha de progresso — os dois são a leitura que
+    // o operador procura).
+    expect(screen.getByText(/Parcialmente assinado/)).toBeInTheDocument();
+    expect(screen.getAllByText(/1 de 3 assinou/).length).toBeGreaterThan(0);
+    // Grupo da vez destacado.
+    expect(screen.getAllByText(/Grupo 1/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/em andamento/)).toBeInTheDocument();
+    // Quem espera a vez é identificado como tal, e não como "aguardando
+    // assinatura" (que sugere pedido já enviado).
+    expect(screen.getAllByText(/Aguardando o Grupo 1/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/aguardando/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Só é notificado quando o Grupo 1 concluir/)).toBeInTheDocument();
+  });
+
+  // Sem ordem de assinatura não existe "esperando a vez": todos foram
+  // convidados juntos e o rótulo genérico é o correto.
+  it("sem grupos, o parcial não inventa espera pela vez", () => {
+    const envelope = envelopeWith(
+      [
+        { signer_id: "s1", name: "Lana del Rey", email: "lana@example.com", role: "sign", auth: [], status: "SIGNED" },
+        { signer_id: "s2", name: "Gino Locador", email: "gino@example.com", role: "sign", auth: [], status: "PENDING" },
+      ],
+      { status: "PARTIALLY_SIGNED" },
+    );
+    renderPanel(baseContract({ status: ContractStatus.PARTIALLY_SIGNED }), envelope);
+
+    expect(screen.getAllByText(/1 de 2 assinou/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Aguardando o Grupo/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Assinatura sequencial/)).not.toBeInTheDocument();
+  });
 });
