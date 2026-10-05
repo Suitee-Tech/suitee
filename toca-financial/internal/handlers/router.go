@@ -613,6 +613,10 @@ func SetupRouter(
 		payoutOrders.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), payoutOrderHandler.Approve)
 		payoutOrders.POST("/:id/mark-paid", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), payoutOrderHandler.MarkPaid)
 		payoutOrders.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), payoutOrderHandler.Cancel)
+		// Cancelar sem caminho de volta obrigava o operador a recriar a
+		// obrigação por fora do sistema. Regerar recria a ordem a partir da
+		// cancelada e reabre a comissão/lançamento vinculados.
+		payoutOrders.POST("/:id/regenerate", auth.RequirePermission(permissionProvider, "finance:write"), payoutOrderHandler.Regenerate)
 		payoutOrders.POST("/group", auth.RequirePermission(permissionProvider, "finance:write"), payoutOrderHandler.Group)
 		// Admin-only "recompute splits" hook — used when commission rules
 		// were corrected after the charge cleared.
