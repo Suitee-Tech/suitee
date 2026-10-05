@@ -41,6 +41,10 @@ func RegisterFinancial(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/withdrawals/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/managed-bills", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/managed-bills/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	// Tributos retidos a recolher (IRRF/INSS/ISS retidos da comissão do corretor):
+	// lista com totais, detalhe, baixa com comprovante e recomputação.
+	r.Any("/api/v1/tax-obligations", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/tax-obligations/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/reports", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/reports/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/platform-subscription", pxy.ReverseProxy(cfg.FinancialServiceURL))

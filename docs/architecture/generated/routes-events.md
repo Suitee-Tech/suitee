@@ -3,7 +3,7 @@
 > Gerado por `node scripts/docs/check-docs.mjs --write`. Não editar manualmente.
 > Os paths são os literais registrados no arquivo; prefixos de grupos Gin devem ser lidos no router indicado.
 
-- Rotas declaradas: **649**
+- Rotas declaradas: **651**
 - Publishers/subscribers declarados: **150**
 
 ## Rotas HTTP
@@ -288,8 +288,8 @@
 | ANY | `/api/v1/client-portal/*path` | [gateway/internal/handlers/deal.go:51](../../../gateway/internal/handlers/deal.go#L51) |
 | ANY | `/api/v1/collections` | [gateway/internal/handlers/financial.go:26](../../../gateway/internal/handlers/financial.go#L26) |
 | ANY | `/api/v1/collections/*path` | [gateway/internal/handlers/financial.go:27](../../../gateway/internal/handlers/financial.go#L27) |
-| ANY | `/api/v1/commission-rules` | [gateway/internal/handlers/financial.go:50](../../../gateway/internal/handlers/financial.go#L50) |
-| ANY | `/api/v1/commission-rules/*path` | [gateway/internal/handlers/financial.go:51](../../../gateway/internal/handlers/financial.go#L51) |
+| ANY | `/api/v1/commission-rules` | [gateway/internal/handlers/financial.go:54](../../../gateway/internal/handlers/financial.go#L54) |
+| ANY | `/api/v1/commission-rules/*path` | [gateway/internal/handlers/financial.go:55](../../../gateway/internal/handlers/financial.go#L55) |
 | ANY | `/api/v1/commissions` | [gateway/internal/handlers/financial.go:12](../../../gateway/internal/handlers/financial.go#L12) |
 | ANY | `/api/v1/commissions/*path` | [gateway/internal/handlers/financial.go:13](../../../gateway/internal/handlers/financial.go#L13) |
 | ANY | `/api/v1/companies` | [gateway/internal/handlers/auth.go:13](../../../gateway/internal/handlers/auth.go#L13) |
@@ -310,10 +310,10 @@
 | ANY | `/api/v1/documents/*path` | [gateway/internal/handlers/deal.go:36](../../../gateway/internal/handlers/deal.go#L36) |
 | ANY | `/api/v1/exports` | [gateway/internal/handlers/crm.go:17](../../../gateway/internal/handlers/crm.go#L17) |
 | ANY | `/api/v1/exports/*path` | [gateway/internal/handlers/crm.go:18](../../../gateway/internal/handlers/crm.go#L18) |
-| ANY | `/api/v1/financial-preview` | [gateway/internal/handlers/financial.go:56](../../../gateway/internal/handlers/financial.go#L56) |
-| ANY | `/api/v1/financial-preview/*path` | [gateway/internal/handlers/financial.go:57](../../../gateway/internal/handlers/financial.go#L57) |
-| ANY | `/api/v1/financial-settings` | [gateway/internal/handlers/financial.go:48](../../../gateway/internal/handlers/financial.go#L48) |
-| ANY | `/api/v1/financial-settings/*path` | [gateway/internal/handlers/financial.go:49](../../../gateway/internal/handlers/financial.go#L49) |
+| ANY | `/api/v1/financial-preview` | [gateway/internal/handlers/financial.go:60](../../../gateway/internal/handlers/financial.go#L60) |
+| ANY | `/api/v1/financial-preview/*path` | [gateway/internal/handlers/financial.go:61](../../../gateway/internal/handlers/financial.go#L61) |
+| ANY | `/api/v1/financial-settings` | [gateway/internal/handlers/financial.go:52](../../../gateway/internal/handlers/financial.go#L52) |
+| ANY | `/api/v1/financial-settings/*path` | [gateway/internal/handlers/financial.go:53](../../../gateway/internal/handlers/financial.go#L53) |
 | ANY | `/api/v1/fiscal` | [gateway/internal/handlers/financial.go:30](../../../gateway/internal/handlers/financial.go#L30) |
 | ANY | `/api/v1/fiscal/*path` | [gateway/internal/handlers/financial.go:31](../../../gateway/internal/handlers/financial.go#L31) |
 | ANY | `/api/v1/health` | [gateway/internal/handlers/core.go:34](../../../gateway/internal/handlers/core.go#L34) |
@@ -341,22 +341,22 @@
 | ANY | `/api/v1/metrics/*path` | [gateway/internal/handlers/comm.go:18](../../../gateway/internal/handlers/comm.go#L18) |
 | ANY | `/api/v1/notifications` | [gateway/internal/handlers/comm.go:19](../../../gateway/internal/handlers/comm.go#L19) |
 | ANY | `/api/v1/notifications/*path` | [gateway/internal/handlers/comm.go:20](../../../gateway/internal/handlers/comm.go#L20) |
-| ANY | `/api/v1/owner-statements` | [gateway/internal/handlers/financial.go:54](../../../gateway/internal/handlers/financial.go#L54) |
-| ANY | `/api/v1/owner-statements/*path` | [gateway/internal/handlers/financial.go:55](../../../gateway/internal/handlers/financial.go#L55) |
+| ANY | `/api/v1/owner-statements` | [gateway/internal/handlers/financial.go:58](../../../gateway/internal/handlers/financial.go#L58) |
+| ANY | `/api/v1/owner-statements/*path` | [gateway/internal/handlers/financial.go:59](../../../gateway/internal/handlers/financial.go#L59) |
 | ANY | `/api/v1/partnerships` | [gateway/internal/handlers/core.go:15](../../../gateway/internal/handlers/core.go#L15) |
 | ANY | `/api/v1/partnerships/*path` | [gateway/internal/handlers/core.go:23](../../../gateway/internal/handlers/core.go#L23) |
 | ANY | `/api/v1/payout-orders` | [gateway/internal/handlers/financial.go:36](../../../gateway/internal/handlers/financial.go#L36) |
 | ANY | `/api/v1/payout-orders/*path` | [gateway/internal/handlers/financial.go:37](../../../gateway/internal/handlers/financial.go#L37) |
-| ANY | `/api/v1/platform-subscription` | [gateway/internal/handlers/financial.go:46](../../../gateway/internal/handlers/financial.go#L46) |
-| ANY | `/api/v1/platform-subscription/*path` | [gateway/internal/handlers/financial.go:47](../../../gateway/internal/handlers/financial.go#L47) |
+| ANY | `/api/v1/platform-subscription` | [gateway/internal/handlers/financial.go:50](../../../gateway/internal/handlers/financial.go#L50) |
+| ANY | `/api/v1/platform-subscription/*path` | [gateway/internal/handlers/financial.go:51](../../../gateway/internal/handlers/financial.go#L51) |
 | ANY | `/api/v1/portal` | [gateway/internal/handlers/deal.go:37](../../../gateway/internal/handlers/deal.go#L37) |
 | ANY | `/api/v1/portal-stats` | [gateway/internal/handlers/portal.go:15](../../../gateway/internal/handlers/portal.go#L15) |
 | ANY | `/api/v1/portal-stats/*path` | [gateway/internal/handlers/portal.go:16](../../../gateway/internal/handlers/portal.go#L16) |
 | ANY | `/api/v1/portal/*path` | [gateway/internal/handlers/deal.go:38](../../../gateway/internal/handlers/deal.go#L38) |
 | ANY | `/api/v1/portals` | [gateway/internal/handlers/portal.go:11](../../../gateway/internal/handlers/portal.go#L11) |
 | ANY | `/api/v1/portals/*path` | [gateway/internal/handlers/portal.go:12](../../../gateway/internal/handlers/portal.go#L12) |
-| ANY | `/api/v1/proofs` | [gateway/internal/handlers/financial.go:52](../../../gateway/internal/handlers/financial.go#L52) |
-| ANY | `/api/v1/proofs/*path` | [gateway/internal/handlers/financial.go:53](../../../gateway/internal/handlers/financial.go#L53) |
+| ANY | `/api/v1/proofs` | [gateway/internal/handlers/financial.go:56](../../../gateway/internal/handlers/financial.go#L56) |
+| ANY | `/api/v1/proofs/*path` | [gateway/internal/handlers/financial.go:57](../../../gateway/internal/handlers/financial.go#L57) |
 | ANY | `/api/v1/properties` | [gateway/internal/handlers/core.go:11](../../../gateway/internal/handlers/core.go#L11) |
 | ANY | `/api/v1/properties/*path` | [gateway/internal/handlers/core.go:12](../../../gateway/internal/handlers/core.go#L12) |
 | ANY | `/api/v1/reminder-rules` | [gateway/internal/handlers/financial.go:32](../../../gateway/internal/handlers/financial.go#L32) |
@@ -365,8 +365,8 @@
 | ANY | `/api/v1/rental-charge-configs/*path` | [gateway/internal/handlers/financial.go:21](../../../gateway/internal/handlers/financial.go#L21) |
 | ANY | `/api/v1/rentals` | [gateway/internal/handlers/financial.go:22](../../../gateway/internal/handlers/financial.go#L22) |
 | ANY | `/api/v1/rentals/*path` | [gateway/internal/handlers/financial.go:23](../../../gateway/internal/handlers/financial.go#L23) |
-| ANY | `/api/v1/reports` | [gateway/internal/handlers/financial.go:44](../../../gateway/internal/handlers/financial.go#L44) |
-| ANY | `/api/v1/reports/*path` | [gateway/internal/handlers/financial.go:45](../../../gateway/internal/handlers/financial.go#L45) |
+| ANY | `/api/v1/reports` | [gateway/internal/handlers/financial.go:48](../../../gateway/internal/handlers/financial.go#L48) |
+| ANY | `/api/v1/reports/*path` | [gateway/internal/handlers/financial.go:49](../../../gateway/internal/handlers/financial.go#L49) |
 | ANY | `/api/v1/sale-billing-plans` | [gateway/internal/handlers/financial.go:34](../../../gateway/internal/handlers/financial.go#L34) |
 | ANY | `/api/v1/sale-billing-plans/*path` | [gateway/internal/handlers/financial.go:35](../../../gateway/internal/handlers/financial.go#L35) |
 | ANY | `/api/v1/settings` | [gateway/internal/handlers/auth.go:15](../../../gateway/internal/handlers/auth.go#L15) |
@@ -375,6 +375,8 @@
 | ANY | `/api/v1/signature/*path` | [gateway/internal/handlers/signature.go:12](../../../gateway/internal/handlers/signature.go#L12) |
 | ANY | `/api/v1/suppliers` | [gateway/internal/handlers/ops.go:11](../../../gateway/internal/handlers/ops.go#L11) |
 | ANY | `/api/v1/suppliers/*path` | [gateway/internal/handlers/ops.go:12](../../../gateway/internal/handlers/ops.go#L12) |
+| ANY | `/api/v1/tax-obligations` | [gateway/internal/handlers/financial.go:46](../../../gateway/internal/handlers/financial.go#L46) |
+| ANY | `/api/v1/tax-obligations/*path` | [gateway/internal/handlers/financial.go:47](../../../gateway/internal/handlers/financial.go#L47) |
 | ANY | `/api/v1/templates` | [gateway/internal/handlers/comm.go:15](../../../gateway/internal/handlers/comm.go#L15) |
 | ANY | `/api/v1/templates/*path` | [gateway/internal/handlers/comm.go:16](../../../gateway/internal/handlers/comm.go#L16) |
 | ANY | `/api/v1/tickets` | [gateway/internal/handlers/ops.go:15](../../../gateway/internal/handlers/ops.go#L15) |
