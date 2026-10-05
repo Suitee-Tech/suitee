@@ -2990,8 +2990,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/commission_handler.go": {
-    "mtime": 1789852028.7464461,
-    "ast_hash": "9af4517b3ef60c43f9501e0bac00121e",
+    "mtime": 1791225072.2746603,
+    "ast_hash": "1c8f5eab84be3b0b64cf1c809dec2a9a",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/commission_rules_handler.go": {
@@ -7060,8 +7060,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/CommissionDeductionsEditor.tsx": {
-    "mtime": 1791219998.7146943,
-    "ast_hash": "4d5e73a800586d101a3223530d35d0e2",
+    "mtime": 1791224833.352306,
+    "ast_hash": "794cfa6c1c3fb7231516da44553eec8b",
     "semantic_hash": ""
   },
   "toka/src/shared/components/CommissionDetailDrawer.tsx": {
@@ -7975,8 +7975,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FinancialSettings.tsx": {
-    "mtime": 1790987529.3350654,
-    "ast_hash": "49b23cc29ff2870f6b49276f00ef8e1b",
+    "mtime": 1791224925.9326203,
+    "ast_hash": "178c16db5131e6418fff03bc8dbde315",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FiscalReports.tsx": {
@@ -8235,8 +8235,8 @@
     "semantic_hash": "8f6515df6c4f1eacbd5b6b1f1cc0f431"
   },
   "toka/src/shared/services/commission.service.ts": {
-    "mtime": 1788978562.0898626,
-    "ast_hash": "fe98921f863488af20966ccc564fcbae",
+    "mtime": 1791224698.7408667,
+    "ast_hash": "86a1b0a969a7dd661cc49bf8fc86f8a1",
     "semantic_hash": ""
   },
   "toka/src/shared/services/commissionRules.service.ts": {
@@ -8395,8 +8395,8 @@
     "semantic_hash": "c7bb59da36ed42668965b754d3d05c58"
   },
   "toka/src/shared/services/tenantFinancialSettings.service.ts": {
-    "mtime": 1790986142.6919954,
-    "ast_hash": "b8dbc201a94a79030b2b230c0a39cb1a",
+    "mtime": 1791224698.7640028,
+    "ast_hash": "1592a1f5a58b2ea23a9b7e641e41ca8d",
     "semantic_hash": ""
   },
   "toka/src/shared/services/ticket.service.ts": {
@@ -10700,8 +10700,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/CommissionTab.tsx": {
-    "mtime": 1790986180.7153895,
-    "ast_hash": "907b3be1e873e39a135544faf8e49e17",
+    "mtime": 1791224711.6361828,
+    "ast_hash": "30cd7bbe6e0e077ed937320ee896345b",
     "semantic_hash": ""
   },
   "toka/src/shared/utils/docx.test.ts": {
@@ -12195,8 +12195,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/FinancialSettings.test.tsx": {
-    "mtime": 1790986280.6968439,
-    "ast_hash": "965c6a878cf2541f885cc11b62ac8658",
+    "mtime": 1791224853.67296,
+    "ast_hash": "c7bc0dbb250509c12dcda2faf3a08240",
     "semantic_hash": ""
   },
   "docs/architecture/plans/financial-flow-auto-commission-repasse-plan.md": {
@@ -17247,6 +17247,16 @@
   "docs/features/financeiro/tributos-retencoes.md": {
     "mtime": 1791219723.7393734,
     "ast_hash": "ecafb40bcb1258d8fb7b0e65d8ff3b53",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/commission_handler_test.go": {
+    "mtime": 1791225085.1017742,
+    "ast_hash": "3fe7196308d51580c301813366029e0f",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/CommissionDeductionsEditor.test.tsx": {
+    "mtime": 1791224814.630567,
+    "ast_hash": "28681612d9ae1eecb0162a40baf8d4e7",
     "semantic_hash": ""
   }
 }
