@@ -2775,8 +2775,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/commission/commission.go": {
-    "mtime": 1791219266.0128222,
-    "ast_hash": "0a72baa12fbdeb5f7b48c96805227d70",
+    "mtime": 1791224516.6359544,
+    "ast_hash": "99ff7dadee076ea86392383da5fc3032",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/commission/commission_rules.go": {
@@ -2785,13 +2785,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/commission/commission_rules_test.go": {
-    "mtime": 1791214615.9522681,
-    "ast_hash": "6605f1a822821d296d3e408dd7602162",
+    "mtime": 1791224584.871055,
+    "ast_hash": "a5358f47474a698c5641150079ea0dfc",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/commission/errors.go": {
-    "mtime": 1788869035.3827531,
-    "ast_hash": "0f1d4d915fb4ba27f2c8288faff31395",
+    "mtime": 1791224516.6371012,
+    "ast_hash": "e9d5f6b035a370a0f2332b3cee6697cd",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/fiscal/fiscal.go": {
@@ -2920,8 +2920,8 @@
     "semantic_hash": "059c5a79d9d3f292af0a2e31f257cc23"
   },
   "toca-financial/internal/domain/tenant_financial_settings/settings.go": {
-    "mtime": 1790986062.3559093,
-    "ast_hash": "8ba50caff5a54b3deff41bbb1b8be902",
+    "mtime": 1791224534.0358844,
+    "ast_hash": "ae6d6c0cf4cfe56fecc67989ed9afce7",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/transaction/errors.go": {
@@ -3110,8 +3110,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/tenant_financial_settings_handler.go": {
-    "mtime": 1790986062.3571415,
-    "ast_hash": "c8c56f3e948801156cc1a4a924ded34f",
+    "mtime": 1791224575.9915683,
+    "ast_hash": "b5ebb6f3a1baf773e4872c76d35216a8",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/transaction_handler.go": {
@@ -3310,8 +3310,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/commission_service.go": {
-    "mtime": 1791221767.4169283,
-    "ast_hash": "9dea85f65ff2141bb5ee05b29105ed69",
+    "mtime": 1791224526.2854598,
+    "ast_hash": "a69acedfc3a63daab270cea273868e83",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/contract_financials.go": {
