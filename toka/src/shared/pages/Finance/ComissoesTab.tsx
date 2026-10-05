@@ -244,7 +244,12 @@ export function ComissoesTab() {
 
   return (
     <div className="space-y-6">
-      <p className="text-xs text-muted-foreground">Totais da seleção atual. O período filtra a data de criação da comissão.</p>
+      <p className="text-xs text-muted-foreground">
+        Totais da seleção atual. O período filtra a data de criação da comissão. O desconto de IRRF/INSS/ISS é lançado
+        em <span className="font-bold">Descontos</span> e só é aceito enquanto a comissão está Pendente — depois da
+        aprovação da ordem de pagamento o líquido já está comprometido. Cada desconto vira um tributo retido a recolher
+        em Financeiro → Impostos retidos.
+      </p>
       {/* KPIs */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <KpiCard
@@ -349,6 +354,7 @@ export function ComissoesTab() {
                 <th className="px-4 py-3 text-left font-bold text-xs text-muted-foreground uppercase tracking-wider">Corretor</th>
                 <th className="px-4 py-3 text-left font-bold text-xs text-muted-foreground uppercase tracking-wider">Role</th>
                 <th className="px-4 py-3 text-right font-bold text-xs text-muted-foreground uppercase tracking-wider">Bruto</th>
+                <th className="px-4 py-3 text-right font-bold text-xs text-muted-foreground uppercase tracking-wider">Descontos</th>
                 <th className="px-4 py-3 text-right font-bold text-xs text-muted-foreground uppercase tracking-wider">Líquido</th>
                 <th className="px-4 py-3 text-left font-bold text-xs text-muted-foreground uppercase tracking-wider">Criada</th>
                 <th className="px-4 py-3 text-left font-bold text-xs text-muted-foreground uppercase tracking-wider">Status</th>
@@ -358,13 +364,13 @@ export function ComissoesTab() {
             <tbody className="divide-y divide-border">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
+                  <td colSpan={9} className="px-4 py-10 text-center text-muted-foreground">
                     <Loader2 className="inline w-5 h-5 animate-spin mr-2" /> Carregando…
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
+                  <td colSpan={9} className="px-4 py-10 text-center text-muted-foreground">
                     Nenhuma comissão atende aos filtros.
                   </td>
                 </tr>
@@ -373,6 +379,12 @@ export function ComissoesTab() {
                   const meta = STATUS_PILL[c.status];
                   const net = c.net_amount ?? c.gross_amount ?? c.amount;
                   const gross = c.gross_amount ?? c.amount;
+                  // Desconto é o que separa o bruto do líquido. A lista de
+                  // `deductions` é a origem; o total vem do próprio dinheiro
+                  // (bruto − líquido) para não divergir do valor que será pago.
+                  const deductionsTotal = Math.max(0, gross - net);
+                  const deductionsCount = c.deductions?.length ?? 0;
+                  const canLaunchDeduction = c.status === "PENDING" && deductionsCount === 0;
                   const requiresRentalReconciliation = isRentalCommission(c) && (c.funding_required_cents ?? 0) <= 0;
                   return (
                     <tr key={c.id} className="hover:bg-muted/30 transition-colors">
@@ -380,6 +392,16 @@ export function ComissoesTab() {
                       <td className="px-4 py-3 text-foreground">{brokerName(c.broker_id)}</td>
                       <td className="px-4 py-3 text-muted-foreground">{c.role ? ROLE_LABEL[c.role] || c.role : "—"}</td>
                       <td className="px-4 py-3 text-right font-mono text-foreground">{formatBRL(gross)}</td>
+                      <td className="px-4 py-3 text-right font-mono">
+                        <span className={deductionsTotal > 0 ? "font-bold text-status-critical" : "text-muted-foreground"}>
+                          {deductionsTotal > 0 ? `−${formatBRL(deductionsTotal)}` : formatBRL(0)}
+                        </span>
+                        {deductionsCount > 0 && (
+                          <span className="block text-xs text-muted-foreground">
+                            {deductionsCount} {deductionsCount === 1 ? "lançamento" : "lançamentos"}
+                          </span>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-right font-mono font-bold text-status-ok">{formatBRL(net)}</td>
                       <td className="px-4 py-3 text-muted-foreground flex items-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5" /> {formatDate(c.created_at)}
@@ -391,6 +413,21 @@ export function ComissoesTab() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
+                          {/* Caminho explícito para o desconto: o editor vive no
+                              drawer de detalhe e, sem esta ação na linha, lançar
+                              IRRF/INSS/ISS dependia de adivinhar o ícone do olho. */}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setSelectedId(c.id)}
+                            aria-label={
+                              canLaunchDeduction
+                                ? `Lançar desconto na comissão ${c.id}`
+                                : `Ver descontos da comissão ${c.id}`
+                            }
+                          >
+                            {canLaunchDeduction ? "Lançar desconto" : "Descontos"}
+                          </Button>
                           {/* Nome acessível próprio: o `title` não é lido por
                               leitor de tela e não aparece no foco do teclado. */}
                           <Button
