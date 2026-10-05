@@ -4,7 +4,7 @@ import "testing"
 
 func TestHeaderSafeText_RemoveAcentosDoAviso(t *testing.T) {
 	cases := map[string]string{
-		"locação 1 sem CPF/CNPJ do locador — a RFB pode exigir o documento": "locacao 1 sem CPF/CNPJ do locador   a RFB pode exigir o documento",
+		"locação 1 sem CPF/CNPJ do locador — a RFB pode exigir o documento": "locacao 1 sem CPF/CNPJ do locador - a RFB pode exigir o documento",
 		"código de município ausente (São Paulo)":                           "codigo de municipio ausente (Sao Paulo)",
 		"sem acento": "sem acento",
 	}

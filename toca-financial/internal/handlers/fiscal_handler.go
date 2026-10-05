@@ -184,7 +184,7 @@ func (h *FiscalHandler) DownloadDimob(c *gin.Context) {
 // acentos são transliterados e o que sobrar de fora do ASCII imprimível vira
 // espaço. O conteúdo do arquivo não passa por aqui — é só a mensagem.
 func headerSafeText(value string) string {
-	replacer := strings.NewReplacer(
+	accents := strings.NewReplacer(
 		"á", "a", "à", "a", "ã", "a", "â", "a", "ä", "a",
 		"Á", "A", "À", "A", "Ã", "A", "Â", "A", "Ä", "A",
 		"é", "e", "è", "e", "ê", "e", "ë", "e",
@@ -197,7 +197,14 @@ func headerSafeText(value string) string {
 		"Ú", "U", "Ù", "U", "Û", "U", "Ü", "U",
 		"ç", "c", "Ç", "C", "ñ", "n", "Ñ", "N",
 	)
-	clean := []rune(replacer.Replace(value))
+	// Pontuação "tipográfica" também não cabe no cabeçalho: vira o equivalente
+	// ASCII para a mensagem não perder o sentido (travessão virava três espaços).
+	punctuation := strings.NewReplacer(
+		"\u2014", "-", "\u2013", "-", "\u2012", "-", "\u2015", "-",
+		"\u2018", "'", "\u2019", "'", "\u201c", "\"", "\u201d", "\"",
+		"\u2026", "...", "\u00a0", " ", "\u00ba", "o", "\u00aa", "a",
+	)
+	clean := []rune(punctuation.Replace(accents.Replace(value)))
 	out := make([]rune, 0, len(clean))
 	for _, r := range clean {
 		if r >= 0x20 && r <= 0x7E {
