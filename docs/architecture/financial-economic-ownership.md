@@ -29,5 +29,6 @@ Retenções de comissões não são saídas bancárias: a despesa pode ser maior
 - `manual_rent_financial_journey_postgres_integration_test.go`: composição por recebimento, financiamento parcial, repetição sem duplicação e receita de administração.
 - `financial_reporting_postgres_integration_test.go`: exclusão de repasses da DRE, preservação do legado e recebimentos sem classificação.
 - `presentation.test.ts` e `EconomicResults.test.tsx`: apresentação da margem, despesas e valores a classificar.
+- `zero_balance_test.go`, `transfer_zero_balance_test.go` e `managed_bill_zero_transfer_test.go`: repasse sem saldo a repassar encerra sem perna de caixa (inclusive ao consumir a última reserva de conta administrada), reabre quando o saldo volta e nunca inventa lançamento de R$ 0,00.
 - `commission_resolver_test.go`: retenção residual fecha o plano em 100% (rateio parcial e negócio sem participantes).
 - `dealBrokerParticipations.test.ts`: rateio inicial do negócio pela configuração de comissões, sempre fechando 100%.

@@ -109,6 +109,15 @@ type OwnerTransfer struct {
 	// ProofURL é o comprovante anexado pelo operador ao efetivar o repasse
 	// manualmente (fluxo externo/banco). Registrado no PROCESSED para auditoria.
 	ProofURL string `json:"proof_url,omitempty" bson:"proof_url,omitempty"`
+	// SettledWithoutBalance marca um repasse encerrado porque não havia nada a
+	// repassar (líquido e saldo disponível/reservado zerados). Essa conclusão não
+	// movimenta caixa nem gera lançamento de liquidação, então é provisória por
+	// natureza: se o saldo do proprietário voltar a ter valor a repassar
+	// (estorno de conta administrada) ou se uma composição econômica real
+	// (cobrança paga) precisar adotar o registro, o repasse reabre — ver
+	// ReopenWithoutPayableBalance. É o marcador persistido, e não o saldo atual,
+	// que sustenta a decisão em retries e conciliações.
+	SettledWithoutBalance bool `json:"settled_without_balance,omitempty" bson:"settled_without_balance,omitempty"`
 	// History is the append-only audit trail of state transitions
 	// (created → approved → processed) plus any future cancel/reopen. UI
 	// surfaces this on the repasse detail so operators can see who did what
@@ -254,6 +263,7 @@ func (t *OwnerTransfer) SettleIfNoPayableBalance(at time.Time) bool {
 	t.Status = StatusProcessed
 	t.ProcessedAt = &at
 	t.ProcessedBy = "system"
+	t.SettledWithoutBalance = true
 	t.UpdatedAt = at
 	t.History = append(t.History, HistoryEntry{
 		At:         at,
@@ -263,6 +273,89 @@ func (t *OwnerTransfer) SettleIfNoPayableBalance(at time.Time) bool {
 		Note:       "Liquidado automaticamente sem saldo a repassar.",
 	})
 	return true
+}
+
+// SettleWithoutPayableBalance conclui, a pedido do operador, um repasse que não
+// tem nada a repassar. Diferente do fechamento automático, aqui a baixa foi
+// tentada e não existe pagamento a registrar: nenhum comprovante é exigido,
+// nenhum lançamento de caixa é criado e o operador que acionou a conclusão fica
+// no histórico (ProcessedBy) e no audit. ProcessedAt/Notas do fechamento
+// automático são reaproveitados para manter a mesma semântica de estado.
+func (t *OwnerTransfer) SettleWithoutPayableBalance(at time.Time, actor, actorLabel string) bool {
+	if !t.SettleIfNoPayableBalance(at) {
+		return false
+	}
+	if t.ProcessedAt == nil || len(t.History) == 0 {
+		return true
+	}
+	last := &t.History[len(t.History)-1]
+	last.Note = "Concluído sem saldo a repassar: nenhuma movimentação de caixa foi registrada."
+	actor = strings.TrimSpace(actor)
+	if actor != "" && actor != "system" {
+		last.Actor = actor
+		last.ActorLabel = strings.TrimSpace(actorLabel)
+		t.ProcessedBy = actor
+	}
+	return true
+}
+
+// ReopenWithoutPayableBalance desfaz uma conclusão sem saldo. Existe para os
+// dois casos em que o registro volta a ter conteúdo econômico: o estorno de uma
+// conta administrada devolve saldo ao proprietário, e a cobrança paga que
+// originou o repasse pode chegar com uma composição diferente da que zerou o
+// valor. Falha fechado: só reabre o que foi encerrado como "sem saldo" e nunca
+// movimentou caixa — um repasse efetivamente pago não é reaberto por aqui.
+func (t *OwnerTransfer) ReopenWithoutPayableBalance(at time.Time, reason string) bool {
+	if t == nil || !t.SettledWithoutBalance || t.Status != StatusProcessed {
+		return false
+	}
+	if strings.TrimSpace(t.SettlementJournalSourceID) != "" {
+		return false
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	if at.Before(t.CreatedAt) {
+		at = t.CreatedAt
+	}
+	// A aprovação anterior continua válida: o repasse volta para o estado que
+	// tinha antes de ser encerrado sem saldo.
+	restored := StatusPending
+	if strings.TrimSpace(t.ApprovedBy) != "" || t.ApprovedAt != nil {
+		restored = StatusApproved
+	}
+	t.Status = restored
+	t.ProcessedAt = nil
+	t.ProcessedBy = ""
+	t.SettledWithoutBalance = false
+	t.UpdatedAt = at
+	t.History = append(t.History, HistoryEntry{
+		At:         at,
+		Action:     "reopened",
+		Actor:      "system",
+		ActorLabel: "Sistema",
+		Note:       strings.TrimSpace(reason),
+	})
+	return true
+}
+
+// SyncNoPayableBalanceState reavalia a conclusão sem saldo depois de qualquer
+// mudança no que há a repassar — dedução aplicada ou estornada, reserva de
+// conta administrada consumida/liberada/estornada, composição adotada. É o
+// único ponto que decide entre encerrar e reabrir, para nenhum caminho de
+// escrita deixar o repasse preso em PENDING sem valor ou PROCESSED sem lastro.
+// Devolve true quando muda o estado.
+func (t *OwnerTransfer) SyncNoPayableBalanceState(at time.Time) bool {
+	if t == nil {
+		return false
+	}
+	if t.SettledWithoutBalance {
+		if t.HasNoPayableBalance() {
+			return false
+		}
+		return t.ReopenWithoutPayableBalance(at, "Saldo do proprietário voltou a ter valor a repassar.")
+	}
+	return t.SettleIfNoPayableBalance(at)
 }
 
 // Cancel voids an unbanked transfer (PENDING or APPROVED). A PROCESSED
@@ -415,6 +508,13 @@ func (t *OwnerTransfer) ApplyOwnerBalanceMovement(movement OwnerBalanceMovement)
 		At: movement.At, Action: "managed_bill_" + string(movement.Type), Actor: movement.Actor,
 		Note: movement.ManagedBillID,
 	})
+	// A movimentação pode ter mudado o que há a repassar nas duas direções: o
+	// consumo da reserva libera o repasse para encerramento, e o estorno devolve
+	// saldo a um repasse que já tinha sido encerrado sem saldo. Sem isso o
+	// repasse fica preso em PENDING para sempre (ou PROCESSED sem lastro),
+	// porque nenhuma outra transição reavalia o saldo depois da conta
+	// administrada.
+	t.SyncNoPayableBalanceState(movement.At)
 	return true, nil
 }
 

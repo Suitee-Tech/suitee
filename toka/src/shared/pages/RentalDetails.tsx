@@ -64,7 +64,7 @@ import type { Contract } from "../contracts/types";
 import { formatCurrencyBRL, formatCurrencyBRL0, formatCompetencia } from "../utils/format";
 import { availableChargeActions, mapChargeStatus } from "../utils/charge";
 import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
-import { getOwnerTransferPresentation } from "../lib/finance/ownerTransferFlow";
+import { getOwnerTransferPresentation, type OwnerTransferDisplayStatus } from "../lib/finance/ownerTransferFlow";
 
 export function RentalDetails() {
   const { confirmAction, confirmationDialog } = useConfirmAction();
@@ -249,6 +249,24 @@ export function RentalDetails() {
       return;
     }
     setProcessingTransferId(transferId);
+  };
+
+  // Repasse sem saldo a repassar: nada é transferido nem lançado no caixa, e o
+  // backend não exige comprovante. Confirmação simples, sem o painel de
+  // comprovante usado no processamento normal.
+  const handleSettleTransferWithoutBalance = (transferId: string) => {
+    const transfer = transfers.find((item) => item.id === transferId);
+    if (!transfer || getOwnerTransferPresentation(transfer).action !== "settle") {
+      toast.warning("Este repasse não está mais sem saldo a repassar. Revise a composição financeira.");
+      return;
+    }
+    confirmAction(
+      `Não há valor a transferir na competência ${formatCompetencia(transfer.reference_month)}. O repasse será encerrado sem comprovante e nenhuma movimentação de caixa será registrada. Esta ação não pode ser desfeita.`,
+      async () => {
+        await processTransfer.mutateAsync({ transferId, evidence: {} });
+      },
+      { title: "Concluir repasse sem saldo", confirmLabel: "Concluir sem saldo", variant: "warning" },
+    );
   };
 
   return (
@@ -517,6 +535,17 @@ export function RentalDetails() {
                               <Banknote className="w-3 h-3" /> Processar com comprovante
                             </Button>
                           )}
+                          {presentation.action === "settle" && canApproveTransfer && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleSettleTransferWithoutBalance(transfer.id)}
+                              disabled={processTransfer.isPending}
+                              className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
+                            >
+                              <CheckCircle2 className="w-3 h-3" /> Concluir sem saldo
+                            </Button>
+                          )}
                           {presentation.status === "Processado" && (
                             <Button variant="ghost" size="sm" onClick={() => handleDownloadReceipt(transfer.id)}>
                               <Download className="w-3 h-3" /> Comprovante
@@ -773,12 +802,13 @@ function utilityTypeIcon(type: UtilityAccountType): ReactNode {
   }
 }
 
-function transferStatusBadge(status: string): { label: string; cls: string } {
-  const normalized = (status || "").toUpperCase();
-  if (normalized === "PROCESSED" || normalized === "PROCESSADO") return { label: "Processado", cls: "bg-status-ok-soft text-status-ok" };
-  if (normalized === "APPROVED" || normalized === "APROVADO") return { label: "Aprovado", cls: "bg-status-info-soft text-status-info" };
-  if (normalized === "CANCELLED" || normalized === "CANCELADO") return { label: "Cancelado", cls: "bg-muted text-muted-foreground" };
-  if (normalized === "A APURAR") return { label: "A apurar", cls: "bg-muted text-muted-foreground" };
+function transferStatusBadge(status: OwnerTransferDisplayStatus): { label: string; cls: string } {
+  if (status === "Liquidado sem saldo") return { label: "Liquidado sem saldo", cls: "bg-status-ok-soft text-status-ok" };
+  if (status === "Processado") return { label: "Processado", cls: "bg-status-ok-soft text-status-ok" };
+  if (status === "Aprovado") return { label: "Aprovado", cls: "bg-status-info-soft text-status-info" };
+  if (status === "Sem saldo") return { label: "Sem saldo", cls: "bg-status-info-soft text-status-info" };
+  if (status === "Cancelado") return { label: "Cancelado", cls: "bg-muted text-muted-foreground" };
+  if (status === "A apurar") return { label: "A apurar", cls: "bg-muted text-muted-foreground" };
   return { label: "Pendente", cls: "bg-status-warning-soft text-status-warning" };
 }
 

@@ -6,9 +6,46 @@ export type OwnerTransferDisplayStatus =
   | "Aprovado"
   | "Processado"
   | "Cancelado"
-  | "A apurar";
+  | "A apurar"
+  /** Repasse sem valor a transferir, aguardando a conclusão do operador. */
+  | "Sem saldo"
+  /** Repasse encerrado sem movimentação de caixa (nada havia a repassar). */
+  | "Liquidado sem saldo";
 
-export type OwnerTransferAction = "approve" | "process" | null;
+export type OwnerTransferAction = "approve" | "process" | "settle" | null;
+
+/** Centavos inteiros do líquido do repasse (o backend compara em centavos). */
+function netAmountCents(transfer: Pick<OwnerTransfer, "net_amount">): number {
+  return Math.round(Number(transfer.net_amount) * 100);
+}
+
+/**
+ * "Sem saldo a repassar": o repasse não tem valor a transferir e nenhuma
+ * reserva do proprietário pode consumir o que sobrou. A reserva é o desempate
+ * que importa — reserva positiva significa contas administradas ainda em
+ * aberto, que podem consumir ou liberar o valor, então o repasse segue o fluxo
+ * normal (A apurar / aguardando). Repasse legado ou manual sem snapshot de
+ * saldo conta como sem saldo.
+ */
+export function hasNoPayableBalance(
+  transfer: Pick<OwnerTransfer, "net_amount" | "owner_balance">,
+): boolean {
+  const expectedCents = netAmountCents(transfer);
+  if (!Number.isFinite(expectedCents) || expectedCents !== 0) return false;
+  return (transfer.owner_balance?.reserved_cents ?? 0) === 0;
+}
+
+/**
+ * Repasse encerrado sem nada a repassar: o marcador persistido pelo backend ou,
+ * em payloads antigos (deploy gradual), o próprio líquido zerado.
+ */
+export function hasSettledWithoutBalance(
+  transfer: Pick<OwnerTransfer, "net_amount" | "settled_without_balance">,
+): boolean {
+  if (transfer.settled_without_balance === true) return true;
+  const expectedCents = netAmountCents(transfer);
+  return Number.isFinite(expectedCents) && expectedCents === 0;
+}
 
 export function getOwnerTransferOrigin(
   transfer: Pick<OwnerTransfer, "settlement_type" | "economic_breakdown" | "source_charge_id" | "source_transaction_id">,
@@ -70,7 +107,13 @@ export function hasOwnerTransferSettlementCoverage(
 export function getOwnerTransferPresentation(
   transfer: Pick<
     OwnerTransfer,
-    "status" | "source_charge_id" | "source_transaction_id" | "owner_balance" | "net_amount" | "economic_breakdown"
+    | "status"
+    | "source_charge_id"
+    | "source_transaction_id"
+    | "owner_balance"
+    | "net_amount"
+    | "economic_breakdown"
+    | "settled_without_balance"
   >,
 ): {
   status: OwnerTransferDisplayStatus;
@@ -81,10 +124,21 @@ export function getOwnerTransferPresentation(
   const settlementReady = hasOwnerTransferSettlementCoverage(transfer);
 
   if (canonicalStatus === "processado") {
+    if (hasSettledWithoutBalance(transfer)) {
+      return { status: "Liquidado sem saldo", action: null, settlementReady };
+    }
     return { status: "Processado", action: null, settlementReady };
   }
   if (canonicalStatus === "cancelado" || canonicalStatus === "revertido") {
     return { status: "Cancelado", action: null, settlementReady };
+  }
+  // O backend aceita a conclusão sem saldo em PENDING e APPROVED sem exigir
+  // comprovante; fora desses estados a ação não é oferecida.
+  if (
+    (canonicalStatus === "pendente" || canonicalStatus === "aprovado") &&
+    hasNoPayableBalance(transfer)
+  ) {
+    return { status: "Sem saldo", action: "settle", settlementReady: false };
   }
   if (!settlementReady || !canonicalStatus) {
     return { status: "A apurar", action: null, settlementReady: false };

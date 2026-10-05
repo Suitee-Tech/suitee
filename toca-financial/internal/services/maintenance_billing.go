@@ -1225,6 +1225,10 @@ func (s *MaintenanceBillingService) adjustTransferPlacement(
 	}
 	item.DeductionDetails = details
 	item.Calculate()
+	// Um custo de manutenção maior pode consumir todo o valor a repassar: o
+	// repasse encerra sem saldo aqui, na mesma transação do ajuste, em vez de
+	// ficar pendente e sem baixa possível.
+	item.SyncNoPayableBalanceState(time.Now())
 	if err := s.transferRepo.Update(ctx, item); err != nil {
 		return nil, fmt.Errorf("persist reconciled maintenance on transfer %s: %w", item.ID, err)
 	}

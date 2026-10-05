@@ -585,7 +585,7 @@ export function Rentals() {
 
  // --- Repasses filters (mirrors charges) ---
  const [repasseStatusFilter, setRepasseStatusFilter] = useState<
-   'Todos' | 'Pendente' | 'Aprovado' | 'Processado' | 'Cancelado' | 'A apurar'
+   'Todos' | 'Pendente' | 'Aprovado' | 'Processado' | 'Cancelado' | 'A apurar' | 'Sem saldo' | 'Liquidado sem saldo'
  >('Todos');
  const [repasseSearch, setRepasseSearch] = useState<string>('');
  const deferredRepasseSearch = useDeferredValue(repasseSearch);
@@ -1104,6 +1104,23 @@ export function Rentals() {
      return;
    }
    setProcessingTransferId(repasseId);
+ };
+
+ // Repasse sem saldo a repassar: encerra sem comprovante e sem lançamento de
+ // caixa. Não passa pelo painel de comprovante do processamento normal.
+ const handleSettleRepasseWithoutBalance = (repasseId: string) => {
+   const repasse = repasses.find((item) => item.id === repasseId);
+   if (!repasse || repasse.action !== 'settle' || !repasse._transfer) {
+     toast.warning('Este repasse não está mais sem saldo a repassar. Revise a composição financeira.');
+     return;
+   }
+   confirmAction(
+     `Não há valor a transferir na competência ${repasse.month}. O repasse será encerrado sem comprovante e nenhuma movimentação de caixa será registrada. Esta ação não pode ser desfeita.`,
+     async () => {
+       await processTransferMutation.mutateAsync({ transferId: repasseId, evidence: {} });
+     },
+     { title: 'Concluir repasse sem saldo', confirmLabel: 'Concluir sem saldo', variant: 'warning' },
+   );
  };
 
  // --- Encerrar contrato ---
@@ -1838,6 +1855,7 @@ export function Rentals() {
  handleBulkApproveRepasses={handleBulkApproveRepasses}
  handleApproveRepasse={handleApproveRepasse}
  handleProcessRepasse={handleProcessRepasse}
+ handleSettleRepasseWithoutBalance={handleSettleRepasseWithoutBalance}
  />
  ) : (
  <RentalListView

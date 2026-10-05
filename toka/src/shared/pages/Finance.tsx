@@ -2292,6 +2292,7 @@ export function Finance() {
                 repasseStatusOpen={repasseStatusOpen}
                 filtersDispatch={filtersDispatch}
                 approveTransfer={approveTransfer}
+                processTransfer={processTransfer}
                 openProcessRepasse={openProcessRepasse}
                 setSelectedTransaction={setSelectedTransaction}
                 setExportConfig={setExportConfig}
