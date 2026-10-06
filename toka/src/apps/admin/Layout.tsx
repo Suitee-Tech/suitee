@@ -357,6 +357,7 @@ export function Layout() {
                   >
                     <SuiteeIntelligenceMark
                       size="sm"
+                      tone="prominent"
                       locked={!canUseAIPlan}
                       live={isAIPanelOpen || isScanning}
                       pulse={isScanning ? "always" : "hover"}

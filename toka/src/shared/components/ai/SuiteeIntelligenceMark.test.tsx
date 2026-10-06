@@ -33,6 +33,18 @@ describe("SuiteeIntelligenceMark", () => {
     u2();
   });
 
+  it("no tom de destaque usa a cor primária sólida e um halo permanente", () => {
+    render(<SuiteeIntelligenceMark tone="prominent" />);
+
+    const marca = screen.getByTestId("suitee-intelligence-mark");
+    // Sólido na primária (não o gradiente suave do chat) — é o que dá destaque
+    // na barra, ao lado de botões de ícone comuns.
+    expect(marca.className).toContain("bg-primary");
+    expect(marca.className).not.toContain("from-primary/10");
+    const halo = marca.querySelector('[class*="blur-md"]');
+    expect(halo).not.toBeNull();
+  });
+
   it("é decorativa: o nome acessível fica no botão que a contém", () => {
     render(<SuiteeIntelligenceMark />);
 
