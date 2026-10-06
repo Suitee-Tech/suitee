@@ -9,6 +9,7 @@ import { CURRENT_TERMS_VERSION, TERMS_SUMMARY } from "../config/lgpd";
 
 interface TermsAcceptanceModalProps {
   policyPath: string;
+  termsPath: string;
   onLogout?: () => void | Promise<void>;
   /** Cliente de settings injetado — o PORTAL passa o portalService (token do
    *  portal) para NÃO tocar na sessão/API do painel (auth separada). */
@@ -18,7 +19,7 @@ interface TermsAcceptanceModalProps {
   };
 }
 
-export function TermsAcceptanceModal({ policyPath, onLogout, settings }: TermsAcceptanceModalProps) {
+export function TermsAcceptanceModal({ policyPath, termsPath, onLogout, settings }: TermsAcceptanceModalProps) {
   const settingsClient = settings ?? settingsService as unknown as { getPreferences: () => Promise<Record<string, unknown>>; patchPreferences: (data: Record<string, unknown>) => Promise<void> };
   const [needsAccept, setNeedsAccept] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -49,7 +50,7 @@ export function TermsAcceptanceModal({ policyPath, onLogout, settings }: TermsAc
       };
       await settingsClient.patchPreferences({ consent: consent as UserConsent });
       setNeedsAccept(false);
-      toast.success("Política aceita. Obrigado.");
+      toast.success("Aceite dos Termos de Uso registrado.");
     } catch {
       toast.error("Não foi possível registrar o aceite. Tente novamente.");
     } finally {
@@ -71,11 +72,11 @@ export function TermsAcceptanceModal({ policyPath, onLogout, settings }: TermsAc
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Shield className="w-5 h-5 text-primary-600" />
-            Atualização da nossa Política de Privacidade
+            Revise os Termos de Uso e a Política de Privacidade
           </DialogTitle>
           <DialogDescription>
-            Atualizamos como tratamos seus dados. Para continuar usando a Suitee, leia o resumo abaixo e aceite a nova
-            versão.
+            Para continuar usando o Suitee Inteligence, leia o resumo e os dois documentos. Os Termos regulam o uso do
+            produto; a Política explica o tratamento de dados pessoais.
           </DialogDescription>
         </DialogHeader>
 
@@ -92,20 +93,31 @@ export function TermsAcceptanceModal({ policyPath, onLogout, settings }: TermsAc
             </ul>
           </div>
 
-          <Link
-            to={policyPath}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1 text-sm text-primary-600 hover:text-primary-700"
-          >
-            Ler política completa
-            <ExternalLink className="w-3.5 h-3.5" />
-          </Link>
+          <div className="flex flex-col gap-2">
+            <Link
+              to={termsPath}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-sm text-primary-600 hover:text-primary-700"
+            >
+              Ler Termos de Uso
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+            <Link
+              to={policyPath}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-sm text-primary-600 hover:text-primary-700"
+            >
+              Ler Política de Privacidade
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+          </div>
 
           <p className="text-[11px] text-muted-foreground border-t border-border pt-3">
-            Ao clicar em <span className="font-bold">"Li e concordo"</span>, você confirma que leu esta política (versão{" "}
-            {CURRENT_TERMS_VERSION}) e aceita as condições. Pode ser revogado a qualquer momento via Meu Perfil → Excluir
-            minha conta.
+            Ao clicar em <span className="font-bold">"Aceitar Termos e continuar"</span>, você aceita os Termos de Uso
+            e confirma que teve acesso à Política de Privacidade. Isso não substitui consentimentos específicos, que
+            podem ser revogados nas preferências quando aplicável.
           </p>
         </div>
 
@@ -116,7 +128,7 @@ export function TermsAcceptanceModal({ policyPath, onLogout, settings }: TermsAc
             </Button>
           )}
           <Button onClick={handleAccept} disabled={submitting}>
-            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Li e concordo"}
+            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Aceitar Termos e continuar"}
           </Button>
         </DialogFooter>
       </DialogContent>
