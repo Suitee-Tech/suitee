@@ -186,6 +186,10 @@ export function PortalLogin() {
                 <p className="text-sm text-muted-foreground text-center">
                   Enviamos um código para <strong className="text-foreground">{contact}</strong>
                 </p>
+                <p className="text-xs text-muted-foreground text-center">
+                  Não chegou em alguns minutos? Confira se este é o e-mail cadastrado no negócio — o código só é
+                  enviado para clientes que a imobiliária já cadastrou.
+                </p>
 
                 <div className="space-y-2">
                   <label htmlFor="portal-verification-code" className="block text-sm font-medium text-foreground">
