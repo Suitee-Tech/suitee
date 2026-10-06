@@ -33,9 +33,9 @@ const lead = { id: "lead-1", name: "Maria Souza", propertyId: "prop-7" };
 
 const fillRequired = () => {
   fireEvent.change(screen.getByLabelText("Data *"), { target: { value: "2030-01-10" } });
-  fireEvent.change(screen.getByLabelText("Hora *"), { target: { value: "10:00" } });
-  // O fim precisa ser posterior ao início — a mesma regra da agenda.
-  fireEvent.change(screen.getByLabelText("Até"), { target: { value: "11:00" } });
+  // O formulário é o MESMO da agenda: "Início *" e "Fim" (e o fim já vem
+  // sugerido como início + 1h).
+  fireEvent.change(screen.getByLabelText("Início *"), { target: { value: "10:00" } });
 };
 
 describe("LeadAppointmentPanel", () => {
@@ -48,12 +48,16 @@ describe("LeadAppointmentPanel", () => {
 
   it("agenda para o lead com os dados dele já preenchidos", async () => {
     const onClose = vi.fn();
-    render(<LeadAppointmentPanel open lead={lead} onClose={onClose} />);
+    render(<LeadAppointmentPanel open lead={lead} properties={[]} leads={[]} onClose={onClose} />);
 
     // Título, cliente, lead, imóvel de interesse e corretor vêm prontos.
     expect(screen.getByLabelText("Título *")).toHaveValue("Visita — Maria Souza");
-    expect(screen.getByText("Maria Souza")).toBeInTheDocument();
-    expect(screen.getByLabelText("Corretor")).toHaveValue("agent-1");
+    // O cliente do compromisso é o próprio lead (aparece no painel e no campo).
+    expect(screen.getAllByText("Maria Souza").length).toBeGreaterThan(0);
+    // O corretor responsável aparece já selecionado no combo da agenda.
+    expect(screen.getByText("Ana Corretora")).toBeInTheDocument();
+    // Campos da agenda completa continuam disponíveis (não é um formulário reduzido).
+    expect(screen.getByText("Compromisso particular")).toBeInTheDocument();
 
     fillRequired();
     fireEvent.click(screen.getByRole("button", { name: "Agendar" }));
@@ -72,7 +76,7 @@ describe("LeadAppointmentPanel", () => {
   });
 
   it("não chama a API quando falta campo obrigatório", () => {
-    render(<LeadAppointmentPanel open lead={lead} onClose={() => {}} />);
+    render(<LeadAppointmentPanel open lead={lead} properties={[]} leads={[]} onClose={() => {}} />);
     fireEvent.change(screen.getByLabelText("Título *"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Agendar" }));
 
@@ -81,25 +85,26 @@ describe("LeadAppointmentPanel", () => {
   });
 
   it("edita um compromisso existente enviando só o que mudou", async () => {
-    render(<LeadAppointmentPanel open lead={lead} appointment={editing} onClose={() => {}} />);
+    render(<LeadAppointmentPanel open lead={lead} appointment={editing} properties={[]} leads={[]} onClose={() => {}} />);
 
     expect(screen.getByLabelText("Título *")).toHaveValue("Visita — Maria Souza");
-    expect(screen.getByText(/Status atual/)).toBeInTheDocument();
+    // O status é editável no próprio formulário (não é mais um texto informativo).
+    expect(screen.getByLabelText("Status")).toHaveValue("Pendente");
 
-    fireEvent.change(screen.getByLabelText("Hora *"), { target: { value: "14:00" } });
-    fireEvent.change(screen.getByLabelText("Até"), { target: { value: "15:00" } });
+    fireEvent.change(screen.getByLabelText("Início *"), { target: { value: "14:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
 
     await waitFor(() => expect(mocks.updateAppointment).toHaveBeenCalledTimes(1));
     const [id, patch] = mocks.updateAppointment.mock.calls[0];
     expect(id).toBe("apt-1");
+    // Início 14:00 → o próprio formulário sugere o fim 15:00 (início + 1h).
     expect(patch).toMatchObject({ time: "14:00", endTime: "15:00" });
     expect(patch).not.toHaveProperty("title");
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Compromisso atualizado");
   });
 
   it("confirma e cancela a visita direto no painel", async () => {
-    render(<LeadAppointmentPanel open lead={lead} appointment={editing} onClose={() => {}} />);
+    render(<LeadAppointmentPanel open lead={lead} appointment={editing} properties={[]} leads={[]} onClose={() => {}} />);
 
     fireEvent.click(screen.getByRole("button", { name: /Confirmar visita/ }));
     await waitFor(() => expect(mocks.updateAppointment).toHaveBeenCalledWith("apt-1", { status: "Confirmado" }));
@@ -111,7 +116,7 @@ describe("LeadAppointmentPanel", () => {
   });
 
   it("remove o compromisso só depois da confirmação", async () => {
-    render(<LeadAppointmentPanel open lead={lead} appointment={editing} onClose={() => {}} />);
+    render(<LeadAppointmentPanel open lead={lead} appointment={editing} properties={[]} leads={[]} onClose={() => {}} />);
 
     fireEvent.click(screen.getByRole("button", { name: /Remover/ }));
     expect(mocks.deleteAppointment).not.toHaveBeenCalled();
@@ -123,7 +128,7 @@ describe("LeadAppointmentPanel", () => {
   });
 
   it("sugere o título pelo tipo escolhido em um compromisso novo", () => {
-    render(<LeadAppointmentPanel open lead={lead} onClose={() => {}} />);
+    render(<LeadAppointmentPanel open lead={lead} properties={[]} leads={[]} onClose={() => {}} />);
     fireEvent.change(screen.getByLabelText("Tipo"), { target: { value: "Ligacao" } });
     expect(screen.getByLabelText("Título *")).toHaveValue("Ligacao — Maria Souza");
   });
