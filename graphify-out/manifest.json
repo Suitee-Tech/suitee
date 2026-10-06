@@ -2175,8 +2175,8 @@
     "semantic_hash": ""
   },
   "toca-crm/internal/repository/broker_postgres.go": {
-    "mtime": 1790736480.7299287,
-    "ast_hash": "4f8533ee6b0a5cc28a4c64d2db6edc48",
+    "mtime": 1791251943.0203831,
+    "ast_hash": "7760ec36940fa98b736c788e7f94675b",
     "semantic_hash": ""
   },
   "toca-crm/internal/repository/cross_postgres.go": {
@@ -12745,13 +12745,13 @@
     "semantic_hash": ""
   },
   "gateway/internal/handlers/client_errors.go": {
-    "mtime": 1789614931.2282696,
-    "ast_hash": "57675831baa296661bc35341e675edb1",
+    "mtime": 1791252014.428918,
+    "ast_hash": "43e3ad6d7a88c4c616ec79b5654c79f2",
     "semantic_hash": ""
   },
   "gateway/internal/handlers/client_errors_test.go": {
-    "mtime": 1789614820.07633,
-    "ast_hash": "3e6ad3f7bbc18779247df62cf4f3861e",
+    "mtime": 1791252014.4292793,
+    "ast_hash": "8f03eb45725f410303c05769a11ed91e",
     "semantic_hash": ""
   },
   "gateway/internal/middleware/rate_limit_test.go": {
@@ -13540,8 +13540,8 @@
     "semantic_hash": ""
   },
   "toca-crm/internal/repository/broker_p1_tenant_isolation_test.go": {
-    "mtime": 1789813578.9034953,
-    "ast_hash": "945280fceb2e805eaf3c02a98fb99dd8",
+    "mtime": 1791251987.6076205,
+    "ast_hash": "9d3a043fb320c16d775e960ef27a7fa0",
     "semantic_hash": ""
   },
   "toca-deal/internal/api/v1/handlers/deal_approval_gate_p1_test.go": {
@@ -17442,6 +17442,16 @@
   "toca-deal/internal/services/deal_portal_provisioning_test.go": {
     "mtime": 1791250894.4304693,
     "ast_hash": "6eb5998d559786f87bf7dc4616ff0e26",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20261006120000_crm_brokers_per_tenant_identity.sql": {
+    "mtime": 1791251942.9758036,
+    "ast_hash": "a9448abb7333164f17c8216c6662b791",
+    "semantic_hash": ""
+  },
+  "toca-crm/internal/repository/broker_tenant_identity_test.go": {
+    "mtime": 1791251963.2744362,
+    "ast_hash": "c7987e3907ada11117b3c12740ff3315",
     "semantic_hash": ""
   }
 }
