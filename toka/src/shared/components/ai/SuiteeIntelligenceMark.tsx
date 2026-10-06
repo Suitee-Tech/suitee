@@ -14,6 +14,12 @@ import { clsx } from "clsx";
  *
  * Puramente decorativa: `aria-hidden` sempre, porque quem carrega o nome
  * acessível é o botão/título que a contém.
+ *
+ * `tone` separa as duas leituras da marca sem criar um segundo desenho:
+ * "soft" é o tom ambiente (cabeçalho do chat, avatares) e "prominent" é o da
+ * navbar — núcleo sólido na cor primária, com halo permanente, porque ali a
+ * marca disputa atenção com botões de ícone iguais aos outros e precisa ser o
+ * elemento de destaque da barra.
  */
 type MarkSize = "sm" | "md" | "lg";
 
@@ -38,6 +44,8 @@ export function SuiteeIntelligenceMark({
   shimmer = false,
   /** Perfil sem acesso à IA: a coroa substitui o brilho, no mesmo quadro. */
   locked = false,
+  /** "soft" ambiente (chat) · "prominent" sólido com halo (navbar). */
+  tone = "soft",
   className,
 }: {
   size?: MarkSize;
@@ -46,10 +54,12 @@ export function SuiteeIntelligenceMark({
   overlay?: boolean;
   shimmer?: boolean;
   locked?: boolean;
+  tone?: "soft" | "prominent";
   className?: string;
 }) {
   const dims = SIZE_CLASSES[size];
   const Glyph = locked ? Crown : Sparkles;
+  const prominent = tone === "prominent";
 
   return (
     <span
@@ -57,26 +67,42 @@ export function SuiteeIntelligenceMark({
       data-testid="suitee-intelligence-mark"
       className={clsx(
         "relative flex shrink-0 items-center justify-center rounded-full overflow-visible",
-        "bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary",
-        "border border-primary/20 shadow-sm",
+        "transition-transform duration-300 group-hover:scale-105",
+        prominent
+          ? "bg-primary text-primary-foreground border border-primary/40 shadow-md shadow-primary/30"
+          : "bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary border border-primary/20 shadow-sm",
         dims.frame,
         className,
       )}
     >
+      {/* Halo permanente no tom de destaque: é o que separa a marca dos outros
+          botões de ícone da barra mesmo sem hover. */}
+      {prominent && (
+        <span className="absolute -inset-1 rounded-full bg-primary/20 blur-md transition-colors group-hover:bg-primary/30" />
+      )}
       <span
         className={clsx(
-          "absolute rounded-full border border-primary/30",
+          "absolute rounded-full border",
+          prominent ? "border-primary-foreground/30" : "border-primary/30",
           dims.ring,
           pulse === "always" && "opacity-100 motion-safe:animate-ai-pulse",
           pulse === "hover" && "opacity-0 transition-opacity group-hover:opacity-100 motion-safe:group-hover:animate-ai-pulse",
         )}
       />
-      <span
-        className={clsx(
-          "absolute inset-0 rounded-full bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20",
-          live && "motion-safe:animate-ai-core",
-        )}
-      />
+      {prominent ? (
+        <>
+          {/* Brilho de topo: dá volume ao núcleo sólido sem gradiente colorido. */}
+          <span className="absolute inset-0 rounded-full bg-gradient-to-b from-white/25 to-transparent" />
+          {live && <span className="absolute inset-0 rounded-full bg-accent/30 motion-safe:animate-ai-core" />}
+        </>
+      ) : (
+        <span
+          className={clsx(
+            "absolute inset-0 rounded-full bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20",
+            live && "motion-safe:animate-ai-core",
+          )}
+        />
+      )}
       {overlay && (
         <span className="absolute inset-0 z-10 rounded-full bg-white/40 opacity-0 transition-opacity group-hover:opacity-100 dark:bg-white/10" />
       )}
@@ -86,7 +112,11 @@ export function SuiteeIntelligenceMark({
         </span>
       )}
       <Glyph
-        className={clsx("relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]", dims.glyph)}
+        className={clsx(
+          "relative z-20",
+          prominent ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]" : "drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]",
+          dims.glyph,
+        )}
       />
     </span>
   );
