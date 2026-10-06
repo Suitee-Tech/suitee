@@ -24,6 +24,7 @@ func TestClientErrorDiagnostics(t *testing.T) {
 		status     int
 	}{
 		{"correlation", valid, 202},
+		{"família brokers", strings.Replace(valid, "PUT appointments", "POST brokers", 1), 202},
 		{"form contents", strings.Replace(valid, `"kind":"http"`, `"email":"client@example.invalid","kind":"http"`, 1), 400},
 		{"raw URL", strings.Replace(valid, "PUT appointments", "PUT /leads/private-client", 1), 400},
 		{"invalid code", strings.ReplaceAll(valid, "11111111-1111-4111-8111-111111111111", "private-email@example.invalid"), 400},
