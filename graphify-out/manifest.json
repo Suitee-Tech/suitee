@@ -6745,8 +6745,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDealDetail.tsx": {
-    "mtime": 1791294568.6269453,
-    "ast_hash": "7bfc1e474133d030bf53aa28ffb6a354",
+    "mtime": 1791324252.718039,
+    "ast_hash": "36ee42f27a38d5826058299e68aa883a",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalFinance.tsx": {
@@ -7545,9 +7545,9 @@
     "semantic_hash": "f78213098851a89d8610a8f037c7d818"
   },
   "toka/src/shared/components/signature/SignedDocumentsSection.tsx": {
-    "mtime": 1780257319.7549338,
-    "ast_hash": "31642eccbf05e8b81d51eb7ea73fb5a7",
-    "semantic_hash": "31642eccbf05e8b81d51eb7ea73fb5a7"
+    "mtime": 1791324126.7291534,
+    "ast_hash": "55a9829b154fd48ded0167ce8716c4e4",
+    "semantic_hash": ""
   },
   "toka/src/shared/components/signature/SignerFormModal.tsx": {
     "mtime": 1780257341.9578578,
@@ -7925,8 +7925,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ContractDetails.tsx": {
-    "mtime": 1791244990.9019175,
-    "ast_hash": "b1f03311c1ebe5964c12f5f2c479100f",
+    "mtime": 1791324151.4791648,
+    "ast_hash": "cccba8236957ce4cfb8addc6ccc45a02",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ContractTemplates.tsx": {
@@ -12455,8 +12455,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/signature/ContractSignaturePanel.tsx": {
-    "mtime": 1791212035.519307,
-    "ast_hash": "ea7cbc6c187c83f3032b4fe5e42dfc66",
+    "mtime": 1791324187.2483578,
+    "ast_hash": "f57200721940de801a56f5fc5fc6df97",
     "semantic_hash": ""
   },
   "toka/src/shared/hooks/useContractVariableData.ts": {
@@ -17682,6 +17682,16 @@
   "toca-comm/internal/service/proposal_email_copy_test.go": {
     "mtime": 1791322683.1686845,
     "ast_hash": "b110c86a9ab35d2bd7ea8a104222ba4b",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/signature/ContractSignaturePanel.signedDocument.test.tsx": {
+    "mtime": 1791324174.5233247,
+    "ast_hash": "7ca195d02dd6d51292aeb345fbcf11ed",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/signature/useSignedContractDocument.ts": {
+    "mtime": 1791324205.5452158,
+    "ast_hash": "3179d777b10f912cf4cc38050157a81c",
     "semantic_hash": ""
   }
 }
