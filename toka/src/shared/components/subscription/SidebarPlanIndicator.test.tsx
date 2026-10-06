@@ -81,7 +81,7 @@ describe("planIndicatorView", () => {
       now,
     )!;
     expect(view.kind).toBe("upgrade");
-    expect(view.label).toBe("Upgrade para o Pro");
+    expect(view.label).toBe("Fazer upgrade");
     expect(view.badge).toBe("PRO");
     expect(view.detail).toContain("Starter");
     expect(view.detail).toContain("3/11/2026");
@@ -111,7 +111,7 @@ describe("planIndicatorView", () => {
   it("com Enterprise ativo não oferece upgrade (é o topo da escada)", () => {
     const view = planIndicatorView(access({ plan: plan("enterprise", { contact_only: true }) }), now)!;
     expect(view.kind).toBe("active");
-    expect(view.badge).toBe("ENTERPRISE");
+    expect(view.badge).toBeUndefined();
     expect(view.label).toBe("Enterprise ativo");
     expect(view.detail).not.toContain("Upgrade");
   });
