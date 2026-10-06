@@ -1,6 +1,6 @@
 import { NavLink } from "react-router";
 import { clsx } from "clsx";
-import { AlertCircle, Crown, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
+import { AlertCircle, ChevronRight, Crown, Sparkles, TrendingUp, type LucideIcon } from "lucide-react";
 import type { PlatformSubscriptionAccess } from "../../services/platformSubscription.service";
 import { dateBR, daysLabel, remainingDays } from "../../utils/subscription";
 
@@ -145,18 +145,17 @@ export function planIndicatorView(
 }
 
 const toneClass: Record<PlanIndicatorTone, string> = {
-  urgent: "border-destructive/30 bg-destructive/5 text-destructive hover:bg-destructive/10",
-  warning: "border-status-warning/30 bg-status-warning-soft text-status-warning hover:bg-status-warning/15",
-  premium:
-    "border-primary/30 bg-gradient-to-br from-primary/10 via-accent/40 to-secondary/60 text-primary shadow-token-sm hover:from-primary/15 hover:via-accent/50",
-  calm: "border-primary/20 bg-primary/5 text-foreground hover:bg-primary/10",
+  urgent: "border-destructive/15 bg-destructive/[0.025] hover:border-destructive/25 hover:bg-destructive/[0.045]",
+  warning: "border-status-warning/20 bg-status-warning-soft/45 hover:border-status-warning/30 hover:bg-status-warning-soft/70",
+  premium: "border-primary/15 bg-primary/[0.035] hover:border-primary/25 hover:bg-primary/[0.06]",
+  calm: "border-border/80 bg-muted/35 hover:border-primary/20 hover:bg-muted/60",
 };
 
 const iconClass: Record<PlanIndicatorTone, string> = {
   urgent: "bg-destructive/10 text-destructive ring-1 ring-destructive/25",
   warning: "bg-status-warning-soft text-status-warning ring-1 ring-status-warning/30",
-  premium: "bg-primary text-primary-foreground shadow-sm",
-  calm: "bg-primary/10 text-primary ring-1 ring-primary/20",
+  premium: "bg-primary/10 text-primary ring-1 ring-primary/15",
+  calm: "bg-background text-primary ring-1 ring-border/70",
 };
 
 const toneIcon: Record<PlanIndicatorTone, LucideIcon> = {
@@ -193,10 +192,10 @@ export function SidebarPlanIndicator({
       data-plan-indicator={view.kind}
       className={({ isActive }) =>
         clsx(
-          "group flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors",
+          "group flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-all duration-200",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1 focus-visible:ring-offset-card",
           toneClass[view.tone],
-          isActive && "ring-1 ring-primary/40",
+          isActive && "border-primary/35 bg-primary/[0.06] shadow-sm",
           !expanded && "lg:justify-center lg:px-0 lg:py-3",
         )
       }
@@ -206,20 +205,28 @@ export function SidebarPlanIndicator({
       </span>
       <span className={clsx("min-w-0 flex-1 flex-col gap-0.5", expanded ? "flex" : "flex lg:hidden")}>
         <span className="flex items-center gap-2">
-          <span className="truncate text-sm font-semibold">{view.label}</span>
+          <span className="truncate text-label font-semibold tracking-[-0.01em] text-foreground">{view.label}</span>
           {view.badge && (
             <span
               className={clsx(
-                "shrink-0 rounded-full px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide",
-                view.tone === "premium" ? "bg-primary text-primary-foreground" : "bg-foreground/10 text-foreground/70",
+                "shrink-0 rounded-md border px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wide",
+                view.tone === "premium"
+                  ? "border-primary/10 bg-primary/10 text-primary"
+                  : "border-border/70 bg-background/80 text-muted-foreground",
               )}
             >
               {view.badge}
             </span>
           )}
         </span>
-        <span className="line-clamp-2 text-xs font-normal leading-snug text-muted-foreground">{view.detail}</span>
+        <span className="line-clamp-2 text-caption font-normal text-muted-foreground">{view.detail}</span>
       </span>
+      {expanded && (
+        <ChevronRight
+          className="size-4 shrink-0 text-muted-foreground/45 transition-all duration-200 group-hover:translate-x-0.5 group-hover:text-primary"
+          aria-hidden="true"
+        />
+      )}
     </NavLink>
   );
 }
