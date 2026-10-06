@@ -1880,8 +1880,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/property_handler.go": {
-    "mtime": 1791054761.8692367,
-    "ast_hash": "7a4d155152c2e3e6650f40808cf279d3",
+    "mtime": 1791303042.3619998,
+    "ast_hash": "c92030fc5730154adeed6820182f56e3",
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/property_media_test.go": {
@@ -1985,8 +1985,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/services/property_service.go": {
-    "mtime": 1791054724.529873,
-    "ast_hash": "4214f1d665b1d5427da88e544bb94fb6",
+    "mtime": 1791303064.8897927,
+    "ast_hash": "962abc8f5a4a8b60a3262980fe2dc64f",
     "semantic_hash": ""
   },
   "toca-core/internal/services/settings_service.go": {
@@ -6435,8 +6435,8 @@
     "semantic_hash": "b6c88aa57093741a7361484da485ceae"
   },
   "toka/src/apps/admin/LeadDetailsImpl.tsx": {
-    "mtime": 1791244962.1485157,
-    "ast_hash": "855f53769e011c5d4f7b7550bd4ebf73",
+    "mtime": 1791307418.2169828,
+    "ast_hash": "be3a78f4bbcd5754457f3d295e8b6827",
     "semantic_hash": ""
   },
   "toka/src/apps/admin/Leads.tsx": {
@@ -6850,8 +6850,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/EsteiraDealModal.tsx": {
-    "mtime": 1790908919.7250013,
-    "ast_hash": "68858ced3c7a542c56abc9780ac47aa1",
+    "mtime": 1791310894.8932946,
+    "ast_hash": "d3a720b3ce104b85cfec760688d1d69d",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/PartiesPanel.tsx": {
@@ -6870,8 +6870,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/ContractTab.tsx": {
-    "mtime": 1791230281.805552,
-    "ast_hash": "cd53f8198573b741603d1ab5585b2105",
+    "mtime": 1791312257.9971962,
+    "ast_hash": "b8c90fb31217dd63fac09e798c57e274",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/DocumentationTab.tsx": {
@@ -7245,13 +7245,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/PropertyModal.tsx": {
-    "mtime": 1788478943.5413132,
-    "ast_hash": "2021139ec220148c08aee962d057063c",
+    "mtime": 1791309890.743093,
+    "ast_hash": "f7c8590ecbedbb9e263bdbc072f6191c",
     "semantic_hash": ""
   },
   "toka/src/shared/components/PropertyPicker.tsx": {
-    "mtime": 1789644318.2647095,
-    "ast_hash": "ebb1d5ca18b0c83fe2be6b811dddebe1",
+    "mtime": 1791309881.207996,
+    "ast_hash": "9b05a606921604b13901caaa443f8a0f",
     "semantic_hash": ""
   },
   "toka/src/shared/components/ProtectedRoute.tsx": {
@@ -7700,8 +7700,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/data.ts": {
-    "mtime": 1790465786.92357,
-    "ast_hash": "b776dc779c740a96fcfd898734770102",
+    "mtime": 1791301991.3870094,
+    "ast_hash": "a2d11901b49839b1992df458e286bdf8",
     "semantic_hash": ""
   },
   "toka/src/shared/deals/dealStages.ts": {
@@ -7905,8 +7905,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Calendar.tsx": {
-    "mtime": 1791082048.4011753,
-    "ast_hash": "7b907bacfdef791cb3dc9a0b3d961c8b",
+    "mtime": 1791308807.742634,
+    "ast_hash": "db907485398b1262c3b25623efa1108e",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/CaptacoesPage.tsx": {
@@ -7930,8 +7930,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/ContractTemplates.tsx": {
-    "mtime": 1789177450.6812398,
-    "ast_hash": "37f633cba089072fc717827c75af22f8",
+    "mtime": 1791312558.3749452,
+    "ast_hash": "ccc072220e468c959d23f13083873582",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Contracts.tsx": {
@@ -8085,8 +8085,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/AppearanceTab.tsx": {
-    "mtime": 1790444070.5251415,
-    "ast_hash": "27efecea9866410b6e8a240a2d01ab6c",
+    "mtime": 1791314931.7839499,
+    "ast_hash": "a5c62a9f058247c1865ae56db2648175",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/CompanyTab.tsx": {
@@ -12265,8 +12265,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/ContractTab.test.tsx": {
-    "mtime": 1791230428.5837257,
-    "ast_hash": "71403fbb5ad588b3ddd0398d1b3c9a47",
+    "mtime": 1791312327.8476071,
+    "ast_hash": "4d3fc8ef40f97a59cf886814ca70c989",
     "semantic_hash": ""
   },
   "toka/src/shared/components/finance/FinanceLoadError.tsx": {
@@ -17527,6 +17527,111 @@
   "toca-deal/internal/api/v1/handlers/deal_handler_signers_error_test.go": {
     "mtime": 1791298078.918311,
     "ast_hash": "a81d125acde1eb03b4ff2c9348776348",
+    "semantic_hash": ""
+  },
+  "pkg/validation/tags.go": {
+    "mtime": 1791301918.0322113,
+    "ast_hash": "cb12690fc018bd69dbb85178e22a5f57",
+    "semantic_hash": ""
+  },
+  "pkg/validation/tags_test.go": {
+    "mtime": 1791301937.9276197,
+    "ast_hash": "89620003a57940090e5ca2506ad853db",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/ui/tag-input.test.tsx": {
+    "mtime": 1791302112.0532866,
+    "ast_hash": "d78de8020aa5c92cd475c8e8f7b74c62",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/ui/tag-input.tsx": {
+    "mtime": 1791302093.845357,
+    "ast_hash": "ae93d286f02aff8f14f833dba5b49c45",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/tags.test.ts": {
+    "mtime": 1791302068.5685973,
+    "ast_hash": "c7de7b79a3e345d730b13383bfdb7137",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/tags.ts": {
+    "mtime": 1791301977.5627139,
+    "ast_hash": "b4e68c09cb5e3832ff03e02027df48e4",
+    "semantic_hash": ""
+  },
+  "toca-core/internal/services/property_amenities_test.go": {
+    "mtime": 1791303054.6313167,
+    "ast_hash": "eeba5266e8a14874552bed3a3aa2672f",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/calendar/LeadAppointmentPanel.test.tsx": {
+    "mtime": 1791307509.608288,
+    "ast_hash": "9be11cc015d50da347bb7c606c92e840",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/calendar/LeadAppointmentPanel.tsx": {
+    "mtime": 1791308807.742991,
+    "ast_hash": "0f8be7eaf839fef2f523d400d01b31f0",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/calendar/appointmentForm.test.ts": {
+    "mtime": 1791308838.3132439,
+    "ast_hash": "856e797d2976c630f47109bbdc72c029",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/calendar/appointmentForm.ts": {
+    "mtime": 1791308825.5051558,
+    "ast_hash": "540d5e017d0868576c920c2ca262af62",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/calendar/EventForm.tsx": {
+    "mtime": 1791308825.50541,
+    "ast_hash": "7c1ce9159fa51a7b7985a189420e4d8b",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/calendar/appointmentOptions.ts": {
+    "mtime": 1791307350.3120654,
+    "ast_hash": "721fc80cd780be780269d6e17763794e",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/calendar/EventForm.test.tsx": {
+    "mtime": 1791308847.353917,
+    "ast_hash": "db0ad04b8ec7a5c214cb31fc27c60f9e",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/PropertyPicker.test.tsx": {
+    "mtime": 1791310015.897629,
+    "ast_hash": "3722902a345b3b6889b9a33a7047dbaf",
+    "semantic_hash": ""
+  },
+  "toka/src/features/esteira/components/EsteiraDealModal.propertyCta.test.tsx": {
+    "mtime": 1791310921.5489058,
+    "ast_hash": "903c476885c88558fc98826e7f343ade",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/ContractTemplates.embedded.test.tsx": {
+    "mtime": 1791312338.6478236,
+    "ast_hash": "b05f517212667759d044168d0ddf3f28",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Settings/AppearanceTab.colorPicker.test.tsx": {
+    "mtime": 1791314942.6854415,
+    "ast_hash": "d5986e509dc05608bc52e64aa876d185",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/ui/color-input.tsx": {
+    "mtime": 1791314922.901615,
+    "ast_hash": "204ef73d30d8fb3aadb1bf75ae71fd96",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/hexColor.test.ts": {
+    "mtime": 1791314939.3207638,
+    "ast_hash": "0e41be74860700c480a81b8c1c4a98d4",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/hexColor.ts": {
+    "mtime": 1791314916.2771232,
+    "ast_hash": "5e723252428e6f6717751ce1bf9d4cea",
     "semantic_hash": ""
   }
 }
