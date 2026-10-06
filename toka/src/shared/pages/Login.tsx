@@ -948,7 +948,10 @@ export function Login() {
  </div>
  <div className="bg-status-ok-soft text-status-ok text-xs font-medium p-3 rounded-lg flex items-start gap-2 mt-4">
  <CheckCircle className="w-4 h-4 shrink-0 mt-0.5" />
- Ao clicar em "Criar conta", você concorda com nossos Termos de Serviço e Políticas de Privacidade.
+ Ao clicar em "Criar conta", você aceita os{" "}
+ <a href="/terms" target="_blank" rel="noreferrer" className="underline hover:text-primary-700">Termos de Uso</a>
+ e confirma que teve acesso à{" "}
+ <a href="/privacy" target="_blank" rel="noreferrer" className="underline hover:text-primary-700">Política de Privacidade</a>.
  </div>
  </motion.div>
  )}

@@ -522,7 +522,7 @@ export function Layout() {
         <div className="flex-1 flex overflow-hidden relative">
           <main className="flex-1 overflow-auto relative">
             <AcceptLeadModal userId={user?.id} isAuthenticated />
-            <TermsAcceptanceModal policyPath="/privacy" onLogout={logout} />
+            <TermsAcceptanceModal policyPath="/privacy" termsPath="/terms" onLogout={logout} />
             <Outlet />
 
             <div
