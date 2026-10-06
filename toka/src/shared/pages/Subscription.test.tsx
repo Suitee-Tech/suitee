@@ -233,6 +233,29 @@ describe("Assinatura e pagamento", () => {
     expect(await screen.findByText(/Upgrade para Pro liberado para todos os membros/)).toBeInTheDocument();
   });
 
+  it("mostra os limites já liberados pelo upgrade confirmado, não os do plano cobrado", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: {
+        status: "ACTIVE", plan: starter, subscription_id: "subs_a", paid_through: "2027-01-01T12:00:00Z",
+        pending_change: { id: "subu_up", plan: pro, requested_at: "2026-10-06T00:00:00Z" }, dev_mode: true,
+      },
+      // O acesso já responde Pro: os limites maiores valem para a equipe agora.
+      access: {
+        access_control_enabled: true, subscription_enabled: true, entitled: true, status: "ACTIVE",
+        plan: pro, features: [...(pro.highlights ? ["client_portal"] : [])],
+      },
+      usage: { leads: 11, properties: 5, users: 5 },
+    }));
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Starter");
+
+    const row = (label: string) => screen.getByText(label).closest("div")!.parentElement!;
+    expect(within(row("Leads cadastrados")).getByText("11 / 1000")).toBeInTheDocument();
+    expect(within(row("Usuários da equipe")).getByText("5 / 20")).toBeInTheDocument();
+    // Sem "limite atingido": 5 de 20 usuários não é o teto do plano em vigor.
+    expect(screen.queryByText("Limite do plano atingido.")).not.toBeInTheDocument();
+  });
+
   it("desfaz uma alteração agendada", async () => {
     mocks.get.mockResolvedValue(snapshot({
       subscription: { status: "ACTIVE", plan: starter, subscription_id: "subs_a", paid_through: "2027-01-01T12:00:00Z", pending_change: { id: "subu_a", plan: pro, requested_at: "2026-10-03T00:00:00Z" }, dev_mode: true },

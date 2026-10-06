@@ -161,6 +161,10 @@ export function Subscription() {
 
   const state = snapshot?.subscription;
   const plan = state?.plan ?? state?.trial_plan ?? undefined;
+  // O que a equipe PODE usar vem do endpoint de acesso: um upgrade confirmado já
+  // está em vigor, mesmo com o plano gravado (e a cobrança) seguindo o anterior
+  // até a renovação. Uso e sugestão de upgrade olham para os limites efetivos.
+  const effectivePlan = snapshot?.access?.access_control_enabled ? snapshot.access.plan ?? plan : plan;
   const pendingUpgrade = !!state?.pending_change && planAddsBenefits(state.plan, state.pending_change.plan);
   const pendingDowngrade = !!state?.pending_change && planRemovesBenefits(state.plan, state.pending_change.plan);
   const entitled = snapshot?.access?.entitled ?? (state?.status === "ACTIVE" || state?.status === "TRIALING");
@@ -174,11 +178,11 @@ export function Subscription() {
   // Growth path: the next tier up is the one worth showing.
   const upgradePlan = useMemo(() => {
     if (!snapshot) return undefined;
-    const currentLeads = plan?.limits.leads ?? 0;
+    const currentLeads = effectivePlan?.limits.leads ?? 0;
     return snapshot.plans
       .filter(p => p.cycle === "MONTHLY" && !p.contact_only && p.limits.leads > currentLeads)
       .sort((a, b) => a.limits.leads - b.limits.leads)[0];
-  }, [snapshot, plan]);
+  }, [snapshot, effectivePlan]);
   const recommended = useMemo(() => {
     if (!snapshot) return undefined;
     const monthly = snapshot.plans.filter(p => p.cycle === "MONTHLY" && !p.contact_only);
@@ -196,15 +200,15 @@ export function Subscription() {
   }, [snapshot, plan]);
 
   const pressure = useMemo(() => {
-    if (!snapshot || !plan) return null;
+    if (!snapshot || !effectivePlan) return null;
     const rows = [
-      { key: "leads", label: "Leads cadastrados", used: snapshot.usage.leads, limit: plan.limits.leads },
-      { key: "imoveis", label: "Imóveis cadastrados", used: snapshot.usage.properties, limit: plan.limits.properties },
-      { key: "usuarios", label: "Usuários da equipe", used: snapshot.usage.users, limit: plan.limits.users },
+      { key: "leads", label: "Leads cadastrados", used: snapshot.usage.leads, limit: effectivePlan.limits.leads },
+      { key: "imoveis", label: "Imóveis cadastrados", used: snapshot.usage.properties, limit: effectivePlan.limits.properties },
+      { key: "usuarios", label: "Usuários da equipe", used: snapshot.usage.users, limit: effectivePlan.limits.users },
     ];
     const tightest = rows.reduce((worst, row) => (row.limit > 0 && row.used / row.limit > worst.ratio ? { ratio: row.used / row.limit, row } : worst), { ratio: 0, row: rows[0] });
     return { rows, tightest };
-  }, [snapshot, plan]);
+  }, [snapshot, effectivePlan]);
 
   const showCelebration = celebrate && entitled && !!plan;
   const trialDays = state?.trial_ends_at ? remainingDays(state.trial_ends_at) : 0;
@@ -384,10 +388,10 @@ export function Subscription() {
                     );
                   })}
                 </div>
-                {upgradePlan && !state.pending_change && pressure.tightest.ratio >= 0.8 && (
+                {upgradePlan && effectivePlan && !state.pending_change && pressure.tightest.ratio >= 0.8 && (
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
                     <p className="text-sm">
-                      Você já usa {Math.round(pressure.tightest.ratio * 100)}% de {pressure.tightest.row.label.toLowerCase()} do {plan.name}.
+                      Você já usa {Math.round(pressure.tightest.ratio * 100)}% de {pressure.tightest.row.label.toLowerCase()} do {effectivePlan.name}.
                       O {upgradePlan.name} amplia para {upgradePlan.limits.leads.toLocaleString("pt-BR")} leads, {upgradePlan.limits.properties.toLocaleString("pt-BR")} imóveis e {upgradePlan.limits.users} usuários.
                     </p>
                     {canManage && (
