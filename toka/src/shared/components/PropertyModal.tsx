@@ -19,12 +19,13 @@ import { clsx } from "clsx";
 import { useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Property, PropertyStatus } from "../data";
+import { AMENITY_SUGGESTIONS, Property, PropertyStatus } from "../data";
 import { useAgentsContext } from "../context/AgentsContext";
 import { useAuth } from "../context/AuthContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../ui/command";
+import { TagInput } from "../ui/tag-input";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Switch } from "../ui/switch";
@@ -49,6 +50,9 @@ interface PropertyModalProps {
   isOpen: boolean;
   onClose: () => void;
   property?: Property;
+  /** Chamado com o imóvel recém-criado — quem abriu o cadastro de dentro de outro
+   *  fluxo (ex.: seletor de imóvel do novo negócio) seleciona o resultado. */
+  onCreated?: (property: Property) => void;
 }
 
 type PropertyFormData = Omit<Property, "id">;
@@ -109,7 +113,7 @@ const PROPERTY_TYPES = [
   "Loft",
 ];
 
-export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps) {
+export function PropertyModal({ isOpen, onClose, property, onCreated }: PropertyModalProps) {
   const queryClient = useQueryClient();
   const { addProperty, updateProperty, setProperties } = usePropertiesContext();
   const { leads } = useLeadsContext();
@@ -487,6 +491,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
           }
 
           await queryClient.invalidateQueries({ queryKey: ["properties"] });
+          if (isCurrent()) onCreated?.(created);
           if (!isCurrent()) return;
         }
       }
@@ -808,24 +813,17 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
               </div>
 
               <div className="md:col-span-2">
-                <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
-                  Comodidades (separadas por vírgula)
+                <label htmlFor="property-amenities" className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
+                  Comodidades
                 </label>
-                <input
-                  value={(watch("amenities") || []).join(", ")}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setValue(
-                      "amenities",
-                      val
-                        .split(",")
-                        .map((s) => s.trim())
-                        .filter(Boolean),
-                      { shouldDirty: true },
-                    );
-                  }}
-                  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                <TagInput
+                  id="property-amenities"
+                  label="Comodidades"
+                  value={watch("amenities") || []}
+                  onChange={(next) => setValue("amenities", next, { shouldDirty: true })}
+                  suggestions={AMENITY_SUGGESTIONS}
                   placeholder="Ex: Piscina, Academia, Salão de Festas"
+                  hint="Digite e confirme com Enter ou vírgula. Dá para colar a lista inteira separada por vírgulas."
                 />
               </div>
 

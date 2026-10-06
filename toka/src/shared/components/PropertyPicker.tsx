@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronsUpDown, Check } from "lucide-react";
+import { ChevronsUpDown, Check, Plus } from "lucide-react";
 import { clsx } from "clsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../ui/command";
@@ -23,6 +23,8 @@ export function PropertyPicker({
   buttonClassName,
   contentClassName,
   inputPlaceholder = "Buscar imóvel...",
+  onCreateNew,
+  createNewLabel = "Cadastrar novo imóvel",
 }: {
   id?: string;
   properties: PropertyOption[];
@@ -35,6 +37,14 @@ export function PropertyPicker({
   buttonClassName?: string;
   contentClassName?: string;
   inputPlaceholder?: string;
+  /**
+   * Abre o cadastro de imóvel (o mesmo do menu Imóveis). Quando existe, o
+   * seletor oferece o caminho tanto no estado vazio ("nada encontrado") quanto
+   * no rodapé da lista — sem imóvel cadastrado não há negócio a criar, e o
+   * operador não deveria precisar sair da esteira para descobrir isso.
+   */
+  onCreateNew?: () => void;
+  createNewLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -85,7 +95,23 @@ export function PropertyPicker({
         <Command>
           <CommandInput placeholder={inputPlaceholder} />
           <CommandList>
-            <CommandEmpty>Nenhum imóvel encontrado.</CommandEmpty>
+            <CommandEmpty>
+              <div className="px-3 py-4 text-center">
+                <p className="text-sm text-muted-foreground">Nenhum imóvel encontrado.</p>
+                {onCreateNew && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onCreateNew();
+                    }}
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-semibold text-primary transition-colors hover:bg-primary/10"
+                  >
+                    <Plus className="w-4 h-4" /> {createNewLabel}
+                  </button>
+                )}
+              </div>
+            </CommandEmpty>
             <CommandGroup>
               {includeNone && (
                 <CommandItem
@@ -128,6 +154,20 @@ export function PropertyPicker({
                   </CommandItem>
                 );
               })}
+              {onCreateNew && (
+                <CommandItem
+                  value="__create_new_property__"
+                  onSelect={() => {
+                    setOpen(false);
+                    onCreateNew();
+                  }}
+                  className="cursor-pointer border-t border-border text-primary"
+                >
+                  <Plus className="w-4 h-4 mr-2" />
+                  <span className="font-semibold">{createNewLabel}</span>
+                  <span className="ml-2 text-xs text-muted-foreground">abre o cadastro do imóvel</span>
+                </CommandItem>
+              )}
             </CommandGroup>
           </CommandList>
         </Command>

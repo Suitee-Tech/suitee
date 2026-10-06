@@ -14,6 +14,7 @@ import (
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
 // ErrExclusiveCaptureNotShareable is returned when a save attempts to mark a
@@ -21,12 +22,43 @@ import (
 // The two states are mutually exclusive (see plan Phase 1).
 var ErrExclusiveCaptureNotShareable = errors.New("property with exclusive capture cannot be shared in the partnership portfolio")
 
+// AmenitiesValidationError marca lista de comodidades fora dos tetos. É erro
+// de entrada (400), não de servidor, e a mensagem já vem pronta para o
+// operador — o transporte não deve embrulhá-la com prefixo técnico.
+type AmenitiesValidationError struct{ Message string }
+
+func (e *AmenitiesValidationError) Error() string { return e.Message }
+
 // validateSharingConsistency rejects a property that is both shared in the
 // partnership portfolio AND has an exclusive capture. Called on create/update.
 func validateSharingConsistency(p *property.Property) error {
 	if p.PartnershipPortfolio && !p.CanSharePartnershipPortfolio() {
 		return ErrExclusiveCaptureNotShareable
 	}
+	return nil
+}
+
+// validateAmenities normaliza a lista e recusa o que passa dos tetos
+// compartilhados com o formulário (`pkg/validation/tags.go`). Sem teto, um
+// cliente grava milhares de itens no JSONB do imóvel e encarece a leitura de
+// todo mundo. A lista normalizada substitui a recebida (sem espaços sobrando,
+// sem duplicata e sem caractere de controle).
+func validateAmenities(p *property.Property) error {
+	if p == nil || len(p.Amenities) == 0 {
+		if p != nil {
+			p.Amenities = nil
+		}
+		return nil
+	}
+	if err := validation.ValidateTags(p.Amenities, "Comodidades"); err != nil {
+		return &AmenitiesValidationError{Message: err.Error()}
+	}
+	normalized := validation.NormalizeTags(p.Amenities)
+	if len(normalized) == 0 {
+		p.Amenities = nil // lista só com vazios não vira item fantasma
+		return nil
+	}
+	p.Amenities = normalized
 	return nil
 }
 
@@ -168,6 +200,9 @@ func (s *propertyService) Create(ctx context.Context, p *property.Property) erro
 	if err := validateSharingConsistency(p); err != nil {
 		return err
 	}
+	if err := validateAmenities(p); err != nil {
+		return err
+	}
 
 	// Phase 1 captação gate: when the create payload already includes
 	// capturing_brokers/owners, every referenced ID must belong to the same
@@ -229,6 +264,9 @@ func (s *propertyService) Update(ctx context.Context, p *property.Property) erro
 
 	// An exclusive capture is never shareable in the partnership portfolio.
 	if err := validateSharingConsistency(p); err != nil {
+		return err
+	}
+	if err := validateAmenities(p); err != nil {
 		return err
 	}
 
