@@ -10,27 +10,10 @@ import { PlanCard, money, planPeriod } from "../components/subscription/PlanCard
 import { CancelSubscriptionDialog } from "../components/subscription/CancelSubscriptionDialog";
 import { ChangePlanDialog } from "../components/subscription/ChangePlanDialog";
 import { PaymentMethodPanel } from "../components/subscription/PaymentMethodPanel";
+import { dateBR as date, remainingDays } from "../utils/subscription";
 import { platformSubscriptionService, safeSubscriptionURL, type PlatformPlan, type SubscriptionCycle, type SubscriptionSnapshot } from "../services/platformSubscription.service";
 
-const date = (value: string) => new Date(value).toLocaleDateString("pt-BR");
 const monthlyCents = (plan: PlatformPlan) => (plan.cycle === "ANNUALLY" ? plan.amount_cents / 12 : plan.amount_cents);
-/** Whole calendar days until a date, never negative. */
-const remainingDays = (until: string) => {
-  const end = new Date(until);
-  const target = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.max(0, Math.round((target - today.getTime()) / 86_400_000));
-};
-// Calendar days, not a fraction of 24h: a trial that ends on the 18th and
-// starts today is "15 days", not "16".
-const days = (value: string) => {
-  const end = new Date(value);
-  const target = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.max(0, Math.round((target - today.getTime()) / 86_400_000));
-};
 const statusLabel: Record<string, string> = {
   NONE: "Sem assinatura", PENDING: "Aguardando pagamento", ACTIVE: "Assinatura ativa",
   TRIALING: "Período de teste", PAST_DUE: "Pagamento pendente", CANCELLED: "Renovação cancelada", EXPIRED: "Período encerrado",
@@ -214,7 +197,7 @@ export function Subscription() {
   }, [snapshot, plan]);
 
   const showCelebration = celebrate && entitled && !!plan;
-  const trialDays = state?.trial_ends_at ? days(state.trial_ends_at) : 0;
+  const trialDays = state?.trial_ends_at ? remainingDays(state.trial_ends_at) : 0;
   // The free period is granted once: after that the checkout charges right away.
   const trialGranted = !!state?.trial_granted_at;
   const checkoutTrialDays = !trialGranted ? 15 : state?.trial_ends_at ? remainingDays(state.trial_ends_at) : 0;

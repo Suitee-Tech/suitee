@@ -32,6 +32,15 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
     E a contratação é cobrada na hora quando não resta nenhum dia
     E a página diz o que será cobrado em vez de prometer teste grátis
 
+  Cenário: Indicador de plano no menu lateral
+    Dado que estou no menu da área administrativa
+    Quando o meu plano está em dia
+    Então o indicador mostra o plano ativo e o que ele libera, não uma nova venda do mesmo plano
+    E quando há um plano acima, o indicador aponta o upgrade
+    E em período de teste o indicador mostra quantos dias restam
+    E com pagamento pendente o indicador pede a regularização
+    E sem plano o indicador leva para a assinatura
+
   Cenário: Convite para assinar
     Dado que não tenho assinatura
     Então o botão do plano convida a começar os 15 dias grátis
