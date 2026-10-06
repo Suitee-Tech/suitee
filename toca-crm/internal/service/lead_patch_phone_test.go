@@ -52,7 +52,7 @@ func TestPatch_EmptyPhoneSkipsNormalization(t *testing.T) {
 
 	updates := map[string]interface{}{
 		"Phone": "",
-		"Name":  "Alice",
+		"Name":  "Alice Souza",
 	}
 	_, ok, err := svc.Patch(context.Background(), "lead-1", "tenant-1", nil, updates)
 	if !ok || err != nil {
@@ -60,6 +60,38 @@ func TestPatch_EmptyPhoneSkipsNormalization(t *testing.T) {
 	}
 	if v := repo.patchCalls[0]["Phone"]; v != "" {
 		t.Fatalf("empty phone should remain empty, got %v", v)
+	}
+}
+
+// A edição também exige nome e sobrenome: sem isso o operador salvava o
+// monônimo e só descobria ao iniciar o negócio na esteira.
+func TestPatch_MononymRejectedBeforeRepo(t *testing.T) {
+	repo := &captureRepo{patchOk: true, patchResult: &lead.Lead{}}
+	svc := &LeadService{repo: repo}
+
+	_, ok, err := svc.Patch(context.Background(), "lead-1", "tenant-1", nil, map[string]interface{}{"Name": "Alice"})
+	if ok || err == nil {
+		t.Fatalf("expected rejection, got ok=%v err=%v", ok, err)
+	}
+	if !strings.Contains(err.Error(), "precisa incluir sobrenome") {
+		t.Fatalf("erro deveria citar o sobrenome, veio %v", err)
+	}
+	if len(repo.patchCalls) != 0 {
+		t.Fatalf("repositório não pode ser chamado com nome inválido; chamadas: %d", len(repo.patchCalls))
+	}
+}
+
+// O nome gravado sai normalizado, como o telefone.
+func TestPatch_NormalizesNameBeforeRepo(t *testing.T) {
+	repo := &captureRepo{patchOk: true, patchResult: &lead.Lead{}}
+	svc := &LeadService{repo: repo}
+
+	if _, ok, err := svc.Patch(context.Background(), "lead-1", "tenant-1", nil,
+		map[string]interface{}{"Name": "  Alice   Souza "}); err != nil || !ok {
+		t.Fatalf("patch falhou: ok=%v err=%v", ok, err)
+	}
+	if got := repo.patchCalls[0]["Name"]; got != "Alice Souza" {
+		t.Fatalf("nome deveria sair normalizado, veio %v", got)
 	}
 }
 

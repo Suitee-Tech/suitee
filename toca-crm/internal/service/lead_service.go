@@ -626,6 +626,18 @@ func (s *LeadService) UpdatePreservingAssignment(ctx context.Context, l *lead.Le
 }
 
 func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}) (*lead.Lead, bool, error) {
+	if raw, present := updates["Name"]; present {
+		// Edição também passa pela regra do nome completo: sem isso o operador
+		// podia salvar um lead monônimo e só descobrir o problema ao iniciar o
+		// negócio na esteira.
+		if rawStr, isStr := raw.(string); isStr {
+			clean := pkgvalidation.SanitizePersonName(rawStr)
+			if err := pkgvalidation.ValidateFullPersonName(clean, "Nome"); err != nil {
+				return nil, false, err
+			}
+			updates["Name"] = clean
+		}
+	}
 	if raw, present := updates["Phone"]; present {
 		if rawStr, isStr := raw.(string); isStr && rawStr != "" {
 			normalized, err := pkgvalidation.NormalizeBRPhone(rawStr)
