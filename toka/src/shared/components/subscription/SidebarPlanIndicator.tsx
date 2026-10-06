@@ -101,7 +101,9 @@ export function planIndicatorView(
   if (access.status === "TRIALING") {
     return {
       kind: "upgrade",
-      label: "Upgrade para o Pro",
+      // "Fazer upgrade" + selo PRO cabe no menu recolhível sem truncar; o
+      // detalhe nomeia o plano e o que ele acrescenta.
+      label: "Fazer upgrade",
       badge: "PRO",
       detail: `Seu teste do ${planName} vai ${trialEnds}. No Pro entram ${PRO_GAIN}, com limites 5x maiores.`,
       tone: "premium",
@@ -112,7 +114,6 @@ export function planIndicatorView(
     return {
       kind: "active",
       label: "Enterprise ativo",
-      badge: "ENTERPRISE",
       detail: "Plano sob medida em vigor. Fale com o time para ajustar escopo, limites ou integrações.",
       tone: "calm",
     };
@@ -133,7 +134,7 @@ export function planIndicatorView(
     const limits = limitsSummary(access);
     return {
       kind: "upgrade",
-      label: "Upgrade para o Pro",
+      label: "Fazer upgrade",
       badge: "PRO",
       detail: `Você está no ${planName}${limits ? ` (${limits})` : ""}. O Pro libera ${PRO_GAIN}, com limites 5x maiores.`,
       tone: "premium",
