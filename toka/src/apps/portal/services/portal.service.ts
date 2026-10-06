@@ -721,6 +721,13 @@ export const portalService = {
     return unwrapPortalData<PortalPropertySummary[]>(response);
   },
 
+  /**
+   * Teto de arquivo do funil de upload, espelho de `virusscan.MaxUploadBytes`
+   * no backend. O dropzone usa para recusar cedo, com a mesma mensagem que o
+   * servidor devolveria (413).
+   */
+  maxUploadBytes: 25 * 1024 * 1024,
+
   uploadChecklistItem: async (dealId: string, itemId: string, file?: File | null) => {
     if (!file) {
       const form = new FormData();
