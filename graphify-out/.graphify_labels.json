@@ -1466,5 +1466,10 @@
   "1464": "ComparisonIndicator.tsx",
   "1465": "transferListerStub",
   "1466": "TestNormalizePaging",
-  "1471": "staticCommissionRulesRepo"
+  "1467": "dedup_test.go",
+  "1468": "DocumentUploadedEvent",
+  "1469": "PartnerDealInitiatedEvent",
+  "1470": "spec-verificacao-bundle-publicado.spec.ts",
+  "1471": "staticCommissionRulesRepo",
+  "1472": ".createPartnershipShare"
 }
