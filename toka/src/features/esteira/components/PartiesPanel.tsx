@@ -15,12 +15,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../../shared/ui/dropdown-menu";
-import { Loader2, MoreHorizontal, Pencil, Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
+import { Crown, Loader2, MoreHorizontal, Pencil, Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
+import { useNavigate } from "react-router";
 import { StatusDot, StatusPill, type StatusTone } from "./esteira/PanelPrimitives";
 import { formatCpfCnpj } from "../../../shared/utils/masks";
 import { FieldProvenanceIndicator } from "../../../shared/ui/FieldWithProvenance";
 import { notifyApiError } from "../../../shared/services/errorToast";
 import { useRequestScopeGuard } from "../../../shared/hooks/useRequestScopeGuard";
+import { useSubscriptionAccess } from "../../../shared/context/SubscriptionAccessContext";
 
 function partyInitials(name: string, email?: string): string {
   const source = (name && name.trim()) || (email && email.trim()) || "?";
@@ -96,6 +98,9 @@ export function PartiesPanel({
 }) {
   const { leads } = useLeadsContext();
   const { addParty, removeParty, setPartyPrimary, updatePartyRole, updateParty, inviteSigner, addChecklistItem } = useDealsContext();
+  const navigate = useNavigate();
+  const { hasFeature } = useSubscriptionAccess();
+  const hasClientPortal = hasFeature("client_portal");
   const [openAdd, setOpenAdd] = useState(false);
   const [spouseFor, setSpouseFor] = useState<{ partyId: string; label: string } | null>(null);
   const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
@@ -555,14 +560,18 @@ export function PartiesPanel({
                                   {canInvite && !inviteDisabledByRep && (
                                     <DropdownMenuItem
                                       onSelect={async () => {
+                                        if (!hasClientPortal) {
+                                          navigate("/assinatura");
+                                          return;
+                                        }
                                         if (signer) {
                                           await inviteSigner(deal.id, signer.id);
                                           await onRefresh();
                                         }
                                       }}
                                     >
-                                      <Send className="w-4 h-4 mr-2" />
-                                      Convidar portal
+                                      {hasClientPortal ? <Send className="w-4 h-4 mr-2" /> : <Crown className="w-4 h-4 mr-2" />}
+                                      {hasClientPortal ? "Convidar portal" : "Conheça o Portal Pro"}
                                     </DropdownMenuItem>
                                   )}
                                   {!p.is_primary && (

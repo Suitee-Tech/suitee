@@ -806,6 +806,12 @@ func (s *DealService) Create(
 		return nil, err
 	}
 
+	// As partes já passam a receber atualizações com link do portal a partir
+	// daqui: a conta de portal precisa existir antes do evento para que o
+	// pedido de código encontre o contato (e o canal do cliente já nasça
+	// vinculado à conta em vez de só ao e-mail).
+	s.provisionPortalAccounts(ctx, d)
+
 	// Publish DealCreated event
 	if s.eventBus != nil {
 		evt := NewDealCreatedEvent(d)
@@ -1109,6 +1115,10 @@ func (s *DealService) CreateWithParties(
 		}
 		return nil, err
 	}
+
+	// Mesmo provisionamento do Create: as duas portas de entrada da esteira
+	// precisam deixar as partes aptas a pedir o código do portal.
+	s.provisionPortalAccounts(ctx, d)
 
 	if s.eventBus != nil {
 		evt := NewDealCreatedEvent(d)

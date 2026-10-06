@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/auth"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
 )
 
@@ -359,6 +360,51 @@ func TestRequestOTP_Email_GeneratesOTPAndPublishesEvent(t *testing.T) {
 	}
 	if len(bus.events) != 1 || bus.events[0].Name() != "auth.otp.requested" {
 		t.Fatalf("expected auth.otp.requested event to be published")
+	}
+}
+
+// Contato desconhecido no ramo e-mail: a resposta continua genérica de sucesso
+// (não confirma existência de conta), mas o descarte precisa deixar rastro —
+// era o único caminho do fluxo que devolvia 200 sem log nem audit, e por isso
+// "código de acesso nunca recebido" ficava invisível para o suporte.
+func TestRequestOTP_Email_UnknownContactSkipsSilentlyButLeavesTrace(t *testing.T) {
+	ctx := context.Background()
+
+	var entries []audit.Entry
+	cleanup := audit.SetTestSink(func(e audit.Entry) { entries = append(entries, e) })
+	t.Cleanup(cleanup)
+
+	sb := &fakeSupabase{}
+	svc := newTestAuthService(&fakeAccountRepo{}, &fakeCredentialRepo{}, sb)
+	bus := &fakeEventBus{}
+	svc.eventBus = bus
+	svc.otpLimiter = NewOTPContactLimiter(nil)
+
+	if err := svc.RequestOTP(ctx, "desconhecido@example.com", "email"); err != nil {
+		t.Fatalf("RequestOTP de contato desconhecido deve responder sucesso: %v", err)
+	}
+	if len(sb.generated) != 0 {
+		t.Fatalf("contato desconhecido não pode gerar código: %+v", sb.generated)
+	}
+	if len(bus.events) != 0 {
+		t.Fatalf("contato desconhecido não pode publicar auth.otp.requested: %+v", bus.events)
+	}
+
+	found := false
+	for _, e := range entries {
+		if e.Action != "auth.otp_skipped_unknown_contact" {
+			continue
+		}
+		found = true
+		if e.Metadata["method"] != "email" || e.Metadata["reason"] != "unknown_contact" {
+			t.Fatalf("trilha sem o motivo do descarte: %+v", e.Metadata)
+		}
+		if e.Metadata["contact_hash"] == "" || e.Metadata["contact_hash"] == "desconhecido@example.com" {
+			t.Fatalf("trilha deveria registrar o hash do contato, não o contato: %+v", e.Metadata)
+		}
+	}
+	if !found {
+		t.Fatal("descarte de contato desconhecido sem trilha de auditoria")
 	}
 }
 

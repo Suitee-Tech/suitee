@@ -14,6 +14,7 @@ import { LeadsProvider as SharedLeadsProvider, useLeadsContext } from "../../sha
 import { PermissionsProvider as SharedPermissionsProvider, usePermissionsContext } from "../../shared/context/PermissionsContext";
 import { PropertiesProvider as SharedPropertiesProvider } from "../../shared/context/PropertiesContext";
 import { ViewPreferencesProvider as SharedViewPreferencesProvider } from "../../shared/context/ViewPreferencesContext";
+import { SubscriptionAccessProvider } from "../../shared/context/SubscriptionAccessContext";
 
 export function AdminProviders({ children }: { children: ReactNode }) {
   return (
@@ -38,19 +39,21 @@ function AdminProvidersInner({ children }: { children: ReactNode }) {
     <SharedAuthUserProvider user={user}>
       <SharedCurrentUserProvider userId={user?.id}>
         <SharedPermissionsProvider user={user} getMyPermissions={settingsService.getMyPermissions}>
-          <FocusModeProvider>
-            <SharedViewPreferencesProvider
-              userId={user?.id}
-              remoteClient={{
-                getPreferences: settingsService.getPreferences,
-                updatePreferences: settingsService.updatePreferences,
-              }}
-            >
-              <AdminDomainProviders isAuthenticated={isAuthenticated} companyId={companyId}>
-                <CRMProviders>{children}</CRMProviders>
-              </AdminDomainProviders>
-            </SharedViewPreferencesProvider>
-          </FocusModeProvider>
+          <SubscriptionAccessProvider active={isAuthenticated} companyId={companyId}>
+            <FocusModeProvider>
+              <SharedViewPreferencesProvider
+                userId={user?.id}
+                remoteClient={{
+                  getPreferences: settingsService.getPreferences,
+                  updatePreferences: settingsService.updatePreferences,
+                }}
+              >
+                <AdminDomainProviders isAuthenticated={isAuthenticated} companyId={companyId}>
+                  <CRMProviders>{children}</CRMProviders>
+                </AdminDomainProviders>
+              </SharedViewPreferencesProvider>
+            </FocusModeProvider>
+          </SubscriptionAccessProvider>
         </SharedPermissionsProvider>
       </SharedCurrentUserProvider>
     </SharedAuthUserProvider>
