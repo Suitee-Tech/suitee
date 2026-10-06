@@ -7,6 +7,9 @@ import {
   Building2,
   Wallet,
   Calendar,
+  CalendarPlus,
+  Pencil,
+  Trash2,
   Clock,
   MessageSquare,
   CheckCircle2,
@@ -47,7 +50,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "../../shared/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../../shared/ui/command";
 import { leadService, ApiLead, LeadPropertyInterest, ClientRole, UpdateLeadDTO } from "../../shared/services/lead.service";
-import { LeadStatus, Lead, LeadType, LeadSource, resolvePropertyDisplay } from "../../shared/data";
+import { LeadStatus, Lead, LeadType, LeadSource, resolvePropertyDisplay, type Appointment } from "../../shared/data";
 import { clsx } from "clsx";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useAuthUser } from "../../shared/context/AuthUserContext";
@@ -58,6 +61,7 @@ import { useEsteiraDeals } from "../../shared/hooks/useEsteiraDeals";
 import { usePropertiesContext } from "../../shared/context/PropertiesContext";
 import { useContractsContext } from "../../shared/context/ContractsContext";
 import { useCalendarContext } from "../../shared/context/CalendarContext";
+import { LeadAppointmentPanel } from "../../shared/components/calendar/LeadAppointmentPanel";
 import { EsteiraDealModal } from "../../shared/components/EsteiraDealModal";
 import { CaptacaoWizard } from "../../shared/components/CaptacaoWizard";
 import { SharedBadge } from "../../shared/components/SharedBadge";
@@ -135,7 +139,43 @@ export function LeadDetails() {
   const { deals } = useEsteiraDeals();
   const { properties } = usePropertiesContext();
   const { contracts } = useContractsContext();
-  const { appointments } = useCalendarContext();
+  const { appointments, updateAppointment, deleteAppointment } = useCalendarContext();
+  // Agenda no contexto do lead: criar/editar sem sair da página (a aba Agenda
+  // era só leitura e o caminho para marcar uma visita passava pela agenda).
+  const [appointmentPanel, setAppointmentPanel] = useState<{ open: boolean; appointment: Appointment | null }>({
+    open: false,
+    appointment: null,
+  });
+  const [appointmentBusy, setAppointmentBusy] = useState<string | null>(null);
+
+  // Ações rápidas da agenda ficam na própria lista do lead (o painel cobre
+  // criar/editar; confirmar, cancelar e remover não precisam abrir nada).
+  const handleAppointmentStatus = useCallback(
+    async (apt: Appointment, status: "Confirmado" | "Cancelado") => {
+      setAppointmentBusy(apt.id);
+      try {
+        const saved = await updateAppointment(apt.id, { status });
+        if (!saved) return;
+        toast.success(status === "Confirmado" ? "Visita confirmada. O cliente foi notificado." : "Visita cancelada");
+      } finally {
+        setAppointmentBusy(null);
+      }
+    },
+    [updateAppointment],
+  );
+
+  const handleAppointmentRemove = useCallback(
+    async (apt: Appointment) => {
+      setAppointmentBusy(apt.id);
+      try {
+        const ok = await deleteAppointment(apt.id);
+        if (ok) toast.success("Compromisso removido");
+      } finally {
+        setAppointmentBusy(null);
+      }
+    },
+    [deleteAppointment],
+  );
   const { can } = usePermissionsContext();
   const { hasFeature } = useSubscriptionAccess();
   const canUseClientPortal = hasFeature("client_portal");
@@ -280,7 +320,19 @@ export function LeadDetails() {
     return fromDeals;
   }, [contracts, apiLead, relatedDeals]);
 
-  const relatedAppointments = useMemo(() => appointments.filter((a) => a.leadId === id), [appointments, id]);
+  const relatedAppointments = useMemo(
+    () =>
+      appointments
+        .filter((a) => a.leadId === id)
+        .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`)),
+    [appointments, id],
+  );
+  // O que o operador precisa ver primeiro na visão geral: os próximos
+  // compromissos que ainda vão acontecer (cancelado/concluído fica na agenda).
+  const nextAppointments = useMemo(
+    () => relatedAppointments.filter((a) => a.status !== "Cancelado" && a.status !== "Concluido").slice(0, 3),
+    [relatedAppointments],
+  );
 
   const relatedContractDealIds = useMemo(
     () => [...new Set(relatedContracts.map((contract) => contract.deal_id).filter((dealId): dealId is string => Boolean(dealId)))].sort(),
@@ -611,6 +663,14 @@ export function LeadDetails() {
                       {canUseClientPortal ? "Convidar para Portal" : "Conheça o Portal Pro"}
                     </Button>
                     <Button
+                      variant="outline"
+                      onClick={() => setAppointmentPanel({ open: true, appointment: null })}
+                      disabled={!can("leads:write")}
+                      title={can("leads:write") ? "Agendar visita, ligação ou reunião com este lead" : "Sem permissão para agendar"}
+                    >
+                      <CalendarPlus className="w-4 h-4" /> Agendar
+                    </Button>
+                    <Button
                       variant="success"
                       onClick={() => setIsCreatingDeal(true)}
                       disabled={!!lead.sharedFrom && !can("shared_content:operate")}
@@ -899,6 +959,50 @@ export function LeadDetails() {
                   )}
                 </Card>
 
+                {/* Caminho de VISUALIZAÇÃO: o próximo compromisso aparece na
+                    própria visão geral, com atalho para a agenda do lead. */}
+                <div className="p-4 rounded-2xl border border-border bg-card shadow-sm">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-primary" />
+                      <h4 className="text-label font-bold uppercase tracking-wide">Agenda do lead</h4>
+                    </div>
+                    <Button variant="ghost" size="sm" onClick={() => setActiveTab("agenda")}>
+                      Ver agenda ({relatedAppointments.length})
+                    </Button>
+                  </div>
+                  {nextAppointments.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      Nenhum compromisso agendado.{" "}
+                      <button
+                        type="button"
+                        className="font-bold text-primary underline-offset-2 hover:underline disabled:opacity-60"
+                        disabled={!can("leads:write")}
+                        onClick={() => setAppointmentPanel({ open: true, appointment: null })}
+                      >
+                        Agendar agora
+                      </button>
+                    </p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {nextAppointments.map((apt) => (
+                        <li key={apt.id}>
+                          <button
+                            type="button"
+                            onClick={() => setAppointmentPanel({ open: true, appointment: apt })}
+                            className="w-full text-left text-sm flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted"
+                          >
+                            <CalendarDays className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                            <span className="font-medium text-foreground truncate">{apt.title}</span>
+                            <span className="text-xs text-muted-foreground shrink-0">
+                              {fmtDate(apt.date)} às {apt.time} · {apt.status}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
                 {apiLead?.id &&
                   (apiLead.role === "buyer" || apiLead.role === "tenant" || lead.leadType === "compra_venda" || lead.leadType === "locacao") && (
                     <MatchedPropertiesCard leadId={apiLead.id} refreshKey={apiLead.updated_at} compact />
@@ -1061,19 +1165,57 @@ export function LeadDetails() {
 
           {activeTab === "agenda" && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-foreground">Compromissos</h3>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-bold text-foreground">Agenda do lead</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Visitas, ligações e reuniões deste cliente — agende, reagende ou mude o status sem sair da página.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button variant="outline" onClick={() => navigate("/agenda")}>
+                    <CalendarDays className="w-4 h-4" /> Ver agenda completa
+                  </Button>
+                  <Button
+                    onClick={() => setAppointmentPanel({ open: true, appointment: null })}
+                    disabled={!can("leads:write")}
+                  >
+                    <CalendarPlus className="w-4 h-4" /> Novo compromisso
+                  </Button>
+                </div>
               </div>
               {relatedAppointments.length === 0 ? (
-                <EmptyState icon={Calendar} message="Nenhum compromisso agendado para este lead." />
+                <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center">
+                  <Calendar className="w-8 h-8 mx-auto text-muted-foreground" />
+                  <p className="mt-3 text-sm font-medium text-foreground">Nenhum compromisso agendado para este lead.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Marque a próxima visita, ligação ou reunião para o cliente acompanhar.
+                  </p>
+                  <Button
+                    className="mt-4"
+                    onClick={() => setAppointmentPanel({ open: true, appointment: null })}
+                    disabled={!can("leads:write")}
+                  >
+                    <CalendarPlus className="w-4 h-4" /> Agendar compromisso
+                  </Button>
+                </div>
               ) : (
                 <div className="space-y-3">
                   {relatedAppointments.map((apt) => (
-                    <div key={apt.id} className="bg-card rounded-xl border border-border p-4 flex items-center gap-4">
-                      <div className={clsx("w-12 h-12 rounded-xl flex items-center justify-center shrink-0", apt.status === "Concluido" ? "bg-status-ok-soft text-status-ok" : apt.status === "Cancelado" ? "bg-status-critical-soft text-status-critical" : "bg-primary-100 text-primary-600")}>
+                    <div key={apt.id} className="bg-card rounded-xl border border-border p-4 flex flex-wrap items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={() => setAppointmentPanel({ open: true, appointment: apt })}
+                        aria-label={`Abrir compromisso ${apt.title}`}
+                        className={clsx("w-12 h-12 rounded-xl flex items-center justify-center shrink-0 transition-colors hover:ring-2 hover:ring-primary/30", apt.status === "Concluido" ? "bg-status-ok-soft text-status-ok" : apt.status === "Cancelado" ? "bg-status-critical-soft text-status-critical" : "bg-primary-100 text-primary-600")}
+                      >
                         <Calendar className="w-5 h-5" />
-                      </div>
-                      <div className="flex-1 min-w-0">
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAppointmentPanel({ open: true, appointment: apt })}
+                        className="flex-1 min-w-0 text-left"
+                      >
                         <p className="text-sm font-bold text-foreground truncate">{apt.title}</p>
                         <p className="text-xs text-muted-foreground mt-0.5">
                           {fmtDate(apt.date)} as {apt.time} - {apt.type} | {apt.status}
@@ -1083,14 +1225,66 @@ export function LeadDetails() {
                             <MapPin className="w-3 h-3" /> {apt.location}
                           </p>
                         )}
-                      </div>
+                      </button>
                       <span className={clsx("px-3 py-1 text-xs font-bold rounded-full shrink-0", apt.status === "Concluido" ? "bg-status-ok-soft text-status-ok" : apt.status === "Cancelado" ? "bg-status-critical-soft text-status-critical" : "bg-primary-50 text-primary-700")}>
                         {apt.status}
                       </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setAppointmentPanel({ open: true, appointment: apt })}
+                          disabled={!can("leads:write")}
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> Editar
+                        </Button>
+                        {apt.status !== "Confirmado" && apt.status !== "Concluido" && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={!can("leads:write") || appointmentBusy === apt.id}
+                            onClick={() => void handleAppointmentStatus(apt, "Confirmado")}
+                          >
+                            <Check className="w-3.5 h-3.5" /> Confirmar
+                          </Button>
+                        )}
+                        {apt.status !== "Cancelado" && apt.status !== "Concluido" && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive hover:text-destructive"
+                            disabled={!can("leads:write") || appointmentBusy === apt.id}
+                            onClick={() => void handleAppointmentStatus(apt, "Cancelado")}
+                          >
+                            <X className="w-3.5 h-3.5" /> Cancelar
+                          </Button>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Remover compromisso ${apt.title}`}
+                          className="text-muted-foreground hover:text-destructive"
+                          disabled={!can("leads:write") || appointmentBusy === apt.id}
+                          onClick={() => void handleAppointmentRemove(apt)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
+
+              <LeadAppointmentPanel
+                open={appointmentPanel.open}
+                lead={{
+                  id: lead.id,
+                  name: lead.name,
+                  propertyId: lead.property || null,
+                }}
+                appointment={appointmentPanel.appointment}
+                onClose={() => setAppointmentPanel({ open: false, appointment: null })}
+              />
             </div>
           )}
 
