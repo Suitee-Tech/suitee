@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isHexColor, normalizeHexColor } from "./hexColor";
+import { isHexColor, normalizeHexColor, readableTextColor } from "./hexColor";
 
 describe("normalizeHexColor", () => {
   it("normaliza caixa e espaços para o formato do seletor de cores", () => {
@@ -22,5 +22,24 @@ describe("normalizeHexColor", () => {
   it("aceita o que é cor de verdade", () => {
     expect(isHexColor("#FFF")).toBe(true);
     expect(isHexColor("#1C905B")).toBe(true);
+  });
+});
+
+describe("readableTextColor", () => {
+  it("usa texto escuro sobre cor clara e branco sobre cor escura", () => {
+    expect(readableTextColor("#D1FAE5")).toBe("#1E293B");
+    expect(readableTextColor("#FFFFFF")).toBe("#1E293B");
+    expect(readableTextColor("#0d1b2a")).toBe("#FFFFFF");
+    expect(readableTextColor("#064E3B")).toBe("#FFFFFF");
+  });
+
+  it("normaliza a forma curta antes de decidir", () => {
+    expect(readableTextColor("#fff")).toBe("#1E293B");
+    expect(readableTextColor("#000")).toBe("#FFFFFF");
+  });
+
+  it("cai no escuro quando o valor não é cor", () => {
+    expect(readableTextColor("")).toBe("#1E293B");
+    expect(readableTextColor("#12")).toBe("#1E293B");
   });
 });
