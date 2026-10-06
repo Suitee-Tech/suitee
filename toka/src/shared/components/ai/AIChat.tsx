@@ -38,6 +38,7 @@ import {
   ToolEvent,
 } from "../../services/ai.service";
 import { MessageContent } from "./MessageContent";
+import { SuiteeIntelligenceMark } from "./SuiteeIntelligenceMark";
 import { decidirDesfechoDoStream, escolherRespostaRecuperada } from "../../utils/chatStreamOutcome";
 import { ToolCallBadge } from "./ToolCallBadge";
 import { ActionCard, type SuiteeAction } from "./ActionCard";
@@ -1372,13 +1373,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       >
         <div className="flex items-center justify-between border-b border-border/50 bg-background/50 backdrop-blur-sm px-4 py-3 shrink-0 h-16">
           <div className="flex items-center gap-3">
-            <div className="relative flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary overflow-visible group border border-primary/20">
-              <div className="absolute inset-[-2px] rounded-full border border-primary/30 motion-safe:animate-ai-pulse" />
-              <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full motion-safe:animate-ai-core" />
-              <div className="absolute inset-0 bg-white/40 dark:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-full z-10" />
-              <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/50 to-transparent translate-x-[-100%] group-hover:translate-x-[100%] transition-transform duration-1000 rounded-full z-10" />
-              <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
-            </div>
+            <SuiteeIntelligenceMark size="lg" live pulse="always" overlay shimmer />
             <div>
               <h3 className="text-sm font-semibold tracking-tight">Suitee Intelligence</h3>
               <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 mt-0.5 uppercase tracking-wider font-medium">
@@ -1642,12 +1637,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
                     />
                   </div>
                 ) : (
-                  <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary border border-primary/20 overflow-visible group">
-                    <div className="absolute inset-[-2px] rounded-full border border-primary/30 opacity-0 group-hover:opacity-100 motion-safe:group-hover:animate-ai-pulse transition-opacity" />
-                    <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full" />
-                    <div className="absolute inset-0 bg-white/40 dark:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity rounded-full z-10" />
-                    <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
-                  </div>
+                  <SuiteeIntelligenceMark size="md" pulse="hover" overlay className="shadow-sm" />
                 )}
                 <div
                   className={`max-w-[92%] sm:max-w-[85%] text-sm leading-relaxed ${
@@ -1704,7 +1694,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
           {showSuggestions && !isTyping && (isLoadingSuggestions || suggestions.length > 0) && (
             <div className="rounded-2xl border border-border/60 bg-background/60 backdrop-blur-sm p-4 space-y-2">
               <div className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-                <Sparkles className="h-5 w-5 text-primary" />
+                <SuiteeIntelligenceMark size="md" live />
                 <div>Olá, {greetingName}. Como posso ajudar?</div>
               </div>
               <div className="text-sm text-muted-foreground">
@@ -1809,12 +1799,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
 
           {isTyping && (
             <div className="flex gap-4">
-              <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary/10 via-accent/20 to-secondary/10 text-primary border border-primary/20 overflow-visible">
-                <div className="absolute inset-[-2px] rounded-full border border-primary/30 motion-safe:animate-ai-pulse" />
-                <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-accent/30 to-secondary/20 rounded-full motion-safe:animate-ai-core" />
-                <div className="absolute inset-0 bg-white/40 dark:bg-white/10 rounded-full z-10" />
-                <Sparkles className="h-4 w-4 relative z-20 drop-shadow-[0_0_6px_rgba(var(--primary),0.5)]" />
-              </div>
+              <SuiteeIntelligenceMark size="md" live pulse="always" />
               <div className="pt-2 text-sm space-y-2">
                 {activeTools.length > 0 && (
                   <div className="flex flex-wrap gap-2 max-w-full overflow-hidden">
