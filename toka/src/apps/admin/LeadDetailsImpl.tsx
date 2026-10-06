@@ -1233,6 +1233,7 @@ export function LeadDetails() {
                         <Button
                           variant="outline"
                           size="sm"
+                          aria-label={`Editar compromisso ${apt.title}`}
                           onClick={() => setAppointmentPanel({ open: true, appointment: apt })}
                           disabled={!can("leads:write")}
                         >
