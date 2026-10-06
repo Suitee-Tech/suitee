@@ -62,3 +62,41 @@ func TestPatch_EmptyPhoneSkipsNormalization(t *testing.T) {
 		t.Fatalf("empty phone should remain empty, got %v", v)
 	}
 }
+
+// O cadastro (não só a atualização) precisa recusar o telefone inválido antes
+// de escrever: o formulário aceitava DDD + 8 dígitos e o operador só descobria
+// no erro do servidor. O repositório não pode ser chamado nesse caminho.
+func TestCreate_InvalidPhoneRejectedBeforeRepo(t *testing.T) {
+	repo := &captureRepo{}
+	svc := &LeadService{repo: repo}
+
+	err := svc.Create(context.Background(), &lead.Lead{
+		Name:     "Maria Souza",
+		Phone:    "8899999999", // DDD 88 + 8 dígitos: celular sem um dígito
+		TenantID: "tenant-1",
+	})
+	if err == nil {
+		t.Fatal("esperava recusa do telefone inválido")
+	}
+	if !strings.Contains(err.Error(), "invalid phone") {
+		t.Fatalf("erro deve citar o telefone, veio %v", err)
+	}
+}
+
+func TestCreate_NormalizesValidPhone(t *testing.T) {
+	repo := &captureRepo{}
+	svc := &LeadService{repo: repo}
+	l := &lead.Lead{Name: "Maria Souza", Phone: "(88) 99999-9999", TenantID: "tenant-1"}
+
+	// Sem repositório de roleta e sem barramento a criação segue até o repo;
+	// o que importa aqui é o telefone já normalizado no agregado entregue.
+	if err := svc.Create(context.Background(), l); err != nil {
+		t.Fatalf("criação deveria passar: %v", err)
+	}
+	if l.Phone != "+5588999999999" {
+		t.Fatalf("telefone deveria ser normalizado, veio %q", l.Phone)
+	}
+	if len(repo.created) != 1 || repo.created[0].Phone != "+5588999999999" {
+		t.Fatalf("repositório recebeu %+v", repo.created)
+	}
+}
