@@ -111,17 +111,29 @@ func main() {
 		}
 		line := fmt.Sprintf("  - tenant=%s negócio=%s contatos=%s", d.TenantID, d.ID, strings.Join(emails, ", "))
 		if !apply {
+			if len(contacts) == 0 {
+				// Nada a criar: o negócio só precisa espelhar entre parte e
+				// signatário um account_id que já existe em um dos registros.
+				fmt.Printf("%s -> espelharia a conta já existente\n", line)
+				continue
+			}
 			fmt.Printf("%s -> criaria as contas\n", line)
 			continue
 		}
 
-		service.ProvisionPortalAccounts(ctx, d)
-		created, missing := splitContacts(d, contacts)
-		if len(created) == 0 {
-			failures++
-			fmt.Printf("%s -> FALHOU (nenhuma conta criada; ver WARN no log)\n", line)
+		changed := service.ProvisionPortalAccounts(ctx, d)
+		if !changed {
+			// Sem mudança e com contatos pendentes = o serviço de identidade
+			// recusou todas as tentativas (WARN no log deste processo).
+			if len(contacts) > 0 {
+				failures++
+				fmt.Printf("%s -> FALHOU (nenhuma conta criada; ver WARN acima)\n", line)
+				continue
+			}
+			fmt.Printf("%s -> ignorado (nada a fazer)\n", line)
 			continue
 		}
+		created, missing := splitContacts(d, contacts)
 		err := pgDB.RunInServiceContext(ctx, func(txCtx context.Context) error {
 			return dealRepo.Update(txCtx, d)
 		})
@@ -131,11 +143,16 @@ func main() {
 			continue
 		}
 		provisioned += len(created)
-		if len(missing) > 0 {
+		switch {
+		case len(created) == 0:
+			// Só espelhamento de conta já existente entre os registros.
+			fmt.Printf("%s -> conta existente espelhada em parte/signatário\n", line)
+		case len(missing) > 0:
+			failures++
 			fmt.Printf("%s -> criadas: %s | pendentes: %s\n", line, strings.Join(created, ", "), strings.Join(missing, ", "))
-			continue
+		default:
+			fmt.Printf("%s -> criadas: %s\n", line, strings.Join(created, ", "))
 		}
-		fmt.Printf("%s -> criadas: %s\n", line, strings.Join(created, ", "))
 	}
 	if apply {
 		fmt.Printf("contas criadas: %d | negócios com falha: %d\n", provisioned, failures)
