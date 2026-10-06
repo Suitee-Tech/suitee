@@ -17,9 +17,9 @@ const starter = {
   tier: "starter", name: "Starter", amount_cents: 49700, cycle: "MONTHLY" as const,
   description: "Para organizar a operação.", limits: { leads: 200, properties: 500, users: 5 }, contact_only: false, trial_days: 15, highlights,
 };
-const pro = { ...starter, tier: "pro", name: "Pro", amount_cents: 229700, limits: { leads: 1000, properties: 3000, users: 20 }, highlights: ["Tudo do Starter, com limites 5x maiores"] };
+const pro = { ...starter, tier: "pro", name: "Pro", amount_cents: 98700, limits: { leads: 1000, properties: 3000, users: 20 }, highlights: ["Tudo do Starter, com limites 5x maiores"] };
 const enterprise = { ...starter, tier: "enterprise", name: "Enterprise", cycle: "MONTHLY" as const, contact_only: true, amount_cents: 0, highlights: undefined, limits: { leads: 0, properties: 0, users: 0 } };
-const catalog = [starter, { ...starter, cycle: "ANNUALLY" as const, amount_cents: 477120 }, pro, { ...pro, cycle: "ANNUALLY" as const, amount_cents: 2205120 }, enterprise];
+const catalog = [starter, { ...starter, cycle: "ANNUALLY" as const, amount_cents: 477120 }, pro, { ...pro, cycle: "ANNUALLY" as const, amount_cents: 947520 }, enterprise];
 
 const snapshot = (over: Partial<SubscriptionSnapshot> = {}): SubscriptionSnapshot => ({
   subscription: { status: "NONE", plan: null, dev_mode: true },

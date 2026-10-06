@@ -622,3 +622,61 @@ func TestPlatformSubscriptionPlanChangeFailureKeepsRecoverableIntentAndDowngrade
 	_, err = s.Select(context.Background(), "tenant-a", "enterprise", "MONTHLY")
 	require.ErrorIs(t, err, ps.ErrInvalidPlan)
 }
+
+// A oferta do teste é exibida com os preços do catálogo atual: o retrato
+// gravado no dia da concessão serve de registro do que foi concedido, mas a
+// página não pode prometer a primeira cobrança pelo preço antigo depois de uma
+// mudança de tabela.
+func TestCatalogOfferKeepsTrialTermsAndRefreshesTheOfferedPrice(t *testing.T) {
+	endsAt := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
+	grantedAt := time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)
+	legacyTrial := ps.Plan{Tier: "pro", Name: "Pro", Cycle: "MONTHLY", AmountCents: 229700, TrialDays: 15,
+		Limits: ps.Limits{Leads: 1000, Properties: 3000, Users: 20}, Features: []string{"crm"}}
+	state := &ps.State{Status: "TRIALING", TrialPlan: &legacyTrial, TrialGrantedAt: &grantedAt, TrialEndsAt: &endsAt, DevMode: true}
+
+	projected := CatalogOffer(state)
+
+	current, ok := FindPlatformPlanCycle("pro", "MONTHLY")
+	require.True(t, ok)
+	require.Equal(t, int64(98700), projected.TrialPlan.AmountCents)
+	require.Equal(t, current.Limits, projected.TrialPlan.Limits)
+	require.Equal(t, current.Features, projected.TrialPlan.Features)
+	// Identidade e prazo concedidos não mudam.
+	require.Equal(t, "pro", projected.TrialPlan.Tier)
+	require.Equal(t, "MONTHLY", projected.TrialPlan.Cycle)
+	require.Equal(t, 15, projected.TrialPlan.TrialDays)
+	require.Equal(t, &endsAt, projected.TrialEndsAt)
+	// A projeção é só de leitura: o retrato gravado permanece intacto.
+	require.Equal(t, int64(229700), state.TrialPlan.AmountCents)
+	require.Equal(t, []string{"crm"}, state.TrialPlan.Features)
+}
+
+// Plano contratado mantém o valor assinado (o comprovante e a renovação seguem
+// o contrato); só as capacidades são resolvidas no catálogo.
+func TestCatalogOfferPreservesContractedAmountForPaidPlan(t *testing.T) {
+	contracted := ps.Plan{Tier: "pro", Name: "Pro", Cycle: "MONTHLY", AmountCents: 229700, TrialDays: 15}
+	state := &ps.State{Status: "ACTIVE", SubscriptionID: "subs_1", Plan: &contracted}
+
+	projected := CatalogOffer(state)
+
+	require.Equal(t, int64(229700), projected.Plan.AmountCents)
+	current, ok := FindPlatformPlanCycle("pro", "MONTHLY")
+	require.True(t, ok)
+	require.Equal(t, current.Features, projected.Plan.Features)
+}
+
+// Estado vazio, tier fora do catálogo e plano ausente não viram pânico nem
+// inventam oferta.
+func TestCatalogOfferHandlesMissingAndUnknownPlans(t *testing.T) {
+	require.Nil(t, CatalogOffer(nil))
+
+	unknown := ps.Plan{Tier: "legacy-tier", Cycle: "MONTHLY", AmountCents: 1000}
+	state := &ps.State{Status: "TRIALING", TrialPlan: &unknown}
+	projected := CatalogOffer(state)
+	require.Equal(t, "legacy-tier", projected.TrialPlan.Tier)
+	require.Equal(t, int64(1000), projected.TrialPlan.AmountCents)
+
+	empty := CatalogOffer(&ps.State{Status: "NONE"})
+	require.Nil(t, empty.TrialPlan)
+	require.Nil(t, empty.Plan)
+}
