@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/oginoino/toca/pkg/money"
 )
 
 func checklistStatusColor(status string) string {
@@ -46,30 +48,13 @@ func formatCurrencyBRL(raw string) string {
 	return formatCurrencyBRLFromFloat(f)
 }
 
+// formatCurrencyBRLFromFloat delega ao formatador compartilhado (`pkg/money`):
+// o chat, os e-mails e o recibo precisam escrever o mesmo "R$ 60.000".
 func formatCurrencyBRLFromFloat(f float64) string {
 	if f <= 0 {
 		return ""
 	}
-	n := int64(f + 0.5)
-	return "R$ " + formatIntThousands(n)
-}
-
-func formatIntThousands(n int64) string {
-	s := strconv.FormatInt(n, 10)
-	if len(s) <= 3 {
-		return s
-	}
-	var out []byte
-	rem := len(s) % 3
-	if rem == 0 {
-		rem = 3
-	}
-	out = append(out, s[:rem]...)
-	for i := rem; i < len(s); i += 3 {
-		out = append(out, '.')
-		out = append(out, s[i:i+3]...)
-	}
-	return string(out)
+	return money.BRLWhole(f)
 }
 
 func humanizePropertyType(t string) string {

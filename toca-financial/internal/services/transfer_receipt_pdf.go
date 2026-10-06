@@ -3,10 +3,10 @@ package services
 import (
 	"bytes"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
 
@@ -161,36 +161,10 @@ func RenderTransferReceiptPDF(ctx TransferReceiptContext) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// formatBRL delega ao formatador compartilhado (`pkg/money`): o recibo, os
+// e-mails de cobrança e as notificações precisam mostrar o MESMO "R$ 6.000,00".
 func formatBRL(v float64) string {
-	// Brazilian formatting: thousands "." and decimals ",".
-	// math.Round on cents avoids the classic 0.55999… truncation bug from
-	// raw float arithmetic.
-	totalCents := int64(math.Round(v * 100))
-	intPart := totalCents / 100
-	frac := totalCents % 100
-	if frac < 0 {
-		frac = -frac
-	}
-	intStr := fmt.Sprintf("%d", intPart)
-	// Insert thousands separators.
-	n := len(intStr)
-	out := make([]byte, 0, n+n/3+5)
-	start := 0
-	if intStr[0] == '-' {
-		out = append(out, '-')
-		start = 1
-	}
-	digits := intStr[start:]
-	rem := len(digits) % 3
-	if rem == 0 {
-		rem = 3
-	}
-	out = append(out, digits[:rem]...)
-	for i := rem; i < len(digits); i += 3 {
-		out = append(out, '.')
-		out = append(out, digits[i:i+3]...)
-	}
-	return fmt.Sprintf("R$ %s,%02d", string(out), frac)
+	return money.BRL(v)
 }
 
 func firstNonEmpty(values ...string) string {
