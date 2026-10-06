@@ -1,6 +1,7 @@
 package lead
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -55,4 +56,45 @@ func TestNewLeadWithOptionalTenant(t *testing.T) {
 			t.Error("Expected error for missing required fields")
 		}
 	})
+}
+
+// O lead alimenta a parte do negócio: a regra de nome completo vale já no
+// cadastro, senão o operador só descobre ao iniciar o negócio na esteira
+// ("Nome do signatário precisa incluir sobrenome"). Mesma regra de
+// `pkg/validation/person_name.go`.
+func TestNewLeadRequiresFirstNameAndSurname(t *testing.T) {
+	cases := []struct {
+		name    string
+		input   string
+		wantErr string // vazio = deve passar
+	}{
+		{"nome e sobrenome", "Maria Souza", ""},
+		{"nome composto", "José da Silva", ""},
+		{"normaliza espaços", "  Maria   Souza  ", ""},
+		{"monônimo", "Maria", "precisa incluir sobrenome"},
+		{"vazio", "   ", "não pode estar vazio"},
+		{"um caractere", "M", "muito curto"},
+		{"com número", "Maria 2 Souza", "não pode conter números"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			l, err := NewLeadWithOptionalTenant(tc.input, "maria@example.com", "11999999999", "",
+				LeadSourceWebsite, LeadStatusNew, nil, "", "123e4567-e89b-12d3-a456-426614174000")
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("não esperava erro, veio %v", err)
+				}
+				if l.Name != "Maria Souza" && tc.input == "  Maria   Souza  " {
+					t.Fatalf("nome deveria sair normalizado, veio %q", l.Name)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("esperava erro contendo %q", tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("erro %q não contém %q", err.Error(), tc.wantErr)
+			}
+		})
+	}
 }
