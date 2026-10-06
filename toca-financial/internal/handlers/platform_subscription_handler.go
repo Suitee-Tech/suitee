@@ -39,6 +39,16 @@ func (h *PlatformSubscriptionHandler) Get(c *gin.Context) {
 		respondInternalError(c, err)
 		return
 	}
+	access, err := h.Service.Access(c.Request.Context(), tenant)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	state, err = h.Service.Repo.Get(c.Request.Context(), tenant)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
 	payments, err := h.Service.Repo.Payments(c.Request.Context(), tenant)
 	if err != nil {
 		respondInternalError(c, err)
@@ -49,7 +59,24 @@ func (h *PlatformSubscriptionHandler) Get(c *gin.Context) {
 		respondInternalError(c, err)
 		return
 	}
-	response.Success(c, "Assinatura consultada", gin.H{"subscription": state, "plans": service.PlatformPlans(), "payments": payments, "usage": usage, "enabled": h.Service.Enabled, "dev_mode": h.Service.DevMode})
+	response.Success(c, "Assinatura consultada", gin.H{"subscription": state, "access": access, "plans": service.PlatformPlans(), "payments": payments, "usage": usage, "enabled": h.Service.Enabled, "access_control_enabled": h.Service.AccessControlEnabled, "dev_mode": h.Service.DevMode})
+}
+
+// Access is intentionally available to every authenticated staff member: the
+// application loads it on entry so a new tenant starts its trial before
+// reaching a premium action. Tenant identity still comes from verified auth.
+func (h *PlatformSubscriptionHandler) Access(c *gin.Context) {
+	tenant, err := appctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	access, err := h.Service.Access(c.Request.Context(), tenant)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	response.Success(c, "Acesso do plano consultado", access)
 }
 func (h *PlatformSubscriptionHandler) Select(c *gin.Context) {
 	tenant, err := appctx.GetTenantID(c.Request.Context())

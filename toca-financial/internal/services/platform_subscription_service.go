@@ -12,11 +12,149 @@ import (
 )
 
 type PlatformSubscriptionService struct {
-	Repo      ps.Repository
-	Provider  ps.Provider
-	ReturnURL string
-	DevMode   bool
-	Enabled   bool
+	Repo                 ps.Repository
+	Provider             ps.Provider
+	ReturnURL            string
+	DevMode              bool
+	Enabled              bool
+	AccessControlEnabled bool
+}
+
+// Access returns the tenant's current plan entitlements. On the first
+// authenticated app access, it grants one no-card 15-day Pro trial. The
+// repository serializes the grant, so simultaneous first requests cannot
+// extend or duplicate it.
+func (s *PlatformSubscriptionService) Access(ctx context.Context, tenant string) (*ps.Access, error) {
+	state, err := s.Repo.Get(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	if !s.AccessControlEnabled {
+		access := resolvedAccess(state, time.Now(), false)
+		access.SubscriptionEnabled = s.Enabled
+		return access, nil
+	}
+
+	now := time.Now().UTC()
+	if needsAccessUpdate(state, now) {
+		state, err = s.Repo.Update(ctx, tenant, func(_ context.Context, current *ps.State) error {
+			if shouldGrantInitialTrial(current) {
+				plan, ok := FindPlatformPlanCycle("pro", "MONTHLY")
+				if !ok || plan.TrialDays <= 0 {
+					return ps.ErrInvalidPlan
+				}
+				grantedAt := now
+				endsAt := now.AddDate(0, 0, plan.TrialDays)
+				current.TrialPlan = &plan
+				current.TrialGrantedAt = &grantedAt
+				current.TrialEndsAt = &endsAt
+				current.Status = "TRIALING"
+				current.DevMode = s.DevMode
+			}
+			if current.TrialPlan != nil && current.SubscriptionID == "" && current.TrialEndsAt != nil && !current.TrialEndsAt.After(now) && (current.Status == "TRIALING" || current.Status == "PENDING") {
+				current.Status = "EXPIRED"
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	access := resolvedAccess(state, now, true)
+	access.SubscriptionEnabled = s.Enabled
+	return access, nil
+}
+
+func shouldGrantInitialTrial(state *ps.State) bool {
+	return state != nil && (state.Status == "" || state.Status == "NONE") && state.SubscriptionID == "" && state.Checkout == nil && state.Plan == nil && state.TrialPlan == nil && state.TrialGrantedAt == nil && state.TrialEndsAt == nil
+}
+
+func needsAccessUpdate(state *ps.State, now time.Time) bool {
+	if state == nil {
+		return false
+	}
+	return shouldGrantInitialTrial(state) || (state.TrialPlan != nil && state.SubscriptionID == "" && state.TrialEndsAt != nil && !state.TrialEndsAt.After(now) && (state.Status == "TRIALING" || state.Status == "PENDING"))
+}
+
+func resolvedAccess(state *ps.State, now time.Time, controlEnabled bool) *ps.Access {
+	access := &ps.Access{
+		ControlEnabled: controlEnabled,
+		Status:         "NONE",
+		Features:       []string{},
+	}
+	if state == nil {
+		if !controlEnabled {
+			access.Entitled = true
+			access.Status = "UNRESTRICTED"
+			access.Features = append([]string(nil), proFeatures...)
+		}
+		return access
+	}
+	access.Status = state.Status
+	access.TrialEndsAt = state.TrialEndsAt
+	access.PaidThrough = state.PaidThrough
+	plan := state.Plan
+	if state.TrialPlan != nil && state.TrialEndsAt != nil && now.Before(*state.TrialEndsAt) {
+		plan = state.TrialPlan
+		access.Status = "TRIALING"
+		access.Entitled = true
+	} else {
+		switch state.Status {
+		case "ACTIVE":
+			access.Entitled = plan != nil && (state.PaidThrough == nil || state.PaidThrough.After(now))
+		case "TRIALING":
+			access.Entitled = plan != nil && state.TrialEndsAt != nil && state.TrialEndsAt.After(now)
+		case "CANCELLED", "PAST_DUE":
+			access.Entitled = plan != nil && state.PaidThrough != nil && state.PaidThrough.After(now)
+		}
+	}
+	if plan != nil {
+		plan = planWithCatalogFeatures(plan)
+		access.Plan = plan
+	}
+	if plan != nil && access.Entitled {
+		access.Features = append([]string(nil), plan.Features...)
+	}
+	if !controlEnabled {
+		access.Entitled = true
+		if access.Status == "NONE" {
+			access.Status = "UNRESTRICTED"
+		}
+		access.Features = append([]string(nil), proFeatures...)
+		return access
+	}
+	if !access.Entitled {
+		switch {
+		case state.Status == "PAST_DUE":
+			access.Reason = "payment_required"
+		case state.TrialGrantedAt != nil || state.Status == "EXPIRED" || state.Status == "CANCELLED":
+			access.Status = "EXPIRED"
+			access.Reason = "trial_or_paid_period_ended"
+		default:
+			access.Reason = "subscription_required"
+		}
+	}
+	return access
+}
+
+// Persisted subscriptions created before feature entitlements existed have no
+// Features field. Resolve it from the server catalog so an older paid plan
+// keeps the capabilities its tier promises.
+func planWithCatalogFeatures(plan *ps.Plan) *ps.Plan {
+	if plan == nil {
+		return nil
+	}
+	resolved := *plan
+	cycle := resolved.Cycle
+	if cycle == "" {
+		cycle = "MONTHLY"
+	}
+	if catalogPlan, ok := FindPlatformPlanCycle(resolved.Tier, cycle); ok {
+		resolved.Features = append([]string(nil), catalogPlan.Features...)
+	} else {
+		resolved.Features = nil
+	}
+	return &resolved
 }
 
 func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, cycle string) (*ps.State, error) {
@@ -386,6 +524,9 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 			x.SubscriptionID = sub.ID
 			plan := x.Checkout.Plan
 			x.Plan = &plan
+			// From this point the provider-backed plan carries the same remaining
+			// trial window; the no-card first-access grant has been converted.
+			x.TrialPlan = nil
 		}
 		// The card used at checkout is what renewals will charge; the event is
 		// the only place the provider tells us which one it was.
@@ -470,6 +611,7 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 				return ps.ErrConflict
 			}
 			x.Plan = plan
+			x.TrialPlan = nil
 			x.Status = "TRIALING"
 			x.TrialEndsAt = remote.TrialEndsAt
 			if x.TrialGrantedAt == nil {

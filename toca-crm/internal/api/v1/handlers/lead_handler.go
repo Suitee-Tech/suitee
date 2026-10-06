@@ -155,7 +155,10 @@ func (h *LeadHandler) Create(c *gin.Context) {
 	}
 
 	if err := h.service.Create(c.Request.Context(), l); err != nil {
-		response.InternalError(c, err)
+		// Mesmo mapeamento da atualização: entrada inválida (telefone
+		// malformado, por exemplo) é 400 com o motivo; sem isso o cadastro de
+		// lead respondia 500 genérico e o operador não sabia o que corrigir.
+		respondLeadMutationError(c, err)
 		return
 	}
 
@@ -462,14 +465,7 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 	expected := parseIfMatchLead(c.GetHeader("If-Match"))
 	updated, ok, err := h.service.Patch(c.Request.Context(), id, tenantID, expected, updates)
 	if err != nil {
-		// Erros de validação devem virar 400; só falhas inesperadas
-		// (banco, transient) caem em 500. Sem este mapeamento, um
-		// telefone malformado retornava 500 e gerava ticket falso.
-		if isValidationError(err) {
-			response.ValidationError(c, err.Error())
-			return
-		}
-		response.InternalError(c, err)
+		respondLeadMutationError(c, err)
 		return
 	}
 	if !ok {
@@ -483,6 +479,19 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 
 	c.Header("ETag", formatLeadETag(updated))
 	response.Success(c, "Lead updated successfully", dto.MapLeadToDTO(updated))
+}
+
+// respondLeadMutationError mapeia o erro de uma mutação de lead para a
+// resposta HTTP: validação de entrada vira 400 com o motivo, o resto segue
+// como 500. Centralizado porque criar e atualizar precisam da MESMA regra —
+// quando só a atualização tinha o mapeamento, um telefone malformado no
+// cadastro retornava "erro interno" e gerava ticket falso.
+func respondLeadMutationError(c *gin.Context, err error) {
+	if isValidationError(err) {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	response.InternalError(c, err)
 }
 
 // isValidationError reports whether the error came from input validation

@@ -93,7 +93,9 @@ describe("Assinatura e pagamento", () => {
     render(<Subscription />);
     await screen.findByText("Plano Atual: Nenhum");
     const card = screen.getByLabelText("Plano Starter");
-    expect(within(card).getByRole("button", { name: "Começar 9 dias grátis" })).toBeInTheDocument();
+    // O teste já começou: o botão convida a assinar (não a "começar" de novo) e
+    // os 9 dias restantes continuam anunciados na própria tela.
+    expect(within(card).getByRole("button", { name: "Assinar Starter" })).toBeInTheDocument();
     expect(within(card).getByText("Dias que restam do seu período de teste.")).toBeInTheDocument();
     expect(screen.getByText(/Restam 9 dias do seu período de teste/)).toBeInTheDocument();
   });

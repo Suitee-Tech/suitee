@@ -12,6 +12,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/clients"
 
+	"github.com/oginoino/toca/toca-financial/internal/dimob"
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 	"github.com/oginoino/toca/toca-financial/internal/providers"
@@ -397,41 +398,54 @@ func TestBuildDimobFile_Success(t *testing.T) {
 	if len(lines) != 4 { // header + R01 + 1×R02 + T9
 		t.Fatalf("esperava 4 linhas, veio %d", len(lines))
 	}
-	if !strings.HasPrefix(lines[0], "DIMOB") {
-		t.Errorf("linha 0 deveria ser o header: %q", lines[0][:20])
+	// Header: "DIMOB" e o resto reservado em branco (largura oficial de 374).
+	if lines[0] != "DIMOB"+strings.Repeat(" ", 369) {
+		t.Errorf("header fora do leiaute: %q", lines[0])
 	}
-	if !strings.HasPrefix(lines[1], "R01") {
-		t.Errorf("linha 1 deveria ser R01: %q", lines[1][:10])
+	if !strings.HasPrefix(lines[1], "R01") || len(lines[1]) != 270 {
+		t.Errorf("linha 1 deveria ser o R01 de 270 posições: %q", lines[1][:10])
 	}
-	if len(lines[2]) != 799 {
-		t.Errorf("R02 com %d posições, esperado 799", len(lines[2]))
+	// R02 no leiaute: 797 posições, sequencial de 5 e data em DDMMAAAA.
+	if len(lines[2]) != 797 {
+		t.Errorf("R02 com %d posições, esperado 797", len(lines[2]))
 	}
 	if !strings.HasPrefix(lines[2], "R02") {
 		t.Errorf("linha 2 deveria ser R02: %q", lines[2][:10])
 	}
-	if strings.TrimSpace(lines[2][42:102]) != "FABIO RAMOS" {
-		t.Errorf("locador = %q", lines[2][42:102])
+	if lines[2][21:26] != "00001" {
+		t.Errorf("sequencial da locação = %q", lines[2][21:26])
 	}
-	if strings.TrimSpace(lines[2][116:176]) != "CARLA MENEZES" {
-		t.Errorf("locatária = %q", lines[2][116:176])
+	if strings.TrimSpace(lines[2][40:100]) != "FABIO RAMOS" {
+		t.Errorf("locador = %q", lines[2][40:100])
 	}
-	if lines[2][176:182] != "000001" {
-		t.Errorf("número do contrato = %q", lines[2][176:182])
+	if strings.TrimSpace(lines[2][114:174]) != "CARLA MENEZES" {
+		t.Errorf("locatária = %q", lines[2][114:174])
 	}
-	if lines[2][182:190] != "20250110" {
-		t.Errorf("data do contrato = %q", lines[2][182:190])
+	if lines[2][174:180] != "000001" {
+		t.Errorf("número do contrato = %q", lines[2][174:180])
 	}
-	if lines[2][190:204] != "00000000150000" {
-		t.Errorf("aluguel de janeiro = %q", lines[2][190:204])
+	if lines[2][180:188] != "10012025" {
+		t.Errorf("data do contrato (DDMMAAAA) = %q", lines[2][180:188])
 	}
-	if lines[2][204:218] != "00000000015000" {
-		t.Errorf("comissão de janeiro = %q", lines[2][204:218])
+	if lines[2][188:202] != "00000000150000" {
+		t.Errorf("aluguel de janeiro = %q", lines[2][188:202])
 	}
-	if lines[2][755:763] != "14032000" {
-		t.Errorf("CEP = %q", lines[2][755:763])
+	if lines[2][202:216] != "00000000015000" {
+		t.Errorf("comissão de janeiro = %q", lines[2][202:216])
 	}
-	if strings.HasPrefix(lines[3], "T9") && lines[3][16:22] != "000004" {
-		t.Errorf("T9 total = %q", lines[3][16:22])
+	if lines[2][753:761] != "14032000" {
+		t.Errorf("CEP = %q", lines[2][753:761])
+	}
+	// T9: "T9" + 100 posições reservadas — sem CNPJ e sem contagem de linhas.
+	if lines[3] != "T9"+strings.Repeat(" ", 100) {
+		t.Errorf("T9 fora do leiaute: %q", lines[3])
+	}
+
+	// O arquivo entregue ao operador passa pela mesma conferência posicional
+	// que o programa da RFB aplica na importação.
+	report := dimob.ValidateFile(content)
+	if report.HasErrors() {
+		t.Errorf("arquivo gerado deveria ser conforme, veio: %v", report.Errors())
 	}
 }
 

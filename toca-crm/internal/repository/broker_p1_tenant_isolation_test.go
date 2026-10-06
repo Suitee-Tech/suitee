@@ -42,10 +42,13 @@ func TestBrokerP1TenantIsolation(t *testing.T) {
 		t.Fatal("refusing non-QA database")
 	}
 
+	// Chave primária (tenant_id, id) como em produção depois da migração
+	// 20261006120000: `id` é o account_id da pessoa e a mesma pessoa pode ser
+	// corretora em mais de uma empresa.
 	if _, err := db.Exec(`CREATE SCHEMA crm;
-		CREATE TABLE crm.brokers (id text PRIMARY KEY, tenant_id text NOT NULL, metadata jsonb NOT NULL,
+		CREATE TABLE crm.brokers (id text NOT NULL, tenant_id text NOT NULL, metadata jsonb NOT NULL,
 		created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
-		deleted_at timestamptz)`); err != nil {
+		deleted_at timestamptz, PRIMARY KEY (tenant_id, id))`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

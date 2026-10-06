@@ -5,21 +5,39 @@ import (
 
 	"github.com/gin-gonic/gin"
 	gwconfig "github.com/oginoino/toca/gateway/internal/config"
+	gwmiddleware "github.com/oginoino/toca/gateway/internal/middleware"
 	"github.com/oginoino/toca/gateway/internal/services/proxy"
 )
 
 func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
+	signatureAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "electronic_signature", cfg.PlanAccessEnabled, false)
+	portalAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "client_portal", cfg.PlanAccessEnabled, false)
 	contractsRouter := func(c *gin.Context) {
 		path := c.Param("path")
 		if strings.HasSuffix(path, "/security-deposit-balance") {
 			pxy.ReverseProxy(cfg.FinancialServiceURL)(c)
 			return
 		}
+		if c.Request.Method == "POST" && (strings.HasSuffix(path, "/send-for-signature") || strings.HasSuffix(path, "/sign")) {
+			signatureAccess(c)
+			if c.IsAborted() {
+				return
+			}
+		}
 		pxy.ReverseProxy(cfg.DealServiceURL)(c)
 	}
 
-	r.Any("/api/v1/deals", pxy.ReverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/deals/*path", pxy.ReverseProxy(cfg.DealServiceURL))
+	dealsProxy := pxy.ReverseProxy(cfg.DealServiceURL)
+	r.Any("/api/v1/deals", dealsProxy)
+	r.Any("/api/v1/deals/*path", func(c *gin.Context) {
+		if c.Request.Method == "POST" && strings.HasSuffix(c.Param("path"), "/invite") {
+			portalAccess(c)
+			if c.IsAborted() {
+				return
+			}
+		}
+		dealsProxy(c)
+	})
 	r.Any("/api/v1/contracts", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/contracts/*path", contractsRouter)
 	// P0/C10: as rotas /api/v1/deal/internal são service-to-service e NÃO são

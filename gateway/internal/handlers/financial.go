@@ -2,12 +2,14 @@ package handlers
 
 import (
 	gwconfig "github.com/oginoino/toca/gateway/internal/config"
+	gwmiddleware "github.com/oginoino/toca/gateway/internal/middleware"
 	"github.com/oginoino/toca/gateway/internal/services/proxy"
 
 	"github.com/gin-gonic/gin"
 )
 
 func RegisterFinancial(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
+	reportsAccess := gwmiddleware.RequirePlanFeature(cfg.FinancialServiceURL, "reports", cfg.PlanAccessEnabled, false)
 	r.POST("/webhooks/abacatepay", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/commissions", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/commissions/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
@@ -48,8 +50,8 @@ func RegisterFinancial(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/broker-advances/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/tax-obligations", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/tax-obligations/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/reports", pxy.ReverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/reports/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/reports", reportsAccess, pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/reports/*path", reportsAccess, pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/platform-subscription", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/platform-subscription/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
 	r.Any("/api/v1/financial-settings", pxy.ReverseProxy(cfg.FinancialServiceURL))
