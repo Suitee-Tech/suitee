@@ -62,7 +62,10 @@ func clientErrors(c *gin.Context) {
 		}
 	} else if d.Kind == "http" {
 		parts := strings.Split(d.Operation, " ")
-		if len(parts) != 2 || !diagnosticMember(parts[0], "GET", "POST", "PUT", "PATCH", "DELETE", "OTHER") || !diagnosticMember(parts[1], "appointments", "calendar", "contracts", "deals", "leads", "portal", "financial", "charges", "bills", "auth", "properties", "tickets", "channels", "other") {
+		// A segunda metade é a FAMÍLIA da rota, nunca a URL: sem `brokers` um
+		// erro real do sync de corretores chegava como "POST other" e não dava
+		// para saber qual tela estava falhando.
+		if len(parts) != 2 || !diagnosticMember(parts[0], "GET", "POST", "PUT", "PATCH", "DELETE", "OTHER") || !diagnosticMember(parts[1], "appointments", "brokers", "calendar", "contracts", "deals", "leads", "portal", "financial", "charges", "bills", "auth", "properties", "tickets", "channels", "other") {
 			c.Status(http.StatusBadRequest)
 			return
 		}

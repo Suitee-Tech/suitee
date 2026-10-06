@@ -21,12 +21,16 @@ func NewBrokerPostgresRepository(db *database.PostgresDB) *brokerPostgresReposit
 
 func (r *brokerPostgresRepository) Create(ctx context.Context, b *broker.Broker) error {
 	metadata, _ := json.Marshal(b)
+	// A identidade do corretor é (tenant_id, id): `id` é o account_id da pessoa
+	// e a mesma pessoa pode ser corretora em mais de uma imobiliária. Com o
+	// conflito resolvido só por `id`, a segunda empresa caía na linha da
+	// primeira e a política de RLS recusava a atualização (500 no sync de
+	// membros, que cria o corretor ao abrir as telas que os carregam).
 	query := `
 		INSERT INTO crm.brokers (id, tenant_id, metadata)
 		VALUES ($1, $2, $3)
-		ON CONFLICT (id) DO UPDATE
-		SET tenant_id = EXCLUDED.tenant_id,
-			metadata = EXCLUDED.metadata
+		ON CONFLICT (tenant_id, id) DO UPDATE
+		SET metadata = EXCLUDED.metadata
 		RETURNING created_at
 	`
 	return r.db.QueryRowContext(ctx, query, b.ID, b.TenantID, string(metadata)).Scan(&b.CreatedAt)
