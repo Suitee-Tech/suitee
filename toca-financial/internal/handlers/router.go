@@ -337,7 +337,7 @@ func SetupRouter(
 		subscriptionEnabled = false
 	}
 	platformSubscriptionHandler := &PlatformSubscriptionHandler{
-		Service: &service.PlatformSubscriptionService{Repo: repository.NewPlatformSubscriptionRepository(pgDB), Provider: providers.NewAbacateSubscriptionProvider(os.Getenv("PAYMENT_GATEWAY_API_KEY"), subscriptionDev), ReturnURL: frontendURL + "/assinatura", DevMode: subscriptionDev, Enabled: subscriptionEnabled},
+		Service: &service.PlatformSubscriptionService{Repo: repository.NewPlatformSubscriptionRepository(pgDB), Provider: providers.NewAbacateSubscriptionProvider(os.Getenv("PAYMENT_GATEWAY_API_KEY"), subscriptionDev), ReturnURL: frontendURL + "/assinatura", DevMode: subscriptionDev, Enabled: subscriptionEnabled, AccessControlEnabled: subscriptionEnabled && os.Getenv("PLATFORM_ACCESS_CONTROL_ENABLED") == "true"},
 		Secret:  os.Getenv("ABACATEPAY_WEBHOOK_SECRET"),
 	}
 	for _, ip := range strings.Split(os.Getenv("ABACATEPAY_WEBHOOK_ALLOWED_IPS"), ",") {
@@ -426,6 +426,9 @@ func SetupRouter(
 
 	secured := v1.Group("")
 	secured.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
+	// Subscription access is a read for all authenticated staff. The admin-only
+	// billing page and mutations remain below on the subscriptions group.
+	secured.GET("/platform-subscription/access", platformSubscriptionHandler.Access)
 
 	subscriptions := secured.Group("/platform-subscription")
 	subscriptions.Use(auth.RequirePermission(permissionProvider, "module:admin"))

@@ -25,6 +25,8 @@ type Plan struct {
 	TrialDays int `json:"trial_days"`
 	// Highlights are the benefits shown on the plan card.
 	Highlights []string `json:"highlights,omitempty"`
+	// Features are the server-enforced product capabilities included in this plan.
+	Features []string `json:"features,omitempty"`
 }
 type Limits struct {
 	Leads      int `json:"leads"`
@@ -55,12 +57,29 @@ type State struct {
 	TrialEndsAt    *time.Time `json:"trial_ends_at,omitempty"`
 	// TrialGrantedAt records that the free period was already given to this
 	// tenant: it is granted once, never again per checkout.
-	TrialGrantedAt     *time.Time     `json:"trial_granted_at,omitempty"`
+	TrialGrantedAt *time.Time `json:"trial_granted_at,omitempty"`
+	// TrialPlan is the no-card first-access trial offer. It remains separate
+	// from Plan, which represents the provider-backed subscription.
+	TrialPlan          *Plan          `json:"trial_plan,omitempty"`
 	PaymentMethod      *PaymentMethod `json:"payment_method,omitempty"`
 	LastEventAt        *time.Time     `json:"last_event_at,omitempty"`
 	CancelledAt        *time.Time     `json:"cancelled_at,omitempty"`
 	CancellationReason string         `json:"cancellation_reason,omitempty"`
 	DevMode            bool           `json:"dev_mode"`
+}
+
+// Access is the entitlement decision consumed by the app and API gateway.
+// Features is empty whenever the plan is not currently entitled.
+type Access struct {
+	ControlEnabled      bool       `json:"access_control_enabled"`
+	SubscriptionEnabled bool       `json:"subscription_enabled"`
+	Entitled            bool       `json:"entitled"`
+	Status              string     `json:"status"`
+	Plan                *Plan      `json:"plan"`
+	Features            []string   `json:"features"`
+	TrialEndsAt         *time.Time `json:"trial_ends_at,omitempty"`
+	PaidThrough         *time.Time `json:"paid_through,omitempty"`
+	Reason              string     `json:"reason,omitempty"`
 }
 
 // PaymentMethod is what the provider will charge on renewal. The card is

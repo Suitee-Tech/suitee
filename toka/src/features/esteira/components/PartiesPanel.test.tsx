@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DealDTO, PartyDTO } from "../../../shared/services/deal.service";
@@ -122,7 +123,7 @@ describe("PartiesPanel spouse declaration", () => {
     const request = deferred<DealDTO>();
     mocks.updateParty.mockReturnValueOnce(request.promise);
     const onRefresh = vi.fn();
-    const view = render(<PartiesPanel deal={dealWithParty()} onRefresh={onRefresh} />);
+    const view = render(<MemoryRouter><PartiesPanel deal={dealWithParty()} onRefresh={onRefresh} /></MemoryRouter>);
 
     await selectNoSpouseAction();
 
@@ -152,13 +153,15 @@ describe("PartiesPanel spouse declaration", () => {
     // No app real o painel re-renderiza com o deal autoritativo (cache
     // atualizado pela mutação) — aqui simulamos com o valor persistido.
     view.rerender(
-      <PartiesPanel
-        deal={dealWithParty({
-          ...baseParty,
-          no_spouse_declared: true,
-        })}
-        onRefresh={onRefresh}
-      />,
+      <MemoryRouter>
+        <PartiesPanel
+          deal={dealWithParty({
+            ...baseParty,
+            no_spouse_declared: true,
+          })}
+          onRefresh={onRefresh}
+        />
+      </MemoryRouter>,
     );
     await waitFor(() => {
       expect(screen.getByText("Sem cônjuge declarado")).toBeInTheDocument();
@@ -170,7 +173,7 @@ describe("PartiesPanel spouse declaration", () => {
   it("rolls the optimistic state back and reports the error when persistence fails", async () => {
     const request = deferred<DealDTO>();
     mocks.updateParty.mockReturnValueOnce(request.promise);
-    render(<PartiesPanel deal={dealWithParty()} onRefresh={vi.fn()} />);
+    render(<MemoryRouter><PartiesPanel deal={dealWithParty()} onRefresh={vi.fn()} /></MemoryRouter>);
 
     await selectNoSpouseAction();
     expect(screen.getByText("Atualizando cônjuge...")).toBeInTheDocument();
@@ -193,7 +196,7 @@ describe("PartiesPanel spouse declaration", () => {
   it("reflete o deal autoritativo quando o cache é atualizado com o valor persistido", async () => {
     const request = deferred<DealDTO>();
     mocks.updateParty.mockReturnValueOnce(request.promise);
-    const view = render(<PartiesPanel deal={dealWithParty()} onRefresh={vi.fn()} />);
+    const view = render(<MemoryRouter><PartiesPanel deal={dealWithParty()} onRefresh={vi.fn()} /></MemoryRouter>);
 
     await selectNoSpouseAction();
     // Em voo: loading substitui o valor definitivo (que ainda não mudou).
@@ -213,26 +216,30 @@ describe("PartiesPanel spouse declaration", () => {
 
     // Cache atualizado com o valor persistido → o painel re-renderiza com ele.
     view.rerender(
-      <PartiesPanel
-        deal={dealWithParty({
-          ...baseParty,
-          no_spouse_declared: true,
-        })}
-        onRefresh={vi.fn()}
-      />,
+      <MemoryRouter>
+        <PartiesPanel
+          deal={dealWithParty({
+            ...baseParty,
+            no_spouse_declared: true,
+          })}
+          onRefresh={vi.fn()}
+        />
+      </MemoryRouter>,
     );
     await waitFor(() => {
       expect(screen.getByText("Sem cônjuge declarado")).toBeInTheDocument();
     });
 
     view.rerender(
-      <PartiesPanel
-        deal={dealWithParty({
-          ...baseParty,
-          no_spouse_declared: false,
-        })}
-        onRefresh={vi.fn()}
-      />,
+      <MemoryRouter>
+        <PartiesPanel
+          deal={dealWithParty({
+            ...baseParty,
+            no_spouse_declared: false,
+          })}
+          onRefresh={vi.fn()}
+        />
+      </MemoryRouter>,
     );
     await waitFor(() => {
       expect(screen.getByText("Cônjuge pendente")).toBeInTheDocument();
@@ -246,15 +253,17 @@ describe("PartiesPanel spouse declaration", () => {
       .mockReturnValueOnce(previousDealRequest.promise)
       .mockReturnValueOnce(currentDealRequest.promise);
 
-    const view = render(<PartiesPanel deal={dealWithParty()} onRefresh={vi.fn()} />);
+    const view = render(<MemoryRouter><PartiesPanel deal={dealWithParty()} onRefresh={vi.fn()} /></MemoryRouter>);
     await selectNoSpouseAction();
     expect(screen.getByText("Atualizando cônjuge...")).toBeInTheDocument();
 
     view.rerender(
-      <PartiesPanel
-        deal={dealWithParty(baseParty, "deal-2")}
-        onRefresh={vi.fn()}
-      />,
+      <MemoryRouter>
+        <PartiesPanel
+          deal={dealWithParty(baseParty, "deal-2")}
+          onRefresh={vi.fn()}
+        />
+      </MemoryRouter>,
     );
     await waitFor(() => {
       expect(screen.getByText("Cônjuge pendente")).toBeInTheDocument();
@@ -292,17 +301,19 @@ describe("PartiesPanel spouse declaration", () => {
 
     // Cache atualizado com o valor persistido → re-renderiza com o deal-2.
     view.rerender(
-      <PartiesPanel
-        deal={dealWithParty(
-          {
-            ...baseParty,
-            no_spouse_declared: true,
-            updated_at: "2026-07-28T12:03:00.000Z",
-          },
-          "deal-2",
-        )}
-        onRefresh={vi.fn()}
-      />,
+      <MemoryRouter>
+        <PartiesPanel
+          deal={dealWithParty(
+            {
+              ...baseParty,
+              no_spouse_declared: true,
+              updated_at: "2026-07-28T12:03:00.000Z",
+            },
+            "deal-2",
+          )}
+          onRefresh={vi.fn()}
+        />
+      </MemoryRouter>,
     );
     await waitFor(() => {
       expect(screen.getByText("Sem cônjuge declarado")).toBeInTheDocument();
