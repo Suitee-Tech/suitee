@@ -58,6 +58,12 @@ import { useCalendarContext } from "../context/CalendarContext";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { useLeadsContext } from "../context/LeadsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
+import {
+  EMPTY_APPOINTMENT_FORM,
+  appointmentFormFrom,
+  validateAppointmentForm,
+  type AppointmentFormValues,
+} from "../components/calendar/appointmentForm";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { Appointment, AppointmentType, AppointmentStatus, AppointmentPriority } from "../data";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
@@ -196,26 +202,6 @@ const ALL_TYPES: AppointmentType[] = [
 ];
 const HOURS = Array.from({ length: 14 }, (_, i) => i + 7);
 
-const EMPTY_FORM = {
-  title: "",
-  client: "",
-  type: "Visita" as AppointmentType,
-  date: "",
-  time: "09:00",
-  endTime: "10:00",
-  location: "",
-  status: "Pendente" as AppointmentStatus,
-  priority: "Media" as AppointmentPriority,
-  description: "",
-  notes: "",
-  agentId: "",
-  propertyId: "",
-  contractId: "",
-  leadId: "",
-  isAllDay: false,
-  reminder: 30,
-  visibility: "team" as "team" | "private",
-};
 
 export function Calendar() {
   const { appointments, isLoading, error, refreshAppointments, addAppointment, updateAppointment, deleteAppointment, scope = "mine", setScope = () => {}, canViewTeam = false, currentUserId } = useCalendarContext();
@@ -242,7 +228,7 @@ export function Calendar() {
   const [detailApt, setDetailApt] = useState<Appointment | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [showCreatePanel, setShowCreatePanel] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState(EMPTY_APPOINTMENT_FORM);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [visitsOnly, setVisitsOnly] = useState(false);
@@ -320,7 +306,7 @@ export function Calendar() {
   };
 
   const openCreate = (date?: Date) => {
-    setForm({ ...EMPTY_FORM, date: format(date || selectedDate, "yyyy-MM-dd"), agentId: currentUserId || "" });
+    setForm({ ...EMPTY_APPOINTMENT_FORM, date: format(date || selectedDate, "yyyy-MM-dd"), agentId: currentUserId || "" });
     setEditMode(false);
     setShowCreatePanel(true);
   };
@@ -328,26 +314,7 @@ export function Calendar() {
   const openEdit = (apt: Appointment) => {
     setDetailApt(apt);
     if (apt.inspectionId) return;
-    setForm({
-      title: apt.title,
-      client: apt.client,
-      type: apt.type,
-      date: apt.date,
-      time: apt.time,
-      endTime: apt.endTime,
-      location: apt.location,
-      status: apt.status,
-      priority: apt.priority,
-      description: apt.description || "",
-      notes: apt.notes || "",
-      agentId: apt.agentId || "",
-      propertyId: apt.propertyId || "",
-      contractId: apt.contractId || "",
-      leadId: apt.leadId || "",
-      isAllDay: apt.isAllDay || false,
-      reminder: apt.reminder ?? 30,
-      visibility: apt.visibility || "team",
-    });
+    setForm(appointmentFormFrom(apt));
     setEditMode(true);
     setShowCreatePanel(true);
   };
@@ -371,20 +338,7 @@ export function Calendar() {
 
   const handleSave = async () => {
     if (saving) return;
-    const errors: string[] = [];
-    if (!form.title.trim()) errors.push("Título");
-    if (form.visibility !== "private" && !form.client.trim()) errors.push("Cliente");
-    if (!form.date) errors.push("Data");
-    if (!form.time) errors.push("Hora");
-    if (form.time && form.endTime && form.time >= form.endTime) {
-      errors.push("Horário de fim deve ser posterior ao início");
-    }
-    if (form.date && form.time) {
-      const scheduled = new Date(`${form.date}T${form.time}:00`);
-      if (scheduled <= new Date() && (!editMode || form.date !== detailApt?.date || form.time !== detailApt?.time)) {
-        errors.push("Não é possível agendar no passado");
-      }
-    }
+    const errors = validateAppointmentForm(form, { editing: editMode ? detailApt : null });
     if (errors.length) {
       toast.error(`Campos obrigatórios: ${errors.join(", ")}`);
       return;
@@ -1237,7 +1191,7 @@ function EventForm({
   properties,
   leads,
 }: {
-  form: typeof EMPTY_FORM;
+  form: AppointmentFormValues;
   updateField: (f: string, v: any) => void;
   agents: any[];
   properties: any[];
