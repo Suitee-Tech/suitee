@@ -30,6 +30,15 @@ type planAccessEnvelope struct {
 
 var planAccessClient = &http.Client{Timeout: 4 * time.Second}
 
+// errPlanAccessNotApplicable indica que o serviço de assinatura recusou o
+// PRÓPRIO token do chamador (401/403). O plano é uma restrição adicional da
+// equipe da imobiliária: quem não é dessa equipe — o cliente no portal, por
+// exemplo — não tem regra de plano a aplicar, e a autorização continua sendo do
+// serviço de destino. Sem esta distinção, o portal do cliente recebia 403 ao
+// gravar as próprias preferências (PATCH /settings/preferences) porque o lookup
+// do plano usa o token do cliente e o endpoint de assinatura é da equipe.
+var errPlanAccessNotApplicable = errors.New("plan access does not apply to this caller")
+
 // RequireActiveSubscription enforces a write lock after the paid period or
 // first-access trial ends, while preserving reads so the tenant can retrieve
 // existing data and choose a plan. Plan-management and session routes stay open.
@@ -47,6 +56,12 @@ func RequireActiveSubscription(financialServiceURL string, enabled bool) gin.Han
 			return
 		}
 		access, status, err := resolvePlanAccess(c, financialServiceURL)
+		if errors.Is(err, errPlanAccessNotApplicable) {
+			// Não é a equipe da imobiliária (portal do cliente): o bloqueio de
+			// gravação por assinatura não se aplica.
+			c.Next()
+			return
+		}
 		if err != nil || access == nil {
 			writePlanAccessError(c, status)
 			return
@@ -74,6 +89,12 @@ func RequirePlanFeature(financialServiceURL, feature string, enabled, mutatingOn
 			return
 		}
 		access, status, err := resolvePlanAccess(c, financialServiceURL)
+		if errors.Is(err, errPlanAccessNotApplicable) {
+			// Mesma regra do bloqueio de gravação: quem não é da equipe resolve a
+			// autorização no serviço de destino (permissão do recurso).
+			c.Next()
+			return
+		}
 		if err != nil || access == nil {
 			writePlanAccessError(c, status)
 			return
@@ -127,7 +148,12 @@ func resolvePlanAccess(c *gin.Context, financialServiceURL string) (*planAccessE
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
-		return nil, response.StatusCode, errors.New("plan access authorization failed")
+		// O endpoint de acesso é da equipe (rejeita o papel `cliente`) e exige
+		// token válido. Recusa aqui significa "esta regra não é para este
+		// chamador", não "bloqueie": o destino segue validando autenticação e
+		// permissão, e um token expirado continua recebendo 401 de lá — com o
+		// refresh do frontend funcionando igual.
+		return nil, response.StatusCode, errPlanAccessNotApplicable
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		// Um erro do serviço de assinatura não pode virar decisão de acesso:
