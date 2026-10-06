@@ -236,11 +236,41 @@ func TestRequirePlanFeature_ControlDisabledOrMissingTokenPassesThrough(t *testin
 	}
 }
 
-func TestResolvePlanAccess_AuthorizationFailureKeepsItsStatus(t *testing.T) {
-	server, _ := accessServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
-	middleware := RequireActiveSubscription(server.URL, true)
-	recorder := runRequest(t, middleware, http.MethodPost, "/api/v1/leads", map[string]string{"Authorization": "Bearer expired"})
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("token inválido deveria continuar 401, veio %d", recorder.Code)
+// O lookup do plano é da EQUIPE: o endpoint de assinatura recusa o papel
+// `cliente` e exige token válido. Quando ele recusa o próprio token do
+// chamador, a regra de plano não se aplica — quem decide é o serviço de
+// destino. Sem isso, o cliente no portal recebia 403 ao salvar as preferências
+// dele (PATCH /settings/preferences) e o portal ficava inutilizável para
+// gravações que não são da equipe.
+func TestRequireActiveSubscription_PassesThroughWhenIdentityRefusesTheCaller(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+	}{
+		{"cliente no portal (403 do lookup)", http.StatusForbidden},
+		{"token expirado (401 do lookup)", http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, _ := accessServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status) })
+			middleware := RequireActiveSubscription(server.URL, true)
+			recorder := runRequest(t, middleware, http.MethodPatch, "/api/v1/settings/preferences", map[string]string{"Authorization": "Bearer portal"})
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("esperava a requisição seguir para o serviço de destino, veio %d (%s)", recorder.Code, recorder.Body.String())
+			}
+			if body := recorder.Body.String(); body != "proxied" {
+				t.Fatalf("corpo = %q, esperado o do serviço de destino", body)
+			}
+		})
+	}
+}
+
+// O gate de recurso segue a mesma regra: o cliente do portal resolve a
+// autorização no serviço de destino (permissão do recurso), não no plano.
+func TestRequirePlanFeature_PassesThroughWhenIdentityRefusesTheCaller(t *testing.T) {
+	server, _ := accessServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	middleware := RequirePlanFeature(server.URL, "reports", true, false)
+	recorder := runRequest(t, middleware, http.MethodGet, "/api/v1/reports/financial/kpis", map[string]string{"Authorization": "Bearer portal"})
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("esperava seguir para o destino, veio %d (%s)", recorder.Code, recorder.Body.String())
 	}
 }
