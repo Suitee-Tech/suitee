@@ -18,6 +18,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../../context/ThemeContext";
 import { Button } from "../../ui/button";
+import { ColorInput } from "../../ui/color-input";
 import { settingsService, type AppearanceSettings } from "../../services/settings.service";
 import {
   clearPendingAppearance,
@@ -251,9 +252,10 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
               Cor Principal (Primary)
             </label>
             <div className="flex items-center gap-4 mb-4">
-              <div
-                className="w-14 h-14 rounded-2xl shadow-inner border border-border cursor-pointer hover:scale-105 transition-transform"
-                style={{ backgroundColor: settings.primaryColor }}
+              <ColorInput
+                value={settings.primaryColor}
+                onChange={(hex) => update("primaryColor", hex)}
+                label="Cor principal"
               />
               <div className="space-y-1">
                 <SettingsInput
@@ -263,6 +265,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                   className="w-36"
                 />
                 <p className="text-[11px] text-muted-foreground">Botoes, links e destaques</p>
+                <p className="text-caption text-muted-foreground">Clique no quadrado para escolher a cor</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -293,7 +296,11 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
               Cor de Acento (Accent)
             </label>
             <div className="flex items-center gap-4 mb-4">
-              <div className="w-14 h-14 rounded-2xl shadow-inner border border-border" style={{ backgroundColor: settings.accentColor }} />
+              <ColorInput
+                value={settings.accentColor}
+                onChange={(hex) => update("accentColor", hex)}
+                label="Cor de acento"
+              />
               <div className="space-y-1">
                 <SettingsInput
                   id={`${fieldId}-accentColor`} value={settings.accentColor}
@@ -302,6 +309,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                   className="w-36"
                 />
                 <p className="text-[11px] text-muted-foreground">Sucesso, confirmacoes e badges</p>
+                <p className="text-caption text-muted-foreground">Clique no quadrado para escolher a cor</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
