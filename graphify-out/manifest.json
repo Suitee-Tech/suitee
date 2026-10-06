@@ -8150,8 +8150,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.tsx": {
-    "mtime": 1791245325.2390242,
-    "ast_hash": "871de20f26f313df37d45a7fe125b804",
+    "mtime": 1791246990.836773,
+    "ast_hash": "d62b2f181bb278d4f6c2ab32fc1c5e54",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/Can.tsx": {
@@ -10515,8 +10515,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/PartiesPanel.test.tsx": {
-    "mtime": 1787758136.4612813,
-    "ast_hash": "63a0bc591c543e6cd85a7656fea6d08c",
+    "mtime": 1791246968.2759364,
+    "ast_hash": "08e901f51220967e8bbecd2a1ad381df",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/ProposalSettingsDrawer.test.tsx": {
@@ -16995,8 +16995,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {
-    "mtime": 1791079151.8799431,
-    "ast_hash": "379b665871fd5d4057ba2fa5cb288edc",
+    "mtime": 1791247004.1752594,
+    "ast_hash": "0bdcb1bbbc29c03ddaa615693034d4df",
     "semantic_hash": ""
   },
   "toka/src/shared/services/platformSubscription.service.ts": {
@@ -17395,8 +17395,8 @@
     "semantic_hash": ""
   },
   "gateway/internal/middleware/plan_access.go": {
-    "mtime": 1791245224.7355158,
-    "ast_hash": "1877217d018992be581ca56bfa3f7ec8",
+    "mtime": 1791246662.8722565,
+    "ast_hash": "42d492238bcbf57ef0d0aaaa74b2ff13",
     "semantic_hash": ""
   },
   "toka/src/shared/components/RequirePlanFeature.tsx": {
@@ -17407,6 +17407,16 @@
   "toka/src/shared/context/SubscriptionAccessContext.tsx": {
     "mtime": 1791245067.5855668,
     "ast_hash": "6a2a048a68ad63a02b93a228498cecc7",
+    "semantic_hash": ""
+  },
+  "gateway/internal/middleware/plan_access_test.go": {
+    "mtime": 1791246686.3973455,
+    "ast_hash": "037c166eaa0f5842fb101faf474dc68b",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/services/platform_subscription_access_test.go": {
+    "mtime": 1791247049.4019222,
+    "ast_hash": "4a19babdbce399671ff8e18ade18afbd",
     "semantic_hash": ""
   }
 }
