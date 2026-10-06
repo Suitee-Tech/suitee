@@ -17475,13 +17475,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/subscription/SidebarPlanIndicator.test.tsx": {
-    "mtime": 1791259455.7182097,
-    "ast_hash": "aaa9af877cd744cd6ab25e699b86b669",
+    "mtime": 1791260061.145843,
+    "ast_hash": "d90ac6378db2af791a6c4513b6efdf77",
     "semantic_hash": ""
   },
   "toka/src/shared/components/subscription/SidebarPlanIndicator.tsx": {
-    "mtime": 1791259512.7028384,
-    "ast_hash": "05a03df5b3aa2ba6ff75a1ad1324e7b1",
+    "mtime": 1791260061.1452458,
+    "ast_hash": "d01c2c546afc93b5c5f950aa4ff6eb6f",
     "semantic_hash": ""
   },
   "toka/src/shared/utils/subscription.ts": {
