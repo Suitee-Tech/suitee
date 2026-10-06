@@ -680,3 +680,106 @@ func TestCatalogOfferHandlesMissingAndUnknownPlans(t *testing.T) {
 	require.Nil(t, empty.TrialPlan)
 	require.Nil(t, empty.Plan)
 }
+
+// Preços antigos do Pro continuam resolvendo para o plano Pro: um evento
+// atrasado de assinatura já contratada (renovação, pagamento, início de teste)
+// precisa ser conciliado, e nunca pode reaparecer como oferta nova.
+func TestPlatformPlanForBillingAmountRecognizesLegacyAndCurrentPrices(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		amount     int64
+		cycle      string
+		wantTier   string
+		wantAmount int64
+		wantOK     bool
+	}{
+		{"pro mensal atual", 98700, "MONTHLY", "pro", 98700, true},
+		{"pro anual atual", 947520, "ANNUALLY", "pro", 947520, true},
+		{"pro mensal antigo", legacyProMonthlyAmountCents, "MONTHLY", "pro", legacyProMonthlyAmountCents, true},
+		{"pro anual antigo", legacyProAnnualAmountCents, "ANNUALLY", "pro", legacyProAnnualAmountCents, true},
+		{"starter mensal", 49700, "MONTHLY", "starter", 49700, true},
+		{"valor desconhecido", 123456, "MONTHLY", "", 0, false},
+		{"ciclo sem preço antigo", legacyProMonthlyAmountCents, "WEEKLY", "", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, ok := platformPlanForBillingAmount(tc.amount, tc.cycle)
+			require.Equal(t, tc.wantOK, ok)
+			if !ok {
+				return
+			}
+			require.Equal(t, tc.wantTier, plan.Tier)
+			require.Equal(t, tc.wantAmount, plan.AmountCents)
+			require.Equal(t, tc.cycle, plan.Cycle)
+			// A oferta antiga reconhecida não é vitrine: o catálogo público
+			// segue só com os preços atuais.
+			for _, published := range PlatformPlans() {
+				if published.ContactOnly {
+					continue
+				}
+				require.NotEqual(t, legacyProMonthlyAmountCents, published.AmountCents)
+				require.NotEqual(t, legacyProAnnualAmountCents, published.AmountCents)
+			}
+		})
+	}
+}
+
+// Assinatura contratada pelo preço antigo continua renovando: o evento chega
+// com R$ 2.297,00, o plano gravado é o mesmo valor e o pagamento é registrado
+// pelo valor real cobrado — sem virar conflito por causa do catálogo novo.
+func TestPlatformSubscriptionKeepsLegacyPricedProRenewing(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	ctx := context.Background()
+	now := time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
+	legacy := ps.Plan{Tier: "pro", Name: "Pro", Cycle: "MONTHLY", AmountCents: legacyProMonthlyAmountCents,
+		Features: []string{FeatureCRM}}
+	paidThrough := now.AddDate(0, 0, 5)
+	lastEvent := now.AddDate(0, 0, -30)
+	r.states["tenant-a"] = &ps.State{Status: "ACTIVE", SubscriptionID: "subs_test", Plan: &legacy,
+		PaidThrough: &paidThrough, LastEventAt: &lastEvent, DevMode: true}
+
+	e := paidSubscriptionEvent("legacy-renewal", "subscription.renewed", "", legacy, now)
+	require.NoError(t, s.HandleEvent(ctx, e))
+
+	state, err := r.Get(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Equal(t, "ACTIVE", state.Status)
+	require.Equal(t, "pro", state.Plan.Tier)
+	require.Equal(t, legacyProMonthlyAmountCents, state.Plan.AmountCents)
+	require.Len(t, r.payments, 1)
+	for _, payment := range r.payments {
+		require.Equal(t, legacyProMonthlyAmountCents, payment.AmountCents)
+	}
+	require.True(t, state.PaidThrough.After(paidThrough))
+}
+
+// Teste iniciado antes da mudança de tabela: o evento do provedor chega com o
+// preço antigo e o estado local ainda não tem plano. O valor antigo resolve o
+// Pro pelo catálogo — sem isso o webhook devolveria conflito e o teste ficaria
+// sem plano (e sem acesso) até alguém intervir.
+func TestPlatformSubscriptionResolvesLegacyPriceWhenLocalPlanIsMissing(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	trialEnd := now.Add(10 * 24 * time.Hour)
+	legacy := ps.Plan{Tier: "pro", Name: "Pro", Cycle: "MONTHLY", AmountCents: legacyProMonthlyAmountCents}
+	days := 15
+	// Assinatura já reconhecida pelo provedor, mas sem plano materializado no
+	// estado local (o caso dos registros anteriores ao catálogo atual).
+	state := &ps.State{DevMode: true, SubscriptionID: "subs_test"}
+	r.states["tenant-a"] = state
+
+	trial := paidSubscriptionEvent("legacy-trial", "subscription.trial_started", "", legacy, now.Add(-4*24*time.Hour))
+	trial.Data.Subscription.Status = "ACTIVE"
+	trial.Data.Subscription.TrialDays = &days
+	p.subscriptions["subs_test"] = &ps.RemoteSubscription{ID: "subs_test", Amount: legacyProMonthlyAmountCents,
+		Status: "ACTIVE", DevMode: true, TrialDays: &days, TrialEndsAt: &trialEnd}
+	require.NoError(t, s.HandleEvent(ctx, trial))
+
+	updated, err := r.Get(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Equal(t, "TRIALING", updated.Status)
+	require.NotNil(t, updated.Plan)
+	require.Equal(t, "pro", updated.Plan.Tier)
+	require.Equal(t, legacyProMonthlyAmountCents, updated.Plan.AmountCents)
+	require.Empty(t, r.payments)
+}
