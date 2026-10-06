@@ -81,6 +81,17 @@ type CreationGuardRepository interface {
 	FindRecentDuplicate(ctx context.Context, tenantID, propertyID, customerID string, dealType Type, value float64, since time.Time) (*Deal, error)
 }
 
+// PortalAccountRepairRepository é a fatia OPCIONAL do repositório usada pelo
+// reparo de contas de portal (cmd/repair-portal-accounts): leitura cross-tenant
+// pelo pool de serviço, já que o comando roda sem claims de tenant. Repositórios
+// de teste que não a implementam apenas deixam o reparo indisponível.
+type PortalAccountRepairRepository interface {
+	// ListForPortalAccountRepair devolve os negócios ativos que ainda têm
+	// alguma parte/signatário com e-mail e sem conta de portal. tenantID vazio
+	// = todos os tenants.
+	ListForPortalAccountRepair(ctx context.Context, tenantID string, limit int) ([]*Deal, error)
+}
+
 // ErrIdempotencyConflict sinaliza que a inserção colidiu com a chave de
 // idempotência (ou com a PK) e o vencedor deve ser relido pela chave.
 var ErrIdempotencyConflict = errors.New("deal idempotency conflict: an active deal with this key already exists")

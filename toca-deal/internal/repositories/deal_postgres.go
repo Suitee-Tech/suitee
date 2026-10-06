@@ -442,6 +442,62 @@ func (r *dealPostgresRepository) FindBySignerIdentity(ctx context.Context, docum
 	return out, nil
 }
 
+// ListForPortalAccountRepair devolve, pelo POOL DE SERVIÇO, os negócios ativos
+// que ainda têm parte/signatário com e-mail e sem conta de portal. É a lista do
+// cmd/repair-portal-accounts: o reparo roda sem claims de tenant, então a RLS do
+// pool de aplicação devolveria zero linhas em silêncio.
+func (r *dealPostgresRepository) ListForPortalAccountRepair(ctx context.Context, tenantID string, limit int) ([]*deal.Deal, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+	query := `
+		SELECT metadata
+		  FROM deal.deals
+		 WHERE deleted_at IS NULL
+		   AND (
+		     EXISTS (
+		       SELECT 1 FROM jsonb_array_elements(COALESCE(metadata->'parties', '[]'::jsonb)) AS p
+		        WHERE COALESCE(p->>'email', '') <> ''
+		          AND COALESCE(p->>'account_id', '') = ''
+		     )
+		     OR EXISTS (
+		       SELECT 1 FROM jsonb_array_elements(COALESCE(metadata->'signers', '[]'::jsonb)) AS s
+		        WHERE COALESCE(s->>'email', '') <> ''
+		          AND COALESCE(s->>'account_id', '') = ''
+		     )
+		   )
+	`
+	args := []any{}
+	if strings.TrimSpace(tenantID) != "" {
+		query += " AND tenant_id = $1"
+		args = append(args, tenantID)
+	}
+	query += fmt.Sprintf(" ORDER BY created_at ASC, id ASC LIMIT %d", limit)
+
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*deal.Deal, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var d deal.Deal
+		if err := unmarshalStoredDeal(metadata, &d); err != nil {
+			return nil, err
+		}
+		out = append(out, &d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r *dealPostgresRepository) GetStats(ctx context.Context, tenantID string) (int64, float64, error) {
 	return r.getStats(ctx, tenantID, "")
 }
