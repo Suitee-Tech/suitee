@@ -18,7 +18,7 @@ export function PortalLayout() {
         <Outlet />
       </main>
       <PortalBottomNav />
-      <TermsAcceptanceModal policyPath="/portal/privacy" onLogout={logout} settings={portalService} />
+      <TermsAcceptanceModal policyPath="/portal/privacy" termsPath="/portal/terms" onLogout={logout} settings={portalService} />
     </div>
   );
 }

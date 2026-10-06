@@ -25,8 +25,14 @@ export function DeleteAccountCard() {
     if (!canSubmit) return;
     setSubmitting(true);
     try {
-      await settingsService.deleteMyAccount(EXPECTED_CONFIRM, reason.trim() || undefined);
-      toast.success("Sua conta foi excluída. Até logo.");
+      const result = (await settingsService.deleteMyAccount(EXPECTED_CONFIRM, reason.trim() || undefined)) as {
+        failed?: string[];
+      };
+      if (result?.failed?.length) {
+        toast.error("O pedido foi processado parcialmente. Contate o canal de privacidade para concluir o atendimento.");
+      } else {
+        toast.success("A solicitação de anonimização foi registrada. Até logo.");
+      }
       await logout();
       navigate("/portal/login");
     } catch (err) {
@@ -49,8 +55,8 @@ export function DeleteAccountCard() {
           <div className="flex-1 min-w-0">
             <p className="text-sm font-bold text-foreground">Excluir minha conta</p>
             <p className="text-xs text-muted-foreground mt-0.5">
-              LGPD Art. 18 — direito ao esquecimento. Seus dados pessoais (nome, e-mail, telefone, endereço, conta
-              bancária) serão substituídos por uma versão anonimizada. Esta ação é{" "}
+              Você pode solicitar a anonimização dos dados pessoais da conta. Registros que precisem ser mantidos por
+              obrigação legal ou integridade do negócio podem permanecer com acesso restrito. Esta ação é{" "}
               <span className="font-bold">irreversível</span>.
             </p>
           </div>
@@ -81,12 +87,12 @@ export function DeleteAccountCard() {
             <div className="bg-status-critical-soft border border-status-critical/30 rounded-lg p-3 text-sm">
               <p className="font-bold mb-1">Essa ação é irreversível.</p>
               <p>
-                Após a exclusão, seu cadastro será anonimizado em todos os sistemas. Você não conseguirá recuperar
-                contratos, cobranças nem histórico associados ao seu cadastro.
+                O pedido inicia a anonimização dos dados pessoais nos sistemas atendidos pelo recurso. A conclusão pode
+                variar por serviço; você não deve presumir que todos os registros de negócio serão apagados.
               </p>
               <p className="mt-2 text-xs text-muted-foreground">
-                Cobranças, contratos e documentos seguem existindo como registros de negócio (com seu nome substituído
-                por hash); apenas a identificação pessoal sai do banco.
+                Cobranças, contratos e documentos podem ser preservados quando houver fundamento legal ou necessidade
+                de manter prova da operação. Peça atendimento pelo canal de privacidade se precisar complementar a solicitação.
               </p>
             </div>
 
@@ -132,4 +138,3 @@ export function DeleteAccountCard() {
     </>
   );
 }
-
