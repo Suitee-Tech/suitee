@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { DocumentViewerDialog } from "../DocumentViewerDialog";
-import { contractService } from "../../services/contract.service";
+import { signedContractFilename, useSignedContractDocument } from "./useSignedContractDocument";
 import { signatureService } from "../../services/signature.service";
 import type { Contract, SignatureEnvelope, SignatureEnvelopeDocument } from "../../contracts/types";
 
@@ -19,9 +19,8 @@ interface ViewerState {
 
 export function SignedDocumentsSection({ contract }: Props) {
   const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
-  const [loadingUrl, setLoadingUrl] = useState(false);
-  const [downloading, setDownloading] = useState(false);
   const [viewer, setViewer] = useState<ViewerState | null>(null);
+  const signedDocument = useSignedContractDocument(contract?.id);
 
   const contractIsSigned = (contract?.status ?? "").toString().toUpperCase() === "SIGNED";
 
@@ -50,14 +49,14 @@ export function SignedDocumentsSection({ contract }: Props) {
     if (docs.length === 0) {
       return [
         {
-          filename: defaultContractFilename(contract),
+          filename: signedContractFilename(contract),
           isPrimary: true,
           envelopeDoc: undefined as SignatureEnvelopeDocument | undefined,
         },
       ];
     }
     return docs.map((d, idx) => ({
-      filename: d.filename || (idx === 0 ? defaultContractFilename(contract) : `Anexo ${idx}`),
+      filename: d.filename || (idx === 0 ? signedContractFilename(contract) : `Anexo ${idx}`),
       isPrimary: idx === 0,
       envelopeDoc: d,
     }));
@@ -67,50 +66,15 @@ export function SignedDocumentsSection({ contract }: Props) {
     return null;
   }
 
+  // Abrir e baixar passam pelo mesmo hook do painel de assinatura: a URL vem
+  // nova a cada clique (o link guardado no contrato/envelope expira em minutos).
   const handleOpen = async (filename: string) => {
-    if (!contract.id || loadingUrl) return;
-    setLoadingUrl(true);
-    try {
-      const resp = await contractService.getSignedFileUrl(contract.id);
-      const url = resp?.url;
-      if (!url) {
-        toast.error("URL do PDF assinado ainda não disponível. Tente novamente em alguns segundos.");
-        return;
-      }
-      setViewer({ url, title: filename });
-    } catch {
-      toast.error("Não foi possível abrir o documento assinado.");
-    } finally {
-      setLoadingUrl(false);
-    }
+    const url = await signedDocument.open();
+    if (url) setViewer({ url, title: filename });
   };
 
   const handleDownload = async (filename: string) => {
-    if (!contract.id || downloading) return;
-    setDownloading(true);
-    try {
-      const resp = await contractService.getSignedFileUrl(contract.id);
-      const url = resp?.url;
-      if (!url) {
-        toast.error("PDF assinado ainda não disponível. Tente novamente em alguns segundos.");
-        return;
-      }
-      const fetched = await fetch(url, { credentials: "omit" });
-      if (!fetched.ok) throw new Error(`status ${fetched.status}`);
-      const blob = await fetched.blob();
-      const objectUrl = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = objectUrl;
-      a.download = filename.toLowerCase().endsWith(".pdf") ? filename : `${filename}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(objectUrl);
-    } catch {
-      toast.error("Não foi possível baixar o documento assinado.");
-    } finally {
-      setDownloading(false);
-    }
+    await signedDocument.download(filename);
   };
 
   return (
@@ -166,11 +130,11 @@ export function SignedDocumentsSection({ contract }: Props) {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={loadingUrl || !d.isPrimary}
+                disabled={signedDocument.busy === "open" || !d.isPrimary}
                 onClick={() => handleOpen(d.filename)}
                 title={d.isPrimary ? "Abrir o PDF assinado" : "Anexo signed-URL ainda não exposto pelo envelope"}
               >
-                {loadingUrl && d.isPrimary ? (
+                {signedDocument.busy === "open" && d.isPrimary ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -181,11 +145,11 @@ export function SignedDocumentsSection({ contract }: Props) {
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={downloading}
+                  disabled={signedDocument.busy === "download"}
                   onClick={() => handleDownload(d.filename)}
                   title="Baixar o PDF assinado"
                 >
-                  {downloading ? (
+                  {signedDocument.busy === "download" ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
                     <Download className="w-3.5 h-3.5" />
@@ -209,10 +173,6 @@ export function SignedDocumentsSection({ contract }: Props) {
       )}
     </div>
   );
-}
-
-function defaultContractFilename(c: Contract): string {
-  return `Contrato ${c.display_id ?? c.id}.pdf`;
 }
 
 function formatFileSize(bytes: number): string {
