@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(), regenerate: vi.fn(), create: vi.fn(), send: vi.fn(), envelope: vi.fn(),
   notify: vi.fn(), success: vi.fn(), configCreate: vi.fn(),
   useRealTemplatePipeline: false, templateContent: "template",
+  templatesList: vi.fn(), templateCreate: vi.fn(),
 }));
 vi.mock("../../../../shared/context/DealContractMutationsContext", () => ({ useDealContractMutationsContext: () => ({ createContractFromDeal: mocks.create }) }));
 vi.mock("../../../../shared/context/DealsContext", () => ({ useDealsContext: () => ({ inviteSigner: vi.fn() }) }));
@@ -38,7 +39,40 @@ vi.mock("../../../../shared/services/deal.service", () => ({ dealService: {} }))
 vi.mock("../../../../shared/services/lead.service", () => ({ leadService: {} }));
 vi.mock("../../../../shared/services/property.service", () => ({ propertyService: {} }));
 vi.mock("../../../../shared/services/broker.service", () => ({ brokerService: {} }));
-vi.mock("../../../../shared/services/template.service", () => ({ templateService: { list: async () => [{ id: "template-1", name: "Modelo de venda", content: mocks.templateContent, variables: [] }] } }));
+vi.mock("../../../../shared/services/template.service", () => ({
+  templateService: {
+    list: (...args: unknown[]) => mocks.templatesList(...args),
+    create: (...args: unknown[]) => mocks.templateCreate(...args),
+  },
+}));
+// O editor de modelos é a tela inteira de DOCX: aqui ele é substituído pelo
+// contrato do modo embutido (`embedded`/`onExit`/`onSaved`), que é o que esta
+// suíte precisa provar — o editor em si é exercitado no beta.
+vi.mock("../../../../shared/pages/ContractTemplates", () => ({
+  ContractTemplates: ({
+    embedded,
+    onExit,
+    onSaved,
+  }: {
+    embedded?: boolean;
+    onExit?: () => void;
+    onSaved?: (template: { id: string; name: string }) => void;
+  }) =>
+    embedded ? (
+      <div>
+        <span>Editor de modelos embutido</span>
+        <button type="button" onClick={() => onExit?.()}>Fechar cadastro do modelo</button>
+        <button
+          type="button"
+          onClick={() => onSaved?.({ id: "template-9", name: "Modelo novo" })}
+        >
+          Salvar modelo
+        </button>
+      </div>
+    ) : (
+      <div>Tela de modelos (rota)</div>
+    ),
+}));
 vi.mock("../../../../shared/services/saleBillingPlan.service", () => ({ saleBillingPlanService: { getDraft: financialMocks.getDraft, upsertDraft: vi.fn() } }));
 vi.mock("../../../../shared/services/rentalChargeConfig.service", () => ({ rentalChargeConfigService: { create: mocks.configCreate } }));
 vi.mock("../../../../shared/services/tenantFinancialSettings.service", () => ({ tenantFinancialSettingsService: { get: financialMocks.getSettings, update: vi.fn() } }));
@@ -116,6 +150,9 @@ describe("ContractTab regeneration", () => {
     permissionMocks.isLoading = false;
     mocks.useRealTemplatePipeline = false;
     mocks.templateContent = "template";
+    mocks.templatesList.mockImplementation(async () => [
+      { id: "template-1", name: "Modelo de venda", content: mocks.templateContent, variables: [] },
+    ]);
     mocks.list.mockResolvedValue([draft]);
     mocks.envelope.mockResolvedValue(failed);
     mocks.regenerate.mockResolvedValue({ ...draft, status: ContractStatus.DRAFT, signature_locked_at: undefined, updated_at: "2026-09-09T02:00:00Z" });
@@ -418,3 +455,68 @@ it("libera a geração do contrato quando nenhuma parte precisa aceitar", async 
   }
 });
 
+
+// Sem nenhum modelo cadastrado não há minuta a gerar: o estado vazio do
+// seletor precisa oferecer o cadastro (o texto antigo mandava "criar em
+// Configurações" e deixava o operador sem caminho).
+describe("ContractTab — primeiro modelo de contrato", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    permissionMocks.can.mockReturnValue(true);
+    permissionMocks.isLoading = false;
+    mocks.useRealTemplatePipeline = false;
+    mocks.templatesList.mockResolvedValue([]);
+    mocks.list.mockResolvedValue([]);
+    mocks.envelope.mockResolvedValue(null);
+  });
+
+  it("oferece criar o primeiro modelo quando não há nenhum cadastrado", async () => {
+    mount();
+
+    expect(await screen.findByText("Nenhum modelo de contrato cadastrado.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Criar modelo de contrato/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Crie um em Configurações/)).not.toBeInTheDocument();
+  });
+
+  it("abre o editor de modelos no próprio painel e mantém o negócio atrás", async () => {
+    const user = userEvent.setup();
+    mount();
+
+    await user.click(await screen.findByRole("button", { name: /Criar modelo de contrato/ }));
+
+    const painel = await screen.findByRole("dialog", { name: "Novo modelo de contrato" });
+    // O editor entra por `lazy`: o conteúdo aparece depois do fallback.
+    expect(await within(painel).findByText("Editor de modelos embutido")).toBeInTheDocument();
+    // A tela de modelos como ROTA não é montada: o painel usa o modo embutido.
+    expect(screen.queryByText("Tela de modelos (rota)")).not.toBeInTheDocument();
+
+    await user.click(within(painel).getByRole("button", { name: "Fechar cadastro do modelo" }));
+    expect(screen.queryByRole("dialog", { name: "Novo modelo de contrato" })).not.toBeInTheDocument();
+    expect(screen.getByText("Nenhum modelo de contrato cadastrado.")).toBeInTheDocument();
+  });
+
+  it("seleciona o modelo recém-criado e recarrega a lista", async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole("button", { name: /Criar modelo de contrato/ }));
+    const painel = await screen.findByRole("dialog", { name: "Novo modelo de contrato" });
+
+    mocks.templatesList.mockResolvedValue([
+      { id: "template-9", name: "Modelo novo", content: "template", variables: [] },
+    ]);
+    await user.click(within(painel).getByRole("button", { name: "Salvar modelo" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Novo modelo de contrato" })).not.toBeInTheDocument());
+    const seletor = await screen.findByRole("button", { name: /Modelo novo/ });
+    expect(seletor.className).toContain("border-primary");
+    expect(mocks.success).toHaveBeenCalledWith(expect.stringContaining("Modelo novo"));
+  });
+
+  it("sem permissão de editar modelos orienta quem pode criar, em vez de oferecer o CTA", async () => {
+    permissionMocks.can.mockImplementation((permission?: string) => permission !== "templates:write");
+    mount();
+
+    expect(await screen.findByText(/Peça a um administrador ou gestor/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Criar modelo de contrato/ })).not.toBeInTheDocument();
+  });
+});

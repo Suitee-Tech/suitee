@@ -18,6 +18,8 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../../context/ThemeContext";
 import { Button } from "../../ui/button";
+import { ColorInput } from "../../ui/color-input";
+import { readableTextColor } from "../../utils/hexColor";
 import { settingsService, type AppearanceSettings } from "../../services/settings.service";
 import {
   clearPendingAppearance,
@@ -96,18 +98,6 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     // já marcada como "alterações não salvas", senão o aviso some na recarga.
     if (pending) onChange();
   }, [onChange]);
-
-  const getContrastYIQ = (hexcolor: string) => {
-    hexcolor = hexcolor.replace("#", "");
-    if (hexcolor.length === 3) {
-      hexcolor = hexcolor.split("").map((c) => c + c).join("");
-    }
-    const r = parseInt(hexcolor.substring(0, 2), 16);
-    const g = parseInt(hexcolor.substring(2, 4), 16);
-    const b = parseInt(hexcolor.substring(4, 6), 16);
-    const yiq = (r * 299 + g * 587 + b * 114) / 1000;
-    return yiq >= 128 ? "dark" : "light";
-  };
 
   const update = <K extends keyof AppearanceSettings>(key: K, value: AppearanceSettings[K]) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
@@ -251,9 +241,10 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
               Cor Principal (Primary)
             </label>
             <div className="flex items-center gap-4 mb-4">
-              <div
-                className="w-14 h-14 rounded-2xl shadow-inner border border-border cursor-pointer hover:scale-105 transition-transform"
-                style={{ backgroundColor: settings.primaryColor }}
+              <ColorInput
+                value={settings.primaryColor}
+                onChange={(hex) => update("primaryColor", hex)}
+                label="Cor principal"
               />
               <div className="space-y-1">
                 <SettingsInput
@@ -263,6 +254,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                   className="w-36"
                 />
                 <p className="text-[11px] text-muted-foreground">Botoes, links e destaques</p>
+                <p className="text-caption text-muted-foreground">Clique no quadrado para escolher a cor</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -293,7 +285,11 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
               Cor de Acento (Accent)
             </label>
             <div className="flex items-center gap-4 mb-4">
-              <div className="w-14 h-14 rounded-2xl shadow-inner border border-border" style={{ backgroundColor: settings.accentColor }} />
+              <ColorInput
+                value={settings.accentColor}
+                onChange={(hex) => update("accentColor", hex)}
+                label="Cor de acento"
+              />
               <div className="space-y-1">
                 <SettingsInput
                   id={`${fieldId}-accentColor`} value={settings.accentColor}
@@ -302,6 +298,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                   className="w-36"
                 />
                 <p className="text-[11px] text-muted-foreground">Sucesso, confirmacoes e badges</p>
+                <p className="text-caption text-muted-foreground">Clique no quadrado para escolher a cor</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -331,7 +328,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                 className="px-4 py-2 rounded-xl text-sm font-bold"
                 style={{
                   backgroundColor: settings.primaryColor,
-                  color: getContrastYIQ(settings.primaryColor) === "dark" ? "#1E293B" : "#FFFFFF",
+                  color: readableTextColor(settings.primaryColor),
                 }}
               >
                 Botao Primario
@@ -340,7 +337,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                 className="px-4 py-2 rounded-xl text-sm font-bold"
                 style={{
                   backgroundColor: settings.accentColor,
-                  color: getContrastYIQ(settings.accentColor) === "dark" ? "#1E293B" : "#FFFFFF",
+                  color: readableTextColor(settings.accentColor),
                 }}
               >
                 Botao Acento
