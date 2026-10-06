@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/pkg/virusscan"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
 
@@ -230,9 +233,14 @@ func (h *DealHandler) UploadMyChecklistItem(c *gin.Context) {
 		size = header.Size
 	}
 
+	if size > virusscan.MaxUploadBytes {
+		respondUploadError(c, fmt.Errorf("%w: %d bytes", virusscan.ErrFileTooLarge, size))
+		return
+	}
+
 	d, err := h.service.UploadMyChecklistItem(c.Request.Context(), accountID, email, name, id, itemID, filename, contentType, size, file)
 	if err != nil {
-		response.InternalError(c, err)
+		respondUploadError(c, err)
 		return
 	}
 
@@ -291,7 +299,10 @@ func (h *DealHandler) GetMyChecklistItemUploadURL(c *gin.Context) {
 			response.Conflict(c, "direct upload unavailable, use multipart upload")
 			return
 		}
-		response.InternalServerError(c, "failed to generate upload URL")
+		// O cliente cai no multipart quando este caminho falha: o log guarda a
+		// causa e a mensagem diz que o envio direto não está disponível.
+		log.Printf("ERROR: presigned upload URL failed for deal=%s item=%s: %v", id, itemID, err)
+		response.Error(c, http.StatusConflict, "direct upload unavailable, use multipart upload")
 		return
 	}
 
@@ -340,7 +351,7 @@ func (h *DealHandler) CompleteMyChecklistItemUpload(c *gin.Context) {
 
 	d, err := h.service.CompleteMyChecklistItemUpload(c.Request.Context(), accountID, email, name, id, itemID, req.StorageKey, req.FileName, req.ContentType, req.FileSize)
 	if err != nil {
-		response.InternalError(c, err)
+		respondUploadError(c, err)
 		return
 	}
 

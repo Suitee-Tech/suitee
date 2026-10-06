@@ -34,6 +34,7 @@ const AIChat = lazy(() => import("../../shared/components/ai/AIChat").then(modul
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
 import { useSubscriptionAccess } from "../../shared/context/SubscriptionAccessContext";
+import { SidebarPlanIndicator, planIndicatorView } from "../../shared/components/subscription/SidebarPlanIndicator";
 
 export function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -123,14 +124,9 @@ export function Layout() {
 
   const filteredNavGroups = getVisibleAdminNavGroups({ user, can });
   const canManageSubscription = can("module:admin") && can("settings:manage_general");
-  const showPremiumButton = Boolean(access?.subscription_enabled && canManageSubscription && (access.status === "TRIALING" || access.status === "PAST_DUE" || access.plan?.tier !== "pro" || !access.entitled));
-  const premiumButtonLabel = !access?.entitled
-    ? "Assinar para continuar"
-    : access.status === "PAST_DUE"
-      ? "Regularizar pagamento"
-      : access.status === "TRIALING"
-        ? "Assine o Pro"
-        : "Conheça o Pro";
+  // O indicador conta o estado do plano (teste com prazo, plano ativo, upgrade
+  // disponível) em vez de repetir "Assine o Pro" para quem já está no Pro.
+  const planIndicator = canManageSubscription ? planIndicatorView(access) : null;
 
   // `h-dvh` (dynamic viewport height) em vez de `h-screen` (100vh): no mobile o
   // 100vh é maior que a área visível enquanto a barra de endereço aparece, então
@@ -181,21 +177,12 @@ export function Layout() {
         </div>
 
         <nav className={clsx("flex-1 py-6 space-y-6 overflow-y-auto overflow-x-hidden scrollbar-none", isMinimal ? "px-2" : "px-3")}>
-          {showPremiumButton && (
-            <NavLink
-              to="/assinatura"
-              title={premiumButtonLabel}
-              aria-label={premiumButtonLabel}
-              onClick={() => setSidebarOpen(false)}
-              className={({ isActive }) => clsx(
-                "flex items-center gap-3 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/10",
-                isActive && "ring-1 ring-primary/30",
-                !isExpanded && "lg:justify-center lg:px-0",
-              )}
-            >
-              <Crown className="size-4 shrink-0" />
-              {isExpanded && <span className="truncate">{premiumButtonLabel}</span>}
-            </NavLink>
+          {planIndicator && (
+            <SidebarPlanIndicator
+              view={planIndicator}
+              expanded={isExpanded}
+              onNavigate={() => setSidebarOpen(false)}
+            />
           )}
           {filteredNavGroups.map((group, index) => (
             <div key={index} className="flex flex-col space-y-1">

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -952,10 +953,17 @@ func (h *DocumentHandler) BackfillSignedPDFs(c *gin.Context) {
 func respondUploadError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, virusscan.ErrVirusFound):
-		response.Error(c, http.StatusUnprocessableEntity, err.Error())
+		response.Error(c, http.StatusUnprocessableEntity, "Arquivo rejeitado pela verificação de segurança.")
+	case errors.Is(err, virusscan.ErrFileTooLarge):
+		response.Error(c, http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("Arquivo acima do limite de %d MB.", virusscan.MaxUploadBytes>>20))
 	case errors.Is(err, virusscan.ErrScannerUnavailable):
-		response.Error(c, http.StatusServiceUnavailable, err.Error())
+		// Infraestrutura: a verificação está fora, o arquivo não foi aceito.
+		response.Error(c, http.StatusServiceUnavailable, "Verificação de segurança indisponível. Tente novamente em instantes.")
 	default:
+		// Um 500 sem rastro foi o que tornou este incidente invisível: o erro
+		// real fica no log com o request id que o cliente recebe.
+		log.Printf("ERROR: upload failed: %v", err)
 		response.InternalError(c, err)
 	}
 }

@@ -2,6 +2,7 @@ import * as z from "zod";
 import { type LeadSource } from "../../shared/data";
 import { parseMoneyBR0 } from "../../shared/utils/format";
 import { parsePhoneBR } from "../../shared/utils/masks";
+import { personNameError, sanitizePersonName } from "../../shared/utils/personName";
 import { phoneValidationError } from "../../shared/utils/phone";
 
 // Schema do formulário de lead (criar e editar). Fica fora da página para ser
@@ -21,7 +22,16 @@ export type LeadFormData = {
 };
 
 export const leadSchema: z.ZodType<LeadFormData> = z.object({
-  name: z.string().min(2, "Nome deve ter pelo menos 2 caracteres"),
+  // Mesma regra da API (`pkg/validation/person_name.go`): nome de pessoa com
+  // sobrenome. O lead vira a parte do negócio e um monônimo só falharia depois,
+  // ao iniciar o negócio na esteira.
+  name: z.preprocess(
+    (value) => (typeof value === "string" ? sanitizePersonName(value) : value),
+    z.string().superRefine((value, ctx) => {
+      const problem = personNameError(value, "Nome");
+      if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+    }),
+  ),
   email: z.string().email("E-mail inválido"),
   // Mesma regra da API (`pkg/validation/phone.go`): fixo com DDD (10 dígitos,
   // assinante 2–5) ou celular com DDD (11 dígitos, assinante começando em 9).

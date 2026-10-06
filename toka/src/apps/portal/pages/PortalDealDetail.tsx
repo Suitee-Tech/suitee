@@ -98,6 +98,12 @@ function stageTimestamp(stage: DealStatus, history: DealHistory[] | undefined, c
   return null;
 }
 
+/** Mensagem do servidor quando existe; senão o texto genérico do fluxo. */
+function uploadErrorMessage(error: unknown): string {
+  const message = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+  return typeof message === "string" && message.trim() ? message : "Erro ao enviar documento.";
+}
+
 const TONE_STYLES: Record<PortalDealTone, { card: string; icon: string; badge: string }> = {
   neutral: {
     card: "border-border bg-card",
@@ -334,7 +340,7 @@ export function PortalDealDetail() {
         setChecklist(checklistList);
         updateDeal(id, (prev) => ({ ...prev, checklist: checklistList }));
         await invalidateDeal(id);
-      } catch {
+      } catch (error) {
         if (previousItem) {
           const rollbackItem = previousItem;
           setChecklist((prev) => prev.map((item) => (item.id === itemId ? rollbackItem : item)));
@@ -343,7 +349,10 @@ export function PortalDealDetail() {
             checklist: (prev.checklist || []).map((item) => (item.id === itemId ? rollbackItem : item)),
           }));
         }
-        toast.error("Erro ao enviar documento.");
+        // O backend distingue tamanho (413), verificação de segurança (422) e
+        // indisponibilidade do antivírus (503): a mensagem dele evita o "erro ao
+        // enviar documento" sem causa.
+        toast.error(uploadErrorMessage(error));
       }
     },
     [checklist, id, invalidateDeal, updateDeal],
@@ -1520,6 +1529,7 @@ function ChecklistRow({
                   : null
               }
               disabled={!canUpload}
+              maxSize={portalService.maxUploadBytes}
               onUpload={async (file) => onUpload(item.id, file)}
             />
           </div>

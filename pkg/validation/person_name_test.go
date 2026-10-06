@@ -1,6 +1,7 @@
 package validation
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -83,6 +84,29 @@ func TestValidateFullPersonName(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), c.wantErr) {
 				t.Errorf("error %q does not contain %q", err.Error(), c.wantErr)
+			}
+		})
+	}
+}
+
+// A camada de transporte usa este predicado para responder 400 com o motivo do
+// campo em vez de 500. O texto das mensagens é contrato com o formulário.
+func TestIsPersonNameError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"monônimo", ValidateFullPersonName("João", "Nome"), true},
+		{"vazio", ValidateFullPersonName("", "Nome"), true},
+		{"curto", ValidateFullPersonName("J", "Nome"), true},
+		{"com número", ValidateFullPersonName("João 2 Silva", "Nome"), true},
+		{"sem erro", nil, false},
+		{"erro de outro tipo", errors.New("invalid phone: 12345"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsPersonNameError(tc.err); got != tc.want {
+				t.Fatalf("IsPersonNameError(%v) = %v, want %v", tc.err, got, tc.want)
 			}
 		})
 	}

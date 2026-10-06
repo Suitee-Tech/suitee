@@ -7,9 +7,9 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
   Cenário: Catálogo canônico
     Dado que consulto a assinatura
     Então Starter mensal custa R$ 497,00
-    E Pro mensal custa R$ 2.297,00
+    E Pro mensal custa R$ 987,00
     E Starter anual cobra R$ 4.771,20 por ano
-    E Pro anual cobra R$ 22.051,20 por ano
+    E Pro anual cobra R$ 9.475,20 por ano
     E cada plano pago oferece 15 dias grátis antes da primeira cobrança
     E o período de teste é concedido uma única vez por imobiliária
     E Enterprise exige proposta comercial
@@ -19,6 +19,7 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
     Quando o pagamento é autorizado no checkout
     Então o provedor confirma a assinatura em teste sem cobrar nada
     E a página mostra os dias restantes e a data da primeira cobrança
+    E a primeira cobrança exibida segue o catálogo atual, não o preço do dia em que o teste começou
     E nenhum pagamento é registrado enquanto o teste durar
     E o plano pode ser alterado antes da primeira cobrança
     E a primeira cobrança confirmada ativa a assinatura
@@ -31,6 +32,15 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
     E a contratação é cobrada na hora quando não resta nenhum dia
     E a página diz o que será cobrado em vez de prometer teste grátis
 
+  Cenário: Indicador de plano no menu lateral
+    Dado que estou no menu da área administrativa
+    Quando o meu plano está em dia
+    Então o indicador mostra o plano ativo e o que ele libera, não uma nova venda do mesmo plano
+    E quando há um plano acima, o indicador aponta o upgrade
+    E em período de teste o indicador mostra quantos dias restam
+    E com pagamento pendente o indicador pede a regularização
+    E sem plano o indicador leva para a assinatura
+
   Cenário: Convite para assinar
     Dado que não tenho assinatura
     Então o botão do plano convida a começar os 15 dias grátis
@@ -40,8 +50,9 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
   Cenário: Incentivo ao upgrade
     Dado que uso pelo menos 80% de um recurso do plano
     Então a página sugere o próximo plano com os novos limites
-    E posso agendar o upgrade sem sair da página
-    E o plano vigente permanece até a renovação
+    E posso confirmar o upgrade sem sair da página
+    E os benefícios são liberados imediatamente para todos os membros da empresa
+    E o plano atual continua sendo cobrado até a próxima renovação
 
   Cenário: Checkout pendente
     Quando confirmo o plano e o preço da cobrança
@@ -59,9 +70,10 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
 
   Cenário: Mudança de plano
     Dado que existe uma assinatura ativa
-    Quando confirmo outro plano e ciclo
-    Então a mudança é agendada para a próxima renovação
-    E o plano atual permanece até o novo pagamento confirmado
+    Quando confirmo um upgrade no meio do período atual
+    Então os benefícios do novo plano são liberados imediatamente para todos os membros da empresa
+    E o novo valor é cobrado a partir da próxima renovação
+    E posso desfazer o upgrade antes da renovação
     E mudanças para um plano abaixo do uso atual são recusadas no servidor
 
   Cenário: Falha e cancelamento
