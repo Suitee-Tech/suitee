@@ -605,6 +605,8 @@ export function ContractTemplates({
 
       let saved: ContractTemplate | null = null;
 
+      // Embutido, quem avisa é a esteira (o aviso dela diz que o modelo já
+      // entrou selecionado): dois toasts seguidos só fazem ruído.
       if (isCreating) {
         saved = await templateService.create({
           name: templateName,
@@ -612,7 +614,7 @@ export function ContractTemplates({
           content: base64Content,
           variables: exportedVariables,
         });
-        toast.success("Modelo criado com sucesso");
+        if (!embedded) toast.success("Modelo criado com sucesso");
       } else if (editingTemplate) {
         saved = await templateService.update(editingTemplate.id, {
           name: templateName,
@@ -620,7 +622,7 @@ export function ContractTemplates({
           content: base64Content,
           variables: exportedVariables,
         });
-        toast.success("Modelo atualizado com sucesso");
+        if (!embedded) toast.success("Modelo atualizado com sucesso");
       }
 
       // Embutido, quem fecha o painel e recarrega a lista é a esteira — o
