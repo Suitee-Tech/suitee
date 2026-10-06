@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
@@ -40,6 +40,8 @@ import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { flags } from "../../../../shared/config/flags";
 import { Button } from "../../../../shared/ui/button";
+import { ExpandableSidePanel } from "../../../../shared/components/ExpandableSidePanel";
+import { LAYER } from "../../../../shared/ui/layers";
 import { RequirementCard } from "./RequirementCard";
 import { ContractSignatureSection } from "./ContractSignatureSection";
 import { buildContractVariableData } from "../../../../shared/utils/contractVariableData";
@@ -107,6 +109,15 @@ const ROLE_LABEL: Record<string, string> = {
 // of truth shared with portal + DealPartiesSection). See the canonical
 // mapping in toka/src/shared/components/signature/SignatureStatusBadge.tsx.
 
+/**
+ * Editor de modelos de contrato (DOCX + variáveis), a mesma tela de
+ * "Modelos de Contrato", carregada sob demanda: só entra no bundle quando o
+ * operador abre o cadastro pelo painel do contrato.
+ */
+const ContractTemplateEditor = lazy(() =>
+  import("../../../../shared/pages/ContractTemplates").then((m) => ({ default: m.ContractTemplates })),
+);
+
 export function ContractTab({
   dealDetails,
   onRefresh,
@@ -139,6 +150,9 @@ export function ContractTab({
   // restrito: antes ele era renderizado de qualquer jeito, mostrando plano-base,
   // taxa de administração e botões que o servidor recusaria com 403.
   const canSeeFinancialPlan = can("finance:read") || can("charges:write");
+  // Criar modelo exige `templates:write` (admin/gestor). Sem essa permissão o
+  // CTA viraria outro beco sem saída — o servidor recusaria o salvamento.
+  const canWriteTemplates = can("templates:write");
   const [ownerLeadsById, setOwnerLeadsById] = useState<Record<string, ApiLead>>({});
 
   const [contract, setContract] = useState<Contract | null>(null);
@@ -366,6 +380,11 @@ export function ContractTab({
   const generationBusy = useRef(false);
   const [templates, setTemplates] = useState<ContractTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
+  // Cadastro de modelo aberto DENTRO do painel do contrato. Sem nenhum modelo
+  // cadastrado não há minuta a gerar: o estado vazio do seletor abre o mesmo
+  // editor da tela "Modelos de Contrato" (embutido), em vez de mandar o
+  // operador procurar a tela e perder o negócio aberto.
+  const [creatingTemplate, setCreatingTemplate] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [previewFile, setPreviewFile] = useState<File | null>(null);
   const [showVariableForm, setShowVariableForm] = useState(false);
@@ -456,17 +475,40 @@ export function ContractTab({
   const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
   const missingPrimaries = isMultiParty && (!primaryCustomer || !primaryOwner);
 
-  useEffect(() => {
-    templateService
-      .list()
-      .then((data) => {
-        setTemplates(data || []);
-        if (data && data.length > 0) {
-          setSelectedTemplateId(data[0].id);
-        }
-      })
-      .catch((err) => console.error("Error loading templates", err));
+  // A lista é relida também DEPOIS da montagem: o cadastro do modelo pode
+  // acontecer no painel embutido desta mesma tela (abaixo), e sem isso o
+  // seletor continuaria vazio depois de o operador criar o primeiro modelo.
+  const loadTemplates = useCallback(async () => {
+    try {
+      const data = await templateService.list();
+      const list = data || [];
+      setTemplates(list);
+      setSelectedTemplateId((current) => {
+        if (current && list.some((t) => t.id === current)) return current;
+        return list[0]?.id ?? "";
+      });
+      return list;
+    } catch (err) {
+      console.error("Error loading templates", err);
+      return [];
+    }
   }, []);
+
+  // Trocar de modelo invalida a minuta já pré-visualizada (o preview carrega o
+  // template escolhido no momento em que foi gerado).
+  const selectTemplate = useCallback((id: string) => {
+    setSelectedTemplateId(id);
+    setShowVariableForm(false);
+    setShowPreview(false);
+    setPreviewFile(null);
+    setPreviewTemplateId("");
+    setPreviewSourceFingerprint("");
+    setPreviewVariableKeys([]);
+  }, []);
+
+  useEffect(() => {
+    void loadTemplates();
+  }, [loadTemplates]);
 
   useEffect(() => {
     if (!dealDetails?.id) return;
@@ -958,7 +1000,36 @@ export function ContractTab({
           <div className="mb-5">
             <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2 block">Template</label>
             {templates.length === 0 ? (
-              <div className="text-sm text-muted-foreground p-3 border border-border rounded-lg">Nenhum template encontrado. Crie um em Configurações.</div>
+              <div className="p-4 border border-border rounded-lg bg-muted/40 space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  <span className="font-medium text-foreground">Nenhum modelo de contrato cadastrado.</span>{" "}
+                  Sem um modelo não há minuta para gerar nem enviar para assinatura.
+                </p>
+                {canWriteTemplates ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" size="sm" onClick={() => setCreatingTemplate(true)}>
+                      <Plus className="w-4 h-4" /> Criar modelo de contrato
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void loadTemplates()}
+                    >
+                      <RefreshCw className="w-4 h-4" /> Já criei — atualizar lista
+                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                      O editor de modelos abre aqui mesmo; o negócio continua aberto atrás.
+                    </span>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Peça a um administrador ou gestor para cadastrar o modelo em{" "}
+                    <span className="font-medium text-foreground">Modelos de Contrato</span> — criar
+                    modelo exige a permissão de editar modelos.
+                  </p>
+                )}
+              </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {templates.map((t) => (
@@ -966,13 +1037,7 @@ export function ContractTab({
                     key={t.id}
                     onClick={() => {
                       if (t.id === selectedTemplateId) return;
-                      setSelectedTemplateId(t.id);
-                      setShowVariableForm(false);
-                      setShowPreview(false);
-                      setPreviewFile(null);
-                      setPreviewTemplateId("");
-                      setPreviewSourceFingerprint("");
-                      setPreviewVariableKeys([]);
+                      selectTemplate(t.id);
                     }}
                     className={clsx(
                       "p-3 rounded-xl border-2 text-left transition-all text-sm font-medium",
@@ -1394,6 +1459,39 @@ export function ContractTab({
           }}
         />
       )}
+
+      {/* Cadastro do primeiro modelo de contrato, no mesmo editor da tela
+          "Modelos de Contrato" (modo embutido), por cima do negócio: o painel
+          do contrato e o negócio continuam abertos atrás e o modelo salvo já
+          entra selecionado. */}
+      <ExpandableSidePanel
+        open={creatingTemplate}
+        onClose={() => setCreatingTemplate(false)}
+        defaultSize="full"
+        expandedSize="full"
+        zIndex={LAYER.panelTop}
+        ariaLabel="Novo modelo de contrato"
+      >
+        {creatingTemplate && (
+          <Suspense
+            fallback={
+              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Carregando editor de modelos…
+              </div>
+            }
+          >
+            <ContractTemplateEditor
+              embedded
+              onExit={() => setCreatingTemplate(false)}
+              onSaved={(created) => {
+                setCreatingTemplate(false);
+                void loadTemplates().then(() => selectTemplate(created.id));
+                toast.success(`Modelo "${created.name}" criado e selecionado para gerar a minuta.`);
+              }}
+            />
+          </Suspense>
+        )}
+      </ExpandableSidePanel>
     </div>
   );
 }

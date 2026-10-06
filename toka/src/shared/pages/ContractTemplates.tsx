@@ -125,7 +125,25 @@ const injectVariableStyles = () => {
   document.head.appendChild(style);
 };
 
-export function ContractTemplates() {
+/**
+ * Tela de modelos de contrato. Com `embedded` ela vira só o EDITOR, para ser
+ * montada dentro de um painel de outra tela — hoje o painel de contrato da
+ * esteira, que sem modelo cadastrado não tem minuta para gerar.
+ *
+ * Nesse modo: abre direto no cadastro de um modelo novo, o "Voltar" fecha o
+ * painel (`onExit`) em vez de cair na lista de modelos, o botão de tela cheia
+ * fica oculto (ele é `fixed` em z-50 e nasceria atrás do painel) e o modelo
+ * salvo é devolvido por `onSaved` para a esteira já selecioná-lo.
+ */
+export function ContractTemplates({
+  embedded = false,
+  onExit,
+  onSaved,
+}: {
+  embedded?: boolean;
+  onExit?: () => void;
+  onSaved?: (template: ContractTemplate) => void;
+} = {}) {
   const [templates, setTemplates] = useState<ContractTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingTemplate, setEditingTemplate] = useState<ContractTemplate | null>(null);
@@ -328,6 +346,17 @@ export function ContractTemplates() {
     const file = await loadBlankDocx();
     setTemplateFile(file);
   };
+
+  // Quem chega pelo painel de contrato da esteira já chega para criar: não há
+  // modelo cadastrado e é exatamente isso que o bloqueia. Abrir o editor
+  // sozinho evita repetir o beco sem saída ("crie um em Configurações").
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (!embedded || autoStarted.current) return;
+    autoStarted.current = true;
+    void handleCreateNew();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dispara uma única vez, na abertura do painel
+  }, [embedded]);
 
   const handleEdit = (tpl: ContractTemplate) => {
     setIsCreating(false);
@@ -574,8 +603,10 @@ export function ContractTemplates() {
         }
       }
 
+      let saved: ContractTemplate | null = null;
+
       if (isCreating) {
-        await templateService.create({
+        saved = await templateService.create({
           name: templateName,
           description: templateDesc,
           content: base64Content,
@@ -583,13 +614,20 @@ export function ContractTemplates() {
         });
         toast.success("Modelo criado com sucesso");
       } else if (editingTemplate) {
-        await templateService.update(editingTemplate.id, {
+        saved = await templateService.update(editingTemplate.id, {
           name: templateName,
           description: templateDesc,
           content: base64Content,
           variables: exportedVariables,
         });
         toast.success("Modelo atualizado com sucesso");
+      }
+
+      // Embutido, quem fecha o painel e recarrega a lista é a esteira — o
+      // modelo salvo volta por `onSaved` para já entrar selecionado.
+      if (embedded) {
+        if (saved) onSaved?.(saved);
+        return;
       }
 
       setIsCreating(false);
@@ -618,13 +656,18 @@ export function ContractTemplates() {
                 variant="ghost"
                 size="icon"
                 onClick={() => {
+                  if (embedded) {
+                    onExit?.();
+                    return;
+                  }
                   setIsCreating(false);
                   setEditingTemplate(null);
                   setTemplateFile(null);
                   setIsFullScreen(false);
                 }}
                 className="size-8 shrink-0"
-                title="Voltar"
+                title={embedded ? "Fechar" : "Voltar"}
+                aria-label={embedded ? "Fechar cadastro do modelo" : "Voltar para a lista de modelos"}
               >
                 <X className="w-4 h-4" />
               </Button>
@@ -665,19 +708,23 @@ export function ContractTemplates() {
                     <span className="hidden sm:inline">Importar</span>
                   </label>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setIsFullScreen(!isFullScreen)}
-                  className="hidden sm:flex"
-                  title={isFullScreen ? "Sair da Tela Cheia" : "Tela Cheia"}
-                >
-                  {isFullScreen ? (
-                    <Minimize2 className="w-4 h-4" />
-                  ) : (
-                    <Maximize2 className="w-4 h-4" />
-                  )}
-                </Button>
+                {/* Tela cheia é `fixed inset-0 z-50`: dentro do painel da esteira
+                    (camada 200) o editor nasceria atrás do próprio painel. */}
+                {!embedded && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setIsFullScreen(!isFullScreen)}
+                    className="hidden sm:flex"
+                    title={isFullScreen ? "Sair da Tela Cheia" : "Tela Cheia"}
+                  >
+                    {isFullScreen ? (
+                      <Minimize2 className="w-4 h-4" />
+                    ) : (
+                      <Maximize2 className="w-4 h-4" />
+                    )}
+                  </Button>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <div className="h-5 w-px bg-muted hidden md:block" />
@@ -738,6 +785,11 @@ export function ContractTemplates() {
       </div>
     );
   }
+
+  // Embutido, a lista não existe: o painel da esteira hospeda só o editor (o
+  // cadastro abre sozinho no efeito de montagem) e o `null` cobre o instante
+  // entre abrir o painel e o modelo em branco ficar pronto.
+  if (embedded) return null;
 
   return (
     <div className="flex flex-col h-full bg-muted p-4 sm:p-6 lg:p-8">
