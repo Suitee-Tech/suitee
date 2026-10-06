@@ -17480,8 +17480,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/subscription/SidebarPlanIndicator.tsx": {
-    "mtime": 1791290237.64951,
-    "ast_hash": "a1cc08a85d2fccd1653d69790a07eea3",
+    "mtime": 1791290818.573485,
+    "ast_hash": "34b31c793f3f6207b905f744118c97fe",
     "semantic_hash": ""
   },
   "toka/src/shared/utils/subscription.ts": {
