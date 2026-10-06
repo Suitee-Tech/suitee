@@ -3455,8 +3455,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/plan_catalog.go": {
-    "mtime": 1791245091.645351,
-    "ast_hash": "a2c637ba50eebd62bcfc1a84b13b2af6",
+    "mtime": 1791257111.4265056,
+    "ast_hash": "68c603f462ecee3e60f4f7c68cb785c2",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/reminder_rule_service.go": {
@@ -16950,8 +16950,8 @@
     "semantic_hash": ""
   },
   "scripts/billing/prepare-abacate-beta.py": {
-    "mtime": 1791069311.0388224,
-    "ast_hash": "9fe5d8f2f62f45302796aa9e86df0074",
+    "mtime": 1791257730.5524373,
+    "ast_hash": "769db87622272076a5b64b6e65bd8283",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/platform_subscription/subscription.go": {
@@ -16960,8 +16960,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/platform_subscription_handler.go": {
-    "mtime": 1791244695.8437054,
-    "ast_hash": "98b624b3901ac192c4865bb19bba5913",
+    "mtime": 1791257663.908955,
+    "ast_hash": "333d065ebcafffceac0c557110d4bfe5",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/platform_subscription_handler_test.go": {
@@ -16985,18 +16985,18 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service.go": {
-    "mtime": 1791245564.0837257,
-    "ast_hash": "da3b43a0689682e85369a85c496a3dae",
+    "mtime": 1791257654.6346161,
+    "ast_hash": "8b88b727b8c0e95684a4fd9db8a60441",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_service_test.go": {
-    "mtime": 1791079161.044211,
-    "ast_hash": "6ca9a3b02929cabdb89091d52e004e8f",
+    "mtime": 1791257678.543056,
+    "ast_hash": "8ff56b729b7600ee9bb13b93356971e2",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {
-    "mtime": 1791247004.1752594,
-    "ast_hash": "0bdcb1bbbc29c03ddaa615693034d4df",
+    "mtime": 1791257097.0378218,
+    "ast_hash": "fd80e5a7725abfa29e39c22f09fdec91",
     "semantic_hash": ""
   },
   "toka/src/shared/services/platformSubscription.service.ts": {
@@ -17005,8 +17005,8 @@
     "semantic_hash": ""
   },
   "docs/features/admin/subscription-abacate-beta.md": {
-    "mtime": 1791245752.76554,
-    "ast_hash": "ef73df28d1f51caed26277199f35a3e1",
+    "mtime": 1791257760.8114262,
+    "ast_hash": "b593368d70461feeb353e36904cec8f9",
     "semantic_hash": ""
   },
   "toca-financial/internal/providers/abacate_subscription_test.go": {
@@ -17457,6 +17457,21 @@
   "toca-deal/cmd/repair-portal-accounts/main.go": {
     "mtime": 1791255359.40645,
     "ast_hash": "b3b2bf3703cd7bd1520a732d43144f2f",
+    "semantic_hash": ""
+  },
+  "docs/features/admin/planos-e-assinaturas.md": {
+    "mtime": 1791257665.4548845,
+    "ast_hash": "c144d848e5b4638b5133ef13d0387c7a",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20261006_032820_where_are_the_pro_subscription_plan_monthly_and_an.md": {
+    "mtime": 1791257300.4535522,
+    "ast_hash": "a7eda454324c48a31164df879b874ff4",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20261006_033523_crie_um_markdown_sobre_os_planos_e_o_que_abrange_v.md": {
+    "mtime": 1791257723.8816953,
+    "ast_hash": "905dc577c4aeece948445a1755cc6318",
     "semantic_hash": ""
   }
 }
