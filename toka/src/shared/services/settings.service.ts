@@ -277,9 +277,10 @@ export const settingsService = {
   },
 
   /**
-   * LGPD Art. 9 — baixar JSON com todos os dados pessoais que a Suitee
-   * tem sobre o usuário corrente. Issue #475. Side-effect: registra
-   * audit "lgpd.data_export_requested" no backend (demonstrabilidade).
+   * LGPD Art. 9 — baixa os dados de conta e preferências mantidos por
+   * toca-auth e referências de acesso a dados em outros serviços. Não
+   * representa uma exportação integral cross-service. Issue #475.
+   * Side-effect: registra "lgpd.data_export_requested" no backend.
    */
   getMyLGPDData: async (): Promise<unknown> => {
     const res = await api.get('/lgpd/me/data');
@@ -287,14 +288,12 @@ export const settingsService = {
   },
 
   /**
-   * LGPD Art. 18 — solicita esquecimento. Issue #476. Anonimiza PII
-   * em todos os domains registrados (auth.account, crm.lead, etc.).
-   * Irreversível. Backend exige confirm="EXCLUIR MINHA CONTA" no
-   * body — UI deve pedir o usuário digitar literal antes de chamar.
+   * LGPD Art. 18 — solicita anonimização nos domínios registrados.
+   * O backend pode retornar falhas parciais, que precisam ser
+   * informadas ao usuário. Issue #476. Exige confirmação literal.
    *
-   * Após sucesso, o usuário está deslogado de fato (todas as
-   * sessões/tokens param de funcionar quando o auth.account é marcado
-   * inativo). Cabe à UI redirecionar pra tela de login + clear store.
+   * Cabe à UI informar o resultado e encerrar a sessão após a
+   * solicitação, inclusive quando outro domínio precisar de suporte.
    */
   deleteMyAccount: async (confirm: string, reason?: string): Promise<unknown> => {
     const res = await api.delete('/lgpd/me/account', { data: { confirm, reason } });
