@@ -1880,8 +1880,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/property_handler.go": {
-    "mtime": 1791301960.9045124,
-    "ast_hash": "c514da52fa6f8d203a1da8dfa6d0f525",
+    "mtime": 1791303042.3619998,
+    "ast_hash": "c92030fc5730154adeed6820182f56e3",
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/property_media_test.go": {
@@ -1985,8 +1985,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/services/property_service.go": {
-    "mtime": 1791301960.8724444,
-    "ast_hash": "0e529bd4f67a92b7ecfe0d372772c824",
+    "mtime": 1791303064.8897927,
+    "ast_hash": "962abc8f5a4a8b60a3262980fe2dc64f",
     "semantic_hash": ""
   },
   "toca-core/internal/services/settings_service.go": {
@@ -17557,6 +17557,11 @@
   "toka/src/shared/utils/tags.ts": {
     "mtime": 1791301977.5627139,
     "ast_hash": "b4e68c09cb5e3832ff03e02027df48e4",
+    "semantic_hash": ""
+  },
+  "toca-core/internal/services/property_amenities_test.go": {
+    "mtime": 1791303054.6313167,
+    "ast_hash": "eeba5266e8a14874552bed3a3aa2672f",
     "semantic_hash": ""
   }
 }
