@@ -6425,8 +6425,8 @@
     "semantic_hash": "12513d1b5484d122952a5532407ecbae"
   },
   "toka/src/apps/admin/Layout.tsx": {
-    "mtime": 1791316946.0092642,
-    "ast_hash": "4a4f97f3c218f870bc1df1b420ddebc7",
+    "mtime": 1791326172.8364143,
+    "ast_hash": "09a1597d4383bcdd00052cf31049f331",
     "semantic_hash": ""
   },
   "toka/src/apps/admin/LeadDetails.tsx": {
@@ -7345,8 +7345,8 @@
     "semantic_hash": "f9d6026fa3f1552d5d7e374daf54fa68"
   },
   "toka/src/shared/components/ai/AIChat.tsx": {
-    "mtime": 1789936353.9187665,
-    "ast_hash": "3dd83cc33f914998b3adcb008ee9d36a",
+    "mtime": 1791326194.2033198,
+    "ast_hash": "395bff1e47acc268a0b25430eff41699",
     "semantic_hash": ""
   },
   "toka/src/shared/components/ai/ActionCard.tsx": {
@@ -17692,6 +17692,16 @@
   "toka/src/shared/components/signature/useSignedContractDocument.ts": {
     "mtime": 1791324205.5452158,
     "ast_hash": "3179d777b10f912cf4cc38050157a81c",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/ai/SuiteeIntelligenceMark.test.tsx": {
+    "mtime": 1791326204.181921,
+    "ast_hash": "df4aec9a21bcac9bf6bb7c119dad1bf4",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/ai/SuiteeIntelligenceMark.tsx": {
+    "mtime": 1791326154.3635955,
+    "ast_hash": "d92efad71285b240c3939a8c74fb872d",
     "semantic_hash": ""
   }
 }
