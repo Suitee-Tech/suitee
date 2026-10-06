@@ -1,7 +1,7 @@
 import { Check } from "lucide-react";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
-import type { PlatformPlan, PlatformSubscription } from "../../services/platformSubscription.service";
+import { planAddsBenefits, planRemovesBenefits, type PlatformPlan, type PlatformSubscription } from "../../services/platformSubscription.service";
 
 export const money = (cents: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
 export const planPeriod = (plan: PlatformPlan) => (plan.cycle === "ANNUALLY" ? "ano" : "mês");
@@ -40,7 +40,7 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolv
   const active = state.plan?.tier === plan.tier && state.plan?.cycle === plan.cycle;
   const entitled = resolvedEntitled ?? (state.status === "ACTIVE" || state.status === "TRIALING");
   const current = active && entitled;
-  const upgrade = !accessPlan || plan.limits.leads > accessPlan.limits.leads;
+  const upgrade = !accessPlan || planAddsBenefits(accessPlan, plan);
   const exceeds = usage.leads > plan.limits.leads || usage.properties > plan.limits.properties || usage.users > plan.limits.users;
   // Coming back is always welcome: the checkout defers the first charge to the
   // end of whatever the customer still owns. Only a period too long for the
@@ -50,20 +50,22 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolv
   const ended = state.status === "CANCELLED" && paidDays > 0 && !longPaidPeriod;
   const blocked = exceeds || state.status === "PAST_DUE" || longPaidPeriod;
   const pending = state.pending_change?.plan.tier === plan.tier && state.pending_change?.plan.cycle === plan.cycle;
+  const pendingUpgrade = pending && planAddsBenefits(state.plan, state.pending_change?.plan);
+  const pendingDowngrade = pending && planRemovesBenefits(state.plan, state.pending_change?.plan);
   const otherCheckout = !!state.checkout && (state.checkout.plan.tier !== plan.tier || state.checkout.plan.cycle !== plan.cycle);
   const saving = plan.cycle === "ANNUALLY" && monthlyPlan ? monthlyPlan.amount_cents * 12 - plan.amount_cents : 0;
 
   const label = current
     ? "Seu plano atual"
     : pending
-      ? "Alteração agendada"
+      ? pendingUpgrade ? "Upgrade aplicado" : "Mudança agendada"
       : entitled
         ? upgrade ? `Fazer upgrade para ${plan.name}` : !state.subscription_id ? `Assinar ${plan.name}` : `Mudar para ${plan.name}`
         : trialDays > 0
           ? state.trial_granted_at ? `Assinar ${plan.name}` : `Começar ${trialDays} dias grátis`
           : "Assinar agora";
 
-  const helper = planHelper({ exceeds, entitled, pending, otherCheckout, ended, longPaidPeriod, state });
+  const helper = planHelper({ exceeds, entitled, pending, pendingUpgrade, pendingDowngrade, otherCheckout, ended, longPaidPeriod, state });
 
   return (
     <article
@@ -130,8 +132,8 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolv
   );
 }
 
-function planHelper({ exceeds, entitled, pending, otherCheckout, ended, longPaidPeriod, state }: {
-  exceeds: boolean; entitled: boolean; pending: boolean; otherCheckout: boolean; ended: boolean; longPaidPeriod: boolean;
+function planHelper({ exceeds, entitled, pending, pendingUpgrade, pendingDowngrade, otherCheckout, ended, longPaidPeriod, state }: {
+  exceeds: boolean; entitled: boolean; pending: boolean; pendingUpgrade: boolean; pendingDowngrade: boolean; otherCheckout: boolean; ended: boolean; longPaidPeriod: boolean;
   state: PlatformSubscription;
 }): string | null {
   if (exceeds) return "Seu uso atual passa deste plano. Reduza antes de mudar.";
@@ -139,7 +141,9 @@ function planHelper({ exceeds, entitled, pending, otherCheckout, ended, longPaid
   if (longPaidPeriod) return `Período pago longo: uma nova contratação fica disponível em ${state.paid_through ? new Date(state.paid_through).toLocaleDateString("pt-BR") : "no fim dele"}.`;
   if (ended) return `Você mantém o acesso até ${state.paid_through ? new Date(state.paid_through).toLocaleDateString("pt-BR") : "o fim do período pago"}; a cobrança da nova assinatura só começa quando ele terminar.`;
   if (otherCheckout) return "Há um checkout em aberto. Continue o pagamento ou encerre para escolher outro plano.";
-  if (pending) return "Aplicado automaticamente na próxima renovação.";
-  if (entitled) return "Vale a partir da próxima renovação; o plano atual segue até lá.";
+  if (pendingUpgrade) return "Benefícios liberados para toda a equipe; o novo valor começa na próxima renovação.";
+  if (pendingDowngrade) return "Redução aplicada após o fim do período atual, na próxima renovação.";
+  if (pending) return "Os benefícios atuais são mantidos; a nova cobrança começa na próxima renovação.";
+  if (entitled) return "A mudança de cobrança começa na próxima renovação.";
   return null;
 }

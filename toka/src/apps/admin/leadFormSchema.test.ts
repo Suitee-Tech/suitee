@@ -49,3 +49,35 @@ describe("apps/admin/leadFormSchema telefone", () => {
     if (result.success) expect(result.data.phone).toBe("88999999999");
   });
 });
+
+// O lead precisa de nome E sobrenome: é o mesmo nome que vira parte do negócio
+// na esteira, e sem sobrenome o negócio nem inicia ("Nome do signatário precisa
+// incluir sobrenome"). Antes o formulário aceitava só o primeiro nome.
+const nameError = (name: string) => {
+  const result = leadSchema.safeParse({ ...baseLead, name, phone: "88999999999" });
+  if (result.success) return null;
+  return result.error.issues.find((issue) => issue.path.includes("name"))?.message ?? null;
+};
+
+describe("apps/admin/leadFormSchema nome completo", () => {
+  it("exige sobrenome com o mesmo texto da API", () => {
+    expect(nameError("Maria")).toBe('Nome precisa incluir sobrenome (ex: "João Silva")');
+  });
+
+  it("aceita nome e sobrenome, inclusive composto", () => {
+    expect(nameError("Maria Souza")).toBeNull();
+    expect(nameError("José da Silva")).toBeNull();
+    expect(nameError("  Maria   Souza  ")).toBeNull();
+  });
+
+  it("normaliza o nome antes de enviar", () => {
+    const result = leadSchema.safeParse({ ...baseLead, name: "  João   Silva ", phone: "88999999999" });
+    expect(result.success && result.data.name).toBe("João Silva");
+  });
+
+  it("mantém os motivos de vazio, curto e com números", () => {
+    expect(nameError("")).toContain("não pode estar vazio");
+    expect(nameError("J")).toContain("muito curto");
+    expect(nameError("João 2 Silva")).toContain("não pode conter números");
+  });
+});

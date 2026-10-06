@@ -6,7 +6,10 @@ import { safeSubscriptionURL, type SubscriptionSnapshot } from "../services/plat
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(), select: vi.fn(), cancel: vi.fn(), cancelChange: vi.fn(), changePaymentMethod: vi.fn(), receipt: vi.fn(),
-  canManage: true, tenant: "tenant-a",
+  canManage: true, tenant: "tenant-a", refreshAccess: vi.fn(),
+}));
+vi.mock("../context/SubscriptionAccessContext", () => ({
+  useSubscriptionAccess: () => ({ access: null, isLoading: false, error: null, refresh: mocks.refreshAccess, hasFeature: () => true }),
 }));
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: { current_company_id: mocks.tenant } }) }));
 vi.mock("../permissions/usePermission", () => ({ usePermission: () => mocks.canManage }));
@@ -17,9 +20,9 @@ const starter = {
   tier: "starter", name: "Starter", amount_cents: 49700, cycle: "MONTHLY" as const,
   description: "Para organizar a operação.", limits: { leads: 200, properties: 500, users: 5 }, contact_only: false, trial_days: 15, highlights,
 };
-const pro = { ...starter, tier: "pro", name: "Pro", amount_cents: 229700, limits: { leads: 1000, properties: 3000, users: 20 }, highlights: ["Tudo do Starter, com limites 5x maiores"] };
+const pro = { ...starter, tier: "pro", name: "Pro", amount_cents: 98700, limits: { leads: 1000, properties: 3000, users: 20 }, highlights: ["Tudo do Starter, com limites 5x maiores"] };
 const enterprise = { ...starter, tier: "enterprise", name: "Enterprise", cycle: "MONTHLY" as const, contact_only: true, amount_cents: 0, highlights: undefined, limits: { leads: 0, properties: 0, users: 0 } };
-const catalog = [starter, { ...starter, cycle: "ANNUALLY" as const, amount_cents: 477120 }, pro, { ...pro, cycle: "ANNUALLY" as const, amount_cents: 2205120 }, enterprise];
+const catalog = [starter, { ...starter, cycle: "ANNUALLY" as const, amount_cents: 477120 }, pro, { ...pro, cycle: "ANNUALLY" as const, amount_cents: 947520 }, enterprise];
 
 const snapshot = (over: Partial<SubscriptionSnapshot> = {}): SubscriptionSnapshot => ({
   subscription: { status: "NONE", plan: null, dev_mode: true },
@@ -64,10 +67,11 @@ describe("Assinatura e pagamento", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mudar para Starter" }));
     expect(mocks.select).not.toHaveBeenCalled();
     const dialog = screen.getByRole("alertdialog");
-    expect(dialog).toHaveTextContent("a partir da próxima renovação");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Agendar alteração" }));
+    expect(dialog).toHaveTextContent("começa na próxima renovação");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Agendar mudança" }));
     await waitFor(() => expect(mocks.select).toHaveBeenCalledWith("starter", "ANNUALLY"));
-    expect(await screen.findByText(/Alteração agendada para Starter/)).toBeInTheDocument();
+    expect(await screen.findByText(/Mudança para Starter agendada para depois do período atual/)).toBeInTheDocument();
+    expect(mocks.refreshAccess).toHaveBeenCalled();
   });
 
   it("não promete teste grátis para quem já usou o período", async () => {
@@ -155,10 +159,11 @@ describe("Assinatura e pagamento", () => {
     }));
     render(<Subscription />);
     const panel = await screen.findByRole("region", { name: "Mudança agendada" });
-    expect(panel).toHaveTextContent("Seu upgrade para Pro está agendado");
-    expect(panel).toHaveTextContent("1.000 leads");
+    expect(panel).toHaveTextContent("Upgrade para Pro já liberado");
+    expect(panel).toHaveTextContent("Todos os membros da empresa já têm os benefícios e limites do Pro");
+    expect(panel).toHaveTextContent("R$ 987,00");
+    expect(panel).toHaveTextContent("começa na próxima renovação");
     expect(panel).toHaveTextContent(pro.highlights[0]);
-    expect(panel).toHaveTextContent("O Starter continua valendo até lá.");
   });
 
   it("conduz o downgrade mostrando o que encolhe", async () => {
@@ -172,8 +177,9 @@ describe("Assinatura e pagamento", () => {
     expect(dialog).toHaveTextContent("você usa 2");
     expect(dialog).toHaveTextContent("Deixa de estar incluído");
     expect(dialog).toHaveTextContent("Seu uso atual cabe neste plano");
+    expect(dialog).toHaveTextContent("A redução entra em vigor após o fim do período atual");
     expect(mocks.select).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Agendar mudança para Starter" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Agendar redução para Starter" }));
     await waitFor(() => expect(mocks.select).toHaveBeenCalledWith("starter", "MONTHLY"));
   });
 
@@ -204,7 +210,50 @@ describe("Assinatura e pagamento", () => {
     );
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("Seu uso atual passa do que o Starter cobre em usuários");
-    expect(within(dialog).getByRole("button", { name: "Agendar mudança para Starter" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Agendar redução para Starter" })).toBeDisabled();
+  });
+
+  it("libera o upgrade para toda a equipe e atualiza o acesso na hora", async () => {
+    mocks.get.mockResolvedValue(active(starter, { leads: 10, properties: 3, users: 2 }));
+    mocks.select.mockResolvedValue({
+      status: "ACTIVE", plan: starter,
+      pending_change: { id: "subu_up", plan: pro, requested_at: "2026-10-06T00:00:00Z" },
+    });
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Starter");
+
+    fireEvent.click(screen.getByRole("button", { name: "Fazer upgrade para Pro" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent("liberados imediatamente para todos os membros");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Liberar benefícios agora" }));
+
+    await waitFor(() => expect(mocks.select).toHaveBeenCalledWith("pro", "MONTHLY"));
+    // Quem confirma vê o novo acesso sem esperar o próximo ciclo de atualização.
+    await waitFor(() => expect(mocks.refreshAccess).toHaveBeenCalled());
+    expect(await screen.findByText(/Upgrade para Pro liberado para todos os membros/)).toBeInTheDocument();
+  });
+
+  it("mostra os limites já liberados pelo upgrade confirmado, não os do plano cobrado", async () => {
+    mocks.get.mockResolvedValue(snapshot({
+      subscription: {
+        status: "ACTIVE", plan: starter, subscription_id: "subs_a", paid_through: "2027-01-01T12:00:00Z",
+        pending_change: { id: "subu_up", plan: pro, requested_at: "2026-10-06T00:00:00Z" }, dev_mode: true,
+      },
+      // O acesso já responde Pro: os limites maiores valem para a equipe agora.
+      access: {
+        access_control_enabled: true, subscription_enabled: true, entitled: true, status: "ACTIVE",
+        plan: pro, features: [...(pro.highlights ? ["client_portal"] : [])],
+      },
+      usage: { leads: 11, properties: 5, users: 5 },
+    }));
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Starter");
+
+    const row = (label: string) => screen.getByText(label).closest("div")!.parentElement!;
+    expect(within(row("Leads cadastrados")).getByText("11 / 1000")).toBeInTheDocument();
+    expect(within(row("Usuários da equipe")).getByText("5 / 20")).toBeInTheDocument();
+    // Sem "limite atingido": 5 de 20 usuários não é o teto do plano em vigor.
+    expect(screen.queryByText("Limite do plano atingido.")).not.toBeInTheDocument();
   });
 
   it("desfaz uma alteração agendada", async () => {

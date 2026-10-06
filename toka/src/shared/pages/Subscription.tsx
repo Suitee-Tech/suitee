@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ArrowUpRight, Check, CreditCard, Crown, ExternalLink, PartyPopper, RefreshCw, Sparkles } from "lucide-react";
+import { AlertCircle, ArrowDownRight, ArrowUpRight, Check, CreditCard, Crown, ExternalLink, PartyPopper, RefreshCw, Sparkles } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { usePermission } from "../permissions/usePermission";
 import { useConfirmAction } from "../hooks/useConfirmAction";
@@ -10,27 +10,10 @@ import { PlanCard, money, planPeriod } from "../components/subscription/PlanCard
 import { CancelSubscriptionDialog } from "../components/subscription/CancelSubscriptionDialog";
 import { ChangePlanDialog } from "../components/subscription/ChangePlanDialog";
 import { PaymentMethodPanel } from "../components/subscription/PaymentMethodPanel";
-import { platformSubscriptionService, safeSubscriptionURL, type PlatformPlan, type SubscriptionCycle, type SubscriptionSnapshot } from "../services/platformSubscription.service";
+import { dateBR as date, remainingDays } from "../utils/subscription";
+import { planAddsBenefits, planRemovesBenefits, platformSubscriptionService, safeSubscriptionURL, type PlatformPlan, type SubscriptionCycle, type SubscriptionSnapshot } from "../services/platformSubscription.service";
+import { useSubscriptionAccess } from "../context/SubscriptionAccessContext";
 
-const date = (value: string) => new Date(value).toLocaleDateString("pt-BR");
-const monthlyCents = (plan: PlatformPlan) => (plan.cycle === "ANNUALLY" ? plan.amount_cents / 12 : plan.amount_cents);
-/** Whole calendar days until a date, never negative. */
-const remainingDays = (until: string) => {
-  const end = new Date(until);
-  const target = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.max(0, Math.round((target - today.getTime()) / 86_400_000));
-};
-// Calendar days, not a fraction of 24h: a trial that ends on the 18th and
-// starts today is "15 days", not "16".
-const days = (value: string) => {
-  const end = new Date(value);
-  const target = new Date(end.getFullYear(), end.getMonth(), end.getDate()).getTime();
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.max(0, Math.round((target - today.getTime()) / 86_400_000));
-};
 const statusLabel: Record<string, string> = {
   NONE: "Sem assinatura", PENDING: "Aguardando pagamento", ACTIVE: "Assinatura ativa",
   TRIALING: "Período de teste", PAST_DUE: "Pagamento pendente", CANCELLED: "Renovação cancelada", EXPIRED: "Período encerrado",
@@ -52,6 +35,7 @@ const paymentReturned = () => {
 
 export function Subscription() {
   const { user } = useAuth();
+  const { refresh: refreshPlanAccess } = useSubscriptionAccess();
   const tenant = user?.current_company_id;
   const canManage = usePermission("settings:manage_general");
   const [snapshot, setSnapshot] = useState<SubscriptionSnapshot | null>(null);
@@ -105,8 +89,14 @@ export function Subscription() {
       if (activeTenant.current !== operationTenant) return;
       const checkoutURL = safeSubscriptionURL(result.checkout?.url);
       if (checkoutURL) { window.location.assign(checkoutURL); return; }
-      setNotice(result.pending_change ? `Alteração agendada para ${result.pending_change.plan.name}. O novo plano entra na próxima renovação.` : "Plano atualizado.");
+      const isUpgrade = !!result.pending_change && planAddsBenefits(result.plan, result.pending_change.plan);
+      setNotice(result.pending_change
+        ? isUpgrade
+          ? `Upgrade para ${result.pending_change.plan.name} liberado para todos os membros. A nova cobrança começa na próxima renovação.`
+          : `Mudança para ${result.pending_change.plan.name} agendada para depois do período atual.`
+        : "Plano atualizado.");
       await load();
+      await refreshPlanAccess();
     } catch {
       if (activeTenant.current === operationTenant) setError("Não foi possível confirmar a operação. Atualize a assinatura para recuperar um checkout pendente antes de tentar novamente.");
       throw new Error("Falha ao confirmar a assinatura");
@@ -160,16 +150,23 @@ export function Subscription() {
     try {
       await platformSubscriptionService.cancelChange();
       if (activeTenant.current !== operationTenant) return;
-      setNotice("Alteração cancelada. A próxima renovação cobra o plano atual.");
+      setNotice("Alteração cancelada. O plano atual continua com a equipe e será cobrado na próxima renovação.");
       await load();
+      await refreshPlanAccess();
     } catch {
       if (activeTenant.current === operationTenant) setError("Não foi possível cancelar a alteração agendada. Atualize e tente novamente.");
       throw new Error("Falha ao cancelar a alteração");
     } finally { setBusy(false); }
-  }, [tenant, load]);
+  }, [tenant, load, refreshPlanAccess]);
 
   const state = snapshot?.subscription;
   const plan = state?.plan ?? state?.trial_plan ?? undefined;
+  // O que a equipe PODE usar vem do endpoint de acesso: um upgrade confirmado já
+  // está em vigor, mesmo com o plano gravado (e a cobrança) seguindo o anterior
+  // até a renovação. Uso e sugestão de upgrade olham para os limites efetivos.
+  const effectivePlan = snapshot?.access?.access_control_enabled ? snapshot.access.plan ?? plan : plan;
+  const pendingUpgrade = !!state?.pending_change && planAddsBenefits(state.plan, state.pending_change.plan);
+  const pendingDowngrade = !!state?.pending_change && planRemovesBenefits(state.plan, state.pending_change.plan);
   const entitled = snapshot?.access?.entitled ?? (state?.status === "ACTIVE" || state?.status === "TRIALING");
   const subscriptionStatus = snapshot?.access?.access_control_enabled ? snapshot.access.status : state?.status ?? "NONE";
   const isTrialing = snapshot?.access?.access_control_enabled ? snapshot.access.status === "TRIALING" : state?.status === "TRIALING";
@@ -181,11 +178,11 @@ export function Subscription() {
   // Growth path: the next tier up is the one worth showing.
   const upgradePlan = useMemo(() => {
     if (!snapshot) return undefined;
-    const currentLeads = plan?.limits.leads ?? 0;
+    const currentLeads = effectivePlan?.limits.leads ?? 0;
     return snapshot.plans
       .filter(p => p.cycle === "MONTHLY" && !p.contact_only && p.limits.leads > currentLeads)
       .sort((a, b) => a.limits.leads - b.limits.leads)[0];
-  }, [snapshot, plan]);
+  }, [snapshot, effectivePlan]);
   const recommended = useMemo(() => {
     if (!snapshot) return undefined;
     const monthly = snapshot.plans.filter(p => p.cycle === "MONTHLY" && !p.contact_only);
@@ -203,18 +200,18 @@ export function Subscription() {
   }, [snapshot, plan]);
 
   const pressure = useMemo(() => {
-    if (!snapshot || !plan) return null;
+    if (!snapshot || !effectivePlan) return null;
     const rows = [
-      { key: "leads", label: "Leads cadastrados", used: snapshot.usage.leads, limit: plan.limits.leads },
-      { key: "imoveis", label: "Imóveis cadastrados", used: snapshot.usage.properties, limit: plan.limits.properties },
-      { key: "usuarios", label: "Usuários da equipe", used: snapshot.usage.users, limit: plan.limits.users },
+      { key: "leads", label: "Leads cadastrados", used: snapshot.usage.leads, limit: effectivePlan.limits.leads },
+      { key: "imoveis", label: "Imóveis cadastrados", used: snapshot.usage.properties, limit: effectivePlan.limits.properties },
+      { key: "usuarios", label: "Usuários da equipe", used: snapshot.usage.users, limit: effectivePlan.limits.users },
     ];
     const tightest = rows.reduce((worst, row) => (row.limit > 0 && row.used / row.limit > worst.ratio ? { ratio: row.used / row.limit, row } : worst), { ratio: 0, row: rows[0] });
     return { rows, tightest };
-  }, [snapshot, plan]);
+  }, [snapshot, effectivePlan]);
 
   const showCelebration = celebrate && entitled && !!plan;
-  const trialDays = state?.trial_ends_at ? days(state.trial_ends_at) : 0;
+  const trialDays = state?.trial_ends_at ? remainingDays(state.trial_ends_at) : 0;
   // The free period is granted once: after that the checkout charges right away.
   const trialGranted = !!state?.trial_granted_at;
   const checkoutTrialDays = !trialGranted ? 15 : state?.trial_ends_at ? remainingDays(state.trial_ends_at) : 0;
@@ -275,16 +272,21 @@ export function Subscription() {
           {state.pending_change && !showCelebration && (
             <section aria-label="Mudança agendada" className="rounded-xl border border-primary/30 bg-primary/5 p-6">
               <h2 className="flex items-center gap-2 text-lg font-semibold text-primary">
-                <ArrowUpRight className="h-5 w-5" />
-                {upgradePlan && state.pending_change.plan.tier === upgradePlan.tier
-                  ? `Seu upgrade para ${state.pending_change.plan.name} está agendado`
-                  : `Seu plano muda para ${state.pending_change.plan.name} na renovação`}
+                {pendingUpgrade
+                  ? <ArrowUpRight className="h-5 w-5" />
+                  : pendingDowngrade ? <ArrowDownRight className="h-5 w-5" /> : <CreditCard className="h-5 w-5" />}
+                {pendingUpgrade
+                  ? `Upgrade para ${state.pending_change.plan.name} já liberado`
+                  : pendingDowngrade
+                    ? `Seu plano reduz para ${state.pending_change.plan.name} na renovação`
+                    : `Sua cobrança muda para ${state.pending_change.plan.name} na renovação`}
               </h2>
               <p className="mt-2 text-sm">
-                A partir da próxima renovação você passa a ter {state.pending_change.plan.limits.leads.toLocaleString("pt-BR")} leads,
-                {" "}{state.pending_change.plan.limits.properties.toLocaleString("pt-BR")} imóveis e {state.pending_change.plan.limits.users} usuários,
-                por {money(state.pending_change.plan.amount_cents)} / {planPeriod(state.pending_change.plan)}.
-                {plan ? ` O ${plan.name} continua valendo até lá.` : ""}
+                {pendingUpgrade
+                  ? `Todos os membros da empresa já têm os benefícios e limites do ${state.pending_change.plan.name}. A nova cobrança de ${money(state.pending_change.plan.amount_cents)} / ${planPeriod(state.pending_change.plan)} começa na próxima renovação.`
+                  : pendingDowngrade
+                    ? `Até o fim do período atual, todos os membros mantêm os benefícios do ${plan?.name ?? "plano vigente"}. Depois, na próxima renovação, passam a valer ${state.pending_change.plan.limits.leads.toLocaleString("pt-BR")} leads, ${state.pending_change.plan.limits.properties.toLocaleString("pt-BR")} imóveis e ${state.pending_change.plan.limits.users} usuários, por ${money(state.pending_change.plan.amount_cents)} / ${planPeriod(state.pending_change.plan)}.`
+                    : `Os benefícios e limites continuam iguais. A cobrança de ${money(state.pending_change.plan.amount_cents)} / ${planPeriod(state.pending_change.plan)} começa na próxima renovação.`}
               </p>
               {(state.pending_change.plan.highlights ?? []).length > 0 && (
                 <ul className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
@@ -299,7 +301,11 @@ export function Subscription() {
                     variant="outline"
                     disabled={busy}
                     onClick={() => confirmAction(
-                      `A alteração agendada para ${state.pending_change!.plan.name} é cancelada e a próxima renovação continua cobrando o ${plan?.name ?? "plano atual"}.`,
+                      pendingUpgrade
+                        ? `O upgrade para ${state.pending_change!.plan.name} será desfeito agora para todos os membros. A próxima renovação continua cobrando o ${plan?.name ?? "plano atual"}.`
+                        : pendingDowngrade
+                          ? `A redução agendada para ${state.pending_change!.plan.name} será cancelada e a próxima renovação continua cobrando o ${plan?.name ?? "plano atual"}.`
+                          : `A mudança de cobrança agendada para ${state.pending_change!.plan.name} será cancelada.`,
                       revertChange,
                       { title: "Desfazer alteração agendada", confirmLabel: "Desfazer alteração" },
                     )}
@@ -340,7 +346,7 @@ export function Subscription() {
                   : <p className="mt-2 text-sm">Assinatura encerrada e nenhuma cobrança foi feita. Escolha um plano abaixo para voltar a usar.</p>)}
                 {state.pending_change && (
                   <p className="mt-2 text-sm">
-                    Próximo plano: {state.pending_change.plan.name} — {money(state.pending_change.plan.amount_cents)} / {planPeriod(state.pending_change.plan)}. Aplicado na próxima renovação.
+                    Próximo plano: {state.pending_change.plan.name} — {money(state.pending_change.plan.amount_cents)} / {planPeriod(state.pending_change.plan)}. {pendingUpgrade ? "Benefícios liberados para toda a equipe; cobrança no novo valor a partir da próxima renovação." : pendingDowngrade ? "Redução aplicada após o fim do período atual." : "Benefícios atuais mantidos; nova cobrança a partir da próxima renovação."}
                   </p>
                 )}
               </div>
@@ -382,19 +388,19 @@ export function Subscription() {
                     );
                   })}
                 </div>
-                {upgradePlan && pressure.tightest.ratio >= 0.8 && (
+                {upgradePlan && effectivePlan && !state.pending_change && pressure.tightest.ratio >= 0.8 && (
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
                     <p className="text-sm">
-                      Você já usa {Math.round(pressure.tightest.ratio * 100)}% de {pressure.tightest.row.label.toLowerCase()} do {plan.name}.
+                      Você já usa {Math.round(pressure.tightest.ratio * 100)}% de {pressure.tightest.row.label.toLowerCase()} do {effectivePlan.name}.
                       O {upgradePlan.name} amplia para {upgradePlan.limits.leads.toLocaleString("pt-BR")} leads, {upgradePlan.limits.properties.toLocaleString("pt-BR")} imóveis e {upgradePlan.limits.users} usuários.
                     </p>
                     {canManage && (
                       <Button
                         disabled={busy || !snapshot.enabled}
                         onClick={() => confirmAction(
-                          `O ${upgradePlan.name} passa a valer na próxima renovação, por ${money(upgradePlan.amount_cents)} / ${planPeriod(upgradePlan)}. O plano atual continua até lá.`,
+                          `Os benefícios do ${upgradePlan.name} serão liberados imediatamente para todos os membros. A cobrança de ${money(upgradePlan.amount_cents)} / ${planPeriod(upgradePlan)} começa na próxima renovação.`,
                           () => select(upgradePlan),
-                          { title: `Fazer upgrade para ${upgradePlan.name}`, confirmLabel: "Confirmar upgrade" },
+                          { title: `Fazer upgrade para ${upgradePlan.name}`, confirmLabel: "Liberar benefícios agora" },
                         )}
                       >
                         <ArrowUpRight className="mr-2 h-4 w-4" />Fazer upgrade
@@ -460,13 +466,14 @@ export function Subscription() {
                     }
                     // A real downgrade is a lower tier; the annual discount of
                     // the same tier is not a downgrade.
-                    const cheaper = !!plan && chosen.tier !== plan.tier
-                      && monthlyCents(chosen) < monthlyCents(plan);
-                    if (cheaper) { setDowngrade(chosen); return; }
+                    if (plan && planRemovesBenefits(plan, chosen)) { setDowngrade(chosen); return; }
+                    const isUpgrade = !!plan && planAddsBenefits(plan, chosen);
                     confirmAction(
-                      `O plano ${chosen.name} será cobrado por ${money(chosen.amount_cents)} a cada ${planPeriod(chosen)}, a partir da próxima renovação. O plano atual permanece até lá.`,
+                      isUpgrade
+                        ? `Os benefícios do ${chosen.name} serão liberados imediatamente para todos os membros. A cobrança de ${money(chosen.amount_cents)} / ${planPeriod(chosen)} começa na próxima renovação.`
+                        : `A mudança de cobrança para ${chosen.name}, por ${money(chosen.amount_cents)} / ${planPeriod(chosen)}, começa na próxima renovação.`,
                       () => select(chosen),
-                      { title: "Confirmar plano e cobrança", confirmLabel: "Agendar alteração" },
+                      { title: isUpgrade ? `Fazer upgrade para ${chosen.name}` : "Confirmar mudança de plano", confirmLabel: isUpgrade ? "Liberar benefícios agora" : "Agendar mudança" },
                     );
                   }}
                 />
@@ -510,9 +517,9 @@ export function Subscription() {
           onCancel={() => setCancelOpen(false)}
           onConfirm={reason => void cancel(reason).catch(() => setCancelOpen(false))}
           onDowngrade={chosen => { setCancelOpen(false); confirmAction(
-            `O plano ${chosen.name} será cobrado por ${money(chosen.amount_cents)} a cada ${planPeriod(chosen)}, a partir da próxima renovação.`,
+            `Todos os membros mantêm os benefícios atuais até o fim do período atual${state.paid_through ? `, previsto para ${date(state.paid_through)}` : ""}. Depois, a redução para ${chosen.name} e a nova cobrança de ${money(chosen.amount_cents)} / ${planPeriod(chosen)} entram na próxima renovação.`,
             () => select(chosen),
-            { title: "Confirmar redução de plano", confirmLabel: "Agendar alteração" },
+            { title: "Confirmar redução de plano", confirmLabel: "Agendar redução" },
           ); }}
         />
       )}

@@ -337,6 +337,10 @@ func (h *DealHandler) Create(c *gin.Context) {
 			response.ValidationError(c, err.Error())
 		case errors.Is(err, service.ErrCrossTenantResourceDenied), errors.Is(err, service.ErrSharedContentOperateDenied):
 			response.Forbidden(c, err.Error())
+		case validation.IsPersonNameError(err):
+			// Nome de parte sem sobrenome (lead antigo) é dado a corrigir: o
+			// operador precisa do campo, não de um erro interno.
+			response.ValidationError(c, err.Error())
 		default:
 			response.InternalError(c, err)
 		}
