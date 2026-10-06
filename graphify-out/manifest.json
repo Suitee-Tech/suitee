@@ -10025,8 +10025,8 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/api/v1/handlers/deal_handler_signers.go": {
-    "mtime": 1791297368.8285892,
-    "ast_hash": "5651be4da7b51d871d4108132a54db2c",
+    "mtime": 1791298047.6656144,
+    "ast_hash": "42fe0342cc6a2d85f33e90f7756e20aa",
     "semantic_hash": ""
   },
   "toca-deal/internal/services/approval_policy.go": {
@@ -17522,6 +17522,11 @@
   "toka/src/shared/utils/personName.ts": {
     "mtime": 1791297062.5056279,
     "ast_hash": "236e3d09086414114de57422b00daeba",
+    "semantic_hash": ""
+  },
+  "toca-deal/internal/api/v1/handlers/deal_handler_signers_error_test.go": {
+    "mtime": 1791298078.918311,
+    "ast_hash": "a81d125acde1eb03b4ff2c9348776348",
     "semantic_hash": ""
   }
 }
