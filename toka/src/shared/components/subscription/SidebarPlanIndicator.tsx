@@ -192,7 +192,7 @@ export function SidebarPlanIndicator({
       data-plan-indicator={view.kind}
       className={({ isActive }) =>
         clsx(
-          "group flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-all duration-200",
+          "group flex items-center gap-2.5 rounded-xl border px-3 py-2.5 transition-all duration-200",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1 focus-visible:ring-offset-card",
           toneClass[view.tone],
           isActive && "border-primary/35 bg-primary/[0.06] shadow-sm",
@@ -204,7 +204,9 @@ export function SidebarPlanIndicator({
         <Icon className="size-4" aria-hidden="true" />
       </span>
       <span className={clsx("min-w-0 flex-1 flex-col gap-0.5", expanded ? "flex" : "flex lg:hidden")}>
-        <span className="flex items-center gap-2">
+        {/* O selo desce para a linha de baixo quando o rótulo não cabe: o nome
+            do estado é a informação que não pode truncar. */}
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="truncate text-label font-semibold tracking-[-0.01em] text-foreground">{view.label}</span>
           {view.badge && (
             <span
@@ -223,7 +225,7 @@ export function SidebarPlanIndicator({
       </span>
       {expanded && (
         <ChevronRight
-          className="size-4 shrink-0 text-muted-foreground/45 transition-all duration-200 group-hover:translate-x-0.5 group-hover:text-primary"
+          className="-mr-1 size-3.5 shrink-0 text-muted-foreground/45 transition-all duration-200 group-hover:translate-x-0.5 group-hover:text-primary"
           aria-hidden="true"
         />
       )}
