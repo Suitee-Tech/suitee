@@ -2360,8 +2360,8 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/api/v1/handlers/document_handler.go": {
-    "mtime": 1790999962.9407094,
-    "ast_hash": "18255505fc7b5fb6442ff9672181ec79",
+    "mtime": 1791294435.8249857,
+    "ast_hash": "2e4f96bb6d31af0a08c08f0a9f033e88",
     "semantic_hash": ""
   },
   "toca-deal/internal/api/v1/handlers/not_implemented.go": {
@@ -6745,8 +6745,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDealDetail.tsx": {
-    "mtime": 1791082081.2491608,
-    "ast_hash": "0eead113542ccabbe1a472e041cdf8ea",
+    "mtime": 1791294568.6269453,
+    "ast_hash": "7bfc1e474133d030bf53aa28ffb6a354",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalFinance.tsx": {
@@ -6830,8 +6830,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/services/portal.service.ts": {
-    "mtime": 1791082483.881608,
-    "ast_hash": "3729844c61fa9db432317d2c2a0b7950",
+    "mtime": 1791294545.0481584,
+    "ast_hash": "798e1e94113f1a82349e94f4459c2fc1",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/shell/PortalBottomNav.tsx": {
@@ -10010,8 +10010,8 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/api/v1/handlers/deal_handler_portal_checklist.go": {
-    "mtime": 1790996168.34839,
-    "ast_hash": "f0a0695064cc6cbdbd864f255c218fe1",
+    "mtime": 1791294465.183176,
+    "ast_hash": "841066ded2937288583a484bbad9608c",
     "semantic_hash": ""
   },
   "toca-deal/internal/api/v1/handlers/deal_handler_portal_operations.go": {
@@ -10065,8 +10065,8 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/services/deal_portal_service.go": {
-    "mtime": 1790999875.236084,
-    "ast_hash": "9f523fedda644043e73d04d394b79934",
+    "mtime": 1791294412.7816339,
+    "ast_hash": "8ba4cc0153225281977f4134a7c4868b",
     "semantic_hash": ""
   },
   "toka/e2e/fixtures/assert-isolated-stack.ts": {
@@ -16300,13 +16300,13 @@
     "semantic_hash": ""
   },
   "pkg/virusscan/scanner.go": {
-    "mtime": 1790999656.2216787,
-    "ast_hash": "e7af9b806c5d3536609020063f9b561b",
+    "mtime": 1791294269.2229912,
+    "ast_hash": "4386eb2aeb9c2a9b22ac90703f76b3dc",
     "semantic_hash": ""
   },
   "pkg/virusscan/scanner_test.go": {
-    "mtime": 1790999737.865904,
-    "ast_hash": "11cd40b972decdd0eb26da3a3536a382",
+    "mtime": 1791294298.867357,
+    "ast_hash": "7efd2323952578b0a8397b92b84da01f",
     "semantic_hash": ""
   },
   "scripts/check-frontend-env/go.mod": {
@@ -17502,6 +17502,16 @@
   "toka/src/shared/services/platformSubscription.planBenefits.test.ts": {
     "mtime": 1791261373.6927586,
     "ast_hash": "f53662e6be6aa8d738d5d7160ecf6a69",
+    "semantic_hash": ""
+  },
+  "toca-deal/internal/services/deal_portal_checklist_upload_test.go": {
+    "mtime": 1791294527.5479383,
+    "ast_hash": "dd91b30d0f4e544d9f7f76a9bc7db9eb",
+    "semantic_hash": ""
+  },
+  "toka/src/apps/portal/components/FileDropzone.test.tsx": {
+    "mtime": 1791294648.8776364,
+    "ast_hash": "e5dbf0d07324a51ec8c272e26f79af7d",
     "semantic_hash": ""
   }
 }

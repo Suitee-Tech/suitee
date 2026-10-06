@@ -1471,5 +1471,6 @@
   "1469": "PartnerDealInitiatedEvent",
   "1470": "spec-verificacao-bundle-publicado.spec.ts",
   "1471": "staticCommissionRulesRepo",
-  "1472": ".createPartnershipShare"
+  "1472": ".createPartnershipShare",
+  "1473": "fakeRoyaltyLookup"
 }
