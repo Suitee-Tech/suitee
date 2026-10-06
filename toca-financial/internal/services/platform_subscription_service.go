@@ -29,6 +29,9 @@ func (s *PlatformSubscriptionService) Access(ctx context.Context, tenant string)
 	if err != nil {
 		return nil, err
 	}
+	// A oferta exibida (inclusive a primeira cobrança do teste) é a do catálogo
+	// atual, não a do dia em que o teste foi concedido.
+	state = CatalogOffer(state)
 	if !s.AccessControlEnabled {
 		access := resolvedAccess(state, time.Now(), false)
 		access.SubscriptionEnabled = s.Enabled
@@ -59,6 +62,7 @@ func (s *PlatformSubscriptionService) Access(ctx context.Context, tenant string)
 		if err != nil {
 			return nil, err
 		}
+		state = CatalogOffer(state)
 	}
 	access := resolvedAccess(state, now, true)
 	access.SubscriptionEnabled = s.Enabled
@@ -137,9 +141,9 @@ func resolvedAccess(state *ps.State, now time.Time, controlEnabled bool) *ps.Acc
 	return access
 }
 
-// Persisted subscriptions created before feature entitlements existed have no
-// Features field. Resolve it from the server catalog so an older paid plan
-// keeps the capabilities its tier promises.
+// planWithCatalogFeatures resolves the capabilities of a persisted plan from
+// the server catalog, so a plan saved before feature entitlements existed keeps
+// the capabilities its tier promises.
 func planWithCatalogFeatures(plan *ps.Plan) *ps.Plan {
 	if plan == nil {
 		return nil
@@ -155,6 +159,34 @@ func planWithCatalogFeatures(plan *ps.Plan) *ps.Plan {
 		resolved.Features = nil
 	}
 	return &resolved
+}
+
+// CatalogOffer projects a persisted state onto the current offer. The trial
+// plan is an offer, not a contract: it follows today's catalog (price, limits,
+// description, highlights) so the page tells the customer what the first charge
+// will actually be after a price change — the stored snapshot keeps documenting
+// what was granted on the day. A contracted plan keeps the amount it was signed
+// at; only its capabilities are resolved from the catalog. Read-time projection
+// only: nothing here is persisted.
+func CatalogOffer(state *ps.State) *ps.State {
+	if state == nil {
+		return nil
+	}
+	projected := *state
+	if trial := state.TrialPlan; trial != nil {
+		cycle := trial.Cycle
+		if cycle == "" {
+			cycle = "MONTHLY"
+		}
+		// Tier and cycle stay as granted; the rest is the current offer.
+		if catalogPlan, ok := FindPlatformPlanCycle(trial.Tier, cycle); ok {
+			catalogPlan.Tier = trial.Tier
+			catalogPlan.Cycle = trial.Cycle
+			projected.TrialPlan = &catalogPlan
+		}
+	}
+	projected.Plan = planWithCatalogFeatures(state.Plan)
+	return &projected
 }
 
 func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, cycle string) (*ps.State, error) {
@@ -558,12 +590,8 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 			// newer plan payment was already applied. Persist its real payment,
 			// while the chronological guard below preserves the current plan.
 			if paymentPlan == nil || sub.Amount != paymentPlan.AmountCents || sub.Frequency != paymentPlan.Cycle {
-				for _, historical := range PlatformPlans() {
-					if !historical.ContactOnly && historical.AmountCents == sub.Amount && historical.Cycle == sub.Frequency {
-						p := historical
-						paymentPlan = &p
-						break
-					}
+				if historical, ok := platformPlanForBillingAmount(sub.Amount, sub.Frequency); ok {
+					paymentPlan = &historical
 				}
 			}
 			if paymentPlan == nil || sub.Amount != paymentPlan.AmountCents || sub.Frequency != paymentPlan.Cycle || payment.Amount != paymentPlan.AmountCents {
@@ -599,12 +627,8 @@ func (s *PlatformSubscriptionService) HandleEvent(ctx context.Context, e ps.Even
 			}
 			plan := x.Plan
 			if plan == nil {
-				for _, candidate := range PlatformPlans() {
-					if !candidate.ContactOnly && candidate.AmountCents == sub.Amount && candidate.Cycle == sub.Frequency {
-						matched := candidate
-						plan = &matched
-						break
-					}
+				if candidate, ok := platformPlanForBillingAmount(sub.Amount, sub.Frequency); ok {
+					plan = &candidate
 				}
 			}
 			if plan == nil || sub.Amount != plan.AmountCents || sub.Frequency != plan.Cycle || remote.Amount != plan.AmountCents {
@@ -738,11 +762,11 @@ func (s *PlatformSubscriptionService) Refresh(ctx context.Context, tenant string
 		return nil, err
 	}
 	if !s.Enabled || x.Checkout == nil || x.Checkout.ID != "" {
-		return x, nil
+		return CatalogOffer(x), nil
 	}
 	remote, err := s.Provider.FindCheckout(ctx, x.Checkout.ExternalID)
 	if errors.Is(err, ps.ErrNotFound) {
-		return x, nil
+		return CatalogOffer(x), nil
 	}
 	if err != nil {
 		return nil, err
@@ -750,7 +774,7 @@ func (s *PlatformSubscriptionService) Refresh(ctx context.Context, tenant string
 	if remote.ID == "" || remote.Amount != x.Checkout.Plan.AmountCents || remote.DevMode != s.DevMode || remote.ExternalID != x.Checkout.ExternalID || !providers.SafeAbacateURL(remote.URL) || len(remote.Items) != 1 || remote.Items[0].Quantity != 1 {
 		return nil, ps.ErrConflict
 	}
-	return s.Repo.Update(ctx, tenant, func(_ context.Context, current *ps.State) error {
+	updated, err := s.Repo.Update(ctx, tenant, func(_ context.Context, current *ps.State) error {
 		if current.Checkout != nil && current.Checkout.ExternalID == x.Checkout.ExternalID {
 			current.Checkout.ID = remote.ID
 			current.Checkout.URL = remote.URL
@@ -758,4 +782,8 @@ func (s *PlatformSubscriptionService) Refresh(ctx context.Context, tenant string
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return CatalogOffer(updated), nil
 }

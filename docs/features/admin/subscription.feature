@@ -7,9 +7,9 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
   Cenário: Catálogo canônico
     Dado que consulto a assinatura
     Então Starter mensal custa R$ 497,00
-    E Pro mensal custa R$ 2.297,00
+    E Pro mensal custa R$ 987,00
     E Starter anual cobra R$ 4.771,20 por ano
-    E Pro anual cobra R$ 22.051,20 por ano
+    E Pro anual cobra R$ 9.475,20 por ano
     E cada plano pago oferece 15 dias grátis antes da primeira cobrança
     E o período de teste é concedido uma única vez por imobiliária
     E Enterprise exige proposta comercial
@@ -19,6 +19,7 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
     Quando o pagamento é autorizado no checkout
     Então o provedor confirma a assinatura em teste sem cobrar nada
     E a página mostra os dias restantes e a data da primeira cobrança
+    E a primeira cobrança exibida segue o catálogo atual, não o preço do dia em que o teste começou
     E nenhum pagamento é registrado enquanto o teste durar
     E o plano pode ser alterado antes da primeira cobrança
     E a primeira cobrança confirmada ativa a assinatura

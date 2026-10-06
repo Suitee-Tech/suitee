@@ -49,6 +49,9 @@ func (h *PlatformSubscriptionHandler) Get(c *gin.Context) {
 		respondInternalError(c, err)
 		return
 	}
+	// A página mostra a oferta atual do catálogo (preço da primeira cobrança do
+	// teste, limites do plano), não o retrato do dia da concessão.
+	state = service.CatalogOffer(state)
 	payments, err := h.Service.Repo.Payments(c.Request.Context(), tenant)
 	if err != nil {
 		respondInternalError(c, err)

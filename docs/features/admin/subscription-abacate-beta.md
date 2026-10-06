@@ -1,6 +1,6 @@
 # Assinaturas AbacatePay — preparação de beta
 
-O catálogo é definido no backend em `toca-financial/internal/services/plan_catalog.go`. Valores seguem a oferta existente: Starter R$ 497/mês, Pro R$ 2.297/mês; anual cobra 12 meses com desconto de 20% em uma única cobrança. Enterprise permanece sob proposta.
+O catálogo é definido no backend em `toca-financial/internal/services/plan_catalog.go`. Os preços atuais são Starter R$ 497/mês (R$ 4.771,20/ano) e Pro R$ 987/mês (R$ 9.475,20/ano); o valor anual cobra 12 meses com desconto de 20% em uma única cobrança. Enterprise permanece sob proposta.
 
 No primeiro acesso autenticado da equipe, quando o controle de acesso está habilitado, a imobiliária recebe **15 dias de Pro sem cartão**. O grant é salvo em `trial_granted_at`, `trial_ends_at` e `trial_plan` na assinatura da própria imobiliária; uma atualização concorrente não pode renovar o prazo. O trial começa ao abrir o app, não ao pagar nem ao escolher um plano. A janela termina na data registrada, sem depender de um job.
 
@@ -54,7 +54,7 @@ O arquivo `.env.beta` já fornece `PAYMENT_GATEWAY_API_KEY`, `ABACATEPAY_WEBHOOK
 
 O override `docker-compose.beta.yml` liga `PLATFORM_SUBSCRIPTIONS_ENABLED` e `PLATFORM_ACCESS_CONTROL_ENABLED` por padrão e força `ABACATEPAY_DEV_MODE=true`. Produção mantém ambos desligados por padrão. Para um rollout controlado, habilite os dois juntos; desligar `PLATFORM_ACCESS_CONTROL_ENABLED` interrompe os gates sem apagar assinaturas/trials, e desligar `PLATFORM_SUBSCRIPTIONS_ENABLED` também impede que o access control inicie trials ou bloqueie recursos. O backend desabilita checkout quando a configuração essencial está ausente ou inconsistente.
 
-Produtos de sandbox e webhook de beta foram cadastrados em 03/10/2026. Endpoint: `https://api-beta.suitee.com.br/webhooks/abacatepay`. Existe também um webhook anterior chamado Suitee Beta apontando para `api.suitee.com.br/api/v1/webhooks/abacatepay`; ele foi preservado. O script identifica endpoints adicionais sem revelar secrets.
+Produtos de sandbox e webhook de beta foram cadastrados em 03/10/2026. O catálogo Pro foi reprecificado em 06/10/2026 (R$ 987,00/mês e R$ 9.475,20/ano, 20% sobre 12 mensalidades, economia de R$ 2.368,80): os produtos `suitee-pro-monthly-98700-t15` e `suitee-pro-annually-947520-t15` foram criados no sandbox e o checkout de cada produto do catálogo foi validado sem pagamento. Os produtos antigos (229700/2205120, inclusive as variantes de teste t4/t14) permanecem ativos de propósito: é por eles que as assinaturas já contratadas renovam, e o backend reconhece esse valor em eventos atrasados sem voltar a oferecê-lo em novas contratações. Endpoint: `https://api-beta.suitee.com.br/webhooks/abacatepay`. Existe também um webhook anterior chamado Suitee Beta apontando para `api.suitee.com.br/api/v1/webhooks/abacatepay`; ele foi preservado. O script identifica endpoints adicionais sem revelar secrets.
 
 Verifique o catálogo e o webhook, sem alterações:
 
@@ -70,7 +70,7 @@ Para provisionar recursos faltantes no sandbox:
 python3 scripts/billing/prepare-abacate-beta.py --env-file .env.beta --apply
 ```
 
-O script recusa respostas com recursos de produção, verifica preços/ciclos e suporta paginação. A opção `--smoke` cria, recupera pelo externalId e encerra um checkout sandbox sem efetuar pagamento; esse teste também passou na API real. Não instala dependências.
+O script recusa respostas com recursos de produção, verifica preços/ciclos e suporta paginação. A opção `--smoke` cria, recupera pelo externalId e encerra um checkout de **cada produto do catálogo** no sandbox, sem efetuar pagamento — assim uma tabela de preços nova é confirmada no provedor, não só o primeiro item da lista. Não instala dependências.
 
 ## Deploy
 
