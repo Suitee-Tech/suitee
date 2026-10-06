@@ -783,3 +783,118 @@ func TestPlatformSubscriptionResolvesLegacyPriceWhenLocalPlanIsMissing(t *testin
 	require.Equal(t, legacyProMonthlyAmountCents, updated.Plan.AmountCents)
 	require.Empty(t, r.payments)
 }
+
+// planAddsBenefits exige ganho estrito: nada pode ser perdido (limite ou
+// recurso) e pelo menos uma dimensão precisa crescer. É a regra que decide se
+// a mudança agendada pode liberar benefícios na hora.
+func TestPlanAddsBenefitsRequiresStrictGainWithoutLoss(t *testing.T) {
+	starter, _ := FindPlatformPlanCycle("starter", "MONTHLY")
+	pro, _ := FindPlatformPlanCycle("pro", "MONTHLY")
+	enterprise, _ := FindPlatformPlanCycle("enterprise", "MONTHLY")
+
+	moreLeads := pro
+	moreLeads.Limits.Leads = pro.Limits.Leads + 500
+	fewerLeads := pro
+	fewerLeads.Limits.Leads = starter.Limits.Leads - 1
+	// Os recursos vêm do catálogo pelo tier: um plano gravado sem `features`
+	// (registros antigos) não perde nem ganha recurso por isso.
+	persistedWithoutFeatures := pro
+	persistedWithoutFeatures.Features = nil
+	relabelled := pro
+	relabelled.Name = "Pro Anual"
+
+	for _, tc := range []struct {
+		name      string
+		current   *ps.Plan
+		candidate *ps.Plan
+		want      bool
+	}{
+		{"starter para pro", &starter, &pro, true},
+		{"pro para starter", &pro, &starter, false},
+		{"mesmo plano", &pro, &pro, false},
+		{"mesmo plano com outro nome", &pro, &relabelled, false},
+		{"plano gravado sem features", &persistedWithoutFeatures, &pro, false},
+		{"plano gravado sem features contra o tier maior", &persistedWithoutFeatures, &moreLeads, true},
+		{"mais leads mantendo recursos", &pro, &moreLeads, true},
+		{"limite menor", &starter, &fewerLeads, false},
+		{"enterprise não tem limites para comparar", &pro, &enterprise, false},
+		{"sem plano atual", nil, &pro, false},
+		{"sem alvo", &pro, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, planAddsBenefits(tc.current, tc.candidate))
+		})
+	}
+}
+
+// Upgrade confirmado pelo provedor: a empresa inteira passa a ver os recursos e
+// limites do plano maior na hora, enquanto a cobrança continua sendo a do plano
+// vigente até a renovação.
+func TestPlatformSubscriptionConfirmedUpgradeUnlocksEntitlementsImmediately(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	s.AccessControlEnabled = true
+	ctx := context.Background()
+	starter, _ := FindPlatformPlanCycle("starter", "MONTHLY")
+	pro, _ := FindPlatformPlanCycle("pro", "MONTHLY")
+	paidThrough := time.Now().UTC().AddDate(0, 0, 20)
+	r.states["tenant-a"] = &ps.State{Status: "ACTIVE", SubscriptionID: "subs_test", Plan: &starter,
+		PaidThrough: &paidThrough, DevMode: true,
+		PendingChange: &ps.Change{ID: "subu_confirmado", Plan: pro, ProductID: "prod_pro", RequestedAt: time.Now().UTC()}}
+
+	access, err := s.Access(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.True(t, access.Entitled)
+	require.Equal(t, "pro", access.Plan.Tier)
+	require.Contains(t, access.Features, FeatureClientPortal)
+	require.Contains(t, access.Features, FeatureReports)
+	require.Equal(t, 1000, access.Plan.Limits.Leads)
+	require.Equal(t, 20, access.Plan.Limits.Users)
+
+	// O estado gravado segue no Starter: a cobrança do plano maior só entra na
+	// próxima renovação.
+	state, err := r.Get(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Equal(t, "starter", state.Plan.Tier)
+	require.Equal(t, starter.AmountCents, state.Plan.AmountCents)
+	require.NotNil(t, state.PendingChange)
+}
+
+// A intenção recuperável (mudança que o provedor recusou, sem id) NÃO libera
+// nada: sem confirmação do provedor não existe upgrade para conceder.
+func TestPlatformSubscriptionUnconfirmedUpgradeKeepsCurrentEntitlements(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	s.AccessControlEnabled = true
+	ctx := context.Background()
+	starter, _ := FindPlatformPlanCycle("starter", "MONTHLY")
+	pro, _ := FindPlatformPlanCycle("pro", "MONTHLY")
+	paidThrough := time.Now().UTC().AddDate(0, 0, 20)
+	r.states["tenant-a"] = &ps.State{Status: "ACTIVE", SubscriptionID: "subs_test", Plan: &starter,
+		PaidThrough: &paidThrough, DevMode: true,
+		PendingChange: &ps.Change{Plan: pro, ProductID: "prod_pro", RequestedAt: time.Now().UTC()}}
+
+	access, err := s.Access(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Equal(t, "starter", access.Plan.Tier)
+	require.NotContains(t, access.Features, FeatureClientPortal)
+	require.Equal(t, 200, access.Plan.Limits.Leads)
+}
+
+// Downgrade confirmado mantém os benefícios do plano vigente até a renovação —
+// a redução só vale quando o provedor cobrar o plano menor.
+func TestPlatformSubscriptionConfirmedDowngradeKeepsBenefitsUntilRenewal(t *testing.T) {
+	s, r, _ := subscriptionFixture()
+	s.AccessControlEnabled = true
+	ctx := context.Background()
+	starter, _ := FindPlatformPlanCycle("starter", "MONTHLY")
+	pro, _ := FindPlatformPlanCycle("pro", "MONTHLY")
+	paidThrough := time.Now().UTC().AddDate(0, 0, 20)
+	r.states["tenant-a"] = &ps.State{Status: "ACTIVE", SubscriptionID: "subs_test", Plan: &pro,
+		PaidThrough: &paidThrough, DevMode: true,
+		PendingChange: &ps.Change{ID: "subu_reducao", Plan: starter, ProductID: "prod_starter", RequestedAt: time.Now().UTC()}}
+
+	access, err := s.Access(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Equal(t, "pro", access.Plan.Tier)
+	require.Contains(t, access.Features, FeatureClientPortal)
+	require.Equal(t, 1000, access.Plan.Limits.Leads)
+}

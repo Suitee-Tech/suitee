@@ -6,7 +6,10 @@ import { safeSubscriptionURL, type SubscriptionSnapshot } from "../services/plat
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(), select: vi.fn(), cancel: vi.fn(), cancelChange: vi.fn(), changePaymentMethod: vi.fn(), receipt: vi.fn(),
-  canManage: true, tenant: "tenant-a",
+  canManage: true, tenant: "tenant-a", refreshAccess: vi.fn(),
+}));
+vi.mock("../context/SubscriptionAccessContext", () => ({
+  useSubscriptionAccess: () => ({ access: null, isLoading: false, error: null, refresh: mocks.refreshAccess, hasFeature: () => true }),
 }));
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: { current_company_id: mocks.tenant } }) }));
 vi.mock("../permissions/usePermission", () => ({ usePermission: () => mocks.canManage }));
@@ -64,10 +67,11 @@ describe("Assinatura e pagamento", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mudar para Starter" }));
     expect(mocks.select).not.toHaveBeenCalled();
     const dialog = screen.getByRole("alertdialog");
-    expect(dialog).toHaveTextContent("a partir da próxima renovação");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Agendar alteração" }));
+    expect(dialog).toHaveTextContent("começa na próxima renovação");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Agendar mudança" }));
     await waitFor(() => expect(mocks.select).toHaveBeenCalledWith("starter", "ANNUALLY"));
-    expect(await screen.findByText(/Alteração agendada para Starter/)).toBeInTheDocument();
+    expect(await screen.findByText(/Mudança para Starter agendada para depois do período atual/)).toBeInTheDocument();
+    expect(mocks.refreshAccess).toHaveBeenCalled();
   });
 
   it("não promete teste grátis para quem já usou o período", async () => {
@@ -155,10 +159,11 @@ describe("Assinatura e pagamento", () => {
     }));
     render(<Subscription />);
     const panel = await screen.findByRole("region", { name: "Mudança agendada" });
-    expect(panel).toHaveTextContent("Seu upgrade para Pro está agendado");
-    expect(panel).toHaveTextContent("1.000 leads");
+    expect(panel).toHaveTextContent("Upgrade para Pro já liberado");
+    expect(panel).toHaveTextContent("Todos os membros da empresa já têm os benefícios e limites do Pro");
+    expect(panel).toHaveTextContent("R$ 987,00");
+    expect(panel).toHaveTextContent("começa na próxima renovação");
     expect(panel).toHaveTextContent(pro.highlights[0]);
-    expect(panel).toHaveTextContent("O Starter continua valendo até lá.");
   });
 
   it("conduz o downgrade mostrando o que encolhe", async () => {
@@ -172,8 +177,9 @@ describe("Assinatura e pagamento", () => {
     expect(dialog).toHaveTextContent("você usa 2");
     expect(dialog).toHaveTextContent("Deixa de estar incluído");
     expect(dialog).toHaveTextContent("Seu uso atual cabe neste plano");
+    expect(dialog).toHaveTextContent("A redução entra em vigor após o fim do período atual");
     expect(mocks.select).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Agendar mudança para Starter" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Agendar redução para Starter" }));
     await waitFor(() => expect(mocks.select).toHaveBeenCalledWith("starter", "MONTHLY"));
   });
 
@@ -204,7 +210,27 @@ describe("Assinatura e pagamento", () => {
     );
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("Seu uso atual passa do que o Starter cobre em usuários");
-    expect(within(dialog).getByRole("button", { name: "Agendar mudança para Starter" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Agendar redução para Starter" })).toBeDisabled();
+  });
+
+  it("libera o upgrade para toda a equipe e atualiza o acesso na hora", async () => {
+    mocks.get.mockResolvedValue(active(starter, { leads: 10, properties: 3, users: 2 }));
+    mocks.select.mockResolvedValue({
+      status: "ACTIVE", plan: starter,
+      pending_change: { id: "subu_up", plan: pro, requested_at: "2026-10-06T00:00:00Z" },
+    });
+    render(<Subscription />);
+    await screen.findByText("Plano Atual: Starter");
+
+    fireEvent.click(screen.getByRole("button", { name: "Fazer upgrade para Pro" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent("liberados imediatamente para todos os membros");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Liberar benefícios agora" }));
+
+    await waitFor(() => expect(mocks.select).toHaveBeenCalledWith("pro", "MONTHLY"));
+    // Quem confirma vê o novo acesso sem esperar o próximo ciclo de atualização.
+    await waitFor(() => expect(mocks.refreshAccess).toHaveBeenCalled());
+    expect(await screen.findByText(/Upgrade para Pro liberado para todos os membros/)).toBeInTheDocument();
   });
 
   it("desfaz uma alteração agendada", async () => {

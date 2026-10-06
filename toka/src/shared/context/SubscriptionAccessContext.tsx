@@ -32,17 +32,21 @@ export function SubscriptionAccessProvider({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestSequence = useRef(0);
+  const activeScope = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current;
     if (!active || !companyId) {
+      activeScope.current = null;
       setAccess(null);
       setError(null);
       setIsLoading(false);
       return;
     }
 
-    setAccess(null);
+    const scopeChanged = activeScope.current !== companyId;
+    activeScope.current = companyId;
+    if (scopeChanged) setAccess(null);
     setIsLoading(true);
     setError(null);
     try {
@@ -50,7 +54,6 @@ export function SubscriptionAccessProvider({
       if (sequence === requestSequence.current) setAccess(result);
     } catch {
       if (sequence === requestSequence.current) {
-        setAccess(null);
         setError("Não foi possível consultar o acesso do plano.");
       }
     } finally {
@@ -64,6 +67,23 @@ export function SubscriptionAccessProvider({
       requestSequence.current += 1;
     };
   }, [refresh]);
+
+  // Every company member refreshes the tenant-level entitlement while the app
+  // is open, so a plan change propagates without requiring a new login.
+  useEffect(() => {
+    if (!active || !companyId) return;
+    const refreshVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const interval = window.setInterval(refreshVisible, 30_000);
+    window.addEventListener("focus", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshVisible);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
+  }, [active, companyId, refresh]);
 
   const hasFeature = useCallback((feature: string) => {
     if (!access?.access_control_enabled) return true;
