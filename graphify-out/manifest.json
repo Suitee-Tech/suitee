@@ -8085,8 +8085,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/AppearanceTab.tsx": {
-    "mtime": 1790444070.5251415,
-    "ast_hash": "27efecea9866410b6e8a240a2d01ab6c",
+    "mtime": 1791313943.3146293,
+    "ast_hash": "c56b0d99390fdcce619b1f0a4a9daa58",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Settings/CompanyTab.tsx": {
@@ -17612,6 +17612,26 @@
   "toka/src/shared/pages/ContractTemplates.embedded.test.tsx": {
     "mtime": 1791312338.6478236,
     "ast_hash": "b05f517212667759d044168d0ddf3f28",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Settings/AppearanceTab.colorPicker.test.tsx": {
+    "mtime": 1791313959.6595657,
+    "ast_hash": "c9498dbfa195a6239589b9f8dfd6b91a",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/ui/color-input.tsx": {
+    "mtime": 1791313932.674768,
+    "ast_hash": "053b8fb62372b38d1d98f69e3e5fb895",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/hexColor.test.ts": {
+    "mtime": 1791313963.6920433,
+    "ast_hash": "64d4e7bab55608da42336eb214e9e4aa",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/hexColor.ts": {
+    "mtime": 1791313928.3075876,
+    "ast_hash": "d4a2e0a95e55288231d7e27aea5ac174",
     "semantic_hash": ""
   }
 }
