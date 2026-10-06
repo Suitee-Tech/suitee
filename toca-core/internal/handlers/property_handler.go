@@ -68,9 +68,15 @@ func (h *PropertyHandler) Create(c *gin.Context) {
 	p := req.ToDomain()
 
 	if err := h.service.Create(c.Request.Context(), p); err != nil {
+		var amenitiesErr *service.AmenitiesValidationError
 		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) ||
-			errors.Is(err, service.ErrInvalidAmenities) ||
+			errors.As(err, &amenitiesErr) ||
 			addressverification.IsValidationError(err) {
+			// A mensagem de comodidades já é a que o operador deve ler.
+			if amenitiesErr != nil {
+				response.ValidationError(c, amenitiesErr.Message)
+				return
+			}
 			response.ValidationError(c, err.Error())
 			return
 		}
@@ -251,9 +257,15 @@ func (h *PropertyHandler) Update(c *gin.Context) {
 	p := req.ToDomain(id)
 
 	if err := h.service.Update(c.Request.Context(), p); err != nil {
+		var amenitiesErr *service.AmenitiesValidationError
 		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) ||
-			errors.Is(err, service.ErrInvalidAmenities) ||
+			errors.As(err, &amenitiesErr) ||
 			addressverification.IsValidationError(err) {
+			// A mensagem de comodidades já é a que o operador deve ler.
+			if amenitiesErr != nil {
+				response.ValidationError(c, amenitiesErr.Message)
+				return
+			}
 			response.ValidationError(c, err.Error())
 			return
 		}

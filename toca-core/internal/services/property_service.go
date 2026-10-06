@@ -22,9 +22,12 @@ import (
 // The two states are mutually exclusive (see plan Phase 1).
 var ErrExclusiveCaptureNotShareable = errors.New("property with exclusive capture cannot be shared in the partnership portfolio")
 
-// ErrInvalidAmenities marca lista de comodidades fora dos tetos. É erro de
-// entrada (400), não de servidor: o formulário mostra o motivo no campo.
-var ErrInvalidAmenities = errors.New("invalid amenities")
+// AmenitiesValidationError marca lista de comodidades fora dos tetos. É erro
+// de entrada (400), não de servidor, e a mensagem já vem pronta para o
+// operador — o transporte não deve embrulhá-la com prefixo técnico.
+type AmenitiesValidationError struct{ Message string }
+
+func (e *AmenitiesValidationError) Error() string { return e.Message }
 
 // validateSharingConsistency rejects a property that is both shared in the
 // partnership portfolio AND has an exclusive capture. Called on create/update.
@@ -48,9 +51,14 @@ func validateAmenities(p *property.Property) error {
 		return nil
 	}
 	if err := validation.ValidateTags(p.Amenities, "Comodidades"); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidAmenities, err)
+		return &AmenitiesValidationError{Message: err.Error()}
 	}
-	p.Amenities = validation.NormalizeTags(p.Amenities)
+	normalized := validation.NormalizeTags(p.Amenities)
+	if len(normalized) == 0 {
+		p.Amenities = nil // lista só com vazios não vira item fantasma
+		return nil
+	}
+	p.Amenities = normalized
 	return nil
 }
 
