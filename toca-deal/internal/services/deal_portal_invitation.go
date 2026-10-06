@@ -89,49 +89,140 @@ func (s *DealService) ensureClientAccount(ctx context.Context, tenantID, email, 
 	return authResp.Data.AccountID, nil
 }
 
-// provisionCustomerPortalAccounts garante a conta de portal dos clientes do
-// negócio (comprador/locatário) já na criação. A esteira digital começa a
-// mandar atualizações com link para o portal assim que o negócio existe, então
-// a conta precisa existir desde então: sem ela o cliente clica no link, pede o
-// código e não recebe nada (o toca-auth só envia para contato que já é cliente).
-//
-// Nunca derruba a criação do negócio: falha do serviço de identidade vira
-// advertência no log, o negócio segue criado e o convite manual continua
-// disponível como reparo.
-func (s *DealService) provisionCustomerPortalAccounts(ctx context.Context, d *deal.Deal) {
-	if s == nil || s.repo == nil || d == nil {
-		return
+// PortalContact é um contato do negócio (parte ou signatário) que precisa de
+// conta de portal.
+type PortalContact struct {
+	Email string
+	Name  string
+	Phone string
+}
+
+// PortalContactsWithoutAccount devolve, deduplicado por e-mail, quem participa
+// do negócio (parte ou signatário) e ainda não tem conta de portal em nenhum
+// registro. É a lista que o provisionamento cria e a que o comando de reparo
+// relata em modo leitura.
+func PortalContactsWithoutAccount(d *deal.Deal) []PortalContact {
+	if d == nil {
+		return nil
+	}
+	withAccount := map[string]bool{}
+	for _, p := range d.Parties {
+		if strings.TrimSpace(p.AccountID) != "" {
+			withAccount[strings.ToLower(strings.TrimSpace(p.Email))] = true
+		}
+	}
+	for _, sgn := range d.Signers {
+		if strings.TrimSpace(sgn.AccountID) != "" {
+			withAccount[strings.ToLower(strings.TrimSpace(sgn.Email))] = true
+		}
+	}
+
+	out := []PortalContact{}
+	seen := map[string]bool{}
+	add := func(email, name, phone string) {
+		email = strings.TrimSpace(email)
+		if email == "" {
+			return
+		}
+		key := strings.ToLower(email)
+		if seen[key] || withAccount[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, PortalContact{Email: email, Name: name, Phone: phone})
+	}
+	for _, p := range d.Parties {
+		add(p.Email, p.Name, p.Phone)
+	}
+	for _, sgn := range d.Signers {
+		add(sgn.Email, sgn.Name, "")
+	}
+	return out
+}
+
+// assignPortalAccount replica o account_id em toda parte/signatário com o
+// mesmo e-mail (a mesma pessoa pode aparecer em mais de um papel) e informa se
+// algum registro mudou. Não chama o serviço de identidade.
+func assignPortalAccount(d *deal.Deal, email, accountID string) bool {
+	if d == nil || accountID == "" {
+		return false
 	}
 	changed := false
 	for i := range d.Parties {
-		party := &d.Parties[i]
-		if party.Role != deal.PartyRoleBuyer && party.Role != deal.PartyRoleTenant {
-			continue
-		}
-		if strings.TrimSpace(party.AccountID) != "" {
-			continue
-		}
-		email := strings.TrimSpace(party.Email)
-		if email == "" {
-			// Sem e-mail não há identidade de portal: o cliente entra pelo
-			// convite manual depois de completar o cadastro.
-			continue
-		}
-		accountID, err := s.ensureClientAccount(ctx, d.TenantID, email, party.Name, party.Phone)
-		if err != nil {
-			log.Printf("WARN: failed to provision portal account for deal=%s party=%s: %v", d.ID, party.ID, err)
-			continue
-		}
-		party.AccountID = accountID
-		changed = true
-		// O signatário com o mesmo e-mail representa a mesma pessoa no portal.
-		for j := range d.Signers {
-			if strings.EqualFold(strings.TrimSpace(d.Signers[j].Email), email) && strings.TrimSpace(d.Signers[j].AccountID) == "" {
-				d.Signers[j].AccountID = accountID
-			}
+		if strings.EqualFold(strings.TrimSpace(d.Parties[i].Email), email) && d.Parties[i].AccountID != accountID {
+			d.Parties[i].AccountID = accountID
+			changed = true
 		}
 	}
-	if !changed {
+	for i := range d.Signers {
+		if strings.EqualFold(strings.TrimSpace(d.Signers[i].Email), email) && d.Signers[i].AccountID != accountID {
+			d.Signers[i].AccountID = accountID
+			changed = true
+		}
+	}
+	return changed
+}
+
+// ProvisionPortalAccounts garante a conta de portal de TODA parte e
+// signatário com e-mail que ainda não tem conta e devolve true quando o
+// agregado mudou.
+//
+// Antes só comprador/locatário eram provisionados: vendedor/locador (role
+// owner) e as demais partes do negócio ficavam sem identidade, então pediam o
+// código no portal e o toca-auth descartava o pedido em silêncio (200 genérico,
+// nenhum e-mail) — o "código de acesso nunca recebido". O portal concede acesso
+// a QUALQUER parte ou signatário com `account_id` no negócio
+// (FindByPartyAccountID), então a conta é o que faltava para essas pessoas.
+//
+// Nunca derruba a mutação do negócio: falha do serviço de identidade vira
+// advertência no log e o convite manual ("Convidar para o portal") continua
+// disponível como reparo.
+func (s *DealService) ProvisionPortalAccounts(ctx context.Context, d *deal.Deal) bool {
+	if s == nil || d == nil {
+		return false
+	}
+
+	// Quem já tem conta em um registro e não no outro é a mesma pessoa: replica
+	// o account_id conhecido antes de pedir qualquer coisa ao toca-auth.
+	known := map[string]string{}
+	for _, p := range d.Parties {
+		if id := strings.TrimSpace(p.AccountID); id != "" {
+			known[strings.ToLower(strings.TrimSpace(p.Email))] = id
+		}
+	}
+	for _, sgn := range d.Signers {
+		if id := strings.TrimSpace(sgn.AccountID); id != "" {
+			known[strings.ToLower(strings.TrimSpace(sgn.Email))] = id
+		}
+	}
+	changed := false
+	for email, accountID := range known {
+		if assignPortalAccount(d, email, accountID) {
+			changed = true
+		}
+	}
+
+	for _, contact := range PortalContactsWithoutAccount(d) {
+		accountID, err := s.ensureClientAccount(ctx, d.TenantID, contact.Email, contact.Name, contact.Phone)
+		if err != nil {
+			log.Printf("WARN: failed to provision portal account for deal=%s email=%s: %v", d.ID, contact.Email, err)
+			continue
+		}
+		if assignPortalAccount(d, contact.Email, accountID) {
+			changed = true
+		}
+	}
+	return changed
+}
+
+// provisionPortalAccounts aplica ProvisionPortalAccounts e persiste o negócio
+// quando algo mudou. É o que roda nas mutações que introduzem e-mail no
+// agregado (criação, nova parte, novo signatário, edição de contato).
+func (s *DealService) provisionPortalAccounts(ctx context.Context, d *deal.Deal) {
+	if s == nil || s.repo == nil || d == nil {
+		return
+	}
+	if !s.ProvisionPortalAccounts(ctx, d) {
 		return
 	}
 	if err := s.repo.Update(ctx, d); err != nil {
@@ -141,8 +232,8 @@ func (s *DealService) provisionCustomerPortalAccounts(ctx context.Context, d *de
 
 // InviteSigner garante a conta de portal de um signatário e publica o convite —
 // é o caminho manual ("Convidar para o portal"). A criação do negócio já
-// provisiona os clientes sozinha (provisionCustomerPortalAccounts); este
-// caminho continua valendo para convidar outras partes depois.
+// provisiona as partes sozinha (provisionPortalAccounts); este caminho
+// continua valendo para convidar alguém depois.
 func (s *DealService) InviteSigner(ctx context.Context, tenantID, dealID, brokerID, signerID string) error {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {

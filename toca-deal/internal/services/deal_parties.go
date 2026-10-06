@@ -121,6 +121,10 @@ func (s *DealService) AddSigner(ctx context.Context, tenantID, dealID, brokerID,
 		val := *isRequired
 		d.Signers[len(d.Signers)-1].IsRequired = &val
 	}
+	// Signatário cadastrado aqui também é gente do negócio: sem conta de portal
+	// ele pediria o código e não receberia nada (o toca-auth só envia para
+	// contato que já é cliente). O account_id entra no mesmo Update abaixo.
+	s.ProvisionPortalAccounts(ctx, d)
 	d.AddHistory(d.Status, userID, "Signer added: "+name)
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
@@ -169,6 +173,9 @@ func (s *DealService) UpdateSigner(ctx context.Context, tenantID, dealID, broker
 	}
 	d.UpdatedAt = time.Now()
 
+	// E-mail novo/alterado é contato novo no portal: garantir a conta aqui
+	// evita o mesmo beco sem saída do OTP descartado em silêncio.
+	s.ProvisionPortalAccounts(ctx, d)
 	d.AddHistory(d.Status, userID, "Signer updated")
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
@@ -256,6 +263,9 @@ func (s *DealService) AddParty(ctx context.Context, tenantID, dealID, brokerID s
 			}
 		}
 	}
+	// A parte pode ter entrado depois da criação (ou ganhado e-mail agora):
+	// provisiona antes do Update para o account_id viajar no mesmo write.
+	s.ProvisionPortalAccounts(ctx, d)
 	d.SyncLegacyIDsFromParties()
 	d.AddHistory(d.Status, userID, "Party added")
 	if err := s.repo.Update(ctx, d); err != nil {
@@ -397,6 +407,9 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 		}
 	}
 
+	// `identity.Email` pode ter acabado de chegar: sem conta de portal o
+	// titular pede o código e o toca-auth descarta o pedido em silêncio.
+	s.ProvisionPortalAccounts(ctx, d)
 	d.SyncLegacyIDsFromParties()
 	d.AddHistory(d.Status, userID, "Party updated")
 	if err := s.repo.Update(ctx, d); err != nil {
