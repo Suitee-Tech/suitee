@@ -1473,5 +1473,10 @@
   "1471": "TestPartnershipSnapshotIsPersistedButNotExposedInDealJSON",
   "1472": "FakeNotification",
   "1473": "FakeNotification",
-  "1474": "leaflet"
+  "1474": "leaflet",
+  "1475": "hasTenantWideScope",
+  "1476": "NewPercentage",
+  "1477": ".Activate",
+  "1478": "CreateInvoiceRequest",
+  "1479": "TestNormalizePaging"
 }

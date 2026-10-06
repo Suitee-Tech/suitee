@@ -6850,8 +6850,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/EsteiraDealModal.tsx": {
-    "mtime": 1791309969.7594573,
-    "ast_hash": "a50e731eb596389715bd4ff7124702da",
+    "mtime": 1791310894.8932946,
+    "ast_hash": "d3a720b3ce104b85cfec760688d1d69d",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/PartiesPanel.tsx": {
@@ -17602,6 +17602,11 @@
   "toka/src/shared/components/PropertyPicker.test.tsx": {
     "mtime": 1791310015.897629,
     "ast_hash": "3722902a345b3b6889b9a33a7047dbaf",
+    "semantic_hash": ""
+  },
+  "toka/src/features/esteira/components/EsteiraDealModal.propertyCta.test.tsx": {
+    "mtime": 1791310921.5489058,
+    "ast_hash": "903c476885c88558fc98826e7f343ade",
     "semantic_hash": ""
   }
 }
