@@ -1275,16 +1275,6 @@ export function LeadDetails() {
                 </div>
               )}
 
-              <LeadAppointmentPanel
-                open={appointmentPanel.open}
-                lead={{
-                  id: lead.id,
-                  name: lead.name,
-                  propertyId: lead.property || null,
-                }}
-                appointment={appointmentPanel.appointment}
-                onClose={() => setAppointmentPanel({ open: false, appointment: null })}
-              />
             </div>
           )}
 
@@ -1491,6 +1481,16 @@ export function LeadDetails() {
       {isClientDrawerOpen && id && (
         <ClientContextDrawer open={isClientDrawerOpen} onClose={() => setIsClientDrawerOpen(false)} clientId={lead?.accountId || id} />
       )}
+
+      {/* O painel vive no nível da página: o botão "Agendar" do cabeçalho abre a
+          agenda mesmo com o operador na aba Informações (montado dentro da aba,
+          o clique não tinha o que abrir). */}
+      <LeadAppointmentPanel
+        open={appointmentPanel.open}
+        lead={{ id: lead.id, name: lead.name, propertyId: lead.property || null }}
+        appointment={appointmentPanel.appointment}
+        onClose={() => setAppointmentPanel({ open: false, appointment: null })}
+      />
     </div>
   );
 }
