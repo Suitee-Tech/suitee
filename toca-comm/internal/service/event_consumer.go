@@ -9,6 +9,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"github.com/oginoino/toca/toca-comm/internal/domain/notification"
 	"github.com/oginoino/toca/toca-comm/internal/repository"
@@ -568,14 +569,14 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		for _, accountID := range payload.CustomerAccountIDs {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "proposal_id": payload.ProposalID}
 			dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "proposal_sent")
-			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Nova Proposta", fmt.Sprintf("Nova proposta enviada no valor de R$ %.2f", payload.Value), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Nova Proposta", proposalSentInAppBody(payload.Value), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
 
 			// Braço de e-mail (beta): proposta nova é um marco de negociação.
 			if c.emailNotifier != nil {
 				c.notifyClientEmail(ctx, evt.EventID(), payload.TenantID, accountID,
 					CategoryProposals,
-					"Nova proposta no seu negócio",
-					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Uma nova proposta foi enviada no valor de <strong>R$ %.2f</strong>.</p>", payload.Value),
+					proposalSentSubject(),
+					proposalSentClientBody(payload.Value),
 					"Ver proposta",
 					fmt.Sprintf("/portal/deals/%s", payload.DealID),
 					false)
@@ -589,8 +590,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				}
 				c.notifyEmailDirect(ctx, evt.EventID(), payload.TenantID, email,
 					CategoryProposals,
-					"Nova proposta no seu negócio",
-					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Uma nova proposta foi enviada no valor de <strong>R$ %.2f</strong>.</p>", payload.Value),
+					proposalSentSubject(),
+					proposalSentClientBody(payload.Value),
 					"Ver proposta",
 					fmt.Sprintf("/portal/deals/%s", payload.DealID),
 					false)
@@ -640,7 +641,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		notifBody := fmt.Sprintf("Cliente %s", actionLabel)
 		if payload.DealValue != nil && *payload.DealValue > 0 {
-			notifBody = fmt.Sprintf("Cliente %s (valor do negócio: R$ %.2f)", actionLabel, *payload.DealValue)
+			notifBody = fmt.Sprintf("Cliente %s (valor do negócio: %s)", actionLabel, money.BRL(*payload.DealValue))
 		}
 
 		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
@@ -1862,11 +1863,11 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "rental_id": payload.RentalID, "charge_id": payload.ChargeID, "amount": payload.Amount, "days_overdue": payload.DaysOverdue}
 		if payload.TenantLeadID != "" {
 			dedupID := events.DeriveNotificationID(evt.EventID(), payload.TenantLeadID, "rental_charge_overdue_tenant", payload.ChargeID)
-			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.TenantLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Cobrança em atraso", fmt.Sprintf("R$ %.2f vencida há %d dia(s).", payload.Amount, payload.DaysOverdue), fmt.Sprintf("/portal/locacao/%s", payload.RentalID), data)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.TenantLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Cobrança em atraso", fmt.Sprintf("%s vencida há %d dia(s).", money.BRL(payload.Amount), payload.DaysOverdue), fmt.Sprintf("/portal/locacao/%s", payload.RentalID), data)
 		}
 		if payload.OwnerLeadID != "" {
 			dedupID := events.DeriveNotificationID(evt.EventID(), payload.OwnerLeadID, "rental_charge_overdue_owner", payload.ChargeID)
-			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityNormal, "Inquilino em atraso", fmt.Sprintf("Cobrança de R$ %.2f está atrasada há %d dia(s).", payload.Amount, payload.DaysOverdue), fmt.Sprintf("/portal/imoveis/%s", payload.RentalID), data)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityNormal, "Inquilino em atraso", fmt.Sprintf("Cobrança de %s está atrasada há %d dia(s).", money.BRL(payload.Amount), payload.DaysOverdue), fmt.Sprintf("/portal/imoveis/%s", payload.RentalID), data)
 		}
 		return nil
 	})

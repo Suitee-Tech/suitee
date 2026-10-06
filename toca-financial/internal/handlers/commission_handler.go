@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
@@ -523,8 +524,8 @@ func (h *CommissionHandler) AddDeduction(c *gin.Context) {
 				},
 			})
 			response.Error(c, http.StatusForbidden, fmt.Sprintf(
-				"dedução de %.2f excede o limiar de %.2f e exige a permissão %s",
-				req.Amount, threshold, AdjustmentApprovalPermission))
+				"dedução de %s excede o limiar de %s e exige a permissão %s",
+				money.BRL(req.Amount), money.BRL(threshold), AdjustmentApprovalPermission))
 			return
 		}
 		approved = true
