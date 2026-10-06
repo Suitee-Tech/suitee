@@ -6,7 +6,8 @@ import { Button } from "../../ui/button";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useCalendarContext } from "../../context/CalendarContext";
 import { useAgentsContext } from "../../context/AgentsContext";
-import type { Appointment, AppointmentStatus, AppointmentType } from "../../data";
+import { EventForm } from "./EventForm";
+import type { Appointment, AppointmentStatus, AppointmentType, Lead, Property } from "../../data";
 import {
   EMPTY_APPOINTMENT_FORM,
   appointmentFormFrom,
@@ -46,6 +47,8 @@ export function LeadAppointmentPanel({
   open,
   lead,
   appointment,
+  properties,
+  leads,
   onClose,
   onSaved,
 }: {
@@ -53,6 +56,9 @@ export function LeadAppointmentPanel({
   lead: LeadAppointmentLead;
   /** Compromisso em edição; ausente = novo compromisso para este lead. */
   appointment?: Appointment | null;
+  /** Listas do contexto usadas pelo formulário da agenda (imóveis e leads). */
+  properties: Property[];
+  leads: Lead[];
   onClose: () => void;
   onSaved?: (appointment: Appointment) => void;
 }) {
@@ -81,11 +87,15 @@ export function LeadAppointmentPanel({
   }, [defaultValue, editing, open]);
 
   // Título sugerido acompanha o tipo enquanto o operador não editar o campo.
-  const updateField = (field: keyof AppointmentFormValues, value: AppointmentFormValues[keyof AppointmentFormValues]) => {
+  const updateField = (field: string, value: any) => {
     setForm((prev) => {
-      const next = { ...prev, [field]: value };
+      const next = { ...prev, [field]: value } as AppointmentFormValues;
       if (field === "type" && !editing) {
         next.title = suggestedAppointmentTitle(value as AppointmentType, lead.name);
+      }
+      if (field === "leadId" && !value) {
+        // O painel é do lead: escolher outro cliente é permitido, esvaziar não.
+        next.leadId = lead.id;
       }
       return next;
     });
@@ -171,130 +181,11 @@ export function LeadAppointmentPanel({
           </div>
         )}
       >
-        <div className="flex-1 overflow-y-auto min-h-0 px-6 py-5 space-y-4">
-          <div>
-            <label className={labelClass} htmlFor="lead-apt-title">
-              Título *
-            </label>
-            <input
-              id="lead-apt-title"
-              className={inputClass}
-              value={form.title}
-              onChange={(event) => updateField("title", event.target.value)}
-              placeholder="Ex: Visita — Maria Souza"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className={labelClass} htmlFor="lead-apt-type">
-                Tipo
-              </label>
-              <select
-                id="lead-apt-type"
-                className={inputClass}
-                value={form.type}
-                onChange={(event) => updateField("type", event.target.value as AppointmentType)}
-              >
-                {APPOINTMENT_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className={labelClass} htmlFor="lead-apt-agent">
-                Corretor
-              </label>
-              <select
-                id="lead-apt-agent"
-                className={inputClass}
-                value={form.agentId}
-                onChange={(event) => updateField("agentId", event.target.value)}
-              >
-                <option value="">Sem responsável</option>
-                {agents.map((agent) => (
-                  <option key={agent.id} value={agent.id}>
-                    {agent.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className={labelClass} htmlFor="lead-apt-date">
-                Data *
-              </label>
-              <input
-                id="lead-apt-date"
-                type="date"
-                className={inputClass}
-                value={form.date}
-                onChange={(event) => updateField("date", event.target.value)}
-              />
-            </div>
-            <div>
-              <label className={labelClass} htmlFor="lead-apt-time">
-                Hora *
-              </label>
-              <input
-                id="lead-apt-time"
-                type="time"
-                className={inputClass}
-                value={form.time}
-                onChange={(event) => updateField("time", event.target.value)}
-              />
-            </div>
-            <div>
-              <label className={labelClass} htmlFor="lead-apt-end">
-                Até
-              </label>
-              <input
-                id="lead-apt-end"
-                type="time"
-                className={inputClass}
-                value={form.endTime}
-                onChange={(event) => updateField("endTime", event.target.value)}
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className={labelClass} htmlFor="lead-apt-location">
-              Local
-            </label>
-            <input
-              id="lead-apt-location"
-              className={inputClass}
-              value={form.location}
-              onChange={(event) => updateField("location", event.target.value)}
-              placeholder="Ex: Rua das Flores, 100 — ou vídeo-chamada"
-            />
-          </div>
-
-          <div>
-            <label className={labelClass} htmlFor="lead-apt-notes">
-              Anotações
-            </label>
-            <textarea
-              id="lead-apt-notes"
-              rows={3}
-              className={`${inputClass} resize-none`}
-              value={form.notes}
-              onChange={(event) => updateField("notes", event.target.value)}
-              placeholder="O que combinar com o cliente nesta conversa"
-            />
-          </div>
-
-          {editing && (
-            <p className="text-xs text-muted-foreground">
-              Status atual: <strong className="text-foreground">{editing.status}</strong>
-              {editing.date ? ` · ${editing.date} ${editing.time}` : ""}
-            </p>
-          )}
+        {/* Corpo rolável com o MESMO formulário da agenda completa: campos,
+            combos de cliente/imóvel/negócio, tipos, status, prioridade e
+            validação. Quem agenda pelo lead não vê uma versão reduzida. */}
+        <div className="flex-1 overflow-y-auto min-h-0 px-6 py-5">
+          <EventForm form={form} updateField={updateField} agents={agents} properties={properties} leads={leads} />
         </div>
 
         <div className="px-6 py-4 border-t border-border flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
