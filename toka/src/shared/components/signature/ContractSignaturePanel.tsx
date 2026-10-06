@@ -33,6 +33,7 @@ import {
   waitingTurnLabel,
 } from "./signingProgress";
 import { Button } from "../../ui/button";
+import { signedContractFilename, useSignedContractDocument } from "./useSignedContractDocument";
 
 /**
  * Painel de assinatura do contrato.
@@ -151,9 +152,12 @@ export function ContractSignaturePanel({
     ? activeEnvelope.status === "FINISHED"
     : contract.status === ContractStatus.SIGNED;
 
-  const signedDocumentUrl = assinaturaConcluida
-    ? (activeEnvelope?.signed_document_url || contract.signed_document_url)
-    : undefined;
+  // A URL do PDF assinado NÃO vem do contrato/envelope: aquele campo guarda um
+  // link pré-assinado com validade de ~5 minutos, e reusá-lo depois devolve o
+  // XML de "Request has expired" do storage. O que decide se o documento existe
+  // é o estado da assinatura; o link é pedido na hora do clique.
+  const signedDocumentUrl = assinaturaConcluida ? "fresh" : undefined;
+  const signedDocument = useSignedContractDocument(signedDocumentUrl ? contract.id : null);
 
   // Um contrato já assinado pode não ter o registro do envelope acessível pela
   // API (o envelope terminou antes, ou o registro não é devolvido). Nesses casos
@@ -274,9 +278,16 @@ export function ContractSignaturePanel({
         {signedDocumentUrl && (
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-ok/30 bg-status-ok-soft p-3 text-sm">
             <span className="font-medium text-status-ok">Documento assinado disponível.</span>
-            <a href={signedDocumentUrl} target="_blank" rel="noreferrer" className="font-medium text-status-ok underline">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-auto p-0 font-medium text-status-ok underline hover:bg-transparent"
+              loading={signedDocument.busy === "download"}
+              onClick={() => void signedDocument.download(signedContractFilename(contract))}
+            >
               Baixar PDF assinado
-            </a>
+            </Button>
           </div>
         )}
 

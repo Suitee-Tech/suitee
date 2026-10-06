@@ -10,6 +10,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
 
@@ -161,8 +162,8 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 			d.Value = acceptedProposal.Value
 
 			d.AddHistory(d.Status, email, fmt.Sprintf(
-				"Deal value updated to R$ %.2f upon full proposal acceptance (proposal=%s)",
-				acceptedProposal.Value, proposalID))
+				"Deal value updated to %s upon full proposal acceptance (proposal=%s)",
+				money.BRL(acceptedProposal.Value), proposalID))
 
 			audit.Record(ctx, audit.Entry{
 				Action:     "deal.value_updated",
@@ -453,8 +454,8 @@ func (s *DealService) AcceptCounterOffer(ctx context.Context, tenantID, dealID, 
 		d.Value = *beforeCounterValue
 	}
 
-	d.AddHistory(d.Status, actorID, fmt.Sprintf("Counter-offer accepted (proposal=%s, new value=%.2f)",
-		proposalID, d.Value))
+	d.AddHistory(d.Status, actorID, fmt.Sprintf("Counter-offer accepted (proposal=%s, new value=%s)",
+		proposalID, money.BRL(d.Value)))
 
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err

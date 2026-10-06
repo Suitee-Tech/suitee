@@ -16,10 +16,11 @@ func TestRecommendationCopy(t *testing.T) {
 	if got := recommendationPriceLine(0, 0); !strings.Contains(got, "sob consulta") {
 		t.Errorf("price without values: %q", got)
 	}
-	if got := recommendationPriceLine(350000, 0); !strings.Contains(got, "350000.00") {
+	// Preço em real brasileiro: o e-mail mostra o mesmo valor do anúncio.
+	if got := recommendationPriceLine(350000, 0); !strings.Contains(got, "R$ 350.000,00") {
 		t.Errorf("sale price: %q", got)
 	}
-	if got := recommendationPriceLine(350000, 1800); !strings.Contains(got, "Aluguel") || !strings.Contains(got, "1800.00") {
+	if got := recommendationPriceLine(350000, 1800); !strings.Contains(got, "Aluguel") || !strings.Contains(got, "R$ 1.800,00") {
 		t.Errorf("rent wins: %q", got)
 	}
 
@@ -31,7 +32,7 @@ func TestRecommendationCopy(t *testing.T) {
 	}
 
 	body := recommendationClientBody("Apto Centro", "Centro", "São Paulo", "SP", 350000, 0)
-	for _, want := range []string{"Apto Centro", "Centro · São Paulo · SP", "350000.00"} {
+	for _, want := range []string{"Apto Centro", "Centro · São Paulo · SP", "R$ 350.000,00"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body missing %q: %s", want, body)
 		}

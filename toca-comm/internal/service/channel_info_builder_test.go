@@ -49,7 +49,9 @@ func TestBuildChannelInfo_CompletePayload(t *testing.T) {
 	if neg.Items[1].Label != "Tipo" || neg.Items[1].Value != "Venda" {
 		t.Errorf("deal type item: %s=%s (expected Venda for SALE)", neg.Items[1].Label, neg.Items[1].Value)
 	}
-	if neg.Items[2].Label != "Valor" || neg.Items[2].Value != "R$ 350000.00" {
+	// Valor do negócio no padrão brasileiro: o painel de contexto do chat mostra
+	// o mesmo texto do e-mail e do painel ("R$ 350.000,00").
+	if neg.Items[2].Label != "Valor" || neg.Items[2].Value != "R$ 350.000,00" {
 		t.Errorf("deal value item: %s=%s", neg.Items[2].Label, neg.Items[2].Value)
 	}
 
