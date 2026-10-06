@@ -1,6 +1,10 @@
 package service
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/oginoino/toca/pkg/money"
+)
 
 // Copy dos e-mails transacionais de recomendação do corretor
 // (beta F3 — "Sugestão do seu corretor").
@@ -29,10 +33,10 @@ func recommendationInAppContent(title, neighborhood, city string) string {
 // dois existem; "sob consulta" quando nenhum.
 func recommendationPriceLine(salePrice, rentPrice float64) string {
 	if rentPrice > 0 {
-		return fmt.Sprintf("Aluguel: <strong>R$ %.2f</strong>", rentPrice)
+		return fmt.Sprintf("Aluguel: <strong>%s</strong>", money.BRL(rentPrice))
 	}
 	if salePrice > 0 {
-		return fmt.Sprintf("Valor: <strong>R$ %.2f</strong>", salePrice)
+		return fmt.Sprintf("Valor: <strong>%s</strong>", money.BRL(salePrice))
 	}
 	return "Valor: sob consulta"
 }

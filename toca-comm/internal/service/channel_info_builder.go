@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 
+	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 )
 
@@ -63,7 +64,7 @@ func BuildChannelInfo(p DealPayload) (*message.ChannelInfo, error) {
 	}
 	if p.DealValue > 0 {
 		dealItems = append(dealItems, message.ChannelInfoItem{
-			Label: "Valor", Value: fmt.Sprintf("R$ %.2f", p.DealValue),
+			Label: "Valor", Value: money.BRL(p.DealValue),
 		})
 	}
 	sections = append(sections, message.ChannelInfoSection{
