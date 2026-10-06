@@ -38,10 +38,12 @@ const PortalRentalDetailsPage = withSuspense(lazy(() => import("./pages/PortalRe
 const PortalImoveisPage = withSuspense(lazy(() => import("./pages/PortalImoveis").then((m) => ({ default: m.PortalImoveis }))));
 const PortalImovelDetailPage = withSuspense(lazy(() => import("./pages/PortalImovelDetail").then((m) => ({ default: m.PortalImovelDetail }))));
 const PrivacyPagePage = withSuspense(lazy(() => import("./pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage }))));
+const TermsPagePage = withSuspense(lazy(() => import("./pages/TermsPage").then((m) => ({ default: m.TermsPage }))));
 
 export function getPortalRouteObjects(): RouteObject[] {
   return [
     { path: "/portal/privacy", Component: PrivacyPagePage },
+    { path: "/portal/terms", Component: TermsPagePage },
     {
       Component: PortalRoot,
       errorElement: routeError,

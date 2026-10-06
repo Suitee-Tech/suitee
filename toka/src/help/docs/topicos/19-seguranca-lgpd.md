@@ -18,8 +18,12 @@ LGPD.
 
 - **Titular (portal)**: card **Privacidade — Lei Geral de Proteção de Dados**
   em `/portal/perfil`, com o botão **Baixar meus dados (JSON)**.
-- **Operador**: pedidos chegam por e-mail (`lgpd@suitee.com.br`) ou como
-  chamados; a trilha fica em **Administração → Audit Trail**.
+- **Titular**: use as ferramentas do perfil ou o canal de privacidade
+  informado na Política de Privacidade. Para dados inseridos por uma
+  imobiliária, a imobiliária também é um canal de atendimento.
+- **Operação**: registre o pedido, confirme a identidade e encaminhe ao
+  responsável pelo tratamento. Consulte **Administração → Audit Trail** quando
+  houver registro disponível.
 
 ## Consentimento de marketing
 
@@ -31,32 +35,36 @@ LGPD.
 ## Exportação de dados do titular
 
 1. O titular abre `/portal/perfil` e clica em **Baixar meus dados (JSON)**.
-2. O arquivo é gerado na hora, com os dados pessoais e o histórico que a
-   plataforma mantém sobre ele.
-3. Se o pedido chegar por e-mail ou chamado, o operador orienta o titular a
-   usar esse botão ou gera o relatório equivalente e envia no prazo.
+2. O arquivo inclui dados de conta e preferências, além de referências para
+   dados mantidos em outros serviços. Não presuma que seja uma exportação
+   integral de todos os sistemas.
+3. Se o titular pedir dados adicionais, localize os sistemas e encaminhe a
+   solicitação aos controladores responsáveis dentro do prazo legal.
 
 ## Passo a passo: atender um pedido de exclusão
 
-1. Receba o pedido por canal validado: formulário do portal ou e-mail
-   `lgpd@suitee.com.br`.
+1. Receba o pedido pelo Portal, canal de privacidade informado na Política ou
+   chamado que permita contato com o titular.
 2. Confirme a identidade do titular antes de qualquer ação.
 3. Valide com o responsável legal se o pedido se enquadra no direito de
    eliminação — em contratos vigentes, parte dos dados pode ter que
    permanecer.
-4. Execute a exclusão (anonimização) dos dados pessoais do titular na
-   plataforma.
-5. Verifique que os dados pessoais foram removidos nas áreas afetadas
-   (conta, CRM e comunicação).
-6. Responda ao titular confirmando a ação.
+4. Avalie a base legal, retenções necessárias e os domínios alcançados antes
+   de executar a anonimização ou outra medida cabível.
+5. Confira o resultado por serviço. Se houver falha parcial, registre-a e
+   conclua o atendimento com o responsável técnico.
+6. Responda ao titular com o que foi atendido e o que permaneceu, com a
+   justificativa aplicável.
 
 ## Prazos e trilha de auditoria
 
-- **Prazo**: confirme a ação ao titular em até **15 dias úteis**.
-- **Trilha**: cada pedido gera registros no Audit Trail — recebimento e
-  conclusão — com número do chamado e data, para auditoria.
-- **O que permanece**: contratos assinados e registros fiscais são retidos por
-  obrigação legal (mínimo de 5 anos), com os dados pessoais anonimizados.
+- **Prazo**: use os prazos legais aplicáveis ao direito solicitado. A declaração
+  completa de acesso observa o prazo do art. 19, § 2º, da LGPD.
+- **Trilha**: registre o recebimento, a análise, as ações por serviço e a
+  resposta ao titular conforme os mecanismos de auditoria disponíveis.
+- **O que permanece**: preserve somente os dados necessários quando houver
+  obrigação legal, exercício regular de direitos ou outra base aplicável; não
+  prometa anonimização ou eliminação imediata em todos os serviços.
 
 ## Dicas
 
