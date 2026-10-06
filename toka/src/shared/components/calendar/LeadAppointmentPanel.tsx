@@ -185,7 +185,7 @@ export function LeadAppointmentPanel({
             combos de cliente/imóvel/negócio, tipos, status, prioridade e
             validação. Quem agenda pelo lead não vê uma versão reduzida. */}
         <div className="flex-1 overflow-y-auto min-h-0 px-6 py-5">
-          <EventForm form={form} updateField={updateField} agents={agents} properties={properties} leads={leads} />
+          <EventForm form={form} updateField={updateField} agents={agents} properties={properties} leads={leads} editing={editing} />
         </div>
 
         <div className="px-6 py-4 border-t border-border flex flex-wrap items-center justify-between gap-2 flex-shrink-0">
