@@ -6425,8 +6425,8 @@
     "semantic_hash": "12513d1b5484d122952a5532407ecbae"
   },
   "toka/src/apps/admin/Layout.tsx": {
-    "mtime": 1791245394.6155918,
-    "ast_hash": "447b59a6bc4cf69e48451e3f9b35c0cf",
+    "mtime": 1791259340.6322198,
+    "ast_hash": "aa39ece115d7271a176f20733f8c34ab",
     "semantic_hash": ""
   },
   "toka/src/apps/admin/LeadDetails.tsx": {
@@ -8150,8 +8150,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.tsx": {
-    "mtime": 1791246990.836773,
-    "ast_hash": "d62b2f181bb278d4f6c2ab32fc1c5e54",
+    "mtime": 1791259346.8832207,
+    "ast_hash": "4b7759c9facbd6080abfdbeee6ed2778",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/Can.tsx": {
@@ -17005,8 +17005,8 @@
     "semantic_hash": ""
   },
   "docs/features/admin/subscription-abacate-beta.md": {
-    "mtime": 1791257760.8114262,
-    "ast_hash": "b593368d70461feeb353e36904cec8f9",
+    "mtime": 1791259472.2228022,
+    "ast_hash": "6fdf4c46bbb7d618750bddfe14f55ff2",
     "semantic_hash": ""
   },
   "toca-financial/internal/providers/abacate_subscription_test.go": {
@@ -17472,6 +17472,21 @@
   "graphify-out/memory/query_20261006_033523_crie_um_markdown_sobre_os_planos_e_o_que_abrange_v.md": {
     "mtime": 1791257723.8816953,
     "ast_hash": "905dc577c4aeece948445a1755cc6318",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/subscription/SidebarPlanIndicator.test.tsx": {
+    "mtime": 1791259455.7182097,
+    "ast_hash": "aaa9af877cd744cd6ab25e699b86b669",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/subscription/SidebarPlanIndicator.tsx": {
+    "mtime": 1791259512.7028384,
+    "ast_hash": "05a03df5b3aa2ba6ff75a1ad1324e7b1",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/subscription.ts": {
+    "mtime": 1791259315.0831697,
+    "ast_hash": "989b3d6e9325d3800707e48c78ad4c3a",
     "semantic_hash": ""
   }
 }
