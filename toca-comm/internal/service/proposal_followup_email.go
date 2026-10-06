@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/money"
 )
 
 // proposalFollowUpGroupID é a chave de idempotência LÓGICA do lembrete:
@@ -45,7 +46,7 @@ func proposalFollowUpWhere(awaitingFor string, value float64, counterValue *floa
 	if amount <= 0 {
 		return fmt.Sprintf("há %d dia(s)", daysPending)
 	}
-	return fmt.Sprintf("%s R$ %.2f há %d dia(s)", noun, amount, daysPending)
+	return fmt.Sprintf("%s %s há %d dia(s)", noun, money.BRL(amount), daysPending)
 }
 
 func proposalFollowUpClientSubject(daysPending int) string {

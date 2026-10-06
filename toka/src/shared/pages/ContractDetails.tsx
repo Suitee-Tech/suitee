@@ -52,6 +52,10 @@ import { normalizeChargeStatus } from "../utils/charge";
 import { buildContractPlanRows, summarizeContractPlan, type ContractPlanRow } from "../lib/finance/contractPlan";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import {
+  signedContractFilename,
+  useSignedContractDocument,
+} from "../components/signature/useSignedContractDocument";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { useFocusMode } from "../context/FocusModeContext";
@@ -70,6 +74,9 @@ export function ContractDetails() {
   const canUseSignature = hasFeature("electronic_signature");
 
   const [contract, setContract] = useState<Contract | null>(null);
+  // O PDF assinado é sempre pedido na hora do clique: o campo
+  // `signed_document_url` guarda um link pré-assinado que expira em minutos.
+  const signedDocument = useSignedContractDocument(contract?.id);
   const [deal, setDeal] = useState<any>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [charges, setCharges] = useState<Charge[]>([]);
@@ -616,16 +623,17 @@ export function ContractDetails() {
                         (regeneração, tentativa encerrada) e oferecer o download num
                         envelope em andamento contradiz o status exibido ao lado.
                       */}
-                      {envelope.status === "FINISHED" &&
-                      (envelope.signed_document_url || contract.signed_document_url) ? (
-                        <a
-                          href={envelope.signed_document_url || contract.signed_document_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-primary-700 underline"
+                      {envelope.status === "FINISHED" ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-auto p-0 text-primary-700 underline hover:bg-transparent"
+                          loading={signedDocument.busy === "download"}
+                          onClick={() => void signedDocument.download(signedContractFilename(contract))}
                         >
                           Baixar PDF assinado
-                        </a>
+                        </Button>
                       ) : null}
                     </div>
                   )}

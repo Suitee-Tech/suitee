@@ -6,7 +6,6 @@ import {
   Users,
   Handshake,
   LogOut,
-  Crown,
   PanelLeftClose,
   PanelLeft,
   Focus,
@@ -18,6 +17,7 @@ import { useState, useEffect, useCallback, lazy, Suspense } from "react";
 import { clsx } from "clsx";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "../../shared/ui/tooltip";
 import { Button } from "../../shared/ui/button";
+import { SuiteeIntelligenceMark } from "../../shared/components/ai/SuiteeIntelligenceMark";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../shared/ui/dialog";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "../../shared/ui/command";
 import { CompanyLogo } from "../../shared/components/CompanyLogo";
@@ -346,44 +346,24 @@ export function Layout() {
                     onClick={handleAIToggle}
                     disabled={isScanning}
                     className={clsx(
-                      "relative p-2.5 rounded-full transition-all duration-500 flex items-center justify-center overflow-visible group",
-                      isAIPanelOpen || isScanning ? "text-primary scale-105" : "text-muted-foreground hover:text-primary",
+                      // `p-1.5` + marca de 28px mantém o botão nos MESMOS 40px de
+                      // altura dos ícones vizinhos: a marca fica mais rica sem
+                      // mexer no ritmo da barra.
+                      "relative p-1.5 rounded-full transition-all duration-500 flex items-center justify-center group",
+                      isAIPanelOpen || isScanning ? "text-primary" : "text-muted-foreground hover:text-primary",
                       !isAIPanelOpen && !isScanning && "hover:animate-living-glow",
                       isScanning && "animate-ai-pulse",
                     )}
                   >
-                    <div
-                      className={clsx(
-                        "absolute inset-0 rounded-full border border-primary/30 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
-                        isAIPanelOpen || isScanning
-                          ? "scale-100 opacity-100"
-                          : "scale-50 opacity-0 group-hover:scale-100 group-hover:opacity-100",
-                      )}
+                    <SuiteeIntelligenceMark
+                      size="sm"
+                      tone="prominent"
+                      locked={!canUseAIPlan}
+                      live={isAIPanelOpen || isScanning}
+                      pulse={isScanning ? "always" : "hover"}
+                      overlay
+                      shimmer
                     />
-
-                    <div
-                      className={clsx(
-                        "absolute inset-1 rounded-full transition-all duration-500",
-                        isScanning
-                          ? "bg-gradient-to-tr from-primary via-accent to-secondary animate-ai-core blur-[2px]"
-                          : isAIPanelOpen
-                            ? "bg-primary/20 blur-sm"
-                            : "bg-primary/0 group-hover:bg-primary/10 blur-sm",
-                      )}
-                    />
-
-                    {canUseAIPlan ? (
-                      <Sparkles
-                        className={clsx(
-                          "w-5 h-5 relative z-10 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
-                          isScanning
-                            ? "text-primary drop-shadow-[0_0_8px_rgba(var(--primary),0.5)] scale-95"
-                            : isAIPanelOpen
-                              ? "text-primary scale-105"
-                              : "",
-                        )}
-                      />
-                    ) : <Crown className="w-5 h-5 relative z-10 text-primary" />}
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom" sideOffset={8}>

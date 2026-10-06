@@ -3,6 +3,8 @@ package services
 import (
 	"fmt"
 	"strings"
+
+	"github.com/oginoino/toca/pkg/money"
 )
 
 func buildDealCards(deal map[string]any) suiteeCardsBlock {
@@ -32,9 +34,9 @@ func buildDealCards(deal map[string]any) suiteeCardsBlock {
 	}
 	if value > 0 {
 		if sub == "" {
-			sub = fmt.Sprintf("R$ %.0f", value)
+			sub = money.BRLWhole(value)
 		} else {
-			sub = sub + " · " + fmt.Sprintf("R$ %.0f", value)
+			sub = sub + " · " + money.BRLWhole(value)
 		}
 	}
 
