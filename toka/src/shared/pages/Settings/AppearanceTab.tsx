@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../../context/ThemeContext";
 import { Button } from "../../ui/button";
 import { ColorInput } from "../../ui/color-input";
+import { readableTextColor } from "../../utils/hexColor";
 import { settingsService, type AppearanceSettings } from "../../services/settings.service";
 import {
   clearPendingAppearance,
@@ -97,18 +98,6 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
     // já marcada como "alterações não salvas", senão o aviso some na recarga.
     if (pending) onChange();
   }, [onChange]);
-
-  const getContrastYIQ = (hexcolor: string) => {
-    hexcolor = hexcolor.replace("#", "");
-    if (hexcolor.length === 3) {
-      hexcolor = hexcolor.split("").map((c) => c + c).join("");
-    }
-    const r = parseInt(hexcolor.substring(0, 2), 16);
-    const g = parseInt(hexcolor.substring(2, 4), 16);
-    const b = parseInt(hexcolor.substring(4, 6), 16);
-    const yiq = (r * 299 + g * 587 + b * 114) / 1000;
-    return yiq >= 128 ? "dark" : "light";
-  };
 
   const update = <K extends keyof AppearanceSettings>(key: K, value: AppearanceSettings[K]) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
@@ -339,7 +328,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                 className="px-4 py-2 rounded-xl text-sm font-bold"
                 style={{
                   backgroundColor: settings.primaryColor,
-                  color: getContrastYIQ(settings.primaryColor) === "dark" ? "#1E293B" : "#FFFFFF",
+                  color: readableTextColor(settings.primaryColor),
                 }}
               >
                 Botao Primario
@@ -348,7 +337,7 @@ export const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onC
                 className="px-4 py-2 rounded-xl text-sm font-bold"
                 style={{
                   backgroundColor: settings.accentColor,
-                  color: getContrastYIQ(settings.accentColor) === "dark" ? "#1E293B" : "#FFFFFF",
+                  color: readableTextColor(settings.accentColor),
                 }}
               >
                 Botao Acento
