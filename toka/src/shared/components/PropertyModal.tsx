@@ -50,6 +50,9 @@ interface PropertyModalProps {
   isOpen: boolean;
   onClose: () => void;
   property?: Property;
+  /** Chamado com o imóvel recém-criado — quem abriu o cadastro de dentro de outro
+   *  fluxo (ex.: seletor de imóvel do novo negócio) seleciona o resultado. */
+  onCreated?: (property: Property) => void;
 }
 
 type PropertyFormData = Omit<Property, "id">;
@@ -110,7 +113,7 @@ const PROPERTY_TYPES = [
   "Loft",
 ];
 
-export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps) {
+export function PropertyModal({ isOpen, onClose, property, onCreated }: PropertyModalProps) {
   const queryClient = useQueryClient();
   const { addProperty, updateProperty, setProperties } = usePropertiesContext();
   const { leads } = useLeadsContext();
@@ -488,6 +491,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
           }
 
           await queryClient.invalidateQueries({ queryKey: ["properties"] });
+          if (isCurrent()) onCreated?.(created);
           if (!isCurrent()) return;
         }
       }

@@ -22,6 +22,7 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from ".
 import { Popover, PopoverContent, PopoverTrigger } from "../../../shared/ui/popover";
 import { MoneyInput } from "../../../shared/ui/money-input";
 import { PropertyPicker } from "../../../shared/components/PropertyPicker";
+import { PropertyModal } from "../../../shared/components/PropertyModal";
 import { partnershipService, type Partnership } from "../../../shared/services/partnership.service";
 import { getStageMetaByLabel } from "../../../shared/deals/dealStages";
 import { useQueryClient } from "@tanstack/react-query";
@@ -121,6 +122,10 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  const queryClient = useQueryClient();
  const { leads } = useLeadsContext();
  const { properties } = usePropertiesContext();
+ // Sem imóvel cadastrado não há negócio: o seletor abre o MESMO cadastro do
+ // menu Imóveis (em vez de mandar o operador procurar a tela) e o imóvel
+ // recém-criado já entra selecionado.
+ const [isCreatingProperty, setIsCreatingProperty] = useState(false);
  const { deals } = useEsteiraDeals();
 
  // Resolve the pre-selected property id. An explicit `initialPropertyId`
@@ -729,6 +734,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
        placeholder="Selecione um imóvel"
        onChange={(next) => setValue("property", next, { shouldDirty: true, shouldValidate: true })}
        buttonClassName="h-10 bg-background border-input"
+       onCreateNew={() => setIsCreatingProperty(true)}
       />
       {errors.property && <div className="text-xs text-destructive">{errors.property.message}</div>}
      </div>
@@ -835,6 +841,17 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     </div>
    </form>
   </ExpandableSidePanel>
+
+  {/* O cadastro de imóvel abre por cima do painel do negócio: o formulário do
+      negócio (partes, valor, estágio) continua preenchido atrás. */}
+  <PropertyModal
+   isOpen={isCreatingProperty}
+   onClose={() => setIsCreatingProperty(false)}
+   onCreated={(created) => {
+    setValue("property", created.id, { shouldDirty: true, shouldValidate: true });
+    toast.success(`Imóvel "${created.title || created.id}" cadastrado e vinculado ao negócio.`);
+   }}
+  />
 
   <ConfirmDialog
    open={duplicateConfirmOpen}
