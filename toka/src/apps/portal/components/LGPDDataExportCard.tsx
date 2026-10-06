@@ -41,7 +41,7 @@ export function LGPDDataExportCard() {
         <div className="flex-1 min-w-0">
           <p className="text-sm font-bold text-foreground">Privacidade — Lei Geral de Proteção de Dados</p>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Direito de acesso (Art. 9): baixe um arquivo com tudo que a Suitee tem sobre você.
+            Baixe seus dados de cadastro e preferências. O arquivo também indica como acessar informações mantidas por outros serviços.
           </p>
         </div>
       </div>
@@ -64,7 +64,21 @@ export function LGPDDataExportCard() {
           </>
         )}
       </button>
+
+      {/* Os documentos legais também precisam ser alcançáveis de dentro do
+          portal: quem já está logado não vê mais a tela de login, e o modal de
+          aceite só aparece quando há versão nova para aceitar. */}
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <a href="/portal/privacy" className="text-primary-600 hover:text-primary-700 underline">
+          Política de Privacidade
+        </a>
+        <span className="text-muted-foreground" aria-hidden="true">
+          ·
+        </span>
+        <a href="/portal/terms" className="text-primary-600 hover:text-primary-700 underline">
+          Termos de Uso
+        </a>
+      </div>
     </div>
   );
 }
-
