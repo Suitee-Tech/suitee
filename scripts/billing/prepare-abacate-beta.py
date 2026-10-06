@@ -20,7 +20,7 @@ EVENTS = ["subscription.completed", "subscription.renewed", "subscription.trial_
 TRIAL_DAYS = 15
 PLANS = [
     ("starter", "MONTHLY", 49700), ("starter", "ANNUALLY", 477120),
-    ("pro", "MONTHLY", 229700), ("pro", "ANNUALLY", 2205120),
+    ("pro", "MONTHLY", 98700), ("pro", "ANNUALLY", 947520),
 ]
 
 
@@ -138,25 +138,34 @@ def prepare(values, apply=False):
 
 
 def smoke_checkout(values, readiness):
+    """Cria, recupera pelo externalId e encerra um checkout por produto.
+
+    Cada produto do catálogo é exercitado, então uma tabela de preços nova
+    (ex.: Pro R$ 987) é confirmada no provedor, não só o primeiro item da lista.
+    """
     api = API(values)
-    product = readiness["products"][0]
-    external = "suitee-beta-smoke-" + str(uuid.uuid4())
     return_url = values["PUBLIC_FRONTEND_URL"].rstrip("/") + "/assinatura"
-    checkout = api.call("/subscriptions/create", {
-        "items": [{"id": product["id"], "quantity": 1}], "methods": ["CARD"],
-        "externalId": external, "returnUrl": return_url,
-        "completionUrl": return_url + "?payment=returned",
-        "retryPolicy": {"maxRetry": 3, "retryEvery": 1},
-    })
-    try:
-        if not checkout.get("devMode") or checkout.get("amount") != product["amount_cents"] or checkout.get("status") != "PENDING":
-            raise ValueError("Checkout não foi confirmado como sandbox pendente")
-        recovered = api.call("/subscriptions/checkouts/get?externalId=" + urllib.parse.quote(external))
-        if recovered.get("id") != checkout.get("id"):
-            raise ValueError("Não foi possível recuperar o mesmo checkout")
-    finally:
-        api.call("/subscriptions/checkouts/delete?id=" + urllib.parse.quote(checkout["id"]), {})
-    return {"created": True, "recovered_by_external_id": True, "deleted": True, "payment_performed": False}
+    checked = []
+    for product in readiness["products"]:
+        label = f"{product['tier']} {product['cycle']} {product['amount_cents']}"
+        external = "suitee-beta-smoke-" + str(uuid.uuid4())
+        checkout = api.call("/subscriptions/create", {
+            "items": [{"id": product["id"], "quantity": 1}], "methods": ["CARD"],
+            "externalId": external, "returnUrl": return_url,
+            "completionUrl": return_url + "?payment=returned",
+            "retryPolicy": {"maxRetry": 3, "retryEvery": 1},
+        })
+        try:
+            if not checkout.get("devMode") or checkout.get("amount") != product["amount_cents"] or checkout.get("status") != "PENDING":
+                raise ValueError(f"Checkout não foi confirmado como sandbox pendente: {label}")
+            recovered = api.call("/subscriptions/checkouts/get?externalId=" + urllib.parse.quote(external))
+            if recovered.get("id") != checkout.get("id"):
+                raise ValueError(f"Não foi possível recuperar o mesmo checkout: {label}")
+        finally:
+            api.call("/subscriptions/checkouts/delete?id=" + urllib.parse.quote(checkout["id"]), {})
+        checked.append({"tier": product["tier"], "cycle": product["cycle"], "amount_cents": product["amount_cents"],
+            "created": True, "recovered_by_external_id": True, "deleted": True})
+    return {"products": checked, "payment_performed": False}
 
 
 def main():

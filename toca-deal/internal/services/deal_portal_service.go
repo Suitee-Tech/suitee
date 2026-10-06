@@ -1098,9 +1098,17 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 		if s.virusScanner == nil {
 			return nil, fmt.Errorf("%w: virus scanner not configured for uploads", virusscan.ErrScannerUnavailable)
 		}
-		spooled, err := io.ReadAll(content)
+		// Teto do funil: recusa antes de trazer o arquivo para a memória (e o
+		// LimitReader cobre o caso do tamanho declarado mentir).
+		if err := requireUploadSize(size); err != nil {
+			return nil, err
+		}
+		spooled, err := io.ReadAll(io.LimitReader(content, virusscan.MaxUploadBytes+1))
 		if err != nil {
 			return nil, fmt.Errorf("failed to read upload stream: %w", err)
+		}
+		if err := requireUploadSize(int64(len(spooled))); err != nil {
+			return nil, err
 		}
 		if _, err := s.virusScanner.Scan(ctx, bytes.NewReader(spooled)); err != nil {
 			if errors.Is(err, virusscan.ErrVirusFound) {
@@ -1421,9 +1429,16 @@ func (s *DealService) GetMyDealMaintenanceAttachmentUploadURL(ctx context.Contex
 }
 
 func (s *DealService) CompleteMyDealMaintenanceAttachmentUpload(ctx context.Context, accountID, email, dealID, storageKey string) (*AttachmentUploadComplete, error) {
-	_, err := s.findMyDeal(ctx, accountID, email, dealID)
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
+	}
+	prefix := fmt.Sprintf("%s/maintenance/%s/", foundDeal.TenantID, foundDeal.ID)
+	if !strings.HasPrefix(storageKey, prefix) {
+		return nil, fmt.Errorf("%w: storage key does not belong to this deal", ErrPortalAccessDenied)
+	}
+	if err := s.scanStoredUpload(ctx, "toca-documents", storageKey, 0); err != nil {
+		return nil, fmt.Errorf("virus scan failed for %s: %w", storageKey, err)
 	}
 	return &AttachmentUploadComplete{StorageKey: storageKey}, nil
 }
@@ -1461,9 +1476,14 @@ func (s *DealService) GetMyTicketAttachmentUploadURL(ctx context.Context, accoun
 }
 
 func (s *DealService) CompleteMyTicketAttachmentUpload(ctx context.Context, accountID, email, ticketID, storageKey string) (*AttachmentUploadComplete, error) {
-	_, err := s.GetMyTicket(ctx, accountID, email, ticketID)
-	if err != nil {
+	if _, err := s.GetMyTicket(ctx, accountID, email, ticketID); err != nil {
 		return nil, err
+	}
+	if !strings.Contains(storageKey, "/tickets/"+ticketID+"/") {
+		return nil, fmt.Errorf("%w: storage key does not belong to this ticket", ErrPortalAccessDenied)
+	}
+	if err := s.scanStoredUpload(ctx, "toca-documents", storageKey, 0); err != nil {
+		return nil, fmt.Errorf("virus scan failed for %s: %w", storageKey, err)
 	}
 	return &AttachmentUploadComplete{StorageKey: storageKey}, nil
 }
@@ -1474,7 +1494,11 @@ func (s *DealService) GetMyChecklistItemUploadURL(ctx context.Context, accountID
 		return nil, err
 	}
 
-	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	// O portal é cross-tenant e roda sem claims de tenant: a leitura precisa ser
+	// a mesma do resto do portal (pool de serviço, autorizada pelo vínculo do
+	// signatário). Com o repositório do pool de aplicação a RLS não devolvia a
+	// linha e o /upload-url respondia 500 em vez de gerar a URL.
+	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -1517,6 +1541,61 @@ func (s *DealService) GetMyChecklistItemUploadURL(ctx context.Context, accountID
 	}, nil
 }
 
+// checklistStoragePrefix é o prefixo do objeto que o portal gera para o item.
+// O storage_key chega do cliente no upload-complete: sem essa checagem um
+// cliente poderia apontar o item para o arquivo de outro negócio.
+func checklistStoragePrefix(tenantID, dealID string) string {
+	return fmt.Sprintf("%s/checklist/%s/", tenantID, dealID)
+}
+
+// requireUploadSize recusa cedo (413) arquivo acima do teto do funil de upload,
+// antes de ler o corpo inteiro para a memória.
+func requireUploadSize(size int64) error {
+	if size > virusscan.MaxUploadBytes {
+		return fmt.Errorf("%w: %d bytes (limite %d)", virusscan.ErrFileTooLarge, size, virusscan.MaxUploadBytes)
+	}
+	return nil
+}
+
+// scanStoredUpload garante que o objeto enviado direto ao storage (fluxo
+// presigned) passa pelo MESMO antivírus do upload server-side (P1-13). Objeto
+// infectado é removido do storage e a conclusão falha; scanner indisponível
+// também recusa a conclusão (fail-closed), então o item nunca fica marcado como
+// enviado sem verificação.
+func (s *DealService) scanStoredUpload(ctx context.Context, bucket, storageKey string, size int64) error {
+	if err := requireUploadSize(size); err != nil {
+		return err
+	}
+	if s.virusScanner == nil {
+		return fmt.Errorf("%w: virus scanner not configured for uploads", virusscan.ErrScannerUnavailable)
+	}
+	downloader, ok := s.storage.(storage.DownloadService)
+	if !ok {
+		return fmt.Errorf("%w: storage cannot read back presigned uploads", virusscan.ErrScannerUnavailable)
+	}
+	reader, _, _, err := downloader.Download(ctx, bucket, storageKey)
+	if err != nil {
+		return fmt.Errorf("failed to read presigned upload for scanning: %w", err)
+	}
+	defer reader.Close()
+
+	if _, err := s.virusScanner.Scan(ctx, reader); err != nil {
+		if errors.Is(err, virusscan.ErrVirusFound) {
+			audit.Record(ctx, audit.Entry{
+				Action:     "document.virus_rejected",
+				EntityType: "deal",
+				EntityID:   storageKey,
+				Metadata:   map[string]any{"filename": storageKey, "error": err.Error(), "origin": "presigned_upload"},
+			})
+			if deleteErr := s.storage.Delete(ctx, bucket, storageKey); deleteErr != nil {
+				log.Printf("WARN: failed to delete infected presigned upload %s: %v", storageKey, deleteErr)
+			}
+		}
+		return err
+	}
+	return nil
+}
+
 func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, accountID, email, name, dealID, itemID, storageKey, filename, contentType string, size int64) (*deal.Deal, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
@@ -1526,6 +1605,13 @@ func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, account
 	d, err := s.portal().GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
 		return nil, err
+	}
+
+	if !strings.HasPrefix(storageKey, checklistStoragePrefix(d.TenantID, d.ID)) {
+		return nil, fmt.Errorf("%w: storage key does not belong to this deal", ErrPortalAccessDenied)
+	}
+	if err := s.scanStoredUpload(ctx, "toca-documents", storageKey, size); err != nil {
+		return nil, fmt.Errorf("virus scan failed for %s: %w", filename, err)
 	}
 
 	uploadedBy := strings.TrimSpace(name)

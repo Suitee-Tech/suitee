@@ -10,11 +10,11 @@ package virusscan
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"net"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -26,7 +26,16 @@ var (
 	// ErrScannerUnavailable marca falha de infraestrutura do scanner
 	// (sem wiring, conexão recusada, timeout, resposta inválida).
 	ErrScannerUnavailable = errors.New("virus scanner unavailable")
+	// ErrFileTooLarge marca arquivo acima do teto de varredura. Não é falha de
+	// infraestrutura: o transporte responde 413 e o usuário reduz o arquivo.
+	ErrFileTooLarge = errors.New("file exceeds the scan limit")
 )
+
+// MaxUploadBytes é o teto de arquivo do funil de upload — o mesmo que o scanner
+// varre. Exposto para o transporte recusar cedo (413), em vez de ler centenas
+// de MB para falhar no fim. O `StreamMaxLength` do clamd precisa ser >= este
+// valor, senão o próprio clamd corta o stream.
+const MaxUploadBytes int64 = 25 << 20 // 25 MiB
 
 // Result é o veredito de uma varredura.
 type Result struct {
@@ -59,18 +68,25 @@ type ClamAVScanner struct {
 func NewClamAVScanner(addr string) *ClamAVScanner {
 	return &ClamAVScanner{
 		Addr:        addr,
-		MaxBytes:    25 << 20, // 25 MiB — acompanha o limite de upload
+		MaxBytes:    MaxUploadBytes,
 		DialTimeout: 3 * time.Second,
 		ScanTimeout: 60 * time.Second,
 		ChunkSize:   64 << 10,
 	}
 }
 
-// Scan implementa o protocolo zINSTREAM do clamd:
+// Scan implementa o protocolo zINSTREAM do clamd (clamd(8)):
 //
 //	cliente → "zINSTREAM\0"
-//	cliente → "<len>\n<bytes>" repetido   (terminador: "0\n")
+//	cliente → "<len:4 bytes big-endian><bytes>" repetido
+//	cliente → "<0:4 bytes>"                 (terminador)
 //	clamd   → "stream: OK\0" | "stream: <sig> FOUND\0"
+//
+// O tamanho do chunk é um inteiro de 4 bytes em ordem de rede — NÃO um decimal
+// em ASCII. Com o formato errado o clamd lê os primeiros 4 bytes do texto
+// ("6553" de "65536\n") como um chunk de ~867 MiB, responde "INSTREAM size
+// limit exceeded" e fecha a conexão: todo upload passava a falhar como
+// "scanner indisponível" (issue "erro ao enviar documento da parte").
 func (s *ClamAVScanner) Scan(ctx context.Context, r io.Reader) (Result, error) {
 	if strings.TrimSpace(s.Addr) == "" {
 		return Result{}, fmt.Errorf("%w: address not configured", ErrScannerUnavailable)
@@ -98,20 +114,24 @@ func (s *ClamAVScanner) Scan(ctx context.Context, r io.Reader) (Result, error) {
 	if chunkSize <= 0 || chunkSize > 1<<20 {
 		chunkSize = 64 << 10
 	}
+	// O teto local vem da configuração do scanner; sem ela vale o teto do
+	// funil de upload (nunca "sem limite").
+	maxBytes := s.MaxBytes
+	if maxBytes <= 0 {
+		maxBytes = MaxUploadBytes
+	}
+
 	buf := make([]byte, chunkSize)
 	var scanned int64
 	for {
 		n, readErr := io.ReadFull(r, buf)
 		if n > 0 {
 			scanned += int64(n)
-			if s.MaxBytes > 0 && scanned > s.MaxBytes {
-				return Result{}, fmt.Errorf("%w: file exceeds scan limit of %d bytes", ErrScannerUnavailable, s.MaxBytes)
+			if scanned > maxBytes {
+				return Result{}, fmt.Errorf("%w: %d bytes (limite %d)", ErrFileTooLarge, scanned, maxBytes)
 			}
-			if _, err := writer.WriteString(strconv.Itoa(n) + "\n"); err != nil {
-				return Result{}, fmt.Errorf("%w: send chunk size: %v", ErrScannerUnavailable, err)
-			}
-			if _, err := writer.Write(buf[:n]); err != nil {
-				return Result{}, fmt.Errorf("%w: send chunk: %v", ErrScannerUnavailable, err)
+			if err := writeChunk(writer, buf[:n], ErrScannerUnavailable); err != nil {
+				return Result{}, err
 			}
 		}
 		if readErr == io.EOF || readErr == io.ErrUnexpectedEOF {
@@ -121,8 +141,8 @@ func (s *ClamAVScanner) Scan(ctx context.Context, r io.Reader) (Result, error) {
 			return Result{}, fmt.Errorf("%w: read upload stream: %v", ErrScannerUnavailable, readErr)
 		}
 	}
-	if _, err := writer.WriteString("0\n"); err != nil {
-		return Result{}, fmt.Errorf("%w: send terminator: %v", ErrScannerUnavailable, err)
+	if err := writeChunk(writer, nil, ErrScannerUnavailable); err != nil {
+		return Result{}, err
 	}
 	if err := writer.Flush(); err != nil {
 		return Result{}, fmt.Errorf("%w: flush stream: %v", ErrScannerUnavailable, err)
@@ -144,7 +164,28 @@ func (s *ClamAVScanner) Scan(ctx context.Context, r io.Reader) (Result, error) {
 		signature := strings.TrimSpace(strings.TrimSuffix(line, "FOUND"))
 		signature = strings.TrimSpace(strings.TrimPrefix(signature, "stream:"))
 		return Result{Clean: false, Signature: signature}, fmt.Errorf("%w: %s", ErrVirusFound, signature)
+	case strings.Contains(strings.ToLower(line), "size limit"):
+		// O clamd corta o stream no StreamMaxLength dele: o arquivo é grande
+		// demais para ser varrido, não é indisponibilidade do serviço.
+		return Result{}, fmt.Errorf("%w: clamd %q", ErrFileTooLarge, line)
 	default:
 		return Result{}, fmt.Errorf("%w: unexpected verdict %q", ErrScannerUnavailable, line)
 	}
+}
+
+// writeChunk escreve um chunk do INSTREAM: 4 bytes de tamanho em ordem de rede
+// seguidos dos dados. Um chunk vazio é o terminador do stream.
+func writeChunk(w *bufio.Writer, chunk []byte, wrap error) error {
+	var header [4]byte
+	binary.BigEndian.PutUint32(header[:], uint32(len(chunk)))
+	if _, err := w.Write(header[:]); err != nil {
+		return fmt.Errorf("%w: send chunk size: %v", wrap, err)
+	}
+	if len(chunk) == 0 {
+		return nil
+	}
+	if _, err := w.Write(chunk); err != nil {
+		return fmt.Errorf("%w: send chunk: %v", wrap, err)
+	}
+	return nil
 }

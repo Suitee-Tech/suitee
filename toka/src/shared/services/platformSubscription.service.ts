@@ -11,6 +11,7 @@ export interface PlatformPlan {
   contact_only: boolean;
   trial_days: number;
   highlights?: string[];
+  features?: string[];
 }
 export interface PlatformSubscription {
   status: string;
@@ -49,6 +50,31 @@ export interface SubscriptionSnapshot {
   enabled: boolean;
   access_control_enabled?: boolean;
   dev_mode: boolean;
+}
+
+const limitDimensions: Array<keyof PlatformPlan["limits"]> = ["leads", "properties", "users"];
+
+/**
+ * Espelha `planAddsBenefits` do backend (toca-financial): o alvo precisa manter
+ * TODO limite e recurso atual e crescer em pelo menos um deles. Planos gravados
+ * antes do catálogo atual não guardam `features`; nesse caso vale só o que os
+ * limites dizem — sem informação de recurso, não se anuncia ganho de recurso.
+ */
+export function planAddsBenefits(current?: PlatformPlan | null, target?: PlatformPlan | null): boolean {
+  if (!current || !target) return false;
+  if (limitDimensions.some(key => target.limits[key] < current.limits[key])) return false;
+  const addsLimit = limitDimensions.some(key => target.limits[key] > current.limits[key]);
+  if (!current.features || !target.features) return addsLimit;
+
+  const currentFeatures = new Set(current.features);
+  const targetFeatures = new Set(target.features);
+  if ([...currentFeatures].some(feature => !targetFeatures.has(feature))) return false;
+  return addsLimit || [...targetFeatures].some(feature => !currentFeatures.has(feature));
+}
+
+/** True when the target removes capacity/features and adds nothing in return. */
+export function planRemovesBenefits(current?: PlatformPlan | null, target?: PlatformPlan | null): boolean {
+  return planAddsBenefits(target, current);
 }
 
 /** Reasons offered when an administrator cancels; mirrors the backend allowlist. */

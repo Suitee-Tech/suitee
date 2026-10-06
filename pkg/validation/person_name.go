@@ -61,3 +61,25 @@ func ValidateFullPersonName(name, label string) error {
 	}
 	return nil
 }
+
+// IsPersonNameError informa se o erro veio de ValidatePersonName /
+// ValidateFullPersonName. A camada de transporte usa para responder 400 com o
+// motivo voltado ao operador ("Nome precisa incluir sobrenome") em vez de um
+// 500 genérico — o texto dessas mensagens é contrato com o formulário.
+func IsPersonNameError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	for _, fragment := range []string{
+		"precisa incluir sobrenome",
+		"não pode estar vazio",
+		"muito curto",
+		"não pode conter números",
+	} {
+		if strings.Contains(msg, fragment) {
+			return true
+		}
+	}
+	return false
+}

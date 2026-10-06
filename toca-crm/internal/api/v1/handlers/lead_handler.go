@@ -504,6 +504,12 @@ func isValidationError(err error) bool {
 	if err == nil {
 		return false
 	}
+	// A regra de nome de pessoa tem origem compartilhada com o resto do
+	// produto (`pkg/validation`): reconhecer pelo helper evita divergir do
+	// texto que o formulário mostra.
+	if validation.IsPersonNameError(err) {
+		return true
+	}
 	msg := strings.ToLower(err.Error())
 	switch {
 	case strings.HasPrefix(msg, "invalid phone"),

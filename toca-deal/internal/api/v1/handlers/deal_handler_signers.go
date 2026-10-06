@@ -52,7 +52,7 @@ func (h *DealHandler) AddSigner(c *gin.Context) {
 
 	d, err := h.service.AddSigner(c.Request.Context(), tenantID, id, brokerID, req.Name, req.Email, req.Role, req.IsRequired, userID)
 	if err != nil {
-		response.InternalError(c, err)
+		respondSignerError(c, err)
 		return
 	}
 
@@ -96,7 +96,7 @@ func (h *DealHandler) UpdateSigner(c *gin.Context) {
 		Role:       req.Role,
 	}, userID)
 	if err != nil {
-		response.InternalError(c, err)
+		respondSignerError(c, err)
 		return
 	}
 
@@ -231,4 +231,16 @@ func (h *DealHandler) InviteSigner(c *gin.Context) {
 	}
 
 	response.Success(c, "Signer invited successfully", nil)
+}
+
+// respondSignerError traduz os erros do cadastro de signatário. Nome sem
+// sobrenome é erro de ENTRADA (o operador corrige o campo), não 500: era o que
+// acontecia ao adicionar um signatário vindo de um lead monônimo — a esteira
+// devolvia "erro interno" sem dizer qual campo ajustar.
+func respondSignerError(c *gin.Context, err error) {
+	if validation.IsPersonNameError(err) {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	response.InternalError(c, err)
 }
