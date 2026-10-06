@@ -8150,8 +8150,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.tsx": {
-    "mtime": 1791261550.5848415,
-    "ast_hash": "8fbce37406c01b26878caa7171f7fc5c",
+    "mtime": 1791262251.6532447,
+    "ast_hash": "e62e23305987b06595c33f99ab840055",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/Can.tsx": {
@@ -16995,8 +16995,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {
-    "mtime": 1791261490.4143808,
-    "ast_hash": "9716d967ad0bda4a25496d92ec0ec014",
+    "mtime": 1791262144.4926424,
+    "ast_hash": "c2353f8c0eb7c5e681decc6a89c4df7b",
     "semantic_hash": ""
   },
   "toka/src/shared/services/platformSubscription.service.ts": {
