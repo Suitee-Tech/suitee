@@ -588,6 +588,35 @@ export function EventForm({
             </PopoverContent>
           </Popover>
         </div>
+
+        {/* Local e anotações já existiam no compromisso e apareciam na lista e
+            nos detalhes, mas nenhum formulário os editava — nem a agenda. */}
+        <div className="sm:col-span-2">
+          <label htmlFor={`${fieldId}-location`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            Local
+          </label>
+          <input
+            id={`${fieldId}-location`}
+            value={form.location}
+            onChange={(e) => updateField("location", e.target.value)}
+            placeholder="Ex: Rua das Flores, 100 — ou vídeo-chamada"
+            className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+          />
+        </div>
+
+        <div className="sm:col-span-2">
+          <label htmlFor={`${fieldId}-notes`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            Anotações
+          </label>
+          <textarea
+            id={`${fieldId}-notes`}
+            rows={3}
+            value={form.notes}
+            onChange={(e) => updateField("notes", e.target.value)}
+            placeholder="O que combinar com o cliente nesta conversa"
+            className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none resize-none"
+          />
+        </div>
       </div>
     </div>
   );
