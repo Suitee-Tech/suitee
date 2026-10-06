@@ -6020,8 +6020,8 @@
     "semantic_hash": "52c6cbb6014a3c0f6a2c6145f384db5c"
   },
   "toka/src/app/routes.tsx": {
-    "mtime": 1789841980.091056,
-    "ast_hash": "5cf33d216235e9b1cefe73b2c57a23c8",
+    "mtime": 1791316945.9590523,
+    "ast_hash": "1e409fb9a1468602be6f01a944ac3daf",
     "semantic_hash": ""
   },
   "toka/src/app/services/__tests__/portal-user.test.ts": {
@@ -6425,8 +6425,8 @@
     "semantic_hash": "12513d1b5484d122952a5532407ecbae"
   },
   "toka/src/apps/admin/Layout.tsx": {
-    "mtime": 1791259340.6322198,
-    "ast_hash": "aa39ece115d7271a176f20733f8c34ab",
+    "mtime": 1791316946.0092642,
+    "ast_hash": "4a4f97f3c218f870bc1df1b420ddebc7",
     "semantic_hash": ""
   },
   "toka/src/apps/admin/LeadDetails.tsx": {
@@ -6630,9 +6630,9 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/components/DeleteAccountCard.tsx": {
-    "mtime": 1780367685.492694,
-    "ast_hash": "201ab73d0b7a175535f9ef49bb39c212",
-    "semantic_hash": "201ab73d0b7a175535f9ef49bb39c212"
+    "mtime": 1791317049.9824436,
+    "ast_hash": "9d8c209269c58d81fcc38a4b7d2e29d8",
+    "semantic_hash": ""
   },
   "toka/src/apps/portal/components/FileDropzone.tsx": {
     "mtime": 1780366310.375655,
@@ -6640,9 +6640,9 @@
     "semantic_hash": "17973207880ad76701f85a809354764e"
   },
   "toka/src/apps/portal/components/LGPDDataExportCard.tsx": {
-    "mtime": 1780367665.7496579,
-    "ast_hash": "a8bb2fa98b061a9a4c1e853721d92189",
-    "semantic_hash": "a8bb2fa98b061a9a4c1e853721d92189"
+    "mtime": 1791320282.7713194,
+    "ast_hash": "5dbfa8449860a23f922fefce2b42d2c7",
+    "semantic_hash": ""
   },
   "toka/src/apps/portal/components/MarketingConsentCard.tsx": {
     "mtime": 1788657777.2110076,
@@ -6770,8 +6770,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalLogin.tsx": {
-    "mtime": 1791254858.8355834,
-    "ast_hash": "058d643d4a0ab23210af0d5446a9b5b1",
+    "mtime": 1791316985.148962,
+    "ast_hash": "0247ad597f36536b98266a92b853304a",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMenu.tsx": {
@@ -6810,13 +6810,13 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PrivacyPage.tsx": {
-    "mtime": 1780360507.7668002,
-    "ast_hash": "52a28278edd9587b4457b91430a8fd56",
-    "semantic_hash": "52a28278edd9587b4457b91430a8fd56"
+    "mtime": 1791316945.8889182,
+    "ast_hash": "f9b737315072ab4125c85d5b5b8f5de8",
+    "semantic_hash": ""
   },
   "toka/src/apps/portal/portalRouteRegistry.tsx": {
-    "mtime": 1788660730.7719755,
-    "ast_hash": "9c4b6df880f56ce25bf6d5d2fc35cbc2",
+    "mtime": 1791316945.9846385,
+    "ast_hash": "e300ec5ccee1127ac1f3cd2f3fb703e6",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/services/portal-api.ts": {
@@ -6840,8 +6840,8 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/shell/PortalLayout.tsx": {
-    "mtime": 1789644630.941554,
-    "ast_hash": "05d92413cf82b99248b029b6567407f4",
+    "mtime": 1791316946.0333412,
+    "ast_hash": "835b8eba7a40190f2b1a3fe2414991c1",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/EsteiraDealDetails.tsx": {
@@ -7315,8 +7315,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/TermsAcceptanceModal.tsx": {
-    "mtime": 1788657777.211623,
-    "ast_hash": "2d2c77cb4e5ce25e91333b795ba01d24",
+    "mtime": 1791316985.0978093,
+    "ast_hash": "abd31d7af6297e3770c24cdccf76cfd6",
     "semantic_hash": ""
   },
   "toka/src/shared/components/TransactionEditModal.test.tsx": {
@@ -7565,9 +7565,9 @@
     "semantic_hash": "4da1539dda4efdb59c3262fa5eaa13a6"
   },
   "toka/src/shared/config/lgpd.ts": {
-    "mtime": 1780320548.2058225,
-    "ast_hash": "d3a0103f81832cff0a74b809aca3db73",
-    "semantic_hash": "d3a0103f81832cff0a74b809aca3db73"
+    "mtime": 1791317449.25202,
+    "ast_hash": "46ba61feb5d1d7f862356c22b29f554c",
+    "semantic_hash": ""
   },
   "toka/src/shared/context/AgentsContext.tsx": {
     "mtime": 1788492668.997546,
@@ -8010,8 +8010,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Login.tsx": {
-    "mtime": 1789932292.1713464,
-    "ast_hash": "93708b0269c1632df75ab82e808d75ff",
+    "mtime": 1791316985.1248934,
+    "ast_hash": "f403066e2efd50fc9001788e32535c7a",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Maintenance.tsx": {
@@ -8380,8 +8380,8 @@
     "semantic_hash": "48dd120aeb7ef422fe54ecbccd3b4421"
   },
   "toka/src/shared/services/settings.service.ts": {
-    "mtime": 1790818736.2207959,
-    "ast_hash": "948b29df72d964e40640b210f16e072c",
+    "mtime": 1791317049.948915,
+    "ast_hash": "ef643756a397c68c2eb1b9e40c774263",
     "semantic_hash": ""
   },
   "toka/src/shared/services/signature.service.ts": {
@@ -9725,8 +9725,8 @@
     "semantic_hash": ""
   },
   "toka/public/legal/politica-privacidade.md": {
-    "mtime": 1779709251.366727,
-    "ast_hash": "e31cddd30498fe7387922e743cf6119a",
+    "mtime": 1791317379.5835547,
+    "ast_hash": "094ad6adaa89d53b12bd581263863666",
     "semantic_hash": ""
   },
   "toka/src/app/tokens/README.md": {
@@ -16815,8 +16815,8 @@
     "semantic_hash": ""
   },
   "toka/src/help/docs/topicos/19-seguranca-lgpd.md": {
-    "mtime": 1791046976.3913457,
-    "ast_hash": "e46bdec9a9812a7c9c9c7e52d8bb30e1",
+    "mtime": 1791317050.006144,
+    "ast_hash": "dd7cb1d7da8776db1a52383eed13c773",
     "semantic_hash": ""
   },
   "toka/src/help/docs/topicos/20-faq.md": {
@@ -17632,6 +17632,36 @@
   "toka/src/shared/utils/hexColor.ts": {
     "mtime": 1791314916.2771232,
     "ast_hash": "5e723252428e6f6717751ce1bf9d4cea",
+    "semantic_hash": ""
+  },
+  "toka/src/app/pages/TermsPage.tsx": {
+    "mtime": 1791316945.9359725,
+    "ast_hash": "2c61035ecb52d6e2a31947e9c41a903f",
+    "semantic_hash": ""
+  },
+  "toka/src/apps/portal/pages/TermsPage.tsx": {
+    "mtime": 1791316945.9120562,
+    "ast_hash": "eb57c32f327bd546fbe8d4175c7a9f3e",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/LegalDocumentPage.tsx": {
+    "mtime": 1791320433.0537174,
+    "ast_hash": "cf5feb9c43eb846459bacc6c8a23eeb8",
+    "semantic_hash": ""
+  },
+  "toka/public/legal/termos-de-uso.md": {
+    "mtime": 1791317298.31621,
+    "ast_hash": "d72bb755d054d43b9c8f8ac18c74f6d0",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/LegalDocumentPage.test.tsx": {
+    "mtime": 1791320320.3743489,
+    "ast_hash": "c7a3e8a4bd3d3b85c7ab38be06bcbfd2",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/TermsAcceptanceModal.test.tsx": {
+    "mtime": 1791320305.5625927,
+    "ast_hash": "009c27e31e9301287719692ff2200049",
     "semantic_hash": ""
   }
 }
