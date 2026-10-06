@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
+import { Pipette } from "lucide-react";
 import { clsx } from "clsx";
 
-import { normalizeHexColor } from "../utils/hexColor";
+import { normalizeHexColor, readableTextColor } from "../utils/hexColor";
 
 /**
  * Quadrado de cor que É o seletor: por baixo do quadrado (que mantém a
@@ -50,10 +51,30 @@ export function ColorInput({
 
   return (
     <label
-      className={clsx(shell, "cursor-pointer hover:scale-105 focus-within:ring-2 focus-within:ring-primary-500/40")}
+      className={clsx(
+        shell,
+        "group cursor-pointer hover:scale-105 focus-within:ring-2 focus-within:ring-primary-500/40",
+      )}
       title={`${label} — abrir o seletor de cores`}
     >
       <span className="absolute inset-0" style={{ backgroundColor: value }} aria-hidden="true" />
+      {/* Ícone indicativo: o quadrado sozinho não diz que é clicável. Fica no
+          centro da área clicável, com um chip do tom oposto ao da cor para
+          continuar legível em qualquer fundo (verde-claro ou azul-escuro). */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 grid place-items-center"
+      >
+        <span
+          className="grid h-6 w-6 place-items-center rounded-full transition-transform group-hover:scale-110 group-focus-within:scale-110"
+          style={{
+            backgroundColor: readableTextColor(value) === "#FFFFFF" ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.55)",
+            color: readableTextColor(value),
+          }}
+        >
+          <Pipette data-testid="color-input-icon" className="h-3.5 w-3.5" />
+        </span>
+      </span>
       <input
         type="color"
         aria-label={label}

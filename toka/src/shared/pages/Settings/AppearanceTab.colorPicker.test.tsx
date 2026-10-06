@@ -1,5 +1,5 @@
 import { createRef } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppearanceTab } from "./AppearanceTab";
@@ -90,5 +90,36 @@ describe("AppearanceTab — seletor de cores", () => {
     await renderTab({ primaryColor: "#abc" });
 
     expect(primaryPicker()).toHaveValue("#aabbcc");
+  });
+});
+
+describe("AppearanceTab — ícone indicativo do seletor", () => {
+  beforeEach(() => {
+    getAppearance.mockReset();
+  });
+
+  it("mostra o ícone dentro da área clicável das duas cores", async () => {
+    await renderTab();
+
+    for (const picker of [primaryPicker(), accentPicker()]) {
+      const area = picker.closest("label");
+      expect(area).not.toBeNull();
+      expect(within(area as HTMLElement).getByTestId("color-input-icon")).toBeInTheDocument();
+      // O ícone é decorativo: quem carrega o nome acessível é o input de cor.
+      expect(area?.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    }
+  });
+
+  it("adapta o ícone à cor de fundo do quadrado", async () => {
+    await renderTab({ primaryColor: "#0d1b2a", accentColor: "#D1FAE5" });
+
+    const corDoChip = (input: HTMLInputElement) => {
+      const chip = input.closest("label")?.querySelector('[data-testid="color-input-icon"]')?.parentElement;
+      return chip ? getComputedStyle(chip).color : null;
+    };
+
+    // Cor escura -> ícone claro; cor clara -> ícone escuro.
+    expect(corDoChip(primaryPicker())).toBe("rgb(255, 255, 255)");
+    expect(corDoChip(accentPicker())).toBe("rgb(30, 41, 59)");
   });
 });
