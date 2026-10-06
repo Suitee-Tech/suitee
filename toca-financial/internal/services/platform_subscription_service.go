@@ -113,6 +113,16 @@ func resolvedAccess(state *ps.State, now time.Time, controlEnabled bool) *ps.Acc
 		}
 	}
 	if plan != nil {
+		// An upgrade changes tenant entitlements as soon as the PROVIDER confirms
+		// the scheduled billing change — only a confirmed change carries the
+		// provider id. The provider still applies the new price at renewal;
+		// downgrades keep the current entitlements until then. A change that
+		// failed at the provider keeps only the recoverable intent (no id) and
+		// must not unlock anything.
+		if access.Entitled && state.PendingChange != nil && state.PendingChange.ID != "" &&
+			planAddsBenefits(plan, &state.PendingChange.Plan) {
+			plan = &state.PendingChange.Plan
+		}
 		plan = planWithCatalogFeatures(plan)
 		access.Plan = plan
 	}
@@ -139,6 +149,36 @@ func resolvedAccess(state *ps.State, now time.Time, controlEnabled bool) *ps.Acc
 		}
 	}
 	return access
+}
+
+// planAddsBenefits reports a strict entitlement increase. A candidate must
+// preserve every current feature and limit, and improve at least one of them.
+func planAddsBenefits(current, candidate *ps.Plan) bool {
+	if current == nil || candidate == nil ||
+		candidate.Limits.Leads < current.Limits.Leads ||
+		candidate.Limits.Properties < current.Limits.Properties ||
+		candidate.Limits.Users < current.Limits.Users {
+		return false
+	}
+
+	added := candidate.Limits.Leads > current.Limits.Leads ||
+		candidate.Limits.Properties > current.Limits.Properties ||
+		candidate.Limits.Users > current.Limits.Users
+	currentFeatures := planWithCatalogFeatures(current).Features
+	candidateFeatures := planWithCatalogFeatures(candidate).Features
+	candidateSet := make(map[string]struct{}, len(candidateFeatures))
+	for _, feature := range candidateFeatures {
+		candidateSet[feature] = struct{}{}
+	}
+	for _, feature := range currentFeatures {
+		if _, ok := candidateSet[feature]; !ok {
+			return false
+		}
+	}
+	if len(candidateFeatures) > len(currentFeatures) {
+		added = true
+	}
+	return added
 }
 
 // planWithCatalogFeatures resolves the capabilities of a persisted plan from

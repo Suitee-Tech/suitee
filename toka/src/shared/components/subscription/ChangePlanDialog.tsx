@@ -38,7 +38,7 @@ export function ChangePlanDialog({ open, target, current, usage, busy, onCancel,
             Mudar para {target.name}
           </DialogTitle>
           <DialogDescription>
-            A mudança vale a partir da próxima renovação. Até lá o {from?.name ?? "plano atual"} continua igual.
+            A redução entra em vigor após o fim do período atual. Até a próxima renovação, todos os membros mantêm os benefícios do {from?.name ?? "plano atual"}.
           </DialogDescription>
         </DialogHeader>
 
@@ -88,7 +88,7 @@ export function ChangePlanDialog({ open, target, current, usage, busy, onCancel,
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={onCancel}>Voltar</Button>
           <Button disabled={busy || overLimit.length > 0} onClick={() => onConfirm(target)}>
-            {busy ? "Agendando…" : `Agendar mudança para ${target.name}`}
+            {busy ? "Agendando…" : `Agendar redução para ${target.name}`}
           </Button>
         </DialogFooter>
       </DialogContent>
