@@ -322,3 +322,17 @@ export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplate[] = [
  ],
  },
 ];
+
+/**
+ * Sugestões de comodidades (lista curada, PT-BR). O campo é livre — as
+ * sugestões existem para o operador escrever igual dos dois lados (a busca e o
+ * contrato usam o texto cadastrado) e evitar "piscina"/"Piscina"/"piscina ".
+ */
+export const AMENITY_SUGGESTIONS: string[] = [
+  'Piscina', 'Piscina aquecida', 'Academia', 'Salão de festas', 'Churrasqueira',
+  'Playground', 'Quadra poliesportiva', 'Portaria 24h', 'Elevador', 'Varanda gourmet',
+  'Sacada', 'Área de serviço', 'Armários planejados', 'Ar-condicionado', 'Mobiliado',
+  'Aceita pets', 'Gás encanado', 'Gerador', 'Bicicletário', 'Coworking',
+  'Salão de jogos', 'Sauna', 'Espaço gourmet', 'Condomínio fechado', 'Segurança 24h',
+  'Interfone', 'Vista para o mar', 'Quintal', 'Edícula', 'Poço artesiano',
+];
