@@ -1490,6 +1490,8 @@ export function LeadDetails() {
         open={appointmentPanel.open}
         lead={{ id: lead.id, name: lead.name, propertyId: lead.property || null }}
         appointment={appointmentPanel.appointment}
+        properties={properties}
+        leads={leads}
         onClose={() => setAppointmentPanel({ open: false, appointment: null })}
       />
     </div>
