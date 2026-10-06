@@ -17395,8 +17395,8 @@
     "semantic_hash": ""
   },
   "gateway/internal/middleware/plan_access.go": {
-    "mtime": 1791246662.8722565,
-    "ast_hash": "42d492238bcbf57ef0d0aaaa74b2ff13",
+    "mtime": 1791253185.9728575,
+    "ast_hash": "5b17ea12bd0d6fddea6ca193cd9b4a83",
     "semantic_hash": ""
   },
   "toka/src/shared/components/RequirePlanFeature.tsx": {
@@ -17410,8 +17410,8 @@
     "semantic_hash": ""
   },
   "gateway/internal/middleware/plan_access_test.go": {
-    "mtime": 1791246686.3973455,
-    "ast_hash": "037c166eaa0f5842fb101faf474dc68b",
+    "mtime": 1791253198.059254,
+    "ast_hash": "dccfec5f503f746570475d961365dbc7",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_access_test.go": {
