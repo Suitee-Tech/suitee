@@ -68,7 +68,9 @@ func (h *PropertyHandler) Create(c *gin.Context) {
 	p := req.ToDomain()
 
 	if err := h.service.Create(c.Request.Context(), p); err != nil {
-		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) || addressverification.IsValidationError(err) {
+		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) ||
+			errors.Is(err, service.ErrInvalidAmenities) ||
+			addressverification.IsValidationError(err) {
 			response.ValidationError(c, err.Error())
 			return
 		}
@@ -249,7 +251,9 @@ func (h *PropertyHandler) Update(c *gin.Context) {
 	p := req.ToDomain(id)
 
 	if err := h.service.Update(c.Request.Context(), p); err != nil {
-		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) || addressverification.IsValidationError(err) {
+		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) ||
+			errors.Is(err, service.ErrInvalidAmenities) ||
+			addressverification.IsValidationError(err) {
 			response.ValidationError(c, err.Error())
 			return
 		}
