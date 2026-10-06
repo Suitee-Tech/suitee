@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/toca-financial/internal/domain/broker_advance"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
@@ -116,7 +117,7 @@ func (s *BrokerAdvanceService) SettleFromDeduction(ctx context.Context, c *commi
 	if remaining > 0 {
 		// Abater mais do que o saldo deixaria o corretor "devendo" um desconto que
 		// não existe: o operador precisa saber antes de salvar a comissão.
-		return fmt.Errorf("desconto de adiantamento excede o saldo do corretor em R$ %.2f", float64(remaining)/100)
+		return fmt.Errorf("desconto de adiantamento excede o saldo do corretor em %s", money.BRL(float64(remaining)/100))
 	}
 	if settledAny {
 		logger.FromContext(ctx).Info("broker_advance.settled",

@@ -10,6 +10,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
@@ -126,10 +127,10 @@ func NewContractTerminatedEventHandler(
 			// para fins de auditoria; vai no Description para não duplicar.
 			parts := []string{"Acerto de caução"}
 			if depositDeductions > 0 {
-				parts = append(parts, fmt.Sprintf("descontos R$ %.2f", depositDeductions))
+				parts = append(parts, fmt.Sprintf("descontos %s", money.BRL(depositDeductions)))
 			}
 			if net > 0 {
-				parts = append(parts, fmt.Sprintf("devolução R$ %.2f", net))
+				parts = append(parts, fmt.Sprintf("devolução %s", money.BRL(net)))
 			}
 			desc := strings.Join(parts, " — ")
 			sourceEventID := events.DeriveNotificationID(event.EventID(), "contract.terminated", contractID, "security_deposit_settlement")

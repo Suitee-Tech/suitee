@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
@@ -1733,7 +1734,7 @@ func buildChargeNotifyBody(c *charge.Charge, payerName string) string {
 	if strings.TrimSpace(payerName) != "" {
 		greeting = "Olá " + payerName
 	}
-	amount := fmt.Sprintf("R$ %.2f", c.TotalAmount.Float())
+	amount := money.BRL(c.TotalAmount.Float())
 	statusText := "vence em " + c.DueDate.Format("02/01/2006")
 	if c.Status == charge.StatusOverdue {
 		statusText = "venceu em " + c.DueDate.Format("02/01/2006")
@@ -1763,8 +1764,8 @@ func renderChargeTemplate(template string, c *charge.Charge, lead *clients.LeadD
 	days := int(now.Sub(c.DueDate).Hours() / 24)
 	values := map[string]string{
 		"{tenant_name}":  firstNonEmptyStr(lead.Name, lead.DisplayID, ""),
-		"{amount}":       fmt.Sprintf("R$ %.2f", c.Amount.Float()),
-		"{total_amount}": fmt.Sprintf("R$ %.2f", c.TotalAmount.Float()),
+		"{amount}":       money.BRL(c.Amount.Float()),
+		"{total_amount}": money.BRL(c.TotalAmount.Float()),
 		"{due_date}":     c.DueDate.Format("02/01/2006"),
 		"{description}":  c.Description,
 		"{days_overdue}": fmt.Sprintf("%d", days),

@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/money"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/pkg/validation"
@@ -522,8 +523,8 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 			log.Warn("charge adjustment denied by approval gate",
 				"magnitude_brl", magnitude, "threshold_brl", threshold)
 			response.Error(c, http.StatusForbidden, fmt.Sprintf(
-				"ajuste de %.2f excede o limiar de %.2f e exige a permissão %s",
-				magnitude, threshold, AdjustmentApprovalPermission))
+				"ajuste de %s excede o limiar de %s e exige a permissão %s",
+				money.BRL(magnitude), money.BRL(threshold), AdjustmentApprovalPermission))
 			return
 		}
 		approved = true

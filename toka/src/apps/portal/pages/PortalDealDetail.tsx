@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { downloadUrlAsFile } from "../../../shared/components/signature/useSignedContractDocument";
 import { format as formatDateFns } from "date-fns";
 import { CHECKLIST_CATEGORY_LABELS } from "../../../shared/data";
 import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
@@ -1572,6 +1573,19 @@ function ClientSignaturePanel({
     };
   }, [dealId, refreshNonce, realtimeNonce]);
 
+  // A URL do contrato assinado é pré-assinada e vale ~5 minutos: uma aba aberta
+  // por mais tempo baixava o XML de "Request has expired" do storage. Antes de
+  // abrir ou baixar, o painel relê o view — a consulta gera um link NOVO.
+  const loadFreshSignature = useCallback(async (): Promise<PortalSignatureView | null> => {
+    try {
+      const v = await portalService.getDealSignature(dealId);
+      setView(v);
+      return v;
+    } catch {
+      return null;
+    }
+  }, [dealId]);
+
   const role = view?.my_signer?.role ?? mySignerInfo.role ?? "";
   const myStatus = view?.my_signer?.status ?? mySignerInfo.status ?? "PENDING";
   const signerKey = view?.my_signer?.request_signature_key;
@@ -1623,19 +1637,27 @@ function ClientSignaturePanel({
                   <div className="flex flex-wrap items-center gap-2 mt-2">
                     <button
                       type="button"
-                      onClick={() => setContractViewerOpen(true)}
+                      onClick={async () => {
+                        const fresca = await loadFreshSignature();
+                        if (fresca?.signed_document_url) setContractViewerOpen(true);
+                      }}
                       className="inline-flex items-center gap-2 px-3 py-2 bg-card border border-border rounded-lg text-xs font-bold text-foreground hover:bg-muted transition-colors"
                     >
                       <Eye className="w-4 h-4" /> Visualizar contrato assinado
                     </button>
-                    <a
-                      href={view.signed_document_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const fresca = await loadFreshSignature();
+                        const url = fresca?.signed_document_url;
+                        if (!url) return;
+                        const ok = await downloadUrlAsFile(url, "Contrato assinado.pdf");
+                        if (!ok) toast.error("Não foi possível baixar o contrato assinado.");
+                      }}
                       className="inline-flex items-center gap-2 px-3 py-2 bg-card border border-border rounded-lg text-xs font-bold text-foreground hover:bg-muted transition-colors"
                     >
                       <Download className="w-4 h-4" /> Baixar
-                    </a>
+                    </button>
                   </div>
                   <DocumentViewerDialog
                     open={contractViewerOpen}
