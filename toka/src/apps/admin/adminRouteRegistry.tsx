@@ -4,6 +4,7 @@ import { Layout } from "./Layout";
 import { RequirePermission } from "../../shared/components/RequirePermission";
 import { RouteErrorFallback } from "../../shared/components/RouteErrorFallback";
 import { RouteLoading } from "../../shared/components/RouteLoading";
+import { RequirePlanFeature } from "../../shared/components/RequirePlanFeature";
 import { EsteiraRouteProviders } from "./EsteiraRouteProviders";
 
 const routeError = <RouteErrorFallback />;
@@ -70,6 +71,7 @@ type AdminRouteDef = {
   path?: string;
   Component: ComponentType<any>;
   permissions?: string[];
+  planFeature?: string;
 };
 
 function withPermissions(node: React.ReactNode, permissions: string[]) {
@@ -110,7 +112,7 @@ const LAYOUT_ROUTES: AdminRouteDef[] = [
   { path: "configuracoes/financeiro", Component: FinancialSettingsPage, permissions: ["module:finance", "finance:write"] },
   { path: "inadimplencia", Component: InadimplenciaPage, permissions: ["module:finance", "charges:read"] },
   { path: "fiscal", Component: FiscalReportsPage, permissions: ["module:finance", "fiscal:read"] },
-  { path: "relatorios", Component: ReportsPage, permissions: ["module:intelligence", "reports:read"] },
+  { path: "relatorios", Component: ReportsPage, permissions: ["module:intelligence", "reports:read"], planFeature: "reports" },
   // P2/M20 — a rota declarava só `module:intelligence` (o módulo do menu),
   // enquanto a página e a API operam `partnerships:read`/`partnerships:write`.
   // Subdeclarar deixava a URL aberta para quem tem o menu mas não o domínio.
@@ -156,8 +158,11 @@ export function getAdminLayoutRoutes(): RouteObject[] {
       <r.Component />
     );
 
-    if (!r.permissions) return { path: r.path, Component: r.Component, errorElement: routeError };
-    return { path: r.path, errorElement: routeError, element: withPermissions(element, r.permissions) };
+    const planGuardedElement = r.planFeature
+      ? <RequirePlanFeature feature={r.planFeature}>{element}</RequirePlanFeature>
+      : element;
+    if (!r.permissions) return { path: r.path, errorElement: routeError, element: planGuardedElement };
+    return { path: r.path, errorElement: routeError, element: withPermissions(planGuardedElement, r.permissions) };
   });
 }
 

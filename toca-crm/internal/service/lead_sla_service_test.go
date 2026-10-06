@@ -15,10 +15,19 @@ import (
 type captureRepo struct {
 	lead.Repository
 	updated     []*lead.Lead
+	created     []*lead.Lead
 	existing    *lead.Lead
 	patchCalls  []map[string]interface{}
 	patchResult *lead.Lead
 	patchOk     bool
+}
+
+// Create registra o agregado como o serviço o entregou ao repositório — é o que
+// permite afirmar que o telefone já chega normalizado.
+func (r *captureRepo) Create(_ context.Context, l *lead.Lead) error {
+	clone := *l
+	r.created = append(r.created, &clone)
+	return nil
 }
 
 func (r *captureRepo) Update(_ context.Context, l *lead.Lead) error {

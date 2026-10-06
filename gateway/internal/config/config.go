@@ -7,23 +7,24 @@ import (
 
 type Config struct {
 	Port                string
-	FrontendURL          string
-	FrontendCORSURL      string
-	AuthServiceURL       string
-	CoreServiceURL       string
-	FinancialServiceURL  string
-	CRMServiceURL        string
-	DealServiceURL       string
-	CommServiceURL       string
-	OpsServiceURL        string
-	CalendarServiceURL   string
-	PortalServiceURL     string
-	AIServiceURL         string
-	SignatureServiceURL  string
-	RedisURI             string
-	AppEnv               string
-	AppMode              string
-	CORSAllowedOrigins   string
+	FrontendURL         string
+	FrontendCORSURL     string
+	AuthServiceURL      string
+	CoreServiceURL      string
+	FinancialServiceURL string
+	CRMServiceURL       string
+	DealServiceURL      string
+	CommServiceURL      string
+	OpsServiceURL       string
+	CalendarServiceURL  string
+	PortalServiceURL    string
+	AIServiceURL        string
+	SignatureServiceURL string
+	RedisURI            string
+	AppEnv              string
+	AppMode             string
+	PlanAccessEnabled   bool
+	CORSAllowedOrigins  string
 }
 
 func Load() Config {
@@ -102,6 +103,7 @@ func Load() Config {
 
 	appEnv := os.Getenv("APP_ENV")
 	appMode := os.Getenv("APP_MODE")
+	planAccessEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("PLATFORM_ACCESS_CONTROL_ENABLED")), "true")
 
 	allowedOrigins := os.Getenv("CORS_ALLOWED_ORIGINS")
 	if allowedOrigins == "" {
@@ -109,7 +111,7 @@ func Load() Config {
 	}
 
 	return Config{
-		Port:               port,
+		Port:                port,
 		FrontendURL:         frontendURL,
 		FrontendCORSURL:     frontendCORSURL,
 		AuthServiceURL:      authServiceURL,
@@ -126,6 +128,7 @@ func Load() Config {
 		RedisURI:            redisURI,
 		AppEnv:              appEnv,
 		AppMode:             appMode,
+		PlanAccessEnabled:   planAccessEnabled,
 		CORSAllowedOrigins:  allowedOrigins,
 	}
 }

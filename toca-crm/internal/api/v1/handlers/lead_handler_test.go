@@ -1,9 +1,15 @@
 package handlers
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
+	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
@@ -141,4 +147,52 @@ func TestParseIfMatchLead(t *testing.T) {
 			t.Fatalf("expected nil, got %#v", got)
 		}
 	})
+}
+
+// O cadastro de lead devolvia 500 para um telefone inválido (o formulário
+// aceitava DDD + 8 dígitos e a API recusava sem dizer o motivo). Agora criar e
+// atualizar compartilham o mapeamento: validação é 400 com a mensagem.
+func TestRespondLeadMutationError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	cases := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{
+			name: "telefone inválido vira 400 com o motivo",
+			err:  fmt.Errorf("invalid phone: %w", pkgvalidation.ErrInvalidBRPhone),
+			want: http.StatusBadRequest,
+		},
+		{
+			name: "validação genérica vira 400",
+			err:  errAt("validation failed: nome obrigatório"),
+			want: http.StatusBadRequest,
+		},
+		{
+			name: "falha inesperada continua 500",
+			err:  errAt("connection refused"),
+			want: http.StatusInternalServerError,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodPost, "/leads", nil)
+
+			respondLeadMutationError(c, tc.err)
+
+			if recorder.Code != tc.want {
+				t.Fatalf("status = %d, esperado %d (corpo: %s)", recorder.Code, tc.want, recorder.Body.String())
+			}
+			if tc.want == http.StatusBadRequest {
+				if body := recorder.Body.String(); !strings.Contains(body, "invalid phone") && !strings.Contains(body, "validation") {
+					t.Fatalf("corpo do 400 deve trazer o motivo, veio %s", body)
+				}
+			}
+		})
+	}
 }

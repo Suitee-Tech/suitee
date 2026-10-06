@@ -23,6 +23,7 @@ import {
   TrendingUp,
   Building2,
   FileSignature,
+  Crown,
 } from "lucide-react";
 import { useMemo, useState, useEffect } from "react";
 import { clsx } from "clsx";
@@ -54,6 +55,7 @@ import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { useFocusMode } from "../context/FocusModeContext";
+import { useSubscriptionAccess } from "../context/SubscriptionAccessContext";
 import { TerminateContractModal } from "../components/ContractLifecycleModals";
 import { ReadjustContractPanel } from "../components/ReadjustContractPanel";
 import { AmendDocumentPanel } from "../components/AmendDocumentPanel";
@@ -64,6 +66,8 @@ export function ContractDetails() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { focusMode } = useFocusMode();
+  const { hasFeature } = useSubscriptionAccess();
+  const canUseSignature = hasFeature("electronic_signature");
 
   const [contract, setContract] = useState<Contract | null>(null);
   const [deal, setDeal] = useState<any>(null);
@@ -90,6 +94,11 @@ export function ContractDetails() {
   const [showReadjust, setShowReadjust] = useState(false);
   const [showEditDocument, setShowEditDocument] = useState(false);
   const [showAmend, setShowAmend] = useState(false);
+
+  const openSignatureFlow = () => {
+    if (canUseSignature) setShowSendModal(true);
+    else navigate("/assinatura");
+  };
 
   useEffect(() => {
     if (id) {
@@ -427,9 +436,9 @@ export function ContractDetails() {
               Exportar PDF
             </Button>
             {contract.status === ContractStatus.DRAFT && (
-              <Button onClick={() => setShowSendModal(true)}>
-                <PenTool className="w-4 h-4" />
-                Enviar para Assinatura
+              <Button onClick={openSignatureFlow} variant={canUseSignature ? "default" : "outline"}>
+                {canUseSignature ? <PenTool className="w-4 h-4" /> : <Crown className="w-4 h-4" />}
+                {canUseSignature ? "Enviar para Assinatura" : "Assinatura digital Pro"}
               </Button>
             )}
             {isSignatureInFlight(contract.status) && contract.status !== ContractStatus.DRAFT && (
@@ -1030,7 +1039,7 @@ export function ContractDetails() {
             setSignedFileUrl(null);
             if (reviewSignature) {
               setActiveTab("assinatura");
-              setShowSendModal(true);
+              openSignatureFlow();
             }
           }}
         />

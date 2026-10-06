@@ -670,6 +670,28 @@ func (s *AuthService) lookupClientByContact(ctx context.Context, contact string)
 	return s.accountServiceRepo.GetByIndividualPhoneService(ctx, contact)
 }
 
+// recordUnknownContactSkip registra (log + audit) um pedido de OTP descartado
+// porque o contato não tem conta de portal. A resposta HTTP continua genérica
+// de sucesso — o cliente não descobre se o e-mail existe —, mas o operador
+// passa a enxergar o descarte: era o único caminho do fluxo que devolvia 200 e
+// não deixava rastro nenhum.
+func (s *AuthService) recordUnknownContactSkip(ctx context.Context, contact, method string) {
+	contactHash := contactRateLimitKey(contact)
+	audit.Record(ctx, audit.Entry{
+		Action:     "auth.otp_skipped_unknown_contact",
+		EntityType: "auth",
+		EntityID:   contactHash,
+		Metadata: map[string]any{
+			"method":       method,
+			"reason":       "unknown_contact",
+			"contact_hash": contactHash,
+		},
+	})
+	logger.Info("auth.otp_skipped_unknown_contact",
+		"event", "auth.otp_skipped_unknown_contact", "method", method,
+		"contact_hash", contactHash)
+}
+
 // RequestOTP generates a 6-digit OTP, stores it in Redis, and emits an event.
 func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) error {
 	if s.supabaseAuth == nil {
@@ -709,6 +731,12 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 			return errors.New("failed to process request")
 		}
 		if acc == nil {
+			// Contato desconhecido: a resposta continua genérica de sucesso
+			// (não confirma existência de conta), mas o descarte fica
+			// registrado. Sem isso o 200 escondia o cliente sem conta de
+			// portal — o usuário pedia o código, nada chegava e o suporte não
+			// tinha por onde começar (issue "código de acesso nunca recebido").
+			s.recordUnknownContactSkip(ctx, contact, method)
 			return nil
 		}
 		if s.eventBus == nil {
@@ -739,9 +767,7 @@ func (s *AuthService) RequestOTP(ctx context.Context, contact, method string) er
 			return errors.New("failed to process request")
 		}
 		if acc == nil {
-			logger.Info("auth.otp_skipped_unknown_contact",
-				"event", "auth.otp_skipped_unknown_contact", "method", method,
-				"contact_hash", contactRateLimitKey(contact))
+			s.recordUnknownContactSkip(ctx, contact, method)
 			return nil
 		}
 		// `create_user=false`: a conta já existe, então o Supabase não deve criar

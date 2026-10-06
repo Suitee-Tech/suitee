@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, Download, FileSignature, FileText, Loader2, Plus, Send, User, UserPlus, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, Crown, Download, FileSignature, FileText, Loader2, Plus, Send, User, UserPlus, X } from "lucide-react";
 import { clsx } from "clsx";
+import { useNavigate } from "react-router";
 
 import type { Contract, SignatureEnvelopeSigner } from "../../../../shared/contracts/types";
 import { SignerFormModal } from "../../../../shared/components/signature/SignerFormModal";
@@ -10,6 +11,7 @@ import type { ApiLead } from "../../../../shared/services/lead.service";
 import type { DealDTO, Signer } from "../../../../shared/services/deal.service";
 import { formatPhoneBR } from "../../../../shared/utils/masks";
 import { Button } from "../../../../shared/ui/button";
+import { useSubscriptionAccess } from "../../../../shared/context/SubscriptionAccessContext";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../../../../shared/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../../shared/ui/popover";
 import type { ContractSignatureEnvelopeController } from "./useContractSignatureEnvelope";
@@ -104,6 +106,9 @@ export function ContractSignatureSection({
   newSigner,
   inviteSigner,
 }: ContractSignatureSectionProps) {
+  const navigate = useNavigate();
+  const { hasFeature } = useSubscriptionAccess();
+  const hasClientPortal = hasFeature("client_portal");
   const {
     envelope,
     reconcileBusy,
@@ -621,10 +626,10 @@ export function ContractSignatureSection({
                                   variant="outline"
                                   size="sm"
                                   disabled={!canInvite}
-                                  onClick={() => inviteSigner(dealDetails!.id, signer.id)}
+                                  onClick={() => hasClientPortal ? inviteSigner(dealDetails!.id, signer.id) : navigate("/assinatura")}
                                   className="border-status-info/30 bg-status-info-soft text-xs font-bold text-status-info hover:bg-status-info-soft hover:text-status-info"
                                 >
-                                  Convidar portal
+                                  {hasClientPortal ? "Convidar portal" : <><Crown className="mr-1 size-3" />Portal Pro</>}
                                 </Button>
                               </div>
                             </div>

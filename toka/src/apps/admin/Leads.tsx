@@ -54,6 +54,7 @@ import { usePermissionsContext } from "../../shared/context/PermissionsContext";
 import { toast } from "sonner";
 import { exportsService } from "../../shared/services/exports.service";
 import { formatPhoneBR, parsePhoneBR } from "../../shared/utils/masks";
+import { leadSchema, type LeadFormData } from "./leadFormSchema";
 import { parseMoneyBR0 } from "../../shared/utils/format";
 import { MoneyInput } from "../../shared/ui/money-input";
 import { notifyApiError } from "../../shared/services/errorToast";
@@ -518,42 +519,6 @@ export function Leads() {
     </DndProvider>
   );
 }
-
-type LeadFormData = {
-  name: string;
-  email: string;
-  phone: string;
-  property?: string;
-  budget?: number;
-  status: "Novo" | "Em Atendimento" | "Qualificado";
-  source: LeadSource;
-  agentId?: string;
-};
-
-const leadSchema: z.ZodType<LeadFormData> = z.object({
-  name: z.string().min(2, "Nome deve ter pelo menos 2 caracteres"),
-  email: z.string().email("E-mail inválido"),
-  phone: z.preprocess(
-    (value) => (typeof value === "string" ? parsePhoneBR(value) : value),
-    z.string().regex(/^\d{10,11}$/, "Telefone deve ter DDD + número (10 ou 11 dígitos)"),
-  ),
-  property: z.string().optional(),
-  budget: z.preprocess(
-    (value) => {
-      if (value === null || value === undefined) return undefined;
-      if (typeof value === "string") {
-        const s = value.trim();
-        if (!s) return undefined;
-        return parseMoneyBR0(s) ?? undefined;
-      }
-      return value;
-    },
-    z.number().int().min(0, "O orçamento não pode ser negativo").optional(),
-  ),
-  status: z.enum(["Novo", "Em Atendimento", "Qualificado"]),
-  source: z.enum(["Site", "Indicacao", "Redes Sociais", "Manual", "Campanha", "Outros"]),
-  agentId: z.string().optional(),
-});
 
 function RouletteModal({ onClose }: { onClose: () => void }) {
   const {
