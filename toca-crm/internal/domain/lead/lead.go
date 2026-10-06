@@ -193,6 +193,10 @@ func (l *Lead) Validate() error {
 
 func NewLead(name, email, phone string, source LeadSource, tenantID string) (*Lead, error) {
 	now := time.Now()
+	name, err := normalizeLeadName(name)
+	if err != nil {
+		return nil, err
+	}
 	l := &Lead{
 		ID:        uuid.New().String(),
 		Name:      name,
@@ -208,6 +212,19 @@ func NewLead(name, email, phone string, source LeadSource, tenantID string) (*Le
 		return nil, err
 	}
 	return l, nil
+}
+
+// normalizeLeadName aplica a MESMA regra de nome de pessoa usada nos contratos
+// e signatários (`pkg/validation`): o lead alimenta a parte do negócio, e um
+// nome sem sobrenome só falharia depois, ao iniciar o negócio na esteira
+// ("Nome do signatário precisa incluir sobrenome"). Falhar aqui aponta o campo
+// enquanto o operador ainda está no cadastro.
+func normalizeLeadName(name string) (string, error) {
+	clean := validation.SanitizePersonName(name)
+	if err := validation.ValidateFullPersonName(clean, "Nome"); err != nil {
+		return "", err
+	}
+	return clean, nil
 }
 
 // AddHistory adds a new history entry to the lead
@@ -266,6 +283,10 @@ type RecommendedPropertySnapshot struct {
 func NewLeadWithOptionalTenant(name, email, phone string, avatar string, source LeadSource, status LeadStatus, propertyInterest *LeadProperty, assignedBrokerID string, tenantID string) (*Lead, error) {
 	now := time.Now()
 
+	name, err := normalizeLeadName(name)
+	if err != nil {
+		return nil, err
+	}
 	if status == "" {
 		status = LeadStatusNew
 	}
