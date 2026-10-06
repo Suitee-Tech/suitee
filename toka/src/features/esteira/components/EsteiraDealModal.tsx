@@ -13,6 +13,7 @@ import { getActiveCompanyId } from "../../../shared/utils/tenant";
 import { useRequestScopeGuard } from "../../../shared/hooks/useRequestScopeGuard";
 import { flags } from "../../../shared/config/flags";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
+import { LAYER } from "../../../shared/ui/layers";
 import { ConfirmDialog } from "../../../shared/components/ConfirmDialog";
 import { Button } from "../../../shared/ui/button";
 import { Checkbox } from "../../../shared/ui/checkbox";
@@ -843,15 +844,31 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
   </ExpandableSidePanel>
 
   {/* O cadastro de imóvel abre por cima do painel do negócio: o formulário do
-      negócio (partes, valor, estágio) continua preenchido atrás. */}
-  <PropertyModal
-   isOpen={isCreatingProperty}
+      negócio (partes, valor, estágio) continua preenchido atrás.
+
+      `PropertyModal` é só o CONTEÚDO do formulário: fundo, posicionamento e o
+      botão de fechar vêm do `ExpandableSidePanel`. Sem esse invólucro o
+      formulário nascia solto DENTRO do painel do negócio (mesmo z-index, sem
+      sobreposição) e o clique em "Cadastrar novo imóvel" parecia não fazer
+      nada. A camada é a da escala (`LAYER.panelTop`): acima do painel do
+      negócio (60) e abaixo das confirmações (300) e menus flutuantes (400). */}
+  <ExpandableSidePanel
+   open={isCreatingProperty}
    onClose={() => setIsCreatingProperty(false)}
-   onCreated={(created) => {
-    setValue("property", created.id, { shouldDirty: true, shouldValidate: true });
-    toast.success(`Imóvel "${created.title || created.id}" cadastrado e vinculado ao negócio.`);
-   }}
-  />
+   defaultSize="4xl"
+   expandedSize="full"
+   zIndex={LAYER.panelTop}
+   ariaLabel="Novo imóvel"
+  >
+   <PropertyModal
+    isOpen={isCreatingProperty}
+    onClose={() => setIsCreatingProperty(false)}
+    onCreated={(created) => {
+     setValue("property", created.id, { shouldDirty: true, shouldValidate: true });
+     toast.success(`Imóvel "${created.title || created.id}" cadastrado e vinculado ao negócio.`);
+    }}
+   />
+  </ExpandableSidePanel>
 
   <ConfirmDialog
    open={duplicateConfirmOpen}
