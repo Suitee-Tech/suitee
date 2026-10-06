@@ -169,8 +169,10 @@ export function Subscription() {
   }, [tenant, load]);
 
   const state = snapshot?.subscription;
-  const plan = state?.plan;
-  const entitled = state?.status === "ACTIVE" || state?.status === "TRIALING";
+  const plan = state?.plan ?? state?.trial_plan ?? undefined;
+  const entitled = snapshot?.access?.entitled ?? (state?.status === "ACTIVE" || state?.status === "TRIALING");
+  const subscriptionStatus = snapshot?.access?.access_control_enabled ? snapshot.access.status : state?.status ?? "NONE";
+  const isTrialing = snapshot?.access?.access_control_enabled ? snapshot.access.status === "TRIALING" : state?.status === "TRIALING";
   const paidPeriod = !!state?.paid_through && new Date(state.paid_through).getTime() > Date.now();
   const checkoutURL = safeSubscriptionURL(state?.checkout?.url);
   const plans = useMemo(() => (snapshot?.plans ?? []).filter(p => p.cycle === cycle || p.contact_only), [snapshot?.plans, cycle]);
@@ -259,12 +261,13 @@ export function Subscription() {
             </section>
           )}
 
-          {state.status === "TRIALING" && !showCelebration && (
+          {isTrialing && !showCelebration && (
             <section aria-label="Período de teste" className="rounded-xl border border-status-info bg-status-info-soft p-6">
               <h2 className="flex items-center gap-2 text-lg font-semibold text-status-info"><Sparkles className="h-5 w-5" />Período de teste: {trialDays} {trialDays === 1 ? "dia restante" : "dias restantes"}</h2>
               <p className="mt-2 text-sm">
-                Você está usando {plan?.name} sem pagar nada. A primeira cobrança de {plan ? money(plan.amount_cents) : ""} acontece em {state.trial_ends_at ? date(state.trial_ends_at) : "no fim do teste"} —
-                cancele antes e nada é cobrado.
+                {state.trial_plan && !state.subscription_id
+                  ? `Seu teste do ${state.trial_plan.name} começou no primeiro acesso, sem cartão. Escolha um plano para manter os recursos depois de ${state.trial_ends_at ? date(state.trial_ends_at) : "15 dias"}.`
+                  : `Você está usando ${plan?.name} sem pagar nada. A primeira cobrança de ${plan ? money(plan.amount_cents) : ""} acontece em ${state.trial_ends_at ? date(state.trial_ends_at) : "no fim do teste"} — cancele antes e nada é cobrado.`}
               </p>
             </section>
           )}
@@ -314,11 +317,21 @@ export function Subscription() {
               <div>
                 <h2 className="flex items-center gap-2 text-lg font-semibold">
                   <Crown className="h-5 w-5 text-primary" />Plano Atual: {plan?.name ?? "Nenhum"}
-                  {state.status !== "NONE" && <Badge variant={statusVariant[state.status] ?? "neutral"}>{statusLabel[state.status] ?? state.status}</Badge>}
+                  {subscriptionStatus !== "NONE" && <Badge variant={statusVariant[subscriptionStatus] ?? "neutral"}>{statusLabel[subscriptionStatus] ?? subscriptionStatus}</Badge>}
                 </h2>
                 {plan && <p className="mt-2">{money(plan.amount_cents)} / {planPeriod(plan)}</p>}
                 {!plan && <p className="mt-2 text-muted-foreground">{statusLabel[state.status] ?? "A apurar"}</p>}
-                {state.status === "TRIALING" && state.trial_ends_at && <p className="mt-2 text-sm">Primeira cobrança em {date(state.trial_ends_at)}.</p>}
+                {/* Dois testes diferentes: o de primeiro acesso (sem cartão) termina e
+                    o cliente escolhe um plano; o contratado no provedor já tem cartão
+                    e converte em cobrança — a data da primeira cobrança é a
+                    informação que o cliente precisa ver. */}
+                {isTrialing && state.trial_ends_at && (
+                  <p className="mt-2 text-sm">
+                    {state.subscription_id
+                      ? `Primeira cobrança em ${date(state.trial_ends_at)}.`
+                      : `Acesso de teste até ${date(state.trial_ends_at)}.`}
+                  </p>
+                )}
                 {state.paid_through && <p className="mt-2 text-sm">{state.status === "CANCELLED" ? "Período pago até" : "Próxima renovação prevista"}: {date(state.paid_through)}</p>}
                 {state.status === "PAST_DUE" && <p className="mt-2 text-status-critical">A cobrança falhou. As retentativas continuam automaticamente; se persistir, refaça a assinatura.</p>}
                 {state.status === "ACTIVE" && !paidPeriod && <p className="mt-2 text-status-critical">Aguardando confirmação da renovação. Atualize para consultar o pagamento.</p>}
@@ -411,9 +424,11 @@ export function Subscription() {
                 <h2 className="text-xl font-semibold">Planos</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {checkoutTrialDays > 0
-                    ? checkoutTrialDays === (plan?.trial_days || 15)
-                      ? `Todos os planos incluem ${checkoutTrialDays} dias grátis para testar com os seus dados.`
-                      : `Restam ${checkoutTrialDays} dias do seu período de teste: eles continuam valendo na próxima assinatura.`
+                    ? isTrialing
+                      ? `Seu teste já está ativo: restam ${checkoutTrialDays} dias e eles continuam valendo quando você assinar.`
+                      : checkoutTrialDays === (plan?.trial_days || 15)
+                        ? `Todos os planos incluem ${checkoutTrialDays} dias grátis para testar com os seus dados.`
+                        : `Restam ${checkoutTrialDays} dias do seu período de teste: eles continuam valendo na próxima assinatura.`
                     : "O período de teste já foi usado nesta conta. A partir de agora a assinatura é cobrada na contratação."}
                 </p>
               </div>
@@ -432,13 +447,14 @@ export function Subscription() {
                   trialDays={item.contact_only ? 0 : checkoutTrialDays}
                   monthlyPlan={item.cycle === "ANNUALLY" ? monthlyOf(item.tier) : undefined}
                   state={state}
+                  entitled={entitled}
                   usage={snapshot.usage}
                   canManage={canManage}
                   enabled={snapshot.enabled}
                   busy={busy}
                   recommended={recommended?.tier === item.tier && recommended?.cycle === item.cycle}
                   onSelect={chosen => {
-                    if (!entitled || state.status === "CANCELLED") {
+                    if (!entitled || !state.subscription_id || state.status === "CANCELLED") {
                       void select(chosen).catch(() => undefined);
                       return;
                     }

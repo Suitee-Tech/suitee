@@ -8,6 +8,8 @@ export const planPeriod = (plan: PlatformPlan) => (plan.cycle === "ANNUALLY" ? "
 
 export interface PlanCardProps {
   plan: PlatformPlan;
+  /** Resolved by the access endpoint; raw subscription status may lag expiry webhooks. */
+  entitled?: boolean;
   /** Free days that still apply to this customer (0 when already used). */
   trialDays: number;
   /** Same tier, monthly cycle: the reference for the annual saving. */
@@ -22,7 +24,7 @@ export interface PlanCardProps {
 }
 
 /** One catalogue card: price, what the plan unlocks and the next step. */
-export function PlanCard({ plan, trialDays, monthlyPlan, state, usage, canManage, enabled, busy, recommended, onSelect }: PlanCardProps) {
+export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolvedEntitled, usage, canManage, enabled, busy, recommended, onSelect }: PlanCardProps) {
   if (plan.contact_only) {
     return (
       <article className="flex flex-col rounded-xl border border-border bg-card p-6">
@@ -34,10 +36,11 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, usage, canManage
     );
   }
 
+  const accessPlan = state.plan ?? state.trial_plan ?? null;
   const active = state.plan?.tier === plan.tier && state.plan?.cycle === plan.cycle;
-  const entitled = state.status === "ACTIVE" || state.status === "TRIALING";
+  const entitled = resolvedEntitled ?? (state.status === "ACTIVE" || state.status === "TRIALING");
   const current = active && entitled;
-  const upgrade = !state.plan || plan.limits.leads > state.plan.limits.leads;
+  const upgrade = !accessPlan || plan.limits.leads > accessPlan.limits.leads;
   const exceeds = usage.leads > plan.limits.leads || usage.properties > plan.limits.properties || usage.users > plan.limits.users;
   // Coming back is always welcome: the checkout defers the first charge to the
   // end of whatever the customer still owns. Only a period too long for the
@@ -55,9 +58,9 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, usage, canManage
     : pending
       ? "Alteração agendada"
       : entitled
-        ? upgrade ? `Fazer upgrade para ${plan.name}` : `Mudar para ${plan.name}`
+        ? upgrade ? `Fazer upgrade para ${plan.name}` : !state.subscription_id ? `Assinar ${plan.name}` : `Mudar para ${plan.name}`
         : trialDays > 0
-          ? `Começar ${trialDays} dias grátis`
+          ? state.trial_granted_at ? `Assinar ${plan.name}` : `Começar ${trialDays} dias grátis`
           : "Assinar agora";
 
   const helper = planHelper({ exceeds, entitled, pending, otherCheckout, ended, longPaidPeriod, state });

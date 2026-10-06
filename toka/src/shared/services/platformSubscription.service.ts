@@ -20,6 +20,8 @@ export interface PlatformSubscription {
   trial_ends_at?: string;
   /** Set once the free period was served; it is never granted again. */
   trial_granted_at?: string;
+  /** No-card first-access trial, kept separate from a provider-backed plan. */
+  trial_plan?: PlatformPlan | null;
   cancelled_at?: string;
   cancellation_reason?: string;
   payment_method?: { kind: string; brand?: string; last4?: string; updated_at?: string };
@@ -27,12 +29,25 @@ export interface PlatformSubscription {
   pending_change?: { id: string; plan: PlatformPlan; requested_at: string };
   dev_mode: boolean;
 }
+export interface PlatformSubscriptionAccess {
+  access_control_enabled: boolean;
+  subscription_enabled: boolean;
+  entitled: boolean;
+  status: string;
+  plan: PlatformPlan | null;
+  features: string[];
+  trial_ends_at?: string;
+  paid_through?: string;
+  reason?: string;
+}
 export interface SubscriptionSnapshot {
   subscription: PlatformSubscription;
+  access?: PlatformSubscriptionAccess;
   plans: PlatformPlan[];
   payments: { id: string; amount_cents: number; paid_at: string; receipt_url?: string }[];
   usage: { leads: number; properties: number; users: number };
   enabled: boolean;
+  access_control_enabled?: boolean;
   dev_mode: boolean;
 }
 
@@ -53,6 +68,10 @@ export function safeSubscriptionURL(raw?: string): string | null {
   } catch { return null; }
 }
 export const platformSubscriptionService = {
+  async getAccess(): Promise<PlatformSubscriptionAccess> {
+    const res = await api.get<{ data: PlatformSubscriptionAccess }>("/platform-subscription/access");
+    return res.data.data;
+  },
   async get(): Promise<SubscriptionSnapshot> {
     const res = await api.get<{ data: SubscriptionSnapshot }>("/platform-subscription");
     return res.data.data;
