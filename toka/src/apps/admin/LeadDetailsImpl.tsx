@@ -42,6 +42,7 @@ import {
   Wrench,
   CalendarClock,
   CalendarDays,
+  Crown,
 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "../../shared/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../../shared/ui/command";
@@ -77,6 +78,7 @@ import { ClientContextDrawer } from "../../shared/components/ClientContextDrawer
 import { MatchedPropertiesCard } from "../../shared/components/MatchedPropertiesCard";
 import { MediaImage } from "../../shared/components/MediaImage";
 import { usePermissionsContext } from "../../shared/context/PermissionsContext";
+import { useSubscriptionAccess } from "../../shared/context/SubscriptionAccessContext";
 import { formatPhoneBR, parsePhoneBR } from "../../shared/utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../shared/utils/format";
 import { getAvatarThumbUrl } from "../../shared/media";
@@ -135,6 +137,8 @@ export function LeadDetails() {
   const { contracts } = useContractsContext();
   const { appointments } = useCalendarContext();
   const { can } = usePermissionsContext();
+  const { hasFeature } = useSubscriptionAccess();
+  const canUseClientPortal = hasFeature("client_portal");
 
   const originalLead = leads.find((l) => l.id === id);
 
@@ -448,6 +452,10 @@ export function LeadDetails() {
 
   const handleInviteClient = async () => {
     if (!id || !lead) return;
+    if (!canUseClientPortal) {
+      navigate("/assinatura");
+      return;
+    }
     if (!can("leads:write")) {
       toast.error("Sem permissão para enviar convites.");
       return;
@@ -592,13 +600,15 @@ export function LeadDetails() {
                     )}
                     <Button
                       variant="outline"
-                      onClick={handleInviteClient}
+                      onClick={canUseClientPortal ? handleInviteClient : () => navigate("/assinatura")}
                       loading={isInvitingClient}
                       loadingText="Enviando..."
-                      disabled={!can("leads:write") || !lead.email?.trim()}
-                      className="bg-status-info-soft text-status-info border-status-info/30 hover:bg-status-info-soft hover:text-status-info"
+                      disabled={!can("leads:write") || (canUseClientPortal && !lead.email?.trim())}
+                      title={canUseClientPortal ? undefined : "Recurso do plano Pro"}
+                      className={canUseClientPortal ? "bg-status-info-soft text-status-info border-status-info/30 hover:bg-status-info-soft hover:text-status-info" : "border-primary/30 text-primary hover:bg-primary/5"}
                     >
-                      <Mail className="w-4 h-4" /> Convidar para Portal
+                      {canUseClientPortal ? <Mail className="w-4 h-4" /> : <Crown className="w-4 h-4" />}
+                      {canUseClientPortal ? "Convidar para Portal" : "Conheça o Portal Pro"}
                     </Button>
                     <Button
                       variant="success"

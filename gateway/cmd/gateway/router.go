@@ -101,6 +101,7 @@ func buildPublicEngine(cfg gwconfig.Config, pxy *proxy.Service, rdb *redis.Clien
 
 	r.Use(gwmiddleware.RedisCache(rdb))
 	r.Use(gwmiddleware.NewIPRateLimiter().Middleware())
+	r.Use(gwmiddleware.RequireActiveSubscription(cfg.FinancialServiceURL, cfg.PlanAccessEnabled))
 
 	handlers.RegisterClientErrors(r)
 	handlers.RegisterInfra(r)

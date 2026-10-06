@@ -6,6 +6,7 @@ import {
   Users,
   Handshake,
   LogOut,
+  Crown,
   PanelLeftClose,
   PanelLeft,
   Focus,
@@ -32,6 +33,7 @@ import { useFocusMode } from "../../shared/context/FocusModeContext";
 const AIChat = lazy(() => import("../../shared/components/ai/AIChat").then(module => ({ default: module.AIChat })));
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
+import { useSubscriptionAccess } from "../../shared/context/SubscriptionAccessContext";
 
 export function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -45,8 +47,10 @@ export function Layout() {
   const { user, companies, logout } = useAuth();
   const { focusMode, toggleFocusMode } = useFocusMode();
   const { can } = usePermissionsContext();
+  const { access, hasFeature } = useSubscriptionAccess();
   // P1/A8: capacidade nomeada do assistente (o servidor exige `ai:use`).
   const canUseAI = can("ai:use");
+  const canUseAIPlan = hasFeature("intelligence");
 
   const [isExpanded, setIsExpanded] = useState(() => theme.sidebarStyle === "default");
 
@@ -101,6 +105,11 @@ export function Layout() {
   const isMinimal = theme.sidebarStyle === "minimal";
 
   const handleAIToggle = () => {
+    if (!canUseAI) return;
+    if (!canUseAIPlan) {
+      navigate("/assinatura");
+      return;
+    }
     if (!isAIPanelOpen && !isScanning) {
       setIsScanning(true);
       setTimeout(() => {
@@ -113,6 +122,15 @@ export function Layout() {
   };
 
   const filteredNavGroups = getVisibleAdminNavGroups({ user, can });
+  const canManageSubscription = can("module:admin") && can("settings:manage_general");
+  const showPremiumButton = Boolean(access?.subscription_enabled && canManageSubscription && (access.status === "TRIALING" || access.status === "PAST_DUE" || access.plan?.tier !== "pro" || !access.entitled));
+  const premiumButtonLabel = !access?.entitled
+    ? "Assinar para continuar"
+    : access.status === "PAST_DUE"
+      ? "Regularizar pagamento"
+      : access.status === "TRIALING"
+        ? "Assine o Pro"
+        : "Conheça o Pro";
 
   // `h-dvh` (dynamic viewport height) em vez de `h-screen` (100vh): no mobile o
   // 100vh é maior que a área visível enquanto a barra de endereço aparece, então
@@ -163,6 +181,22 @@ export function Layout() {
         </div>
 
         <nav className={clsx("flex-1 py-6 space-y-6 overflow-y-auto overflow-x-hidden scrollbar-none", isMinimal ? "px-2" : "px-3")}>
+          {showPremiumButton && (
+            <NavLink
+              to="/assinatura"
+              title={premiumButtonLabel}
+              aria-label={premiumButtonLabel}
+              onClick={() => setSidebarOpen(false)}
+              className={({ isActive }) => clsx(
+                "flex items-center gap-3 rounded-xl border border-primary/25 bg-primary/5 px-3 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/10",
+                isActive && "ring-1 ring-primary/30",
+                !isExpanded && "lg:justify-center lg:px-0",
+              )}
+            >
+              <Crown className="size-4 shrink-0" />
+              {isExpanded && <span className="truncate">{premiumButtonLabel}</span>}
+            </NavLink>
+          )}
           {filteredNavGroups.map((group, index) => (
             <div key={index} className="flex flex-col space-y-1">
               {group.title && (
@@ -320,7 +354,7 @@ export function Layout() {
                 <TooltipTrigger asChild>
                   <button
                     type="button"
-                    aria-label="Assistente de inteligência artificial"
+                    aria-label={canUseAIPlan ? "Assistente de inteligência artificial" : "Conheça o plano Pro para usar a inteligência artificial"}
                     aria-expanded={isAIPanelOpen}
                     onClick={handleAIToggle}
                     disabled={isScanning}
@@ -351,20 +385,22 @@ export function Layout() {
                       )}
                     />
 
-                    <Sparkles
-                      className={clsx(
-                        "w-5 h-5 relative z-10 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
-                        isScanning
-                          ? "text-primary drop-shadow-[0_0_8px_rgba(var(--primary),0.5)] scale-95"
-                          : isAIPanelOpen
-                            ? "text-primary scale-105"
-                            : "",
-                      )}
-                    />
+                    {canUseAIPlan ? (
+                      <Sparkles
+                        className={clsx(
+                          "w-5 h-5 relative z-10 transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]",
+                          isScanning
+                            ? "text-primary drop-shadow-[0_0_8px_rgba(var(--primary),0.5)] scale-95"
+                            : isAIPanelOpen
+                              ? "text-primary scale-105"
+                              : "",
+                        )}
+                      />
+                    ) : <Crown className="w-5 h-5 relative z-10 text-primary" />}
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom" sideOffset={8}>
-                  {isScanning ? "Analisando tela..." : "Suitee Intelligence (⌘J)"}
+                  {!canUseAIPlan ? "Suitee Intelligence — conheça o plano Pro" : isScanning ? "Analisando tela..." : "Suitee Intelligence (⌘J)"}
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>
