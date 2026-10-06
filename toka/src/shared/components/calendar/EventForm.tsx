@@ -10,8 +10,14 @@ import { dealService, type DealDTO } from "../../services/deal.service";
 import { propertyService, type PropertyDTO } from "../../services/property.service";
 import { formatPhoneBR } from "../../utils/masks";
 import { ALL_TYPES, PRIORITY_CONFIG, STATUS_CONFIG, TYPE_CONFIG } from "./appointmentOptions";
-import type { AppointmentStatus } from "../../data";
-import type { AppointmentFormValues } from "./appointmentForm";
+import type { Appointment, AppointmentStatus } from "../../data";
+import {
+  END_BEFORE_START,
+  appointmentFieldErrors,
+  earliestAppointmentDate,
+  type AppointmentFieldErrors,
+  type AppointmentFormValues,
+} from "./appointmentForm";
 
 /**
  * Formulário de compromisso da agenda — extraído de `pages/Calendar` para ser o
@@ -26,12 +32,15 @@ export function EventForm({
   agents,
   properties,
   leads,
+  editing,
 }: {
   form: AppointmentFormValues;
   updateField: (f: string, v: any) => void;
   agents: any[];
   properties: any[];
   leads: any[];
+  /** Compromisso em edição: reagendar um que já começou é permitido. */
+  editing?: Appointment | null;
 }) {
   const [searchLeadTerm, setSearchLeadTerm] = useState("");
   const [suggestedLeads, setSuggestedLeads] = useState<ApiLead[]>([]);
@@ -235,6 +244,22 @@ export function EventForm({
 
   const selectedAgent = agents?.find((a: any) => a.id === form.agentId);
 
+  // Validação campo a campo (mesma regra do salvamento). O erro só aparece
+  // depois que o operador passou pelo campo — abrir o formulário já "vermelho"
+  // é ruído, e o operador ainda não fez nada de errado.
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const fieldErrors = useMemo(() => appointmentFieldErrors(form, { editing: editing ?? null }), [editing, form]);
+  const errorFor = (field: keyof AppointmentFieldErrors) => (touched[field] ? fieldErrors[field] : undefined);
+  const markTouched = (field: string) => setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+  const minDate = useMemo(() => earliestAppointmentDate({ editing: editing ?? null }), [editing]);
+
+  const fieldClass = (field: keyof AppointmentFieldErrors, extra = "") =>
+    clsx(
+      "w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 outline-none",
+      errorFor(field) ? "border-destructive focus:ring-destructive/20" : "border-border focus:ring-primary-500",
+      extra,
+    );
+
   return (
     <div className="px-6 py-5 space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -246,9 +271,17 @@ export function EventForm({
             id={`${fieldId}-title`}
             value={form.title}
             onChange={(e) => updateField("title", e.target.value)}
-            className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+            onBlur={() => markTouched("title")}
+            aria-invalid={errorFor("title") ? true : undefined}
+            aria-describedby={errorFor("title") ? `${fieldId}-title-error` : undefined}
+            className={fieldClass("title")}
             placeholder="Ex: Visita ao imóvel"
           />
+          {errorFor("title") && (
+            <p id={`${fieldId}-title-error`} role="alert" className="mt-1 text-xs text-destructive">
+              {errorFor("title")}
+            </p>
+          )}
         </div>
 
         <label className="sm:col-span-2 flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-4 cursor-pointer">
@@ -272,10 +305,25 @@ export function EventForm({
           <input
             id={`${fieldId}-date`}
             type="date"
+            min={minDate}
             value={form.date}
             onChange={(e) => updateField("date", e.target.value)}
-            className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+            onBlur={() => {
+              markTouched("date");
+              // O fim é revalidado junto: a data pode ter acabado de tornar o
+              // horário inválido (ou voltar a ser válido).
+              markTouched("time");
+              markTouched("endTime");
+            }}
+            aria-invalid={errorFor("date") ? true : undefined}
+            aria-describedby={errorFor("date") ? `${fieldId}-date-error` : undefined}
+            className={fieldClass("date")}
           />
+          {errorFor("date") && (
+            <p id={`${fieldId}-date-error`} role="alert" className="mt-1 text-xs text-destructive">
+              {errorFor("date")}
+            </p>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -297,8 +345,19 @@ export function EventForm({
                   updateField("endTime", `${String(endH).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
                 }
               }}
-              className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+              onBlur={() => {
+                markTouched("time");
+                markTouched("endTime");
+              }}
+              aria-invalid={errorFor("time") ? true : undefined}
+              aria-describedby={errorFor("time") ? `${fieldId}-time-error` : undefined}
+              className={fieldClass("time")}
             />
+            {errorFor("time") && (
+              <p id={`${fieldId}-time-error`} role="alert" className="mt-1 text-xs text-destructive">
+                {errorFor("time")}
+              </p>
+            )}
           </div>
           <div>
             <label htmlFor={`${fieldId}-endTime`} className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
@@ -309,12 +368,23 @@ export function EventForm({
               type="time"
               value={form.endTime}
               onChange={(e) => updateField("endTime", e.target.value)}
-              className={`w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none ${
-                form.time && form.endTime && form.time >= form.endTime
-                  ? "border-destructive"
-                  : "border-border"
-              }`}
+              onBlur={() => markTouched("endTime")}
+              aria-invalid={errorFor("endTime") ? true : undefined}
+              aria-describedby={errorFor("endTime") ? `${fieldId}-endTime-error` : undefined}
+              className={clsx(
+                "w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 outline-none",
+                // Avisa enquanto digita (sem esperar o blur): o operador vê o
+                // conflito na hora em que escolhe o horário.
+                errorFor("endTime") || (form.time && form.endTime && form.time >= form.endTime)
+                  ? "border-destructive focus:ring-destructive/20"
+                  : "border-border focus:ring-primary-500",
+              )}
             />
+            {(errorFor("endTime") || (touched.endTime && form.time && form.endTime && form.time >= form.endTime)) && (
+              <p id={`${fieldId}-endTime-error`} role="alert" className="mt-1 text-xs text-destructive">
+                {END_BEFORE_START}
+              </p>
+            )}
           </div>
         </div>
 

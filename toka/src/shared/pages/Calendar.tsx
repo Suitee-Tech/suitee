@@ -571,6 +571,7 @@ export function Calendar() {
             agents={assignableAgents}
             properties={properties}
             leads={leads}
+            editing={editMode ? detailApt : null}
           />
         </div>
         <div className="px-6 py-4 border-t border-border flex items-center justify-end gap-2 flex-shrink-0">
