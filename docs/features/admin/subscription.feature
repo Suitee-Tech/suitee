@@ -50,8 +50,9 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
   Cenário: Incentivo ao upgrade
     Dado que uso pelo menos 80% de um recurso do plano
     Então a página sugere o próximo plano com os novos limites
-    E posso agendar o upgrade sem sair da página
-    E o plano vigente permanece até a renovação
+    E posso confirmar o upgrade sem sair da página
+    E os benefícios são liberados imediatamente para todos os membros da empresa
+    E o plano atual continua sendo cobrado até a próxima renovação
 
   Cenário: Checkout pendente
     Quando confirmo o plano e o preço da cobrança
@@ -69,9 +70,10 @@ Funcionalidade: Assinatura da plataforma com AbacatePay em beta
 
   Cenário: Mudança de plano
     Dado que existe uma assinatura ativa
-    Quando confirmo outro plano e ciclo
-    Então a mudança é agendada para a próxima renovação
-    E o plano atual permanece até o novo pagamento confirmado
+    Quando confirmo um upgrade no meio do período atual
+    Então os benefícios do novo plano são liberados imediatamente para todos os membros da empresa
+    E o novo valor é cobrado a partir da próxima renovação
+    E posso desfazer o upgrade antes da renovação
     E mudanças para um plano abaixo do uso atual são recusadas no servidor
 
   Cenário: Falha e cancelamento
