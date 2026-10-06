@@ -1880,8 +1880,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/property_handler.go": {
-    "mtime": 1791054761.8692367,
-    "ast_hash": "7a4d155152c2e3e6650f40808cf279d3",
+    "mtime": 1791301960.9045124,
+    "ast_hash": "c514da52fa6f8d203a1da8dfa6d0f525",
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/property_media_test.go": {
@@ -1985,8 +1985,8 @@
     "semantic_hash": ""
   },
   "toca-core/internal/services/property_service.go": {
-    "mtime": 1791054724.529873,
-    "ast_hash": "4214f1d665b1d5427da88e544bb94fb6",
+    "mtime": 1791301960.8724444,
+    "ast_hash": "0e529bd4f67a92b7ecfe0d372772c824",
     "semantic_hash": ""
   },
   "toca-core/internal/services/settings_service.go": {
@@ -7245,8 +7245,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/PropertyModal.tsx": {
-    "mtime": 1788478943.5413132,
-    "ast_hash": "2021139ec220148c08aee962d057063c",
+    "mtime": 1791302027.1632738,
+    "ast_hash": "02aef0d5b745c6fa895b1274f7e3fa77",
     "semantic_hash": ""
   },
   "toka/src/shared/components/PropertyPicker.tsx": {
@@ -7700,8 +7700,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/data.ts": {
-    "mtime": 1790465786.92357,
-    "ast_hash": "b776dc779c740a96fcfd898734770102",
+    "mtime": 1791301991.3870094,
+    "ast_hash": "a2d11901b49839b1992df458e286bdf8",
     "semantic_hash": ""
   },
   "toka/src/shared/deals/dealStages.ts": {
@@ -17527,6 +17527,36 @@
   "toca-deal/internal/api/v1/handlers/deal_handler_signers_error_test.go": {
     "mtime": 1791298078.918311,
     "ast_hash": "a81d125acde1eb03b4ff2c9348776348",
+    "semantic_hash": ""
+  },
+  "pkg/validation/tags.go": {
+    "mtime": 1791301918.0322113,
+    "ast_hash": "cb12690fc018bd69dbb85178e22a5f57",
+    "semantic_hash": ""
+  },
+  "pkg/validation/tags_test.go": {
+    "mtime": 1791301937.9276197,
+    "ast_hash": "89620003a57940090e5ca2506ad853db",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/ui/tag-input.test.tsx": {
+    "mtime": 1791302112.0532866,
+    "ast_hash": "d78de8020aa5c92cd475c8e8f7b74c62",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/ui/tag-input.tsx": {
+    "mtime": 1791302093.845357,
+    "ast_hash": "ae93d286f02aff8f14f833dba5b49c45",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/tags.test.ts": {
+    "mtime": 1791302068.5685973,
+    "ast_hash": "c7de7b79a3e345d730b13383bfdb7137",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/utils/tags.ts": {
+    "mtime": 1791301977.5627139,
+    "ast_hash": "b4e68c09cb5e3832ff03e02027df48e4",
     "semantic_hash": ""
   }
 }
