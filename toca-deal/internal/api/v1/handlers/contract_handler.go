@@ -173,10 +173,15 @@ func (h *ContractHandler) ListByDeal(c *gin.Context) {
 	}
 
 	// P1/A25: contratos do negócio são lidos no escopo do chamador.
+	//
+	// Negócio fora do escopo do corretor é "não encontrado" para ele, não erro
+	// interno: a comparação era por TEXTO ("deal not found or unauthorized") e o
+	// serviço devolve `ErrDealNotInScope` ("deal not in caller scope"), então o
+	// caso caía no braço de 500 e poluía o log de produção.
 	contracts, err := h.service.ListContractsByDeal(c.Request.Context(), tenantID, dealID, callerBrokerScope(c))
 	if err != nil {
-		if err.Error() == "deal not found or unauthorized" {
-			response.NotFound(c, err.Error())
+		if errors.Is(err, service.ErrDealNotInScope) {
+			response.NotFound(c, "deal not found")
 		} else {
 			response.InternalError(c, err)
 		}
