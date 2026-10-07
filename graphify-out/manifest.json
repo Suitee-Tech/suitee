@@ -8945,8 +8945,8 @@
     "semantic_hash": ""
   },
   "docs/README.md": {
-    "mtime": 1790994759.0982668,
-    "ast_hash": "5a9f8fc8f7c54803bfd603f7e0ad01fb",
+    "mtime": 1791346404.6760948,
+    "ast_hash": "bfc527aefe800c210df4356bae24c729",
     "semantic_hash": ""
   },
   "docs/TODO.md": {
@@ -9200,8 +9200,8 @@
     "semantic_hash": ""
   },
   "docs/deployment/hostinger.md": {
-    "mtime": 1790977439.7420158,
-    "ast_hash": "4330d5f8113123aacca9744550ab0bf2",
+    "mtime": 1791346395.497576,
+    "ast_hash": "c043a0133c6fb1bdc5fc0f06d6832cef",
     "semantic_hash": ""
   },
   "docs/development/creating-microservices.md": {
@@ -9400,8 +9400,8 @@
     "semantic_hash": ""
   },
   "docs/operations/access-production.md": {
-    "mtime": 1784395293.910627,
-    "ast_hash": "b7fc8a3e64efa0dd40258b6cc0821113",
+    "mtime": 1791346398.8004675,
+    "ast_hash": "f72af79527fd4f4adf2a402077226d95",
     "semantic_hash": ""
   },
   "docs/operations/dr.md": {
@@ -9855,8 +9855,8 @@
     "semantic_hash": ""
   },
   "docs/operations/runbooks/deploy-rollback.md": {
-    "mtime": 1790994759.0978909,
-    "ast_hash": "e982bd976624a78ccd98b07b4b13392f",
+    "mtime": 1791346401.4964952,
+    "ast_hash": "9dc872ba47efda78f01698f932069428",
     "semantic_hash": ""
   },
   "pkg/clients/provider_circuit_breaker.go": {
@@ -15965,13 +15965,13 @@
     "semantic_hash": ""
   },
   "docs/deployment/hostinger-provisioning.md": {
-    "mtime": 1790707525.8998308,
-    "ast_hash": "07ab43c5db130a4bdb777399e92ca0c3",
+    "mtime": 1791346392.8855038,
+    "ast_hash": "a838272574a01e28a8696942cdf2fc11",
     "semantic_hash": ""
   },
   "docs/deployment/production-deploy.md": {
-    "mtime": 1790740430.4760866,
-    "ast_hash": "d0b4fd0252af2c1367e9429b9051482a",
+    "mtime": 1791381122.530956,
+    "ast_hash": "07da02fb8fd37b48d83fe111a637b4b9",
     "semantic_hash": ""
   },
   "docs/features/comunicacao/system-notifications.md": {

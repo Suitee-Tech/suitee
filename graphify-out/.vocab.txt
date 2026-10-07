@@ -10,6 +10,7 @@ aborted
 aborts
 about
 above
+abrange
 abre
 abrir
 abs
@@ -106,6 +107,7 @@ administrativas
 admins
 ado
 adocao
+adolescentes
 adopts
 adotadas
 adotar
@@ -240,6 +242,7 @@ aninhado
 annotations
 announced
 announcement
+annual
 anon
 anonimiza
 anonymize
@@ -339,11 +342,13 @@ artefato
 artefatos
 artesanais
 artifacts
+artificial
 ascii
 asked
 aspect
 aspectos
 ass
+assemble
 assert
 asset
 assets
@@ -634,6 +639,7 @@ bus
 busca
 buscar
 business
+busy
 but
 button
 buy
@@ -750,6 +756,7 @@ cause
 cdn
 cegas
 ceiled
+ceiling
 cell
 celular
 cen
@@ -889,7 +896,6 @@ coherent
 colabora
 colateral
 coleta
-coletamos
 colis
 collapses
 collapsible
@@ -944,7 +950,6 @@ compartilhada
 compartilhadas
 compartilhado
 compartilhamento
-compartilhamos
 compartilharia
 compatibilidade
 compatibility
@@ -1140,6 +1145,7 @@ contorna
 contornado
 contra
 contract
+contracted
 contractless
 contracts
 contraproposta
@@ -1153,7 +1159,9 @@ contribuir
 contributing
 control
 controlada
+controladas
 controlado
+controlador
 controlados
 controle
 controles
@@ -1242,9 +1250,11 @@ creds
 cresce
 cria
 criada
+crian
 criando
 criar
 crid
+crie
 crit
 criteria
 criterion
@@ -1570,7 +1580,6 @@ divergir
 dividida
 dizia
 dlq
-dml
 dnd
 dns
 doc
@@ -1606,6 +1615,7 @@ double
 down
 downgrade
 download
+downloadable
 downloader
 downloads
 downstream
@@ -1654,6 +1664,7 @@ duties
 dynamic
 dynamically
 each
+earliest
 early
 echoed
 econ
@@ -1663,6 +1674,7 @@ edi
 edit
 editable
 edited
+editing
 editor
 efeito
 efetiva
@@ -1682,12 +1694,14 @@ elevated
 elevation
 eligibility
 eligible
+elimina
 ellipsis
 else
 elsewhere
 email
 emails
 embed
+embedded
 embla
 emit
 emitidas
@@ -1703,6 +1717,7 @@ empty
 enable
 enabled
 encargos
+encerra
 encerramento
 encode
 encoded
@@ -1743,6 +1758,7 @@ entidades
 entire
 entities
 entitled
+entitlements
 entity
 entra
 entrada
@@ -1765,6 +1781,7 @@ envelope
 envelopeaccess
 envelopes
 enviada
+enviados
 enviar
 envio
 environment
@@ -1896,6 +1913,7 @@ executor
 exemplo
 exemplos
 exempt
+exerc
 exhaustion
 exhaustive
 exibe
@@ -2070,6 +2088,7 @@ fina
 finais
 final
 finalidade
+finalidades
 finaliza
 finalize
 finance
@@ -2161,7 +2180,7 @@ formatting
 formed
 forms
 formul
-fornece
+fornecedor
 fornecedores
 fortes
 forward
@@ -2174,6 +2193,7 @@ fpdf
 fractional
 fragment
 frame
+framing
 franchise
 franqueadora
 franquias
@@ -2306,7 +2326,6 @@ gua
 guarantee
 guard
 guarda
-guardamos
 guardas
 guardrails
 guards
@@ -2390,6 +2409,7 @@ hosts
 hours
 housekeeping
 hover
+how
 hsl
 html
 http
@@ -2444,6 +2464,7 @@ imediato
 imediatos
 img
 imgproxy
+immediately
 immutable
 imobili
 imobiliaria
@@ -2493,6 +2514,7 @@ incertezas
 incid
 incidentais
 incidente
+incidentes
 include
 included
 includes
@@ -2526,6 +2548,7 @@ individual
 inert
 inerte
 inexistente
+infected
 infer
 inferior
 infers
@@ -2539,6 +2562,7 @@ infra
 infraestrutura
 infralegal
 infrastructure
+ingles
 inherits
 inicial
 inicializa
@@ -2592,7 +2616,9 @@ integrado
 integration
 integrations
 inteiro
+intelectual
 intelig
+inteligence
 inteligencia
 intelligence
 intent
@@ -2606,7 +2632,7 @@ intermedia
 intermediated
 intermediation
 interna
-internacional
+internacionais
 internacionaliza
 internal
 internas
@@ -2771,6 +2797,7 @@ legend
 legenda
 legibilidade
 legs
+lei
 leia
 leiaute
 leitura
@@ -2886,6 +2913,7 @@ long
 lookup
 lookups
 loop
+los
 lose
 loses
 losing
@@ -3108,6 +3136,7 @@ mongo
 monitor
 monitorados
 monitoramento
+mononym
 monotonically
 month
 monthly
@@ -3222,6 +3251,7 @@ nimo
 nimos
 ningu
 nio
+nios
 njuge
 nobody
 node
@@ -3304,6 +3334,7 @@ odo
 oferece
 off
 offer
+offered
 office
 official
 offs
@@ -3761,6 +3792,8 @@ previs
 previsibilidade
 pria
 price
+priced
+prices
 pricing
 primary
 primeira
@@ -3811,6 +3844,7 @@ produ
 produces
 product
 production
+produtivo
 produto
 profile
 profiles
@@ -3870,6 +3904,7 @@ protocolo
 prov
 prova
 provedor
+provedores
 provenance
 provided
 provider
@@ -3915,7 +3950,6 @@ qualification
 quality
 qualquer
 quando
-quanto
 quarantine
 quarter
 quarto
@@ -4221,6 +4255,8 @@ render
 renderer
 renders
 rendimentos
+renewal
+renewing
 renova
 rent
 rental
@@ -4481,6 +4517,7 @@ run
 runbook
 runbooks
 rune
+runes
 runner
 running
 runs
@@ -4511,6 +4548,7 @@ sao
 saque
 saques
 save
+saved
 saving
 scaffolds
 scalar
@@ -4520,6 +4558,7 @@ scan
 scanned
 scanner
 scanning
+scans
 scaras
 scenario
 schedule
@@ -4606,6 +4645,7 @@ sensitive
 sent
 sentinel
 separa
+separador
 separar
 separate
 separates
@@ -4888,6 +4928,7 @@ sugerido
 sugeridos
 sugest
 sugestao
+suggested
 suggestion
 suggestions
 suite
@@ -4921,6 +4962,7 @@ suppresses
 suppression
 surface
 surfaces
+surname
 survive
 survives
 surviving
@@ -4928,6 +4970,7 @@ suspeita
 suspend
 suspended
 suspends
+suspens
 suspense
 suspension
 svc
@@ -5027,6 +5070,7 @@ themes
 then
 there
 these
+they
 thinking
 this
 thousands
@@ -5087,6 +5131,7 @@ tokens
 tolerando
 tolerante
 tolerates
+tomorrow
 tone
 tones
 too
@@ -5180,6 +5225,7 @@ truth
 try
 tsconfig
 tsx
+ttis
 ttl
 tudo
 tulo
@@ -5209,6 +5255,7 @@ unchanged
 unclassified
 uncomposed
 unconfigured
+unconfirmed
 undated
 undefined
 under
@@ -5290,7 +5337,6 @@ usadas
 usado
 usados
 usage
-usamos
 usar
 use
 used
@@ -5425,7 +5471,6 @@ vitejs
 vitest
 vitrine
 vive
-voc
 volta
 voltar
 vps
@@ -5508,6 +5553,7 @@ ximo
 ximos
 xml
 year
+yesterday
 yjs
 yml
 your

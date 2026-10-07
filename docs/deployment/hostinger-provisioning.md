@@ -112,7 +112,7 @@ ssh root@<IP> 'chmod 600 /root/toca-beta/.env.beta && chown root:root /root/toca
 ## 5. Provisionar as roles do Supabase (obrigatório)
 
 As roles `toca_app`/`toca_service` **não** estão nas migrations (carregam senha de
-login). Crie-as no SQL editor do Supabase, em ordem, **antes** do primeiro deploy:
+login). Crie as roles e o membership no SQL Editor **antes** do primeiro deploy:
 
 ```sql
 -- 1. Role de aplicação (tenant-scoped, SEM BYPASSRLS — o backstop de RLS depende disso)
@@ -122,15 +122,18 @@ CREATE ROLE toca_service LOGIN BYPASSRLS PASSWORD '<senha-forte>';
 -- 3. Membership em authenticated: SEM isto as políticas RLS (`FOR ALL TO authenticated`)
 --    não se aplicam a toca_app e ele vira deny-by-default em toda tabela com RLS.
 GRANT authenticated TO toca_app;
--- 4. Grants de DML nas tabelas (runtime). Repita para os schemas core/crm/financial/…
-GRANT USAGE ON SCHEMA toca_auth TO toca_app, toca_service;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA toca_auth TO toca_app, toca_service;
 ```
 
 > ⚠️ A `GRANT authenticated TO toca_app` também é reproduzida pela migration
 > `20260929010000_grant_authenticated_to_toca_app.sql` (idempotente), então não é
-> crítico repeti-la à mão — mas crie as roles e os grants de tabela aqui, pois a
-> migration só faz o `GRANT`, não cria a role nem os grants.
+> crítico repeti-la à mão — mas crie as roles aqui, pois a migration só faz o
+> membership, não cria roles.
+
+As migrations criam os schemas e tabelas. Depois do primeiro deploy, antes de
+liberar tráfego de clientes, aplique grants de runtime e default privileges como
+descrito em [`production-deploy.md` §1.4](./production-deploy.md). O SQL inclui o
+ledger append-only de checksums e deve ser aplicado após o ledger existir; não
+conceda acesso a `ops.deployment_migration_checksums` às roles de runtime.
 
 ## 6. Deploy
 
