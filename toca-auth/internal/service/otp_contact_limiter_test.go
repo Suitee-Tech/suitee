@@ -199,3 +199,40 @@ func TestRequestOTP_RateLimitedAuditsAndFails(t *testing.T) {
 		t.Fatal("recusa por cota sem trilha de auditoria")
 	}
 }
+
+// Regressão de produção: o serviço subiu antes do Redis existir no DNS, o
+// cliente nasceu nulo e TODO POST /auth/otp/request passou a devolver 500 com
+// panic de ponteiro nulo — porque um ponteiro tipado nulo dentro da interface
+// `otpStore` passa por `store != nil`. O limitador precisa normalizar isso e
+// seguir com o fallback em memória (falha ABERTA).
+type storeNulo struct{}
+
+func (s *storeNulo) Set(context.Context, string, interface{}, time.Duration) error {
+	panic("método chamado em store nulo: o limitador não normalizou o ponteiro")
+}
+
+func (s *storeNulo) Get(context.Context, string) (string, error) {
+	panic("método chamado em store nulo: o limitador não normalizou o ponteiro")
+}
+
+func (s *storeNulo) Delete(context.Context, ...string) error {
+	panic("método chamado em store nulo: o limitador não normalizou o ponteiro")
+}
+
+func (s *storeNulo) Exists(context.Context, string) (bool, error) {
+	panic("método chamado em store nulo: o limitador não normalizou o ponteiro")
+}
+
+func TestNewOTPContactLimiterComPonteiroTipadoNulo(t *testing.T) {
+	var cliente *storeNulo
+	limiter := NewOTPContactLimiter(cliente)
+
+	if limiter.store != nil {
+		t.Fatal("ponteiro tipado nulo deveria ser normalizado para nil")
+	}
+	for i := 0; i < 3; i++ {
+		if !limiter.Allow(context.Background(), "cliente@exemplo.com") {
+			t.Fatalf("cota em memória recusou a requisição %d antes do limite", i+1)
+		}
+	}
+}
