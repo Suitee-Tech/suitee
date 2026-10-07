@@ -2,7 +2,7 @@
 
 Este documento descreve a arquitetura e o pipeline direto para publicar a plataforma **Suitee** em VPSs da Hostinger usando Docker Compose, Traefik e SSH. O caminho operacional atual não depende de GitHub Actions: o commit é exportado com `git archive`, transferido por `rsync` e publicado como snapshot remoto write-once por SHA; schema e imagens formam uma única release forward-only, promovida somente depois das verificações de migration, readiness e smoke público.
 
-> **Estado em 18/07/2026:** produção usa Alpine Linux 3.22.1, `/root/toca`, `.env.prod`, projeto Compose `toca` e estado em `.deploy/prod/state`. As execuções do GitHub Actions estavam indisponíveis por `startup_failure`; além disso, o job de deploy remoto foi removido deliberadamente até P0-05. O workflow atual pode validar CI/publicar imagens, mas não altera a VPS.
+> **Padrões de produção:** `/root/toca`, `.env.prod`, projeto Compose `suitee-prod` (valor de `.env.prod.example`) e estado em `.deploy/prod/state`. O deploy remoto é iniciado diretamente pelo operador; o workflow de CI/GHCR não altera a VPS. O guia passo a passo para uma instalação nova está em [production-deploy.md](./production-deploy.md).
 
 > **P0-06:** a integração local de migrations ao deploy direto está implementada e coberta por 33 cenários unitários do gate, 9 cenários de integração do orquestrador e 7 do wrapper SSH (16 de integração), além da suíte de release/rollback. Ela continua pendente até o fluxo completo ser exercitado, com evidência, primeiro em beta e depois em produção.
 
@@ -270,7 +270,7 @@ Os volumes Docker precisam estar mapeados para diretórios persistentes no host:
 cd /root/toca
 
 # Selecionar a release promovida sem executar o dotenv como shell
-export COMPOSE_PROJECT_NAME=toca
+export COMPOSE_PROJECT_NAME=suitee-prod
 export COMPOSE_FILE=.deploy/prod/docker-compose.prod.yml
 export DEPLOY_STATE_DIR=.deploy/prod/state
 export IMAGE_TAG="$(tr -d '\r\n' < "$DEPLOY_STATE_DIR/current-sha")"
