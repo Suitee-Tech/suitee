@@ -2350,8 +2350,8 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/api/v1/handlers/contract_handler.go": {
-    "mtime": 1790996977.884311,
-    "ast_hash": "ed72c045cc1d9cd2a9c7856922ef7fc0",
+    "mtime": 1791387331.584066,
+    "ast_hash": "c04efe9641510519cf42eb7519ae5dda",
     "semantic_hash": ""
   },
   "toca-deal/internal/api/v1/handlers/deal_handler.go": {
@@ -8920,8 +8920,8 @@
     "semantic_hash": ""
   },
   "docker-compose.prod.yml": {
-    "mtime": 1791244757.0901663,
-    "ast_hash": "b391dae5ab89f21c6767027de8bdaed5",
+    "mtime": 1791387230.835232,
+    "ast_hash": "dc39f8cf03091c31e27a79c3d2ace7f2",
     "semantic_hash": ""
   },
   "docker-compose.test.yml": {
@@ -14335,13 +14335,13 @@
     "semantic_hash": ""
   },
   "toca-auth/internal/service/otp_contact_limiter.go": {
-    "mtime": 1789842253.301966,
-    "ast_hash": "717883de1350c1bc738935219a13b98a",
+    "mtime": 1791387293.1589842,
+    "ast_hash": "bcaf6b7c810d37097311a56020cfd27d",
     "semantic_hash": ""
   },
   "toca-auth/internal/service/otp_contact_limiter_test.go": {
-    "mtime": 1789842368.6898053,
-    "ast_hash": "e5ad386053c27964c15a5250ffa57808",
+    "mtime": 1791387281.5591772,
+    "ast_hash": "1cd0c72da79894504879b62a70c34404",
     "semantic_hash": ""
   },
   "docs/reviews/evidence/p2/M14-M17-mutations.txt": {
@@ -17702,6 +17702,16 @@
   "toka/src/shared/components/ai/SuiteeIntelligenceMark.tsx": {
     "mtime": 1791328263.318958,
     "ast_hash": "67f68e0e24ca50dd211a7e425fad581f",
+    "semantic_hash": ""
+  },
+  "scripts/diagnostics/schema-report.sql": {
+    "mtime": 1791386400.6628757,
+    "ast_hash": "0db160c388bfe7017aae81e9a5165fe3",
+    "semantic_hash": ""
+  },
+  "scripts/diagnostics/README.md": {
+    "mtime": 1791386426.648342,
+    "ast_hash": "3f66f86bee9edda602f0581c5fe13356",
     "semantic_hash": ""
   }
 }
