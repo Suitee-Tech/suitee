@@ -7,7 +7,7 @@
 
 O fluxo principal começa diretamente por SSH com `make deploy-beta` ou `make deploy-prod`. Quando o preflight lista migrations pendentes, ele para antes do build; depois da revisão, repita com `MIGRATION_APPROVAL_SHA=<sha>`, usando a SHA completa da própria release. Sem pendências, a variável fica vazia. A árvore executada é um `git archive` do commit, publicado sem sobrescrita em `.deploy/sources/<sha>`, e cada serviço próprio recebe essa tag imutável. O estado fica separado em `.deploy/beta` ou `.deploy/prod`.
 
-> Produção usa `/root/toca`, `.env.prod`, projeto Compose `toca`, snapshot `.deploy/prod/docker-compose.prod.yml` e ledger `.deploy/prod/state`. O job de GitHub Actions que alterava a VPS foi removido até P0-05. CI/GHCR não é um caminho alternativo de deploy, mesmo se o `startup_failure` observado deixar de ocorrer.
+> Produção usa `/root/toca`, `.env.prod`, projeto Compose `suitee-prod` (padrão de `.env.prod.example`), snapshot `.deploy/prod/docker-compose.prod.yml` e ledger `.deploy/prod/state`. O deploy remoto é iniciado pelo operador; CI/GHCR não é um caminho alternativo de deploy.
 
 O fluxo é:
 
@@ -56,7 +56,7 @@ Cada fase também usa `.deploy/<ambiente>/migrations/<sha>/gate.lock/owner` para
 ssh root@$VPS_HOST
 export DEPLOY_ROOT=/root/toca
 cd "$DEPLOY_ROOT"
-export COMPOSE_PROJECT_NAME=toca
+export COMPOSE_PROJECT_NAME=suitee-prod
 export COMPOSE_FILE="$DEPLOY_ROOT/.deploy/prod/docker-compose.prod.yml"
 export DEPLOY_STATE_DIR="$DEPLOY_ROOT/.deploy/prod/state"
 export DEPLOY_ENV_STATE_DIR="$DEPLOY_ROOT/.deploy/prod"
