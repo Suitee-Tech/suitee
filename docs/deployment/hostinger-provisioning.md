@@ -179,6 +179,9 @@ salve no `.env` nem no shell permanente.
 | 19 | criar imobiliária (`POST /companies`) → 500 `new row violates row-level security policy for table "accounts"` | migration corrige `account_isolation` para tratar contas de EMPRESA (dono/membro), não só `id = auth.uid()` |
 | 20 | assets estáticos do frontend 403 (`env.js`/`site.webmanifest`/`favicon`) | `umask 077` + `chmod a-w` do pipeline deixavam a source 0400; `normalize_read_only` agora usa `a-w,a+rX` + chmod defensivo no Dockerfile/entrypoint |
 | 21 | link público de convite (`GET /auth/invitations/:token`) → 400 "inválido/expirado" | fluxo público de convite (link + aceite) roteado pela pool de serviço (`invitation.ServiceRepository`) |
+| 22 | Serviço sobe antes do DNS `redis` existir: cliente Redis nasce nulo e TODO `/auth/otp/request` responde 500 com panic de ponteiro nulo (ninguém loga) | anchor `x-service-ready` no `docker-compose.prod.yml` (RabbitMQ **e** Redis saudáveis) + `NewOTPContactLimiter` normaliza store nulo (falha aberta) |
+| 23 | Pooler do Supabase em modo sessão limita a **15 clientes**; 12 serviços × `DATABASE_MAX_POOL_SIZE=5` estouram com `EMAXCONNSESSION` e a API responde 500 em qualquer rota | `DATABASE_URI`/`SUPABASE_DB_URL` na conexão **direta** com `toca_app` (limite é o `max_connections` da instância) e `DATABASE_MAX_POOL_SIZE=2` (piso da readiness); sessões ociosas do pooler encerradas |
+| 24 | `/deals/:id/contracts` com 500 para negócio fora do escopo do corretor | handler compara `errors.Is(err, ErrDealNotInScope)` em vez do texto do erro → 404 |
 
 Correções 1–2 nos commits `3185c4fd`/`833ab88b`; as demais nos commits seguintes do `develop`.
 
