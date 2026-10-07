@@ -112,7 +112,7 @@ ssh root@<IP> 'chmod 600 /root/toca-beta/.env.beta && chown root:root /root/toca
 ## 5. Provisionar as roles do Supabase (obrigatório)
 
 As roles `toca_app`/`toca_service` **não** estão nas migrations (carregam senha de
-login). Crie-as no SQL editor do Supabase, em ordem, **antes** do primeiro deploy:
+login). Crie as roles e o membership no SQL Editor **antes** do primeiro deploy:
 
 ```sql
 -- 1. Role de aplicação (tenant-scoped, SEM BYPASSRLS — o backstop de RLS depende disso)
@@ -122,15 +122,18 @@ CREATE ROLE toca_service LOGIN BYPASSRLS PASSWORD '<senha-forte>';
 -- 3. Membership em authenticated: SEM isto as políticas RLS (`FOR ALL TO authenticated`)
 --    não se aplicam a toca_app e ele vira deny-by-default em toda tabela com RLS.
 GRANT authenticated TO toca_app;
--- 4. Grants de DML nas tabelas (runtime). Repita para os schemas core/crm/financial/…
-GRANT USAGE ON SCHEMA toca_auth TO toca_app, toca_service;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA toca_auth TO toca_app, toca_service;
 ```
 
 > ⚠️ A `GRANT authenticated TO toca_app` também é reproduzida pela migration
 > `20260929010000_grant_authenticated_to_toca_app.sql` (idempotente), então não é
-> crítico repeti-la à mão — mas crie as roles e os grants de tabela aqui, pois a
-> migration só faz o `GRANT`, não cria a role nem os grants.
+> crítico repeti-la à mão — mas crie as roles aqui, pois a migration só faz o
+> membership, não cria roles.
+
+As migrations criam os schemas e tabelas. Depois do primeiro deploy, antes de
+liberar tráfego de clientes, aplique grants de runtime e default privileges como
+descrito em [`production-deploy.md` §1.4](./production-deploy.md). O SQL inclui o
+ledger append-only de checksums e deve ser aplicado após o ledger existir; não
+conceda acesso a `ops.deployment_migration_checksums` às roles de runtime.
 
 ## 6. Deploy
 
@@ -176,6 +179,9 @@ salve no `.env` nem no shell permanente.
 | 19 | criar imobiliária (`POST /companies`) → 500 `new row violates row-level security policy for table "accounts"` | migration corrige `account_isolation` para tratar contas de EMPRESA (dono/membro), não só `id = auth.uid()` |
 | 20 | assets estáticos do frontend 403 (`env.js`/`site.webmanifest`/`favicon`) | `umask 077` + `chmod a-w` do pipeline deixavam a source 0400; `normalize_read_only` agora usa `a-w,a+rX` + chmod defensivo no Dockerfile/entrypoint |
 | 21 | link público de convite (`GET /auth/invitations/:token`) → 400 "inválido/expirado" | fluxo público de convite (link + aceite) roteado pela pool de serviço (`invitation.ServiceRepository`) |
+| 22 | Serviço sobe antes do DNS `redis` existir: cliente Redis nasce nulo e TODO `/auth/otp/request` responde 500 com panic de ponteiro nulo (ninguém loga) | anchor `x-service-ready` no `docker-compose.prod.yml` (RabbitMQ **e** Redis saudáveis) + `NewOTPContactLimiter` normaliza store nulo (falha aberta) |
+| 23 | Pooler do Supabase em modo sessão limita a **15 clientes**; 12 serviços × `DATABASE_MAX_POOL_SIZE=5` estouram com `EMAXCONNSESSION` e a API responde 500 em qualquer rota | `DATABASE_URI`/`SUPABASE_DB_URL` na conexão **direta** com `toca_app` (limite é o `max_connections` da instância) e `DATABASE_MAX_POOL_SIZE=2` (piso da readiness); sessões ociosas do pooler encerradas |
+| 24 | `/deals/:id/contracts` com 500 para negócio fora do escopo do corretor | handler compara `errors.Is(err, ErrDealNotInScope)` em vez do texto do erro → 404 |
 
 Correções 1–2 nos commits `3185c4fd`/`833ab88b`; as demais nos commits seguintes do `develop`.
 

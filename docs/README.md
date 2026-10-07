@@ -40,6 +40,7 @@ Esta seção descreve como a plataforma foi desenhada, as escolhas tecnológicas
 Guias focados na infraestrutura de produção e implantação.
 
 - **[Deployment na Hostinger VPS](./deployment/hostinger.md)**: pipeline operacional direto por SSH/rsync, build das imagens na VPS, smoke, promoção e rollback por SHA; migrations são uma etapa separada.
+- **[Deploy produtivo do zero](./deployment/production-deploy.md)**: Supabase novo, roles/grants, VPS, `.env.prod`, Clicksign, AbacatePay, Resend, release, go-live e backup/restore.
 - **[Otimização de Dockerfile](./deployment/dockerfile-optimization.md)**: Práticas adotadas para reduzir o tamanho e acelerar o build das imagens Docker.
 - **[Gestão Segura de Segredos (ENV e GitHub Secrets)](./deployment/secrets-management.md)**: Plano de ação, boas práticas locais, CI/CD e proteção de senhas no servidor.
 - **[Runbook de Deploy e Rollback](./operations/runbooks/deploy-rollback.md)**: Smoke pós-deploy, release imutável por SHA e recuperação automática/manual.

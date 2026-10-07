@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,6 +63,21 @@ type OTPContactLimiter struct {
 // nil (sem Redis): a cota passa a valer por processo, o que já fecha o abuso
 // trivial sem depender de infraestrutura.
 func NewOTPContactLimiter(store otpStore) *OTPContactLimiter {
+	// Interface com ponteiro TIPADO NULO passa por `store != nil` e só explode no
+	// primeiro Get — em produção isso derrubou TODO pedido de OTP com panic de
+	// ponteiro nulo quando o Redis não subiu antes do serviço (o cliente nasce
+	// nulo e o processo segue assim até ser recriado). Aqui o valor nulo é
+	// normalizado para nil de verdade e o limitador cai no fallback em memória,
+	// que é a falha ABERTA prometida no Allow.
+	if store != nil {
+		if v := reflect.ValueOf(store); v.Kind() == reflect.Ptr && v.IsNil() {
+			logger.Warn("auth.otp_limiter_store_unavailable",
+				"event", "auth.otp_limiter_store_unavailable",
+				"detail", "store sem conexão (cliente nulo): cota passa a valer por processo")
+			store = nil
+		}
+	}
+
 	limit := defaultOTPPerContact
 	if raw := strings.TrimSpace(os.Getenv("OTP_RATE_LIMIT_PER_CONTACT")); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
