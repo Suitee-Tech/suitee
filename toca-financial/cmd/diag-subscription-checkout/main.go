@@ -23,6 +23,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/config"
+	appctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
 	"github.com/oginoino/toca/toca-financial/internal/providers"
@@ -33,17 +34,31 @@ import (
 func main() {
 	tier := "pro"
 	ciclo := "MONTHLY"
+	tenantArg := ""
 	if len(os.Args) > 1 {
 		tier = os.Args[1]
 	}
 	if len(os.Args) > 2 {
 		ciclo = os.Args[2]
 	}
+	if len(os.Args) > 3 {
+		tenantArg = os.Args[3]
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+	// O pool de aplicação aplica request.jwt.claims por conexão: sem o tenant no
+	// contexto a RLS esconde a linha e o diagnóstico veria um estado vazio (foi
+	// o que escondeu, por um tempo, o caminho real do serviço).
+	if tenantArg != "" {
+		ctx = appctx.WithTenantID(ctx, tenantArg)
+	}
 
-	pgDB, err := database.ConnectPostgres(ctx, config.DatabaseConfig{URI: os.Getenv("DATABASE_URI_SERVICE")})
+	// Espelha o app: pool de aplicação (RLS, DATABASE_URI) + pool de serviço.
+	pgDB, err := database.ConnectPostgres(ctx, config.DatabaseConfig{
+		URI:        os.Getenv("DATABASE_URI"),
+		ServiceURI: os.Getenv("DATABASE_URI_SERVICE"),
+	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "banco:", err)
 		os.Exit(2)
@@ -63,8 +78,8 @@ func main() {
 	// cliente é tocado além da linha de diagnóstico criada aqui.
 	sintetico := true
 	tenant := uuid.NewString()
-	if len(os.Args) > 3 && os.Args[3] != "" {
-		tenant = os.Args[3]
+	if tenantArg != "" {
+		tenant = tenantArg
 		sintetico = false
 	}
 	origem := "tenant sintético"
@@ -72,6 +87,16 @@ func main() {
 		origem = "tenant real (nada será apagado)"
 	}
 	fmt.Printf("%s: %s | oferta: %s/%s | devMode=%v\n\n", origem, tenant, tier, ciclo, dev)
+
+	if !sintetico {
+		if antes, errAntes := repositories.NewPlatformSubscriptionRepository(pgDB).Get(ctx, tenant); errAntes == nil && antes != nil {
+			checkout := "—"
+			if antes.Checkout != nil {
+				checkout = antes.Checkout.ID + " " + antes.Checkout.Plan.Cycle
+			}
+			fmt.Printf("estado visível pelo serviço: status=%s | checkout=%s | trial=%v\n\n", antes.Status, checkout, antes.TrialGrantedAt != nil)
+		}
+	}
 
 	state, err := svc.Select(ctx, tenant, tier, ciclo)
 	switch {
