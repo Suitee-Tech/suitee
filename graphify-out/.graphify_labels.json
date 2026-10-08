@@ -1463,8 +1463,11 @@
   "1461": "@types/leaflet",
   "1462": "vaul",
   "1463": "yjs",
+  "1464": "TestBuildContractSignedEventFor_CarriesDealData",
+  "1465": "mockEvent",
+  "1466": "fakeRentalConfigLookup",
+  "1467": "TestBrokerVisibilityCoversResponsibleAndParticipants",
   "1468": "checklist_request_mode_test.go",
-  "1477": "Implementação de Emails com Resend (Ponta a Ponta)",
-  "1478": "HealthHandler",
-  "1487": "transferListerStub"
+  "1469": "fakeRoyaltyLookup",
+  "1478": "HealthHandler"
 }
