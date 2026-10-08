@@ -565,9 +565,9 @@
     "semantic_hash": "d825171e605eee192dc698dce47424c6"
   },
   "pkg/middleware/logger.go": {
-    "mtime": 1779918001.8297715,
-    "ast_hash": "e176c05654c47df5fe8a74945a3a3e2f",
-    "semantic_hash": "e176c05654c47df5fe8a74945a3a3e2f"
+    "mtime": 1791423380.9996727,
+    "ast_hash": "182950e25b2741edb736e087c2088dc7",
+    "semantic_hash": ""
   },
   "pkg/middleware/recovery.go": {
     "mtime": 1779918001.829913,
@@ -8150,8 +8150,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.tsx": {
-    "mtime": 1791262251.6532447,
-    "ast_hash": "e62e23305987b06595c33f99ab840055",
+    "mtime": 1791424444.9837856,
+    "ast_hash": "e663138b568e4da3ac4a8cc430bdc6e7",
     "semantic_hash": ""
   },
   "toka/src/shared/permissions/Can.tsx": {
@@ -16955,13 +16955,13 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/platform_subscription/subscription.go": {
-    "mtime": 1791245394.5301065,
-    "ast_hash": "deaf94ad46e79cc6f54e3793354dff9b",
+    "mtime": 1791424354.155938,
+    "ast_hash": "4d518e466a6187ca6774d67c7c292128",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/platform_subscription_handler.go": {
-    "mtime": 1791257663.908955,
-    "ast_hash": "333d065ebcafffceac0c557110d4bfe5",
+    "mtime": 1791424354.156669,
+    "ast_hash": "7b974d02a0995122377546ce3409d16f",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/platform_subscription_handler_test.go": {
@@ -16970,8 +16970,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/providers/abacate_subscription.go": {
-    "mtime": 1791069355.9160526,
-    "ast_hash": "c3f1de42864c841be3500fa54b792ba9",
+    "mtime": 1791424412.544679,
+    "ast_hash": "a6cafd207373a9b01c54ae4ef913b6b8",
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/platform_subscription_integration_test.go": {
@@ -16995,8 +16995,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Subscription.test.tsx": {
-    "mtime": 1791262144.4926424,
-    "ast_hash": "c2353f8c0eb7c5e681decc6a89c4df7b",
+    "mtime": 1791424435.8439174,
+    "ast_hash": "0627156f51ade29b03a1f57d12999465",
     "semantic_hash": ""
   },
   "toka/src/shared/services/platformSubscription.service.ts": {
@@ -17595,8 +17595,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/calendar/EventForm.test.tsx": {
-    "mtime": 1791308847.353917,
-    "ast_hash": "db0ad04b8ec7a5c214cb31fc27c60f9e",
+    "mtime": 1791424638.1084733,
+    "ast_hash": "30e91a2520a7de7189bad115ef9520a7",
     "semantic_hash": ""
   },
   "toka/src/shared/components/PropertyPicker.test.tsx": {
@@ -17712,6 +17712,26 @@
   "scripts/diagnostics/README.md": {
     "mtime": 1791386426.648342,
     "ast_hash": "3f66f86bee9edda602f0581c5fe13356",
+    "semantic_hash": ""
+  },
+  "pkg/middleware/logger_test.go": {
+    "mtime": 1791423391.0378735,
+    "ast_hash": "24da93dc6bf70f15ca0d84e8ebde4b1a",
+    "semantic_hash": ""
+  },
+  "toca-financial/cmd/diag-subscription-checkout/main.go": {
+    "mtime": 1791424299.4122882,
+    "ast_hash": "a18beaf7cb719331a697da48959cd56a",
+    "semantic_hash": ""
+  },
+  "toca-financial/cmd/diag-subscription-products/main.go": {
+    "mtime": 1791424166.1349173,
+    "ast_hash": "4310074098fbab6717b53c2e76669bf1",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/providers/abacate_error_test.go": {
+    "mtime": 1791424412.5700562,
+    "ast_hash": "11fb822b2d6740c9e46277efb3a1b7e6",
     "semantic_hash": ""
   }
 }
