@@ -565,9 +565,9 @@
     "semantic_hash": "d825171e605eee192dc698dce47424c6"
   },
   "pkg/middleware/logger.go": {
-    "mtime": 1779918001.8297715,
-    "ast_hash": "e176c05654c47df5fe8a74945a3a3e2f",
-    "semantic_hash": "e176c05654c47df5fe8a74945a3a3e2f"
+    "mtime": 1791423380.9996727,
+    "ast_hash": "182950e25b2741edb736e087c2088dc7",
+    "semantic_hash": ""
   },
   "pkg/middleware/recovery.go": {
     "mtime": 1779918001.829913,
@@ -17712,6 +17712,11 @@
   "scripts/diagnostics/README.md": {
     "mtime": 1791386426.648342,
     "ast_hash": "3f66f86bee9edda602f0581c5fe13356",
+    "semantic_hash": ""
+  },
+  "pkg/middleware/logger_test.go": {
+    "mtime": 1791423391.0378735,
+    "ast_hash": "24da93dc6bf70f15ca0d84e8ebde4b1a",
     "semantic_hash": ""
   }
 }
