@@ -8920,8 +8920,8 @@
     "semantic_hash": ""
   },
   "docker-compose.prod.yml": {
-    "mtime": 1791387230.835232,
-    "ast_hash": "dc39f8cf03091c31e27a79c3d2ace7f2",
+    "mtime": 1791461666.834567,
+    "ast_hash": "1eeef589366b948ce0db8849a2e36c76",
     "semantic_hash": ""
   },
   "docker-compose.test.yml": {
@@ -9795,13 +9795,13 @@
     "semantic_hash": ""
   },
   "scripts/deployment/release.sh": {
-    "mtime": 1791005843.9471793,
-    "ast_hash": "ccf412fdeda8858e9895dc82a7dc2082",
+    "mtime": 1791461677.94611,
+    "ast_hash": "3bb043d8eb8b8e7d7dd32c842832b08c",
     "semantic_hash": ""
   },
   "scripts/deployment/release_test.sh": {
-    "mtime": 1790689680.8475738,
-    "ast_hash": "520ee7dd1ec92df57530084f045f2929",
+    "mtime": 1791461770.4928274,
+    "ast_hash": "b644df4ccc89a8d7c7ad098be3228b3a",
     "semantic_hash": ""
   },
   "scripts/deployment/smoke-production.sh": {
@@ -15965,8 +15965,8 @@
     "semantic_hash": ""
   },
   "docs/deployment/hostinger-provisioning.md": {
-    "mtime": 1791389222.7820935,
-    "ast_hash": "c1e20a48475aa4ae5740904c40ca94ed",
+    "mtime": 1791461776.012459,
+    "ast_hash": "af18c96b95753c7de81d6b34649f97b5",
     "semantic_hash": ""
   },
   "docs/deployment/production-deploy.md": {
