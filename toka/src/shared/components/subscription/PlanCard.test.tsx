@@ -71,3 +71,29 @@ describe("PlanCard com mudança agendada", () => {
     expect(screen.getByText("A mudança de cobrança começa na próxima renovação.")).toBeInTheDocument();
   });
 });
+
+// Em produção (2026-10-08), quem estava em trial e clicava em outro plano com um
+// checkout em aberto ficava preso: o botão vinha desabilitado e o texto mandava
+// "encerre o checkout". Agora o plano pode ser trocado — o checkout anterior é
+// substituído — e o plano do checkout em aberto vira "Continuar pagamento".
+describe("checkout em aberto com outro plano", () => {
+  const comCheckout = (tier: string, cycle: "MONTHLY" | "ANNUALLY" = "MONTHLY") => state({
+    status: "PENDING",
+    plan: starterPlan,
+    subscription_id: "subs_1",
+    checkout: { id: "bill_1", url: "https://app.abacatepay.com/pay/bill_1", plan: { ...starterPlan, tier, cycle } },
+  } as Partial<PlatformSubscription>);
+
+  it("libera o outro plano e explica que o checkout será substituído", () => {
+    renderCard({ state: comCheckout("starter") });
+    const botao = screen.getByRole("button", { name: /Assinar/i });
+    expect(botao).toBeEnabled();
+    expect(screen.getByText(/checkout em aberto do Starter/i)).toBeInTheDocument();
+  });
+
+  it("no plano do checkout em aberto, o botão leva ao pagamento", () => {
+    renderCard({ state: comCheckout("pro") });
+    expect(screen.getByRole("button", { name: /Continuar pagamento/i })).toBeEnabled();
+    expect(screen.getByText(/Checkout em aberto/i)).toBeInTheDocument();
+  });
+});
