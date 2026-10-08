@@ -3,6 +3,7 @@ import { AlertCircle, ArrowDownRight, ArrowUpRight, Check, CreditCard, Crown, Ex
 import { useAuth } from "../context/AuthContext";
 import { usePermission } from "../permissions/usePermission";
 import { useConfirmAction } from "../hooks/useConfirmAction";
+import type { PlatformSubscription } from "../services/platformSubscription.service";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Progress } from "../ui/progress";
@@ -42,6 +43,21 @@ const paymentReturned = () => {
  * quando repetir não resolvia nada — foi o que escondeu, em produção, que o
  * problema era a conta do AbacatePay.
  */
+/**
+ * Texto do banner de teste sobre assinar durante o período gratuito.
+ *
+ * Existe como função para o teste travar a regra: assinar durante o teste NÃO
+ * antecipa cobrança — os dias restantes continuam valendo até o fim do período.
+ */
+export function textoDoTrial(state: { trial_ends_at?: string; trial_granted_at?: string }): string {
+  const dias = state.trial_ends_at ? remainingDays(state.trial_ends_at) : 0;
+  if (dias <= 0) {
+    return "A primeira cobrança acontece no fim do período de teste.";
+  }
+  const data = state.trial_ends_at ? date(state.trial_ends_at) : "no fim do teste";
+  return `Assinar agora não antecipa cobrança: os ${dias} ${dias === 1 ? "dia restante continua valendo" : "dias restantes continuam valendo"} e a primeira cobrança acontece em ${data}.`;
+}
+
 export function selectErroServidor(err: unknown): string {
   const doServidor = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
   return (
@@ -189,6 +205,7 @@ export function Subscription() {
   const isTrialing = snapshot?.access?.access_control_enabled ? snapshot.access.status === "TRIALING" : state?.status === "TRIALING";
   const paidPeriod = !!state?.paid_through && new Date(state.paid_through).getTime() > Date.now();
   const checkoutURL = safeSubscriptionURL(state?.checkout?.url);
+  const planosRef = useRef<HTMLElement | null>(null);
   const plans = useMemo(() => (snapshot?.plans ?? []).filter(p => p.cycle === cycle || p.contact_only), [snapshot?.plans, cycle]);
   const monthlyOf = useCallback((tier: string) => snapshot?.plans.find(p => p.tier === tier && p.cycle === "MONTHLY"), [snapshot?.plans]);
 
@@ -283,6 +300,19 @@ export function Subscription() {
                   ? `Seu teste do ${state.trial_plan.name} começou no primeiro acesso, sem cartão. Escolha um plano para manter os recursos depois de ${state.trial_ends_at ? date(state.trial_ends_at) : "15 dias"}.`
                   : `Você está usando ${plan?.name} sem pagar nada. A primeira cobrança de ${plan ? money(plan.amount_cents) : ""} acontece em ${state.trial_ends_at ? date(state.trial_ends_at) : "no fim do teste"} — cancele antes e nada é cobrado.`}
               </p>
+              {/* Sem CTA o trial só "avisa"; assinar durante o teste é a ação
+                  esperada e não perde os dias que restam. */}
+              {canManage && snapshot.enabled && !state.checkout && (
+                <p className="mt-2 text-sm text-muted-foreground">{textoDoTrial(state)}</p>
+              )}
+              {canManage && snapshot.enabled && !state.checkout && (
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <Button onClick={() => planosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>
+                    {trialDays > 0 ? "Assinar agora e manter o teste" : "Escolher um plano"}
+                  </Button>
+                  <a className="inline-flex items-center gap-2 self-center text-sm font-medium text-primary" href="/ajuda">Tirar dúvidas<ExternalLink className="h-4 w-4" /></a>
+                </div>
+              )}
             </section>
           )}
 
@@ -375,12 +405,19 @@ export function Subscription() {
             </div>
 
             {state.checkout && (
-              <div className="mt-4 rounded-lg bg-muted p-4">
-                <p>Plano solicitado: {state.checkout.plan.name} — {money(state.checkout.plan.amount_cents)} / {planPeriod(state.checkout.plan)}.</p>
-                <p className="mt-1 text-sm text-muted-foreground">A assinatura é liberada assim que o pagamento é confirmado — se você já pagou, basta atualizar.</p>
-                {checkoutURL && canManage
-                  ? <a href={checkoutURL} className="mt-3 inline-flex items-center gap-2 font-medium text-primary">Continuar pagamento<ExternalLink className="h-4 w-4" /></a>
-                  : <p className="mt-2 text-sm">Checkout em processamento. Clique em Atualizar para consultar a confirmação.</p>}
+              <div className="mt-4 rounded-lg border border-status-pending bg-status-pending-soft p-4">
+                <h3 className="flex items-center gap-2 font-semibold text-status-pending"><CreditCard className="h-5 w-5" />Falta concluir o pagamento</h3>
+                <p className="mt-2">Plano solicitado: <strong>{state.checkout.plan.name}</strong> — {money(state.checkout.plan.amount_cents)} / {planPeriod(state.checkout.plan)}.</p>
+                <p className="mt-1 text-sm">
+                  A assinatura é liberada assim que o pagamento é confirmado — se você já pagou, basta atualizar.
+                  {" "}Para escolher outro plano, clique nele abaixo: o checkout atual é substituído e nada é cobrado duas vezes.
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  {checkoutURL && canManage
+                    ? <Button onClick={() => window.location.assign(checkoutURL)}>Continuar pagamento<ExternalLink className="h-4 w-4" /></Button>
+                    : <p className="text-sm">Checkout em processamento. Clique em Atualizar para consultar a confirmação.</p>}
+                  {canManage && <Button variant="outline" onClick={() => planosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}>Trocar de plano</Button>}
+                </div>
               </div>
             )}
 
@@ -441,7 +478,7 @@ export function Subscription() {
             onCloseDialog={() => setMethodOpen(false)}
           />
 
-          <section>
+          <section ref={planosRef} id="planos" className="scroll-mt-6">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl font-semibold">Planos</h2>

@@ -255,7 +255,7 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 	// Commit the operation reference before contacting the provider, so a lost
 	// response can be recovered by externalId without creating a second checkout.
 	adjusted := false
-	state, err := s.Repo.Update(ctx, tenant, func(_ context.Context, x *ps.State) error {
+	state, err := s.Repo.Update(ctx, tenant, func(txCtx context.Context, x *ps.State) error {
 		if x.SubscriptionID != "" && (x.Status == "ACTIVE" || x.Status == "TRIALING" || x.Status == "PAST_DUE") {
 			return nil
 		}
@@ -269,10 +269,18 @@ func (s *PlatformSubscriptionService) Select(ctx context.Context, tenant, tier, 
 			}
 		}
 		if x.Checkout != nil {
-			if x.Checkout.Plan.Tier != tier || x.Checkout.Plan.Cycle != cycle {
-				return fmt.Errorf("%w: encerre o checkout pendente antes de escolher outro plano", ps.ErrConflict)
+			if x.Checkout.Plan.Tier == tier && x.Checkout.Plan.Cycle == cycle {
+				// Mesmo plano: a tela reusa o checkout que já existe.
+				return nil
 			}
-			return nil
+			// Trocar de plano com um checkout em aberto era um beco sem saída: a
+			// tela mandava "encerre o checkout pendente" e o cliente ficava preso
+			// (em trial, o clique seguinte devolvia 409 sem dizer o motivo). Quem
+			// muda de ideia quer o outro plano: o checkout antigo é substituído,
+			// nunca cobrado duas vezes.
+			if err := s.discardCheckout(txCtx, *x.Checkout); err != nil {
+				return err
+			}
 		}
 		// Decide the free period before clearing anything: what the customer
 		// already owns is exactly what this checkout must respect.
@@ -395,6 +403,32 @@ func (s *PlatformSubscriptionService) createCheckout(txCtx context.Context, x *p
 
 // CancellationReasons are the reasons an administrator can record. The
 // provider cancels immediately; the reason exists so retention can be measured.
+// discardCheckout remove no provedor o checkout que será substituído por outro
+// plano. Um checkout já PAGO não pode ser descartado: o pagamento está em
+// processamento e a assinatura dele precisa ser confirmada antes de qualquer
+// troca — nesse caso a operação segue conflitante, mas com motivo explícito.
+func (s *PlatformSubscriptionService) discardCheckout(ctx context.Context, atual ps.Checkout) error {
+	remote, err := s.Provider.FindCheckout(ctx, atual.ExternalID)
+	if errors.Is(err, ps.ErrNotFound) {
+		// O provedor nunca recebeu (ou já removeu) o checkout: nada a descartar.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	id := remote.ID
+	if id == "" {
+		id = atual.ID
+	}
+	if remote.Status == "PAID" || remote.Status == "COMPLETED" {
+		return fmt.Errorf("%w: o checkout do plano %s já foi pago; aguarde a confirmação para trocar de plano", ps.ErrConflict, atual.Plan.Name)
+	}
+	if id == "" {
+		return nil
+	}
+	return s.Provider.DeleteCheckout(ctx, id)
+}
+
 var CancellationReasons = []string{"requested_by_admin", "too_expensive", "missing_features", "not_using", "switching", "other"}
 
 func ValidCancellationReason(reason string) bool {
