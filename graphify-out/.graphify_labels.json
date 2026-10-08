@@ -1469,5 +1469,6 @@
   "1467": "TestBrokerVisibilityCoversResponsibleAndParticipants",
   "1468": "checklist_request_mode_test.go",
   "1469": "fakeRoyaltyLookup",
+  "1470": "TestDecodeVersionedPayoutOrderUsesPhysicalRevision",
   "1478": "HealthHandler"
 }
