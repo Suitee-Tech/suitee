@@ -15970,8 +15970,8 @@
     "semantic_hash": ""
   },
   "docs/deployment/production-deploy.md": {
-    "mtime": 1791381122.530956,
-    "ast_hash": "07da02fb8fd37b48d83fe111a637b4b9",
+    "mtime": 1791459449.8172603,
+    "ast_hash": "a8c72ea776a2b0e1d2eda1df9bbcef16",
     "semantic_hash": ""
   },
   "docs/features/comunicacao/system-notifications.md": {
@@ -17720,8 +17720,8 @@
     "semantic_hash": ""
   },
   "toca-financial/cmd/diag-subscription-checkout/main.go": {
-    "mtime": 1791424299.4122882,
-    "ast_hash": "a18beaf7cb719331a697da48959cd56a",
+    "mtime": 1791425200.455237,
+    "ast_hash": "c34b8281a75ddd7c2a0eba732a84078f",
     "semantic_hash": ""
   },
   "toca-financial/cmd/diag-subscription-products/main.go": {
