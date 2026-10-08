@@ -6,7 +6,12 @@
 //
 //	DATABASE_URI_SERVICE=... PAYMENT_GATEWAY_API_KEY=... ABACATEPAY_DEV_MODE=false \
 //	PUBLIC_FRONTEND_URL=https://app.suitee.com.br \
-//	  go run ./cmd/diag-subscription-checkout <tier> <ciclo>
+//	  go run ./cmd/diag-subscription-checkout <tier> <ciclo> [tenant-id]
+//
+// Sem `tenant-id` usa um tenant sintético (e apaga a linha ao final). Com um
+// tenant real NADA é apagado: o objetivo é ver o erro exato que aquela conta
+// recebe — e, se der certo, a linha fica com o checkout pendente que a tela
+// reusa.
 package main
 
 import (
@@ -56,8 +61,17 @@ func main() {
 
 	// Tenant sintético: existe só para o fluxo ter escopo. Nenhum dado de
 	// cliente é tocado além da linha de diagnóstico criada aqui.
+	sintetico := true
 	tenant := uuid.NewString()
-	fmt.Printf("tenant sintético: %s | oferta: %s/%s | devMode=%v\n\n", tenant, tier, ciclo, dev)
+	if len(os.Args) > 3 && os.Args[3] != "" {
+		tenant = os.Args[3]
+		sintetico = false
+	}
+	origem := "tenant sintético"
+	if !sintetico {
+		origem = "tenant real (nada será apagado)"
+	}
+	fmt.Printf("%s: %s | oferta: %s/%s | devMode=%v\n\n", origem, tenant, tier, ciclo, dev)
 
 	state, err := svc.Select(ctx, tenant, tier, ciclo)
 	switch {
@@ -76,10 +90,15 @@ func main() {
 		fmt.Printf("ERRO NÃO MAPEADO: %v\n", err)
 	}
 
-	// Limpeza: apaga a linha do tenant sintético.
-	if _, err := pgDB.Exec(ctx, "DELETE FROM financial.platform_subscriptions WHERE tenant_id=$1", tenant); err != nil {
-		fmt.Fprintln(os.Stderr, "limpeza:", err)
+	// Limpeza: só para o tenant sintético. Num tenant real a linha é o estado
+	// legítimo (checkout pendente que a tela reusa) e não pode ser apagada.
+	if sintetico {
+		if _, err := pgDB.Exec(ctx, "DELETE FROM financial.platform_subscriptions WHERE tenant_id=$1", tenant); err != nil {
+			fmt.Fprintln(os.Stderr, "limpeza:", err)
+		} else {
+			fmt.Println("linha do tenant sintético removida")
+		}
 	} else {
-		fmt.Println("linha do tenant sintético removida")
+		fmt.Println("tenant real: nenhuma linha foi alterada ou removida")
 	}
 }
