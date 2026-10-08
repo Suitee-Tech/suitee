@@ -501,3 +501,20 @@ describe("Assinatura e pagamento", () => {
     expect(safeSubscriptionURL("https://app.abacatepay.com/pay/test")).toBe("https://app.abacatepay.com/pay/test");
   });
 });
+
+// A mensagem genérica antiga ("atualize a assinatura para recuperar um checkout
+// pendente") aparecia mesmo quando o servidor explicava a causa — caso real: a
+// conta do AbacatePay sem cobrança recorrente habilitada, que repetir não
+// resolve. O erro do servidor tem precedência.
+describe("mensagem de erro do checkout", () => {
+  it("mostra a causa enviada pelo servidor quando existe", async () => {
+    const { selectErroServidor } = await import("./Subscription");
+    expect(selectErroServidor({ response: { data: { message: "A conta do AbacatePay ainda não tem cobrança recorrente habilitada." } } }))
+      .toBe("A conta do AbacatePay ainda não tem cobrança recorrente habilitada.");
+  });
+
+  it("cai na mensagem genérica quando o servidor não manda nada", async () => {
+    const { selectErroServidor } = await import("./Subscription");
+    expect(selectErroServidor(new Error("network"))).toContain("Atualize a assinatura para recuperar um checkout pendente");
+  });
+});
