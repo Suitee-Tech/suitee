@@ -11,6 +11,10 @@ var (
 	ErrInvalidPlan = errors.New("invalid subscription plan")
 	ErrUnavailable = errors.New("subscription provider unavailable")
 	ErrNotFound    = errors.New("subscription not found")
+	// ErrMethodUnavailable é a loja do provedor sem cobrança recorrente
+	// habilitada (CARD/PIX Automático). Repetir não resolve: é configuração da
+	// conta no provedor, então não pode virar 503 "tente de novo".
+	ErrMethodUnavailable = errors.New("recurring payment method unavailable for this store")
 )
 
 type Plan struct {

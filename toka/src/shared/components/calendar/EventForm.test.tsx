@@ -53,8 +53,10 @@ describe("EventForm validação de data e horário", () => {
   it("limita o seletor de data a hoje (não dá para escolher o passado)", () => {
     render(<Harness />);
     const date = screen.getByLabelText("Data *") as HTMLInputElement;
-    expect(date.min).toBe(new Date().toISOString().slice(0, 10) || date.min);
-    // `min` precisa ser a data de hoje no fuso local.
+    // `min` é a data de hoje no fuso LOCAL — a primeira versão desta asserção
+    // comparava com `toISOString()`, que é UTC: entre 21h e 24h em Brasília o
+    // UTC já está no dia seguinte e o teste reprovava sem nenhum defeito no
+    // formulário.
     const now = new Date();
     const pad = (v: number) => String(v).padStart(2, "0");
     expect(date.min).toBe(`${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`);

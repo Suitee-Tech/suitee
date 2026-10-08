@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/logger"
 	ps "github.com/oginoino/toca/toca-financial/internal/domain/platform_subscription"
 )
 
@@ -71,6 +72,22 @@ func (p *AbacateSubscriptionProvider) request(ctx context.Context, method, path 
 		return ps.ErrNotFound
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		// A causa do provedor ("CARD is not available for this store") ia para o
+		// lixo: a tela dizia só "atualize a assinatura" e ninguém descobria que o
+		// problema era a CONTA no provedor. Ela é registrada no log (para o
+		// suporte) e não devolvida ao cliente — corpo de erro do provedor pode
+		// ecoar credencial, e o teste de sanitização trava isso.
+		if decoded {
+			if message := providerMessage(envelope.Error); message != "" {
+				logger.Warn("abacate.request_failed",
+					"status", res.StatusCode, "request", method+" "+path, "provider_error", message)
+			}
+		}
+		// Recusa de cobrança recorrente é configuração da conta, não
+		// indisponibilidade: repetir não resolve, então merece erro próprio.
+		if decoded && paymentMethodUnavailable(envelope.Error) {
+			return ps.ErrMethodUnavailable
+		}
 		return fmt.Errorf("%w (HTTP %d)", ps.ErrUnavailable, res.StatusCode)
 	}
 	if !decoded || !envelope.Success {
@@ -90,6 +107,32 @@ func (p *AbacateSubscriptionProvider) request(ctx context.Context, method, path 
 		}
 	}
 	return nil
+}
+
+// providerMessage devolve a mensagem textual do provedor, limitada e sem
+// quebras de linha, para entrar em log/telemetria sem virar despejo de corpo.
+func providerMessage(raw json.RawMessage) string {
+	var message string
+	if json.Unmarshal(raw, &message) != nil {
+		return ""
+	}
+	message = strings.Join(strings.Fields(message), " ")
+	if len(message) > 200 {
+		message = message[:200]
+	}
+	return message
+}
+
+// paymentMethodUnavailable reconhece a recusa de cobrança recorrente da loja
+// ("CARD is not available for this store", "PIX Automático is not available for
+// this store"): é configuração da conta no provedor, não indisponibilidade.
+func paymentMethodUnavailable(raw json.RawMessage) bool {
+	message := strings.ToLower(providerMessage(raw))
+	if message == "" {
+		return false
+	}
+	return strings.Contains(message, "not available for this store") ||
+		strings.Contains(message, "payment method") && strings.Contains(message, "not available")
 }
 
 // notFoundError reads the provider's textual error without echoing it back.

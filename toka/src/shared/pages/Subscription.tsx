@@ -33,6 +33,23 @@ const paymentReturned = () => {
   return true;
 };
 
+/**
+ * Mensagem mostrada quando o checkout falha.
+ *
+ * A causa vem do servidor ("a conta do provedor não tem cobrança recorrente
+ * habilitada", "encerre o checkout pendente antes de escolher outro plano") e
+ * tem precedência: a mensagem genérica antiga mandava atualizar a página mesmo
+ * quando repetir não resolvia nada — foi o que escondeu, em produção, que o
+ * problema era a conta do AbacatePay.
+ */
+export function selectErroServidor(err: unknown): string {
+  const doServidor = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+  return (
+    (typeof doServidor === "string" && doServidor.trim()) ||
+    "Não foi possível confirmar a operação. Atualize a assinatura para recuperar um checkout pendente antes de tentar novamente."
+  );
+}
+
 export function Subscription() {
   const { user } = useAuth();
   const { refresh: refreshPlanAccess } = useSubscriptionAccess();
@@ -97,8 +114,8 @@ export function Subscription() {
         : "Plano atualizado.");
       await load();
       await refreshPlanAccess();
-    } catch {
-      if (activeTenant.current === operationTenant) setError("Não foi possível confirmar a operação. Atualize a assinatura para recuperar um checkout pendente antes de tentar novamente.");
+    } catch (err) {
+      if (activeTenant.current === operationTenant) setError(selectErroServidor(err));
       throw new Error("Falha ao confirmar a assinatura");
     } finally { setBusy(false); }
   }
