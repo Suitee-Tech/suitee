@@ -228,3 +228,6 @@ supabase/*
 
 # DeepSeek Harness — checkout local de ferramenta (não faz parte do produto).
 deepseek-harness/
+
+# Artefatos intermediários do PDF do guia (HTML e prévias PNG).
+docs/.build/
