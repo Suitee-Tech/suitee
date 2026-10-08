@@ -251,4 +251,29 @@ if ! parse_test_go_duration; then
   exit 1
 fi
 
-printf 'release_test: OK (duração do healthcheck)\n'
+# Rollback que falha no meio (ex.: gate de health do clamav) precisa limpar a
+# pendência; senão o próximo deploy é recusado com "release pendente/promovendo
+# existente" e o pipeline trava até limpeza manual — foi o que aconteceu em
+# produção em 2026-10-08.
+rollback_falho_limpa_pendencia() {
+  local sha_ativa="$sha_c"
+  local sha_falha='eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+  printf '%s\n' "$sha_ativa" > "$DEPLOY_STATE_DIR/current-sha"
+  printf '%s\n' "$sha_ativa" > "$DEPLOY_STATE_DIR/pending-previous-sha"
+  printf '%s\n' "$sha_falha" > "$DEPLOY_STATE_DIR/pending-sha"
+
+  # alvo sem Compose próprio: o apply_release falha e o rollback não conclui
+  "$script_dir/release.sh" rollback "$sha_falha" >/dev/null 2>&1 || true
+
+  if [[ -s "$DEPLOY_STATE_DIR/pending-sha" || -s "$DEPLOY_STATE_DIR/pending-previous-sha" ]]; then
+    printf 'pendência continuou gravada após rollback falho\n' >&2
+    return 1
+  fi
+}
+
+if ! rollback_falho_limpa_pendencia; then
+  printf 'release_test: FALHA ao limpar pendência após rollback falho\n' >&2
+  exit 1
+fi
+
+printf 'release_test: OK (duração do healthcheck e rollback falho)\n'

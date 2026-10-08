@@ -1103,6 +1103,18 @@ rollback_release() {
     die "nenhuma SHA anterior conhecida; informe explicitamente: release.sh rollback <sha>"
   validate_tag "$target"
   old_current="$(read_state "$CURRENT_FILE")"
+  # Se o próprio rollback falhar, a pendência NÃO pode ficar presa: o próximo
+  # deploy passa a ser recusado com "release pendente/promovendo existente" e a
+  # release ativa fica sem como ser retomada. Aconteceu em 2026-10-08: o deploy
+  # morreu no gate de health do clamav e o rollback morreu no mesmo gate,
+  # deixando `pending-sha` gravado e o pipeline travado até limpeza manual.
+  # Vários passos abaixo encerram o script com `exit`, então a limpeza é por trap
+  # e precisa valer desde já — inclusive para release sem metadata de env.
+  local rollback_concluido=false
+  trap 'if [[ "$rollback_concluido" != true ]]; then
+    printf "[release] rollback incompleto; limpando pendencia para permitir novo deploy\n" >&2
+    clear_pending
+  fi' EXIT
   if [[ -n "$COMPOSE_ENV_FILE" ]]; then
     # O rollback automatico pertence ao mesmo deploy e deve consumir exatamente
     # o snapshot dotenv 0600 usado por preflight/apply/readiness/smoke.
@@ -1122,6 +1134,8 @@ rollback_release() {
   fi
   write_state "$CURRENT_FILE" "$target"
   clear_pending
+  rollback_concluido=true
+  trap - EXIT
   log "rollback concluido; release ativa e conhecida como saudavel: $target"
 }
 
