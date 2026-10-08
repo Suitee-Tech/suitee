@@ -1470,5 +1470,7 @@
   "1468": "checklist_request_mode_test.go",
   "1469": "fakeRoyaltyLookup",
   "1470": "TestDecodeVersionedPayoutOrderUsesPhysicalRevision",
+  "1471": "transferListerStub",
+  "1472": "TestSanitizarRemoveDocumentoDoContexto",
   "1478": "HealthHandler"
 }

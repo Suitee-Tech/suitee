@@ -8910,8 +8910,8 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1789577612.3889973,
-    "ast_hash": "59b0159c45e4dba1313ecef63fa44f0f",
+    "mtime": 1791486822.7408946,
+    "ast_hash": "2a326585062a5bdfb50ae6a9afacac00",
     "semantic_hash": ""
   },
   "docker-compose.local-db.yml": {
@@ -8945,8 +8945,8 @@
     "semantic_hash": ""
   },
   "docs/README.md": {
-    "mtime": 1791346404.6760948,
-    "ast_hash": "bfc527aefe800c210df4356bae24c729",
+    "mtime": 1791486813.073879,
+    "ast_hash": "598b6d6b742d7ae21f72f6f3cc1e4b16",
     "semantic_hash": ""
   },
   "docs/TODO.md": {
@@ -10235,8 +10235,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/generated/routes-events.md": {
-    "mtime": 1791227720.6087477,
-    "ast_hash": "ff2e1400953654f10fc9ac73544003e0",
+    "mtime": 1791486930.9156952,
+    "ast_hash": "5a06025d5ea9edd70fcd008234d81942",
     "semantic_hash": ""
   },
   "docs/operations/evidence/dr-drill-2026-Q3-local.md": {
@@ -17742,6 +17742,11 @@
   "toca-financial/internal/handlers/platform_subscription_message_test.go": {
     "mtime": 1791467428.670825,
     "ast_hash": "a56ca62f778184dd1be60747be605164",
+    "semantic_hash": ""
+  },
+  "docs/GUIA-DO-PROJETO.md": {
+    "mtime": 1791486950.627475,
+    "ast_hash": "98feafe398f96bb7d6465944667fc0a0",
     "semantic_hash": ""
   }
 }
