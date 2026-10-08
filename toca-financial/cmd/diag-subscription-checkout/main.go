@@ -67,6 +67,9 @@ func main() {
 		fmt.Printf("409 CONFLITO: %v\n", err)
 	case errors.Is(err, ps.ErrNotFound):
 		fmt.Printf("409 NÃO ENCONTRADO: %v\n", err)
+	case errors.Is(err, ps.ErrMethodUnavailable):
+		fmt.Printf("409 CONTA SEM COBRANÇA RECORRENTE: %v\n", err)
+		fmt.Println("  -> habilite CARD (ou PIX Automático) para a loja no painel do AbacatePay; repetir não resolve")
 	case errors.Is(err, ps.ErrUnavailable):
 		fmt.Printf("503 INDISPONÍVEL: %v\n", err)
 	default:
