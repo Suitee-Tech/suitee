@@ -8945,8 +8945,8 @@
     "semantic_hash": ""
   },
   "docs/README.md": {
-    "mtime": 1791486813.073879,
-    "ast_hash": "598b6d6b742d7ae21f72f6f3cc1e4b16",
+    "mtime": 1791492433.169349,
+    "ast_hash": "d34722eb1c95e222fede66787c77849e",
     "semantic_hash": ""
   },
   "docs/TODO.md": {
@@ -17747,6 +17747,16 @@
   "docs/GUIA-DO-PROJETO.md": {
     "mtime": 1791486950.627475,
     "ast_hash": "98feafe398f96bb7d6465944667fc0a0",
+    "semantic_hash": ""
+  },
+  "scripts/docs/build-guide-pdf.mjs": {
+    "mtime": 1791492395.377436,
+    "ast_hash": "12abd1acb84aa3077a328401bdd1a46a",
+    "semantic_hash": ""
+  },
+  "docs/GUIA-DO-PROJETO.pdf": {
+    "mtime": 1791492443.2872615,
+    "ast_hash": "12984a1c0f206a61f0b2abfb4474d563",
     "semantic_hash": ""
   }
 }
