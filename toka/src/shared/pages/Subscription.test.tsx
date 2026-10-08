@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Subscription } from "./Subscription";
+import { Subscription, textoDoTrial } from "./Subscription";
 import { ChangePlanDialog } from "../components/subscription/ChangePlanDialog";
 import { safeSubscriptionURL, type SubscriptionSnapshot } from "../services/platformSubscription.service";
 
@@ -516,5 +516,17 @@ describe("mensagem de erro do checkout", () => {
   it("cai na mensagem genérica quando o servidor não manda nada", async () => {
     const { selectErroServidor } = await import("./Subscription");
     expect(selectErroServidor(new Error("network"))).toContain("Atualize a assinatura para recuperar um checkout pendente");
+  });
+});
+
+// Quem está em trial precisa de ação, não só de aviso: o banner ganhou o CTA
+// que leva aos planos e o texto que explica que os dias restantes continuam
+// valendo. E o checkout em aberto passou a ter painel com "Continuar pagamento"
+// e "Trocar de plano" — antes o beco sem saída era o botão desabilitado.
+describe("trial e checkout pendente", () => {
+  it("explica que assinar durante o teste não perde os dias restantes", () => {
+    const texto = textoDoTrial({ trial_ends_at: "2026-10-21T23:59:59.999Z", trial_granted_at: "2026-10-06T00:00:00.000Z" });
+    expect(texto).toContain("21/10/2026");
+    expect(texto).toMatch(/continuam valendo|continua valendo/);
   });
 });
