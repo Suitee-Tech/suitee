@@ -20,6 +20,8 @@ COMPOSE_ENV_SOURCE_FILE="${COMPOSE_ENV_SOURCE_FILE:-}"
 COMPOSE_PROJECT_DIRECTORY="${COMPOSE_PROJECT_DIRECTORY:-$(pwd -P)}"
 DEPLOY_STATE_DIR="${DEPLOY_STATE_DIR:-.deploy}"
 DEPLOY_HEALTH_TIMEOUT_SECONDS="${DEPLOY_HEALTH_TIMEOUT_SECONDS:-300}"
+# Folga somada ao maior start_period declarado no Compose (ver max_declared_start_period_seconds).
+DEPLOY_HEALTH_MARGIN_SECONDS="${DEPLOY_HEALTH_MARGIN_SECONDS:-60}"
 DEPLOY_HEALTH_INTERVAL_SECONDS="${DEPLOY_HEALTH_INTERVAL_SECONDS:-5}"
 # Rolling update: em vez de parar o container antigo para subir o novo (janela
 # sem backend = API e frontend indisponíveis durante o deploy), sobe um gêmeo
@@ -766,8 +768,57 @@ dump_diagnostics() {
   compose logs --tail=200 || true
 }
 
+# parse_go_duration_seconds converte a duração do Docker ("10m0s", "600s",
+# "1h30m") em segundos. Sub-segundo não muda prazo e é ignorado.
+parse_go_duration_seconds() {
+  local raw="$1" total=0
+  while [[ -n "$raw" ]]; do
+    if [[ "$raw" =~ ^([0-9]+)(ms|us|ns|h|m|s)(.*)$ ]]; then
+      case "${BASH_REMATCH[2]}" in
+        h) total=$((total + BASH_REMATCH[1] * 3600));;
+        m) total=$((total + BASH_REMATCH[1] * 60));;
+        s) total=$((total + BASH_REMATCH[1]));;
+      esac
+      raw="${BASH_REMATCH[3]}"
+    else
+      break
+    fi
+  done
+  printf '%s' "$total"
+}
+
+# max_declared_start_period_seconds lê o start_period declarado no healthcheck de
+# cada serviço em execução.
+#
+# O gate usava um prazo fixo (DEPLOY_HEALTH_TIMEOUT_SECONDS, 300s) e exigia
+# `healthy` de TODOS os serviços. O ClamAV declara start_period de 600s porque
+# baixa o banco de assinaturas no boot: num boot frio ele nunca ficaria healthy
+# dentro de 300s, o deploy morria no gate e a release voltava atrás — mesmo com a
+# aplicação inteira no ar. O prazo agora respeita o que o Compose declara.
+max_declared_start_period_seconds() {
+  local service cid raw secs max=0
+  while IFS= read -r service; do
+    [[ -n "$service" ]] || continue
+    cid="$(compose ps -q "$service" 2>/dev/null || true)"
+    [[ -n "$cid" ]] || continue
+    raw="$(docker inspect --format '{{if .Config.Healthcheck}}{{.Config.Healthcheck.StartPeriod}}{{end}}' "$cid" 2>/dev/null || true)"
+    secs="$(parse_go_duration_seconds "$raw")"
+    if (( secs > max )); then
+      max="$secs"
+    fi
+  done < <(compose config --services)
+  printf '%s' "$max"
+}
+
 wait_for_stack() {
-  local deadline=$((SECONDS + DEPLOY_HEALTH_TIMEOUT_SECONDS))
+  local timeout="$DEPLOY_HEALTH_TIMEOUT_SECONDS"
+  local declared
+  declared="$(max_declared_start_period_seconds)"
+  if (( declared + DEPLOY_HEALTH_MARGIN_SECONDS > timeout )); then
+    timeout=$((declared + DEPLOY_HEALTH_MARGIN_SECONDS))
+    log "prazo de health ampliado para ${timeout}s (start_period de ${declared}s declarado no Compose)"
+  fi
+  local deadline=$((SECONDS + timeout))
   local service cid running health
   local all_ready
 
@@ -810,7 +861,7 @@ wait_for_stack() {
   done
 
   dump_diagnostics
-  die "stack nao ficou pronta em ${DEPLOY_HEALTH_TIMEOUT_SECONDS}s"
+  die "stack nao ficou pronta em ${timeout}s"
 }
 
 apply_release() {

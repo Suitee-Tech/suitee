@@ -218,3 +218,37 @@ if DEPLOY_LOCK_OWNER_FILE= DEPLOY_LOCK_OWNER_PID= \
   exit 1
 fi
 printf 'release_test: OK\n'
+
+# O gate de health precisa respeitar o start_period declarado no Compose: o
+# ClamAV declara 600s (baixa o banco de assinaturas) e o prazo fixo de 300s
+# fazia o deploy morrer no gate e voltar a release mesmo com a aplicação no ar.
+# A função é extraída do script e exercitada aqui (o teste roda o release.sh em
+# subprocesso, então sourcing não serve).
+parse_test_go_duration() {
+  local fonte
+  fonte="$(sed -n '/^parse_go_duration_seconds()/,/^}/p' "$script_dir/release.sh")"
+  if [[ -z "$fonte" ]]; then
+    printf 'parse_go_duration_seconds não encontrada em release.sh\n' >&2
+    return 1
+  fi
+  # shellcheck disable=SC1090
+  eval "$fonte"
+
+  local casos=("10m0s:600" "600s:600" "30s:30" "1h30m:5400" "1m30s:90" "0s:0" "2m:120" "ms:0" ":0")
+  local caso esperado obtido
+  for caso in "${casos[@]}"; do
+    esperado="${caso##*:}"
+    obtido="$(parse_go_duration_seconds "${caso%%:*}")"
+    if [[ "$obtido" != "$esperado" ]]; then
+      printf 'parse_go_duration_seconds(%s) = %s, esperado %s\n' "${caso%%:*}" "$obtido" "$esperado" >&2
+      return 1
+    fi
+  done
+}
+
+if ! parse_test_go_duration; then
+  printf 'release_test: FALHA na conversão de duração\n' >&2
+  exit 1
+fi
+
+printf 'release_test: OK (duração do healthcheck)\n'
