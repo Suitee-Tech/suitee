@@ -26,40 +26,53 @@ Menu **Financeiro → Recuperação**, rota `/inadimplencia`.
 A régua notifica o cliente automaticamente por e-mail e WhatsApp: lembrete 3
 dias antes do vencimento, no dia do vencimento e, depois do atraso, avisos com
 juros e multa em D+1, D+5, D+15 e D+30. Qualquer pagamento interrompe a régua
-sozinho. A tabela mostra contrato, inquilino, imóvel, valor em atraso, dias de
-atraso e status, com o KPI **Total em Atraso** no topo.
+sozinho.
+
+A tela abre com os indicadores calculados pelo servidor — **Total em Atraso**,
+**Em Cobrança**, **Garantias Acionadas**, **Processos Judiciais** — e o **aging**
+da carteira por faixa de atraso (0–30, 31–60, 61–90, 90+). Esses números são do
+total da carteira: filtrar a tabela ou buscar um inquilino não muda o que está no
+topo. A tabela mostra contrato, inquilino, valor em atraso, dias de atraso e
+status, com paginação do servidor (20 casos por página) e as abas
+**Inadimplentes**, **Cobrança**, **Garantias** e **Judicial**, que filtram de
+verdade por status.
 
 ## Passo a passo: registrar uma cobrança
 
-1. Na tabela, localize a linha do contrato pelo inquilino, imóvel e dias de
-   atraso.
-2. Clique em **Registrar Cobrança**.
-3. No modal **Procedimento de Cobrança**, informe o tipo (**Ligação
-   Telefônica** ou **Mensagem WhatsApp**), a data do contato, a pessoa
-   contatada e a resposta.
-4. Defina a **Próxima Ação** e a **Data Próxima Ação** (ex.: "Verificar
-   pagamento" no dia prometido).
-5. Clique em **Registrar**. A ação entra na timeline da cobrança.
+1. Na tabela, localize a linha do contrato pelo inquilino ou pelo contrato (a
+   busca filtra os casos da página carregada).
+2. Clique no ícone de telefone (**Procedimento de Cobrança**).
+3. No painel, escolha o tipo (**Ligação Telefônica**, **Mensagem WhatsApp**,
+   **E-mail** ou **Notificação Extrajudicial**) e descreva a resposta obtida.
+4. Clique em **Registrar Procedimento**. A ação entra na timeline do caso — no
+   painel e na aba **Cobrança** — com data, autor e descrição.
 
 ## Passo a passo: negociar uma dívida
 
-1. Clique em **Negociar** na linha do cliente que propôs acordo.
-2. No modal **Negociação de Dívida**, informe o **Valor Negociado** (o desconto
-   é calculado sobre o valor original) e o **Número de Parcelas**.
-3. Confira o **Plano de Pagamento** gerado e registre as observações do acordo.
-4. Clique em **Registrar Negociação**: a régua automática é pausada e o status
-   vira **Negociado** até a quitação.
+1. Clique em **Negociação de Dívida** na linha do cliente que propôs acordo.
+2. Informe o **Valor Negociado** e a **Data da Negociação**.
+3. Registre as observações do acordo: se o caso já tiver observações, o texto
+   novo é anexado sem apagar o que existia.
+4. Clique em **Propor Negociação**: o status do caso vira **Negociado**.
 
 ## Escalando a recuperação
 
-- **Acionar Garantia**: para seguro fiança, fiador ou caução, informe o valor
-  a acionar, a data e o motivo.
-- **Iniciar Judicial**: registre o tipo de processo (**Ação de Despejo**,
-  **Execução de Título Extrajudicial** ou **Notificação Extrajudicial**), o
-  número do processo, vara/comarca, advogado e valor da causa.
+- **Acionar Garantia**: escolha a modalidade (**Seguro Fiança**, **Fiador** ou
+  **Depósito Caução**), informe o valor a acionar e o motivo. O painel mostra o
+  protocolo, a seguradora e a resposta do garantidor; use **Registrar Resposta**
+  para atualizar o status do acionamento (aberto, aceito, recusado, pago ou
+  cancelado).
+- **Processo Judicial**: informe o **número do processo no padrão CNJ**
+  (0000000-00.0000.0.00.0000 ou os 20 dígitos) e a **vara/comarca** — os dois são
+  obrigatórios —, além do advogado (nome, OAB, e-mail e telefone), o valor da
+  causa, o andamento e a data da próxima audiência.
+- **Rescisão de Contrato**: o resumo do encerramento usa os dados reais do
+  contrato — cobranças em aberto até a data, saldo devedor, cobranças futuras a
+  cancelar e a devolução de caução apurada pelo servidor. Quando um dado não está
+  disponível, o campo aparece como “—”.
 
-Depois de um processo, use a rescisão de contrato com geração da cobrança do
-saldo devedor; o imóvel volta ao portfólio para uma nova locação.
+Depois de um processo, use a rescisão de contrato; o imóvel volta ao portfólio
+para uma nova locação.
 
 ## Exemplo prático
 

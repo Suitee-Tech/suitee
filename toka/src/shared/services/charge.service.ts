@@ -149,6 +149,9 @@ class ChargeService {
     lead_id?: string;
     status?: string;
     reference_month?: string;
+    /** Filtro de vencimento (RFC3339 ou yyyy-mm-dd) — usado no acerto de rescisão. */
+    due_from?: string;
+    due_to?: string;
     limit?: number;
     offset?: number;
   }) {
