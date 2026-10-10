@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,11 +48,16 @@ type DelinquencyService struct {
 	// (Fase 2). Injetado como função para não acoplar o motor ao serviço de
 	// cobrança — o motor só precisa avisar "este caso mudou".
 	agreementFulfiller func(ctx context.Context, tenantID, collectionID string)
-	chargeRepo         charge.RepositoryInterface
-	collectionRepo     collection.RepositoryInterface
-	eventBus           events.EventBus
-	config             DelinquencyConfig
-	dealClient         contractRateLookup
+	// limiarCache guarda o limiar efetivo de abertura de caso por tenant dentro
+	// de uma janela curta: o tick percorre muitas cobranças do mesmo tenant e não
+	// faz sentido reler a configuração a cada uma.
+	limiarMu       sync.Mutex
+	limiarCache    map[string]limiarEntry
+	chargeRepo     charge.RepositoryInterface
+	collectionRepo collection.RepositoryInterface
+	eventBus       events.EventBus
+	config         DelinquencyConfig
+	dealClient     contractRateLookup
 	// tenantSettings é optional. Quando wired, rateForCharge insere
 	// "tenant defaults" no meio da fallback chain: contrato → tenant →
 	// global. Sem ele, mantém o comportamento legado (contrato → global).
@@ -158,6 +164,10 @@ type DelinquencyDashboard struct {
 	Stats           *charge.DelinquencyStats    `json:"stats"`
 	AgingReport     []charge.AgingBucket        `json:"aging_report"`
 	CollectionStats *collection.CollectionStats `json:"collection_stats"`
+	// Config é a configuração efetiva do motor para o tenant (limiar de abertura
+	// de caso, intervalo do tick e taxas). Fica aqui, e não numa rota própria,
+	// porque o dashboard já é a chamada que a tela faz.
+	Config *DelinquencyConfigView `json:"config,omitempty"`
 }
 
 // ProcessResult contains the result of a delinquency processing run
@@ -332,6 +342,49 @@ func (s *DelinquencyService) Stop() {
 	}
 }
 
+// limiarEntry é o limiar efetivo de abertura de caso, com a origem do valor.
+type limiarEntry struct {
+	dias   int
+	origem string
+	em     time.Time
+}
+
+// limiarTTL é a validade do cache do limiar.
+const limiarTTL = 60 * time.Second
+
+// AutoCaseDaysForTenant resolve QUANTOS dias de atraso abrem o caso de cobrança
+// para o tenant, e de onde veio o número:
+//
+//	origem "tenant" → política da própria imobiliária
+//	origem "global" → padrão da plataforma
+//
+// Antes esse limiar era constante de código (5): quem cobra com 3 dias ou só quer
+// o caso depois de 10 não tinha como ajustar, e a tela repetia o número (espelhado
+// no frontend, sujeito a mentir se o padrão mudasse).
+func (s *DelinquencyService) AutoCaseDaysForTenant(ctx context.Context, tenantID string) (int, string) {
+	s.limiarMu.Lock()
+	if s.limiarCache == nil {
+		s.limiarCache = make(map[string]limiarEntry)
+	}
+	if e, ok := s.limiarCache[tenantID]; ok && time.Since(e.em) < limiarTTL {
+		s.limiarMu.Unlock()
+		return e.dias, e.origem
+	}
+	s.limiarMu.Unlock()
+
+	dias, origem := s.config.AutoCreateCollectionAfterDays, "global"
+	if s.tenantSettings != nil && strings.TrimSpace(tenantID) != "" {
+		if ts, err := s.tenantSettings.Get(ctx, tenantID); err == nil && ts != nil && ts.DelinquencyAutoCaseAfterDays > 0 {
+			dias, origem = ts.DelinquencyAutoCaseAfterDays, "tenant"
+		}
+	}
+
+	s.limiarMu.Lock()
+	s.limiarCache[tenantID] = limiarEntry{dias: dias, origem: origem, em: time.Now()}
+	s.limiarMu.Unlock()
+	return dias, origem
+}
+
 // ProcessOverdueCharges is the main processing function that:
 // 1. Finds all pending charges past due
 // 2. Marks them as OVERDUE
@@ -439,7 +492,9 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 		s.recordChargeOverdue(chargeCtx, c, markedOverdue)
 
 		// 3. Auto-create or update collection case if past threshold
-		if c.DaysOverdue() >= s.config.AutoCreateCollectionAfterDays {
+		// (política do tenant quando houver; padrão da plataforma caso contrário)
+		limiar, _ := s.AutoCaseDaysForTenant(chargeCtx, c.TenantID)
+		if c.DaysOverdue() >= limiar {
 			if err := s.ensureCollectionCase(chargeCtx, c, result); err != nil {
 				log.Printf("[Delinquency Engine] Failed to ensure collection for charge %s: %v", c.ID, err)
 			}
@@ -758,6 +813,19 @@ func remainingChargeDebt(c *charge.Charge) float64 {
 
 // ── Dashboard & Analytics ──
 
+// DelinquencyConfigView é a configuração efetiva do motor para o tenant.
+//
+// `Source` diz de onde veio o limiar: "tenant" (política da imobiliária) ou
+// "global" (padrão da plataforma) — a tela usa isso para explicar o número ao
+// operador em vez de afirmar um valor fixo.
+type DelinquencyConfigView struct {
+	AutoCreateCollectionAfterDays int     `json:"auto_create_collection_after_days"`
+	ProcessIntervalMinutes        int     `json:"process_interval_minutes"`
+	LateFeePercent                float64 `json:"late_fee_percent"`
+	MonthlyInterestPercent        float64 `json:"monthly_interest_percent"`
+	Source                        string  `json:"source"`
+}
+
 // GetDashboard returns the complete delinquency dashboard for a tenant
 func (s *DelinquencyService) GetDashboard(ctx context.Context, tenantID string) (*DelinquencyDashboard, error) {
 	dashboard := &DelinquencyDashboard{}
@@ -782,6 +850,17 @@ func (s *DelinquencyService) GetDashboard(ctx context.Context, tenantID string) 
 		return nil, fmt.Errorf("failed to get collection stats: %w", err)
 	}
 	dashboard.CollectionStats = collStats
+
+	// Configuração efetiva do motor: a tela mostra o limiar real em vez de
+	// repetir o número que estava escrito no frontend.
+	limiarDias, limiarOrigem := s.AutoCaseDaysForTenant(ctx, tenantID)
+	dashboard.Config = &DelinquencyConfigView{
+		AutoCreateCollectionAfterDays: limiarDias,
+		ProcessIntervalMinutes:        int(s.config.ProcessInterval.Minutes()),
+		LateFeePercent:                s.config.LateFeePercent,
+		MonthlyInterestPercent:        s.config.MonthlyInterestPercent,
+		Source:                        limiarOrigem,
+	}
 
 	// Fill in active collections count
 	//
@@ -989,7 +1068,8 @@ func (s *DelinquencyService) processTenantOverdueCharges(ctx context.Context, te
 		}
 		result.LateFessCalculated++
 
-		if c.DaysOverdue() >= s.config.AutoCreateCollectionAfterDays {
+		limiar, _ := s.AutoCaseDaysForTenant(ctx, c.TenantID)
+		if c.DaysOverdue() >= limiar {
 			if err := s.ensureCollectionCase(ctx, c, result); err != nil {
 				log.Printf("[Delinquency Engine] Failed to ensure collection for charge %s: %v", c.ID, err)
 			}

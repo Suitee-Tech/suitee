@@ -179,6 +179,15 @@ type Charge struct {
 	// Lets queries like "all charges of deal X" or "lead financial summary"
 	// traverse the chain without joining via contract.
 	DealID string `json:"deal_id,omitempty"`
+	// PaymentURL é o link de cobrança (Pix/boleto) emitido pelo provedor. Ficava
+	// só na resposta da emissão e se perdia: o portal do cliente exibia os botões
+	// de pagar/2ª via SEM destino porque nada gravava o link. Agora é persistido
+	// com o identificador externo e a validade, para o cliente reabrir o mesmo
+	// link em vez de gerar um novo a cada visita.
+	PaymentURL        string     `json:"payment_url,omitempty"`
+	PaymentExternalID string     `json:"payment_external_id,omitempty"`
+	PaymentProvider   string     `json:"payment_provider,omitempty"`
+	PaymentExpiresAt  *time.Time `json:"payment_expires_at,omitempty"`
 	// LeadID denormalizes the customer lead id for the same reason — we want
 	// to answer "everything this lead owes" without going through deal+contract.
 	LeadID         string              `json:"lead_id,omitempty"`
