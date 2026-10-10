@@ -615,4 +615,9 @@ Fluxo executado pela API, como um operador faria (cobrança criada por `POST /ch
 | Painel (`GET /delinquency/dashboard`) | `total_overdue: 2`, `total_debt_amount: 1964.98`, `active_collections: 1`, aging 0-30 com 2 cobranças somando 1.964,98 |
 | `cmd/diag-collection-divergence` | `casos conferidos: 1 \| divergentes: 0` |
 
+Duas correções da mesma rodada também foram verificadas no beta, pela API:
+
+- **`PUT /collections/:id` não apaga mais a negociação**: negociar (R$ 1.800 + data) e em seguida transicionar para `GUARANTEE_ACTIVATED` **sem** os campos de negociação devolve o caso com `negotiated_amount: 1800` e `negotiated_date` preservados — antes, a transição zerava os dois.
+- **Criação manual validada (G27)**: caso com cobrança inexistente responde `400 dados do caso de cobrança inválidos: cobrança inexistente para este tenant (1 informadas, 0 encontradas)`; com dívida divergente responde `400 ... dívida declarada (9999.00) difere da soma das cobranças (429.62)`. Antes, os dois casos criavam um caso com dívida inventada.
+
 Os dados de validação **ficaram no beta de propósito** (cobranças `4ce1fa32`/`93ca7f7b` e caso `d7860d4c`, tenant da conta de demonstração), para inspeção na tela `/inadimplencia`. Nenhum dado de produção foi tocado.
