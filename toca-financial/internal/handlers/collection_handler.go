@@ -271,8 +271,19 @@ func (h *CollectionHandler) Update(c *gin.Context) {
 	if req.DaysOverdue > 0 {
 		existing.DaysOverdue = req.DaysOverdue
 	}
-	existing.NegotiatedAmount = req.NegotiatedAmount
-	existing.NegotiatedDate = req.NegotiatedDate
+	// Campo ausente significa "não mexe", não "apaga".
+	//
+	// A atribuição era incondicional e o corpo mais comum desta rota é uma
+	// mudança de status (negociar → garantia → judicial) SEM os campos de
+	// negociação: cada transição apagava `negotiated_amount`/`negotiated_date`
+	// gravados antes. O acordo fechado com o devedor desaparecia do caso, e o
+	// valor só voltava se alguém redigitasse.
+	if req.NegotiatedAmount != nil {
+		existing.NegotiatedAmount = req.NegotiatedAmount
+	}
+	if req.NegotiatedDate != nil {
+		existing.NegotiatedDate = req.NegotiatedDate
+	}
 	if req.Notes != "" {
 		existing.Notes = req.Notes
 	}
