@@ -370,8 +370,8 @@
     "semantic_hash": "d57a981b0005f599a4008ae0589f06dd"
   },
   "pkg/events/contracts/financial_events.go": {
-    "mtime": 1790717980.1712465,
-    "ast_hash": "7c9db88f78fb57760f1141c3faed38e1",
+    "mtime": 1791650512.4664502,
+    "ast_hash": "18e9b144b697ed0e1cdd01186769d13b",
     "semantic_hash": ""
   },
   "pkg/events/contracts/inspection_events.go": {
@@ -545,13 +545,13 @@
     "semantic_hash": "3a1414d11cf83220ca8ec95e80f81c39"
   },
   "pkg/metrics/business.go": {
-    "mtime": 1790973128.088142,
-    "ast_hash": "2d84870698a7b47171dfda509baa480c",
+    "mtime": 1791650329.651806,
+    "ast_hash": "0b618cd0a69464dcad1733fdda7d16f7",
     "semantic_hash": ""
   },
   "pkg/metrics/metrics.go": {
-    "mtime": 1789839590.3018556,
-    "ast_hash": "1c734ff4c3559ec8ebda50213f3ad4cf",
+    "mtime": 1791650183.77499,
+    "ast_hash": "8ae7179c88fc33cdfa82bbe72c66ad52",
     "semantic_hash": ""
   },
   "pkg/middleware/cors.go": {
@@ -1640,8 +1640,8 @@
     "semantic_hash": "3a56cc2f7e2651677a9bbf0d7efe2b6c"
   },
   "toca-comm/internal/service/event_consumer.go": {
-    "mtime": 1791322674.6044755,
-    "ast_hash": "948d7c7fdafbcd0bedf09476a01a8e31",
+    "mtime": 1791650542.6354666,
+    "ast_hash": "7f40331666c68be3bf052b04dda6f501",
     "semantic_hash": ""
   },
   "toca-comm/internal/service/event_handler.go": {
@@ -2330,8 +2330,8 @@
     "semantic_hash": "97a4aa529990a9c3cc128decd76cd33a"
   },
   "toca-deal/cmd/server/main.go": {
-    "mtime": 1790973341.1719315,
-    "ast_hash": "f57c0f6f4c1762fc4bc1b215a5d6766b",
+    "mtime": 1791650555.2974195,
+    "ast_hash": "d04b424acba597f85b72ff453c9dd4be",
     "semantic_hash": ""
   },
   "toca-deal/docs/docs.go": {
@@ -2555,9 +2555,9 @@
     "semantic_hash": "6347fb6e7a0ff6ded06bf33771447201"
   },
   "toca-deal/internal/services/collection_subscribers.go": {
-    "mtime": 1780009860.1440976,
-    "ast_hash": "c6a64e2be6c7ea0d41b59e6c4e665f5e",
-    "semantic_hash": "c6a64e2be6c7ea0d41b59e6c4e665f5e"
+    "mtime": 1791650555.2969227,
+    "ast_hash": "1e6f05260986fff901c9d68c0461b2fd",
+    "semantic_hash": ""
   },
   "toca-deal/internal/services/collection_subscribers_test.go": {
     "mtime": 1789813445.428183,
@@ -2745,8 +2745,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/charge/charge.go": {
-    "mtime": 1789765586.71768,
-    "ast_hash": "f2501a30c15ed50fb9f0bb05514d0fec",
+    "mtime": 1791650178.4298663,
+    "ast_hash": "fb71ea9bd936ea0283bbcb458e1485a3",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/charge/errors.go": {
@@ -2840,14 +2840,14 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/reminder_rule/reminder_rule.go": {
-    "mtime": 1778710594.9691575,
-    "ast_hash": "a273768562d937b4e6056d8768340a74",
-    "semantic_hash": "a273768562d937b4e6056d8768340a74"
+    "mtime": 1791650858.5706172,
+    "ast_hash": "096c79f1d9af9653522bb800605b46f3",
+    "semantic_hash": ""
   },
   "toca-financial/internal/domain/reminder_rule/reminder_rule_test.go": {
-    "mtime": 1778710594.970098,
-    "ast_hash": "2c730498cf9f157862cc26b30dc2150b",
-    "semantic_hash": "2c730498cf9f157862cc26b30dc2150b"
+    "mtime": 1791650929.5553958,
+    "ast_hash": "83e0a90665a0b64341607837aa9e5615",
+    "semantic_hash": ""
   },
   "toca-financial/internal/domain/reminder_rule/repository.go": {
     "mtime": 1778710594.9706774,
@@ -2985,8 +2985,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/collection_handler.go": {
-    "mtime": 1786408401.8465457,
-    "ast_hash": "abf1c16031030b132d0eaa4f55604e5a",
+    "mtime": 1791650272.3115141,
+    "ast_hash": "35f326dc82e4bb27066218c71fa436ac",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/commission_handler.go": {
@@ -3100,8 +3100,8 @@
     "semantic_hash": "f73838a15e050728acf9ab162e4ab635"
   },
   "toca-financial/internal/handlers/router.go": {
-    "mtime": 1791244845.194068,
-    "ast_hash": "a541a7958f85360e34e7277aa08ea7b8",
+    "mtime": 1791650280.9731762,
+    "ast_hash": "4e0a3084ac186268eed1efe2732d90a2",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/sale_billing_plan_handler.go": {
@@ -3145,13 +3145,13 @@
     "semantic_hash": "da6c7774e954eb1cdb05dc1e69dea907"
   },
   "toca-financial/internal/repositories/charge_postgres.go": {
-    "mtime": 1789815638.799556,
-    "ast_hash": "58037711e547a6e92ecf9c91d3bdee2d",
+    "mtime": 1791650664.4485056,
+    "ast_hash": "a6411152585af9d5d84939aaa7d38076",
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/collection_postgres.go": {
-    "mtime": 1786409104.4714625,
-    "ast_hash": "030eb4051806c331ff641dd58d4e991a",
+    "mtime": 1791650650.9766896,
+    "ast_hash": "67033d3ca56cbcf05e147989511bab3b",
     "semantic_hash": ""
   },
   "toca-financial/internal/repositories/commission_postgres.go": {
@@ -3285,8 +3285,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/charge_service.go": {
-    "mtime": 1791322603.7207358,
-    "ast_hash": "93cbb6a7048079d607e84e8fe02da134",
+    "mtime": 1791650870.8677692,
+    "ast_hash": "24bbdd50db81f810b8965ce328ce3b9c",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/charge_service_test.go": {
@@ -3295,8 +3295,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/collection_service.go": {
-    "mtime": 1786408532.9239573,
-    "ast_hash": "076cd918161dc60b28719ba6861d9d17",
+    "mtime": 1791650348.131676,
+    "ast_hash": "cc930077750b786846a763d5ef4055cb",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/collection_service_test.go": {
@@ -3340,8 +3340,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/delinquency_service.go": {
-    "mtime": 1790974463.8720264,
-    "ast_hash": "faa9a49d7b359c6200778fe66659eeec",
+    "mtime": 1791651219.106836,
+    "ast_hash": "b4d086dc95498396de9db65fa2e48783",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/event_handler.go": {
@@ -3460,8 +3460,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/reminder_rule_service.go": {
-    "mtime": 1790974440.3868363,
-    "ast_hash": "5459a449d3fc0caafcd5f203ddb8a41a",
+    "mtime": 1791650810.744804,
+    "ast_hash": "945923172828541b951c77e404933d11",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/reminder_rule_service_test.go": {
@@ -7635,8 +7635,8 @@
     "semantic_hash": "183c67d834e7ad6dc77be5050119e93d"
   },
   "toka/src/shared/context/FinanceContext.tsx": {
-    "mtime": 1788978562.0921614,
-    "ast_hash": "a4022054696baec3d7ee211aee2971c6",
+    "mtime": 1791650376.5089808,
+    "ast_hash": "71b52a7524a964ae54ae6326f5afe61b",
     "semantic_hash": ""
   },
   "toka/src/shared/context/FocusModeContext.tsx": {
@@ -7990,8 +7990,8 @@
     "semantic_hash": "a28b6f08b3a06193e7cdf5aa96481991"
   },
   "toka/src/shared/pages/Inadimplencia.tsx": {
-    "mtime": 1785256009.5225441,
-    "ast_hash": "7842dd1b9ee74658a083e101451e339d",
+    "mtime": 1791651152.1162663,
+    "ast_hash": "25f977d6415b4be2f33e53f54bbac475",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Inteligencia.tsx": {
@@ -8225,14 +8225,14 @@
     "semantic_hash": ""
   },
   "toka/src/shared/services/charge.service.ts": {
-    "mtime": 1790959547.6028256,
-    "ast_hash": "bb2a2a4f7e380f08ab157a79a32de13b",
+    "mtime": 1791650327.594642,
+    "ast_hash": "1129112c340aa2dd5bca0a4e4ed32aab",
     "semantic_hash": ""
   },
   "toka/src/shared/services/collection.service.ts": {
-    "mtime": 1780324652.1263003,
-    "ast_hash": "8f6515df6c4f1eacbd5b6b1f1cc0f431",
-    "semantic_hash": "8f6515df6c4f1eacbd5b6b1f1cc0f431"
+    "mtime": 1791650119.91794,
+    "ast_hash": "ced89a22e31ccad3188ccf0218cfa508",
+    "semantic_hash": ""
   },
   "toka/src/shared/services/commission.service.ts": {
     "mtime": 1791227277.297321,
@@ -9815,8 +9815,8 @@
     "semantic_hash": ""
   },
   "docs/observability/prometheus/alerts.yml": {
-    "mtime": 1789839598.5814986,
-    "ast_hash": "936cac5a66fc5b02a65cc70d20b2f13b",
+    "mtime": 1791650326.6396055,
+    "ast_hash": "0478cc2269b33c7de80945c745e149a3",
     "semantic_hash": ""
   },
   "toka/pnpm-workspace.yaml": {
@@ -10235,8 +10235,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/generated/routes-events.md": {
-    "mtime": 1791486930.9156952,
-    "ast_hash": "5a06025d5ea9edd70fcd008234d81942",
+    "mtime": 1791651575.700659,
+    "ast_hash": "d1f5e19bd6a3efea99e6cdfb146be58b",
     "semantic_hash": ""
   },
   "docs/operations/evidence/dr-drill-2026-Q3-local.md": {
@@ -13080,8 +13080,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/maintenance_billing_test.go": {
-    "mtime": 1789815774.4269104,
-    "ast_hash": "2e91fd1d7f914b8497dba2cc31a4a4fc",
+    "mtime": 1791650110.8644373,
+    "ast_hash": "2cff490cf77b5699522219d6ba01f0d6",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/owner_statement_pdf_test.go": {
@@ -16680,8 +16680,8 @@
     "semantic_hash": ""
   },
   "toka/e2e/help-screenshots.spec.ts": {
-    "mtime": 1791053302.5791638,
-    "ast_hash": "ca7277c991f290ada7b4d882858641a6",
+    "mtime": 1791650732.1091464,
+    "ast_hash": "e7d54140672c7a3a44f02b2fb1bbea42",
     "semantic_hash": ""
   },
   "toka/src/apps/admin/pages/Help.tsx": {
@@ -16780,8 +16780,8 @@
     "semantic_hash": ""
   },
   "toka/src/help/docs/topicos/12-inadimplencia.md": {
-    "mtime": 1791047402.2657704,
-    "ast_hash": "03e28440cf13c0a5fd6c02a32f2d1fcc",
+    "mtime": 1791650778.5876985,
+    "ast_hash": "68c4ce1297ae39ec6671939c02dafa6b",
     "semantic_hash": ""
   },
   "toka/src/help/docs/topicos/13-fiscal.md": {
@@ -17760,8 +17760,108 @@
     "semantic_hash": ""
   },
   "docs/features/financeiro/inadimplencia-diagnostico-e-plano.md": {
-    "mtime": 1791649662.013493,
-    "ast_hash": "e168356baec98cdb8b7501970f4d9e74",
+    "mtime": 1791651571.77977,
+    "ast_hash": "eea4cf99e4fe54f843236a7eb7e38285",
+    "semantic_hash": ""
+  },
+  "pkg/metrics/business_test.go": {
+    "mtime": 1791650240.2127266,
+    "ast_hash": "8cfb8029ee8fa0398d002978d83456df",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20261010120000_inadimplencia_read_indexes.sql": {
+    "mtime": 1791650714.2632008,
+    "ast_hash": "14cf8ecf84399664cdd6c4055d4f2d46",
+    "semantic_hash": ""
+  },
+  "toca-financial/cmd/diag-collection-divergence/main.go": {
+    "mtime": 1791650969.9374752,
+    "ast_hash": "3e2dc27524a2e433d9acfde2d593740d",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/domain/charge/charge_late_fee_test.go": {
+    "mtime": 1791650167.482592,
+    "ast_hash": "32b7292a1b2fde8129ae2b7d48e017d9",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/services/collection_create_validation_test.go": {
+    "mtime": 1791650316.0963418,
+    "ast_hash": "e7c97a29578de491e8c38395a0814216",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/services/delinquency_integration_test.go": {
+    "mtime": 1791650770.2002842,
+    "ast_hash": "ab5eb770f251de22d51ffb1bc81d2bc8",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/delinquency/CollectionsTable.tsx": {
+    "mtime": 1791650992.464207,
+    "ast_hash": "3e9575f2ee61b1b41da9408c96361a81",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/delinquency/DelinquencyKpis.tsx": {
+    "mtime": 1791650347.478531,
+    "ast_hash": "4c6eac1b395070a8ce861ff2dba52d74",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/delinquency/DelinquencyPanelHeader.tsx": {
+    "mtime": 1791651135.727949,
+    "ast_hash": "da6348ad485ce776e12f5f8b863dac5b",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/delinquency/GuaranteePanel.tsx": {
+    "mtime": 1791650258.1713538,
+    "ast_hash": "a9c604d13f9f249795acbe8593c2e1ad",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/delinquency/JudicialPanel.tsx": {
+    "mtime": 1791650267.9259956,
+    "ast_hash": "cb4e3add9679c3cecf0dc9b0ed0638d3",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/delinquency/NegotiationPanel.tsx": {
+    "mtime": 1791650247.5776293,
+    "ast_hash": "18e9cc2b373b434af772fc269371bf9b",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/delinquency/PanelNotice.tsx": {
+    "mtime": 1791650218.844538,
+    "ast_hash": "0bbe966ef8b05d22e5a96c61c8211f3b",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/delinquency/ProcedurePanel.tsx": {
+    "mtime": 1791650226.343808,
+    "ast_hash": "992c906d6ff7246ccc50796047c8817b",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/delinquency/TerminationPanel.tsx": {
+    "mtime": 1791651738.2539675,
+    "ast_hash": "5e8c49c1fa826fdf053dee518c39e1b5",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/components/delinquency/delinquencyUi.ts": {
+    "mtime": 1791651141.6754417,
+    "ast_hash": "c5023eaddfcd0e05074e2a9bf278e063",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useDelinquencyData.ts": {
+    "mtime": 1791650444.5656924,
+    "ast_hash": "7e415929b6a05cb026b172dffe87e44b",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/serverMessage.ts": {
+    "mtime": 1791650131.2008784,
+    "ast_hash": "7a975b735c285980b278e6d23e10ac8f",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/pages/Inadimplencia.test.tsx": {
+    "mtime": 1791650465.5095568,
+    "ast_hash": "c6dc3bc43a843ef5e0fd3a5f0cbfcd80",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/services/delinquency.service.ts": {
+    "mtime": 1791650127.457445,
+    "ast_hash": "b9645e6217891807a03c4f2fb7b852d4",
     "semantic_hash": ""
   }
 }
