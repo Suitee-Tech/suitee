@@ -52,6 +52,26 @@ const commission = {
   source: {},
 } as unknown as Lancamento;
 
+/** Linha de cobrança com o `Charge` original em `source` (de onde sai o atraso). */
+const chargeLancamento = ({ days_overdue, due_at }: { days_overdue?: number; due_at?: string }) =>
+  ({
+    ...base,
+    id: "charge-1",
+    kind: "charge",
+    status: "vencido",
+    amount: 1200,
+    due_at: due_at ?? "2026-10-01T00:00:00Z",
+    kind_data: { reminders_count: 0 },
+    source: {
+      id: "charge-1",
+      status: "OVERDUE",
+      due_date: due_at ?? "2026-10-01T00:00:00Z",
+      days_overdue,
+      amount: 1200,
+      total_amount: 1200,
+    },
+  }) as unknown as Lancamento;
+
 const operation: EconomicOperation = {
   key: "batch:rent-1",
   title: "Locação · Apartamento Ipês",
@@ -198,5 +218,20 @@ describe("EconomicOperationsTable rental UX", () => {
     expect(screen.queryByText("Cobertura pelos aluguéis recebidos")).not.toBeInTheDocument();
     expect(screen.queryByText("Obrigações desta operação")).not.toBeInTheDocument();
     expect(screen.queryByText(/comissão a liberar/)).not.toBeInTheDocument();
+  });
+
+  it("troca o rótulo genérico 'Vencido' pela régua do vencimento na linha da cobrança", () => {
+    // Primeiro dia do atraso: "Venceu ontem" (o dia do vencimento é "Vence hoje").
+    const overdue = chargeLancamento({ days_overdue: 1 });
+    render(
+      <EconomicOperationsTable
+        operations={[{ ...operation, items: [overdue, commission], primary: overdue, amount: 1200 }]}
+        onSelect={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Locação · Apartamento Ipês/ }));
+
+    expect(screen.getByText("Venceu ontem")).toBeInTheDocument();
+    expect(screen.queryByText("Vencido")).not.toBeInTheDocument();
   });
 });
