@@ -589,3 +589,38 @@ func TestCancelAgreementMantemDesconto(t *testing.T) {
 		t.Fatalf("dívida restabelecida = %.2f, esperado 1500.00 (desconto mantido no cancelamento)", restabelecida.Amount.Float())
 	}
 }
+
+// A ordem interna da quebra importa: se as parcelas fossem canceladas antes de o
+// caso apontar para a dívida restabelecida, a reconciliação disparada pelo
+// cancelamento encontraria todas as cobranças fechadas e encerraria o caso como
+// RESOLVED no meio da quebra (foi o 409 "collection changed concurrently" que a
+// validação no beta pegou). O teste garante o efeito final: caso ACTIVE com a
+// dívida restabelecida e nenhuma parcela aberta.
+func TestBreakAgreementNaoEncerraCasoPorEngano(t *testing.T) {
+	caso, cobrancas := casoComCobrancas(t, "ch-1", "ch-2")
+	svc, _, _, chargeRepo := novoServicoFase2(t, caso, cobrancas...)
+
+	if _, _, err := svc.CreateAgreement(context.Background(), "t-1", "coll-1", collection.NewAgreementInput{
+		TotalAmount: 2000, Installments: 2, IntervalDays: 30,
+		FirstDueDate: time.Now().AddDate(0, 0, 5), Notes: "acordo",
+	}, "u1", false); err != nil {
+		t.Fatalf("acordo falhou: %v", err)
+	}
+	acordo, _ := svc.GetAgreement(context.Background(), "t-1", "coll-1")
+
+	atualizado, _, err := svc.BreakAgreement(context.Background(), "t-1", "coll-1", "não pagou", "u1", false)
+	if err != nil {
+		t.Fatalf("BreakAgreement() erro = %v", err)
+	}
+	if atualizado.Status != collection.StatusActive {
+		t.Fatalf("caso = %s, esperado ACTIVE (nunca RESOLVED no meio da quebra)", atualizado.Status)
+	}
+	if atualizado.TotalDebt != 2000 {
+		t.Fatalf("dívida do caso = %.2f, esperado 2000.00", atualizado.TotalDebt)
+	}
+	for _, id := range acordo.InstallmentChargeIDs {
+		if c := chargeRepo.porID[id]; c != nil && charge.IsOutstandingStatus(c.Status) {
+			t.Fatalf("parcela %s continuou aberta (%s)", id, c.Status)
+		}
+	}
+}

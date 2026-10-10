@@ -306,25 +306,31 @@ func (s *CollectionService) endAgreement(ctx context.Context, tenantID, collecti
 		return nil, nil, err
 	}
 
-	caso, err := s.GetByID(ctx, tenantID, collectionID)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Encerrar o acordo exige desfazer o plano de parcelas:
+	// Encerrar o acordo desfaz o plano de parcelas:
 	//
-	//   - as parcelas EM ABERTO são canceladas (não são mais a dívida: a dívida
-	//     volta a ser o débito original, restabelecido abaixo). Sem isso, cancelar
-	//     um acordo deixava as parcelas vivas cobrando em paralelo — a validação
-	//     no beta pegou exatamente isso: 3 parcelas de R$ 600 sobrevivendo a um
-	//     acordo cancelado, em cima de um acordo novo de R$ 1.800;
-	//   - as parcelas PAGAS ficam como histórico;
+	//   - as parcelas EM ABERTO saem (não são mais a dívida: a dívida volta a ser
+	//     o débito original, restabelecido abaixo). Sem isso, cancelar um acordo
+	//     deixava as parcelas vivas cobrando em paralelo — a validação no beta
+	//     pegou 3 parcelas de R$ 600 sobrevivendo a um acordo cancelado, ao lado
+	//     de um acordo novo de R$ 1.800);
+	//   - as parcelas PAGAS viram histórico;
 	//   - a dívida restabelecida vira UMA cobrança nova:
-	//     original − desconto − o que já foi pago. Com `restore_discount`, o
-	//     desconto concedido é revogado (prática de quebra de acordo) e a dívida
-	//     volta ao valor cheio; sem ele, o desconto continua valendo.
-	pagas := make([]string, 0, len(acordo.InstallmentChargeIDs))
-	pagoTotal := 0.0
+	//     original − desconto − pago. Com `restore_discount`, o desconto é
+	//     revogado (prática de quebra) e a dívida volta ao valor cheio.
+	//
+	// ORDEM IMPORTA, e foi o segundo achado da validação: a cobrança restabelecida
+	// precisa entrar no caso ANTES de as parcelas serem canceladas. Cancelar
+	// dispara a reconciliação do caso (todo pagamento/cancelamento de cobrança
+	// passa por ela); com as parcelas ainda no caso, cancelar todas fazia o caso
+	// ser encerrado como RESOLVED no meio da quebra. E a atualização seguinte
+	// batia no CAS com a versão já mudada pela reconciliação (409 "collection
+	// changed concurrently").
+	var (
+		pagas         []string
+		emAberto      []string
+		pagoTotal     float64
+		restabelecida float64
+	)
 	if s.chargeService != nil && s.chargeRepo != nil {
 		parcelas, err := s.chargeRepo.ListByIDs(ctx, tenantID, acordo.InstallmentChargeIDs)
 		if err != nil {
@@ -338,9 +344,7 @@ func (s *CollectionService) endAgreement(ctx context.Context, tenantID, collecti
 				pagoTotal += p.PaidAmount.Float()
 			}
 			if charge.IsOutstandingStatus(p.Status) {
-				if _, err := s.chargeService.Cancel(ctx, tenantID, p.ID, "acordo encerrado: "+reason); err != nil {
-					log.Printf("[Collections] failed to cancel open installment %s: %v", p.ID, err)
-				}
+				emAberto = append(emAberto, p.ID)
 				continue
 			}
 			pagas = append(pagas, p.ID)
@@ -351,10 +355,19 @@ func (s *CollectionService) endAgreement(ctx context.Context, tenantID, collecti
 	if quebra && restoreDiscount {
 		desconto = 0
 	}
-	restabelecida := round2(acordo.OriginalTotal - desconto - pagoTotal)
+	restabelecida = round2(acordo.OriginalTotal - desconto - pagoTotal)
 	if restabelecida < 0 {
 		restabelecida = 0
 	}
+
+	// Leitura fresca do caso: a lista de parcelas acima pode ter mudado a versão
+	// do caso se alguma cobrança foi paga no meio.
+	caso, err := s.GetByID(ctx, tenantID, collectionID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var restabelecidaID string
 	if restabelecida > 0 && s.chargeService != nil {
 		sourceID := events.DeriveNotificationID(acordo.ID, "agreement-debt-restored", fmt.Sprintf("%t", quebra))
 		descricao := fmt.Sprintf("Dívida restabelecida — acordo %s %s", shortID(acordo.ID), map[bool]string{true: "quebrado", false: "cancelado"}[quebra])
@@ -370,12 +383,17 @@ func (s *CollectionService) endAgreement(ctx context.Context, tenantID, collecti
 		if err != nil {
 			return nil, nil, fmt.Errorf("restabelecer a dívida do acordo: %w", err)
 		}
-		caso.ChargeIDs = append(append([]string(nil), pagas...), nova.ID)
-		caso.TotalDebt = restabelecida
-	} else {
-		caso.ChargeIDs = pagas
-		caso.TotalDebt = 0
+		restabelecidaID = nova.ID
 	}
+
+	caso.ChargeIDs = append(append([]string(nil), pagas...), restabelecidaID)
+	for _, id := range caso.ChargeIDs {
+		if id == "" {
+			caso.ChargeIDs = caso.ChargeIDs[:len(caso.ChargeIDs)-1]
+			break
+		}
+	}
+	caso.TotalDebt = restabelecida
 
 	acao := "agreement_cancelled"
 	if quebra {
@@ -384,12 +402,20 @@ func (s *CollectionService) endAgreement(ctx context.Context, tenantID, collecti
 	caso.Actions = append(caso.Actions, collection.Action{
 		Date:        now,
 		Type:        acao,
-		Description: fmt.Sprintf("Acordo %s: %s", shortID(acordo.ID), reason),
+		Description: fmt.Sprintf("Acordo %s: %s (dívida restabelecida em R$ %.2f)", shortID(acordo.ID), reason, restabelecida),
 		UserID:      actor,
 	})
 	atualizado, err := s.UpdateDetails(ctx, caso, collection.StatusActive, actor)
 	if err != nil {
 		return nil, nil, err
+	}
+
+	// Só agora as parcelas em aberto saem: elas já não pertencem ao caso, então o
+	// cancelamento não dispara reconciliação nem encerra o caso por engano.
+	for _, id := range emAberto {
+		if _, err := s.chargeService.Cancel(ctx, tenantID, id, "acordo encerrado: "+reason); err != nil {
+			log.Printf("[Collections] failed to cancel open installment %s: %v", id, err)
+		}
 	}
 
 	evento := "collection.agreement_cancelled"
