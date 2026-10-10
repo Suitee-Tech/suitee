@@ -215,6 +215,17 @@ func TestCreateAgreementGeraParcelasESubstituiOriginais(t *testing.T) {
 	if soma != 1800 {
 		t.Fatalf("soma das parcelas = %.2f, esperado 1800.00 (valor acordado)", soma)
 	}
+	// As parcelas substituem as originais: sem o mesmo dono/imóvel o pagamento
+	// não geraria repasse ao proprietário nem alocação da locação.
+	for _, c := range chargeRepo.criadas {
+		if c.OwnerID != "lead-proprietario" || c.PropertyID != "prop-1" || c.TenantPartyID != "lead-inquilino" {
+			t.Fatalf("parcela %s sem vínculo econômico da original: owner=%q property=%q tenant_party=%q",
+				c.ID, c.OwnerID, c.PropertyID, c.TenantPartyID)
+		}
+		if c.Type != charge.TypeRent {
+			t.Fatalf("parcela %s tipo = %s, esperado o mesmo da original (RENT)", c.ID, c.Type)
+		}
+	}
 
 	if atualizado.Status != collection.StatusNegotiated {
 		t.Fatalf("status do caso = %s, esperado NEGOTIATED", atualizado.Status)
