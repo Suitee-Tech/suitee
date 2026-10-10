@@ -324,8 +324,24 @@ func TestBreakAgreementDevolveCasoParaAtivo(t *testing.T) {
 	if atualizado.Status != collection.StatusActive {
 		t.Fatalf("caso = %s, esperado ACTIVE", atualizado.Status)
 	}
-	if len(chargeRepo.criadas) != criadasAntes {
-		t.Fatalf("quebra não deveria criar cobrança sem restore_discount (criadas %d → %d)", criadasAntes, len(chargeRepo.criadas))
+	// As parcelas em aberto saem e a dívida volta como UMA cobrança restabelecida:
+	// sem isso o devedor seguiria sendo cobrado pelo plano de um acordo encerrado.
+	for _, id := range acordo.InstallmentChargeIDs {
+		if c := chargeRepo.porID[id]; c != nil && charge.IsOutstandingStatus(c.Status) {
+			t.Fatalf("parcela %s continuou aberta (%s) depois de o acordo ser encerrado", id, c.Status)
+		}
+	}
+	if len(chargeRepo.criadas) != criadasAntes+1 {
+		t.Fatalf("esperava a cobrança de dívida restabelecida (criadas %d → %d)", criadasAntes, len(chargeRepo.criadas))
+	}
+	restabelecida := chargeRepo.criadas[len(chargeRepo.criadas)-1]
+	// O caso tinha 1.000; o acordo fechou em 900 (desconto de 100) e nada foi pago.
+	// Sem revogar o desconto, a dívida que volta é o valor NEGOCIADO: 900.
+	if restabelecida.Amount.Float() != 900 {
+		t.Fatalf("dívida restabelecida = %.2f, esperado 900.00 (valor negociado, nada pago)", restabelecida.Amount.Float())
+	}
+	if len(atualizado.ChargeIDs) != 1 || atualizado.ChargeIDs[0] != restabelecida.ID {
+		t.Fatalf("caso deveria apontar para a dívida restabelecida: %v", atualizado.ChargeIDs)
 	}
 	if casoRepo.persistido.Status != collection.StatusActive {
 		t.Fatalf("caso persistido = %s, esperado ACTIVE", casoRepo.persistido.Status)
@@ -518,3 +534,58 @@ func (r *txRepoMemoria) Search(context.Context, string, transaction.SearchFilter
 }
 func (r *txRepoMemoria) Update(context.Context, *transaction.Transaction) error { return nil }
 func (r *txRepoMemoria) Delete(context.Context, string, string) error           { return nil }
+
+// Quebrar com `restore_discount` revoga o desconto concedido: a dívida volta ao
+// valor cheio (prática de quebra de acordo), e não ao valor negociado.
+func TestBreakAgreementComRestoreDiscountRevogaDesconto(t *testing.T) {
+	caso, cobrancas := casoComCobrancas(t, "ch-1", "ch-2") // 2000 no total
+	svc, _, _, chargeRepo := novoServicoFase2(t, caso, cobrancas...)
+
+	if _, _, err := svc.CreateAgreement(context.Background(), "t-1", "coll-1", collection.NewAgreementInput{
+		TotalAmount: 1500, Discount: 500, Installments: 3, IntervalDays: 30,
+		FirstDueDate: time.Now().AddDate(0, 0, 5), Notes: "com desconto",
+	}, "u1", false); err != nil {
+		t.Fatalf("acordo falhou: %v", err)
+	}
+	antes := len(chargeRepo.criadas)
+
+	atualizado, _, err := svc.BreakAgreement(context.Background(), "t-1", "coll-1", "não cumpriu", "u1", true)
+	if err != nil {
+		t.Fatalf("BreakAgreement() erro = %v", err)
+	}
+	if len(chargeRepo.criadas) != antes+1 {
+		t.Fatalf("esperava a dívida restabelecida (criadas %d → %d)", antes, len(chargeRepo.criadas))
+	}
+	restabelecida := chargeRepo.criadas[len(chargeRepo.criadas)-1]
+	if restabelecida.Amount.Float() != 2000 {
+		t.Fatalf("dívida restabelecida = %.2f, esperado 2000.00 (valor cheio, desconto revogado)", restabelecida.Amount.Float())
+	}
+	if atualizado.TotalDebt != 2000 {
+		t.Fatalf("dívida do caso = %.2f, esperado 2000.00", atualizado.TotalDebt)
+	}
+}
+
+// Cancelar o acordo (erro de cadastro) NÃO é quebra: o desconto permanece.
+func TestCancelAgreementMantemDesconto(t *testing.T) {
+	caso, cobrancas := casoComCobrancas(t, "ch-1", "ch-2")
+	svc, _, _, chargeRepo := novoServicoFase2(t, caso, cobrancas...)
+
+	if _, _, err := svc.CreateAgreement(context.Background(), "t-1", "coll-1", collection.NewAgreementInput{
+		TotalAmount: 1500, Discount: 500, Installments: 3, IntervalDays: 30,
+		FirstDueDate: time.Now().AddDate(0, 0, 5), Notes: "com desconto",
+	}, "u1", false); err != nil {
+		t.Fatalf("acordo falhou: %v", err)
+	}
+	antes := len(chargeRepo.criadas)
+
+	if _, _, err := svc.CancelAgreement(context.Background(), "t-1", "coll-1", "cadastro errado", "u1"); err != nil {
+		t.Fatalf("CancelAgreement() erro = %v", err)
+	}
+	if len(chargeRepo.criadas) != antes+1 {
+		t.Fatalf("esperava a dívida restabelecida (criadas %d → %d)", antes, len(chargeRepo.criadas))
+	}
+	restabelecida := chargeRepo.criadas[len(chargeRepo.criadas)-1]
+	if restabelecida.Amount.Float() != 1500 {
+		t.Fatalf("dívida restabelecida = %.2f, esperado 1500.00 (desconto mantido no cancelamento)", restabelecida.Amount.Float())
+	}
+}

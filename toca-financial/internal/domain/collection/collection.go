@@ -49,6 +49,7 @@ func ValidStatus(status Status) bool {
 // exige motivo na camada de serviço, com auditoria:
 //
 //	GUARANTEE_ACTIVATED → ACTIVE      garantia recusada/cancelada
+//	GUARANTEE_ACTIVATED → NEGOTIATED  acordo fechado com a garantia em curso
 //	NEGOTIATED          → ACTIVE      acordo quebrado ou cancelado
 //	JUDICIAL            → ACTIVE      sentença improcedente / processo arquivado
 //	JUDICIAL            → NEGOTIATED  acordo homologado em juízo
@@ -65,7 +66,11 @@ func (c *Collection) CanTransitionTo(next Status) bool {
 	case StatusNegotiated:
 		return next == StatusActive || next == StatusGuaranteeActivated || next == StatusJudicial || next == StatusResolved
 	case StatusGuaranteeActivated:
-		return next == StatusActive || next == StatusJudicial || next == StatusResolved
+		// NEGOTIATED entra aqui porque o devedor pode fechar acordo com a
+		// garantia ainda em curso (o acordo supera o acionamento). A tela já
+		// oferecia a ação nesse estado; o backend recusava com 409 e a validação
+		// no beta esbarrou nisso.
+		return next == StatusActive || next == StatusNegotiated || next == StatusJudicial || next == StatusResolved
 	case StatusJudicial:
 		return next == StatusActive || next == StatusNegotiated || next == StatusResolved
 	case StatusResolved:
@@ -94,17 +99,17 @@ type Action struct {
 }
 
 type Collection struct {
-	ID               string     `json:"id" bson:"_id"`
-	TenantID         string     `json:"tenant_id" bson:"tenant_id"`
-	ContractID       string     `json:"contract_id" bson:"contract_id"`
-	DebtorID         string     `json:"debtor_id" bson:"debtor_id"`
-	DebtorName       string     `json:"debtor_name" bson:"debtor_name"`
-	TotalDebt        float64    `json:"total_debt" bson:"total_debt"`
-	DaysOverdue      int        `json:"days_overdue" bson:"days_overdue"`
-	ChargeIDs        []string   `json:"charge_ids" bson:"charge_ids"`
-	Status           Status     `json:"status" bson:"status"`
-	Actions          []Action   `json:"actions" bson:"actions"`
-	NegotiatedAmount *float64   `json:"negotiated_amount,omitempty" bson:"negotiated_amount,omitempty"`
+	ID               string   `json:"id" bson:"_id"`
+	TenantID         string   `json:"tenant_id" bson:"tenant_id"`
+	ContractID       string   `json:"contract_id" bson:"contract_id"`
+	DebtorID         string   `json:"debtor_id" bson:"debtor_id"`
+	DebtorName       string   `json:"debtor_name" bson:"debtor_name"`
+	TotalDebt        float64  `json:"total_debt" bson:"total_debt"`
+	DaysOverdue      int      `json:"days_overdue" bson:"days_overdue"`
+	ChargeIDs        []string `json:"charge_ids" bson:"charge_ids"`
+	Status           Status   `json:"status" bson:"status"`
+	Actions          []Action `json:"actions" bson:"actions"`
+	NegotiatedAmount *float64 `json:"negotiated_amount,omitempty" bson:"negotiated_amount,omitempty"`
 	// CreditBalance é o excedente recebido a maior (ex.: indenização de garantia
 	// que supera a dívida). Fica registrado no caso em vez de ser descartado: o
 	// dinheiro entrou e precisa ter destino declarado — abate a próxima cobrança
@@ -113,9 +118,9 @@ type Collection struct {
 	// Agreement é o acordo vigente do caso, quando existe. Preenchido na leitura
 	// (não é persistido no metadata do caso — a verdade está em
 	// financial.collection_agreements).
-	Agreement *Agreement `json:"agreement,omitempty" bson:"-"`
-	NegotiatedDate   *time.Time `json:"negotiated_date,omitempty" bson:"negotiated_date,omitempty"`
-	Notes            string     `json:"notes,omitempty" bson:"notes,omitempty"`
+	Agreement      *Agreement `json:"agreement,omitempty" bson:"-"`
+	NegotiatedDate *time.Time `json:"negotiated_date,omitempty" bson:"negotiated_date,omitempty"`
+	Notes          string     `json:"notes,omitempty" bson:"notes,omitempty"`
 	// Judicial — metadados do processo judicial, presente quando a
 	// cobrança escalou para JUDICIAL (#448). Embutido no metadata JSONB.
 	Judicial *JudicialProcess `json:"judicial,omitempty" bson:"judicial,omitempty"`

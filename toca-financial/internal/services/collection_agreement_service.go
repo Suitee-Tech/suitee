@@ -106,6 +106,15 @@ func (s *CollectionService) CreateAgreement(
 	if caso.Status == collection.StatusResolved {
 		return nil, nil, fmt.Errorf("%w: caso resolvido não aceita acordo", collection.ErrInvalidStatusTransition)
 	}
+	// A transição é validada ANTES de qualquer escrita. Sem isso, uma transição
+	// inválida (ex.: GUARANTEE_ACTIVATED → NEGOTIATED) só era descoberta na
+	// atualização do caso, depois de o acordo e as parcelas já estarem gravados —
+	// e o caso ficava com um acordo vigente que ninguém pediu. Foi o que a
+	// validação no beta encontrou.
+	if !caso.CanTransitionTo(collection.StatusNegotiated) {
+		return nil, nil, fmt.Errorf("%w: caso em %s não pode ser negociado (cancele a garantia ou encerre o processo antes)",
+			collection.ErrInvalidStatusTransition, caso.Status)
+	}
 
 	existing, err := s.agreementRepo.GetActiveByCollection(ctx, tenantID, collectionID)
 	if err != nil {
@@ -200,6 +209,19 @@ func (s *CollectionService) CreateAgreement(
 	})
 	atualizado, err := s.UpdateDetails(ctx, caso, collection.StatusNegotiated, actor)
 	if err != nil {
+		// Compensação: sem transação envolvendo serviço de cobrança e caso (os
+		// repositórios são tx-aware, mas o serviço não tem handle de pool), o que
+		// resta é desfazer o que já foi gravado — cancelar as parcelas recém-criadas
+		// e encerrar o acordo — para não deixar dívida nova órfã de caso.
+		for _, id := range criadas {
+			if _, cErr := s.chargeService.Cancel(ctx, tenantID, id, "acordo não aplicado: "+err.Error()); cErr != nil {
+				log.Printf("[Collections] compensation failed for installment %s: %v", id, cErr)
+			}
+		}
+		acordo.Cancel("acordo não aplicado: "+err.Error(), now)
+		if uErr := s.agreementRepo.Update(ctx, acordo); uErr != nil {
+			log.Printf("[Collections] compensation failed for agreement %s: %v", acordo.ID, uErr)
+		}
 		return nil, nil, err
 	}
 
@@ -289,12 +311,70 @@ func (s *CollectionService) endAgreement(ctx context.Context, tenantID, collecti
 		return nil, nil, err
 	}
 
-	// A dívida do caso volta a ser a soma das parcelas ainda abertas — o mesmo
-	// cálculo que o motor faz, para o número não divergir do financeiro.
-	if s.chargeService != nil {
-		if recalculado, err := s.recalcularDividaDoCaso(ctx, caso); err == nil {
-			caso.TotalDebt = recalculado
+	// Encerrar o acordo exige desfazer o plano de parcelas:
+	//
+	//   - as parcelas EM ABERTO são canceladas (não são mais a dívida: a dívida
+	//     volta a ser o débito original, restabelecido abaixo). Sem isso, cancelar
+	//     um acordo deixava as parcelas vivas cobrando em paralelo — a validação
+	//     no beta pegou exatamente isso: 3 parcelas de R$ 600 sobrevivendo a um
+	//     acordo cancelado, em cima de um acordo novo de R$ 1.800;
+	//   - as parcelas PAGAS ficam como histórico;
+	//   - a dívida restabelecida vira UMA cobrança nova:
+	//     original − desconto − o que já foi pago. Com `restore_discount`, o
+	//     desconto concedido é revogado (prática de quebra de acordo) e a dívida
+	//     volta ao valor cheio; sem ele, o desconto continua valendo.
+	pagas := make([]string, 0, len(acordo.InstallmentChargeIDs))
+	pagoTotal := 0.0
+	if s.chargeService != nil && s.chargeRepo != nil {
+		parcelas, err := s.chargeRepo.ListByIDs(ctx, tenantID, acordo.InstallmentChargeIDs)
+		if err != nil {
+			return nil, nil, err
 		}
+		for _, p := range parcelas {
+			if p == nil {
+				continue
+			}
+			if p.PaidAmount != nil {
+				pagoTotal += p.PaidAmount.Float()
+			}
+			if charge.IsOutstandingStatus(p.Status) {
+				if _, err := s.chargeService.Cancel(ctx, tenantID, p.ID, "acordo encerrado: "+reason); err != nil {
+					log.Printf("[Collections] failed to cancel open installment %s: %v", p.ID, err)
+				}
+				continue
+			}
+			pagas = append(pagas, p.ID)
+		}
+	}
+
+	desconto := acordo.Discount
+	if quebra && restoreDiscount {
+		desconto = 0
+	}
+	restabelecida := round2(acordo.OriginalTotal - desconto - pagoTotal)
+	if restabelecida < 0 {
+		restabelecida = 0
+	}
+	if restabelecida > 0 && s.chargeService != nil {
+		sourceID := events.DeriveNotificationID(acordo.ID, "agreement-debt-restored", fmt.Sprintf("%t", quebra))
+		descricao := fmt.Sprintf("Dívida restabelecida — acordo %s %s", shortID(acordo.ID), map[bool]string{true: "quebrado", false: "cancelado"}[quebra])
+		if quebra && restoreDiscount && acordo.Discount > 0 {
+			descricao += " (desconto revogado)"
+		}
+		nova, err := s.chargeService.CreateWithSourceEventID(
+			ctx, sourceID,
+			caso.ContractID, "", "", caso.DebtorID, donoDoCaso(ctx, s, caso), imovelDoCaso(ctx, s, caso),
+			tenantID, charge.TypeOther, descricao,
+			now.Format("2006-01"), restabelecida, now.AddDate(0, 0, 5),
+		)
+		if err != nil {
+			return nil, nil, fmt.Errorf("restabelecer a dívida do acordo: %w", err)
+		}
+		caso.ChargeIDs = append(append([]string(nil), pagas...), nova.ID)
+		caso.TotalDebt = restabelecida
+	} else {
+		caso.ChargeIDs = pagas
+		caso.TotalDebt = 0
 	}
 
 	acao := "agreement_cancelled"
@@ -310,19 +390,6 @@ func (s *CollectionService) endAgreement(ctx context.Context, tenantID, collecti
 	atualizado, err := s.UpdateDetails(ctx, caso, collection.StatusActive, actor)
 	if err != nil {
 		return nil, nil, err
-	}
-
-	if quebra && restoreDiscount && acordo.Discount > 0 && s.chargeService != nil {
-		sourceID := events.DeriveNotificationID(acordo.ID, "agreement-discount-restore")
-		if _, err := s.chargeService.CreateWithSourceEventID(
-			ctx, sourceID,
-			caso.ContractID, "", "", caso.DebtorID, donoDoCaso(ctx, s, caso), imovelDoCaso(ctx, s, caso),
-			tenantID, charge.TypeOther,
-			fmt.Sprintf("Restabelecimento de desconto — acordo %s quebrado", shortID(acordo.ID)),
-			now.Format("2006-01"), acordo.Discount, now.AddDate(0, 0, 5),
-		); err != nil {
-			log.Printf("[Collections] failed to restore discount of agreement %s: %v", acordo.ID, err)
-		}
 	}
 
 	evento := "collection.agreement_cancelled"
