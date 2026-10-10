@@ -10,6 +10,7 @@ valor pós-fechamento de negócios.
   → [financial-overview.feature](./financial-overview.feature)
 - `/inadimplencia` — gestão de cobranças vencidas.
   → [inadimplencia.feature](./inadimplencia.feature)
+  → **[Diagnóstico e plano de integração com o financeiro](./inadimplencia-diagnostico-e-plano.md)**: estado real do motor, matriz bidirecional cobrança ↔ inadimplência, gaps priorizados (P0/P1/P2) e plano em 4 fases, com permissionamento e multi-tenant.
 - `/fiscal` — relatórios fiscais e emissão de documentos.
   → [fiscal.feature](./fiscal.feature)
 - `/relatorios` — relatórios cruzados (financeiro + CRM + portfólio).

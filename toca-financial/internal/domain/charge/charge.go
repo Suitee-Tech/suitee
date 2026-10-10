@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
+	"github.com/oginoino/toca/pkg/timeutil"
 )
 
 type Status string
@@ -554,23 +555,31 @@ func (c *Charge) CalculateTotal() {
 	c.TotalAmount = sub
 }
 
+// CalculateLateFees recalcula multa e juros de mora da cobrança a partir do
+// vencimento. É idempotente por natureza: sempre recalcula do zero sobre
+// `Amount` (nunca acumula sobre `TotalAmount`), então pode rodar a cada tick.
+//
+// Regras (ver docs/features/financeiro/inadimplencia-diagnostico-e-plano.md §7.9):
+//   - a multa é devida a partir do PRIMEIRO dia de atraso (antes, um atraso de
+//     menos de 24h saía sem multa e, como o motor não relistava a cobrança já
+//     marcada OVERDUE, o encargo congelava em zero para sempre);
+//   - os juros são pro rata die, com fração de dia (a cobrança de hoje à tarde
+//     já conta as horas decorridas desde o vencimento).
 func (c *Charge) CalculateLateFees(lateFeePercent, monthlyInterestPercent float64) {
 	if !IsOutstandingStatus(c.Status) {
 		return
 	}
-	if time.Now().Before(c.DueDate) {
-		return
-	}
-
-	daysOverdue := int(time.Since(c.DueDate).Hours() / 24)
-	if daysOverdue <= 0 {
+	overdueDays := time.Since(c.DueDate).Hours() / 24
+	if overdueDays <= 0 {
+		// Ainda não venceu: nada a aplicar (e o total volta ao valor original,
+		// caso uma cobrança tenha sido antecipada no cadastro).
 		return
 	}
 
 	c.LateFee = c.Amount.Percentage(lateFeePercent)
 
 	dailyInterestRate := (monthlyInterestPercent / 100) / 30
-	c.Interest = valueobjects.NewMoneyFromFloat(c.Amount.Float() * dailyInterestRate * float64(daysOverdue))
+	c.Interest = valueobjects.NewMoneyFromFloat(c.Amount.Float() * dailyInterestRate * overdueDays)
 
 	c.CalculateTotal()
 }
@@ -762,12 +771,70 @@ func (c *Charge) MarkOverdue() error {
 	return nil
 }
 
+// RevertOverdue devolve a cobrança para PENDING e zera os encargos.
+//
+// Existe para o caso em que a marcação de atraso foi feita pela regra ANTIGA (que
+// considerava vencida a cobrança do próprio dia de vencimento): quando o motor
+// encontra uma cobrança OVERDUE que a regra atual diz que ainda não venceu, ele
+// desfaz a marcação e o encargo indevido. Sem isso, a correção da regra não
+// alcançaria o que já estava gravado — o caso real de produção (uma conta que
+// vencia no dia e aparecia como vencida, com multa aplicada).
+//
+// Só de OVERDUE para PENDING: cobrança paga, cancelada, estornada ou parcial não
+// é tocada aqui.
+func (c *Charge) RevertOverdue() error {
+	if c == nil {
+		return fmt.Errorf("%w: charge is nil", ErrInvalidState)
+	}
+	if c.Status != StatusOverdue {
+		return fmt.Errorf("%w: only OVERDUE charges can be reverted (current: %s)", ErrInvalidState, c.Status)
+	}
+	c.Status = StatusPending
+	c.LateFee = valueobjects.NewMoneyFromFloat(0)
+	c.Interest = valueobjects.NewMoneyFromFloat(0)
+	c.CalculateTotal()
+	c.UpdatedAt = time.Now()
+	return nil
+}
+
+// OverdueDays conta os dias de atraso em DIAS CIVIS no fuso informado.
+//
+// A regra é de calendário, não de relógio: a cobrança vence NO DIA do vencimento
+// e só passa a contar atraso no dia seguinte. Antes o cálculo era
+// `horas/24` a partir do instante do vencimento, então uma cobrança que vence
+// hoje às 00:00 já aparecia como vencida durante o próprio dia do vencimento (e,
+// como a data é gravada em UTC, às 21h da véspera no horário de Brasília) — foi o
+// que o dono do produto viu em produção: "uma conta que vence hoje já aparece como
+// vencida".
+//
+// A data de vencimento é comparada pelo seu DIA em UTC (é assim que ela é
+// gravada: `2026-10-10T00:00:00Z` significa "vence em 10/10", e a tela mostra
+// 10/10), enquanto "hoje" vem do fuso do produto/tenant.
+func (c *Charge) OverdueDays(now time.Time, loc *time.Location) int {
+	if c == nil || !IsOutstandingStatus(c.Status) {
+		return 0
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	vencimento := c.DueDate.UTC()
+	venc := time.Date(vencimento.Year(), vencimento.Month(), vencimento.Day(), 0, 0, 0, 0, time.UTC)
+	hojeLocal := now.In(loc)
+	hoje := time.Date(hojeLocal.Year(), hojeLocal.Month(), hojeLocal.Day(), 0, 0, 0, 0, time.UTC)
+	dias := int(hoje.Sub(venc).Hours() / 24)
+	if dias < 0 {
+		return 0
+	}
+	return dias
+}
+
+// DaysOverdue devolve os dias de atraso no fuso padrão do produto.
 func (c *Charge) DaysOverdue() int {
-	if !IsOutstandingStatus(c.Status) {
-		return 0
-	}
-	if time.Now().Before(c.DueDate) {
-		return 0
-	}
-	return int(time.Since(c.DueDate).Hours() / 24)
+	return c.OverdueDays(time.Now(), timeutil.Location())
+}
+
+// IsOverdue reporta se a cobrança já está atrasada (um dia ou mais após o
+// vencimento). No dia do vencimento ela NÃO está atrasada.
+func (c *Charge) IsOverdue() bool {
+	return c.DaysOverdue() >= 1
 }

@@ -9,6 +9,7 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 ### Comece por aqui
 
 - **[Guia do Projeto (`toca`) — compêndio e trilha de leitura](./GUIA-DO-PROJETO.md)**: o mapa do território para quem entra no código. Explica os cinco conceitos que sustentam a arquitetura, a jornada de uma requisição, a anatomia de um serviço, `pkg/`, identidade/RLS, eventos, banco/migrations, frontend, integrações, deploy/observabilidade, o que cada verificação automática fiscaliza, uma **trilha de leitura em 7 etapas**, receitas práticas (rota, evento, migration, tela, depuração de erro) e as **armadilhas conhecidas** que já custaram tempo de alguém.
+  - 📄 **[Versão em PDF (36 páginas)](./GUIA-DO-PROJETO.pdf)** — gerada a partir do Markdown, que é a fonte da verdade. Regenere com `make docs-guide-pdf`.
 
 ### Estado atual e prioridades
 

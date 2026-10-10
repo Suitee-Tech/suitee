@@ -37,6 +37,8 @@ func TestPortalChargesHTTPStatusMapping(t *testing.T) {
 		wantStatus  int
 		wantContain string
 		wantAbsent  string
+		// G32: encargos discriminados têm de chegar ao corpo que o portal lê.
+		wantAll []string
 	}{
 		{
 			name: "cobranças do próprio negócio",
@@ -45,11 +47,12 @@ func TestPortalChargesHTTPStatusMapping(t *testing.T) {
 					t.Errorf("tenant_id ausente na chamada interna: %s", r.URL.RawQuery)
 				}
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{"data":[{"id":"charge-1","status":"PENDING"}]}`))
+				_, _ = w.Write([]byte(`{"data":[{"id":"charge-1","status":"OVERDUE","amount":3200,"late_fee":64,"interest":12.8,"discount":0,"total_amount":3276.8,"days_overdue":23}]}`))
 			},
 			dealID:      "deal-charges",
 			wantStatus:  http.StatusOK,
 			wantContain: "charge-1",
+			wantAll:     []string{`"late_fee":64`, `"interest":12.8`, `"discount":0`, `"total_amount":3276.8`, `"days_overdue":23`},
 		},
 		{
 			name: "destino devolve 400 (tenant ausente) não é acesso negado",
@@ -98,6 +101,11 @@ func TestPortalChargesHTTPStatusMapping(t *testing.T) {
 			}
 			if tt.wantAbsent != "" && strings.Contains(recorder.Body.String(), tt.wantAbsent) {
 				t.Fatalf("body = %s não pode conter %q (vazamento de erro interno)", recorder.Body.String(), tt.wantAbsent)
+			}
+			for _, want := range tt.wantAll {
+				if !strings.Contains(recorder.Body.String(), want) {
+					t.Fatalf("body = %s, want conter %q", recorder.Body.String(), want)
+				}
 			}
 		})
 	}

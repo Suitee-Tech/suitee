@@ -17,7 +17,7 @@ import {
 import { clsx } from "clsx";
 
 import { formatMoneyBR } from "../../utils/format";
-import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
+import { lancamentoSituationLabel, lancamentoSituationVariant } from "../../lib/lancamentos/chargeDue";
 import type { EconomicOperation, RentalChargeComponent, RentalEconomicSummary } from "../../lib/lancamentos/presentation";
 import type { Lancamento, LancamentoKind, LancamentoStatus } from "../../lib/lancamentos/types";
 import { RentalFundingProgressCard } from "./RentalFundingProgressCard";
@@ -197,7 +197,10 @@ function BreakdownValue({ label, value, accent }: { label: string; value: number
 function OperationLine({ item, onSelect }: { item: Lancamento; onSelect: (item: Lancamento) => void }) {
   const kind = KIND_META[item.kind];
   const Icon = kind.icon;
-  const variant = statusBadgeVariant(item.status);
+  // Cobrança usa a régua de vencimento do backend ("Vence hoje" não é atraso);
+  // comissão/repasse/parceria/caixa seguem o badge canônico do status.
+  const variant = lancamentoSituationVariant(item);
+  const situation = lancamentoSituationLabel(item);
   const meaning = operationLineMeaning(item);
   return (
     <button
@@ -214,10 +217,10 @@ function OperationLine({ item, onSelect }: { item: Lancamento; onSelect: (item: 
       <span className="hidden min-w-0 truncate text-sm text-foreground sm:block" title={item.counterparty.label}>{item.counterparty.label}</span>
       <span className="text-right text-sm font-bold tabular-nums text-foreground">{formatMoneyBR(item.amount, { withSymbol: true })}</span>
       <span className={clsx("hidden justify-self-start rounded-md border px-2 py-0.5 text-xs font-semibold sm:inline-flex", variant.bg, variant.text, variant.border)}>
-        {statusLabel(item.status)}
+        {situation}
       </span>
       <ChevronRight className="hidden h-4 w-4 text-muted-foreground sm:block" aria-hidden="true" />
-      <span className="col-span-2 truncate text-xs text-muted-foreground sm:hidden">{item.counterparty.label} · {statusLabel(item.status)}</span>
+      <span className="col-span-2 truncate text-xs text-muted-foreground sm:hidden">{item.counterparty.label} · {situation}</span>
     </button>
   );
 }
@@ -230,7 +233,8 @@ function OperationLine({ item, onSelect }: { item: Lancamento; onSelect: (item: 
 function RentalObligationRow({ item, onSelect }: { item: Lancamento; onSelect: (item: Lancamento) => void }) {
   const kind = KIND_META[item.kind];
   const Icon = kind.icon;
-  const variant = statusBadgeVariant(item.status);
+  const variant = lancamentoSituationVariant(item);
+  const situation = lancamentoSituationLabel(item);
   return (
     <button
       type="button"
@@ -248,11 +252,11 @@ function RentalObligationRow({ item, onSelect }: { item: Lancamento; onSelect: (
       </span>
       <span className="text-right text-sm font-bold tabular-nums text-foreground">{formatMoneyBR(item.amount, { withSymbol: true })}</span>
       <span className={clsx("hidden justify-self-start rounded-md border px-2 py-0.5 text-xs font-semibold sm:inline-flex", variant.bg, variant.text, variant.border)}>
-        {statusLabel(item.status)}
+        {situation}
       </span>
       <ChevronRight className="hidden h-4 w-4 text-muted-foreground sm:block" aria-hidden="true" />
       <span className="col-span-2 truncate text-xs text-muted-foreground sm:hidden">
-        {item.counterparty.label} · {obligationPaymentCondition(item)} · {statusLabel(item.status)}
+        {item.counterparty.label} · {obligationPaymentCondition(item)} · {situation}
       </span>
     </button>
   );

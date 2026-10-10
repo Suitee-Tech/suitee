@@ -7,11 +7,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 )
@@ -40,11 +43,15 @@ func DefaultDelinquencyConfig() DelinquencyConfig {
 
 // DelinquencyService is the core delinquency management engine
 type DelinquencyService struct {
-	chargeRepo     charge.RepositoryInterface
-	collectionRepo collection.RepositoryInterface
-	eventBus       events.EventBus
-	config         DelinquencyConfig
-	dealClient     contractRateLookup
+	// agreementFulfiller marca o acordo como cumprido quando as parcelas fecham
+	// (Fase 2). Injetado como função para não acoplar o motor ao serviço de
+	// cobrança — o motor só precisa avisar "este caso mudou".
+	agreementFulfiller func(ctx context.Context, tenantID, collectionID string)
+	chargeRepo         charge.RepositoryInterface
+	collectionRepo     collection.RepositoryInterface
+	eventBus           events.EventBus
+	config             DelinquencyConfig
+	dealClient         contractRateLookup
 	// tenantSettings é optional. Quando wired, rateForCharge insere
 	// "tenant defaults" no meio da fallback chain: contrato → tenant →
 	// global. Sem ele, mantém o comportamento legado (contrato → global).
@@ -66,6 +73,14 @@ type contractRateLookup interface {
 // SetDealClient wires an optional deal client that lets the delinquency engine
 // pick up per-contract multa/juros rates. Nil-safe: callers that don't want
 // the lookup can simply skip this call and the global config keeps applying.
+// WithAgreementFulfiller injeta o reconciliador do acordo (Fase 2): o motor
+// avisa quando as parcelas fecham e o serviço de cobrança marca o acordo como
+// cumprido. Encadeável e opcional.
+func (s *DelinquencyService) WithAgreementFulfiller(fn func(ctx context.Context, tenantID, collectionID string)) *DelinquencyService {
+	s.agreementFulfiller = fn
+	return s
+}
+
 func (s *DelinquencyService) SetDealClient(dc contractRateLookup) {
 	s.dealClient = dc
 }
@@ -147,11 +162,14 @@ type DelinquencyDashboard struct {
 
 // ProcessResult contains the result of a delinquency processing run
 type ProcessResult struct {
-	ChargesMarkedOverdue int       `json:"charges_marked_overdue"`
-	LateFessCalculated   int       `json:"late_fees_calculated"`
-	CollectionsCreated   int       `json:"collections_created"`
-	CollectionsUpdated   int       `json:"collections_updated"`
-	ProcessedAt          time.Time `json:"processed_at"`
+	ChargesMarkedOverdue int `json:"charges_marked_overdue"`
+	// ChargesReverted conta cobranças cuja marcação de atraso foi desfeita por
+	// não estarem vencidas na regra atual (vence hoje não é atraso).
+	ChargesReverted    int       `json:"charges_reverted"`
+	LateFessCalculated int       `json:"late_fees_calculated"`
+	CollectionsCreated int       `json:"collections_created"`
+	CollectionsUpdated int       `json:"collections_updated"`
+	ProcessedAt        time.Time `json:"processed_at"`
 }
 
 // ChargeOverdueEvent was promoted to pkg/events/contracts.ChargeOverdueEvent
@@ -159,20 +177,6 @@ type ProcessResult struct {
 // callers that import this package symbol while the canonical definition
 // lives in the shared contracts package — same wire format.
 type ChargeOverdueEvent = contracts.ChargeOverdueEvent
-
-// CollectionCreatedEvent is published when a collection case is auto-created
-type CollectionCreatedEvent struct {
-	CollectionID string  `json:"collection_id"`
-	ContractID   string  `json:"contract_id"`
-	TenantID     string  `json:"tenant_id"`
-	DebtorID     string  `json:"debtor_id"`
-	TotalDebt    float64 `json:"total_debt"`
-	DaysOverdue  int     `json:"days_overdue"`
-	ChargeCount  int     `json:"charge_count"`
-}
-
-func (e CollectionCreatedEvent) Name() string         { return "collection.created" }
-func (e CollectionCreatedEvent) Payload() interface{} { return e }
 
 func NewDelinquencyService(
 	chargeRepo charge.RepositoryInterface,
@@ -253,15 +257,19 @@ func (s *DelinquencyService) Start() {
 	go func() {
 		log.Println("[Delinquency Engine] Started")
 		// Run immediately on start
-		result, err, ran := s.runWithLock(context.Background(), "initial", s.ProcessOverdueCharges)
+		result, err, ran := s.runTick("initial", s.ProcessOverdueCharges)
 		switch {
 		case err != nil:
 			log.Printf("[Delinquency Engine] Initial processing error: %v", err)
 		case !ran:
 			// Outra instância pegou o lock primeiro — esperado em multi-pod.
 		default:
-			log.Printf("[Delinquency Engine] Initial run: %d overdue, %d fees, %d collections created",
-				result.ChargesMarkedOverdue, result.LateFessCalculated, result.CollectionsCreated)
+			// `reverted` entra no log de propósito: uma execução que só DESFEZ
+			// marcações indevidas aparecia como "0 overdue, 0 fees" e parecia que
+			// o motor não havia feito nada — foi o que confundiu a validação em
+			// produção quando a regra de vencimento mudou.
+			log.Printf("[Delinquency Engine] Initial run: %d overdue, %d fees, %d collections created, %d reverted",
+				result.ChargesMarkedOverdue, result.LateFessCalculated, result.CollectionsCreated, result.ChargesReverted)
 		}
 
 		ticker := time.NewTicker(s.config.ProcessInterval)
@@ -270,15 +278,15 @@ func (s *DelinquencyService) Start() {
 		for {
 			select {
 			case <-ticker.C:
-				result, err, ran := s.runWithLock(context.Background(), "tick", s.ProcessOverdueCharges)
+				result, err, ran := s.runTick("tick", s.ProcessOverdueCharges)
 				switch {
 				case err != nil:
 					log.Printf("[Delinquency Engine] Processing error: %v", err)
 				case !ran:
 					// Skipped (lock contention). Próximo tick tenta de novo.
 				default:
-					log.Printf("[Delinquency Engine] Processed: %d overdue, %d fees, %d collections",
-						result.ChargesMarkedOverdue, result.LateFessCalculated, result.CollectionsCreated)
+					log.Printf("[Delinquency Engine] Processed: %d overdue, %d fees, %d collections, %d reverted",
+						result.ChargesMarkedOverdue, result.LateFessCalculated, result.CollectionsCreated, result.ChargesReverted)
 				}
 			case <-s.stopCh:
 				log.Println("[Delinquency Engine] Stopped")
@@ -286,6 +294,32 @@ func (s *DelinquencyService) Start() {
 			}
 		}
 	}()
+}
+
+// runTick executa uma passagem do motor medindo duração e resultado.
+//
+// O tick NÃO gera linha de auditoria própria de propósito: ele roda de hora em
+// hora e um registro por execução encheria audit.events com 24 linhas vazias por
+// dia. O que importa é rastreado onde acontece — `charge.overdue_processed` por
+// cobrança, `collection.auto_created`/`collection.charge_attached` por caso.
+// A vitalidade do tick é observada pelas métricas (financial_delinquency_tick_*).
+//
+// A métrica conta UMA vez por execução que realmente rodou (quem pegou o
+// advisory lock) — tick pulado por contenção não conta, senão o alerta de
+// "motor parado" nunca dispararia num deploy multi-pod. O tick inicial do boot
+// conta igual aos demais.
+func (s *DelinquencyService) runTick(label string, fn func(context.Context) (*ProcessResult, error)) (*ProcessResult, error, bool) {
+	inicio := time.Now()
+	result, err, ran := s.runWithLock(context.Background(), label, fn)
+	if !ran {
+		return result, err, false
+	}
+	resultado := "success"
+	if err != nil {
+		resultado = "error"
+	}
+	metrics.ObserveDelinquencyTick(resultado, time.Since(inicio).Seconds())
+	return result, err, true
 }
 
 // Stop stops the background processing loop
@@ -317,19 +351,36 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 	}
 
 	// Collect charges from all tenants. O contexto ganha o tenant em cada
-	// iteração: `ListPendingPastDue` sai pelo pool de aplicação e `financial.
-	// charges` é deny-by-default para ele, então sem as claims o motor lia zero
-	// cobranças em TODO tenant (o tick logava "0 overdue" com a base cheia).
-	// A varredura cross-tenant acima usa o pool de serviço; daqui para baixo o
-	// trabalho é sempre de um tenant.
+	// iteração: a listagem sai pelo pool de aplicação e `financial.charges` é
+	// deny-by-default para ele, então sem as claims o motor lia zero cobranças
+	// em TODO tenant (o tick logava "0 overdue" com a base cheia). A varredura
+	// cross-tenant acima usa o pool de serviço; daqui para baixo o trabalho é
+	// sempre de um tenant.
+	//
+	// A descoberta é por ESTADO (`ListOverdue`: vencida e ainda não fechada,
+	// incluindo as que já estão OVERDUE), não por transição. Com a descoberta
+	// por transição, uma cobrança marcada OVERDUE com menos de 24h de atraso
+	// saía da listagem e nunca mais recebia multa/juros — o atraso congelava em
+	// zero até alguém rodar o processamento manual.
 	var pendingCharges []*charge.Charge
 	for _, tid := range tenantIDs {
 		tenantCtx := pkgctx.WithTenantID(ctx, tid)
-		charges, err := s.chargeRepo.ListPendingPastDue(tenantCtx, tid)
+		charges, err := s.chargeRepo.ListOverdue(tenantCtx, tid)
 		if err != nil {
 			log.Printf("[Delinquency Engine] Failed to list charges for tenant %s: %v", tid, err)
 			continue
 		}
+		// Retrato do vencido no início do tick (só gauge, por tenant): é a
+		// métrica que alimenta o alerta de saldo vencido. Antes do diagnóstico
+		// não existia NENHUMA métrica de inadimplência.
+		var saldoVencido float64
+		for _, c := range charges {
+			if c != nil && charge.IsOutstandingStatus(c.Status) {
+				saldoVencido += remainingChargeDebt(c)
+			}
+		}
+		metrics.SetOverdueSnapshot(tid, saldoVencido, len(charges))
+		s.publishCollectionSnapshot(tenantCtx, tid)
 		pendingCharges = append(pendingCharges, charges...)
 	}
 
@@ -363,6 +414,10 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 			continue
 		}
 
+		if s.revertIfNotYetOverdue(chargeCtx, c, expectedVersion, result) {
+			continue
+		}
+
 		c.CalculateLateFees(lateFee, interest)
 
 		// Update charge with new status and fees
@@ -380,26 +435,8 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 		}
 		result.LateFessCalculated++
 
-		// Publish overdue event (typed contract — see pkg/events/contracts/financial_events.go).
-		if s.eventBus != nil {
-			event := contracts.ChargeOverdueEvent{
-				EventIDVal: events.DeriveNotificationID(c.ID, "charge.overdue"),
-				Data: contracts.ChargeOverdueEventPayload{
-					ChargeID:    c.ID,
-					ContractID:  c.ContractID,
-					TenantID:    c.TenantID,
-					DebtorID:    c.TenantPartyID,
-					Amount:      c.Amount.Float(),
-					TotalAmount: c.TotalAmount.Float(),
-					DaysOverdue: c.DaysOverdue(),
-					DueDate:     c.DueDate,
-					Timestamp:   time.Now().UTC().Format(time.RFC3339),
-				},
-			}
-			if err := s.eventBus.Publish(chargeCtx, event); err != nil {
-				log.Printf("[Delinquency Engine] Failed to publish overdue event for charge %s: %v", c.ID, err)
-			}
-		}
+		// Auditoria + evento de atraso (compartilhado com o processamento manual).
+		s.recordChargeOverdue(chargeCtx, c, markedOverdue)
 
 		// 3. Auto-create or update collection case if past threshold
 		if c.DaysOverdue() >= s.config.AutoCreateCollectionAfterDays {
@@ -412,6 +449,139 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 	return result, nil
 }
 
+// revertIfNotYetOverdue desfaz a marcação de atraso quando a regra de vencimento
+// do produto diz que a cobrança AINDA NÃO venceu (vence no dia, atrasa no dia
+// seguinte), e devolve true quando reverteu.
+//
+// Por que existe: as cobranças marcadas como OVERDUE pela regra antiga (que
+// comparava instantes) continuariam aparecendo como vencidas mesmo depois da
+// correção — foi o caso real em produção, uma conta que vencia no dia e já estava
+// com multa aplicada. Aqui a própria regra desfaz o que ela não sustenta mais.
+func (s *DelinquencyService) revertIfNotYetOverdue(ctx context.Context, c *charge.Charge, expectedVersion time.Time, result *ProcessResult) bool {
+	if c == nil || c.Status != charge.StatusOverdue {
+		return false
+	}
+	loc := timeutil.LocationForTenant(ctx, c.TenantID)
+	if c.OverdueDays(time.Now(), loc) != 0 {
+		return false
+	}
+	if err := c.RevertOverdue(); err != nil {
+		log.Printf("[Delinquency Engine] Failed to revert overdue charge %s: %v", c.ID, err)
+		return true
+	}
+	persisted, err := updateChargeIfCurrent(ctx, s.chargeRepo, c, expectedVersion)
+	if err != nil || !persisted {
+		log.Printf("[Delinquency Engine] Skipping revert of charge %s (persisted=%v err=%v)", c.ID, persisted, err)
+		return true
+	}
+	result.ChargesReverted++
+	s.recordChargeReverted(ctx, c)
+	return true
+}
+
+// recordChargeReverted registra na trilha que a marcação de atraso foi desfeita
+// (a cobrança não estava vencida na regra de dia civil). É uma mudança de valor
+// cobrado do devedor: precisa de rastro.
+func (s *DelinquencyService) recordChargeReverted(ctx context.Context, c *charge.Charge) {
+	if c == nil {
+		return
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.overdue_reverted",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"status":       string(c.Status),
+			"late_fee":     c.LateFee.Float(),
+			"interest":     c.Interest.Float(),
+			"total_amount": c.TotalAmount.Float(),
+			"reason":       "cobrança vence no dia; atraso só no dia seguinte",
+		},
+		Metadata: map[string]any{"contract_id": c.ContractID, "tenant_id": c.TenantID},
+	})
+}
+
+// recordChargeOverdue registra o que o motor fez com a cobrança: auditoria em
+// todo processamento (o motor era silencioso — não havia rastro de quem marcou
+// atraso nem de quantas vezes o encargo foi recalculado) e evento apenas na
+// TRANSIÇÃO para vencido.
+//
+// Evento só na transição por dois motivos: (a) o contrato `charge.overdue` diz
+// "fires the moment a Charge transitions from PENDING to OVERDUE"; (b) o motor
+// roda de hora em hora e republicar a cada tick geraria aviso diário repetido
+// ao inquilino. O `mandatory=true` do publisher faria cada repetição falhar por
+// não ter rota quando não há consumidor — ruído no log e perda silenciosa.
+//
+// Cobrança de locação sai como `rental.charge_overdue` (payload rico: lead do
+// inquilino, lead do proprietário, imóvel), que é o contrato que o toca-comm já
+// consome. Os demais tipos saem como `charge.overdue`.
+func (s *DelinquencyService) recordChargeOverdue(ctx context.Context, c *charge.Charge, transicao bool) {
+	if c == nil {
+		return
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.overdue_processed",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"status":         string(c.Status),
+			"days_overdue":   c.DaysOverdue(),
+			"late_fee":       c.LateFee.Float(),
+			"interest":       c.Interest.Float(),
+			"total_amount":   c.TotalAmount.Float(),
+			"marked_overdue": transicao,
+		},
+		Metadata: map[string]any{"contract_id": c.ContractID, "tenant_id": c.TenantID},
+	})
+
+	if !transicao || s.eventBus == nil {
+		return
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	if c.Type == charge.TypeRent {
+		event := contracts.RentalChargeOverdueEvent{
+			EventIDVal: events.DeriveNotificationID(c.ID, "rental.charge_overdue"),
+			Data: contracts.RentalChargeOverdueEventPayload{
+				ChargeID:       c.ID,
+				TenantID:       c.TenantID,
+				TenantLeadID:   c.TenantPartyID,
+				OwnerLeadID:    c.OwnerID,
+				Amount:         c.TotalAmount.Float(),
+				DueDate:        c.DueDate.Format(time.RFC3339),
+				DaysOverdue:    c.DaysOverdue(),
+				PropertyID:     c.PropertyID,
+				ContractID:     c.ContractID,
+				ReferenceMonth: c.ReferenceMonth,
+				Timestamp:      now,
+			},
+		}
+		if err := s.eventBus.Publish(ctx, event); err != nil {
+			log.Printf("[Delinquency Engine] Failed to publish rental overdue event for charge %s: %v", c.ID, err)
+		}
+		return
+	}
+
+	event := contracts.ChargeOverdueEvent{
+		EventIDVal: events.DeriveNotificationID(c.ID, "charge.overdue"),
+		Data: contracts.ChargeOverdueEventPayload{
+			ChargeID:    c.ID,
+			ContractID:  c.ContractID,
+			TenantID:    c.TenantID,
+			DebtorID:    c.TenantPartyID,
+			Amount:      c.Amount.Float(),
+			TotalAmount: c.TotalAmount.Float(),
+			DaysOverdue: c.DaysOverdue(),
+			DueDate:     c.DueDate,
+			Timestamp:   now,
+		},
+	}
+	if err := s.eventBus.Publish(ctx, event); err != nil {
+		log.Printf("[Delinquency Engine] Failed to publish overdue event for charge %s: %v", c.ID, err)
+	}
+}
+
 // ensureCollectionCase creates a new collection case or adds the charge to an existing one
 func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge.Charge, result *ProcessResult) error {
 	// Check if charge is already in a collection
@@ -422,9 +592,20 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 
 	if existing != nil {
 		if existing.Status == collection.StatusResolved {
-			// RESOLVED is terminal. A compensating/reopen workflow must create
-			// or explicitly transition a case; the overdue tick cannot revive it.
-			return nil
+			// RESOLVED é terminal: o tick não revive o caso. Mas inadimplência
+			// RECORRENTE precisa de caso novo — antes o `return nil` deixava a
+			// dívida nova invisível para sempre (G5 do plano): o inquilino
+			// quitava, atrasava de novo e nenhum caso aparecia.
+			//
+			// A distinção é a participação da cobrança no caso encerrado: se ela
+			// estava lá, é estado residual (nada a fazer); se é dívida nova, abre
+			// caso novo.
+			for _, id := range existing.ChargeIDs {
+				if id == c.ID {
+					return nil
+				}
+			}
+			return s.createCollectionCase(ctx, c, result)
 		}
 		expectedUpdatedAt := existing.UpdatedAt
 		// Update existing collection
@@ -450,6 +631,7 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 		if err := updateCollectionIfCurrent(ctx, s.collectionRepo, existing, expectedUpdatedAt); err != nil {
 			return err
 		}
+		s.auditCollection(ctx, "collection.charge_attached", existing, c, "charges")
 		result.CollectionsUpdated++
 		return nil
 	}
@@ -471,11 +653,55 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 		if err := updateCollectionIfCurrent(ctx, s.collectionRepo, activeByDebtor, expectedUpdatedAt); err != nil {
 			return err
 		}
+		s.auditCollection(ctx, "collection.charge_attached", activeByDebtor, c, "debtor")
 		result.CollectionsUpdated++
 		return nil
 	}
 
-	// Create new collection case
+	if err := s.createCollectionCase(ctx, c, result); err != nil {
+		return err
+	}
+	return nil
+}
+
+// auditCollection registra na trilha o que o MOTOR fez com o caso.
+//
+// O motor era completamente silencioso: marcar atraso, recalcular encargos e
+// agrupar dívida não deixavam rastro em audit.events (só o serviço de cobrança,
+// nas ações do operador, auditava). Uma divergência de dívida não tinha como ser
+// reconstruída depois.
+func (s *DelinquencyService) auditCollection(ctx context.Context, action string, coll *collection.Collection, c *charge.Charge, origem string) {
+	if coll == nil || c == nil {
+		return
+	}
+	after := map[string]any{
+		"collection_id": coll.ID,
+		"charge_id":     c.ID,
+		"total_debt":    coll.TotalDebt,
+		"days_overdue":  coll.DaysOverdue,
+		"charge_count":  len(coll.ChargeIDs),
+		"status":        string(coll.Status),
+	}
+	if origem != "" {
+		after["matched_by"] = origem
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     action,
+		EntityType: "Collection",
+		EntityID:   coll.ID,
+		After:      after,
+		Metadata:   map[string]any{"contract_id": c.ContractID, "tenant_id": c.TenantID, "engine": "delinquency"},
+	})
+}
+
+// createCollectionCase abre um caso novo para a cobrança informada.
+//
+// A criação usa chave de idempotência derivada de (contrato, cobrança): o motor
+// pode reprocessar a mesma cobrança (retry, tick manual concorrente) e antes
+// isso criava um caso duplicado — `collection.New` não preenchia
+// `SourceEventID` e o `Create` é um INSERT simples, sem chave única por
+// cobrança. Com a chave, o ON CONFLICT do repositório absorve a repetição.
+func (s *DelinquencyService) createCollectionCase(ctx context.Context, c *charge.Charge, result *ProcessResult) error {
 	coll := collection.New(
 		c.ContractID,
 		c.TenantPartyID,
@@ -485,22 +711,28 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 		c.DaysOverdue(),
 		[]string{c.ID},
 	)
+	coll.SourceEventID = events.DeriveNotificationID(c.ContractID, "auto-collection", c.ID)
 
-	if err := s.collectionRepo.Create(ctx, coll); err != nil {
+	if err := s.collectionRepo.CreateIdempotent(ctx, coll); err != nil {
 		return err
 	}
+	s.auditCollection(ctx, "collection.auto_created", coll, c, "")
 	result.CollectionsCreated++
 
 	// Publish collection created event
 	if s.eventBus != nil {
-		event := CollectionCreatedEvent{
-			CollectionID: coll.ID,
-			ContractID:   c.ContractID,
-			TenantID:     c.TenantID,
-			DebtorID:     c.TenantPartyID,
-			TotalDebt:    remainingChargeDebt(c),
-			DaysOverdue:  c.DaysOverdue(),
-			ChargeCount:  1,
+		event := contracts.CollectionCreatedEvent{
+			EventIDVal: events.DeriveNotificationID(coll.ID, "collection.created"),
+			Data: contracts.CollectionCreatedEventPayload{
+				CollectionID: coll.ID,
+				ContractID:   c.ContractID,
+				TenantID:     c.TenantID,
+				DebtorID:     c.TenantPartyID,
+				TotalDebt:    remainingChargeDebt(c),
+				DaysOverdue:  c.DaysOverdue(),
+				ChargeCount:  len(coll.ChargeIDs),
+				Timestamp:    time.Now().UTC().Format(time.RFC3339),
+			},
 		}
 		if err := s.eventBus.Publish(ctx, event); err != nil {
 			log.Printf("[Delinquency Engine] Failed to publish collection event: %v", err)
@@ -552,8 +784,15 @@ func (s *DelinquencyService) GetDashboard(ctx context.Context, tenantID string) 
 	dashboard.CollectionStats = collStats
 
 	// Fill in active collections count
+	//
+	// O dashboard é o endpoint que a TELA consome, e contava só `collStats.Active`:
+	// caso em negociação, garantia ou judicial sumia do indicador — o caso existia
+	// na tabela, aparecia no aging e não aparecia em "casos ativos". A conta agora é
+	// a mesma de GetDelinquencyStats: caso ativo é tudo que não está resolvido.
 	if stats != nil && collStats != nil {
-		stats.ActiveCollections = collStats.Active
+		stats.ActiveCollections = collStats.Active + collStats.Negotiated +
+			collStats.GuaranteeActivated + collStats.Judicial
+		stats.RecoveryRate = s.recoveryRate(ctx, tenantID, collStats.TotalDebt)
 	}
 
 	return dashboard, nil
@@ -573,14 +812,134 @@ func (s *DelinquencyService) GetDelinquencyStats(ctx context.Context, tenantID s
 
 	collStats, err := s.collectionRepo.GetStats(ctx, tenantID)
 	if err == nil && collStats != nil {
-		stats.ActiveCollections = collStats.Active
+		// "Casos ativos" = tudo que não está resolvido. Antes contava apenas
+		// ACTIVE, então caso em negociação/garantia/judicial desaparecia do KPI
+		// (G22 do plano).
+		stats.ActiveCollections = collStats.Active + collStats.Negotiated +
+			collStats.GuaranteeActivated + collStats.Judicial
+		stats.RecoveryRate = s.recoveryRate(ctx, tenantID, collStats.TotalDebt)
 	}
 
 	return stats, nil
 }
 
-// ProcessManualTrigger allows a manual trigger of the delinquency engine for a specific tenant
+// recoveryRate devolve a fração recuperada dos casos encerrados.
+//
+// Numerador: soma do que foi efetivamente pago nas cobranças dos casos
+// RESOLVED. Denominador: esse valor + a dívida ainda aberta. O campo existia na
+// API e nunca era calculado (voltava sempre 0), então o indicador de recuperação
+// simplesmente não existia na prática.
+//
+// Limitado aos 500 casos resolvidos mais recentes: é um indicador de gestão,
+// não um extrato contábil, e uma imobiliária grande não pode paginar milhares de
+// jsonb a cada abertura de tela.
+func (s *DelinquencyService) recoveryRate(ctx context.Context, tenantID string, openDebt float64) float64 {
+	resolvidos, _, err := s.collectionRepo.List(ctx, tenantID, string(collection.StatusResolved), 500, 0)
+	if err != nil || len(resolvidos) == 0 {
+		return 0
+	}
+
+	ids := make([]string, 0, len(resolvidos)*2)
+	for _, c := range resolvidos {
+		if c == nil {
+			continue
+		}
+		ids = append(ids, c.ChargeIDs...)
+	}
+	if len(ids) == 0 {
+		return 0
+	}
+
+	charges, err := s.chargeRepo.ListByIDs(ctx, tenantID, ids)
+	if err != nil {
+		return 0
+	}
+	var recuperado float64
+	for _, c := range charges {
+		if c != nil && c.PaidAmount != nil {
+			recuperado += c.PaidAmount.Float()
+		}
+	}
+	total := recuperado + openDebt
+	if total <= 0 {
+		return 0
+	}
+	return recuperado / total
+}
+
+// publishCollectionSnapshot publica os gauges de retrato dos casos do tenant
+// (quantos em cada status e quanto de dívida os casos abertos representam).
+//
+// É best-effort: falha de leitura não pode derrubar o motor — o tick continua,
+// só a métrica daquele tenant fica com o valor anterior.
+func (s *DelinquencyService) publishCollectionSnapshot(ctx context.Context, tenantID string) {
+	stats, err := s.collectionRepo.GetStats(ctx, tenantID)
+	if err != nil {
+		log.Printf("[Delinquency Engine] Collection stats unavailable for tenant %s: %v", tenantID, err)
+		return
+	}
+	if stats == nil {
+		return
+	}
+	metrics.SetCollectionStatusCounts(tenantID, map[string]float64{
+		"active":              float64(stats.Active),
+		"negotiated":          float64(stats.Negotiated),
+		"guarantee_activated": float64(stats.GuaranteeActivated),
+		"judicial":            float64(stats.Judicial),
+		"resolved":            float64(stats.Resolved),
+	})
+	// A dívida "aberta" exclui os casos resolvidos: somar RESOLVED (que já está
+	// com total_debt zerado no caso, mas pode carregar valor histórico em base
+	// antiga) inflava o número que a diretoria olha.
+	metrics.SetOpenCollectionDebtBRL(tenantID, stats.TotalDebt)
+}
+
+// ProcessManualTrigger allows a manual trigger of the delinquency engine for a specific tenant.
+//
+// Passa pelo MESMO lock distribuído do tick: sem isso, dois operadores clicando
+// "Processar Inadimplência" ao mesmo tempo — ou um clique durante o tick —
+// processavam as mesmas cobranças em paralelo e podiam abrir/atualizar o caso
+// duas vezes (a criação não tem chave única por cobrança).
 func (s *DelinquencyService) ProcessManualTrigger(ctx context.Context, tenantID string) (*ProcessResult, error) {
+	result, err, ran := s.runWithLock(ctx, "manual trigger ("+tenantID+")", func(lockCtx context.Context) (*ProcessResult, error) {
+		return s.processTenantOverdueCharges(lockCtx, tenantID)
+	})
+	if err != nil {
+		metrics.IncDelinquencyManualRun("error")
+		audit.Record(ctx, audit.Entry{
+			Action:     "delinquency.manual_run",
+			EntityType: "Tenant",
+			EntityID:   tenantID,
+			After:      map[string]any{"result": "error", "error": err.Error()},
+			Metadata:   map[string]any{"engine": "delinquency"},
+		})
+		return nil, err
+	}
+	if !ran {
+		// Outra instância está processando agora: devolve o resultado vazio em
+		// vez de erro — o operador não tem culpa e o trabalho está em curso.
+		return result, nil
+	}
+	metrics.IncDelinquencyManualRun("success")
+	audit.Record(ctx, audit.Entry{
+		Action:     "delinquency.manual_run",
+		EntityType: "Tenant",
+		EntityID:   tenantID,
+		After: map[string]any{
+			"result":               "success",
+			"charges_marked":       result.ChargesMarkedOverdue,
+			"late_fees_calculated": result.LateFessCalculated,
+			"collections_created":  result.CollectionsCreated,
+			"collections_updated":  result.CollectionsUpdated,
+		},
+		Metadata: map[string]any{"engine": "delinquency", "trigger": "manual"},
+	})
+	return result, nil
+}
+
+// processTenantOverdueCharges é o corpo do processamento manual (um tenant),
+// separado para rodar dentro do lock.
+func (s *DelinquencyService) processTenantOverdueCharges(ctx context.Context, tenantID string) (*ProcessResult, error) {
 	result := &ProcessResult{ProcessedAt: time.Now()}
 
 	// Get overdue charges for this tenant
@@ -598,6 +957,10 @@ func (s *DelinquencyService) ProcessManualTrigger(ctx context.Context, tenantID 
 			return nil, fmt.Errorf("resolve delinquency rates for charge %s: %w", c.ID, err)
 		}
 		expectedVersion := c.UpdatedAt
+		if s.revertIfNotYetOverdue(ctx, c, expectedVersion, result) {
+			continue
+		}
+
 		markedOverdue := false
 		if c.Status == charge.StatusPending {
 			if err := c.MarkOverdue(); err != nil {
@@ -617,6 +980,10 @@ func (s *DelinquencyService) ProcessManualTrigger(ctx context.Context, tenantID 
 			log.Printf("[Delinquency Engine] Skipping concurrently modified charge %s", c.ID)
 			continue
 		}
+		// O manual também audita e publica: antes ele era um caminho silencioso
+		// (sem audit e sem evento), então cobrança marcada como vencida "por
+		// botão" não deixava rastro nem avisava ninguém.
+		s.recordChargeOverdue(ctx, c, markedOverdue)
 		if markedOverdue {
 			result.ChargesMarkedOverdue++
 		}
@@ -688,12 +1055,16 @@ func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, tenantID,
 		coll.RecalculateDebt(totalDebt, maxDays)
 	}
 
-	return updateCollectionIfCurrent(ctx, s.collectionRepo, coll, expectedUpdatedAt)
-}
+	if err := updateCollectionIfCurrent(ctx, s.collectionRepo, coll, expectedUpdatedAt); err != nil {
+		return err
+	}
 
-// CollectionCreatedEvent.EventID was previously a local method; the typed
-// ChargeOverdueEvent is now aliased to contracts.ChargeOverdueEvent so its
-// EventID lives in the shared package.
-func (e CollectionCreatedEvent) EventID() string {
-	return ""
+	// Acordo cumprido: quando todas as parcelas fecham, o acordo vira FULFILLED.
+	// Fica aqui porque este é o caminho por onde TODO pagamento passa — e só o
+	// cumprimento é automático (quebrar acordo tem efeito financeiro e é decisão
+	// do operador).
+	if s.agreementFulfiller != nil {
+		s.agreementFulfiller(ctx, tenantID, coll.ID)
+	}
+	return nil
 }

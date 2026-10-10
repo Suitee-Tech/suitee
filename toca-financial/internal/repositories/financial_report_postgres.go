@@ -535,18 +535,30 @@ func (r *financialReportPostgresRepository) WithdrawalTotals(ctx context.Context
 
 // DelinquencyTotals summarises overdue receivables as of now (status pending /
 // overdue / partially-paid with a past due date).
+// chargeOverduePredicateSQL devolve o predicado de "cobrança vencida" na regra do
+// produto: vence NO DIA e só conta atraso no dia seguinte, comparando datas civis
+// (o vencimento em UTC, como foi gravado; "hoje" no fuso do tenant). É o mesmo
+// predicado de `charge_postgres.go` — o painel financeiro mostrava a cobrança do
+// próprio dia como vencida porque contava `< NOW()`.
+func chargeOverduePredicateSQL(dueDateExpr, tzParam string) string {
+	return fmt.Sprintf(
+		"((%s)::timestamptz AT TIME ZONE 'UTC')::date < (NOW() AT TIME ZONE %s)::date",
+		dueDateExpr, tzParam)
+}
+
 func (r *financialReportPostgresRepository) DelinquencyTotals(ctx context.Context, tenantID string) (report.DelinquencySnapshot, error) {
 	var snap report.DelinquencySnapshot
+	tz := timeutil.TimezoneNameForTenant(ctx, tenantID)
 	err := r.db.QueryRowContext(ctx, `
 		SELECT COUNT(1),
 		       COALESCE(SUM(`+chargeBucketCentsSQL("c")+`), 0)::bigint,
-		       COALESCE(AVG(GREATEST(0, DATE_PART('day', NOW() - (c.metadata->>'due_date')::timestamptz))), 0)::float8
+		       COALESCE(AVG(GREATEST(0, ((NOW() AT TIME ZONE $2)::date - ((c.metadata->>'due_date')::timestamptz AT TIME ZONE 'UTC')::date))), 0)::float8
 		FROM financial.charges c
 		WHERE c.tenant_id = $1
 		  AND c.deleted_at IS NULL
 		  AND `+canonicalFinancialStatusSQL("c")+` IN ('OVERDUE', 'PENDING', 'PARTIALLY_PAID')
-		  AND (c.metadata->>'due_date')::timestamptz < NOW()
-	`, tenantID).Scan(&snap.OverdueCount, &snap.OverdueTotalCents, &snap.AverageDaysOverdue)
+		  AND `+chargeOverduePredicateSQL("c.metadata->>'due_date'", "$2")+`
+	`, tenantID, tz).Scan(&snap.OverdueCount, &snap.OverdueTotalCents, &snap.AverageDaysOverdue)
 	if err != nil {
 		return report.DelinquencySnapshot{}, err
 	}
@@ -876,14 +888,23 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 
 	// 2) Receivable + Overdue. PARTIALLY_PAID contributes only the balance
 	// still open (total_amount - paid_amount), never the original full amount.
+	tz := timeutil.TimezoneNameForTenant(ctx, tenantID)
+	// "Vencido" no KPI usa a mesma regra do produto (vence no dia, atrasa no dia
+	// seguinte): era aqui que a cobrança do próprio dia entrava em VENCIDOS.
+	//
+	// O predicado de data é a ÚNICA fonte: o KPI não conta mais "status = OVERDUE"
+	// sozinho, porque o status é estado derivado e pode estar defasado (foi o que
+	// aconteceu com as cobranças marcadas pela regra antiga — o motor as devolve
+	// para PENDING, mas o painel não pode depender do momento em que isso roda).
+	vencido := chargeOverduePredicateSQL("c.metadata->>'due_date'", "$2")
 	if err := r.db.QueryRowContext(ctx, `
 			SELECT
 			  COALESCE(SUM(CASE WHEN `+canonicalFinancialStatusSQL("c")+` IN ('PENDING','OVERDUE','PARTIALLY_PAID') THEN `+chargeBucketCentsSQL("c")+` ELSE 0 END), 0)::bigint,
-			  COALESCE(SUM(CASE WHEN `+canonicalFinancialStatusSQL("c")+` = 'OVERDUE' OR (`+canonicalFinancialStatusSQL("c")+` IN ('PENDING','PARTIALLY_PAID') AND (c.metadata->>'due_date')::timestamptz < NOW()) THEN `+chargeBucketCentsSQL("c")+` ELSE 0 END), 0)::bigint,
-		  COUNT(*) FILTER (WHERE `+canonicalFinancialStatusSQL("c")+` = 'OVERDUE' OR (`+canonicalFinancialStatusSQL("c")+` IN ('PENDING','PARTIALLY_PAID') AND (c.metadata->>'due_date')::timestamptz < NOW()))
+			  COALESCE(SUM(CASE WHEN `+canonicalFinancialStatusSQL("c")+` IN ('OVERDUE','PENDING','PARTIALLY_PAID') AND `+vencido+` THEN `+chargeBucketCentsSQL("c")+` ELSE 0 END), 0)::bigint,
+		  COUNT(*) FILTER (WHERE `+canonicalFinancialStatusSQL("c")+` IN ('OVERDUE','PENDING','PARTIALLY_PAID') AND `+vencido+`)
 		FROM financial.charges c
 		WHERE c.tenant_id = $1 AND c.deleted_at IS NULL
-	`, tenantID).Scan(&out.ReceivableCents, &out.OverdueCents, &out.OverdueCount); err != nil {
+	`, tenantID, tz).Scan(&out.ReceivableCents, &out.OverdueCents, &out.OverdueCount); err != nil {
 		return out, err
 	}
 

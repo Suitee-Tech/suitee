@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
+	valueobjects "github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 	"github.com/oginoino/toca/toca-financial/internal/insurer"
 )
@@ -22,6 +25,25 @@ var ErrInvalidJudicial = errors.New("dados do processo judicial inválidos")
 // (tipo ou status desconhecido, valor não positivo). Handler trata 400.
 var ErrInvalidGuarantee = errors.New("dados do acionamento de garantia inválidos")
 
+// ErrStatusRequiresDomainData — tentativa de assumir um status que pertence a um
+// fluxo dedicado (garantia/judicial) sem os dados daquele fluxo. O handler
+// traduz em 409.
+var ErrStatusRequiresDomainData = errors.New("status exige dados do fluxo correspondente")
+
+// ErrInvalidCollectionInput — a criação manual do caso recebeu cobranças que
+// não existem, não são do tenant, não estão vencidas, já estão fechadas ou cuja
+// soma não bate com a dívida declarada. O handler trata como 400.
+//
+// Antes desta validação, `POST /collections` aceitava `charge_ids` e
+// `total_debt` livres: dava para abrir um caso com dívida inventada ou
+// apontando para cobrança inexistente (ou de outro tenant), e nada reclamava —
+// o caso ficava no KPI e o motor nunca o corrigia.
+var ErrInvalidCollectionInput = errors.New("dados do caso de cobrança inválidos")
+
+// toleranceCents é a folga aceita entre a soma das cobranças e a dívida
+// declarada, em centavos, para absorver arredondamento de formulário.
+const toleranceCents int64 = 1
+
 type CollectionService struct {
 	repo     collection.RepositoryInterface
 	eventBus events.EventBus
@@ -29,10 +51,108 @@ type CollectionService struct {
 	// Opcional — quando nil, ActivateGuarantee usa insurer.Default()
 	// (adaptador manual), então o fluxo nunca trava por integração.
 	insurer insurer.Insurer
+	// chargeRepo valida as cobranças da criação manual (F0.7 do plano de
+	// inadimplência). Opcional para não quebrar construção em teste, mas o
+	// router de produção SEMPRE injeta: sem ele a validação é pulada.
+	chargeRepo charge.RepositoryInterface
+	// ── Fase 2 ──
+	// agreementRepo guarda o acordo formalizado (financeiro.collection_agreements).
+	agreementRepo collection.AgreementRepository
+	// chargeService materializa as parcelas do acordo e dá baixa nas cobranças
+	// quando a garantia paga ou o judicial termina.
+	chargeService *ChargeService
+	// transactionService lança as custas do processo judicial como despesa (G12).
+	transactionService *TransactionService
+	// approvalThreshold é o desconto a partir do qual o acordo exige segunda
+	// assinatura (`finance:approve_adjustment`).
+	approvalThreshold float64
 }
 
 func NewCollectionService(repo collection.RepositoryInterface) *CollectionService {
 	return &CollectionService{repo: repo}
+}
+
+// WithChargeRepository injeta o repositório de cobranças usado para validar a
+// criação manual do caso (existência, tenant, vencimento, status e soma).
+func (s *CollectionService) WithChargeRepository(repo charge.RepositoryInterface) *CollectionService {
+	s.chargeRepo = repo
+	return s
+}
+
+// validateCreate confere as cobranças informadas na criação manual do caso.
+//
+// Regras (plano §7.1: nenhum estado financeiro é inventado por fora):
+//   - a lista não pode ser vazia nem conter duplicatas;
+//   - toda cobrança precisa existir PARA O TENANT (o repositório já filtra por
+//     tenant, então uma cobrança de outro tenant simplesmente não volta);
+//   - toda cobrança precisa estar vencida e ainda aberta (PENDING, OVERDUE ou
+//     PARTIALLY_PAID) — caso não se abre sobre cobrança paga ou futura;
+//   - a soma dos saldos remanescentes precisa bater com a dívida declarada.
+func (s *CollectionService) validateCreate(ctx context.Context, tenantID string, chargeIDs []string, totalDebt float64) error {
+	if s.chargeRepo == nil {
+		return nil
+	}
+	if len(chargeIDs) == 0 {
+		return fmt.Errorf("%w: informe ao menos uma cobrança", ErrInvalidCollectionInput)
+	}
+
+	vistos := make(map[string]struct{}, len(chargeIDs))
+	unicos := make([]string, 0, len(chargeIDs))
+	for _, id := range chargeIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return fmt.Errorf("%w: cobrança sem identificador", ErrInvalidCollectionInput)
+		}
+		if _, repetido := vistos[id]; repetido {
+			return fmt.Errorf("%w: cobrança %s repetida", ErrInvalidCollectionInput, id)
+		}
+		vistos[id] = struct{}{}
+		unicos = append(unicos, id)
+	}
+
+	charges, err := s.chargeRepo.ListByIDs(ctx, tenantID, unicos)
+	if err != nil {
+		return err
+	}
+	if len(charges) != len(unicos) {
+		return fmt.Errorf("%w: cobrança inexistente para este tenant (%d informadas, %d encontradas)",
+			ErrInvalidCollectionInput, len(unicos), len(charges))
+	}
+
+	agora := time.Now()
+	var somaCents int64
+	for _, c := range charges {
+		if c == nil {
+			return fmt.Errorf("%w: cobrança inexistente para este tenant", ErrInvalidCollectionInput)
+		}
+		if !charge.IsOutstandingStatus(c.Status) {
+			return fmt.Errorf("%w: cobrança %s está %s e não pode abrir caso", ErrInvalidCollectionInput, c.ID, c.Status)
+		}
+		if !c.DueDate.Before(agora) {
+			return fmt.Errorf("%w: cobrança %s ainda não venceu", ErrInvalidCollectionInput, c.ID)
+		}
+		saldo := c.TotalAmount.Cents()
+		if c.PaidAmount != nil {
+			saldo -= c.PaidAmount.Cents()
+		}
+		if saldo < 0 {
+			saldo = 0
+		}
+		somaCents += saldo
+	}
+
+	if declarado := valueobjects.NewMoneyFromFloat(totalDebt).Cents(); absInt64(somaCents-declarado) > toleranceCents {
+		return fmt.Errorf("%w: dívida declarada (%.2f) difere da soma das cobranças (%.2f)",
+			ErrInvalidCollectionInput, float64(declarado)/100, float64(somaCents)/100)
+	}
+	return nil
+}
+
+func absInt64(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 // WithEventBus wires the publisher used by UpdateStatus. Optional — without
@@ -51,6 +171,9 @@ func (s *CollectionService) WithInsurer(in insurer.Insurer) *CollectionService {
 }
 
 func (s *CollectionService) Create(ctx context.Context, contractID, debtorID, debtorName, tenantID string, totalDebt float64, daysOverdue int, chargeIDs []string) (*collection.Collection, error) {
+	if err := s.validateCreate(ctx, tenantID, chargeIDs, totalDebt); err != nil {
+		return nil, err
+	}
 	c := collection.New(contractID, debtorID, debtorName, tenantID, totalDebt, daysOverdue, chargeIDs)
 	if err := s.repo.Create(ctx, c); err != nil {
 		return nil, err
@@ -62,6 +185,9 @@ func (s *CollectionService) Create(ctx context.Context, contractID, debtorID, de
 // source_event_id. Usada pelo handler quando o header Idempotency-Key
 // está presente (FIN-COM-12).
 func (s *CollectionService) CreateIdempotent(ctx context.Context, contractID, debtorID, debtorName, tenantID string, totalDebt float64, daysOverdue int, chargeIDs []string, sourceEventID string) (*collection.Collection, error) {
+	if err := s.validateCreate(ctx, tenantID, chargeIDs, totalDebt); err != nil {
+		return nil, err
+	}
 	c := collection.New(contractID, debtorID, debtorName, tenantID, totalDebt, daysOverdue, chargeIDs)
 	c.SourceEventID = sourceEventID
 	if err := s.repo.CreateIdempotent(ctx, c); err != nil {
@@ -166,6 +292,17 @@ func (s *CollectionService) UpdateStatus(ctx context.Context, tenantID, id strin
 	previous := c.Status
 	if previous == newStatus {
 		return c, nil // idempotent — no event
+	}
+	// Status que pertencem a um fluxo dedicado só podem ser assumidos quando os
+	// dados daquele fluxo existem. Antes, um `PUT /collections/:id` com
+	// {"status":"GUARANTEE_ACTIVATED"} deixava o caso em garantia SEM acionamento
+	// registrado (a validação no beta criou esse estado e o fluxo de garantia
+	// passou a responder "cobrança sem acionamento de garantia").
+	if newStatus == collection.StatusGuaranteeActivated && c.Guarantee == nil {
+		return nil, fmt.Errorf("%w: registre o acionamento antes de mover o caso para garantia acionada", ErrStatusRequiresDomainData)
+	}
+	if newStatus == collection.StatusJudicial && c.Judicial == nil {
+		return nil, fmt.Errorf("%w: registre o processo judicial antes de mover o caso para judicial", ErrStatusRequiresDomainData)
 	}
 	if !c.CanTransitionTo(newStatus) {
 		return nil, fmt.Errorf("%w: %s -> %s", collection.ErrInvalidStatusTransition, previous, newStatus)
