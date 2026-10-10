@@ -1492,6 +1492,11 @@
   "1490": "CustomerHandler",
   "1491": "vaul",
   "1492": "yjs",
+  "1493": "LeadFirstContactRegisteredEvent",
+  "1494": "internalServiceTx",
+  "1495": "main",
+  "1496": "ProjectLeadForPartner",
+  "1497": "TestNormalizePaging",
   "1503": "20261010120000_inadimplencia_read_indexes.sql",
   "1513": "TestPartnershipSnapshotIsPersistedButNotExposedInDealJSON",
   "1527": "20261010180000_collection_agreements.sql"
