@@ -2985,8 +2985,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/collection_handler.go": {
-    "mtime": 1791650272.3115141,
-    "ast_hash": "35f326dc82e4bb27066218c71fa436ac",
+    "mtime": 1791652296.575595,
+    "ast_hash": "c7cb131e199c5e08da45cc115a5f7c3d",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/commission_handler.go": {
@@ -16895,8 +16895,8 @@
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/inadimplencia.png": {
-    "mtime": 1791053328.6020443,
-    "ast_hash": "f92e7e5669fe36f50f8fe6a8ff9049a4",
+    "mtime": 1791653118.782222,
+    "ast_hash": "3c33cbf3ec3ea4d0339bcee9eccd541d",
     "semantic_hash": ""
   },
   "toka/src/help/docs/img/inteligencia.png": {
@@ -17760,8 +17760,8 @@
     "semantic_hash": ""
   },
   "docs/features/financeiro/inadimplencia-diagnostico-e-plano.md": {
-    "mtime": 1791651571.77977,
-    "ast_hash": "eea4cf99e4fe54f843236a7eb7e38285",
+    "mtime": 1791653137.7482617,
+    "ast_hash": "fdce5b7f0680318193cc99e15609e532",
     "semantic_hash": ""
   },
   "pkg/metrics/business_test.go": {
@@ -17862,6 +17862,11 @@
   "toka/src/shared/services/delinquency.service.ts": {
     "mtime": 1791650127.457445,
     "ast_hash": "b9645e6217891807a03c4f2fb7b852d4",
+    "semantic_hash": ""
+  },
+  "toca-financial/internal/handlers/collection_handler_update_test.go": {
+    "mtime": 1791652322.4641092,
+    "ast_hash": "c33f360aad26eb2ae8ef9cdb9efe218c",
     "semantic_hash": ""
   }
 }

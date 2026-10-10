@@ -1502,5 +1502,16 @@
   "1500": "BootstrapAuthSchema",
   "1501": "Load",
   "1502": "CreateInvoiceRequest",
-  "1503": "20261010120000_inadimplencia_read_indexes.sql"
+  "1503": "20261010120000_inadimplencia_read_indexes.sql",
+  "1504": ".Publish",
+  "1505": "NewEmail",
+  "1506": "NewPercentage",
+  "1507": "NewPhone",
+  "1508": ".Activate",
+  "1509": "maintenanceRequestedEvent",
+  "1510": "saoPaulo",
+  "1511": "fakeRentalConfigLookup",
+  "1512": "TestBrokerVisibilityCoversResponsibleAndParticipants",
+  "1513": "TestPartnershipSnapshotIsPersistedButNotExposedInDealJSON",
+  "1514": "TestSanitizarRemoveDocumentoDoContexto"
 }
