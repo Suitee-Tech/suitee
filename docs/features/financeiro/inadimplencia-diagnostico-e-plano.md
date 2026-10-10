@@ -597,4 +597,22 @@ c4e29264 | OVERDUE | 2026-07-10 |   92 |   3200 |     0 |     0 | 3200
 casos de cobrança: 0
 ```
 
-Duas cobranças vencidas — uma delas com **92 dias de atraso** — com multa e juros zerados. É exatamente o congelamento descrito em §4.1. A validação do "depois" (encargos aplicados, caso aberto, auditoria e eventos) está registrada no relatório de entrega do deploy.
+Duas cobranças vencidas — uma delas com **92 dias de atraso** — com multa e juros zerados. É exatamente o congelamento descrito em §4.1.
+
+**Depois do deploy** (release `c1e12296`, smoke OK em gateway, core e frontend; migration dos índices aplicada — `idx_financial_collections_charge_ids`, `..._tenant_status`, `..._tenant_contract`, `..._tenant_debtor` e `idx_financial_charges_tenant_status_due` presentes no banco do beta):
+
+Fluxo executado pela API, como um operador faria (cobrança criada por `POST /charges` com vencimento em 30/09 e `POST /delinquency/process`):
+
+| Verificação | Resultado |
+|---|---|
+| Cobrança R$ 1.500, vencida há 10 dias | `PENDING` → `OVERDUE`, multa **R$ 30,00** (2%), juros **R$ 5,36** (pro rata die), total **R$ 1.535,36** |
+| Caso de cobrança | criado `ACTIVE`, dívida R$ 1.535,36, 10 dias de atraso, com chave de idempotência |
+| Segunda passagem do motor | `late_fees_calculated: 2` para 2 cobranças — a que já estava `OVERDUE` **foi recalculada**, que é exatamente o que não acontecia antes (G26) |
+| Caso após anexar a segunda cobrança | dívida R$ 1.964,98 (soma das duas), 2 cobranças |
+| Auditoria | `charge.overdue_processed`, `collection.auto_created`, `delinquency.manual_run` gravados em `audit.events` |
+| Evento de locação (`rental.charge_overdue`, que **não tinha publisher**) | 2 notificações in-app criadas pelo `toca-comm`: "Cobrança em atraso" (inquilino) e "Inquilino em atraso" (proprietário), com o valor já corrigido |
+| Evento genérico (`charge.overdue`, que **não tinha consumidor**) | cobrança `UTILITY` de R$ 420 vencida gerou multa R$ 8,40 + juros R$ 1,22 e notificação "Cobrança em atraso — R$ 429,62 vencida há 8 dia(s)" pelo consumidor novo |
+| Painel (`GET /delinquency/dashboard`) | `total_overdue: 2`, `total_debt_amount: 1964.98`, `active_collections: 1`, aging 0-30 com 2 cobranças somando 1.964,98 |
+| `cmd/diag-collection-divergence` | `casos conferidos: 1 \| divergentes: 0` |
+
+Os dados de validação **ficaram no beta de propósito** (cobranças `4ce1fa32`/`93ca7f7b` e caso `d7860d4c`, tenant da conta de demonstração), para inspeção na tela `/inadimplencia`. Nenhum dado de produção foi tocado.
