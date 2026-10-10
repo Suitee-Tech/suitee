@@ -3,6 +3,8 @@ package charge
 import (
 	"testing"
 	"time"
+
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 )
 
 // A regra é de CALENDÁRIO: a cobrança vence no dia do vencimento e só conta
@@ -69,5 +71,40 @@ func TestOverdueDaysIgnoraCobrancaFechada(t *testing.T) {
 	aberta := &Charge{Status: StatusOverdue, DueDate: vencimento}
 	if got := aberta.OverdueDays(agora, brt); got != 39 {
 		t.Fatalf("atraso = %d, esperado 39 dias corridos desde 01/09", got)
+	}
+}
+
+// A cobrança marcada OVERDUE pela regra antiga (do próprio dia) volta para
+// PENDING com os encargos zerados — é o que corrige o que já estava gravado em
+// produção, sem depender de ajuste manual.
+func TestRevertOverdueZeraEncargosEVoltaParaPending(t *testing.T) {
+	c := &Charge{
+		Status:      StatusOverdue,
+		Amount:      valueobjects.NewMoneyFromFloat(1000),
+		LateFee:     valueobjects.NewMoneyFromFloat(20),
+		Interest:    valueobjects.NewMoneyFromFloat(1.5),
+		TotalAmount: valueobjects.NewMoneyFromFloat(1021.5),
+		DueDate:     time.Now(),
+	}
+
+	if err := c.RevertOverdue(); err != nil {
+		t.Fatalf("RevertOverdue() erro = %v", err)
+	}
+	if c.Status != StatusPending {
+		t.Fatalf("status = %s, esperado PENDING", c.Status)
+	}
+	if c.LateFee.Cents() != 0 || c.Interest.Cents() != 0 {
+		t.Fatalf("encargos não foram zerados: multa=%d juros=%d", c.LateFee.Cents(), c.Interest.Cents())
+	}
+	if c.TotalAmount.Cents() != c.Amount.Cents() {
+		t.Fatalf("total = %d, esperado %d (valor original)", c.TotalAmount.Cents(), c.Amount.Cents())
+	}
+
+	// Só OVERDUE pode ser revertida: paga/cancelada/estornada não se mexe.
+	for _, status := range []Status{StatusPaid, StatusCancelled, StatusReversed, StatusPending} {
+		outra := &Charge{Status: status}
+		if err := outra.RevertOverdue(); err == nil {
+			t.Fatalf("status %s não poderia ser revertido", status)
+		}
 	}
 }
