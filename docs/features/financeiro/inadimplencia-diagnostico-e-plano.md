@@ -679,3 +679,37 @@ Fluxos executados pela API, como um operador faria, com os números medidos:
 | G5 (dívida recorrente) | Cada cobrança nova após caso resolvido abriu um **caso novo** — a dívida recorrente deixou de ficar invisível |
 
 Os dados de validação ficam no beta de propósito (tenant da conta de demonstração), incluindo o caso `97b0f5ed` (judicial, hoje `ACTIVE` com desfecho registrado) e `6269c7b3` (resolvido por caução), para inspeção em `/inadimplencia`.
+
+---
+
+## 15. Correção em produção: vencimento por dia civil
+
+Reportado pelo dono do produto no uso real, depois do deploy da Fase 2: *"uma conta que vence hoje já aparece como vencida no financeiro; melhor seria considerar vencida apenas no dia posterior, e exibir 'vence hoje' / 'venceu ontem'"* — e, na sequência, *"já que está vencida, deveria aparecer ao processar a inadimplência; processar não mostra nada"*.
+
+### 15.1 A causa
+
+A cobrança era considerada vencida por **comparação de instantes** (`due_date < NOW()`), mas a data de vencimento é gravada como meia-noite **UTC** (`2026-10-10T00:00:00Z` = "vence em 10/10", que é o que a tela exibe) e o contêiner roda em UTC. Resultado: a cobrança do próprio dia entrava em VENCIDOS — e, no horário de Brasília, isso acontecia desde as **21h da véspera**. O mesmo defeito existia em quatro lugares (`ListOverdue`, `ListPendingPastDue`, aging, estatísticas), no KPI do painel financeiro e, no portal do cliente, numa conta própria (`differenceInCalendarDays` sobre a data em UTC).
+
+### 15.2 A correção
+
+A regra passou a ser de **calendário**, no fuso do tenant (`timeutil.TimezoneNameForTenant`, que já existia no projeto): a cobrança vence no dia e só conta atraso quando o dia do vencimento (em UTC, como foi gravado) é anterior ao dia de hoje no fuso do tenant. Efeitos:
+
+- `domain/charge`: `OverdueDays(now, loc)` / `IsOverdue()` em dias civis (dia do vencimento = 0, dia seguinte = 1);
+- repositórios: predicado único (`chargeDueOverdueSQL`) aplicado à descoberta do motor, ao aging e às estatísticas, com dias de atraso por diferença de datas;
+- painel financeiro: o KPI **VENCIDOS** deixou de contar `status = 'OVERDUE'` sozinho — o predicado de data é a única fonte, porque o status é estado derivado e pode estar defasado;
+- `GET /charges` e `GET /charges/overdue` devolvem `days_overdue` calculado no backend, para as telas não reimplementarem a conta (era assim que o rótulo divergia da regra);
+- **reversão automática**: o motor desfaz a marcação quando a regra atual diz que a cobrança ainda não venceu (`RevertOverdue` → PENDING com multa e juros zerados, auditado como `charge.overdue_reverted`). Sem isso a correção não alcançaria o que já estava gravado;
+- frontend: rótulo único ("Vence hoje" / "Venceu ontem" / "Venceu há N dias" / "Vence em N dias") no financeiro e no portal, e a aba **Inadimplentes** ganhou o bloco "Cobranças vencidas sem caso aberto (N)" — que é justamente o que faltava para o operador ver o efeito do processamento antes de o caso ser aberto (limiar de 5 dias).
+
+### 15.3 Validação
+
+No beta, com duas cobranças criadas para o efeito: a que vence **hoje** ficou `PENDING` com multa 0 e total original; a que venceu **ontem** ficou `OVERDUE` com multa de 2% e 1 dia de juros. A reversão foi exercitada marcando à mão uma cobrança do dia como `OVERDUE` com encargos: o motor devolveu para `PENDING` com multa e juros zerados (`charges_reverted: 1`).
+
+Em **produção**, o resultado medido depois do deploy:
+
+| Antes | Depois |
+|---|---|
+| Cobrança `8b9c53c2` (vence 10/10) `OVERDUE`, multa R$ 56,94 + juros R$ 0,85, total R$ 2.904,56 | `PENDING`, multa 0, juros 0, total **R$ 2.846,77** |
+| 31 cobranças, 1 "vencida" no painel | 31 cobranças, **0 vencidas**, multa total 0 |
+
+A reversão em produção foi **automática** (`audit.events: charge.overdue_reverted` às 21:39:23), sem nenhum clique. O log do motor dizia "0 overdue, 0 fees, 0 collections created" nessa execução — porque não contava reversões —, o que quase levou a um diagnóstico errado de que o tick não enxergava as cobranças; o contador entrou no log e o comando `cmd/diag-delinquency-read` (que reproduz a leitura do motor fora do serviço, com usuário, claims, fuso e contagem por recorte) ficou versionado para separar "não leu" de "leu e corrigiu".
