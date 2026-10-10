@@ -7,6 +7,7 @@ import (
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
+	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
 )
 
 // collectionRepoEspiao registra o que o motor pediu ao repositório de casos,
@@ -171,4 +172,55 @@ func TestResolveChargePaymentRemoveCobrancaCanceladaDoCaso(t *testing.T) {
 	if diff := repo.atualizado.TotalDebt - esperado; diff > 0.01 || diff < -0.01 {
 		t.Fatalf("dívida do caso = %.2f, esperado %.2f (só a cobrança em aberto)", repo.atualizado.TotalDebt, esperado)
 	}
+}
+
+// O limiar de abertura de caso deixa de ser constante de código: a política da
+// imobiliária manda quando existe, e o padrão da plataforma vale no resto.
+func TestAutoCaseDaysForTenantUsaPoliticaDoTenant(t *testing.T) {
+	svc := NewDelinquencyService(
+		&staleDelinquencyChargeRepo{mockChargeRepo: &mockChargeRepo{}, tenantIDs: []string{"t-1"}},
+		&stubCollectionRepo{}, nil, DefaultDelinquencyConfig())
+
+	config := DefaultDelinquencyConfig()
+
+	// Sem repositório de configurações injetado: padrão da plataforma.
+	dias, origem := svc.AutoCaseDaysForTenant(context.Background(), "t-1")
+	if dias != config.AutoCreateCollectionAfterDays || origem != "global" {
+		t.Fatalf("sem política: dias=%d origem=%s, esperado %d/global", dias, origem, config.AutoCreateCollectionAfterDays)
+	}
+
+	// Com a política do tenant (3 dias), ela vence — e o cache não pode servir o
+	// valor antigo para sempre.
+	svc.SetTenantSettings(NewTenantFinancialSettingsService(&tenantSettingsStub{tenantID: "t-1", dias: 3}))
+	svc.limiarMu.Lock()
+	svc.limiarCache = nil
+	svc.limiarMu.Unlock()
+
+	dias, origem = svc.AutoCaseDaysForTenant(context.Background(), "t-1")
+	if dias != 3 || origem != "tenant" {
+		t.Fatalf("com política do tenant: dias=%d origem=%s, esperado 3/tenant", dias, origem)
+	}
+
+	// Outro tenant sem configuração continua no padrão da plataforma.
+	dias, origem = svc.AutoCaseDaysForTenant(context.Background(), "t-2")
+	if dias != config.AutoCreateCollectionAfterDays || origem != "global" {
+		t.Fatalf("tenant sem política: dias=%d origem=%s", dias, origem)
+	}
+}
+
+// tenantSettingsStub devolve o limiar só para o tenant configurado — os demais
+// ficam sem política (0), como no banco quando não há linha de configuração.
+type tenantSettingsStub struct {
+	tenantID string
+	dias     int
+}
+
+func (s *tenantSettingsStub) Get(_ context.Context, tenantID string) (*tenant_financial_settings.Settings, error) {
+	if tenantID != s.tenantID {
+		return &tenant_financial_settings.Settings{TenantID: tenantID}, nil
+	}
+	return &tenant_financial_settings.Settings{TenantID: tenantID, DelinquencyAutoCaseAfterDays: s.dias}, nil
+}
+func (s *tenantSettingsStub) Upsert(context.Context, *tenant_financial_settings.Settings) error {
+	return nil
 }

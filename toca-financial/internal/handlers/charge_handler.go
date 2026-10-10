@@ -6,11 +6,16 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	stdctx "context"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/audit"
+
 	"github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
@@ -32,6 +37,20 @@ type ChargeHandler struct {
 	// permissionProvider avalia a permissão dedicada de aprovação de ajuste de
 	// valor (M11). Nil ⇒ nega (fail-closed).
 	permissionProvider auth.PermissionProvider
+	// crmClient resolve o NOME do devedor na listagem (a cobrança guarda só o id
+	// da parte). Opcional: sem ele a listagem segue igual, sem o campo.
+	crmClient crmLeadLookup
+}
+
+// crmLeadLookup é a fatia do cliente CRM usada aqui (uma busca por lead).
+type crmLeadLookup interface {
+	GetLead(ctx stdctx.Context, tenantID, leadID string) (*clients.LeadDTO, error)
+}
+
+// WithCRMClient injeta o cliente usado para resolver o nome do devedor.
+func (h *ChargeHandler) WithCRMClient(c crmLeadLookup) *ChargeHandler {
+	h.crmClient = c
+	return h
 }
 
 func NewChargeHandler(service *service.ChargeService) *ChargeHandler {
@@ -339,7 +358,7 @@ func (h *ChargeHandler) List(c *gin.Context) {
 
 	// A listagem principal também leva `days_overdue` (mesma regra do backend):
 	// é ela que alimenta a coluna de situação do financeiro.
-	response.Paginated(c, "Charges retrieved successfully", internalChargesComAtraso(charges), page, int(limit), total)
+	response.Paginated(c, "Charges retrieved successfully", internalChargesComAtraso(charges, h.debtorNames(c.Request.Context(), tenantID, charges)), page, int(limit), total)
 }
 
 // GetByID godoc
@@ -702,7 +721,7 @@ func (h *ChargeHandler) ListOverdue(c *gin.Context) {
 	// `days_overdue` acompanha a lista: a regra de atraso (vence no dia, atrasa no
 	// dia seguinte, no fuso do tenant) fica SÓ no backend. Sem isso cada tela
 	// reimplementava a conta e a do próprio dia aparecia como vencida.
-	response.Success(c, "Overdue charges retrieved successfully", internalChargesComAtraso(charges))
+	response.Success(c, "Overdue charges retrieved successfully", internalChargesComAtraso(charges, h.debtorNames(c.Request.Context(), tenantID, charges)))
 }
 
 func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
@@ -742,7 +761,7 @@ func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
 	// réguas para o mesmo número. Vai como campo de RESPOSTA (DTO), não no struct
 	// do domínio: o repositório persiste o struct inteiro no metadata JSONB e um
 	// campo calculado ficaria congelado no banco.
-	response.Success(c, "Charges retrieved successfully", internalChargesComAtraso(charges))
+	response.Success(c, "Charges retrieved successfully", internalChargesComAtraso(charges, h.debtorNames(c.Request.Context(), tenantID, charges)))
 }
 
 // internalChargeResponse é a visão de cobrança para chamadores internos
@@ -750,15 +769,99 @@ func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
 type internalChargeResponse struct {
 	*charge.Charge
 	DaysOverdue int `json:"days_overdue"`
+	// DebtorName é o nome de quem deve, resolvido no CRM por `tenant_party_id`.
+	// A cobrança guarda o ID da parte (não o nome), então a tela mostrava um UUID
+	// onde o operador espera um nome. Vem vazio quando a resolução não é possível
+	// (sem CRM configurado, lead removido, limite de consultas) — a tela cai no ID.
+	DebtorName string `json:"debtor_name,omitempty"`
 }
 
-func internalChargesComAtraso(charges []*charge.Charge) []internalChargeResponse {
+// debtorNames resolve o nome de quem deve para as cobranças da lista.
+//
+// A cobrança guarda `tenant_party_id` (o lead), não o nome — por isso a tela
+// mostrava um UUID na coluna do inquilino. O nome existe no CRM e é buscado aqui,
+// no servidor, porque:
+//
+//   - o front não tem (nem deve ter) acesso ao CRM;
+//   - resolver no cliente seria uma chamada por linha, sem cache;
+//   - o mesmo nome serve para o operador conferir e para montar o payload de
+//     abertura manual de caso (que exige `debtor_name`).
+//
+// Limites deliberados: no máximo `maxDebtorLookups` devedores distintos por
+// requisição, com concorrência de 4 e falha silenciosa (nome ausente na resposta,
+// nunca erro na listagem — o CRM fora do ar não pode derrubar o financeiro).
+func (h *ChargeHandler) debtorNames(ctx stdctx.Context, tenantID string, charges []*charge.Charge) map[string]string {
+	if h.crmClient == nil || tenantID == "" {
+		return nil
+	}
+	const maxDebtorLookups = 20
+
+	ids := make([]string, 0, maxDebtorLookups)
+	vistos := make(map[string]struct{}, maxDebtorLookups)
+	for _, c := range charges {
+		if c == nil || strings.TrimSpace(c.TenantPartyID) == "" {
+			continue
+		}
+		if _, ok := vistos[c.TenantPartyID]; ok {
+			continue
+		}
+		if len(ids) >= maxDebtorLookups {
+			break
+		}
+		vistos[c.TenantPartyID] = struct{}{}
+		ids = append(ids, c.TenantPartyID)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+
+	type resultado struct {
+		id   string
+		nome string
+	}
+	saida := make(chan resultado, len(ids))
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Add(1)
+		go func(id string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			lead, err := h.crmClient.GetLead(ctx, tenantID, id)
+			if err != nil || lead == nil {
+				saida <- resultado{id: id}
+				return
+			}
+			saida <- resultado{id: id, nome: lead.Name}
+		}(id)
+	}
+	wg.Wait()
+	close(saida)
+
+	nomes := make(map[string]string, len(ids))
+	for r := range saida {
+		if strings.TrimSpace(r.nome) != "" {
+			nomes[r.id] = r.nome
+		}
+	}
+	if len(nomes) == 0 {
+		return nil
+	}
+	return nomes
+}
+
+func internalChargesComAtraso(charges []*charge.Charge, nomes map[string]string) []internalChargeResponse {
 	out := make([]internalChargeResponse, 0, len(charges))
 	for _, c := range charges {
 		if c == nil {
 			continue
 		}
-		out = append(out, internalChargeResponse{Charge: c, DaysOverdue: c.DaysOverdue()})
+		out = append(out, internalChargeResponse{
+			Charge:      c,
+			DaysOverdue: c.DaysOverdue(),
+			DebtorName:  nomes[c.TenantPartyID],
+		})
 	}
 	return out
 }

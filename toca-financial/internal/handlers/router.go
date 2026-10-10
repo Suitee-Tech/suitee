@@ -361,6 +361,9 @@ func SetupRouter(
 	// de cobrança e comissão avaliam `finance:approve_adjustment` in-handler
 	// quando o ajuste passa do limiar.
 	chargeHandler.WithPermissionProvider(permissionProvider)
+	// Resolve o nome do devedor na listagem de cobranças (a cobrança guarda só o
+	// id da parte): sem isso a tela mostra um UUID na coluna do inquilino.
+	chargeHandler.WithCRMClient(clients.NewCrmClient())
 	// Mesmo gate de alçada (M11) para o desconto do acordo de inadimplência.
 	collectionHandler.WithPermissionProvider(permissionProvider)
 	commHandler.WithPermissionProvider(permissionProvider)
