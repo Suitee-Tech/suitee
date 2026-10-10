@@ -763,3 +763,19 @@ A retenção só acontece quando a dívida em aberto é **material** em relaçã
 ### 17.3 Testes
 
 Dívida pequena não retém (R$ 200 × R$ 3.000); dívida que cobre retém com motivo, caso e data registrados; materialidade configurada a 30% retém dívida de 33%; política desligada não trava nada; repasse retido não aprova e volta a aprovar depois de liberado; e caso resolvido libera **apenas** os repasses daquele contrato — sem pagar nada (o status não muda).
+
+### 17.4 Validação em beta (com um defeito encontrado e corrigido)
+
+Com a política ligada no beta (`hold_transfers_on_delinquency=true`, materialidade padrão), cobrança de R$ 1.000 paga em contrato com dívida de R$ 2.880,16:
+
+| Passo | Resultado medido |
+|---|---|
+| Repasse criado pelo pagamento | R$ 900,00 líquido, **R$ 900,00 retidos**, motivo "retenção por inadimplência: dívida de R$ 2880.16 em aberto no contrato" |
+| Aprovar o repasse retido | **409** — "repasse retido por inadimplência do contrato: dívida de R$ 2880.16..." |
+| Liberar (motivo obrigatório) | **200** — `delinquency_held_cents=0` |
+| Aprovar depois de liberar | **200** — status `APPROVED` |
+| Auditoria | `transfer.held_delinquency` e `transfer.delinquency_hold_released` registrados |
+
+**O defeito que a validação pegou:** o gancho de liberação automática estava só no `UpdateStatus`, e o `PUT /collections/:id` (o caminho que a tela usa para encerrar o caso) passa pelo `UpdateDetails`. Medido: caso resolvido e a retenção continuava ativa (R$ 1.106,21 retidos) — o dinheiro do proprietário ficaria preso até alguém liberar à mão. Corrigido, com teste que cobre os dois sentidos (encerrar libera; `NEGOTIATED` não libera) e verificação de que o teste falha sem a correção. Republicado e revalidado: caso resolvido → `delinquency_held_cents=0` e motivo limpo.
+
+Em produção a política está **desligada** (padrão): nenhum repasse é retido até a imobiliária ligar a configuração.
