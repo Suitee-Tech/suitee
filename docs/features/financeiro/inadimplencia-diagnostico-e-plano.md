@@ -621,3 +621,61 @@ Duas correções da mesma rodada também foram verificadas no beta, pela API:
 - **Criação manual validada (G27)**: caso com cobrança inexistente responde `400 dados do caso de cobrança inválidos: cobrança inexistente para este tenant (1 informadas, 0 encontradas)`; com dívida divergente responde `400 ... dívida declarada (9999.00) difere da soma das cobranças (429.62)`. Antes, os dois casos criavam um caso com dívida inventada.
 
 Os dados de validação **ficaram no beta de propósito** (cobranças `4ce1fa32`/`93ca7f7b` e caso `d7860d4c`, tenant da conta de demonstração), para inspeção na tela `/inadimplencia`. Nenhum dado de produção foi tocado.
+
+---
+
+## 14. Execução — Fase 2
+
+Implementada e validada no beta (release `43a0758c`). As decisões de produto que estavam abertas em §11 foram tomadas com os defaults abaixo, todos reversíveis por configuração ou por ação explícita do operador.
+
+### 14.1 Decisões tomadas (e por quê)
+
+| Questão de §11 | Decisão | Motivo |
+|---|---|---|
+| Desconto máximo / alçada | Reusa o gate M11: acima de `FINANCIAL_ADJUSTMENT_APPROVAL_THRESHOLD_BRL` (R$ 5.000) exige `finance:approve_adjustment` | Já existia, é a mesma família de risco e falha fechado; criar um segundo limiar só para acordo duplicaria a política |
+| Judicial improcedente/arquivado | Caso volta para `ACTIVE` (cobrança e régua retomam) | Devolver a dívida ao radar é o padrão conservador; escrever como perda exige decisão explícita e não foi automatizado |
+| Encargos durante o judicial | Continuam correndo | Congelar depende de tese jurídica caso a caso; o comportamento atual é o que já valia |
+| Quebra de acordo | Parcelas em aberto saem e a dívida volta em UMA cobrança (`original − desconto − pago`); `restore_discount` é **opt-in** | Restabelecer o valor cheio é prática comum, mas criar dívida é decisão do operador, não efeito de um clique |
+| Repasse/comissão | **Não** passam a reter por inadimplência | Tem efeito externo (dinheiro de proprietário e corretor). Fica registrado como pendência de produto em §11, não como default silencioso |
+| Seguradora real | Não integrada: a indenização é registrada pelo operador (valor + referência) | Integração externa é decisão de fornecedor; o fluxo financeiro (baixa, crédito, caução) está fechado e testado sem ela |
+| Inadimplência por plano | Continua disponível em todos os planos | Não houve pedido de gate por plano |
+
+### 14.2 O que entrou
+
+| Item | Entrega |
+|---|---|
+| 2.2 Acordo (G2) | Tabela `financial.collection_agreements` (RLS + índice único de um acordo vigente por caso), domínio com ACTIVE → FULFILLED/BROKEN/CANCELLED, parcelas materializadas como cobranças reais, cancelamento das originais, alçada de desconto, quebra com restabelecimento da dívida, cumprimento automático quando as parcelas fecham |
+| 2.3 Garantia (G1, G25) | Baixa por indenização (mais antiga primeiro), crédito do excedente persistido no caso, resolução automática quando zera, dedução de caução registrada para o acerto da rescisão, recusa/cancelamento devolvendo o caso à cobrança |
+| 2.4 Judicial (G3, G12) | Retomadas na máquina de estados (JUDICIAL → ACTIVE/NEGOTIATED, GUARANTEE_ACTIVATED → ACTIVE, NEGOTIATED → ACTIVE), desfecho com efeito por status, custas lançadas como despesa do contrato |
+| 2.5 Eventos | `collection.agreement_created|broken|cancelled|fulfilled`, `collection.guarantee_settled` e `collection.judicial_closed` em `pkg/events/contracts`, publicados com `PublishReliable` (outbox) e consumidos pelo `toca-deal` (trilha do contrato) |
+| 2.6 Estorno (G30) | `POST /charges/:id/reverse` exposto (o serviço existia sem rota), com a cobrança saindo do caso e evento auditado. Repasse/comissão **não** são estornados automaticamente — pendência de produto (§11) |
+| 2.7 Portal | Cobrança vencida mostra valor original, multa, juros, desconto e total, com os dias de atraso; a rota interna do financeiro passa a devolver `days_overdue` (era só método do domínio e o portal recalculava por conta própria) |
+
+**Fora do escopo (registrado como pendência):** `payment_url`/PIX real no portal (nenhum backend escreve o campo — depende de provedor e decisão), retenção de repasse/comissão por inadimplência, adapter de seguradora, permissões dedicadas `collections:*` (Fase 3) e política de inadimplência por tenant (Fase 3).
+
+### 14.3 Bugs encontrados durante a implementação e a validação
+
+Cada um com teste que falha no código anterior:
+
+1. **`ACCEPTED` era estado terminal da garantia** — "seguradora aceitou → seguradora pagou" respondia `acionamento terminal ACCEPTED não pode transicionar para PAID`. O aceite é meio do caminho; o teste que fixava o comportamento antigo foi atualizado.
+2. **Acordo órfão em transição inválida** — o `POST /agreement` gravava acordo e parcelas antes de validar a transição do caso: um 409 deixava acordo vigente e cobranças novas num caso não negociado. Agora valida antes e, se a atualização falhar depois, compensa (cancela parcelas e encerra o acordo).
+3. **Parcelas sobreviviam ao acordo encerrado** — quebra/cancelamento deixavam as parcelas abertas cobrando em paralelo (um acordo cancelado de 3× R$ 600 conviveu com um novo de R$ 1.800). Agora saem em aberto, as pagas viram histórico e a dívida volta em uma cobrança.
+4. **Ordem do encerramento causava 409 e encerramento indevido** — cancelar parcela dispara a reconciliação do caso; com as parcelas ainda no caso, cancelar todas resolvia o caso como `RESOLVED` no meio da quebra e a atualização seguinte batia no CAS. A dívida restabelecida passa a entrar no caso **antes** do cancelamento.
+5. **Crédito do excedente não era persistido** — a baixa relê o caso no fim e a releitura descartava o crédito ainda não gravado: a resposta dizia "crédito de R$ 200" e o caso era salvo sem ele. O fake de repositório dos testes passou a devolver cópia (como o Postgres) e a asserção confere o que ficou gravado — o teste falha no código anterior.
+6. **`PUT /collections/:id` inventava estados** — aceitava `GUARANTEE_ACTIVATED` sem acionamento e `JUDICIAL` sem processo (foi assim que o beta ficou com um caso em garantia sem garantia). Agora responde 409 apontando o endpoint correto.
+7. **Parcelas do acordo nasciam sem vínculo econômico** — sem `owner_id`/`property_id`/tipo da cobrança original, o pagamento não geraria repasse ao proprietário: o dinheiro entraria e não seria distribuído.
+
+### 14.4 Validação no beta (release `43a0758c`)
+
+Fluxos executados pela API, como um operador faria, com os números medidos:
+
+| Fluxo | Resultado |
+|---|---|
+| Acordo (G2) | Caso de R$ 5.644,14 → acordo de **R$ 5.000** (desconto R$ 644,14) + entrada de R$ 500 + 3 parcelas: **4 cobranças criadas**, 2 originais canceladas, caso em `NEGOTIATED` com dívida R$ 5.000 |
+| Quebra do acordo | Acordo `BROKEN`, caso volta a `ACTIVE` com **uma** cobrança de "Dívida restabelecida" de R$ 5.000 e todas as parcelas canceladas |
+| Baixa por garantia (G1) | Indenização de R$ 5.200 sobre dívida de R$ 5.000: **aplicado R$ 5.000**, **crédito de R$ 200 persistido** (`credit_balance`), caso `RESOLVED` |
+| Caução (G25) | Indenização de R$ 1.300 sobre dívida de R$ 1.229,12: aplicado R$ 1.229,12, **crédito R$ 70,88**, cobrança "Dedução caução — caso 6269c7b3" de R$ 1.229,12 criada e **PAID** (o acerto da rescisão passa a descontar o que foi usado) |
+| Judicial (G3, G12) | Processo CNJ `1234567-89.2026.8.26.0100` registrado → desfecho `SENTENCA_IMPROCEDENTE` com 2 custas (R$ 420,50 + R$ 900,00): caso volta a `ACTIVE` com a dívida, desfecho e data gravados, e as **duas despesas lançadas** em `financial.transactions` com categoria `custas_judiciais` |
+| G5 (dívida recorrente) | Cada cobrança nova após caso resolvido abriu um **caso novo** — a dívida recorrente deixou de ficar invisível |
+
+Os dados de validação ficam no beta de propósito (tenant da conta de demonstração), incluindo o caso `97b0f5ed` (judicial, hoje `ACTIVE` com desfecho registrado) e `6269c7b3` (resolvido por caução), para inspeção em `/inadimplencia`.
