@@ -741,31 +741,33 @@ func SetupRouter(
 
 	collections := securedFast.Group("/collections")
 	{
-		collections.POST("", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.Create)
-		collections.GET("", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.List)
-		collections.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetByID)
-		collections.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.Update)
-		collections.POST("/:id/actions", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.AddAction)
-		collections.POST("/:id/judicial", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.SetJudicial)
-		collections.GET("/:id/judicial", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetJudicial)
-		collections.POST("/:id/guarantee", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.ActivateGuarantee)
-		collections.GET("/:id/guarantee", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetGuarantee)
-		collections.PUT("/:id/guarantee/status", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.UpdateGuaranteeStatus)
+		collections.POST("", auth.RequireAnyPermission(permissionProvider, "collections:write", "charges:write"), collectionHandler.Create)
+		// Inadimplência: permissão dedicada OU a de cobrança (implantação aditiva —
+		// ninguém perde acesso no deploy e a imobiliária ganha granularidade).
+		collections.GET("", auth.RequireAnyPermission(permissionProvider, "collections:read", "charges:read"), collectionHandler.List)
+		collections.GET("/:id", auth.RequireAnyPermission(permissionProvider, "collections:read", "charges:read"), collectionHandler.GetByID)
+		collections.PUT("/:id", auth.RequireAnyPermission(permissionProvider, "collections:write", "charges:write"), collectionHandler.Update)
+		collections.POST("/:id/actions", auth.RequireAnyPermission(permissionProvider, "collections:write", "charges:write"), collectionHandler.AddAction)
+		collections.POST("/:id/judicial", auth.RequireAnyPermission(permissionProvider, "collections:judicial", "charges:write"), collectionHandler.SetJudicial)
+		collections.GET("/:id/judicial", auth.RequireAnyPermission(permissionProvider, "collections:read", "charges:read"), collectionHandler.GetJudicial)
+		collections.POST("/:id/guarantee", auth.RequireAnyPermission(permissionProvider, "collections:guarantee", "charges:write"), collectionHandler.ActivateGuarantee)
+		collections.GET("/:id/guarantee", auth.RequireAnyPermission(permissionProvider, "collections:read", "charges:read"), collectionHandler.GetGuarantee)
+		collections.PUT("/:id/guarantee/status", auth.RequireAnyPermission(permissionProvider, "collections:guarantee", "charges:write"), collectionHandler.UpdateGuaranteeStatus)
 		// Fase 2 do plano de inadimplência: acordo como entidade (as parcelas
 		// viram cobranças), desfecho judicial com custas e retomada da cobrança.
-		collections.POST("/:id/agreement", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.CreateAgreement)
-		collections.GET("/:id/agreement", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetAgreement)
-		collections.POST("/:id/agreement/break", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.BreakAgreement)
-		collections.POST("/:id/agreement/cancel", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.CancelAgreement)
-		collections.POST("/:id/judicial/outcome", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.RegisterJudicialOutcome)
+		collections.POST("/:id/agreement", auth.RequireAnyPermission(permissionProvider, "collections:negotiate", "charges:write"), collectionHandler.CreateAgreement)
+		collections.GET("/:id/agreement", auth.RequireAnyPermission(permissionProvider, "collections:read", "charges:read"), collectionHandler.GetAgreement)
+		collections.POST("/:id/agreement/break", auth.RequireAnyPermission(permissionProvider, "collections:negotiate", "charges:write"), collectionHandler.BreakAgreement)
+		collections.POST("/:id/agreement/cancel", auth.RequireAnyPermission(permissionProvider, "collections:negotiate", "charges:write"), collectionHandler.CancelAgreement)
+		collections.POST("/:id/judicial/outcome", auth.RequireAnyPermission(permissionProvider, "collections:judicial", "charges:write"), collectionHandler.RegisterJudicialOutcome)
 	}
 
 	delinquency := secured.Group("/delinquency")
 	{
-		delinquency.GET("/dashboard", auth.RequirePermission(permissionProvider, "charges:read"), delinquencyHandler.GetDashboard)
-		delinquency.GET("/aging", auth.RequirePermission(permissionProvider, "charges:read"), delinquencyHandler.GetAgingReport)
-		delinquency.GET("/stats", auth.RequirePermission(permissionProvider, "charges:read"), delinquencyHandler.GetStats)
-		delinquency.POST("/process", auth.RequirePermission(permissionProvider, "charges:write"), delinquencyHandler.ProcessManual)
+		delinquency.GET("/dashboard", auth.RequireAnyPermission(permissionProvider, "collections:read", "charges:read"), delinquencyHandler.GetDashboard)
+		delinquency.GET("/aging", auth.RequireAnyPermission(permissionProvider, "collections:read", "charges:read"), delinquencyHandler.GetAgingReport)
+		delinquency.GET("/stats", auth.RequireAnyPermission(permissionProvider, "collections:read", "charges:read"), delinquencyHandler.GetStats)
+		delinquency.POST("/process", auth.RequireAnyPermission(permissionProvider, "delinquency:run", "charges:write"), delinquencyHandler.ProcessManual)
 	}
 
 	fiscal := secured.Group("/fiscal")
