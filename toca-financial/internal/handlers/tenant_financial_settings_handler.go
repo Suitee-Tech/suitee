@@ -37,6 +37,9 @@ type UpdateTenantFinancialSettingsRequest struct {
 	DefaultISSPct          *float64 `json:"default_iss_pct"`
 	AdminFeePct            *float64 `json:"admin_fee_pct"`
 	DefaultLeaseTermMonths *int     `json:"default_lease_term_months"`
+	// Política de inadimplência (opcional; ausente = mantém o que está gravado).
+	DelinquencyAutoCaseAfterDays *int  `json:"delinquency_auto_case_after_days"`
+	HoldTransfersOnDelinquency   *bool `json:"hold_transfers_on_delinquency"`
 }
 
 // Get godoc
@@ -126,6 +129,12 @@ func (h *TenantFinancialSettingsHandler) Update(c *gin.Context) {
 	}
 	if req.AdminFeePct != nil {
 		current.AdminFeePct = *req.AdminFeePct
+	}
+	if req.DelinquencyAutoCaseAfterDays != nil {
+		current.DelinquencyAutoCaseAfterDays = *req.DelinquencyAutoCaseAfterDays
+	}
+	if req.HoldTransfersOnDelinquency != nil {
+		current.HoldTransfersOnDelinquency = *req.HoldTransfersOnDelinquency
 	}
 	if req.DefaultLeaseTermMonths != nil {
 		current.DefaultLeaseTermMonths = *req.DefaultLeaseTermMonths

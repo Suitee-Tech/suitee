@@ -76,9 +76,28 @@ type Settings struct {
 	AdminFeePct float64 `json:"admin_fee_pct"`
 	// DefaultLeaseTermMonths é o prazo padrão (meses) sugerido para novos
 	// contratos de locação. Consumido pelo plano pré-contrato da esteira.
-	DefaultLeaseTermMonths int       `json:"default_lease_term_months"`
-	UpdatedBy              string    `json:"updated_by,omitempty"`
-	UpdatedAt              time.Time `json:"updated_at"`
+	DefaultLeaseTermMonths int `json:"default_lease_term_months"`
+	// DelinquencyAutoCaseAfterDays é o limiar (em dias de atraso) para o motor
+	// abrir o caso de cobrança automaticamente. 0 = usa o padrão da plataforma
+	// (`DefaultDelinquencyConfig.AutoCreateCollectionAfterDays`, hoje 5).
+	//
+	// Era constante de código: imobiliária que cobra com 3 dias ou que só quer o
+	// caso depois de 10 não tinha como ajustar, e a tela repetia o número 5
+	// (espelhado no frontend, sujeito a mentir se o default mudasse).
+	DelinquencyAutoCaseAfterDays int `json:"delinquency_auto_case_after_days"`
+	// HoldTransfersOnDelinquency é a política de retenção de repasse por
+	// inadimplência. DESLIGADO por padrão e **ainda não consumido por nenhum
+	// gate**: o repasse nasce do pagamento da cobrança (sem pagamento não há
+	// repasse), então reter por inadimplência exige decidir o que fazer quando o
+	// caso é resolvido e como liberar o valor retido — decisão de produto
+	// registrada em docs/features/financeiro/inadimplencia-diagnostico-e-plano.md.
+	//
+	// O campo existe para a política poder ser configurada e auditada, mas o
+	// comentário é explícito de propósito: campo que promete efeito sem ter gate
+	// é pior que campo ausente.
+	HoldTransfersOnDelinquency bool      `json:"hold_transfers_on_delinquency"`
+	UpdatedBy                  string    `json:"updated_by,omitempty"`
+	UpdatedAt                  time.Time `json:"updated_at"`
 }
 
 // New builds a Settings instance populated com os defaults globais. Used
@@ -131,6 +150,11 @@ func (s *Settings) Validate() error {
 	}
 	if s.DefaultCommissionPctSale < 0 || s.DefaultCommissionPctSale > 100 {
 		return errors.New("default_commission_pct_sale must be between 0 and 100")
+	}
+	// Limiar de abertura de caso: 0 = padrão da plataforma; acima de 365 dias não
+	// é política de cobrança, é dado errado.
+	if s.DelinquencyAutoCaseAfterDays < 0 || s.DelinquencyAutoCaseAfterDays > 365 {
+		return errors.New("delinquency_auto_case_after_days must be between 0 and 365")
 	}
 	if s.AdminFeePct < 0 || s.AdminFeePct > 100 {
 		return errors.New("admin_fee_pct must be between 0 and 100")

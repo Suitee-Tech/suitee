@@ -30,6 +30,10 @@ var ErrInvalidGuarantee = errors.New("dados do acionamento de garantia inválido
 // traduz em 409.
 var ErrStatusRequiresDomainData = errors.New("status exige dados do fluxo correspondente")
 
+// ErrChargeAlreadyInCase — a cobrança informada já pertence a um caso aberto.
+// O handler traduz em 409 com o id do caso.
+var ErrChargeAlreadyInCase = errors.New("cobrança já está em um caso de cobrança aberto")
+
 // ErrInvalidCollectionInput — a criação manual do caso recebeu cobranças que
 // não existem, não são do tenant, não estão vencidas, já estão fechadas ou cuja
 // soma não bate com a dívida declarada. O handler trata como 400.
@@ -122,6 +126,15 @@ func (s *CollectionService) validateCreate(ctx context.Context, tenantID string,
 	agora := time.Now()
 	var somaCents int64
 	for _, c := range charges {
+		// Cobrança que já está num caso ABERTO não pode abrir outro: sem esta
+		// guarda, a abertura manual (botão na tela) criaria um caso paralelo para
+		// a mesma dívida e o motor passaria a atualizar os dois.
+		if caso, err := s.repo.FindByChargeID(ctx, tenantID, c.ID); err == nil && caso != nil && caso.Status != collection.StatusResolved {
+			// Id completo do caso na mensagem: é o que o operador usa para abrir o
+			// caso existente (a versão curta serve para caber na tela, não aqui).
+			return fmt.Errorf("%w: cobrança %s já está no caso %s (%s)",
+				ErrChargeAlreadyInCase, c.ID, caso.ID, caso.Status)
+		}
 		if c == nil {
 			return fmt.Errorf("%w: cobrança inexistente para este tenant", ErrInvalidCollectionInput)
 		}

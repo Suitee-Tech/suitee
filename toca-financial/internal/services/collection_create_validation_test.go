@@ -159,3 +159,45 @@ func TestCollectionCreateSemChargeRepoNaoValida(t *testing.T) {
 		t.Fatalf("sem chargeRepo a criação não deveria validar: %v", err)
 	}
 }
+
+// Abrir caso manual para cobrança que já está num caso aberto duplicaria a
+// dívida: o motor passaria a atualizar dois casos para a mesma cobrança.
+func TestCollectionCreateRejeitaCobrancaJaEmCasoAberto(t *testing.T) {
+	c := cobrancaVencida(t, "ch-1", 10, charge.StatusOverdue)
+	existente := &collection.Collection{
+		ID: "coll-existente", TenantID: "t-1", Status: collection.StatusActive,
+		ChargeIDs: []string{c.ID},
+	}
+	repo := &casoRepoMemoria{stubCollectionRepo: &stubCollectionRepo{
+		byCharge: map[string]*collection.Collection{c.ID: existente},
+	}, caso: existente}
+	svc := NewCollectionService(repo).
+		WithChargeRepository(&chargeRepoPorIDs{porTenant: map[string][]*charge.Charge{"t-1": {c}}})
+
+	_, err := svc.Create(context.Background(), "c-1", "d-1", "Devedor", "t-1", c.TotalAmount.Float(), 10, []string{c.ID})
+
+	if !errors.Is(err, ErrChargeAlreadyInCase) {
+		t.Fatalf("erro = %v, esperado ErrChargeAlreadyInCase", err)
+	}
+	if !strings.Contains(err.Error(), "coll-existente") {
+		t.Fatalf("a mensagem deve dizer em qual caso a cobrança está: %v", err)
+	}
+}
+
+// Caso RESOLVIDO não bloqueia: a dívida recorrente precisa poder virar caso novo.
+func TestCollectionCreateAceitaCobrancaDeCasoResolvido(t *testing.T) {
+	c := cobrancaVencida(t, "ch-1", 10, charge.StatusOverdue)
+	resolvido := &collection.Collection{
+		ID: "coll-antigo", TenantID: "t-1", Status: collection.StatusResolved,
+		ChargeIDs: []string{c.ID},
+	}
+	repo := &casoRepoMemoria{stubCollectionRepo: &stubCollectionRepo{
+		byCharge: map[string]*collection.Collection{c.ID: resolvido},
+	}, caso: resolvido}
+	svc := NewCollectionService(repo).
+		WithChargeRepository(&chargeRepoPorIDs{porTenant: map[string][]*charge.Charge{"t-1": {c}}})
+
+	if _, err := svc.Create(context.Background(), "c-1", "d-1", "Devedor", "t-1", c.TotalAmount.Float(), 10, []string{c.ID}); err != nil {
+		t.Fatalf("caso resolvido não pode bloquear novo caso: %v", err)
+	}
+}
