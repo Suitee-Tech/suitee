@@ -48,6 +48,9 @@ type DelinquencyService struct {
 	// (Fase 2). Injetado como função para não acoplar o motor ao serviço de
 	// cobrança — o motor só precisa avisar "este caso mudou".
 	agreementFulfiller func(ctx context.Context, tenantID, collectionID string)
+	// transferHoldReleaser libera a retenção de repasse por inadimplência quando o
+	// caso é resolvido pela quitação das cobranças (mesmo padrão do fulfiller).
+	transferHoldReleaser func(ctx context.Context, tenantID, contractID string)
 	// limiarCache guarda o limiar efetivo de abertura de caso por tenant dentro
 	// de uma janela curta: o tick percorre muitas cobranças do mesmo tenant e não
 	// faz sentido reler a configuração a cada uma.
@@ -84,6 +87,13 @@ type contractRateLookup interface {
 // cumprido. Encadeável e opcional.
 func (s *DelinquencyService) WithAgreementFulfiller(fn func(ctx context.Context, tenantID, collectionID string)) *DelinquencyService {
 	s.agreementFulfiller = fn
+	return s
+}
+
+// WithTransferHoldReleaser injeta quem libera a retenção de repasse do contrato
+// quando o caso deixa de estar aberto.
+func (s *DelinquencyService) WithTransferHoldReleaser(fn func(ctx context.Context, tenantID, contractID string)) *DelinquencyService {
+	s.transferHoldReleaser = fn
 	return s
 }
 
@@ -1137,6 +1147,13 @@ func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, tenantID,
 
 	if err := updateCollectionIfCurrent(ctx, s.collectionRepo, coll, expectedUpdatedAt); err != nil {
 		return err
+	}
+
+	// Caso resolvido (todas as cobranças fechadas): libera a retenção dos repasses
+	// do contrato, se houver — o dinheiro do proprietário não pode continuar preso
+	// depois que a dívida que motivou a retenção acabou.
+	if coll.Status == collection.StatusResolved && s.transferHoldReleaser != nil {
+		s.transferHoldReleaser(ctx, tenantID, coll.ContractID)
 	}
 
 	// Acordo cumprido: quando todas as parcelas fecham, o acordo vira FULFILLED.

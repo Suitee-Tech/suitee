@@ -20,10 +20,14 @@ import (
 )
 
 type TransferService struct {
-	repo           transfer.RepositoryInterface
-	eventBus       events.EventBus
-	journalService *JournalService
-	db             *database.PostgresDB
+	// delinquencyPolicy e openCaseDebt alimentam a retenção por inadimplência
+	// (política opcional da imobiliária; sem elas a retenção não existe).
+	delinquencyPolicy func(ctx context.Context, tenantID string) DelinquencyPolicy
+	openCaseDebt      func(ctx context.Context, tenantID, contractID string) (float64, string)
+	repo              transfer.RepositoryInterface
+	eventBus          events.EventBus
+	journalService    *JournalService
+	db                *database.PostgresDB
 }
 
 var (
@@ -629,6 +633,9 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 		}
 		return nil, false, err
 	}
+	// Política de inadimplência (opcional): se o contrato tem dívida em aberto
+	// material em relação a este repasse, ele nasce retido.
+	s.applyDelinquencyHold(ctx, t)
 	return t, true, nil
 }
 
@@ -948,6 +955,9 @@ func (s *TransferService) CreateIdempotent(ctx context.Context, contractID, owne
 		}
 		return nil, err
 	}
+	// Mesma política do repasse nascido de cobrança paga: vale para qualquer
+	// caminho de criação (manual, recibo avulso, venda).
+	s.applyDelinquencyHold(ctx, t)
 	return t, nil
 }
 
@@ -1141,6 +1151,12 @@ func (s *TransferService) Approve(ctx context.Context, tenantID, id, actor, acto
 	if t.Status == transfer.StatusApproved || t.Status == transfer.StatusProcessed {
 		return nil
 	}
+	// Retenção por inadimplência: o repasse não anda enquanto o contrato tiver
+	// caso de cobrança aberto que justifique a retenção (ou até alguém com alçada
+	// liberar). A checagem fica ANTES de qualquer escrita.
+	if t.IsHeldForDelinquency() {
+		return fmt.Errorf("%w: %s", transfer.ErrTransferHeldByDelinquency, t.DelinquencyHoldReason)
+	}
 	expectedVersion := t.UpdatedAt
 	if err := t.Approve(actor, actorLabel); err != nil {
 		return err
@@ -1192,6 +1208,13 @@ func (s *TransferService) ProcessWithEvidence(ctx context.Context, tenantID, id,
 		}
 		if t == nil {
 			return fmt.Errorf("transfer not found")
+		}
+		// Retenção por inadimplência bloqueia o pagamento: enquanto o caso de
+		// cobrança do contrato estiver aberto (e a retenção ativa), o dinheiro do
+		// proprietário fica retido. Liberar é explícito — automático quando o caso
+		// é resolvido, ou por quem tem alçada de repasse.
+		if t.IsHeldForDelinquency() {
+			return fmt.Errorf("%w: %s", transfer.ErrTransferHeldByDelinquency, t.DelinquencyHoldReason)
 		}
 		// A repetição após commit valida o lançamento canônico e retorna sucesso
 		// sem novo histórico, audit ou evento. Registros PROCESSED anteriores ao
@@ -1514,4 +1537,165 @@ func (s *TransferService) ListByOwnerLeadIDs(ctx context.Context, tenantID strin
 
 func (s *TransferService) Search(ctx context.Context, tenantID string, filter transfer.SearchFilter) ([]*transfer.OwnerTransfer, int64, error) {
 	return s.repo.Search(ctx, tenantID, filter)
+}
+
+// ── Retenção de repasse por inadimplência ──────────────────────────────────
+
+// DelinquencyPolicy é a política da imobiliária para reter repasse quando o
+// contrato tem dívida em aberto na inadimplência.
+type DelinquencyPolicy struct {
+	Enabled bool
+	// MinSharePct é a materialidade mínima da dívida em relação ao repasse para
+	// a retenção acontecer, em %. 100 (padrão) = só retém quando a dívida em
+	// aberto cobre o repasse inteiro.
+	MinSharePct int
+}
+
+// WithDelinquencyPolicy injeta a leitura da política por tenant. Sem ela a
+// retenção não existe (comportamento legado: repasse segue o fluxo normal).
+func (s *TransferService) WithDelinquencyPolicy(fn func(ctx context.Context, tenantID string) DelinquencyPolicy) *TransferService {
+	s.delinquencyPolicy = fn
+	return s
+}
+
+// WithOpenCaseDebt injeta a consulta de dívida aberta do contrato na
+// inadimplência: devolve o valor em reais e o id do caso que a sustenta.
+func (s *TransferService) WithOpenCaseDebt(fn func(ctx context.Context, tenantID, contractID string) (float64, string)) *TransferService {
+	s.openCaseDebt = fn
+	return s
+}
+
+// applyDelinquencyHold retém o repasse quando a política do tenant está ligada e a
+// dívida em aberto do contrato é material em relação ao valor do repasse.
+//
+// Regra de materialidade (a resposta para "reter R$ 3.000 por R$ 200"):
+// a retenção só acontece quando `dívida >= MinSharePct% do repasse`. Com o padrão
+// de 100%, reter exige que a dívida cubra o repasse inteiro — dívida pequena não
+// trava o dinheiro do proprietário. A imobiliária que quiser ser mais conservadora
+// baixa a materialidade na configuração, ciente de que aí um repasse grande pode
+// ficar retido por uma dívida menor.
+//
+// Best-effort: falha ao ler a política ou a dívida NÃO retém (o repasse segue o
+// fluxo normal). Retenção é proteção, não punição — e um erro de leitura não pode
+// travar dinheiro de terceiro sem decisão.
+func (s *TransferService) applyDelinquencyHold(ctx context.Context, t *transfer.OwnerTransfer) {
+	if t == nil || s.delinquencyPolicy == nil || s.openCaseDebt == nil {
+		return
+	}
+	if t.Status == transfer.StatusProcessed || t.Status == transfer.StatusCancelled {
+		return
+	}
+	policy, err := func() (p DelinquencyPolicy, err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("delinquency policy panic: %v", r)
+			}
+		}()
+		return s.delinquencyPolicy(ctx, t.TenantID), nil
+	}()
+	if err != nil || !policy.Enabled {
+		return
+	}
+
+	debt, caseID := s.openCaseDebt(ctx, t.TenantID, t.ContractID)
+	if debt <= 0 {
+		return
+	}
+	share := policy.MinSharePct
+	if share <= 0 {
+		share = 100
+	}
+	payable := t.NetAmount
+	if t.OwnerBalance != nil && t.OwnerBalance.TotalCents > 0 {
+		payable = float64(t.OwnerBalance.TotalCents) / 100
+	}
+	if payable <= 0 || debt < payable*float64(share)/100 {
+		return
+	}
+
+	reason := fmt.Sprintf("retenção por inadimplência: dívida de R$ %.2f em aberto no contrato (caso %s)", debt, shortID(caseID))
+	if err := t.HoldForDelinquency(int64(math.Round(payable*100)), caseID, reason, time.Now()); err != nil {
+		return
+	}
+	if err := s.repo.Update(ctx, t); err != nil {
+		log.Printf("[TransferService] failed to persist delinquency hold on transfer %s: %v", t.ID, err)
+		return
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "transfer.held_delinquency",
+		EntityType: "OwnerTransfer",
+		EntityID:   t.ID,
+		After: map[string]any{
+			"held_cents": t.DelinquencyHeldCents,
+			"debt":       debt,
+			"case_id":    caseID,
+			"reason":     reason,
+		},
+		Metadata: map[string]any{"path": "applyDelinquencyHold", "tenant_id": t.TenantID, "contract_id": t.ContractID},
+	})
+}
+
+// ReleaseDelinquencyHold libera a retenção de um repasse (caso resolvido ou
+// decisão de quem tem alçada de repasse).
+func (s *TransferService) ReleaseDelinquencyHold(ctx context.Context, tenantID, id, reason, actor string) (*transfer.OwnerTransfer, error) {
+	t, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, fmt.Errorf("transfer not found")
+	}
+	if !t.ReleaseDelinquencyHold(time.Now()) {
+		return t, nil // sem retenção ativa: idempotente
+	}
+	if err := s.repo.Update(ctx, t); err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "transfer.delinquency_hold_released",
+		EntityType: "OwnerTransfer",
+		EntityID:   t.ID,
+		After:      map[string]any{"released_cents": t.NetAmount, "reason": reason},
+		Metadata:   map[string]any{"path": "ReleaseDelinquencyHold", "tenant_id": tenantID, "actor": actor},
+	})
+	return t, nil
+}
+
+// ReleaseHoldsForContract libera as retenções dos repasses de um contrato.
+//
+// É o caminho automático: quando o caso de cobrança do contrato deixa de estar
+// aberto, a razão da retenção desapareceu. Liberar aqui NÃO paga nada — o
+// pagamento continua exigindo aprovação (`finance:approve_transfer`), então não há
+// dinheiro andando sozinho: o que se desfaz é o bloqueio, para o repasse não ficar
+// preso por esquecimento.
+func (s *TransferService) ReleaseHoldsForContract(ctx context.Context, tenantID, contractID, reason string) (int, error) {
+	if s.repo == nil || contractID == "" {
+		return 0, nil
+	}
+	lista, _, err := s.repo.List(ctx, tenantID, contractID, "", "", "", 200, 0)
+	if err != nil {
+		return 0, err
+	}
+	liberados := 0
+	for _, t := range lista {
+		if t == nil || !t.IsHeldForDelinquency() {
+			continue
+		}
+		if !t.ReleaseDelinquencyHold(time.Now()) {
+			continue
+		}
+		if err := s.repo.Update(ctx, t); err != nil {
+			log.Printf("[TransferService] failed to release delinquency hold on transfer %s: %v", t.ID, err)
+			continue
+		}
+		liberados++
+		audit.Record(ctx, audit.Entry{
+			Action:     "transfer.delinquency_hold_released",
+			EntityType: "OwnerTransfer",
+			EntityID:   t.ID,
+			After:      map[string]any{"reason": reason, "trigger": "case_closed"},
+			Metadata:   map[string]any{"path": "ReleaseHoldsForContract", "tenant_id": tenantID, "contract_id": contractID},
+		})
+	}
+	return liberados, nil
 }
