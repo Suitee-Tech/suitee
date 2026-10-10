@@ -134,9 +134,16 @@ func (s *CollectionService) SettleGuarantee(
 	}
 
 	// 3. Excedente: crédito do caso (dinheiro entrou e tem destino declarado).
+	//
+	// O valor é guardado em variável local porque o caso é RELIDO mais abaixo
+	// (para pegar a versão que a reconciliação dos pagamentos acabou de gravar), e
+	// a releitura descarta o que ainda não foi persistido. Era o que acontecia: a
+	// baixa informava "crédito de R$ 200" e o caso era gravado sem ele — dinheiro
+	// recebido a maior que desaparecia do registro. A validação no beta pegou.
+	credito := 0.0
 	if restante > 0 {
-		caso.CreditBalance = round2(caso.CreditBalance + restante)
-		resultado.CreditAmount = round2(restante)
+		credito = round2(restante)
+		resultado.CreditAmount = credito
 	}
 
 	// 4. Caução: registra a dedução no contrato, que é o que o acerto da
@@ -150,16 +157,20 @@ func (s *CollectionService) SettleGuarantee(
 		}
 	}
 
-	// 5. Saldo remanescente e estado final.
+	// 5. Saldo remanescente e estado final (leitura fresca, com o crédito
+	// reaplicado — ver comentário do passo 3).
 	caso, err = s.GetByID(ctx, tenantID, collectionID)
 	if err != nil {
 		return nil, nil, err
+	}
+	if credito > 0 {
+		caso.CreditBalance = round2(caso.CreditBalance + credito)
 	}
 	if saldo, err := s.recalcularDividaDoCaso(ctx, caso); err == nil {
 		caso.TotalDebt = saldo
 		resultado.RemainingCaseBalance = round2(saldo)
 	}
-	if caso.CreditBalance > 0 || resultado.RemainingCaseBalance != caso.TotalDebt {
+	{
 		caso.Actions = append(caso.Actions, collection.Action{
 			Date: time.Now(),
 			Type: "guarantee_settled",
