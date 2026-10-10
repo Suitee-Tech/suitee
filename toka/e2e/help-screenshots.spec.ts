@@ -98,6 +98,79 @@ const charge = (n: number, overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+// Casos de inadimplência com a forma REAL do contrato: status do domínio,
+// `actions[]` (timeline), `guarantee` (modalidade/valor/protocolo) e `judicial`
+// (número CNJ, vara, advogado, valor da causa e audiência).
+const delinquencyCollections = [
+  {
+    id: 'col-1',
+    tenant_id: 'mci-company-id',
+    contract_id: 'ctr-2',
+    debtor_id: 'lead-3',
+    debtor_name: 'Gabriela Prado',
+    total_debt: 3800,
+    days_overdue: 18,
+    charge_ids: ['charge-3'],
+    status: 'ACTIVE',
+    notes: 'Contato telefônico sem retorno em 02/10.',
+    actions: [
+      { date: '2026-10-01T13:00:00Z', type: 'Ligação Telefônica', description: 'Sem resposta; recado na caixa postal.', user_id: 'member-1' },
+      { date: '2026-09-28T11:30:00Z', type: 'E-mail', description: 'Cobrança amigável enviada com boleto atualizado.', user_id: 'member-1' },
+    ],
+    created_at: now,
+    updated_at: now,
+  },
+  {
+    id: 'col-2',
+    tenant_id: 'mci-company-id',
+    contract_id: 'ctr-4',
+    debtor_id: 'lead-4',
+    debtor_name: 'Diego Santos',
+    total_debt: 7200,
+    days_overdue: 47,
+    charge_ids: ['charge-4'],
+    status: 'GUARANTEE_ACTIVATED',
+    guarantee: {
+      type: 'SEGURO_FIANCA',
+      amount: 7200,
+      reason: 'Quatro parcelas de aluguel em atraso.',
+      status: 'REQUESTED',
+      insurer_name: 'Porto Seguro',
+      insurer_protocol: 'PS-2026-0098123',
+      requested_at: '2026-09-30T12:00:00Z',
+      updated_at: now,
+    },
+    actions: [{ date: '2026-09-30T12:00:00Z', type: 'Notificação Extrajudicial', description: 'Acionamento da garantia protocolado.', user_id: 'member-1' }],
+    created_at: now,
+    updated_at: now,
+  },
+  {
+    id: 'col-3',
+    tenant_id: 'mci-company-id',
+    contract_id: 'ctr-5',
+    debtor_id: 'lead-5',
+    debtor_name: 'Eliane Costa',
+    total_debt: 12900,
+    days_overdue: 96,
+    charge_ids: ['charge-1'],
+    status: 'JUDICIAL',
+    judicial: {
+      case_number: '1001234-56.2026.8.26.0100',
+      court: '1ª Vara Cível de São Paulo',
+      lawyer: { name: 'Marina Duarte', oab: '123456/SP', email: 'marina@duarteadv.com.br', phone: '(11) 98888-7777' },
+      claim_value: 12900,
+      status: 'EM_TRAMITE',
+      next_hearing: '2026-11-12T14:00:00Z',
+      notes: 'Audiência de conciliação designada.',
+      created_at: now,
+      updated_at: now,
+    },
+    actions: [{ date: '2026-09-22T10:00:00Z', type: 'Notificação Extrajudicial', description: 'Distribuição da ação de cobrança.', user_id: 'member-1' }],
+    created_at: now,
+    updated_at: now,
+  },
+];
+
 const appointment = (n: number, overrides: Record<string, unknown> = {}) => ({
   id: `appt-${n}`,
   title: ['Visita — Apartamento Vila Mariana', 'Reunião com proprietário', 'Vistoria de saída', 'Assinatura de contrato'][n - 1] ?? `Compromisso ${n}`,
@@ -314,8 +387,8 @@ function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
       permissions: [
         'ai:use', 'module:admin', 'module:crm', 'module:finance', 'module:intelligence',
         'module:portfolio', 'module:rentals', 'leads:read', 'properties:read', 'deals:read',
-        'contracts:read', 'documents:read', 'templates:read', 'finance:read', 'fiscal:read',
-        'reports:read', 'tickets:read', 'rentals:read', 'rentals:inspect', 'charges:read',
+        'contracts:read', 'contracts:write', 'documents:read', 'templates:read', 'finance:read', 'fiscal:read',
+        'reports:read', 'tickets:read', 'rentals:read', 'rentals:inspect', 'charges:read', 'charges:write',
         'system:view_audit_trail', 'company:read_members',
       ],
     });
@@ -379,7 +452,24 @@ function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
       { label: 'Pipeline atual', prompt: 'Resuma o pipeline por etapa com quantidade e valor.' },
     ] });
 
+    if (/^\/contracts\/[^/]+\/security-deposit-balance$/.test(path)) {
+      const held = Number(url.searchParams.get('held') ?? 0);
+      return respond({
+        contract_id: path.split('/')[2],
+        held,
+        deductions_pending: 0,
+        deductions_charged: 0,
+        return_due: held,
+        deductions_count: 0,
+      });
+    }
     if (/^\/contracts\/ctr-1$/.test(path)) return respond(contract(1, { status: 'PENDING_SIGNATURE' }));
+    // Contrato individual (a tela de rescisão lê o contrato do caso de cobrança).
+    if (/^\/contracts\/[^/]+$/.test(path)) {
+      const id = path.split('/')[2];
+      const number = Number(id.replace(/\D/g, '')) || 1;
+      return respond(contract(number, { id, status: 'ACTIVE', security_deposit: 3000 }));
+    }
     if (/^\/contracts\b/.test(path)) return respond([contract(1, { status: 'awaiting_signature' }), contract(2, { status: 'signed' }), contract(3, { status: 'active' }), contract(4, { status: 'draft' })]);
 
     if (/^\/rentals\/rental-1$/.test(path)) return respond(rental(1, { installments: [{ number: 1, amount: 3100, due_date: '2026-11-05', status: 'paid' }] }));
@@ -409,13 +499,64 @@ function seedAdmin(page: Page, overrides: Record<string, unknown> = {}) {
     if (/^\/charges\/stats/.test(path)) return respond({ pending: 42, overdue: 7, monthly: 318000 });
     if (/^\/charges\b/.test(path)) return respond([charge(1), charge(2, { status: 'paid' }), charge(3, { status: 'overdue' }), charge(4)]);
 
-    // Gestão de inadimplência: a tela lê as coleções de cobrança.
-    if (/^\/collections\b/.test(path)) return respond([
-      { id: 'col-1', tenant_id: 'mci-company-id', contract_id: 'ctr-2', debtor_id: 'lead-2', debtor_name: 'Gabriela Prado', total_debt: 3800, days_overdue: 18, charge_ids: ['charge-3'], status: 'Em Cobrança', actions: [], created_at: now, updated_at: now },
-      { id: 'col-2', tenant_id: 'mci-company-id', contract_id: 'ctr-4', debtor_id: 'lead-4', debtor_name: 'Diego Santos', total_debt: 7200, days_overdue: 47, charge_ids: ['charge-4'], status: 'Garantia Acionada', actions: [], created_at: now, updated_at: now },
-      { id: 'col-3', tenant_id: 'mci-company-id', contract_id: 'ctr-5', debtor_id: 'lead-5', debtor_name: 'Eliane Costa', total_debt: 12900, days_overdue: 96, charge_ids: ['charge-1'], status: 'Judicial', actions: [], created_at: now, updated_at: now },
-    ]);
-    if (path === '/delinquency/process') return respond({ processed: 3, created: 1, updated: 2 });
+    // Gestão de inadimplência: a tela lê os casos paginados de /collections
+    // (status do domínio: ACTIVE | NEGOTIATED | GUARANTEE_ACTIVATED | JUDICIAL |
+    // RESOLVED), o caso completo em /collections/:id e os KPIs de
+    // /delinquency/dashboard — nenhum desses números é calculado no cliente.
+    if (/^\/collections\/[^/]+$/.test(path)) {
+      const id = path.split('/')[2];
+      const found = delinquencyCollections.find((item) => item.id === id);
+      return respond(found ?? delinquencyCollections[0]);
+    }
+    if (/^\/collections\b/.test(path)) {
+      const status = url.searchParams.get('status');
+      const filtered = status ? delinquencyCollections.filter((item) => item.status === status) : delinquencyCollections;
+      return respond(filtered, {
+        meta: { page: 1, limit: 20, total: filtered.length, totalPages: 1 },
+      });
+    }
+    if (path === '/delinquency/dashboard') {
+      return respond({
+        stats: {
+          total_overdue: 3,
+          total_debt_amount: 23900,
+          average_debt_amount: 7966.67,
+          average_days_overdue: 53.7,
+          active_collections: 1,
+          recovery_rate: 18.4,
+        },
+        aging_report: [
+          { label: '0-30', min_days: 0, max_days: 30, count: 1, total_debt: 3800 },
+          { label: '31-60', min_days: 31, max_days: 60, count: 1, total_debt: 7200 },
+          { label: '61-90', min_days: 61, max_days: 90, count: 0, total_debt: 0 },
+          { label: '90+', min_days: 91, max_days: 0, count: 1, total_debt: 12900 },
+        ],
+        collection_stats: {
+          active: 1,
+          negotiated: 0,
+          guarantee_activated: 1,
+          judicial: 1,
+          resolved: 0,
+          total_debt: 23900,
+          recovered_amount: 4400,
+        },
+      });
+    }
+    if (path === '/delinquency/aging') {
+      return respond([{ label: '31-60', min_days: 31, max_days: 60, count: 1, total_debt: 7200 }]);
+    }
+    if (path === '/delinquency/stats') {
+      return respond({ total_overdue: 3, total_debt_amount: 23900, active_collections: 1, recovery_rate: 18.4 });
+    }
+    if (path === '/delinquency/process') {
+      return respond({
+        charges_marked_overdue: 3,
+        late_fees_calculated: 3,
+        collections_created: 1,
+        collections_updated: 2,
+        processed_at: now,
+      });
+    }
 
     if (/^\/transactions\b/.test(path)) return respond([]);
     if (/^\/transfers\b/.test(path)) return respond([]);

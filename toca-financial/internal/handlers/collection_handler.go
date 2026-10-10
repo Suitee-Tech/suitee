@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/response"
@@ -20,10 +21,19 @@ var _ = collection.Collection{}
 
 type CollectionHandler struct {
 	service *service.CollectionService
+	// permProvider habilita a segunda assinatura do acordo (mesmo gate M11 das
+	// cobranças: desconto acima do limiar exige `finance:approve_adjustment`).
+	permProvider auth.PermissionProvider
 }
 
 func NewCollectionHandler(service *service.CollectionService) *CollectionHandler {
 	return &CollectionHandler{service: service}
+}
+
+// WithPermissionProvider injeta o provedor usado para checar alçada de desconto.
+func (h *CollectionHandler) WithPermissionProvider(p auth.PermissionProvider) *CollectionHandler {
+	h.permProvider = p
+	return h
 }
 
 func getCollectionIdempotencyKey(c *gin.Context) string {
@@ -55,10 +65,16 @@ type UpdateCollectionRequest struct {
 	Notes            string            `json:"notes"`
 }
 
+// AddActionRequest — corpo de POST /collections/:id/actions.
+//
+// `user_id` deixou de ser obrigatório: era exigido do cliente e a tela de
+// inadimplência não o enviava, então registrar um procedimento de cobrança
+// devolvia 400 em silêncio. O autor agora vem do token (o cliente não escolhe
+// quem assinou a ação); o campo continua aceito para importação de histórico.
 type AddActionRequest struct {
 	Type        string `json:"type" binding:"required"`
 	Description string `json:"description" binding:"required"`
-	UserID      string `json:"user_id" binding:"required"`
+	UserID      string `json:"user_id"`
 }
 
 // JudicialProcessRequest — corpo de POST /collections/:id/judicial (#448).
@@ -87,8 +103,16 @@ type ActivateGuaranteeRequest struct {
 // (#447). Usado pelo operador (ou por um webhook de seguradora) para
 // registrar a resposta do garantidor sobre um acionamento já aberto.
 type UpdateGuaranteeStatusRequest struct {
-	Status          string `json:"status" binding:"required"` // REQUESTED|ACCEPTED|REJECTED|PAID|CANCELLED
-	InsurerResponse string `json:"insurer_response"`
+	Status string `json:"status" binding:"required"` // REQUESTED|ACCEPTED|REJECTED|PAID|CANCELLED
+	// SettledAmount é o valor efetivamente recebido do garantidor. Quando o
+	// status é PAID e este campo vem preenchido, o sistema dá baixa nas
+	// cobranças do caso (mais antiga primeiro) — antes, marcar PAID era só
+	// gravar um status e a dívida continuava vencida (G1 do plano).
+	SettledAmount float64 `json:"settled_amount,omitempty"`
+	// SettlementReference identifica o recebimento (protocolo do sinistro,
+	// número do depósito judicial). Entra na chave de idempotência da baixa.
+	SettlementReference string `json:"settlement_reference,omitempty"`
+	InsurerResponse     string `json:"insurer_response"`
 }
 
 // Create godoc
@@ -132,7 +156,7 @@ func (h *CollectionHandler) Create(c *gin.Context) {
 		)
 		coll, err := h.service.CreateIdempotent(c.Request.Context(), req.ContractID, req.DebtorID, req.DebtorName, tenantID, req.TotalDebt, req.DaysOverdue, req.ChargeIDs, sourceEventID)
 		if err != nil {
-			respondInternalError(c, err)
+			respondCollectionCreateError(c, err)
 			return
 		}
 		response.Created(c, "Collection created successfully", coll)
@@ -141,11 +165,24 @@ func (h *CollectionHandler) Create(c *gin.Context) {
 
 	coll, err := h.service.Create(c.Request.Context(), req.ContractID, req.DebtorID, req.DebtorName, tenantID, req.TotalDebt, req.DaysOverdue, req.ChargeIDs)
 	if err != nil {
-		respondInternalError(c, err)
+		respondCollectionCreateError(c, err)
 		return
 	}
 
 	response.Created(c, "Collection created successfully", coll)
+}
+
+// respondCollectionCreateError traduz a falha de criação do caso.
+//
+// A validação das cobranças (F0.7) é erro do chamador, não do servidor: antes
+// dela qualquer `charge_ids`/`total_debt` era aceito e o caso nascia com dívida
+// inventada. Agora o operador recebe a causa exata.
+func respondCollectionCreateError(c *gin.Context, err error) {
+	if errors.Is(err, service.ErrInvalidCollectionInput) {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	respondInternalError(c, err)
 }
 
 // List godoc
@@ -252,8 +289,19 @@ func (h *CollectionHandler) Update(c *gin.Context) {
 	if req.DaysOverdue > 0 {
 		existing.DaysOverdue = req.DaysOverdue
 	}
-	existing.NegotiatedAmount = req.NegotiatedAmount
-	existing.NegotiatedDate = req.NegotiatedDate
+	// Campo ausente significa "não mexe", não "apaga".
+	//
+	// A atribuição era incondicional e o corpo mais comum desta rota é uma
+	// mudança de status (negociar → garantia → judicial) SEM os campos de
+	// negociação: cada transição apagava `negotiated_amount`/`negotiated_date`
+	// gravados antes. O acordo fechado com o devedor desaparecia do caso, e o
+	// valor só voltava se alguém redigitasse.
+	if req.NegotiatedAmount != nil {
+		existing.NegotiatedAmount = req.NegotiatedAmount
+	}
+	if req.NegotiatedDate != nil {
+		existing.NegotiatedDate = req.NegotiatedDate
+	}
 	if req.Notes != "" {
 		existing.Notes = req.Notes
 	}
@@ -262,7 +310,7 @@ func (h *CollectionHandler) Update(c *gin.Context) {
 	updated, err := h.service.UpdateDetails(c.Request.Context(), existing, req.Status, actor)
 	if err != nil {
 		switch {
-		case errors.Is(err, collection.ErrInvalidStatusTransition):
+		case errors.Is(err, collection.ErrInvalidStatusTransition), errors.Is(err, service.ErrStatusRequiresDomainData):
 			response.Conflict(c, err.Error())
 		case errors.Is(err, collection.ErrConcurrentModification):
 			response.Conflict(c, err.Error())
@@ -297,17 +345,24 @@ func (h *CollectionHandler) AddAction(c *gin.Context) {
 		return
 	}
 
-	action := collection.Action{
-		Date:        time.Now(),
-		Type:        req.Type,
-		Description: req.Description,
-		UserID:      req.UserID,
-	}
-
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
 		return
+	}
+
+	// Autor da ação: o que o token diz. `req.UserID` só é usado quando o
+	// chamador é interno (importação) e mesmo assim fica registrado como veio.
+	actor := req.UserID
+	if actor == "" {
+		actor, _ = context.GetAccountID(c.Request.Context())
+	}
+
+	action := collection.Action{
+		Date:        time.Now(),
+		Type:        req.Type,
+		Description: req.Description,
+		UserID:      actor,
 	}
 
 	if err := h.service.AddAction(c.Request.Context(), tenantID, id, action); err != nil {
@@ -319,7 +374,15 @@ func (h *CollectionHandler) AddAction(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Action added successfully", nil)
+	// A resposta devolve o caso atualizado: a tela precisa do estado novo (com a
+	// ação no histórico) e antes recebia `data: null`, o que a levava a inserir
+	// um item nulo na lista local.
+	updated, err := h.service.GetByID(c.Request.Context(), tenantID, id)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	response.Success(c, "Action added successfully", updated)
 }
 
 // SetJudicial godoc
@@ -519,12 +582,268 @@ func (h *CollectionHandler) UpdateGuaranteeStatus(c *gin.Context) {
 	}
 
 	actor, _ := context.GetAccountID(c.Request.Context())
+
+	// Baixa por garantia: PAID COM valor recebido é o caminho que efetivamente
+	// encerra a dívida (aplica o valor nas cobranças, credita o excedente e
+	// resolve o caso quando quita tudo). PAID sem valor continua sendo só o
+	// registro do status — mantido para não quebrar clientes antigos.
+	if collection.GuaranteeActivationStatus(req.Status) == collection.GuaranteeStatusPaid && req.SettledAmount > 0 {
+		coll, resultado, err := h.service.SettleGuarantee(c.Request.Context(), tenantID, id, req.SettledAmount, req.SettlementReference, req.InsurerResponse, actor)
+		if err != nil {
+			h.respondGuaranteeError(c, err)
+			return
+		}
+		response.Success(c, "Garantia quitada e cobranças baixadas", map[string]any{
+			"collection": coll,
+			"settlement": resultado,
+		})
+		return
+	}
+
 	coll, err := h.service.UpdateGuaranteeStatus(c.Request.Context(), tenantID, id, collection.GuaranteeActivationStatus(req.Status), req.InsurerResponse, actor)
 	if err != nil {
+		h.respondGuaranteeError(c, err)
+		return
+	}
+
+	// Recusa/cancelamento devolve o caso à cobrança (a régua retoma).
+	if coll != nil && (collection.GuaranteeActivationStatus(req.Status) == collection.GuaranteeStatusRejected ||
+		collection.GuaranteeActivationStatus(req.Status) == collection.GuaranteeStatusCancelled) {
+		if reaberto, err := h.service.ReopenAfterGuaranteeRejection(c.Request.Context(), tenantID, id, actor); err == nil && reaberto != nil {
+			coll = reaberto
+		}
+	}
+
+	response.Success(c, "Guarantee activation updated successfully", coll)
+}
+
+func (h *CollectionHandler) respondGuaranteeError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrInvalidGuarantee), errors.Is(err, service.ErrInvalidSettlement):
+		response.ValidationError(c, err.Error())
+	case errors.Is(err, collection.ErrConcurrentModification), errors.Is(err, collection.ErrInvalidStatusTransition):
+		response.Conflict(c, err.Error())
+	case err.Error() == "collection not found":
+		response.NotFound(c, err.Error())
+	default:
+		respondInternalError(c, err)
+	}
+}
+
+// ── Fase 2: acordo, desfecho judicial e baixa por garantia ──────────────────
+
+// CreateAgreementRequest — corpo de POST /collections/:id/agreement.
+type CreateAgreementRequest struct {
+	TotalAmount  float64 `json:"total_amount" binding:"required,gt=0"`
+	Discount     float64 `json:"discount"`
+	DownPayment  float64 `json:"down_payment"`
+	Installments int     `json:"installments" binding:"required"`
+	IntervalDays int     `json:"interval_days"`
+	FirstDueDate string  `json:"first_due_date" binding:"required"`
+	Notes        string  `json:"notes"`
+}
+
+// AgreementActionRequest — corpo de break/cancel do acordo.
+type AgreementActionRequest struct {
+	Reason string `json:"reason" binding:"required"`
+	// RestoreDiscount recria o desconto concedido como cobrança nova. Desligado
+	// por padrão: criar dívida é decisão do operador.
+	RestoreDiscount bool `json:"restore_discount"`
+}
+
+// JudicialOutcomeRequest — corpo de POST /collections/:id/judicial/outcome.
+type JudicialOutcomeRequest struct {
+	Status    string                    `json:"status" binding:"required"`
+	DecidedAt *time.Time                `json:"decided_at,omitempty"`
+	Notes     string                    `json:"notes"`
+	Costs     []collection.JudicialCost `json:"costs,omitempty"`
+}
+
+// CreateAgreement godoc
+// @Summary      Formaliza o acordo do caso
+// @Description  Cria o acordo, gera as parcelas como cobranças e substitui as cobranças originais
+// @Tags         collections
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Collection ID"
+// @Param        request body handlers.CreateAgreementRequest true "Agreement Request"
+// @Success      201  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      409  {object}  response.Response
+// @Router       /collections/{id}/agreement [post]
+func (h *CollectionHandler) CreateAgreement(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req CreateAgreementRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	primeiroVencimento, err := parseFlexibleDate(req.FirstDueDate)
+	if err != nil {
+		response.ValidationError(c, "first_due_date inválido: use AAAA-MM-DD ou RFC3339")
+		return
+	}
+	intervalo := req.IntervalDays
+	if intervalo == 0 {
+		intervalo = 30
+	}
+
+	actor, _ := context.GetAccountID(c.Request.Context())
+	podeAprovar := h.podeAprovarDesconto(c)
+
+	caso, acordo, err := h.service.CreateAgreement(c.Request.Context(), tenantID, id, collection.NewAgreementInput{
+		TotalAmount:  req.TotalAmount,
+		Discount:     req.Discount,
+		DownPayment:  req.DownPayment,
+		Installments: req.Installments,
+		IntervalDays: intervalo,
+		FirstDueDate: primeiroVencimento,
+		Notes:        req.Notes,
+	}, actor, podeAprovar)
+	if err != nil {
+		h.respondAgreementError(c, err)
+		return
+	}
+
+	response.Created(c, "Acordo registrado com sucesso", map[string]any{
+		"collection": caso,
+		"agreement":  acordo,
+	})
+}
+
+// GetAgreement godoc
+// @Summary      Consulta o acordo vigente do caso
+// @Tags         collections
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Collection ID"
+// @Success      200  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /collections/{id}/agreement [get]
+func (h *CollectionHandler) GetAgreement(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	acordo, err := h.service.GetAgreement(c.Request.Context(), tenantID, id)
+	if err != nil {
+		if err.Error() == "collection not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		respondInternalError(c, err)
+		return
+	}
+	if acordo == nil {
+		response.NotFound(c, "caso não possui acordo vigente")
+		return
+	}
+	response.Success(c, "Acordo recuperado com sucesso", acordo)
+}
+
+// BreakAgreement godoc
+// @Summary      Quebra o acordo e devolve o caso à cobrança
+// @Tags         collections
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Collection ID"
+// @Param        request body handlers.AgreementActionRequest true "Motivo"
+// @Success      200  {object}  response.Response
+// @Router       /collections/{id}/agreement/break [post]
+func (h *CollectionHandler) BreakAgreement(c *gin.Context) {
+	h.endAgreement(c, true)
+}
+
+// CancelAgreement godoc
+// @Summary      Cancela o acordo sem tratar como quebra
+// @Tags         collections
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Collection ID"
+// @Param        request body handlers.AgreementActionRequest true "Motivo"
+// @Success      200  {object}  response.Response
+// @Router       /collections/{id}/agreement/cancel [post]
+func (h *CollectionHandler) CancelAgreement(c *gin.Context) {
+	h.endAgreement(c, false)
+}
+
+func (h *CollectionHandler) endAgreement(c *gin.Context, quebra bool) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req AgreementActionRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	actor, _ := context.GetAccountID(c.Request.Context())
+
+	var caso *collection.Collection
+	var acordo *collection.Agreement
+	if quebra {
+		caso, acordo, err = h.service.BreakAgreement(c.Request.Context(), tenantID, id, req.Reason, actor, req.RestoreDiscount)
+	} else {
+		caso, acordo, err = h.service.CancelAgreement(c.Request.Context(), tenantID, id, req.Reason, actor)
+	}
+	if err != nil {
+		h.respondAgreementError(c, err)
+		return
+	}
+	mensagem := "Acordo cancelado"
+	if quebra {
+		mensagem = "Acordo quebrado: o caso voltou para cobrança ativa"
+	}
+	response.Success(c, mensagem, map[string]any{"collection": caso, "agreement": acordo})
+}
+
+// RegisterJudicialOutcome godoc
+// @Summary      Registra o desfecho do processo judicial
+// @Description  Aplica o efeito do desfecho no caso e lança as custas como despesa
+// @Tags         collections
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Collection ID"
+// @Param        request body handlers.JudicialOutcomeRequest true "Desfecho"
+// @Success      200  {object}  response.Response
+// @Router       /collections/{id}/judicial/outcome [post]
+func (h *CollectionHandler) RegisterJudicialOutcome(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req JudicialOutcomeRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	actor, _ := context.GetAccountID(c.Request.Context())
+
+	var decididoEm time.Time
+	if req.DecidedAt != nil {
+		decididoEm = *req.DecidedAt
+	}
+	caso, err := h.service.RegisterJudicialOutcome(c.Request.Context(), tenantID, id,
+		collection.JudicialStatus(req.Status), decididoEm, req.Notes, req.Costs, actor)
+	if err != nil {
 		switch {
-		case errors.Is(err, service.ErrInvalidGuarantee):
+		case errors.Is(err, service.ErrInvalidJudicialOutcome), errors.Is(err, service.ErrInvalidJudicial):
 			response.ValidationError(c, err.Error())
-		case errors.Is(err, collection.ErrConcurrentModification):
+		case errors.Is(err, collection.ErrInvalidStatusTransition), errors.Is(err, collection.ErrConcurrentModification):
 			response.Conflict(c, err.Error())
 		case err.Error() == "collection not found":
 			response.NotFound(c, err.Error())
@@ -533,6 +852,44 @@ func (h *CollectionHandler) UpdateGuaranteeStatus(c *gin.Context) {
 		}
 		return
 	}
+	response.Success(c, "Desfecho judicial registrado", caso)
+}
 
-	response.Success(c, "Guarantee activation updated successfully", coll)
+func (h *CollectionHandler) respondAgreementError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, collection.ErrInvalidAgreement):
+		response.ValidationError(c, err.Error())
+	case errors.Is(err, service.ErrApprovalRequired):
+		response.Forbidden(c, err.Error())
+	case errors.Is(err, service.ErrAgreementConflict):
+		response.Conflict(c, err.Error())
+	case errors.Is(err, collection.ErrAgreementNotFound):
+		response.NotFound(c, err.Error())
+	case errors.Is(err, collection.ErrAgreementAlreadyEnded), errors.Is(err, collection.ErrInvalidStatusTransition),
+		errors.Is(err, collection.ErrConcurrentModification):
+		response.Conflict(c, err.Error())
+	case err.Error() == "collection not found":
+		response.NotFound(c, err.Error())
+	default:
+		respondInternalError(c, err)
+	}
+}
+
+// podeAprovarDesconto reusa o gate M11 das cobranças: a alçada de desconto é a
+// mesma permissão dedicada (`finance:approve_adjustment`) e falha FECHADO — sem
+// provider configurado ninguém aprova, em vez de todo mundo aprovar.
+func (h *CollectionHandler) podeAprovarDesconto(c *gin.Context) bool {
+	return actorCanApproveAdjustment(c, h.permProvider)
+}
+
+// parseFlexibleDate aceita AAAA-MM-DD (o que um formulário manda) e RFC3339.
+func parseFlexibleDate(v string) (time.Time, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return time.Time{}, errors.New("empty date")
+	}
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return t, nil
+	}
+	return time.Parse("2006-01-02", v)
 }

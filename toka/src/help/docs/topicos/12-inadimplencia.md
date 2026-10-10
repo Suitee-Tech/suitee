@@ -26,40 +26,91 @@ Menu **Financeiro → Recuperação**, rota `/inadimplencia`.
 A régua notifica o cliente automaticamente por e-mail e WhatsApp: lembrete 3
 dias antes do vencimento, no dia do vencimento e, depois do atraso, avisos com
 juros e multa em D+1, D+5, D+15 e D+30. Qualquer pagamento interrompe a régua
-sozinho. A tabela mostra contrato, inquilino, imóvel, valor em atraso, dias de
-atraso e status, com o KPI **Total em Atraso** no topo.
+sozinho.
+
+A tela abre com os indicadores calculados pelo servidor — **Total em Atraso**,
+**Em Cobrança**, **Garantias Acionadas**, **Processos Judiciais** — e o **aging**
+da carteira por faixa de atraso (0–30, 31–60, 61–90, 90+). Esses números são do
+total da carteira: filtrar a tabela ou buscar um inquilino não muda o que está no
+topo. A tabela mostra contrato, inquilino, valor em atraso, dias de atraso e
+status, com paginação do servidor (20 casos por página) e as abas
+**Inadimplentes**, **Cobrança**, **Garantias** e **Judicial**, que filtram de
+verdade por status.
+
+O caso de cobrança é criado automaticamente quando o atraso alcança **5 dias**
+(também pode ser aberto manualmente). Por isso a aba **Inadimplentes** traz,
+abaixo da tabela de casos, o bloco **Cobranças vencidas sem caso aberto**: são as
+cobranças que já passaram do vencimento e ainda não viraram caso. É o que torna
+visível o efeito de **Processar Inadimplência** nos primeiros dias de atraso.
+
+A cobrança vence **no dia** do vencimento e só conta atraso **no dia seguinte**:
+o rótulo mostra *Vence hoje* no dia do vencimento, *Venceu ontem* em D+1 e
+*Venceu há N dias* daí em diante (cobrança paga ou cancelada nunca aparece como
+atrasada).
 
 ## Passo a passo: registrar uma cobrança
 
-1. Na tabela, localize a linha do contrato pelo inquilino, imóvel e dias de
-   atraso.
-2. Clique em **Registrar Cobrança**.
-3. No modal **Procedimento de Cobrança**, informe o tipo (**Ligação
-   Telefônica** ou **Mensagem WhatsApp**), a data do contato, a pessoa
-   contatada e a resposta.
-4. Defina a **Próxima Ação** e a **Data Próxima Ação** (ex.: "Verificar
-   pagamento" no dia prometido).
-5. Clique em **Registrar**. A ação entra na timeline da cobrança.
+1. Na tabela, localize a linha do contrato pelo inquilino ou pelo contrato (a
+   busca filtra os casos da página carregada).
+2. Clique no ícone de telefone (**Procedimento de Cobrança**).
+3. No painel, escolha o tipo (**Ligação Telefônica**, **Mensagem WhatsApp**,
+   **E-mail** ou **Notificação Extrajudicial**) e descreva a resposta obtida.
+4. Clique em **Registrar Procedimento**. A ação entra na timeline do caso — no
+   painel e na aba **Cobrança** — com data, autor e descrição.
 
-## Passo a passo: negociar uma dívida
+## Passo a passo: fechar um acordo
 
-1. Clique em **Negociar** na linha do cliente que propôs acordo.
-2. No modal **Negociação de Dívida**, informe o **Valor Negociado** (o desconto
-   é calculado sobre o valor original) e o **Número de Parcelas**.
-3. Confira o **Plano de Pagamento** gerado e registre as observações do acordo.
-4. Clique em **Registrar Negociação**: a régua automática é pausada e o status
-   vira **Negociado** até a quitação.
+1. Clique em **Acordo de Dívida** na linha do cliente que propôs o parcelamento.
+2. Informe o **valor do acordo** (já vem preenchido com a dívida do caso), o
+   **desconto**, a **entrada** (se houver), o **número de parcelas** (1 a 36) e o
+   **vencimento da primeira parcela**. Em *opções avançadas* você ajusta o
+   intervalo entre parcelas (30 dias por padrão).
+3. Confira a prévia (“4x de R$ 2.125,00 + entrada de R$ 500,00, primeira em …”).
+4. Clique em **Registrar Acordo**. O sistema **cancela as cobranças originais** e
+   cria uma cobrança para cada parcela — por isso o aviso na tela antes de
+   confirmar: essa troca não se desfaz pela tela. O caso passa para **Negociado**.
+5. Acompanhe as parcelas no próprio painel: cada uma tem sua cobrança, com
+   vencimento e status. O acordo é marcado como **Cumprido** quando todas são
+   pagas.
+6. Se o devedor não cumprir, use **Quebrar Acordo**: informe o motivo e o caso
+   volta para **cobrança ativa**. A opção *Restabelecer o desconto* (desmarcada
+   por padrão) recria o desconto concedido como cobrança nova — marque apenas se a
+   imobiliária cobra o valor cheio quando o acordo é descumprido.
+
+> Acordo com desconto acima do limite de alçada exige aprovação de quem tem a
+> permissão de ajuste financeiro; sem ela o sistema recusa e explica o motivo.
 
 ## Escalando a recuperação
 
-- **Acionar Garantia**: para seguro fiança, fiador ou caução, informe o valor
-  a acionar, a data e o motivo.
-- **Iniciar Judicial**: registre o tipo de processo (**Ação de Despejo**,
-  **Execução de Título Extrajudicial** ou **Notificação Extrajudicial**), o
-  número do processo, vara/comarca, advogado e valor da causa.
+- **Acionar Garantia**: escolha a modalidade (**Seguro Fiança**, **Fiador** ou
+  **Depósito Caução**), informe o valor a acionar e o motivo. O painel mostra o
+  protocolo, a seguradora e a resposta do garantidor; use **Registrar Resposta**
+  para atualizar o status do acionamento (aberto, aceito, recusado ou cancelado).
+- **Registrar Indenização Recebida**: quando o garantidor paga, informe o valor
+  recebido e a referência (protocolo do sinistro, depósito judicial). O sistema dá
+  baixa nas cobranças do caso **da mais antiga para a mais nova**, transforma o que
+  sobrar em crédito do caso e encerra o caso quando a dívida é quitada. No
+  **Depósito Caução** o valor sai da caução do contrato e o acerto da rescisão
+  passa a descontar o que foi usado. Se o garantidor recusar ou cancelar, o caso
+  volta para cobrança ativa e a régua de avisos retoma.
+- **Processo Judicial**: informe o **número do processo no padrão CNJ**
+  (0000000-00.0000.0.00.0000 ou os 20 dígitos) e a **vara/comarca** — os dois são
+  obrigatórios —, além do advogado (nome, OAB, e-mail e telefone), o valor da
+  causa, o andamento e a data da próxima audiência.
+- **Desfecho Judicial**: com o caso em **Judicial**, registre o resultado e a data
+  da decisão, e lance as **custas e honorários** (cada item vira uma despesa do
+  contrato). O efeito depende do desfecho: **Acordo** leva o caso para
+  **Negociado** (para você formalizar o parcelamento), **Sentença Procedente**
+  mantém o caso aguardando o recebimento, e **Sentença Improcedente** ou
+  **Arquivado** devolvem o caso para **cobrança ativa**, com a régua retomando os
+  avisos.
+- **Rescisão de Contrato**: o resumo do encerramento usa os dados reais do
+  contrato — cobranças em aberto até a data, saldo devedor, cobranças futuras a
+  cancelar e a devolução de caução apurada pelo servidor. Quando um dado não está
+  disponível, o campo aparece como “—”.
 
-Depois de um processo, use a rescisão de contrato com geração da cobrança do
-saldo devedor; o imóvel volta ao portfólio para uma nova locação.
+Depois de um processo, use a rescisão de contrato; o imóvel volta ao portfólio
+para uma nova locação.
 
 ## Exemplo prático
 

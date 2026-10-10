@@ -49,7 +49,8 @@ conversa com a imobiliária — sem precisar acessar a área interna do app.
   pesquise o catálogo, favorite imóveis e agende visitas.
 - **Locação** (`/portal/locacao`): contratos ativos com parcelas e recibos.
 - **Financeiro** (`/portal/finance`): boletos, pagamento via PIX, 2ª via e
-  histórico de pagamentos.
+  histórico de pagamentos — e, nas cobranças vencidas, multa e juros
+  discriminados com o valor original, o total e os dias de atraso.
 
 ![](../img/portal-imoveis.png)
 *Print: catálogo de imóveis do portal.*

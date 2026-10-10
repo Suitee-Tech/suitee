@@ -158,6 +158,21 @@ func (r *billingTransferRepo) Search(context.Context, string, transfer.SearchFil
 	return nil, 0, nil
 }
 
+// dateInDays devolve a data (YYYY-MM-DD) N dias à frente de hoje; monthInDays
+// devolve o mês (YYYY-MM) correspondente.
+//
+// Este arquivo usava datas fixas (dateInDays(3) como "cobrança mais próxima").
+// Em 10/10/2026 essa data virou passado, `findNextOpenCharge` passou a
+// descartá-la (ela exige vencimento não vencido) e o teste reprovou sem
+// nenhum defeito no código. Datas relativas mantêm a intenção do cenário.
+func dateInDays(days int) string {
+	return time.Now().AddDate(0, 0, days).Format("2006-01-02")
+}
+
+func monthInDays(days int) string {
+	return time.Now().AddDate(0, 0, days).Format("2006-01")
+}
+
 func makeOpenCharge(t *testing.T, id string, dueDate string, amount float64) *charge.Charge {
 	t.Helper()
 	due, err := time.Parse("2006-01-02", dueDate)
@@ -226,8 +241,8 @@ func billingInput(role string) service.MaintenanceBillingInput {
 // composição do próximo documento — não como uma segunda cobrança paralela.
 func TestMaintenanceBilling_Tenant_SumsIntoNextOpenCharge(t *testing.T) {
 	repo := &billingChargeRepo{}
-	near := makeOpenCharge(t, "charge-near", "2026-10-10", 1000)
-	far := makeOpenCharge(t, "charge-far", "2026-11-10", 1000)
+	near := makeOpenCharge(t, "charge-near", dateInDays(3), 1000)
+	far := makeOpenCharge(t, "charge-far", dateInDays(33), 1000)
 	repo.items = []*charge.Charge{far, near}
 
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil)
@@ -259,7 +274,7 @@ func TestMaintenanceBilling_Tenant_SumsIntoNextOpenCharge(t *testing.T) {
 // Cobrança que já tem composição recebe apenas o item novo.
 func TestMaintenanceBilling_Tenant_AppendsToExistingComposition(t *testing.T) {
 	repo := &billingChargeRepo{}
-	target := makeOpenCharge(t, "charge-composed", "2026-10-10", 1000)
+	target := makeOpenCharge(t, "charge-composed", dateInDays(3), 1000)
 	require.NoError(t, target.SetLineItems([]charge.LineItem{{
 		Description:     "Aluguel",
 		AmountCents:     100000,
@@ -291,7 +306,7 @@ func maintenanceItemOf(c *charge.Charge, ticketID string) *charge.LineItem {
 // Repetir o evento não pode somar o mesmo custo duas vezes.
 func TestMaintenanceBilling_Tenant_IsIdempotent(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
+	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil)
 
 	_, err := billing.Apply(context.Background(), billingInput("tenant"), 130, "evt-1")
@@ -327,7 +342,7 @@ func TestMaintenanceBilling_Tenant_WithoutOpenCharge_CreatesComposedCharge(t *te
 // repasse do mês corrente já tenha sido processado.
 func TestMaintenanceBilling_Owner_DeductsFromNextPendingTransfer(t *testing.T) {
 	chargeRepo := &billingChargeRepo{}
-	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransfer("2026-11")}}
+	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransfer(monthInDays(33))}}
 	billing := service.NewMaintenanceBillingService(
 		service.NewChargeService(chargeRepo, nil),
 		chargeRepo,
@@ -340,7 +355,7 @@ func TestMaintenanceBilling_Owner_DeductsFromNextPendingTransfer(t *testing.T) {
 
 	require.NotNil(t, target)
 	assert.Equal(t, "transfer", target.Kind)
-	assert.Equal(t, "2026-11", target.ReferenceMonth)
+	assert.Equal(t, monthInDays(33), target.ReferenceMonth)
 	require.Len(t, transferRepo.updated, 1)
 	assert.InDelta(t, 130.0, transferRepo.updated[0].MaintenanceDeductions, 0.001)
 	require.Len(t, transferRepo.updated[0].DeductionDetails, 1)
@@ -381,7 +396,7 @@ func TestMaintenanceBilling_Agency_DoesNothing(t *testing.T) {
 // cobrança em aberto em vez de virar uma cobrança paralela.
 func TestMaintenanceRequestedHandler_AddsToNextOpenCharge(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
+	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil)
 	handler := service.NewMaintenanceRequestedEventHandler(billing)
 
@@ -419,8 +434,8 @@ func (m maintenanceRequestedEvent) Payload() interface{} {
 // disponíveis (contrato encerrado, acordo fora do ciclo mensal).
 func TestMaintenanceBilling_StandaloneTargetWins(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
-	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransfer("2026-10")}}
+	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
+	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransfer(monthInDays(3))}}
 	billing := service.NewMaintenanceBillingService(
 		service.NewChargeService(repo, nil),
 		repo,
@@ -475,7 +490,7 @@ func TestMaintenanceBilling_StandaloneForOwnerWithoutPendingTransfer(t *testing.
 // chamados anteriores).
 func TestMaintenanceBilling_TargetFallsBackToPayerRole(t *testing.T) {
 	chargeRepo := &billingChargeRepo{}
-	chargeRepo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
+	chargeRepo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(chargeRepo, nil), chargeRepo, nil, nil)
 
 	target, err := billing.Apply(context.Background(), billingInput("tenant"), 130, "evt-1")
@@ -533,7 +548,7 @@ func totalItemCents(c *charge.Charge) int64 {
 // vez de forçar o sistema a inventar o dono econômico do valor original.
 func TestMaintenanceBilling_Tenant_SkipsUncomposedCharge(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeUncomposedCharge(t, "charge-legacy", "2026-10-10", 1000)}
+	repo.items = []*charge.Charge{makeUncomposedCharge(t, "charge-legacy", dateInDays(3), 1000)}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil)
 
 	target, err := billing.Apply(context.Background(), billingInput("tenant"), 130, "evt-1")
@@ -554,7 +569,7 @@ func TestMaintenanceBilling_Tenant_SkipsUncomposedCharge(t *testing.T) {
 func TestMaintenanceBilling_Owner_RejectsDeductionAboveTransferCapacity(t *testing.T) {
 	chargeRepo := &billingChargeRepo{}
 	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{
-		makePendingTransferWithBalance("2026-10", 20000, 0), // R$ 200,00
+		makePendingTransferWithBalance(monthInDays(3), 20000, 0), // R$ 200,00
 	}}
 	billing := service.NewMaintenanceBillingService(
 		service.NewChargeService(chargeRepo, nil),
@@ -573,7 +588,7 @@ func TestMaintenanceBilling_Owner_RejectsDeductionAboveTransferCapacity(t *testi
 func TestMaintenanceBilling_Owner_DeductionWithinCapacity(t *testing.T) {
 	chargeRepo := &billingChargeRepo{}
 	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{
-		makePendingTransferWithBalance("2026-10", 20000, 5000), // absorve R$ 150,00
+		makePendingTransferWithBalance(monthInDays(3), 20000, 5000), // absorve R$ 150,00
 	}}
 	billing := service.NewMaintenanceBillingService(
 		service.NewChargeService(chargeRepo, nil),
@@ -592,7 +607,7 @@ func TestMaintenanceBilling_Owner_DeductionWithinCapacity(t *testing.T) {
 // deixar o valor antigo nem somar de novo.
 func TestMaintenanceBilling_ReconcileAdjustsChargeItem(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
+	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil)
 
 	_, err := billing.Apply(context.Background(), billingInput("tenant"), 130, "evt-1")
@@ -614,7 +629,7 @@ func TestMaintenanceBilling_ReconcileAdjustsChargeItem(t *testing.T) {
 // Reconciliar duas vezes com o mesmo custo final não muda nada (reentrega).
 func TestMaintenanceBilling_ReconcileIsIdempotent(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
+	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil)
 
 	_, err := billing.Apply(context.Background(), billingInput("tenant"), 130, "evt-1")
@@ -632,7 +647,7 @@ func TestMaintenanceBilling_ReconcileIsIdempotent(t *testing.T) {
 // Custo final menor reduz o item e o total; zerar remove a manutenção.
 func TestMaintenanceBilling_ReconcileRemovesItemWhenCreditedToZero(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
+	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil)
 
 	_, err := billing.Apply(context.Background(), billingInput("tenant"), 130, "evt-1")
@@ -649,7 +664,7 @@ func TestMaintenanceBilling_ReconcileRemovesItemWhenCreditedToZero(t *testing.T)
 // Repasse: o desconto é ajustado ao custo final, mantendo o líquido coerente.
 func TestMaintenanceBilling_ReconcileAdjustsTransferDeduction(t *testing.T) {
 	chargeRepo := &billingChargeRepo{}
-	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance("2026-10", 500000, 0)}}
+	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance(monthInDays(3), 500000, 0)}}
 	billing := service.NewMaintenanceBillingService(
 		service.NewChargeService(chargeRepo, nil),
 		chargeRepo,
@@ -672,7 +687,7 @@ func TestMaintenanceBilling_ReconcileAdjustsTransferDeduction(t *testing.T) {
 // Reentrega do evento de requisição depois da reconciliação não relança.
 func TestMaintenanceBilling_ApplyAfterReconcileIsNoOp(t *testing.T) {
 	chargeRepo := &billingChargeRepo{}
-	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance("2026-10", 500000, 0)}}
+	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance(monthInDays(3), 500000, 0)}}
 	billing := service.NewMaintenanceBillingService(
 		service.NewChargeService(chargeRepo, nil),
 		chargeRepo,
@@ -699,7 +714,7 @@ func TestMaintenanceBilling_CreditGoesToNextOpenCharge(t *testing.T) {
 	repo := &billingChargeRepo{}
 	paid := makeOpenCharge(t, "charge-paid", "2026-09-10", 1000)
 	paid.Status = charge.StatusPaid
-	next := makeOpenCharge(t, "charge-next", "2026-11-10", 1000)
+	next := makeOpenCharge(t, "charge-next", dateInDays(33), 1000)
 	repo.items = []*charge.Charge{paid, next}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil)
 
@@ -794,7 +809,7 @@ func TestMaintenanceBilling_CreditIsIdempotent(t *testing.T) {
 	paid := makeOpenCharge(t, "charge-paid", "2026-09-10", 1000)
 	paid.Status = charge.StatusPaid
 	addMaintenanceItem(t, paid, "ticket-1", 13000)
-	next := makeOpenCharge(t, "charge-next", "2026-11-10", 1000)
+	next := makeOpenCharge(t, "charge-next", dateInDays(33), 1000)
 	repo.items = []*charge.Charge{paid, next}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil)
 
@@ -840,7 +855,7 @@ func (r *billingTxRepo) Search(context.Context, string, transaction.SearchFilter
 
 /** A baixa contábil acompanha a dedução: owner_payable × direito a receber. */
 func TestTransferDeductionPostsRecoveryJournal(t *testing.T) {
-	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance("2026-10", 500000, 0)}}
+	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance(monthInDays(3), 500000, 0)}}
 	journalRepo := &billingJournalRepo{}
 	transferService := service.NewTransferService(transferRepo).
 		WithJournalService(service.NewJournalService(journalRepo))
@@ -864,7 +879,7 @@ func TestTransferDeductionPostsRecoveryJournal(t *testing.T) {
 
 /** Conta de consumo paga em nome do proprietário é estorno de despesa. */
 func TestTransferDeductionPostsExpenseReversalForUtility(t *testing.T) {
-	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance("2026-10", 500000, 0)}}
+	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance(monthInDays(3), 500000, 0)}}
 	journalRepo := &billingJournalRepo{}
 	transferService := service.NewTransferService(transferRepo).
 		WithJournalService(service.NewJournalService(journalRepo))
@@ -884,7 +899,7 @@ func TestTransferDeductionPostsExpenseReversalForUtility(t *testing.T) {
 
 /** Reentrega da dedução não duplica o lançamento. */
 func TestTransferDeductionLedgerIsIdempotent(t *testing.T) {
-	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance("2026-10", 500000, 0)}}
+	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance(monthInDays(3), 500000, 0)}}
 	journalRepo := &billingJournalRepo{}
 	transferService := service.NewTransferService(transferRepo).
 		WithJournalService(service.NewJournalService(journalRepo))
@@ -899,7 +914,7 @@ func TestTransferDeductionLedgerIsIdempotent(t *testing.T) {
 /** O adiantamento da imobiliária é direito a receber, nunca receita. */
 func TestMaintenanceBilling_AgencyAdvanceIsReceivableNotRevenue(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
+	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
 	journalRepo := &billingJournalRepo{}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil).
 		WithJournal(service.NewJournalService(journalRepo))
@@ -922,8 +937,8 @@ func TestMaintenanceBilling_AgencyAdvanceIsReceivableNotRevenue(t *testing.T) {
 /** Quem adiantou é quem assume: nada passa pela imobiliária. */
 func TestMaintenanceBilling_SamePartyAdvancedAndBears_NoMovement(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
-	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance("2026-10", 500000, 0)}}
+	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
+	transferRepo := &billingTransferRepo{pending: []*transfer.OwnerTransfer{makePendingTransferWithBalance(monthInDays(3), 500000, 0)}}
 	journalRepo := &billingJournalRepo{}
 	billing := service.NewMaintenanceBillingService(
 		service.NewChargeService(repo, nil),
@@ -950,7 +965,7 @@ func TestMaintenanceBilling_SamePartyAdvancedAndBears_NoMovement(t *testing.T) {
  * vocabulários diferentes — comparar as strings cruas erraria o caso. */
 func TestMaintenanceBilling_TenantAdvancedAndBears_NoMovement(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
+	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
 	journalRepo := &billingJournalRepo{}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil).
 		WithJournal(service.NewJournalService(journalRepo))
@@ -969,7 +984,7 @@ func TestMaintenanceBilling_TenantAdvancedAndBears_NoMovement(t *testing.T) {
 /** Proprietário adiantou e o inquilino reembolsa: o valor é do proprietário. */
 func TestMaintenanceBilling_OwnerAdvanced_TenantReimbursesOwner(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
+	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil)
 
 	input := billingInput("tenant")
@@ -1073,7 +1088,7 @@ func TestMaintenanceBilling_TenantCreditIsRevenueCreditNote(t *testing.T) {
  * imobiliária: falha explícita em vez de dono econômico inventado. */
 func TestMaintenanceBilling_OwnerAdvancedWithoutOwner_Fails(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
+	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, nil), repo, nil, nil)
 
 	input := billingInput("tenant")
@@ -1088,7 +1103,7 @@ func TestMaintenanceBilling_OwnerAdvancedWithoutOwner_Fails(t *testing.T) {
 /** O proprietário do contrato é resolvido quando o chamado não o traz. */
 func TestMaintenanceBilling_OwnerAdvancedResolvesOwnerFromContract(t *testing.T) {
 	repo := &billingChargeRepo{}
-	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", "2026-10-10", 1000)}
+	repo.items = []*charge.Charge{makeOpenCharge(t, "charge-near", dateInDays(3), 1000)}
 	configRepo := &billingRentalConfigRepo{ownerID: "owner-from-contract"}
 	billing := service.NewMaintenanceBillingService(service.NewChargeService(repo, configRepo), repo, nil, nil)
 
