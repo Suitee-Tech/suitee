@@ -713,3 +713,25 @@ Em **produção**, o resultado medido depois do deploy:
 | 31 cobranças, 1 "vencida" no painel | 31 cobranças, **0 vencidas**, multa total 0 |
 
 A reversão em produção foi **automática** (`audit.events: charge.overdue_reverted` às 21:39:23), sem nenhum clique. O log do motor dizia "0 overdue, 0 fees, 0 collections created" nessa execução — porque não contava reversões —, o que quase levou a um diagnóstico errado de que o tick não enxergava as cobranças; o contador entrou no log e o comando `cmd/diag-delinquency-read` (que reproduz a leitura do motor fora do serviço, com usuário, claims, fuso e contagem por recorte) ficou versionado para separar "não leu" de "leu e corrigiu".
+
+---
+
+## 16. Pendências da Fase 2 — resolvidas
+
+Fechamento dos itens que ficaram em aberto na entrega de §14, com o que foi validado em produção e o que continua pendente por decisão de produto.
+
+| Pendência | O que foi feito | Validação |
+|---|---|---|
+| **Nome do inquilino na faixa** (mostrava UUID) | `GET /charges` e `GET /charges/overdue` devolvem `debtor_name`, resolvido no servidor pelo CRM — no máximo 20 devedores por requisição, concorrência de 4 e falha silenciosa (CRM fora do ar não derruba o financeiro; a tela cai no id) | Produção: a cobrança da Lana del Rey passou a exibir **"Lana del Rey"** em vez do UUID; beta idem |
+| **Limiar de 5 dias espelhado no frontend** | O limiar virou política do tenant (`delinquency_auto_case_after_days` em `PUT /financial-settings`; 0 = padrão da plataforma) e o motor resolve por tenant com cache de 60s. O `GET /delinquency/dashboard` traz o bloco `config` com o valor efetivo, o intervalo, as taxas e a **origem** (`tenant`/`global`); a constante espelhada saiu da tela | Beta: `PUT` com 3 → dashboard responde `3 / tenant`; volta para 0 → `5 / global`. Produção: `5 / global` |
+| **Botão "abrir caso" na tela** | Botão por linha com confirmação explícita, enviando `{contract_id, debtor_id, debtor_name, total_debt, days_overdue, charge_ids}` — `total_debt` é o saldo (o backend valida contra a soma) e o botão só aparece com `charges:write`, contrato, devedor e **atraso ≥ 1 dia** | Beta: `POST /collections` para cobrança já em caso aberto responde **409** com o id do caso; o payload válido cria o caso |
+| **Link de pagamento (PIX/boleto) no portal** | O link passou a ser **persistido** na cobrança (URL, id externo, provedor, validade) com auditoria, e um link ainda válido é **reusado** em vez de reemitido. O portal já renderizava os botões quando `payment_url` existe — o que faltava era alguém gravar o campo | Beta (com `PAYMENT_PROVIDER=sandbox`): emissão 200 com link, provedor e id externo gravados; segunda chamada reusa o mesmo id. **Produção**: 409 e nenhum link — sandbox não é cobrável e não pode aparecer para inquilino real |
+| **Limiar/config do motor por tenant** | Ver acima — deixou de ser constante de código | Beta + produção |
+| **Permissões dedicadas `collections:*`** | Seis permissões novas no catálogo (`collections:read|write|negotiate|guarantee|judicial`, `delinquency:run`) e as **17 rotas** do domínio passam a aceitar a nova **ou** a antiga (`RequireAnyPermission`) — implantação aditiva: ninguém perde acesso no deploy e a imobiliária pode revogar `charges:write` de um perfil mantendo a leitura da carteira. Gate de alçada do desconto segue no M11 | `check-permission-catalog` (72 permissões), `check-permission-enforcement` (todas com consumidor) e `check-route-guards` verdes; matriz de papéis atualizada (tinha zero linhas do domínio) |
+| **Retenção de repasse/comissão por inadimplência** | **Não implementada** — e o campo de política ficou com comentário explícito de que não há gate. Ver §16.1 | — |
+
+### 16.1 O que falta, e por quê
+
+**Retenção de repasse/comissão por inadimplência.** O repasse nasce do *pagamento* da cobrança (sem pagamento não há repasse), então "reter por inadimplência" significa decidir o que fazer quando o contrato tem caso aberto mas outra cobrança foi paga. A implementação exige três decisões que não são técnicas: (a) o que acontece com o valor retido quando o caso é resolvido — libera automático ou exige aprovação; (b) se a retenção alcança só o repasse ao proprietário ou também a comissão do corretor (que já tem gate de funding próprio); (c) se a retenção é por contrato ou por valor da dívida (reter R$ 3.000 de repasse porque há R$ 200 em atraso é desproporcional). O ponto de intervenção está mapeado (`POST /transfers/:id/approve|process` e `TransferChargeHook.EnsureMonthlyForChargePaid`), e a política já é configurável e auditável (`hold_transfers_on_delinquency`, desligada por padrão) — falta o gate, que mexe em dinheiro de terceiro e por isso não foi entregue sem essas respostas.
+
+**Gateway de pagamento real.** O contrato (`PaymentProvider`), o adaptador de sandbox e a persistência do link estão prontos e testados; o que falta é escolher o provedor e implementar o adaptador real (e o webhook de confirmação, que dá baixa automática). Enquanto isso, a rota responde 409 e o portal esconde os botões — sem link falso.
