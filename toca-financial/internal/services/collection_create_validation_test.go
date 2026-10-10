@@ -201,3 +201,44 @@ func TestCollectionCreateAceitaCobrancaDeCasoResolvido(t *testing.T) {
 		t.Fatalf("caso resolvido não pode bloquear novo caso: %v", err)
 	}
 }
+
+// Caso resolvido pelo PUT da tela precisa liberar a retenção de repasse do
+// contrato: o `PUT /collections/:id` usa UpdateDetails (não UpdateStatus), e a
+// validação no beta mostrou o dinheiro do proprietário ficando preso porque o
+// gancho existia só no outro caminho.
+func TestUpdateDetailsResolvidoLiberaRetencaoDeRepasse(t *testing.T) {
+	caso := &collection.Collection{
+		ID: "coll-1", TenantID: "t-1", ContractID: "ctr-1",
+		Status: collection.StatusActive, UpdatedAt: time.Now(),
+	}
+	repo := &casoRepoMemoria{stubCollectionRepo: &stubCollectionRepo{}, caso: caso}
+
+	type liberacao struct{ tenantID, contractID, motivo string }
+	var liberacoes []liberacao
+	svc := NewCollectionService(repo).WithTransferHoldReleaser(
+		func(_ context.Context, tenantID, contractID, reason string) (int, error) {
+			liberacoes = append(liberacoes, liberacao{tenantID, contractID, reason})
+			return 1, nil
+		})
+
+	if _, err := svc.UpdateDetails(context.Background(), caso, collection.StatusResolved, "operador"); err != nil {
+		t.Fatalf("UpdateDetails: %v", err)
+	}
+	if len(liberacoes) != 1 {
+		t.Fatalf("liberações = %d, esperado 1 (caso resolvido libera a retenção)", len(liberacoes))
+	}
+	if liberacoes[0].tenantID != "t-1" || liberacoes[0].contractID != "ctr-1" {
+		t.Fatalf("liberação com alvo errado: %+v", liberacoes[0])
+	}
+
+	// Mudança de status que NÃO encerra o caso não libera nada.
+	liberacoes = nil
+	caso.Status = collection.StatusActive
+	caso.UpdatedAt = time.Now()
+	if _, err := svc.UpdateDetails(context.Background(), caso, collection.StatusNegotiated, "operador"); err != nil {
+		t.Fatalf("UpdateDetails (negociado): %v", err)
+	}
+	if len(liberacoes) != 0 {
+		t.Fatalf("acordo em andamento não pode liberar retenção: %+v", liberacoes)
+	}
+}
