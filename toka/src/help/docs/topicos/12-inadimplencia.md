@@ -47,25 +47,52 @@ verdade por status.
 4. Clique em **Registrar Procedimento**. A ação entra na timeline do caso — no
    painel e na aba **Cobrança** — com data, autor e descrição.
 
-## Passo a passo: negociar uma dívida
+## Passo a passo: fechar um acordo
 
-1. Clique em **Negociação de Dívida** na linha do cliente que propôs acordo.
-2. Informe o **Valor Negociado** e a **Data da Negociação**.
-3. Registre as observações do acordo: se o caso já tiver observações, o texto
-   novo é anexado sem apagar o que existia.
-4. Clique em **Propor Negociação**: o status do caso vira **Negociado**.
+1. Clique em **Acordo de Dívida** na linha do cliente que propôs o parcelamento.
+2. Informe o **valor do acordo** (já vem preenchido com a dívida do caso), o
+   **desconto**, a **entrada** (se houver), o **número de parcelas** (1 a 36) e o
+   **vencimento da primeira parcela**. Em *opções avançadas* você ajusta o
+   intervalo entre parcelas (30 dias por padrão).
+3. Confira a prévia (“4x de R$ 2.125,00 + entrada de R$ 500,00, primeira em …”).
+4. Clique em **Registrar Acordo**. O sistema **cancela as cobranças originais** e
+   cria uma cobrança para cada parcela — por isso o aviso na tela antes de
+   confirmar: essa troca não se desfaz pela tela. O caso passa para **Negociado**.
+5. Acompanhe as parcelas no próprio painel: cada uma tem sua cobrança, com
+   vencimento e status. O acordo é marcado como **Cumprido** quando todas são
+   pagas.
+6. Se o devedor não cumprir, use **Quebrar Acordo**: informe o motivo e o caso
+   volta para **cobrança ativa**. A opção *Restabelecer o desconto* (desmarcada
+   por padrão) recria o desconto concedido como cobrança nova — marque apenas se a
+   imobiliária cobra o valor cheio quando o acordo é descumprido.
+
+> Acordo com desconto acima do limite de alçada exige aprovação de quem tem a
+> permissão de ajuste financeiro; sem ela o sistema recusa e explica o motivo.
 
 ## Escalando a recuperação
 
 - **Acionar Garantia**: escolha a modalidade (**Seguro Fiança**, **Fiador** ou
   **Depósito Caução**), informe o valor a acionar e o motivo. O painel mostra o
   protocolo, a seguradora e a resposta do garantidor; use **Registrar Resposta**
-  para atualizar o status do acionamento (aberto, aceito, recusado, pago ou
-  cancelado).
+  para atualizar o status do acionamento (aberto, aceito, recusado ou cancelado).
+- **Registrar Indenização Recebida**: quando o garantidor paga, informe o valor
+  recebido e a referência (protocolo do sinistro, depósito judicial). O sistema dá
+  baixa nas cobranças do caso **da mais antiga para a mais nova**, transforma o que
+  sobrar em crédito do caso e encerra o caso quando a dívida é quitada. No
+  **Depósito Caução** o valor sai da caução do contrato e o acerto da rescisão
+  passa a descontar o que foi usado. Se o garantidor recusar ou cancelar, o caso
+  volta para cobrança ativa e a régua de avisos retoma.
 - **Processo Judicial**: informe o **número do processo no padrão CNJ**
   (0000000-00.0000.0.00.0000 ou os 20 dígitos) e a **vara/comarca** — os dois são
   obrigatórios —, além do advogado (nome, OAB, e-mail e telefone), o valor da
   causa, o andamento e a data da próxima audiência.
+- **Desfecho Judicial**: com o caso em **Judicial**, registre o resultado e a data
+  da decisão, e lance as **custas e honorários** (cada item vira uma despesa do
+  contrato). O efeito depende do desfecho: **Acordo** leva o caso para
+  **Negociado** (para você formalizar o parcelamento), **Sentença Procedente**
+  mantém o caso aguardando o recebimento, e **Sentença Improcedente** ou
+  **Arquivado** devolvem o caso para **cobrança ativa**, com a régua retomando os
+  avisos.
 - **Rescisão de Contrato**: o resumo do encerramento usa os dados reais do
   contrato — cobranças em aberto até a data, saldo devedor, cobranças futuras a
   cancelar e a devolução de caução apurada pelo servidor. Quando um dado não está

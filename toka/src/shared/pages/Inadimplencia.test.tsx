@@ -1,6 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Inadimplencia } from './Inadimplencia';
+import { AgreementPanel } from '../components/delinquency/AgreementPanel';
+import { GuaranteePanel } from '../components/delinquency/GuaranteePanel';
+import { JudicialPanel } from '../components/delinquency/JudicialPanel';
+import {
+  agreementDraftError,
+  agreementPlan,
+  agreementPreviewText,
+} from '../components/delinquency/delinquencyUi';
 import type { Collection } from '../services/collection.service';
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +19,11 @@ const mocks = vi.hoisted(() => ({
   setJudicial: vi.fn(),
   activateGuarantee: vi.fn(),
   updateGuaranteeStatus: vi.fn(),
+  createAgreement: vi.fn(),
+  getAgreement: vi.fn(),
+  breakAgreement: vi.fn(),
+  cancelAgreement: vi.fn(),
+  registerJudicialOutcome: vi.fn(),
   getDashboard: vi.fn(),
   process: vi.fn(),
   canWrite: true,
@@ -29,6 +42,11 @@ vi.mock('../services/collection.service', () => ({
     setJudicial: mocks.setJudicial,
     activateGuarantee: mocks.activateGuarantee,
     updateGuaranteeStatus: mocks.updateGuaranteeStatus,
+    createAgreement: mocks.createAgreement,
+    getAgreement: mocks.getAgreement,
+    breakAgreement: mocks.breakAgreement,
+    cancelAgreement: mocks.cancelAgreement,
+    registerJudicialOutcome: mocks.registerJudicialOutcome,
   },
 }));
 
@@ -71,6 +89,33 @@ const serverConflict = (message: string) => ({
   response: { status: 409, data: { message } },
 });
 
+/** Datas dos testes são relativas a hoje: o backend recusa parcela no passado. */
+const dateInDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+/** O Intl separa "R$" do número com NBSP; normaliza para comparar texto. */
+const text = (node: HTMLElement) => (node.textContent ?? '').replace(/\u00a0/g, ' ');
+
+const judicialProcess = {
+  case_number: '0000000-00.0000.0.00.0000',
+  court: '1ª Vara Cível de São Paulo',
+  lawyer: { name: 'Ana Ribeiro', oab: '123456/SP' },
+  claim_value: 999.99,
+  status: 'EM_TRAMITE' as const,
+  created_at: '2026-10-01T10:00:00Z',
+  updated_at: '2026-10-01T10:00:00Z',
+};
+
+const guaranteeActivation = {
+  type: 'CAUCAO' as const,
+  amount: 1500,
+  reason: 'Três parcelas em atraso',
+  status: 'ACCEPTED' as const,
+  insurer_protocol: 'PROT-123',
+  insurer_name: 'Seguradora Alfa',
+  requested_at: '2026-10-05T10:00:00Z',
+  updated_at: '2026-10-06T10:00:00Z',
+};
+
 describe('Gestão de inadimplência', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -78,6 +123,7 @@ describe('Gestão de inadimplência', () => {
     mocks.canTerminate = true;
     mocks.listPage.mockResolvedValue(page([collection()]));
     mocks.getById.mockResolvedValue(collection());
+    mocks.getAgreement.mockResolvedValue(null);
     mocks.getDashboard.mockResolvedValue({
       stats: {
         total_overdue: 4,
@@ -147,16 +193,193 @@ describe('Gestão de inadimplência', () => {
     expect(screen.getByRole('dialog', { name: 'Processo Judicial' })).toBeInTheDocument();
   });
 
+  it('cria o acordo enviando parcelas, entrada e desconto no formato do contrato', async () => {
+    const firstDue = dateInDays(45);
+    mocks.createAgreement.mockResolvedValue(collection({ status: 'NEGOTIATED' }));
+    render(<Inadimplencia />);
+    await screen.findByText('Gabriela Prado');
+
+    fireEvent.click(screen.getByTitle('Acordo de Dívida'));
+    const dialog = screen.getByRole('dialog', { name: 'Acordo de Dívida' });
+
+    // O aviso de substituição das cobranças originais aparece ANTES de confirmar.
+    expect(dialog).toHaveTextContent(/cobranças originais deste caso serão canceladas/);
+
+    fireEvent.change(within(dialog).getByLabelText('Valor Total do Acordo *'), { target: { value: '1000000' } });
+    fireEvent.change(within(dialog).getByLabelText('Desconto'), { target: { value: '100000' } });
+    fireEvent.change(within(dialog).getByLabelText('Entrada'), { target: { value: '50000' } });
+    fireEvent.change(within(dialog).getByLabelText('Nº de Parcelas *'), { target: { value: '4' } });
+    fireEvent.change(within(dialog).getByLabelText('Data da 1ª Parcela *'), { target: { value: firstDue } });
+    fireEvent.change(within(dialog).getByLabelText('Observações'), { target: { value: 'Acordo com o inquilino' } });
+
+    // Prévia calculada no cliente: 10.000 − 1.000 − 500 = 8.500 em 4x de 2.125,00.
+    const preview = within(dialog).getByText(/primeira em/);
+    expect(text(preview)).toContain('4x de R$ 2.125,00 + entrada de R$ 500,00');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Criar Acordo' }));
+
+    await waitFor(() => expect(mocks.createAgreement).toHaveBeenCalledTimes(1));
+    expect(mocks.createAgreement).toHaveBeenCalledWith('col-1', {
+      total_amount: 10000,
+      discount: 1000,
+      down_payment: 500,
+      installments: 4,
+      first_due_date: `${firstDue}T12:00:00.000Z`,
+      interval_days: 30,
+      notes: 'Acordo com o inquilino',
+    });
+    expect(mocks.success).toHaveBeenCalledWith(
+      'Acordo registrado: as cobranças originais foram substituídas pelas parcelas do acordo.',
+    );
+  });
+
+  it('mostra o 400 do acordo com a mensagem do servidor e não fecha o painel', async () => {
+    mocks.createAgreement.mockRejectedValue({
+      response: { status: 400, data: { message: 'down_payment + installments inconsistentes' } },
+    });
+    render(<Inadimplencia />);
+    await screen.findByText('Gabriela Prado');
+
+    fireEvent.click(screen.getByTitle('Acordo de Dívida'));
+    const dialog = screen.getByRole('dialog', { name: 'Acordo de Dívida' });
+    // O valor total já vem preenchido com o `total_debt` do caso.
+    fireEvent.change(within(dialog).getByLabelText('Nº de Parcelas *'), { target: { value: '4' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Criar Acordo' }));
+
+    await waitFor(() => expect(mocks.createAgreement).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledWith('down_payment + installments inconsistentes'));
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Acordo de Dívida' })).toBeInTheDocument();
+  });
+
+  it('mostra o acordo registrado com as parcelas e quebra com motivo e restabelecimento do desconto', async () => {
+    mocks.getAgreement.mockResolvedValue({
+      id: 'agr-1',
+      collection_id: 'col-1',
+      status: 'ACTIVE',
+      original_total: 999.99,
+      total_amount: 900,
+      discount: 99.99,
+      down_payment: 100,
+      installments: 2,
+      interval_days: 30,
+      first_due_date: '2026-11-10T12:00:00Z',
+      original_charge_ids: ['charge-1', 'charge-2'],
+      installment_charge_ids: ['charge-3', 'charge-4'],
+      created_at: '2026-10-10T12:00:00Z',
+      created_by: 'user-1',
+      approval_required: false,
+      notes: 'Acordo fechado por telefone',
+    });
+    mocks.breakAgreement.mockResolvedValue(collection({ status: 'ACTIVE' }));
+    render(<Inadimplencia />);
+    await screen.findByText('Gabriela Prado');
+
+    fireEvent.click(screen.getByTitle('Acordo de Dívida'));
+    const dialog = screen.getByRole('dialog', { name: 'Acordo de Dívida' });
+    await waitFor(() => expect(within(dialog).getByText('Acordo registrado')).toBeInTheDocument());
+
+    expect(dialog).toHaveTextContent('2x a cada 30 dia(s)');
+    expect(dialog).toHaveTextContent('cobrança charge-3');
+    expect(dialog).toHaveTextContent(/2 cobrança\(s\) originais deste caso foram canceladas/);
+    // O formulário de criação não aparece: o caso já tem acordo.
+    expect(within(dialog).queryByLabelText('Valor Total do Acordo *')).not.toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText('Motivo da quebra *'), {
+      target: { value: 'Parcela 2 não paga' },
+    });
+    fireEvent.click(within(dialog).getByLabelText(/Restabelecer o desconto/));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Quebrar acordo' }));
+
+    await waitFor(() => expect(mocks.breakAgreement).toHaveBeenCalledTimes(1));
+    expect(mocks.breakAgreement).toHaveBeenCalledWith('col-1', {
+      reason: 'Parcela 2 não paga',
+      restore_discount: true,
+    });
+  });
+
+  it('avisa que a sentença improcedente devolve o caso para a cobrança ativa e envia o desfecho com as custas', async () => {
+    mocks.listPage.mockResolvedValue(page([collection({ status: 'JUDICIAL', judicial: judicialProcess })]));
+    mocks.registerJudicialOutcome.mockResolvedValue(collection({ status: 'ACTIVE' }));
+    render(<Inadimplencia />);
+    await screen.findByText('Gabriela Prado');
+
+    fireEvent.click(screen.getByTitle('Processo Judicial'));
+    const dialog = screen.getByRole('dialog', { name: 'Processo Judicial' });
+
+    fireEvent.change(within(dialog).getByLabelText('Resultado da decisão *'), {
+      target: { value: 'SENTENCA_IMPROCEDENTE' },
+    });
+    expect(dialog).toHaveTextContent(/volta para cobrança ativa \(ACTIVE\) e a régua de cobrança retoma/);
+
+    const decidedAt = dateInDays(-5);
+    fireEvent.change(within(dialog).getByLabelText('Data da Decisão *'), { target: { value: decidedAt } });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Adicionar custa' }));
+    fireEvent.change(within(dialog).getByLabelText('Descrição *'), { target: { value: 'Custas de distribuição' } });
+    fireEvent.change(within(dialog).getByLabelText('Valor *'), { target: { value: '25000' } });
+    expect(dialog).toHaveTextContent(/custas serão lançadas como despesa do contrato/);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar Desfecho' }));
+
+    await waitFor(() => expect(mocks.registerJudicialOutcome).toHaveBeenCalledTimes(1));
+    expect(mocks.registerJudicialOutcome).toHaveBeenCalledWith('col-1', {
+      status: 'SENTENCA_IMPROCEDENTE',
+      decided_at: `${decidedAt}T12:00:00.000Z`,
+      notes: undefined,
+      costs: [{ description: 'Custas de distribuição', amount: 250 }],
+    });
+    expect(mocks.success).toHaveBeenCalledWith('Desfecho judicial registrado!');
+  });
+
+  it('dá baixa por garantia enviando PAID com o valor recebido e explica o efeito na caução', async () => {
+    mocks.listPage.mockResolvedValue(
+      page([collection({ status: 'GUARANTEE_ACTIVATED', guarantee: guaranteeActivation })]),
+    );
+    mocks.updateGuaranteeStatus.mockResolvedValue(collection({ status: 'RESOLVED' }));
+    render(<Inadimplencia />);
+    await screen.findByText('Gabriela Prado');
+
+    fireEvent.click(screen.getByTitle('Acionamento de Garantia'));
+    const dialog = screen.getByRole('dialog', { name: 'Acionamento de Garantia' });
+
+    expect(dialog).toHaveTextContent(/mais antiga para a mais recente/);
+    expect(dialog).toHaveTextContent(/crédito do caso/);
+    expect(dialog).toHaveTextContent(/debitado da caução do contrato/);
+
+    fireEvent.change(within(dialog).getByLabelText('Valor recebido *'), { target: { value: '123456' } });
+    fireEvent.change(within(dialog).getByLabelText('Referência / protocolo'), {
+      target: { value: 'SINISTRO-987' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Observação'), { target: { value: 'Crédito conferido' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar Indenização' }));
+
+    await waitFor(() => expect(mocks.updateGuaranteeStatus).toHaveBeenCalledTimes(1));
+    expect(mocks.updateGuaranteeStatus).toHaveBeenCalledWith('col-1', {
+      status: 'PAID',
+      settled_amount: 1234.56,
+      settlement_reference: 'SINISTRO-987',
+      insurer_response: 'Crédito conferido',
+    });
+  });
+
+  it('avisa que recusar/cancelar a garantia devolve o caso para a cobrança ativa', async () => {
+    mocks.listPage.mockResolvedValue(
+      page([collection({ status: 'GUARANTEE_ACTIVATED', guarantee: guaranteeActivation })]),
+    );
+    render(<Inadimplencia />);
+    await screen.findByText('Gabriela Prado');
+
+    fireEvent.click(screen.getByTitle('Acionamento de Garantia'));
+    const dialog = screen.getByRole('dialog', { name: 'Acionamento de Garantia' });
+    fireEvent.change(within(dialog).getByLabelText('Novo status *'), { target: { value: 'REJECTED' } });
+
+    expect(dialog).toHaveTextContent(/caso volta para cobrança ativa \(ACTIVE\) e a régua de cobrança retoma/);
+  });
+
   it('aciona a garantia enviando tipo, valor e motivo para o endpoint do domínio', async () => {
     mocks.activateGuarantee.mockResolvedValue(
-      collection({ status: 'GUARANTEE_ACTIVATED', guarantee: {
-        type: 'FIADOR',
-        amount: 1500,
-        reason: 'Três parcelas em atraso',
-        status: 'REQUESTED',
-        requested_at: '2026-10-10T10:00:00Z',
-        updated_at: '2026-10-10T10:00:00Z',
-      } }),
+      collection({ status: 'GUARANTEE_ACTIVATED', guarantee: { ...guaranteeActivation, type: 'FIADOR', status: 'REQUESTED' } }),
     );
     render(<Inadimplencia />);
     await screen.findByText('Gabriela Prado');
@@ -206,14 +429,56 @@ describe('Gestão de inadimplência', () => {
     await screen.findByText('Gabriela Prado');
 
     expect(screen.queryByTitle('Procedimento de Cobrança')).not.toBeInTheDocument();
-    expect(screen.queryByTitle('Negociação de Dívida')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Acordo de Dívida')).not.toBeInTheDocument();
     expect(screen.queryByTitle('Acionamento de Garantia')).not.toBeInTheDocument();
     expect(screen.queryByTitle('Processo Judicial')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Processar Inadimplência' })).not.toBeInTheDocument();
+    // O desfecho judicial vive dentro do painel do processo: sem a ação, não há como chegar nele.
+    expect(screen.queryByRole('button', { name: 'Registrar Desfecho' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Criar Acordo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Registrar Indenização' })).not.toBeInTheDocument();
 
     const rescisao = screen.getByTitle('Seu perfil não tem permissão para encerrar contratos (contracts:write)');
     expect(rescisao).toBeDisabled();
     expect(screen.getByText(/somente leitura/)).toBeInTheDocument();
+  });
+
+  it('mantém os painéis de acordo, desfecho e indenização em somente leitura sem charges:write', async () => {
+    const noop = () => {};
+    const agreement = render(
+      <AgreementPanel open collection={collection()} canWrite={false} onClose={noop} onSaved={noop} />,
+    );
+    const agreementDialog = screen.getByRole('dialog', { name: 'Acordo de Dívida' });
+    await waitFor(() => expect(agreementDialog).toHaveTextContent(/não tem charges:write/));
+    await waitFor(() => expect(within(agreementDialog).getByRole('button', { name: 'Criar Acordo' })).toBeDisabled());
+    agreement.unmount();
+
+    const judicial = render(
+      <JudicialPanel
+        open
+        collection={collection({ status: 'JUDICIAL', judicial: judicialProcess })}
+        canWrite={false}
+        onClose={noop}
+        onSaved={noop}
+      />,
+    );
+    const judicialDialog = screen.getByRole('dialog', { name: 'Processo Judicial' });
+    expect(judicialDialog).toHaveTextContent(/não tem charges:write/);
+    expect(within(judicialDialog).getByRole('button', { name: 'Registrar Desfecho' })).toBeDisabled();
+    judicial.unmount();
+
+    render(
+      <GuaranteePanel
+        open
+        collection={collection({ status: 'GUARANTEE_ACTIVATED', guarantee: guaranteeActivation })}
+        canWrite={false}
+        onClose={noop}
+        onSaved={noop}
+      />,
+    );
+    const guaranteeDialog = screen.getByRole('dialog', { name: 'Acionamento de Garantia' });
+    expect(guaranteeDialog).toHaveTextContent(/não tem charges:write/);
+    expect(within(guaranteeDialog).getByRole('button', { name: 'Registrar Indenização' })).toBeDisabled();
   });
 
   it('filtra de verdade por aba e pagina com limit/offset do servidor', async () => {
@@ -240,6 +505,44 @@ describe('Gestão de inadimplência', () => {
     fireEvent.click(screen.getByTitle('Próxima página'));
     await waitFor(() =>
       expect(mocks.listPage).toHaveBeenLastCalledWith({ status: 'ACTIVE', limit: 20, offset: 20 }),
+    );
+  });
+});
+
+describe('validação e prévia do acordo (espelham o backend)', () => {
+  const base = {
+    totalAmount: 1000,
+    discount: 0,
+    downPayment: 0,
+    installments: 4,
+    firstDueDate: dateInDays(30),
+    intervalDays: 30,
+  };
+
+  it('recusa total ≤ 0, desconto ≥ total, entrada que zera as parcelas, parcelas fora de 1..36 e data no passado', () => {
+    expect(agreementDraftError({ ...base, totalAmount: 0 })).toMatch(/valor total/);
+    expect(agreementDraftError({ ...base, discount: 1000 })).toMatch(/desconto não pode ser igual ou maior/);
+    expect(agreementDraftError({ ...base, downPayment: 1000 })).toMatch(/não sobra valor para as parcelas/);
+    expect(agreementDraftError({ ...base, installments: 0 })).toMatch(/entre 1 e 36/);
+    expect(agreementDraftError({ ...base, installments: 37 })).toMatch(/entre 1 e 36/);
+    expect(agreementDraftError({ ...base, firstDueDate: dateInDays(-1) })).toMatch(/não pode estar no passado/);
+    expect(agreementDraftError(base)).toBeNull();
+  });
+
+  it('calcula a prévia das parcelas com a última absorvendo os centavos', () => {
+    const plan = agreementPlan({
+      totalAmount: 1000,
+      discount: 100,
+      downPayment: 100,
+      installments: 3,
+      firstDueDate: dateInDays(30),
+      intervalDays: 30,
+    });
+    expect(plan?.financed).toBe(800);
+    expect(plan?.installmentValue).toBe(266.67);
+    expect(plan?.lastInstallmentValue).toBe(266.66);
+    expect(agreementPreviewText(plan!).replace(/\u00a0/g, ' ')).toContain(
+      '3x de R$ 266,67 + entrada de R$ 100,00',
     );
   });
 });

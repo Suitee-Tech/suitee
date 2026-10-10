@@ -155,8 +155,22 @@ export interface PortalCharge {
   id: string;
   description: string;
   due_date: string;
+  /** Valor original do período, sem encargos. */
   amount: number;
+  /** Multa por atraso somada ao total. Opcional: payload antigo não trazia. */
+  late_fee?: number;
+  /** Juros pro rata die somados ao total. Opcional: payload antigo não trazia. */
+  interest?: number;
+  /** Desconto abatido do total. Opcional: payload antigo não trazia. */
+  discount?: number;
+  /** Valor original + multa + juros − desconto. */
   total_amount: number;
+  /**
+   * Dias corridos de atraso (0 quando a cobrança está em dia). Opcional: a
+   * origem interna não serializa o campo, então payload antigo pode não trazer
+   * — a tela deriva do vencimento nesse caso.
+   */
+  days_overdue?: number;
   status: string;
   paid_at?: string | null;
   reference_month?: string;
