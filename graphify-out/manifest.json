@@ -9345,8 +9345,8 @@
     "semantic_hash": ""
   },
   "docs/features/financeiro/README.md": {
-    "mtime": 1791235090.3154166,
-    "ast_hash": "2c981d7523868439be7bc331c351f94f",
+    "mtime": 1791649681.7223568,
+    "ast_hash": "4c5bd6693c9ffc44d0b021d99e93f19c",
     "semantic_hash": ""
   },
   "docs/features/imoveis/README.md": {
@@ -17757,6 +17757,11 @@
   "docs/GUIA-DO-PROJETO.pdf": {
     "mtime": 1791492443.2872615,
     "ast_hash": "12984a1c0f206a61f0b2abfb4474d563",
+    "semantic_hash": ""
+  },
+  "docs/features/financeiro/inadimplencia-diagnostico-e-plano.md": {
+    "mtime": 1791649662.013493,
+    "ast_hash": "e168356baec98cdb8b7501970f4d9e74",
     "semantic_hash": ""
   }
 }
