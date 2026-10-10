@@ -5,7 +5,7 @@ import { clsx } from "clsx";
 import { formatMoneyBR, formatISODateBR } from "../../utils/format";
 import { groupFinanceList, groupHeaderCell } from "../../pages/Finance/listGroups";
 import { computeDivergence, describeDivergence, divergenceReasonLabel } from "../../lib/lancamentos/divergence";
-import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
+import { lancamentoSituationLabel, lancamentoSituationVariant } from "../../lib/lancamentos/chargeDue";
 import type { Lancamento, LancamentoKind } from "../../lib/lancamentos/types";
 import { TooltipText } from "../../ui/TooltipText";
 
@@ -99,7 +99,8 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
             </li>
             {group.items.map((l) => {
               const kind = KIND_META[l.kind];
-              const variant = statusBadgeVariant(l.status);
+              const variant = lancamentoSituationVariant(l);
+              const situation = lancamentoSituationLabel(l);
           return (
             <li key={`${l.kind}-${l.id}`}>
               <button type="button" onClick={() => onSelect(l)} className="w-full text-left p-4 hover:bg-muted/30 transition-colors">
@@ -116,7 +117,7 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
                 </div>
                 <div className="mt-2 flex items-center gap-1.5 flex-wrap">
                   <span className={clsx("inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border", variant.bg, variant.text, variant.border)}>
-                    {statusLabel(l.status)}
+                    {situation}
                   </span>
                   <DivergenceBadge lancamento={l} />
                 </div>
@@ -183,7 +184,7 @@ function Th({ children, className, srOnly }: { children: React.ReactNode; classN
 }
 
 function Row({ l, onSelect, extension }: { l: Lancamento; onSelect: (l: Lancamento) => void; extension?: React.ReactNode }) {
-  const variant = statusBadgeVariant(l.status);
+  const variant = lancamentoSituationVariant(l);
   return (
     <tr onClick={() => onSelect(l)} className="border-t border-border cursor-pointer hover:bg-muted/30 transition-colors">
       <td className="px-4 py-3">
@@ -210,7 +211,7 @@ function Row({ l, onSelect, extension }: { l: Lancamento; onSelect: (l: Lancamen
       <td className="px-4 py-3">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className={clsx("inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border", variant.bg, variant.text, variant.border)}>
-            {statusLabel(l.status)}
+            {lancamentoSituationLabel(l)}
           </span>
           <DivergenceBadge lancamento={l} />
         </div>

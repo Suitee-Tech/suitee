@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
 import { clsx } from "clsx";
 
 import { formatISODateBR, formatMoneyBR } from "../../utils/format";
-import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
+import { lancamentoSituationLabel, lancamentoSituationVariant } from "../../lib/lancamentos/chargeDue";
 import { getOwnerTransferPresentation } from "../../lib/finance/ownerTransferFlow";
 import type { OwnerTransfer } from "../../services/transfer.service";
 import type { Lancamento } from "../../lib/lancamentos/types";
@@ -463,14 +463,15 @@ function KindTag({ kind }: { kind: Lancamento["kind"] }) {
 }
 
 function StatusChip({ lancamento }: { lancamento: Lancamento }) {
-  const variant = statusBadgeVariant(lancamento.status);
+  const variant = lancamentoSituationVariant(lancamento);
   // O repasse é a única linha com estado de apresentação próprio ("Sem saldo",
   // "Liquidado sem saldo"): o status canônico do lançamento continua sendo a
-  // base, mas não sabe expressar "nada havia a repassar". As demais linhas
-  // seguem lendo o rótulo canônico.
+  // base, mas não sabe expressar "nada havia a repassar". A cobrança segue a
+  // régua de vencimento do backend ("Vence hoje" não é atraso) e as demais
+  // linhas leem o rótulo canônico.
   const label = lancamento.kind === "transfer"
     ? getOwnerTransferPresentation(lancamento.source as OwnerTransfer).status
-    : statusLabel(lancamento.status);
+    : lancamentoSituationLabel(lancamento);
   return (
     <span className={clsx("inline-flex shrink-0 rounded-md border px-1.5 py-0.5 text-micro font-semibold", variant.bg, variant.text, variant.border)}>
       {label}

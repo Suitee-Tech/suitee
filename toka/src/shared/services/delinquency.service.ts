@@ -43,6 +43,12 @@ export interface DelinquencyDashboard {
 /** Resultado de `POST /delinquency/process` — espelha `service.ProcessResult`. */
 export interface DelinquencyProcessResult {
   charges_marked_overdue: number;
+  /**
+   * Cobranças cuja marcação de atraso foi DESFEITA por não estarem vencidas na
+   * regra de dia civil (vence hoje não é atraso). Opcional: só o backend que já
+   * corrigiu a régua devolve o campo.
+   */
+  charges_reverted?: number;
   late_fees_calculated: number;
   collections_created: number;
   collections_updated: number;

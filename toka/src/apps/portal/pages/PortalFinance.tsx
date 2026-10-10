@@ -12,7 +12,7 @@ import { DealSwitcher } from "../components/DealSwitcher";
 import { usePortalDealCharges } from "../hooks/useDealResources";
 import { Button } from "../../../shared/ui/button";
 import { PortalRepassesView } from "../components/PortalRepassesView";
-import { PortalChargeBreakdown, shouldShowChargeBreakdown } from "../components/PortalChargeBreakdown";
+import { PortalChargeBreakdown, civilDayDiff, shouldShowChargeBreakdown } from "../components/PortalChargeBreakdown";
 import { PDFDownloadButton } from "../components/PDFDownloadButton";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
@@ -83,12 +83,16 @@ export function PortalFinance() {
     return <PortalRepassesView title={copy.repassesTitle} />;
   }
 
-  const nextDueDays = nextDue ? differenceInCalendarDays(new Date(nextDue.due_date), new Date()) : null;
+  // Dias civis entre o vencimento e hoje, na MESMA régua do backend (a cobrança
+  // vence no dia e só atrasa no seguinte): `differenceInCalendarDays` sobre a
+  // data em UTC marcava "vencido" na véspera, porque a meia-noite UTC cai às 21h
+  // de Brasília do dia anterior.
+  const nextDueDays = nextDue ? -civilDayDiff(new Date(), new Date(nextDue.due_date)) : null;
   const nextDueLabel =
     nextDueDays === null
       ? ""
       : nextDueDays < 0
-        ? `Vencido há ${Math.abs(nextDueDays)} ${Math.abs(nextDueDays) === 1 ? "dia" : "dias"}`
+        ? `Venceu há ${Math.abs(nextDueDays)} ${Math.abs(nextDueDays) === 1 ? "dia" : "dias"}`
         : nextDueDays === 0
           ? "Vence hoje"
           : nextDueDays === 1

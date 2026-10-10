@@ -26,7 +26,7 @@ import { toast } from "sonner";
 
 import { Button } from "../../ui/button";
 import { formatMoneyBR } from "../../utils/format";
-import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
+import { lancamentoSituationLabel, lancamentoSituationVariant } from "../../lib/lancamentos/chargeDue";
 import type { Lancamento, RoyaltyLancamento, TransactionLancamento, TransferLancamento } from "../../lib/lancamentos/types";
 import { DivergenceResolutionCard } from "./DivergenceResolutionCard";
 import { FinancialProofCard } from "./FinancialProofCard";
@@ -200,7 +200,7 @@ function Header({
 }
 
 function StatusBlock({ lancamento }: { lancamento: Lancamento }) {
-  const variant = statusBadgeVariant(lancamento.status);
+  const variant = lancamentoSituationVariant(lancamento);
   return (
     <div className="flex items-start justify-between gap-4 flex-wrap">
       <div className="min-w-0">
@@ -208,7 +208,7 @@ function StatusBlock({ lancamento }: { lancamento: Lancamento }) {
         <p className="text-base font-bold text-foreground break-words">{lancamento.counterparty.label}</p>
       </div>
       <span className={clsx("inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border", variant.bg, variant.text, variant.border)}>
-        {statusLabel(lancamento.status)}
+        {lancamentoSituationLabel(lancamento)}
       </span>
     </div>
   );

@@ -4,12 +4,17 @@ import {
   type Collection,
   type CollectionStatus,
 } from '../services/collection.service';
+import { chargeService, type Charge } from '../services/charge.service';
+import { unwrapApiData } from '../services/api';
+import { CollectionAbortedError, collectPages } from '../services/collectPages';
 import { delinquencyService, type DelinquencyDashboard } from '../services/delinquency.service';
 import { serverMessage } from '../lib/serverMessage';
 import { useRequestScopeGuard } from './useRequestScopeGuard';
 
 const OVERVIEW_FALLBACK = 'Não foi possível carregar os indicadores de inadimplência.';
 const PAGE_FALLBACK = 'Não foi possível carregar os casos de inadimplência.';
+const OVERDUE_CHARGES_FALLBACK = 'Não foi possível carregar as cobranças vencidas.';
+const OPEN_CASES_FALLBACK = 'Não foi possível conferir quais cobranças já têm caso aberto.';
 
 export const EMPTY_DASHBOARD: DelinquencyDashboard = {
   stats: null,
@@ -167,4 +172,117 @@ export function useCollectionCase(id: string | null, enabled = true) {
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
 
   return { collection, loading, error, reload, setCollection };
+}
+
+export type OverdueChargesState = {
+  charges: Charge[];
+  loading: boolean;
+  error: string | null;
+  reload: () => void;
+};
+
+/**
+ * Cobranças vencidas (`GET /charges/overdue`, permissão `charges:read`) — a
+ * fonte da faixa "sem caso aberto" da aba Inadimplentes.
+ *
+ * É o que dá efeito visível ao processamento: o caso de cobrança só é criado
+ * depois do limiar de dias de atraso, então entre o vencimento e o limiar a
+ * lista de casos fica vazia e o operador não via nada. O `days_overdue` que o
+ * backend devolve em cada item é a régua exibida — o cliente não recalcula.
+ */
+export function useOverdueCharges(enabled = true): OverdueChargesState {
+  const beginScopedRequest = useRequestScopeGuard('overdue-charges');
+  const [charges, setCharges] = useState<Charge[]>([]);
+  const [loading, setLoading] = useState(enabled);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const isCurrent = beginScopedRequest();
+    setLoading(true);
+    setError(null);
+    void chargeService.getOverdue().then(
+      (response) => {
+        if (!isCurrent()) return;
+        const data = unwrapApiData<Charge[]>(response);
+        setCharges(Array.isArray(data) ? data : []);
+        setLoading(false);
+      },
+      (err) => {
+        if (!isCurrent()) return;
+        setError(serverMessage(err, OVERDUE_CHARGES_FALLBACK));
+        setCharges([]);
+        setLoading(false);
+      },
+    );
+  }, [attempt, beginScopedRequest, enabled]);
+
+  const reload = useCallback(() => setAttempt((value) => value + 1), []);
+
+  return { charges, loading, error, reload };
+}
+
+export type OpenCaseChargeIdsState = {
+  /** IDs das cobranças que JÁ estão dentro de um caso não resolvido. */
+  chargeIds: Set<string>;
+  loading: boolean;
+  error: string | null;
+  reload: () => void;
+};
+
+/**
+ * IDs de cobrança vinculados a caso ABERTO (`GET /collections`, paginado).
+ *
+ * A régua de "sem caso aberto" precisa da carteira inteira, não só da página
+ * visível: um caso na página 2 esconderia a cobrança dele na faixa e o operador
+ * veria uma cobrança que já tem caso. Caso RESOLVIDO não conta como aberto — se
+ * uma cobrança dele continuar vencida, ela precisa aparecer.
+ *
+ * Só deve ser ligado quando há cobranças vencidas a conferir: sem elas não há
+ * o que cruzar e a varredura seria tráfego à toa.
+ */
+export function useOpenCaseChargeIds(enabled = true): OpenCaseChargeIdsState {
+  const beginScopedRequest = useRequestScopeGuard('open-case-charge-ids');
+  const [chargeIds, setChargeIds] = useState<Set<string>>(() => new Set());
+  const [loading, setLoading] = useState(enabled);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const isCurrent = beginScopedRequest();
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    void collectPages<Collection>(
+      async ({ limit, offset }) => {
+        const page = await collectionService.listPage({ limit, offset });
+        return { data: page.items, total: page.total };
+      },
+      { signal: controller.signal },
+    ).then(
+      (collections) => {
+        if (!isCurrent()) return;
+        setChargeIds(
+          new Set(
+            collections
+              .filter((item) => item.status !== 'RESOLVED')
+              .flatMap((item) => item.charge_ids ?? []),
+          ),
+        );
+        setLoading(false);
+      },
+      (err) => {
+        if (!isCurrent() || err instanceof CollectionAbortedError) return;
+        setError(serverMessage(err, OPEN_CASES_FALLBACK));
+        setLoading(false);
+      },
+    );
+    return () => controller.abort();
+  }, [attempt, beginScopedRequest, enabled]);
+
+  const reload = useCallback(() => setAttempt((value) => value + 1), []);
+
+  return { chargeIds, loading, error, reload };
 }

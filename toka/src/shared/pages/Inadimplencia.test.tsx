@@ -9,6 +9,7 @@ import {
   agreementPlan,
   agreementPreviewText,
 } from '../components/delinquency/delinquencyUi';
+import type { Charge } from '../services/charge.service';
 import type { Collection } from '../services/collection.service';
 
 const mocks = vi.hoisted(() => ({
@@ -26,6 +27,10 @@ const mocks = vi.hoisted(() => ({
   registerJudicialOutcome: vi.fn(),
   getDashboard: vi.fn(),
   process: vi.fn(),
+  getOverdue: vi.fn(),
+  getAllCharges: vi.fn(),
+  getSecurityDepositBalance: vi.fn(),
+  canRead: true,
   canWrite: true,
   canTerminate: true,
   success: vi.fn(),
@@ -50,6 +55,14 @@ vi.mock('../services/collection.service', () => ({
   },
 }));
 
+vi.mock('../services/charge.service', () => ({
+  chargeService: {
+    getOverdue: mocks.getOverdue,
+    getAll: mocks.getAllCharges,
+    getSecurityDepositBalance: mocks.getSecurityDepositBalance,
+  },
+}));
+
 vi.mock('../services/delinquency.service', () => ({
   delinquencyService: { getDashboard: mocks.getDashboard, process: mocks.process },
 }));
@@ -58,7 +71,8 @@ vi.mock('sonner', () => ({ toast: { success: mocks.success, error: mocks.error, 
 vi.mock('../context/FocusModeContext', () => ({ useFocusMode: () => ({ focusMode: false }) }));
 vi.mock('../ui/use-mobile', () => ({ useIsMobile: () => false }));
 vi.mock('../permissions/usePermission', () => ({
-  usePermission: (id: string) => (id === 'charges:write' ? mocks.canWrite : mocks.canTerminate),
+  usePermission: (id: string) =>
+    id === 'charges:read' ? mocks.canRead : id === 'charges:write' ? mocks.canWrite : mocks.canTerminate,
 }));
 
 const collection = (overrides: Partial<Collection> = {}): Collection => ({
@@ -72,6 +86,29 @@ const collection = (overrides: Partial<Collection> = {}): Collection => ({
   charge_ids: ['charge-1'],
   status: 'ACTIVE',
   actions: [],
+  created_at: '2026-10-01T10:00:00Z',
+  updated_at: '2026-10-01T10:00:00Z',
+  ...overrides,
+});
+
+/** Cobrança como `GET /charges/overdue` devolve (com ou sem `days_overdue`). */
+const charge = (overrides: Partial<Charge> = {}): Charge => ({
+  id: 'charge-vencida',
+  tenant_id: 'tenant-1',
+  contract_id: 'ctr-1',
+  tenant_party_id: 'parte-1',
+  owner_id: 'owner-1',
+  property_id: 'imovel-1',
+  type: 'RENT',
+  description: 'Aluguel 10/2026',
+  reference_month: '2026-10',
+  amount: 1200,
+  late_fee: 0,
+  interest: 0,
+  discount: 0,
+  total_amount: 1200,
+  due_date: `${dateInDays(-3)}T00:00:00Z`,
+  status: 'OVERDUE',
   created_at: '2026-10-01T10:00:00Z',
   updated_at: '2026-10-01T10:00:00Z',
   ...overrides,
@@ -91,6 +128,9 @@ const serverConflict = (message: string) => ({
 
 /** Datas dos testes são relativas a hoje: o backend recusa parcela no passado. */
 const dateInDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+/** Mesma leitura de `formatISODateBR`: a data é o DIA em UTC. */
+const isoDateBR = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
 
 /** O Intl separa "R$" do número com NBSP; normaliza para comparar texto. */
 const text = (node: HTMLElement) => (node.textContent ?? '').replace(/\u00a0/g, ' ');
@@ -119,11 +159,16 @@ const guaranteeActivation = {
 describe('Gestão de inadimplência', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.canRead = true;
     mocks.canWrite = true;
     mocks.canTerminate = true;
     mocks.listPage.mockResolvedValue(page([collection()]));
     mocks.getById.mockResolvedValue(collection());
     mocks.getAgreement.mockResolvedValue(null);
+    // Padrão: nenhuma cobrança vencida (a faixa some do caminho dos demais casos).
+    mocks.getOverdue.mockResolvedValue({ data: [] });
+    mocks.getAllCharges.mockResolvedValue({ data: [], meta: { total: 0 } });
+    mocks.getSecurityDepositBalance.mockResolvedValue({ data: null });
     mocks.getDashboard.mockResolvedValue({
       stats: {
         total_overdue: 4,
@@ -506,6 +551,105 @@ describe('Gestão de inadimplência', () => {
     await waitFor(() =>
       expect(mocks.listPage).toHaveBeenLastCalledWith({ status: 'ACTIVE', limit: 20, offset: 20 }),
     );
+  });
+});
+
+describe('cobranças vencidas sem caso aberto (efeito do processamento)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.canRead = true;
+    mocks.canWrite = true;
+    mocks.canTerminate = true;
+    mocks.listPage.mockResolvedValue(page([collection({ charge_ids: ['charge-com-caso'] })]));
+    mocks.getById.mockResolvedValue(collection());
+    mocks.getAgreement.mockResolvedValue(null);
+    mocks.getDashboard.mockResolvedValue({ stats: null, aging_report: null, collection_stats: null });
+    mocks.getAllCharges.mockResolvedValue({ data: [], meta: { total: 0 } });
+    mocks.getSecurityDepositBalance.mockResolvedValue({ data: null });
+  });
+
+  it('mostra a cobrança vencida SEM caso (com o total no rótulo) e esconde a que já tem caso', async () => {
+    mocks.getOverdue.mockResolvedValue({
+      data: [
+        charge({ id: 'charge-sem-caso', description: 'Aluguel sem caso', days_overdue: 10, due_date: `${dateInDays(-10)}T00:00:00Z` }),
+        charge({ id: 'charge-com-caso', description: 'Aluguel com caso', days_overdue: 6, due_date: `${dateInDays(-6)}T00:00:00Z` }),
+      ],
+    });
+
+    render(<Inadimplencia />);
+
+    // A aba Inadimplentes tem UM caso aberto (o caso da lista) e UMA cobrança
+    // vencida fora dele: antes desta faixa a tela parecia não ter feito nada.
+    expect(await screen.findByText('Cobranças vencidas sem caso aberto (1)')).toBeInTheDocument();
+    expect(screen.getByText('Aluguel sem caso')).toBeInTheDocument();
+    expect(screen.getByText('Venceu há 10 dias')).toBeInTheDocument();
+    expect(screen.queryByText('Aluguel com caso')).not.toBeInTheDocument();
+    // A conferência percorre a carteira de casos inteira (não só a página).
+    expect(mocks.listPage).toHaveBeenCalledWith({ limit: 100, offset: 0 });
+    // A nota explica por que a cobrança ainda não virou caso.
+    expect(screen.getByText(/aberto automaticamente quando o atraso alcança 5 dias/)).toBeInTheDocument();
+    // Valor e vencimento da cobrança vencida ficam visíveis para a cobrança.
+    expect(screen.getByText(/1\.200,00/)).toBeInTheDocument();
+    expect(screen.getByText(isoDateBR(dateInDays(-10)))).toBeInTheDocument();
+  });
+
+  it('não quebra com payload antigo sem days_overdue e deriva o rótulo do vencimento', async () => {
+    mocks.getOverdue.mockResolvedValue({
+      data: [charge({ id: 'charge-legado', description: 'Aluguel legado', due_date: `${dateInDays(-1)}T00:00:00Z` })],
+    });
+
+    render(<Inadimplencia />);
+
+    expect(await screen.findByText('Cobranças vencidas sem caso aberto (1)')).toBeInTheDocument();
+    expect(screen.getByText('Venceu ontem')).toBeInTheDocument();
+  });
+
+  it('cobrança que vence HOJE aparece como "Vence hoje", nunca como vencida', async () => {
+    mocks.getOverdue.mockResolvedValue({
+      data: [charge({ id: 'charge-hoje', description: 'Aluguel do dia', status: 'PENDING', days_overdue: 0, due_date: `${dateInDays(0)}T00:00:00Z` })],
+    });
+
+    render(<Inadimplencia />);
+
+    expect(await screen.findByText('Vence hoje')).toBeInTheDocument();
+    expect(screen.queryByText('Vencido')).not.toBeInTheDocument();
+  });
+
+  it('recarrega as cobranças vencidas depois de processar a inadimplência', async () => {
+    mocks.getOverdue.mockResolvedValue({
+      data: [charge({ id: 'charge-2', description: 'Aluguel recarregado', days_overdue: 2, due_date: `${dateInDays(-2)}T00:00:00Z` })],
+    });
+    mocks.process.mockResolvedValue({
+      charges_marked_overdue: 1,
+      charges_reverted: 1,
+      late_fees_calculated: 1,
+      collections_created: 0,
+      collections_updated: 0,
+      processed_at: '2026-10-10T12:00:00Z',
+    });
+
+    render(<Inadimplencia />);
+    await screen.findByText('Cobranças vencidas sem caso aberto (1)');
+    expect(mocks.getOverdue).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Processar Inadimplência' }));
+
+    await waitFor(() => expect(mocks.process).toHaveBeenCalledTimes(1));
+    // O efeito do processamento tem de aparecer: a lista de cobranças vencidas
+    // é recarregada junto com casos e indicadores.
+    await waitFor(() => expect(mocks.getOverdue).toHaveBeenCalledTimes(2));
+    expect(mocks.success).toHaveBeenCalledWith(expect.stringContaining('1 cobrança(s) revertida(s) para pendente'));
+  });
+
+  it('esconde a faixa sem charges:read e não chama o endpoint de cobranças', async () => {
+    mocks.canRead = false;
+    mocks.getOverdue.mockResolvedValue({ data: [charge()] });
+
+    render(<Inadimplencia />);
+    await screen.findByText('Gabriela Prado');
+
+    expect(screen.queryByText(/Cobranças vencidas sem caso aberto/)).not.toBeInTheDocument();
+    expect(mocks.getOverdue).not.toHaveBeenCalled();
   });
 });
 

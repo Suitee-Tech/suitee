@@ -37,6 +37,17 @@ status, com paginação do servidor (20 casos por página) e as abas
 **Inadimplentes**, **Cobrança**, **Garantias** e **Judicial**, que filtram de
 verdade por status.
 
+O caso de cobrança é criado automaticamente quando o atraso alcança **5 dias**
+(também pode ser aberto manualmente). Por isso a aba **Inadimplentes** traz,
+abaixo da tabela de casos, o bloco **Cobranças vencidas sem caso aberto**: são as
+cobranças que já passaram do vencimento e ainda não viraram caso. É o que torna
+visível o efeito de **Processar Inadimplência** nos primeiros dias de atraso.
+
+A cobrança vence **no dia** do vencimento e só conta atraso **no dia seguinte**:
+o rótulo mostra *Vence hoje* no dia do vencimento, *Venceu ontem* em D+1 e
+*Venceu há N dias* daí em diante (cobrança paga ou cancelada nunca aparece como
+atrasada).
+
 ## Passo a passo: registrar uma cobrança
 
 1. Na tabela, localize a linha do contrato pelo inquilino ou pelo contrato (a
