@@ -95,7 +95,14 @@ type Settings struct {
 	// O campo existe para a política poder ser configurada e auditada, mas o
 	// comentário é explícito de propósito: campo que promete efeito sem ter gate
 	// é pior que campo ausente.
-	HoldTransfersOnDelinquency bool      `json:"hold_transfers_on_delinquency"`
+	HoldTransfersOnDelinquency bool `json:"hold_transfers_on_delinquency"`
+	// DelinquencyHoldMinSharePct é a MATERIALIDADE mínima da dívida em relação ao
+	// repasse para a retenção acontecer, em %. Padrão 100 = só retém quando a
+	// dívida em aberto cobre o repasse inteiro (reter R$ 3.000 de repasse por
+	// R$ 200 de dívida é desproporcional, e essa é a régua que evita isso).
+	// Abaixo de 100 a imobiliária fica mais conservadora, ciente de que um repasse
+	// grande pode ficar retido por uma dívida menor.
+	DelinquencyHoldMinSharePct int       `json:"delinquency_hold_min_share_pct"`
 	UpdatedBy                  string    `json:"updated_by,omitempty"`
 	UpdatedAt                  time.Time `json:"updated_at"`
 }
@@ -155,6 +162,10 @@ func (s *Settings) Validate() error {
 	// é política de cobrança, é dado errado.
 	if s.DelinquencyAutoCaseAfterDays < 0 || s.DelinquencyAutoCaseAfterDays > 365 {
 		return errors.New("delinquency_auto_case_after_days must be between 0 and 365")
+	}
+	// 0 = padrão (100%). Acima de 100 não existe materialidade a exigir.
+	if s.DelinquencyHoldMinSharePct < 0 || s.DelinquencyHoldMinSharePct > 100 {
+		return errors.New("delinquency_hold_min_share_pct must be between 0 and 100")
 	}
 	if s.AdminFeePct < 0 || s.AdminFeePct > 100 {
 		return errors.New("admin_fee_pct must be between 0 and 100")

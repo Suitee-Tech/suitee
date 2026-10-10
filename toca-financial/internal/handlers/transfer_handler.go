@@ -319,7 +319,10 @@ func (h *TransferHandler) Approve(c *gin.Context) {
 	if err := h.service.Approve(ctx, tenantID, id, actor, actorLabel); err != nil {
 		if err.Error() == "transfer not found" {
 			response.NotFound(c, err.Error())
-		} else if errors.Is(err, transfer.ErrConcurrentModification) || isSegregationOfDutiesError(err) {
+		} else if errors.Is(err, transfer.ErrConcurrentModification) || isSegregationOfDutiesError(err) ||
+			errors.Is(err, transfer.ErrTransferHeldByDelinquency) {
+			// Retenção por inadimplência é conflito de estado (não erro do
+			// chamador): 409 com o motivo, para o operador saber o que resolver.
 			response.Conflict(c, err.Error())
 		} else if err.Error() == "transfer must be in PENDING status to approve" {
 			response.ValidationError(c, err.Error())
@@ -407,6 +410,7 @@ func (h *TransferHandler) Process(c *gin.Context) {
 			errors.Is(err, service.ErrTransferSettlementCoverageRequired) ||
 			errors.Is(err, service.ErrTransferSettlementAmountMismatch) ||
 			errors.Is(err, service.ErrTransferWithoutPayableBalanceNotOpen) ||
+			errors.Is(err, transfer.ErrTransferHeldByDelinquency) ||
 			errors.Is(err, journal.ErrSourceEventConflict) {
 			response.Conflict(c, err.Error())
 		} else if err.Error() == "transfer must be in APPROVED status to process" {
@@ -484,4 +488,39 @@ func shortID(s string) string {
 		return s
 	}
 	return s[:8]
+}
+
+// ReleaseDelinquencyHoldRequest — corpo de POST /transfers/:id/release-delinquency-hold.
+type ReleaseDelinquencyHoldRequest struct {
+	Reason string `json:"reason" binding:"required"`
+}
+
+// ReleaseDelinquencyHold libera a retenção por inadimplência de um repasse.
+//
+// Dois caminhos liberam: o automático (o caso de cobrança do contrato foi
+// resolvido — a razão da retenção desapareceu) e este, manual, para quando quem
+// tem alçada de repasse decide assumir o risco. Liberar NÃO paga: o pagamento
+// continua exigindo a aprovação normal.
+func (h *TransferHandler) ReleaseDelinquencyHold(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req ReleaseDelinquencyHoldRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	actor, _ := context.GetAccountID(ctx)
+	t, err := h.service.ReleaseDelinquencyHold(ctx, tenantID, c.Param("id"), strings.TrimSpace(req.Reason), actor)
+	if err != nil {
+		if err.Error() == "transfer not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		respondInternalError(c, err)
+		return
+	}
+	response.Success(c, "Retenção liberada; o repasse volta ao fluxo normal de aprovação", t)
 }

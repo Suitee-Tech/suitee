@@ -70,6 +70,55 @@ type CollectionService struct {
 	// approvalThreshold é o desconto a partir do qual o acordo exige segunda
 	// assinatura (`finance:approve_adjustment`).
 	approvalThreshold float64
+	// transferHoldReleaser libera a retenção de repasse por inadimplência quando o
+	// caso deixa de estar aberto (a razão da retenção desapareceu). Injetado como
+	// função para o serviço de cobrança não depender do serviço de repasse.
+	transferHoldReleaser func(ctx context.Context, tenantID, contractID, reason string) (int, error)
+}
+
+// WithTransferHoldReleaser injeta quem libera a retenção de repasse do contrato.
+func (s *CollectionService) WithTransferHoldReleaser(fn func(ctx context.Context, tenantID, contractID, reason string) (int, error)) *CollectionService {
+	s.transferHoldReleaser = fn
+	return s
+}
+
+// OpenCaseDebtForContract devolve a dívida em aberto do contrato na inadimplência
+// e o caso que a sustenta — é o insumo da política de retenção de repasse.
+//
+// Soma os casos NÃO resolvidos do contrato. Contrato sem caso aberto devolve zero,
+// e a retenção simplesmente não acontece.
+func (s *CollectionService) OpenCaseDebtForContract(ctx context.Context, tenantID, contractID string) (float64, string) {
+	if s.repo == nil || strings.TrimSpace(contractID) == "" {
+		return 0, ""
+	}
+	casos, err := s.repo.FindByContract(ctx, contractID, tenantID)
+	if err != nil {
+		return 0, ""
+	}
+	total := 0.0
+	var principal string
+	for _, c := range casos {
+		if c == nil || c.Status == collection.StatusResolved {
+			continue
+		}
+		total += c.TotalDebt
+		if principal == "" {
+			principal = c.ID
+		}
+	}
+	return total, principal
+}
+
+// releaseTransferHoldsForContract libera a retenção dos repasses do contrato
+// quando o caso deixa de estar aberto. Best-effort: falhar aqui não pode desfazer
+// a resolução do caso (o operador ainda pode liberar manualmente).
+func (s *CollectionService) releaseTransferHoldsForContract(ctx context.Context, tenantID, contractID, reason string) {
+	if s.transferHoldReleaser == nil || strings.TrimSpace(contractID) == "" {
+		return
+	}
+	if _, err := s.transferHoldReleaser(ctx, tenantID, contractID, reason); err != nil {
+		log.Printf("[Collections] failed to release transfer holds for contract %s: %v", contractID, err)
+	}
 }
 
 func NewCollectionService(repo collection.RepositoryInterface) *CollectionService {
@@ -326,6 +375,14 @@ func (s *CollectionService) UpdateStatus(ctx context.Context, tenantID, id strin
 		return nil, err
 	}
 	s.recordStatusTransition(ctx, c, previous, newStatus, escalatedBy)
+
+	// Caso encerrado: a razão da retenção de repasse desapareceu. Liberar aqui não
+	// paga nada — o pagamento continua exigindo aprovação —, só devolve o repasse
+	// ao fluxo normal para o dinheiro do proprietário não ficar preso por
+	// esquecimento.
+	if newStatus == collection.StatusResolved {
+		s.releaseTransferHoldsForContract(ctx, tenantID, c.ContractID, "caso de cobrança "+shortID(c.ID)+" resolvido")
+	}
 	return c, nil
 }
 
