@@ -87,6 +87,21 @@ type OwnerTransfer struct {
 	// direct liquidation/offset, and BlockedCents mirrors transfer deductions.
 	// Nil identifies legacy transfers, whose net remains derived from GrossRent.
 	OwnerBalance *OwnerBalance `json:"owner_balance,omitempty" bson:"owner_balance,omitempty"`
+	// DelinquencyHeldCents marca quanto deste repasse está RETIDO por
+	// inadimplência do contrato (política opcional da imobiliária). O valor não
+	// sai do repasse: ele deixa de estar disponível enquanto o caso de cobrança do
+	// contrato estiver aberto, e volta a ficar quando o caso é resolvido.
+	//
+	// Fica em campo próprio (e não em ReservedCents, que é a reserva para
+	// liquidação direta/abatimento) para não misturar semânticas: quem lê a reserva
+	// para calcular teto de abatimento não pode passar a ver inadimplência ali.
+	DelinquencyHeldCents int64 `json:"delinquency_held_cents,omitempty" bson:"delinquency_held_cents,omitempty"`
+	// DelinquencyHoldReason explica a retenção para quem abre o repasse depois.
+	DelinquencyHoldReason string `json:"delinquency_hold_reason,omitempty" bson:"delinquency_hold_reason,omitempty"`
+	// DelinquencyCaseID é o caso de cobrança que motivou a retenção.
+	DelinquencyCaseID string `json:"delinquency_case_id,omitempty" bson:"delinquency_case_id,omitempty"`
+	// DelinquencyHeldAt é quando a retenção foi aplicada.
+	DelinquencyHeldAt *time.Time `json:"delinquency_held_at,omitempty" bson:"delinquency_held_at,omitempty"`
 	// EconomicBreakdown is populated for charge-backed transfers after the
 	// payment allocation closes. It is optional for legacy/manual transfers.
 	EconomicBreakdown *EconomicBreakdown `json:"economic_breakdown,omitempty" bson:"economic_breakdown,omitempty"`
@@ -192,6 +207,56 @@ func New(contractID, ownerID, propertyID, tenantID, referenceMonth string, gross
 // actorLabel is the human-readable snapshot of the actor at the moment of
 // the action — empty is fine for legacy / internal-key callers that don't
 // have a JWT name claim.
+// IsHeldForDelinquency reporta se o repasse está retido por inadimplência.
+// ErrTransferHeldByDelinquency — o repasse está retido por inadimplência do
+// contrato e não pode ser aprovado/pago enquanto o caso estiver aberto (ou até o
+// operador liberar explicitamente).
+var ErrTransferHeldByDelinquency = errors.New("repasse retido por inadimplência do contrato")
+
+func (t *OwnerTransfer) IsHeldForDelinquency() bool {
+	return t != nil && t.DelinquencyHeldCents > 0
+}
+
+// HoldForDelinquency retém o repasse por inadimplência do contrato.
+//
+// O valor retido é o TOTAL do repasse disponível: a política só chega aqui quando
+// a dívida em aberto é material em relação ao repasse (ver a regra na camada de
+// serviço), então reter parcialmente exigiria pagamento em duas etapas — que o
+// modelo de liquidação não suporta (o lançamento exige valor = disponível).
+func (t *OwnerTransfer) HoldForDelinquency(cents int64, caseID, reason string, now time.Time) error {
+	if t == nil {
+		return ErrCannotApprove
+	}
+	if cents <= 0 {
+		return nil
+	}
+	if t.Status == StatusProcessed || t.Status == StatusCancelled {
+		// Repasse já pago ou cancelado não é retido: o dinheiro saiu (ou a
+		// obrigação foi encerrada) e a retenção viraria cobrança indevida.
+		return nil
+	}
+	t.DelinquencyHeldCents = cents
+	t.DelinquencyCaseID = caseID
+	t.DelinquencyHoldReason = reason
+	t.DelinquencyHeldAt = &now
+	t.UpdatedAt = now
+	return nil
+}
+
+// ReleaseDelinquencyHold libera a retenção (caso resolvido ou decisão do
+// operador). Devolve true quando havia o que liberar.
+func (t *OwnerTransfer) ReleaseDelinquencyHold(now time.Time) bool {
+	if t == nil || t.DelinquencyHeldCents == 0 {
+		return false
+	}
+	t.DelinquencyHeldCents = 0
+	t.DelinquencyCaseID = ""
+	t.DelinquencyHoldReason = ""
+	t.DelinquencyHeldAt = nil
+	t.UpdatedAt = now
+	return true
+}
+
 func (t *OwnerTransfer) Approve(actor, actorLabel string) error {
 	if t.Status != StatusPending {
 		return ErrCannotApprove
