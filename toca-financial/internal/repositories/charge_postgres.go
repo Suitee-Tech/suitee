@@ -684,7 +684,11 @@ func (r *chargePostgresRepository) AgingReport(ctx context.Context, tenantID str
 		WITH base AS (
 			SELECT
 				GREATEST(0, DATE_PART('day', NOW()::timestamptz - (metadata->>'due_date')::timestamptz))::int AS days_overdue,
-				COALESCE((metadata->>'total_amount')::numeric, 0) AS amount
+				-- Saldo LÍQUIDO: o aging somava o total cheio e ignorava o que já foi
+				-- pago, inflando a faixa de quem pagou parcialmente (G31 do plano de
+				-- inadimplência).
+				GREATEST(0, COALESCE((metadata->>'total_amount')::numeric, 0)
+					- COALESCE((metadata->>'paid_amount')::numeric, 0)) AS amount
 			FROM financial.charges
 			WHERE tenant_id = $1
 			  AND deleted_at IS NULL
@@ -742,7 +746,9 @@ func (r *chargePostgresRepository) GetDelinquencyStats(ctx context.Context, tena
 	err := r.db.QueryRow(ctx, `
 		WITH overdue AS (
 			SELECT
-				COALESCE((metadata->>'total_amount')::numeric, 0) AS amount,
+				-- Saldo líquido do que já foi pago (G31).
+				GREATEST(0, COALESCE((metadata->>'total_amount')::numeric, 0)
+					- COALESCE((metadata->>'paid_amount')::numeric, 0)) AS amount,
 				GREATEST(0, DATE_PART('day', NOW()::timestamptz - (metadata->>'due_date')::timestamptz))::float8 AS days
 			FROM financial.charges
 			WHERE tenant_id = $1

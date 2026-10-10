@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -951,7 +952,29 @@ func (s *ChargeService) Cancel(ctx context.Context, tenantID, id, reason string)
 		After:      map[string]any{"status": string(c.Status)},
 		Metadata:   map[string]any{"path": "Cancel", "reason": reason},
 	})
+	// G4 do plano de inadimplência: cobrança cancelada precisa SAIR do caso.
+	// Antes o cancelamento só mudava a cobrança e o caso continuava exibindo a
+	// dívida antiga (charge_ids e total_debt obsoletos) até alguém pagar outra
+	// cobrança do mesmo caso. A reconciliação recalcula o caso sem esta
+	// cobrança e resolve se não sobrou nada.
+	s.reconcileCollection(ctx, c)
 	return c, nil
+}
+
+// reconcileCollection avisa o motor de inadimplência que uma cobrança mudou de
+// estado e o caso precisa ser recalculado.
+//
+// Best-effort de propósito: a cobrança já foi persistida e auditada, e falhar
+// aqui não pode desfazer o cancelamento. O próximo tick do motor recalcula o
+// caso de qualquer forma (a descoberta é por estado), então uma falha transitória
+// se corrige sozinha em até uma hora.
+func (s *ChargeService) reconcileCollection(ctx context.Context, c *charge.Charge) {
+	if s.collectionResolver == nil || c == nil {
+		return
+	}
+	if err := s.collectionResolver.ResolveChargePayment(ctx, c.TenantID, c.ID); err != nil {
+		log.Printf("[ChargeService] collection reconcile failed for charge %s: %v", c.ID, err)
+	}
 }
 
 // Reverse transita PAID → REVERSED para estorno contábil de charge paga.
@@ -987,6 +1010,8 @@ func (s *ChargeService) Reverse(ctx context.Context, tenantID, id, reason string
 		After:      map[string]any{"status": string(c.Status)},
 		Metadata:   map[string]any{"path": "Reverse", "reason": reason},
 	})
+	// G4: estorno também tira a cobrança do caso (ela deixa de ser dívida).
+	s.reconcileCollection(ctx, c)
 	return c, nil
 }
 
@@ -1687,6 +1712,31 @@ func (s *ChargeService) NotifyWithOptions(ctx context.Context, tenantID, chargeI
 				// phone como Recipient principal — o badge de "Cobrança
 				// enviada para X" no UI pega esse campo. Se já tinha
 				// e-mail aí, não sobrescreve.
+				if result.Recipient == "" {
+					result.Recipient = lead.Phone
+				}
+			}
+		}
+	}
+
+	// SMS entrou como canal da régua (F1.1). O toca-comm só tem provedor de SMS
+	// quando as credenciais do ambiente existem; sem elas o envio vira
+	// SkippedNote e os outros canais seguem — mesma política do WhatsApp.
+	if allowChannel("sms") {
+		if strings.TrimSpace(lead.Phone) == "" {
+			result.SkippedNotes = append(result.SkippedNotes, "sms: lead has no phone on file")
+		} else {
+			err := s.commClient.SendNotification(ctx, clients.SendNotificationRequest{
+				Type:      "sms",
+				Recipient: lead.Phone,
+				Subject:   subject,
+				Content:   body,
+				TenantID:  tenantID,
+			})
+			if err != nil {
+				result.SkippedNotes = append(result.SkippedNotes, fmt.Sprintf("sms: %s", err.Error()))
+			} else {
+				result.Channels = append(result.Channels, "sms")
 				if result.Recipient == "" {
 					result.Recipient = lead.Phone
 				}

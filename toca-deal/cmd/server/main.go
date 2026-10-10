@@ -344,6 +344,16 @@ func main() {
 			log.Println("Subscribed to collection.escalated (toca-deal)")
 		}
 
+		// F0.4 do plano de inadimplência: o caso aberto também entra na trilha
+		// do contrato. O evento existia sem consumidor (o contrato vivia dentro
+		// do toca-financial, em pacote `internal/`, então ninguém podia assinar).
+		collectionCreated := service.NewCollectionCreatedHandler()
+		if err := rb.SubscribeWithQueue("toca-deal.collection.created", "collection.created", collectionCreated); err != nil {
+			log.Printf("Failed to subscribe to collection.created: %v", err)
+		} else {
+			log.Println("Subscribed to collection.created (toca-deal)")
+		}
+
 		rb.StartDLQConsumers()
 	}
 
