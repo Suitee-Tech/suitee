@@ -218,3 +218,62 @@ if DEPLOY_LOCK_OWNER_FILE= DEPLOY_LOCK_OWNER_PID= \
   exit 1
 fi
 printf 'release_test: OK\n'
+
+# O gate de health precisa respeitar o start_period declarado no Compose: o
+# ClamAV declara 600s (baixa o banco de assinaturas) e o prazo fixo de 300s
+# fazia o deploy morrer no gate e voltar a release mesmo com a aplicação no ar.
+# A função é extraída do script e exercitada aqui (o teste roda o release.sh em
+# subprocesso, então sourcing não serve).
+parse_test_go_duration() {
+  local fonte
+  fonte="$(sed -n '/^parse_go_duration_seconds()/,/^}/p' "$script_dir/release.sh")"
+  if [[ -z "$fonte" ]]; then
+    printf 'parse_go_duration_seconds não encontrada em release.sh\n' >&2
+    return 1
+  fi
+  # shellcheck disable=SC1090
+  eval "$fonte"
+
+  local casos=("10m0s:600" "600s:600" "30s:30" "1h30m:5400" "1m30s:90" "0s:0" "2m:120" "ms:0" ":0")
+  local caso esperado obtido
+  for caso in "${casos[@]}"; do
+    esperado="${caso##*:}"
+    obtido="$(parse_go_duration_seconds "${caso%%:*}")"
+    if [[ "$obtido" != "$esperado" ]]; then
+      printf 'parse_go_duration_seconds(%s) = %s, esperado %s\n' "${caso%%:*}" "$obtido" "$esperado" >&2
+      return 1
+    fi
+  done
+}
+
+if ! parse_test_go_duration; then
+  printf 'release_test: FALHA na conversão de duração\n' >&2
+  exit 1
+fi
+
+# Rollback que falha no meio (ex.: gate de health do clamav) precisa limpar a
+# pendência; senão o próximo deploy é recusado com "release pendente/promovendo
+# existente" e o pipeline trava até limpeza manual — foi o que aconteceu em
+# produção em 2026-10-08.
+rollback_falho_limpa_pendencia() {
+  local sha_ativa="$sha_c"
+  local sha_falha='eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+  printf '%s\n' "$sha_ativa" > "$DEPLOY_STATE_DIR/current-sha"
+  printf '%s\n' "$sha_ativa" > "$DEPLOY_STATE_DIR/pending-previous-sha"
+  printf '%s\n' "$sha_falha" > "$DEPLOY_STATE_DIR/pending-sha"
+
+  # alvo sem Compose próprio: o apply_release falha e o rollback não conclui
+  "$script_dir/release.sh" rollback "$sha_falha" >/dev/null 2>&1 || true
+
+  if [[ -s "$DEPLOY_STATE_DIR/pending-sha" || -s "$DEPLOY_STATE_DIR/pending-previous-sha" ]]; then
+    printf 'pendência continuou gravada após rollback falho\n' >&2
+    return 1
+  fi
+}
+
+if ! rollback_falho_limpa_pendencia; then
+  printf 'release_test: FALHA ao limpar pendência após rollback falho\n' >&2
+  exit 1
+fi
+
+printf 'release_test: OK (duração do healthcheck e rollback falho)\n'

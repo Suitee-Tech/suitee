@@ -55,9 +55,15 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolv
   const otherCheckout = !!state.checkout && (state.checkout.plan.tier !== plan.tier || state.checkout.plan.cycle !== plan.cycle);
   const saving = plan.cycle === "ANNUALLY" && monthlyPlan ? monthlyPlan.amount_cents * 12 - plan.amount_cents : 0;
 
+  // O plano que já tem checkout em aberto é o caminho de volta para o
+  // pagamento: o clique reusa o checkout e leva direto para a página do
+  // provedor.
+  const sameCheckout = !!state.checkout && state.checkout.plan.tier === plan.tier && state.checkout.plan.cycle === plan.cycle;
   const label = current
     ? "Seu plano atual"
-    : pending
+    : sameCheckout
+      ? "Continuar pagamento"
+      : pending
       ? pendingUpgrade ? "Upgrade aplicado" : "Mudança agendada"
       : entitled
         ? upgrade ? `Fazer upgrade para ${plan.name}` : !state.subscription_id ? `Assinar ${plan.name}` : `Mudar para ${plan.name}`
@@ -74,8 +80,9 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolv
     >
       <div className="flex items-start justify-between gap-3">
         <h3 className="text-xl font-bold">{plan.name}</h3>
-        {recommended && <Badge variant="default">Mais popular</Badge>}
-        {current && !recommended && <Badge variant="success">Ativo</Badge>}
+        {recommended && !sameCheckout && <Badge variant="default">Mais popular</Badge>}
+        {sameCheckout && <Badge variant="pending">Checkout em aberto</Badge>}
+        {current && !recommended && !sameCheckout && <Badge variant="success">Ativo</Badge>}
       </div>
       <p className="mt-2 text-sm text-muted-foreground">{plan.description}</p>
 
@@ -118,7 +125,7 @@ export function PlanCard({ plan, trialDays, monthlyPlan, state, entitled: resolv
           <Button
             className="w-full"
             variant={recommended && !current ? "default" : "outline"}
-            disabled={busy || !enabled || (current && !pending) || blocked || otherCheckout}
+            disabled={busy || !enabled || (current && !pending) || blocked}
             onClick={() => onSelect(plan)}
           >
             {label}
@@ -140,7 +147,7 @@ function planHelper({ exceeds, entitled, pending, pendingUpgrade, pendingDowngra
   if (state.status === "PAST_DUE") return "Regularize o pagamento pendente para mudar de plano.";
   if (longPaidPeriod) return `Período pago longo: uma nova contratação fica disponível em ${state.paid_through ? new Date(state.paid_through).toLocaleDateString("pt-BR") : "no fim dele"}.`;
   if (ended) return `Você mantém o acesso até ${state.paid_through ? new Date(state.paid_through).toLocaleDateString("pt-BR") : "o fim do período pago"}; a cobrança da nova assinatura só começa quando ele terminar.`;
-  if (otherCheckout) return "Há um checkout em aberto. Continue o pagamento ou encerre para escolher outro plano.";
+  if (otherCheckout) return `Você tem um checkout em aberto do ${state.checkout?.plan.name ?? "outro plano"}: ao assinar este, o anterior é substituído e nada é cobrado duas vezes.`;
   if (pendingUpgrade) return "Benefícios liberados para toda a equipe; o novo valor começa na próxima renovação.";
   if (pendingDowngrade) return "Redução aplicada após o fim do período atual, na próxima renovação.";
   if (pending) return "Os benefícios atuais são mantidos; a nova cobrança começa na próxima renovação.";
