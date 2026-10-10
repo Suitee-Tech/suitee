@@ -28,7 +28,12 @@ import {
 import { formatCurrencyBRL } from '../../utils/format';
 
 const GUARANTEE_TYPES: GuaranteeType[] = ['SEGURO_FIANCA', 'FIADOR', 'CAUCAO'];
-const STATUS_OPTIONS: GuaranteeActivationStatus[] = ['REQUESTED', 'ACCEPTED', 'REJECTED', 'PAID', 'CANCELLED'];
+/**
+ * Status do fluxo de RESPOSTA do garantidor. `PAID` saiu daqui de propósito: a
+ * baixa por indenização exige `settled_amount` e tem seção própria
+ * ("Registrar indenização recebida").
+ */
+const STATUS_OPTIONS: GuaranteeActivationStatus[] = ['REQUESTED', 'ACCEPTED', 'REJECTED', 'CANCELLED'];
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
@@ -45,15 +50,25 @@ function Field({ label, value }: { label: string; value: string }) {
  * `PUT /collections/:id/guarantee/status`. O fluxo antigo mandava só um
  * `PUT /collections/:id` com `notes: "Garantia acionada"` e descartava
  * modalidade, valor e motivo digitados.
+ *
+ * A BAIXA POR GARANTIA (indenização recebida) também é um
+ * `PUT /guarantee/status`, com `status: 'PAID'` e `settled_amount` (> 0): o
+ * sistema dá baixa nas cobranças do caso (mais antiga primeiro), o excedente
+ * vira crédito do caso e, se quitar tudo, o caso é RESOLVIDO. Para `CAUCAO` o
+ * valor é debitado da caução do contrato e o acerto da rescisão passa a
+ * refletir a dedução. `REJECTED`/`CANCELLED` devolvem o caso para ACTIVE.
  */
 export function GuaranteePanel({
   open,
   collection,
+  canWrite,
   onClose,
   onSaved,
 }: {
   open: boolean;
   collection: Collection | null;
+  /** `charges:write` — sem ela o painel fica em modo somente leitura. */
+  canWrite: boolean;
   onClose: () => void;
   onSaved: (collection: Collection) => void;
 }) {
@@ -63,6 +78,10 @@ export function GuaranteePanel({
   const [nextStatus, setNextStatus] = useState<GuaranteeActivationStatus>('ACCEPTED');
   const [insurerResponse, setInsurerResponse] = useState('');
   const [saving, setSaving] = useState(false);
+  const [settledAmount, setSettledAmount] = useState<number | undefined>(undefined);
+  const [settlementReference, setSettlementReference] = useState('');
+  const [settlementNotes, setSettlementNotes] = useState('');
+  const [settling, setSettling] = useState(false);
 
   const guarantee = collection?.guarantee;
 
@@ -72,12 +91,15 @@ export function GuaranteePanel({
     setReason('');
     setInsurerResponse('');
     setNextStatus('ACCEPTED');
+    setSettledAmount(undefined);
+    setSettlementReference('');
+    setSettlementNotes('');
   }, [collection?.id, open]);
 
   const activationAllowed = collection ? canTransitionTo(collection.status, 'GUARANTEE_ACTIVATED') : false;
 
   const activate = async () => {
-    if (!collection) return;
+    if (!collection || !canWrite) return;
     if (!amount || amount <= 0) {
       toast.error('Informe o valor a acionar da garantia.');
       return;
@@ -100,7 +122,7 @@ export function GuaranteePanel({
   };
 
   const updateStatus = async () => {
-    if (!collection) return;
+    if (!collection || !canWrite) return;
     setSaving(true);
     try {
       const updated = await collectionService.updateGuaranteeStatus(collection.id, {
@@ -114,6 +136,30 @@ export function GuaranteePanel({
       toast.error(serverMessage(err, 'Erro ao registrar a resposta do garantidor.'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const registerSettlement = async () => {
+    if (!collection || !canWrite) return;
+    if (!settledAmount || settledAmount <= 0) {
+      toast.error('Informe o valor da indenização recebida (maior que zero).');
+      return;
+    }
+    setSettling(true);
+    try {
+      const updated = await collectionService.updateGuaranteeStatus(collection.id, {
+        status: 'PAID',
+        settled_amount: settledAmount,
+        settlement_reference: settlementReference.trim() || undefined,
+        insurer_response: settlementNotes.trim() || undefined,
+      });
+      onSaved(updated);
+      toast.success('Indenização registrada: as cobranças do caso foram baixadas.');
+      onClose();
+    } catch (err) {
+      toast.error(serverMessage(err, 'Erro ao registrar a indenização recebida.'));
+    } finally {
+      setSettling(false);
     }
   };
 
@@ -135,6 +181,12 @@ export function GuaranteePanel({
       )}
     >
       <div className={BODY_CLASS}>
+        {!canWrite && (
+          <PanelNotice tone="critical">
+            Seu perfil não tem <strong>charges:write</strong>: o painel está em modo somente leitura.
+          </PanelNotice>
+        )}
+
         {guarantee ? (
           <>
             <section className="bg-muted border border-border rounded-xl p-5 space-y-3">
@@ -148,6 +200,18 @@ export function GuaranteePanel({
               <Field label="Solicitado em" value={formatDate(guarantee.requested_at)} />
               {guarantee.resolved_at && <Field label="Resolvido em" value={formatDateTime(guarantee.resolved_at)} />}
               {guarantee.reason && <Field label="Motivo" value={guarantee.reason} />}
+              {typeof guarantee.settled_amount === 'number' && (
+                <Field label="Indenização recebida" value={formatCurrencyBRL(guarantee.settled_amount)} />
+              )}
+              {guarantee.settlement_reference && (
+                <Field label="Referência do recebimento" value={guarantee.settlement_reference} />
+              )}
+              {(guarantee.security_deposit_deduction_id ?? collection?.security_deposit_deduction_id) && (
+                <Field
+                  label="Dedução na caução"
+                  value={guarantee.security_deposit_deduction_id ?? collection?.security_deposit_deduction_id ?? '—'}
+                />
+              )}
             </section>
 
             <section className="space-y-4 pt-4 border-t border-border">
@@ -172,6 +236,12 @@ export function GuaranteePanel({
                   <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
               </div>
+              {(nextStatus === 'REJECTED' || nextStatus === 'CANCELLED') && (
+                <PanelNotice>
+                  Com o acionamento <strong>{GUARANTEE_STATUS_LABEL[nextStatus]}</strong>, o caso volta para cobrança
+                  ativa (ACTIVE) e a régua de cobrança retoma.
+                </PanelNotice>
+              )}
               <div>
                 <label className={LABEL_CLASS} htmlFor="guarantee-response">
                   Resposta recebida
@@ -185,6 +255,82 @@ export function GuaranteePanel({
                   className={TEXTAREA_CLASS}
                 />
               </div>
+            </section>
+
+            <section className="space-y-4 pt-4 border-t border-border">
+              <h3 className="text-sm font-bold text-foreground">Registrar indenização recebida</h3>
+              {guarantee.status === 'PAID' ? (
+                <PanelNotice>
+                  Este acionamento já está com status <strong>{GUARANTEE_STATUS_LABEL.PAID}</strong>
+                  {typeof guarantee.settled_amount === 'number'
+                    ? ` (${formatCurrencyBRL(guarantee.settled_amount)} recebidos)`
+                    : ''}
+                  : a baixa das cobranças já foi feita.
+                </PanelNotice>
+              ) : (
+                <>
+                  <PanelNotice>
+                    Registrar a indenização dá baixa nas cobranças deste caso da <strong>mais antiga para a mais
+                    recente</strong>; o que sobrar vira <strong>crédito do caso</strong> e, se quitar tudo, o caso é{' '}
+                    <strong>RESOLVIDO</strong>.
+                    {guarantee.type === 'CAUCAO' ? (
+                      <>
+                        {' '}
+                        Como a garantia é <strong>Depósito Caução</strong>, o valor é debitado da caução do contrato e o
+                        acerto da rescisão passa a refletir a dedução.
+                      </>
+                    ) : (
+                      ' O valor vem do garantidor (seguradora/fiador), não da caução do contrato.'
+                    )}
+                  </PanelNotice>
+                  <div>
+                    <label className={LABEL_CLASS} htmlFor="guarantee-settled-amount">
+                      Valor recebido *
+                    </label>
+                    <MoneyInput
+                      id="guarantee-settled-amount"
+                      value={settledAmount}
+                      onChange={setSettledAmount}
+                      placeholder="0,00"
+                      className={FIELD_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLASS} htmlFor="guarantee-settlement-reference">
+                      Referência / protocolo
+                    </label>
+                    <input
+                      id="guarantee-settlement-reference"
+                      value={settlementReference}
+                      onChange={(event) => setSettlementReference(event.target.value)}
+                      placeholder="Ex.: aviso de sinistro 12345 / TED 987654"
+                      className={FIELD_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className={LABEL_CLASS} htmlFor="guarantee-settlement-notes">
+                      Observação
+                    </label>
+                    <textarea
+                      id="guarantee-settlement-notes"
+                      rows={3}
+                      value={settlementNotes}
+                      onChange={(event) => setSettlementNotes(event.target.value)}
+                      placeholder="Ex.: indenização creditada em 10/10, conferida com o extrato..."
+                      className={TEXTAREA_CLASS}
+                    />
+                  </div>
+                  <Button
+                    onClick={registerSettlement}
+                    loading={settling}
+                    loadingText="Registrando..."
+                    disabled={!canWrite}
+                    className="w-full"
+                  >
+                    Registrar Indenização
+                  </Button>
+                </>
+              )}
             </section>
           </>
         ) : (
@@ -250,7 +396,13 @@ export function GuaranteePanel({
           Cancelar
         </Button>
         {guarantee ? (
-          <Button onClick={updateStatus} loading={saving} loadingText="Registrando..." className="flex-2">
+          <Button
+            onClick={updateStatus}
+            loading={saving}
+            loadingText="Registrando..."
+            disabled={!canWrite}
+            className="flex-2"
+          >
             Registrar Resposta
           </Button>
         ) : (
@@ -258,7 +410,7 @@ export function GuaranteePanel({
             onClick={activate}
             loading={saving}
             loadingText="Acionando..."
-            disabled={!activationAllowed}
+            disabled={!activationAllowed || !canWrite}
             className="flex-2"
           >
             Acionar Garantia

@@ -12,6 +12,7 @@ import { DealSwitcher } from "../components/DealSwitcher";
 import { usePortalDealCharges } from "../hooks/useDealResources";
 import { Button } from "../../../shared/ui/button";
 import { PortalRepassesView } from "../components/PortalRepassesView";
+import { PortalChargeBreakdown, shouldShowChargeBreakdown } from "../components/PortalChargeBreakdown";
 import { PDFDownloadButton } from "../components/PDFDownloadButton";
 import { PortalPage } from "../shell/PortalPage";
 import { PortalPageHeader } from "../shell/PortalPageHeader";
@@ -144,6 +145,8 @@ export function PortalFinance() {
               {format(new Date(nextDue.due_date), "dd/MM/yyyy")}
             </p>
 
+            {shouldShowChargeBreakdown(nextDue) && <PortalChargeBreakdown charge={nextDue} tone="dark" className="mb-4" />}
+
             <p className="text-xs text-muted-foreground/70 leading-relaxed">
               Realize o pagamento conforme as instruções enviadas pela sua imobiliária. O recibo fica disponível aqui assim
               que o pagamento for confirmado.
@@ -231,6 +234,10 @@ export function PortalFinance() {
             </div>
 
             <p className="text-[18px] font-bold text-foreground mb-4">{formatCurrencyBRL(bill.total_amount || bill.amount)}</p>
+
+            {shouldShowChargeBreakdown(bill) && (
+              <PortalChargeBreakdown charge={bill} showDaysOverdue className="mb-4" />
+            )}
 
             <div className="flex items-center gap-4 flex-wrap">
               {(bill.status === "PENDING" || bill.status === "OVERDUE") &&

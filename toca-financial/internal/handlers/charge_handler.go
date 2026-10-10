@@ -731,7 +731,31 @@ func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Charges retrieved successfully", charges)
+	// `days_overdue` é MÉTODO no domínio (`Charge.DaysOverdue()`), e método não
+	// serializa: quem consome esta rota (portal do cliente, via toca-deal) só
+	// tinha `due_date` e precisava recalcular o atraso por conta própria — duas
+	// réguas para o mesmo número. Vai como campo de RESPOSTA (DTO), não no struct
+	// do domínio: o repositório persiste o struct inteiro no metadata JSONB e um
+	// campo calculado ficaria congelado no banco.
+	response.Success(c, "Charges retrieved successfully", internalChargesComAtraso(charges))
+}
+
+// internalChargeResponse é a visão de cobrança para chamadores internos
+// (portal do cliente): os campos do domínio + o atraso calculado.
+type internalChargeResponse struct {
+	*charge.Charge
+	DaysOverdue int `json:"days_overdue"`
+}
+
+func internalChargesComAtraso(charges []*charge.Charge) []internalChargeResponse {
+	out := make([]internalChargeResponse, 0, len(charges))
+	for _, c := range charges {
+		if c == nil {
+			continue
+		}
+		out = append(out, internalChargeResponse{Charge: c, DaysOverdue: c.DaysOverdue()})
+	}
+	return out
 }
 
 // GetReceipt godoc

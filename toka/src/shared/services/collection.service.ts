@@ -27,6 +27,19 @@ export type GuaranteeActivationStatus =
   | 'PAID'
   | 'CANCELLED';
 
+/**
+ * Estágio do acordo — espelha `collection.AgreementStatus`.
+ * ACTIVE é o acordo em andamento; FULFILLED foi cumprido; BROKEN foi quebrado
+ * (o caso volta para ACTIVE) e CANCELLED foi cancelado antes de produzir efeito.
+ */
+export type AgreementStatus = 'ACTIVE' | 'FULFILLED' | 'BROKEN' | 'CANCELLED';
+
+/**
+ * Desfecho do processo judicial — espelha `collection.JudicialStatus` menos o
+ * andamento (`EM_TRAMITE`), que não é desfecho.
+ */
+export type JudicialOutcomeStatus = 'ACORDO' | 'SENTENCA_PROCEDENTE' | 'SENTENCA_IMPROCEDENTE' | 'ARQUIVADO';
+
 export interface CollectionAction {
   date: string;
   type: string;
@@ -64,6 +77,47 @@ export interface GuaranteeActivation {
   requested_at: string;
   resolved_at?: string;
   updated_at: string;
+  /** Indenização efetivamente recebida — informada na baixa por garantia (`PAID`). */
+  settled_amount?: number;
+  /** Protocolo/referência do recebimento da indenização. */
+  settlement_reference?: string;
+  /**
+   * Dedução lançada na caução do contrato quando a garantia é CAUCAO
+   * (`settled_amount` sai do depósito). Opcional: só existe nesse caso.
+   */
+  security_deposit_deduction_id?: string;
+}
+
+/** Custa/honorário do processo — vira despesa do contrato no desfecho. */
+export interface JudicialCost {
+  description: string;
+  amount: number;
+}
+
+/**
+ * Acordo do caso. O acordo CANCELA as cobranças originais (`original_charge_ids`)
+ * e cria as parcelas como cobranças novas (`installment_charge_ids`).
+ */
+export interface CollectionAgreement {
+  id: string;
+  collection_id: string;
+  status: AgreementStatus;
+  original_total: number;
+  total_amount: number;
+  discount: number;
+  down_payment: number;
+  installments: number;
+  interval_days: number;
+  first_due_date: string;
+  original_charge_ids: string[];
+  installment_charge_ids: string[];
+  created_at: string;
+  created_by: string;
+  notes?: string;
+  broken_at?: string | null;
+  break_reason?: string;
+  approval_required: boolean;
+  approved_by?: string;
 }
 
 export interface Collection {
@@ -82,6 +136,10 @@ export interface Collection {
   notes?: string;
   judicial?: JudicialProcess;
   guarantee?: GuaranteeActivation;
+  /** Acordo vigente/quebrado do caso, quando já existe (`GET /agreement`). */
+  agreement?: CollectionAgreement;
+  /** Dedução da caução gerada pela baixa por garantia (só para CAUCAO). */
+  security_deposit_deduction_id?: string;
   created_at: string;
   updated_at: string;
 }
@@ -149,6 +207,41 @@ export interface ActivateGuaranteeDTO {
 export interface UpdateGuaranteeStatusDTO {
   status: GuaranteeActivationStatus;
   insurer_response?: string;
+  /** Obrigatório quando `status: 'PAID'` — indenização efetivamente recebida (> 0). */
+  settled_amount?: number;
+  /** Protocolo/referência do recebimento (opcional). */
+  settlement_reference?: string;
+}
+
+/** Corpo de `POST /collections/:id/agreement`. */
+export interface CreateAgreementDTO {
+  total_amount: number;
+  discount?: number;
+  down_payment?: number;
+  installments: number;
+  first_due_date: string;
+  interval_days?: number;
+  notes?: string;
+}
+
+/** Corpo de `POST /collections/:id/agreement/break`. */
+export interface BreakAgreementDTO {
+  reason: string;
+  /** `true` faz o desconto concedido deixar de valer (volta ao valor original). */
+  restore_discount?: boolean;
+}
+
+/** Corpo de `POST /collections/:id/agreement/cancel`. */
+export interface CancelAgreementDTO {
+  reason: string;
+}
+
+/** Corpo de `POST /collections/:id/judicial/outcome`. */
+export interface RegisterJudicialOutcomeDTO {
+  status: JudicialOutcomeStatus;
+  decided_at: string;
+  notes?: string;
+  costs?: JudicialCost[];
 }
 
 type Envelope<T> = { data?: T; meta?: { page?: number; limit?: number; total?: number; totalPages?: number } };
@@ -203,6 +296,53 @@ class CollectionService {
   /** Registra a resposta do garantidor/acionamento já aberto. */
   async updateGuaranteeStatus(id: string, data: UpdateGuaranteeStatusDTO): Promise<Collection> {
     const response = await api.put<Envelope<Collection>>(`${this.baseUrl}/${id}/guarantee/status`, data);
+    return unwrapApiData<Collection>(response.data);
+  }
+
+  /**
+   * Cria o acordo do caso (`POST /collections/:id/agreement`). O servidor
+   * cancela as cobranças originais e cria as parcelas como cobranças novas —
+   * a tela avisa o operador disso ANTES de enviar, porque é irreversível.
+   */
+  async createAgreement(id: string, data: CreateAgreementDTO): Promise<Collection> {
+    const response = await api.post<Envelope<Collection>>(`${this.baseUrl}/${id}/agreement`, data);
+    return unwrapApiData<Collection>(response.data);
+  }
+
+  /**
+   * Acordo do caso (`GET /collections/:id/agreement`). O 404 do contrato
+   * significa "não existe acordo" — o chamador recebe `null`, não uma exceção,
+   * para poder mostrar o formulário de criação.
+   */
+  async getAgreement(id: string): Promise<CollectionAgreement | null> {
+    try {
+      const response = await api.get<Envelope<CollectionAgreement>>(`${this.baseUrl}/${id}/agreement`);
+      return unwrapApiData<CollectionAgreement>(response.data) ?? null;
+    } catch (err) {
+      if ((err as { response?: { status?: number } })?.response?.status === 404) return null;
+      throw err;
+    }
+  }
+
+  /** Quebra o acordo com motivo; o caso volta para ACTIVE. */
+  async breakAgreement(id: string, data: BreakAgreementDTO): Promise<Collection> {
+    const response = await api.post<Envelope<Collection>>(`${this.baseUrl}/${id}/agreement/break`, data);
+    return unwrapApiData<Collection>(response.data);
+  }
+
+  /** Cancela o acordo com motivo. */
+  async cancelAgreement(id: string, data: CancelAgreementDTO): Promise<Collection> {
+    const response = await api.post<Envelope<Collection>>(`${this.baseUrl}/${id}/agreement/cancel`, data);
+    return unwrapApiData<Collection>(response.data);
+  }
+
+  /**
+   * Registra o desfecho do processo judicial. O efeito sobre o caso depende do
+   * status (ACORDO → NEGOTIATED; SENTENÇA PROCEDENTE → segue JUDICIAL;
+   * IMPROCEDENTE/ARQUIVADO → volta para ACTIVE) e as `costs` viram despesa.
+   */
+  async registerJudicialOutcome(id: string, data: RegisterJudicialOutcomeDTO): Promise<Collection> {
+    const response = await api.post<Envelope<Collection>>(`${this.baseUrl}/${id}/judicial/outcome`, data);
     return unwrapApiData<Collection>(response.data);
   }
 
