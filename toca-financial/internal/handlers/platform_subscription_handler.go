@@ -202,7 +202,15 @@ func subscriptionError(c *gin.Context, err error) {
 	case errors.Is(err, ps.ErrInvalidPlan):
 		response.ValidationError(c, "Plano ou ciclo inválido. Enterprise exige proposta comercial.")
 	case errors.Is(err, ps.ErrConflict):
-		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "A operação não está disponível no estado atual. Atualize a assinatura e verifique o checkout ou o período pago."})
+		// O motivo específico ("o checkout do plano Pro já foi pago", "uso acima
+		// dos limites do plano") ia para o lixo e a tela mostrava só o texto
+		// genérico — o operador ficava sem saber o que fazer. Quando o serviço
+		// anexa um motivo, é ele que aparece.
+		message := "A operação não está disponível no estado atual. Atualize a assinatura e verifique o checkout ou o período pago."
+		if detalhe := subscriptionDetail(err, ps.ErrConflict); detalhe != "" {
+			message = subscriptionSentence(detalhe)
+		}
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": message})
 	case errors.Is(err, ps.ErrNotFound):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "O provedor não reconhece mais esta assinatura. Atualize a página; se o estado permanecer, informe o suporte."})
 	case errors.Is(err, ps.ErrMethodUnavailable):
@@ -215,6 +223,32 @@ func subscriptionError(c *gin.Context, err error) {
 		respondInternalError(c, err)
 	}
 }
+
+// subscriptionDetail extrai o motivo anexado ao erro sentinela pelo serviço
+// ("<sentinela>: <motivo>"). Vazio quando o erro é só o sentinela.
+func subscriptionDetail(err, sentinel error) string {
+	raw := err.Error()
+	base := sentinel.Error()
+	if !strings.HasPrefix(raw, base) {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimLeft(strings.TrimPrefix(raw, base), ": "))
+}
+
+// subscriptionSentence transforma o motivo interno em frase para a tela:
+// primeira letra maiúscula e ponto final.
+func subscriptionSentence(detalhe string) string {
+	if detalhe == "" {
+		return detalhe
+	}
+	primeira := strings.ToUpper(detalhe[:1])
+	frase := primeira + detalhe[1:]
+	if !strings.HasSuffix(frase, ".") && !strings.HasSuffix(frase, "!") && !strings.HasSuffix(frase, "?") {
+		frase += "."
+	}
+	return frase
+}
+
 func (h *PlatformSubscriptionHandler) Webhook(c *gin.Context) {
 	if !h.Service.Enabled || h.Secret == "" {
 		c.Status(http.StatusServiceUnavailable)

@@ -270,6 +270,34 @@ O provedor precisa conseguir acessar o endpoint HTTPS sem redirecionamento e a a
 4. Faça primeiro um checkout de produção controlado e confira no painel que a operação está em `devMode=false`. O retorno do navegador não ativa assinatura: a confirmação depende do webhook assinado e do evento persistido. Só habilite `PLATFORM_SUBSCRIPTIONS_ENABLED=true` e `PLATFORM_ACCESS_CONTROL_ENABLED=true` depois de confirmar preço, produto, endpoint público e persistência do evento. O primeiro acesso a um tenant sem assinatura pode iniciar o trial de 15 dias.
 5. Um pagamento real é necessário para comprovar o caminho de ponta a ponta; execute-o somente em conta de teste controlada, com autorização para a cobrança e plano de cancelamento/estorno conhecido. Se nenhum pagamento real for feito, registre a ativação de webhook como não verificada.
 
+### 4.3.1 Estado da ativação em produção (2026-10-07)
+
+Configuração concluída e conferida contra a conta de produção do AbacatePay:
+
+- **Produtos** criados pela aplicação e conferidos por `GET /products/get` com o
+  mesmo `externalId` que o catálogo gera: `suitee-starter-monthly-49700-t15`
+  (R$ 497,00), `suitee-starter-annually-477120-t15` (R$ 4.771,20),
+  `suitee-pro-monthly-98700-t15` (R$ 987,00) e `suitee-pro-annually-947520-t15`
+  (R$ 9.475,20) — todos `devMode=false`, `ACTIVE`, `trialDays=15`. O anual é 12×
+  o mensal com 20% de desconto, igual ao catálogo.
+- **Checkout** validado com o código real (`cmd/diag-subscription-checkout`):
+  cria o checkout em `https://app.abacatepay.com/pay/...` com `devMode=false`.
+  Antes disso a API recusava com `CARD is not available for this store` — a loja
+  precisou habilitar a cobrança recorrente no painel do provedor.
+- **Webhook** `https://api.suitee.com.br/webhooks/abacatepay`, `v2`, `devMode=false`,
+  com os cinco eventos de assinatura (`trial_started`, `completed`, `renewed`,
+  `payment_failed`, `cancelled`) e o segredo conferido ponta a ponta (401 sem o
+  `webhookSecret`, HMAC validado). `ABACATEPAY_WEBHOOK_ALLOWED_IPS` pode ficar
+  vazio; com valor, restringe a origem.
+- **Interruptores**: `PLATFORM_SUBSCRIPTIONS_ENABLED=true`;
+  `PLATFORM_ACCESS_CONTROL_ENABLED=false` por decisão do responsável (vender sem
+  aplicar limites nem iniciar trial de quem já está na base). Ligar é uma linha
+  no `.env.prod` + recriar o `toca-financial`.
+
+**Falta**: um pagamento real controlado para provar a ativação de ponta a ponta
+(o webhook só foi verificado até as barreiras e o processamento de evento). A
+conta está limpa: nenhum checkout ou assinatura de teste ficou registrado.
+
 Não use `scripts/billing/prepare-abacate-beta.py` para provisionar produção: o fluxo e as credenciais dele são específicos do sandbox e a preparação beta não comprova a conta live.
 
 **Limite do código atual:** essa integração AbacatePay cobre assinaturas da própria plataforma. A cobrança de aluguel/venda/financeiro por link de pagamento não tem provider real conectado no Compose de produção; `PaymentProvider` ainda documenta a integração real como futura e o provider concreto existente é sandbox. Consulte [`payment.go`](../../toca-financial/internal/providers/payment.go) e não considere a chave AbacatePay suficiente para habilitar cobrança financeira de clientes.
