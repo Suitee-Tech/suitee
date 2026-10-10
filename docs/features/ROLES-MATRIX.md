@@ -44,6 +44,12 @@ Mapeamento de capacidades por perfil funcional, derivada de
 | **Roleta** — configurar | C | C | — | C | — | — | — | — | — |
 | Roleta — visualizar | R | R | R | R | — | — | R | — | — |
 | Roleta — receber | — | — | R/W | — | — | — | — | — | — |
+| **Inadimplência** — visualizar casos, aging e indicadores | R | R | — | R | R | — | R | — | — |
+| Inadimplência — editar caso e registrar procedimento | W | — | — | W | W | — | — | — | — |
+| Inadimplência — negociar acordo (com alçada de desconto) | W | W | — | — | W | — | — | — | — |
+| Inadimplência — acionar garantia e registrar indenização | W | W | — | — | W | — | — | — | — |
+| Inadimplência — processo judicial e desfecho | W | W | — | — | — | — | — | — | — |
+| Inadimplência — processar o motor | W | W | — | — | W | — | — | — | — |
 | **Corretores** | W | W | R | W | R | R | R | — | — |
 | **Imóveis** — ver | R | R | R | R | R | R | R | R | R |
 | Imóveis — editar | W | W | W | W | — | W | — | W | — |
@@ -113,6 +119,18 @@ A matriz é a **intenção documentada**; o catálogo (`pkg/auth/permission_cata
 | Configurações — Integrações | matriz: admin, operacoes, marketing; catálogo: só admin | **Divergência registrada, não aplicada**: conceder é decisão de produto (habilita webhooks/tokens a mais papéis). As rotas de portal que faltavam passaram a exigir a permissão como ela está hoje |
 
 ---
+
+### Inadimplência — permissões dedicadas (implantação aditiva)
+
+Até 10/10/2026 o domínio inteiro (acionar garantia, judicializar, fechar acordo, disparar
+o motor) estava sob `charges:read`/`charges:write` — a mesma permissão do lançamento de
+cobrança do dia a dia. As permissões `collections:read`, `collections:write`,
+`collections:negotiate`, `collections:guarantee`, `collections:judicial` e
+`delinquency:run` passaram a existir e as rotas aceitam **a permissão nova OU a antiga**
+(`RequireAnyPermission`): ninguém perde acesso no deploy e a imobiliária pode dar a
+granularidade a quem precisa (por exemplo, revogar `charges:write` de um perfil e deixar
+apenas `collections:read`). O gate de alçada do desconto continua sendo
+`finance:approve_adjustment` (M11), acima do limiar configurado.
 
 ## Acessos por bloco de menu
 
