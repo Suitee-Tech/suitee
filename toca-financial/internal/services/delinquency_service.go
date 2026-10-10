@@ -708,8 +708,15 @@ func (s *DelinquencyService) GetDashboard(ctx context.Context, tenantID string) 
 	dashboard.CollectionStats = collStats
 
 	// Fill in active collections count
+	//
+	// O dashboard é o endpoint que a TELA consome, e contava só `collStats.Active`:
+	// caso em negociação, garantia ou judicial sumia do indicador — o caso existia
+	// na tabela, aparecia no aging e não aparecia em "casos ativos". A conta agora é
+	// a mesma de GetDelinquencyStats: caso ativo é tudo que não está resolvido.
 	if stats != nil && collStats != nil {
-		stats.ActiveCollections = collStats.Active
+		stats.ActiveCollections = collStats.Active + collStats.Negotiated +
+			collStats.GuaranteeActivated + collStats.Judicial
+		stats.RecoveryRate = s.recoveryRate(ctx, tenantID, collStats.TotalDebt)
 	}
 
 	return dashboard, nil
