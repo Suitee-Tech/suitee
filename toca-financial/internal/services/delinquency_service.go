@@ -42,11 +42,15 @@ func DefaultDelinquencyConfig() DelinquencyConfig {
 
 // DelinquencyService is the core delinquency management engine
 type DelinquencyService struct {
-	chargeRepo     charge.RepositoryInterface
-	collectionRepo collection.RepositoryInterface
-	eventBus       events.EventBus
-	config         DelinquencyConfig
-	dealClient     contractRateLookup
+	// agreementFulfiller marca o acordo como cumprido quando as parcelas fecham
+	// (Fase 2). Injetado como função para não acoplar o motor ao serviço de
+	// cobrança — o motor só precisa avisar "este caso mudou".
+	agreementFulfiller func(ctx context.Context, tenantID, collectionID string)
+	chargeRepo         charge.RepositoryInterface
+	collectionRepo     collection.RepositoryInterface
+	eventBus           events.EventBus
+	config             DelinquencyConfig
+	dealClient         contractRateLookup
 	// tenantSettings é optional. Quando wired, rateForCharge insere
 	// "tenant defaults" no meio da fallback chain: contrato → tenant →
 	// global. Sem ele, mantém o comportamento legado (contrato → global).
@@ -68,6 +72,14 @@ type contractRateLookup interface {
 // SetDealClient wires an optional deal client that lets the delinquency engine
 // pick up per-contract multa/juros rates. Nil-safe: callers that don't want
 // the lookup can simply skip this call and the global config keeps applying.
+// WithAgreementFulfiller injeta o reconciliador do acordo (Fase 2): o motor
+// avisa quando as parcelas fecham e o serviço de cobrança marca o acordo como
+// cumprido. Encadeável e opcional.
+func (s *DelinquencyService) WithAgreementFulfiller(fn func(ctx context.Context, tenantID, collectionID string)) *DelinquencyService {
+	s.agreementFulfiller = fn
+	return s
+}
+
 func (s *DelinquencyService) SetDealClient(dc contractRateLookup) {
 	s.dealClient = dc
 }
@@ -975,5 +987,16 @@ func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, tenantID,
 		coll.RecalculateDebt(totalDebt, maxDays)
 	}
 
-	return updateCollectionIfCurrent(ctx, s.collectionRepo, coll, expectedUpdatedAt)
+	if err := updateCollectionIfCurrent(ctx, s.collectionRepo, coll, expectedUpdatedAt); err != nil {
+		return err
+	}
+
+	// Acordo cumprido: quando todas as parcelas fecham, o acordo vira FULFILLED.
+	// Fica aqui porque este é o caminho por onde TODO pagamento passa — e só o
+	// cumprimento é automático (quebrar acordo tem efeito financeiro e é decisão
+	// do operador).
+	if s.agreementFulfiller != nil {
+		s.agreementFulfiller(ctx, tenantID, coll.ID)
+	}
+	return nil
 }

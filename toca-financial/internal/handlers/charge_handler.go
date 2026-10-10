@@ -1058,3 +1058,47 @@ type PaymentLinkResponse struct {
 // the swagger generator happy when this file is the only consumer in a build
 // variant).
 var _ = valueobjects.Money{}
+
+// ReverseChargeRequest — corpo de POST /charges/:id/reverse.
+type ReverseChargeRequest struct {
+	Reason string `json:"reason" binding:"required"`
+}
+
+// ReverseCharge estorna uma cobrança PAGA (G30 do plano de inadimplência).
+//
+// O serviço existia desde sempre e não tinha rota: estornar uma cobrança paga
+// era impossível pela API, então o dinheiro ficava onde estava e a dívida
+// continuava quitada. A permissão é a de aprovação de repasse
+// (`finance:approve_transfer`) porque o estorno mexe em valor já recebido e
+// distribuído — mesma família do cancelamento e do reparo de alocação.
+func (h *ChargeHandler) ReverseCharge(c *gin.Context) {
+	ctx := c.Request.Context()
+	log := logger.FromContext(ctx).With("handler", "ChargeHandler.ReverseCharge", "charge_id", c.Param("id"))
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req ReverseChargeRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Reason) == "" {
+		response.ValidationError(c, "reason is required")
+		return
+	}
+	updated, err := h.service.Reverse(ctx, tenantID, c.Param("id"), strings.TrimSpace(req.Reason))
+	if err != nil {
+		switch {
+		case errors.Is(err, charge.ErrChargeNotFound):
+			response.NotFound(c, "charge not found")
+		case errors.Is(err, charge.ErrInvalidState), errors.Is(err, charge.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
+		default:
+			log.Error("reverse charge failed", "error", err)
+			respondInternalError(c, err)
+		}
+		return
+	}
+	response.Success(c, "Cobrança estornada", updated)
+}

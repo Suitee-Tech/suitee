@@ -202,9 +202,17 @@ func SetupRouter(
 	portalInformeHandler := NewPortalInformeHandler(fiscalService, crossRepo)
 
 	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
+	agreementRepo := repository.NewCollectionAgreementPostgresRepository(pgDB)
 	// O repositório de cobranças entra para validar a criação manual do caso
 	// (F0.7): sem ele, `POST /collections` aceitava charge_ids/total_debt livres.
-	collectionService := service.NewCollectionService(collectionRepo).WithChargeRepository(chargeRepo)
+	// Na Fase 2 o serviço também materializa as parcelas do acordo e dá baixa nas
+	// cobranças (garantia/judicial), e lança as custas do processo como despesa.
+	collectionService := service.NewCollectionService(collectionRepo).
+		WithChargeRepository(chargeRepo).
+		WithAgreementRepository(agreementRepo).
+		WithChargeService(chargeService).
+		WithTransactionService(txService).
+		WithApprovalThreshold(adjustmentApprovalThresholdBRL())
 	collectionHandler := NewCollectionHandler(collectionService)
 
 	utilityAccountRepo := repository.NewUtilityAccountPostgresRepository(pgDB)
@@ -353,6 +361,8 @@ func SetupRouter(
 	// de cobrança e comissão avaliam `finance:approve_adjustment` in-handler
 	// quando o ajuste passa do limiar.
 	chargeHandler.WithPermissionProvider(permissionProvider)
+	// Mesmo gate de alçada (M11) para o desconto do acordo de inadimplência.
+	collectionHandler.WithPermissionProvider(permissionProvider)
 	commHandler.WithPermissionProvider(permissionProvider)
 
 	// API V1
@@ -572,6 +582,9 @@ func SetupRouter(
 		// managed bill), então não fica no alcance de escrita comum.
 		charges.POST("/:id/repair-rental-allocations", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), chargeHandler.RepairRentalAllocations)
 		charges.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), chargeHandler.CancelCharge)
+		// Estorno de cobrança PAGA (G30): o serviço existia sem rota, então não
+		// havia como desfazer um recebimento pela API.
+		charges.POST("/:id/reverse", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), chargeHandler.ReverseCharge)
 	}
 
 	chargesReceipt := secured.Group("/charges")
@@ -735,6 +748,13 @@ func SetupRouter(
 		collections.POST("/:id/guarantee", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.ActivateGuarantee)
 		collections.GET("/:id/guarantee", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetGuarantee)
 		collections.PUT("/:id/guarantee/status", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.UpdateGuaranteeStatus)
+		// Fase 2 do plano de inadimplência: acordo como entidade (as parcelas
+		// viram cobranças), desfecho judicial com custas e retomada da cobrança.
+		collections.POST("/:id/agreement", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.CreateAgreement)
+		collections.GET("/:id/agreement", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetAgreement)
+		collections.POST("/:id/agreement/break", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.BreakAgreement)
+		collections.POST("/:id/agreement/cancel", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.CancelAgreement)
+		collections.POST("/:id/judicial/outcome", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.RegisterJudicialOutcome)
 	}
 
 	delinquency := secured.Group("/delinquency")

@@ -22,6 +22,22 @@ type Charge struct {
 	Status         string     `json:"status"`
 	PaymentURL     string     `json:"payment_url,omitempty"`
 	PaidAt         *time.Time `json:"paid_at,omitempty"`
+	// Encargos discriminados da cobrança (G32 do plano de inadimplência).
+	//
+	// A rota interna do toca-financial devolve o JSON do domínio
+	// `charge.Charge` direto (SELECT metadata → unmarshal → response.Success),
+	// então `late_fee`, `interest` e `discount` chegam prontos: não há cálculo
+	// de encargo do lado do toca-deal.
+	LateFee  float64 `json:"late_fee"`
+	Interest float64 `json:"interest"`
+	Discount float64 `json:"discount"`
+	// DaysOverdue NÃO é serializado pela origem hoje: o domínio do
+	// toca-financial expõe apenas o método `Charge.DaysOverdue()`, e método não
+	// entra no JSON. O campo fica aqui para capturar o valor no dia em que a
+	// origem passar a expô-lo; enquanto isso o mapper do portal deriva o atraso
+	// de DueDate + Status com a mesma régua (ver portalChargeDaysOverdue em
+	// toca-deal/internal/services/deal_portal_service.go).
+	DaysOverdue int `json:"days_overdue"`
 }
 
 // ErrFinancialTenantRequired é devolvido antes de sair da rede quando o chamador

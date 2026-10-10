@@ -66,18 +66,28 @@ func TestValidGuaranteeActivationStatus(t *testing.T) {
 }
 
 func TestGuaranteeActivationStatus_IsTerminal(t *testing.T) {
+	// ACCEPTED saiu da lista de terminais na Fase 2: a seguradora aceita e
+	// depois paga, e tratar o aceite como fim bloqueava registrar o dinheiro
+	// recebido ("acionamento terminal ACCEPTED não pode transicionar para PAID").
 	for _, s := range []GuaranteeActivationStatus{
-		GuaranteeStatusAccepted, GuaranteeStatusRejected, GuaranteeStatusPaid, GuaranteeStatusCancelled,
+		GuaranteeStatusRejected, GuaranteeStatusPaid, GuaranteeStatusCancelled,
 	} {
 		if !s.IsTerminal() {
 			t.Errorf("%q.IsTerminal() = false, want true", s)
 		}
 	}
-	if GuaranteeStatusRequested.IsTerminal() {
-		t.Error("REQUESTED.IsTerminal() = true, want false")
+	for _, s := range []GuaranteeActivationStatus{GuaranteeStatusRequested, GuaranteeStatusAccepted} {
+		if s.IsTerminal() {
+			t.Errorf("%q.IsTerminal() = true, want false (ainda pode ser pago)", s)
+		}
+		if !s.PodeReceberIndenizacao() {
+			t.Errorf("%q.PodeReceberIndenizacao() = false, want true", s)
+		}
 	}
 }
 
+// O ciclo deixa de ser estritamente para a frente: garantia recusada, acordo
+// quebrado e sentença improcedente devolvem o caso à cobrança (Fase 2).
 func TestCollectionStatusLifecycleIsForwardOnly(t *testing.T) {
 	c := New("contract-1", "debtor-1", "Debtor", "tenant-1", 100, 10, []string{"charge-1"})
 	if !c.CanTransitionTo(StatusNegotiated) || !c.CanTransitionTo(StatusResolved) {
