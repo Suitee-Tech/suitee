@@ -310,7 +310,7 @@ func (h *CollectionHandler) Update(c *gin.Context) {
 	updated, err := h.service.UpdateDetails(c.Request.Context(), existing, req.Status, actor)
 	if err != nil {
 		switch {
-		case errors.Is(err, collection.ErrInvalidStatusTransition):
+		case errors.Is(err, collection.ErrInvalidStatusTransition), errors.Is(err, service.ErrStatusRequiresDomainData):
 			response.Conflict(c, err.Error())
 		case errors.Is(err, collection.ErrConcurrentModification):
 			response.Conflict(c, err.Error())

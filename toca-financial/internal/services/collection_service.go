@@ -25,6 +25,11 @@ var ErrInvalidJudicial = errors.New("dados do processo judicial inválidos")
 // (tipo ou status desconhecido, valor não positivo). Handler trata 400.
 var ErrInvalidGuarantee = errors.New("dados do acionamento de garantia inválidos")
 
+// ErrStatusRequiresDomainData — tentativa de assumir um status que pertence a um
+// fluxo dedicado (garantia/judicial) sem os dados daquele fluxo. O handler
+// traduz em 409.
+var ErrStatusRequiresDomainData = errors.New("status exige dados do fluxo correspondente")
+
 // ErrInvalidCollectionInput — a criação manual do caso recebeu cobranças que
 // não existem, não são do tenant, não estão vencidas, já estão fechadas ou cuja
 // soma não bate com a dívida declarada. O handler trata como 400.
@@ -287,6 +292,17 @@ func (s *CollectionService) UpdateStatus(ctx context.Context, tenantID, id strin
 	previous := c.Status
 	if previous == newStatus {
 		return c, nil // idempotent — no event
+	}
+	// Status que pertencem a um fluxo dedicado só podem ser assumidos quando os
+	// dados daquele fluxo existem. Antes, um `PUT /collections/:id` com
+	// {"status":"GUARANTEE_ACTIVATED"} deixava o caso em garantia SEM acionamento
+	// registrado (a validação no beta criou esse estado e o fluxo de garantia
+	// passou a responder "cobrança sem acionamento de garantia").
+	if newStatus == collection.StatusGuaranteeActivated && c.Guarantee == nil {
+		return nil, fmt.Errorf("%w: registre o acionamento antes de mover o caso para garantia acionada", ErrStatusRequiresDomainData)
+	}
+	if newStatus == collection.StatusJudicial && c.Judicial == nil {
+		return nil, fmt.Errorf("%w: registre o processo judicial antes de mover o caso para judicial", ErrStatusRequiresDomainData)
 	}
 	if !c.CanTransitionTo(newStatus) {
 		return nil, fmt.Errorf("%w: %s -> %s", collection.ErrInvalidStatusTransition, previous, newStatus)
