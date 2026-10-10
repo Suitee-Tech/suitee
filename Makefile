@@ -220,6 +220,11 @@ check-virus-scan:
 check-help-center:
 	@node scripts/docs/check-help-center.mjs
 
+# PDF do Guia do Projeto a partir de docs/GUIA-DO-PROJETO.md (Chromium via
+# Playwright; sem dependência nova). O PDF é versionado junto do Markdown.
+docs-guide-pdf:
+	@node scripts/docs/build-guide-pdf.mjs
+
 ## Go tests and lint ----------------------------------------------------------
 
 tools: $(GOLANGCI_LINT)

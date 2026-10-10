@@ -23,13 +23,14 @@ func writeHistogram(write func(string), name, help string, h *histogram, baseLab
 	write(fmt.Sprintf("# HELP %s %s\n", name, help))
 	write(fmt.Sprintf("# TYPE %s histogram\n", name))
 
+	bounds := h.limits()
 	var cum uint64
-	for i := 0; i < len(buckets); i++ {
+	for i := 0; i < len(bounds); i++ {
 		cum += h.counts[i].Load()
-		le := strconv.FormatFloat(buckets[i], 'f', -1, 64)
+		le := strconv.FormatFloat(bounds[i], 'f', -1, 64)
 		write(fmt.Sprintf("%s_bucket%s %d\n", name, formatBusinessLabels(baseLabels, map[string]string{"le": le}), cum))
 	}
-	cum += h.counts[len(buckets)].Load()
+	cum += h.counts[len(bounds)].Load()
 	write(fmt.Sprintf("%s_bucket%s %d\n", name, formatBusinessLabels(baseLabels, map[string]string{"le": "+Inf"}), cum))
 
 	sum := float64(h.sumNS.Load()) / float64(time.Second)
@@ -147,13 +148,37 @@ type histogram struct {
 	counts []atomic.Uint64
 	sumNS  atomic.Uint64
 	total  atomic.Uint64
+	// bounds são os limites superiores deste histograma. nil = usa os
+	// buckets padrão de latência HTTP; jobs de longa duração (o tick de
+	// inadimplência, por exemplo) passam limites próprios, senão toda
+	// observação cai em +Inf.
+	bounds []float64
 }
 
 func newHistogram() *histogram {
-	h := &histogram{
+	return &histogram{
 		counts: make([]atomic.Uint64, len(buckets)+1),
 	}
-	return h
+}
+
+func newHistogramWithBounds(bounds []float64) *histogram {
+	if len(bounds) == 0 {
+		return newHistogram()
+	}
+	own := make([]float64, len(bounds))
+	copy(own, bounds)
+	return &histogram{
+		counts: make([]atomic.Uint64, len(own)+1),
+		bounds: own,
+	}
+}
+
+// limits devolve os limites superiores em uso — próprios ou os padrão.
+func (h *histogram) limits() []float64 {
+	if len(h.bounds) == 0 {
+		return buckets
+	}
+	return h.bounds
 }
 
 func (h *histogram) observe(d time.Duration) {
@@ -162,9 +187,10 @@ func (h *histogram) observe(d time.Duration) {
 	h.total.Add(1)
 
 	sec := float64(d) / float64(time.Second)
-	i := sort.SearchFloat64s(buckets, sec)
-	if i >= len(buckets) {
-		i = len(buckets)
+	bounds := h.limits()
+	i := sort.SearchFloat64s(bounds, sec)
+	if i >= len(bounds) {
+		i = len(bounds)
 	}
 	h.counts[i].Add(1)
 }

@@ -76,6 +76,16 @@ export interface Charge {
   discount: number;
   total_amount: number;
   due_date: string;
+  /**
+   * Dias de atraso em DIAS CIVIS no fuso do produto (`Charge.OverdueDays` no
+   * backend): a cobrança vence no dia e só atrasa no dia seguinte, então 0
+   * significa "vence hoje ou ainda vai vencer" — nunca "venceu".
+   *
+   * Opcional de propósito: as listagens (`GET /charges`, `GET /charges/overdue`)
+   * devolvem o campo na RESPOSTA; payload antigo (ou lista mockada) não traz e a
+   * tela deriva do `due_date` sem quebrar (ver `utils/chargeDueLabel.ts`).
+   */
+  days_overdue?: number;
   paid_at?: string;
   paid_amount?: number;
   payment_method?: string;
@@ -149,6 +159,9 @@ class ChargeService {
     lead_id?: string;
     status?: string;
     reference_month?: string;
+    /** Filtro de vencimento (RFC3339 ou yyyy-mm-dd) — usado no acerto de rescisão. */
+    due_from?: string;
+    due_to?: string;
     limit?: number;
     offset?: number;
   }) {

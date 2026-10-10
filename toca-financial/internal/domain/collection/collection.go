@@ -36,9 +36,23 @@ func ValidStatus(status Status) bool {
 	}
 }
 
-// CanTransitionTo enforces a forward-only collection lifecycle. RESOLVED is
-// terminal; reopening a paid case requires an explicit compensating workflow,
-// not a generic status edit.
+// CanTransitionTo valida o ciclo de vida do caso.
+//
+// A máquina era estritamente para a frente e `RESOLVED` terminal — o que está
+// certo para encerramento, mas não para a realidade do fluxo: garantia recusada,
+// acordo quebrado e sentença improcedente/arquivada são desfechos que DEVOLVEM o
+// caso à cobrança. Sem essas voltas, o caso ficava preso em
+// GUARANTEE_ACTIVATED/JUDICIAL para sempre e a dívida saía do radar (o único
+// caminho era RESOLVED, que é encerramento).
+//
+// As voltas são explícitas (não é um "edite o status livremente") e cada uma
+// exige motivo na camada de serviço, com auditoria:
+//
+//	GUARANTEE_ACTIVATED → ACTIVE      garantia recusada/cancelada
+//	GUARANTEE_ACTIVATED → NEGOTIATED  acordo fechado com a garantia em curso
+//	NEGOTIATED          → ACTIVE      acordo quebrado ou cancelado
+//	JUDICIAL            → ACTIVE      sentença improcedente / processo arquivado
+//	JUDICIAL            → NEGOTIATED  acordo homologado em juízo
 func (c *Collection) CanTransitionTo(next Status) bool {
 	if c == nil || !ValidStatus(next) {
 		return false
@@ -50,11 +64,15 @@ func (c *Collection) CanTransitionTo(next Status) bool {
 	case StatusActive:
 		return next == StatusNegotiated || next == StatusGuaranteeActivated || next == StatusJudicial || next == StatusResolved
 	case StatusNegotiated:
-		return next == StatusGuaranteeActivated || next == StatusJudicial || next == StatusResolved
+		return next == StatusActive || next == StatusGuaranteeActivated || next == StatusJudicial || next == StatusResolved
 	case StatusGuaranteeActivated:
-		return next == StatusJudicial || next == StatusResolved
+		// NEGOTIATED entra aqui porque o devedor pode fechar acordo com a
+		// garantia ainda em curso (o acordo supera o acionamento). A tela já
+		// oferecia a ação nesse estado; o backend recusava com 409 e a validação
+		// no beta esbarrou nisso.
+		return next == StatusActive || next == StatusNegotiated || next == StatusJudicial || next == StatusResolved
 	case StatusJudicial:
-		return next == StatusResolved
+		return next == StatusActive || next == StatusNegotiated || next == StatusResolved
 	case StatusResolved:
 		return false
 	default:
@@ -81,19 +99,28 @@ type Action struct {
 }
 
 type Collection struct {
-	ID               string     `json:"id" bson:"_id"`
-	TenantID         string     `json:"tenant_id" bson:"tenant_id"`
-	ContractID       string     `json:"contract_id" bson:"contract_id"`
-	DebtorID         string     `json:"debtor_id" bson:"debtor_id"`
-	DebtorName       string     `json:"debtor_name" bson:"debtor_name"`
-	TotalDebt        float64    `json:"total_debt" bson:"total_debt"`
-	DaysOverdue      int        `json:"days_overdue" bson:"days_overdue"`
-	ChargeIDs        []string   `json:"charge_ids" bson:"charge_ids"`
-	Status           Status     `json:"status" bson:"status"`
-	Actions          []Action   `json:"actions" bson:"actions"`
-	NegotiatedAmount *float64   `json:"negotiated_amount,omitempty" bson:"negotiated_amount,omitempty"`
-	NegotiatedDate   *time.Time `json:"negotiated_date,omitempty" bson:"negotiated_date,omitempty"`
-	Notes            string     `json:"notes,omitempty" bson:"notes,omitempty"`
+	ID               string   `json:"id" bson:"_id"`
+	TenantID         string   `json:"tenant_id" bson:"tenant_id"`
+	ContractID       string   `json:"contract_id" bson:"contract_id"`
+	DebtorID         string   `json:"debtor_id" bson:"debtor_id"`
+	DebtorName       string   `json:"debtor_name" bson:"debtor_name"`
+	TotalDebt        float64  `json:"total_debt" bson:"total_debt"`
+	DaysOverdue      int      `json:"days_overdue" bson:"days_overdue"`
+	ChargeIDs        []string `json:"charge_ids" bson:"charge_ids"`
+	Status           Status   `json:"status" bson:"status"`
+	Actions          []Action `json:"actions" bson:"actions"`
+	NegotiatedAmount *float64 `json:"negotiated_amount,omitempty" bson:"negotiated_amount,omitempty"`
+	// CreditBalance é o excedente recebido a maior (ex.: indenização de garantia
+	// que supera a dívida). Fica registrado no caso em vez de ser descartado: o
+	// dinheiro entrou e precisa ter destino declarado — abate a próxima cobrança
+	// do mesmo contrato ou é devolvido, decisão do operador.
+	CreditBalance float64 `json:"credit_balance,omitempty" bson:"credit_balance,omitempty"`
+	// Agreement é o acordo vigente do caso, quando existe. Preenchido na leitura
+	// (não é persistido no metadata do caso — a verdade está em
+	// financial.collection_agreements).
+	Agreement      *Agreement `json:"agreement,omitempty" bson:"-"`
+	NegotiatedDate *time.Time `json:"negotiated_date,omitempty" bson:"negotiated_date,omitempty"`
+	Notes          string     `json:"notes,omitempty" bson:"notes,omitempty"`
 	// Judicial — metadados do processo judicial, presente quando a
 	// cobrança escalou para JUDICIAL (#448). Embutido no metadata JSONB.
 	Judicial *JudicialProcess `json:"judicial,omitempty" bson:"judicial,omitempty"`
@@ -191,8 +218,59 @@ type JudicialProcess struct {
 	Status      JudicialStatus `json:"status" bson:"status"`
 	NextHearing *time.Time     `json:"next_hearing,omitempty" bson:"next_hearing,omitempty"`
 	Notes       string         `json:"notes,omitempty" bson:"notes,omitempty"`
-	CreatedAt   time.Time      `json:"created_at" bson:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at" bson:"updated_at"`
+	// Costs são as custas e honorários do processo. Antes o sistema registrava
+	// o processo e não registrava quanto ele custou: o valor gasto não entrava
+	// em lugar nenhum (G12 do plano). Cada item vira uma despesa lançada no
+	// financeiro no momento do desfecho.
+	Costs []JudicialCost `json:"costs,omitempty" bson:"costs,omitempty"`
+	// DecidedAt é a data da decisão/desfecho, informada pelo operador.
+	DecidedAt *time.Time `json:"decided_at,omitempty" bson:"decided_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at" bson:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at" bson:"updated_at"`
+}
+
+// JudicialCost — uma despesa do processo (custas, honorários, perícia).
+type JudicialCost struct {
+	Description string  `json:"description" bson:"description"`
+	Amount      float64 `json:"amount" bson:"amount"`
+}
+
+// IsJudicialOutcome reporta se o status encerra a fase judicial.
+//
+// EM_TRAMITE é andamento; os outros quatro são desfechos. A distinção importa
+// porque cada desfecho tem um efeito diferente sobre o caso (ver
+// judicialOutcomeTargetStatus).
+func (s JudicialStatus) IsJudicialOutcome() bool {
+	switch s {
+	case JudicialStatusAcordo, JudicialStatusSentencaProcedente,
+		JudicialStatusSentencaImprocedente, JudicialStatusArquivado:
+		return true
+	}
+	return false
+}
+
+// judicialOutcomeTargetStatus traduz o desfecho judicial no estado do caso.
+//
+//	ACORDO                  → NEGOTIATED (o acordo é formalizado depois, em /agreement)
+//	SENTENCA_PROCEDENTE     → JUDICIAL    (segue aguardando o recebimento)
+//	SENTENCA_IMPROCEDENTE   → ACTIVE      (volta a cobrar; a régua retoma)
+//	ARQUIVADO               → ACTIVE      (volta a cobrar; a régua retoma)
+//
+// Devolve o próprio status atual quando não há mudança.
+func (s JudicialStatus) judicialOutcomeTargetStatus(atual Status) Status {
+	switch s {
+	case JudicialStatusAcordo:
+		return StatusNegotiated
+	case JudicialStatusSentencaImprocedente, JudicialStatusArquivado:
+		return StatusActive
+	default:
+		return atual
+	}
+}
+
+// OutcomeTargetStatus é a versão exportada usada pelos serviços.
+func (s JudicialStatus) OutcomeTargetStatus(atual Status) Status {
+	return s.judicialOutcomeTargetStatus(atual)
 }
 
 var cnjPattern = regexp.MustCompile(`^\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}$`)
@@ -260,12 +338,22 @@ func ValidGuaranteeActivationStatus(s GuaranteeActivationStatus) bool {
 
 // IsTerminal reporta se o acionamento chegou a um estado final — não há
 // mais transições de status esperadas.
+//
+// ACCEPTED NÃO é terminal: é o meio do caminho. A seguradora/fiador aceita o
+// acionamento e depois paga (ou desiste) — tratar o aceite como fim impedia
+// registrar o dinheiro que efetivamente entrou, que é justamente o que a Fase 2
+// veio corrigir. Terminais são os desfechos: pago, recusado, cancelado.
 func (s GuaranteeActivationStatus) IsTerminal() bool {
 	switch s {
-	case GuaranteeStatusAccepted, GuaranteeStatusRejected, GuaranteeStatusPaid, GuaranteeStatusCancelled:
+	case GuaranteeStatusRejected, GuaranteeStatusPaid, GuaranteeStatusCancelled:
 		return true
 	}
 	return false
+}
+
+// PodeReceberIndenizacao reporta se o acionamento ainda pode virar PAID.
+func (s GuaranteeActivationStatus) PodeReceberIndenizacao() bool {
+	return s == GuaranteeStatusRequested || s == GuaranteeStatusAccepted
 }
 
 // GuaranteeActivation — registro do acionamento da garantia locatícia,

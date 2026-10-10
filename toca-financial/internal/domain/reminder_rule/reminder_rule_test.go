@@ -22,7 +22,10 @@ func TestNew_validation(t *testing.T) {
 		{"before_due rejects zero offset", "tenant-1", "antes", TriggerBeforeDue, 0, []Channel{ChannelEmail}, "msg", true},
 		{"after_due rejects zero offset", "tenant-1", "depois", TriggerAfterDue, 0, []Channel{ChannelEmail}, "msg", true},
 		{"unknown trigger rejected", "tenant-1", "x", "INVALID", 1, []Channel{ChannelEmail}, "msg", true},
-		{"unknown channel rejected", "tenant-1", "x", TriggerBeforeDue, 1, []Channel{Channel("sms")}, "msg", true},
+		// `sms` passou a ser canal válido da régua (F1.1): o caso de "canal
+		// desconhecido" usa agora um valor que realmente não existe.
+		{"unknown channel rejected", "tenant-1", "x", TriggerBeforeDue, 1, []Channel{Channel("telegram")}, "msg", true},
+		{"sms accepted", "tenant-1", "x", TriggerBeforeDue, 1, []Channel{ChannelSMS}, "msg", false},
 		{"missing template rejected", "tenant-1", "x", TriggerBeforeDue, 1, []Channel{ChannelEmail}, "", true},
 		{"missing name rejected", "tenant-1", "", TriggerBeforeDue, 1, []Channel{ChannelEmail}, "msg", true},
 		{"missing tenant rejected", "", "x", TriggerBeforeDue, 1, []Channel{ChannelEmail}, "msg", true},

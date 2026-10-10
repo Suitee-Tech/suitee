@@ -7,6 +7,7 @@ import { useAuth } from "./AuthContext";
 import { usePermissionsContext } from "./PermissionsContext";
 import { useAuditLogContext } from "./AuditLogContext";
 import { retry } from "../lib/retry";
+import { serverMessage } from "../lib/serverMessage";
 import { unwrapApiData } from "../services/api";
 import { chargeService, type Charge, type CreateChargeDTO, type MarkPaidDTO, type UpdateChargeDTO } from "../services/charge.service";
 import { transferService, type OwnerTransfer, type CreateTransferDTO } from "../services/transfer.service";
@@ -892,30 +893,34 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         total_debt: data.total_debt !== undefined ? coerceMoneyBR((data as any).total_debt) : undefined,
         negotiated_amount: data.negotiated_amount !== undefined ? coerceMoneyBR((data as any).negotiated_amount) : undefined,
       };
-      const response = await collectionService.update(id, normalized);
+      const updated = await collectionService.update(id, normalized);
       if (!isCurrent()) return;
-      const updated = unwrapApiData<Collection>(response);
-      setCollections((prev) => prev.map((c) => (c.id === id ? updated : c)));
+      // Só substitui a linha quando o servidor devolveu o caso; um payload
+      // vazio não pode virar `null` no meio da lista.
+      if (updated?.id) setCollections((prev) => prev.map((c) => (c.id === id ? updated : c)));
       toast.success("Inadimplência atualizada!");
     } catch (error) {
       if (!isCurrent()) return;
       console.error("Erro ao atualizar inadimplência:", error);
-      toast.error("Erro ao atualizar inadimplência.");
+      toast.error(`Erro ao atualizar inadimplência: ${serverMessage(error, "falha na atualização.")}`);
     }
   }, [beginFinanceMutation]);
 
   const addCollectionAction = useCallback(async (id: string, data: AddActionDTO) => {
     const isCurrent = beginFinanceMutation(`collection:${id}`);
     try {
-      const response = await collectionService.addAction(id, data);
+      const returned = await collectionService.addAction(id, data);
       if (!isCurrent()) return;
-      const updated = unwrapApiData<Collection>(response);
-      setCollections((prev) => prev.map((c) => (c.id === id ? updated : c)));
+      // POST /actions devolve o caso atualizado; quando a resposta não traz o
+      // caso, relê antes de mexer na lista — nunca inserir `null`.
+      const updated = returned?.id ? returned : await collectionService.getById(id);
+      if (!isCurrent()) return;
+      if (updated?.id) setCollections((prev) => prev.map((c) => (c.id === id ? updated : c)));
       toast.success("Ação registrada!");
     } catch (error) {
       if (!isCurrent()) return;
       console.error("Erro ao adicionar ação:", error);
-      toast.error("Erro ao registrar ação.");
+      toast.error(`Erro ao registrar ação: ${serverMessage(error, "falha ao registrar a ação.")}`);
     }
   }, [beginFinanceMutation]);
 

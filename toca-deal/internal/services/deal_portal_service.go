@@ -352,7 +352,7 @@ func portalAppointmentLeadIDs(d *deal.Deal, accountID, email string) []string {
 	return ids
 }
 
-func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, dealID string) ([]*clients.Charge, error) {
+func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, dealID string) ([]*portal.Charge, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
@@ -375,7 +375,66 @@ func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, de
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrPortalUpstreamUnavailable, err)
 	}
-	return charges, nil
+	return mapPortalCharges(charges, time.Now()), nil
+}
+
+// mapPortalCharges converte a cobrança da rota interna do toca-financial no que
+// o portal do cliente pode ver (G32 do plano de inadimplência).
+//
+// Multa (`late_fee`), juros (`interest`) e desconto (`discount`) vêm prontos da
+// origem — o domínio `charge.Charge` já os expõe e a rota interna devolve o
+// JSON do domínio direto, então aqui é mapeamento, não cálculo de encargo.
+//
+// `days_overdue` é a exceção: a origem só tem o MÉTODO `Charge.DaysOverdue()`,
+// e método não é serializado. O atraso é derivado de `due_date` + `status` com
+// a mesma régua do domínio; se um dia a origem passar a mandar `days_overdue`,
+// o valor dela vence a derivação (ver portalChargeDaysOverdue).
+//
+// Campos que o portal não deve ver (payments, reminders_sent, applied_event_ids,
+// tenant_id, …) não são copiados: o DTO é a allowlist do que vai para o cliente.
+func mapPortalCharges(charges []*clients.Charge, now time.Time) []*portal.Charge {
+	out := make([]*portal.Charge, 0, len(charges))
+	for _, c := range charges {
+		if c == nil {
+			continue
+		}
+		out = append(out, &portal.Charge{
+			ID:             c.ID,
+			Description:    c.Description,
+			DueDate:        c.DueDate,
+			Amount:         c.Amount,
+			LateFee:        c.LateFee,
+			Interest:       c.Interest,
+			Discount:       c.Discount,
+			TotalAmount:    c.TotalAmount,
+			DaysOverdue:    portalChargeDaysOverdue(c, now),
+			Status:         c.Status,
+			PaymentURL:     c.PaymentURL,
+			PaidAt:         c.PaidAt,
+			ReferenceMonth: c.ReferenceMonth,
+		})
+	}
+	return out
+}
+
+// portalChargeDaysOverdue espelha `charge.Charge.DaysOverdue()` do
+// toca-financial: zero fora dos estados em aberto (PENDING, OVERDUE,
+// PARTIALLY_PAID), zero antes do vencimento e dias corridos depois. Manter a
+// mesma régua garante que o "vencida há N dias" do portal bata com o número que
+// a régua de cobrança usa.
+func portalChargeDaysOverdue(c *clients.Charge, now time.Time) int {
+	if c.DaysOverdue > 0 {
+		return c.DaysOverdue
+	}
+	switch c.Status {
+	case "PENDING", "OVERDUE", "PARTIALLY_PAID":
+	default:
+		return 0
+	}
+	if c.DueDate.IsZero() || now.Before(c.DueDate) {
+		return 0
+	}
+	return int(now.Sub(c.DueDate).Hours() / 24)
 }
 
 func (s *DealService) ListMyDealFavorites(ctx context.Context, accountID, email, dealID string) ([]string, error) {

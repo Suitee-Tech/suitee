@@ -294,7 +294,12 @@ func (r *collectionPostgresRepository) GetStats(ctx context.Context, tenantID st
 		case string(collection.StatusResolved):
 			stats.Resolved = cnt
 		}
-		stats.TotalDebt += debt
+		// A dívida do caso RESOLVED é histórica: somá-la inflava o total que a
+		// tela e a métrica exibem como "em aberto" (G22 do plano). O valor
+		// recuperado é calculado no serviço, onde há acesso às cobranças pagas.
+		if status != string(collection.StatusResolved) {
+			stats.TotalDebt += debt
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

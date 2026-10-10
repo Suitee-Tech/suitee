@@ -328,7 +328,17 @@ func main() {
 	}
 
 	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
-	delinquencyService := service.NewDelinquencyService(chargeRepo, collectionRepo, eventBus, service.DefaultDelinquencyConfig())
+	// Fase 2: o serviço de cobrança ganha o acordo (parcelas, baixa e custas) e o
+	// motor avisa quando as parcelas fecham, para o acordo virar FULFILLED.
+	agreementRepo := repository.NewCollectionAgreementPostgresRepository(pgDB)
+	collectionService := service.NewCollectionService(collectionRepo).
+		WithChargeRepository(chargeRepo).
+		WithAgreementRepository(agreementRepo).
+		WithChargeService(chargeService).
+		WithTransactionService(txService).
+		WithApprovalThreshold(service.AdjustmentApprovalThresholdBRL())
+	delinquencyService := service.NewDelinquencyService(chargeRepo, collectionRepo, eventBus, service.DefaultDelinquencyConfig()).
+		WithAgreementFulfiller(collectionService.ReconcileAgreement)
 	chargeService.SetCollectionResolver(delinquencyService)
 	// Wire the deal client so the engine can read per-contract multa/juros
 	// overrides; falls back to the global config when nothing is set on the
@@ -362,6 +372,9 @@ func main() {
 	// behaves exactly like before (covers tenants that ainda não
 	// onboardaram a delinquency engine).
 	reminderRuleService.SetCollectionRepo(collectionRepo)
+	// F1.1: lock distribuído da régua — em deploy multi-réplica só uma dispara a
+	// régua do dia (o dedup diário é read-modify-write em RemindersSent, sem CAS).
+	reminderRuleService.WithDB(pgDB)
 	reminderRuleService.Start()
 	defer reminderRuleService.Stop()
 

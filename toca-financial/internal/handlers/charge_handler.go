@@ -337,7 +337,9 @@ func (h *ChargeHandler) List(c *gin.Context) {
 		return
 	}
 
-	response.Paginated(c, "Charges retrieved successfully", charges, page, int(limit), total)
+	// A listagem principal também leva `days_overdue` (mesma regra do backend):
+	// é ela que alimenta a coluna de situação do financeiro.
+	response.Paginated(c, "Charges retrieved successfully", internalChargesComAtraso(charges), page, int(limit), total)
 }
 
 // GetByID godoc
@@ -697,7 +699,10 @@ func (h *ChargeHandler) ListOverdue(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Overdue charges retrieved successfully", charges)
+	// `days_overdue` acompanha a lista: a regra de atraso (vence no dia, atrasa no
+	// dia seguinte, no fuso do tenant) fica SÓ no backend. Sem isso cada tela
+	// reimplementava a conta e a do próprio dia aparecia como vencida.
+	response.Success(c, "Overdue charges retrieved successfully", internalChargesComAtraso(charges))
 }
 
 func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
@@ -731,7 +736,31 @@ func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Charges retrieved successfully", charges)
+	// `days_overdue` é MÉTODO no domínio (`Charge.DaysOverdue()`), e método não
+	// serializa: quem consome esta rota (portal do cliente, via toca-deal) só
+	// tinha `due_date` e precisava recalcular o atraso por conta própria — duas
+	// réguas para o mesmo número. Vai como campo de RESPOSTA (DTO), não no struct
+	// do domínio: o repositório persiste o struct inteiro no metadata JSONB e um
+	// campo calculado ficaria congelado no banco.
+	response.Success(c, "Charges retrieved successfully", internalChargesComAtraso(charges))
+}
+
+// internalChargeResponse é a visão de cobrança para chamadores internos
+// (portal do cliente): os campos do domínio + o atraso calculado.
+type internalChargeResponse struct {
+	*charge.Charge
+	DaysOverdue int `json:"days_overdue"`
+}
+
+func internalChargesComAtraso(charges []*charge.Charge) []internalChargeResponse {
+	out := make([]internalChargeResponse, 0, len(charges))
+	for _, c := range charges {
+		if c == nil {
+			continue
+		}
+		out = append(out, internalChargeResponse{Charge: c, DaysOverdue: c.DaysOverdue()})
+	}
+	return out
 }
 
 // GetReceipt godoc
@@ -1058,3 +1087,47 @@ type PaymentLinkResponse struct {
 // the swagger generator happy when this file is the only consumer in a build
 // variant).
 var _ = valueobjects.Money{}
+
+// ReverseChargeRequest — corpo de POST /charges/:id/reverse.
+type ReverseChargeRequest struct {
+	Reason string `json:"reason" binding:"required"`
+}
+
+// ReverseCharge estorna uma cobrança PAGA (G30 do plano de inadimplência).
+//
+// O serviço existia desde sempre e não tinha rota: estornar uma cobrança paga
+// era impossível pela API, então o dinheiro ficava onde estava e a dívida
+// continuava quitada. A permissão é a de aprovação de repasse
+// (`finance:approve_transfer`) porque o estorno mexe em valor já recebido e
+// distribuído — mesma família do cancelamento e do reparo de alocação.
+func (h *ChargeHandler) ReverseCharge(c *gin.Context) {
+	ctx := c.Request.Context()
+	log := logger.FromContext(ctx).With("handler", "ChargeHandler.ReverseCharge", "charge_id", c.Param("id"))
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req ReverseChargeRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Reason) == "" {
+		response.ValidationError(c, "reason is required")
+		return
+	}
+	updated, err := h.service.Reverse(ctx, tenantID, c.Param("id"), strings.TrimSpace(req.Reason))
+	if err != nil {
+		switch {
+		case errors.Is(err, charge.ErrChargeNotFound):
+			response.NotFound(c, "charge not found")
+		case errors.Is(err, charge.ErrInvalidState), errors.Is(err, charge.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
+		default:
+			log.Error("reverse charge failed", "error", err)
+			respondInternalError(c, err)
+		}
+		return
+	}
+	response.Success(c, "Cobrança estornada", updated)
+}
