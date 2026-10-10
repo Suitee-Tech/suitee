@@ -2760,8 +2760,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/collection/collection.go": {
-    "mtime": 1791657143.0386796,
-    "ast_hash": "740e67d1b450b45026109b85ad8c0d16",
+    "mtime": 1791659096.2492874,
+    "ast_hash": "d8737184e3de860aec44d3022b05a78e",
     "semantic_hash": ""
   },
   "toca-financial/internal/domain/collection/collection_test.go": {
@@ -2985,8 +2985,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/collection_handler.go": {
-    "mtime": 1791656885.971394,
-    "ast_hash": "7b0dfd3871fc834e1ab0fe000354e624",
+    "mtime": 1791659113.2278388,
+    "ast_hash": "27667fada3fa57a558f61a834cc8f7e1",
     "semantic_hash": ""
   },
   "toca-financial/internal/handlers/commission_handler.go": {
@@ -3295,8 +3295,8 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/collection_service.go": {
-    "mtime": 1791656790.2660954,
-    "ast_hash": "7a91218737006b3d572efe15448e2488",
+    "mtime": 1791659096.1990016,
+    "ast_hash": "8f389cc5fe09ddd06edb38a43dce6076",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/collection_service_test.go": {
@@ -17760,8 +17760,8 @@
     "semantic_hash": ""
   },
   "docs/features/financeiro/inadimplencia-diagnostico-e-plano.md": {
-    "mtime": 1791655410.551201,
-    "ast_hash": "e0bdfdcfb5489e8ca605c98bc3ab3aaa",
+    "mtime": 1791660566.3551736,
+    "ast_hash": "9a81f6efbd30550dafcb461580081c69",
     "semantic_hash": ""
   },
   "pkg/metrics/business_test.go": {
@@ -17890,18 +17890,18 @@
     "semantic_hash": ""
   },
   "toca-financial/internal/services/collection_agreement_service.go": {
-    "mtime": 1791657269.176511,
-    "ast_hash": "1400a72a9743a0ef08ef77e7758a0086",
+    "mtime": 1791659491.825065,
+    "ast_hash": "35252cd3bcd02b95e30320e682247044",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/collection_fase2_test.go": {
-    "mtime": 1791657291.8786387,
-    "ast_hash": "19a1bb739cfb5e04357bb805d3f488be",
+    "mtime": 1791659929.3196883,
+    "ast_hash": "a7d146ccca011a20c27b28f7dda8f9ba",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/collection_resolution_service.go": {
-    "mtime": 1791657189.341458,
-    "ast_hash": "de797ceba5755906d5a93bbeb8a8960a",
+    "mtime": 1791659941.73557,
+    "ast_hash": "c41305b726ffc2613fec0d388acd43f2",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/components/PortalChargeBreakdown.tsx": {
