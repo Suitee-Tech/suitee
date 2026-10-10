@@ -55,10 +55,16 @@ type UpdateCollectionRequest struct {
 	Notes            string            `json:"notes"`
 }
 
+// AddActionRequest — corpo de POST /collections/:id/actions.
+//
+// `user_id` deixou de ser obrigatório: era exigido do cliente e a tela de
+// inadimplência não o enviava, então registrar um procedimento de cobrança
+// devolvia 400 em silêncio. O autor agora vem do token (o cliente não escolhe
+// quem assinou a ação); o campo continua aceito para importação de histórico.
 type AddActionRequest struct {
 	Type        string `json:"type" binding:"required"`
 	Description string `json:"description" binding:"required"`
-	UserID      string `json:"user_id" binding:"required"`
+	UserID      string `json:"user_id"`
 }
 
 // JudicialProcessRequest — corpo de POST /collections/:id/judicial (#448).
@@ -132,7 +138,7 @@ func (h *CollectionHandler) Create(c *gin.Context) {
 		)
 		coll, err := h.service.CreateIdempotent(c.Request.Context(), req.ContractID, req.DebtorID, req.DebtorName, tenantID, req.TotalDebt, req.DaysOverdue, req.ChargeIDs, sourceEventID)
 		if err != nil {
-			respondInternalError(c, err)
+			respondCollectionCreateError(c, err)
 			return
 		}
 		response.Created(c, "Collection created successfully", coll)
@@ -141,11 +147,24 @@ func (h *CollectionHandler) Create(c *gin.Context) {
 
 	coll, err := h.service.Create(c.Request.Context(), req.ContractID, req.DebtorID, req.DebtorName, tenantID, req.TotalDebt, req.DaysOverdue, req.ChargeIDs)
 	if err != nil {
-		respondInternalError(c, err)
+		respondCollectionCreateError(c, err)
 		return
 	}
 
 	response.Created(c, "Collection created successfully", coll)
+}
+
+// respondCollectionCreateError traduz a falha de criação do caso.
+//
+// A validação das cobranças (F0.7) é erro do chamador, não do servidor: antes
+// dela qualquer `charge_ids`/`total_debt` era aceito e o caso nascia com dívida
+// inventada. Agora o operador recebe a causa exata.
+func respondCollectionCreateError(c *gin.Context, err error) {
+	if errors.Is(err, service.ErrInvalidCollectionInput) {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	respondInternalError(c, err)
 }
 
 // List godoc
@@ -297,17 +316,24 @@ func (h *CollectionHandler) AddAction(c *gin.Context) {
 		return
 	}
 
-	action := collection.Action{
-		Date:        time.Now(),
-		Type:        req.Type,
-		Description: req.Description,
-		UserID:      req.UserID,
-	}
-
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
 		return
+	}
+
+	// Autor da ação: o que o token diz. `req.UserID` só é usado quando o
+	// chamador é interno (importação) e mesmo assim fica registrado como veio.
+	actor := req.UserID
+	if actor == "" {
+		actor, _ = context.GetAccountID(c.Request.Context())
+	}
+
+	action := collection.Action{
+		Date:        time.Now(),
+		Type:        req.Type,
+		Description: req.Description,
+		UserID:      actor,
 	}
 
 	if err := h.service.AddAction(c.Request.Context(), tenantID, id, action); err != nil {
@@ -319,7 +345,15 @@ func (h *CollectionHandler) AddAction(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Action added successfully", nil)
+	// A resposta devolve o caso atualizado: a tela precisa do estado novo (com a
+	// ação no histórico) e antes recebia `data: null`, o que a levava a inserir
+	// um item nulo na lista local.
+	updated, err := h.service.GetByID(c.Request.Context(), tenantID, id)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	response.Success(c, "Action added successfully", updated)
 }
 
 // SetJudicial godoc

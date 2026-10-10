@@ -1875,6 +1875,53 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		return err
 	}
 
+	// F0.4 do plano de inadimplência — charge.overdue → aviso imediato ao
+	// devedor.
+	//
+	// O evento era publicado pelo motor do financeiro e NÃO tinha nenhum
+	// consumidor no monorepo (a régua externa simplesmente não existia; só
+	// `rental.charge_overdue` tinha assinante, e esse não tinha publisher).
+	// Aqui entra o consumidor que fecha esse lado: no momento em que a cobrança
+	// vira vencida, o devedor recebe in-app. A régua agendada do financeiro
+	// (e-mail/in-app/WhatsApp por regra do tenant) continua sendo o canal
+	// recorrente — este é o aviso do primeiro dia.
+	//
+	// Dedup: a chave deriva de (event id, charge) e o CreateIdempotent ignora
+	// reentrega, então retry do RabbitMQ não duplica o aviso.
+	err = c.eventBus.SubscribeWithQueue("comm_charge_overdue", "charge.overdue", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			ChargeID    string  `json:"charge_id"`
+			ContractID  string  `json:"contract_id"`
+			TenantID    string  `json:"tenant_id"`
+			DebtorID    string  `json:"debtor_id"`
+			Amount      float64 `json:"amount"`
+			TotalAmount float64 `json:"total_amount"`
+			DaysOverdue int     `json:"days_overdue"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.ChargeID == "" || payload.DebtorID == "" {
+			return nil
+		}
+		valor := payload.TotalAmount
+		if valor <= 0 {
+			valor = payload.Amount
+		}
+		dedupID := events.DeriveNotificationID(evt.EventID(), payload.DebtorID, "charge_overdue_debtor", payload.ChargeID)
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.DebtorID,
+			notification.InAppTypeSystem, notification.PriorityImportant,
+			"Cobrança em atraso",
+			fmt.Sprintf("%s vencida há %d dia(s). Regularize para evitar encargos.", money.BRL(valor), payload.DaysOverdue),
+			"/portal/financeiro",
+			map[string]interface{}{"tenant_id": payload.TenantID, "charge_id": payload.ChargeID, "contract_id": payload.ContractID, "amount": valor, "days_overdue": payload.DaysOverdue})
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// Each committed agreement change refreshes partner and shared-content views.
 	err = c.eventBus.SubscribeWithQueue("comm_partnership_changed", "partnership.changed", func(ctx context.Context, evt events.Event) error {
 		var p struct {

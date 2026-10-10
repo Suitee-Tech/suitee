@@ -362,6 +362,9 @@ func main() {
 	// behaves exactly like before (covers tenants that ainda não
 	// onboardaram a delinquency engine).
 	reminderRuleService.SetCollectionRepo(collectionRepo)
+	// F1.1: lock distribuído da régua — em deploy multi-réplica só uma dispara a
+	// régua do dia (o dedup diário é read-modify-write em RemindersSent, sem CAS).
+	reminderRuleService.WithDB(pgDB)
 	reminderRuleService.Start()
 	defer reminderRuleService.Stop()
 

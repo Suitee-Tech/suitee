@@ -31,6 +31,10 @@ const (
 	ChannelEmail    Channel = "email"
 	ChannelInApp    Channel = "in_app"
 	ChannelWhatsApp Channel = "whatsapp"
+	// ChannelSMS entrou na régua quando o canal passou a existir no toca-comm
+	// (a régua só oferecia email/in_app/whatsapp e a imobiliária que opera por
+	// SMS não tinha como configurar o aviso).
+	ChannelSMS Channel = "sms"
 )
 
 // ReminderRule is one row of the Régua. OffsetDays is always >= 0 — the
@@ -105,7 +109,7 @@ func ValidateTrigger(t TriggerType) error {
 
 func ValidateChannel(c Channel) error {
 	switch c {
-	case ChannelEmail, ChannelInApp, ChannelWhatsApp:
+	case ChannelEmail, ChannelInApp, ChannelWhatsApp, ChannelSMS:
 		return nil
 	}
 	return errors.New("invalid channel: " + string(c))
