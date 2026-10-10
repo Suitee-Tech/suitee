@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 )
 
@@ -487,7 +488,35 @@ func (r *chargePostgresRepository) Search(ctx context.Context, tenantID string, 
 	return out, total, nil
 }
 
+// chargeDueOverdueSQL devolve o predicado de "cobrança vencida" na regra do
+// produto: a cobrança vence NO DIA e só conta atraso no dia SEGUINTE.
+//
+// Por que não `< NOW()`: a data de vencimento é gravada como meia-noite UTC
+// (`2026-10-10T00:00:00Z` = "vence em 10/10", que é o que a tela mostra) e o
+// contêiner roda em UTC. Comparar instantes marcava como vencida a cobrança do
+// PRÓPRIO dia (e, no horário de Brasília, a partir das 21h da véspera). Agora a
+// comparação é entre DATAS CIVIS: o dia do vencimento (em UTC, como foi gravado)
+// contra o dia de hoje no fuso do tenant.
+//
+// `dueDateExpr` é a expressão da data no SQL (ex.: `metadata->>'due_date'`) e
+// `tzParam` é o placeholder do nome do fuso (ex.: `$2`), resolvido com
+// timeutil.TimezoneNameForTenant.
+func chargeDueOverdueSQL(dueDateExpr, tzParam string) string {
+	return fmt.Sprintf(
+		"((%s)::timestamptz AT TIME ZONE 'UTC')::date < (NOW() AT TIME ZONE %s)::date",
+		dueDateExpr, tzParam)
+}
+
+// chargeOverdueDaysSQL calcula os dias de atraso em dias civis (0 no dia do
+// vencimento), usado pelo aging e pelas estatísticas.
+func chargeOverdueDaysSQL(dueDateExpr, tzParam string) string {
+	return fmt.Sprintf(
+		"GREATEST(0, ((NOW() AT TIME ZONE %s)::date - ((%s)::timestamptz AT TIME ZONE 'UTC')::date))",
+		tzParam, dueDateExpr)
+}
+
 func (r *chargePostgresRepository) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
+	tz := timeutil.TimezoneNameForTenant(ctx, tenantID)
 	rows, err := r.db.Query(ctx, `
 		SELECT metadata
 		FROM financial.charges
@@ -495,10 +524,10 @@ func (r *chargePostgresRepository) ListOverdue(ctx context.Context, tenantID str
 		  AND deleted_at IS NULL
 		  AND (
 		    (metadata->>'status') = 'OVERDUE'
-		    OR ((metadata->>'status') IN ('PENDING','PARTIALLY_PAID') AND (metadata->>'due_date')::timestamptz < NOW())
+		    OR ((metadata->>'status') IN ('PENDING','PARTIALLY_PAID') AND `+chargeDueOverdueSQL("metadata->>'due_date'", "$2")+`)
 		  )
 		ORDER BY (metadata->>'due_date')::timestamptz ASC
-	`, tenantID)
+	`, tenantID, tz)
 	if err != nil {
 		return nil, err
 	}
@@ -572,15 +601,16 @@ func (r *chargePostgresRepository) ListByIDs(ctx context.Context, tenantID strin
 }
 
 func (r *chargePostgresRepository) ListPendingPastDue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
+	tz := timeutil.TimezoneNameForTenant(ctx, tenantID)
 	rows, err := r.db.Query(ctx, `
 		SELECT metadata
 		FROM financial.charges
 		WHERE tenant_id = $1
 		  AND deleted_at IS NULL
 		  AND (metadata->>'status') IN ('PENDING', 'PARTIALLY_PAID')
-		  AND (metadata->>'due_date')::timestamptz < NOW()
+		  AND `+chargeDueOverdueSQL("metadata->>'due_date'", "$2")+`
 		ORDER BY (metadata->>'due_date')::timestamptz ASC
-	`, tenantID)
+	`, tenantID, tz)
 	if err != nil {
 		return nil, err
 	}
@@ -683,7 +713,7 @@ func (r *chargePostgresRepository) AgingReport(ctx context.Context, tenantID str
 	rows, err := r.db.Query(ctx, `
 		WITH base AS (
 			SELECT
-				GREATEST(0, DATE_PART('day', NOW()::timestamptz - (metadata->>'due_date')::timestamptz))::int AS days_overdue,
+				`+chargeOverdueDaysSQL("metadata->>'due_date'", "$2")+`::int AS days_overdue,
 				-- Saldo LÍQUIDO: o aging somava o total cheio e ignorava o que já foi
 				-- pago, inflando a faixa de quem pagou parcialmente (G31 do plano de
 				-- inadimplência).
@@ -693,7 +723,7 @@ func (r *chargePostgresRepository) AgingReport(ctx context.Context, tenantID str
 			WHERE tenant_id = $1
 			  AND deleted_at IS NULL
 			  AND (metadata->>'status') IN ('OVERDUE','PENDING','PARTIALLY_PAID')
-			  AND (metadata->>'due_date')::timestamptz < NOW()
+			  AND `+chargeDueOverdueSQL("metadata->>'due_date'", "$2")+`
 		)
 		SELECT
 			CASE
@@ -707,7 +737,7 @@ func (r *chargePostgresRepository) AgingReport(ctx context.Context, tenantID str
 		FROM base
 		GROUP BY 1
 		ORDER BY 1
-	`, tenantID)
+	`, tenantID, timeutil.TimezoneNameForTenant(ctx, tenantID))
 	if err != nil {
 		return nil, err
 	}
@@ -749,12 +779,12 @@ func (r *chargePostgresRepository) GetDelinquencyStats(ctx context.Context, tena
 				-- Saldo líquido do que já foi pago (G31).
 				GREATEST(0, COALESCE((metadata->>'total_amount')::numeric, 0)
 					- COALESCE((metadata->>'paid_amount')::numeric, 0)) AS amount,
-				GREATEST(0, DATE_PART('day', NOW()::timestamptz - (metadata->>'due_date')::timestamptz))::float8 AS days
+				`+chargeOverdueDaysSQL("metadata->>'due_date'", "$2")+`::float8 AS days
 			FROM financial.charges
 			WHERE tenant_id = $1
 			  AND deleted_at IS NULL
 			  AND (metadata->>'status') IN ('OVERDUE','PENDING','PARTIALLY_PAID')
-			  AND (metadata->>'due_date')::timestamptz < NOW()
+			  AND `+chargeDueOverdueSQL("metadata->>'due_date'", "$2")+`
 		)
 		SELECT
 			COUNT(1)::int AS total_overdue,
@@ -762,7 +792,7 @@ func (r *chargePostgresRepository) GetDelinquencyStats(ctx context.Context, tena
 			COALESCE(AVG(amount), 0)::float8 AS avg_debt,
 			COALESCE(AVG(days), 0)::float8 AS avg_days
 		FROM overdue
-	`, tenantID).Scan(&stats.TotalOverdue, &stats.TotalDebtAmount, &stats.AverageDebtAmount, &stats.AverageDaysOverdue)
+	`, tenantID, timeutil.TimezoneNameForTenant(ctx, tenantID)).Scan(&stats.TotalOverdue, &stats.TotalDebtAmount, &stats.AverageDebtAmount, &stats.AverageDaysOverdue)
 	if err != nil {
 		return nil, err
 	}
