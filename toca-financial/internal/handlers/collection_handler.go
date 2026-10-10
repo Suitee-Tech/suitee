@@ -178,11 +178,15 @@ func (h *CollectionHandler) Create(c *gin.Context) {
 // dela qualquer `charge_ids`/`total_debt` era aceito e o caso nascia com dívida
 // inventada. Agora o operador recebe a causa exata.
 func respondCollectionCreateError(c *gin.Context, err error) {
-	if errors.Is(err, service.ErrInvalidCollectionInput) {
+	switch {
+	case errors.Is(err, service.ErrInvalidCollectionInput):
 		response.ValidationError(c, err.Error())
-		return
+	case errors.Is(err, service.ErrChargeAlreadyInCase):
+		// 409: a dívida já tem caso — abrir outro duplicaria a cobrança.
+		response.Conflict(c, err.Error())
+	default:
+		respondInternalError(c, err)
 	}
-	respondInternalError(c, err)
 }
 
 // List godoc

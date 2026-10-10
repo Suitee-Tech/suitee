@@ -116,6 +116,25 @@ var PermissionCatalog = []PermissionDef{
 	// a rodada P1 encontrou.
 	{ID: "charges:write", Label: "Editar Cobranças", Module: "Cobranças", DefaultRoles: map[string]bool{"admin": true, "operacoes": true, "financeiro": true}},
 
+	// Inadimplência — permissões DEDICADAS do domínio de cobrança judicializada.
+	//
+	// Antes, acionar garantia, iniciar processo judicial, fechar acordo e disparar
+	// o motor estavam todos sob `charges:write`, a mesma permissão do dia a dia de
+	// cobrança: quem lança uma cobrança podia judicializar a dívida de um cliente.
+	//
+	// A implantação é ADITIVA de propósito: as rotas passam a aceitar a permissão
+	// nova OU a antiga (`RequireAnyPermission`), então ninguém perde acesso no dia
+	// do deploy e a imobiliária pode dar a granularidade a quem precisa — revogar
+	// `charges:write` de um perfil e deixar só `collections:read`, por exemplo.
+	// O papel `auditor` recebe apenas leitura; `judicial` fica com admin e gestor
+	// (é a ação irreversível de maior alcance).
+	{ID: "collections:read", Label: "Visualizar Inadimplência", Module: "Inadimplência", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true, "operacoes": true, "auditor": true}},
+	{ID: "collections:write", Label: "Editar Casos de Cobrança", Module: "Inadimplência", DefaultRoles: map[string]bool{"admin": true, "operacoes": true, "financeiro": true}},
+	{ID: "collections:negotiate", Label: "Negociar Acordo", Module: "Inadimplência", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true}},
+	{ID: "collections:guarantee", Label: "Acionar Garantia", Module: "Inadimplência", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true}},
+	{ID: "collections:judicial", Label: "Processo Judicial", Module: "Inadimplência", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
+	{ID: "delinquency:run", Label: "Processar Inadimplência", Module: "Inadimplência", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "financeiro": true}},
+
 	{ID: "fiscal:read", Label: "Visualizar Fiscal", Module: "Fiscal", DefaultRoles: map[string]bool{"admin": true, "financeiro": true, "auditor": true}},
 	{ID: "fiscal:generate", Label: "Gerar Notas/DIMOB", Module: "Fiscal", DefaultRoles: map[string]bool{"admin": true, "financeiro": true}},
 

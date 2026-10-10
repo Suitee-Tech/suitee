@@ -444,3 +444,57 @@ func TestChargeService_GeneratePaymentLink(t *testing.T) {
 		}
 	})
 }
+
+// O link de pagamento precisa ser PERSISTIDO: era devolvido na resposta e
+// perdido, e o portal do cliente mostrava os botões de pagar/2ª via sem destino.
+func TestGeneratePaymentLinkPersisteEReusaoLink(t *testing.T) {
+	reps := &paymentLinkRepo{}
+	svc := NewChargeService(reps, nil).WithPaymentProvider(providers.NewSandboxPaymentProvider())
+
+	cobranca := novaCobrancaFase2(t, "ch-link", time.Now().AddDate(0, 0, 5), 150, charge.StatusPending)
+	reps.porID = map[string]*charge.Charge{cobranca.ID: cobranca}
+
+	link, err := svc.GeneratePaymentLink(context.Background(), "t-1", cobranca.ID)
+	if err != nil {
+		t.Fatalf("GeneratePaymentLink() erro = %v", err)
+	}
+	if link == nil || link.URL == "" {
+		t.Fatalf("link vazio")
+	}
+	persistida := reps.porID[cobranca.ID]
+	if persistida.PaymentURL != link.URL || persistida.PaymentProvider != "sandbox" || persistida.PaymentExternalID == "" {
+		t.Fatalf("link não foi persistido: url=%q provider=%q external=%q",
+			persistida.PaymentURL, persistida.PaymentProvider, persistida.PaymentExternalID)
+	}
+	if persistida.PaymentExpiresAt == nil {
+		t.Fatalf("validade do link não foi gravada")
+	}
+
+	// Segunda chamada REUSA o link gravado (gerar outro invalidaria o que o
+	// cliente já recebeu).
+	segundo, err := svc.GeneratePaymentLink(context.Background(), "t-1", cobranca.ID)
+	if err != nil {
+		t.Fatalf("segunda chamada erro = %v", err)
+	}
+	if segundo.URL != link.URL || segundo.ExternalID != link.ExternalID {
+		t.Fatalf("esperava reuso do link: %q != %q", segundo.URL, link.URL)
+	}
+}
+
+// paymentLinkRepo é um repositório mínimo de cobrança para o teste do link.
+type paymentLinkRepo struct {
+	*mockChargeRepo
+	porID map[string]*charge.Charge
+}
+
+func (r *paymentLinkRepo) GetByID(_ context.Context, _, id string) (*charge.Charge, error) {
+	return r.porID[id], nil
+}
+func (r *paymentLinkRepo) Update(_ context.Context, c *charge.Charge) error {
+	r.porID[c.ID] = c
+	return nil
+}
+func (r *paymentLinkRepo) UpdateIfVersion(_ context.Context, c *charge.Charge, _ time.Time) (bool, error) {
+	r.porID[c.ID] = c
+	return true, nil
+}

@@ -37,11 +37,19 @@ status, com paginação do servidor (20 casos por página) e as abas
 **Inadimplentes**, **Cobrança**, **Garantias** e **Judicial**, que filtram de
 verdade por status.
 
-O caso de cobrança é criado automaticamente quando o atraso alcança **5 dias**
-(também pode ser aberto manualmente). Por isso a aba **Inadimplentes** traz,
-abaixo da tabela de casos, o bloco **Cobranças vencidas sem caso aberto**: são as
-cobranças que já passaram do vencimento e ainda não viraram caso. É o que torna
-visível o efeito de **Processar Inadimplência** nos primeiros dias de atraso.
+O caso de cobrança é criado automaticamente quando o atraso alcança o **limiar
+da régua** — **5 dias** no padrão da plataforma, ou o número que a sua
+imobiliária configurar (a tela mostra o limiar vigente e de onde ele vem). Por
+isso a aba **Inadimplentes** traz, abaixo da tabela de casos, o bloco
+**Cobranças vencidas sem caso aberto**: são as cobranças que já passaram do
+vencimento e ainda não viraram caso. É o que torna visível o efeito de
+**Processar Inadimplência** nos primeiros dias de atraso.
+
+Cada linha desse bloco tem o botão **Abrir caso**, que antecipa a abertura sem
+esperar o limiar — é o "abrir manualmente". Como a ação cria a dívida formal do
+cliente (com juros e multa pela régua), o sistema pede confirmação antes de
+enviar e mostra a mensagem do servidor quando a cobrança já está em um caso
+aberto ou quando os valores não conferem; nesses casos nada é criado.
 
 A cobrança vence **no dia** do vencimento e só conta atraso **no dia seguinte**:
 o rótulo mostra *Vence hoje* no dia do vencimento, *Venceu ontem* em D+1 e
