@@ -61,7 +61,7 @@ import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
 import type { Contract } from "../contracts/types";
-import { formatCurrencyBRL, formatCurrencyBRL0, formatCompetencia } from "../utils/format";
+import { formatCurrencyBRL, formatCurrencyBRL0, formatCompetencia, formatISODateBR } from "../utils/format";
 import { availableChargeActions, mapChargeStatus } from "../utils/charge";
 import { chargeReceivableAmounts } from "../lib/finance/economicRecords";
 import { getOwnerTransferPresentation, type OwnerTransferDisplayStatus } from "../lib/finance/ownerTransferFlow";
@@ -360,7 +360,9 @@ export function RentalDetails() {
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-semibold text-foreground truncate">{charge.description || charge.type}</p>
                           <p className="text-xs text-muted-foreground">
-                            Vence: {charge.due_date ? new Date(charge.due_date).toLocaleDateString("pt-BR") : "—"}
+                            {/* Vencimento é dia do calendário (gravado em UTC): formatar
+                                no fuso local mostrava 09/10 para a cobrança de 10/10. */}
+                            Vence: {formatISODateBR(charge.due_date) || "—"}
                           </p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
