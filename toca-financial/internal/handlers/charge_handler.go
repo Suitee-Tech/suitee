@@ -337,7 +337,9 @@ func (h *ChargeHandler) List(c *gin.Context) {
 		return
 	}
 
-	response.Paginated(c, "Charges retrieved successfully", charges, page, int(limit), total)
+	// A listagem principal também leva `days_overdue` (mesma regra do backend):
+	// é ela que alimenta a coluna de situação do financeiro.
+	response.Paginated(c, "Charges retrieved successfully", internalChargesComAtraso(charges), page, int(limit), total)
 }
 
 // GetByID godoc
@@ -697,7 +699,10 @@ func (h *ChargeHandler) ListOverdue(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Overdue charges retrieved successfully", charges)
+	// `days_overdue` acompanha a lista: a regra de atraso (vence no dia, atrasa no
+	// dia seguinte, no fuso do tenant) fica SÓ no backend. Sem isso cada tela
+	// reimplementava a conta e a do próprio dia aparecia como vencida.
+	response.Success(c, "Overdue charges retrieved successfully", internalChargesComAtraso(charges))
 }
 
 func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
