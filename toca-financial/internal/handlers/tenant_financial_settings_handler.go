@@ -40,6 +40,7 @@ type UpdateTenantFinancialSettingsRequest struct {
 	// Política de inadimplência (opcional; ausente = mantém o que está gravado).
 	DelinquencyAutoCaseAfterDays *int  `json:"delinquency_auto_case_after_days"`
 	HoldTransfersOnDelinquency   *bool `json:"hold_transfers_on_delinquency"`
+	DelinquencyHoldMinSharePct   *int  `json:"delinquency_hold_min_share_pct"`
 }
 
 // Get godoc
@@ -135,6 +136,9 @@ func (h *TenantFinancialSettingsHandler) Update(c *gin.Context) {
 	}
 	if req.HoldTransfersOnDelinquency != nil {
 		current.HoldTransfersOnDelinquency = *req.HoldTransfersOnDelinquency
+	}
+	if req.DelinquencyHoldMinSharePct != nil {
+		current.DelinquencyHoldMinSharePct = *req.DelinquencyHoldMinSharePct
 	}
 	if req.DefaultLeaseTermMonths != nil {
 		current.DefaultLeaseTermMonths = *req.DefaultLeaseTermMonths

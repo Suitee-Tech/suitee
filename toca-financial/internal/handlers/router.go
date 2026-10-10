@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	stdctx "context"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -287,7 +289,33 @@ func SetupRouter(
 		WithManagedBillService(managedBillService)
 	chargeService.SetTransferHook(transferChargeHook)
 	chargeService.SetTxService(txService)
+	// Retenção de repasse por inadimplência (política opcional do tenant): o
+	// serviço de repasse lê a política e a dívida aberta do contrato, e o serviço
+	// de cobrança avisa quando o caso fecha para a retenção ser liberada.
+	transferService.
+		WithDelinquencyPolicy(func(ctx stdctx.Context, tenantID string) service.DelinquencyPolicy {
+			ts, err := tenantSettingsService.Get(ctx, tenantID)
+			if err != nil || ts == nil {
+				return service.DelinquencyPolicy{}
+			}
+			return service.DelinquencyPolicy{
+				Enabled:     ts.HoldTransfersOnDelinquency,
+				MinSharePct: ts.DelinquencyHoldMinSharePct,
+			}
+		}).
+		WithOpenCaseDebt(collectionService.OpenCaseDebtForContract)
+	collectionService.WithTransferHoldReleaser(transferService.ReleaseHoldsForContract)
+
 	chargeService.SetCollectionResolver(delinquencyService)
+	// O motor também libera a retenção quando o caso é resolvido pela quitação das
+	// cobranças (o caminho do `POST /collections/:id` cobre a resolução manual).
+	if delinquencyService != nil {
+		delinquencyService.WithTransferHoldReleaser(func(ctx stdctx.Context, tenantID, contractID string) {
+			if _, err := transferService.ReleaseHoldsForContract(ctx, tenantID, contractID, "caso de cobrança resolvido"); err != nil {
+				log.Printf("[Router] failed to release transfer holds for contract %s: %v", contractID, err)
+			}
+		})
+	}
 
 	commissionRulesRepo := repository.NewTenantCommissionRulesPostgresRepository(pgDB)
 	commissionRulesService := service.NewCommissionRulesService(commissionRulesRepo)
@@ -685,6 +713,9 @@ func SetupRouter(
 		transfers.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), transferHandler.GetByID)
 		transfers.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), transferHandler.Approve)
 		transfers.POST("/:id/process", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), transferHandler.Process)
+		// Liberação da retenção por inadimplência (política opcional do tenant):
+		// quem aprova repasse é quem pode assumir o risco de liberar.
+		transfers.POST("/:id/release-delinquency-hold", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), transferHandler.ReleaseDelinquencyHold)
 	}
 
 	// Managed bills are concrete owner-paid obligations materialized from a
