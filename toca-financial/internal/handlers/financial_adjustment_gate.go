@@ -1,13 +1,10 @@
 package handlers
 
 import (
-	"os"
-	"strconv"
-	"strings"
-
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
 
 // M11 — waive/adjust de valores sem limiar nem aprovador.
@@ -44,18 +41,12 @@ const (
 )
 
 // adjustmentApprovalThresholdBRL resolve o limiar a partir do ambiente.
-// Valor inválido ou negativo cai no default (nunca em "sem limiar": um erro de
-// configuração não pode afrouxar o controle).
+//
+// A implementação vive em `services` (fonte única): o mesmo limiar passou a
+// valer para o desconto do acordo de inadimplência, que é decidido dentro do
+// serviço — ter duas leituras da mesma variável era convite a divergirem.
 func adjustmentApprovalThresholdBRL() float64 {
-	raw := strings.TrimSpace(os.Getenv(adjustmentThresholdEnv))
-	if raw == "" {
-		return defaultAdjustmentApprovalThresholdBRL
-	}
-	value, err := strconv.ParseFloat(raw, 64)
-	if err != nil || value < 0 {
-		return defaultAdjustmentApprovalThresholdBRL
-	}
-	return value
+	return service.AdjustmentApprovalThresholdBRL()
 }
 
 // chargeAdjustmentMagnitude mede o tamanho do ajuste entre dois estados da

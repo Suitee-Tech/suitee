@@ -64,3 +64,18 @@ func dealGetStr(m map[string]interface{}, key string) string {
 	}
 	return ""
 }
+
+// dealGetFloat lê um número de payload decodificado como mapa (mensagens que
+// passaram pelo broker chegam como map[string]interface{}).
+func dealGetFloat(m map[string]interface{}, key string) float64 {
+	switch v := m[key].(type) {
+	case float64:
+		return v
+	case int:
+		return float64(v)
+	case int64:
+		return float64(v)
+	default:
+		return 0
+	}
+}

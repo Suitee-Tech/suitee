@@ -204,3 +204,97 @@ func (e CollectionCreatedEvent) EventID() string {
 
 func (e CollectionCreatedEvent) Name() string         { return "collection.created" }
 func (e CollectionCreatedEvent) Payload() interface{} { return e.Data }
+
+// CollectionAgreementEventPayload — mudanças do acordo formalizado com o devedor
+// (Fase 2 do plano de inadimplência). Um único payload serve aos quatro eventos
+// do ciclo (created/broken/cancelled/fulfilled) porque os campos são os mesmos e
+// o que muda é o desfecho — criar quatro structs quase idênticas só multiplicaria
+// o custo de manter contrato.
+type CollectionAgreementEventPayload struct {
+	AgreementID    string   `json:"agreement_id"`
+	CollectionID   string   `json:"collection_id"`
+	ContractID     string   `json:"contract_id"`
+	TenantID       string   `json:"tenant_id"`
+	TotalAmount    float64  `json:"total_amount"`
+	Discount       float64  `json:"discount"`
+	Installments   int      `json:"installments"`
+	OriginalTotal  float64  `json:"original_total"`
+	InstallmentIDs []string `json:"installment_charge_ids,omitempty"`
+	Status         string   `json:"status"`
+	Reason         string   `json:"reason,omitempty"`
+	Timestamp      string   `json:"timestamp,omitempty"`
+}
+
+// CollectionAgreementEvent carrega o nome do evento no próprio dado: o domínio
+// emite quatro nomes (`collection.agreement_created|broken|cancelled|fulfilled`)
+// com o mesmo formato, e o roteamento é por nome — sem isso seriam quatro tipos
+// idênticos só para trocar a string.
+type CollectionAgreementEvent struct {
+	EventIDVal string                          `json:"event_id"`
+	EventName  string                          `json:"-"`
+	Data       CollectionAgreementEventPayload `json:"payload"`
+}
+
+func (e CollectionAgreementEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e CollectionAgreementEvent) Name() string {
+	if e.EventName == "" {
+		return "collection.agreement_created"
+	}
+	return e.EventName
+}
+
+func (e CollectionAgreementEvent) Payload() interface{} { return e.Data }
+
+// CollectionSettlementEventPayload — baixa por garantia (indenização recebida)
+// e desfecho judicial. Registra quanto entrou, quanto foi baixado e o que
+// sobrou, porque é esse trio que a auditoria e a conciliação precisam conferir.
+type CollectionSettlementEventPayload struct {
+	CollectionID       string   `json:"collection_id"`
+	ContractID         string   `json:"contract_id"`
+	TenantID           string   `json:"tenant_id"`
+	GuaranteeType      string   `json:"guarantee_type,omitempty"`
+	SettledAmount      float64  `json:"settled_amount"`
+	AppliedAmount      float64  `json:"applied_amount"`
+	CreditAmount       float64  `json:"credit_amount,omitempty"`
+	SettledChargeIDs   []string `json:"settled_charge_ids,omitempty"`
+	Reference          string   `json:"reference,omitempty"`
+	ResolvedCollection bool     `json:"resolved_collection"`
+	JudicialStatus     string   `json:"judicial_status,omitempty"`
+	Timestamp          string   `json:"timestamp,omitempty"`
+}
+
+type CollectionSettledEvent struct {
+	EventIDVal string                           `json:"event_id"`
+	Data       CollectionSettlementEventPayload `json:"payload"`
+}
+
+func (e CollectionSettledEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e CollectionSettledEvent) Name() string         { return "collection.guarantee_settled" }
+func (e CollectionSettledEvent) Payload() interface{} { return e.Data }
+
+type CollectionJudicialClosedEvent struct {
+	EventIDVal string                           `json:"event_id"`
+	Data       CollectionSettlementEventPayload `json:"payload"`
+}
+
+func (e CollectionJudicialClosedEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e CollectionJudicialClosedEvent) Name() string         { return "collection.judicial_closed" }
+func (e CollectionJudicialClosedEvent) Payload() interface{} { return e.Data }
