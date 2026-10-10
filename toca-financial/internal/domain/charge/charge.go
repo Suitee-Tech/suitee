@@ -771,6 +771,32 @@ func (c *Charge) MarkOverdue() error {
 	return nil
 }
 
+// RevertOverdue devolve a cobrança para PENDING e zera os encargos.
+//
+// Existe para o caso em que a marcação de atraso foi feita pela regra ANTIGA (que
+// considerava vencida a cobrança do próprio dia de vencimento): quando o motor
+// encontra uma cobrança OVERDUE que a regra atual diz que ainda não venceu, ele
+// desfaz a marcação e o encargo indevido. Sem isso, a correção da regra não
+// alcançaria o que já estava gravado — o caso real de produção (uma conta que
+// vencia no dia e aparecia como vencida, com multa aplicada).
+//
+// Só de OVERDUE para PENDING: cobrança paga, cancelada, estornada ou parcial não
+// é tocada aqui.
+func (c *Charge) RevertOverdue() error {
+	if c == nil {
+		return fmt.Errorf("%w: charge is nil", ErrInvalidState)
+	}
+	if c.Status != StatusOverdue {
+		return fmt.Errorf("%w: only OVERDUE charges can be reverted (current: %s)", ErrInvalidState, c.Status)
+	}
+	c.Status = StatusPending
+	c.LateFee = valueobjects.NewMoneyFromFloat(0)
+	c.Interest = valueobjects.NewMoneyFromFloat(0)
+	c.CalculateTotal()
+	c.UpdatedAt = time.Now()
+	return nil
+}
+
 // OverdueDays conta os dias de atraso em DIAS CIVIS no fuso informado.
 //
 // A regra é de calendário, não de relógio: a cobrança vence NO DIA do vencimento

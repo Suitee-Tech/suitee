@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/timeutil"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 )
@@ -161,11 +162,14 @@ type DelinquencyDashboard struct {
 
 // ProcessResult contains the result of a delinquency processing run
 type ProcessResult struct {
-	ChargesMarkedOverdue int       `json:"charges_marked_overdue"`
-	LateFessCalculated   int       `json:"late_fees_calculated"`
-	CollectionsCreated   int       `json:"collections_created"`
-	CollectionsUpdated   int       `json:"collections_updated"`
-	ProcessedAt          time.Time `json:"processed_at"`
+	ChargesMarkedOverdue int `json:"charges_marked_overdue"`
+	// ChargesReverted conta cobranças cuja marcação de atraso foi desfeita por
+	// não estarem vencidas na regra atual (vence hoje não é atraso).
+	ChargesReverted    int       `json:"charges_reverted"`
+	LateFessCalculated int       `json:"late_fees_calculated"`
+	CollectionsCreated int       `json:"collections_created"`
+	CollectionsUpdated int       `json:"collections_updated"`
+	ProcessedAt        time.Time `json:"processed_at"`
 }
 
 // ChargeOverdueEvent was promoted to pkg/events/contracts.ChargeOverdueEvent
@@ -406,6 +410,10 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 			continue
 		}
 
+		if s.revertIfNotYetOverdue(chargeCtx, c, expectedVersion, result) {
+			continue
+		}
+
 		c.CalculateLateFees(lateFee, interest)
 
 		// Update charge with new status and fees
@@ -435,6 +443,58 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 	}
 
 	return result, nil
+}
+
+// revertIfNotYetOverdue desfaz a marcação de atraso quando a regra de vencimento
+// do produto diz que a cobrança AINDA NÃO venceu (vence no dia, atrasa no dia
+// seguinte), e devolve true quando reverteu.
+//
+// Por que existe: as cobranças marcadas como OVERDUE pela regra antiga (que
+// comparava instantes) continuariam aparecendo como vencidas mesmo depois da
+// correção — foi o caso real em produção, uma conta que vencia no dia e já estava
+// com multa aplicada. Aqui a própria regra desfaz o que ela não sustenta mais.
+func (s *DelinquencyService) revertIfNotYetOverdue(ctx context.Context, c *charge.Charge, expectedVersion time.Time, result *ProcessResult) bool {
+	if c == nil || c.Status != charge.StatusOverdue {
+		return false
+	}
+	loc := timeutil.LocationForTenant(ctx, c.TenantID)
+	if c.OverdueDays(time.Now(), loc) != 0 {
+		return false
+	}
+	if err := c.RevertOverdue(); err != nil {
+		log.Printf("[Delinquency Engine] Failed to revert overdue charge %s: %v", c.ID, err)
+		return true
+	}
+	persisted, err := updateChargeIfCurrent(ctx, s.chargeRepo, c, expectedVersion)
+	if err != nil || !persisted {
+		log.Printf("[Delinquency Engine] Skipping revert of charge %s (persisted=%v err=%v)", c.ID, persisted, err)
+		return true
+	}
+	result.ChargesReverted++
+	s.recordChargeReverted(ctx, c)
+	return true
+}
+
+// recordChargeReverted registra na trilha que a marcação de atraso foi desfeita
+// (a cobrança não estava vencida na regra de dia civil). É uma mudança de valor
+// cobrado do devedor: precisa de rastro.
+func (s *DelinquencyService) recordChargeReverted(ctx context.Context, c *charge.Charge) {
+	if c == nil {
+		return
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.overdue_reverted",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"status":       string(c.Status),
+			"late_fee":     c.LateFee.Float(),
+			"interest":     c.Interest.Float(),
+			"total_amount": c.TotalAmount.Float(),
+			"reason":       "cobrança vence no dia; atraso só no dia seguinte",
+		},
+		Metadata: map[string]any{"contract_id": c.ContractID, "tenant_id": c.TenantID},
+	})
 }
 
 // recordChargeOverdue registra o que o motor fez com a cobrança: auditoria em
@@ -893,6 +953,10 @@ func (s *DelinquencyService) processTenantOverdueCharges(ctx context.Context, te
 			return nil, fmt.Errorf("resolve delinquency rates for charge %s: %w", c.ID, err)
 		}
 		expectedVersion := c.UpdatedAt
+		if s.revertIfNotYetOverdue(ctx, c, expectedVersion, result) {
+			continue
+		}
+
 		markedOverdue := false
 		if c.Status == charge.StatusPending {
 			if err := c.MarkOverdue(); err != nil {
