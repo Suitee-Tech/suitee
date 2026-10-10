@@ -41,8 +41,8 @@ import { InspectionDiffDialog } from "./inspection/InspectionDiffDialog";
 import { maintenanceService, type MaintenanceTicket } from "../services/maintenance.service";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
-import { formatCompetencia } from "../utils/format";
-import { mapChargeStatus } from "../utils/charge";
+import { formatCompetencia, formatISODateBR } from "../utils/format";
+import { chargeDueLabel, CHARGE_DUE_TONE_CLASS } from "../utils/chargeDueLabel";
 import { MoneyInput } from "../ui/money-input";
 
 interface ContractRentalTabProps {
@@ -52,6 +52,10 @@ interface ContractRentalTabProps {
 const formatCurrency = (val: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(val || 0);
 
+// Timestamps de verdade (ex.: data de um reajuste) são exibidos no fuso de quem
+// olha; DATA DE VENCIMENTO não: ela é gravada como meia-noite UTC e significa um
+// dia do calendário, então quem formata é `formatISODateBR` — sem isso o Brasil
+// (UTC-3) via o vencimento de 10/10 como 09/10.
 const formatDate = (s?: string) => (s ? new Date(s).toLocaleDateString("pt-BR") : "—");
 
 const UTILITY_ICONS: Record<UtilityAccountType, React.ComponentType<{ className?: string }>> = {
@@ -76,13 +80,6 @@ const UTILITY_LABELS: Record<UtilityAccountType, string> = {
   OUTROS: "Outros",
 };
 
-const CHARGE_STATUS_STYLES: Record<string, string> = {
-  PAID: "bg-green-50 text-green-700 border-green-200",
-  PENDING: "bg-yellow-50 text-yellow-700 border-yellow-200",
-  OVERDUE: "bg-status-critical-soft text-status-critical border-status-critical/30",
-  CANCELLED: "bg-muted text-muted-foreground border-border",
-  PARTIALLY_PAID: "bg-status-info-soft text-status-info border-status-info/30",
-};
 
 const INSPECTION_TYPE_LABELS: Record<string, string> = {
   ENTRY: "Vistoria de entrada",
@@ -91,6 +88,44 @@ const INSPECTION_TYPE_LABELS: Record<string, string> = {
 };
 
 type Section = "previsibilidade" | "recorrentes" | "vistorias" | "manutencao";
+
+/**
+ * Deriva as "Próximas cobranças" (até 6, em ordem de vencimento) com o rótulo e o
+ * texto de vencimento já resolvidos.
+ *
+ * Existe separada do componente para poder ser testada sozinha — e porque a versão
+ * anterior fazia as duas contas erradas aqui dentro:
+ *
+ *  - `new Date(due_date).toLocaleDateString("pt-BR")` formatava no fuso do
+ *    navegador uma data gravada como meia-noite UTC: no Brasil (UTC-3) a cobrança
+ *    de 10/10 aparecia como **09/10**;
+ *  - `new Date(due_date) < new Date()` comparava INSTANTES, então a cobrança que
+ *    vence no próprio dia já aparecia como **"Em Atraso"** — a mesma cobrança que a
+ *    tabela do plano mostrava como Pendente.
+ *
+ * Agora a data sai de `formatISODateBR` (dia do calendário, UTC) e o estado de
+ * `chargeDueLabel` (a régua única do produto, por dia civil no fuso do tenant).
+ */
+export function upcomingChargeRows(charges: Charge[], limite = 6): Array<Charge & {
+  label: string;
+  badgeClass: string;
+  dueDateLabel: string;
+}> {
+  return charges
+    .filter((c) => c && (c.status === "PENDING" || c.status === "OVERDUE"))
+    .slice()
+    .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
+    .slice(0, limite)
+    .map((c) => {
+      const due = chargeDueLabel(c);
+      return {
+        ...c,
+        label: due.label,
+        badgeClass: CHARGE_DUE_TONE_CLASS[due.tone],
+        dueDateLabel: formatISODateBR(c.due_date) || "—",
+      };
+    });
+}
 
 export function ContractRentalTab({ contract }: ContractRentalTabProps) {
   const [searchParams] = useSearchParams();
@@ -154,17 +189,7 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
     return Array.from(groups.values()).sort((a, b) => a.month.localeCompare(b.month));
   }, [charges]);
 
-  const upcomingCharges = useMemo(() => {
-    const today = new Date();
-    return charges
-      .filter((c) => c.status === "PENDING" || c.status === "OVERDUE")
-      .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
-      .slice(0, 6)
-      .map((c) => ({
-        ...c,
-        overdue: new Date(c.due_date) < today && c.status !== "PAID",
-      }));
-  }, [charges]);
+  const upcomingCharges = useMemo(() => upcomingChargeRows(charges), [charges]);
 
   const sections: Array<{
     id: Section;
@@ -250,7 +275,7 @@ function PrevisibilidadeSection({
   contract: Contract;
   charges: Charge[];
   monthlySummary: Array<{ month: string; total: number; charges: Charge[] }>;
-  upcomingCharges: Array<Charge & { overdue: boolean }>;
+  upcomingCharges: ReturnType<typeof upcomingChargeRows>;
   loading: boolean;
 }) {
   const totalPending = charges
@@ -355,11 +380,11 @@ function PrevisibilidadeSection({
               <div key={c.id} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-muted/40">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-foreground truncate">{c.description || c.type}</p>
-                  <p className="text-xs text-muted-foreground">Vencimento: {formatDate(c.due_date)} · Ref.: {formatCompetencia(c.reference_month)}</p>
+                  <p className="text-xs text-muted-foreground">Vencimento: {c.dueDateLabel} · Ref.: {formatCompetencia(c.reference_month)}</p>
                 </div>
                 <p className="text-sm font-bold text-foreground">{formatCurrency(c.total_amount || c.amount)}</p>
-                <span className={clsx("px-2 py-0.5 text-xs font-semibold rounded-full border whitespace-nowrap", CHARGE_STATUS_STYLES[c.status] || CHARGE_STATUS_STYLES.PENDING)}>
-                  {c.overdue && c.status !== "OVERDUE" ? "Em Atraso" : mapChargeStatus(c.status)}
+                <span className={clsx("px-2 py-0.5 text-xs font-semibold rounded-full border whitespace-nowrap", c.badgeClass)}>
+                  {c.label}
                 </span>
               </div>
             ))}
