@@ -50,6 +50,17 @@ type CollectionService struct {
 	// inadimplência). Opcional para não quebrar construção em teste, mas o
 	// router de produção SEMPRE injeta: sem ele a validação é pulada.
 	chargeRepo charge.RepositoryInterface
+	// ── Fase 2 ──
+	// agreementRepo guarda o acordo formalizado (financeiro.collection_agreements).
+	agreementRepo collection.AgreementRepository
+	// chargeService materializa as parcelas do acordo e dá baixa nas cobranças
+	// quando a garantia paga ou o judicial termina.
+	chargeService *ChargeService
+	// transactionService lança as custas do processo judicial como despesa (G12).
+	transactionService *TransactionService
+	// approvalThreshold é o desconto a partir do qual o acordo exige segunda
+	// assinatura (`finance:approve_adjustment`).
+	approvalThreshold float64
 }
 
 func NewCollectionService(repo collection.RepositoryInterface) *CollectionService {

@@ -354,6 +354,30 @@ func main() {
 			log.Println("Subscribed to collection.created (toca-deal)")
 		}
 
+		// Fase 2 da inadimplência: o ciclo do acordo e a baixa por garantia /
+		// desfecho judicial entram na trilha do contrato. Sem estes assinantes os
+		// eventos existiriam publicados para ninguém (o mesmo defeito que o
+		// diagnóstico apontou em charge.overdue e collection.created).
+		for _, assinatura := range []struct {
+			fila    string
+			evento  string
+			acao    string
+			handler func(string) events.EventHandler
+		}{
+			{"toca-deal.collection.agreement_created", "collection.agreement_created", "collection.agreement_created", service.NewCollectionAgreementHandler},
+			{"toca-deal.collection.agreement_broken", "collection.agreement_broken", "collection.agreement_broken", service.NewCollectionAgreementHandler},
+			{"toca-deal.collection.agreement_cancelled", "collection.agreement_cancelled", "collection.agreement_cancelled", service.NewCollectionAgreementHandler},
+			{"toca-deal.collection.agreement_fulfilled", "collection.agreement_fulfilled", "collection.agreement_fulfilled", service.NewCollectionAgreementHandler},
+			{"toca-deal.collection.guarantee_settled", "collection.guarantee_settled", "collection.guarantee_settled", service.NewCollectionSettledHandler},
+			{"toca-deal.collection.judicial_closed", "collection.judicial_closed", "collection.judicial_closed", service.NewCollectionSettledHandler},
+		} {
+			if err := rb.SubscribeWithQueue(assinatura.fila, assinatura.evento, assinatura.handler(assinatura.acao)); err != nil {
+				log.Printf("Failed to subscribe to %s: %v", assinatura.evento, err)
+			} else {
+				log.Printf("Subscribed to %s (toca-deal)", assinatura.evento)
+			}
+		}
+
 		rb.StartDLQConsumers()
 	}
 
