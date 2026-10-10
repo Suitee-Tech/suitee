@@ -59,8 +59,18 @@ type casoRepoMemoria struct {
 	criados    []*collection.Collection
 }
 
+// GetByID devolve uma CÓPIA, como o repositório Postgres (que desserializa o
+// JSONB a cada leitura). Devolver o mesmo ponteiro escondia bugs em que o serviço
+// relê o caso no meio do fluxo e perde o que ainda não foi persistido — foi assim
+// que o crédito do excedente da garantia sumia sem nenhum teste reclamar.
 func (r *casoRepoMemoria) GetByID(_ context.Context, _, _ string) (*collection.Collection, error) {
-	return r.caso, nil
+	if r.caso == nil {
+		return nil, nil
+	}
+	copia := *r.caso
+	copia.ChargeIDs = append([]string(nil), r.caso.ChargeIDs...)
+	copia.Actions = append([]collection.Action(nil), r.caso.Actions...)
+	return &copia, nil
 }
 
 func (r *casoRepoMemoria) Update(_ context.Context, c *collection.Collection) error {
@@ -366,7 +376,7 @@ func TestSettleGuaranteeBaixaMaisAntigaPrimeiroECreditaExcedente(t *testing.T) {
 			RequestedAt: time.Now().AddDate(0, 0, -5),
 		},
 	}
-	svc, _, _, _ := novoServicoFase2(t, caso, antiga, nova)
+	svc, casoRepo, _, _ := novoServicoFase2(t, caso, antiga, nova)
 
 	atualizado, resultado, err := svc.SettleGuarantee(context.Background(), "t-1", "coll-1", 2500, "sinistro-123", "pagamento integral", "u1")
 	if err != nil {
@@ -387,6 +397,11 @@ func TestSettleGuaranteeBaixaMaisAntigaPrimeiroECreditaExcedente(t *testing.T) {
 	}
 	if atualizado.CreditBalance != 500 {
 		t.Fatalf("credit_balance do caso = %.2f, esperado 500.00", atualizado.CreditBalance)
+	}
+	// O que importa é o que ficou GRAVADO: o serviço relê o caso no meio da baixa
+	// e o crédito precisa sobreviver à releitura.
+	if casoRepo.persistido == nil || casoRepo.persistido.CreditBalance != 500 {
+		t.Fatalf("credit_balance persistido = %+v, esperado 500.00", casoRepo.persistido)
 	}
 	if atualizado.Status != collection.StatusResolved {
 		t.Fatalf("caso = %s, esperado RESOLVED (dívida quitada pela garantia)", atualizado.Status)
