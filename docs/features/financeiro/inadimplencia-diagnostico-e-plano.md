@@ -735,3 +735,47 @@ Fechamento dos itens que ficaram em aberto na entrega de §14, com o que foi val
 **Retenção de repasse/comissão por inadimplência.** O repasse nasce do *pagamento* da cobrança (sem pagamento não há repasse), então "reter por inadimplência" significa decidir o que fazer quando o contrato tem caso aberto mas outra cobrança foi paga. A implementação exige três decisões que não são técnicas: (a) o que acontece com o valor retido quando o caso é resolvido — libera automático ou exige aprovação; (b) se a retenção alcança só o repasse ao proprietário ou também a comissão do corretor (que já tem gate de funding próprio); (c) se a retenção é por contrato ou por valor da dívida (reter R$ 3.000 de repasse porque há R$ 200 em atraso é desproporcional). O ponto de intervenção está mapeado (`POST /transfers/:id/approve|process` e `TransferChargeHook.EnsureMonthlyForChargePaid`), e a política já é configurável e auditável (`hold_transfers_on_delinquency`, desligada por padrão) — falta o gate, que mexe em dinheiro de terceiro e por isso não foi entregue sem essas respostas.
 
 **Gateway de pagamento real.** O contrato (`PaymentProvider`), o adaptador de sandbox e a persistência do link estão prontos e testados; o que falta é escolher o provedor e implementar o adaptador real (e o webhook de confirmação, que dá baixa automática). Enquanto isso, a rota responde 409 e o portal esconde os botões — sem link falso.
+
+---
+
+## 17. Retenção de repasse por inadimplência — decisões e implementação
+
+Fecha o último item de produto em aberto (§16.1). As três decisões foram tomadas com o dono do produto e estão implementadas com teste.
+
+### 17.1 As decisões
+
+**(a) Caso resolvido → liberação automática do bloqueio; o pagamento continua exigindo aprovação.**
+A retenção é um **bloqueio**, não uma ordem de pagamento. Quando o caso deixa de estar aberto (quitação das cobranças pelo motor ou decisão do operador), a retenção dos repasses do contrato é liberada: o repasse volta ao fluxo normal e o pagamento segue dependendo de `finance:approve_transfer`. Motivo: impede que o dinheiro do proprietário fique preso por esquecimento, sem colocar dinheiro em movimento sem decisão humana. Existe também liberação manual (`POST /transfers/:id/release-delinquency-hold`, com motivo e auditoria) para quem decide assumir o risco.
+
+**(b) Comissão do corretor → não entra.**
+A comissão já tem gate de funding sobre caixa recebido, e a remuneração do corretor é pelo trabalho feito: bloquear por dívida do inquilino em outra cobrança pune a parte errada. A retenção alcança apenas o repasse ao proprietário.
+
+**(c) Materialidade, não o repasse inteiro por qualquer dívida.**
+A retenção só acontece quando a dívida em aberto é **material** em relação ao repasse: `dívida ≥ delinquency_hold_min_share_pct% × repasse`. O padrão é **100%** — só retém quando a dívida cobre o repasse inteiro. Reter R$ 3.000 por R$ 200 simplesmente não acontece; quem quiser ser mais conservador configura 30%, por exemplo, ciente de que aí um repasse grande pode ficar retido por dívida menor.
+
+### 17.2 O que foi implementado
+
+- Campos próprios no repasse (`delinquency_held_cents`, `delinquency_hold_reason`, `delinquency_case_id`, `delinquency_held_at`), **separados** de `ReservedCents` — que é a reserva para liquidação direta/abatimento e não pode passar a significar inadimplência.
+- Aprovação e pagamento bloqueados enquanto a retenção estiver ativa, com **409** cuja mensagem diz o valor da dívida e o caso que a sustenta.
+- Política por tenant (`hold_transfers_on_delinquency`, `delinquency_hold_min_share_pct`) e dívida aberta do contrato consultada no serviço de cobrança. **Falha de leitura não retém**: proteção não pode travar dinheiro de terceiro por erro de infraestrutura.
+- Liberação automática no encerramento do caso, nos dois caminhos (motor, quando todas as cobranças fecham; e `PUT /collections/:id` para `RESOLVED`).
+
+### 17.3 Testes
+
+Dívida pequena não retém (R$ 200 × R$ 3.000); dívida que cobre retém com motivo, caso e data registrados; materialidade configurada a 30% retém dívida de 33%; política desligada não trava nada; repasse retido não aprova e volta a aprovar depois de liberado; e caso resolvido libera **apenas** os repasses daquele contrato — sem pagar nada (o status não muda).
+
+### 17.4 Validação em beta (com um defeito encontrado e corrigido)
+
+Com a política ligada no beta (`hold_transfers_on_delinquency=true`, materialidade padrão), cobrança de R$ 1.000 paga em contrato com dívida de R$ 2.880,16:
+
+| Passo | Resultado medido |
+|---|---|
+| Repasse criado pelo pagamento | R$ 900,00 líquido, **R$ 900,00 retidos**, motivo "retenção por inadimplência: dívida de R$ 2880.16 em aberto no contrato" |
+| Aprovar o repasse retido | **409** — "repasse retido por inadimplência do contrato: dívida de R$ 2880.16..." |
+| Liberar (motivo obrigatório) | **200** — `delinquency_held_cents=0` |
+| Aprovar depois de liberar | **200** — status `APPROVED` |
+| Auditoria | `transfer.held_delinquency` e `transfer.delinquency_hold_released` registrados |
+
+**O defeito que a validação pegou:** o gancho de liberação automática estava só no `UpdateStatus`, e o `PUT /collections/:id` (o caminho que a tela usa para encerrar o caso) passa pelo `UpdateDetails`. Medido: caso resolvido e a retenção continuava ativa (R$ 1.106,21 retidos) — o dinheiro do proprietário ficaria preso até alguém liberar à mão. Corrigido, com teste que cobre os dois sentidos (encerrar libera; `NEGOTIATED` não libera) e verificação de que o teste falha sem a correção. Republicado e revalidado: caso resolvido → `delinquency_held_cents=0` e motivo limpo.
+
+Em produção a política está **desligada** (padrão): nenhum repasse é retido até a imobiliária ligar a configuração.
