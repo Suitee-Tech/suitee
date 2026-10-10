@@ -22,7 +22,7 @@ import { AgreementPanel } from '../components/delinquency/AgreementPanel';
 import { GuaranteePanel } from '../components/delinquency/GuaranteePanel';
 import { JudicialPanel } from '../components/delinquency/JudicialPanel';
 import { TerminationPanel } from '../components/delinquency/TerminationPanel';
-import { tabStatus, type DelinquencyTab } from '../components/delinquency/delinquencyUi';
+import { autoCreateCaseAfterDays, tabStatus, type DelinquencyTab } from '../components/delinquency/delinquencyUi';
 
 const PAGE_SIZE = 20;
 
@@ -67,6 +67,9 @@ export function Inadimplencia() {
   const overdue = useOverdueCharges(showOverdueCharges);
   // A varredura dos casos só faz sentido quando há cobrança vencida a conferir.
   const openCases = useOpenCaseChargeIds(showOverdueCharges && overdue.charges.length > 0);
+  // Limiar REAL da régua (config do servidor); sem o bloco `config` no payload,
+  // o fallback documentado em `delinquencyUi`.
+  const threshold = overview.dashboard.config;
 
   const changeTab = useCallback((next: DelinquencyTab) => {
     setTab(next);
@@ -80,6 +83,18 @@ export function Inadimplencia() {
   }, []);
 
   const closePanel = useCallback(() => setPanel(null), []);
+
+  /**
+   * Caso aberto a partir de uma cobrança vencida: o bloco, a lista de casos e os
+   * indicadores precisam refletir AGORA — a cobrança sai da faixa e o caso entra
+   * na tabela e nos KPIs.
+   */
+  const handleCaseOpened = useCallback(() => {
+    overdue.reload();
+    openCases.reload();
+    list.reload();
+    overview.reload();
+  }, [list, openCases, overdue, overview]);
 
   const handleSaved = useCallback(
     (updated: Collection) => {
@@ -186,6 +201,10 @@ export function Inadimplencia() {
             loading={overdue.loading}
             error={overdue.error}
             crossCheckError={openCases.error}
+            thresholdDays={autoCreateCaseAfterDays(threshold)}
+            thresholdSource={threshold?.source ?? null}
+            canOpenCase={canWrite}
+            onCaseOpened={handleCaseOpened}
             onReload={() => {
               overdue.reload();
               openCases.reload();

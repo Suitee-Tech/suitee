@@ -8,21 +8,58 @@ import type {
   JudicialOutcomeStatus,
   JudicialStatus,
 } from '../../services/collection.service';
+import type { DelinquencyConfig } from '../../services/delinquency.service';
 
 /** Abas reais da tela. Cada uma aplica um filtro de status NO SERVIDOR. */
 export type DelinquencyTab = 'inadimplentes' | 'cobranca' | 'garantias' | 'judicial';
 
 /**
- * Limiar de dias de atraso para o caso de cobrança ser criado automaticamente.
+ * FALLBACK do limiar de dias de atraso para o caso de cobrança ser criado
+ * automaticamente.
  *
- * ESPELHA `ChargeConfig.AutoCreateCollectionAfterDays` do backend
- * (`toca-financial/internal/services/delinquency_service.go`, hoje 5): não há
- * endpoint que exponha o valor configurado. Se o padrão mudar no backend, este
- * número e a nota da faixa "cobranças vencidas sem caso aberto" precisam
- * acompanhar — a nota é a única explicação que o operador tem para a cobrança
- * ainda não ter virado caso.
+ * O valor REAL vem do servidor em `GET /delinquency/dashboard` →
+ * `config.auto_create_collection_after_days` (ver `autoCreateCaseAfterDays`).
+ * Este número só é usado quando o payload não traz o bloco `config` (servidor
+ * antigo, resposta mockada): é o padrão histórico da régua, não uma segunda
+ * verdade — se o backend mudar o padrão, o dashboard continua mandando.
  */
-export const AUTO_CREATE_CASE_AFTER_DAYS = 5;
+export const DEFAULT_AUTO_CREATE_CASE_AFTER_DAYS = 5;
+
+/**
+ * Limiar efetivo em dias: o do servidor quando vem um número válido, senão o
+ * fallback documentado. Nunca devolve `NaN`/`0` (um limiar zerado diria que o
+ * caso nasce no vencimento).
+ */
+export function autoCreateCaseAfterDays(
+  config?: Pick<DelinquencyConfig, 'auto_create_collection_after_days'> | null,
+): number {
+  const value = config?.auto_create_collection_after_days;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : DEFAULT_AUTO_CREATE_CASE_AFTER_DAYS;
+}
+
+/**
+ * Nota que explica por que a cobrança vencida ainda não virou caso. O número e
+ * a origem vêm da configuração do servidor: `tenant` é o valor da imobiliária,
+ * `global` é o padrão da plataforma e a ausência de `source` (payload antigo)
+ * não afirma nenhum dos dois.
+ */
+export function autoCreateThresholdNote(
+  thresholdDays: number,
+  source?: DelinquencyConfig['source'] | null,
+): string {
+  const origin =
+    source === 'tenant'
+      ? 'limiar configurado pela própria imobiliária'
+      : source === 'global'
+        ? 'padrão da plataforma'
+        : 'limiar da régua';
+  return (
+    `O caso de cobrança é aberto automaticamente quando o atraso alcança ${thresholdDays} dias (${origin}) ` +
+    '— antes disso a cobrança aparece só aqui. O caso também pode ser aberto manualmente.'
+  );
+}
 
 export const DELINQUENCY_TABS: ReadonlyArray<{ id: DelinquencyTab; label: string; status?: CollectionStatus }> = [
   { id: 'inadimplentes', label: 'Inadimplentes' },
