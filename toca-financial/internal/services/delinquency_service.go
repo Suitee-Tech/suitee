@@ -264,8 +264,12 @@ func (s *DelinquencyService) Start() {
 		case !ran:
 			// Outra instância pegou o lock primeiro — esperado em multi-pod.
 		default:
-			log.Printf("[Delinquency Engine] Initial run: %d overdue, %d fees, %d collections created",
-				result.ChargesMarkedOverdue, result.LateFessCalculated, result.CollectionsCreated)
+			// `reverted` entra no log de propósito: uma execução que só DESFEZ
+			// marcações indevidas aparecia como "0 overdue, 0 fees" e parecia que
+			// o motor não havia feito nada — foi o que confundiu a validação em
+			// produção quando a regra de vencimento mudou.
+			log.Printf("[Delinquency Engine] Initial run: %d overdue, %d fees, %d collections created, %d reverted",
+				result.ChargesMarkedOverdue, result.LateFessCalculated, result.CollectionsCreated, result.ChargesReverted)
 		}
 
 		ticker := time.NewTicker(s.config.ProcessInterval)
@@ -281,8 +285,8 @@ func (s *DelinquencyService) Start() {
 				case !ran:
 					// Skipped (lock contention). Próximo tick tenta de novo.
 				default:
-					log.Printf("[Delinquency Engine] Processed: %d overdue, %d fees, %d collections",
-						result.ChargesMarkedOverdue, result.LateFessCalculated, result.CollectionsCreated)
+					log.Printf("[Delinquency Engine] Processed: %d overdue, %d fees, %d collections, %d reverted",
+						result.ChargesMarkedOverdue, result.LateFessCalculated, result.CollectionsCreated, result.ChargesReverted)
 				}
 			case <-s.stopCh:
 				log.Println("[Delinquency Engine] Stopped")
