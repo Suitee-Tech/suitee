@@ -131,7 +131,7 @@ describe("PortalFinance — encargos discriminados (G32)", () => {
     // Total aparece no valor grande do cartão e na última linha da quebra.
     expect(screen.getAllByText(brl(3276.8))).toHaveLength(2);
     // "Vencida há N dias" só existe na quebra de valores: o destaque usa "Vencido há N dias".
-    expect(screen.getByText("Vencida há 23 dias")).toBeInTheDocument();
+    expect(screen.getByText("Venceu há 23 dias")).toBeInTheDocument();
     // A cobrança sem encargo (a mais antiga, ainda PENDING) não ganha quebra.
     expect(screen.getByText("Taxa de lixo")).toBeInTheDocument();
     expect(screen.getAllByLabelText("Detalhamento da cobrança")).toHaveLength(1);
@@ -178,7 +178,7 @@ describe("PortalFinance — encargos discriminados (G32)", () => {
     expect(screen.getAllByText(brl(1500)).length).toBeGreaterThan(0);
     // Sem encargo não há quebra — mas o atraso continua dito no destaque.
     expect(screen.queryByLabelText("Detalhamento da cobrança")).toBeNull();
-    expect(screen.getByText(/Vencido há 12 dias/)).toBeInTheDocument();
+    expect(screen.getByText(/Venceu há 12 dias/)).toBeInTheDocument();
   });
 
   it("deriva os dias de atraso do vencimento quando o payload não traz days_overdue", () => {
@@ -202,7 +202,7 @@ describe("PortalFinance — encargos discriminados (G32)", () => {
     expect(screen.getAllByText("Multa").length).toBeGreaterThan(0);
     expect(screen.getAllByText(brl(30)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(brl(5.36)).length).toBeGreaterThan(0);
-    expect(screen.getByText("Vencida há 12 dias")).toBeInTheDocument();
+    expect(screen.getByText("Venceu há 12 dias")).toBeInTheDocument();
     expect(screen.getAllByText(brl(1535.36)).length).toBeGreaterThan(0);
   });
 });

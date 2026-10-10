@@ -1,5 +1,4 @@
 import { clsx } from "clsx";
-import { differenceInCalendarDays } from "date-fns";
 
 import type { PortalCharge } from "../services/portal.service";
 
@@ -31,12 +30,33 @@ export function hasChargeFees(charge: PortalCharge): boolean {
   );
 }
 
-/** Cobrança em aberto e já vencida (payload antigo não traz `status: OVERDUE` garantido). */
+/**
+ * Cobrança em aberto e já vencida (payload antigo não traz `status: OVERDUE` garantido).
+ *
+ * A regra é a MESMA do backend: a cobrança vence NO DIA e só atrasa no dia
+ * seguinte, comparando o DIA do vencimento (gravado em UTC, é o dia que a tela
+ * mostra) com o dia civil de hoje no fuso de quem está vendo. Antes o portal
+ * comparava instantes com `differenceInCalendarDays` sobre a data em UTC, então
+ * a cobrança do próprio dia — e, em Brasília, desde as 21h da véspera — aparecia
+ * como "Vencida" para o cliente.
+ */
 export function isOverdueCharge(charge: PortalCharge, now: Date = new Date()): boolean {
   if (!OUTSTANDING_STATUSES.has(charge.status)) return false;
   const due = new Date(charge.due_date);
   if (Number.isNaN(due.getTime())) return false;
-  return differenceInCalendarDays(now, due) > 0;
+  return civilDayDiff(now, due) > 0;
+}
+
+/**
+ * Dias civis entre o vencimento (dia em UTC, que é o dia exibido) e hoje (dia no
+ * fuso local). Exportado porque o cartão de próximo vencimento da tela usa a
+ * MESMA conta — era outro lugar com a regra de instantes e mostrava "vencido" na
+ * véspera em Brasília.
+ */
+export function civilDayDiff(now: Date, due: Date): number {
+  const venc = Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate());
+  const hoje = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((hoje - venc) / 86_400_000);
 }
 
 /**
@@ -48,7 +68,7 @@ export function chargeDaysOverdue(charge: PortalCharge, now: Date = new Date()):
   const fromServer = money(charge.days_overdue);
   if (fromServer > 0) return Math.floor(fromServer);
   if (!isOverdueCharge(charge, now)) return 0;
-  return differenceInCalendarDays(now, new Date(charge.due_date));
+  return civilDayDiff(now, new Date(charge.due_date));
 }
 
 /** Mostra a quebra só quando há encargo e atraso: cobrança em dia fica como era. */
@@ -57,7 +77,8 @@ export function shouldShowChargeBreakdown(charge: PortalCharge, now: Date = new 
 }
 
 export function formatChargeDaysOverdue(days: number): string {
-  return days === 1 ? "Vencida há 1 dia" : `Vencida há ${days} dias`;
+  if (days === 1) return "Venceu ontem";
+  return `Venceu há ${days} dias`;
 }
 
 function formatCurrencyBRL(value: number): string {

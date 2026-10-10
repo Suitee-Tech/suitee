@@ -12,6 +12,18 @@ import type {
 /** Abas reais da tela. Cada uma aplica um filtro de status NO SERVIDOR. */
 export type DelinquencyTab = 'inadimplentes' | 'cobranca' | 'garantias' | 'judicial';
 
+/**
+ * Limiar de dias de atraso para o caso de cobrança ser criado automaticamente.
+ *
+ * ESPELHA `ChargeConfig.AutoCreateCollectionAfterDays` do backend
+ * (`toca-financial/internal/services/delinquency_service.go`, hoje 5): não há
+ * endpoint que exponha o valor configurado. Se o padrão mudar no backend, este
+ * número e a nota da faixa "cobranças vencidas sem caso aberto" precisam
+ * acompanhar — a nota é a única explicação que o operador tem para a cobrança
+ * ainda não ter virado caso.
+ */
+export const AUTO_CREATE_CASE_AFTER_DAYS = 5;
+
 export const DELINQUENCY_TABS: ReadonlyArray<{ id: DelinquencyTab; label: string; status?: CollectionStatus }> = [
   { id: 'inadimplentes', label: 'Inadimplentes' },
   { id: 'cobranca', label: 'Cobrança', status: 'ACTIVE' },

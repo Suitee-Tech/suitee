@@ -8,9 +8,15 @@ import { usePermission } from '../permissions/usePermission';
 import { serverMessage } from '../lib/serverMessage';
 import { delinquencyService } from '../services/delinquency.service';
 import type { Collection } from '../services/collection.service';
-import { useCollectionsPage, useDelinquencyOverview } from '../hooks/useDelinquencyData';
+import {
+  useCollectionsPage,
+  useDelinquencyOverview,
+  useOpenCaseChargeIds,
+  useOverdueCharges,
+} from '../hooks/useDelinquencyData';
 import { CollectionsTable, type CasePanelKind } from '../components/delinquency/CollectionsTable';
 import { DelinquencyKpis } from '../components/delinquency/DelinquencyKpis';
+import { OverdueChargesWithoutCase } from '../components/delinquency/OverdueChargesWithoutCase';
 import { ProcedurePanel } from '../components/delinquency/ProcedurePanel';
 import { AgreementPanel } from '../components/delinquency/AgreementPanel';
 import { GuaranteePanel } from '../components/delinquency/GuaranteePanel';
@@ -36,10 +42,15 @@ const EMPTY_MESSAGES: Record<DelinquencyTab, string> = {
  * usam os endpoints do domínio (`/actions`, `/agreement`, `/judicial`,
  * `/judicial/outcome`, `/guarantee`, `/guarantee/status`) e erros 4xx/5xx
  * aparecem com a mensagem do servidor.
+ *
+ * A aba Inadimplentes mostra também as cobranças vencidas que ainda NÃO têm
+ * caso (`GET /charges/overdue`): o caso só nasce depois do limiar de dias de
+ * atraso, então sem elas o processamento não produzia efeito visível.
  */
 export function Inadimplencia() {
   const { focusMode } = useFocusMode();
   const isMobile = useIsMobile();
+  const canReadCharges = usePermission('charges:read');
   const canWrite = usePermission('charges:write');
   const canTerminate = usePermission('contracts:write');
 
@@ -52,6 +63,10 @@ export function Inadimplencia() {
 
   const overview = useDelinquencyOverview();
   const list = useCollectionsPage({ status: tabStatus(tab), page, pageSize: PAGE_SIZE });
+  const showOverdueCharges = tab === 'inadimplentes' && canReadCharges;
+  const overdue = useOverdueCharges(showOverdueCharges);
+  // A varredura dos casos só faz sentido quando há cobrança vencida a conferir.
+  const openCases = useOpenCaseChargeIds(showOverdueCharges && overdue.charges.length > 0);
 
   const changeTab = useCallback((next: DelinquencyTab) => {
     setTab(next);
@@ -79,20 +94,29 @@ export function Inadimplencia() {
     setProcessing(true);
     try {
       const result = await delinquencyService.process();
+      // `charges_reverted` é do backend NOVO (marcação de atraso desfeita por
+      // não estar vencida na regra de dia civil); o payload antigo não traz o
+      // campo e o toast simplesmente não menciona.
+      const reverted = result.charges_reverted ?? 0;
       toast.success(
         'Processamento concluído: ' +
           `${result.collections_created ?? 0} caso(s) criado(s), ` +
           `${result.collections_updated ?? 0} atualizado(s), ` +
-          `${result.charges_marked_overdue ?? 0} cobrança(s) marcada(s) em atraso.`,
+          `${result.charges_marked_overdue ?? 0} cobrança(s) marcada(s) em atraso` +
+          (reverted > 0 ? `, ${reverted} cobrança(s) revertida(s) para pendente.` : '.'),
       );
       overview.reload();
       list.reload();
+      // O operador precisa ver o efeito AGORA: as cobranças vencidas (e a
+      // conferência de casos abertos) são recarregadas junto com casos e KPIs.
+      overdue.reload();
+      openCases.reload();
     } catch (err) {
       toast.error(serverMessage(err, 'Erro ao processar a inadimplência manualmente.'));
     } finally {
       setProcessing(false);
     }
-  }, [list, overview]);
+  }, [list, openCases, overdue, overview]);
 
   return (
     <div className="flex flex-col h-full bg-muted/50 font-sans relative overflow-hidden">
@@ -154,6 +178,20 @@ export function Inadimplencia() {
           onAction={openPanel}
           emptyMessage={EMPTY_MESSAGES[tab]}
         />
+
+        {showOverdueCharges && (
+          <OverdueChargesWithoutCase
+            charges={overdue.charges}
+            caseChargeIds={openCases.chargeIds}
+            loading={overdue.loading}
+            error={overdue.error}
+            crossCheckError={openCases.error}
+            onReload={() => {
+              overdue.reload();
+              openCases.reload();
+            }}
+          />
+        )}
       </div>
 
       <ProcedurePanel
