@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
+	"github.com/oginoino/toca/pkg/timeutil"
 )
 
 type Status string
@@ -770,12 +771,44 @@ func (c *Charge) MarkOverdue() error {
 	return nil
 }
 
+// OverdueDays conta os dias de atraso em DIAS CIVIS no fuso informado.
+//
+// A regra é de calendário, não de relógio: a cobrança vence NO DIA do vencimento
+// e só passa a contar atraso no dia seguinte. Antes o cálculo era
+// `horas/24` a partir do instante do vencimento, então uma cobrança que vence
+// hoje às 00:00 já aparecia como vencida durante o próprio dia do vencimento (e,
+// como a data é gravada em UTC, às 21h da véspera no horário de Brasília) — foi o
+// que o dono do produto viu em produção: "uma conta que vence hoje já aparece como
+// vencida".
+//
+// A data de vencimento é comparada pelo seu DIA em UTC (é assim que ela é
+// gravada: `2026-10-10T00:00:00Z` significa "vence em 10/10", e a tela mostra
+// 10/10), enquanto "hoje" vem do fuso do produto/tenant.
+func (c *Charge) OverdueDays(now time.Time, loc *time.Location) int {
+	if c == nil || !IsOutstandingStatus(c.Status) {
+		return 0
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	vencimento := c.DueDate.UTC()
+	venc := time.Date(vencimento.Year(), vencimento.Month(), vencimento.Day(), 0, 0, 0, 0, time.UTC)
+	hojeLocal := now.In(loc)
+	hoje := time.Date(hojeLocal.Year(), hojeLocal.Month(), hojeLocal.Day(), 0, 0, 0, 0, time.UTC)
+	dias := int(hoje.Sub(venc).Hours() / 24)
+	if dias < 0 {
+		return 0
+	}
+	return dias
+}
+
+// DaysOverdue devolve os dias de atraso no fuso padrão do produto.
 func (c *Charge) DaysOverdue() int {
-	if !IsOutstandingStatus(c.Status) {
-		return 0
-	}
-	if time.Now().Before(c.DueDate) {
-		return 0
-	}
-	return int(time.Since(c.DueDate).Hours() / 24)
+	return c.OverdueDays(time.Now(), timeutil.Location())
+}
+
+// IsOverdue reporta se a cobrança já está atrasada (um dia ou mais após o
+// vencimento). No dia do vencimento ela NÃO está atrasada.
+func (c *Charge) IsOverdue() bool {
+	return c.DaysOverdue() >= 1
 }
