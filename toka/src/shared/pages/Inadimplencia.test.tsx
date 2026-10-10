@@ -5,10 +5,17 @@ import { AgreementPanel } from '../components/delinquency/AgreementPanel';
 import { GuaranteePanel } from '../components/delinquency/GuaranteePanel';
 import { JudicialPanel } from '../components/delinquency/JudicialPanel';
 import {
+  DEFAULT_AUTO_CREATE_CASE_AFTER_DAYS,
   agreementDraftError,
   agreementPlan,
   agreementPreviewText,
+  autoCreateCaseAfterDays,
+  autoCreateThresholdNote,
 } from '../components/delinquency/delinquencyUi';
+import {
+  canOpenCaseFromCharge,
+  openCasePayloadFromCharge,
+} from '../components/delinquency/openCaseFromCharge';
 import type { Charge } from '../services/charge.service';
 import type { Collection } from '../services/collection.service';
 
@@ -25,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   breakAgreement: vi.fn(),
   cancelAgreement: vi.fn(),
   registerJudicialOutcome: vi.fn(),
+  createCollection: vi.fn(),
   getDashboard: vi.fn(),
   process: vi.fn(),
   getOverdue: vi.fn(),
@@ -52,6 +60,7 @@ vi.mock('../services/collection.service', () => ({
     breakAgreement: mocks.breakAgreement,
     cancelAgreement: mocks.cancelAgreement,
     registerJudicialOutcome: mocks.registerJudicialOutcome,
+    create: mocks.createCollection,
   },
 }));
 
@@ -128,6 +137,16 @@ const serverConflict = (message: string) => ({
 
 /** Datas dos testes são relativas a hoje: o backend recusa parcela no passado. */
 const dateInDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Data no calendário LOCAL do runner: `chargeDueLabel` conta dias civis pelo
+ * fuso do navegador, então uma data derivada de UTC pode cair no dia anterior.
+ */
+const localDateInDays = (days: number) => {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
 
 /** Mesma leitura de `formatISODateBR`: a data é o DIA em UTC. */
 const isoDateBR = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
@@ -566,6 +585,7 @@ describe('cobranças vencidas sem caso aberto (efeito do processamento)', () => 
     mocks.getDashboard.mockResolvedValue({ stats: null, aging_report: null, collection_stats: null });
     mocks.getAllCharges.mockResolvedValue({ data: [], meta: { total: 0 } });
     mocks.getSecurityDepositBalance.mockResolvedValue({ data: null });
+    mocks.createCollection.mockResolvedValue({ data: collection({ id: 'col-novo' }) });
   });
 
   it('mostra a cobrança vencida SEM caso (com o total no rótulo) e esconde a que já tem caso', async () => {
@@ -650,6 +670,237 @@ describe('cobranças vencidas sem caso aberto (efeito do processamento)', () => 
 
     expect(screen.queryByText(/Cobranças vencidas sem caso aberto/)).not.toBeInTheDocument();
     expect(mocks.getOverdue).not.toHaveBeenCalled();
+  });
+
+  it('mostra o nome do inquilino quando o backend resolve e cai no id quando não vem', async () => {
+    mocks.getOverdue.mockResolvedValue({
+      data: [
+        charge({ id: 'charge-com-nome', description: 'Aluguel com nome', tenant_party_id: 'parte-1', debtor_name: 'Marcos Vinícius' }),
+        charge({ id: 'charge-sem-nome', description: 'Aluguel sem nome', tenant_party_id: 'parte-2' }),
+      ],
+    });
+
+    render(<Inadimplencia />);
+
+    expect(await screen.findByText('Cobranças vencidas sem caso aberto (2)')).toBeInTheDocument();
+    expect(screen.getByText('Marcos Vinícius')).toBeInTheDocument();
+    // A resolução do nome no CRM pode falhar em silêncio: o id continua na tela.
+    expect(screen.getByText('parte-2')).toBeInTheDocument();
+    expect(screen.queryByText('parte-1')).not.toBeInTheDocument();
+  });
+
+  it('usa o limiar do servidor na nota e diz que ele é da imobiliária', async () => {
+    mocks.getOverdue.mockResolvedValue({ data: [charge({ id: 'charge-limiar', days_overdue: 3 })] });
+    mocks.getDashboard.mockResolvedValue({
+      stats: null,
+      aging_report: null,
+      collection_stats: null,
+      config: {
+        auto_create_collection_after_days: 7,
+        process_interval_minutes: 60,
+        late_fee_percent: 2,
+        monthly_interest_percent: 1,
+        source: 'tenant',
+      },
+    });
+
+    render(<Inadimplencia />);
+
+    expect(await screen.findByText(/alcança 7 dias/)).toBeInTheDocument();
+    expect(screen.getByText(/limiar configurado pela própria imobiliária/)).toBeInTheDocument();
+    expect(screen.queryByText(/alcança 5 dias/)).not.toBeInTheDocument();
+  });
+
+  it('cai no fallback documentado de 5 dias quando o dashboard não traz config', async () => {
+    mocks.getOverdue.mockResolvedValue({ data: [charge({ id: 'charge-sem-config', days_overdue: 3 })] });
+
+    render(<Inadimplencia />);
+
+    expect(await screen.findByText(/alcança 5 dias/)).toBeInTheDocument();
+    expect(screen.queryByText(/limiar configurado pela própria imobiliária/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/padrão da plataforma/)).not.toBeInTheDocument();
+  });
+
+  it('abre o caso com o payload do contrato e só depois de confirmar', async () => {
+    mocks.getOverdue.mockResolvedValue({
+      data: [
+        charge({
+          id: 'charge-abrir',
+          description: 'Aluguel para abrir caso',
+          contract_id: 'ctr-9',
+          tenant_party_id: 'parte-9',
+          debtor_name: 'Marcos Vinícius',
+          total_amount: 1234.56,
+          days_overdue: 9,
+          due_date: `${dateInDays(-9)}T00:00:00Z`,
+        }),
+      ],
+    });
+    mocks.createCollection.mockResolvedValue({ data: collection({ id: 'col-novo' }) });
+
+    render(<Inadimplencia />);
+    await screen.findByText('Cobranças vencidas sem caso aberto (1)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir caso' }));
+
+    // Ação que cria dívida formal: nada é enviado antes da confirmação explícita.
+    expect(mocks.createCollection).not.toHaveBeenCalled();
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Marcos Vinícius');
+    expect(dialog).toHaveTextContent('ctr-9');
+    expect(text(dialog)).toContain('R$ 1.234,56');
+    expect(dialog).toHaveTextContent('9 dia(s) de atraso');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Abrir caso' }));
+
+    await waitFor(() => expect(mocks.createCollection).toHaveBeenCalledTimes(1));
+    expect(mocks.createCollection).toHaveBeenCalledWith({
+      contract_id: 'ctr-9',
+      debtor_id: 'parte-9',
+      debtor_name: 'Marcos Vinícius',
+      total_debt: 1234.56,
+      days_overdue: 9,
+      charge_ids: ['charge-abrir'],
+    });
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledWith('Caso de cobrança aberto para Marcos Vinícius.'));
+    // Bloco, lista de casos e indicadores recarregados depois do sucesso.
+    await waitFor(() => expect(mocks.getOverdue).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mocks.getDashboard).toHaveBeenCalledTimes(2));
+  });
+
+  it('mostra o 409 do servidor sem criar nada', async () => {
+    mocks.getOverdue.mockResolvedValue({ data: [charge({ id: 'charge-conflito', debtor_name: 'Marcos Vinícius', days_overdue: 4 })] });
+    mocks.createCollection.mockRejectedValue(
+      serverConflict('cobrança charge-conflito já está no caso de cobrança col-9 (Em Cobrança)'),
+    );
+
+    render(<Inadimplencia />);
+    await screen.findByText('Cobranças vencidas sem caso aberto (1)');
+    expect(mocks.getOverdue).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir caso' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Abrir caso' }));
+
+    await waitFor(() =>
+      expect(mocks.error).toHaveBeenCalledWith('cobrança charge-conflito já está no caso de cobrança col-9 (Em Cobrança)'),
+    );
+    expect(mocks.success).not.toHaveBeenCalled();
+    // Nada foi criado: o bloco não é recarregado como se a ação tivesse dado certo.
+    expect(mocks.getOverdue).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Cobranças vencidas sem caso aberto (1)')).toBeInTheDocument();
+  });
+
+  it('mostra o 400 de valor divergente com a mensagem do servidor', async () => {
+    mocks.getOverdue.mockResolvedValue({ data: [charge({ id: 'charge-divergente', days_overdue: 4 })] });
+    mocks.createCollection.mockRejectedValue({
+      response: { status: 400, data: { message: 'total_debt (1200) não bate com a soma das cobranças (1150.50)' } },
+    });
+
+    render(<Inadimplencia />);
+    await screen.findByText('Cobranças vencidas sem caso aberto (1)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir caso' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Abrir caso' }));
+
+    await waitFor(() =>
+      expect(mocks.error).toHaveBeenCalledWith('total_debt (1200) não bate com a soma das cobranças (1150.50)'),
+    );
+    expect(mocks.success).not.toHaveBeenCalled();
+  });
+
+  it('esconde o botão de abrir caso sem charges:write', async () => {
+    mocks.canWrite = false;
+    mocks.getOverdue.mockResolvedValue({ data: [charge({ id: 'charge-sem-permissao', debtor_name: 'Marcos Vinícius' })] });
+
+    render(<Inadimplencia />);
+
+    expect(await screen.findByText('Cobranças vencidas sem caso aberto (1)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Abrir caso' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Ação' })).not.toBeInTheDocument();
+  });
+
+  it('não oferece abrir caso em linha sem contrato ou sem devedor', async () => {
+    mocks.getOverdue.mockResolvedValue({
+      data: [charge({ id: 'charge-sem-contrato', contract_id: '' }), charge({ id: 'charge-sem-devedor', tenant_party_id: '' })],
+    });
+
+    render(<Inadimplencia />);
+
+    expect(await screen.findByText('Cobranças vencidas sem caso aberto (2)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Abrir caso' })).not.toBeInTheDocument();
+  });
+
+  it('mostra o saldo da cobrança parcialmente paga (total − pago) e o quanto já foi pago', async () => {
+    mocks.getOverdue.mockResolvedValue({
+      data: [
+        charge({
+          id: 'charge-parcial',
+          description: 'Aluguel parcial',
+          total_amount: 1200,
+          paid_amount: 200.5,
+          days_overdue: 8,
+        }),
+      ],
+    });
+
+    render(<Inadimplencia />);
+
+    expect(await screen.findByText('Cobranças vencidas sem caso aberto (1)')).toBeInTheDocument();
+    // É ESTE saldo que vai em `total_debt` no corpo de POST /collections.
+    expect(text(screen.getByText(/999,50/))).toBe('R$ 999,50');
+    expect(screen.getByText('Pago R$ 200,50')).toBeInTheDocument();
+  });
+});
+
+describe('corpo do "Abrir caso" e limiar da régua (espelham o backend)', () => {
+  it('usa o id do inquilino quando o nome não vem', () => {
+    const payload = openCasePayloadFromCharge(
+      charge({ id: 'charge-x', days_overdue: 2, total_amount: 100.005 }),
+    );
+    expect(payload).toEqual({
+      contract_id: 'ctr-1',
+      debtor_id: 'parte-1',
+      debtor_name: 'parte-1',
+      total_debt: 100.01,
+      days_overdue: 2,
+      charge_ids: ['charge-x'],
+    });
+  });
+
+  // Cobrança que ainda não venceu não abre caso: o backend recusa ("ainda não
+  // venceu") e a dívida não está vencida — o botão simplesmente não aparece.
+  it('não monta payload para cobrança sem atraso', () => {
+    const semAtraso = charge({ id: 'charge-hoje', days_overdue: 0 });
+    expect(openCasePayloadFromCharge(semAtraso)).toBeNull();
+    expect(canOpenCaseFromCharge(semAtraso)).toBe(false);
+
+    const vencida = charge({ id: 'charge-ontem', days_overdue: 1 });
+    expect(canOpenCaseFromCharge(vencida)).toBe(true);
+    expect(openCasePayloadFromCharge(vencida)?.days_overdue).toBe(1);
+  });
+
+  it('deriva o atraso do vencimento sem days_overdue e recusa linha sem contrato ou devedor', () => {
+    const legacy = openCasePayloadFromCharge(
+      charge({ id: 'charge-legado', due_date: `${localDateInDays(-3)}T00:00:00Z` }),
+    );
+    expect(legacy?.days_overdue).toBe(3);
+    expect(openCasePayloadFromCharge(charge({ contract_id: '' }))).toBeNull();
+    expect(openCasePayloadFromCharge(charge({ tenant_party_id: '' }))).toBeNull();
+  });
+
+  it('envia o saldo (total − pago) da cobrança parcialmente paga, como o backend valida', () => {
+    const parcial = charge({ id: 'charge-parcial', total_amount: 1200, paid_amount: 200.5 });
+    expect(openCasePayloadFromCharge(parcial)?.total_debt).toBe(999.5);
+  });
+
+  it('descreve o limiar do servidor pela origem (imobiliária, plataforma ou régua)', () => {
+    expect(autoCreateThresholdNote(7, 'tenant')).toMatch(/7 dias \(limiar configurado pela própria imobiliária\)/);
+    expect(autoCreateThresholdNote(7, 'global')).toMatch(/7 dias \(padrão da plataforma\)/);
+    expect(autoCreateThresholdNote(7)).toMatch(/7 dias \(limiar da régua\)/);
+    expect(autoCreateCaseAfterDays({ auto_create_collection_after_days: 7 })).toBe(7);
+    // Payload antigo (sem `config`): fallback documentado, nunca NaN nem zero.
+    expect(autoCreateCaseAfterDays(null)).toBe(DEFAULT_AUTO_CREATE_CASE_AFTER_DAYS);
+    expect(autoCreateCaseAfterDays({ auto_create_collection_after_days: 0 })).toBe(DEFAULT_AUTO_CREATE_CASE_AFTER_DAYS);
   });
 });
 
