@@ -202,7 +202,9 @@ func SetupRouter(
 	portalInformeHandler := NewPortalInformeHandler(fiscalService, crossRepo)
 
 	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
-	collectionService := service.NewCollectionService(collectionRepo)
+	// O repositório de cobranças entra para validar a criação manual do caso
+	// (F0.7): sem ele, `POST /collections` aceitava charge_ids/total_debt livres.
+	collectionService := service.NewCollectionService(collectionRepo).WithChargeRepository(chargeRepo)
 	collectionHandler := NewCollectionHandler(collectionService)
 
 	utilityAccountRepo := repository.NewUtilityAccountPostgresRepository(pgDB)

@@ -554,23 +554,31 @@ func (c *Charge) CalculateTotal() {
 	c.TotalAmount = sub
 }
 
+// CalculateLateFees recalcula multa e juros de mora da cobrança a partir do
+// vencimento. É idempotente por natureza: sempre recalcula do zero sobre
+// `Amount` (nunca acumula sobre `TotalAmount`), então pode rodar a cada tick.
+//
+// Regras (ver docs/features/financeiro/inadimplencia-diagnostico-e-plano.md §7.9):
+//   - a multa é devida a partir do PRIMEIRO dia de atraso (antes, um atraso de
+//     menos de 24h saía sem multa e, como o motor não relistava a cobrança já
+//     marcada OVERDUE, o encargo congelava em zero para sempre);
+//   - os juros são pro rata die, com fração de dia (a cobrança de hoje à tarde
+//     já conta as horas decorridas desde o vencimento).
 func (c *Charge) CalculateLateFees(lateFeePercent, monthlyInterestPercent float64) {
 	if !IsOutstandingStatus(c.Status) {
 		return
 	}
-	if time.Now().Before(c.DueDate) {
-		return
-	}
-
-	daysOverdue := int(time.Since(c.DueDate).Hours() / 24)
-	if daysOverdue <= 0 {
+	overdueDays := time.Since(c.DueDate).Hours() / 24
+	if overdueDays <= 0 {
+		// Ainda não venceu: nada a aplicar (e o total volta ao valor original,
+		// caso uma cobrança tenha sido antecipada no cadastro).
 		return
 	}
 
 	c.LateFee = c.Amount.Percentage(lateFeePercent)
 
 	dailyInterestRate := (monthlyInterestPercent / 100) / 30
-	c.Interest = valueobjects.NewMoneyFromFloat(c.Amount.Float() * dailyInterestRate * float64(daysOverdue))
+	c.Interest = valueobjects.NewMoneyFromFloat(c.Amount.Float() * dailyInterestRate * overdueDays)
 
 	c.CalculateTotal()
 }

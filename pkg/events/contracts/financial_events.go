@@ -168,3 +168,39 @@ func (e InspectionDeductionsRecordedEvent) Name() string {
 	return "inspection.deductions_recorded"
 }
 func (e InspectionDeductionsRecordedEvent) Payload() interface{} { return e.Data }
+
+// CollectionCreatedEventPayload — publicado pelo motor de inadimplência do
+// toca-financial quando um caso de cobrança é aberto automaticamente.
+//
+// VivIA dentro do serviço (`toca-financial/internal/services`), o que impedia
+// qualquer outro módulo de assinar o evento (pacotes `internal/` não são
+// importáveis fora do módulo) — na prática o evento não tinha e não podia ter
+// consumidor. Movido para cá, que é onde os contratos compartilhados moram.
+type CollectionCreatedEventPayload struct {
+	CollectionID string  `json:"collection_id"`
+	ContractID   string  `json:"contract_id"`
+	TenantID     string  `json:"tenant_id"`
+	DebtorID     string  `json:"debtor_id"`
+	TotalDebt    float64 `json:"total_debt"`
+	DaysOverdue  int     `json:"days_overdue"`
+	ChargeCount  int     `json:"charge_count"`
+	Timestamp    string  `json:"timestamp,omitempty"`
+}
+
+type CollectionCreatedEvent struct {
+	EventIDVal string                        `json:"event_id"`
+	Data       CollectionCreatedEventPayload `json:"payload"`
+}
+
+// EventID é determinístico por caso: um consumidor que reprocesse a mensagem
+// (retry, replay de DLQ) deduplica pelo par (consumer, message_id). Antes
+// devolvia string vazia, o que quebrava a deduplicação de qualquer assinante.
+func (e CollectionCreatedEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e CollectionCreatedEvent) Name() string         { return "collection.created" }
+func (e CollectionCreatedEvent) Payload() interface{} { return e.Data }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/audit"
 	pkgctx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 	"github.com/oginoino/toca/toca-financial/internal/domain/reminder_rule"
@@ -33,6 +34,18 @@ type ReminderRuleService struct {
 	stopCh   chan struct{}
 	mu       sync.Mutex
 	running  bool
+	// db habilita o lock distribuído do tick (mesmo mecanismo do motor de
+	// inadimplência). Sem ele, duas réplicas do toca-financial rodavam a régua
+	// ao mesmo tempo: o dedup diário é read-modify-write em `RemindersSent`,
+	// sem CAS, então a mesma cobrança podia receber dois avisos no mesmo dia.
+	db *database.PostgresDB
+}
+
+// WithDB wires the pool used to serialize the daily tick across replicas.
+// Chainable; without it the engine keeps the legacy single-instance behavior.
+func (s *ReminderRuleService) WithDB(db *database.PostgresDB) *ReminderRuleService {
+	s.db = db
+	return s
 }
 
 // reminderRuleNotifier is the narrow surface of ChargeService we need at
@@ -42,6 +55,11 @@ type ReminderRuleService struct {
 type reminderRuleNotifier interface {
 	NotifyWithOptions(ctx context.Context, tenantID, chargeID string, opts NotifyOptions) (*NotifyResult, error)
 }
+
+// reminderLockKey identifica o lock da régua de comunicação. Chave distinta da
+// do motor de inadimplência: são trabalhos independentes e um não pode bloquear
+// o outro.
+const reminderLockKey = "toca-financial.reminder.tick"
 
 func NewReminderRuleService(repo reminder_rule.Repository, chargeRepo charge.RepositoryInterface) *ReminderRuleService {
 	return &ReminderRuleService{
@@ -90,7 +108,31 @@ func (s *ReminderRuleService) Start() {
 }
 
 func (s *ReminderRuleService) tick() {
-	results := s.EvaluateAndDispatchAll(context.Background(), time.Now())
+	ctx := context.Background()
+
+	// Lock distribuído: só uma réplica dispara a régua do dia. O mesmo desenho
+	// do motor de inadimplência (chave própria, liberada no fim do tick).
+	if s.db != nil && s.db.CanHoldSessionLockDuringWork() {
+		lockRes, releaser, err := s.db.TryAdvisoryLock(ctx, reminderLockKey)
+		if err != nil {
+			log.Printf("[Reminder Engine] advisory lock error: %v", err)
+			return
+		}
+		defer func() {
+			if relErr := releaser.Release(ctx); relErr != nil {
+				log.Printf("[Reminder Engine] advisory unlock error: %v", relErr)
+			}
+		}()
+		if !lockRes.Acquired {
+			// Outra réplica está rodando a régua agora: sai em silêncio, o dia
+			// já está sendo coberto.
+			return
+		}
+	} else if s.db != nil {
+		log.Printf("[Reminder Engine] advisory lock bypassed — database pool has fewer than 2 connections")
+	}
+
+	results := s.EvaluateAndDispatchAll(ctx, time.Now())
 	totalSent, totalSkipped, totalPaused, totalErrors := 0, 0, 0, 0
 	for _, r := range results {
 		totalSent += r.NotifiesSent
