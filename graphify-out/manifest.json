@@ -8920,8 +8920,8 @@
     "semantic_hash": ""
   },
   "docker-compose.prod.yml": {
-    "mtime": 1791669661.1238601,
-    "ast_hash": "1eeef589366b948ce0db8849a2e36c76",
+    "mtime": 1791671828.1644642,
+    "ast_hash": "5d577b6988f32e843ce1b624baf21e7a",
     "semantic_hash": ""
   },
   "docker-compose.test.yml": {
@@ -17760,8 +17760,8 @@
     "semantic_hash": ""
   },
   "docs/features/financeiro/inadimplencia-diagnostico-e-plano.md": {
-    "mtime": 1791669665.2159376,
-    "ast_hash": "3df7fde709470f831283aeda04773b9f",
+    "mtime": 1791672713.9126432,
+    "ast_hash": "41f169f670178f4669e89549da2680d7",
     "semantic_hash": ""
   },
   "pkg/metrics/business_test.go": {
