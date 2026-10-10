@@ -85,11 +85,16 @@ type Settings struct {
 	// caso depois de 10 não tinha como ajustar, e a tela repetia o número 5
 	// (espelhado no frontend, sujeito a mentir se o default mudasse).
 	DelinquencyAutoCaseAfterDays int `json:"delinquency_auto_case_after_days"`
-	// HoldTransfersOnDelinquency retém o repasse ao proprietário enquanto o
-	// contrato tiver caso de inadimplência em aberto. DESLIGADO por padrão: mexer
-	// no dinheiro do proprietário é decisão da imobiliária, não efeito de um
-	// deploy. Quando ligado, o repasse é retido (não pago) e liberado quando o
-	// caso é resolvido.
+	// HoldTransfersOnDelinquency é a política de retenção de repasse por
+	// inadimplência. DESLIGADO por padrão e **ainda não consumido por nenhum
+	// gate**: o repasse nasce do pagamento da cobrança (sem pagamento não há
+	// repasse), então reter por inadimplência exige decidir o que fazer quando o
+	// caso é resolvido e como liberar o valor retido — decisão de produto
+	// registrada em docs/features/financeiro/inadimplencia-diagnostico-e-plano.md.
+	//
+	// O campo existe para a política poder ser configurada e auditada, mas o
+	// comentário é explícito de propósito: campo que promete efeito sem ter gate
+	// é pior que campo ausente.
 	HoldTransfersOnDelinquency bool      `json:"hold_transfers_on_delinquency"`
 	UpdatedBy                  string    `json:"updated_by,omitempty"`
 	UpdatedAt                  time.Time `json:"updated_at"`
