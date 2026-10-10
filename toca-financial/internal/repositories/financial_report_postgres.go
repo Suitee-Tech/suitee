@@ -891,12 +891,17 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 	tz := timeutil.TimezoneNameForTenant(ctx, tenantID)
 	// "Vencido" no KPI usa a mesma regra do produto (vence no dia, atrasa no dia
 	// seguinte): era aqui que a cobrança do próprio dia entrava em VENCIDOS.
+	//
+	// O predicado de data é a ÚNICA fonte: o KPI não conta mais "status = OVERDUE"
+	// sozinho, porque o status é estado derivado e pode estar defasado (foi o que
+	// aconteceu com as cobranças marcadas pela regra antiga — o motor as devolve
+	// para PENDING, mas o painel não pode depender do momento em que isso roda).
 	vencido := chargeOverduePredicateSQL("c.metadata->>'due_date'", "$2")
 	if err := r.db.QueryRowContext(ctx, `
 			SELECT
 			  COALESCE(SUM(CASE WHEN `+canonicalFinancialStatusSQL("c")+` IN ('PENDING','OVERDUE','PARTIALLY_PAID') THEN `+chargeBucketCentsSQL("c")+` ELSE 0 END), 0)::bigint,
-			  COALESCE(SUM(CASE WHEN `+canonicalFinancialStatusSQL("c")+` = 'OVERDUE' OR (`+canonicalFinancialStatusSQL("c")+` IN ('PENDING','PARTIALLY_PAID') AND `+vencido+`) THEN `+chargeBucketCentsSQL("c")+` ELSE 0 END), 0)::bigint,
-		  COUNT(*) FILTER (WHERE `+canonicalFinancialStatusSQL("c")+` = 'OVERDUE' OR (`+canonicalFinancialStatusSQL("c")+` IN ('PENDING','PARTIALLY_PAID') AND `+vencido+`))
+			  COALESCE(SUM(CASE WHEN `+canonicalFinancialStatusSQL("c")+` IN ('OVERDUE','PENDING','PARTIALLY_PAID') AND `+vencido+` THEN `+chargeBucketCentsSQL("c")+` ELSE 0 END), 0)::bigint,
+		  COUNT(*) FILTER (WHERE `+canonicalFinancialStatusSQL("c")+` IN ('OVERDUE','PENDING','PARTIALLY_PAID') AND `+vencido+`)
 		FROM financial.charges c
 		WHERE c.tenant_id = $1 AND c.deleted_at IS NULL
 	`, tenantID, tz).Scan(&out.ReceivableCents, &out.OverdueCents, &out.OverdueCount); err != nil {
