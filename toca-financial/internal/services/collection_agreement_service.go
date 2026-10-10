@@ -138,6 +138,24 @@ func (s *CollectionService) CreateAgreement(
 		acordo.ApprovedBy = actor
 	}
 
+	// Vínculo econômico das parcelas: elas SUBSTITUEM as cobranças originais, então
+	// precisam carregar o mesmo dono/imóvel/tipo. Criar parcela "solta" (sem
+	// owner_id/property_id) faria o pagamento não gerar repasse ao proprietário e
+	// perder a alocação da locação — o dinheiro entraria e não seria distribuído.
+	originais, err := s.chargeRepo.ListByIDs(ctx, tenantID, caso.ChargeIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	modelo := &charge.Charge{TenantPartyID: caso.DebtorID, TenantID: tenantID, ContractID: caso.ContractID, Type: charge.TypeOther}
+	for _, c := range originais {
+		if c == nil {
+			continue
+		}
+		if modelo.OwnerID == "" {
+			modelo = c
+		}
+	}
+
 	// Parcelas: uma cobrança por vencimento do plano (a entrada entra como
 	// cobrança com vencimento na data da primeira parcela — é dívida do devedor
 	// até ser paga, mesmo quando recebida na assinatura).
@@ -151,8 +169,8 @@ func (s *CollectionService) CreateAgreement(
 		sourceID := events.DeriveNotificationID(acordo.ID, "agreement-installment", fmt.Sprintf("%d", p.Numero))
 		nova, err := s.chargeService.CreateWithSourceEventID(
 			ctx, sourceID,
-			caso.ContractID, "", "", caso.DebtorID, "", "",
-			tenantID, charge.TypeRent, descricao,
+			caso.ContractID, modelo.DealID, modelo.LeadID, modelo.TenantPartyID, modelo.OwnerID, modelo.PropertyID,
+			tenantID, modelo.Type, descricao,
 			p.Vencimento.Format("2006-01"), p.Valor, p.Vencimento,
 		)
 		if err != nil {
@@ -298,7 +316,7 @@ func (s *CollectionService) endAgreement(ctx context.Context, tenantID, collecti
 		sourceID := events.DeriveNotificationID(acordo.ID, "agreement-discount-restore")
 		if _, err := s.chargeService.CreateWithSourceEventID(
 			ctx, sourceID,
-			caso.ContractID, "", "", caso.DebtorID, "", "",
+			caso.ContractID, "", "", caso.DebtorID, donoDoCaso(ctx, s, caso), imovelDoCaso(ctx, s, caso),
 			tenantID, charge.TypeOther,
 			fmt.Sprintf("Restabelecimento de desconto — acordo %s quebrado", shortID(acordo.ID)),
 			now.Format("2006-01"), acordo.Discount, now.AddDate(0, 0, 5),
@@ -419,4 +437,41 @@ func shortID(id string) string {
 		return id
 	}
 	return id[:8]
+}
+
+// donoDoCaso e imovelDoCaso leem o vínculo econômico das cobranças do caso.
+//
+// Usado no restabelecimento de desconto (acordo quebrado): a cobrança nova
+// precisa nascer com o mesmo dono/imóvel, senão o pagamento dela não gera
+// repasse ao proprietário.
+func donoDoCaso(ctx context.Context, s *CollectionService, caso *collection.Collection) string {
+	c := primeiraCobrancaDoCaso(ctx, s, caso)
+	if c == nil {
+		return ""
+	}
+	return c.OwnerID
+}
+
+func imovelDoCaso(ctx context.Context, s *CollectionService, caso *collection.Collection) string {
+	c := primeiraCobrancaDoCaso(ctx, s, caso)
+	if c == nil {
+		return ""
+	}
+	return c.PropertyID
+}
+
+func primeiraCobrancaDoCaso(ctx context.Context, s *CollectionService, caso *collection.Collection) *charge.Charge {
+	if s.chargeRepo == nil || caso == nil || len(caso.ChargeIDs) == 0 {
+		return nil
+	}
+	charges, err := s.chargeRepo.ListByIDs(ctx, caso.TenantID, caso.ChargeIDs)
+	if err != nil {
+		return nil
+	}
+	for _, c := range charges {
+		if c != nil {
+			return c
+		}
+	}
+	return nil
 }
