@@ -12,7 +12,7 @@ import { useCollectionsPage, useDelinquencyOverview } from '../hooks/useDelinque
 import { CollectionsTable, type CasePanelKind } from '../components/delinquency/CollectionsTable';
 import { DelinquencyKpis } from '../components/delinquency/DelinquencyKpis';
 import { ProcedurePanel } from '../components/delinquency/ProcedurePanel';
-import { NegotiationPanel } from '../components/delinquency/NegotiationPanel';
+import { AgreementPanel } from '../components/delinquency/AgreementPanel';
 import { GuaranteePanel } from '../components/delinquency/GuaranteePanel';
 import { JudicialPanel } from '../components/delinquency/JudicialPanel';
 import { TerminationPanel } from '../components/delinquency/TerminationPanel';
@@ -33,8 +33,9 @@ const EMPTY_MESSAGES: Record<DelinquencyTab, string> = {
  * Fontes de verdade: KPIs de `GET /delinquency/dashboard` (nunca somados a
  * partir da lista), casos de `GET /collections` com paginação real e o caso
  * completo (timeline/garantia/judicial) de `GET /collections/:id`. As mutações
- * usam os endpoints do domínio (`/actions`, `/judicial`, `/guarantee`,
- * `/guarantee/status`) e erros 4xx/5xx aparecem com a mensagem do servidor.
+ * usam os endpoints do domínio (`/actions`, `/agreement`, `/judicial`,
+ * `/judicial/outcome`, `/guarantee`, `/guarantee/status`) e erros 4xx/5xx
+ * aparecem com a mensagem do servidor.
  */
 export function Inadimplencia() {
   const { focusMode } = useFocusMode();
@@ -162,14 +163,27 @@ export function Inadimplencia() {
         onClose={closePanel}
         onSaved={handleSaved}
       />
-      <NegotiationPanel
-        open={panel === 'negociacao'}
+      <AgreementPanel
+        open={panel === 'acordo'}
         collection={selected}
+        canWrite={canWrite}
         onClose={closePanel}
         onSaved={handleSaved}
       />
-      <GuaranteePanel open={panel === 'garantia'} collection={selected} onClose={closePanel} onSaved={handleSaved} />
-      <JudicialPanel open={panel === 'judicial'} collection={selected} onClose={closePanel} onSaved={handleSaved} />
+      <GuaranteePanel
+        open={panel === 'garantia'}
+        collection={selected}
+        canWrite={canWrite}
+        onClose={closePanel}
+        onSaved={handleSaved}
+      />
+      <JudicialPanel
+        open={panel === 'judicial'}
+        collection={selected}
+        canWrite={canWrite}
+        onClose={closePanel}
+        onSaved={handleSaved}
+      />
       <TerminationPanel
         open={panel === 'rescisao'}
         collection={selected}

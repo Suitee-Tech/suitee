@@ -1,11 +1,11 @@
-import { AlertCircle, ChevronLeft, ChevronRight, DollarSign, FileText, Gavel, Phone, Search, Shield } from 'lucide-react';
+import { AlertCircle, ChevronLeft, ChevronRight, FileText, Gavel, Handshake, Phone, Search, Shield } from 'lucide-react';
 import { clsx } from 'clsx';
 import type { Collection } from '../../services/collection.service';
 import { Button } from '../../ui/button';
 import { formatCurrencyBRL } from '../../utils/format';
 import { DELINQUENCY_TABS, GUARANTEE_STATUS_LABEL, GUARANTEE_TYPE_LABEL, JUDICIAL_STATUS_LABEL, STATUS_LABEL, statusBadgeClass, tabStatus, type DelinquencyTab } from './delinquencyUi';
 
-export type CasePanelKind = 'procedimento' | 'negociacao' | 'garantia' | 'judicial' | 'rescisao';
+export type CasePanelKind = 'procedimento' | 'acordo' | 'garantia' | 'judicial' | 'rescisao';
 
 export function DelinquencyTabs({
   value,
@@ -133,12 +133,12 @@ export function CollectionsTable({
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => onAction('negociacao', item)}
+              onClick={() => onAction('acordo', item)}
               disabled={terminal}
-              title={blockTitle ?? 'Negociação de Dívida'}
+              title={blockTitle ?? 'Acordo de Dívida'}
               className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
             >
-              <DollarSign className="w-4 h-4" />
+              <Handshake className="w-4 h-4" />
             </Button>
             <Button
               variant="ghost"
