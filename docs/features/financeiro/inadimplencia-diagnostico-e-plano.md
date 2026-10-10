@@ -1,9 +1,9 @@
 # Inadimplência integrada ao financeiro — diagnóstico e plano
 
-> **Status:** diagnóstico concluído e plano proposto. **Nada foi implementado ainda.**
+> **Status:** diagnóstico concluído · **Fases 0 e 1 implementadas e em validação no beta** (ver §13) · Fases 2 e 3 aguardam as decisões de produto de §11.
 > **Data:** 10/10/2026 · **Escopo:** `toca-financial` (motor, domínio, rotas, persistência), `toka` (tela `/inadimplencia`), `toca-deal` e `toca-comm` (pontas da integração), permissionamento, multi-tenant e observabilidade.
 > **Método:** leitura direta do código, das migrations e dos testes, cruzada com o BDD publicado (`docs/features/financeiro/inadimplencia.feature`) e com a validação de 17/07/2026 (`docs/features/e2e/VALIDATION-05-inadimplencia.md`). Toda afirmação traz `arquivo:linha`. Onde digo "não existe", procurei e não encontrei — o que procurei está indicado.
-> **Limite desta análise:** o host de produção não respondeu SSH durante o levantamento, então **não** houve verificação de comportamento em runtime (logs, filas do RabbitMQ, dados reais). As conclusões são de código e de teste; a validação em ambiente fica na Fase 0 do plano.
+> **Limite desta análise:** o host de produção não respondeu SSH durante o levantamento, então a análise original **não** teve verificação de runtime. A validação posterior no beta (§13.4) confirmou o achado G26 em dados reais: duas cobranças `OVERDUE`, uma com 92 dias de atraso, com multa e juros zerados.
 
 ---
 
@@ -548,3 +548,53 @@ Proposta mínima (não é redesign: é tornar verdadeiro):
 11. `POST /collections` aceita `charge_ids` e `total_debt` livres — caso com dívida inventada ou apontando para cobrança de outro tenant (§4.2, G27).
 12. Estorno de cobrança não existe na API (`Reverse` sem rota) e nenhum repasse/comissão é revertido quando uma cobrança paga é estornada (G30).
 13. O portal do cliente não mostra multa/juros e o `payment_url` nunca é persistido — "Pagar via PIX"/"Ver boleto" não têm destino (G32).
+
+---
+
+## 13. Execução — o que foi implementado
+
+Registro do que saiu do papel, com o commit e o teste que sustenta cada item. **Fases 0 e 1 completas**; da Fase 2 entraram apenas os itens sem decisão de produto pendente. Fases 2 (restante) e 3 seguem bloqueadas pelas decisões de §11.
+
+### 13.1 Fase 0 — verdade dos dados (completa)
+
+| # | Entrega | Onde | Como foi verificado |
+|---|---|---|---|
+| 0.1 | Tela deixa de mentir: judicial pelo endpoint dedicado (CNJ/vara/advogado/valor/audiência), garantia por `POST /:id/guarantee`, resposta do garantidor por `PUT /:id/guarantee/status`, erro do servidor propagado (nunca sucesso em 4xx), ações escondidas sem permissão, resumo de rescisão com dados reais | `toka/src/shared/pages/Inadimplencia.tsx` (+ componentes em `toka/src/shared/components/delinquency/`) | testes de componente em `Inadimplencia.test.tsx` |
+| 0.2 | `POST /collections/:id/actions` devolve o caso atualizado e deriva o autor do token (`user_id` opcional) — a tela inseria `null` na lista e o registro de procedimento devolvia 400 | `toca-financial/internal/handlers/collection_handler.go` | handler + teste de serviço |
+| 0.3 | Auditoria do motor: `charge.overdue_processed`, `collection.auto_created`, `collection.charge_attached`, `delinquency.manual_run` | `toca-financial/internal/services/delinquency_service.go` | testes de serviço |
+| 0.4 | Eventos ligados: `charge.overdue` ganhou consumidor no `toca-comm` (aviso ao devedor no dia do vencimento), `collection.created` saiu de pacote `internal` para `pkg/events/contracts` e passou a ter consumidor no `toca-deal`, e o financeiro passou a publicar `rental.charge_overdue` (tinha consumidor e nenhum publisher), só na transição para vencido | `pkg/events/contracts/financial_events.go`, `toca-comm/internal/service/event_consumer.go`, `toca-deal/internal/services/collection_subscribers.go` | testes de contrato + suíte dos módulos |
+| 0.5 | `cmd/diag-collection-divergence` compara a dívida declarada com a soma das cobranças de cada caso, por tenant, e sai 1 quando diverge | `toca-financial/cmd/diag-collection-divergence/main.go` | rodado no beta: `casos conferidos: 0 / divergentes: 0` (beta ainda não tem casos) |
+| 0.6 | **Encargos congelados corrigidos**: descoberta por estado (`ListOverdue`, inclui `OVERDUE`) e multa devida desde o primeiro dia, com juros pro rata die fracionário | `toca-financial/internal/domain/charge/charge.go`, `internal/services/delinquency_service.go` | `charge_late_fee_test.go` (5 testes; o principal falha no código anterior com `multa = 0`) + `delinquency_integration_test.go` |
+| 0.7 | Criação manual de caso validada: cobrança precisa existir para o tenant, estar vencida e aberta, sem repetição, e a soma precisa bater com a dívida declarada (tolerância de 1 centavo) → 400 | `internal/services/collection_service.go`, `internal/handlers/collection_handler.go` | `collection_create_validation_test.go` (8 testes) |
+| 0.8 | Processamento manual serializado pelo mesmo advisory lock do tick; criação automática de caso com chave de idempotência por (contrato, cobrança) | `internal/services/delinquency_service.go` | testes de serviço |
+
+### 13.2 Fase 1 — régua confiável e visão (completa no backend)
+
+| # | Entrega | Onde | Como foi verificado |
+|---|---|---|---|
+| 1.1 | Régua com lock distribuído (duas réplicas enviavam o mesmo aviso no mesmo dia, já que o dedup diário é read-modify-write em `RemindersSent`, sem CAS) e canal `sms` | `internal/services/reminder_rule_service.go`, `internal/domain/reminder_rule/reminder_rule.go`, `internal/services/charge_service.go` | suite do módulo; teste de canais atualizado (`sms` deixou de ser "canal desconhecido") |
+| 1.2 | KPIs e aging vindos do servidor (`delinquency/dashboard|aging|stats`), paginação real, abas Cobrança/Garantias/Judicial funcionais | `toka/src/shared/hooks/useDelinquencyData.ts`, `toka/src/shared/services/delinquency.service.ts`, componentes novos | testes de componente |
+| 1.3 | Métricas de inadimplência (saldo vencido e cobranças por tenant, casos por status, dívida aberta, duração/resultado do tick, disparos manuais) + 4 alertas | `pkg/metrics/business.go`, `docs/observability/prometheus/alerts.yml`, ligadas em `delinquency_service.go` | 12 testes em `pkg/metrics`; 20 alertas válidos |
+| 1.4 | Aging e estatísticas com saldo **líquido** de pagamento parcial; dívida aberta sem casos `RESOLVED`; `RecoveryRate` calculado; `ActiveCollections` contando negociação/garantia/judicial; índices de leitura (GIN em `charge_ids`, status/contrato/devedor por tenant, `(tenant, status, due_date)` em charges) | `internal/repositories/charge_postgres.go`, `internal/repositories/collection_postgres.go`, `internal/services/delinquency_service.go`, `supabase/migrations/20261010120000_inadimplencia_read_indexes.sql` | `make check-rls` (102 migrations) + suíte do módulo |
+
+### 13.3 Fase 2 — itens sem decisão de produto (parcial)
+
+| Item | Entrega |
+|---|---|
+| G4 | Cancelar ou estornar cobrança reconcilia o caso: a dívida fantasma sai do KPI na hora, em vez de esperar o pagamento de outra cobrança do mesmo caso (`charge_service.go`) |
+| G5 | Dívida nova depois de um caso `RESOLVED` abre **caso novo** (o caso antigo segue terminal), com chave de idempotência; o teste cobre também o residual (cobrança que já pertencia ao caso encerrado) |
+
+**Continua pendente por depender de decisão (§11):** acordo como entidade com parcelas e baixa das originais; baixa/recebimento por garantia paga (incluindo o débito da caução); desfecho judicial com retomada (`IMPROCEDENTE`/`ARQUIVADO`); retenção de repasse/comissão por inadimplência; permissões dedicadas `collections:*`/`delinquency:run` com alçada; política de inadimplência por tenant; adapter real de seguradora.
+
+### 13.4 Validação no beta
+
+Achado G26 confirmado em dados reais **antes** do deploy (consulta somente leitura no banco do beta):
+
+```
+id       | status  | venc       | dias | valor  | multa | juros | total
+c4e29264 | OVERDUE | 2026-07-10 |   92 |   3200 |     0 |     0 | 3200
+04ef23cc | OVERDUE | 2026-10-10 |    0 | 2348.38|     0 |     0 | 2348.38
+casos de cobrança: 0
+```
+
+Duas cobranças vencidas — uma delas com **92 dias de atraso** — com multa e juros zerados. É exatamente o congelamento descrito em §4.1. A validação do "depois" (encargos aplicados, caso aberto, auditoria e eventos) está registrada no relatório de entrega do deploy.
