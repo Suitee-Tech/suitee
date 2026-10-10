@@ -6,6 +6,10 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 
 ## 🗺️ Índice de Conteúdos
 
+### Comece por aqui
+
+- **[Guia do Projeto (`toca`) — compêndio e trilha de leitura](./GUIA-DO-PROJETO.md)**: o mapa do território para quem entra no código. Explica os cinco conceitos que sustentam a arquitetura, a jornada de uma requisição, a anatomia de um serviço, `pkg/`, identidade/RLS, eventos, banco/migrations, frontend, integrações, deploy/observabilidade, o que cada verificação automática fiscaliza, uma **trilha de leitura em 7 etapas**, receitas práticas (rota, evento, migration, tela, depuração de erro) e as **armadilhas conhecidas** que já custaram tempo de alguém.
+
 ### Estado atual e prioridades
 
 - **[Diagnóstico técnico consolidado](./ANALISE_DIAGNOSTICO.md)**: estado verificado por código, configuração, testes, segurança e beta em **03/10/2026** (seção "Estado atual" no topo; histórico de julho preservado abaixo).

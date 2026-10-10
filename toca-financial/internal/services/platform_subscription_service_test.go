@@ -178,6 +178,32 @@ func (p *subscriptionProviderFake) ChangePlan(context.Context, string, string) (
 }
 
 // subscriptionFixtureProvider returns the provider of an existing fixture.
+// Um checkout já pago não pode ser descartado: o pagamento está em
+// processamento e a assinatura dele precisa ser confirmada antes da troca. O
+// cliente recebe o motivo exato (não o texto genérico).
+func TestPlatformSubscriptionTrocaDePlanoComCheckoutPago(t *testing.T) {
+	s, r, p := subscriptionFixture()
+	ctx := context.Background()
+
+	estado, err := s.Select(ctx, "tenant-a", "starter", "MONTHLY")
+	require.NoError(t, err)
+	require.NotNil(t, estado.Checkout)
+
+	// o provedor confirma o pagamento do checkout em aberto
+	remoto := p.checkouts[estado.Checkout.ExternalID]
+	require.NotNil(t, remoto)
+	remoto.Status = "PAID"
+
+	_, err = s.Select(ctx, "tenant-a", "pro", "MONTHLY")
+	require.ErrorIs(t, err, ps.ErrConflict)
+	require.Contains(t, err.Error(), "já foi pago", "o conflito precisa dizer que o checkout foi pago")
+
+	depois, err := r.Get(ctx, "tenant-a")
+	require.NoError(t, err)
+	require.Equal(t, "starter", depois.Checkout.Plan.Tier, "o checkout pago não pode ser substituído")
+	require.Equal(t, estado.Checkout.ExternalID, depois.Checkout.ExternalID)
+}
+
 func subscriptionFixtureProvider(t *testing.T, s *PlatformSubscriptionService) *subscriptionProviderFake {
 	t.Helper()
 	p, ok := s.Provider.(*subscriptionProviderFake)
@@ -229,8 +255,16 @@ func TestPlatformSubscriptionCheckoutConcurrencyAndLostResponse(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "PENDING", x.Status)
 	require.Nil(t, x.Plan)
-	_, err = s.Select(ctx, "tenant-a", "pro", "MONTHLY")
-	require.ErrorIs(t, err, ps.ErrConflict)
+	// Trocar de plano com um checkout em aberto substitui o checkout antigo.
+	// Antes devolvia 409 ("encerre o checkout pendente") e prendia o cliente —
+	// em trial, o segundo clique simplesmente falhava.
+	antes := p.creates
+	trocado, err := s.Select(ctx, "tenant-a", "pro", "MONTHLY")
+	require.NoError(t, err)
+	require.Equal(t, antes+1, p.creates, "o plano novo precisa gerar um checkout novo")
+	require.Equal(t, "pro", trocado.Checkout.Plan.Tier)
+	require.Equal(t, "MONTHLY", trocado.Checkout.Plan.Cycle)
+	require.Equal(t, "PENDING", trocado.Status)
 	other, _ := r.Get(ctx, "tenant-b")
 	require.Equal(t, "NONE", other.Status)
 	s, r, p = subscriptionFixture()

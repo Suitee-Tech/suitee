@@ -189,9 +189,16 @@ func skipPlanAccess(path string) bool {
 }
 
 func writePlanRequired(c *gin.Context, feature string, plan any, reason string) {
+	// A mensagem precisa dizer o que fazer em cada motivo. "Seu período de
+	// acesso terminou" para quem nunca assinou (ou está com checkout pendente)
+	// descreve um período que não existiu — foi o que a conta de produção viu ao
+	// ligar o controle de acesso por plano.
 	message := "Seu período de acesso terminou. Escolha um plano para continuar."
-	if reason == "payment_required" {
+	switch reason {
+	case "payment_required":
 		message = "Regularize a assinatura para continuar usando os recursos de gravação."
+	case "subscription_required":
+		message = "Escolha um plano para liberar a criação e a edição de dados."
 	}
 	c.AbortWithStatusJSON(http.StatusPaymentRequired, gin.H{
 		"success": false,

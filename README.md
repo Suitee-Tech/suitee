@@ -42,6 +42,9 @@ A documentação detalhada foi dividida por tópicos para facilitar a navegaçã
 
 👉 **[Acesse o Índice da Documentação](./docs/README.md)**
 
+🧭 **Novo no código?** Comece pelo **[Guia do Projeto (`toca`)](./docs/GUIA-DO-PROJETO.md)** — compêndio da arquitetura, relacionamento entre as partes, trilha de leitura em 7 etapas, receitas práticas e armadilhas conhecidas.
+
+
 ### Grafo de conhecimento para IA
 
 O projeto inclui uma integração local com o [Graphify](https://github.com/Graphify-Labs/graphify). O grafo conecta código Go/TypeScript, manifests e migrações SQL para fornecer contexto estrutural mais preciso aos assistentes de IA.
