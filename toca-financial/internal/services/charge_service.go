@@ -168,12 +168,58 @@ func (s *ChargeService) GeneratePaymentLink(ctx context.Context, tenantID, charg
 	if c.Status == charge.StatusPaid {
 		return nil, errors.New("charge is already paid")
 	}
-	return s.paymentProvider.CreatePaymentLink(ctx, providers.PaymentLinkInput{
+	// Link já emitido e ainda válido é REUSADO: gerar um novo a cada abertura de
+	// tela invalidaria o link que o cliente já recebeu e poluiria o provedor.
+	if c.PaymentURL != "" && (c.PaymentExpiresAt == nil || c.PaymentExpiresAt.After(time.Now())) {
+		return &providers.PaymentLink{
+			URL:        c.PaymentURL,
+			ExternalID: c.PaymentExternalID,
+			Provider:   c.PaymentProvider,
+			ExpiresAt:  derefTime(c.PaymentExpiresAt),
+		}, nil
+	}
+
+	link, err := s.paymentProvider.CreatePaymentLink(ctx, providers.PaymentLinkInput{
 		TenantID:    tenantID,
 		ChargeID:    chargeID,
 		AmountCents: c.TotalAmount.Cents(),
 		DueDate:     c.DueDate,
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Persistir é o que faz o portal ter destino: antes o link morria na resposta
+	// da emissão e a tela do cliente mostrava "pague conforme as instruções".
+	expectedVersion := c.UpdatedAt
+	c.PaymentURL = link.URL
+	c.PaymentExternalID = link.ExternalID
+	c.PaymentProvider = link.Provider
+	if !link.ExpiresAt.IsZero() {
+		expira := link.ExpiresAt
+		c.PaymentExpiresAt = &expira
+	}
+	if _, err := updateChargeIfCurrent(ctx, s.repo, c, expectedVersion); err != nil {
+		// O link existe no provedor; falhar aqui não pode esconder isso do
+		// chamador — ele recebe o link e a próxima emissão tenta gravar de novo.
+		log.Printf("[ChargeService] failed to persist payment link of charge %s: %v", c.ID, err)
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.payment_link_created",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		After:      map[string]any{"provider": link.Provider, "external_id": link.ExternalID, "expires_at": link.ExpiresAt},
+		Metadata:   map[string]any{"path": "GeneratePaymentLink", "tenant_id": tenantID},
+	})
+	return link, nil
+}
+
+// derefTime devolve o valor do ponteiro ou o zero value.
+func derefTime(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
 }
 
 // saleCommissionPlanResolver resolves the canonical commission plan for a deal

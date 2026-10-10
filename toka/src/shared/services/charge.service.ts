@@ -86,6 +86,16 @@ export interface Charge {
    * tela deriva do `due_date` sem quebrar (ver `utils/chargeDueLabel.ts`).
    */
   days_overdue?: number;
+  /**
+   * Nome do inquilino resolvido pelo backend via CRM nas LISTAGENS
+   * (`GET /charges`, `GET /charges/overdue`).
+   *
+   * Opcional de propósito e NUNCA garantido: a resolução tem limite de busca e
+   * falha em silêncio, então o item pode simplesmente não trazer o campo. A tela
+   * mostra o nome quando vem e cai no `tenant_party_id` quando não vem — nunca
+   * inventa um nome.
+   */
+  debtor_name?: string;
   paid_at?: string;
   paid_amount?: number;
   payment_method?: string;
