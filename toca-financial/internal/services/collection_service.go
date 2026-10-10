@@ -333,6 +333,13 @@ func (s *CollectionService) UpdateDetails(ctx context.Context, c *collection.Col
 	}
 	if previous != newStatus {
 		s.recordStatusTransition(ctx, c, previous, newStatus, actor)
+		// Caso encerrado por aqui (é o caminho do `PUT /collections/:id`): a razão
+		// da retenção de repasse desapareceu. Sem isto o dinheiro do proprietário
+		// ficaria preso até alguém liberar à mão — foi o que a validação no beta
+		// pegou (o gancho existia só no UpdateStatus, que o PUT não usa).
+		if newStatus == collection.StatusResolved {
+			s.releaseTransferHoldsForContract(ctx, c.TenantID, c.ContractID, "caso de cobrança "+shortID(c.ID)+" resolvido")
+		}
 	}
 	return c, nil
 }
