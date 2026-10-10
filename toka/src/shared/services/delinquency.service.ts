@@ -34,10 +34,37 @@ export interface CollectionStats {
   recovered_amount: number;
 }
 
+/**
+ * Configuração EFETIVA da régua de cobrança que o backend aplicou, devolvida
+ * junto com o dashboard (`GET /delinquency/dashboard`).
+ *
+ * Por que existe: o limiar de dias para o caso nascer automaticamente era um
+ * número espelhado no cliente (`AUTO_CREATE_CASE_AFTER_DAYS = 5`) — quando o
+ * tenant configura outro valor, a tela explicava a regra errada. Aqui vem o
+ * valor realmente usado pelo servidor; `source` diz de onde ele saiu.
+ */
+export interface DelinquencyConfig {
+  /** Dias de atraso a partir dos quais o caso de cobrança é criado sozinho. */
+  auto_create_collection_after_days: number;
+  /** Intervalo do processamento automático da régua, em minutos. */
+  process_interval_minutes: number;
+  /** Multa por atraso (%) aplicada pela régua. */
+  late_fee_percent: number;
+  /** Juros mensais (%) aplicados pela régua. */
+  monthly_interest_percent: number;
+  /** `tenant`: valor configurado pela imobiliária; `global`: padrão da plataforma. */
+  source: 'tenant' | 'global';
+}
+
 export interface DelinquencyDashboard {
   stats: DelinquencyStats | null;
   aging_report: AgingBucket[] | null;
   collection_stats: CollectionStats | null;
+  /**
+   * Opcional: payload antigo (ou servidor anterior a este contrato) não traz o
+   * bloco e a tela usa o fallback documentado — nunca um número "inventado".
+   */
+  config?: DelinquencyConfig | null;
 }
 
 /** Resultado de `POST /delinquency/process` — espelha `service.ProcessResult`. */
