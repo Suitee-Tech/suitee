@@ -1,3 +1,5 @@
+import { chargeDueLabel } from "../utils/chargeDueLabel";
+import { formatISODateBR } from "../utils/format";
 import { useState, useEffect, useMemo } from "react";
 import { clsx } from "clsx";
 import { dealOptionLabel } from "../lib/deals/dealOptionLabel";
@@ -479,7 +481,7 @@ export function ClientContextDrawer({
                           <div>
                             <div className="text-sm font-bold text-foreground">{ch.description || ch.id}</div>
                             <div className="text-xs text-muted-foreground mt-1">
-                              {ch.status} · {ch.due_date ? new Date(ch.due_date).toLocaleDateString("pt-BR") : "-"}
+                              {chargeDueLabel(ch).label} · {formatISODateBR(ch.due_date) || "-"}
                             </div>
                           </div>
                           <div className="text-sm font-bold text-foreground">
