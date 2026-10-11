@@ -7055,7 +7055,7 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/ClientContextDrawer.tsx": {
-    "mtime": 1791676027.053789,
+    "mtime": 1791677392.6467679,
     "ast_hash": "c2365b9a2f2ad6b71fe40c5f91d29d73",
     "semantic_hash": ""
   },
@@ -7085,7 +7085,7 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/ContractRentalTab.tsx": {
-    "mtime": 1791676139.6330519,
+    "mtime": 1791677392.6469853,
     "ast_hash": "f455fb14f640a070e882307183d296ed",
     "semantic_hash": ""
   },
@@ -8060,7 +8060,7 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/RentalDetails.tsx": {
-    "mtime": 1791676027.053338,
+    "mtime": 1791677392.6473212,
     "ast_hash": "216d9c1c8c4d909041adc781edaf5c48",
     "semantic_hash": ""
   },
@@ -9420,8 +9420,8 @@
     "semantic_hash": ""
   },
   "docs/operations/runbooks/README.md": {
-    "mtime": 1791669661.1741316,
-    "ast_hash": "9d1935736268599741f41ecc2b00f945",
+    "mtime": 1791722283.0186024,
+    "ast_hash": "cc113ef61bbf1d158fd2432e5da5ce5b",
     "semantic_hash": ""
   },
   "docs/operations/runbooks/db-deadlock.md": {
@@ -17760,7 +17760,7 @@
     "semantic_hash": ""
   },
   "docs/features/financeiro/inadimplencia-diagnostico-e-plano.md": {
-    "mtime": 1791677329.699326,
+    "mtime": 1791677392.6068656,
     "ast_hash": "a7961edcc8bf872dfd98210fc094b8b7",
     "semantic_hash": ""
   },
@@ -17965,8 +17965,13 @@
     "semantic_hash": ""
   },
   "toka/src/shared/components/upcomingChargeRows.test.ts": {
-    "mtime": 1791676109.9730067,
+    "mtime": 1791677392.647111,
     "ast_hash": "ec89b755d88ba6150f60d9ba36dcd609",
+    "semantic_hash": ""
+  },
+  "docs/operations/runbooks/postgrest-schema-cache.md": {
+    "mtime": 1791722279.6762118,
+    "ast_hash": "caca255ebbde96a9576ce9625f7aafbf",
     "semantic_hash": ""
   }
 }
