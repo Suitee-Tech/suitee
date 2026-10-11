@@ -9420,7 +9420,7 @@
     "semantic_hash": ""
   },
   "docs/operations/runbooks/README.md": {
-    "mtime": 1791722283.0186024,
+    "mtime": 1791722376.8329437,
     "ast_hash": "cc113ef61bbf1d158fd2432e5da5ce5b",
     "semantic_hash": ""
   },
@@ -16630,8 +16630,8 @@
     "semantic_hash": ""
   },
   "docs/operations/runbooks/supabase-auth-hardening.md": {
-    "mtime": 1791669661.1744723,
-    "ast_hash": "70d02067d35ee6e3d1156764fd7abde5",
+    "mtime": 1791724505.569234,
+    "ast_hash": "99a64929250a66e7499babbb4421c312",
     "semantic_hash": ""
   },
   "docs/supabase/data-api-policy.md": {
@@ -17970,8 +17970,28 @@
     "semantic_hash": ""
   },
   "docs/operations/runbooks/postgrest-schema-cache.md": {
-    "mtime": 1791722279.6762118,
+    "mtime": 1791722376.8330915,
     "ast_hash": "caca255ebbde96a9576ce9625f7aafbf",
+    "semantic_hash": ""
+  },
+  "scripts/check-function-search-path/go.mod": {
+    "mtime": 1791723532.7079995,
+    "ast_hash": "3af61c420c792b8c655cacf59de4d0f7",
+    "semantic_hash": ""
+  },
+  "scripts/check-function-search-path/main.go": {
+    "mtime": 1791723580.9055154,
+    "ast_hash": "449213c00228c2fea7c00f9690ef04ba",
+    "semantic_hash": ""
+  },
+  "scripts/check-function-search-path/main_test.go": {
+    "mtime": 1791723585.522649,
+    "ast_hash": "2157581513d78dd6e27069164a1130f7",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20261011120000_fix_function_search_path.sql": {
+    "mtime": 1791723489.8285766,
+    "ast_hash": "fbd59fc7b2c2259340c5f61caf4eca70",
     "semantic_hash": ""
   }
 }
