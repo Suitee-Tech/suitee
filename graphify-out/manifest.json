@@ -17760,8 +17760,8 @@
     "semantic_hash": ""
   },
   "docs/features/financeiro/inadimplencia-diagnostico-e-plano.md": {
-    "mtime": 1791675456.1869583,
-    "ast_hash": "a35acb053f52119e8772f742b754d941",
+    "mtime": 1791677329.699326,
+    "ast_hash": "a7961edcc8bf872dfd98210fc094b8b7",
     "semantic_hash": ""
   },
   "pkg/metrics/business_test.go": {
