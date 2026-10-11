@@ -69,6 +69,14 @@ curl -s -w "\nHTTP:%{http_code}\n" "$SUPABASE_URL/auth/v1/signup" \
 
 ## P1-15 — proteção contra senhas vazadas (HIBP)
 
+> **Estado em 11/10/2026: ainda PENDENTE.** O export dos lints do projeto de produção
+> (`Supabase Performance Security Lints`) traz exatamente esta ocorrência —
+> `auth_leaked_password_protection`, nível WARN, facing EXTERNAL —, que é a confirmação
+> do advisor de que a flag está desligada. Os outros 10 lints do mesmo export
+> (`function_search_path_mutable`, todos na `financial`) foram resolvidos na migração
+> `20261011120000_fix_function_search_path.sql` e passaram a ser invariante de build em
+> `scripts/check-function-search-path`.
+
 O advisor de segurança recomenda habilitar a checagem de senhas vazadas
 (Have I Been Pwned) no Auth. A flag **não é exposta pelo MCP** — confirmar por
 Dashboard ou Management API e guardar evidência.
