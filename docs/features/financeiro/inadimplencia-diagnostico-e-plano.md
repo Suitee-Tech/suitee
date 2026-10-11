@@ -716,6 +716,28 @@ A reversão em produção foi **automática** (`audit.events: charge.overdue_rev
 
 ---
 
+### 15.4 Onde a regra antiga ainda estava escrita (corrigido depois)
+
+A correção de §15.2 tirou a comparação de instantes do backend e das telas de
+inadimplência, mas **três telas mantinham a própria conta**. O dono do produto pegou
+a mais visível: na página de contrato, a lista "Próximas cobranças" mostrava a
+cobrança de outubro como *"Em Atraso · Vencimento 09/10/2026"* enquanto a tabela do
+plano financeiro — a mesma cobrança, na mesma página — mostrava *"Pendente ·
+10/10/2026"*.
+
+| Tela | O que fazia | Correção |
+|---|---|---|
+| `ContractRentalTab` ("Próximas cobranças") | `new Date(due_date).toLocaleDateString("pt-BR")` (fuso do navegador → 09/10) e `new Date(due_date) < new Date()` ("Em Atraso" no próprio dia) | data por `formatISODateBR` (dia do calendário) e rótulo por `chargeDueLabel`, na função pura `upcomingChargeRows` (testável) |
+| `RentalDetails` (cobranças da locação) | mesma formatação no fuso local | `formatISODateBR` |
+| `ClientContextDrawer` (financeiro do cliente) | data no fuso local + status cru ao lado | `formatISODateBR` + rótulo da régua única |
+
+Lição registrada: a regra do dia civil precisa de **um** formatador
+(`formatISODateBR`) e **um** rótulo (`chargeDueLabel`). Enquanto cada tela formata a
+data por conta própria, o defeito volta por outro caminho — os testes novos
+(`upcomingChargeRows.test.ts`, 5 casos, rodando também com `TZ=America/Sao_Paulo`)
+falham no código anterior com as duas mensagens do defeito real: `expected
+'09/10/2026' to be '10/10/2026'` e `expected 'Em Atraso' to be 'Vence hoje'`.
+
 ## 16. Pendências da Fase 2 — resolvidas
 
 Fechamento dos itens que ficaram em aberto na entrega de §14, com o que foi validado em produção e o que continua pendente por decisão de produto.
