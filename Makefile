@@ -51,7 +51,7 @@ GOLANGCI_LINT := $(GOLANGCI_LINT_DIR)/golangci-lint
 
 .PHONY: \
 	help tools doctor config build up down status ps logs restart deploy reset clean \
-	check check-compose check-shell check-rls ci \
+	check check-compose check-shell check-rls check-function-search-path ci \
 	test test-go test-backend lint-go lint-backend test-stack test-e2e test-e2e-isolated \
 	test-release test-migration-gate test-deployment-pipeline test-deploy-wrapper test-deployment \
 	frontend frontend-install frontend-lint frontend-test frontend-build frontend-check \
@@ -67,7 +67,7 @@ GOLANGCI_LINT := $(GOLANGCI_LINT_DIR)/golangci-lint
 help:
 	@bash scripts/stack.sh help
 	@printf '\nAlvos Make adicionais:\n'
-	@printf '  check              check-shell + check-compose + check-rls + check-route-guards + check-permission-catalog + check-tenant-writes + check-internal-tenant\n'
+	@printf '  check              check-shell + check-compose + check-rls + check-function-search-path + check-route-guards + check-permission-catalog + check-tenant-writes + check-internal-tenant\n'
 	@printf '  test               backend + frontend unitário + pipeline de deploy\n'
 	@printf '  ci                 checks + coverage + frontend-check + deployment\n'
 	@printf '  frontend-check     install + lint + testes + build do frontend\n'
@@ -144,6 +144,13 @@ check-compose:
 # least one policy. Intentional exceptions live in the migration allowlist.
 check-rls:
 	cd scripts/check-migrations-rls && GOWORK=off go run . -dir ../../supabase/migrations
+
+# Lint `function_search_path_mutable` do Supabase como invariante de build: toda
+# função criada por nós precisa de search_path fixo (ver scripts/check-function-search-path).
+# É a mesma classe de falha do check-rls: uma migração nova introduz o problema e
+# ninguém percebe até o advisor reclamar — ou até alguém explorar o vetor.
+check-function-search-path:
+	cd scripts/check-function-search-path && GOWORK=off go test ./... && GOWORK=off go run . -dir ../../supabase/migrations
 
 # Invariantes de borda/autorização da revisão de permissões de 2026-09-19:
 # a borda não publica /internal (P0/C10), as superfícies de operador rejeitam o
