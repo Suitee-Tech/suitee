@@ -15,6 +15,7 @@ Cada runbook abaixo é um script de incidente: sintoma → triagem → mitigaç�
 | [secret-rotation.md](secret-rotation.md) | Suspeita de comprometimento INTERNAL_API_KEY / JWT signing key | P0 |
 | [lgpd-deletion-request.md](lgpd-deletion-request.md) | Usuário pediu apagamento de dados pessoais | P3 (legal SLA: 15 dias) |
 | [supabase-auth-hardening.md](supabase-auth-hardening.md) | Endurecimento: signup público (T-02) e senhas vazadas/HIBP (P1-15) | P2 |
+| [postgrest-schema-cache.md](postgrest-schema-cache.md) | `schema "pg_pgrst_no_exposed_schemas" does not exist` dominando os erros do Postgres / `/rest/v1/` em 503 | P3 |
 
 ## Princípios
 
