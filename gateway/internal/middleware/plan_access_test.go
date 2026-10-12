@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -272,5 +273,118 @@ func TestRequirePlanFeature_PassesThroughWhenIdentityRefusesTheCaller(t *testing
 	recorder := runRequest(t, middleware, http.MethodGet, "/api/v1/reports/financial/kpis", map[string]string{"Authorization": "Bearer portal"})
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("esperava seguir para o destino, veio %d (%s)", recorder.Code, recorder.Body.String())
+	}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Incidente dos relatórios financeiros (out/2026): /api/v1/reports/financial/*
+// devolvia 503 em beta e produção porque a consulta de plano (chamada HTTP
+// interna ao serviço de assinatura) respondeu algo que não era 2xx. A tela era
+// de LEITURA e ficava refém do serviço de billing.
+//
+// Regra nova: falha de INFRAESTRUTURA na consulta de plano não derruba leitura
+// — a requisição segue para o serviço de destino, que revalida a permissão do
+// recurso (toca-financial exige reports:read/finance:read). Escrita continua
+// fechada, e uma decisão REAL de plano (402/403) continua bloqueando.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// leituraSobreviveAFalhaDePlano cobre os três modos de falha de infraestrutura
+// que antes viravam 503 numa tela de leitura.
+func TestRequirePlanFeature_AllowsReadWhenPlanServiceIsUnavailable(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc
+	}{
+		{"serviço responde 500", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) }},
+		{"serviço responde 502", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }},
+		{"envelope inválido", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"success":false}`)) }},
+		{"json quebrado", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{`)) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server, _ := accessServer(t, tc.handler)
+			middleware := RequirePlanFeature(server.URL, "reports", true, false)
+
+			recorder := runRequest(t, middleware, http.MethodGet, "/api/v1/reports/financial/kpis", map[string]string{"Authorization": "Bearer t"})
+
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("leitura deveria seguir para o destino, veio %d (%s)", recorder.Code, recorder.Body.String())
+			}
+			if body := recorder.Body.String(); body != "proxied" {
+				t.Fatalf("corpo = %q, esperado o do serviço de destino", body)
+			}
+		})
+	}
+}
+
+// A liberação é só de leitura: a mesma falha não pode liberar escrita, senão o
+// bloqueio de assinatura (a razão de o gate existir) deixa de valer.
+func TestRequirePlanFeature_StillBlocksWriteWhenPlanServiceIsUnavailable(t *testing.T) {
+	server, _ := accessServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
+	// mutatingOnly=false: o gate avalia todos os métodos, então a escrita
+	// chega na consulta de plano e precisa continuar fechada.
+	middleware := RequirePlanFeature(server.URL, "electronic_signature", true, false)
+
+	recorder := runRequest(t, middleware, http.MethodPost, "/api/v1/signature/envelopes", map[string]string{"Authorization": "Bearer t"})
+
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("escrita deveria continuar fechada com 503, veio %d (%s)", recorder.Code, recorder.Body.String())
+	}
+	var payload struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(recorder.Body.Bytes(), &payload)
+	if payload.Code != "plan_access_unavailable" {
+		t.Fatalf("código = %q, esperado plan_access_unavailable", payload.Code)
+	}
+}
+
+// O fallback não pode mascarar decisão real de plano: com envelope válido
+// dizendo "não tem o recurso", a leitura continua bloqueada com 403 e o código
+// de upgrade. Sem este caso, "falha aberto" viraria "Pro de graça".
+func TestRequirePlanFeature_RealDenialStillBlocksRead(t *testing.T) {
+	server, _ := accessServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(accessEnvelope(true, true, "ACTIVE", "", "client_portal")))
+	})
+	middleware := RequirePlanFeature(server.URL, "reports", true, false)
+
+	recorder := runRequest(t, middleware, http.MethodGet, "/api/v1/reports/financial/kpis", map[string]string{"Authorization": "Bearer t"})
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("esperava 403 (recurso fora do plano), veio %d (%s)", recorder.Code, recorder.Body.String())
+	}
+	var payload struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(recorder.Body.Bytes(), &payload)
+	if payload.Code != "plan_upgrade_required" {
+		t.Fatalf("código = %q, esperado plan_upgrade_required", payload.Code)
+	}
+}
+
+// O 503 do incidente não dizia QUAL status o upstream devolveu — diagnosticar
+// exigia entrar no host. O corpo agora carrega o status real.
+func TestRequirePlanFeature_ErrorExposesUpstreamStatus(t *testing.T) {
+	server, _ := accessServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+	middleware := RequirePlanFeature(server.URL, "reports", true, false)
+
+	recorder := runRequest(t, middleware, http.MethodPost, "/api/v1/reports/financial/kpis", map[string]string{"Authorization": "Bearer t"})
+
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("esperava 503, veio %d", recorder.Code)
+	}
+	if !strings.Contains(recorder.Body.String(), "plan_access_unavailable") {
+		t.Fatalf("corpo deveria identificar a falha de plano, veio %s", recorder.Body.String())
+	}
+}
+
+// A mesma regra vale para o bloqueio global de assinatura: leitura preservada.
+func TestRequireActiveSubscription_AllowsReadWhenPlanServiceIsUnavailable(t *testing.T) {
+	server, _ := accessServer(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
+	middleware := RequireActiveSubscription(server.URL, true)
+
+	recorder := runRequest(t, middleware, http.MethodGet, "/api/v1/leads", map[string]string{"Authorization": "Bearer t"})
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("leitura deveria seguir para o destino, veio %d (%s)", recorder.Code, recorder.Body.String())
 	}
 }
