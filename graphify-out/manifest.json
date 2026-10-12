@@ -9245,127 +9245,127 @@
     "semantic_hash": ""
   },
   "docs/features/CATALOG.md": {
-    "mtime": 1779108830.3067524,
+    "mtime": 1791730156.88037,
     "ast_hash": "bbb9dddc9dd6177abfc6322bc48d45ff",
     "semantic_hash": ""
   },
   "docs/features/README.md": {
-    "mtime": 1791669661.1615534,
+    "mtime": 1791730156.8805482,
     "ast_hash": "8c354236bc62ce49ce91dee1044bda43",
     "semantic_hash": ""
   },
   "docs/features/ROLES-MATRIX.md": {
-    "mtime": 1791672796.6207235,
+    "mtime": 1791730156.8808374,
     "ast_hash": "9f53a174039670713deb3d094502b845",
     "semantic_hash": ""
   },
   "docs/features/admin/README.md": {
-    "mtime": 1779108830.308147,
+    "mtime": 1791730156.880998,
     "ast_hash": "eb82b345ba75ab069d73bc7d901925c8",
     "semantic_hash": ""
   },
   "docs/features/auth/VALIDATION.md": {
-    "mtime": 1778916318.6722817,
+    "mtime": 1791730156.8839662,
     "ast_hash": "abbf74540eba31e28ef55ca5e27edb7e",
     "semantic_hash": ""
   },
   "docs/features/comunicacao/README.md": {
-    "mtime": 1791669661.1630254,
+    "mtime": 1791730156.8871408,
     "ast_hash": "fdbb1b9f0005336b66421e82a07ecf72",
     "semantic_hash": ""
   },
   "docs/features/contratos/README.md": {
-    "mtime": 1779108830.313,
+    "mtime": 1791730156.888562,
     "ast_hash": "a57dd4e5b51dd243fee63700255f6c6b",
     "semantic_hash": ""
   },
   "docs/features/e2e/README.md": {
-    "mtime": 1779108830.3184342,
+    "mtime": 1791730156.892617,
     "ast_hash": "81613342449bc1bebb8453403c5ea4d1",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-01-captacao-a-locacao.md": {
-    "mtime": 1791669661.1642377,
+    "mtime": 1791730156.8927865,
     "ast_hash": "4bc5aaace1cf59e3489b34b8e9ecd7cf",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-02-compra-venda.md": {
-    "mtime": 1791669661.1644816,
+    "mtime": 1791730156.8930235,
     "ast_hash": "c84b750b8ebc669e1448ee86b4732a3d",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-03-roleta.md": {
-    "mtime": 1791669661.164696,
+    "mtime": 1791730156.8932297,
     "ast_hash": "43a2ed936311be9a21579c03a1303e55",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-04-vistoria-encerramento.md": {
-    "mtime": 1791669661.164938,
+    "mtime": 1791730156.8934622,
     "ast_hash": "fe7d5246cce9b0fb4ea0b2ccc2e6ec88",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-05-inadimplencia.md": {
-    "mtime": 1791669661.165194,
+    "mtime": 1791730156.8936045,
     "ast_hash": "de80c33bfd98403fbd46735e79f931d2",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-06-cross-canal.md": {
-    "mtime": 1791669661.1654823,
+    "mtime": 1791730156.8937287,
     "ast_hash": "2ea46d2fe43e20c7eee2fce514b11f42",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-07-portal-cliente.md": {
-    "mtime": 1791669661.165694,
+    "mtime": 1791730156.8938673,
     "ast_hash": "dc3e2eab828a0cb7160746aeb595d6ea",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-08-portal-proprietario.md": {
-    "mtime": 1791669661.1664114,
+    "mtime": 1791730156.8941455,
     "ast_hash": "0a9a03adc6dd149750ed3e16118c99e7",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-09-multi-tenant.md": {
-    "mtime": 1791669661.166806,
+    "mtime": 1791730156.8944166,
     "ast_hash": "1adac08bd1fdf5d6f46796d84e473e5a",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-10-auditoria-lgpd.md": {
-    "mtime": 1791669661.1679714,
+    "mtime": 1791730156.8945806,
     "ast_hash": "1710f9cbcbdfffebfae265c15d99613d",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-SUMMARY.md": {
-    "mtime": 1791669661.1687183,
+    "mtime": 1791730156.894776,
     "ast_hash": "0f24ad6a703a4eba00461057027ec348",
     "semantic_hash": ""
   },
   "docs/features/esteira/README.md": {
-    "mtime": 1791669661.1690185,
+    "mtime": 1791730156.895086,
     "ast_hash": "be30478a407d8f21d82530cb7741b429",
     "semantic_hash": ""
   },
   "docs/features/financeiro/README.md": {
-    "mtime": 1791669665.2154288,
+    "mtime": 1791730156.8961256,
     "ast_hash": "4c5bd6693c9ffc44d0b021d99e93f19c",
     "semantic_hash": ""
   },
   "docs/features/imoveis/README.md": {
-    "mtime": 1791669661.1698124,
+    "mtime": 1791730156.8989084,
     "ast_hash": "b1f7eca351cc7d5add537afac8312dc1",
     "semantic_hash": ""
   },
   "docs/features/locacao/README.md": {
-    "mtime": 1791669661.1709003,
+    "mtime": 1791730156.9006262,
     "ast_hash": "44d1835b05ed34b40cedea5b729423ae",
     "semantic_hash": ""
   },
   "docs/features/operacoes/README.md": {
-    "mtime": 1779108830.3268588,
+    "mtime": 1791730156.9027267,
     "ast_hash": "b2ddc512f17390d55d98ebc200c221fa",
     "semantic_hash": ""
   },
   "docs/features/portal/README.md": {
-    "mtime": 1791669661.1713727,
+    "mtime": 1791730156.9037395,
     "ast_hash": "e2582e5dabda79f27e9ef6e667bb8a86",
     "semantic_hash": ""
   },
@@ -15975,7 +15975,7 @@
     "semantic_hash": ""
   },
   "docs/features/comunicacao/system-notifications.md": {
-    "mtime": 1791669661.1635296,
+    "mtime": 1791730156.8883703,
     "ast_hash": "a610de335ad95f75992b26ab56663c75",
     "semantic_hash": ""
   },
@@ -16220,7 +16220,7 @@
     "semantic_hash": ""
   },
   "docs/features/comunicacao/notificacoes-email-beta.md": {
-    "mtime": 1791669661.1634066,
+    "mtime": 1791730156.8877962,
     "ast_hash": "40bd169519478c39a5b6c2de132b8c21",
     "semantic_hash": ""
   },
@@ -16630,7 +16630,7 @@
     "semantic_hash": ""
   },
   "docs/operations/runbooks/supabase-auth-hardening.md": {
-    "mtime": 1791724505.569234,
+    "mtime": 1791724572.8958936,
     "ast_hash": "99a64929250a66e7499babbb4421c312",
     "semantic_hash": ""
   },
@@ -17005,7 +17005,7 @@
     "semantic_hash": ""
   },
   "docs/features/admin/subscription-abacate-beta.md": {
-    "mtime": 1791669661.1622825,
+    "mtime": 1791730156.8836017,
     "ast_hash": "5d555a137385e267603ff3b21f859b88",
     "semantic_hash": ""
   },
@@ -17245,7 +17245,7 @@
     "semantic_hash": ""
   },
   "docs/features/financeiro/tributos-retencoes.md": {
-    "mtime": 1791669661.1695368,
+    "mtime": 1791730156.8984327,
     "ast_hash": "ecafb40bcb1258d8fb7b0e65d8ff3b53",
     "semantic_hash": ""
   },
@@ -17395,8 +17395,8 @@
     "semantic_hash": ""
   },
   "gateway/internal/middleware/plan_access.go": {
-    "mtime": 1791669661.2081516,
-    "ast_hash": "335a13f0cea39aa586ef086591e37d26",
+    "mtime": 1791842945.061209,
+    "ast_hash": "68846ab53fb5a2b1d25021900ccbca66",
     "semantic_hash": ""
   },
   "toka/src/shared/components/RequirePlanFeature.tsx": {
@@ -17410,8 +17410,8 @@
     "semantic_hash": ""
   },
   "gateway/internal/middleware/plan_access_test.go": {
-    "mtime": 1791669661.2084055,
-    "ast_hash": "dccfec5f503f746570475d961365dbc7",
+    "mtime": 1791842916.8632567,
+    "ast_hash": "bf9b6e508919ebc7368e2103f0384d34",
     "semantic_hash": ""
   },
   "toca-financial/internal/services/platform_subscription_access_test.go": {
@@ -17460,7 +17460,7 @@
     "semantic_hash": ""
   },
   "docs/features/admin/planos-e-assinaturas.md": {
-    "mtime": 1791669661.1621704,
+    "mtime": 1791730156.8824954,
     "ast_hash": "c144d848e5b4638b5133ef13d0387c7a",
     "semantic_hash": ""
   },
@@ -17760,7 +17760,7 @@
     "semantic_hash": ""
   },
   "docs/features/financeiro/inadimplencia-diagnostico-e-plano.md": {
-    "mtime": 1791677392.6068656,
+    "mtime": 1791730156.8973038,
     "ast_hash": "a7961edcc8bf872dfd98210fc094b8b7",
     "semantic_hash": ""
   },
@@ -17975,23 +17975,28 @@
     "semantic_hash": ""
   },
   "scripts/check-function-search-path/go.mod": {
-    "mtime": 1791723532.7079995,
+    "mtime": 1791724572.935746,
     "ast_hash": "3af61c420c792b8c655cacf59de4d0f7",
     "semantic_hash": ""
   },
   "scripts/check-function-search-path/main.go": {
-    "mtime": 1791723580.9055154,
+    "mtime": 1791724572.9358945,
     "ast_hash": "449213c00228c2fea7c00f9690ef04ba",
     "semantic_hash": ""
   },
   "scripts/check-function-search-path/main_test.go": {
-    "mtime": 1791723585.522649,
+    "mtime": 1791724572.9371824,
     "ast_hash": "2157581513d78dd6e27069164a1130f7",
     "semantic_hash": ""
   },
   "supabase/migrations/20261011120000_fix_function_search_path.sql": {
-    "mtime": 1791723489.8285766,
+    "mtime": 1791724572.9373572,
     "ast_hash": "fbd59fc7b2c2259340c5f61caf4eca70",
+    "semantic_hash": ""
+  },
+  "docs/DISCURSO-COMERCIAL.md": {
+    "mtime": 1791730325.8452382,
+    "ast_hash": "f9567ed7fceb5baf3f3f82ed35bd08b4",
     "semantic_hash": ""
   }
 }
