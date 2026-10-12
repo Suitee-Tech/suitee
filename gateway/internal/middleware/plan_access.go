@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/oginoino/toca/pkg/logger"
 )
 
 const planAccessContextKey = "platformSubscriptionAccess"
@@ -39,6 +41,50 @@ var planAccessClient = &http.Client{Timeout: 4 * time.Second}
 // do plano usa o token do cliente e o endpoint de assinatura é da equipe.
 var errPlanAccessNotApplicable = errors.New("plan access does not apply to this caller")
 
+// errPlanAccessUnavailable marca falha de INFRAESTRUTURA ao consultar o
+// serviço de assinatura: timeout, conexão recusada, resposta não-2xx ou
+// envelope inutilizável. É diferente de uma decisão de plano (402 sem
+// assinatura, 403 sem o recurso) — nesse caso o envelope chegou e a resposta é
+// definitiva.
+//
+// MOTIVAÇÃO (incidente dos relatórios financeiros, out/2026): os relatórios
+// devolviam 503 em beta e produção. A consulta de plano é uma chamada HTTP
+// interna; qualquer resposta que não fosse 2xx virava "não foi possível
+// confirmar" e derrubava a tela. Uma tela de LEITURA ficava refém do serviço de
+// billing. Ver requirePlanOrFallbackOnRead.
+var errPlanAccessUnavailable = errors.New("plan access unavailable")
+
+// requirePlanOrFallbackOnRead decide o que fazer quando a consulta de plano
+// falha por infraestrutura.
+//
+// Leitura (GET/HEAD) segue para o serviço de destino, que revalida a permissão
+// do recurso: um relatório é leitura e não deve ser bloqueado por indisponi-
+// bilidade do serviço de assinatura. Requisição que grava continua fechada —
+// liberar escrita sem confirmação de plano seria burlar o bloqueio de
+// assinatura, que é a razão de o gate existir.
+//
+// A permissão continua sendo exigida nos dois casos: a permissão é do serviço
+// de destino (toca-financial exige reports:read/finance:read para os
+// relatórios), e é isso que impede que esta liberação vire acesso indevido. Por
+// isso o bypass emite log de aviso com o motivo — a liberação é observável.
+func requirePlanOrFallbackOnRead(c *gin.Context, feature, reason string, err error) {
+	if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
+		logger.Warn("plan access check unavailable; allowing read to destination permission check",
+			"event", "gateway.plan_access.degraded_read",
+			"feature", feature,
+			"reason", reason,
+			"error", err.Error(),
+			"path", c.Request.URL.Path,
+			"method", c.Request.Method,
+			"tenant_id", c.GetHeader("X-Tenant-Id"),
+			"request_id", c.GetHeader("X-Request-ID"),
+		)
+		c.Next()
+		return
+	}
+	writePlanAccessError(c, http.StatusServiceUnavailable)
+}
+
 // RequireActiveSubscription enforces a write lock after the paid period or
 // first-access trial ends, while preserving reads so the tenant can retrieve
 // existing data and choose a plan. Plan-management and session routes stay open.
@@ -60,6 +106,12 @@ func RequireActiveSubscription(financialServiceURL string, enabled bool) gin.Han
 			// Não é a equipe da imobiliária (portal do cliente): o bloqueio de
 			// gravação por assinatura não se aplica.
 			c.Next()
+			return
+		}
+		if errors.Is(err, errPlanAccessUnavailable) {
+			// Falha de infraestrutura: leitura segue para a permissão do
+			// destino, escrita continua bloqueada.
+			requirePlanOrFallbackOnRead(c, "subscription", "plan_access_unavailable", err)
 			return
 		}
 		if err != nil || access == nil {
@@ -96,6 +148,15 @@ func RequirePlanFeature(financialServiceURL, feature string, enabled, mutatingOn
 			return
 		}
 		if err != nil || access == nil {
+			if errors.Is(err, errPlanAccessUnavailable) {
+				// Este é o caso do incidente dos relatórios: o serviço de
+				// assinatura respondeu algo que não dá para confirmar (ex.: 500)
+				// e uma tela de leitura devolvia 503. Leitura segue; escrita
+				// continua fechada; a permissão do recurso é revalidada no
+				// destino.
+				requirePlanOrFallbackOnRead(c, feature, "plan_access_unavailable", err)
+				return
+			}
 			writePlanAccessError(c, status)
 			return
 		}
@@ -134,7 +195,7 @@ func resolvePlanAccess(c *gin.Context, financialServiceURL string) (*planAccessE
 	}
 	request, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, strings.TrimRight(financialServiceURL, "/")+"/api/v1/platform-subscription/access", nil)
 	if err != nil {
-		return nil, http.StatusServiceUnavailable, err
+		return nil, http.StatusServiceUnavailable, fmt.Errorf("%w: %v", errPlanAccessUnavailable, err)
 	}
 	request.Header.Set("Authorization", c.GetHeader("Authorization"))
 	for _, header := range []string{"X-Tenant-Id", "X-Auth-Version", "X-Request-ID", "Cookie"} {
@@ -144,7 +205,7 @@ func resolvePlanAccess(c *gin.Context, financialServiceURL string) (*planAccessE
 	}
 	response, err := planAccessClient.Do(request)
 	if err != nil {
-		return nil, http.StatusServiceUnavailable, err
+		return nil, http.StatusServiceUnavailable, fmt.Errorf("%w: %v", errPlanAccessUnavailable, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
@@ -158,15 +219,17 @@ func resolvePlanAccess(c *gin.Context, financialServiceURL string) (*planAccessE
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		// Um erro do serviço de assinatura não pode virar decisão de acesso:
 		// sem envelope confiável a resposta é "não foi possível confirmar".
-		return nil, http.StatusServiceUnavailable, fmt.Errorf("plan access responded %d", response.StatusCode)
+		// A mensagem carrega o status real do upstream — antes ele só existia
+		// no log, e diagnosticar o 503 exigia entrar no host.
+		return nil, http.StatusServiceUnavailable, fmt.Errorf("%w: plan access responded %d", errPlanAccessUnavailable, response.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 512<<10))
 	if err != nil {
-		return nil, http.StatusServiceUnavailable, err
+		return nil, http.StatusServiceUnavailable, fmt.Errorf("%w: %v", errPlanAccessUnavailable, err)
 	}
 	var envelope planAccessEnvelope
 	if json.Unmarshal(body, &envelope) != nil || !envelope.Success {
-		return nil, http.StatusServiceUnavailable, errors.New("plan access returned an unusable envelope")
+		return nil, http.StatusServiceUnavailable, fmt.Errorf("%w: plan access returned an unusable envelope", errPlanAccessUnavailable)
 	}
 	c.Set(planAccessContextKey, &envelope)
 	return &envelope, http.StatusOK, nil
