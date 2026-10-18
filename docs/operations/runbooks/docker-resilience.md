@@ -22,7 +22,8 @@ olhando o painel:
 
 O guard não reinicia a VPS: se a máquina estiver desligada ou suspensa no
 provedor, é preciso ligar no hPanel. Para detectar esse caso, use monitoramento
-externo (UptimeRobot/Better Stack) em `app` e `api/health`.
+externo (UptimeRobot/Better Stack) em `app` e `api/health` — veja
+[monitoramento externo](../monitoring-external.md).
 
 ## Instalação
 
