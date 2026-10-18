@@ -273,7 +273,8 @@ cd /root/toca
 export COMPOSE_PROJECT_NAME=suitee-prod
 export COMPOSE_FILE=.deploy/prod/docker-compose.prod.yml
 export DEPLOY_STATE_DIR=.deploy/prod/state
-export IMAGE_TAG="$(tr -d '\r\n' < "$DEPLOY_STATE_DIR/current-sha")"
+# a tag da release inclui o sufixo do ambiente: <sha>-prod (beta usa <sha>-beta)
+export IMAGE_TAG="$(tr -d '\r\n' < "$DEPLOY_STATE_DIR/current-sha")-prod"
 
 # Status dos containers
 docker compose --env-file .env.prod --project-directory "$PWD" -f "$COMPOSE_FILE" ps
@@ -289,3 +290,29 @@ bash scripts/deployment/release.sh status
 ```
 
 O último comando usa `DEPLOY_STATE_DIR` exportado acima. Para rollback, siga o [runbook](../operations/runbooks/deploy-rollback.md) em vez de executar `down`/`up` manualmente.
+
+---
+
+## 9. Resiliência do Docker (docker-guard)
+
+O serviço `docker` habilitado no boot não garante, sozinho, que o daemon suba
+após um shutdown/restart, e um daemon reiniciado não necessariamente recoloca os
+containers no ar. Para cobrir esse cenário, cada host roda o `docker-guard`:
+
+- verifica `docker info` e recupera o daemon (start/restart) quando necessário;
+- se o container sentinela `toca-gateway` não está rodando, sobe o compose da
+  release promovida com `IMAGE_TAG=<current-sha>-<prod|beta>`;
+- executa no boot via `/etc/local.d/10-docker-guard.start` e a cada minuto via
+  `crond`;
+- não interfere em deploy em andamento (`deploy.lock`/`pipeline.lock`).
+
+Instalação (idempotente) em cada VPS:
+
+```bash
+scp scripts/deployment/docker-guard.sh scripts/deployment/install-docker-guard.sh root@<host>:/tmp/
+ssh root@<host> 'sh /tmp/install-docker-guard.sh /tmp/docker-guard.sh prod'    # produção
+ssh root@<host> 'sh /tmp/install-docker-guard.sh /tmp/docker-guard.sh beta'    # beta
+```
+
+O diagnóstico, os testes de recuperação e as limitações estão no
+[runbook de resiliência do Docker](../operations/runbooks/docker-resilience.md).
