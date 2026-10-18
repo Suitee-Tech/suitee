@@ -1,42 +1,120 @@
 #!/bin/sh
-# Mantém o daemon Docker ativo em VPS Alpine/Hostinger.
+# Guardião do Docker para VPS Alpine/Hostinger.
+#
+# Cobre dois cenários:
+#   1. daemon parado/travado  -> start/restart e espera a API voltar;
+#   2. containers ausentes    -> sobe o compose da release atual.
 #
 # Uso:
-#   docker-guard.sh          -> verificação normal (cron a cada minuto)
-#   docker-guard.sh --boot   -> chamado pelo /etc/local.d no boot
+#   docker-guard.sh          -> cron (a cada minuto)
+#   docker-guard.sh --boot   -> /etc/local.d no boot
 #
-# Ele só age quando a API do Docker não responde. Se o serviço estiver
-# "started" mas o daemon estiver travado, faz restart; se estiver parado,
-# faz start. Depois espera até 60s pela API voltar.
+# Configuração em /etc/docker-guard.conf (gerada pelo install-docker-guard.sh):
+#   GUARD_PROJECT, GUARD_DIR, GUARD_COMPOSE, GUARD_ENV,
+#   GUARD_STATE, GUARD_TAG_SUFFIX, GUARD_SENTINEL
 set -u
 
 LOG="${DOCKER_GUARD_LOG:-/var/log/docker-guard.log}"
+CONF="${DOCKER_GUARD_CONF:-/etc/docker-guard.conf}"
+[ -f "$CONF" ] && . "$CONF"
+
+GUARD_PROJECT="${GUARD_PROJECT:-}"
+GUARD_DIR="${GUARD_DIR:-/root/toca}"
+GUARD_COMPOSE="${GUARD_COMPOSE:-$GUARD_DIR/.deploy/prod/docker-compose.prod.yml}"
+GUARD_ENV="${GUARD_ENV:-$GUARD_DIR/.env.prod}"
+GUARD_STATE="${GUARD_STATE:-$GUARD_DIR/.deploy/prod/state}"
+GUARD_TAG_SUFFIX="${GUARD_TAG_SUFFIX:--prod}"
+GUARD_SENTINEL="${GUARD_SENTINEL:-toca-gateway}"
+
+# Evita execuções concorrentes (cron + boot).
+LOCK="/run/docker-guard.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+    exit 0
+fi
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
 
 log() {
     printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$*" >>"$LOG"
 }
 
-if docker info >/dev/null 2>&1; then
-    exit 0
-fi
+wait_docker() {
+    i=0
+    while [ "$i" -lt 12 ]; do
+        i=$((i + 1))
+        sleep 5
+        if docker info >/dev/null 2>&1; then
+            return 0
+        fi
+    done
+    return 1
+}
 
-log "docker indisponível; tentando recuperar (modo=${1:-cron})"
-
-if rc-service docker status >/dev/null 2>&1; then
-    rc-service docker restart >>"$LOG" 2>&1
-else
-    rc-service docker start >>"$LOG" 2>&1
-fi
-
-i=0
-while [ "$i" -lt 12 ]; do
-    i=$((i + 1))
-    sleep 5
+ensure_daemon() {
     if docker info >/dev/null 2>&1; then
-        log "docker voltou após $((i * 5))s"
-        exit 0
+        return 0
     fi
-done
 
-log "ERRO: docker não respondeu após 60s"
-exit 1
+    log "docker indisponível; tentando recuperar (modo=${1:-cron})"
+    if rc-service docker status >/dev/null 2>&1; then
+        rc-service docker restart >>"$LOG" 2>&1
+    else
+        rc-service docker start >>"$LOG" 2>&1
+    fi
+
+    if wait_docker; then
+        log "daemon voltou"
+        return 0
+    fi
+    log "ERRO: daemon não respondeu após 60s"
+    return 1
+}
+
+container_running() {
+    docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$GUARD_SENTINEL"
+}
+
+ensure_containers() {
+    if container_running; then
+        return 0
+    fi
+
+    log "containers ausentes ($GUARD_SENTINEL); subindo compose"
+
+    tag="$(tr -d '\r\n' <"$GUARD_STATE/current-sha" 2>/dev/null || true)"
+    if [ -z "$tag" ]; then
+        log "ERRO: current-sha ausente em $GUARD_STATE"
+        return 1
+    fi
+    tag="${tag}${GUARD_TAG_SUFFIX}"
+
+    if [ ! -f "$GUARD_COMPOSE" ] || [ ! -f "$GUARD_ENV" ]; then
+        log "ERRO: compose/env ausente ($GUARD_COMPOSE / $GUARD_ENV)"
+        return 1
+    fi
+
+    (
+        cd "$GUARD_DIR" || exit 1
+        if [ -n "$GUARD_PROJECT" ]; then
+            export COMPOSE_PROJECT_NAME="$GUARD_PROJECT"
+        fi
+        export IMAGE_TAG="$tag"
+        docker compose --env-file "$GUARD_ENV" --project-directory "$GUARD_DIR" \
+            -f "$GUARD_COMPOSE" up -d --no-build
+    ) >>"$LOG" 2>&1
+
+    i=0
+    while [ "$i" -lt 30 ]; do
+        i=$((i + 1))
+        sleep 2
+        if container_running; then
+            log "containers de volta"
+            return 0
+        fi
+    done
+
+    log "ERRO: $GUARD_SENTINEL não subiu após 60s"
+    return 1
+}
+
+ensure_daemon "${1:-cron}" || exit 1
+ensure_containers || exit 1
