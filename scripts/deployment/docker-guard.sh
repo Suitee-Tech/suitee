@@ -25,6 +25,7 @@ GUARD_ENV="${GUARD_ENV:-$GUARD_DIR/.env.prod}"
 GUARD_STATE="${GUARD_STATE:-$GUARD_DIR/.deploy/prod/state}"
 GUARD_TAG_SUFFIX="${GUARD_TAG_SUFFIX:--prod}"
 GUARD_SENTINEL="${GUARD_SENTINEL:-toca-gateway}"
+GUARD_LOCK_PREFIX="${GUARD_LOCK_PREFIX:-$GUARD_DIR/.deploy/prod}"
 
 # Evita execuções concorrentes (cron + boot).
 LOCK="/run/docker-guard.lock"
@@ -35,6 +36,26 @@ trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
 
 log() {
     printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$*" >>"$LOG"
+}
+
+# Um deploy em andamento recria containers de propósito; o guardião não deve
+# competir com ele. deploy.lock/owner traz "pid="; pipeline.lock vale enquanto
+# for recente (o owner não tem PID).
+deploy_in_progress() {
+    for lock in "$GUARD_LOCK_PREFIX/deploy.lock" "$GUARD_LOCK_PREFIX/pipeline.lock"; do
+        [ -d "$lock" ] || continue
+        owner="$lock/owner"
+        if [ -f "$owner" ]; then
+            pid="$(sed -n 's/^pid=//p' "$owner" 2>/dev/null | head -1)"
+            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+                return 0
+            fi
+        fi
+        if [ -n "$(find "$lock" -maxdepth 0 -mmin -10 2>/dev/null)" ]; then
+            return 0
+        fi
+    done
+    return 1
 }
 
 wait_docker() {
@@ -115,6 +136,11 @@ ensure_containers() {
     log "ERRO: $GUARD_SENTINEL não subiu após 60s"
     return 1
 }
+
+if deploy_in_progress; then
+    log "deploy em andamento; guardião não interfere"
+    exit 0
+fi
 
 ensure_daemon "${1:-cron}" || exit 1
 ensure_containers || exit 1
