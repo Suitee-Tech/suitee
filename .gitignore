@@ -231,3 +231,6 @@ deepseek-harness/
 
 # Artefatos intermediários do PDF do guia (HTML e prévias PNG).
 docs/.build/
+
+# Artefatos de campanha
+/campanha-suitee

@@ -1,0 +1,35 @@
+name: uptime-check
+
+on:
+  schedule:
+    # GitHub Actions agenda no branch default (main). Atrasos de alguns
+    # minutos são esperados; para alerta com SLA curto, use UptimeRobot.
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime-check
+  cancel-in-progress: false
+
+jobs:
+  production:
+    name: Endpoints de produção
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checar app e api/health
+        run: bash scripts/operations/check-public-endpoints.sh
+
+  beta:
+    name: Endpoints de beta (informativo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checar app-beta e api-beta/health
+        run: bash scripts/operations/check-public-endpoints.sh --beta
