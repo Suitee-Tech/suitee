@@ -46,8 +46,9 @@ import type { Contract } from "../../../../shared/contracts/types";
 import type { ChecklistRequestedFieldDTO, ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO, PartyDTO } from "../../../../shared/services/deal.service";
 import { dealService } from "../../../../shared/services/deal.service";
 import { PARTY_ROLE_LABELS } from "../../../../shared/deals/partyLabels";
-import { documentService, type DocumentDTO, type ExtractedDocumentDTO } from "../../../../shared/services/document.service";
+import { documentService, type DocumentDTO } from "../../../../shared/services/document.service";
 import { ReviewExtractedDataDialog } from "../../../../shared/components/ReviewExtractedDataDialog";
+import { summarizeExtraction } from "../../../../shared/components/review/review-utils";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../shared/lib/documents";
 import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../../../shared/services/api";
@@ -112,7 +113,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
 
   // OCR + IA: documentos do negócio já extraídos, para o operador revisar/validar.
   const { fetchDealById } = useDealsContext();
-  const [review, setReview] = useState<{ party: PartyDTO; extraction: ExtractedDocumentDTO; documentId: string } | null>(null);
+  const [review, setReview] = useState<{ party: PartyDTO; document: DocumentDTO } | null>(null);
   const extractionDocsQuery = useQuery({
     queryKey: ["deal-extraction-docs", dealId],
     queryFn: () => documentService.getByEntity(dealId, "deal"),
@@ -698,41 +699,56 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             onBatch={() => openBatchRequest()}
           />
 
-                      {/* Dados identificados pela IA — revisão/validação pelo operador */}
+            {/* Revisões pendentes — OCR + IA */}
             {extractionDocs.length > 0 && (
-              <div className="rounded-2xl border border-primary-200 bg-primary-50/40 p-4 space-y-3">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-primary-600" />
-                  <h4 className="text-sm font-bold text-foreground">Dados identificados pela IA</h4>
+              <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-start gap-2">
+                    <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <div className="min-w-0">
+                      <h4 className="text-sm font-bold text-foreground">Revisões pendentes</h4>
+                      <p className="text-caption text-muted-foreground">
+                        Documentos processados por OCR + IA. Revise os campos antes de aplicar.
+                      </p>
+                    </div>
+                  </div>
+                  <Badge variant="info" className="shrink-0">
+                    {extractionDocs.length}
+                  </Badge>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Documentos processados por OCR + IA. Revise e valide os dados antes de seguir.
-                </p>
-                <div className="space-y-2">
+                <div className="mt-3 space-y-2">
                   {extractionDocs.map((doc) => {
                     const target = resolveExtractionParty(doc);
+                    const summary = summarizeExtraction(doc.extraction, target ?? null);
                     const conf = Math.round((doc.extraction?.overall_confidence ?? 0) * 100);
                     return (
-                      <div key={doc.id} className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2">
+                      <div
+                        key={doc.id}
+                        className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                      >
                         <div className="min-w-0">
-                          <p className="text-sm font-medium text-foreground truncate">{doc.name}</p>
-                          <p className="text-xs text-muted-foreground truncate">
-                            {target ? `Parte: ${partyNameById[target.id] ?? target.id}` : "Parte não identificada"} · confiança média {conf}%
+                          <p className="truncate text-sm font-semibold text-foreground">{doc.name}</p>
+                          <p className="text-caption text-muted-foreground">
+                            {target
+                              ? `Parte: ${partyNameById[target.id] ?? target.id}`
+                              : "Parte não identificada"}{" "}
+                            · {summary.total} campos · {summary.divergences} divergências · {summary.low} baixa
+                            confiança · {conf}%
                           </p>
                         </div>
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={!target}
+                          disabled={!target || !doc.extraction}
                           onClick={() => {
                             if (target && doc.extraction) {
-                              setReview({ party: target, extraction: doc.extraction, documentId: doc.id });
+                              setReview({ party: target, document: doc });
                             }
                           }}
                           className="shrink-0 gap-1.5"
                         >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          Revisar dados extraídos
+                          <Sparkles className="h-3.5 w-3.5" />
+                          Revisar
                         </Button>
                       </div>
                     );
@@ -749,8 +765,8 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 }}
                 dealId={dealId}
                 party={review.party}
-                extraction={review.extraction}
-                documentId={review.documentId}
+                document={review.document}
+                extraction={review.document.extraction}
                 onApplied={async () => {
                   toast.success("Dados aplicados à parte.");
                   await extractionDocsQuery.refetch();
@@ -764,8 +780,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             )}
 
 
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h3 className="text-title font-bold text-foreground">Pendências por parte</h3>
               <p className="text-caption text-muted-foreground">
