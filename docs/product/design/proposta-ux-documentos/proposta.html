@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Proposta de UX — Aba Documentos | Suitee</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4; margin: 15mm 14mm 14mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  :root{
+    --ink:#1B1F1B; --muted:#5F675E; --faint:#8C938A; --line:#E3E1D7;
+    --cream:#F8F7F2; --soft:#F3F1E9; --green:#1C905B; --green-dark:#14724A; --green-soft:#E8F4EC;
+    --amber:#A96E16; --amber-soft:#FFF6E4; --red:#B93B35; --red-soft:#FDECEA; --blue:#2F6FEB; --blue-soft:#EAF1FE;
+  }
+  html,body{margin:0;padding:0}
+  body{font-family:Inter,"Helvetica Neue",Arial,sans-serif;color:var(--ink);font-size:9.4pt;line-height:1.55;background:#fff}
+  h1,h2,h3,h4{margin:0;letter-spacing:-.02em}
+  h1{font-size:30pt;line-height:1.05;font-weight:800}
+  h2{font-size:18pt;line-height:1.15;font-weight:800;margin:0 0 3mm}
+  h3{font-size:11.5pt;line-height:1.25;font-weight:700;margin:6mm 0 2mm}
+  h4{font-size:10pt;font-weight:700;margin:4mm 0 1.5mm}
+  p{margin:0 0 2.6mm}
+  ul,ol{margin:0 0 2.8mm 5mm;padding:0}
+  li{margin:0 0 1.2mm}
+  b,strong{font-weight:700}
+  a{color:var(--green-dark);text-decoration:none}
+  .page-break{break-before:page}
+  .section-head{break-after:avoid}
+  h3,h4{break-after:avoid}
+  tr{break-inside:avoid}
+  .callout,.kpis,.before-after,.fig{break-inside:avoid}
+  .avoid{break-inside:avoid}
+  .cover{min-height:262mm;background:var(--cream);border-radius:6mm;padding:20mm 18mm;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between}
+  .cover:before{content:"";position:absolute;left:0;top:0;bottom:0;width:5mm;background:linear-gradient(180deg,var(--green),#65B98E)}
+  .cover .brand{display:flex;align-items:center;gap:3mm;font-weight:800;font-size:11pt;letter-spacing:-.02em}
+  .cover .brand .mark{width:9mm;height:9mm;border-radius:2.5mm;background:var(--green);display:flex;align-items:center;justify-content:center;color:#fff;font-size:13pt}
+  .cover .kicker{font-size:9pt;font-weight:700;text-transform:uppercase;letter-spacing:.16em;color:var(--green-dark);margin-bottom:4mm}
+  .cover .sub{font-size:12pt;line-height:1.45;color:#3D443C;max-width:135mm;margin-top:5mm}
+  .cover .meta{display:flex;gap:8mm;flex-wrap:wrap;font-size:8.5pt;color:var(--faint);margin-top:8mm}
+  .cover .meta b{color:var(--ink);display:block;font-size:9pt}
+  .cover .stamp{position:absolute;right:18mm;bottom:18mm;font-size:8pt;color:var(--faint);text-align:right}
+  .cover .rule{height:1px;background:#D8D5C9;margin:10mm 0}
+  .toc{display:grid;grid-template-columns:1fr 1fr;gap:2mm 10mm;font-size:9pt;color:var(--muted)}
+  .toc div{display:flex;justify-content:space-between;border-bottom:1px dotted #D8D5C9;padding-bottom:1.5mm}
+  .toc b{color:var(--ink)}
+  .eyebrow{font-size:7.8pt;font-weight:700;text-transform:uppercase;letter-spacing:.13em;color:var(--green-dark);margin-bottom:2mm}
+  .lead{font-size:11pt;line-height:1.5;color:#2E342D}
+  .muted{color:var(--muted)}
+  .small{font-size:8.2pt}
+  .tiny{font-size:7.4pt;line-height:1.45}
+  .callout{background:var(--soft);border-left:3px solid var(--green);border-radius:0 3mm 3mm 0;padding:4mm 5mm;margin:4mm 0}
+  .callout.amber{background:var(--amber-soft);border-left-color:#D9A23A}
+  .callout.red{background:var(--red-soft);border-left-color:var(--red)}
+  .callout p:last-child{margin:0}
+  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin:4mm 0}
+  .kpi{background:var(--cream);border:1px solid var(--line);border-radius:3mm;padding:4mm}
+  .kpi .n{font-size:19pt;font-weight:800;letter-spacing:-.03em;line-height:1}
+  .kpi .l{font-size:8pt;color:var(--muted);margin-top:1.5mm;line-height:1.35}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:6mm}
+  .cols3{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm}
+  .fig{margin:3mm 0 4mm;break-inside:avoid}
+  .fig img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:3mm;box-shadow:0 2mm 6mm rgba(27,31,27,.08)}
+  .fig .caption{font-size:7.6pt;color:var(--faint);margin-top:1.8mm;line-height:1.4}
+  .fig.center{text-align:center}
+  .fig.center img{width:auto;max-width:100%;margin:0 auto}
+  .tag{display:inline-block;font-size:7pt;font-weight:700;padding:1px 2mm;border-radius:99px;background:var(--soft);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+  .tag.green{background:var(--green-soft);border-color:#CBE6D6;color:var(--green-dark)}
+  .tag.amber{background:var(--amber-soft);border-color:#F0DDB0;color:var(--amber)}
+  .tag.red{background:var(--red-soft);border-color:#F3CBC7;color:var(--red)}
+  .tag.blue{background:var(--blue-soft);border-color:#D3E1FB;color:var(--blue)}
+  table{width:100%;border-collapse:collapse;margin:3mm 0 4mm;font-size:8.1pt;line-height:1.4;break-inside:auto}
+  th{background:var(--green-soft);color:var(--green-dark);text-align:left;font-weight:700;padding:2.2mm 2.4mm;border-bottom:1px solid #CBE6D6;vertical-align:bottom}
+  td{padding:2.1mm 2.4mm;border-bottom:1px solid #ECE9DF;vertical-align:top}
+  tr:nth-child(even) td{background:#FCFBF7}
+  td b{font-weight:700}
+  .num{font-weight:800;color:var(--green-dark)}
+  .section-head{display:flex;align-items:flex-start;gap:4mm;margin-bottom:4mm}
+  .section-num{font-size:7.5pt;font-weight:800;color:#fff;background:var(--green);width:7mm;height:7mm;border-radius:2mm;display:flex;align-items:center;justify-content:center;flex:none;margin-top:.5mm}
+  .section-head .h{min-width:0}
+  .section-head .h .k{font-size:7.5pt;font-weight:700;text-transform:uppercase;letter-spacing:.13em;color:var(--green-dark);margin-bottom:1mm}
+  .section-head .h h2{margin:0}
+  .before-after{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin:4mm 0}
+  .ba{border:1px solid var(--line);border-radius:3mm;padding:4mm;background:#fff}
+  .ba h4{margin:0 0 2mm;font-size:9.5pt}
+  .ba .blk{border:1px solid var(--line);border-radius:2mm;padding:2.2mm 3mm;font-size:7.9pt;margin-bottom:1.6mm;background:#FCFBF7}
+  .ba .blk b{display:block;font-size:8.4pt}
+  .ba .blk span{color:var(--muted);font-size:7.4pt}
+  .ba .blk.green{background:var(--green-soft);border-color:#CBE6D6}
+  .ba .blk.amber{background:var(--amber-soft);border-color:#F0DDB0}
+  .ba .blk.red{background:var(--red-soft);border-color:#F3CBC7}
+  .ba .blk.blue{background:var(--blue-soft);border-color:#D3E1FB}
+  .legend{display:flex;gap:3mm;flex-wrap:wrap;margin:2mm 0 3mm}
+  .legend span{font-size:7.6pt;color:var(--muted);display:inline-flex;align-items:center;gap:1.2mm}
+  .legend i{width:2mm;height:2mm;border-radius:50%;display:inline-block}
+  .legend .ok{background:var(--green)} .legend .an{background:var(--blue)} .legend .pe{background:#D9A23A} .legend .re{background:var(--red)}
+  .quote{border-left:2px solid #D8D5C9;padding-left:4mm;color:var(--muted);font-style:italic;margin:3mm 0}
+  .twocol-list{columns:2;column-gap:8mm}
+  .twocol-list li{break-inside:avoid}
+  .footer-note{font-size:7.2pt;color:var(--faint);border-top:1px solid var(--line);padding-top:2.5mm;margin-top:6mm}
+
+  .backcover{break-before:page; min-height:252mm; border-radius:6mm; background:#143D2B; color:#fff; padding:20mm; display:flex; flex-direction:column; justify-content:space-between; position:relative; overflow:hidden}
+  .backcover:before{content:""; position:absolute; right:-35mm; top:-35mm; width:130mm; height:130mm; border-radius:50%; background:rgba(101,185,142,.14)}
+  .backcover:after{content:""; position:absolute; left:-25mm; bottom:-40mm; width:100mm; height:100mm; border-radius:50%; background:rgba(101,185,142,.08)}
+  .backcover .brand{color:#fff;position:relative;z-index:1}
+  .backcover .brand .mark{background:#fff;color:#143D2B}
+  .bc-top{display:flex;justify-content:space-between;gap:8mm;align-items:flex-start;position:relative;z-index:1}
+  .bc-kicker{font-size:8pt;font-weight:600;color:#A9D9BF;text-align:right;letter-spacing:.04em}
+  .bc-main{position:relative;z-index:1;max-width:160mm}
+  .bc-quote{font-size:25pt;line-height:1.12;font-weight:800;letter-spacing:-.025em;margin:0 0 8mm}
+  .bc-main p{font-size:11pt;line-height:1.55;color:#D7E8DE;max-width:135mm}
+  .bc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:5mm;margin-top:14mm}
+  .bc-grid div{border-top:1px solid rgba(255,255,255,.28);padding-top:3mm}
+  .bc-grid b{display:block;font-size:7.5pt;color:#A9D9BF;text-transform:uppercase;letter-spacing:.1em;margin-bottom:1.5mm}
+  .bc-grid span{font-size:8.6pt;line-height:1.4;color:#fff;display:block}
+  .bc-foot{font-size:7.6pt;line-height:1.5;color:#A9D9BF;border-top:1px solid rgba(255,255,255,.22);padding-top:3mm;position:relative;z-index:1}
+
+</style>
+</head>
+<body>
+
+<!-- CAPA -->
+<section class="cover">
+  <div>
+    <div class="brand"><span class="mark">S</span> suitee <span style="font-weight:500;color:var(--faint);font-size:8.5pt;margin-left:2mm">produto</span></div>
+    <div style="margin-top:28mm">
+      <div class="kicker">Proposta de UX · outubro de 2026</div>
+      <h1>Aba Documentos<br>da Esteira Digital</h1>
+      <div class="sub">Uma hierarquia que responde de relance <b>o que falta, para quem,</b> e qual é o <b>próximo passo</b> — sem remover nenhuma funcionalidade.</div>
+      <div class="rule"></div>
+      <div class="toc">
+        <div><b>1.</b> O problema <span>03</span></div>
+        <div><b>2.</b> Princípios <span>04</span></div>
+        <div><b>3.</b> Arquitetura da informação <span>05</span></div>
+        <div><b>4.</b> A nova aba <span>06</span></div>
+        <div><b>5.</b> Configuração sob demanda <span>08</span></div>
+        <div><b>6.</b> Solicitação de documentos <span>10</span></div>
+        <div><b>7.</b> Especificação de componentes <span>12</span></div>
+        <div><b>8.</b> Funcionalidades preservadas <span>13</span></div>
+        <div><b>9.</b> Estados e casos de borda <span>15</span></div>
+        <div><b>10.</b> Plano e métricas <span>16</span></div>
+        <div><b>11.</b> Decisões e próximos passos <span>17</span></div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="meta">
+      <div><b>Escopo</b>Aba “Documentos” do negócio</div>
+      <div><b>Base</b>Captura da esteira + código do frontend</div>
+      <div><b>Entregáveis</b>Proposta, protótipo navegável e mapa de funcionalidades</div>
+    </div>
+    <div class="stamp">Documento de proposta · v1<br>Uso interno</div>
+  </div>
+</section>
+
+<!-- RESUMO -->
+<section class="page-break">
+  <div class="section-head">
+    <div class="section-num">✦</div>
+    <div class="h"><div class="k">Resumo executivo</div><h2>O que muda, em uma página</h2></div>
+  </div>
+
+  <p class="lead">A aba Documentos hoje reúne quatro trabalhos diferentes no mesmo nível: <b>acompanhar o status</b>, <b>cobrar pendências</b>, <b>configurar pacotes</b> e <b>consultar documentos</b>. O operador precisa varrer a tela, abrir seções e reconstruir o estado mental antes de agir. A proposta separa esses trabalhos em camadas e deixa a operação no centro.</p>
+
+  <div class="kpis">
+    <div class="kpi"><div class="n">3</div><div class="l">camadas de leitura: <b>resumo → partes → documentos</b>, com configuração sob demanda.</div></div>
+    <div class="kpi"><div class="n">1</div><div class="l">fonte de escopo: a <b>parte</b>. O seletor duplicado e os três botões por parte saem do fluxo.</div></div>
+    <div class="kpi"><div class="n">0</div><div class="l">funcionalidades removidas. Todas as ações atuais têm um novo lugar, mapeado na seção 8.</div></div>
+  </div>
+
+  <h3>As três decisões estruturais</h3>
+  <table>
+    <tr><th style="width:30%">Decisão</th><th style="width:35%">Hoje</th><th>Na proposta</th></tr>
+    <tr><td><b>A parte é o eixo</b></td><td>Pacotes por parte, checklist por parte e um seletor de parte no header — três escopos competindo.</td><td>Uma lista de partes com progresso e CTA. Os filtros substituem o seletor; “Geral” é uma parte.</td></tr>
+    <tr><td><b>Configuração sob demanda</b></td><td>“Pacotes de documentos por parte” ocupa o centro da tela com select + Aplicar + Substituir + Limpar por parte.</td><td>Botão “Configurar pacotes” abre uma gaveta. Aplicar/Substituir/Limpar ficam no escopo, com confirmação.</td></tr>
+    <tr><td><b>Status vira ação</b></td><td>Banner 2/6 e “5 pendentes” são passivos; não dizem o que falta nem para quem.</td><td>Resumo com barra segmentada, chips filtráveis e CTA contextual: “Solicitar 4 documentos” ou “Ir para Assinatura”.</td></tr>
+  </table>
+
+  <div class="callout">
+    <p><b>O ganho esperado:</b> menos tempo para descobrir a próxima ação, menos cliques para solicitar, menos risco de “Limpar” acidental e um handoff mais claro entre operador, gestor e partes. O contrato assinado deixa de ser um card solto e passa a ser o <b>resultado visível</b> da esteira.</p>
+  </div>
+
+  <h3>O que não muda</h3>
+  <p class="small">Backend, endpoints, modelos de checklist, permissões, integração Clicksign, Portal do Cliente, dados e o fluxo de assinatura. A proposta é de <b>hierarquia e interação</b> na aba; a aba “Assinatura” continua sendo a casa do envelope e dos assinantes.</p>
+</section>
+
+<!-- 1 PROBLEMA -->
+<section class="page-break">
+  <div class="section-head">
+    <div class="section-num">1</div>
+    <div class="h"><div class="k">Diagnóstico</div><h2>O problema não é falta de recurso. É falta de hierarquia.</h2></div>
+  </div>
+
+  <div class="fig">
+    <img src="assets/captura-anotada.png" alt="Captura da aba Documentos com cinco pontos anotados">
+    <div class="caption"><b>Figura 1.</b> A aba como está hoje. Os números correspondem aos problemas abaixo. A captura foi mantida sem alterações de conteúdo; apenas marcações.</div>
+  </div>
+
+  <table>
+    <tr><th style="width:6%">#</th><th style="width:30%">O que está na tela</th><th>Por que confunde</th></tr>
+    <tr><td class="num">1</td><td>Badge “7” + ponto amarelo na aba</td><td>Não diz se 7 é total, pendências ou documentos. O ponto amarelo duplica a informação sem explicar a prioridade.</td></tr>
+    <tr><td class="num">2</td><td>“Documentação obrigatória em andamento” — 2/6, 7 no total, 5 pendentes</td><td>É um status passivo. Não diz <b>quais</b> são os 4 que faltam, <b>de quem</b>, nem qual é a próxima ação. As três contagens competem entre si.</td></tr>
+    <tr><td class="num">3</td><td>“Documentos assinados pelas partes”</td><td>Duplica a aba Assinatura e a biblioteca. O mesmo PDF aparece em até três lugares, com ações ligeiramente diferentes.</td></tr>
+    <tr><td class="num">4</td><td>“Documentos do negócio” colapsado</td><td>A biblioteca — onde o operador procura um arquivo — está escondida, enquanto a configuração de pacotes está aberta e ocupa o centro.</td></tr>
+    <tr><td class="num">5</td><td>“Pacotes de documentos por parte”</td><td>É configuração, não operação. Um select + três botões (Aplicar, Substituir, Limpar) por parte, com ações destrutivas sempre visíveis. O escopo “parte” aparece aqui e de novo no header do checklist.</td></tr>
+  </table>
+
+  <h3>Os quatro trabalhos misturados</h3>
+  <div class="cols">
+    <div>
+      <h4>Acompanhar</h4>
+      <p class="small">“Como está a documentação?” Hoje: banner + badges. Falta responder “o que falta e para quem”.</p>
+      <h4>Cobrar</h4>
+      <p class="small">“Quem precisa enviar o quê?” Hoje: ações escondidas no hover, “Solicitar Todos” sem escopo explícito, rejeição inline.</p>
+    </div>
+    <div>
+      <h4>Configurar</h4>
+      <p class="small">“Qual pacote aplicar nesta parte?” Hoje: a configuração ocupa o centro e usa três botões coloridos por parte.</p>
+      <h4>Consultar</h4>
+      <p class="small">“Onde está o contrato assinado?” Hoje: um card separado, uma lista colapsada e a aba Assinatura — três caminhos.</p>
+    </div>
+  </div>
+
+  <div class="callout amber">
+    <p><b>O custo invisível:</b> em negócios com 2–3 partes, o operador precisa cruzar mentalmente o banner, os pacotes e as seções de checklist para saber o que cobrar. É nesse cruzamento que nascem o “Solicitar Todos” no escopo errado, o “Limpar” acidental e o handoff incompleto.</p>
+  </div>
+
+  <h3>O que o código confirma</h3>
+  <p class="small">O componente <b>DocumentationTab</b> renderiza, na mesma coluna: banner de progresso, documentos assinados, documentos do negócio, pacotes por parte, checklist por parte, dados de IA e o diálogo de solicitação. O <b>SignedDocumentsSection</b> repete o PDF assinado; a aba <b>Assinatura</b> também o exibe. O <b>DealDocumentsSection</b> lista os mesmos documentos em outra seção. A duplicação não é visual apenas: são três pontos de manutenção e três oportunidades de divergência.</p>
+</section>
+
+<!-- 2 PRINCÍPIOS -->
+<section>
+  <div class="section-head">
+    <div class="section-num">2</div>
+    <div class="h"><div class="k">Princípios</div><h2>Uma pergunta por camada</h2></div>
+  </div>
+
+  <p class="lead">A nova aba é organizada pela pergunta que o operador faz — não pelo tipo de dado. Cada camada responde a uma pergunta e esconde a próxima até que ela seja necessária.</p>
+
+  <table>
+    <tr><th style="width:26%">Camada</th><th style="width:37%">Pergunta que responde</th><th>O que mostra</th></tr>
+    <tr><td><b>1. Resumo</b></td><td>“Como está e qual é o próximo passo?”</td><td>2/6 obrigatórios, barra segmentada, chips filtráveis, CTA contextual.</td></tr>
+    <tr><td><b>2. Partes</b></td><td>“O que falta, para quem?”</td><td>Geral + cada parte, com progresso, status e CTA “Solicitar N”.</td></tr>
+    <tr><td><b>3. Itens</b></td><td>“O que exatamente preciso fazer?”</td><td>Documentos com status, categoria, obrigatoriedade, IA, arquivo e ações.</td></tr>
+    <tr><td><b>4. Documentos</b></td><td>“Onde está o arquivo?”</td><td>Contrato assinado em destaque; biblioteca do negócio colapsada e pesquisável.</td></tr>
+    <tr><td><b>5. Configuração</b></td><td>“Como aplico um pacote?”</td><td>Gaveta por escopo: pacote atual, aplicar, substituir, limpar, adicionar.</td></tr>
+  </table>
+
+  <div class="cols">
+    <div>
+      <h3>Princípios de hierarquia</h3>
+      <ul class="small">
+        <li><b>Status é ação.</b> Cada chip filtra; cada contagem leva a algum lugar.</li>
+        <li><b>A parte é o eixo.</b> “Geral” é uma parte; não há seletor paralelo.</li>
+        <li><b>Configuração não interrompe operação.</b> Pacotes ficam na gaveta.</li>
+        <li><b>Progressive disclosure.</b> Resumo → partes → itens → detalhes.</li>
+        <li><b>Uma ação primária por contexto.</b> O resto vai para o menu “…” ou para a gaveta.</li>
+        <li><b>Destrutivo fora do fluxo.</b> “Limpar” e “Substituir” pedem confirmação com impacto.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Princípios de linguagem</h3>
+      <ul class="small">
+        <li><b>Um documento é um documento.</b> “Assinado” é um estado, não uma seção duplicada.</li>
+        <li><b>IA é atributo.</b> O chip “IA” e “Revisar dados da IA” ficam no item que tem extração.</li>
+        <li><b>Contagens com nome.</b> “5 pendências”, “1 em análise”, “2 aprovados” — nunca só “7”.</li>
+        <li><b>Próximo passo sempre visível.</b> CTA no resumo e barra fixa ao rolar.</li>
+        <li><b>O mesmo verbo em todo lugar.</b> Solicitar, Revisar, Aprovar, Rejeitar, Aplicar, Substituir, Limpar.</li>
+      </ul>
+      <div class="callout" style="margin-top:3mm">
+        <p class="small"><b>Teste de clareza:</b> se um operador novo não consegue dizer em 10 segundos “quantos obrigatórios faltam e de quem”, a hierarquia falhou.</p>
+      </div>
+    </div>
+  </div>
+
+  <h3>O que sai do centro e por quê</h3>
+  <table>
+    <tr><th style="width:28%">Hoje no centro</th><th style="width:32%">Por que sai</th><th>Para onde vai</th></tr>
+    <tr><td>Pacotes por parte</td><td>Configuração ocasional; ocupa o espaço da operação diária.</td><td>Gaveta “Configurar pacotes”, aberta por CTA ou pelo menu da parte.</td></tr>
+    <tr><td>Botões Aplicar / Substituir / Limpar por parte</td><td>Três cores e três pesos para a mesma decisão; “Limpar” é destrutivo e está sempre visível.</td><td>Select + “Aplicar” no escopo; “Substituir” e “Limpar” como links com confirmação.</td></tr>
+    <tr><td>Seletor de parte no header do checklist</td><td>Duplica o escopo dos pacotes e muda o comportamento de “Solicitar Todos”.</td><td>Filtros por status + lista de partes; o escopo é sempre explícito.</td></tr>
+    <tr><td>Card “Documentos assinados”</td><td>Repete a aba Assinatura e a biblioteca.</td><td>Card “Contrato assinado” como resultado + status “Assinado” na biblioteca.</td></tr>
+    <tr><td>Bloco “Dados identificados pela IA”</td><td>Fica solto no meio do checklist, sem vínculo com o documento.</td><td>Chip “IA” no item + ação “Revisar dados da IA”.</td></tr>
+  </table>
+</section>
+
+<!-- 3 ARQUITETURA -->
+<section>
+  <div class="section-head">
+    <div class="section-num">3</div>
+    <div class="h"><div class="k">Arquitetura da informação</div><h2>De sete blocos empilhados a cinco camadas</h2></div>
+  </div>
+
+  <p class="lead">A mudança não é “esconder coisas”. É dar a cada bloco o peso que ele merece no dia a dia. O que é operação fica visível; o que é configuração fica a um clique; o que é consulta fica pesquisável.</p>
+
+  <div class="before-after">
+    <div class="ba">
+      <h4>Hoje <span class="muted" style="font-weight:500;font-size:8pt">— 7 blocos, mesmo peso</span></h4>
+      <div class="blk amber"><b>Banner 2/6 · 7 · 5 pendentes</b><span>status passivo</span></div>
+      <div class="blk green"><b>Documentos assinados</b><span>duplica aba Assinatura</span></div>
+      <div class="blk"><b>Documentos do negócio</b><span>colapsado</span></div>
+      <div class="blk red"><b>Pacotes por parte</b><span>select + 3 botões por parte</span></div>
+      <div class="blk"><b>Checklist — header</b><span>seletor de parte + 3 ações</span></div>
+      <div class="blk"><b>Checklist por parte</b><span>Geral + partes</span></div>
+      <div class="blk blue"><b>Dados identificados pela IA</b><span>bloco solto</span></div>
+    </div>
+    <div class="ba">
+      <h4>Proposta <span class="muted" style="font-weight:500;font-size:8pt">— 5 camadas, uma pergunta cada</span></h4>
+      <div class="blk green"><b>1. Resumo + CTA</b><span>2/6, chips, próximo passo</span></div>
+      <div class="blk"><b>2. Pendências por parte</b><span>Geral, Lana, Diego; filtros e busca</span></div>
+      <div class="blk"><b>3. Itens</b><span>status, obrigatório, IA, arquivo, ações</span></div>
+      <div class="blk"><b>4. Resultado + biblioteca</b><span>contrato assinado; documentos do negócio</span></div>
+      <div class="blk blue"><b>5. Configuração (gaveta)</b><span>pacotes, picker, novo documento</span></div>
+      <div class="blk" style="border-style:dashed;background:#fff"><b>Barra fixa</b><span>resumo + CTA sempre visíveis</span></div>
+    </div>
+  </div>
+
+  <h3>As cinco camadas em detalhe</h3>
+  <table>
+    <tr><th style="width:20%">Camada</th><th style="width:46%">Conteúdo</th><th>Comportamento</th></tr>
+    <tr><td><b>1. Resumo</b></td><td>Título “2 de 6 obrigatórios”, barra segmentada (aprovado/em análise/pendente/rejeitado), chips com contagem, próximo passo em texto.</td><td>Chips filtram a lista; CTA principal muda com o estado: “Solicitar 4 documentos” → “Revisar 1 em análise” → “Ir para Assinatura”.</td></tr>
+    <tr><td><b>2. Partes</b></td><td>Geral + cada parte com avatar, papel, e-mail, progresso, status e CTA “Solicitar N”.</td><td>Acordeão; a parte aberta mostra os itens. O menu “…” da parte leva às ações de escopo (aplicar, substituir, limpar, adicionar).</td></tr>
+    <tr><td><b>3. Itens</b></td><td>Nome, status, categoria, obrigatório, parte, IA, modo formulário, arquivo, solicitado em, motivo da rejeição.</td><td>Ação primária contextual: Revisar/Aprovar (em análise), Solicitar (pendente), Solicitar novamente (rejeitado), Ver arquivo (aprovado). Secundárias no “…” .</td></tr>
+    <tr><td><b>4. Resultado + biblioteca</b></td><td>Contrato assinado em destaque; documentos do negócio em lista colapsável com categoria e status.</td><td>Assinado abre visualizar/baixar; biblioteca pesquisa e abre. O mesmo PDF não é duplicado: o card é o destaque, a lista é o acervo.</td></tr>
+    <tr><td><b>5. Configuração</b></td><td>Gaveta por escopo: pacote atual, select de modelo, aplicar, links substituir/limpar; rodapé com picker e novo documento.</td><td>Abrir por CTA ou pelo menu da parte. Ações destrutivas com confirmação e impacto. Fechar devolve o foco à aba.</td></tr>
+  </table>
+
+  <h3>O badge da aba</h3>
+  <p class="small">Hoje o badge mostra <b>7</b> (total) e um ponto amarelo. A proposta: o badge mostra <b>5</b> — o número de <b>pendências acionáveis</b> (3 pendentes + 1 rejeitado + 1 em análise) — com tooltip “5 documentos ainda não aprovados”. Quando tudo estiver aprovado, o badge vira um check verde. O ponto amarelo deixa de existir; a cor do badge comunica o estado.</p>
+
+  <div class="callout">
+    <p><b>Regra de consistência:</b> toda contagem na tela tem um nome (“pendentes”, “em análise”, “aprovados”) e um destino (filtro ou lista). Nenhum número solto.</p>
+  </div>
+</section>
+
+<!-- 4 NOVA ABA -->
+<section>
+  <div class="section-head">
+    <div class="section-num">4</div>
+    <div class="h"><div class="k">A nova aba</div><h2>O protótipo, bloco por bloco</h2></div>
+  </div>
+
+  <p class="lead">A tela abaixo usa os dados da captura (Lana del Rey, 7 documentos, 2/6 obrigatórios) para facilitar a comparação. O protótipo é navegável: filtros, acordeões, gaveta, menus e modais funcionam.</p>
+
+  <div class="fig">
+    <img src="assets/prototipo-principal-crop.png" alt="Protótipo da nova aba Documentos">
+    <div class="caption"><b>Figura 2.</b> Proposta para a aba Documentos. Do topo: resumo com CTA, filtros, partes com progresso, itens com ações, contrato assinado, biblioteca e barra fixa. Protótipo em <b>prototipo.html</b>.</div>
+  </div>
+
+  <h3>1. Resumo: status com próximo passo</h3>
+  <p class="small">O título “2 de 6 obrigatórios aprovados” responde à pergunta principal. A barra segmentada mostra a composição (verde aprovado, azul em análise, âmbar pendente, vermelho rejeitado). Os chips são filtros, não decoração: “3 pendentes” leva aos 3 itens; “1 em análise” leva ao RG que precisa de revisão. O texto “Faltam 4 obrigatórios” explica o bloqueio para a assinatura. O CTA “Solicitar 4 documentos” já leva ao lote com escopo e resumo.</p>
+
+  <div class="cols">
+    <div>
+      <h4>O que o operador vê em 5 segundos</h4>
+      <ul class="small">
+        <li>Quanto falta para liberar a assinatura (4 obrigatórios).</li>
+        <li>Onde está o gargalo (1 em análise, 1 rejeitado, 2 aguardando envio).</li>
+        <li>Quem precisa agir (chips + partes).</li>
+        <li>Qual é o próximo passo (CTA + texto).</li>
+      </ul>
+    </div>
+    <div>
+      <h4>O que mudou do banner atual</h4>
+      <ul class="small">
+        <li>“7 no total” deixa de competir com “2/6”: o total vira contexto secundário.</li>
+        <li>“5 pendentes” vira três contagens com nomes e filtros.</li>
+        <li>O banner ganha CTA; não é mais só leitura.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>2. Partes: o eixo da operação</h3>
+  <p class="small">Cada parte é um cartão com avatar, papel, e-mail, progresso e status. O CTA “Solicitar 3” é específico da parte; não há dúvida sobre o escopo. O menu “…” da parte guarda as ações de configuração (aplicar pacote, substituir, limpar, adicionar documento) — fora do caminho do clique apressado. “Geral” é uma parte como as outras; quando está completo, mostra “Completo” e “Ver itens”.</p>
+
+  <h3>3. Itens: uma ação primária, o resto no menu</h3>
+  <p class="small">Cada item mostra o status com ícone e cor, a categoria, a obrigatoriedade e o contexto (enviado por, solicitado em, motivo da rejeição, IA). A ação primária muda com o estado:</p>
+  <table>
+    <tr><th style="width:22%">Estado</th><th style="width:38%">Ação primária</th><th>Menu “…”</th></tr>
+    <tr><td><span class="tag blue">Em análise</span></td><td>Revisar + Aprovar</td><td>Rejeitar, Solicitar, Ver arquivo, Remover</td></tr>
+    <tr><td><span class="tag amber">Pendente</span></td><td>Solicitar (ou “Solicitar preenchimento”)</td><td>Editar solicitação, Remover</td></tr>
+    <tr><td><span class="tag red">Rejeitado</span></td><td>Solicitar novamente</td><td>Ver histórico, Remover</td></tr>
+    <tr><td><span class="tag green">Aprovado</span></td><td>Ver arquivo</td><td>Remover</td></tr>
+  </table>
+
+  <h3>4. Contrato assinado + biblioteca</h3>
+  <p class="small">O contrato assinado é o <b>resultado</b>: fica em um card verde, com PDF final, tamanho e ações Visualizar/Baixar. A biblioteca “Documentos do negócio” continua abaixo, colapsada, com categoria, status e “Abrir”. O contrato assinado também aparece na lista com o status “Assinado” e um link “Ver acima” — o mesmo arquivo, sem duplicar ações. A aba Assinatura continua dona do envelope, dos assinantes e do cancelamento.</p>
+
+  <h3>5. Barra fixa</h3>
+  <p class="small">Ao rolar uma lista longa, a barra fixa mantém o resumo e o CTA. É a garantia de que o “próximo passo” nunca sai da tela.</p>
+</section>
+
+<!-- 5 CONFIGURAÇÃO -->
+<section>
+  <div class="section-head">
+    <div class="section-num">5</div>
+    <div class="h"><div class="k">Configuração sob demanda</div><h2>Pacotes saem do fluxo diário</h2></div>
+  </div>
+
+  <p class="lead">Aplicar um pacote é uma decisão de configuração, não uma tarefa de todo dia. Na proposta, ela mora em uma gaveta aberta por “Configurar pacotes” ou pelo menu da parte. O escopo é explícito, o pacote atual aparece e as ações destrutivas ficam separadas.</p>
+
+  <div class="cols">
+    <div class="fig" style="margin-top:0">
+      <img src="assets/prototipo-gaveta-crop.png" alt="Gaveta de configuração de pacotes">
+      <div class="caption"><b>Figura 3.</b> Gaveta por escopo: pacote atual, select, “Aplicar”, links “Substituir” e “Limpar”, rodapé com picker e novo documento.</div>
+    </div>
+    <div>
+      <h4>O que a gaveta resolve</h4>
+      <ul class="small">
+        <li><b>Escopo explícito:</b> cada bloco é uma parte; não há seletor global concorrente.</li>
+        <li><b>Pacote atual visível:</b> “Locação padrão · 4 itens” evita aplicar o modelo errado.</li>
+        <li><b>Aplicar ≠ substituir:</b> o texto explica que aplicar complementa; substituir remove antes.</li>
+        <li><b>Destrutivo com confirmação:</b> “Substituir pacote” e “Limpar checklist” são links, não botões vermelhos sempre visíveis.</li>
+        <li><b>Picker e novo documento:</b> as duas ações que hoje ficam no header do checklist continuam na gaveta, no rodapé.</li>
+      </ul>
+      <div class="callout amber" style="margin-top:4mm">
+        <p class="small"><b>Confirmação com impacto:</b> “O checklist atual de Inquilino — Lana será removido e o novo modelo será aplicado. Documentos já enviados não são apagados da biblioteca.”</p>
+      </div>
+    </div>
+  </div>
+
+  <h3>Menu de ações: o secundário não desaparece</h3>
+  <p class="small">As ações que hoje aparecem no hover — aprovar, rejeitar, solicitar, remover — continuam acessíveis no menu “…” do item. As ações de escopo (aplicar, substituir, limpar, adicionar) ficam no menu da parte. O menu é o mesmo padrão em toda a aba, reduzindo a carga visual sem esconder funcionalidade.</p>
+
+  <div class="fig center">
+    <img src="assets/prototipo-menu-crop.png" alt="Menu de ações de um item">
+    <div class="caption"><b>Figura 4.</b> Menu do item: Aprovar, Rejeitar, Solicitar, Ver arquivo e Remover. As ações primárias continuam visíveis no item; o menu guarda o resto.</div>
+  </div>
+
+  <div class="callout">
+    <p><b>Por que não usar só ícones?</b> Em uma aba densa, ícones sem rótulo aumentam o custo de descoberta. O menu com rótulos + ações primárias visíveis equilibra densidade e clareza. Em telas menores, o menu é o caminho principal; no desktop, o hover acelera.</p>
+  </div>
+</section>
+
+<!-- 6 SOLICITAÇÃO -->
+<section>
+  <div class="section-head">
+    <div class="section-num">6</div>
+    <div class="h"><div class="k">Solicitação</div><h2>Lote com escopo, individual com progressive disclosure</h2></div>
+  </div>
+
+  <p class="lead">O “Solicitar Todos” atual não deixa claro quem recebe o quê. A proposta separa dois momentos: o lote para as pendências do resumo/parte, e a solicitação individual para configurar campos e tipo de resposta.</p>
+
+  <div class="fig center">
+    <img src="assets/prototipo-solicitar-crop.png" alt="Modal de solicitação em lote">
+    <div class="caption"><b>Figura 5.</b> Solicitação em lote: itens por parte, resumo do que será enviado, prazo padrão e CTA “Solicitar 4 documentos”.</div>
+  </div>
+
+  <div class="cols">
+    <div>
+      <h3>Lote (a partir do resumo ou da parte)</h3>
+      <ul class="small">
+        <li>Lista os documentos pendentes com a parte e o motivo (reenvio, aguardando envio, nunca solicitado).</li>
+        <li>Permite desmarcar o que não deve ir agora.</li>
+        <li>Resumo: “3 para Lana, 1 para Diego; prazo padrão 5 dias úteis”.</li>
+        <li>Um único CTA com o número: “Solicitar 4 documentos”.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Individual (a partir do item)</h3>
+      <ul class="small">
+        <li>Destinatário e tipo: anexo ou apenas preenchimento.</li>
+        <li>Prazo e mensagem.</li>
+        <li><b>Campos avançados</b> recolhidos: Nome, CPF, Nascimento, Telefone, campos personalizados, chave técnica e preview do Portal.</li>
+        <li>Todos os campos atuais continuam existindo — só não competem com o essencial.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>O que preservamos do diálogo atual</h3>
+  <table>
+    <tr><th style="width:34%">Campo / ação</th><th>Onde fica</th></tr>
+    <tr><td>Parte do negócio</td><td>Pré-selecionada pelo item; select no modal individual.</td></tr>
+    <tr><td>Tipo de solicitação (anexo / preenchimento)</td><td>Segmented control no topo do modal individual.</td></tr>
+    <tr><td>Nome completo, CPF, data de nascimento, telefone</td><td>Checkboxes em “Campos avançados”.</td></tr>
+    <tr><td>Campos personalizados (label, key, tipo, obrigatório)</td><td>“Adicionar campo personalizado”, com a “Chave técnica” opcional.</td></tr>
+    <tr><td>Preview “O cliente verá no Portal”</td><td>Dentro de “Campos avançados”, atualizado em tempo real.</td></tr>
+    <tr><td>Validação de parte obrigatória para formulário</td><td>Mantida; o modal individual exige a parte quando o tipo é preenchimento.</td></tr>
+    <tr><td>Toasts, loading e estados de erro</td><td>Mantidos.</td></tr>
+  </table>
+
+  <div class="callout">
+    <p><b>Decisão de produto a validar:</b> o lote deve incluir itens <b>rejeitados</b> (reenvio) e <b>não obrigatórios</b> por padrão? A proposta mostra todos os pendentes acionáveis, com checkbox; a ordem sugere começar pelos obrigatórios e rejeitados. Validar com operadoras de locação e venda.</p>
+  </div>
+</section>
+
+<!-- 7 ESPECIFICAÇÃO -->
+<section>
+  <div class="section-head">
+    <div class="section-num">7</div>
+    <div class="h"><div class="k">Especificação</div><h2>Componentes, dados e estados</h2></div>
+  </div>
+
+  <table>
+    <tr><th style="width:18%">Componente</th><th style="width:34%">Dados / conteúdo</th><th style="width:30%">Ações</th><th>Estados</th></tr>
+    <tr><td><b>Resumo</b></td><td>stats (total, required, approved, required_approved, pending, uploaded, rejected), próximo passo</td><td>Filtrar por chip; Solicitar N; Configurar pacotes; Revisar em análise</td><td>Em andamento; completo; sem checklist</td></tr>
+    <tr><td><b>Lista de partes</b></td><td>parte (Geral + parties), papel, e-mail, progresso, status</td><td>Solicitar N; abrir/fechar; menu de escopo</td><td>Completo; em andamento; sem partes (só Geral)</td></tr>
+    <tr><td><b>Item</b></td><td>nome, status, categoria, obrigatório, parte, arquivo, OCR/IA, request_mode, solicitado em, motivo da rejeição</td><td>Ação primária contextual; menu (aprovar, rejeitar, solicitar, ver, remover)</td><td>Pendente; em análise; rejeitado; aprovado; com/sem arquivo; IA</td></tr>
+    <tr><td><b>Filtros + busca</b></td><td>contagens por status; texto do documento</td><td>Filtrar; buscar; limpar</td><td>Vazio (“nenhum resultado”); filtro ativo</td></tr>
+    <tr><td><b>Contrato assinado</b></td><td>contract, envelope documents, filename, size, isPrimary</td><td>Visualizar; Baixar</td><td>Assinado; sem contrato assinado (oculto)</td></tr>
+    <tr><td><b>Biblioteca</b></td><td>documents, category, status, persistence_status, last_persist_error</td><td>Abrir; ver acima (assinado)</td><td>Carregando; vazio; persistência pendente/falha</td></tr>
+    <tr><td><b>Gaveta de pacotes</b></td><td>templates, escopo, pacote atual, contagem</td><td>Aplicar; Substituir; Limpar; Ver itens; picker; novo documento</td><td>Sem pacote; com pacote; confirmação</td></tr>
+    <tr><td><b>Modal de lote</b></td><td>itens pendentes, parte, motivo</td><td>Marcar/desmarcar; solicitar</td><td>1 item; vários; nenhum</td></tr>
+    <tr><td><b>Modal individual</b></td><td>parte, tipo, prazo, campos base/customizados, chave técnica, preview</td><td>Adicionar campo; remover; solicitar</td><td>Anexo; preenchimento; campos avançados abertos/fechados</td></tr>
+    <tr><td><b>Badge da aba</b></td><td>pendências acionáveis</td><td>—</td><td>5 (âmbar); check (completo); oculto (sem checklist)</td></tr>
+  </table>
+
+  <h3>Regras de interação</h3>
+  <ul class="small">
+    <li><b>Uma ação primária por item.</b> Em análise: Aprovar; pendente: Solicitar; rejeitado: Solicitar novamente; aprovado: Ver arquivo.</li>
+    <li><b>Rejeição exige motivo.</b> O motivo aparece no item e no histórico; a ação “Rejeitar” abre um diálogo com o campo e o impacto.</li>
+    <li><b>Aprovar é reversível?</b> Manter como hoje; se o backend permitir, oferecer “Reabrir” no menu. Não inventar uma ação que não existe.</li>
+    <li><b>Escopo sempre visível.</b> “Solicitar 3” na parte, “Solicitar 4 documentos” no resumo, “Solicitar” no item — o número e o destinatário aparecem no modal.</li>
+    <li><b>Fechar modais/gaveta devolve o foco</b> ao elemento que abriu; Escape fecha; clique no overlay fecha (exceto confirmação destrutiva).</li>
+    <li><b>Não esconder ações no mobile:</b> o menu “…” é o caminho principal; as ações primárias ficam visíveis.</li>
+    <li><b>Não duplicar o assinado:</b> o card é destaque; a biblioteca mantém o arquivo com status e link “Ver acima”. A aba Assinatura continua sendo a fonte do envelope.</li>
+  </ul>
+
+  <h3>Acessibilidade</h3>
+  <ul class="small">
+    <li>Contraste mínimo AA nos chips, botões e textos secundários; não usar cor como único indicador (ícone + rótulo).</li>
+    <li>Acordeões com <b>aria-expanded</b>; menus com <b>role=menu</b>; modais com foco preso e retorno de foco.</li>
+    <li>Alvos de toque de 44px no mobile; não depender de hover para ações essenciais.</li>
+    <li>Textos de status com “documento” explícito (“5 documentos pendentes”, não “5”).</li>
+  </ul>
+</section>
+
+<!-- 8 FUNCIONALIDADES -->
+<section>
+  <div class="section-head">
+    <div class="section-num">8</div>
+    <div class="h"><div class="k">Mapa de funcionalidades</div><h2>Nada é removido. Tudo tem um novo lugar.</h2></div>
+  </div>
+
+  <p class="lead">Esta tabela é o contrato de preservação. Cada funcionalidade da aba atual está mapeada para um componente da proposta. Se algo não estiver aqui, é omissão — e deve ser corrigido antes de implementar.</p>
+
+  <table>
+    <tr><th style="width:4%">#</th><th style="width:25%">Funcionalidade atual</th><th style="width:24%">Onde está hoje</th><th style="width:25%">Onde fica na proposta</th><th>Como continua acessível</th></tr>
+    <tr><td>1</td><td>Progresso da documentação (stats)</td><td>Banner “2/6 · 7 · 5”</td><td>Resumo</td><td>Título, barra, chips e próximo passo.</td></tr>
+    <tr><td>2</td><td>Iniciar checklist por template</td><td>Empty state / templates</td><td>Empty state + gaveta</td><td>Cards de template no estado vazio; “Aplicar” na gaveta.</td></tr>
+    <tr><td>3</td><td>Aplicar pacote (append)</td><td>Botão “Aplicar” por parte</td><td>Gaveta, por escopo</td><td>Select + “Aplicar”; feedback de quantos itens entraram.</td></tr>
+    <tr><td>4</td><td>Substituir pacote</td><td>Botão “Substituir”</td><td>Gaveta, link “Substituir pacote”</td><td>Confirmação com impacto; depois aplica o novo modelo.</td></tr>
+    <tr><td>5</td><td>Limpar checklist</td><td>Botão “Limpar”</td><td>Gaveta, link “Limpar checklist”</td><td>Confirmação destrutiva; documentos da biblioteca não são apagados.</td></tr>
+    <tr><td>6</td><td>Checklist por parte (Geral + partes)</td><td>PartyChecklistSection</td><td>Lista de partes com acordeão</td><td>Mesma divisão; “Geral” é uma parte.</td></tr>
+    <tr><td>7</td><td>Status, categoria e obrigatoriedade do item</td><td>Badges no item</td><td>Item</td><td>Ícone de status + tags “Pessoal”, “Obrigatório”, “Apenas preenchimento”, “IA”.</td></tr>
+    <tr><td>8</td><td>Aprovar documento</td><td>Ícone no hover</td><td>Item (ação primária)</td><td>Botão “Aprovar” visível em análise; também no menu.</td></tr>
+    <tr><td>9</td><td>Rejeitar com motivo</td><td>Input inline</td><td>Item + diálogo</td><td>Menu “Rejeitar” abre diálogo com motivo obrigatório.</td></tr>
+    <tr><td>10</td><td>Solicitar documento individual</td><td>Ícone no hover</td><td>Item (ação primária)</td><td>“Solicitar” / “Solicitar novamente” / “Solicitar preenchimento”.</td></tr>
+    <tr><td>11</td><td>Solicitar todos</td><td>Botão “Solicitar Todos”</td><td>Resumo / parte</td><td>“Solicitar 4 documentos” com lote, escopo e resumo.</td></tr>
+    <tr><td>12</td><td>Selecionar docs (picker)</td><td>Botão “Selecionar docs”</td><td>Gaveta (rodapé)</td><td>“Selecionar da biblioteca” com busca e checkboxes por template.</td></tr>
+    <tr><td>13</td><td>Adicionar item manual</td><td>Botão “Adicionar”</td><td>Gaveta (rodapé)</td><td>“Adicionar documento”: nome, categoria, obrigatório, modo.</td></tr>
+    <tr><td>14</td><td>Ver arquivo do item</td><td>Link “Ver Arquivo”</td><td>Item</td><td>“Ver arquivo” ou “Revisar”; abre o viewer existente.</td></tr>
+    <tr><td>15</td><td>OCR/IA: dados extraídos + revisão</td><td>Bloco “Dados identificados pela IA”</td><td>Item + filtro</td><td>Tag “IA” e link “Revisar dados da IA”; abre o ReviewExtractedDataDialog.</td></tr>
+    <tr><td>16</td><td>Documentos assinados (PDF, visualizar/baixar)</td><td>Card “Documentos assinados”</td><td>Card “Contrato assinado” + biblioteca</td><td>Card com Visualizar/Baixar; biblioteca com status “Assinado” e “Ver acima”.</td></tr>
+    <tr><td>17</td><td>Documentos do negócio</td><td>Card colapsado</td><td>Biblioteca</td><td>Card colapsável com categoria/status e “Abrir”.</td></tr>
+    <tr><td>18</td><td>Persistência pendente/falha</td><td>Badges “Aguardando arquivo”/“Falha”</td><td>Biblioteca</td><td>Mesmos badges; “Abrir” desabilitado com tooltip.</td></tr>
+    <tr><td>19</td><td>Visualizar/baixar contrato assinado</td><td>Botões no card</td><td>Card + biblioteca</td><td>Mantidos; URL renovada a cada clique (hook atual).</td></tr>
+    <tr><td>20</td><td>Confirmações, toasts, loading, erros</td><td>ConfirmDialog, toasts, skeletons</td><td>Toda a aba</td><td>Mantidos; confirmações ganham texto de impacto.</td></tr>
+    <tr><td>21</td><td>Multi-party e “Geral”</td><td>Seções por parte</td><td>Partes</td><td>Geral + parties; “sem partes” mostra só Geral com aviso.</td></tr>
+    <tr><td>22</td><td>Permissões e visibilidade</td><td>Flags/roles</td><td>Sem mudança</td><td>Ações condicionadas às mesmas permissões.</td></tr>
+    <tr><td>23</td><td>Deep link / aba “Documentos”</td><td>Tab ativa</td><td>Sem mudança</td><td>Mesma aba; badges atualizados.</td></tr>
+    <tr><td>24</td><td>Fluxo de assinatura (Clicksign)</td><td>Aba Assinatura</td><td>Sem mudança</td><td>A aba Documentos aponta para Assinatura quando completo.</td></tr>
+  </table>
+
+  <div class="callout">
+    <p class="small"><b>Critério de aceite:</b> para cada linha acima, um teste de regressão funcional. Em especial: substituir/limpar checklist, rejeitar com motivo, solicitar em lote, revisar IA, abrir PDF assinado e abrir documento com persistência pendente.</p>
+  </div>
+</section>
+
+<!-- 9 ESTADOS -->
+<section>
+  <div class="section-head">
+    <div class="section-num">9</div>
+    <div class="h"><div class="k">Estados e casos de borda</div><h2>O que acontece quando a tela não está “no meio”</h2></div>
+  </div>
+
+  <table>
+    <tr><th style="width:24%">Estado</th><th style="width:38%">O que mostra</th><th>Ação / regra</th></tr>
+    <tr><td><b>Sem checklist</b></td><td>Card central “Comece aplicando um pacote padrão”, cards dos templates, link “criar personalizado”.</td><td>Iniciar template ou abrir gaveta; nada de banner 0/0.</td></tr>
+    <tr><td><b>Sem partes</b></td><td>Só “Geral”; aviso de que partes ainda não foram cadastradas.</td><td>“Solicitar” desabilitado com explicação e link para a aba Partes.</td></tr>
+    <tr><td><b>Tudo completo</b></td><td>Resumo verde “Documentação obrigatória completa”; CTA “Ir para Assinatura”; badge check.</td><td>Sem “Solicitar”; o próximo passo é a assinatura.</td></tr>
+    <tr><td><b>Em análise</b></td><td>Item azul com “Revisar” e “Aprovar”; chip “1 em análise”.</td><td>Aprovar/rejeitar; rejeição exige motivo.</td></tr>
+    <tr><td><b>Rejeitado</b></td><td>Item vermelho com motivo e “Solicitar novamente”.</td><td>Reenvio; o histórico fica no menu.</td></tr>
+    <tr><td><b>IA com parte não identificada</b></td><td>Tag IA + “Revisar dados da IA” desabilitado com tooltip “Parte não identificada”.</td><td>O operador pode revisar a parte antes; não inventar vínculo.</td></tr>
+    <tr><td><b>Persistência pendente</b></td><td>Badge “Aguardando arquivo”; “Abrir” desabilitado com tooltip.</td><td>Atualizar a página/backfill; mensagem igual à atual.</td></tr>
+    <tr><td><b>Persistência falhou</b></td><td>Badge “Falha no download”; “Abrir” desabilitado; tooltip com erro.</td><td>Backfill/suporte; mesma lógica atual.</td></tr>
+    <tr><td><b>Muitos itens</b></td><td>Busca + filtros; partes colapsadas; contagens por parte.</td><td>Não virtualizar na primeira versão; medir com 50+ itens.</td></tr>
+    <tr><td><b>Permissão só leitura</b></td><td>Sem ações de escrita; menus de escopo ocultos.</td><td>Mantém a leitura e o download.</td></tr>
+    <tr><td><b>Mobile</b></td><td>Uma coluna; ações visíveis; gaveta em tela cheia; barra fixa.</td><td>Alvos de 44px; menu “…” como caminho principal.</td></tr>
+    <tr><td><b>Erro de carregamento</b></td><td>Skeleton + “Tentar novamente”.</td><td>Mesmo PanelError/session recovery.</td></tr>
+  </table>
+
+  <h3>Casos de borda que merecem teste</h3>
+  <ul class="small twocol-list">
+    <li>Documento aprovado e depois removido do checklist: some do checklist, permanece na biblioteca?</li>
+    <li>Rejeitar um item que já tem arquivo: o arquivo continua acessível no histórico?</li>
+    <li>Substituir pacote com documentos já enviados: os itens são removidos; os arquivos da biblioteca ficam?</li>
+    <li>“Geral” sem itens: mostrar o card vazio ou ocultar? Proposta: mostrar com “Adicionar”.</li>
+    <li>Parte sem e-mail: “Solicitar” desabilitado com explicação.</li>
+    <li>Duas partes com o mesmo nome: o papel e o e-mail diferenciam; não usar só o nome.</li>
+    <li>Contrato assinado + documentos do negócio com o mesmo PDF: evitar duas ações de download idênticas.</li>
+    <li>Item com OCR e parte ambígua: revisão bloqueada até a parte ser definida.</li>
+    <li>“Solicitar 4” com um item desmarcado: o CTA e o resumo atualizam.</li>
+    <li>Falha ao aplicar template no meio: mostrar itens aplicados e erro; permitir tentar de novo.</li>
+  </ul>
+</section>
+
+<!-- 10 PLANO -->
+<section>
+  <div class="section-head">
+    <div class="section-num">10</div>
+    <div class="h"><div class="k">Plano e métricas</div><h2>Como chegar lá sem big bang</h2></div>
+  </div>
+
+  <p class="lead">A proposta foi desenhada para ser implementada em fases, com a aba antiga atrás de uma flag. Cada fase entrega valor sozinha e pode ser medida.</p>
+
+  <table>
+    <tr><th style="width:12%">Fase</th><th style="width:44%">Entrega</th><th style="width:22%">Esforço</th><th>Critério de saída</th></tr>
+    <tr><td><b>0</b></td><td>Extrair componentes (Resumo, PartyList, ChecklistItem, SignedCard); instrumentar eventos; feature flag.</td><td>1 sprint</td><td>Componentes isolados com testes; eventos de clique/filtro.</td></tr>
+    <tr><td><b>1</b></td><td>Resumo + lista de partes + filtros + ações primárias no item. Pacotes antigos continuam visíveis atrás da flag.</td><td>2 sprints</td><td>Operador encontra “quanto falta e de quem” em &lt;10s; teste com 5 usuários.</td></tr>
+    <tr><td><b>2</b></td><td>Gaveta de pacotes/picker/novo documento; substituir/limpar com confirmação; remover seletor duplicado.</td><td>2 sprints</td><td>Zero ações destrutivas sem confirmação; paridade funcional.</td></tr>
+    <tr><td><b>3</b></td><td>Contrato assinado + biblioteca unificada; IA no item; estados vazios/completos.</td><td>1–2 sprints</td><td>Um único caminho para o PDF assinado; biblioteca pesquisável.</td></tr>
+    <tr><td><b>4</b></td><td>Solicitação em lote + individual com campos avançados; medir adopção e tempo.</td><td>1–2 sprints</td><td>“Solicitar N” usado em &gt;50% das solicitações; erro de escopo = 0.</td></tr>
+  </table>
+
+  <p class="small"><b>Equipe sugerida:</b> 2 devs frontend + 1 designer + 1 PM. As fases 1 e 2 podem rodar em paralelo com a fase 0 se os componentes forem extraídos primeiro. O backend não precisa mudar para as fases 0–3; a fase 4 usa os endpoints atuais de solicitação.</p>
+
+  <h3>Riscos e mitigação</h3>
+  <table>
+    <tr><th style="width:32%">Risco</th><th>Mitigação</th></tr>
+    <tr><td>Multi-party com muitas partes (5+)</td><td>Acordeões colapsados, busca e contagens por parte; testar com um negócio real de 5 partes.</td></tr>
+    <tr><td>Perda de acesso a “Solicitar Todos”</td><td>CTA “Solicitar N” no resumo e em cada parte; o lote inclui todas as pendências acionáveis.</td></tr>
+    <tr><td>Conflito com a aba Assinatura</td><td>Card “Contrato assinado” com link “Abrir aba Assinatura”; a fonte do envelope continua lá.</td></tr>
+    <tr><td>Ações destrutivas mais escondidas</td><td>Confirmação com impacto + undo? Se o backend permitir, “Desfazer” no toast; caso contrário, confirmação explícita.</td></tr>
+    <tr><td>Regressão em OCR/IA</td><td>Teste do ReviewExtractedDataDialog a partir do item; manter o bloco antigo atrás da flag durante a fase 3.</td></tr>
+    <tr><td>Métricas sem baseline</td><td>Instrumentar a aba atual antes da fase 1; comparar antes/depois com o mesmo evento.</td></tr>
+  </table>
+
+  <h3>Métricas de sucesso</h3>
+  <div class="cols">
+    <div>
+      <h4>Eficiência</h4>
+      <ul class="small">
+        <li>Tempo até a primeira ação (solicitar/aprovar) na aba.</li>
+        <li>Cliques até solicitar uma pendência (meta: −30%).</li>
+        <li>% de negócios com 6/6 obrigatórios aprovados no envio para assinatura.</li>
+      </ul>
+    </div>
+    <div>
+      <h4>Qualidade</h4>
+      <ul class="small">
+        <li>Taxa de sucesso em teste de tarefa com 5 operadores (meta: 90%).</li>
+        <li>Chamados “não achei o documento” / “solicitei para a pessoa errada”.</li>
+        <li>Ações destrutivas acidentais (limpar/substituir) — meta: 0.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="callout">
+    <p><b>Teste de usabilidade (30 min por pessoa):</b> 1) descubra quantos obrigatórios faltam e para quem; 2) solicite o comprovante de residência da Lana; 3) aprove o RG que está em análise; 4) aplique o pacote de locação na Lana sem apagar os documentos existentes; 5) encontre o contrato assinado. Observar onde a mão para.</p>
+  </div>
+</section>
+
+<!-- 11 DECISÕES -->
+<section>
+  <div class="section-head">
+    <div class="section-num">11</div>
+    <div class="h"><div class="k">Decisões e próximos passos</div><h2>O que precisa ser decidido antes do código</h2></div>
+  </div>
+
+  <table>
+    <tr><th style="width:38%">Decisão</th><th style="width:32%">Recomendação</th><th>Quem decide</th></tr>
+    <tr><td>Badge = pendências acionáveis (5) ou total (7)?</td><td><b>Pendências acionáveis</b>, com tooltip “documentos ainda não aprovados”.</td><td>Produto + Design</td></tr>
+    <tr><td>“Solicitar N” inclui rejeitados e não obrigatórios?</td><td>Incluir rejeitados e não obrigatórios <b>marcados por padrão</b>; obrigatórios primeiro.</td><td>Produto + Operação</td></tr>
+    <tr><td>Assinado fica em Documentos ou Assinatura?</td><td><b>Destaque em Documentos + envelope em Assinatura</b>; um link cruza os dois.</td><td>Produto</td></tr>
+    <tr><td>“Geral” vazio aparece?</td><td>Sim, com estado vazio e “Adicionar documento”; é o único escopo sem parte.</td><td>Design</td></tr>
+    <tr><td>Prazo na solicitação?</td><td>Opcional na v1; se o backend não tiver, não bloquear a entrega. O modal já prevê o campo.</td><td>Produto + Backend</td></tr>
+    <tr><td>Substituir/limpar com “Desfazer”?</td><td>Se o backend permitir, toast com “Desfazer”; senão, confirmação com impacto.</td><td>Engenharia</td></tr>
+  </table>
+
+  <h3>Próximos passos</h3>
+  <ol class="small">
+    <li><b>Validar o protótipo</b> com 5 operadores (2 locação, 2 venda, 1 gestor) usando o roteiro da seção 10.</li>
+    <li><b>Fechar as decisões</b> acima em uma reunião de 45 min com Produto, Design e Engenharia.</li>
+    <li><b>Instrumentar a aba atual</b> (eventos de clique, filtro, solicitação e tempo) antes de qualquer mudança.</li>
+    <li><b>Implementar a fase 0</b> (componentes + flag) e a fase 1 (resumo + partes + filtros).</li>
+    <li><b>Rodar o teste A/B</b> com a flag: metade dos negócios na aba nova, metade na antiga, por 2 semanas.</li>
+  </ol>
+
+  <h3>Anexos</h3>
+  <ul class="small">
+    <li><b>Protótipo navegável:</b> <span class="tag">docs/product/design/proposta-ux-documentos/prototipo.html</span> — filtros, acordeões, gaveta, menus e modais funcionam com dados de exemplo.</li>
+    <li><b>Screenshots:</b> principal, gaveta, menu e solicitação em <span class="tag">assets/</span>.</li>
+  </ul>
+
+</section>
+
+<section class="backcover">
+  <div class="bc-top">
+    <div class="brand"><span class="mark">S</span> suitee <span style="font-weight:500;color:#A9D9BF;font-size:8.5pt">produto</span></div>
+    <div class="bc-kicker">Proposta de UX · Aba Documentos · Outubro de 2026</div>
+  </div>
+  <div class="bc-main">
+    <div class="bc-quote">O operador não deveria reconstruir o estado mental da esteira. A tela deveria entregar o próximo passo.</div>
+    <p>O protótipo está pronto para validação com quem opera. O objetivo da próxima reunião é fechar as decisões da seção 11 e sair com o plano das fases 0–4.</p>
+    <div class="bc-grid">
+      <div><b>Protótipo</b><span>docs/product/design/proposta-ux-documentos/prototipo.html</span></div>
+      <div><b>Documento</b><span>docs/product/design/proposta-ux-documentos/proposta-ux-documentos.pdf</span></div>
+      <div><b>Próxima reunião</b><span>45 min · Produto, Design, Engenharia</span></div>
+    </div>
+  </div>
+  <div class="bc-foot">Suitee · Outubro de 2026 · Uso interno · Documento vivo: o protótipo é a fonte interativa; este PDF é a referência de decisão.</div>
+</section>
+
+</body>
+</html>
