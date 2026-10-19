@@ -53,7 +53,7 @@ import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../..
 import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../../../shared/services/api";
 import { useQuery } from "@tanstack/react-query";
 
-type DocStatusFilter = "all" | "pending" | "analysis" | "rejected" | "approved";
+type DocStatusFilter = "all" | "pending" | "solicited" | "analysis" | "rejected" | "approved";
 type BatchRequestState = { partyId?: string; label: string; items: DocumentChecklistItem[] };
 
 export function DocumentationTab({ dealDetails, latestContract }: { dealDetails: DealDTO | null; latestContract?: Contract | null }) {
@@ -334,6 +334,8 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
   const statusMatches = (item: DocumentChecklistItem) => {
     if (statusFilter === "all") return true;
     if (statusFilter === "analysis") return item.status === "uploaded";
+    if (statusFilter === "pending") return item.status === "pending" && !item.solicited;
+    if (statusFilter === "solicited") return item.status === "pending" && !!item.solicited;
     return item.status === statusFilter;
   };
 
@@ -380,6 +382,41 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
 
   const requestableTotal = checklist.filter(canRequestItem).length;
 
+  const configScopes: Array<{
+    key: string;
+    partyId: string | null;
+    initial: string;
+    title: string;
+    subtitle: string;
+    count: number;
+    templateId: ChecklistTemplateId | "";
+    setTemplateId: (value: ChecklistTemplateId | "") => void;
+  }> = [
+    {
+      key: "general",
+      partyId: null,
+      initial: "G",
+      title: "Geral",
+      subtitle: "Itens que não pertencem a uma parte específica",
+      count: checklist.filter((item) => !item.partyId).length,
+      templateId: selectedTemplateGeneral,
+      setTemplateId: setSelectedTemplateGeneral,
+    },
+    ...(isMultiParty
+      ? parties.map((party) => ({
+          key: party.id,
+          partyId: party.id,
+          initial: (partyNameById[party.id] ?? "?").charAt(0).toUpperCase(),
+          title: `${roleOptionLabel[party.role] ?? party.role} — ${partyNameById[party.id] ?? party.id}`,
+          subtitle: party.email ?? "",
+          count: checklist.filter((item) => item.partyId === party.id).length,
+          templateId: selectedTemplateByParty[party.id] ?? "",
+          setTemplateId: (value: ChecklistTemplateId | "") =>
+            setSelectedTemplateByParty((prev) => ({ ...prev, [party.id]: value })),
+        }))
+      : []),
+  ];
+
   const groups = [
     {
       key: "general",
@@ -412,6 +449,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     const isUploaded = status === "uploaded";
     const isRejected = status === "rejected";
     const isPending = status === "pending";
+    const requested = isPending && !!item.solicited;
 
     const openFile = () => {
       const fileUrl = item.fileUrl || (dealId && item.id ? `/api/v1/deals/${dealId}/checklist/${item.id}/download` : "");
@@ -444,6 +482,18 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
       ? `${roleOptionLabel[partyRoleById[item.partyId]] ?? partyRoleById[item.partyId]} — ${partyNameById[item.partyId] ?? item.partyId}`
       : null;
 
+    const statusBadge = isApproved ? (
+      <Badge variant="success">Aprovado</Badge>
+    ) : isUploaded ? (
+      <Badge variant="info">Em análise</Badge>
+    ) : isRejected ? (
+      <Badge variant="critical">Rejeitado</Badge>
+    ) : requested ? (
+      <Badge variant="info">Solicitado</Badge>
+    ) : (
+      <Badge variant="warning">A solicitar</Badge>
+    );
+
     return (
       <div
         key={item.id}
@@ -461,16 +511,15 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                   <Sparkles className="h-2.5 w-2.5" /> IA
                 </Badge>
               )}
+              {statusBadge}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
               <Badge variant="neutral">{CHECKLIST_CATEGORY_LABELS[item.category]}</Badge>
               {item.required && <Badge variant="warning">Obrigatório</Badge>}
               {partyLabel && <Badge variant="outline">{partyLabel}</Badge>}
               {item.requestMode === "form" && <Badge variant="info">Apenas preenchimento</Badge>}
-              {item.solicited && (
-                <span>
-                  Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString("pt-BR") : ""}
-                </span>
+              {requested && item.solicitedAt && (
+                <span>Solicitado em {new Date(item.solicitedAt).toLocaleDateString("pt-BR")}</span>
               )}
               {item.rejectionReason && <span className="font-medium text-status-critical">{item.rejectionReason}</span>}
               {isUploaded && <span className="font-medium text-status-info">Enviado pelo cliente</span>}
@@ -499,14 +548,19 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               <CheckCircle className="h-3.5 w-3.5" /> Aprovar
             </Button>
           )}
-          {(isPending || isRejected) && (
+          {isPending && (
             <Button
               size="sm"
-              variant={isRejected ? "default" : "outline"}
+              variant="outline"
               className="h-8 gap-1"
               onClick={() => openSolicitDialog(item)}
             >
-              <Send className="h-3.5 w-3.5" /> {isRejected ? "Solicitar novamente" : "Solicitar"}
+              <Send className="h-3.5 w-3.5" /> {requested ? "Reenviar" : "Solicitar"}
+            </Button>
+          )}
+          {isRejected && (
+            <Button size="sm" className="h-8 gap-1" onClick={() => openSolicitDialog(item)}>
+              <Send className="h-3.5 w-3.5" /> Solicitar novamente
             </Button>
           )}
           {isApproved && item.fileUrl && (
@@ -542,7 +596,8 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               )}
               {(isPending || isRejected) && (
                 <DropdownMenuItem onSelect={() => openSolicitDialog(item)}>
-                  <Send className="mr-2 h-4 w-4" /> Solicitar
+                  <Send className="mr-2 h-4 w-4" />{" "}
+                  {isRejected ? "Solicitar novamente" : requested ? "Reenviar solicitação" : "Solicitar"}
                 </DropdownMenuItem>
               )}
               {item.fileUrl && (
@@ -965,136 +1020,87 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             </SheetDescription>
           </SheetHeader>
           <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-4">
-            <div className="mb-4 p-4 bg-muted rounded-xl border border-border">
+            <div className="space-y-3">
+            {configScopes.map((scope) => (
+              <div key={scope.key} className="rounded-2xl border border-border bg-card p-4">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h4 className="text-sm font-bold text-foreground">Pacotes de documentos por parte</h4>
-                    <p className="text-xs text-muted-foreground">
-                      Aplique um modelo para cada parte. Você pode complementar, substituir ou limpar se precisar corrigir.
-                    </p>
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-xs font-bold text-primary">
+                      {scope.initial}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="break-words text-sm font-bold text-foreground">{scope.title}</div>
+                      <div className="break-words text-caption text-muted-foreground">{scope.subtitle}</div>
+                    </div>
                   </div>
+                  <Badge variant="neutral" className="shrink-0">
+                    {scope.count} {scope.count === 1 ? "item" : "itens"}
+                  </Badge>
                 </div>
-
-                <div className="mt-3 space-y-2">
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center p-3 bg-card rounded-xl border border-border">
-                    <div className="lg:col-span-3">
-                      <div className="text-xs font-bold text-foreground">Geral</div>
-                      <div className="text-caption text-muted-foreground">Itens que não pertencem a uma parte específica.</div>
-                    </div>
-                    <div className="lg:col-span-5">
-                      <select
-                        value={selectedTemplateGeneral}
-                        onChange={(e) => setSelectedTemplateGeneral(e.target.value as any)}
-                        className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                      >
-                        <option value="">Selecione um modelo…</option>
-                        {templates.map((tpl) => (
-                          <option key={tpl.id} value={tpl.id}>
-                            {tpl.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="lg:col-span-4 flex flex-wrap gap-2 justify-end">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={!selectedTemplateGeneral}
-                        onClick={() => applyTemplate(selectedTemplateGeneral as any, null, "append")}
-                        className="border-primary/20 bg-primary/10 text-xs font-bold text-primary hover:bg-primary/15 hover:text-primary"
-                      >
-                        Aplicar
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={!selectedTemplateGeneral}
-                        onClick={() => setConfirmAction({ kind: "replace", partyId: null, templateId: selectedTemplateGeneral as any })}
-                        className="border-status-warning/20 bg-status-warning-soft text-xs font-bold text-status-warning hover:bg-status-warning-soft hover:text-status-warning"
-                      >
-                        Substituir
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setConfirmAction({ kind: "clear", partyId: null })}
-                        className="border-status-critical/20 bg-status-critical-soft text-xs font-bold text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
-                      >
-                        Limpar
-                      </Button>
-                    </div>
-                  </div>
-
-                  {parties.map((p) => {
-                    const value = selectedTemplateByParty[p.id] ?? "";
-                    return (
-                      <div key={p.id} className="grid grid-cols-1 lg:grid-cols-12 gap-2 items-center p-3 bg-card rounded-xl border border-border">
-                        <div className="lg:col-span-3 min-w-0">
-                          <div className="text-xs font-bold text-foreground truncate">
-                            {roleOptionLabel[p.role] ?? p.role} — {partyNameById[p.id] ?? p.id}
-                          </div>
-                          <div className="text-caption text-muted-foreground truncate">{p.email}</div>
-                        </div>
-                        <div className="lg:col-span-5">
-                          <select
-                            value={value}
-                            onChange={(e) =>
-                              setSelectedTemplateByParty((prev) => ({
-                                ...prev,
-                                [p.id]: e.target.value as any,
-                              }))
-                            }
-                            className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                          >
-                            <option value="">Selecione um modelo…</option>
-                            {templates.map((tpl) => (
-                              <option key={tpl.id} value={tpl.id}>
-                                {tpl.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="lg:col-span-4 flex flex-wrap gap-2 justify-end">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={!value}
-                            onClick={() => applyTemplate(value as any, p.id, "append")}
-                            className="border-primary/20 bg-primary/10 text-xs font-bold text-primary hover:bg-primary/15 hover:text-primary"
-                          >
-                            Aplicar
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={!value}
-                            onClick={() => setConfirmAction({ kind: "replace", partyId: p.id, templateId: value as any })}
-                            className="border-status-warning/20 bg-status-warning-soft text-xs font-bold text-status-warning hover:bg-status-warning-soft hover:text-status-warning"
-                          >
-                            Substituir
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setConfirmAction({ kind: "clear", partyId: p.id })}
-                            className="border-status-critical/20 bg-status-critical-soft text-xs font-bold text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
-                          >
-                            Limpar
-                          </Button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div className="mt-3 rounded-xl bg-muted/40 px-3 py-2 text-caption text-muted-foreground">
+                  Checklist atual:{" "}
+                  <b className="text-foreground">
+                    {scope.count} {scope.count === 1 ? "documento" : "documentos"}
+                  </b>
+                </div>
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                  <select
+                    value={scope.templateId}
+                    onChange={(e) => scope.setTemplateId(e.target.value as ChecklistTemplateId | "")}
+                    className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    aria-label={`Modelo para ${scope.title}`}
+                  >
+                    <option value="">Selecione um modelo…</option>
+                    {templates.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.label} ({tpl.items.length} docs)
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    size="sm"
+                    className="h-9 shrink-0"
+                    disabled={!scope.templateId}
+                    onClick={() => {
+                      if (scope.templateId) {
+                        void applyTemplate(scope.templateId as ChecklistTemplateId, scope.partyId, "append");
+                      }
+                    }}
+                  >
+                    Aplicar
+                  </Button>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-caption">
+                  <button
+                    type="button"
+                    disabled={!scope.templateId}
+                    className="font-semibold text-status-warning hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                    onClick={() => {
+                      if (scope.templateId) {
+                        setConfirmAction({
+                          kind: "replace",
+                          partyId: scope.partyId,
+                          templateId: scope.templateId as ChecklistTemplateId,
+                        });
+                      }
+                    }}
+                  >
+                    Substituir pacote
+                  </button>
+                  <button
+                    type="button"
+                    disabled={scope.count === 0}
+                    className="font-semibold text-status-critical hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                    onClick={() => setConfirmAction({ kind: "clear", partyId: scope.partyId })}
+                  >
+                    Limpar checklist
+                  </button>
                 </div>
               </div>
+            ))}
+          </div>
 
-            <div className="rounded-2xl border border-border bg-card p-4">
+          <div className="rounded-2xl border border-border bg-card p-4">
               <label className="text-xs font-bold text-foreground" htmlFor="config-scope">
                 Escopo para adicionar / selecionar
               </label>
@@ -1105,11 +1111,12 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="">Geral</option>
-                {parties.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {roleOptionLabel[p.role] ?? p.role} — {partyNameById[p.id] ?? p.id}
-                  </option>
-                ))}
+                {isMultiParty &&
+                  parties.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {roleOptionLabel[p.role] ?? p.role} — {partyNameById[p.id] ?? p.id}
+                    </option>
+                  ))}
               </select>
               <p className="mt-1 text-caption text-muted-foreground">
                 Vale para “Selecionar da biblioteca” e “Adicionar documento”.
@@ -1640,13 +1647,16 @@ function DocumentationSummary({
   const reqUploaded = requiredItems.filter((i) => i.status === "uploaded").length;
   const reqPending = requiredItems.filter((i) => i.status === "pending").length;
   const reqRejected = requiredItems.filter((i) => i.status === "rejected").length;
+  const pendingCount = checklist.filter((i) => i.status === "pending" && !i.solicited).length;
+  const solicitedCount = checklist.filter((i) => i.status === "pending" && !!i.solicited).length;
   const complete = required === 0 || reqApproved >= required;
   const remaining = Math.max(0, required - reqApproved);
   const pct = (value: number) => (required > 0 ? `${(value / required) * 100}%` : "0%");
   const chips: Array<{ id: DocStatusFilter; label: string; count: number; dot: string }> = [
     { id: "approved", label: "Aprovados", count: effective.approved, dot: "bg-status-ok" },
     { id: "analysis", label: "Em análise", count: effective.uploaded, dot: "bg-status-info" },
-    { id: "pending", label: "Pendentes", count: effective.pending, dot: "bg-status-warning" },
+    { id: "pending", label: "A solicitar", count: pendingCount, dot: "bg-status-warning" },
+    { id: "solicited", label: "Solicitados", count: solicitedCount, dot: "bg-status-info" },
     { id: "rejected", label: "Rejeitados", count: effective.rejected, dot: "bg-status-critical" },
   ];
 
@@ -1672,10 +1682,19 @@ function DocumentationSummary({
           <Button variant="outline" size="sm" onClick={onConfigure} className="gap-1.5">
             <Settings2 className="h-3.5 w-3.5" /> Configurar pacotes
           </Button>
-          <Button size="sm" onClick={onBatch} disabled={requestableTotal === 0} className="gap-1.5">
-            <Send className="h-3.5 w-3.5" />{" "}
-            {requestableTotal > 0 ? `Solicitar ${requestableTotal}` : "Nada a solicitar"}
-          </Button>
+          {requestableTotal > 0 ? (
+            <Button size="sm" onClick={onBatch} className="gap-1.5">
+              <Send className="h-3.5 w-3.5" /> Solicitar {requestableTotal}
+            </Button>
+          ) : solicitedCount > 0 ? (
+            <Button variant="outline" size="sm" onClick={() => onFilter("solicited")} className="gap-1.5">
+              <Clock className="h-3.5 w-3.5" /> Ver {solicitedCount} solicitados
+            </Button>
+          ) : (
+            <Button size="sm" disabled className="gap-1.5">
+              <CheckCircle className="h-3.5 w-3.5" /> Tudo em dia
+            </Button>
+          )}
         </div>
       </div>
       <div className="mt-4 flex h-2 overflow-hidden rounded-full bg-muted">
@@ -1686,7 +1705,7 @@ function DocumentationSummary({
       </div>
       <p className="mt-1.5 text-micro text-muted-foreground">
         Barra dos {required} documentos obrigatórios · {reqApproved} aprovados, {reqUploaded} em análise, {reqPending}{" "}
-        pendentes, {reqRejected} rejeitados
+        pendentes, {reqRejected} rejeitados{solicitedCount > 0 ? ` · ${solicitedCount} já solicitados` : ""}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         {chips.map((chip) => (
@@ -1733,7 +1752,7 @@ function DocumentationSummary({
             ? "Tudo pronto para a assinatura."
             : `Faltam ${remaining} obrigatórios.${reqUploaded ? ` ${reqUploaded} em análise.` : ""}${
                 reqRejected ? ` ${reqRejected} rejeitado(s).` : ""
-              }`}
+              }${solicitedCount ? ` ${solicitedCount} já solicitados.` : ""}`}
         </span>
       </div>
     </section>
