@@ -56,6 +56,20 @@ import { useQuery } from "@tanstack/react-query";
 type DocStatusFilter = "all" | "pending" | "solicited" | "analysis" | "rejected" | "approved";
 type BatchRequestState = { partyId?: string; label: string; items: DocumentChecklistItem[] };
 
+function checklistStatusDot(item: DocumentChecklistItem) {
+  if (item.status === "approved") return "bg-status-ok";
+  if (item.status === "uploaded") return "bg-status-info";
+  if (item.status === "rejected") return "bg-status-critical";
+  return item.solicited ? "bg-status-pending" : "bg-status-warning";
+}
+
+function checklistStatusLabel(item: DocumentChecklistItem) {
+  if (item.status === "approved") return "Aprovado";
+  if (item.status === "uploaded") return "Em análise";
+  if (item.status === "rejected") return "Rejeitado";
+  return item.solicited ? "Solicitado" : "A solicitar";
+}
+
 export function DocumentationTab({ dealDetails, latestContract }: { dealDetails: DealDTO | null; latestContract?: Contract | null }) {
   const { dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending } = useDealChecklistsContext();
   const [isAddingItem, setIsAddingItem] = useState(false);
@@ -388,7 +402,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     initial: string;
     title: string;
     subtitle: string;
-    count: number;
+    items: DocumentChecklistItem[];
     templateId: ChecklistTemplateId | "";
     setTemplateId: (value: ChecklistTemplateId | "") => void;
   }> = [
@@ -398,7 +412,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
       initial: "G",
       title: "Geral",
       subtitle: "Itens que não pertencem a uma parte específica",
-      count: checklist.filter((item) => !item.partyId).length,
+      items: checklist.filter((item) => !item.partyId),
       templateId: selectedTemplateGeneral,
       setTemplateId: setSelectedTemplateGeneral,
     },
@@ -409,7 +423,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
           initial: (partyNameById[party.id] ?? "?").charAt(0).toUpperCase(),
           title: `${roleOptionLabel[party.role] ?? party.role} — ${partyNameById[party.id] ?? party.id}`,
           subtitle: party.email ?? "",
-          count: checklist.filter((item) => item.partyId === party.id).length,
+          items: checklist.filter((item) => item.partyId === party.id),
           templateId: selectedTemplateByParty[party.id] ?? "",
           setTemplateId: (value: ChecklistTemplateId | "") =>
             setSelectedTemplateByParty((prev) => ({ ...prev, [party.id]: value })),
@@ -1020,95 +1034,17 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             </SheetDescription>
           </SheetHeader>
           <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-4">
-            <div className="space-y-3">
-            {configScopes.map((scope) => (
-              <div key={scope.key} className="rounded-2xl border border-border bg-card p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-xs font-bold text-primary">
-                      {scope.initial}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="break-words text-sm font-bold text-foreground">{scope.title}</div>
-                      <div className="break-words text-caption text-muted-foreground">{scope.subtitle}</div>
-                    </div>
-                  </div>
-                  <Badge variant="neutral" className="shrink-0">
-                    {scope.count} {scope.count === 1 ? "item" : "itens"}
-                  </Badge>
-                </div>
-                <div className="mt-3 rounded-xl bg-muted/40 px-3 py-2 text-caption text-muted-foreground">
-                  Checklist atual:{" "}
-                  <b className="text-foreground">
-                    {scope.count} {scope.count === 1 ? "documento" : "documentos"}
-                  </b>
-                </div>
-                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-                  <select
-                    value={scope.templateId}
-                    onChange={(e) => scope.setTemplateId(e.target.value as ChecklistTemplateId | "")}
-                    className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    aria-label={`Modelo para ${scope.title}`}
-                  >
-                    <option value="">Selecione um modelo…</option>
-                    {templates.map((tpl) => (
-                      <option key={tpl.id} value={tpl.id}>
-                        {tpl.label} ({tpl.items.length} docs)
-                      </option>
-                    ))}
-                  </select>
-                  <Button
-                    size="sm"
-                    className="h-9 shrink-0"
-                    disabled={!scope.templateId}
-                    onClick={() => {
-                      if (scope.templateId) {
-                        void applyTemplate(scope.templateId as ChecklistTemplateId, scope.partyId, "append");
-                      }
-                    }}
-                  >
-                    Aplicar
-                  </Button>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center gap-3 text-caption">
-                  <button
-                    type="button"
-                    disabled={!scope.templateId}
-                    className="font-semibold text-status-warning hover:underline disabled:cursor-not-allowed disabled:opacity-40"
-                    onClick={() => {
-                      if (scope.templateId) {
-                        setConfirmAction({
-                          kind: "replace",
-                          partyId: scope.partyId,
-                          templateId: scope.templateId as ChecklistTemplateId,
-                        });
-                      }
-                    }}
-                  >
-                    Substituir pacote
-                  </button>
-                  <button
-                    type="button"
-                    disabled={scope.count === 0}
-                    className="font-semibold text-status-critical hover:underline disabled:cursor-not-allowed disabled:opacity-40"
-                    onClick={() => setConfirmAction({ kind: "clear", partyId: scope.partyId })}
-                  >
-                    Limpar checklist
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="rounded-2xl border border-border bg-card p-4">
-              <label className="text-xs font-bold text-foreground" htmlFor="config-scope">
-                Escopo para adicionar / selecionar
-              </label>
+            <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
+              <h3 className="text-sm font-bold text-foreground">Escopo para adicionar / selecionar</h3>
+              <p className="mt-0.5 text-caption text-muted-foreground">
+                Usado pelos botões “Selecionar docs” e “Adicionar”.
+              </p>
               <select
                 id="config-scope"
+                aria-label="Escopo para adicionar ou selecionar"
                 value={selectedPartyId}
                 onChange={(e) => setSelectedPartyId(e.target.value)}
-                className="mt-2 h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="mt-3 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">Geral</option>
                 {isMultiParty &&
@@ -1122,7 +1058,127 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 Vale para “Selecionar da biblioteca” e “Adicionar documento”.
               </p>
             </div>
-                        {/* Add item form */}
+
+            <div>
+              <div>
+                <h3 className="text-sm font-bold text-foreground">Pacotes por escopo</h3>
+                <p className="text-caption text-muted-foreground">
+                  Aplicar complementa; substituir/limpar afetam os itens do escopo.
+                </p>
+              </div>
+              <div className="mt-2 space-y-3">
+                {configScopes.map((scope) => (
+                  <div key={scope.key} className="rounded-2xl border border-border bg-card p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-xs font-bold text-primary">
+                          {scope.initial}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="break-words text-sm font-bold text-foreground">{scope.title}</div>
+                          <div className="break-words text-caption text-muted-foreground">{scope.subtitle}</div>
+                        </div>
+                      </div>
+                      <Badge variant="neutral" className="shrink-0">
+                        {scope.items.length} {scope.items.length === 1 ? "item" : "itens"}
+                      </Badge>
+                    </div>
+
+                    <div className="mt-3 rounded-xl border border-border/60 bg-muted/30 px-3 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-micro font-bold uppercase tracking-wide text-muted-foreground">
+                          Itens do checklist
+                        </span>
+                        <span className="text-micro font-semibold text-muted-foreground">
+                          {scope.items.length} {scope.items.length === 1 ? "documento" : "documentos"}
+                        </span>
+                      </div>
+                      {scope.items.length === 0 ? (
+                        <p className="mt-1 text-caption text-muted-foreground">Nenhum item neste escopo.</p>
+                      ) : (
+                        <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto pr-1">
+                          {scope.items.map((item) => (
+                            <li
+                              key={item.id}
+                              className="flex items-start gap-1.5 text-caption text-foreground"
+                              title={checklistStatusLabel(item)}
+                            >
+                              <span
+                                className={clsx(
+                                  "mt-1 h-1.5 w-1.5 shrink-0 rounded-full",
+                                  checklistStatusDot(item),
+                                )}
+                                aria-hidden="true"
+                              />
+                              <span className="min-w-0 flex-1 break-words">{item.name}</span>
+                              <span className="shrink-0 text-micro text-muted-foreground">
+                                {checklistStatusLabel(item)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                      <select
+                        value={scope.templateId}
+                        onChange={(e) => scope.setTemplateId(e.target.value as ChecklistTemplateId | "")}
+                        className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                        aria-label={`Modelo para ${scope.title}`}
+                      >
+                        <option value="">Selecione um modelo…</option>
+                        {templates.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.label} ({tpl.items.length} docs)
+                          </option>
+                        ))}
+                      </select>
+                      <Button
+                        size="sm"
+                        className="h-9 shrink-0"
+                        disabled={!scope.templateId}
+                        onClick={() => {
+                          if (scope.templateId) {
+                            void applyTemplate(scope.templateId as ChecklistTemplateId, scope.partyId, "append");
+                          }
+                        }}
+                      >
+                        Aplicar
+                      </Button>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-3 text-caption">
+                      <button
+                        type="button"
+                        disabled={!scope.templateId}
+                        className="font-semibold text-status-warning hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                        onClick={() => {
+                          if (scope.templateId) {
+                            setConfirmAction({
+                              kind: "replace",
+                              partyId: scope.partyId,
+                              templateId: scope.templateId as ChecklistTemplateId,
+                            });
+                          }
+                        }}
+                      >
+                        Substituir pacote
+                      </button>
+                      <button
+                        type="button"
+                        disabled={scope.items.length === 0}
+                        className="font-semibold text-status-critical hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                        onClick={() => setConfirmAction({ kind: "clear", partyId: scope.partyId })}
+                      >
+                        Limpar checklist
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Add item form */}
             {isAddingItem && (
               <div className="mb-4 p-4 bg-muted rounded-xl border border-border animate-in fade-in slide-in-from-top-2">
                 <h4 className="font-bold text-sm text-foreground mb-3">Novo Documento</h4>
@@ -1175,8 +1231,10 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 </div>
               </div>
             )}
-
-
+            <p className="text-caption text-muted-foreground">
+              Aplicar complementa o checklist. Substituir remove os itens atuais e aplica o novo modelo.
+              Limpar remove todos os itens do escopo; documentos já enviados permanecem na biblioteca.
+            </p>
           </div>
           <SheetFooter className="flex-row justify-between gap-2 border-t border-border pt-3">
             <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setOpenPicker(true)}>
